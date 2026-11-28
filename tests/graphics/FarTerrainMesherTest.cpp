@@ -637,3 +637,34 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
         EXPECT_TRUE(same) << "the gates changed a far tile away from every site";
     }
 }
+
+// ============================================================================
+// M7-I5 (docs/evidence/worldforge_v2/m3c_chains/pm_chain717.txt): a tile records its build time by phase. The printed
+// figures are a LAB report (headless, one thread, no engine) - they do not close the plan's perf gate.
+// ============================================================================
+TEST(FarTerrainMesherTest, ATilesBuildTimeIsRecorded) {
+    struct World { const char* name; std::unique_ptr<WorldGenerator> gen; };
+    std::vector<World> worlds;
+    worlds.push_back({"version 1 (per-column noise)", makeGen()});
+    {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r; r.version = 2; r.type = "Perlin"; r.seed = 20260816u;
+        g->applyRecipe(r);
+        worlds.push_back({"version 2 (the sheet)", std::move(g)});
+    }
+    for (const World& w : worlds)
+        for (const int step : {2, 4, 8, 16}) {
+            FarTileKey key; key.ring = 0; key.x = 3; key.z = -2;
+            FarTerrainMesher mesher(std::make_unique<WorldGenerator>(*w.gen), fakeResolver);
+            const FarTileMesh warm = mesher.buildTile(key, step);   // the first build pays one-off caches; the second is reported
+            const FarTileMesh m = mesher.buildTile(key, step);
+            std::printf("[ M7-I5 ] %s, step %d: %.1f ms (samples %.1f, mesh %.1f, flora %.1f); %zu vertices, %zu trees; the first build of this tile %.1f ms\n",
+                        w.name, step, m.buildUs / 1000.0, m.sampleUs / 1000.0, m.meshUs / 1000.0, m.floraUs / 1000.0, m.vertices.size(), m.trees.size(), warm.buildUs / 1000.0);
+            EXPECT_GT(m.buildUs, 0u) << "no build time recorded";
+            EXPECT_GT(m.sampleUs, 0u);
+            EXPECT_GT(m.meshUs, 0u);
+            const uint64_t parts = m.sampleUs + m.meshUs + m.floraUs;
+            EXPECT_LE(parts, m.buildUs + m.buildUs / 20 + 50) << "the parts exceed the total";
+            EXPECT_GE(parts + m.buildUs / 20 + 50, m.buildUs) << "the parts do not account for the total";
+        }
+}

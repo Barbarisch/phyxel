@@ -88,6 +88,9 @@ struct FarTileMesh {
     int   tileSize = 0;             ///< world units per side (= columns * step)
     float minY = 0.0f;              ///< world-space Y bounds (frustum-cull AABB)
     float maxY = 0.0f;
+    /// M7-I5 (pm_chain717.txt): how long buildTile took, in microseconds, and its three parts - the column
+    /// samples, the mesh (tops, decks, walls, skirts) and the tree plan. Wall-clock on the building thread.
+    uint64_t buildUs = 0, sampleUs = 0, meshUs = 0, floraUs = 0;
 };
 
 /// Resolves a material name + faceID to a packed atlas texture index. Injectable so the

@@ -1,4 +1,5 @@
 #include "graphics/FarTerrainMesher.h"
+#include <chrono>
 #include "core/WorldForgePlan.h"
 #include "graphics/TreeSpeciesTable.h"
 #include "core/WorldGenerator.h"
@@ -76,6 +77,10 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
     const int N = kColumns;
     const int G = N + 2;  // sampled grid side: columns -1..N per axis
 
+    const auto tBuild0 = std::chrono::steady_clock::now();   // M7-I5 (pm_chain717.txt): the tile's own build time, by phase
+    const auto usSince = [](std::chrono::steady_clock::time_point t) {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count());
+    };
     FarTileMesh mesh;
     mesh.ring = key.ring;
     mesh.step = step;
@@ -151,6 +156,9 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
             }
         }
     }
+
+    mesh.sampleUs = usSince(tBuild0);
+    const auto tMesh0 = std::chrono::steady_clock::now();
 
     // ---- Texture resolution (memoized; a tile touches only a few materials). ----
     std::unordered_map<std::string, uint16_t> texMemo[6];
@@ -382,7 +390,11 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
 
     // Far-tree impostors (world-look A1 rethink): ask the deterministic flora plan which
     // trees live on this tile. After the bias so anchors share the mesh's final surface.
+    mesh.meshUs = usSince(tMesh0);
+    const auto tFlora0 = std::chrono::steady_clock::now();
     planTrees(mesh, yBias);
+    mesh.floraUs = usSince(tFlora0);
+    mesh.buildUs = usSince(tBuild0);
 
     return mesh;
 }

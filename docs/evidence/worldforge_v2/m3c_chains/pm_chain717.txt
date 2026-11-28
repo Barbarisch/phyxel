@@ -1,0 +1,37 @@
+pm_chain717 - M7-I5 (the headless half): a far tile records how long it took to build, split by phase.
+Written 2026-11-28 17:47, before any edit. Release, headless. A LAB figure - it cannot close the plan's perf gate (the
+  project's rule: benchmark the real scene); it is recorded so the gate can be set from something.
+WHY: M7's perf gate is "far-tile mesh time per tile" and nothing times a tile: no timer surrounds buildTile on the
+  worker or the synchronous path (the M7 design draft, 1.1).
+THE CHANGE: FarTileMesh carries buildUs with three parts - sampleUs (the column samples), meshUs (quads, walls,
+  skirts, decks), floraUs (the tree plan). Nothing reads them yet in the engine (no API field in this increment).
+THE TEST (FarTerrainMesherTest.ATilesBuildTimeIsRecorded): one tile per ring step on a version-1 world (per-column
+  noise) and a version-2 world (the sheet): the three parts are > 0 where that phase ran (flora only at steps <= 8),
+  and they sum to the total within 5 %. The numbers are PRINTED per step - a report.
+PREDICTIONS
+  chain 717 (the fields exist, nothing fills them): RED - "no build time recorded".
+  chain 718: green. By the sample counts in the design draft (26,269 / 78,541 / 8,845 / 8,845 for steps 2 / 4 / 8 /
+    16): step 4 is the slowest, about three times step 2 and nine times step 8; sampling is most of the time.
+    I do not predict the milliseconds (two machines, never measured).
+RESULTS
+  chain 717 (RED; the fields exist, nothing fills them; exe as built 17:49): as predicted - every line "0.0 ms (samples 0.0, mesh 0.0, flora 0.0)" and the test fails on "no build time recorded".
+  chain 718 (the timers; exe 17:49:47; the mesher's and the far-tree suites): 22 ok / 0 failed. THE REPORT (the second
+    build of one tile, ring 0, key (3,-2); the laptop, Release, one thread, no engine - a LAB figure):
+      version 1 (per-column noise)   step 2: 168.1 ms (samples 147.4, mesh 0.2, flora 20.5)
+                                     step 4: 489.5 ms (samples 407.2, mesh 0.2, flora 82.0)
+                                     step 8: 376.0 ms (samples  50.5, mesh 0.2, flora 325.3)
+                                     step 16: 59.0 ms (samples  58.9, mesh 0.2, flora 0.0)
+      version 2 (the sheet)          step 2:  56.7 ms (samples  48.9, mesh 0.1, flora 7.6)
+                                     step 4: 200.3 ms (samples 167.6, mesh 0.1, flora 32.6)
+                                     step 8: 139.4 ms (samples  21.5, mesh 0.1, flora 117.8; 0 trees kept)
+                                     step 16: 21.4 ms (samples  21.3, mesh 0.1, flora 0.0)
+  AGAINST MY PREDICTIONS: step 4 is the slowest (yes) and about three times step 2 (2.9x, 3.5x - yes); "nine times
+    step 8" - NO: step 8 is nearly as slow as step 4, because at step 8 the TREE PLAN is the cost (325 of 376 ms on
+    version 1; 118 of 139 ms on version 2, for a tile that keeps NO tree). "Sampling is most of the time" is wrong at
+    step 8. The mesh itself is 0.1-0.2 ms everywhere.
+  A FINDING (O65): a step-8 tile plans flora over its whole 512 x 512 u (every slot cell, every layer) and then keeps
+    about 30 % of what it finds - on the version-2 tile, none. Per unit of time that is the far field's most
+    expensive phase at the ring that covers the most ground.
+  NOT MEASURED: the engine (the worker's real latency, the real scene, both machines); a tile over a gated site (the
+    site bake on first touch - O60); the first-build figure differs from the second by under 10 % here (no
+    one-off cache of note on this tile). Nothing in the engine reads the new fields yet. Not audited.
