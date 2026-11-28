@@ -4071,3 +4071,62 @@ TEST(SettlementMapLiveSiteTest, ASettlementIsRealizedFromAStoredMap) {
     EXPECT_EQ(c.out.value("built", -1), static_cast<int>(lotsA) - 1);
     EXPECT_LT(c.shapes.size(), a.shapes.size());
 }
+
+// M6-4b (docs/evidence/worldforge_v2/m3c_chains/pm_chain649.txt): a site built again is the same world, voxel for
+// voxel - planned twice, and from its stored map. A measurement of the code as it stands.
+TEST(SettlementMapLiveSiteTest, ASiteBuiltAgainIsTheSameWorld) {
+    struct World { uint64_t sum = 0; long long cubes = 0, subs = 0, micros = 0; bool operator==(const World& o) const { return sum == o.sum && cubes == o.cubes && subs == o.subs && micros == o.micros; } };
+    const auto worldOf = [](LiveSiteRig& rig) {
+        World w;
+        const auto mix = [](uint64_t h) { h ^= h >> 30; h *= 0xbf58476d1ce4e5b9ULL; h ^= h >> 27; h *= 0x94d049bb133111ebULL; h ^= h >> 31; return h; };
+        const auto strH = [](const std::string& s) { uint64_t h = 0xcbf29ce484222325ULL; for (unsigned char c : s) { h ^= c; h *= 0x100000001b3ULL; } return h; };
+        const auto vox = [&](int kind, const glm::ivec3& cube, const glm::ivec3& sub, const glm::ivec3& mic, const std::string& mat) {
+            uint64_t h = mix(static_cast<uint64_t>(kind) + 0x9e3779b97f4a7c15ULL);
+            for (const int v : {cube.x, cube.y, cube.z, sub.x, sub.y, sub.z, mic.x, mic.y, mic.z}) h = mix(h ^ static_cast<uint64_t>(static_cast<int64_t>(v)));
+            return mix(h ^ strH(mat));
+        };
+        for (auto& kv : rig.cm.chunkMap) {
+            if (!kv.second) continue;
+            const Chunk& c = *kv.second;
+            const glm::ivec3 o = c.getWorldOrigin();
+            for (int x = 0; x < 32; ++x) for (int y = 0; y < 32; ++y) for (int z = 0; z < 32; ++z)
+                if (const Cube* cb = c.getCubeAt(glm::ivec3(x, y, z))) { w.sum += vox(0, o + glm::ivec3(x, y, z), {0, 0, 0}, {0, 0, 0}, cb->getMaterialName()); ++w.cubes; }
+            for (const auto& sp : c.getStaticSubcubes()) if (sp) { w.sum += vox(1, sp->getPosition(), sp->getLocalPosition(), {0, 0, 0}, sp->getMaterialName()); ++w.subs; }
+            for (const auto& mp : c.getStaticMicrocubes()) if (mp) { w.sum += vox(2, mp->getParentCubePosition(), mp->getSubcubeLocalPosition(), mp->getMicrocubeLocalPosition(), mp->getMaterialName()); ++w.micros; }
+        }
+        return w;
+    };
+    struct Built { bool ok = false; std::string why; nlohmann::json map; World before, after; };
+    const auto build = [&](const nlohmann::json& overrides) {
+        Built b;
+        LiveSiteRig rig;
+        if (!rig.setUp(3, 24)) { b.why = rig.why; return b; }
+        b.before = worldOf(rig);
+        const auto out = realize(rig, /*legacyLayout=*/false, overrides);
+        if (out.contains("plan_error")) { b.why = out["plan_error"].dump(); return b; }
+        b.map = out["map"];
+        b.after = worldOf(rig);
+        b.ok = true;
+        return b;
+    };
+    const Built a = build(nlohmann::json::object());
+    ASSERT_TRUE(a.ok) << a.why;
+    const Built a2 = build(nlohmann::json::object());
+    ASSERT_TRUE(a2.ok) << a2.why;
+    const Built b = build({{"stored_map", a.map}});
+    ASSERT_TRUE(b.ok) << b.why;
+    if (a2.map != a.map)   // O48
+        for (auto it = a.map.begin(); it != a.map.end(); ++it)
+            if (!a2.map.contains(it.key()) || a2.map[it.key()] != it.value())
+                std::printf("[ M6-4b ]   two planned maps differ at key %s: %s -> %s\n", it.key().c_str(), it.value().dump().substr(0, 70).c_str(),
+                            (a2.map.contains(it.key()) ? a2.map[it.key()].dump() : std::string("absent")).substr(0, 70).c_str());
+    const auto line = [](const char* name, const World& w) { std::printf("[ M6-4b ]   %-28s sum %016llx  cubes %lld  subcubes %lld  microcubes %lld\n", name, static_cast<unsigned long long>(w.sum), w.cubes, w.subs, w.micros); };
+    line("A before the build", a.before); line("A planned", a.after); line("A2 planned again", a2.after); line("B from A's stored map", b.after);
+    std::printf("[ M6-4b ] hamlet 3: the terrain before the build equal in the three rigs: %d; A2 == A: %d; B == A: %d; two planned maps equal as JSON: %d\n",
+                (a.before == a2.before && a.before == b.before) ? 1 : 0, (a2.after == a.after) ? 1 : 0, (b.after == a.after) ? 1 : 0, (a2.map == a.map) ? 1 : 0);
+    ASSERT_GT(a.after.cubes, 0); ASSERT_GT(a.after.micros + a.after.subs, 0);
+    EXPECT_FALSE(a.after == a.before) << "the measure does not see the build";
+    EXPECT_TRUE(a.before == a2.before && a.before == b.before) << "the generated terrain differs between rigs";
+    EXPECT_TRUE(a2.after == a.after) << "the same site planned and built twice is not the same world";
+    EXPECT_TRUE(b.after == a.after) << "the site built from its stored map is not the world the planned build made";
+}

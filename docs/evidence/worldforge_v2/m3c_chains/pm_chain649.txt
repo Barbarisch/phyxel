@@ -1,0 +1,34 @@
+pm_chain649 - M6-4b: is a site built twice the same WORLD, voxel for voxel - planned twice, and from its stored map?
+Written 2026-11-28 11:09, before the run. Release, the live rig, hamlet 3. A MEASUREMENT: no engine code changes.
+WHY: M6-2 and M6-4a compared OBJECTS (77 records). D88 (a) - "an interrupted site is realized again from its stored
+  map: the same town" - is a claim about voxels, and no test has ever compared two builds' voxels. Also O48: name the
+  key where two planned maps of one site differ.
+THE TEST (SettlementMapLiveSiteTest.ASiteBuiltAgainIsTheSameWorld): three fresh rigs.
+  A  planned. A2 planned again. B from A's stored map.
+  measure: every chunk of the rig - every cube (position, material), every subcube and microcube (parent cube, sub
+    position, micro position, material) - folded into one order-independent 64-bit sum, with the counts of each.
+  control on the measure: A's sum is not the sum of the same rig BEFORE the build (the build changes it), and the
+    counts are not zero.
+  asserted: A2 == A and B == A (sum and the three counts).
+PREDICTIONS (no red to stage: the outcome is unknown to me)
+  A2 == A: 75 %. The objects were equal and the suite's record lines never move, but furniture or debris order, or a
+    hash-ordered container, could differ at voxel level without changing any count I have printed before.
+  B == A: 70 % given A2 == A (the planner is skipped; anything it leaves in memory that the build reads beyond the
+    map would show here).
+  O48: the differing key is a time (bake ms). 80 %.
+  If either equality fails this is a finding against D88 (a) and M6 stops on it until it is understood.
+  chain 649: VOID - my test did not compile (a private member). The measurement is chain 650.
+RESULTS (written 2026-11-28 11:11)
+  chain 650 (exe 11:10:12): 1 ok.
+    "A before the build           sum 4cb7dcaa6f4a0a85  cubes 884705  subcubes 0  microcubes 0"
+    "A planned                    sum 6a953702bb6a7188  cubes 884913  subcubes 14857  microcubes 282851"
+    "A2 planned again             sum 6a953702bb6a7188  ..." and "B from A's stored map        sum 6a953702bb6a7188  ..." - the same.
+    "the terrain before the build equal in the three rigs: 1; A2 == A: 1; B == A: 1; two planned maps equal as JSON: 0"
+    O48: "two planned maps differ at key bake_ms: 11.07... -> 11.96..." - a time, as guessed. The planner is a function
+    of its inputs; the map's JSON carries a clock reading. Closed as understood (the time stays in the map).
+  Both equalities hold. The measure sees the build (the sum and all three counts move from before to after).
+  WHAT THIS IS: one hamlet, one process, Release; a 64-bit order-independent sum (a collision is possible in
+    principle; the three counts agree too). Kinematic or dynamic objects and item props are not chunk voxels and
+    are not in the sum (the objects' records were compared in chain 646).
+  NOT MEASURED: a larger tier; a site with fords, a wall or a market; Debug; two processes. The full unit and live
+    sets were not re-run for this test-only commit (the live set is now 50 tests by count, not by a run).
