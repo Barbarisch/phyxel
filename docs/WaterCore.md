@@ -15698,6 +15698,12 @@ build ~2 + the GPU step 4.0 + surfaceFields 2.1 + ripples 1.8. Moving all of `se
 frame 3 at ~12 ms - over the gate (2 x the median ~5 = 10). **No exact host-side cut is left that meets item 1's gate**; what
 meets it changes behaviour or verification: pacing the wakes (a switch today: `P_TILECAP` / `s_tileWakesPerCall` 1 - waves meet
 recorded walls more often, 58.3) or the GPU seed with a tolerance in its exact tests (above). Both are the owner's call.
+**(a) measured against the gate (2026-11-28, `DiagPatchLife` 6 s, 2 runs a side, prefetch on):** one wake a call - median
+3.9 / 3.4 ms, p99 13.1 / 12.8, **max 14.6 / 16.1**; two (today) - median 3.2 / 3.3, p99 13.9 / 13.8, max 17.1 / 18.1. Pacing
+takes ~2-3 ms off the worst frame and does NOT meet the gate (2 x the median ~7 ms): a one-tile frame still carries the GPU step,
+surfaceFields and the ripples' first frame (12 ms, frame 4 above). Neither lever meets item 1 alone; the gate needs the wake's
+whole frame re-shaped (the tile's upload, the step's partition + tables, the ripples' first frame each cut), or the gate itself
+restated by the owner.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 
