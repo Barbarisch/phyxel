@@ -10,6 +10,7 @@
 #include <optional>
 
 #include <algorithm>
+#include <climits>
 #include <chrono>
 #include <cmath>
 
@@ -390,6 +391,90 @@ MainThreadJobs::Id WorldForgeBuildService::start(MainThreadJobs& jobs, const Dep
                        {"plan_hash", std::to_string(liveHash)}};
     queueNextSite(s);
     return s->jobId;
+}
+
+bool WorldForgeLazyRealizer::siteResident(ChunkManager& cm, WorldGenerator& gen, const WorldForgeSite& site, const Deps& d,
+                                          glm::ivec3* boxMin, glm::ivec3* boxMax) {
+    const int x0 = site.pos.x - site.width / 2 - d.marginU, x1 = site.pos.x + site.width / 2 + d.marginU;
+    const int z0 = site.pos.y - site.depth / 2 - d.marginU, z1 = site.pos.y + site.depth / 2 + d.marginU;
+    const int step = std::max(1, d.sampleStride);
+    // the cheap refusal first: the centre's surface chunk (most sites are nowhere near the player)
+    if (!cm.getChunkAtFast(glm::ivec3(site.pos.x, gen.sampleSurface(site.pos.x, site.pos.y).surfaceY, site.pos.y))) return false;
+    int lo = INT_MAX, hi = INT_MIN;
+    for (int x = x0;; x += step) {
+        if (x > x1) x = x1;
+        for (int z = z0;; z += step) {
+            if (z > z1) z = z1;
+            const int sy = gen.sampleSurface(x, z).surfaceY;
+            if (!cm.getChunkAtFast(glm::ivec3(x, sy, z))) return false;
+            lo = std::min(lo, sy); hi = std::max(hi, sy);
+            if (z == z1) break;
+        }
+        if (x == x1) break;
+    }
+    if (boxMin) *boxMin = glm::ivec3(x0, lo - d.belowU, z0);
+    if (boxMax) *boxMax = glm::ivec3(x1, hi + d.aboveU, z1);
+    return true;
+}
+
+void WorldForgeLazyRealizer::update() {
+    static const char* kHolder = "worldforge_lazy";
+    ChunkManager* cm = m_deps.host.chunkManager;
+    WorldGenerator* gen = m_deps.host.generator;
+    if (!cm || !gen || !m_deps.jobs) return;
+    const std::shared_ptr<const WorldForgePlan> plan = gen->worldForgeShared();
+    if (!plan) return;
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(m_deps.host);
+    if (!deps.loadLedger) {   // a world without storage: the ledger lives here
+        deps.loadLedger = [this] { return m_ledgerMem; };
+        deps.saveLedger = [this](const std::string& s) { m_ledgerMem = s; };
+    }
+    if (m_activeSite >= 0) {
+        const nlohmann::json st = m_deps.jobs->statusJson(m_activeJob);
+        const std::string state = st.is_null() ? std::string("gone") : st.value("state", std::string());
+        if (state == "running") return;
+        cm->m_streamingManager.clearEvictionHold(kHolder);
+        nlohmann::json outcome = {{"id", m_activeSite}, {"status", state == "complete" ? "unknown" : state}, {"error", ""}};
+        const WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
+        for (const auto& e : ledger.sites)
+            if (e.id == m_activeSite) { outcome["status"] = e.status; outcome["error"] = e.error; outcome["buildings"] = e.buildings; }
+        LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " " << outcome.value("status", std::string("?"))
+                     << (outcome.value("error", std::string()).empty() ? "" : ": ") << outcome.value("error", std::string()));
+        m_outcomes.push_back(std::move(outcome));
+        m_activeSite = -1; m_activeJob = 0;
+        m_ledgerRead = false;
+        return;   // the next site is looked for on the next update
+    }
+    if (!m_ledgerRead) {
+        const WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
+        m_ledgerStale = ledger.stale(plan->planHash());
+        m_knownBuilt.clear();
+        for (const auto& e : ledger.sites) if (e.status == "built") m_knownBuilt.push_back(e.id);
+        m_ledgerRead = true;
+    }
+    if (m_ledgerStale) return;   // built against another plan: never interleave two plans' towns
+    for (const auto& site : plan->sites()) {
+        if (std::find(m_started.begin(), m_started.end(), site.id) != m_started.end()) continue;   // one try per session
+        if (std::find(m_knownBuilt.begin(), m_knownBuilt.end(), site.id) != m_knownBuilt.end()) continue;
+        glm::ivec3 mn, mx;
+        if (!siteResident(*cm, *gen, site, m_deps, &mn, &mx)) continue;
+        cm->m_streamingManager.setEvictionHold(kHolder, mn, mx);
+        // the ground is already there: no residency walk, nothing moves the streaming anchor
+        deps.focusResidency = nullptr; deps.residencyReady = nullptr; deps.releaseFocus = nullptr;
+        nlohmann::json immediate;
+        m_activeJob = WorldForgeBuildService::start(*m_deps.jobs, deps, {site.id}, immediate);
+        m_activeSite = site.id;
+        m_started.push_back(site.id);
+        LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << site.id << " (" << site.tier << ") - its ground is resident; realizing (hold "
+                     << mn.x << "," << mn.y << "," << mn.z << " .. " << mx.x << "," << mx.y << "," << mx.z << ")");
+        return;
+    }
+}
+
+nlohmann::json WorldForgeLazyRealizer::status() const {
+    return {{"active_site", m_activeSite}, {"started", m_started}, {"outcomes", m_outcomes},
+            {"holds", m_deps.host.chunkManager ? static_cast<int>(m_deps.host.chunkManager->m_streamingManager.evictionHoldCount()) : 0},
+            {"margin_u", m_deps.marginU}, {"below_u", m_deps.belowU}, {"above_u", m_deps.aboveU}, {"sample_stride", m_deps.sampleStride}};
 }
 
 }  // namespace Core

@@ -4141,3 +4141,75 @@ TEST(SettlementMapLiveSiteTest, ASiteBuiltAgainIsTheSameWorld) {
     EXPECT_TRUE(a2.after == a.after) << "the same site planned and built twice is not the same world";
     EXPECT_TRUE(b.after == a.after) << "the site built from its stored map is not the world the planned build made";
 }
+
+// M6-6b (docs/evidence/worldforge_v2/m3c_chains/pm_chain656.txt): a site is realized because its ground is there.
+// RED while WorldForgeLazyRealizer::update is a stub.
+TEST(SettlementMapLiveSiteTest, ASiteIsRealizedWhenItsGroundIsThere) {
+    const auto shapesOf = [](const LiveSiteRig& rig) {
+        std::vector<std::string> shapes;
+        for (const auto& o : rig.placed.list())
+            shapes.push_back(o.templateName + "|" + o.category + "|" + std::to_string(o.position.x) + "," + std::to_string(o.position.y) + "," +
+                             std::to_string(o.position.z) + "|" + std::to_string(o.rotation));
+        std::sort(shapes.begin(), shapes.end());
+        return shapes;
+    };
+    const auto depsFor = [](LiveSiteRig& rig, MainThreadJobs& jobs) {
+        WorldForgeLazyRealizer::Deps d;
+        d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
+        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+        d.jobs = &jobs;
+        return d;
+    };
+    std::vector<std::string> direct;
+    {
+        LiveSiteRig rig;
+        ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+        const auto out = realize(rig, /*legacyLayout=*/false);
+        ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+        direct = shapesOf(rig);
+    }
+    // CONTROL 1: one surface chunk of the site's box missing - nothing starts
+    int controlStarted = -1; std::string missing;
+    {
+        LiveSiteRig rig;
+        ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+        const int qx = rig.site->pos.x - rig.site->width / 4, qz = rig.site->pos.y + rig.site->depth / 4;   // a quarter in: not a corner, not the centre
+        const int qy = rig.gen->sampleSurface(qx, qz).surfaceY;
+        const glm::ivec3 cc(floorDiv32(qx), floorDiv32(qy), floorDiv32(qz));
+        missing = std::to_string(cc.x) + "," + std::to_string(cc.y) + "," + std::to_string(cc.z) + (rig.cm.chunkMap.erase(cc) ? "" : " (WAS NOT THERE)");
+        MainThreadJobs jobs;
+        WorldForgeLazyRealizer lazy(depsFor(rig, jobs));
+        for (int i = 0; i < 50; ++i) { lazy.update(); jobs.tick(1); }
+        controlStarted = static_cast<int>(lazy.status()["started"].size());
+    }
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    MainThreadJobs jobs;
+    WorldForgeLazyRealizer lazy(depsFor(rig, jobs));
+    int holdsDuring = 0, loops = 0;
+    for (; loops < 200000; ++loops) {
+        lazy.update(); jobs.tick(1);
+        const nlohmann::json st = lazy.status();
+        if (st.value("active_site", -1) >= 0) holdsDuring = std::max(holdsDuring, st.value("holds", 0));
+        if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
+    }
+    const nlohmann::json after = lazy.status();
+    for (int i = 0; i < 50; ++i) { lazy.update(); jobs.tick(1); }
+    const nlohmann::json later = lazy.status();
+    const std::vector<std::string> got = shapesOf(rig);
+    std::vector<std::string> same;
+    std::set_intersection(direct.begin(), direct.end(), got.begin(), got.end(), std::back_inserter(same));
+    std::printf("[ M6-6b ] control (chunk %s missing): sites started %d; the rig: started %s after %d loops, outcomes %s; holds during %d, after %d; objects %zu (direct %zu, the same %zu); started after 50 more updates %s\n",
+                missing.c_str(), controlStarted, after["started"].dump().c_str(), loops, after["outcomes"].dump().c_str(), holdsDuring, after.value("holds", -1),
+                got.size(), direct.size(), same.size(), later["started"].dump().c_str());
+    EXPECT_EQ(controlStarted, 0) << "CONTROL: a site with a surface chunk missing was started";
+    ASSERT_EQ(after["started"].size(), 1u) << "sites started " << after["started"].dump();
+    EXPECT_EQ(after["started"][0].get<int>(), 3);
+    ASSERT_EQ(after["outcomes"].size(), 1u);
+    EXPECT_EQ(after["outcomes"][0].value("status", std::string()), "built") << after["outcomes"].dump();
+    EXPECT_EQ(holdsDuring, 1) << "no eviction hold while the site was being realized";
+    EXPECT_EQ(after.value("holds", -1), 0) << "the hold outlived the job";
+    EXPECT_EQ(same.size(), direct.size());
+    EXPECT_EQ(got.size(), direct.size());
+    EXPECT_EQ(later["started"].size(), 1u) << "a built site was started again";
+}

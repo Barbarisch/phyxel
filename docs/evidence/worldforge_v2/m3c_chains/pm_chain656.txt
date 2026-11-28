@@ -1,0 +1,43 @@
+pm_chain656 - M6-6b: a site is realized BECAUSE ITS GROUND IS THERE - no worldforge_build call.
+Written 2026-11-28 11:33, before any edit. Release, the live rig (hamlet 3), headless.
+AUTHORITY: D83 (a) and D88 (a) are PROPOSED; proceeded on. Reversible: a new core class nothing constructs yet.
+THE RULE (WorldForgeLazyRealizer, engine core; update() once per frame, main thread):
+  - one site at a time. While its job runs, nothing else starts.
+  - a site starts when it is not "built" in the ledger, was not already tried this session, and its ground is
+    RESIDENT: the surface chunk of every sampled column of its rect + margin exists (a column every 4 cubes and the
+    far edges). The settlement's own grounding gate still checks every column when it plans.
+  - on start: an eviction hold on the site's box (rect + margin, from 24 below the lowest sampled surface to 64 above
+    the highest), then the orchestrator's job for that one site with the residency walk switched OFF (the ground is
+    already there - nothing moves the streaming anchor).
+  - on the job's end: the hold is released; the outcome (built / refused + reason) is kept in status().
+  NUMBERS: margin 24 u and the -24 / +64 vertical range are the LIVE RIG's (rig choices; +64 was sized by chain 114's
+    chimney) - DESIGN, not grounded for the engine. Stride 4: DESIGN (cost). All three are fields, echoed by status().
+  NOT in this increment: nothing constructs it in the editor or a game (M6-6c / M6-9); the trigger is not on the
+    chunk-landing hook (it polls - the hook would only mark sites to look at); a REFUSED site is not committed and its
+    hold is released, so O44 still applies to it (O49, opened here); sites are tried in plan order, not nearest first.
+THE TEST (SettlementMapLiveSiteTest.ASiteIsRealizedWhenItsGroundIsThere), hamlet 3's rig, update() + one queue tick per
+  loop, bounded:
+    control 1: the same rig with ONE surface chunk of the site's box taken out of the chunk map (not under a corner or
+      the centre) - nothing starts in 50 updates.
+    asserted: site 3 and only site 3 is started; a hold exists while its job runs and none after; the ledger says
+      built with a row per building; the objects are the direct build's (same shapes, 77); 50 further updates start
+      nothing.
+PREDICTIONS
+  chain 656 (update() a stub): RED - "sites started 0".
+  chain 657: started [3], built, 6 buildings, 77 objects the same, holds 1 during and 0 after; control 1 starts 0.
+    70 %. What I am least sure of: whether another site of the plan lies inside the rig's generated chunks (then
+    it would start too and the test would say so).
+RESULTS
+  chain 656 (RED; the stub; exe 11:33:29): as predicted - "control (chunk -249,1,71 missing): sites started 0; the rig: started [] after 200000 loops, outcomes []; ... objects 0 (direct 77, the same 0)".
+  chain 657 (the realizer; exe 11:34:41): 1 ok - "control (chunk -249,1,71 missing): sites started 0; the rig: started [3] after 26 loops, outcomes [{buildings 6, id 3, status built}]; holds during 1, after 0; objects 77 (direct 77, the same 77); started after 50 more updates [3]". As predicted.
+  STATED BEFORE chain 658: update() read and parsed the whole ledger every call; it now reads it once and again after each job (no assertion changed).
+  chains 658 / 659 (written 2026-11-28 12:00; exe 11:36:17): unit set 461 ok / 0 failed, the 82 prints identical; live set
+    51 ok / 0 failed, no record line's text moved. The realizer's line unchanged with the ledger read cached.
+  WHAT THIS IS: L3-headless on one hamlet: chunks put in place by the rig all at once, then update() + the queue.
+  NOT MEASURED: real STREAMING (chunks arriving over frames, from a direction; whether the surface-chunk test ever
+    holds for a 160-wide city inside the default load radius); eviction during a build (the hold exists and is set;
+    no chunk was ever asked to leave in this test); two sites resident at once; the cost of update() per frame on
+    an 8-site world; nothing constructs the realizer in the editor or a game. Not audited.
+  O49 (opened): a lazily realized site that the gate REFUSES is not checkpointed (the 2026-10-14 ruling for
+    worldforge_build) and its hold is released when the job ends - its dirty chunks are then saved as they evict,
+    without records (O44's case). D84 (proposed) would keep and record it; undecided.

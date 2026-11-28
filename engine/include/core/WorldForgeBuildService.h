@@ -105,5 +105,39 @@ public:
                                     nlohmann::json& immediateResult);
 };
 
+// ── M6-6b (pm_chain656.txt): LAZY realization - a site is built because its ground is there ──────────────────────────
+// update() once per frame on the main thread. One site at a time: when a site that is not built has its ground
+// resident, an eviction hold is put on its box and the orchestrator's job is started for that one site (no residency
+// walk - nothing moves the streaming anchor). The hold is released when the job ends.
+class WorldForgeLazyRealizer {
+public:
+    struct Deps {
+        WorldForgeBuildService::Host host;
+        MainThreadJobs* jobs = nullptr;
+        int marginU = 24;        ///< the live rig's margin around a site's rect (DESIGN)
+        int belowU = 24;         ///< the hold's box: this far below the lowest sampled surface (the live rig's)
+        int aboveU = 64;         ///< ... and this far above the highest (the live rig's; chain 114's chimney)
+        int sampleStride = 4;    ///< residency is asked at a column every this many cubes, and the far edges (DESIGN)
+    };
+    explicit WorldForgeLazyRealizer(Deps deps) : m_deps(std::move(deps)) {}
+    void update();
+    /// {active_site, started:[ids], outcomes:[{id,status,error}], holds, margin_u, below_u, above_u, sample_stride}
+    nlohmann::json status() const;
+    /// Is the site's ground resident? Fills the hold box (cubes, inclusive) when it is.
+    static bool siteResident(ChunkManager& cm, WorldGenerator& gen, const WorldForgeSite& site, const Deps& d,
+                             glm::ivec3* boxMin, glm::ivec3* boxMax);
+private:
+    Deps m_deps;
+    int m_activeSite = -1;
+    MainThreadJobs::Id m_activeJob = 0;
+    std::vector<int> m_started;
+    nlohmann::json m_outcomes = nlohmann::json::array();
+    std::string m_ledgerMem;   ///< the ledger when the world has no storage (a headless rig)
+    /// the ledger is READ once and again after each job (it holds every site's whole map - O45 - and update() runs
+    /// every frame); between reads these answer "is it built" and "is the ledger another plan's"
+    bool m_ledgerRead = false, m_ledgerStale = false;
+    std::vector<int> m_knownBuilt;
+};
+
 }  // namespace Core
 }  // namespace Phyxel
