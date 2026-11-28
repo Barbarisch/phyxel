@@ -4,6 +4,7 @@
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/BootConfig.h"
 #include <unordered_map>
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
@@ -2010,12 +2011,10 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
 // F7.16: game.json world.voxfound = the switched world as a boot mode (read at project load, startup or runtime)
 void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
     try {
-        std::ifstream gin(gameJsonPath, std::ios::binary);
-        if (!gin) return;
-        std::string text((std::istreambuf_iterator<char>(gin)), std::istreambuf_iterator<char>());
-        if (text.size() >= 3 && uint8_t(text[0]) == 0xEF && uint8_t(text[1]) == 0xBB && uint8_t(text[2]) == 0xBF)
-            text.erase(0, 3);   // a UTF-8 BOM (PowerShell writes one)
-        nlohmann::json g = nlohmann::json::parse(text);
+        // docs/VoxFoundMerge.md step 4: a project with no game.json (engine.json + worlds/ only) is the DB-only fixed
+        // world, as main opens it -- not "no boot"
+        nlohmann::json g = ::Phyxel::Core::VoxFound::readBootGameDefinition(gameJsonPath);
+        if (g.is_null()) return;
         // docs/VoxelFoundationPlan.md step 7 D3b: THE OPT-OUT WAS REMOVED -- the switched world is the only world.
         // enabled:false (world.voxfound or top-level voxfound) and today_world are ignored, with a warning.
         auto warnRemoved = [&](const std::string& what) {
@@ -2096,7 +2095,7 @@ void VoxFoundWorld::voxFoundBoot() {
     const bool fromToday = v.value("source", std::string()) == "today" || !dbFallback.empty();
     (void)fromToday;   // F7.27: the box of today's resident chunks -- none since D4 (the Chunk store was deleted)
     nlohmann::json req = {{"type", w.value("type", std::string("Perlin"))}, {"seed", w.value("seed", 0)},
-                          {"flora", w.value("flora", true)}, {"editable", true}, {"hide_world", false},
+                          {"flora", ::Phyxel::Core::VoxFound::bootFloraOn(w)}, {"editable", true}, {"hide_world", false},
                           {"flora_window", "open"},
                           {"region", {{"from", {lo.x, lo.y, lo.z}}, {"to", {hi.x, hi.y, hi.z}}}}};
     if (fromToday || fromDb) {

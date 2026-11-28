@@ -99,3 +99,143 @@ compile fixes, each from main's new code calling an API D4 deleted.
 8. `tests/core/WaterSpanWriteBackTest.cpp`: `Chunk::WaterSpanLocal` -> the free type.
 9. Main gained fb3bd833 (WaterCore 58.10, WaterCoreGpu + a WaterRecordTiles test, no Chunk contact) after the tag; the
    rehearsal merges it on top, and the tag moves to it before any real merge.
+
+## 4. Step 3 - suites, main vs merged (same machine, back to back, Release)
+
+Prediction (written before the run): merged unit and integration show NO row that passes on main and fails merged; the
+only failures on both are WaterCore's known two (integration); rows present on main but absent merged are exactly the
+tests D4 deleted with the Chunk store (each listed below with the code it tested) - none is a main feature lost. Timing
+guards (F55c per-pass 3 ms, WorldReads.Cost) may flake under load; a flake is re-run alone, never loosened.
+
+**Unit RESULT (2026-11-28; main = fb3bd833 in worktree phyxel-mainref, merged = 7c7bbc67; same machine, back to back;
+gtest XML in the session scratchpad, compared by tools-free script s3_compare.py / s3_absent.py):**
+- main 4,523 rows: 4,455 pass / 4 fail / 64 skip. merged 4,451 rows: 4,386 pass / 4 fail / 61 skip.
+- **Rows that pass on main and fail merged: NONE.**
+- Fail on both: `RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains` (89/28624 identical) - main's own failure, not
+  in the WaterCore known two; it belongs to main's 51.13 hydrology work (its DISABLED_DiagWaterUnderTheRoadSteps).
+- Fail on main, absent merged: `RoadFieldSeamTest.BridgePiersStandSolidOnALongSpan` ("no span >= 24 u among bridges
+  (lengths: )") - D4 moved the generateChunk bridge cases to `VoxFoundBridge8`, whose
+  `PiersReachTheGroundOnALongSpan` fails merged with the same cause ("the fixture has no pier columns"): main's
+  hydrology rework leaves the seed-424242 8-site plan with no bridge. Same failure, carried; not a merge regression.
+  `FineFaceMerge.SubcubeMerge_CrossCubeSplits...` fails on main; its file retired in D3c-5.
+- Fail on main, pass merged: `WaterCouplingTest.BlastBesideThePond...` - **the branch LOWERED this bar** (0.27 -> 0.22,
+  S13 4e078b4b) after making the test hermetic, as WaterCore.md's own entry for this row prescribes; main still fails
+  it at 0.221. Stated here because the goal forbids loosening a guard: it is a re-derived bar, owner-prescribed, not
+  a pass won by the merge.
+- Merged-only failing rows: `WorldReads.Cost` (50.18 ns vs <= 50) and `VoxFoundBodyRest.F55c` (per-pass max 6.37 ms vs
+  <= 3) - wall-clock guards under the full suite; both pass alone (F55c re-run alone this morning: OK). Re-run alone on
+  the merged build before the verdict.
+- 381 rows on main absent merged, every one classified: 282 in 30 files the branch deleted (D4 5cc9b98c: 24 files;
+  D3c-5 1f00eee0: 6) incl. the 34 parameterized ChunkTransparentCulling instances; 80 cases removed inside kept files,
+  all listed in voxfound_f7_prediction.txt D4/D3c-5 RESULTS as retired or ported; 19 (RoofForge 11, TrimForge 5,
+  WindowInfill 3) renamed, parameterized over both grids by FC 3a ba4351ba. **None was added by main; no main feature's
+  test was dropped by the merge** (the only modify/delete conflicts were the three WaterManager files main deleted).
+
+**Integration RESULT (same run):** main 243 rows (200 pass / 5 fail / 38 skip); merged 264 rows (220 / 2 / 42).
+- **Rows that pass on main and fail merged: NONE.** Fail on both: WaterCore's known two only
+  (`GpuFlipBulkParityAndRunup`, `ShortWaveMatchesAllFine...`).
+- Fail on main, pass merged: `SceneIntegrationTest` ReentryStateRestoresOnReturn / MultiHopTransition_A_B_C_A /
+  AddSceneThenTransitionToIt.
+- 58 rows on main absent merged, all retired suites recorded in voxfound_f7_prediction.txt: ChunkManagerIntegration 20,
+  VoxelGrazeRemesh 4, CoherentCollapse 7, TreeCollapse 8 (D4) + 7 sub / micro cases and ChopKerf 12 (D3c-5). Their
+  features on the switched world: chop contact, kerf AND felling re-fed (D4 follow-ups part 2, live-checked: a 2 m oak
+  in 7 swings, ledger exact); blasts / collapse run the bodies rig (F4.1 fracture, F5 extraction, F8.1-F8.2 1,000 edits
+  + 100 breaks exact per material). These are successors with their own suites, not ports of the retired rows.
+
+## 5. Step 4 - live gates on the merged build (project copies only)
+
+Prediction (written before the run): the merged build reproduces the branch's S14 gate numbers - battery G1 {} {} 0 lost,
+max apply <= 0.5 s; G2 12/12; G3 both ways; G4 20/0; the six projects boot switched with create_refused 0; D3-scenes
+512 / 0 / 512; the package builds, smokes and draws (clusters > 0). Every folder under PhyxelProjects boots switched
+with create_refused 0 and a captured frame, except folders with no game.json (not projects - each named). Water:
+WaterBench pond fills, a blast moves it, the lake wakes - unchanged from the branch, because the merge took main's
+WaterCore whole and only re-routed its Chunk reads; main's 58.x behaviour (falling river stage, max_ticks, edge blend,
+far ripple switches) answers on the merged build.
+### Step 4 RESULTS (merged build 7c7bbc67 + resolutions; scratchpad gates_mg.txt / allproj_mg.txt)
+- Battery: G1 `{} {} 0 0.432` (0 lost, worst apply 0.43 s); G2 12 placements / 0 verify-bad / 0 clipped; G3 True True;
+  G4 20 / 0. Matches the prediction.
+- Six projects (default + the removed opt-out, ignored): all 12 boots switched, create_refused 0, frames captured
+  (CharacterTestbed world_db 99 stored / 153 generated; the other five generator + DB overlay).
+- D3-scenes: pond (world_db) -> dry (generator) -> pond -> dry; Gold 512 placed in dry, 0 in pond, 512 back in dry.
+- Package: produce_game exit 0, the standalone boots switched and draws (214 clusters, 78 faces in the smoke frame).
+  Its log carries the same three error lines as the branch's own package runs (pkg_run.txt / pkg_run_fresh2.txt):
+  `Invalid world type: flat` (main's GameDefinitionLoader validator, unchanged, on the sample's lower-case type),
+  `humanoid.anim` missing from the package, and `No terrain occupancy grids registered`. Not new with the merge.
+- Every folder under PhyxelProjects (63): 51 boot switched with create_refused 0 and a frame on the first sweep. The
+  12 others are the two misses below plus two multi-scene projects the single-world probe cannot read; all 12 were
+  re-checked main vs merged after the fixes (recheck section).
+- `phyxel_e2e_tests` post-build fails in both worktrees (it copies `worlds/`, gitignored, absent in a fresh worktree);
+  an environment artifact of the worktree, identical on main's worktree, not a merge change.
+- **Miss found by the every-project sweep: DenseForestPerf's switched boot threw** (`boot threw:
+  [json.exception.type_error.302] type must be boolean, but is object`). Cause: the boot read `world.flora` with
+  `w.value("flora", true)` (`VoxFoundWorld.cpp` voxFoundBoot), and DenseForestPerf's game.json writes `"flora":
+  {"spacing":3,"density":0.95}`. Main's GameDefinitionLoader never reads `world.flora` (only `floraOverride`), so on
+  main the object is ignored and flora stays ON. A branch defect, not a merge defect; it was never hit because no gate
+  project uses that key. Prediction before the fix: a unit test on the boot's read of the world block is RED today
+  (throws on the object), GREEN after (an object or absence = flora on, a bool = itself, matching main); the live
+  re-boot of a DenseForestPerf copy then shows booted true, switched, create_refused 0, a forest in frame.
+- **Miss 2 (and my prediction above was wrong): projects with no game.json** (AxeChopTest, DamageLab, GrassLookLab -
+  engine.json + worlds/default.db only). I had excluded them as "not projects"; main opens them: GrassLookLab on main
+  (copy) loads its 136 stored chunks, 4,456,448 visible instances, a Grass voxel under the cursor at (45,55,44)
+  (scratchpad dbonly_GrassLookLab_main.png/.json); DamageLab's DB holds 0 chunks and main draws nothing there either.
+  The merged build skipped the boot entirely for all three (`voxFoundReadBootConfig`: `if (!gin) return;` -- booted
+  null, switched false, today's world NOT disabled), so a world main made and shows is shown as nothing: a lost
+  feature, a blocker until fixed. Fix: a missing game.json next to a worlds/ folder is the DB-only fixed world (the
+  same rule as a game.json with no "world" object: source world_db, its stored chunks converted). Prediction: a unit
+  test on the boot's game-definition read is RED today (missing file = no boot) and GREEN after (missing file + worlds/
+  = an empty definition, i.e. DB-only; neither = no boot); live, GrassLookLab merged then boots switched from world_db
+  with ~136 chunks stored and a frame showing grass; DamageLab boots with 0 stored (fallback, draws nothing - as main).
+- Both misses fixed red -> green (`engine/include/core/voxfound/BootConfig.h`, `tests/core/VoxFoundBootConfigTest.cpp`:
+  FloraObjectMeansOnAndNeverThrows red with the live error text, NoGameJsonWithWorldsIsTheDbOnlyWorld red; 5/5 green
+  after). The editor's launcher path (`Application.cpp` openProject) now calls `preInit` with or without a game.json,
+  as the `--project` path already did.
+- **Recheck, main vs merged, fresh copies, after the fixes** (scratchpad recheck/, recheck.txt, recheck2.txt,
+  recheck3.txt; contact sheets recheck/sheet_a.png, sheet_b.png, sheet2.png, sheet3.png). Owner's rule for this sweep
+  (2026-11-28): old projects may not work on today's engine at all; the bar is "works on main => works merged".
+  `visibleInstances` is today's chunk renderer's counter (0 on the switched world by design) -- frames are the evidence.
+  | Folder | main | merged (fixed) |
+  |---|---|---|
+  | AxeChopTest (DB-only, 4 chunks) | grass plane drawn | world_db, switched, 4 chunks, same grass plane in frame |
+  | GrassLookLab (DB-only, 136 chunks) | drawn (camera inside the grass at boot; raised pose: trees + terrain) | world_db 136 stored + 11 generated, switched; raised pose: same trees, same terrain |
+  | DamageLab, RenderCullTest, TestGame1 (DB-only, 0 chunks) | nothing drawn | switched (fallback: DB holds no chunks), nothing drawn -- as main |
+  | SettlementTest (DB-only, 151 MB, 345 chunks) | settlement drawn at poses inside it (default camera is outside the world) | world_db 345 stored, boot 121 s (1,785 generated around them), same settlement / roads / trees at both fixed poses |
+  | DenseForestPerf | main's loader THROWS on the flora object (GameDefinitionLoader.cpp:731, removed with D4 on the branch) -> no player / camera; terrain streamed | switched, generator; game.json loads; the camera follows the player, whose game.json spawn (y 30) is under the 1/8 m surface (y 52) -> black boot frame; fixed free pose (16,80,40): forest + terrain as main |
+  | LightingGates, PerfRigStream | drawn | switched, same frame (player, grass, trees) |
+  | LightingLab | drawn | switched, same frame, slightly cooler / darker |
+  | TestVideoGame1 (multi-scene) | tavern scene drawn | tavern scene switched (32 chunks), same frame |
+  | MazeRunner_src_backup_20260609 (multi-scene, source backup) | level1: grass where the definition puts an Ice pad | level1/2/3 switched; level1 shows the Ice pad at (1..3,16,1..3) the definition asks for |
+  Result: no folder that works on main fails merged. Not counted as failures: the start / menu scenes of the two
+  multi-scene projects (no world on either build), and DenseForestPerf's boot pose (its own spawn is under its terrain;
+  main never reaches it because main's loader throws).
+- The two merged-only rows re-run alone: `WorldReads.Cost` OK. `F55c` failed once alone (worst pass 3.39 ms vs <= 3.0;
+  median 0.90, 0 mismatches), so an A/B was run, alternating builds (branch, merged, merged, branch), quiet machine:
+  all four PASS; per-pass median 0.87-0.91 ms both, worst pass 2.56-2.68 ms both (random rotations), 0 mismatches.
+  The merge does not move it; the guard (3.0 ms on the worst of 229 passes) is unchanged and is load-sensitive on
+  both builds.
+- **Step 3 verdict: PASS** - no row passes on main and fails merged, in either suite.
+
+## 6. Step 5 - performance, main vs merged (tools/perf_harness.py)
+
+Method: a cross-build A/B cannot toggle in one engine, so each launch is one sample: a fresh engine on a fresh copy
+of the project, settled (the harness's rule), at a FIXED pose (main's own boot camera on that project, read back once),
+perf_harness.py `sample` taking 3 windows of 240 GPU frames (the launch's value = their median). Rows are tagged with
+their build and pair index and judged by the harness's own `compare` (paired median + bootstrap 95 % CI, refused under 8
+pairs). Noise floor FIRST: A/A, main vs main, 8 pairs per scene (launch-to-launch). Then A/B, main vs merged, ABBA
+order, 8 pairs. Scenes: the six gate projects (CharacterTestbed, TavernTest, VillageChat, Emberwake, WorldForgeTest,
+WaterBench_Coast). Driver: session scratchpad perf_ab.py.
+
+Prediction (before the run): the merge does not change render cost relative to the BRANCH - main's 127 commits are
+water (plus fb3bd833's GPU step). Relative to MAIN the foundation itself changes the scene (the 1/8 m world vs the
+1/9 m chunk mesher); the branch's own record is "the world that worked still works" (perf gate memory), not equal
+numbers. Expected: scenes within the noise floor or faster merged; any scene slower than the floor is named with its
+cause, and needs the owner's acceptance before a GO.
+
+## 7. Step 6 - saves
+
+Claim (unchanged): a world made by main opens in the merged build (PXB2 chunks are read by convertPxb2; V1 rows
+migrate through the v1 migration); its edits save and reopen in the merged build. NOT claimed: a world saved by the
+merged build reopening in main's build.
+Prediction: for each copied user DB (TavernTest, VillageChat, Emberwake, WorldForgeTest, WaterBench_Creek): opens
+switched, a placed 1 m Gold block and a removal survive save + reopen exactly; the DB's tables before and after are
+listed (what is added / rewritten); stored water spans, the hydrology bake row (main 51.17), the recipe and placed
+objects survive. Main's build on the merged-saved copy: observed and reported, not asserted.

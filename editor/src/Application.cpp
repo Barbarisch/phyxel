@@ -2837,10 +2837,10 @@ void Application::applyProjectSelection(const std::string& projectPath) {
 
     // Set game definition file if present
     auto gameJsonPath = projPath / "game.json";
-    if (fs::exists(gameJsonPath)) {
-        engineConfig.gameDefinitionFile = gameJsonPath.string();
-        vfw->preInit(gameJsonPath.string());   // F7.16 / D2: the boot mode + the today-world switch (launcher-opened too)
-    }
+    if (fs::exists(gameJsonPath)) engineConfig.gameDefinitionFile = gameJsonPath.string();
+    // F7.16 / D2: the boot mode + the today-world switch (launcher-opened too). Called with no game.json as well, as
+    // the --project path does: a DB-only project boots switched from its DB (docs/VoxFoundMerge.md step 4, miss 2)
+    vfw->preInit(gameJsonPath.string());
 
     // Update runtime config
     runtime->getConfigMutable().projectDir = projectPath;
