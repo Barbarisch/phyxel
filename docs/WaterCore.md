@@ -15559,6 +15559,18 @@ location"*. New clip **`sweep_a2i_scenes_v2.mp4`** (`tools/water_sweep_clip.py -
   round it median 9.0 / max 55 mm; OFF 0.0 (`a4_bow_measure.json`). The clip remade: **`sweep_a4_wade_v2_side_by_side.mp4`**
   (off / on; mass 19.2000007 -> 19.2000007 m^3 both) - the water round the wader disturbed and droplets thrown on the right.
 
+**The owner's verdicts (2026-11-28):**
+- **A4 SIGNED OFF:** *"the first one on the right looks good. charcters effecting water looks good."*
+- **A2i REJECTED:** *"on the second video, things dont look right. first i dont see ripples or a splash. as far as wood floating
+  and stone sinking, sure, that looks like about right in terms of boyancy, but when the next pieces of wood drop on next, the
+  floating wood barely move and the secondwood pices sit on top of the floating wood and dont look right at all."* Seen in the
+  clip's frames (2.8-6 s, 22.8-29 s): (1) no crown, ring or droplet reads at the clip's view (~5 m off, 3 m up) - the drop's
+  surface change is lost in the pond's shading; (2) the first round's wood is still afloat when the tool drops the second round
+  at the SAME two points, so each new block lands dead centre on a floater and stays perched on it, a 2-block tower; the floater
+  under it neither sinks deeper nor tips (two wood cubes at 0.7 density weigh more than one cube's full buoyancy - the pair should
+  ride low and topple). The rig's choice of the same drop points exposed it; the physics should never look like that anywhere.
+  To be discussed with the owner before the next goal.
+
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 
 **The three seams, measured above:** a patch that gained or lost water (58.4: 1 cm, a dug hole), a river reach's inflow edge
