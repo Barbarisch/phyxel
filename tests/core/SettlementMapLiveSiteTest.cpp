@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <iterator>
 #include "core/Uuid.h"
+#include <cstdlib>
+#include "core/HydrologyMap.h"
 #include "core/WorldStorage.h"
 #include <filesystem>
 #include "core/LocationRegistry.h"
@@ -4359,13 +4361,28 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
             const Core::SettlementMap map = Core::SettlementMap::fromJson(planned.map);
             const int ox = map.originX, oz = map.originZ;
             const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
+            // the audit of M6-8 (pm_chain699.txt): the way BAND, rasterized here from the map's nodes - every cell within
+            // half the way's width of its centre line (the test's own raster, not the generator's mask)
             std::set<std::pair<int, int>> wayCells;
-            for (const auto& w : map.ways) for (const int nid : w.nodes) if (const Core::MapNode* n = map.node(nid)) wayCells.insert({ox + n->x, oz + n->z});
+            for (const auto& w : map.ways) {
+                const int r = static_cast<int>(std::floor(w.width * 0.5f));
+                for (size_t k = 0; k + 1 < w.nodes.size(); ++k) {
+                    const Core::MapNode* a = map.node(w.nodes[k]); const Core::MapNode* b = map.node(w.nodes[k + 1]);
+                    if (!a || !b) continue;
+                    const int steps = std::max(std::abs(b->x - a->x), std::abs(b->z - a->z));
+                    for (int q = 0; q <= steps; ++q) {
+                        const int cx = ox + a->x + (steps ? (b->x - a->x) * q / steps : 0), cz = oz + a->z + (steps ? (b->z - a->z) * q / steps : 0);
+                        for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) wayCells.insert({cx + dx, cz + dz});
+                    }
+                }
+            }
             const auto region = gen.planFlora(x0 - 40, z0 - 40, x1 + 40, z1 + 40, 0);
             for (const auto& p : region) {
                 bool onParcel = false;
-                for (const auto& l : map.lots)
-                    if (p.worldX >= ox + l.rect.x - 4 && p.worldX < ox + l.rect.x + l.rect.w + 4 && p.worldZ >= oz + l.rect.z - 4 && p.worldZ < oz + l.rect.z + l.rect.d + 4) { onParcel = true; break; }
+                for (const auto& l : map.lots) {   // the PARCEL (the audit: the lot's rect can be smaller than its parcel)
+                    const Core::Rect pr = l.parcelRect();
+                    if (p.worldX >= ox + pr.x - 4 && p.worldX < ox + pr.x + pr.w + 4 && p.worldZ >= oz + pr.z - 4 && p.worldZ < oz + pr.z + pr.d + 4) { onParcel = true; break; }
+                }
                 if (onParcel) ++c.onParcels;
                 if (wayCells.count({p.worldX, p.worldZ})) ++c.onWays;
                 if (p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1) ++c.inRect;
@@ -4385,15 +4402,16 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
         return c;
     };
     const Count off = measure(false), on = measure(true);
-    std::printf("[ M6-8a ] gate OFF: %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, on way cells %d, far (> 16 outside) %zu; chunked == region %d\n",
+    std::printf("[ M6-8a ] gate OFF: %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, in a way band %d, far (> 16 outside) %zu; chunked == region %d\n",
                 off.sites, off.planned, off.refused.empty() ? "" : "; refused:", off.refused.c_str(), off.inRect, off.onParcels, off.onWays, off.far.size(), off.chunkedEqual ? 1 : 0);
-    std::printf("[ M6-8a ] gate ON:  %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, on way cells %d, far %zu (the same list as OFF: %d); chunked == region %d\n",
+    std::printf("[ M6-8a ] gate ON:  %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, in a way band %d, far %zu (the same list as OFF: %d); chunked == region %d\n",
                 on.sites, on.planned, on.refused.empty() ? "" : "; refused:", on.refused.c_str(), on.inRect, on.onParcels, on.onWays, on.far.size(), (on.far == off.far) ? 1 : 0, on.chunkedEqual ? 1 : 0);
     ASSERT_GT(off.sites, 0);
     EXPECT_EQ(off.planned, off.sites) << "a site's generator-only plan was refused:" << off.refused;
     ASSERT_GT(off.onParcels, 0) << "CONTROL: with the gate off no tree stands on a parcel - the test reads nothing";
     EXPECT_EQ(on.onParcels, 0) << "on parcels: " << on.onParcels << " with the gate on";
-    EXPECT_EQ(on.onWays, 0);
+    EXPECT_GT(off.onWays, 0) << "CONTROL: with the gate off no tree stands in a way band - the way half reads nothing";
+    EXPECT_EQ(on.onWays, 0) << "trees in a way band with the gate on";
     EXPECT_TRUE(on.far == off.far) << "CONTROL: the gate changed flora away from every site";
     EXPECT_TRUE(off.chunkedEqual && on.chunkedEqual) << "the placements depend on which box asks";
 }
@@ -4792,4 +4810,68 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedTerracesCutsNothing) {
     EXPECT_EQ(on.offOtherCols, 0) << "chunk columns off their terrace target that are not on a road";
     EXPECT_LE(on.cut + on.fill, 2L * on.offRoadCols) << "the terrace units did more than the road columns account for";
     EXPECT_LT((on.cut + on.fill) * 100, off.cut + off.fill) << "less than 1 % of the work without the gate";
+}
+
+// The audit of M6-8 (docs/evidence/worldforge_v2/m3c_chains/pm_chain699.txt), the auditor's test: a generated terrace
+// never cuts a dry column below a water level - its own or a neighbour's. PHYXEL_TEST_ON_FIRST=1 creates the gate-ON
+// generator first (the process-wide water memo is then filled in the other order); the printed checksum is compared
+// between two runs of the executable.
+TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
+    const bool onFirst = std::getenv("PHYXEL_TEST_ON_FIRST") != nullptr;
+    std::unique_ptr<WorldGenerator> on, off;
+    const auto make = [](bool gate) {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r = civRecipe(20260816u); r.worldforge.siteGroundGate = gate; g->applyRecipe(r);
+        return g;
+    };
+    if (onFirst) { on = make(true); off = make(false); } else { off = make(false); on = make(true); }
+    const WorldForgePlan* plan = on->worldForge();
+    ASSERT_NE(plan, nullptr);
+    const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
+    int targets = 0, onRoad = 0, inChannel = 0, preWet = 0, moved = 0, cutBelowOwnWater = 0, cutBelowNeighbourWater = 0, shown = 0;
+    int ringCols = 0, ringDiff = 0, insideNonTarget = 0, insideNonTargetDiff = 0;
+    uint64_t checksum = 1469598103934665603ULL;
+    for (const auto& site : plan->sites()) {
+        std::set<std::pair<int, int>> targetSet;
+        const std::vector<glm::ivec3> tg = onFirst ? on->siteTerraceTargets(site.id) : on->siteTerraceTargets(site.id);
+        for (const auto& t : tg) {
+            targetSet.insert({t.x, t.z});
+            ++targets;
+            const auto pre = off->sampleSurface(t.x, t.z);
+            const int post = on->sampleSurface(t.x, t.z).surfaceY;
+            checksum = (checksum ^ static_cast<uint64_t>(static_cast<int64_t>(post) + 100003LL * t.x + 7919LL * t.z)) * 1099511628211ULL;
+            const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
+            if (pre.roadClass > 0) { ++onRoad; continue; }
+            if (pre.riverOrder > 0) { ++inChannel; continue; }
+            if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
+            if (post != pre.surfaceY) ++moved;
+            bool bad = false;
+            if (valid(wl) && static_cast<float>(post) < wl) { ++cutBelowOwnWater; bad = true; }
+            else
+                for (const auto& n : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const float wn = off->waterLevelAt(static_cast<float>(t.x + n.first), static_cast<float>(t.z + n.second));
+                    if (!valid(wn)) continue;
+                    const bool neighbourWet = wn > static_cast<float>(off->sampleSurface(t.x + n.first, t.z + n.second).surfaceY);
+                    if (neighbourWet && static_cast<float>(pre.surfaceY) >= wn && static_cast<float>(post) < wn) { ++cutBelowNeighbourWater; bad = true; break; }
+                }
+            if (bad && shown++ < 6) std::printf("[ M6-8 audit ]   site %d column (%d,%d): before %d, terraced %d, the water level there %.2f\n", site.id, t.x, t.z, pre.surfaceY, post, wl);
+        }
+        // the ring made whole: every column that is not a target, from the rect out to 16, identical off and on
+        const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
+        for (int x = x0 - 16; x <= x1 + 16; ++x) for (int z = z0 - 16; z <= z1 + 16; ++z) {
+            if (targetSet.count({x, z})) continue;
+            const bool inside = (x >= x0 - 8 && x <= x1 + 8 && z >= z0 - 8 && z <= z1 + 8);
+            const bool diff = on->sampleSurface(x, z).surfaceY != off->sampleSurface(x, z).surfaceY;
+            if (inside) { ++insideNonTarget; insideNonTargetDiff += diff ? 1 : 0; } else { ++ringCols; ringDiff += diff ? 1 : 0; }
+        }
+    }
+    std::printf("[ M6-8 audit ] order %s: %d target columns - on a road %d, in a channel %d, under water BEFORE the terrace %d; of the rest %d moved; cut below their own water level %d, below a wet neighbour's %d; post-level checksum %016llx\n",
+                onFirst ? "ON-first" : "OFF-first", targets, onRoad, inChannel, preWet, moved, cutBelowOwnWater, cutBelowNeighbourWater, static_cast<unsigned long long>(checksum));
+    std::printf("[ M6-8 audit ] order %s: columns that are not targets - inside the mask %d (differing %d), 9 to 16 outside %d (differing %d)\n",
+                onFirst ? "ON-first" : "OFF-first", insideNonTarget, insideNonTargetDiff, ringCols, ringDiff);
+    ASSERT_GT(targets, 0);
+    EXPECT_EQ(cutBelowOwnWater, 0) << "a terrace cut a dry column below the water level standing at it";
+    EXPECT_EQ(cutBelowNeighbourWater, 0) << "a terrace cut a rim column below a wet neighbour's water level";
+    EXPECT_EQ(insideNonTargetDiff, 0);
+    EXPECT_EQ(ringDiff, 0);
 }

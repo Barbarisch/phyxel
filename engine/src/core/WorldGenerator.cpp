@@ -1,5 +1,6 @@
 #include "core/WorldGenerator.h"
 #include "core/WorldForgePlan.h"
+#include "core/BasinRimCorrector.h"
 #include "core/WorldForgeBuildService.h"   // M6-8a: settlementParamsFor
 #include "core/SettlementBuildService.h"   // M6-8a: the map-only plan
 #include "core/SettlementMap.h"
@@ -2069,9 +2070,11 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
             const int lx = ax - x0, lz = az - z0;
             if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->cells[static_cast<size_t>(lz) * w + lx] = 1;
         };
-        for (const auto& l : map.lots)
-            for (int az = map.originZ + l.rect.z - kParcelMargin; az < map.originZ + l.rect.z + l.rect.d + kParcelMargin; ++az)
-                for (int ax = map.originX + l.rect.x - kParcelMargin; ax < map.originX + l.rect.x + l.rect.w + kParcelMargin; ++ax) mark(ax, az);
+        for (const auto& l : map.lots) {   // the PARCEL (the audit of M6-8: the lot's rect can be smaller)
+            const Core::Rect pr = l.parcelRect();
+            for (int az = map.originZ + pr.z - kParcelMargin; az < map.originZ + pr.z + pr.d + kParcelMargin; ++az)
+                for (int ax = map.originX + pr.x - kParcelMargin; ax < map.originX + pr.x + pr.w + kParcelMargin; ++ax) mark(ax, az);
+        }
         // M6-8b-1: the terraces - the planner's own rule (planParcelTerrace over each parcel in map order, on the
         // ground the earlier ones left, the realizer's 4-cube skirt), read on the generator's emitted surface
         {
@@ -2132,6 +2135,10 @@ std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* grad
 
 bool WorldGenerator::siteTerraceAt(int wx, int wz, int& targetY) {
     if (t_inSiteBake > 0 || !m_worldForge || !m_worldForge->params().siteGroundGate) return false;
+    // the audit of M6-8 (pm_chain699.txt, findings 2 / 3): while the rim corrector works on this thread the ground is
+    // the ground BEFORE the terraces - water levels never depend on who asked first, and a correction never waits
+    // on a site's bake
+    if (BasinRimCorrector::inCorrection()) return false;
     static constexpr int kReach = 8;   // bakedSite's skirt
     for (const auto& site : m_worldForge->sites()) {
         const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;

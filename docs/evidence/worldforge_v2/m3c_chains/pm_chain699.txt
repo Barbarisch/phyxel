@@ -1,0 +1,62 @@
+pm_chain699 - RESPONSES to the audit of M6-8 (raw verdict in m5b_red_green.txt: OVERALL FAIL - M6-8a and M6-8b-1 FAIL).
+Written 2026-11-28 16:08, before any edit. Release, headless (the generator). No engine run.
+What I claimed and what the audit showed:
+  - M6-8b-1 "405 on a road / channel / water left as generated": my test decided "under water" on the ground AFTER the
+    terrace, so a dry column that a terrace CUT below its water level was counted as excluded and skipped. The test
+    could not see the one thing most likely to break (water must be tied to terrain). (finding 1)
+  - the hook asks the water level, whose memo is shared by every generator in the process and is filled from
+    sampleSurface by whoever asks first - so the terraced ground can leak into the water levels, and the answer can
+    depend on call order; and a rim correction on one thread and a site bake on another can wait on each other.
+    (findings 2, 3) Read in code by the auditor; neither reproduced.
+  - M6-8a "parcels and ways": the mask marks the lot's rect, the terraces use the parcel (which can be larger); my
+    test measured with the same rect (circular); the way half has never had a reading that could fail. (finding 4)
+  - "ground outside the sites identical": sampled every third column from 12 to 20 outside; nothing from 8 to 12 and
+    no non-target column inside the rect. (finding 6)
+STEP 1 (this chain): MEASURE, with the auditor's test, before fixing anything -
+  SettlementMapLiveSiteTest.GeneratedTerracesNeverCutBelowWater: for every terrace target column, pre = the gate-OFF
+    generator's level, post = the gate-ON one's, water = the OFF generator's level there and at its 4 neighbours.
+    A violation: post below a water level that pre was at or above (its own or a neighbour's). The 405 split by
+    cause on the PRE-terrace column. Run in BOTH creation orders of the two generators (off first / on first): the
+    two orders must give the same post levels (finding 2).
+  and the ring made whole: every column from 9 to 20 outside each site's rect, and every non-target column inside
+    the mask, identical off and on.
+PREDICTIONS
+  violations: I do not know - the baseline world's six sites were sited "near water, not in it". 50 % at least one.
+  order dependence: 30 % that the two orders differ somewhere.
+  the whole ring and the non-target columns: identical - 85 %.
+  Whatever is red here is fixed in the next chains with this test as its red.
+RESULTS
+  chain 699 (the auditor's test on today's code; exe 16:09:16), both creation orders, two runs of the executable:
+    "order OFF-first: 19339 target columns - on a road 363, in a channel 42, under water BEFORE the terrace 0; of the rest 3809 moved; cut below their own water level 0, below a wet neighbour's 0; post-level checksum cbefd666a01b0d40"
+    "columns that are not targets - inside the mask 25711 (differing 0), 9 to 16 outside 18176 (differing 0)"
+    "order ON-first: ..." - the same line, the same checksum cbefd666a01b0d40.
+  READING: on THIS world no terrace cuts a column below water (my 50 % - no), the two orders agree (my 30 % - no),
+    and every non-target column is identical (44 k columns, not my sparse 2392). The "405 left as generated" is
+    363 road + 42 channel + 0 water.
+  WHAT THAT DOES NOT SHOW: this world has NO terrace target at or beside water (0 before the terrace), so the test
+    could not have found a breach here and says nothing about a world whose site touches a lake; the shared water
+    memo and the lock order (findings 2, 3) are the auditor's code reads, neither reproduced and neither excluded.
+    Opened as O58 with this test as the standing detector. The hook is hardened by code below; the checksum
+    cbefd666a01b0d40 must not move (the hardening changes nothing on this world).
+STEP 2 (chain 700, stated before any edit):
+  H1 (findings 2, 3): the ground step is skipped while the rim corrector is working on this thread - water levels
+     are then always computed on the ground BEFORE the terraces, whoever asks first, and a correction never waits on
+     a site's bake. By code; its only test is the checksum staying the same.
+  H2 (finding 4): the flora mask marks each lot's PARCEL (+ 4), not its rect.
+  T (finding 4): GenerationPlantsNoTreeOnAParcel measures with the PARCEL, and the WAY half gets its own reading -
+     trees within half a way's width of its centre line, rasterized by the test from the map's nodes.
+     PREDICTION for chain 700 run on TODAY's code first: trees on parcels (+4) with the gate ON - I do not know
+     whether any parcel is larger than its rect on this world (if 0, H2 has no red here and I will say so); trees
+     in a way band with the gate OFF - more than 0 (then the way gate finally has a control), with it ON - 0.
+  chain 700 (the stronger flora test on TODAY's code; exe 16:11:21): 1 ok - "gate OFF: ... on parcels (+4) 79, in a way band 12"; "gate ON: ... on parcels (+4) 0, in a way band 0, far 348 (the same list as OFF: 1); chunked == region 1". The way half now has a control (12 with the gate off) and reads 0 with it on. Measured by the PARCEL the count is 79 where the rect gave 80 - the two differ on this world, but no parcel reaches outside the mask here, so H2 has NO red on this world (by code, said plainly).
+  chain 701 (written 2026-11-28 16:24; H1 + H2; exe 16:12:34; the unit set + every M6 live test): 493 ok / 0 failed; the 82
+    M5a / M5b prints identical. The terrace checksum is UNCHANGED - cbefd666a01b0d40 - and the water line reads as
+    before (0 / 0). The flora line with the parcel mask: "placements in the site rects 48 (47 with the rect mask),
+    on parcels (+4) 0, in a way band 0" - one tree more survives (a lot whose rect + 4 covered a cell its parcel + 4
+    does not; by the count, not looked at). The village's line unchanged (cut 6 + fill 6).
+  STILL OPEN from this audit (O58): no world with a terrace at water has been generated, so the water test has
+    never had a case; the memo and lock-order findings are hardened BY CODE with no test that could fail; no
+    two-thread run of a bake; no far-tile against chunk comparison; no chunked-vs-region test of the terraced
+    ground beyond the village's 3935 of 3941 columns; a bake that fails still only warns; the terrace test still
+    reads its targets from the hook's own table (the build on one village is the only independent check).
+  THESE RESPONSES ARE NOT RE-AUDITED.
