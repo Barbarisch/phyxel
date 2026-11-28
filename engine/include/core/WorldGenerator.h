@@ -369,6 +369,10 @@ public:
     /// M6-8b-0 (pm_chain688.txt): the site's settlement map AS GENERATION USES IT - planned once from the generator's
     /// fields alone and shared by the generator's copies. Null when the site is unknown or its plan was refused.
     nlohmann::json siteMapJson(int siteId);
+    /// The fourth audit of M6 (pm_chain708.txt): the terrace GUARD as a rule - a column may be terraced to `targetY`
+    /// (its top cube) only if no water level standing at it or at one of its 4 neighbours is above that level.
+    /// `levels` = the column's own and its 4 neighbours' (HydrologyMap::NO_WATER where none).
+    static bool terraceKeepsWater(int targetY, const float levels[5]);
     /// M6-8b-1 (pm_chain691.txt): the terrace targets generation uses for the site - world (x, target top cube y, z)
     /// per column - and how many lots' grades disagreed with the map's terrace_y when they were computed.
     std::vector<glm::ivec3> siteTerraceTargets(int siteId, int* gradeDisagreements = nullptr);

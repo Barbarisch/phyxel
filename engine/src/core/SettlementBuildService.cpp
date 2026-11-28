@@ -597,7 +597,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     // (M6-8-0: with no chunks the live top is the generator's emitted surface)
                     if (p.value("ford_ramp_told", true)) mi.fordRampCellsAt = [mapGen, terrainTopAt, ox, oz, mapOnly](int x, int z) {
                         // O51 (pm_chain702.txt): where the bed is emitted as a SUBCUBE SHELF (creekBed / bedShelf) the top CUBE is one below the column sample's
-                        // level (976 of 976 channel columns of the creek city, nowhere else) - read what the chunks hold
+                        // level (the creek city: all 976 SHELF columns, and no other column - chain 709) - read what the chunks hold
                         int top;
                         if (mapOnly) { const auto col = mapGen->sampleSurface(ox + x, oz + z); top = col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0); }
                         else top = terrainTopAt(ox + x, oz + z);

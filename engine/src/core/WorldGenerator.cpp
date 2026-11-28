@@ -1792,8 +1792,18 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
     {
         int terraceY = 0;
         if (col.roadClass == 0 && col.riverOrder == 0 && siteTerraceAt(wx, wz, terraceY) &&
-            !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY)))
-            col.surfaceY = terraceY;
+            !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY))) {
+            // the fourth audit of M6 (pm_chain708.txt, G1): never below a water level standing at the column or at one
+            // of its 4 neighbours - the rim of a lake is not cut by a terrace, whatever the planner asked
+            bool keep = true;
+            if (m_hydro) {
+                const float levels[5] = {waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)),
+                                         waterLevelAt(static_cast<float>(wx + 1), static_cast<float>(wz)), waterLevelAt(static_cast<float>(wx - 1), static_cast<float>(wz)),
+                                         waterLevelAt(static_cast<float>(wx), static_cast<float>(wz + 1)), waterLevelAt(static_cast<float>(wx), static_cast<float>(wz - 1))};
+                keep = terraceKeepsWater(terraceY, levels);
+            }
+            if (keep) col.surfaceY = terraceY;
+        }
     }
     // M4a / D28: beyond the hydrology box the continent corridor is stamped at macro fidelity —
     // material + drape only (no grade, no crossings; those are the box's); inside the box the box
@@ -2070,11 +2080,10 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
             const int lx = ax - x0, lz = az - z0;
             if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->cells[static_cast<size_t>(lz) * w + lx] = 1;
         };
-        for (const auto& l : map.lots) {   // the PARCEL (the audit of M6-8: the lot's rect can be smaller)
-            const Core::Rect pr = l.parcelRect();
-            for (int az = map.originZ + pr.z - kParcelMargin; az < map.originZ + pr.z + pr.d + kParcelMargin; ++az)
-                for (int ax = map.originX + pr.x - kParcelMargin; ax < map.originX + pr.x + pr.w + kParcelMargin; ++ax) mark(ax, az);
-        }
+        for (const auto& l : map.lots)   // the lot's RECT and its PARCEL, both (the fourth audit: either can reach where the other does not)
+            for (const Core::Rect& pr : {l.rect, l.parcelRect()})
+                for (int az = map.originZ + pr.z - kParcelMargin; az < map.originZ + pr.z + pr.d + kParcelMargin; ++az)
+                    for (int ax = map.originX + pr.x - kParcelMargin; ax < map.originX + pr.x + pr.w + kParcelMargin; ++ax) mark(ax, az);
         // M6-8b-1: the terraces - the planner's own rule (planParcelTerrace over each parcel in map order, on the
         // ground the earlier ones left, the realizer's 4-cube skirt), read on the generator's emitted surface
         {
@@ -2150,6 +2159,12 @@ bool WorldGenerator::siteTerraceAt(int wx, int wz, int& targetY) {
         if (t != INT_MIN) { targetY = t; return true; }
     }
     return false;
+}
+
+bool WorldGenerator::terraceKeepsWater(int targetY, const float levels[5]) {
+    for (int i = 0; i < 5; ++i)
+        if (levels[i] > HydrologyMap::NO_WATER + 1.0f && static_cast<float>(targetY) < levels[i]) return false;
+    return true;
 }
 
 nlohmann::json WorldGenerator::siteMapJson(int siteId) {

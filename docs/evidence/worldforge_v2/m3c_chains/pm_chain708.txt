@@ -36,3 +36,35 @@ PREDICTIONS
     (the fix is in), unless a shelf column exists that is not one below - 15 % it is red.
   chain 710: all green; the terrace checksum on the baseline world UNCHANGED (cbefd666a01b0d40) unless the guard
     refuses a column there - it has no terrace at water, so unchanged, 85 %.
+RESULTS
+  chain 709 (RED; the tests + a guard that allows everything; exe 16:55:28): 3 ok, 2 failed -
+    TerraceGuardTest RED as predicted (a target below a neighbour's level was allowed).
+    the flora test RED as predicted: "on the lots' RECTS (+4): 80 with the gate off, 1 with it on" - the one tree H2
+      let back; "inside the site rects but OUTSIDE the mask: 47 off, 47 on (the same list: 1)" - the gate removes
+      nothing outside its own mask (the over-clearing control reads: 47 trees there).
+    O51's rule per column GREEN: "976 shelf columns; columns where the chunks' top is not sample - (shelf ? 1 : 0): 0"
+      - every one of the city's 25600 columns obeys it (my 15 % that one would not - no).
+    the water tests green, and they SHOW THE RIGS ARE WEAK, as the auditor suspected:
+      baseline: "water level differs between the gate-ON and the gate-OFF world 0; moved dry columns beside a wet column 0"
+      the sea: "1308 target columns, under water before 109, moved 143, of them beside a wet column 0"
+      a perched lake FOUND - "a shore at (-2725,-2352), the water level 224.88; the hamlet 16 inland, 3 lots; 930
+        terrace target columns, under water before the terrace 19, moved 22, of them beside a wet column 0".
+    So in NONE of the three worlds does a terrace move a dry column that has a wet neighbour: the planner keeps its
+    lots off the shore and the columns its skirts reach are already under water (left as generated). The neighbour
+    rule has no natural case here. The guard is therefore a RULE with a unit test, not a measured fix on a world.
+  chain 710 (G1 + G2 + the comment; exe 16:57:52), BOTH creation orders, run AFTER the changes (two runs of the executable):
+    TerraceGuardTest green. The flora test green: "placements in the site rects 47, on parcels (+4) 0, in a way band 0";
+      "on the lots' RECTS (+4): 80 with the gate off, 0 with it on; inside the site rects but OUTSIDE the mask: 47 off,
+      47 on (the same list: 1)" - the tree is cleared again (47, as before H2) and nothing outside the mask moves.
+    OFF-first and ON-first alike: the baseline's checksum cbefd666a01b0d40 (unchanged by the guard - as predicted);
+      water levels differing between the two worlds 0; the sea: 1308 / 109 / 143 / 0 / 0; the perched lake (level
+      224.88): 930 target columns, 19 under water before, 22 moved, 0 beside a wet column, 0 cut below a level.
+  WHAT IS STILL TRUE AND NOT CLOSED: no world I have generated contains a dry column that a terrace moves beside a
+    wet one, so the guard has NEVER FIRED outside its unit test, and H1 (the skip during a rim correction) still has
+    no test that could fail - the order runs show only that nothing changes on worlds where it has nothing to do.
+    The engine's rim_leaks on a gated world is still not run. O58 stays open on exactly that.
+  chain 711 (written 2026-11-28 17:13; exe 16:57:52; the unit set + every M6 live test + the far-terrain and far-tree
+    suites, named in the filter from here on): 517 ok / 0 failed; the 82 M5a / M5b prints identical; the village's
+    line unchanged (cut 6 + fill 6, 11 buildings, 187 objects, gate passed).
+  NOT RUN: the rest of the live set (last 57 / 0 at chain 680); the editor (not rebuilt for this commit); the engine.
+  THESE RESPONSES ARE NOT AUDITED.

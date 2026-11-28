@@ -4341,7 +4341,7 @@ TEST(SettlementMapLiveSiteTest, AMapIsPlannedFromTheGeneratorAlone) {
 // M6-8a (docs/evidence/worldforge_v2/m3c_chains/pm_chain671.txt): generation plants no tree on a planned settlement's
 // parcels and ways. RED while the recipe's switch is parsed and nothing consults it.
 TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
-    struct Count { int sites = 0, planned = 0, onParcels = 0, onWays = 0, inRect = 0; std::vector<std::string> far; bool chunkedEqual = true; std::string refused; };
+    struct Count { int sites = 0, planned = 0, onParcels = 0, onRects = 0, onWays = 0, inRect = 0; std::vector<std::string> far, outsideMask; bool chunkedEqual = true; std::string refused; };
     const auto measure = [](bool gate) {
         Count c;
         WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 20260816u);
@@ -4376,6 +4376,19 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
                     }
                 }
             }
+            std::set<std::pair<int, int>> wideWayCells;   // the generator's own reach for a way: ceil(width / 2) + 2
+            for (const auto& w : map.ways) {
+                const int r = static_cast<int>(std::ceil(w.width * 0.5f)) + 2;
+                for (size_t k = 0; k < w.nodes.size(); ++k) {
+                    const Core::MapNode* a = map.node(w.nodes[k]); const Core::MapNode* b = map.node(w.nodes[std::min(k + 1, w.nodes.size() - 1)]);
+                    if (!a || !b) continue;
+                    const int steps = std::max(std::abs(b->x - a->x), std::abs(b->z - a->z));
+                    for (int q = 0; q <= steps; ++q) {
+                        const int cx = ox + a->x + (steps ? (b->x - a->x) * q / steps : 0), cz = oz + a->z + (steps ? (b->z - a->z) * q / steps : 0);
+                        for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) wideWayCells.insert({cx + dx, cz + dz});
+                    }
+                }
+            }
             const auto region = gen.planFlora(x0 - 40, z0 - 40, x1 + 40, z1 + 40, 0);
             for (const auto& p : region) {
                 bool onParcel = false;
@@ -4384,6 +4397,15 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
                     if (p.worldX >= ox + pr.x - 4 && p.worldX < ox + pr.x + pr.w + 4 && p.worldZ >= oz + pr.z - 4 && p.worldZ < oz + pr.z + pr.d + 4) { onParcel = true; break; }
                 }
                 if (onParcel) ++c.onParcels;
+                // the fourth audit (G2): the LOT'S RECT too (+4), and the mask's whole extent as the generator defines it
+                // (rect or parcel + 4; a way's centre line + ceil(width / 2) + 2) - what lies OUTSIDE it must not change
+                bool onRect = false, inMask = onParcel;
+                for (const auto& l : map.lots)
+                    if (p.worldX >= ox + l.rect.x - 4 && p.worldX < ox + l.rect.x + l.rect.w + 4 && p.worldZ >= oz + l.rect.z - 4 && p.worldZ < oz + l.rect.z + l.rect.d + 4) { onRect = true; break; }
+                if (onRect) { ++c.onRects; inMask = true; }
+                if (!inMask && wideWayCells.count({p.worldX, p.worldZ})) inMask = true;
+                if (!inMask && p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1)
+                    c.outsideMask.push_back(std::to_string(site.id) + ":" + p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ));
                 if (wayCells.count({p.worldX, p.worldZ})) ++c.onWays;
                 if (p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1) ++c.inRect;
                 if (p.worldX < x0 - 16 || p.worldX > x1 + 16 || p.worldZ < z0 - 16 || p.worldZ > z1 + 16)
@@ -4398,7 +4420,7 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
                         b.insert(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ));
             if (a != b) c.chunkedEqual = false;
         }
-        std::sort(c.far.begin(), c.far.end());
+        std::sort(c.far.begin(), c.far.end()); std::sort(c.outsideMask.begin(), c.outsideMask.end());
         return c;
     };
     const Count off = measure(false), on = measure(true);
@@ -4413,6 +4435,11 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
     EXPECT_GT(off.onWays, 0) << "CONTROL: with the gate off no tree stands in a way band - the way half reads nothing";
     EXPECT_EQ(on.onWays, 0) << "trees in a way band with the gate on";
     EXPECT_TRUE(on.far == off.far) << "CONTROL: the gate changed flora away from every site";
+    std::printf("[ M6-8a ] on the lots' RECTS (+4): %d with the gate off, %d with it on; inside the site rects but OUTSIDE the mask: %zu off, %zu on (the same list: %d)\n",
+                off.onRects, on.onRects, off.outsideMask.size(), on.outsideMask.size(), (on.outsideMask == off.outsideMask) ? 1 : 0);
+    EXPECT_EQ(on.onRects, 0) << "trees on a lot's rect (+4) with the gate on";
+    EXPECT_GT(off.outsideMask.size(), 0u) << "CONTROL: nothing grows inside a site rect outside the mask - over-clearing cannot be read";
+    EXPECT_TRUE(on.outsideMask == off.outsideMask) << "the gate removed or added a tree OUTSIDE its own mask";
     EXPECT_TRUE(off.chunkedEqual && on.chunkedEqual) << "the placements depend on which box asks";
 }
 
@@ -4829,11 +4856,11 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
     ASSERT_NE(plan, nullptr);
     const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
     int targets = 0, onRoad = 0, inChannel = 0, preWet = 0, moved = 0, cutBelowOwnWater = 0, cutBelowNeighbourWater = 0, shown = 0;
-    int ringCols = 0, ringDiff = 0, insideNonTarget = 0, insideNonTargetDiff = 0;
+    int ringCols = 0, ringDiff = 0, insideNonTarget = 0, insideNonTargetDiff = 0, levelDiffers = 0, movedBesideWet = 0;
     uint64_t checksum = 1469598103934665603ULL;
     for (const auto& site : plan->sites()) {
         std::set<std::pair<int, int>> targetSet;
-        const std::vector<glm::ivec3> tg = onFirst ? on->siteTerraceTargets(site.id) : on->siteTerraceTargets(site.id);
+        const std::vector<glm::ivec3> tg = on->siteTerraceTargets(site.id);
         for (const auto& t : tg) {
             targetSet.insert({t.x, t.z});
             ++targets;
@@ -4841,19 +4868,22 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
             const int post = on->sampleSurface(t.x, t.z).surfaceY;
             checksum = (checksum ^ static_cast<uint64_t>(static_cast<int64_t>(post) + 100003LL * t.x + 7919LL * t.z)) * 1099511628211ULL;
             const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
+            if (on->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) != wl) ++levelDiffers;   // the fourth audit (G3): the two worlds' water levels
             if (pre.roadClass > 0) { ++onRoad; continue; }
             if (pre.riverOrder > 0) { ++inChannel; continue; }
             if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
             if (post != pre.surfaceY) ++moved;
-            bool bad = false;
+            bool bad = false, besideWetAndMoved = false;
             if (valid(wl) && static_cast<float>(post) < wl) { ++cutBelowOwnWater; bad = true; }
             else
                 for (const auto& n : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                     const float wn = off->waterLevelAt(static_cast<float>(t.x + n.first), static_cast<float>(t.z + n.second));
                     if (!valid(wn)) continue;
                     const bool neighbourWet = wn > static_cast<float>(off->sampleSurface(t.x + n.first, t.z + n.second).surfaceY);
+                    if (neighbourWet && post != pre.surfaceY) besideWetAndMoved = true;
                     if (neighbourWet && static_cast<float>(pre.surfaceY) >= wn && static_cast<float>(post) < wn) { ++cutBelowNeighbourWater; bad = true; break; }
                 }
+            if (besideWetAndMoved) ++movedBesideWet;
             if (bad && shown++ < 6) std::printf("[ M6-8 audit ]   site %d column (%d,%d): before %d, terraced %d, the water level there %.2f\n", site.id, t.x, t.z, pre.surfaceY, post, wl);
         }
         // the ring made whole: every column that is not a target, from the rect out to 16, identical off and on
@@ -4869,7 +4899,10 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
                 onFirst ? "ON-first" : "OFF-first", targets, onRoad, inChannel, preWet, moved, cutBelowOwnWater, cutBelowNeighbourWater, static_cast<unsigned long long>(checksum));
     std::printf("[ M6-8 audit ] order %s: columns that are not targets - inside the mask %d (differing %d), 9 to 16 outside %d (differing %d)\n",
                 onFirst ? "ON-first" : "OFF-first", insideNonTarget, insideNonTargetDiff, ringCols, ringDiff);
+    std::printf("[ M6-8 audit ] order %s: target columns whose water level differs between the gate-ON and the gate-OFF world %d; moved dry columns beside a wet column (the ones that could fail) %d\n",
+                onFirst ? "ON-first" : "OFF-first", levelDiffers, movedBesideWet);
     ASSERT_GT(targets, 0);
+    EXPECT_EQ(levelDiffers, 0) << "the gate changed a water level";
     EXPECT_EQ(cutBelowOwnWater, 0) << "a terrace cut a dry column below the water level standing at it";
     EXPECT_EQ(cutBelowNeighbourWater, 0) << "a terrace cut a rim column below a wet neighbour's water level";
     EXPECT_EQ(insideNonTargetDiff, 0);
@@ -4886,12 +4919,16 @@ TEST(SettlementMapLiveSiteTest, WhereTheGullysDepthDiffers) {
     ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
     const int x0 = rig.site->pos.x - rig.site->width / 2, z0 = rig.site->pos.y - rig.site->depth / 2;
     const int oy = static_cast<int>(rig.site->surfaceY);
-    int cols = 0, diff = 0, chunkLower = 0, chunkHigher = 0, inChannel = 0, onRoad = 0, wet = 0, maxAbs = 0, shown = 0;
+    int cols = 0, diff = 0, chunkLower = 0, chunkHigher = 0, inChannel = 0, onRoad = 0, wet = 0, maxAbs = 0, shown = 0, shelfCols = 0, ruleBroken = 0;
     std::map<int, int> byDelta, byOrder;
     for (int x = x0; x < x0 + rig.site->width; ++x) for (int z = z0; z < z0 + rig.site->depth; ++z) {
         ++cols;
         const int top = settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true);
         const auto col = rig.gen->sampleSurface(x, z);
+        // the fourth audit (pm_chain708.txt, G5): the rule itself, per column - the chunks' top cube is the sample's
+        // level, less one where the bed is a subcube shelf
+        if (col.creekBed || col.bedShelf) ++shelfCols;
+        if (top != col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0)) ++ruleBroken;
         if (top == col.surfaceY) continue;
         ++diff;
         const int d = top - col.surfaceY;
@@ -4909,11 +4946,16 @@ TEST(SettlementMapLiveSiteTest, WhereTheGullysDepthDiffers) {
     std::string orders; for (const auto& kv : byOrder) orders += " " + std::to_string(kv.first) + ":" + std::to_string(kv.second);
     std::printf("[ O51 ] the creek city's %d site columns: the chunks' top differs from the generator's sample at %d (the chunks lower %d, higher %d; the largest %d cubes); of them in a carved channel %d (by order:%s), on a road %d, under water %d, none of those %d; chunks-minus-sample histogram:%s\n",
                 cols, diff, chunkLower, chunkHigher, maxAbs, inChannel, orders.c_str(), onRoad, wet, diff - inChannel - onRoad - wet, deltas.c_str());
+    std::printf("[ O51 ] the rule per column: %d shelf columns (creekBed or bedShelf); columns where the chunks' top is not sample - (shelf ? 1 : 0): %d\n", shelfCols, ruleBroken);
     EXPECT_GT(cols, 0);
+    EXPECT_GT(shelfCols, 0) << "no shelf column on this site - the rule has no case";
+    EXPECT_EQ(ruleBroken, 0) << "a column whose chunk top is not the sample's level less its shelf";
 }
 
-// O58 (docs/evidence/worldforge_v2/m3c_chains/pm_chain707.txt): a hamlet pinned at a water rim on a ground-gated world.
+// O58 (docs/evidence/worldforge_v2/m3c_chains/pm_chain707.txt, pm_chain708.txt): a hamlet pinned at a water rim on a
+// ground-gated world - the SEA's shore, and a perched LAKE's (a level more than 2 above the sea: the rim corrector's case).
 TEST(SettlementMapLiveSiteTest, ATerraceAtAWaterRimNeverBreachesIt) {
+    const bool onFirst = std::getenv("PHYXEL_TEST_ON_FIRST") != nullptr;
     const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
     const auto make = [](int px, int pz, bool gate) {
         auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 7001u);
@@ -4923,73 +4965,104 @@ TEST(SettlementMapLiveSiteTest, ATerraceAtAWaterRimNeverBreachesIt) {
         g->applyRecipe(r);
         return g;
     };
-    // 1. find a shore: standing water on a 48-cube grid, then the nearest dry column along an axis
-    int rimX = INT_MIN, rimZ = 0, inX = 0, inZ = 0; float rimLevel = 0.0f;
-    {
-        auto probe = make(0, 0, false);
-        const auto wetAt = [&](int x, int z, float* level) {
-            const float wl = probe->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
-            if (!valid(wl)) return false;
-            if (level) *level = wl;
-            return wl > static_cast<float>(probe->sampleSurface(x, z).surfaceY);
-        };
-        int scanned = 0;
-        for (int ring = 1; ring <= 60 && rimX == INT_MIN; ++ring)
-            for (int gx = -ring; gx <= ring && rimX == INT_MIN; ++gx) for (int gz = -ring; gz <= ring && rimX == INT_MIN; ++gz) {
-                if (std::max(std::abs(gx), std::abs(gz)) != ring) continue;
-                ++scanned;
-                float wl = 0.0f;
-                if (!wetAt(gx * 48, gz * 48, &wl)) continue;
-                for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    for (int k = 1; k <= 160; ++k)
-                        if (!wetAt(gx * 48 + d.first * k, gz * 48 + d.second * k, nullptr)) {
-                            // the shore must be LAND that stays land: 30 cubes further in is still dry
-                            if (!wetAt(gx * 48 + d.first * (k + 30), gz * 48 + d.second * (k + 30), nullptr)) { rimX = gx * 48 + d.first * k; rimZ = gz * 48 + d.second * k; inX = d.first; inZ = d.second; rimLevel = wl; }
-                            break;
-                        }
-                    if (rimX != INT_MIN) break;
+    struct Case { bool found = false; int lots = -1, inland = -1, targets = 0, preWet = 0, moved = 0, movedBesideWet = 0, own = 0, neighbour = 0, levelDiffers = 0; float level = 0.0f; };
+    const auto runCase = [&](const char* name, float minLevel) {
+        Case c;
+        int rimX = INT_MIN, rimZ = 0, inX = 0, inZ = 0;
+        {
+            auto probe = make(0, 0, false);
+            const auto wetAt = [&](int x, int z, float* level) {
+                const float wl = probe->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
+                if (!valid(wl) || wl < minLevel) return false;
+                if (level) *level = wl;
+                return wl > static_cast<float>(probe->sampleSurface(x, z).surfaceY);
+            };
+            int scanned = 0;
+            for (int ring = 1; ring <= 60 && rimX == INT_MIN; ++ring)
+                for (int gx = -ring; gx <= ring && rimX == INT_MIN; ++gx) for (int gz = -ring; gz <= ring && rimX == INT_MIN; ++gz) {
+                    if (std::max(std::abs(gx), std::abs(gz)) != ring) continue;
+                    ++scanned;
+                    float wl = 0.0f;
+                    if (!wetAt(gx * 48, gz * 48, &wl)) continue;
+                    for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        for (int k = 1; k <= 160; ++k)
+                            if (!wetAt(gx * 48 + d.first * k, gz * 48 + d.second * k, nullptr)) {
+                                if (!wetAt(gx * 48 + d.first * (k + 30), gz * 48 + d.second * (k + 30), nullptr)) { rimX = gx * 48 + d.first * k; rimZ = gz * 48 + d.second * k; inX = d.first; inZ = d.second; c.level = wl; }
+                                break;
+                            }
+                        if (rimX != INT_MIN) break;
+                    }
                 }
-            }
-        std::printf("[ O58 ] the search: %d grid points scanned; a shore at (%d,%d), land toward (%d,%d), the water level %.2f\n", scanned, rimX, rimZ, inX, inZ, rimLevel);
-    }
-    ASSERT_NE(rimX, INT_MIN) << "no standing water with a dry shore found within 2880 cubes of the origin - the rig has no case";
-    // 2. the hamlet pinned so its rect straddles the shore; if the planner seats nothing, step inland
-    int violationsOwn = 0, violationsNeighbour = 0, targets = 0, preWet = 0, moved = 0, lots = -1, inland = -1, shown = 0;
-    for (const int step : {12, 16, 20, 24}) {
-        const int px = rimX + inX * step, pz = rimZ + inZ * step;
-        auto off = make(px, pz, false), on = make(px, pz, true);
-        const WorldForgePlan* plan = on->worldForge();
-        if (!plan || plan->sites().empty()) continue;
-        const WorldForgeSite& site = plan->sites().front();
-        const nlohmann::json map = on->siteMapJson(site.id);
-        lots = map.is_object() ? static_cast<int>(map.value("lots", nlohmann::json::array()).size()) : -1;
-        std::printf("[ O58 ]   pinned %d inland at (%d,%d): the plan's site at (%d,%d) %d x %d; the generator's map: %d lots\n", step, px, pz, site.pos.x, site.pos.y, site.width, site.depth, lots);
-        if (lots <= 0) continue;
-        inland = step;
-        for (const auto& t : on->siteTerraceTargets(site.id)) {
-            ++targets;
-            const auto pre = off->sampleSurface(t.x, t.z);
-            const int post = on->sampleSurface(t.x, t.z).surfaceY;
-            const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
-            if (pre.roadClass > 0 || pre.riverOrder > 0) continue;
-            if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
-            if (post != pre.surfaceY) ++moved;
-            bool bad = false;
-            if (valid(wl) && static_cast<float>(post) < wl) { ++violationsOwn; bad = true; }
-            else
-                for (const auto& n : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    const float wn = off->waterLevelAt(static_cast<float>(t.x + n.first), static_cast<float>(t.z + n.second));
-                    if (!valid(wn)) continue;
-                    const bool neighbourWet = wn > static_cast<float>(off->sampleSurface(t.x + n.first, t.z + n.second).surfaceY);
-                    if (neighbourWet && static_cast<float>(pre.surfaceY) >= wn && static_cast<float>(post) < wn) { ++violationsNeighbour; bad = true; break; }
-                }
-            if (bad && shown++ < 6) std::printf("[ O58 ]     column (%d,%d): before %d, terraced %d, the water level there %.2f\n", t.x, t.z, pre.surfaceY, post, wl);
+            std::printf("[ O58 ] %s: %d grid points scanned for standing water at or above %.1f; a shore at (%d,%d), land toward (%d,%d), the water level %.2f\n",
+                        name, scanned, minLevel, rimX == INT_MIN ? 0 : rimX, rimZ, inX, inZ, c.level);
         }
-        break;
+        if (rimX == INT_MIN) return c;
+        c.found = true;
+        int shown = 0;
+        for (const int step : {12, 16, 20, 24}) {
+            const int px = rimX + inX * step, pz = rimZ + inZ * step;
+            std::unique_ptr<WorldGenerator> off, on;
+            if (onFirst) { on = make(px, pz, true); off = make(px, pz, false); } else { off = make(px, pz, false); on = make(px, pz, true); }
+            const WorldForgePlan* plan = on->worldForge();
+            if (!plan || plan->sites().empty()) continue;
+            const WorldForgeSite& site = plan->sites().front();
+            const nlohmann::json map = on->siteMapJson(site.id);
+            c.lots = map.is_object() ? static_cast<int>(map.value("lots", nlohmann::json::array()).size()) : -1;
+            if (c.lots <= 0) continue;
+            c.inland = step;
+            for (const auto& t : on->siteTerraceTargets(site.id)) {
+                ++c.targets;
+                const auto pre = off->sampleSurface(t.x, t.z);
+                const int post = on->sampleSurface(t.x, t.z).surfaceY;
+                const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
+                if (on->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) != wl) ++c.levelDiffers;
+                if (pre.roadClass > 0 || pre.riverOrder > 0) continue;
+                if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++c.preWet; continue; }
+                if (post != pre.surfaceY) ++c.moved;
+                bool bad = false, besideWetAndMoved = false;
+                if (valid(wl) && static_cast<float>(post) < wl) { ++c.own; bad = true; }
+                else
+                    for (const auto& n : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        const float wn = off->waterLevelAt(static_cast<float>(t.x + n.first), static_cast<float>(t.z + n.second));
+                        if (!valid(wn)) continue;
+                        const bool neighbourWet = wn > static_cast<float>(off->sampleSurface(t.x + n.first, t.z + n.second).surfaceY);
+                        if (neighbourWet && post != pre.surfaceY) besideWetAndMoved = true;
+                        if (neighbourWet && static_cast<float>(pre.surfaceY) >= wn && static_cast<float>(post) < wn) { ++c.neighbour; bad = true; break; }
+                    }
+                if (besideWetAndMoved) ++c.movedBesideWet;
+                if (bad && shown++ < 6) std::printf("[ O58 ]     %s column (%d,%d): before %d, terraced %d, the water level there %.2f\n", name, t.x, t.z, pre.surfaceY, post, wl);
+            }
+            break;
+        }
+        std::printf("[ O58 ] %s (%s): the hamlet %d inland, %d lots; %d terrace target columns, under water before the terrace %d, moved %d, of them beside a wet column %d; cut below their own water level %d, below a wet neighbour's %d; columns whose water level differs between the two worlds %d\n",
+                    name, onFirst ? "ON-first" : "OFF-first", c.inland, c.lots, c.targets, c.preWet, c.moved, c.movedBesideWet, c.own, c.neighbour, c.levelDiffers);
+        return c;
+    };
+    const Case sea = runCase("the sea", HydrologyMap::NO_WATER + 2.0f);
+    const Case lake = runCase("a perched lake", 18.5f);   // 16 = the sea level (kSeaLevelY); more than 2 above it
+    ASSERT_TRUE(sea.found) << "no standing water with a dry shore found - the rig has no case";
+    ASSERT_GT(sea.targets, 0) << "the pinned site has no terrace target - the rig has no case";
+    for (const Case* c : {&sea, &lake}) {
+        if (!c->found || c->targets == 0) continue;
+        EXPECT_EQ(c->own, 0) << "a terrace cut a dry column below the water level standing at it";
+        EXPECT_EQ(c->neighbour, 0) << "a terrace cut a rim column below a wet neighbour's water level";
+        EXPECT_EQ(c->levelDiffers, 0) << "the gate changed a water level";
     }
-    std::printf("[ O58 ] the hamlet %d inland of the shore: %d lots; %d terrace target columns, under water before the terrace %d, moved %d; cut below their own water level %d, below a wet neighbour's %d\n",
-                inland, lots, targets, preWet, moved, violationsOwn, violationsNeighbour);
-    ASSERT_GT(targets, 0) << "the pinned site has no terrace target - the rig has no case";
-    EXPECT_EQ(violationsOwn, 0) << "a terrace cut a dry column below the water level standing at it";
-    EXPECT_EQ(violationsNeighbour, 0) << "a terrace cut a rim column below a wet neighbour's water level";
+    if (!lake.found) std::printf("[ O58 ] NO perched lake with a dry shore within the search - the rim corrector's case is still not exercised\n");
+}
+
+// The fourth audit (pm_chain708.txt, G1): the terrace guard as a rule.
+TEST(TerraceGuardTest, ATerraceIsNotCutBelowAWaterLevelAtItOrBesideIt) {
+    const float none = HydrologyMap::NO_WATER;
+    const float dry[5] = {none, none, none, none, none};
+    const float own[5] = {20.0f, none, none, none, none};
+    const float beside[5] = {none, none, 20.0f, none, none};
+    EXPECT_TRUE(WorldGenerator::terraceKeepsWater(5, dry)) << "no water: any level";
+    EXPECT_TRUE(WorldGenerator::terraceKeepsWater(20, own)) << "at the level: the column stays dry";
+    EXPECT_TRUE(WorldGenerator::terraceKeepsWater(25, beside));
+    EXPECT_FALSE(WorldGenerator::terraceKeepsWater(19, own)) << "below the water standing at the column";
+    EXPECT_FALSE(WorldGenerator::terraceKeepsWater(19, beside)) << "below a NEIGHBOUR'S water level - the rim";
+    const float many[5] = {none, 17.0f, 21.5f, none, 16.0f};
+    EXPECT_FALSE(WorldGenerator::terraceKeepsWater(21, many)) << "below the highest of several";
+    EXPECT_TRUE(WorldGenerator::terraceKeepsWater(22, many));
 }
