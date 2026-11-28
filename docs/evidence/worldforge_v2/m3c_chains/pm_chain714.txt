@@ -1,0 +1,37 @@
+pm_chain714 - M7-I3: over a GATED site a far tile shows the terraces and no tree on a parcel. A PIN - no engine code.
+Written 2026-11-28 17:17, before the run. Release, headless (the far mesher on a generator).
+WHY: the "phantom impostor trees through a flattened footprint" defect (WorldLookBacklog A) is far trees standing
+  where a town is. With the two recipe switches of M6-8 on, the far mesher should already be right BY CODE: its
+  trees come from planFlora and its heights from sampleSurface, the two places the gates act. Nobody has measured
+  it. This is the first reading of a far tile over a site.
+THE TEST (FarTerrainMesherTest.AGatedSiteShowsItsTerracesAndNoParcelTrees): the baseline civ world, gates off and
+  both on; the first three sites; ring steps 2 / 4 / 8 (far trees stop at step 8); every tile touching a site's rect.
+    trees: instances standing on a lot's rect or parcel (+4), from the map. Asserted: more than 0 with the gates off
+      (the defect, reproduced headless - the control), 0 with them on.
+    terraces: every cell whose whole footprint (its columns and the corner columns the mesher reads) is terrace
+      target at ONE level: the tile's top there == quantizeTop(level, step) less the mesher's bias. Counted per
+      step; asserted 0 mismatches, and at step 2 that some such cells exist and that the gates-OFF tile differs at
+      some of them (else the reading shows nothing).
+    away from every site: one tile 4096 u from the first site, vertex for vertex identical off and on.
+PREDICTIONS (expected GREEN on the first run - by code; said before running)
+  trees on parcels: off > 0 at each step, on 0. 85 %.
+  terrace cells exact: 0 mismatches at each step. 70 % - the footprint-minimum rule and the left-as-generated road
+    columns are where it could differ; a mismatch is a FINDING (O61), not something to fit the test to.
+  the count of exact cells falls with the step (a terrace narrower than a cell cannot be exact).
+  the far tile identical. 95 %.
+RESULTS (written 2026-11-28 17:18)
+  chain 714 (exe 17:17:47): 1 ok - GREEN on the first run, as said beforehand (a pin, not a fix).
+    "step 2: 6 tiles over 3 sites; trees 153 with the gates off (23 on a parcel), 124 with them on (0 on a parcel);
+     cells wholly on one terrace level 2013, the gated tile's top off it at 0, the ungated tile's at 319"
+    "step 4: ... trees 410 (13 on a parcel), 392 with them on (0 on a parcel); cells ... 307, off it at 0, the ungated tile's at 49"
+    "step 8: 3 tiles ...; trees 634 (5 on a parcel), 626 (0 on a parcel); cells ... 26, 0, 5"
+    "a tile 4096 u from site 0: 1332 vertices, 40 trees; identical with the gates on: 1"
+  READING: the defect is reproduced headless with the gates off (23 / 13 / 5 far trees standing on parcels at steps
+    2 / 4 / 8) and is gone with them on; a far cell wholly on a terrace is at the terrace's level at every step; the
+    count of such cells falls 2013 -> 307 -> 26 with the step, as predicted (a terrace narrower than a cell cannot
+    be exact - what those cells look like is O61, not measured here).
+  WHAT THIS IS: three sites, the mesher's CPU output, ring 0 bias only.
+  NOT MEASURED: cells only PARTLY on a terrace (the footprint-minimum reads them low - O61); steps 16 and beyond;
+    the default world (gates off) - the phantom trees are still there on every existing world; trees BETWEEN
+    parcels; the engine (the look, the tile-to-chunk hand-off over a site, the cost of the site bake on the far
+    worker - O60). Not audited.

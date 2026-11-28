@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <climits>
+#include "core/SettlementMap.h"
 #include <cstdio>
 #include <set>
 #include "core/FlowField.h"
@@ -495,5 +497,107 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
         EXPECT_GE(deckColumns, 0.8f * spanLen / float(step)) << "step " << step << ": " << deckColumns << " deck columns for " << spanLen << " u of span";
         EXPECT_EQ(offHeight, 0) << "a deck quad is not at the deck's true height";
         EXPECT_EQ(offCorridor, 0) << "a deck quad lies outside the span";
+    }
+}
+
+// ============================================================================
+// M7-I3 (docs/evidence/worldforge_v2/m3c_chains/pm_chain714.txt): over a gated site a far tile shows the terraces and
+// no tree on a parcel. A PIN of what the M6-8 recipe switches already give the far view - no engine code.
+// ============================================================================
+TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
+    const auto make = [](bool gates) {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r;   // SettlementMapLiveSiteTest's civRecipe
+        r.version = 2; r.type = "Perlin"; r.seed = 20260816u;
+        r.worldforge.enabled = true; r.worldforge.civ = true; r.worldforge.siteCount = 8; r.worldforge.regionRadius = 2048; r.worldforge.minSpacing = 400;
+        r.worldforge.siteFloraGate = gates; r.worldforge.siteGroundGate = gates;
+        g->applyRecipe(r);
+        return g;
+    };
+    auto off = make(false), on = make(true);
+    const WorldForgePlan* plan = on->worldForge();
+    ASSERT_NE(plan, nullptr);
+    ASSERT_GE(plan->sites().size(), 3u);
+    const auto topAt = [](const std::vector<Quad>& quads, uint16_t skipTex, float lx, float lz) {
+        float best = -1e30f;
+        for (const Quad& q : quads)
+            if (q.faceID == 4u && q.tex != skipTex && lx > q.minC(0) && lx < q.maxC(0) && lz > q.minC(2) && lz < q.maxC(2)) best = std::max(best, q.v[0].y);
+        return best;
+    };
+    const uint16_t deckTex = fakeResolver("Wood", 4);
+    for (const int step : {2, 4, 8}) {
+        const int tileSize = FarTerrainMesher::kColumns * step;
+        int treesOnParcelsOff = 0, treesOnParcelsOn = 0, treesOff = 0, treesOn = 0, exactCells = 0, mismatches = 0, offDiffers = 0, tiles = 0, shown = 0;
+        for (size_t si = 0; si < 3; ++si) {
+            const WorldForgeSite& site = plan->sites()[si];
+            const nlohmann::json mapJson = on->siteMapJson(site.id);
+            ASSERT_TRUE(mapJson.is_object()) << "site " << site.id << " has no map from the generator";
+            const Phyxel::Core::SettlementMap map = Phyxel::Core::SettlementMap::fromJson(mapJson);
+            const auto onParcel = [&](float wx, float wz) {
+                for (const auto& l : map.lots)
+                    for (const Phyxel::Core::Rect& pr : {l.rect, l.parcelRect()})
+                        if (wx >= map.originX + pr.x - 4 && wx < map.originX + pr.x + pr.w + 4 && wz >= map.originZ + pr.z - 4 && wz < map.originZ + pr.z + pr.d + 4) return true;
+                return false;
+            };
+            std::map<std::pair<int, int>, int> target;
+            for (const auto& t : on->siteTerraceTargets(site.id)) target[{t.x, t.z}] = t.y;
+            const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
+            for (int kx = static_cast<int>(std::floor(float(x0) / tileSize)); kx <= static_cast<int>(std::floor(float(x1) / tileSize)); ++kx)
+                for (int kz = static_cast<int>(std::floor(float(z0) / tileSize)); kz <= static_cast<int>(std::floor(float(z1) / tileSize)); ++kz) {
+                    ++tiles;
+                    FarTileKey key; key.ring = 0; key.x = kx; key.z = kz;
+                    FarTerrainMesher mOff(std::make_unique<WorldGenerator>(*off), fakeResolver), mOn(std::make_unique<WorldGenerator>(*on), fakeResolver);
+                    const FarTileMesh a = mOff.buildTile(key, step), b = mOn.buildTile(key, step);
+                    for (const auto& t : a.trees) { ++treesOff; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOff; }
+                    for (const auto& t : b.trees) { ++treesOn; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOn; }
+                    const std::vector<Quad> qa = extractQuads(a), qb = extractQuads(b);
+                    for (int j = 0; j < FarTerrainMesher::kColumns; ++j)
+                        for (int i = 0; i < FarTerrainMesher::kColumns; ++i) {
+                            // the cell's whole footprint as the mesher reads it: its columns and the far corner's
+                            int level = INT_MIN; bool whole = true;
+                            for (int dz = 0; dz <= step && whole; ++dz)
+                                for (int dx = 0; dx <= step && whole; ++dx) {
+                                    const auto it = target.find({kx * tileSize + i * step + dx, kz * tileSize + j * step + dz});
+                                    if (it == target.end() || (level != INT_MIN && it->second != level)) whole = false; else level = it->second;
+                                }
+                            if (!whole) continue;
+                            // and every one of them really AT that level in the gated world (a road or channel column is left as generated)
+                            for (int dz = 0; dz <= step && whole; ++dz)
+                                for (int dx = 0; dx <= step && whole; ++dx)
+                                    if (on->sampleSurface(kx * tileSize + i * step + dx, kz * tileSize + j * step + dz).surfaceY != level) whole = false;
+                            if (!whole) continue;
+                            ++exactCells;
+                            const float want = float(FarTerrainMesher::quantizeTop(level, step)) - FarTerrainMesher::kBelowSurfaceBias;
+                            const float lx = (i + 0.5f) * step, lz = (j + 0.5f) * step;
+                            const float got = topAt(qb, deckTex, lx, lz);
+                            if (std::abs(got - want) > 0.011f) {
+                                ++mismatches;
+                                if (shown++ < 4) std::printf("[ M7-I3 ]   step %d site %d cell (%d,%d): the tile's top %.2f, the terrace's %.2f (level %d)\n", step, site.id, kx * tileSize + i * step, kz * tileSize + j * step, got, want, level);
+                            }
+                            if (std::abs(topAt(qa, deckTex, lx, lz) - want) > 0.011f) ++offDiffers;
+                        }
+                }
+        }
+        std::printf("[ M7-I3 ] step %d: %d tiles over 3 sites; trees %d with the gates off (%d on a parcel), %d with them on (%d on a parcel); cells wholly on one terrace level %d, the gated tile's top off it at %d, the ungated tile's at %d\n",
+                    step, tiles, treesOff, treesOnParcelsOff, treesOn, treesOnParcelsOn, exactCells, mismatches, offDiffers);
+        EXPECT_GT(treesOnParcelsOff, 0) << "CONTROL step " << step << ": with the gates off no far tree stands on a parcel - the defect is not reproduced, the test reads nothing";
+        EXPECT_EQ(treesOnParcelsOn, 0) << "step " << step << ": far trees on a parcel of a gated site";
+        EXPECT_EQ(mismatches, 0) << "step " << step << ": a far cell wholly on a terrace is not at the terrace's level";
+        if (step == 2) {
+            EXPECT_GT(exactCells, 0) << "no cell lies wholly on a terrace at step 2 - the terrace half reads nothing";
+            EXPECT_GT(offDiffers, 0) << "CONTROL: the ungated tile is at the terrace's level everywhere too - the gate shows nothing here";
+        }
+    }
+    // away from every site: one tile, vertex for vertex
+    {
+        const WorldForgeSite& site = plan->sites()[0];
+        const int step = 4, tileSize = FarTerrainMesher::kColumns * step;
+        FarTileKey key; key.ring = 0; key.x = static_cast<int>(std::floor(float(site.pos.x + 4096) / tileSize)); key.z = static_cast<int>(std::floor(float(site.pos.y + 4096) / tileSize));
+        FarTerrainMesher mOff(std::make_unique<WorldGenerator>(*off), fakeResolver), mOn(std::make_unique<WorldGenerator>(*on), fakeResolver);
+        const FarTileMesh a = mOff.buildTile(key, step), b = mOn.buildTile(key, step);
+        bool same = a.vertices.size() == b.vertices.size() && a.trees.size() == b.trees.size();
+        for (size_t i = 0; same && i < a.vertices.size(); ++i) same = a.vertices[i].pos == b.vertices[i].pos && a.vertices[i].packed == b.vertices[i].packed;
+        std::printf("[ M7-I3 ] a tile 4096 u from site %d: %zu vertices, %zu trees; identical with the gates on: %d\n", site.id, a.vertices.size(), a.trees.size(), same ? 1 : 0);
+        EXPECT_TRUE(same) << "the gates changed a far tile away from every site";
     }
 }
