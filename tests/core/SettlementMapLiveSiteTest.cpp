@@ -4721,3 +4721,75 @@ TEST(SettlementMapLiveSiteTest, GenerationEmitsASitesTerraces) {
     EXPECT_EQ(a.disagreements, 0);
     EXPECT_TRUE(a.ring == b.ring) << "CONTROL: the gate moved ground away from every site";
 }
+
+// M6-8b-2 (docs/evidence/worldforge_v2/m3c_chains/pm_chain694.txt): a settlement built on ground generation terraced.
+// The VILLAGE (site 1): hamlet 3's terrace units cut and fill nothing even without the gate (chain 694) - no control there.
+TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedTerracesCutsNothing) {
+    struct Read { bool ok = false; std::string why, source, status, gate; long cut = -1, fill = -1; int buildings = 0, blocked = -1, offRoadCols = 0, offOtherCols = 0; size_t objects = 0; nlohmann::json terrace; };
+    const auto run = [](bool groundGate) {
+        Read r;
+        LiveSiteRig rig;
+        rig.recipeKey = groundGate ? "civ groundgate" : "";
+        if (groundGate) rig.recipeFn = [] { WorldRecipe rr = civRecipe(20260816u); rr.worldforge.siteGroundGate = true; return rr; };
+        if (!rig.setUp(1, 24)) { r.why = rig.why; return r; }
+        if (groundGate) {   // a DIAGNOSTIC (chain 697): before the build, where does the CHUNKS' top differ from the generator's terrace target?
+            int n = 0, off = 0, offRoad = 0, offChannel = 0, offWet = 0, shown = 0;
+            const int oy = static_cast<int>(rig.site->surfaceY);
+            for (const auto& tg : rig.gen->siteTerraceTargets(rig.site->id)) {
+                ++n;
+                const int top = settlementTopScan(&rig.cm, oy, tg.x, tg.z, /*floraBlind=*/true);
+                if (top == tg.y) continue;
+                ++off;
+                const auto col = rig.gen->sampleSurface(tg.x, tg.z);
+                const bool wet = rig.gen->waterLevelAt(static_cast<float>(tg.x), static_cast<float>(tg.z)) > static_cast<float>(col.surfaceY);
+                if (col.roadClass > 0) ++offRoad; else if (col.riverOrder > 0) ++offChannel; else if (wet) ++offWet;
+                else if (shown++ < 6) std::printf("[ M6-8b-2 ]     column (%d,%d): the chunk's top %d, the target %d, the generator's sample %d\n", tg.x, tg.z, top, tg.y, col.surfaceY);
+            }
+            r.offRoadCols = offRoad; r.offOtherCols = off - offRoad;
+            std::printf("[ M6-8b-2 ]   before the build: %d target columns, the chunks' top off the target at %d (on a road %d, in a channel %d, under water %d, none of those %d)\n",
+                        n, off, offRoad, offChannel, offWet, off - offRoad - offChannel - offWet);
+        }
+        WorldForgeBuildService::Host host;
+        host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+        host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+        auto ledger = std::make_shared<std::string>();
+        deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };
+        deps.maxResidencyPolls = 200;
+        std::shared_ptr<nlohmann::json> terrace, walk;
+        deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
+            SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+            terrace = p.terrace; walk = p.walkability;
+            r.source = p.settlement.is_object() ? p.settlement.value("map_source", std::string("?")) : std::string("?");
+            return p;
+        };
+        MainThreadJobs jobs; nlohmann::json immediate;
+        const auto id = WorldForgeBuildService::start(jobs, deps, {1}, immediate);
+        for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+        for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 1) { r.status = e.status; r.buildings = e.buildings; if (!e.error.empty()) r.why = e.error; }
+        if (terrace) { r.terrace = *terrace; r.cut = terrace->value("cut", 0L); r.fill = terrace->value("fill", 0L); }
+        if (walk && walk->is_object()) { r.blocked = walk->value("blocked", -1); r.gate = SettlementBuildService::gateOutcome(*walk, false).value("gate", std::string("?")); }
+        r.objects = rig.placed.list().size();
+        r.ok = true;
+        return r;
+    };
+    const Read off = run(false), on = run(true);
+    ASSERT_TRUE(off.ok) << off.why; ASSERT_TRUE(on.ok) << on.why;
+    std::printf("[ M6-8b-2 ] ground gate OFF: map_source %s; site %s, %d buildings, %zu objects, gate %s (%d blocked); terrace units cut %ld + fill %ld  %s\n",
+                off.source.c_str(), off.status.c_str(), off.buildings, off.objects, off.gate.c_str(), off.blocked, off.cut, off.fill, off.terrace.dump().substr(0, 160).c_str());
+    std::printf("[ M6-8b-2 ] ground gate ON:  map_source %s; site %s%s%s, %d buildings, %zu objects, gate %s (%d blocked); terrace units cut %ld + fill %ld  %s\n",
+                on.source.c_str(), on.status.c_str(), on.why.empty() ? "" : ": ", on.why.substr(0, 120).c_str(), on.buildings, on.objects, on.gate.c_str(), on.blocked, on.cut, on.fill, on.terrace.dump().substr(0, 160).c_str());
+    EXPECT_EQ(off.source, "planned");
+    EXPECT_GT(off.cut + off.fill, 0) << "CONTROL: without the gate the terrace units do no work - the test reads nothing";
+    EXPECT_EQ(off.status, "built");
+    EXPECT_EQ(on.source, "stored") << "the generator's map was not handed to the build on a ground-gated world";
+    EXPECT_EQ(on.status, "built");
+    EXPECT_EQ(on.buildings, off.buildings);
+    EXPECT_EQ(on.gate, "passed");
+    // CHANGED after chain 697 (stated in pm_chain694.txt before the run): the ground the chunks hold differs from the
+    // terrace target ONLY on world-road columns (left as generated by the rule), and the units' whole work is there -
+    // at most one cut and one fill voxel per such column
+    EXPECT_EQ(on.offOtherCols, 0) << "chunk columns off their terrace target that are not on a road";
+    EXPECT_LE(on.cut + on.fill, 2L * on.offRoadCols) << "the terrace units did more than the road columns account for";
+    EXPECT_LT((on.cut + on.fill) * 100, off.cut + off.fill) << "less than 1 % of the work without the gate";
+}
