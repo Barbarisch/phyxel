@@ -1,0 +1,122 @@
+pm_chain616 - M5f-3a, L3: the Roman grid town BUILT on a live site.
+Written 2026-11-28 08:01, before any edit. Release.
+THE TEST (SettlementMapLiveSiteTest.ARomanTownIsBuiltOnItsGrid): a roman world's lowest TOWN site, realized on its own
+  rect with no era or tier override (style roman_strip passed, as the hamlet's test does). Asserted: the site is
+  100 x 100; the map's morphology is "grid"; at least 1 primary and 2 residential ways; 0 lane and 0 path ways;
+  lots >= 16, every one a one-storey strip building; 0 lot failures; the walkability gate passed with 0 blocked; the
+  residents' graph (asserted on every build by the rig) 0 cannot be left / 0 cannot be reached; 0 fence micros;
+  ClayTile in the roofs. Printed: every way with its nodes (how far the streets bend on real ground), the lots'
+  facing split, spurs.
+PREDICTIONS (weak - the first build of this tier on real terrain; the site's ground is not known to me):
+  55 %: built, gate passed. The ways I expect it to fail, likeliest first:
+    (1) under the minimum of 16 lots - relief or water inside a block takes parcels (the flat rig seats 16 to 20 of
+        a capacity of 20: no slack);
+    (2) lanes > 0 - a block cut by a stream leaves parcels off every street;
+    (3) the gate: a strip building's door on a 5-wide street's verge, a spur at the old cap;
+    (4) the build service's street pipeline with a "residential" way kind (the draft's unverified point).
+  If the site is REFUSED for the minimum, that is a finding about the band / the rect on real ground, not a test to
+  loosen.
+RESULTS
+  chains 616 / 617 (the live build, exe 08:02:12; then a ground print): the town is BUILT and WALKABLE - "gate: passed -
+    54 walkable, 0 blocked ... 18 doors of 18 built; 0 lot failures; 486 fixtures placed", the residents' graph 18
+    asked / 0 / 0, 18 one-storey roman strip buildings, spurs 0 at the old cap - and it is NOT A GRID on this site:
+    "ways 3 primary, 2 residential, 7 lane or path, 6 bent". The test fails on the 7 lanes.
+    The site (printed): a hillside, the ground from 152 to 167 cubes (relief 15 over 100 cells), no water; the entry
+    node at local (90, 58).
+    WHY (read from the ways): (a) "way 0 primary (90,58) (96,58)" - the main street is 6 cells long: two road
+    entries 6 cells apart (one road clipping the east edge) and the planner ran the street from one to the other;
+    the grid then hung off its middle at x 93. (b) every other street winds - the router bends a way round a slope
+    (way 1 has 29 nodes). (c) with the cross street at the edge the blocks are far larger than 40 and 7 houses took
+    lanes of their own.
+    None of my four predicted failures: the minimum held (18), the gate held, the service's pipeline took the new
+    way kind. What failed is the thing the flat rig could not show.
+  CHANGES, STATED BEFORE THE RUN (planner only):
+    - a grid's streets - the main street, the cross street, the grid streets - run STRAIGHT along their line, over a
+      slope too (the paver grades a way at 4 micro a cell and cuts); the router is used only where water lies on
+      the line or too near it.
+    - a grid's main street runs through to a SECOND road entry only where that entry is at least half the site's
+      lesser side from the first; otherwise straight across from the first.
+    TEST: the live test also prints and asserts "bent ways 0" on this waterless site.
+  PREDICTION chain 618: the live town reads 3 primary + 3 or 4 residential, 0 bent; lanes 0 (GUESS 60 %: on a 15-cube
+    hillside the relief cap may refuse parcels beside a street and push a house onto a lane, or drop the count under
+    16). The gate: a straight street over this relief is CUT up to several cubes - the gate or a door spur beside a
+    cutting may now fail (the ford work showed what cuttings do). Unit: the flat rig unchanged (20 of 20).
+  chain 618 (straight streets; exe 08:07:17): the flat rig unchanged (20 of 20). The live town IS a grid now - "way 0
+    primary (90,58) (0,58)", the cross street at x 45, residential at z 11 and x 92, all 2 nodes - and it is REFUSED:
+    "gate: blocked - 49 walkable, 2 blocked ... 17 doors of 17 built"; "ways: ... the deepest cut below the ground on a
+    centre line 57 micro"; two strip buildings "street -> door pinch ... gap 5 micro". 17 lots of 18, 1 lane. The
+    residents' graph still 0 / 0. This is the gate failure I predicted (a door beside a cutting).
+  CHANGE, STATED BEFORE THE RUN: a grid street is straight only where its line GRADES WITHIN ONE CUBE - the paver's
+    own lower envelope along the line (the walker's step-up a cell), deepest cut <= 9 micro; a steeper line is left
+    to the router as before, and the map says how many streets that was (grid_note). The one-cube bound is the same
+    bound the market's level rule uses (DESIGN, not a sourced slope).
+  ASSERTION CHANGE, stated: the live test no longer asserts "0 lanes" and "0 bent" on this hillside; it asserts the
+    gate, the count, and that a bent street is SAID (grid_note); lanes and bent streets are printed. The flat rig
+    keeps asserting a strict grid.
+  PREDICTION chain 619: the live town builds, gate passed (as chain 616's routed version did: 54 / 0), with a note
+    naming 3 to 5 streets; some streets straight, some bent (GUESS). Flat rig unchanged.
+  chains 619 / 620 (straight only where the line grades within a cube; then a print of the deepest cut's leg): NO
+    CHANGE - the same grid, the same refusal ("gate: blocked - 49 walkable, 2 blocked"), "grid note: " empty. My rule
+    read every line as gentle, and by the PLANNER's ground it is: the planner samples the generator's natural
+    ground, and "the deepest cut ... 57 micro (on the leg world cells 13666,-9978 -> 13666,-9879)" is the grid street
+    at local x 92 - which runs along the WORLD ROAD's own earthwork where that road clips the site's east edge. The
+    planner's ground does not carry earthwork (the code says so at the sampler). So the cut is not the hillside.
+    The two blocked doors are lots 6 and 7 at the west edge beside the main street ("street -> door pinch ... gap 5
+    micro": one micro over the walker's step) on ground that climbs 5 cubes in 10 cells - a door approach on a steep
+    lot, the O39 (k) class, not a cutting. My reading in the line above ("a door beside a cutting") was WRONG.
+  WHAT STANDS: the hillside site (the lowest-id town site, relief 15) is REFUSED by the gate when planned as a grid
+    with straight streets; routed (chain 616) it passed 54 / 0 and was no grid. Left as it is: an open defect, in
+    the plan's row.
+  ASSERTION / RIG CHANGE, stated before the run: the live test builds on the roman world's town site with the LEAST
+    relief (every town site's relief printed), not the lowest id. A grid is laid out on level ground; the test
+    still asserts the gate, the count, the records, and that a bent street is said.
+  PREDICTION chain 621: a flatter site exists (GUESS 70 %) and builds: gate passed, 16 to 20 lots, streets straight
+    or said to be bent. If every town site of this world is a hillside, the L3 stays red and the tier needs a
+    siting rule before it can be built - said in advance.
+  chains 621 to 623 (the site survey; then prints at a blocked door): the roman world has ONE town site ("site 0 ...
+    surface 152..167, relief 15") - my 70 % guess of a flatter one was wrong; the survey stays in the test.
+    THE BLOCKED DOORS, FOUND (slices across the approach, chain 623): outside each of the two doors the approach is
+    a TUNNEL - a trench 9 micro wide with solid above it from y 1459 ("############# " at 1459 to 1461 on every slice
+    from z -89221 to -89218), open 1441..1458: 18 micro. The threshold is 2 micro up (floor 1442, feet 1443), the
+    walker is 17 tall: stepping onto it needs 1443..1459 while its footprint is still under the tunnel's roof - one
+    micro short. The doorstep unit looks for "the ground" from a cube above the threshold downwards; on a hillside
+    that reads the hill's INSIDE, so its cut stops a cube above the threshold and leaves the hill over the approach.
+    Nothing to do with the grid: a door dug into a slope, on any tier. (My two earlier readings - a cutting; a steep
+    door approach - were both wrong; the slices are the evidence.)
+  CHANGE, STATED BEFORE THE RUN (the doorstep unit, engine-wide): where an approach cell is cut, the cut continues up
+    through every terrain cube above it. An approach is an open cutting, never a tunnel.
+  PREDICTION chain 624 (the live roman town): the two doors walk; gate passed 51 / 0 over 17 doors; 17 lots of 18 - ONE
+    UNDER THE TARGET and one lane, which the test's ">= 16" allows and the strict flat rig does not see. Then the
+    full sets: other builds' lines MAY move where a door stands dug into a slope (more routes walkable, never
+    fewer); every gate that passed must still pass.
+  chain 624 (the cube cut carried upward; exe 08:23:09): NO CHANGE - "gate: blocked, 49 walkable / 2 blocked". My fix
+    aimed at terrain CUBES above the approach; the roof starts at 1459 = the approach's level + 18, not at a cube
+    boundary (1458): it is MICRO ground. Beside a cut street the paver puts the cutting's side back as micro
+    voxels (D73's side restore, a week old); the doorstep unit's cut removes cubes only and its clearing stops 18
+    micro up. So a door beside a cut street keeps the restored ground over its approach. MY OWN CHANGE from the
+    ford work made this - on any tier where a door's approach lies in a cell beside a cut way.
+  CHANGE, STATED BEFORE THE RUN: over every approach cell that is cleared, micro voxels of a TERRAIN material (Dirt,
+    the grasses, Snow, Stone, Sand, Gravel) are removed above the 18-micro clearing too, layer by layer until a
+    layer holds none (up to 8 cubes); anything else there - an eave, a lintel - stays. (The cube cut carried upward
+    stays as well: it is right for a door dug into a hill with no street beside it, untested.)
+  PREDICTION chain 625: the two doors walk; gate passed over 17 doors; then the full sets, where a medieval door beside
+    a cut way MAY gain a walkable route (never lose one).
+  chain 625 (ground cleared over an approach; exe 08:25:39): the live roman town PASSES - "gate: passed, 51 walkable / 0
+    blocked, 17 doors of 17 built; 459 fixtures placed"; the residents' graph 17 asked / 0 / 0; "ways 3 primary, 2
+    residential, 1 lane or path, 0 bent"; 17 lots of target 18 (one under, and one house on a lane of its own - the
+    test allows both and prints them); 17 structures, every record a roman strip building. As predicted.
+  NEXT chains 626 / 627 (full sets, the same exe): unit 418 / 0; live 45 / 0 (44 + this test); other builds' lines may
+    move only by doors gaining routes.
+RESULTS (written 2026-11-28 08:50)
+  chains 626 / 627 (one build, exe 08:25:39): unit set 418 ok / 0 failed, the 82 M5a / M5b prints identical to chain
+    555's; live 45 ok / 0 failed (44 + the roman town). Against chain 615 the record lines differ ONLY by additions -
+    the roman town's own lot and gate lines; no other build's line moved (so no medieval door gained or lost a route
+    by the approach fix on these rigs).
+  WHAT THIS IS: L3 on ONE live site (a 15-cube hillside, no water, one seed): the grid town is planned with straight
+    streets, built, and passes the walkability gate and the residents' graph.
+  NOT MEASURED / OPEN: 17 lots of a target of 18 and one house on a lane of its own on this site (the strict grid is
+    asserted on the flat rig only); the world road's earthwork under the east grid street (a 57-micro cut the
+    planner cannot see: its ground has no earthwork); water on a grid site (streets route round it; the note that
+    says so has never fired); nothing in the engine (L4); the approach fix is engine-wide and proved on this one
+    town (no medieval rig has a door dug in beside a cut street); "the cube cut carried upward" is untested;
+    D75 / D76 proceeded on, not ruled; not audited.

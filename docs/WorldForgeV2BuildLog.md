@@ -1126,3 +1126,32 @@ Record: `docs/evidence/worldforge_v2/m3c_chains/pm_chain592.txt` (chains 592 to 
 - **Not shown:** no live site exercises it; a way ending inside the site short of its ramp is not caught; not audited.
 - The audit of O38 (h) (PASS WITH CONDITIONS) is in the ledger; a built-world measure of the market's paving and a
   fallback test are owed.
+
+### 2026-11-28 - M5f-3a: a Roman town on a street grid (planned, then built on a live site)
+
+Records: `docs/evidence/worldforge_v2/m3c_chains/pm_chain608.txt` (the planner), `pm_chain616.txt` (the live build).
+Design: `docs/evidence/worldforge_v2/m5f3_design_check_draft_2026-11-21.md`. D75 / D76 proceeded on, not ruled.
+
+- **Built:** morphology `grid` in `SettlementMapPlanner.cpp` - the main street straight across from the entry, the
+  cross street through its middle, streets parallel to each at block spacing, each straight where its line grades
+  within a cube and routed otherwise; lots by the unchanged growth. Tier data `eras.roman.town` (block 40, main 9,
+  streets 5, plots 20 deep, band 16-20, every pick labelled); site 100 x 100. The build service treats a grid as a
+  street tier. An unknown morphology still refuses.
+- **What the runs taught:** a grid street followed the network's reuse discount (routed with none now); the growth
+  could not cross a 9-wide street until the tier's sociability spread was widened (a planner dial); the blocks seat
+  20, not 30; two road entries 6 cells apart gave a 6-cell main street; on a hillside the router bends streets.
+- **Found and fixed (O43):** beside a cut street the cut-side restore of D73 left micro ground over a door approach -
+  two doors of the live town were blocked by one micro of headroom. The doorstep unit now clears terrain micros
+  above an approach.
+- **Measured (Release, exe 08:25:39):** unit 418 ok / 0 failed, live 45 ok / 0 failed. Flat rig: 20 of 20 seeds a strict
+  grid. Live hillside (relief 15): 17 lots, gate 51 walkable / 0 blocked, residents' graph 0 / 0, 0 lot failures.
+- **Not shown:** L4; a level site (the roman world has one town site, a hillside); water on a grid site; one lot
+  under the target and one lane on the live site; not audited.
+
+### 2026-11-21 to 2026-11-28 - Meshy reference pipeline (plan section 14)
+
+`tools/meshy_import.py` (+ tests, `docs/MeshyImport.md`): mesh or Meshy text / image-to-3D -> voxel reference stamp,
+massing report, reduced GLB, provenance, credit ledger with a floor of 591, batch mode, tier fallback. Batch 01: 42
+buildings from curated photos + 2 tests = 44 models, 1,320 credits; review in
+`resources/reference/meshy/batch_01_review.md` (38 usable massing, 3 facade-only, 3 poor). Era dossiers in
+`docs/evidence/worldforge_v2/era_reference/`. Models are references for the generator's rules, never placed.

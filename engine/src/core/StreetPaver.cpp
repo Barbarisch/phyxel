@@ -175,7 +175,7 @@ PavingPlan planWayPaving(const std::vector<WayRibbon>& ways,
             const PathPlan centre = planTerrainPath(groundMicroAt, a, b, box, box.maxStepUpMicro);
             if (!centre.ok || centre.cells.empty()) { ++plan.waysLegsFailed; continue; }   // too steep end to end: surfaced as missing coverage, and COUNTED
             if (!centre.reason.empty()) ++plan.waysLegsCutToGrade;   // O39: an end was cut down to the way's grade
-            plan.waysDeepestCutMicro = std::max(plan.waysDeepestCutMicro, centre.maxCutMicro);
+            if (centre.maxCutMicro > plan.waysDeepestCutMicro) { plan.waysDeepestCutMicro = centre.maxCutMicro; plan.waysDeepestCutLeg = glm::ivec4(ca.x, ca.y, cb.x, cb.y); }
             // every micro column within r of the leg (a capsule: the segment plus a disc at each node) takes the
             // surface of the centre-line cell it projects onto - LEVEL across the width, graded along it
             const glm::vec2 pa(static_cast<float>(a.x), static_cast<float>(a.z)), pb(static_cast<float>(b.x), static_cast<float>(b.z));

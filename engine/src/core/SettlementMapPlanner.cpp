@@ -396,11 +396,46 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                                               : glm::ivec2(std::clamp(in.entries.front().x, 0, W - 1), std::clamp(in.entries.front().z, 0, D - 1));
         if (in.entries.empty()) entryMask[static_cast<size_t>(g.idx(entry.x, entry.y))] = 1;
         std::vector<uint8_t> goal(N, 0); bool haveSecond = false;
+        const bool gridTier = tier.morphology == "grid";
         for (size_t i = 1; i < in.entries.size(); ++i) {   // a second arriving road: the main street runs through
             const auto& e = in.entries[i];
             if (!g.inside(e.x, e.z) || (e.x == entry.x && e.z == entry.y)) continue;
+            // M5f-3a (chain 617, the live site): a GRID's main street runs through to a second road only where that
+            // road arrives well away from the first - two entries 6 cells apart (one road clipping the site's edge)
+            // gave a main street 6 cells long and a grid hung off its middle at the site's edge
+            if (gridTier && std::max(std::abs(e.x - entry.x), std::abs(e.z - entry.y)) < std::min(W, D) / 2) continue;
             goal[static_cast<size_t>(g.idx(e.x, e.z))] = 1; haveSecond = true;
         }
+        int gridStreetsRouted = 0;   // grid streets whose straight line would be cut over a cube: left to the router
+        // M5f-3a (chain 617): a grid's streets run STRAIGHT - over a slope too (the paver grades them); the router, which
+        // bends a way round a slope, is used only where water lies on the line. Cells of the straight run a .. b
+        // (one coordinate shared), or empty if any of them is water or too near it for a band of `nearMask`.
+        const auto straightRun = [&](int a, int b, const std::vector<uint8_t>& nearMask) {
+            std::vector<int> cells;
+            const int ax = a % W, az = a / W, bx = b % W, bz = b / W;
+            if (ax != bx && az != bz) return cells;
+            const int sx = (bx > ax) - (bx < ax), sz = (bz > az) - (bz < az);
+            for (int x = ax, z = az;; x += sx, z += sz) {
+                const size_t i = static_cast<size_t>(g.idx(x, z));
+                if (waterMask[i] || nearMask[i]) { cells.clear(); return cells; }
+                cells.push_back(static_cast<int>(i));
+                if (x == bx && z == bz) break;
+            }
+            // (chain 618, the live hillside: straight streets were cut 57 micro deep and two doors beside a cutting were
+            // blocked at the gate.) Straight only where the line can be GRADED with a cut of at most one cube: the
+            // paver's own rule in one dimension - the slope-limited lower envelope of the ground along the line at the
+            // walker's step-up a cell (x 9: cubes to micro, the grid's tie) - and the deepest it lies under the ground.
+            // Steeper ground is left to the router, which goes round it; the map counts such streets (gridNote).
+            const int cap = std::max(1, in.agent.maxStepUpMicro);
+            std::vector<int> e(cells.size());
+            for (size_t k = 0; k < cells.size(); ++k) e[k] = g.h[static_cast<size_t>(cells[k])] * 9;
+            for (size_t k = 1; k < e.size(); ++k) e[k] = std::min(e[k], e[k - 1] + cap);
+            for (size_t k = e.size(); k-- > 1;) e[k - 1] = std::min(e[k - 1], e[k] + cap);
+            int deepest = 0;
+            for (size_t k = 0; k < cells.size(); ++k) deepest = std::max(deepest, g.h[static_cast<size_t>(cells[k])] * 9 - e[k]);
+            if (deepest > 9) { ++gridStreetsRouted; cells.clear(); }
+            return cells;
+        };
         if (!haveSecond) {   // the far edge's middle half, opposite the edge the entry sits on (nearest edge for an interior one)
             const int dl = entry.x, dr = W - 1 - entry.x, db = entry.y, dt = D - 1 - entry.y;
             const int m = std::min({dl, dr, db, dt});
@@ -411,12 +446,12 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
         }
         // M5f-3a (pm_chain608.txt): a GRID's main street is aimed STRAIGHT across - the cell opposite the entry (kept only
         // if it is a dry, clear goal; else the middle half above stands)
-        const bool gridTier = tier.morphology == "grid";
+        int gridOpp = -1;
         if (gridTier && !haveSecond) {
             const int dl = entry.x, dr = W - 1 - entry.x, db = entry.y, dt = D - 1 - entry.y;
             const int m = std::min({dl, dr, db, dt});
             const int opp = (m == dl) ? g.idx(W - 1, entry.y) : (m == dr) ? g.idx(0, entry.y) : (m == db) ? g.idx(entry.x, D - 1) : g.idx(entry.x, 0);
-            if (!waterMask[static_cast<size_t>(opp)] && !nearWaterMain[static_cast<size_t>(opp)]) { std::fill(goal.begin(), goal.end(), uint8_t{0}); goal[static_cast<size_t>(opp)] = 1; }
+            if (!waterMask[static_cast<size_t>(opp)] && !nearWaterMain[static_cast<size_t>(opp)]) { std::fill(goal.begin(), goal.end(), uint8_t{0}); goal[static_cast<size_t>(opp)] = 1; gridOpp = opp; }
         }
         for (size_t i = 0; i < N; ++i) if (waterMask[i] || nearWaterMain[i]) goal[i] = 0;   // a goal under water, or with its band over water, is no goal
         std::vector<int> spine;
@@ -449,6 +484,7 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                 }
             }
         }
+        if (spine.empty() && gridOpp >= 0) spine = straightRun(g.idx(entry.x, entry.y), gridOpp, nearWaterMain);   // M5f-3a: straight across
         if (spine.empty()) spine = routeMain(g.idx(entry.x, entry.y), goal);
         int dryDepth = -1;   // D69 (b): how deep the dry ground runs from the entry's edge, when the far edge cannot be reached
         if (spine.empty() && !haveSecond && !waterMask[static_cast<size_t>(g.idx(entry.x, entry.y))]) {
@@ -613,7 +649,12 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                 }
                 else if (alongX) { const int zz = side == 0 ? 0 : D - 1; for (int x = W / 4; x < (3 * W) / 4; ++x) if (!waterMask[static_cast<size_t>(g.idx(x, zz))]) g2[static_cast<size_t>(g.idx(x, zz))] = 1; }
                 else        { const int xx = side == 0 ? 0 : W - 1; for (int z = D / 4; z < (3 * D) / 4; ++z) if (!waterMask[static_cast<size_t>(g.idx(xx, z))]) g2[static_cast<size_t>(g.idx(xx, z))] = 1; }
-                const std::vector<int> axis = routeMain(mid, g2);
+                std::vector<int> axis;
+                if (gridTier) {   // straight to the edge; the router only where water lies on the line
+                    const int gi2 = alongX ? g.idx(midX, side == 0 ? 0 : D - 1) : g.idx(side == 0 ? 0 : W - 1, midZ);
+                    axis = straightRun(mid, gi2, nearWaterMain);
+                }
+                if (axis.empty()) axis = routeMain(mid, g2);
                 if (!axis.empty()) registerWay(axis, "primary", mainW, cls);
             }
             if (gridTier) {
@@ -638,7 +679,8 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                 const auto lay = [&](bool streetAlongX, int at) {
                     const int a = streetAlongX ? g.idx(0, at) : g.idx(at, 0), b2 = streetAlongX ? g.idx(W - 1, at) : g.idx(at, D - 1);
                     if (waterMask[static_cast<size_t>(a)] || waterMask[static_cast<size_t>(b2)] || nearWaterLane[static_cast<size_t>(a)] || nearWaterLane[static_cast<size_t>(b2)]) return;
-                    const std::vector<int> path = routeStreet(a, b2);
+                    std::vector<int> path = straightRun(a, b2, nearWaterLane);
+                    if (path.empty()) path = routeStreet(a, b2);
                     if (!path.empty()) registerWay(path, "residential", static_cast<float>(laneW), std::max(1, cls - 1));
                 };
                 for (int k = 0;; ++k) {
@@ -655,6 +697,8 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                     }
                     if (!any) break;
                 }
+                if (gridStreetsRouted > 0)
+                    map.gridNote = std::to_string(gridStreetsRouted) + " of the grid's streets are not straight: their line would be cut more than a cube into the ground (or lies over water), so they are routed round it";
             }
         }
     }

@@ -1695,7 +1695,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             pathsJson["way_legs_cut_to_grade"] = pave.waysLegsCutToGrade;
             pathsJson["ways_deepest_cut_micro"] = pave.waysDeepestCutMicro;
             LOG_INFO_FMT("Settlement", "ways: graded at 4 micro a cell - " << pave.waysLegsCutToGrade << " leg(s) cut to grade at an end, " << pave.waysLegsFailed
-                         << " not paved, the deepest cut below the ground on a centre line " << pave.waysDeepestCutMicro << " micro");
+                         << " not paved, the deepest cut below the ground on a centre line " << pave.waysDeepestCutMicro << " micro (on the leg world cells "
+                         << pave.waysDeepestCutLeg.x << "," << pave.waysDeepestCutLeg.y << " -> " << pave.waysDeepestCutLeg.z << "," << pave.waysDeepestCutLeg.w << ")");
             pathsJson["way_legs_failed"] = pave.waysLegsFailed;   // O39: legs too steep for a way's grade are NOT paved - said
             if (pave.waysLegsFailed > 0) LOG_WARN_FMT("Settlement", "ways: " << pave.waysLegsFailed << " leg(s) too steep for a way's grade (4 micro a cell) are NOT paved");
             if (!fordCells->empty()) {
@@ -3062,6 +3063,33 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 }
                 (void)cube0;
             };
+            // M5f-3a (pm_chain616.txt, chain 624): GROUND standing over a cut approach. Beside a cut street the paver puts
+            // the cutting's side back as MICRO ground (D73); the cube cut above cannot remove it and clearAbove stops 18
+            // micro up, so a door dug into a slope beside a street kept a roof of ground over its approach (two doors
+            // of the live roman town). From `fromMicro` up, every micro of a TERRAIN material in the cell is removed,
+            // layer by layer, until a layer holds none (an eave or a lintel over the door is not terrain and stays).
+            auto clearGroundAbove = [&](int cx, int cz, int fromMicro, int limitMicro) {
+                static const std::set<std::string> kGround = {"Dirt", "Grass", "GrassForest", "GrassSavanna", "SnowGrass", "Snow", "Stone", "Sand", "Gravel"};
+                for (int my = fromMicro; my < limitMicro; ++my) {
+                    const int cy = fl9(my);
+                    const glm::ivec3 cube(cx, cy, cz);
+                    Chunk* ch = chunkManager->getChunkAtFast(cube);
+                    if (!ch) break;
+                    if (chunkManager->getVoxelTypeAt(cube) == VoxelLocation::CUBE) break;   // a whole cube: the cube cut's business
+                    const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(cube);
+                    const int ry = my - cy * 9;
+                    int ground = 0;
+                    for (int dx = 0; dx < 9; ++dx)
+                        for (int dz = 0; dz < 9; ++dz) {
+                            if (!chunkManager->occupiedMicro(glm::ivec3(cx * 9 + dx, my, cz * 9 + dz))) continue;
+                            const glm::ivec3 sp(dx / 3, ry / 3, dz / 3), mp(dx % 3, ry % 3, dz % 3);
+                            if (const Subcube* sc = ch->getSubcubeAt(lp, sp)) { if (kGround.count(sc->getMaterialName()) && ch->removeSubcube(lp, sp)) { ++ground; approachMicrosCleared += 27; } continue; }
+                            if (const Microcube* mc = ch->getMicrocubeAt(lp, sp, mp)) { if (kGround.count(mc->getMaterialName()) && ch->removeMicrocube(lp, sp, mp)) { ++ground; ++approachMicrosCleared; } }
+                        }
+                    chunkManager->markChunkDirty(ch);
+                    if (ground == 0) break;
+                }
+            };
             int stooped = 0, steps = 0, skipped = 0;
             Core::StructureResult out;
             struct Imposed { int rec, wallX, wallZ, nx, nz; };
@@ -3185,11 +3213,19 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const int tgt = fills[ki];
                     if (tgt != INT_MIN && tgt < groundFeet[ki]) {
                         // a CUT: every terrain cube from the one holding the new top up to the found ground goes
-                        for (int cy = fl9(tgt - 1); cy <= fl9(groundFeet[ki] - 1); ++cy) cutCubes.push_back(glm::ivec3(cx, cy, cz));
+                        // M5f-3a (pm_chain616.txt, chain 623): on a hillside the ground at an approach cell stands ABOVE the door's
+                        // head; the scan for "the ground" starts a cube over the threshold and reads the hill's inside, so the
+                        // cut stopped there and the approach was a TUNNEL 18 micro high - one micro short of the walker stepping
+                        // 2 up onto the threshold (two doors of the live roman town blocked). The cut goes on UP through
+                        // every terrain cube above it: an approach is an open cutting, never a tunnel.
+                        int cyTop = fl9(groundFeet[ki] - 1);
+                        while (chunkManager->getVoxelTypeAt(glm::ivec3(cx, cyTop + 1, cz)) == VoxelLocation::CUBE) ++cyTop;
+                        for (int cy = fl9(tgt - 1); cy <= cyTop; ++cy) cutCubes.push_back(glm::ivec3(cx, cy, cz));
                     }
                     if (k > 2 && tgt == INT_MIN) continue;
                     const int base = (tgt != INT_MIN) ? tgt : groundFeet[ki];
                     clearAbove(cx, cz, std::min(base, groundFeet[ki]), base + 18);
+                    clearGroundAbove(cx, cz, base + 18, base + 18 + 9 * 8);   // (chain 624) no roof of ground over an approach
                 }
                 if (!cutCubes.empty()) Core::StructureGenerator::removeVoxels(chunkManager, cutCubes);
                 bool any = false; int cuts = 0;

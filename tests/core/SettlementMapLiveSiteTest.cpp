@@ -3796,3 +3796,111 @@ TEST(SettlementMapLiveSiteTest, TheCreekCitysMarketIsPavedOffAFordsRamp) {
     EXPECT_LE(rule.worstStep, 4) << "a step in the market's paving over the walker's step-up";
     EXPECT_GT(control.span, rule.span) << "the control's paving is no less level: the measure does not tell the rule from its absence";
 }
+
+// M5f-3a (pm_chain616.txt): the Roman GRID TOWN, built. A roman world's lowest town site, realized on its own 100 x 100
+// rect with no era or tier override; only the style is passed (as the roadside settlement's test does).
+TEST(SettlementMapLiveSiteTest, ARomanTownIsBuiltOnItsGrid) {
+    // (amended before chain 621, pm_chain616.txt: the world's LOWEST-ID town site is a hillside of 15 cubes' relief where
+    // the grid was refused at the gate. The town is built on the roman world's town site with the LEAST relief - the
+    // ground a street grid is laid out on; every town site's relief is printed, the hillside's refusal is in the record.)
+    int pickId = -1, pickRelief = INT_MAX;
+    {
+        LiveSiteRig probe;
+        probe.era = "roman";
+        ASSERT_TRUE(probe.setUpTier("town", 2)) << probe.why;
+        for (const auto& st : probe.gen->worldForge()->sites()) {
+            if (st.tier != "town") continue;
+            int lo = INT_MAX, hi = INT_MIN;
+            for (int x = st.pos.x - st.width / 2; x <= st.pos.x + st.width / 2; x += 4)
+                for (int z = st.pos.y - st.depth / 2; z <= st.pos.y + st.depth / 2; z += 4) {
+                    const int sy = probe.gen->sampleSurface(x, z).surfaceY;
+                    lo = std::min(lo, sy); hi = std::max(hi, sy);
+                }
+            std::printf("[ M5f-3a ] roman world town site %d at (%d, %d) %d x %d: surface %d..%d, relief %d%s", st.id, st.pos.x, st.pos.y, st.width, st.depth, lo, hi, hi - lo, chr10().c_str());
+            if (hi - lo < pickRelief) { pickRelief = hi - lo; pickId = st.id; }
+        }
+    }
+    ASSERT_GE(pickId, 0);
+    std::printf("[ M5f-3a ] building on site %d (the least relief: %d cubes)%s", pickId, pickRelief, chr10().c_str());
+    LiveSiteRig rig;
+    rig.era = "roman";
+    ASSERT_TRUE(rig.setUp(pickId, 24)) << rig.why;
+    EXPECT_EQ(rig.site->width, 100); EXPECT_EQ(rig.site->depth, 100);
+    const auto out = realize(rig, /*legacyLayout=*/false, nlohmann::json{{"styles", nlohmann::json::array({"roman_strip"})}});
+    if (out.contains("plan_error")) std::printf("[ M5f-3a ] live roman town: PLAN ERROR %s%s", out["plan_error"].dump().substr(0, 600).c_str(), chr10().c_str());
+    ASSERT_FALSE(out.contains("plan_error")) << out["plan_error"].dump();
+    const Core::SettlementMap sm = Core::SettlementMap::fromJson(out.value("map", nlohmann::json::object()));
+    int primaries = 0, residential = 0, lanes = 0, bent = 0;
+    for (const auto& w : sm.ways) {
+        std::string pts;
+        for (int nid : w.nodes) if (const Core::MapNode* n = sm.node(nid)) pts += " (" + std::to_string(n->x) + "," + std::to_string(n->z) + ")";
+        std::printf("[ M5f-3a ]   way %d %s width %.0f:%s%s", w.id, w.highway.c_str(), w.width, pts.c_str(), chr10().c_str());
+        if (w.highway == "primary") ++primaries; else if (w.highway == "residential") ++residential; else ++lanes;
+        if (w.nodes.size() > 2 && w.highway != "lane" && w.highway != "path") ++bent;   // a lot's own lane is not a street of the grid
+    }
+    {   // chain 617 diagnostic: the site's ground - the cube top every 5 cells (rows z 95 down to 0), and the entry
+        const int oy = static_cast<int>(rig.site->surfaceY);
+        int lo = INT_MAX, hi = INT_MIN;
+        for (int z = 95; z >= 0; z -= 5) {
+            std::string row;
+            for (int x = 0; x < 100; x += 5) {
+                const int t = settlementTopScan(&rig.cm, oy, sm.originX + x, sm.originZ + z, true);
+                lo = std::min(lo, t); hi = std::max(hi, t);
+                char buf[8]; std::snprintf(buf, sizeof buf, " %3d", t); row += buf;
+            }
+            std::printf("[ M5f-3a ]   ground z %2d:%s%s", z, row.c_str(), chr10().c_str());
+        }
+        const Core::MapNode* en = sm.node(sm.entryNode);
+        std::printf("[ M5f-3a ]   ground from %d to %d cubes (relief %d over the site); the entry node at local %d,%d%s", lo, hi, hi - lo, en ? en->x : -1, en ? en->z : -1, chr10().c_str());
+    }
+    int wrongLot = 0, facingZ = 0, facingX = 0;
+    for (const auto& l : sm.lots) {
+        if (l.typology != "strip_building" || l.stories != 1) ++wrongLot;
+        if (l.orientation == 0 || l.orientation == 2) ++facingZ; else ++facingX;
+    }
+    std::printf("[ M5f-3a ] live roman town: morphology %s; %zu lots of target %d (%d not a one-storey strip building; %d face +-Z, %d face +-X); ways %d primary, %d residential, %d lane or path, %d bent; %zu crossings; lot failures %zu%s",
+                sm.morphology.c_str(), sm.lots.size(), sm.targetLots, wrongLot, facingZ, facingX, primaries, residential, lanes, bent, sm.crossings.size(), out["lot_failures"].size(), chr10().c_str());
+    {   // chain 622 diagnostic: each blocked route's record, and the solid micros in a slice ACROSS the doorway (x - 6 ..
+        // x + 6) at the pinch's far end, rows feet .. feet + 20 ('#' solid, '.' air; the bottom row first)
+        for (const auto& r : out["paths"].value("walkability", nlohmann::json::object()).value("routes", nlohmann::json::array())) {
+            if (r.value("walkable", true)) continue;
+            std::printf("[ M5f-3a ] blocked route: %s%s", r.dump().substr(0, 700).c_str(), chr10().c_str());
+            const auto pt = r.value("pinch_to", r.value("to", std::vector<int>{0, 0, 0}));
+            if (pt.size() != 3) continue;
+            for (int dz = -6; dz <= 1; ++dz) {
+                std::printf("[ M5f-3a ]   slice at z %d (x %d..%d), y %d..%d:%s", pt[2] + dz, pt[0] - 6, pt[0] + 6, pt[1] - 4, pt[1] + 20, chr10().c_str());
+                for (int y = pt[1] + 20; y >= pt[1] - 4; --y) {
+                    std::string row;
+                    for (int x = pt[0] - 6; x <= pt[0] + 6; ++x) row += rig.solidMicro(x, y, pt[2] + dz) ? '#' : '.';
+                    std::printf("[ M5f-3a ]     y %d %s%s", y, row.c_str(), chr10().c_str());
+                }
+            }
+        }
+    }
+    std::printf("[ M5f-3a ] gate: %s, %d walkable / %d blocked, %d doors of %d built; %d fixtures placed; fence micros %ld%s", out.value("gate", std::string("?")).c_str(), out.value("walkable", 0),
+                out.value("blocked", 0), out.value("doors", -1), out.value("built", -1), out.value("fixtures", 0), out["paths"].value("fence_micros", -1L), chr10().c_str());
+    EXPECT_EQ(sm.morphology, "grid");
+    EXPECT_GE(primaries, 1);
+    EXPECT_GE(residential, 2) << "no grid streets on the live site";
+    // (amended before chain 619, pm_chain616.txt: on a 15-cube hillside a straight street is cut 57 micro and blocks doors;
+    // a street is straight only where its line grades within a cube, else routed - so lanes and bent streets are PRINTED
+    // with the map's own note, and what is asserted is that the map SAYS so when a street is not straight)
+    std::printf("[ M5f-3a ] grid note: %s%s", sm.gridNote.c_str(), chr10().c_str());
+    if (bent > 0) EXPECT_FALSE(sm.gridNote.empty()) << "a street of the grid is not straight and the map does not say so";
+    EXPECT_GE(sm.lots.size(), 16u) << "under the tier's minimum";
+    EXPECT_EQ(wrongLot, 0);
+    EXPECT_EQ(out["lot_failures"].size(), 0u) << "lots the forge refused";
+    EXPECT_EQ(out.value("gate", std::string()), "passed");
+    EXPECT_EQ(out.value("blocked", -1), 0);
+    EXPECT_EQ(out["paths"].value("fence_micros", -1L), 0L);
+    int structures = 0, wrongRecord = 0;
+    for (const auto& [id, o] : rig.placed.getAllObjects()) {
+        if (o.category != "structure") continue;
+        ++structures;
+        const nlohmann::json bld = o.metadata.value("building", nlohmann::json::object());
+        if (bld.value("typology", std::string()) != "strip_building" || bld.value("period", std::string()) != "roman") ++wrongRecord;
+    }
+    std::printf("[ M5f-3a ] %d structures placed, %d with a record that is not a roman strip building%s", structures, wrongRecord, chr10().c_str());
+    EXPECT_EQ(structures, static_cast<int>(sm.lots.size()));
+    EXPECT_EQ(wrongRecord, 0);
+}

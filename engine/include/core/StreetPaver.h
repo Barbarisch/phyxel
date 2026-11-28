@@ -51,6 +51,7 @@ struct PavingPlan {
     long plazaCols = 0;                    ///< M5e-1: columns paved as a plaza (not by a way)
     int  waysLegsFailed = 0;               ///< O39: way legs planTerrainPath refused (too steep end to end at the way's grade) - NOT paved
     int  waysDeepestCutMicro = 0;          ///< O39 (the audit): the deepest cut below the ground any way leg's centre line makes (micro)
+    glm::ivec4 waysDeepestCutLeg{0};         ///< the leg (world cube cells a.x, a.z, b.x, b.z) that deepest cut is on
     int  waysLegsCutToGrade = 0;           ///< O39: way legs whose ends lie further apart in height than the grade allows - paved as a cut to grade
     int  spursPlanned = 0;                 ///< door spurs graded
     int  spursAtTheOldCap = 0;             ///< O39 (k): door spurs the 4-micro-a-cell grade did not fit, planned at the old cap (2 micro a column)
