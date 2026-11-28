@@ -388,6 +388,42 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
     mesh.minY += yBias;
     mesh.maxY += yBias;
 
+    // ---- Building massing (M7-I4, pm_chain727.txt): the part of each handed box that lies inside this tile, in its
+    // own section. Whole-cube planes at the box's true levels (cube-as-atomic: never the ring's step); a top, and a
+    // wall on each side of the box that lies inside the tile - a side cut by the tile's edge gets none (the
+    // neighbour tile draws the rest). The same below-surface bias as the terrain, so real geometry wins the depth.
+    {
+        std::vector<FarMassBox> boxes;
+        {
+            std::lock_guard<std::mutex> lock(m_exclusionMutex);
+            boxes = m_massBoxes;
+        }
+        if (!boxes.empty()) {
+            FarTileMesh mass;
+            QuadEmitter mo(mass);
+            const int tx0 = mesh.originXZ.x, tz0 = mesh.originXZ.y, tx1 = tx0 + mesh.tileSize, tz1 = tz0 + mesh.tileSize;
+            for (const FarMassBox& b : boxes) {
+                const int bx0 = b.min.x, bx1 = b.max.x + 1, bz0 = b.min.z, bz1 = b.max.z + 1;   // half-open in world cubes
+                const int cx0 = std::max(bx0, tx0), cx1 = std::min(bx1, tx1), cz0 = std::max(bz0, tz0), cz1 = std::min(bz1, tz1);
+                if (cx0 >= cx1 || cz0 >= cz1) continue;
+                const float lx0 = float(cx0 - tx0), lx1 = float(cx1 - tx0), lz0 = float(cz0 - tz0), lz1 = float(cz1 - tz0);
+                const float yLo = float(b.min.y), yHi = float(b.max.y + 1);
+                mo.top(lx0, lx1, lz0, lz1, yHi, tex(b.material, 4));
+                if (bx0 >= tx0 && bx0 < tx1) mo.wallX(lx0, lz0, lz1, yLo, yHi, 3u, tex(b.material, 3));   // the box's -X side
+                if (bx1 > tx0 && bx1 <= tx1) mo.wallX(lx1, lz0, lz1, yLo, yHi, 2u, tex(b.material, 2));   // +X
+                if (bz0 >= tz0 && bz0 < tz1) mo.wallZ(lz0, lx0, lx1, yLo, yHi, 1u, tex(b.material, 1));   // -Z
+                if (bz1 > tz0 && bz1 <= tz1) mo.wallZ(lz1, lx0, lx1, yLo, yHi, 0u, tex(b.material, 0));   // +Z
+            }
+            if (!mass.vertices.empty()) {
+                for (FarVertex& v : mass.vertices) v.pos.y += yBias;
+                mesh.minY = std::min(mesh.minY, mass.minY + yBias);
+                mesh.maxY = std::max(mesh.maxY, mass.maxY + yBias);
+                mesh.massVertices = std::move(mass.vertices);
+                mesh.massIndices = std::move(mass.indices);
+            }
+        }
+    }
+
     // Far-tree impostors (world-look A1 rethink): ask the deterministic flora plan which
     // trees live on this tile. After the bias so anchors share the mesh's final surface.
     mesh.meshUs = usSince(tMesh0);
@@ -410,6 +446,11 @@ float treeHash01(int wx, int wz, uint32_t salt) {
 }
 
 } // namespace
+
+void FarTerrainMesher::setMassingBoxes(std::vector<FarMassBox> boxes) {
+    std::lock_guard<std::mutex> lock(m_exclusionMutex);
+    m_massBoxes = std::move(boxes);
+}
 
 void FarTerrainMesher::setTreeExclusions(std::vector<glm::vec4> rects) {
     std::lock_guard<std::mutex> lock(m_exclusionMutex);

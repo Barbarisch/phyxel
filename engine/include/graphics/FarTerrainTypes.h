@@ -91,6 +91,17 @@ struct FarTileMesh {
     /// M7-I5 (pm_chain717.txt): how long buildTile took, in microseconds, and its three parts - the column
     /// samples, the mesh (tops, decks, walls, skirts) and the tree plan. Wall-clock on the building thread.
     uint64_t buildUs = 0, sampleUs = 0, meshUs = 0, floraUs = 0;
+    /// M7-I4 (pm_chain727.txt): building MASSING - quads of the boxes the mesher was handed, clipped to this tile, in
+    /// their own section (a later hand-off fades them apart from the terrain). Empty unless boxes were set.
+    std::vector<FarVertex> massVertices;
+    std::vector<uint32_t>  massIndices;
+};
+
+/// M7-I4: one building's far proxy - an axis-aligned box in WHOLE CUBES (min and max inclusive), never quantized to a
+/// ring's step, with the material its faces take.
+struct FarMassBox {
+    glm::ivec3 min{0}, max{0};
+    std::string material = "Stone";
 };
 
 /// Resolves a material name + faceID to a packed atlas texture index. Injectable so the

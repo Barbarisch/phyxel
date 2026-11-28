@@ -44,6 +44,9 @@ public:
     /// O65's control (pm_chain720.txt): the tree plan thinned BEFORE the column samples (the default) or after, as
     /// it was - the two must give the same trees.
     void setFloraPreFilter(bool on) { m_floraPreFilter = on; }
+    /// M7-I4 (pm_chain727.txt): the building boxes a tile draws the part of that lies inside it (thread-safe like
+    /// setTreeExclusions). WHICH buildings get a box is the caller's (decisions D92 / D93) - nothing sets any yet.
+    void setMassingBoxes(std::vector<FarMassBox> boxes);
 
     /// Build the mesh for one tile. Tile world size = kColumns * step; world origin =
     /// (key.x, key.z) * tileSize. Deterministic for a given generator config.
@@ -67,6 +70,7 @@ private:
     std::unique_ptr<WorldGenerator> m_generator;
     FarMaterialResolver m_resolveTex;
     std::vector<glm::vec4> m_treeExclusions;   // guarded by m_exclusionMutex
+    std::vector<FarMassBox> m_massBoxes;       // guarded by m_exclusionMutex
     mutable std::mutex m_exclusionMutex;
     bool m_bridgeDecks = true;
     bool m_floraPreFilter = true;

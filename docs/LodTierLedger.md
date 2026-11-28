@@ -44,6 +44,15 @@ Headless only so far (`FarTerrainMesherTest.RoadAndBridgeDrawn`): the deck is th
 sampled surface and its depth arbitration against a resident real deck is unverified in the engine (plan O63);
 at step 16 the deck is drawn 16 u cells wide for a narrower bridge - the same widening roads already take.
 
+**Tier 4 can carry building MASSING since 2026-11-28 (WorldForgeV2Plan M7-I4,
+`docs/evidence/worldforge_v2/m3c_chains/pm_chain727.txt`) - and NOTHING HANDS IT ANY YET:**
+`FarTerrainMesher::setMassingBoxes` takes axis-aligned boxes in whole cubes; a tile draws the part of each inside
+it (a top, and a wall on every side of the box that lies inside the tile) into its own section
+(`FarTileMesh::massVertices`), at the box's true levels - cube-as-atomic, never the ring's step. No tier's look
+changes until something sets boxes: which buildings get one (planned or built) and how tall are decisions D92 /
+D93, PROPOSED and not ruled; `FarTerrainManager` does not upload the section; the fade against the real building
+(rules 2 and 3 below) and the overlap with tier 7's placed-structure proxies are not built. Geometry only.
+
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample
 `sampleSurface`, which stamps road material, and the mesher's private generator copy

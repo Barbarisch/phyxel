@@ -799,3 +799,63 @@ TEST(FarTerrainMesherTest, ThePreFilteredFloraPlanIsTheSamePlan) {
         }
     }
 }
+
+// ============================================================================
+// M7-I4 (docs/evidence/worldforge_v2/m3c_chains/pm_chain727.txt): massing boxes are drawn whole across tiles - the top
+// area is the footprint's, the wall area the perimeter times the height, wherever the tile edges fall.
+// ============================================================================
+TEST(FarTerrainMesherTest, MassingBoxesAreDrawnWholeAcrossTiles) {
+    for (const int step : {2, 8}) {
+        const int tileSize = FarTerrainMesher::kColumns * step;
+        // inside tile (0,0); across the x edge between tiles (0,0) and (1,0); across the corner of four tiles
+        std::vector<FarMassBox> boxes(3);
+        boxes[0].min = {20, 40, 30};                       boxes[0].max = {31, 46, 37};
+        boxes[1].min = {tileSize - 5, 50, 60};             boxes[1].max = {tileSize + 6, 58, 67};
+        boxes[2].min = {tileSize - 4, 30, tileSize - 3};   boxes[2].max = {tileSize + 3, 35, tileSize + 6};
+        boxes[1].material = "Bricks";
+        std::vector<float> topArea(3, 0.0f), wallArea(3, 0.0f);
+        int quads = 0, outside = 0, terrainDiffers = 0, emptyWithoutBoxes = 0;
+        for (int kz = 0; kz <= 1; ++kz)
+            for (int kx = 0; kx <= 1; ++kx) {
+                FarTileKey key; key.ring = 0; key.x = kx; key.z = kz;
+                FarTerrainMesher with(makeGen(), fakeResolver), without(makeGen(), fakeResolver);
+                with.setMassingBoxes(boxes);
+                const FarTileMesh a = with.buildTile(key, step), b = without.buildTile(key, step);
+                if (!b.massVertices.empty()) ++emptyWithoutBoxes;
+                if (a.vertices.size() != b.vertices.size()) ++terrainDiffers;
+                else for (size_t i = 0; i < a.vertices.size(); ++i) if (!(a.vertices[i].pos == b.vertices[i].pos) || a.vertices[i].packed != b.vertices[i].packed) { ++terrainDiffers; break; }
+                for (size_t q = 0; q * 4 < a.massVertices.size(); ++q) {
+                    ++quads;
+                    glm::vec3 lo(1e30f), hi(-1e30f);
+                    for (int c = 0; c < 4; ++c) { lo = glm::min(lo, a.massVertices[q * 4 + c].pos); hi = glm::max(hi, a.massVertices[q * 4 + c].pos); }
+                    const glm::vec3 v0 = a.massVertices[q * 4].pos, v1 = a.massVertices[q * 4 + 1].pos, v2 = a.massVertices[q * 4 + 2].pos, v3 = a.massVertices[q * 4 + 3].pos;
+                    const float area = glm::length(glm::cross(v2 - v0, v3 - v1)) * 0.5f;
+                    const bool isTop = farVertexFaceID(a.massVertices[q * 4].packed) == 4u;
+                    // which box: the one whose world extent holds the quad (x, z world = tile origin + local)
+                    int owner = -1;
+                    for (int bi = 0; bi < 3; ++bi) {
+                        const FarMassBox& bx = boxes[bi];
+                        const float wx0 = kx * tileSize + lo.x, wx1 = kx * tileSize + hi.x, wz0 = kz * tileSize + lo.z, wz1 = kz * tileSize + hi.z;
+                        if (wx0 >= bx.min.x - 1e-3f && wx1 <= bx.max.x + 1 + 1e-3f && wz0 >= bx.min.z - 1e-3f && wz1 <= bx.max.z + 1 + 1e-3f &&
+                            lo.y + FarTerrainMesher::kBelowSurfaceBias >= bx.min.y - 1e-3f && hi.y + FarTerrainMesher::kBelowSurfaceBias <= bx.max.y + 1 + 1e-3f) { owner = bi; break; }
+                    }
+                    if (owner < 0) { ++outside; continue; }
+                    (isTop ? topArea : wallArea)[owner] += area;
+                }
+            }
+        for (int bi = 0; bi < 3; ++bi) {
+            const glm::ivec3 size = boxes[bi].max - boxes[bi].min + glm::ivec3(1);
+            const float wantTop = float(size.x * size.z), wantWall = float(2 * (size.x + size.z) * size.y);
+            std::printf("[ M7-I4 ] step %d, box %d (%d x %d x %d): top area %.1f (the footprint %.1f), wall area %.1f (the perimeter x the height %.1f)\n",
+                        step, bi, size.x, size.y, size.z, topArea[bi], wantTop, wallArea[bi], wantWall);
+            EXPECT_FLOAT_EQ(topArea[bi], wantTop) << "step " << step << " box " << bi;
+            EXPECT_FLOAT_EQ(wallArea[bi], wantWall) << "step " << step << " box " << bi;
+        }
+        std::printf("[ M7-I4 ] step %d: %d massing quads for 3 boxes over 4 tiles; quads outside every box %d; tiles whose TERRAIN differs with boxes set %d; tiles with massing when no box is set %d\n",
+                    step, quads, outside, terrainDiffers, emptyWithoutBoxes);
+        EXPECT_GT(quads, 0) << "0 massing quads for 3 boxes";
+        EXPECT_EQ(outside, 0);
+        EXPECT_EQ(terrainDiffers, 0) << "the massing changed the terrain section";
+        EXPECT_EQ(emptyWithoutBoxes, 0);
+    }
+}

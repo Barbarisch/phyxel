@@ -1,0 +1,40 @@
+pm_chain727 - M7-I4 (the geometry half): a far tile carries MASSING BOXES for buildings it is told about.
+Written 2026-11-28 18:56, before any edit. Release, headless (the far mesher; no GPU, no engine).
+AUTHORITY: D92 / D93 are PROPOSED, not ruled. I had held them back as "the owner's before any code". I proceed now on
+  the owner's standing line of 2026-11-21 ("go with your recommendations") and the goal's repeated direction, on the
+  part that is the SAME under every answer to D92: the mesher draws the boxes it is HANDED; which lots get a box
+  (planned, built, or neither) and how tall is decided by whoever hands them - not in this increment. Nothing hands
+  it any box yet, so nothing changes in the engine; no default changes.
+THE RULE: FarTerrainMesher::setMassingBoxes(boxes) - each an axis-aligned box in whole cubes (min, max inclusive) with
+  a material. A tile draws the part of each box inside it: a top at the box's true height and a wall on every side
+  of the box that lies inside the tile (a side cut by the tile's edge gets no wall - the neighbour tile draws the
+  rest). The quads go in a SEPARATE section of the tile (massVertices / massIndices) so a later hand-off can fade
+  them alone; the same below-surface bias as the terrain; the tile's Y bounds include them. Cube-as-atomic: never
+  quantized to the ring's step (the ledger's rule, written with the bridge decks).
+THE TEST (FarTerrainMesherTest.MassingBoxesAreDrawnWholeAcrossTiles): three boxes - one inside a tile, one across a
+  tile edge, one across a tile corner (four tiles) - at ring steps 2 and 8.
+    asserted, summed over the tiles each box touches: top area == the footprint's area exactly; wall area == the
+      perimeter x the height exactly (a clipped side adds none, twice); every massing vertex within the box (in x, z
+      and in y after the bias); with NO boxes the massing section is empty and the terrain section is vertex for
+      vertex what it is with boxes (the control).
+PREDICTIONS
+  chain 727 (the setter stores nothing): RED - "0 massing quads for 3 boxes".
+  chain 728: green - areas exact at both steps. 80 %.
+LEDGER: tier 4's CONTENT gains a section that nothing fills yet; docs/LodTierLedger.md gets a line saying exactly
+  that (no tier's look changes until something hands the mesher boxes; the hand-off rules 2 and 3 apply then).
+NOT in this increment: who hands the boxes (D92), their height (D93), the manager's upload of the new section, the
+  residency-gated fade (engine), double draw with the placed-structure proxies (tier 7).
+RESULTS
+  chain 727 (RED; the setter stores nothing; exe 18:57:46): as predicted - "step 2: 0 massing quads for 3 boxes over 4 tiles" and the same at step 8; the two controls already hold (terrain identical, no massing without boxes).
+  chain 728 (the boxes drawn; exe 18:58:23; the mesher's and the far-tree suites): 25 ok / 0 failed. At steps 2 and 8 alike:
+    box 0 (12 x 7 x 8, inside a tile): top 96.0 = the footprint 96.0; walls 280.0 = the perimeter x the height 280.0
+    box 1 (12 x 9 x 8, across a tile edge): 96.0 = 96.0; 360.0 = 360.0
+    box 2 (8 x 6 x 10, across the corner of four tiles): 80.0 = 80.0; 216.0 = 216.0
+    "25 massing quads for 3 boxes over 4 tiles; quads outside every box 0; tiles whose TERRAIN differs with boxes
+     set 0; tiles with massing when no box is set 0". As predicted.
+  LEDGER: docs/LodTierLedger.md says tier 4 can carry massing and that nothing hands it any.
+  WHAT THIS IS: geometry in the mesher's CPU output. NOTHING in the engine sets a box or uploads the section - no
+    building appears anywhere because of this commit.
+  NOT DONE / NOT MEASURED: who hands the boxes and how tall (D92 / D93 - proceeded on only as far as "the mesher
+    draws what it is handed"); the manager's upload and the pipeline; the fade against the real building; the
+    double draw with tier 7; overlapping boxes (coplanar quads); a box partly underground; the engine. Not audited.
