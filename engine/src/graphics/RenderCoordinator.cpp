@@ -739,6 +739,7 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
         else if (mainDrawInvisible)
             ++lastFrameStats.structureLodSkippedInvisible;
         if (!s_structureLodEnabled) continue;   // attribution: no casters either
+        if (!s_structureLodCasters) continue;   // S14 A/B: the far-cascade casters alone
         // Far-cascade caster: this structure at its coarsest BUILT level (single instance,
         // cheap) so distant settlements shade the terrain around them.
         for (int c = kStructLevels - 1; c >= 0; --c) {
@@ -3475,6 +3476,7 @@ bool  RenderCoordinator::s_farLodChunks = true;
 int   RenderCoordinator::s_farLodBudgetPerFrame = 4;
 bool  RenderCoordinator::s_treePerInstanceLevels = true;
 bool  RenderCoordinator::s_structureLodEnabled = true;
+bool  RenderCoordinator::s_structureLodCasters = true;
 float RenderCoordinator::s_structureLevelDist[5] = {360.0f, 500.0f, 700.0f, 900.0f, 1200.0f};
 bool  RenderCoordinator::s_structureLodSkipInvisible = true;
 bool  RenderCoordinator::s_proxyMeshMerge = false;   // A/B until gated (PerfProgram 17.2 step 3)

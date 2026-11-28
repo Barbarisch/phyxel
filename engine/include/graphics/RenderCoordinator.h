@@ -236,6 +236,7 @@ public:
     /// {"structures": bool} on POST /api/debug/far_terrain. The far-trees knob turns off the
     /// whole tree-LOD pipeline, which also draws these proxies, so it cannot separate them.
     static bool s_structureLodEnabled;
+    static bool s_structureLodCasters;   // S14 A/B: the proxies' far-cascade casters
     /// Skip a proxy's MAIN-VIEW draw when the shader would discard every fragment of it (its
     /// real building is resident: minFade 0; and it is inside the fade start: smoothstep 0).
     /// Pixel-identical by construction; {"structures_skip_invisible": bool} for the A/B.

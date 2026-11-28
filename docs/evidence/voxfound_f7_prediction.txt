@@ -2329,3 +2329,24 @@ D4 DONE -- step 7 (the deletion) complete: today's 1/9 m store, its classes, wri
   F7 CLOSE (2026-11-28, owner decision): the two remaining integration failures (GpuFlipBulkParityAndRunup,
   ShortWaveMatchesAllFineAndTheBooksAreExact) stay WaterCore's open rows, to be fixed in that workstream; the owner
   ('Leave them') accepts them as this plan's only exceptions to 'full suite green'. Voxel-foundation plan F0-F8 complete.
+
+  S14 (found while diagnosing S12's stipple). Stipple A/B at the unvisited mountain site (frames d4g_stipple_A/B/D/E):
+  proxies off -> gone (it is the proxy); the proxies' far-cascade casters off -> shadows gone, dots STAY (not acne:
+  refuted); the level partition is wide open for structure draws (not the crossfade: refuted). Then the real region was
+  let in: it arrived in x/z but the proxy stayed solid and the frame did not change -- the site sits at y 113-124 and the
+  switched world's region spans chunk y 0..1 ONLY: streaming shifts x / z, never y. On terrain above 64 m the near 1/8 m
+  world is never built (a coverage gap of the switched world, not of the proxies; the proxy staying solid there is the
+  gate working). PREDICTION: the region's vertical start follows the terrain surface under the focus (the switched
+  world's generator, not the camera height: a flying camera keeps the ground): lo.y = floor((surface - 16) / 32). Live
+  (WorldForgeTest copy): at the mountain site the region's y moves to 2..3 or 3..4, the real buildings are drawn, the
+  proxy's min_fade falls to ~0, and a frame at the A pose shows the 1/8 m buildings; at the lowland sites nothing changes.
+  S14 RESULT: the region's y follows the surface -- at the mountain site it moved 0..1 -> 3..4 in ~59 s of streaming;
+     the proxy's min_fade fell to 0.02 (readiness 0.98); d4g_vstream_site_real.png shows the real 1/8 m buildings, roofs
+     and a resident NPC at the pose where frame A showed only the proxy. FPS at that pose 24.5 (town + forest).
+     STIPPLE DIAGNOSED: at the same pose the real surfaces show clean planks / shingles while the proxy shows the dots;
+     with acne and the level partition refuted, the dots are the proxy mesh itself -- 1/8 m detail resampled into 1/3-voxel
+     cells -- visible only in the window before the real region arrives (or sub-pixel at proxy distances). Recorded,
+     cosmetic, not changed.
+     S9(a) LOD-caster glass VERIFIED LIVE: the region rebuilt with lod_levels 3 (levels_built 4, lod_auto + lod_casters
+     on, the LOD caster pipeline drawing): the glass rig's floor behind the wall reads 134.5 vs the open strip 122.8 --
+     no glass shadow band (S3-era with the shadow: 104.4 / 100.1). d4g_glass_after.png.

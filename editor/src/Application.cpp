@@ -9270,6 +9270,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         // A/B attribution: structure LOD proxies alone (the trees knob also removes them).
         if (cmd.params.contains("structures"))
             Graphics::RenderCoordinator::s_structureLodEnabled = cmd.params.value("structures", true);
+        if (cmd.params.contains("structure_casters"))   // S14 A/B: the proxies' far-cascade casters
+            Graphics::RenderCoordinator::s_structureLodCasters = cmd.params.value("structure_casters", true);
         if (cmd.params.contains("structures_skip_invisible"))
             Graphics::RenderCoordinator::s_structureLodSkipInvisible =
                 cmd.params.value("structures_skip_invisible", true);

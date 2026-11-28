@@ -357,6 +357,10 @@ public:
     std::chrono::steady_clock::time_point voxFoundEmissiveLast{};
     double voxFoundEmissiveScanMs = 0.0;
     size_t voxFoundEmissiveCount = 0;
+    // S14: the vertical stream window -- the surface under the focus, from a private generator copy
+    std::unique_ptr<WorldGenerator> voxFoundFocusGen;
+    glm::ivec2 voxFoundFocusCol{INT_MIN, INT_MIN};
+    int voxFoundFocusSurface = 0;
     // S3: the mirror plane (exposed Mirror faces per chunk, the emissive scan's cadence and dirty set)
     std::map<std::array<int, 3>, Core::VoxFound::MirrorFaces> voxFoundMirrorByChunk;
     bool voxFoundMirrorHas = false;

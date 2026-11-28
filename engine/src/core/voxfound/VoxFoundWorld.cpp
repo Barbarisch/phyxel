@@ -2494,13 +2494,30 @@ void VoxFoundWorld::voxFoundStreamTick() {
     const glm::vec3 p = (chunkManager && chunkManager->hasStreamingFocusOverride()) ? chunkManager->streamingAnchor()
                                                                                     : camera->getPosition();
     const glm::ivec3 fc(int(std::floor(p.x / 32.0f)), 0, int(std::floor(p.z / 32.0f)));
+    // S14: the region's VERTICAL window follows the terrain surface under the focus (the switched world's own generator,
+    // a private copy -- not the camera height: a flying camera keeps the ground). Before S14 streaming moved x / z only,
+    // so on terrain above the boot window (y 0..63) the near 1/8 m world was never built (WorldForgeTest's mountain
+    // sites at y 113-124). Moves only when the surface leaves the window's inner band (4 m of hysteresis each side).
+    bool inY = true;
+    int wantY = lo.y;
+    if (voxFoundRegionGen) {
+        if (!voxFoundFocusGen) voxFoundFocusGen = std::make_unique<WorldGenerator>(*voxFoundRegionGen);
+        const glm::ivec2 col(int(std::floor(p.x)), int(std::floor(p.z)));
+        if (col != voxFoundFocusCol) {
+            voxFoundFocusCol = col;
+            voxFoundFocusSurface = voxFoundFocusGen->sampleSurface(col.x, col.y).surfaceY;
+        }
+        const int s = voxFoundFocusSurface;
+        inY = s >= lo.y * 32 + 4 && s <= hi.y * 32 + 28;
+        wantY = int(std::floor(float(s - 16) / 32.0f));
+    }
     // the focus must stay on the region's inner chunks (one chunk of margin each side in x and z)
-    const bool inside = fc.x >= lo.x + 1 && fc.x <= hi.x - 1 && fc.z >= lo.z + 1 && fc.z <= hi.z - 1;
+    const bool inside = fc.x >= lo.x + 1 && fc.x <= hi.x - 1 && fc.z >= lo.z + 1 && fc.z <= hi.z - 1 && inY;
     if (inside) return;
     const glm::ivec3 size = hi - lo + 1;
     // F7.9c: recentre only the axis the camera left the inner chunks on (one slab enters, not two)
     const bool inX = fc.x >= lo.x + 1 && fc.x <= hi.x - 1, inZ = fc.z >= lo.z + 1 && fc.z <= hi.z - 1;
-    const glm::ivec3 newLo(inX ? lo.x : fc.x - size.x / 2, lo.y, inZ ? lo.z : fc.z - size.z / 2);
+    const glm::ivec3 newLo(inX ? lo.x : fc.x - size.x / 2, inY ? lo.y : wantY, inZ ? lo.z : fc.z - size.z / 2);
     if (newLo == lo) return;
     if (voxFoundStreamBg) voxFoundStreamBgTick(newLo);   // F7.9c
     else voxFoundStreamShift(newLo);
