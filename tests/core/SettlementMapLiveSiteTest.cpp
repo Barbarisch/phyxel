@@ -4304,9 +4304,9 @@ TEST(SettlementMapLiveSiteTest, AMapIsPlannedFromTheGeneratorAlone) {
         for (nlohmann::json* m : {&a, &b})
             if (m->is_object()) {
                 if (m->contains("lots")) for (auto& l : (*m)["lots"]) if (l.is_object() && l.contains("terrace_y")) ++terraceKeys;   // O50 (pm_chain684.txt): counted, and IN the equality again
-                if (m->contains("ford_note")) { (m == &a ? noteA : noteB) = (*m)["ford_note"].get<std::string>().substr(0, 60); m->erase("ford_note"); }
+                if (m->contains("ford_note")) (m == &a ? noteA : noteB) = (*m)["ford_note"].get<std::string>().substr(0, 60);   // O51 (pm_chain702.txt): read, and IN the equality again
             }
-        std::printf("[ M6-8-0 ]   %s: terrace_y keys in the two maps %d (in the equality); left out - ford_note with the chunks '%s', from the generator '%s'%s", arm.name, terraceKeys, noteA.c_str(), noteB.c_str(), "\n");
+        std::printf("[ M6-8-0 ]   %s: terrace_y keys in the two maps %d (in the equality); ford_note (in the equality) with the chunks '%s', from the generator '%s'%s", arm.name, terraceKeys, noteA.c_str(), noteB.c_str(), "\n");
         int differing = 0;
         if (a.is_object() && b.is_object())
             for (auto it = a.begin(); it != a.end(); ++it)
@@ -4874,4 +4874,40 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
     EXPECT_EQ(cutBelowNeighbourWater, 0) << "a terrace cut a rim column below a wet neighbour's water level";
     EXPECT_EQ(insideNonTargetDiff, 0);
     EXPECT_EQ(ringDiff, 0);
+}
+
+// O51 (docs/evidence/worldforge_v2/m3c_chains/pm_chain702.txt): where the chunks' top differs from the generator's
+// column sample on the creek city's site. A measurement: it asserts only that it read something.
+TEST(SettlementMapLiveSiteTest, WhereTheGullysDepthDiffers) {
+    LiveSiteRig rig;
+    const int px = -1200, pz = -1040;
+    rig.recipeKey = "citylab-A fords"; rig.worldSeed = 7001u;
+    rig.recipeFn = [px, pz] { WorldRecipe rr = cityLabRecipe(false, px, pz, 0.0f, 0.0f); rr.worldforge.settlementFords = true; return rr; };
+    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+    const int x0 = rig.site->pos.x - rig.site->width / 2, z0 = rig.site->pos.y - rig.site->depth / 2;
+    const int oy = static_cast<int>(rig.site->surfaceY);
+    int cols = 0, diff = 0, chunkLower = 0, chunkHigher = 0, inChannel = 0, onRoad = 0, wet = 0, maxAbs = 0, shown = 0;
+    std::map<int, int> byDelta, byOrder;
+    for (int x = x0; x < x0 + rig.site->width; ++x) for (int z = z0; z < z0 + rig.site->depth; ++z) {
+        ++cols;
+        const int top = settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true);
+        const auto col = rig.gen->sampleSurface(x, z);
+        if (top == col.surfaceY) continue;
+        ++diff;
+        const int d = top - col.surfaceY;
+        ++byDelta[d]; maxAbs = std::max(maxAbs, std::abs(d));
+        (d < 0 ? chunkLower : chunkHigher)++;
+        const float wl = rig.gen->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
+        const bool isWet = wl > HydrologyMap::NO_WATER + 1.0f && wl > static_cast<float>(col.surfaceY);
+        if (col.riverOrder > 0) { ++inChannel; ++byOrder[col.riverOrder]; } else if (col.roadClass > 0) ++onRoad; else if (isWet) ++wet;
+        const auto hit = rig.gen->channelHitAt(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f);
+        if (shown++ < 8)
+            std::printf("[ O51 ]   (%d,%d): the chunks' top %d, the sample %d (river order %d, road class %d, a channel under it %d, water level %.2f, the natural ground %.2f)\n",
+                        x, z, top, col.surfaceY, col.riverOrder, col.roadClass, hit.hit ? 1 : 0, wl, rig.gen->naturalGroundAt(x, z));
+    }
+    std::string deltas; for (const auto& kv : byDelta) deltas += " " + std::to_string(kv.first) + ":" + std::to_string(kv.second);
+    std::string orders; for (const auto& kv : byOrder) orders += " " + std::to_string(kv.first) + ":" + std::to_string(kv.second);
+    std::printf("[ O51 ] the creek city's %d site columns: the chunks' top differs from the generator's sample at %d (the chunks lower %d, higher %d; the largest %d cubes); of them in a carved channel %d (by order:%s), on a road %d, under water %d, none of those %d; chunks-minus-sample histogram:%s\n",
+                cols, diff, chunkLower, chunkHigher, maxAbs, inChannel, orders.c_str(), onRoad, wet, diff - inChannel - onRoad - wet, deltas.c_str());
+    EXPECT_GT(cols, 0);
 }

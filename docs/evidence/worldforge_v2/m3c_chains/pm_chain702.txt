@@ -1,0 +1,49 @@
+pm_chain702 - O51: WHERE does the gully's depth differ between the chunks and the generator's sample, and why?
+Written 2026-11-28 16:24, before the run. Release, the creek city's rig, headless. A MEASUREMENT (a diagnostic test; no
+  engine code changes).
+WHY: the ford-ramp depth is "the natural ground less the live top". Read from the chunks 87 city cells are too deep
+  to ford; read from the generator's sampleSurface, 72. On a gated world the build now takes the generator's map
+  (M6-8b-0), so the 15 cells matter: the map says fordable where the chunks' gully is deeper.
+THE MEASURE (SettlementMapLiveSiteTest.WhereTheGullysDepthDiffers): over the site's rect, every column where the
+  chunks' top cube (the settlement's own flora-blind scan) is not the generator's sampleSurface level: count, the
+  sign and size of the difference, and for the first few the column sample's fields (river order, road class, water
+  level, the natural ground).
+PREDICTIONS (I do not know the cause; three guesses, weights stated)
+  45 % - channel columns: the chunk generator carves the channel bed deeper than surfaceY (surfaceY is the bank or
+    the water line there);
+  30 % - the scan stops on something that is not ground in the creek (or reads a column whose top chunk the rig did
+    not generate);
+  25 % - a one-cube rounding between the carved bed and the sample.
+  Count of differing columns: more than the 15 ramp cells (the ramp rule needs the difference to cross a threshold).
+RESULTS
+  chain 702 (exe 16:24:52): "the creek city's 25600 site columns: the chunks' top differs from the generator's sample at
+    976 (the chunks lower 976, higher 0; the largest 1 cubes); of them in a carved channel 976 (by order: 1:233
+    2:743), on a road 0, under water 0, none of those 0; chunks-minus-sample histogram: -1:976".
+  THE CAUSE IS NAMED: in a carved channel of order 1 or 2 - and nowhere else on this site - the chunks' top cube is
+    exactly ONE below the column sample's surfaceY (e.g. (-1270,-1080): chunks 34, sample 35, the natural ground
+    37.58). My first guess (the channel) and my third (one cube) together; the scan is not at fault.
+  WHAT IT MEANS: (a) for the map - the ramp a ford needs is one cube deeper than the generator-only plan read, in
+    every channel cell; that is the whole 87-against-72. (b) OPEN, O59: the column sample and the generated chunk
+    disagree by a cube in order-1/2 channels - anything that draws the sample (far tiles) shows those creek beds a
+    cube higher than the chunks do. Not looked at further here.
+  THE FIX (chain 703, stated before the edit): on the generator-only path the ramp's live top in a channel column
+    is the sample's level LESS ONE (what the chunks hold). The assertion is made STRONGER: ford_note goes back into
+    AMapIsPlannedFromTheGeneratorAlone's equality. PREDICTION for today's code with that assertion: RED on the
+    creek city (87 against 72); after the fix: equal, 87 and 87 - 80 %.
+  chain 703 (RED; today's code, ford_note back in the equality; exe 16:25:45): as predicted - "the creek city: differs at key ford_note: 87 cells ... -> 72 cells ...; equal: 0, keys differing 1"; hamlet 3 equal.
+  chain 704 (the first fix: one less in EVERY channel column; exe 16:26:52): WRONG - "ford_note with the chunks '87
+    cells ...', from the generator '93 cells ...'": it overshot. Not every channel column is a cube lower in the
+    chunks - chain 702 counted only the columns that DIFFER (976), not the channel columns that agree.
+  THE REAL CAUSE, read in the column sample's own comments (WorldGenerator.h, creekBed / bedShelf): where the bed is
+    emitted as a SUBCUBE SHELF the surface voxel at surfaceY is a 2/3 or 1/3 subcube, so the top CUBE - what the
+    settlement's scan reads - is one below. By design, not a mismatch. So my "O59: far tiles show creek beds a cube
+    higher" was WRONG too and is NOT opened: the sample and the chunk agree; the scan reads cubes.
+  THE FIX (chain 705, stated before the edit): one less only where the sample says creekBed or bedShelf.
+    PREDICTION: 87 and 87, the maps equal with ford_note in the equality - 70 %.
+  chain 705 (one less only on a shelf bed; exe 16:28:20): 2 ok - "the creek city: ... ford_note (in the equality) with the chunks '87 cells ...', from the generator '87 cells ...'"; "equal (bake_ms left out): 1, keys differing 0". As predicted. The two maps are now equal on both sites with ONLY bake_ms left out. The one-map test's lines: 87 on both arms.
+  chain 706 (written 2026-11-28 16:40; exe 16:28:20; the unit set + every M6 live test): 494 ok / 0 failed; the 82 M5a / M5b
+    prints identical; the terrace checksum unchanged (cbefd666a01b0d40).
+  WHAT THIS IS: two sites' maps compared as JSON; one site's columns counted.
+  NOT MEASURED: a creek city BUILT from the generator's map (its fords against the real gully); a site with an
+    order >= 3 carved river (bedShelf true there too - by the field's comment; the city's creeks are order 1-2);
+    the rest of the live set; no engine run. Not audited.

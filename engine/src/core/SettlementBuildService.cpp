@@ -596,7 +596,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     // ("ford_ramp_told": false - the control of the live test: the planner is not told the ramps)
                     // (M6-8-0: with no chunks the live top is the generator's emitted surface)
                     if (p.value("ford_ramp_told", true)) mi.fordRampCellsAt = [mapGen, terrainTopAt, ox, oz, mapOnly](int x, int z) {
-                        const int top = mapOnly ? mapGen->sampleSurface(ox + x, oz + z).surfaceY : terrainTopAt(ox + x, oz + z);
+                        // O51 (pm_chain702.txt): where the bed is emitted as a SUBCUBE SHELF (creekBed / bedShelf) the top CUBE is one below the column sample's
+                        // level (976 of 976 channel columns of the creek city, nowhere else) - read what the chunks hold
+                        int top;
+                        if (mapOnly) { const auto col = mapGen->sampleSurface(ox + x, oz + z); top = col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0); }
+                        else top = terrainTopAt(ox + x, oz + z);
                         const int depth = static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))) - top;
                         const int step = std::max(1, Core::AgentBox{}.maxStepUpMicro);
                         return depth > 0 ? (depth * 9 + step - 1) / step : 0;
