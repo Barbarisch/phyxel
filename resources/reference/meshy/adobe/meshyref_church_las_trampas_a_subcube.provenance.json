@@ -1,0 +1,170 @@
+{
+  "stem": "meshyref_church_las_trampas_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22228-a708-71b7-80e6-c511b6b08267"
+    ],
+    "image": "resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/adobe/church_las_trampas_a.meshy.glb",
+  "input_sha256": "e83c86d8e4ef12603ad7efa07f83f6190dd2acf7d7f7a27b1e9f031deead27dd",
+  "input_faces": 24958,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "adobe",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:San_Jos%C3%A9_de_Gracia_Church.jpg | Author: Justjoshfunk111 | Licence: CC BY-SA 4.0 | Typology: mission church | What: San Jose de Gracia, Las Trampas, 1760s: twin-towered adobe church with a timber balcony | Status: in situ | Image: saved 1200x1600 px from a 1537x2049 px original. | SIZE BASIS: SOURCED for this building: nave '100 x 52 ft outside' = 30.5 x 15.8 m, walls 34 ft = 10.4 m (adobe.md 2 row 3a: HABS written data, PR, and Wikipedia, PR-T). Only the facade and one flank are in view, so the depth is Meshy's guess: check the facade reads about 15.8 m wide and rescale.",
+  "size_m": 30.5,
+  "size_basis": "SOURCED for this building: nave '100 x 52 ft outside' = 30.5 x 15.8 m, walls 34 ft = 10.4 m (adobe.md 2 row 3a: HABS written data, PR, and Wikipedia, PR-T). Only the facade and one flank are in view, so the depth is Meshy's guess: check the facade reads about 15.8 m wide and rescale.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 42512,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      30.5,
+      20.0349,
+      30.4117
+    ],
+    "extent_m_kept": [
+      30.5,
+      20.0349,
+      30.4117
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 16.253039489855926,
+  "extent_m": [
+    30.6667,
+    20.3333,
+    30.6667
+  ],
+  "extent_cells": [
+    92,
+    61,
+    92
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 42512,
+    "interior": 0,
+    "total": 42512
+  },
+  "primitives": {
+    "C": 0,
+    "S": 42512,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        170,
+        135,
+        101
+      ],
+      "tint": "#aa8765",
+      "material": "LogPine",
+      "how": "nearest wall colour (chroma distance 11)",
+      "role": "wall",
+      "surface_voxels": 27683,
+      "voxels": 27683
+    },
+    {
+      "id": 1,
+      "rgb": [
+        145,
+        111,
+        78
+      ],
+      "tint": "#916f4e",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 8)",
+      "role": "roof",
+      "surface_voxels": 9469,
+      "voxels": 9469
+    },
+    {
+      "id": 2,
+      "rgb": [
+        124,
+        91,
+        59
+      ],
+      "tint": "#7c5b3b",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 3)",
+      "role": "roof",
+      "surface_voxels": 3587,
+      "voxels": 3587
+    },
+    {
+      "id": 3,
+      "rgb": [
+        103,
+        73,
+        43
+      ],
+      "tint": "#67492b",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 12)",
+      "role": "roof",
+      "surface_voxels": 1401,
+      "voxels": 1401
+    },
+    {
+      "id": 4,
+      "rgb": [
+        43,
+        30,
+        19
+      ],
+      "tint": "#2b1e13",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 22)",
+      "role": "wall",
+      "surface_voxels": 372,
+      "voxels": 372
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Church Las Trampas A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 30.5 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:39:02.092375+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg"
+  }
+}

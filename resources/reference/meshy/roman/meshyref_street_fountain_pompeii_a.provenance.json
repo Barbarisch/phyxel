@@ -1,0 +1,217 @@
+{
+  "stem": "meshyref_street_fountain_pompeii_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22224-ed5a-76c8-8528-a9b9723838e5"
+    ],
+    "image": "resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/roman/street_fountain_pompeii_a.meshy.glb",
+  "input_sha256": "64313794d6aa4a96962a3679aa0df5efae608a2898ca7d537bf6f98488a74d3d",
+  "input_faces": 29934,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "roman",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Pompeii,_Ancient_Roman_Fountain_at_the_junction_of_Via_Stabiana_and_Via_dell%27Abbondanza_(48441020961).jpg | Author: Gary Todd | Licence: Public domain | Typology: fountain | What: Public street fountain at the junction of Via Stabiana and Via dell'Abbondanza, Pompeii: basalt slab basin with a spout block (form as roman.md S10) | Status: in situ | Image: saved 1520x982 px from a 6000x4000 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0.08,0.95,1). Caveats: cropped at the top and right to remove visitors' legs; street furniture - kind 'prop' may suit it better. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 2.0 m chosen by eye. The dossier has NO SOURCE for a fountain basin's size (roman.md S14). Do not read any dimension off this stamp.",
+  "size_m": 2.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 2.0 m chosen by eye. The dossier has NO SOURCE for a fountain basin's size (roman.md S14). Do not read any dimension off this stamp.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 1310,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      2.0,
+      1.3743,
+      1.8556
+    ],
+    "extent_m_kept": [
+      2.0,
+      1.3743,
+      1.8556
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 1.0509020403034566,
+  "extent_m": [
+    2.0,
+    1.4444,
+    1.8889
+  ],
+  "extent_cells": [
+    18,
+    13,
+    17
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 1310,
+    "interior": 0,
+    "total": 1310
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 1310,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        126,
+        122,
+        116
+      ],
+      "tint": "#7e7a74",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 3)",
+      "role": "wall",
+      "surface_voxels": 361,
+      "voxels": 361
+    },
+    {
+      "id": 1,
+      "rgb": [
+        204,
+        199,
+        189
+      ],
+      "tint": "#ccc7bd",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 32)",
+      "role": "wall",
+      "surface_voxels": 249,
+      "voxels": 249
+    },
+    {
+      "id": 2,
+      "rgb": [
+        105,
+        100,
+        95
+      ],
+      "tint": "#69645f",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 14)",
+      "role": "roof",
+      "surface_voxels": 226,
+      "voxels": 226
+    },
+    {
+      "id": 3,
+      "rgb": [
+        150,
+        145,
+        139
+      ],
+      "tint": "#96918b",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 6)",
+      "role": "wall",
+      "surface_voxels": 200,
+      "voxels": 200
+    },
+    {
+      "id": 4,
+      "rgb": [
+        177,
+        172,
+        164
+      ],
+      "tint": "#b1aca4",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 19)",
+      "role": "wall",
+      "surface_voxels": 138,
+      "voxels": 138
+    },
+    {
+      "id": 5,
+      "rgb": [
+        80,
+        75,
+        70
+      ],
+      "tint": "#504b46",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 25)",
+      "role": "roof",
+      "surface_voxels": 136,
+      "voxels": 136
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Street Fountain Pompeii A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 2.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:34:10.930077+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_street_fountain_pompeii_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "street_fountain_pompeii_a.meshy.reduced.glb",
+    "bytes_before": 5361508,
+    "bytes_after": 1005704,
+    "faces_before": 29934,
+    "faces_after": 29934,
+    "vertices_after": 27520,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 274509
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

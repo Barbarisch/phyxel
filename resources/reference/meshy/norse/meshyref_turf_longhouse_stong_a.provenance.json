@@ -1,0 +1,203 @@
+{
+  "stem": "meshyref_turf_longhouse_stong_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/turf_longhouse_stong_cc-by-sa-3.0_thomas-ormston.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22233-5326-7045-8d5c-6188abe7f43d"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/turf_longhouse_stong_cc-by-sa-3.0_thomas-ormston.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/turf_longhouse_stong_a.meshy.glb",
+  "input_sha256": "18461174898347159f93bf0f99ac911125c73b1d6e93941a7d09a3688653e451",
+  "input_faces": 31009,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:St%C3%B6ng_Viking_Longhouse.jpg | Author: Thomas Ormston | Licence: CC BY-SA 3.0 | Typology: turf longhouse | What: Thjodveldisbaerinn, the rebuild of the Stong farm: turf walls on a stone footing, turf roof | Status: MODERN RECONSTRUCTION, full scale | Image: saved 1600x1071 px from a 3872x2592 px original. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 15 m is the lower end of the general longhouse range (norse.md 2 row 1, PR); the nearest sourced turf house is Eiriksstadir at 14 m (row 1c, PR-T). No Stong dimension is in the dossier.",
+  "size_m": 15.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 15 m is the lower end of the general longhouse range (norse.md 2 row 1, PR); the nearest sourced turf house is Eiriksstadir at 14 m (row 1c, PR-T). No Stong dimension is in the dossier.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 49956,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      15.0,
+      5.7293,
+      11.6195
+    ],
+    "extent_m_kept": [
+      15.0,
+      5.7293,
+      11.6195
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 7.903755044819089,
+  "extent_m": [
+    15.0,
+    5.7778,
+    11.6667
+  ],
+  "extent_cells": [
+    135,
+    52,
+    105
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 49956,
+    "interior": 0,
+    "total": 49956
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 49956,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        115,
+        99,
+        48
+      ],
+      "tint": "#736330",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 30)",
+      "role": "wall",
+      "surface_voxels": 20961,
+      "voxels": 20961
+    },
+    {
+      "id": 1,
+      "rgb": [
+        83,
+        84,
+        21
+      ],
+      "tint": "#535415",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 39) WEAK - no close material, use --map",
+      "role": "roof",
+      "surface_voxels": 12418,
+      "voxels": 12418
+    },
+    {
+      "id": 2,
+      "rgb": [
+        143,
+        116,
+        74
+      ],
+      "tint": "#8f744a",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 11)",
+      "role": "roof",
+      "surface_voxels": 9463,
+      "voxels": 9463
+    },
+    {
+      "id": 3,
+      "rgb": [
+        169,
+        136,
+        98
+      ],
+      "tint": "#a98862",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 20)",
+      "role": "roof",
+      "surface_voxels": 6517,
+      "voxels": 6517
+    },
+    {
+      "id": 4,
+      "rgb": [
+        64,
+        60,
+        46
+      ],
+      "tint": "#403c2e",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 26)",
+      "role": "wall",
+      "surface_voxels": 597,
+      "voxels": 597
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Turf Longhouse Stong A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 15.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:50:41.779123+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/turf_longhouse_stong_cc-by-sa-3.0_thomas-ormston.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_turf_longhouse_stong_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "turf_longhouse_stong_a.meshy.reduced.glb",
+    "bytes_before": 5985904,
+    "bytes_after": 1444888,
+    "faces_before": 31009,
+    "faces_after": 31009,
+    "vertices_after": 51537,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 226900
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

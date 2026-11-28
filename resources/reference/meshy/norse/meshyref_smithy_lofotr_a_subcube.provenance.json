@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_smithy_lofotr_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/smithy_lofotr_cc-by-sa-2.0_geir-are-johansen.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22230-0464-7221-917d-01a741a1bba8"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/smithy_lofotr_cc-by-sa-2.0_geir-are-johansen.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/smithy_lofotr_a.meshy.glb",
+  "input_sha256": "befdb75b4fded9f57233e2f6a26456e0a8afed23b6647b9bd1cac68d0018c01b",
+  "input_faces": 26788,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Lofotr_-_Viking_smithy_front_view.jpg | Author: Geir Are Johansen | Licence: CC BY-SA 2.0 | Typology: smithy | What: Smithy at the Lofotr museum: plank front, turf roof, built into a bank | Status: MODERN RECONSTRUCTION | Image: saved 960x720 px from a 1024x768 px original. Caveats: frontal view; the sides are buried in the bank, so the depth is Meshy's guess; 960 px rendition. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 4.5 m is the long side of the excavated smithy at Ribe ('a good 3.5 x 4.5 m', norse.md 2 row 6, PR), a different building.",
+  "size_m": 4.5,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 4.5 m is the long side of the excavated smithy at Ribe ('a good 3.5 x 4.5 m', norse.md 2 row 6, PR), a different building.",
+  "size_axis": "z",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 714,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      3.5475,
+      2.8818,
+      4.5
+    ],
+    "extent_m_kept": [
+      3.5475,
+      2.8818,
+      4.5
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 2.3678337425222953,
+  "extent_m": [
+    3.6667,
+    3.0,
+    4.6667
+  ],
+  "extent_cells": [
+    11,
+    9,
+    14
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 714,
+    "interior": 0,
+    "total": 714
+  },
+  "primitives": {
+    "C": 0,
+    "S": 714,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        101,
+        81,
+        62
+      ],
+      "tint": "#65513e",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 200,
+      "voxels": 200
+    },
+    {
+      "id": 1,
+      "rgb": [
+        125,
+        117,
+        78
+      ],
+      "tint": "#7d754e",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 20)",
+      "role": "wall",
+      "surface_voxels": 190,
+      "voxels": 190
+    },
+    {
+      "id": 2,
+      "rgb": [
+        140,
+        134,
+        103
+      ],
+      "tint": "#8c8667",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 24)",
+      "role": "roof",
+      "surface_voxels": 162,
+      "voxels": 162
+    },
+    {
+      "id": 3,
+      "rgb": [
+        154,
+        96,
+        52
+      ],
+      "tint": "#9a6034",
+      "material": "Log",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 118,
+      "voxels": 118
+    },
+    {
+      "id": 4,
+      "rgb": [
+        54,
+        46,
+        36
+      ],
+      "tint": "#362e24",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 25)",
+      "role": "wall",
+      "surface_voxels": 31,
+      "voxels": 31
+    },
+    {
+      "id": 5,
+      "rgb": [
+        168,
+        159,
+        142
+      ],
+      "tint": "#a89f8e",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 17)",
+      "role": "wall",
+      "surface_voxels": 13,
+      "voxels": 13
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Smithy Lofotr A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 4.5 m along z). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:47:09.278776+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/smithy_lofotr_cc-by-sa-2.0_geir-are-johansen.jpg"
+  }
+}

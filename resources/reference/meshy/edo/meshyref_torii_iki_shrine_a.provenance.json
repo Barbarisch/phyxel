@@ -1,0 +1,217 @@
+{
+  "stem": "meshyref_torii_iki_shrine_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/torii_iki_shrine_cc-by-sa-4.0_soramimi.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2223e-8eee-7055-a4b9-d7eecaf62744"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/torii_iki_shrine_cc-by-sa-4.0_soramimi.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/torii_iki_shrine_a.meshy.glb",
+  "input_sha256": "d40ee0b3320e11d22b5c36e975ac8fdba2ba51b0146cda85650a80bdf03f59f8",
+  "input_faces": 29991,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Torii_of_Iki_Shrine_and_Iki_Pine_Grove.JPG | Author: Soramimi | Licence: CC BY-SA 4.0 | Typology: torii | What: Timber torii with shimenawa on the beach approach to Iki Shrine, Fukuoka; date not established - may be modern | Status: in situ | Image: saved 1600x1200 px from a 3264x2448 px original. Caveats: stone bollards around the posts; street furniture - kind 'prop' may suit it better. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 4.0 m chosen by eye. The dossier's only torii figure is one large example, 9 m tall (edo.md 3 row 9, PR-T); 'typical village torii size: NS'.",
+  "size_m": 4.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 4.0 m chosen by eye. The dossier's only torii figure is one large example, 9 m tall (edo.md 3 row 9, PR-T); 'typical village torii size: NS'.",
+  "size_axis": "y",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 1552,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      5.0028,
+      4.0,
+      0.6102
+    ],
+    "extent_m_kept": [
+      5.0028,
+      4.0,
+      0.6102
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 2.6289570714324917,
+  "extent_m": [
+    5.1111,
+    4.0,
+    0.6667
+  ],
+  "extent_cells": [
+    46,
+    36,
+    6
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 1552,
+    "interior": 0,
+    "total": 1552
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 1552,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        130,
+        128,
+        108
+      ],
+      "tint": "#82806c",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 12)",
+      "role": "wall",
+      "surface_voxels": 398,
+      "voxels": 398
+    },
+    {
+      "id": 1,
+      "rgb": [
+        106,
+        105,
+        84
+      ],
+      "tint": "#6a6954",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 17)",
+      "role": "wall",
+      "surface_voxels": 384,
+      "voxels": 384
+    },
+    {
+      "id": 2,
+      "rgb": [
+        158,
+        153,
+        133
+      ],
+      "tint": "#9e9985",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 16)",
+      "role": "wall",
+      "surface_voxels": 317,
+      "voxels": 317
+    },
+    {
+      "id": 3,
+      "rgb": [
+        81,
+        81,
+        58
+      ],
+      "tint": "#51513a",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 28)",
+      "role": "roof",
+      "surface_voxels": 267,
+      "voxels": 267
+    },
+    {
+      "id": 4,
+      "rgb": [
+        225,
+        211,
+        188
+      ],
+      "tint": "#e1d3bc",
+      "material": "Sandstone",
+      "how": "nearest wall colour (chroma distance 40) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 141,
+      "voxels": 141
+    },
+    {
+      "id": 5,
+      "rgb": [
+        204,
+        192,
+        171
+      ],
+      "tint": "#ccc0ab",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 34)",
+      "role": "wall",
+      "surface_voxels": 45,
+      "voxels": 45
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Torii Iki Shrine A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 4.0 m along y). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T13:01:49.905819+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/torii_iki_shrine_cc-by-sa-4.0_soramimi.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_torii_iki_shrine_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "torii_iki_shrine_a.meshy.reduced.glb",
+    "bytes_before": 4908752,
+    "bytes_after": 1108036,
+    "faces_before": 29991,
+    "faces_after": 29991,
+    "vertices_after": 33266,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 261576
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

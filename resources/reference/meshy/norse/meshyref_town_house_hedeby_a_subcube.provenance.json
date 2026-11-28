@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_town_house_hedeby_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2222c-8840-731a-8aab-5f4aa050a069"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/town_house_hedeby_a.meshy.glb",
+  "input_sha256": "a2bb32608e7564c482bcc31694329256ce26fb66ce18fb053d9c914f14ebd963",
+  "input_faces": 30101,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Haus_des_Kammmachers_Haithabu.jpg | Author: Siegbert Brey | Licence: CC BY-SA 4.0 | Typology: town house | What: 'House of the comb-maker', Hedeby (Haithabu): wattle-and-daub walls, reed thatch, raking props | Status: MODERN RECONSTRUCTION, full scale | Image: saved 1456x1200 px from a 3648x2736 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0,0.91,1). Caveats: cropped at the right to remove a grazing cow; plank walkway in front. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 10 m is the upper end of the Birka town-house length (4-5 m wide, about 6-10 m long, derived; norse.md 2 row 4, MacLeod 1998, PR). The dossier has no dimension for Hedeby houses (row 4b: NS).",
+  "size_m": 10.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 10 m is the upper end of the Birka town-house length (4-5 m wide, about 6-10 m long, derived; norse.md 2 row 4, MacLeod 1998, PR). The dossier has no dimension for Hedeby houses (row 4b: NS).",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 2377,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      10.0,
+      4.1057,
+      7.3153
+    ],
+    "extent_m_kept": [
+      10.0,
+      4.1057,
+      7.3153
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 5.266517281610524,
+  "extent_m": [
+    10.0,
+    4.3333,
+    7.3333
+  ],
+  "extent_cells": [
+    30,
+    13,
+    22
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 2377,
+    "interior": 0,
+    "total": 2377
+  },
+  "primitives": {
+    "C": 0,
+    "S": 2377,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        73,
+        66,
+        49
+      ],
+      "tint": "#494231",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 33)",
+      "role": "roof",
+      "surface_voxels": 450,
+      "voxels": 450
+    },
+    {
+      "id": 1,
+      "rgb": [
+        95,
+        86,
+        70
+      ],
+      "tint": "#5f5646",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 24)",
+      "role": "roof",
+      "surface_voxels": 447,
+      "voxels": 447
+    },
+    {
+      "id": 2,
+      "rgb": [
+        165,
+        137,
+        97
+      ],
+      "tint": "#a58961",
+      "material": "LogPine",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 404,
+      "voxels": 404
+    },
+    {
+      "id": 3,
+      "rgb": [
+        142,
+        134,
+        120
+      ],
+      "tint": "#8e8678",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 387,
+      "voxels": 387
+    },
+    {
+      "id": 4,
+      "rgb": [
+        125,
+        116,
+        100
+      ],
+      "tint": "#7d7464",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 12)",
+      "role": "wall",
+      "surface_voxels": 370,
+      "voxels": 370
+    },
+    {
+      "id": 5,
+      "rgb": [
+        159,
+        152,
+        140
+      ],
+      "tint": "#9f988c",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 11)",
+      "role": "wall",
+      "surface_voxels": 319,
+      "voxels": 319
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Town House Hedeby A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 10.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:43:37.599341+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg"
+  }
+}

@@ -1,0 +1,203 @@
+{
+  "stem": "meshyref_chapel_san_miguel_santa_fe_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/adobe/source_images/chapel_san_miguel_santa_fe_cc-by-sa-3.0_pretzelpaws-en.wikipedia.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2222a-8a4b-71d7-b9c2-82502ce38424"
+    ],
+    "image": "resources/reference/meshy/adobe/source_images/chapel_san_miguel_santa_fe_cc-by-sa-3.0_pretzelpaws-en.wikipedia.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/adobe/chapel_san_miguel_santa_fe_a.meshy.glb",
+  "input_sha256": "9cb05a440c6f111117de1d818a9b833b3536d34392217b754550038817256d8d",
+  "input_faces": 28273,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "adobe",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Santa_Fe_San_miguel_chapel.jpg | Author: Pretzelpaws (en.wikipedia) | Licence: CC BY-SA 3.0 | Typology: mission church (chapel) | What: San Miguel chapel, Santa Fe: single tower, stone buttresses (walls c.1610 per the file page; HABS record nm0053 in the dossier) | Status: in situ, much rebuilt | Image: saved 1600x1200 px from a 2048x1536 px original. Caveats: planters on the low wall in front, a handrail at the left, a later house at the right. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 10.7 m is the dossier's general upper limit for adobe church height ('approximately 35 feet', adobe.md 2 row 3c, NPS Preservation Brief 5, PR), not a measurement of this tower.",
+  "size_m": 10.7,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 10.7 m is the dossier's general upper limit for adobe church height ('approximately 35 feet', adobe.md 2 row 3c, NPS Preservation Brief 5, PR), not a measurement of this tower.",
+  "size_axis": "y",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 2,
+    "largest_component_voxels": 67313,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 1,
+    "kept_detached_voxels": 4556,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      14.9113,
+      10.7,
+      13.4857
+    ],
+    "extent_m_kept": [
+      14.9113,
+      10.7,
+      13.4857
+    ],
+    "components_after": 2
+  },
+  "uniform_scale_applied": 7.836249451348379,
+  "extent_m": [
+    15.0,
+    10.7778,
+    13.5556
+  ],
+  "extent_cells": [
+    135,
+    97,
+    122
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 71869,
+    "interior": 0,
+    "total": 71869
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 71869,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        132,
+        101,
+        78
+      ],
+      "tint": "#84654e",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 11)",
+      "role": "roof",
+      "surface_voxels": 47752,
+      "voxels": 47752
+    },
+    {
+      "id": 1,
+      "rgb": [
+        112,
+        83,
+        67
+      ],
+      "tint": "#705343",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 19)",
+      "role": "wall",
+      "surface_voxels": 16958,
+      "voxels": 16958
+    },
+    {
+      "id": 2,
+      "rgb": [
+        85,
+        61,
+        52
+      ],
+      "tint": "#553d34",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 4357,
+      "voxels": 4357
+    },
+    {
+      "id": 3,
+      "rgb": [
+        144,
+        134,
+        122
+      ],
+      "tint": "#90867a",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 9)",
+      "role": "wall",
+      "surface_voxels": 1560,
+      "voxels": 1560
+    },
+    {
+      "id": 4,
+      "rgb": [
+        203,
+        203,
+        200
+      ],
+      "tint": "#cbcbc8",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 35) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 1242,
+      "voxels": 1242
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Chapel San Miguel Santa Fe A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 10.7 m along y). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:40:14.264173+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/adobe/source_images/chapel_san_miguel_santa_fe_cc-by-sa-3.0_pretzelpaws-en.wikipedia.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_chapel_san_miguel_santa_fe_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "chapel_san_miguel_santa_fe_a.meshy.reduced.glb",
+    "bytes_before": 4238848,
+    "bytes_after": 950820,
+    "faces_before": 28273,
+    "faces_after": 28273,
+    "vertices_after": 30487,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 170250
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

@@ -1,0 +1,189 @@
+{
+  "stem": "meshyref_minka_kitamura_house_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/minka_kitamura_house_cc-by-sa-4.0_kakidai.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22237-669f-7581-8881-2f365a8246b9"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/minka_kitamura_house_cc-by-sa-4.0_kakidai.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/minka_kitamura_house_a.meshy.glb",
+  "input_sha256": "73d4200cda60b9f8d9f6372cbde191606a7d8b11003a5c4ff0247e628c0b61a4",
+  "input_faces": 29945,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Kawasaki_Nihon_Minkaen_03.jpg | Author: Kakidai | Licence: CC BY-SA 4.0 | Typology: minka (thatched farmhouse) | What: Kitamura house from Hadano, Kanagawa, 1687 (file page), Important Cultural Property | Status: relocated original (Nihon Minka-en, Kawasaki) | Image: saved 1600x1212 px from a 2500x1893 px original. Caveats: a small bench stands at the corner. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 20.1 m is the length of the Yokoyama house (20.1 x 7.6 m, edo.md 3 row 3, Bunka DB 192860, PR), a different building.",
+  "size_m": 20.1,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 20.1 m is the length of the Yokoyama house (20.1 x 7.6 m, edo.md 3 row 3, Bunka DB 192860, PR), a different building.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 128757,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      20.1,
+      7.8634,
+      11.7746
+    ],
+    "extent_m_kept": [
+      20.1,
+      7.8634,
+      11.7746
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 10.561042896828738,
+  "extent_m": [
+    20.1111,
+    7.8889,
+    11.7778
+  ],
+  "extent_cells": [
+    181,
+    71,
+    106
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 128757,
+    "interior": 0,
+    "total": 128757
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 128757,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        127,
+        116,
+        105
+      ],
+      "tint": "#7f7469",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 13)",
+      "role": "roof",
+      "surface_voxels": 81509,
+      "voxels": 81509
+    },
+    {
+      "id": 1,
+      "rgb": [
+        150,
+        139,
+        126
+      ],
+      "tint": "#968b7e",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 11)",
+      "role": "wall",
+      "surface_voxels": 23242,
+      "voxels": 23242
+    },
+    {
+      "id": 2,
+      "rgb": [
+        107,
+        96,
+        86
+      ],
+      "tint": "#6b6056",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 21167,
+      "voxels": 21167
+    },
+    {
+      "id": 3,
+      "rgb": [
+        77,
+        67,
+        60
+      ],
+      "tint": "#4d433c",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 26)",
+      "role": "wall",
+      "surface_voxels": 2839,
+      "voxels": 2839
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Minka Kitamura House A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 20.1 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:55:15.797383+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/minka_kitamura_house_cc-by-sa-4.0_kakidai.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_minka_kitamura_house_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "minka_kitamura_house_a.meshy.reduced.glb",
+    "bytes_before": 4837404,
+    "bytes_after": 1411200,
+    "faces_before": 29945,
+    "faces_after": 29945,
+    "vertices_after": 53027,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 169796
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

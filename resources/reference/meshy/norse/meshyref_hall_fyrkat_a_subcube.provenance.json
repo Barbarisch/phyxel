@@ -1,0 +1,170 @@
+{
+  "stem": "meshyref_hall_fyrkat_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/hall_fyrkat_cc0_szilas.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2222b-a579-7373-bba6-cdf79fa58572"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/hall_fyrkat_cc0_szilas.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/hall_fyrkat_a.meshy.glb",
+  "input_sha256": "5439386614c549e596dbfef71a94e91da78f8abe563f0207c8dd1e3a29a34476",
+  "input_faces": 30188,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Viking_house_of_Fyrkat_2015-07-29-2.jpg | Author: Szilas | Licence: CC0 | Typology: Trelleborg-type house | What: Bow-sided hall with shingled roof and raking outer posts at Fyrkat | Status: MODERN RECONSTRUCTION, full scale | Image: saved 1600x976 px from a 4583x2795 px original. | SIZE BASIS: SOURCED for the house type this rebuild copies: Fyrkat houses 28.5 m long, 5 m wide at the ends and 7.5 m in the middle (norse.md 2 row 3, PR-T: Wikipedia). The figures are of the excavated houses; the dossier does not give the rebuild's own dimensions.",
+  "size_m": 28.5,
+  "size_basis": "SOURCED for the house type this rebuild copies: Fyrkat houses 28.5 m long, 5 m wide at the ends and 7.5 m in the middle (norse.md 2 row 3, PR-T: Wikipedia). The figures are of the excavated houses; the dossier does not give the rebuild's own dimensions.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 8580,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      28.5,
+      6.4784,
+      12.1902
+    ],
+    "extent_m_kept": [
+      28.5,
+      6.4784,
+      12.1902
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 15.174684642938717,
+  "extent_m": [
+    28.6667,
+    6.6667,
+    12.3333
+  ],
+  "extent_cells": [
+    86,
+    20,
+    37
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 8580,
+    "interior": 0,
+    "total": 8580
+  },
+  "primitives": {
+    "C": 0,
+    "S": 8580,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        131,
+        120,
+        110
+      ],
+      "tint": "#83786e",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 12)",
+      "role": "roof",
+      "surface_voxels": 3471,
+      "voxels": 3471
+    },
+    {
+      "id": 1,
+      "rgb": [
+        110,
+        99,
+        88
+      ],
+      "tint": "#6e6358",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 18)",
+      "role": "roof",
+      "surface_voxels": 2298,
+      "voxels": 2298
+    },
+    {
+      "id": 2,
+      "rgb": [
+        154,
+        142,
+        133
+      ],
+      "tint": "#9a8e85",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 9)",
+      "role": "wall",
+      "surface_voxels": 1287,
+      "voxels": 1287
+    },
+    {
+      "id": 3,
+      "rgb": [
+        89,
+        81,
+        63
+      ],
+      "tint": "#59513f",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 27)",
+      "role": "roof",
+      "surface_voxels": 895,
+      "voxels": 895
+    },
+    {
+      "id": 4,
+      "rgb": [
+        173,
+        162,
+        154
+      ],
+      "tint": "#ada29a",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 16)",
+      "role": "wall",
+      "surface_voxels": 629,
+      "voxels": 629
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Hall Fyrkat A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 28.5 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:41:12.603272+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/hall_fyrkat_cc0_szilas.jpg"
+  }
+}

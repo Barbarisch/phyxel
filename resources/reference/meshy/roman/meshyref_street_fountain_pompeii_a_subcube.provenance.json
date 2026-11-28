@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_street_fountain_pompeii_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22224-ed5a-76c8-8528-a9b9723838e5"
+    ],
+    "image": "resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/roman/street_fountain_pompeii_a.meshy.glb",
+  "input_sha256": "64313794d6aa4a96962a3679aa0df5efae608a2898ca7d537bf6f98488a74d3d",
+  "input_faces": 29934,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "roman",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Pompeii,_Ancient_Roman_Fountain_at_the_junction_of_Via_Stabiana_and_Via_dell%27Abbondanza_(48441020961).jpg | Author: Gary Todd | Licence: Public domain | Typology: fountain | What: Public street fountain at the junction of Via Stabiana and Via dell'Abbondanza, Pompeii: basalt slab basin with a spout block (form as roman.md S10) | Status: in situ | Image: saved 1520x982 px from a 6000x4000 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0.08,0.95,1). Caveats: cropped at the top and right to remove visitors' legs; street furniture - kind 'prop' may suit it better. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 2.0 m chosen by eye. The dossier has NO SOURCE for a fountain basin's size (roman.md S14). Do not read any dimension off this stamp.",
+  "size_m": 2.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 2.0 m chosen by eye. The dossier has NO SOURCE for a fountain basin's size (roman.md S14). Do not read any dimension off this stamp.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 100,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      2.0,
+      1.3743,
+      1.8556
+    ],
+    "extent_m_kept": [
+      2.0,
+      1.3743,
+      1.8556
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 1.0509020403034566,
+  "extent_m": [
+    2.0,
+    1.6667,
+    2.0
+  ],
+  "extent_cells": [
+    6,
+    5,
+    6
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 100,
+    "interior": 0,
+    "total": 100
+  },
+  "primitives": {
+    "C": 0,
+    "S": 100,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        124,
+        119,
+        114
+      ],
+      "tint": "#7c7772",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 3)",
+      "role": "wall",
+      "surface_voxels": 24,
+      "voxels": 24
+    },
+    {
+      "id": 1,
+      "rgb": [
+        202,
+        198,
+        188
+      ],
+      "tint": "#cac6bc",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 32)",
+      "role": "wall",
+      "surface_voxels": 24,
+      "voxels": 24
+    },
+    {
+      "id": 2,
+      "rgb": [
+        148,
+        143,
+        137
+      ],
+      "tint": "#948f89",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 5)",
+      "role": "wall",
+      "surface_voxels": 15,
+      "voxels": 15
+    },
+    {
+      "id": 3,
+      "rgb": [
+        102,
+        97,
+        93
+      ],
+      "tint": "#66615d",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 15)",
+      "role": "roof",
+      "surface_voxels": 14,
+      "voxels": 14
+    },
+    {
+      "id": 4,
+      "rgb": [
+        175,
+        170,
+        162
+      ],
+      "tint": "#afaaa2",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 18)",
+      "role": "wall",
+      "surface_voxels": 12,
+      "voxels": 12
+    },
+    {
+      "id": 5,
+      "rgb": [
+        78,
+        73,
+        69
+      ],
+      "tint": "#4e4945",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 26)",
+      "role": "roof",
+      "surface_voxels": 11,
+      "voxels": 11
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Street Fountain Pompeii A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 2.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:34:11.152089+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/roman/source_images/street_fountain_pompeii_public-domain_gary-todd.jpg"
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "stem": "meshyref_waki_honjin_ota_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2223b-2f9d-71a2-8e50-26eac9d81209"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/waki_honjin_ota_a.meshy.glb",
+  "input_sha256": "b17af00af00e69d3bd2cfc8cf6fcad053a968740e100acdd27d2c2f6919d0013",
+  "input_faces": 27571,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Old_Ota_Wakihonjin_Hayashi_House_ac_(1).jpg | Author: Asturio Cantabrio | Licence: CC BY-SA 4.0 | Typology: hatago / honjin (inn) | What: Former Ota waki-honjin (Hayashi house), Minokamo, 1769/1773: two-storey machiya-form inn with udatsu fire walls, Important Cultural Property | Status: in situ original | Image: saved 1600x926 px from a 5857x3894 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0.13,1,1). Caveats: cropped at the top to remove overhead wires; a low picket fence runs along the front. | SIZE BASIS: SOURCED for this building: living part 14.3 x 17.9 m, 2 storeys (edo.md 3 row 6, Bunka DB 199989, PR). The dossier row does not say which figure is the frontage; 17.9 m is applied to the longest axis. Frontal view, so the depth is Meshy's guess.",
+  "size_m": 17.9,
+  "size_basis": "SOURCED for this building: living part 14.3 x 17.9 m, 2 storeys (edo.md 3 row 6, Bunka DB 199989, PR). The dossier row does not say which figure is the frontage; 17.9 m is applied to the longest axis. Frontal view, so the depth is Meshy's guess.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 8715,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      17.9,
+      8.0338,
+      10.892
+    ],
+    "extent_m_kept": [
+      17.9,
+      8.0338,
+      10.892
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 9.414932116951228,
+  "extent_m": [
+    18.0,
+    8.3333,
+    11.0
+  ],
+  "extent_cells": [
+    54,
+    25,
+    33
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 8715,
+    "interior": 0,
+    "total": 8715
+  },
+  "primitives": {
+    "C": 0,
+    "S": 8715,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        71,
+        73,
+        76
+      ],
+      "tint": "#47494c",
+      "material": "Slate",
+      "how": "nearest roof colour (chroma distance 20)",
+      "role": "roof",
+      "surface_voxels": 5268,
+      "voxels": 5268
+    },
+    {
+      "id": 1,
+      "rgb": [
+        101,
+        103,
+        104
+      ],
+      "tint": "#656768",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 17)",
+      "role": "wall",
+      "surface_voxels": 1507,
+      "voxels": 1507
+    },
+    {
+      "id": 2,
+      "rgb": [
+        39,
+        37,
+        36
+      ],
+      "tint": "#272524",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 39) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 1250,
+      "voxels": 1250
+    },
+    {
+      "id": 3,
+      "rgb": [
+        228,
+        230,
+        230
+      ],
+      "tint": "#e4e6e6",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 50) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 390,
+      "voxels": 390
+    },
+    {
+      "id": 4,
+      "rgb": [
+        161,
+        163,
+        163
+      ],
+      "tint": "#a1a3a3",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 19)",
+      "role": "wall",
+      "surface_voxels": 300,
+      "voxels": 300
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Waki Honjin Ota A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 17.9 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:59:24.155883+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg"
+  }
+}

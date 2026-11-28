@@ -1,0 +1,160 @@
+{
+  "stem": "meshyref_church_ranchos_de_taos_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/adobe/source_images/church_ranchos_de_taos_cc-by-sa-3.0_travis-k.-witt-liveon001.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22227-8dbe-7774-b9f2-8dec195a0601"
+    ],
+    "image": "resources/reference/meshy/adobe/source_images/church_ranchos_de_taos_cc-by-sa-3.0_travis-k.-witt-liveon001.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/adobe/church_ranchos_de_taos_a.meshy.glb",
+  "input_sha256": "01651b409710415e3aceed524145772592bdb4af037c6c28c2877387fa319ed3",
+  "input_faces": 30269,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "adobe",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:San_Francisco_de_Asis_Mission_Church.JPG | Author: Travis K. Witt (Liveon001) | Licence: CC BY-SA 3.0 | Typology: mission church | What: San Francisco de Asis, Ranchos de Taos (late 18th c.; date not in the dossier): twin-towered adobe church with massive buttresses | Status: in situ | Image: saved 1600x1062 px from a 3179x2110 px original. Caveats: a white statue stands by the door and a shrub in the forecourt; low adobe wall in front. | SIZE BASIS: SOURCED for this building: 'approximately 120 feet (37 m) in length' (adobe.md 2 row 3b, PR-T: Wikipedia). The view is of the front and one flank; the buttressed apse is hidden, so the far end is Meshy's guess.",
+  "size_m": 37.0,
+  "size_basis": "SOURCED for this building: 'approximately 120 feet (37 m) in length' (adobe.md 2 row 3b, PR-T: Wikipedia). The view is of the front and one flank; the buttressed apse is hidden, so the far end is Meshy's guess.",
+  "size_axis": "z",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 4,
+    "largest_component_voxels": 30754,
+    "dropped_components": 3,
+    "dropped_voxels": 999,
+    "dropped_component_voxels": [
+      665,
+      169,
+      165
+    ],
+    "dropped_faces": 10105,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      33.928,
+      16.7242,
+      37.0
+    ],
+    "extent_m_kept": [
+      33.928,
+      16.7242,
+      37.0
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 19.252524525718663,
+  "extent_m": [
+    34.0,
+    17.0,
+    37.0
+  ],
+  "extent_cells": [
+    102,
+    51,
+    111
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 30754,
+    "interior": 0,
+    "total": 30754
+  },
+  "primitives": {
+    "C": 0,
+    "S": 30754,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        148,
+        122,
+        95
+      ],
+      "tint": "#947a5f",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 4)",
+      "role": "wall",
+      "surface_voxels": 29193,
+      "voxels": 29193
+    },
+    {
+      "id": 1,
+      "rgb": [
+        229,
+        226,
+        224
+      ],
+      "tint": "#e5e2e0",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 47) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 792,
+      "voxels": 792
+    },
+    {
+      "id": 2,
+      "rgb": [
+        67,
+        62,
+        59
+      ],
+      "tint": "#433e3b",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 30)",
+      "role": "wall",
+      "surface_voxels": 666,
+      "voxels": 666
+    },
+    {
+      "id": 3,
+      "rgb": [
+        188,
+        178,
+        168
+      ],
+      "tint": "#bcb2a8",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 23)",
+      "role": "wall",
+      "surface_voxels": 103,
+      "voxels": 103
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Church Ranchos De Taos A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 37.0 m along z). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:36:58.226281+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/adobe/source_images/church_ranchos_de_taos_cc-by-sa-3.0_travis-k.-witt-liveon001.jpg"
+  }
+}

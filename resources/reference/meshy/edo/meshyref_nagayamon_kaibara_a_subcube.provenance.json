@@ -1,0 +1,172 @@
+{
+  "stem": "meshyref_nagayamon_kaibara_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/nagayamon_kaibara_cc-by-sa-3.0_663highland.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2223d-3001-7188-ac8d-a2a59cf507a1"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/nagayamon_kaibara_cc-by-sa-3.0_663highland.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/nagayamon_kaibara_a.meshy.glb",
+  "input_sha256": "3cc65becb473741ac6c52c9fe962bb36a402f972c705bcbdecc4ed202f2393b5",
+  "input_faces": 29304,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Odake_nagayamon01_2816.jpg | Author: 663highland | Licence: CC BY-SA 3.0 | Typology: gate (nagayamon) | What: Nagayamon of the Oda residence at the Kaibara jin'ya, built 1714 (file page and dossier) | Status: in situ original | Image: saved 1600x900 px from a 2816x1584 px original. Caveats: two notice boards and low shrubs in front of the left half. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 20 m chosen by eye. The dossier has NO SOURCE for any gate dimension (edo.md 3 row 8: 'gate leaf and post sizes NS'). Do not read any dimension off this stamp.",
+  "size_m": 20.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. PLACEHOLDER 20 m chosen by eye. The dossier has NO SOURCE for any gate dimension (edo.md 3 row 8: 'gate leaf and post sizes NS'). Do not read any dimension off this stamp.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 2,
+    "largest_component_voxels": 4975,
+    "dropped_components": 1,
+    "dropped_voxels": 54,
+    "dropped_component_voxels": [
+      54
+    ],
+    "dropped_faces": 854,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      20.0,
+      4.3357,
+      6.9423
+    ],
+    "extent_m_kept": [
+      20.0,
+      4.3357,
+      6.9423
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 10.507159472008412,
+  "extent_m": [
+    20.0,
+    4.6667,
+    7.0
+  ],
+  "extent_cells": [
+    60,
+    14,
+    21
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 4975,
+    "interior": 0,
+    "total": 4975
+  },
+  "primitives": {
+    "C": 0,
+    "S": 4975,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        79,
+        80,
+        85
+      ],
+      "tint": "#4f5055",
+      "material": "Slate",
+      "how": "nearest roof colour (chroma distance 18)",
+      "role": "roof",
+      "surface_voxels": 2330,
+      "voxels": 2330
+    },
+    {
+      "id": 1,
+      "rgb": [
+        54,
+        53,
+        52
+      ],
+      "tint": "#363534",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 36) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 1020,
+      "voxels": 1020
+    },
+    {
+      "id": 2,
+      "rgb": [
+        33,
+        31,
+        30
+      ],
+      "tint": "#211f1e",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 39) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 690,
+      "voxels": 690
+    },
+    {
+      "id": 3,
+      "rgb": [
+        213,
+        216,
+        220
+      ],
+      "tint": "#d5d8dc",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 45) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 539,
+      "voxels": 539
+    },
+    {
+      "id": 4,
+      "rgb": [
+        106,
+        107,
+        110
+      ],
+      "tint": "#6a6b6e",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 17)",
+      "role": "wall",
+      "surface_voxels": 396,
+      "voxels": 396
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Nagayamon Kaibara A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 20.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T13:00:53.986879+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/nagayamon_kaibara_cc-by-sa-3.0_663highland.jpg"
+  }
+}

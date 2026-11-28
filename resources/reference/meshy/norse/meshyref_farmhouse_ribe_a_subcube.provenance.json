@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_farmhouse_ribe_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/farmhouse_ribe_cc0_sintakso.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2222e-be98-7583-9211-fa905ba74d46"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/farmhouse_ribe_cc0_sintakso.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/farmhouse_ribe_a.meshy.glb",
+  "input_sha256": "82605aa74e045b3bb0be6e04fb8921b9e1344f81925c6f9f95eba0d9bc98d156",
+  "input_faces": 30236,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Ribe_VikingeCenter_house.jpg | Author: Sintakso | Licence: CC0 | Typology: farm longhouse | What: Thatched timber-framed house with raking outer posts, Ribe VikingeCenter | Status: MODERN RECONSTRUCTION, full scale | Image: saved 1600x1200 px from a 4032x3024 px original. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 15 m is the lower end of the general longhouse range ('15 to 75 meters long', norse.md 2 row 1, Hurstwic, PR). Which Ribe building this is was not established.",
+  "size_m": 15.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 15 m is the lower end of the general longhouse range ('15 to 75 meters long', norse.md 2 row 1, Hurstwic, PR). Which Ribe building this is was not established.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 5502,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      15.0,
+      5.607,
+      8.2715
+    ],
+    "extent_m_kept": [
+      15.0,
+      5.607,
+      8.2715
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 7.878200650965691,
+  "extent_m": [
+    15.0,
+    5.6667,
+    8.3333
+  ],
+  "extent_cells": [
+    45,
+    17,
+    25
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 5502,
+    "interior": 0,
+    "total": 5502
+  },
+  "primitives": {
+    "C": 0,
+    "S": 5502,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        44,
+        42,
+        37
+      ],
+      "tint": "#2c2a25",
+      "material": "Slate",
+      "how": "nearest roof colour (chroma distance 38) WEAK - no close material, use --map",
+      "role": "roof",
+      "surface_voxels": 1406,
+      "voxels": 1406
+    },
+    {
+      "id": 1,
+      "rgb": [
+        69,
+        66,
+        61
+      ],
+      "tint": "#45423d",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 30)",
+      "role": "roof",
+      "surface_voxels": 1339,
+      "voxels": 1339
+    },
+    {
+      "id": 2,
+      "rgb": [
+        87,
+        84,
+        79
+      ],
+      "tint": "#57544f",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 20)",
+      "role": "wall",
+      "surface_voxels": 1323,
+      "voxels": 1323
+    },
+    {
+      "id": 3,
+      "rgb": [
+        190,
+        189,
+        183
+      ],
+      "tint": "#bebdb7",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 28)",
+      "role": "wall",
+      "surface_voxels": 1027,
+      "voxels": 1027
+    },
+    {
+      "id": 4,
+      "rgb": [
+        152,
+        150,
+        145
+      ],
+      "tint": "#989691",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 9)",
+      "role": "wall",
+      "surface_voxels": 204,
+      "voxels": 204
+    },
+    {
+      "id": 5,
+      "rgb": [
+        109,
+        107,
+        101
+      ],
+      "tint": "#6d6b65",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 9)",
+      "role": "wall",
+      "surface_voxels": 203,
+      "voxels": 203
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Farmhouse Ribe A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 15.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:45:01.085262+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/farmhouse_ribe_cc0_sintakso.jpg"
+  }
+}

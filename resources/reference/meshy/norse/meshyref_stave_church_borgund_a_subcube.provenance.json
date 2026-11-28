@@ -1,0 +1,170 @@
+{
+  "stem": "meshyref_stave_church_borgund_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/stave_church_borgund_cc0_kenswe72.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22231-f9b1-7287-82ca-e4926c0c9770"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/stave_church_borgund_cc0_kenswe72.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/stave_church_borgund_a.meshy.glb",
+  "input_sha256": "a4d1c625ef2f8577ab155c180dbc19bfd3539dcd42250ae56e4d969f98779575",
+  "input_faces": 30147,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Borgund_stave_church_(17162).jpg | Author: KenSwe72 | Licence: CC0 | Typology: stave church | What: Borgund stave church, 12th c.: tiered shingle roofs, pentice and turret | Status: in situ ORIGINAL | Image: saved 960x1280 px from a 1200x1600 px original. Caveats: taken from above; the lowest corner of the pentice touches the frame edge; 960 px rendition. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 16.5 m is an image-derived estimate of the height to the top of the turret, scaled from the one sourced height, 'nave c. 11 m floor to ridge' (norse.md 2 row 8, kringom.no, PR). The dossier has no overall height or exterior footprint.",
+  "size_m": 16.5,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 16.5 m is an image-derived estimate of the height to the top of the turret, scaled from the one sourced height, 'nave c. 11 m floor to ridge' (norse.md 2 row 8, kringom.no, PR). The dossier has no overall height or exterior footprint.",
+  "size_axis": "y",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 8345,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      10.8154,
+      16.5,
+      12.8254
+    ],
+    "extent_m_kept": [
+      10.8154,
+      16.5,
+      12.8254
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 8.682711977449996,
+  "extent_m": [
+    11.0,
+    16.6667,
+    13.0
+  ],
+  "extent_cells": [
+    33,
+    50,
+    39
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 8345,
+    "interior": 0,
+    "total": 8345
+  },
+  "primitives": {
+    "C": 0,
+    "S": 8345,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        85,
+        70,
+        54
+      ],
+      "tint": "#554636",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 4096,
+      "voxels": 4096
+    },
+    {
+      "id": 1,
+      "rgb": [
+        61,
+        51,
+        41
+      ],
+      "tint": "#3d3329",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 23)",
+      "role": "wall",
+      "surface_voxels": 1379,
+      "voxels": 1379
+    },
+    {
+      "id": 2,
+      "rgb": [
+        113,
+        101,
+        84
+      ],
+      "tint": "#716554",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 21)",
+      "role": "roof",
+      "surface_voxels": 1217,
+      "voxels": 1217
+    },
+    {
+      "id": 3,
+      "rgb": [
+        133,
+        125,
+        111
+      ],
+      "tint": "#857d6f",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 11)",
+      "role": "roof",
+      "surface_voxels": 1033,
+      "voxels": 1033
+    },
+    {
+      "id": 4,
+      "rgb": [
+        154,
+        147,
+        134
+      ],
+      "tint": "#9a9386",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 14)",
+      "role": "roof",
+      "surface_voxels": 620,
+      "voxels": 620
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Stave Church Borgund A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 16.5 m along y). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:48:37.819713+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/stave_church_borgund_cc0_kenswe72.jpg"
+  }
+}

@@ -1,0 +1,203 @@
+{
+  "stem": "meshyref_waki_honjin_ota_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2223b-2f9d-71a2-8e50-26eac9d81209"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/waki_honjin_ota_a.meshy.glb",
+  "input_sha256": "b17af00af00e69d3bd2cfc8cf6fcad053a968740e100acdd27d2c2f6919d0013",
+  "input_faces": 27571,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Old_Ota_Wakihonjin_Hayashi_House_ac_(1).jpg | Author: Asturio Cantabrio | Licence: CC BY-SA 4.0 | Typology: hatago / honjin (inn) | What: Former Ota waki-honjin (Hayashi house), Minokamo, 1769/1773: two-storey machiya-form inn with udatsu fire walls, Important Cultural Property | Status: in situ original | Image: saved 1600x926 px from a 5857x3894 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0.13,1,1). Caveats: cropped at the top to remove overhead wires; a low picket fence runs along the front. | SIZE BASIS: SOURCED for this building: living part 14.3 x 17.9 m, 2 storeys (edo.md 3 row 6, Bunka DB 199989, PR). The dossier row does not say which figure is the frontage; 17.9 m is applied to the longest axis. Frontal view, so the depth is Meshy's guess.",
+  "size_m": 17.9,
+  "size_basis": "SOURCED for this building: living part 14.3 x 17.9 m, 2 storeys (edo.md 3 row 6, Bunka DB 199989, PR). The dossier row does not say which figure is the frontage; 17.9 m is applied to the longest axis. Frontal view, so the depth is Meshy's guess.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 108576,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      17.9,
+      8.0338,
+      10.892
+    ],
+    "extent_m_kept": [
+      17.9,
+      8.0338,
+      10.892
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 9.414932116951228,
+  "extent_m": [
+    18.0,
+    8.1111,
+    11.0
+  ],
+  "extent_cells": [
+    162,
+    73,
+    99
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 108576,
+    "interior": 0,
+    "total": 108576
+  },
+  "primitives": {
+    "C": 0,
+    "S": 9,
+    "M": 108333,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        74,
+        76,
+        79
+      ],
+      "tint": "#4a4c4f",
+      "material": "Slate",
+      "how": "nearest roof colour (chroma distance 20)",
+      "role": "roof",
+      "surface_voxels": 69177,
+      "voxels": 69177
+    },
+    {
+      "id": 1,
+      "rgb": [
+        41,
+        40,
+        39
+      ],
+      "tint": "#292827",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 39) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 17752,
+      "voxels": 17752
+    },
+    {
+      "id": 2,
+      "rgb": [
+        107,
+        108,
+        109
+      ],
+      "tint": "#6b6c6d",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 12244,
+      "voxels": 12244
+    },
+    {
+      "id": 3,
+      "rgb": [
+        228,
+        229,
+        230
+      ],
+      "tint": "#e4e5e6",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 49) WEAK - no close material, use --map",
+      "role": "wall",
+      "surface_voxels": 6129,
+      "voxels": 6129
+    },
+    {
+      "id": 4,
+      "rgb": [
+        163,
+        165,
+        165
+      ],
+      "tint": "#a3a5a5",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 20)",
+      "role": "wall",
+      "surface_voxels": 3274,
+      "voxels": 3274
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Waki Honjin Ota A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 17.9 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:59:23.604139+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/waki_honjin_ota_cc-by-sa-4.0_asturio-cantabrio.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_waki_honjin_ota_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "waki_honjin_ota_a.meshy.reduced.glb",
+    "bytes_before": 5401912,
+    "bytes_after": 1534016,
+    "faces_before": 27571,
+    "faces_after": 27571,
+    "vertices_after": 54390,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 279596
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

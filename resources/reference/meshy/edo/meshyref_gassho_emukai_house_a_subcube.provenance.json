@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_gassho_emukai_house_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/gassho_emukai_house_cc0_takunawan.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22235-38bf-76bd-a474-d76768cb38a3"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/gassho_emukai_house_cc0_takunawan.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/gassho_emukai_house_a.meshy.glb",
+  "input_sha256": "e30ca2874e31bc8f8e5f7e105116d7f7abc2936ea8d8ec5b5b499b4bb113f46a",
+  "input_faces": 30136,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Japanese_traditional_architecture_Gassh%C5%8D-zukuri.jpg | Author: Takunawan | Licence: CC0 | Typology: gassho-zukuri farmhouse | What: Emukai house, gassho-zukuri farmhouse from Kamitaira-Hosojima, Toyama, early 18th c. (file page) | Status: relocated original (Nihon Minka-en, Kawasaki) | Image: saved 1600x1200 px from a 2048x1536 px original. Caveats: a branch overlaps the right edge of the roof. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 21.1 m is the length of the former Odo house, Shirakawa (21.1 x 12.3 m, edo.md 3 row 4, Bunka DB 200029, PR), a different building.",
+  "size_m": 21.1,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 21.1 m is the length of the former Odo house, Shirakawa (21.1 x 12.3 m, edo.md 3 row 4, Bunka DB 200029, PR), a different building.",
+  "size_axis": "z",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 17520,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      13.5269,
+      10.9426,
+      21.1
+    ],
+    "extent_m_kept": [
+      13.5269,
+      10.9426,
+      21.1
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 11.079785849199604,
+  "extent_m": [
+    13.6667,
+    11.0,
+    21.3333
+  ],
+  "extent_cells": [
+    41,
+    33,
+    64
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 17520,
+    "interior": 0,
+    "total": 17520
+  },
+  "primitives": {
+    "C": 0,
+    "S": 17520,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        101,
+        93,
+        84
+      ],
+      "tint": "#655d54",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 18)",
+      "role": "roof",
+      "surface_voxels": 9208,
+      "voxels": 9208
+    },
+    {
+      "id": 1,
+      "rgb": [
+        80,
+        72,
+        63
+      ],
+      "tint": "#50483f",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 28)",
+      "role": "roof",
+      "surface_voxels": 2736,
+      "voxels": 2736
+    },
+    {
+      "id": 2,
+      "rgb": [
+        122,
+        114,
+        105
+      ],
+      "tint": "#7a7269",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 10)",
+      "role": "roof",
+      "surface_voxels": 2481,
+      "voxels": 2481
+    },
+    {
+      "id": 3,
+      "rgb": [
+        50,
+        42,
+        36
+      ],
+      "tint": "#322a24",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 28)",
+      "role": "wall",
+      "surface_voxels": 2225,
+      "voxels": 2225
+    },
+    {
+      "id": 4,
+      "rgb": [
+        192,
+        192,
+        188
+      ],
+      "tint": "#c0c0bc",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 30)",
+      "role": "wall",
+      "surface_voxels": 465,
+      "voxels": 465
+    },
+    {
+      "id": 5,
+      "rgb": [
+        160,
+        154,
+        146
+      ],
+      "tint": "#a09a92",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 405,
+      "voxels": 405
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Gassho Emukai House A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 21.1 m along z). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:53:04.881957+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/gassho_emukai_house_cc0_takunawan.jpg"
+  }
+}

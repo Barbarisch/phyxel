@@ -1,0 +1,184 @@
+{
+  "stem": "meshyref_fort_gate_arbeia_a_subcube",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/roman/source_images/fort_gate_arbeia_cc-by-sa-4.0_chris-mckenna-thryduulf.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22224-0fb0-76ce-88fc-508d572f775a"
+    ],
+    "image": "resources/reference/meshy/roman/source_images/fort_gate_arbeia_cc-by-sa-4.0_chris-mckenna-thryduulf.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/roman/fort_gate_arbeia_a.meshy.glb",
+  "input_sha256": "c776d5c81f8d625ae39ec235e39c5ec6d9d3df2a34efc3629134617e91e9511b",
+  "input_faces": 29533,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "roman",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Arbeia_Roman_Fort_reconstructed_gateway.jpg | Author: Chris McKenna (Thryduulf) | Licence: CC BY-SA 4.0 | Typology: town / fort gate | What: West gate of Arbeia fort, South Shields: twin-portal gate between two towers | Status: MODERN RECONSTRUCTION, full scale | Image: saved 960x720 px from a 1280x960 px original. Caveats: 960 px rendition (original is 1280 px). | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 20 m is composed from other sites: two gate towers at 4.4-5.85 m a side (Ostia, roman.md W6) plus two carriageways at 3.7-4.0 m (W5 Pompeii, W2 Silchester). The frame also includes short lengths of curtain wall, so the gate itself will read smaller than 20 m.",
+  "size_m": 20.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 20 m is composed from other sites: two gate towers at 4.4-5.85 m a side (Ostia, roman.md W6) plus two carriageways at 3.7-4.0 m (W5 Pompeii, W2 Silchester). The frame also includes short lengths of curtain wall, so the gate itself will read smaller than 20 m.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 4694,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      20.0,
+      7.4997,
+      4.5817
+    ],
+    "extent_m_kept": [
+      20.0,
+      7.4997,
+      4.5817
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 10.515628327811609,
+  "extent_m": [
+    20.0,
+    7.6667,
+    4.6667
+  ],
+  "extent_cells": [
+    60,
+    23,
+    14
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 4694,
+    "interior": 0,
+    "total": 4694
+  },
+  "primitives": {
+    "C": 0,
+    "S": 4694,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        117,
+        104,
+        71
+      ],
+      "tint": "#756847",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 19)",
+      "role": "wall",
+      "surface_voxels": 1165,
+      "voxels": 1165
+    },
+    {
+      "id": 1,
+      "rgb": [
+        95,
+        84,
+        54
+      ],
+      "tint": "#5f5436",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 26)",
+      "role": "roof",
+      "surface_voxels": 1063,
+      "voxels": 1063
+    },
+    {
+      "id": 2,
+      "rgb": [
+        139,
+        123,
+        88
+      ],
+      "tint": "#8b7b58",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 11)",
+      "role": "wall",
+      "surface_voxels": 1000,
+      "voxels": 1000
+    },
+    {
+      "id": 3,
+      "rgb": [
+        167,
+        148,
+        111
+      ],
+      "tint": "#a7946f",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 12)",
+      "role": "wall",
+      "surface_voxels": 598,
+      "voxels": 598
+    },
+    {
+      "id": 4,
+      "rgb": [
+        77,
+        21,
+        13
+      ],
+      "tint": "#4d150d",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 41) WEAK - no close material, use --map",
+      "role": "roof",
+      "surface_voxels": 459,
+      "voxels": 459
+    },
+    {
+      "id": 5,
+      "rgb": [
+        75,
+        58,
+        39
+      ],
+      "tint": "#4b3a27",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 8)",
+      "role": "wall",
+      "surface_voxels": 409,
+      "voxels": 409
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Fort Gate Arbeia A Subcube",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 20.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:32:54.208093+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/roman/source_images/fort_gate_arbeia_cc-by-sa-4.0_chris-mckenna-thryduulf.jpg"
+  }
+}

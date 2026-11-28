@@ -1,0 +1,203 @@
+{
+  "stem": "meshyref_minka_sakuda_house_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/edo/source_images/minka_sakuda_house_cc-by-sa-4.0_kakidai.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22239-678b-7284-a75f-04afb57d6d31"
+    ],
+    "image": "resources/reference/meshy/edo/source_images/minka_sakuda_house_cc-by-sa-4.0_kakidai.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/edo/minka_sakuda_house_a.meshy.glb",
+  "input_sha256": "a28472b56820293d2701750539690deb83653431d17b4ef073f070711cb618da",
+  "input_faces": 28668,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "edo",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Kawasaki_Nihon_Minkaen_01.jpg | Author: Kakidai | Licence: CC BY-SA 4.0 | Typology: minka (thatched farmhouse, two ridges) | What: Sakuda house from Kujukuri, Chiba (file page), Important Cultural Property: main house and earth-floored wing under separate thatched roofs | Status: relocated original (Nihon Minka-en, Kawasaki) | Image: saved 1600x1004 px from a 2500x1569 px original. Caveats: low sun, tree shadows on the yard. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 22.8 m is the length of the Nakamura house, Shiga (22.8 x 7.7 m, edo.md 3 row 3, Bunka DB 400458, PR), a different building.",
+  "size_m": 22.8,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 22.8 m is the length of the Nakamura house, Shiga (22.8 x 7.7 m, edo.md 3 row 3, Bunka DB 400458, PR), a different building.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 218588,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      22.8,
+      9.0059,
+      17.939
+    ],
+    "extent_m_kept": [
+      22.8,
+      9.0059,
+      17.939
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 11.989959591772715,
+  "extent_m": [
+    22.8889,
+    9.1111,
+    18.0
+  ],
+  "extent_cells": [
+    206,
+    82,
+    162
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 218588,
+    "interior": 0,
+    "total": 218588
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 218588,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        84,
+        82,
+        80
+      ],
+      "tint": "#545250",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 23)",
+      "role": "roof",
+      "surface_voxels": 132549,
+      "voxels": 132549
+    },
+    {
+      "id": 1,
+      "rgb": [
+        64,
+        62,
+        60
+      ],
+      "tint": "#403e3c",
+      "material": "Slate",
+      "how": "nearest roof colour (chroma distance 30)",
+      "role": "roof",
+      "surface_voxels": 38510,
+      "voxels": 38510
+    },
+    {
+      "id": 2,
+      "rgb": [
+        111,
+        110,
+        108
+      ],
+      "tint": "#6f6e6c",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 11)",
+      "role": "wall",
+      "surface_voxels": 22043,
+      "voxels": 22043
+    },
+    {
+      "id": 3,
+      "rgb": [
+        137,
+        137,
+        135
+      ],
+      "tint": "#898987",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 16094,
+      "voxels": 16094
+    },
+    {
+      "id": 4,
+      "rgb": [
+        167,
+        166,
+        164
+      ],
+      "tint": "#a7a6a4",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 18)",
+      "role": "wall",
+      "surface_voxels": 9392,
+      "voxels": 9392
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Minka Sakuda House A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 22.8 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:57:12.346723+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/edo/source_images/minka_sakuda_house_cc-by-sa-4.0_kakidai.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_minka_sakuda_house_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "minka_sakuda_house_a.meshy.reduced.glb",
+    "bytes_before": 4781096,
+    "bytes_after": 1303464,
+    "faces_before": 28668,
+    "faces_after": 28668,
+    "vertices_after": 46197,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 206327
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

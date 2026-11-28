@@ -1,0 +1,217 @@
+{
+  "stem": "meshyref_town_house_hedeby_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a2222c-8840-731a-8aab-5f4aa050a069"
+    ],
+    "image": "resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/norse/town_house_hedeby_a.meshy.glb",
+  "input_sha256": "a2bb32608e7564c482bcc31694329256ce26fb66ce18fb053d9c914f14ebd963",
+  "input_faces": 30101,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "norse",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Haus_des_Kammmachers_Haithabu.jpg | Author: Siegbert Brey | Licence: CC BY-SA 4.0 | Typology: town house | What: 'House of the comb-maker', Hedeby (Haithabu): wattle-and-daub walls, reed thatch, raking props | Status: MODERN RECONSTRUCTION, full scale | Image: saved 1456x1200 px from a 3648x2736 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0,0,0.91,1). Caveats: cropped at the right to remove a grazing cow; plank walkway in front. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 10 m is the upper end of the Birka town-house length (4-5 m wide, about 6-10 m long, derived; norse.md 2 row 4, MacLeod 1998, PR). The dossier has no dimension for Hedeby houses (row 4b: NS).",
+  "size_m": 10.0,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 10 m is the upper end of the Birka town-house length (4-5 m wide, about 6-10 m long, derived; norse.md 2 row 4, MacLeod 1998, PR). The dossier has no dimension for Hedeby houses (row 4b: NS).",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 31356,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      10.0,
+      4.1057,
+      7.3153
+    ],
+    "extent_m_kept": [
+      10.0,
+      4.1057,
+      7.3153
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 5.266517281610524,
+  "extent_m": [
+    10.0,
+    4.1111,
+    7.3333
+  ],
+  "extent_cells": [
+    90,
+    37,
+    66
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 31356,
+    "interior": 0,
+    "total": 31356
+  },
+  "primitives": {
+    "C": 0,
+    "S": 0,
+    "M": 31356,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        165,
+        137,
+        97
+      ],
+      "tint": "#a58961",
+      "material": "LogPine",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 7153,
+      "voxels": 7153
+    },
+    {
+      "id": 1,
+      "rgb": [
+        93,
+        85,
+        68
+      ],
+      "tint": "#5d5544",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 25)",
+      "role": "roof",
+      "surface_voxels": 5693,
+      "voxels": 5693
+    },
+    {
+      "id": 2,
+      "rgb": [
+        139,
+        130,
+        116
+      ],
+      "tint": "#8b8274",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 5131,
+      "voxels": 5131
+    },
+    {
+      "id": 3,
+      "rgb": [
+        122,
+        112,
+        96
+      ],
+      "tint": "#7a7060",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 13)",
+      "role": "wall",
+      "surface_voxels": 5086,
+      "voxels": 5086
+    },
+    {
+      "id": 4,
+      "rgb": [
+        73,
+        65,
+        48
+      ],
+      "tint": "#494130",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 34)",
+      "role": "roof",
+      "surface_voxels": 4486,
+      "voxels": 4486
+    },
+    {
+      "id": 5,
+      "rgb": [
+        157,
+        150,
+        138
+      ],
+      "tint": "#9d968a",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 3807,
+      "voxels": 3807
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Town House Hedeby A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 10.0 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:43:37.296903+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/norse/source_images/town_house_hedeby_cc-by-sa-4.0_siegbert-brey.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_town_house_hedeby_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "town_house_hedeby_a.meshy.reduced.glb",
+    "bytes_before": 5958376,
+    "bytes_after": 1598276,
+    "faces_before": 30101,
+    "faces_after": 30101,
+    "vertices_after": 58365,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 249174
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}

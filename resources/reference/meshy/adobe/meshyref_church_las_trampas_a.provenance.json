@@ -1,0 +1,217 @@
+{
+  "stem": "meshyref_church_las_trampas_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg",
+  "meshy": {
+    "mode": "image-to-3d",
+    "task_ids": [
+      "01a22228-a708-71b7-80e6-c511b6b08267"
+    ],
+    "image": "resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg",
+    "ai_model": "latest",
+    "consumed_credits": 30
+  },
+  "input_file": "resources/reference/meshy/adobe/church_las_trampas_a.meshy.glb",
+  "input_sha256": "e83c86d8e4ef12603ad7efa07f83f6190dd2acf7d7f7a27b1e9f031deead27dd",
+  "input_faces": 24958,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "micro",
+  "cells_per_metre": 9,
+  "era": "adobe",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:San_Jos%C3%A9_de_Gracia_Church.jpg | Author: Justjoshfunk111 | Licence: CC BY-SA 4.0 | Typology: mission church | What: San Jose de Gracia, Las Trampas, 1760s: twin-towered adobe church with a timber balcony | Status: in situ | Image: saved 1200x1600 px from a 1537x2049 px original. | SIZE BASIS: SOURCED for this building: nave '100 x 52 ft outside' = 30.5 x 15.8 m, walls 34 ft = 10.4 m (adobe.md 2 row 3a: HABS written data, PR, and Wikipedia, PR-T). Only the facade and one flank are in view, so the depth is Meshy's guess: check the facade reads about 15.8 m wide and rescale.",
+  "size_m": 30.5,
+  "size_basis": "SOURCED for this building: nave '100 x 52 ft outside' = 30.5 x 15.8 m, walls 34 ft = 10.4 m (adobe.md 2 row 3a: HABS written data, PR, and Wikipedia, PR-T). Only the facade and one flank are in view, so the depth is Meshy's guess: check the facade reads about 15.8 m wide and rescale.",
+  "size_axis": "x",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 420121,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      30.5,
+      20.0349,
+      30.4117
+    ],
+    "extent_m_kept": [
+      30.5,
+      20.0349,
+      30.4117
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 16.253039489855926,
+  "extent_m": [
+    30.5556,
+    20.1111,
+    30.4444
+  ],
+  "extent_cells": [
+    275,
+    181,
+    274
+  ],
+  "fill": "shell",
+  "compact": "cube",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 420121,
+    "interior": 0,
+    "total": 420121
+  },
+  "primitives": {
+    "C": 0,
+    "S": 1,
+    "M": 420094,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        169,
+        133,
+        99
+      ],
+      "tint": "#a98563",
+      "material": "LogPine",
+      "how": "nearest wall colour (chroma distance 10)",
+      "role": "wall",
+      "surface_voxels": 234147,
+      "voxels": 234147
+    },
+    {
+      "id": 1,
+      "rgb": [
+        150,
+        115,
+        83
+      ],
+      "tint": "#967353",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 11)",
+      "role": "roof",
+      "surface_voxels": 81454,
+      "voxels": 81454
+    },
+    {
+      "id": 2,
+      "rgb": [
+        130,
+        97,
+        65
+      ],
+      "tint": "#826141",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 2)",
+      "role": "roof",
+      "surface_voxels": 55027,
+      "voxels": 55027
+    },
+    {
+      "id": 3,
+      "rgb": [
+        108,
+        77,
+        47
+      ],
+      "tint": "#6c4d2f",
+      "material": "WoodShingle",
+      "how": "nearest roof colour (chroma distance 10)",
+      "role": "roof",
+      "surface_voxels": 32670,
+      "voxels": 32670
+    },
+    {
+      "id": 4,
+      "rgb": [
+        196,
+        164,
+        131
+      ],
+      "tint": "#c4a483",
+      "material": "Stone",
+      "how": "nearest wall colour (chroma distance 22)",
+      "role": "wall",
+      "surface_voxels": 12240,
+      "voxels": 12240
+    },
+    {
+      "id": 5,
+      "rgb": [
+        51,
+        37,
+        22
+      ],
+      "tint": "#332516",
+      "material": "LogSpruce",
+      "how": "nearest wall colour (chroma distance 17)",
+      "role": "wall",
+      "surface_voxels": 4583,
+      "voxels": 4583
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Church Las Trampas A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (micro tier, 30.5 m along x). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy, image-to-3d)",
+    "model": "latest",
+    "created": "2026-11-28T12:39:00.876942+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/adobe/source_images/church_las_trampas_cc-by-sa-4.0_justjoshfunk111.jpg"
+  },
+  "also_tiers": [
+    {
+      "tier": "subcube",
+      "stem": "meshyref_church_las_trampas_a_subcube"
+    }
+  ],
+  "reduced_copy": {
+    "file": "church_las_trampas_a.meshy.reduced.glb",
+    "bytes_before": 5345352,
+    "bytes_after": 1361384,
+    "faces_before": 24958,
+    "faces_after": 24958,
+    "vertices_after": 48219,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 246061
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}
