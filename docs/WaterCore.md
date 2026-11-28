@@ -15712,6 +15712,20 @@ regions vs 10,521; f / fPrev / the brick map 0 differ, the mass equal (CONTROL: 
 (`DiagPatchLife` x2): the partition 2.1-3.0 -> **0.7-1.6 ms** (one 3.0 in frame 2 of one run); frames 2-4 11.8-13.9 / 15.0-16.1 /
 11.0-11.1 ms (before 12.3-12.6 / 16.4-17.2 / 11.5-13.4). The free slots are fragmented, so the runs are short (~2 bricks). Gate
 not met.
+**The seed's need walk built ahead (2026-11-28, exact):** `seedColumns`' nearest-wet walk (`seed.0d`, ~0.6 ms a tile) is now
+`WaterCoreGpu::seedNeedWalk` - a pure function of the seed's cells and the volume's brick geometry - run with the seed in
+`buildTileSeed` (the side-by-side build and the quiet-frame prefetch, so off the wake frame) and carried in the seed cache
+(`Av::SeedCache::need`). It reads seedColumns' tall collapse (27.22 TC4) without applying it (a column with Hc > 1 holds its
+[T-Hc+1, T] sum at T, the same sum in the same order) and keeps the heights it used; `seedColumns` uses it only when the offset,
+the brick origin, dims, `by`, the brick range and every column's tall height are still the volume's - else it walks as before.
+TEST ONLY `s_seedNeedPrebuiltOffForTest` (the reference), `s_seedNeedCorruptForTest` (the red). **Found building the test:** on a
+recorded POND a wrong walk is invisible - the bricks are still resident from before the pond recorded (the red read 0 in
+`ADeferredSeedLeavesTheSameDeviceState`); over-marking (more halo) is invisible anywhere - the next residency frees it. **Test**
+`APrebuiltNeedWalkLeavesTheSameDeviceState` (a 100 m lake only in the record, a splash, 150 fixed steps): reference vs itself 0;
+prebuilt walks used 7 of 15 wakes, **f / fPrev / bricks 0 differ, mass equal**; RED (the walk marks no brick) 275,445 f cells
+differ. `ADeferredSeedLeavesTheSameDeviceState` also checks its prefetch run used its walks (5 of 5). **Measured**
+(`DiagPatchLife` x2): `seed.0d` 0.00 in the burst's hit frames; frame 2 **under 10 (not printed) / 10.3**, frame 3 **14.3 / 14.7**, frame 4 11.4 / 11.6 ms
+(its one tile built at the wake, walked there: 0.66). Gate not met.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 

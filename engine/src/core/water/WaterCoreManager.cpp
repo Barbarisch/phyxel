@@ -3083,7 +3083,8 @@ bool WaterCoreManager::tileSeedBox(const Av& av, int tx, int tz, glm::ivec3& vLo
     return x1 >= x0 && z1 >= z0;
 }
 
-void WaterCoreManager::buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs, int x0, int x1, int z0, int z1, std::unique_ptr<WaterGrid>& g, WaterSurfaceField& sf) {
+void WaterCoreManager::buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs, int x0, int x1, int z0, int z1, std::unique_ptr<WaterGrid>& g, WaterSurfaceField& sf,
+                                     WaterCoreGpu::SeedNeed* need) {
     const glm::ivec3 so = av.grid->spec().origin;
     const int ny = av.grid->ny();
     g = std::make_unique<WaterGrid>(GridSpec{so + glm::ivec3(x0, 0, z0), glm::ivec3(x1 - x0 + 1, ny, z1 - z0 + 1), av.h});
@@ -3094,6 +3095,10 @@ void WaterCoreManager::buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs
     }
     seedGridFromRuns(*g, runs);   // 27.9: level-filled into the air cells
     extractSurfaceField(*g, sf);
+    if (need && av.gpuVol && av.gpuVol->bricked) {
+        WaterCoreGpu::seedNeedWalk(*av.gpuVol, *g, *need);   // reads the volume's geometry only
+        if (s_seedNeedCorruptForTest) for (size_t i = 0; i < need->rec.size(); i += 7) need->rec[i] = -1;   // TEST ONLY: the red (the walk marks no brick)
+    }
 }
 
 void WaterCoreManager::prebuildSeeds(Av& av, const std::vector<std::pair<int, int>>& tiles) {
@@ -3119,8 +3124,8 @@ void WaterCoreManager::prebuildSeeds(Av& av, const std::vector<std::pair<int, in
     if (built.size() < 2) return;   // one seed: nothing to run side by side (its wake builds it)
     std::vector<std::future<void>> jobs;
     for (size_t i = 1; i < built.size(); ++i)
-        jobs.push_back(std::async(std::launch::async, [this, &av, &built, &boxes, i]() { buildTileSeed(av, built[i].runs, boxes[i].x0, boxes[i].x1, boxes[i].z0, boxes[i].z1, built[i].g, built[i].sf); }));
-    buildTileSeed(av, built[0].runs, boxes[0].x0, boxes[0].x1, boxes[0].z0, boxes[0].z1, built[0].g, built[0].sf);
+        jobs.push_back(std::async(std::launch::async, [this, &av, &built, &boxes, i]() { buildTileSeed(av, built[i].runs, boxes[i].x0, boxes[i].x1, boxes[i].z0, boxes[i].z1, built[i].g, built[i].sf, &built[i].need); }));
+    buildTileSeed(av, built[0].runs, boxes[0].x0, boxes[0].x1, boxes[0].z0, boxes[0].z1, built[0].g, built[0].sf, &built[0].need);
     for (auto& j : jobs) j.get();
     // a stale entry for one of these tiles would be found first by the wake: dropped
     for (const auto& c : built)
@@ -3196,7 +3201,7 @@ bool WaterCoreManager::prefetchTileSeeds() {
         Av::SeedCache c;
         c.tx = pick.first; c.tz = pick.second; c.origin = so; c.dims = dims; c.occGen = av.occGen;
         m_spanReader(vLo, vHi, c.runs);
-        buildTileSeed(av, c.runs, x0, x1, z0, z1, c.g, c.sf);
+        buildTileSeed(av, c.runs, x0, x1, z0, z1, c.g, c.sf, &c.need);
         av.seedCache.push_back(std::move(c));
         ++s_seedPrefetchStats.built;
         s_seedPrefetchStats.lastMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -3225,12 +3230,13 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
     // built from - the seed is a pure function of those three, so it is the grid this wake would build (bit for bit)
     std::unique_ptr<WaterGrid> g;
     WaterSurfaceField sf;
+    WaterCoreGpu::SeedNeed need;   // 58.10: the cached seed's need walk (seedColumns checks its geometry)
     {
         const glm::ivec3 so = av.grid->spec().origin, dims(av.grid->nx(), av.grid->ny(), av.grid->nz());
         for (auto it = av.seedCache.begin(); it != av.seedCache.end(); ++it) {
             if (it->tx != tx || it->tz != tz) continue;
             if (!s_seedPrefetchIgnoreForTest && it->g && it->origin == so && it->dims == dims && it->occGen == av.occGen && sameSeedRuns(it->runs, runs)) {
-                g = std::move(it->g); sf = std::move(it->sf); ++s_seedPrefetchStats.hits;
+                g = std::move(it->g); sf = std::move(it->sf); need = std::move(it->need); ++s_seedPrefetchStats.hits;
                 if (s_seedPrefetchCorruptForTest) for (float& f : g->fData()) if (f > 0.0f) { f = std::max(0.0f, f - 0.25f); break; }   // TEST ONLY: the red
             } else ++s_seedPrefetchStats.misses;
             av.seedCache.erase(it);
@@ -3253,7 +3259,7 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
         if (!(s_handoverRevertForTest & 4)) av.seedPatches.push_back(std::move(sp));   // TEST ONLY bit 4: the B red control
     }
     lap(P.wake, P.wakeMax, 2);
-    m_gpu->seedColumns(vol, std::move(*g), bLo, bHi, m_seedDefer && !s_seedDeferOffForTest);   // 58.3: deferred into the call right after
+    m_gpu->seedColumns(vol, std::move(*g), bLo, bHi, m_seedDefer && !s_seedDeferOffForTest, need.valid ? &need : nullptr);   // 58.3: deferred into the call right after
     lap(P.wake, P.wakeMax, 3);
     if (s_handoverRevertForTest & 2) vol.surfaceFullNext = false;   // TEST ONLY: the A red control
     // the record gives the water back: its columns cleared, the body debited

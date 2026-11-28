@@ -866,6 +866,7 @@ public:
     static inline SeedPrefetchStats s_seedPrefetchStats;
     static inline bool s_seedPrefetchIgnoreForTest = false;   ///< TEST ONLY: the wake builds its own seed even when one was prefetched
     static inline bool s_seedPrefetchCorruptForTest = false;  ///< TEST ONLY (the red): a used prefetched seed loses 0.25 of one wet cell
+    static inline bool s_seedNeedCorruptForTest = false;  ///< 58.10 TEST ONLY (the red): a seed's need walk built ahead marks no brick
     /// 58.10: one tile seed built ahead (update() calls it on a frame that woke no tile; public for the parity test). Returns built.
     bool prefetchTileSeeds();
     /// TEST ONLY (51.3b control): any volume change makes every record draw tile stale (the rule before 51.3b)
@@ -1146,7 +1147,7 @@ private:
         uint64_t occGen = 0;            ///< 58.10: bumped by every write to occCache (a prefetched tile seed holds only at its generation)
         /// 58.10: a recorded tile's seed built ahead of its wake (the tile grid seeded from the runs + its surface) - a pure function of
         /// the grid's spec, its occupancy and the runs; used by the wake only when all three are unchanged (bit-identical to building it)
-        struct SeedCache { int tx = 0, tz = 0; glm::ivec3 origin{0}, dims{0}; uint64_t occGen = 0; std::vector<ColumnRuns> runs; std::unique_ptr<WaterGrid> g; WaterSurfaceField sf; };
+        struct SeedCache { int tx = 0, tz = 0; glm::ivec3 origin{0}, dims{0}; uint64_t occGen = 0; std::vector<ColumnRuns> runs; std::unique_ptr<WaterGrid> g; WaterSurfaceField sf; WaterCoreGpu::SeedNeed need; };
         std::vector<SeedCache> seedCache;
         int brickHeightReq = 0, groundBricksReq = -1; long cellsReq = 0;   // L4 (42): create's GPU options, for buildGpu
         StepReport last;
@@ -1450,7 +1451,8 @@ private:
     /// 58.10: a tile's voxel box and its cells in the volume (clipped); false when it is outside
     bool tileSeedBox(const Av& av, int tx, int tz, glm::ivec3& vLo, glm::ivec3& vHi, int& x0, int& x1, int& z0, int& z1) const;
     /// 58.10: the tile grid seeded from the runs (occupancy copied from occCache, which must be current) and its surface
-    void buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs, int x0, int x1, int z0, int z1, std::unique_ptr<WaterGrid>& g, WaterSurfaceField& sf);
+    void buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs, int x0, int x1, int z0, int z1, std::unique_ptr<WaterGrid>& g, WaterSurfaceField& sf,
+                       WaterCoreGpu::SeedNeed* need = nullptr);   // 58.10: + the seed's need walk, when built ahead
     /// 58.10: the seeds of the tiles one call wakes, built on threads at once (2+ not yet cached; s_seedPrefetch) into the seed cache
     void prebuildSeeds(Av& av, const std::vector<std::pair<int, int>>& tiles);
     /// 51.3: every tile of a new (empty) volume taken as RECORDED - the state recordTile leaves: the record holds the water, the volume

@@ -609,7 +609,23 @@ public:
     /// ring of halo) are stored and these fills uploaded NOW (one submission), the columns at rest (frozen unless motion reaches them).
     /// defer (58.3): record the seed's copies into the pending command buffer the next submission sends first (a wake right before the
     /// volume's call) instead of one blocking submission of its own
-    void seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer = false);
+    /// 58.10 item 1: a seed's nearest-wet record per brick (the need walk of seedColumns), a pure function of the seed's cells and the
+    /// volume's brick geometry - built ahead with the seed (off the frame) and used by seedColumns when the geometry still matches
+    struct SeedNeed {
+        bool valid = false;
+        glm::ivec3 off{0}, vo{0}, dims{0}, bLo3{0}, bn3{0};
+        int by = 0;
+        std::vector<int> rec;   ///< bn3 bricks x 7: [0] wet, [1..6] the nearest wet cell's distance to each face
+        bool tall = false;      ///< walked as the seed's tall collapse leaves the cells (seedColumns' rule)
+        int tallY = -1;
+        std::vector<int> tallH; ///< the tall heights of the seed's columns it was walked with (row-major over the cells' x, z)
+    };
+    static void seedNeedWalk(const Volume& vol, const WaterGrid& cells, SeedNeed& out, int redSkipBx = -1);
+    /// 58.10 TEST ONLY: seedColumns ignores a prebuilt need record (walks its own - the reference)
+    static inline bool s_seedNeedPrebuiltOffForTest = false;
+    struct SeedNeedStats { long used = 0, walked = 0; };
+    static inline SeedNeedStats s_seedNeedStats;
+    void seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer = false, const SeedNeed* pre = nullptr);
     /// 58.3: send a pending (deferred) command buffer now and wait for it - destroy / keep / cleanup, or a caller about to read the device
     void flushPending();
     /// §27 W1b: the recorded brick columns a wake reached since the last take (index bx + bn.x * bz).
