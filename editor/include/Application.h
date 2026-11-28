@@ -351,6 +351,16 @@ private:
     // (before the chunks are). Changed: the water core and the editor's water state reset, then (restore) the new world's records.
     void waterWorldLeaving();
     void waterWorldChanged(const char* reason, bool restore);
+    // A world's water settings (def["water"]: seaLevel, core.realtime) + the body / flow / camera water readers. Every world load:
+    // the single-world game.json AND each world scene of a multi-scene game (58.6: the scene path skipped it - the water never
+    // stepped in a multi-scene game). A definition with no water block gets the defaults (realtime on).
+    void applyWorldWater(const nlohmann::json& def, const char* from);
+    // 58.6 (the owner: "loose pieces are part of a specific scene"): a scene's GPU debris saved into its world (world_meta
+    // debris_bodies) and removed when the scene is left; put back exactly when it is entered (and the record emptied - once).
+    void debrisSceneLeaving();
+    void debrisSceneEntered();
+    nlohmann::json m_debrisSceneLast;   // echoed by gpu_bodies.scene
+    nlohmann::json m_worldWaterLast;   // the last apply, echoed by water_coupling.world_water
     nlohmann::json m_waterWorldLast;   // the last change, echoed by water_coupling.world
     nlohmann::json m_waterWorldLeft;   // the write-back of the world left, taken by the next change (null = none)
     bool m_waterWorldResetOffForTest = false;   // TEST ONLY (water_coupling test_world_reset_off): both no-ops - before 47 (the red)

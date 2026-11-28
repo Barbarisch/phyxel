@@ -2657,12 +2657,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 m_showGameMenuPreview = false;
                 if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr)
                     UI::unloadMenuFrom(*ui);
+                // 58.6: a world scene gets its water settings as a single-world game does (its own "water" block, else the
+                // defaults) - before, a multi-scene game never set them and its water never stepped
+                if (active) applyWorldWater(active->definition, "scene");
             };
 
             // A2i (WaterCore 47): the water core across scenes - the leaving scene's live water into its chunks and records before they
             // are saved, then the next scene's records restored (nothing of the last scene's water stays)
-            cb.beforeWorldSave = [this]() { waterWorldLeaving(); };
-            cb.onWorldStorageChanged = [this]() { waterWorldChanged("scene", true); };
+            cb.beforeWorldSave = [this]() { waterWorldLeaving(); debrisSceneLeaving(); };
+            cb.onWorldStorageChanged = [this]() { waterWorldChanged("scene", true); debrisSceneEntered(); };
 
             // Unload cleanup. The SceneManager only INVOKES these callbacks — if the
             // host doesn't provide them, nothing clears on transition and player
@@ -3554,6 +3557,88 @@ void Application::saveWaterMeta() {
     if (!ws || !ws->getDb()) return;
     ws->setMeta("water_bodies", waterCore->bodies().serialize());
     ws->setMeta("water_slept", waterCore->serializeSlept());
+}
+
+// Per-world water config (see docs/Water.md). Sea level is ALWAYS set (not only when the key exists) so a world switch can't
+// leak the previous world's level, and the render plane + water sim are fed the SAME value with the SAME default (kSeaLevelY).
+void Application::applyWorldWater(const nlohmann::json& def, const char* from) {
+    const nlohmann::json water = def.contains("water") && def["water"].is_object() ? def["water"] : nlohmann::json::object();
+    const float seaLevel = water.value("seaLevel", Core::kSeaLevelY);
+    // 54.3 (W5.2b): the water core steps in play - the plan's stated behaviour (Phase B: "realtime off in the harness, on in
+    // the game"). game.json water.core.realtime (default true); the integration tests own their managers (default off).
+    // 58.6: a multi-scene game never reached this (its load returned before it) - the water never stepped, so a drop on the
+    // Scenes bench's pond woke it and nothing moved: no splash, no rings, no droplets (live: 0 droplets; on: 829).
+    bool realtime = true;
+    if (waterCore) {
+        const nlohmann::json core = water.contains("core") && water["core"].is_object() ? water["core"] : nlohmann::json::object();
+        realtime = core.value("realtime", true);
+        waterCore->setRealtime(realtime);
+    }
+    // water.enabled switched the old flat sea sheet only (52 W4.2); the sheet is deleted (WaterCore §55.2 W6.1b) and the key
+    // is ignored - the new water draws whatever the world records.
+    if (renderCoordinator) renderCoordinator->setSeaLevel(seaLevel);
+    // Buoyancy + water drag for dynamic bodies (small-scale Phase 4.2): the CPU rigid-body world reads submersion through this
+    // injected query - physics never links the water.
+    // 52 W4.1: every reader asks the NEW water (readerColumn: the awake volumes, else the record).
+    const Core::Water::ColumnRunsFn column = [this](int wx, int wz, Core::Water::WaterRunsAt& r) { return readerColumn(wx, wz, r); };
+    m_bodyWaterQuery = [column](const glm::vec3& mn, const glm::vec3& mx) -> float {
+        return Core::Water::submergedFractionFromRuns(column, mn, mx);
+    };
+    // Current forces (tangible-water Phase E): moving water carries floating bodies - the flow of the run the point is in
+    // (the record's: a river's current, 54 W5.1)
+    m_bodyFlowQuery = [column](const glm::vec3& p) -> glm::vec3 {
+        const Core::Water::WaterPointSample s = Core::Water::sampleWaterAt(column, p);
+        return s.inWater ? glm::vec3(s.flow.x, 0.0f, s.flow.y) : glm::vec3(0.0f);
+    };
+    m_cameraDepthQuery = [column](const glm::vec3& eye) -> float { return Core::Water::cameraDepthFromRuns(column, eye); };
+    if (renderCoordinator) renderCoordinator->setWaterDepthQuery(m_cameraDepthQuery);
+    bool bodies = false;
+    if (chunkManager && chunkManager->physicsWorld && chunkManager->physicsWorld->getVoxelWorld()) {
+        chunkManager->physicsWorld->getVoxelWorld()->setWaterQuery(m_bodyWaterQuery);
+        chunkManager->physicsWorld->getVoxelWorld()->setWaterFlowQuery(m_bodyFlowQuery);
+        bodies = true;
+    }
+    m_worldWaterLast = {{"from", from}, {"sea_level", seaLevel}, {"realtime", realtime}, {"body_queries", bodies},
+                        {"water_block", def.contains("water")}};
+}
+
+// 58.6: the leaving scene's loose pieces go into its world (before its save) and out of the live solver - the next scene starts
+// with none of them. Before, every piece crossed into the next scene and lay on its ground; back in the first scene it came back
+// at that ground's height (a stone at the pond's surface, the water not drawn there).
+void Application::debrisSceneLeaving() {
+    m_debrisSceneLast = {{"left", nullptr}, {"entered", nullptr}};
+    GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!gpu || !gpu->isInitialized()) return;
+    std::vector<Core::DebrisBodyRecord> bodies;
+    const bool read = gpu->snapshotBodies(bodies);
+    bool saved = false;
+    if (read && ws && ws->getDb()) saved = ws->setMeta(Core::kDebrisMetaKey, bodies.empty() ? std::string() : Core::serializeDebrisBodies(bodies));
+    gpu->despawnAll();
+    m_debrisSceneLast["left"] = {{"bodies", bodies.size()}, {"read", read}, {"saved", saved}};
+    if (!bodies.empty() || !saved)
+        LOG_INFO("Application", "scene leaving: {} loose piece(s) {} with the world, removed from the solver", bodies.size(), saved ? "saved" : "NOT saved");
+}
+
+// 58.6: the entered scene's own pieces back, exactly as they were left; the record emptied so it is never restored twice
+void Application::debrisSceneEntered() {
+    GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!gpu || !gpu->isInitialized()) return;
+    const uint32_t stray = gpu->getActiveParticleCount();
+    if (stray > 0) gpu->despawnAll();   // nothing live belongs to the world just attached (a leave that could not save)
+    std::vector<Core::DebrisBodyRecord> bodies;
+    std::string err;
+    uint32_t restored = 0;
+    if (ws && ws->getDb()) {
+        if (!Core::parseDebrisBodies(ws->getMeta(Core::kDebrisMetaKey), bodies, &err))
+            LOG_WARN("Application", "world_meta {} not restored: {}", Core::kDebrisMetaKey, err);
+        restored = gpu->restoreBodies(bodies);
+        if (!bodies.empty()) ws->setMeta(Core::kDebrisMetaKey, std::string());
+    }
+    m_debrisSceneLast["entered"] = {{"recorded", bodies.size()}, {"restored", restored}, {"strays_removed", stray}, {"error", err}};
+    if (!bodies.empty() || stray)
+        LOG_INFO("Application", "scene entered: {} of {} loose piece(s) restored, {} stray(s) removed", restored, bodies.size(), stray);
 }
 
 // A2i (WaterCore 47): the world is leaving and is saved next (a scene transition) - its live water goes into its record first, or
@@ -7041,49 +7126,7 @@ void Application::autoLoadGameDefinition() {
             return;
         }
 
-        // Per-world water surface config (see docs/Water.md). Default OFF so a
-        // world without a "water" block never floods; switching to such a world also
-        // turns water back off. Top-level so the "world" erase below doesn't drop it.
-        // Sea level is ALWAYS set (not only when the key exists) so a world switch can't
-        // leak the previous world's level, and the render plane + water sim are fed the
-        // SAME value with the SAME default (kSeaLevelY) — they used to default apart
-        // (render 16, sim 0), so the plane drew where the sim had no sea.
-        {
-            nlohmann::json water = gameDef.contains("water") ? gameDef["water"] : nlohmann::json::object();
-            const float seaLevel = water.value("seaLevel", Core::kSeaLevelY);
-            // 54.3 (W5.2b): the water core steps in play - the plan's stated behaviour (Phase B: "realtime off in the harness, on in
-            // the game"), which no game session did until now (54.2 found it: only water_av_realtime switched it on). game.json
-            // water.core.realtime (default true); the integration tests own their managers (default off).
-            if (waterCore) {
-                const nlohmann::json core = water.contains("core") && water["core"].is_object() ? water["core"] : nlohmann::json::object();
-                waterCore->setRealtime(core.value("realtime", true));
-            }
-            // water.enabled switched the old flat sea sheet only (52 W4.2); the sheet is deleted (WaterCore §55.2 W6.1b) and the key
-            // is ignored - the new water draws whatever the world records.
-            if (renderCoordinator) renderCoordinator->setSeaLevel(seaLevel);
-            // Buoyancy + water drag for dynamic bodies (small-scale Phase 4.2): the CPU
-            // rigid-body world reads submersion through this injected query — physics never
-            // links the water.
-            // 52 W4.1: every reader asks the NEW water (readerColumn: the awake volumes, else the record), the old CA water only
-            // while this world runs it. Before, these read the old water alone - off by default, so a crate in a generated lake
-            // read the old baked table (1 m off the record's level at the RiverCarve lake) and the camera drew no underwater fog.
-            const Core::Water::ColumnRunsFn column = [this](int wx, int wz, Core::Water::WaterRunsAt& r) { return readerColumn(wx, wz, r); };
-            m_bodyWaterQuery = [column](const glm::vec3& mn, const glm::vec3& mx) -> float {
-                return Core::Water::submergedFractionFromRuns(column, mn, mx);
-            };
-            // Current forces (tangible-water Phase E): moving water carries floating bodies - the flow of the run the point is in
-            // (the record's: a river's current, 54 W5.1)
-            m_bodyFlowQuery = [column](const glm::vec3& p) -> glm::vec3 {
-                const Core::Water::WaterPointSample s = Core::Water::sampleWaterAt(column, p);
-                return s.inWater ? glm::vec3(s.flow.x, 0.0f, s.flow.y) : glm::vec3(0.0f);
-            };
-            m_cameraDepthQuery = [column](const glm::vec3& eye) -> float { return Core::Water::cameraDepthFromRuns(column, eye); };
-            if (renderCoordinator) renderCoordinator->setWaterDepthQuery(m_cameraDepthQuery);
-            if (chunkManager && chunkManager->physicsWorld && chunkManager->physicsWorld->getVoxelWorld()) {
-                chunkManager->physicsWorld->getVoxelWorld()->setWaterQuery(m_bodyWaterQuery);
-                chunkManager->physicsWorld->getVoxelWorld()->setWaterFlowQuery(m_bodyFlowQuery);
-            }
-        }
+        applyWorldWater(gameDef, "game.json");
 
         // Combat ruleset is locked per-game (see docs/TurnBasedCombat.md). Read
         // game.json `combat.mode` ("turn_based" | "real_time") once; default
@@ -14930,6 +14973,8 @@ void Application::registerWaterCommands() {
         r = {{"enabled", m_waterCouplingOn}, {"exchange", m_waterExchangeOn}, {"solids", m_waterSolidsOn}, {"wake_rule", waterCore ? waterCore->solidWakeRule() : true},
              {"displace", m_displaceOn}, {"test_solid_upload_sync", Core::Water::WaterCoreGpu::s_solidUploadSyncForTest},
              {"world", {{"resets", waterCore ? waterCore->worldResets() : 0L}, {"last", m_waterWorldLast}, {"test_reset_off", m_waterWorldResetOffForTest}}},   // A2i (47)
+             {"world_water", m_worldWaterLast},   // 58.6: the last world's water settings applied (from game.json or a scene)
+             {"debris_scene", m_debrisSceneLast},   // 58.6: the last scene change's loose pieces (saved + removed, restored)
              {"characters", [&] {   // A4 (WaterCore 48.2): characters in the water core, and what each wader read
                  nlohmann::json wading = nlohmann::json::array();
                  for (auto* ch : waterCharacters()) {

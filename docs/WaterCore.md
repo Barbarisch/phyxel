@@ -15569,7 +15569,55 @@ location"*. New clip **`sweep_a2i_scenes_v2.mp4`** (`tools/water_sweep_clip.py -
   at the SAME two points, so each new block lands dead centre on a floater and stays perched on it, a 2-block tower; the floater
   under it neither sinks deeper nor tips (two wood cubes at 0.7 density weigh more than one cube's full buoyancy - the pair should
   ride low and topple). The rig's choice of the same drop points exposed it; the physics should never look like that anywhere.
-  To be discussed with the owner before the next goal.
+  The owner, on the first reading (a small splash): *"we have tons of other splash videos that look good. i dont see any splash
+  whatsover in that video. i think something is wrong ... i dont care about overlapping floating wood, i am just saying the physics
+  of it looks wrong"*.
+
+**FOUND + FIXED (2026-11-28): the water never stepped in a multi-scene game.** Live on the Scenes bench after the clip's drop:
+`water_av_list.realtime` **false**, droplets born **0**, the pressure push `ticks_pushed` **0** - the pond woke and stood still; the
+wood floated on a frozen surface by the table law alone. Cause: the per-world water settings (54.3's `water.core.realtime`, the
+sea level, the CPU bodies' water / current readers, the camera's underwater query) were applied only on the single-world
+`game.json` path; a multi-scene game's load returned before them, and a scene load never applied them. The same drop with
+`water_av_realtime {on}` by hand: the water stepped, 49 columns awake, the pressure pushed the bodies. **Fix:**
+`Application::applyWorldWater(def, from)` - the one block, called by the single-world load and by every world scene's
+`onSceneReady` with that scene's own definition (no `water` block = the defaults, realtime on); echoed as
+`water_coupling.world_water {from, realtime, sea_level, body_queries, water_block}`. **Red / green, live (L4):** before, after
+the start scene's load `realtime false` (above); after, `{from: scene, realtime: true, body_queries: true}` at boot and again after
+'pond' -> 'dry' -> 'pond'. The clip's drop now: droplets born 9-11 (pond asleep or awake alike), mass 24.000004 -> 24.000007 m^3.
+(One earlier run read 829 droplets: realtime switched on by hand on a pond woken while frozen - a backlog released at once, not
+a splash; not a number to compare.) **Clip `sweep_a2i_scenes_v3.mp4`** (same tool, same rig): rings round each wood piece, the
+wood ducking under and bobbing back, a few droplets - none of which the v2 frames show at the same moment. The splash is SMALL:
+three 1/3 m pieces from 1.5-3.5 m; the good splash clips drop a 1 m stone or from 3.5 m. Not judged by the agent - the owner's.
+Not done: a test pinning the scene path (the editor host has no unit seam; the echo is what a live check reads). **The floater
+stack on v3** (23.2-27 s): the new pieces strike the floaters, both tumble and roll off, separate and bob, droplets thrown - the
+v2 "perched" look was frozen water. **Seen on v3, OPEN (next goal):** back in 'pond' after the 'dry' visit, while the pond is
+asleep, (a) the water is drawn with a HOLE over the sunk stone (the floor shows through a ~1/3 m square), and (b) the first
+round's wood seems to ride high on the asleep pond - both before the second drop wakes it; neither measured yet.
+
+**The owner on v3 (2026-11-28):** *"video looks way better. but i see a serious issue. the first 3 voxels get dropped, but then
+when scene switch happens, they are there in the otehr scene, which is wrong. then when it goes back to the pond, the 3 are there
+again, but in a wrong place in the case of the stone and it "blocks water rendering" at teh spot."* Asked whether loose pieces stay
+with their scene or are removed: *"obviusly loose pieces are part of a specific scene. they should just get carried over, that is
+crazy. they should stay part of their scene"* - a DECISION. **Cause:** a scene change cleared entities and NPCs; nothing cleared
+the GPU debris (56.4 had logged it as "not water"). The pieces fell onto 'dry''s flat floor; back in 'pond' they lay at that
+floor's height - the stone at the pond's surface. The two v3 oddities above (the hole, the wood riding high) were this.
+**FIXED - loose pieces belong to their scene:** `GpuParticlePhysics::snapshotBodies` (the device idled, the particle buffer read
+back, spawns not yet uploaded included, the CPU slot list the truth for which are alive and their lifetime) and `restoreBodies`
+(each body queued exactly: pose, motion, spin, flags, slice, light, lifetime; material by NAME). The record:
+`core/DebrisSceneRecord.h` (`world_meta debris_bodies`, JSON, every float exact). `Application::debrisSceneLeaving` (the scene's
+`beforeWorldSave`, after the water's write-back): snapshot -> the leaving world's meta -> `despawnAll`. `debrisSceneEntered`
+(`onWorldStorageChanged`): any stray removed, the entered world's record restored and emptied (it comes back once). Echo
+`water_coupling.debris_scene {left, entered}`; debug `gpu_bodies` (every live body's pose / material - the same snapshot).
+**Tests:** unit `DebrisSceneRecord.*` (3): every field bit-exact over 3 bodies; no record = no bodies; a damaged record (one
+body's material wrong, a future version, truncated, not JSON) restores NOTHING. **Live (L4, `tools/water_scene_debris_check.py`,
+`scene_debris_check.json`):** 3 pieces dropped and settled in 'pond' -> 'dry' **0** pieces (RED before: 3, `sweep_a2i_scenes_v3.json`)
+-> back in 'pond' **3**, each within **6.6 mm** of its pose before leaving (the gate 1 cm; RED before: at 'dry''s floor height).
+**Clip `sweep_a2i_scenes_v4.mp4`:** 'dry' shows its grass only; back in 'pond' no hole and no stone at the surface (it lies on
+the pond floor where it sank), the wood floating as it was. `tools/debris_settle_bench.py` (the GpuParticlePhysics gate, DebrisLab,
+`debris_settle/w58_6_scene_debris`): 5 SETTLES, 3 FAILS - the SAME three (drop_pile, blast, box_through_pile) as the `a2e` / `a2g`
+runs before this change; the change adds no per-frame code. **Not done (logged):** the other world changes (a project switch, a
+game definition load, the editor scene) still carry live debris across - out of this fix's scope (the bench tools' harness paths
+use them); and pieces do not persist across an ENGINE restart except in a scene left before closing.
 
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 
