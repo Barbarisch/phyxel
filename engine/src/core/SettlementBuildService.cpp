@@ -617,7 +617,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             mi.maxRelief = p.value("max_relief", 6);
             mi.reuse = p.value("route_reuse", 0.5f);
             mi.styles = styles; mi.varietySeed = varietySeed;   // M5b-1a (D49): the map lot pins the style
-            mi.terraceLots = terrain && chunkManager != nullptr;   // the "terracing parcel" units below run exactly then
+            mi.terraceLots = terrain && (chunkManager != nullptr || mapOnly);   // O50 (pm_chain684.txt): a map-only plan carries the terraces too   // the "terracing parcel" units below run exactly then
             // M5b-2: lambda_s of the parcel conquest; {"parcel_slope_weight": 0} is the planner CONTROL (parcel == toft)
             mi.parcelSlopeWeight = std::clamp(p.value("parcel_slope_weight", 4.7f), 0.0f, 100.0f);
             mi.crofts = p.value("crofts", true);   // M5c-2: {"crofts": false} is the control (no croft planned)

@@ -1,0 +1,40 @@
+pm_chain686 - RESPONSES to the RE-AUDIT (raw verdict in m5b_red_green.txt: F1 FAIL; F2, F3, F4, O53 pass with conditions).
+Written 2026-11-28 14:40, before any edit. Release, headless. No engine run.
+F1 FAILED on a defect MY FIX INTRODUCED: the realizer's new destructor touches the chunk manager and the object
+  manager, and the editor frees both before the realizer at shutdown (cleanup() never reset it; member order).
+  Before my fix the destructor did nothing. A crash at exit during a lazy build - found by reading, not by a test.
+THE FIXES
+  R1 (finding 1): the editor resets the realizer FIRST in cleanup(), before the runtime and the managers go.
+     No headless test can show the editor's order - fixed by code, stated as such; an editor exit during a lazy
+     build is an engine check, owed.
+  R2 (finding 2): the destructor reads the ledger - a site the ledger calls built is NOT undone.
+  R3 (finding 3): the destructor also undoes a job that something else had already cancelled.
+  R4 (finding 4): never twice, BOTH ways - WorldForgeBuildService::start refuses while another worldforge_build job
+     is running in the same queue (a commanded build during a lazy one gets an error, not a second job); the
+     realizer's own check also counts a running build_settlement job.
+  R5 (finding 10): saveAllChunks / saveDirtyChunks remember how many held chunks they skipped
+     (lastSaveHeldSkipped), and the editor's save_world answer carries held_chunks_not_saved when it is not 0.
+  NOT FIXED, opened as O56: the undo trusts the chunk's changed-flag - never measured on a really streamed chunk,
+     never cleared by a save (finding 6); it removes anything created during the job, the player's included, and
+     nothing outside the box, no resident (findings 5, 7); a refused site's ledger row keeps its map and lots.
+THE TESTS
+  ARealizerDestroyedAfterItsSiteIsBuiltUndoesNothing - destroyed in the window after the ledger says built and before
+    the job's last unit: 77 objects stay. RED today (the destructor undoes: 0 left).
+  ACommandedBuildDuringALazyOneIsRefused - lazy first, then start(): an error and no second job; 77 objects.
+    RED today (a second job starts).
+PREDICTIONS
+  chain 686 (today's code): both RED. chain 687: both green; the earlier lazy tests unchanged. 70 %: I am not sure
+    the built-window can be hit one tick at a time (if the ledger write and the job's end fall in one tick the test
+    says so and proves nothing).
+RESULTS
+  chain 686 (RED; today's code; exe 14:40:49): both re-audit tests red as predicted, and the window WAS hit -
+    "destroyed after the ledger said built (the job still running: 1): objects then 77, after 0; holds 0"
+    "a commanded build started while the lazy one runs: answered {job_id 1000001, ..., success true}; most worldforge jobs running at once 2; objects 77"
+  chain 687 (written 2026-11-28 14:56; R1-R5 + O50; exe 14:47:03; the unit set + every lazy / host / generator-map test):
+    487 ok / 0 failed; the 82 M5a / M5b prints identical.
+    "destroyed after the ledger said built (the job still running: 1): objects then 77, after 77; holds 0"
+    "a commanded build started while the lazy one runs: answered {error: another worldforge build is running (job 1000000) - wait for it or cancel it, job_id 1000001}; most worldforge jobs running at once 1; objects 77"
+  The Release editor: EDITOR BUILD EXIT 0 errors 0 exe 2026-11-28_14:56:47 - compiled, NOT run.
+  NOT TESTED: R1 (the editor's shutdown order - by code only; an exit during a lazy build is an engine check, owed);
+    R3 (a job cancelled by something else, then the realizer destroyed); R5's save_world field (editor only).
+    The rest of the live set was not re-run. THESE RESPONSES ARE NOT RE-AUDITED A THIRD TIME.

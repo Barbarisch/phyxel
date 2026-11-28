@@ -4301,10 +4301,10 @@ TEST(SettlementMapLiveSiteTest, AMapIsPlannedFromTheGeneratorAlone) {
         int terraceKeys = 0; std::string noteA, noteB;
         for (nlohmann::json* m : {&a, &b})
             if (m->is_object()) {
-                if (m->contains("lots")) for (auto& l : (*m)["lots"]) if (l.is_object() && l.contains("terrace_y")) { l.erase("terrace_y"); ++terraceKeys; }
+                if (m->contains("lots")) for (auto& l : (*m)["lots"]) if (l.is_object() && l.contains("terrace_y")) ++terraceKeys;   // O50 (pm_chain684.txt): counted, and IN the equality again
                 if (m->contains("ford_note")) { (m == &a ? noteA : noteB) = (*m)["ford_note"].get<std::string>().substr(0, 60); m->erase("ford_note"); }
             }
-        std::printf("[ M6-8-0 ]   %s: left out of the equality - %d terrace_y keys; ford_note with the chunks '%s', from the generator '%s'%s", arm.name, terraceKeys, noteA.c_str(), noteB.c_str(), "\n");
+        std::printf("[ M6-8-0 ]   %s: terrace_y keys in the two maps %d (in the equality); left out - ford_note with the chunks '%s', from the generator '%s'%s", arm.name, terraceKeys, noteA.c_str(), noteB.c_str(), "\n");
         int differing = 0;
         if (a.is_object() && b.is_object())
             for (auto it = a.begin(); it != a.end(); ++it)
@@ -4559,4 +4559,59 @@ TEST(SettlementMapLiveSiteTest, ALazilyBuiltSiteIsCheckpointedInItsDatabase) {
         EXPECT_EQ(rig.cm.m_streamingManager.evictionHoldCount(), 0u);
     }
     std::filesystem::remove(dbPath, ec);
+}
+
+// ---- the re-audit (docs/evidence/worldforge_v2/m3c_chains/pm_chain686.txt) -------------------------------------------
+TEST(SettlementMapLiveSiteTest, ARealizerDestroyedAfterItsSiteIsBuiltUndoesNothing) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    markAllClean(rig);
+    MainThreadJobs jobs;
+    auto ledger = std::make_shared<std::string>();
+    auto lazy = std::make_unique<WorldForgeLazyRealizer>(lazyDepsFor(rig, jobs, ledger));
+    bool window = false; int loops = 0;
+    for (; loops < 200000; ++loops) {
+        lazy->update(); jobs.tick(1);
+        bool built = false;
+        for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 3 && e.status == "built") built = true;
+        if (built) { window = runningWorldforgeJobs(jobs) == 1 && lazy->status().value("active_site", -1) == 3; break; }
+        if (!lazy->status()["outcomes"].empty()) break;
+    }
+    const size_t objectsBuilt = rig.placed.list().size();
+    lazy.reset();   // destroyed between the ledger's "built" and the job's last unit
+    for (int i = 0; i < 200; ++i) jobs.tick(1);
+    std::printf("[ M6-reaudit ] destroyed after the ledger said built (the job still running: %d): objects then %zu, after %zu; holds %d\n",
+                window ? 1 : 0, objectsBuilt, rig.placed.list().size(), static_cast<int>(rig.cm.m_streamingManager.evictionHoldCount()));
+    ASSERT_TRUE(window) << "the window (ledger built, job still running) was not hit - the test proves nothing";
+    EXPECT_EQ(objectsBuilt, 77u);
+    EXPECT_EQ(rig.placed.list().size(), 77u) << "a BUILT site was undone by the realizer's destructor";
+    EXPECT_EQ(rig.cm.m_streamingManager.evictionHoldCount(), 0u);
+}
+
+TEST(SettlementMapLiveSiteTest, ACommandedBuildDuringALazyOneIsRefused) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    markAllClean(rig);
+    MainThreadJobs jobs;
+    auto ledger = std::make_shared<std::string>();
+    WorldForgeLazyRealizer::Deps ld = lazyDepsFor(rig, jobs, ledger);
+    WorldForgeLazyRealizer lazy(ld);
+    int loops = 0;
+    for (; loops < 2000 && lazy.status().value("active_site", -1) < 0; ++loops) { lazy.update(); jobs.tick(1); }
+    for (int i = 0; i < 4; ++i) { lazy.update(); jobs.tick(1); }   // a few units in
+    WorldForgeBuildService::Deps manual = WorldForgeBuildService::hostDeps(ld.host);
+    manual.loadLedger = ld.loadLedger; manual.saveLedger = ld.saveLedger; manual.maxResidencyPolls = 200;
+    nlohmann::json immediate;
+    WorldForgeBuildService::start(jobs, manual, {3}, immediate);
+    int maxRunning = runningWorldforgeJobs(jobs);
+    for (int i = 0; i < 200000; ++i) {
+        lazy.update(); jobs.tick(1);
+        maxRunning = std::max(maxRunning, runningWorldforgeJobs(jobs));
+        if (lazy.status().value("active_site", -1) < 0 && !lazy.status()["outcomes"].empty() && runningWorldforgeJobs(jobs) == 0) break;
+    }
+    std::printf("[ M6-reaudit ] a commanded build started while the lazy one runs: answered %s; most worldforge jobs running at once %d; objects %zu\n",
+                immediate.dump().substr(0, 160).c_str(), maxRunning, rig.placed.list().size());
+    EXPECT_TRUE(immediate.contains("error")) << "the commanded build was accepted while a lazy build was running";
+    EXPECT_EQ(maxRunning, 1);
+    EXPECT_EQ(rig.placed.list().size(), 77u);
 }

@@ -1,0 +1,18 @@
+pm_chain684 - O50: the map planned from the generator alone carries the lots' terrace levels.
+Written 2026-11-28 14:37, before any edit (a read-only re-audit is in progress; sources untouched until it reports).
+CORRECTION of my own reading in pm_chain665.txt: I wrote that terrace_y "is not planner output - the build path writes
+  it into the map from the chunks after the planner ran". WRONG. It IS the planner's (SettlementMapPlanner.cpp, the
+  rule planParcelTerrace over the planner's own ground), switched on by SettlementMapInput::terraceLots - and the
+  build service sets that switch only when a chunk manager is present (SettlementBuildService.cpp:620). The map-only
+  path simply did not ask.
+THE CHANGE: terraceLots is also on for a map-only plan. One condition.
+THE TEST: AMapIsPlannedFromTheGeneratorAlone with terrace_y put BACK into the equality (the assertion is made
+  STRONGER; ford_note stays out - O51).
+PREDICTIONS
+  chain 684 (today's code, the stronger assertion): RED on both sites - "lots differing at key terrace_y: 6" and "20".
+  chain 685 (the switch): equal on hamlet 3 - 85 %; on the creek city - 65 % (the terrace's ground with chunks is
+    gradeHeightAt = the generator's sampleSurface in both paths, so it should be; the ford ramps differ by O51 and
+    may reach a terrace through a way's level).
+RESULTS
+  chain 686 (RED; today's code, terrace_y back in the equality; exe 14:40:49): as predicted - "hamlet 3: lots differing at key terrace_y: 6", "the creek city: lots differing at key terrace_y: 20"; both maps unequal by that one key.
+  chain 687 (the switch; exe 14:47:03): both sites equal with terrace_y IN the equality - "hamlet 3: ... equal (bake_ms left out): 1, keys differing 0"; "the creek city: ... equal: 1, keys differing 0". As predicted. ford_note still left out (O51).

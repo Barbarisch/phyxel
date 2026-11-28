@@ -350,6 +350,17 @@ MainThreadJobs::Id WorldForgeBuildService::start(MainThreadJobs& jobs, const Dep
         immediateResult = {{"error", "no applied worldforge plan"}, {"job_id", id}};
         return id;
     }
+    // never twice, both ways (the re-audit of M6, pm_chain686.txt): one worldforge build per queue at a time - a
+    // commanded build while another (a lazy site's, or an earlier command's) is running is refused, not interleaved
+    for (const auto& j : jobs.listJson())
+        if (j.value("type", std::string()) == "worldforge_build" && j.value("state", std::string()) == "running") {
+            const std::string err = "another worldforge build is running (job " + std::to_string(j.value("id", 0ull)) + ") - wait for it or cancel it";
+            const auto id = jobs.start("worldforge_refused", "worldforge: busy");
+            jobs.mergeResult(id, {{"error", err}});
+            jobs.seal(id);
+            immediateResult = {{"error", err}, {"job_id", id}};
+            return id;
+        }
     auto s = std::make_shared<BuildState>();
     s->deps = deps;
     s->jobs = &jobs;
@@ -458,9 +469,16 @@ WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
     ChunkManager* cm = m_deps.host.chunkManager;
     if (m_deps.jobs) {
         const nlohmann::json st = m_deps.jobs->statusJson(m_activeJob);
-        const bool running = !st.is_null() && st.value("state", std::string()) == "running";
-        if (running) {   // an unfinished site leaves nothing behind (D88 a)
-            m_deps.jobs->cancel(m_activeJob);
+        const std::string state = st.is_null() ? std::string("gone") : st.value("state", std::string());
+        // the re-audit (pm_chain686.txt): a site the LEDGER calls built is not undone (the job is still "running"
+        // between its checkpoint and its last unit); a job something else cancelled mid-way is undone too
+        bool built = false;
+        {
+            const WorldForgeBuildService::Deps deps = buildDeps();
+            for (const auto& e : WorldForgeLedger::fromJson(deps.loadLedger()).sites) if (e.id == m_activeSite && e.status == "built") built = true;
+        }
+        if (!built && (state == "running" || state == "cancelled")) {   // an unfinished site leaves nothing behind (D88 a)
+            if (state == "running") m_deps.jobs->cancel(m_activeJob);
             nlohmann::json outcome = nlohmann::json::object();
             undoSite(outcome);
             LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: destroyed while site " << m_activeSite << " was being realized - job cancelled, site undone: " << outcome.dump());
@@ -502,7 +520,8 @@ void WorldForgeLazyRealizer::update() {
     if (!plan) return;
     // never twice (the audit): nothing starts while ANY worldforge build is in the queue - this realizer's or a commanded one
     for (const auto& j : m_deps.jobs->listJson())
-        if (j.value("type", std::string()) == "worldforge_build" && j.value("state", std::string()) == "running") return;
+        if ((j.value("type", std::string()) == "worldforge_build" || j.value("type", std::string()) == "build_settlement") &&
+            j.value("state", std::string()) == "running") return;
     for (const auto& site : plan->sites()) {
         if (std::find(m_started.begin(), m_started.end(), site.id) != m_started.end()) continue;   // one try per session
         if (std::find(m_knownBuilt.begin(), m_knownBuilt.end(), site.id) != m_knownBuilt.end()) continue;

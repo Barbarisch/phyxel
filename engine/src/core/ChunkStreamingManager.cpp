@@ -650,6 +650,7 @@ bool ChunkStreamingManager::saveAllChunks() {
         }
     }
 
+    m_lastSaveHeldSkipped = heldSkipped;
     LOG_INFO_FMT("ChunkStreaming", "Saved " << (chunks.size() - heldSkipped) << " chunks to storage"
                  << (heldSkipped ? " (" + std::to_string(heldSkipped) + " HELD chunks not saved: work in progress holds them)" : std::string()));
     return allSuccess;
@@ -665,8 +666,9 @@ bool ChunkStreamingManager::saveDirtyChunks() {
     chunkRefs.reserve(chunks.size());
     
     int dirtyCount = 0;
+    m_lastSaveHeldSkipped = 0;
     for (const auto& chunk : chunks) {
-        if (isHeld(*chunk)) continue;   // O53: held chunks are not committed yet
+        if (isHeld(*chunk)) { if (chunk->getIsDirty()) ++m_lastSaveHeldSkipped; continue; }   // O53: held chunks are not committed yet
         chunkRefs.emplace_back(*chunk);
         if (chunk->getIsDirty()) {
             dirtyCount++;

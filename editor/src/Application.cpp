@@ -3517,6 +3517,9 @@ void Application::cleanup() {
     if (!m_initialized) {
         return;
     }
+    // The re-audit of M6 (pm_chain686.txt): the lazy realizer's destructor touches the chunk manager and the object
+    // manager - it goes FIRST, while both are alive (it cancels its job, undoes an unfinished site, releases its hold).
+    worldForgeLazy.reset();
     m_initialized = false;
 
     // Join the animation cache-warm thread (it only parses a file into the cache)
@@ -18107,6 +18110,9 @@ void Application::processAPICommands() {
                     }
                     response = {{"success", ok},
                                 {"mode", saveAll ? "all" : "dirty"}};
+                    // O53 / the re-audit: chunks HELD by work in progress (a settlement being realized) are not saved - say so
+                    if (const size_t heldSkipped = chunkManager->m_streamingManager.lastSaveHeldSkipped())
+                        response["held_chunks_not_saved"] = heldSkipped;
                     if (ok) {
                         // Also persist placed objects
                         if (placedObjectManager) {

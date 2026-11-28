@@ -240,6 +240,8 @@ public:
     size_t evictionHoldCount() const { return m_evictionHolds.size(); }
     /// O53 (pm_chain681.txt): does a held box touch this chunk? The save paths skip such a chunk too.
     bool isHeld(const Chunk& chunk) const;
+    /// how many held chunks the LAST saveAllChunks / saveDirtyChunks left unsaved (0 = none)
+    size_t lastSaveHeldSkipped() const { return m_lastSaveHeldSkipped; }
     /// M6-7a (pm_chain661.txt): DROP every chunk touching the box WITHOUT saving it (deferred free, like an
     /// eviction) - for work that was refused and must leave nothing on disk; the pump regenerates the ground.
     /// An unsaved edit inside the box is lost with it. Returns the number dropped.
@@ -303,6 +305,7 @@ private:
     ChunkVectorAccessFunc m_getChunks;
     DeviceAccessFunc m_getDevices;
     OnChunkLoadedFunc m_onChunkLoaded;
+    size_t m_lastSaveHeldSkipped = 0;
     std::vector<std::tuple<std::string, glm::ivec3, glm::ivec3>> m_evictionHolds;   ///< M6-6a: (holder, min, max)
     GenerateChunkFunc m_generateChunk;
     OnChunkStreamedInFunc m_onChunkStreamedIn;

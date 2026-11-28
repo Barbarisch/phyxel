@@ -2374,3 +2374,110 @@ On the hamlet-3 rig, with a job running (after about 5 ticks):
 - Run the rig with a manual orchestrator build of site 3 in flight, plus `lazy.update()` each tick. Assert `jobs.listJson()` never shows two worldforge jobs for site 3, and the object count stays 77. On the current code the second job starts.
 - Run a refused lazy build with a pre-existing sentinel PlacedObject and Location inside the margin but outside the rect (not site-3-scoped). Assert they survive. On the current code both are removed.
 ==== end of the raw verdict. THREE FAIL: M6-6b, M6-6c, M6-7a. Responses: pm_chain675.txt. ====
+
+
+==== RE-AUDIT 2026-11-28: the responses to the M6 audit (commits 95651f26, 8b28540b) - solution-auditor, read-only, RAW VERDICT ====
+RE-AUDIT of the responses to the M6 audit (read-only: no build, no test runs, no engine, no edits).
+
+I read the code, the tests, pm_chain675.txt and pm_chain681.txt, and grepped the quoted test lines against the scratchpad outputs m5b_stp_r678.txt, r682.txt and r683.txt. All the quoted numbers match. Examples: "holds 1 -> 0", "most worldforge jobs running at once 1", "sentinel left 1", "in the database 0 -> 16".
+
+| Response | VERDICT |
+|---|---|
+| F1 lifetime (destructor cancels, undoes, releases) | **FAIL** |
+| F2 never twice | **PASS WITH CONDITIONS** |
+| F3 scoped undo | **PASS WITH CONDITIONS** |
+| F4 throttle | **PASS WITH CONDITIONS** (a design change with no measurement) |
+| O53 save paths skip held chunks + release at checkpoint | **PASS WITH CONDITIONS** |
+
+The reds were real failures of the named property, and the greens measure real output on the live rig. The tests cover what they cover, but F1 fails on a path no test touches.
+
+**Findings**
+
+1. DEFECT, F1: use-after-free at editor shutdown.
+ - `~WorldForgeLazyRealizer` (WorldForgeBuildService.cpp:456-470) dereferences `m_deps.host.chunkManager` and `placedObjects` whenever `m_activeSite >= 0`.
+ - The calls are `clearEvictionHold` at :469 and, if the job is "running", `undoSite` at :465.
+ - `Application::cleanup()` (Application.cpp:3515-3610) never resets `worldForgeLazy`. It sets `chunkManager = nullptr` and runs `runtime->shutdown(); runtime.reset()`, which frees the ChunkManager.
+ - Members then destruct in reverse declaration order. `placedObjectManager` (Application.h:370) is declared after `worldForgeLazy` (:363), so it is freed before the realizer. `mainThreadJobs` (:361) is still alive.
+ - So shutdown during a lazy site build derefs a freed ChunkManager and a freed PlacedObjectManager.
+ - The destructor was a no-op before this fix, so F1 introduced the crash. The record says "NOT measured: the destructor path in the EDITOR". Every test destroys the realizer while the rig is alive.
+ - Fix: `worldForgeLazy.reset()` at the top of `cleanup()`, and reset it on a world switch (the raw pointers are the open O52-O55 item).
+
+2. DEFECT, F1: the destructor undoes a site that is already built and checkpointed.
+ - The built site's checkpoint unit runs (:226: persist ledger, checkpoint, push the "built" outcome), then `queueNextSite` adds the final unit. In that window the job is still "running".
+ - If the realizer is destroyed then, the destructor treats the site as unfinished. It cancels, then `undoSite` forgets the records and drops the dirty chunks of a site the ledger calls "built" and the DB holds.
+ - The destructor never reads the ledger or outcome, whereas `update()` does.
+ - The window is short, but it is a wrong undo.
+
+3. GAP, F1: the destructor skips the undo if the job is already "cancelled" by something else.
+ - It only acts when the state is "running" (:461). A `cancel_job` followed by a realizer disable before the next `update()` leaves the partial site in place.
+
+4. DEFECT, F2: "never twice" is enforced in one direction only.
+ - `update()` refuses to start while any `worldforge_build` job runs (:504-505).
+ - The editor's `worldforge_build` route (Application.cpp:14876-14902) does not check the realizer. It starts a job that reads the ledger once at start (:360) and writes its own copy.
+ - A commanded build issued while a lazy site is in flight double-builds that site. The two jobs interleave FIFO and the later `persistLedger` clobbers the other's rows.
+ - The test only covers commanded-first, then lazy.
+ - `build_settlement` jobs (type "build_settlement", Application.cpp:14659) are not in the check at all. They can build over the held box concurrently. Anything they create during the job is later removed by `undoSite` as the job's own (see 5).
+ - The ledger is shared only through the world DB. The editor route gives the realizer no `loadLedger`/`saveLedger`, so with no world storage the realizer reads its own in-memory ledger and a commanded build's ledger is invisible to it. The tests pass a shared ledger string, so this editor wiring is not exercised.
+
+5. GAP, F3: `undoSite` attributes everything new since the snapshot to the job.
+ - Objects and locations (:445-452) and any chunk dirty now but not at the start (:439-443) are removed.
+ - That includes records, locations or chunk edits made by the player or another system during the job. A player edit to a held chunk mid-build is discarded, unsaved.
+ - `kept_dirty_chunks` for chunks dirty before the job is stated in the comment, in the record, and in the outcome. The other cases are not stated anywhere.
+
+6. GAP, F3: the "pre-dirty" rule can disable the undo, and the tests set it up to pass.
+ - The rig's generator leaves 32 chunks marked dirty at set-up. Every F3 test calls `markAllClean` first.
+ - The record's justification is that "a generated chunk is pristine ... by the eviction code's own comment, not measured here".
+ - If real streaming-generated chunks (flora stamped, for example) arrive dirty, every box chunk is "pre-dirty". The undo then keeps all of them and a refusal leaves the whole built site in the chunks.
+ - Nothing measures a real streamed chunk's dirty flag.
+ - Separately, saving never clears the dirty flag. The O53 test shows 16 chunks "still marked changed" after the checkpoint.
+ - So after site A is built and saved, an overlapping site B that is refused keeps A's chunks (correct), but A's dirty marks also hide B's changes in those chunks.
+
+7. GAP, F3: the undo covers only the held box, records, locations and chunks.
+ - Chunks the build changed outside the box are neither held nor undone. They evict and save normally.
+ - NPCs/residents, nav grids and entities are never removed. The editor sets `deps.npcs` (Application.cpp:14626). `plan->residents` is filled by units that run before the gate in the checkpoint unit, so a refused site very likely leaves its residents.
+ - The test rig has `npcs == null`, so this was never exercised.
+ - The ledger row for a refused site (:200-207) keeps `map`, `lots` and `stages`, which describe buildings that were just undone.
+
+8. NOTE, F3: the change to `ARefusedLazySiteLeavesNothingBehind` is stated.
+ - The assertion went from "box chunks left 0" to `dirtyChunks()==0`, and pm_chain675.txt line 36 says so before the run.
+ - `EXPECT_LT(boxChunks(), chunksBefore)` is kept. That test no longer proves "nothing left behind", only "no changed chunk left" (48 of 64 box chunks remain).
+ - I found no other weakened assertion.
+
+9. NOTE, F4: no test or measurement covers the throttle.
+ - The record says "Also not measured: the look-every-30 throttle's effect in a real frame".
+ - `m_calls` advances only when idle (:500), so the look cadence is 30 idle updates. The only effect is up to about 0.5 s of start latency.
+ - While a job is active, `update()` calls `statusJson` every frame (:477), which copies every unit time into JSON. That cost is not throttled.
+
+10. GAP, O53: the save paths can report success while skipping chunks.
+  - `saveAllChunks` (ChunkStreamingManager.cpp:639-656) returns `allSuccess`, true even when held chunks were skipped. The only notice is a log line.
+  - `saveDirtyChunks` (:658-684) returns the storage result and logs nothing about the skipped chunks.
+  - I did not trace callers (save_world, autosave, shutdown) to see whether any tells the user. The record admits "the log line is the only notice".
+  - Object records may still be saved while their held chunks are skipped. That is the records-without-voxels split the checkpoint comment warns about. I did not verify whether save_world also calls `pom->saveToDb`.
+  - `evictAllChunks` still ignores holds, as recorded.
+
+11. NOTE, O53: release-at-checkpoint is sound for a built site.
+  - The wrapper clears the hold, then saves (:533-534). The built site's chunks are saved at that moment, so eviction afterwards is safe.
+  - A refused site never checkpoints, so its hold stays until `update()` undoes the site and clears it (:492-493). That is correct.
+  - If there is no `checkpointWorld` (no storage), the hold simply waits for `update()`.
+  - Between the release and the next `update()` the realizer still thinks it is active. The only wrong action in that window is the destructor (see 2).
+
+12. NOTE, O53 test: the database test is evidence for these 16 chunks only.
+  - It records the changed chunks when `placed.list().size() > 20` of 77 objects. It does not prove chunks changed after that point are saved.
+  - The final dirty count is also 16, so here all changed chunks happened to be noted. The count equality is the only support. The test never compares the end-of-job changed set with the database.
+  - It checks `chunkExists`, not content.
+  - Its green control at chain 681 (before any fix) passed because the checkpoint saved the held chunks, since saves ignored holds. Its red at 682 came from an intermediate state I could only reach by editing, not from shipped code. That is stated honestly in the record.
+  - "Object RECORDS in the database" and a reload into a fresh world were not measured, per the record.
+
+13. NOTE: the F2 and F1 tests are valid but narrow.
+  - A destroyed realizer in `ALazyRealizerDestroyedMidJobLeavesNoHold` is destroyed with the rig alive. It proves the hold, the cancel and the record cleanup, but not the shutdown order.
+  - A cancelled job's unit cannot run after the undo. Cancel clears the units under the mutex, everything is single-threaded on the main thread, and the settlement's units live in the same job (:173-174).
+  - The cancel hook only calls `releaseFocusOnce`, with `releaseFocus` nulled by the realizer (:536), so it touches no freed state.
+
+**Fix first**
+1. Finding 1: reset `worldForgeLazy` in `cleanup()` before the runtime and managers go, and on a world switch. Add a test that destroys the realizer after the ChunkManager/PlacedObjectManager are gone, or at least an editor-lifecycle check.
+2. Finding 4: make the `worldforge_build` route refuse (or queue) while a lazy site is active, add `build_settlement` to the running-job check, and wire the realizer to the same ledger store as the commanded build. Add a lazy-first-then-commanded test.
+3. Finding 6: measure the dirty flag of real streamed chunks, or snapshot content rather than the dirty flag. As it stands the F3 greens depend on a rig-only `markAllClean`.
+4. Finding 2: have the destructor consult the ledger (built/checkpointed) before undoing.
+5. Findings 5 and 7: undo only what the job made (job-scoped ids), and cover NPCs/residents.
+6. Finding 10: make the save paths report that chunks were skipped.
+==== end of the raw verdict. ONE FAIL: F1 (a use-after-free at editor shutdown that the fix INTRODUCED). Responses: pm_chain686.txt. ====
