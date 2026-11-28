@@ -724,7 +724,7 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
       defects fixed: camera-relative reflection, reflection UBO, its descriptor set, Y-flip; clip plane),
       glass casts no shadow, axe felling (per-tree notch + crown release), far terrain / far trees /
       structure proxies on switched streaming worlds (the generator handed over). NOW NEXT: reflection
-      sky / grass / leaf cards / characters in mirrors; suites carry only WaterCore-owned rows.
+      (S7-S13 done: sky, cards, grass in mirrors; glass shards; unvisited stand-ins; smoke fix proven; startup demo opt-in; unit suite green). F7 CLOSED 2026-11-28; integration carries only WaterCore's known two (owner: leave them, WaterCore workstream).
       -- generation
       writes only the new store, D3 the 1/9 m writers go, D4 the store + readers + opt-out go (61 files, 38 tests).
       NEXT (owed, in order): the
