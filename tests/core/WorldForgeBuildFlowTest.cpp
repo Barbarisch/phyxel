@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <chrono>
+#include <thread>
 
 #include <cmath>
 
@@ -492,4 +494,52 @@ TEST(WorldForgeBuildFlowTest, EveryLotOfABuiltSiteHasALedgerRow) {
         EXPECT_EQ(withReason, 6);
         EXPECT_EQ(closureAsExpected, 3);
     }
+}
+
+// M6-5 (docs/evidence/worldforge_v2/m3c_chains/pm_chain651.txt): the queue's time budget and its per-unit times.
+TEST(MainThreadJobsTest, NoUnitStartsAfterTheBudgetIsSpent) {
+    MainThreadJobs jobs;
+    int ran = 0;
+    const auto id = jobs.start("test", "ten units of 5 ms");
+    for (int i = 0; i < 10; ++i) jobs.addUnit(id, "unit " + std::to_string(i), [&ran] {
+        const auto t0 = std::chrono::steady_clock::now();   // a timed spin: a Windows sleep of 5 ms takes about 15
+        while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < 5.0) {}
+        ++ran;
+    });
+    jobs.seal(id);
+    jobs.tickBudget(12.0);
+    const int inBudget = ran;
+    jobs.tickBudget(0.0);
+    const int afterZero = ran - inBudget;
+    int calls = 2;
+    while (ran < 10 && calls < 100) { jobs.tickBudget(12.0); ++calls; }
+    std::printf("[ M6-5 ] ten 5 ms units: a 12 ms budget ran %d; a 0 ms budget ran %d; all 10 done after %d calls\n", inBudget, afterZero, calls);
+    EXPECT_GE(inBudget, 2) << "the budget did not let a second unit start";
+    EXPECT_LE(inBudget, 4) << "units started after the budget was spent";
+    EXPECT_EQ(afterZero, 1) << "a spent budget must still run exactly one unit";
+    EXPECT_EQ(ran, 10);
+    EXPECT_EQ(jobs.statusJson(id).value("state", std::string()), "complete");
+}
+
+TEST(MainThreadJobsTest, EveryUnitsTimeIsRecorded) {
+    MainThreadJobs jobs;
+    const auto id = jobs.start("test", "three units");
+    const int sleeps[3] = {1, 8, 40};   // timed spins (a Windows sleep of 20 ms was measured at 30.9 - too near the 33 ms line)
+    for (int i = 0; i < 3; ++i) jobs.addUnit(id, "unit " + std::to_string(i), [ms = sleeps[i]] {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < ms) {}
+    });
+    jobs.seal(id);
+    for (int i = 0; i < 3; ++i) jobs.tick(1);
+    const nlohmann::json st = jobs.statusJson(id);
+    const nlohmann::json times = st.value("unit_times", nlohmann::json::array());
+    std::printf("[ M6-5 ] three units (1, 8, 40 ms): unit_times %s; units_over_33ms %d; slowest %s\n", times.dump().c_str(), st.value("units_over_33ms", -1),
+                st.value("slowest_unit", nlohmann::json()).dump().c_str());
+    ASSERT_EQ(times.size(), 3u) << "unit_times absent or short";
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(times[i][0].get<std::string>(), "unit " + std::to_string(i));
+        EXPECT_GE(times[i][1].get<double>(), sleeps[i] * 0.9);
+    }
+    EXPECT_EQ(st.value("units_over_33ms", -1), 1);
+    EXPECT_EQ(st["slowest_unit"][0].get<std::string>(), "unit 2");
 }

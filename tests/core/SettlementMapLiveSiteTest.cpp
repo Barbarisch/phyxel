@@ -3988,6 +3988,17 @@ TEST(SettlementMapLiveSiteTest, AHostWithoutAnEditorBuildsASite) {
         st = jobs.statusJson(id);
         if (!st.is_null() && st.value("state", std::string()) == "complete") break;
     }
+    {   // M6-5's report (pm_chain651.txt): every unit's wall time on this rig - Release, no renderer, no streaming
+        std::vector<std::pair<double, std::string>> ut;
+        double total = 0.0;
+        for (const auto& u : st.value("unit_times", nlohmann::json::array())) { ut.push_back({u[1].get<double>(), u[0].get<std::string>()}); total += u[1].get<double>(); }
+        std::sort(ut.begin(), ut.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+        int o33 = 0, o100 = 0, o1000 = 0;
+        for (const auto& u : ut) { o33 += u.first > 33.0; o100 += u.first > 100.0; o1000 += u.first > 1000.0; }
+        std::printf("[ M6-5 ] hamlet 3 through the host: %zu units, %.0f ms in all; over 33 ms: %d, over 100 ms: %d, over 1 s: %d; median %.1f ms\n",
+                    ut.size(), total, o33, o100, o1000, ut.empty() ? 0.0 : ut[ut.size() / 2].first);
+        for (size_t i = 0; i < ut.size() && i < 12; ++i) std::printf("[ M6-5 ]   %8.1f ms  %s\n", ut[i].first, ut[i].second.c_str());
+    }
     const WorldForgeLedger ledger = WorldForgeLedger::fromJson(ledgerStore);
     int built = 0, buildings = 0, rows = 0, realized = 0; std::string status = "none", error, closure;
     for (const auto& s : ledger.sites)

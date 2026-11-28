@@ -98,11 +98,14 @@ void MainThreadJobs::tick(int maxUnitsPerTick) {
         }
         // Run WITHOUT the lock: the unit may take seconds and the HTTP thread must be able
         // to read status meanwhile (that's the whole point of the progress surface).
+        const auto unitT0 = std::chrono::steady_clock::now();
         if (unit.run) unit.run();
+        const double unitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - unitT0).count();
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             if (Job* j = find(runningId)) {
                 ++j->done;
+                j->unitTimes.emplace_back(unit.phase, unitMs);   // M6-5
                 if (j->sealed && j->units.empty()) {
                     j->complete = true;
                     j->phase = "complete";
@@ -112,6 +115,19 @@ void MainThreadJobs::tick(int maxUnitsPerTick) {
             }
         }
     }
+}
+
+void MainThreadJobs::tickBudget(double budgetMs) {
+    const auto t0 = std::chrono::steady_clock::now();
+    do {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            bool any = false;
+            for (const auto& j : m_jobs) if (!j.complete && !j.units.empty()) { any = true; break; }
+            if (!any && m_pendingCancelHooks.empty()) return;
+        }
+        tick(1);
+    } while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < budgetMs);
 }
 
 bool MainThreadJobs::anyActive() const {
@@ -139,6 +155,17 @@ nlohmann::json MainThreadJobs::jobJson(const Job& j) const {
         {"units_total", j.total},
         {"main_thread", true},
     };
+    // M6-5: every unit's wall time, in run order; 33 ms is the plan's frame gate (docs/WorldForgeV2Plan.md M6)
+    nlohmann::json times = nlohmann::json::array();
+    int over = 0; size_t slow = 0;
+    for (size_t i = 0; i < j.unitTimes.size(); ++i) {
+        times.push_back(nlohmann::json::array({j.unitTimes[i].first, j.unitTimes[i].second}));
+        if (j.unitTimes[i].second > 33.0) ++over;
+        if (j.unitTimes[i].second > j.unitTimes[slow].second) slow = i;
+    }
+    out["unit_times"] = std::move(times);
+    out["units_over_33ms"] = over;
+    if (!j.unitTimes.empty()) out["slowest_unit"] = nlohmann::json::array({j.unitTimes[slow].first, j.unitTimes[slow].second});
     if (j.complete) out["result"] = j.result;
     return out;
 }

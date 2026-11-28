@@ -1,0 +1,43 @@
+pm_chain651 - M6-5: the job queue has a TIME BUDGET per tick and records how long every unit took.
+Written 2026-11-28 11:11, before any edit. Release, headless; then a REPORT on hamlet 3 (the M6-3 rig).
+AUTHORITY: D85 is PROPOSED; this is its (a): measure per-unit times first, set the frame gate from the profile.
+WHY: the queue runs one unit per frame however long the unit is, and nothing records unit times. M6's perf gate
+  ("0 frames over 33 ms during realization") cannot be discussed without the numbers, and a queue of many small units
+  (ledger writes, residency polls) crawls at one per frame.
+THE RULE: tickBudget(ms) starts units until the time spent in this call reaches the budget; it always runs at least
+  one (the queue must advance) and never interrupts one. tick(n) is unchanged. Every unit's wall time is recorded
+  per job; statusJson carries unit_times [[phase, ms], ...] (in run order), units_over_33ms and slowest_unit.
+  33 ms is the plan's own gate figure (a 30 fps frame) - DESIGN, the plan's. No default budget is introduced and no
+  caller is switched to tickBudget in this increment (the editor still ticks one unit per frame).
+THE TESTS (MainThreadJobsTest, in WorldForgeBuildFlowTest.cpp - the queue has no test file of its own)
+  NoUnitStartsAfterTheBudgetIsSpent - 10 units of ~5 ms: tickBudget(12) runs 3 (2..4 accepted: sleep granularity),
+    tickBudget(0) runs exactly 1; all 10 done after enough calls.
+  EveryUnitsTimeIsRecorded - 3 units (1, 20, 40 ms sleeps): unit_times has 3 rows in order with times >= the sleeps,
+    units_over_33ms == 1, slowest_unit names the third.
+PREDICTIONS
+  chain 651 (tickBudget = tick(1), nothing recorded): both RED - "ran 1 unit in a 12 ms budget", "unit_times absent".
+  chain 652: green.
+  the REPORT (hamlet 3 through the host, Release, no renderer): about 30 units; the building units 1 to 4 s each (the
+    whole hamlet takes ~15 s over 6 buildings and the ground units); units over 33 ms: more than half. I expect this
+    to show that NO budget near a frame can hold with units as they are - which is D85's question, not answered here.
+RESULTS
+  chain 651 (RED; the stub; exe 11:12:41): as predicted - "a 12 ms budget ran 1"; "unit_times []; units_over_33ms -1; slowest null".
+  STATED BEFORE chain 652: the budget test's units change from a 5 ms SLEEP to a 5 ms timed spin - in chain 651 ten 5 ms sleeps took 170 ms (Windows' sleep granularity), which would make a 12 ms budget run one unit for a reason that is not the code's. The assertions are unchanged. The M6-3 host test gains a PRINT of the unit times (no assertion).
+  chain 652 (exe 11:13:34; the queue's tests, the flow suite, the host test): 15 ok / 0 failed.
+    "ten 5 ms units: a 12 ms budget ran 3; a 0 ms budget ran 1; all 10 done after 4 calls"
+    "three units (1, 20, 40 ms): unit_times [[unit 0, 2.86],[unit 1, 30.86],[unit 2, 46.79]]; units_over_33ms 1"
+  THE REPORT - "hamlet 3 through the host: 26 units, 5861 ms in all; over 33 ms: 12, over 100 ms: 9, over 1 s: 2;
+    median 15.4 ms". The slowest: building 6/6 1285 ms, 3/6 1002, 1/6 953, 2/6 705, the walkability gate 632,
+    building 4/6 356, 5/6 336, fencing 212, orphaned canopy 158, street sweep 68, door spurs 59, planning 51.
+    My prediction (buildings 1-4 s, ~15 s in all) was too slow by about 3x; "more than half over 33 ms" was near
+    (12 of 26). The point stands: 12 units cannot fit a 33 ms frame however the queue is ticked, and the 6
+    buildings + the gate are 5.3 of the 5.9 s.
+    THIS IS: one hamlet, Release, a test rig with NO renderer, NO chunk remesh / GPU upload and no streaming - so a
+    floor, not what a player's frame would see. Not a benchmark of the real scene.
+  STATED BEFORE chain 653: the timing test's units become timed spins of 1, 8 and 40 ms (the 20 ms sleep measured
+    30.9 ms - one bad scheduler tick from failing "exactly one over 33"). Same assertions.
+  chain 653 (written 2026-11-28 11:20; exe 11:14:46; the full unit set): 442 ok / 0 failed, the 82 M5a / M5b prints
+    identical. "three units (1, 8, 40 ms): unit_times [[unit 0, 1.0],[unit 1, 8.0],[unit 2, 40.0]]; units_over_33ms 1".
+  NOT RUN: the full live set (the host test, which goes through the queue, ran in chain 652).
+  NOT DONE: no caller uses tickBudget yet - the editor still runs one unit per frame; no default budget chosen (D85).
+    The frame cost in the real engine (remesh, upload) is unmeasured. Not audited.

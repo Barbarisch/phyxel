@@ -64,6 +64,9 @@ public:
 
     /// MAIN THREAD, once per frame: run up to `maxUnitsPerTick` pending units.
     void tick(int maxUnitsPerTick = 1);
+    /// M6-5 (pm_chain651.txt): start units until the time spent in THIS call reaches `budgetMs`. Always runs at
+    /// least one (the queue must advance); never interrupts a unit, so one long unit still overruns the budget.
+    void tickBudget(double budgetMs);
 
     bool anyActive() const;
 
@@ -89,6 +92,7 @@ private:
         bool complete = false;
         std::deque<Unit> units;
         std::function<void()> onCancel;   ///< M0: see setCancelHook
+        std::vector<std::pair<std::string, double>> unitTimes;   ///< M6-5: (phase, wall ms) of every unit run, in order
         nlohmann::json result = nlohmann::json::object();
         std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     };
