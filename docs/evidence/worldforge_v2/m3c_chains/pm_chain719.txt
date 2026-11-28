@@ -1,0 +1,40 @@
+pm_chain719 - M7-I1: how far below the ground a far tile reads, per ring step. A CHARACTERIZATION (test-only).
+Written 2026-11-28 17:52, before the run. Release, headless. No red is possible honestly: nothing is being fixed; the
+  bound that IS asserted (a cell never above the ground it covers) already has a test. What is new is the NUMBER.
+WHY: the plan's L2 for M7 is a "tile vs resident-chunk silhouette diff". Nothing prints how low a far tile sits.
+  O61 (terraces and graded roads read up to step - 1 low by ring) needs the figure. Stated limit, from the design
+  draft: this compares the tile against the COLUMN SAMPLER, not against chunk meshes (the sample is what a chunk's
+  surface is; structures and flora are on neither side).
+THE MEASURE (FarTerrainMesherTest.HowLowAFarTileReads): one tile per ring step on a version-1 and a version-2 world;
+  for every cell, the tile's top plane (plus the mesher's bias) against the surface plane (surfaceY + 1) of every
+  column of the cell's footprint: the under-read at the cell's HIGHEST column (the worst a viewer sees), at its
+  mean, and the count of cells whose top is above their lowest sampled column (must be 0 at steps 2 and 4, where the
+  mesher scans the whole footprint; at 8 and 16 it reads five points and a dip between them can be missed).
+    asserted: under-read at the mean >= 0 on average; no cell above its lowest column at steps 2 / 4; the worst
+      under-read < step + the relief inside the cell (reported, not bounded).
+PREDICTIONS
+  mean under-read grows with the step: under 1 cube at step 2, a few cubes at step 16 on sloping ground.
+  cells above their lowest column at steps 8 / 16: more than 0 on the version-1 world (rough noise), few on the
+    version-2 world (the eroded sheet) - 60 %.
+RESULTS (written 2026-11-28 17:52)
+  chain 719 (exe 17:52:22): 1 ok. One tile (ring 0, key (3,-2)) per step; all cells at steps 2 / 4, every 4th at 8 / 16.
+                 below the MEAN ground   below the HIGHEST column (worst)   relief in a cell   above its lowest column
+    v1 step 2          0.62                    0.68  (3)                        0.12                 0
+    v1 step 4          1.88                    2.25  (6)                        0.73                 0
+    v1 step 8          4.54                    5.23  (11)                       1.42                 1
+    v1 step 16         8.79                   10.12  (34)                       2.76                 1
+    v2 step 2          0.64                    0.69  (2)                        0.10                 0
+    v2 step 4          1.85                    1.97  (4)                        0.23                 0
+    v2 step 8          3.55                    3.70  (8)                        0.28                 0
+    v2 step 16         7.72                    7.91  (16)                       0.32                 0
+  READING: a far tile sits below the ground by about HALF ITS STEP on average - and that is the quantization, not
+    the relief: on the version-2 world a cell's own relief is 0.1 to 0.3 cubes and the under-read is still 0.6 /
+    1.9 / 3.6 / 7.7. The heights are floored to a multiple of the step, so flat ground at a level that is not a
+    multiple of 16 reads up to 15 low at the outer ring. This is O61 with a number: a terrace, a graded road or a
+    lake shore in the step-16 ring is on average 8 cubes under where the chunks will put it.
+  AGAINST MY PREDICTIONS: grows with the step (yes); "under 1 at step 2, a few at step 16" - 0.6 and EIGHT, more
+    than "a few". Cells above their lowest column at the coarse steps: 1 and 1 on version 1, 0 on version 2 (I
+    gave 60 % to "more than 0 on version 1" - yes, barely).
+  WHAT THIS IS: one tile per world against the column sampler; a quarter of the cells at the coarse steps.
+  NOT MEASURED: against chunk meshes; whether half a step is VISIBLE as a band at a ring boundary or as a step when
+    chunks arrive (the engine, elevated camera - the ledger's rule 6); other tiles. Not audited.

@@ -668,3 +668,59 @@ TEST(FarTerrainMesherTest, ATilesBuildTimeIsRecorded) {
             EXPECT_GE(parts + m.buildUs / 20 + 50, m.buildUs) << "the parts do not account for the total";
         }
 }
+
+// ============================================================================
+// M7-I1 (docs/evidence/worldforge_v2/m3c_chains/pm_chain719.txt): how far below the ground a far tile reads, per ring
+// step - a characterization against the COLUMN SAMPLER (not chunk meshes). The number is the deliverable.
+// ============================================================================
+TEST(FarTerrainMesherTest, HowLowAFarTileReads) {
+    struct World { const char* name; std::unique_ptr<WorldGenerator> gen; };
+    std::vector<World> worlds;
+    worlds.push_back({"version 1", makeGen()});
+    {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r; r.version = 2; r.type = "Perlin"; r.seed = 20260816u;
+        g->applyRecipe(r);
+        worlds.push_back({"version 2", std::move(g)});
+    }
+    for (World& w : worlds)
+        for (const int step : {2, 4, 8, 16}) {
+            const int tileSize = FarTerrainMesher::kColumns * step;
+            FarTileKey key; key.ring = 0; key.x = 3; key.z = -2;
+            FarTerrainMesher mesher(std::make_unique<WorldGenerator>(*w.gen), fakeResolver);
+            const FarTileMesh mesh = mesher.buildTile(key, step);
+            const std::vector<Quad> quads = extractQuads(mesh);
+            // the tile's top per cell, from its top quads (a quad covers whole cells)
+            std::vector<float> top(size_t(N) * N, -1e30f);
+            for (const Quad& q : quads) {
+                if (q.faceID != 4u) continue;
+                for (int j = int(std::lround(q.minC(2) / step)); j < int(std::lround(q.maxC(2) / step)); ++j)
+                    for (int i = int(std::lround(q.minC(0) / step)); i < int(std::lround(q.maxC(0) / step)); ++i)
+                        if (i >= 0 && j >= 0 && i < N && j < N) top[size_t(i) + size_t(j) * N] = std::max(top[size_t(i) + size_t(j) * N], q.v[0].y + FarTerrainMesher::kBelowSurfaceBias);
+            }
+            double sumMean = 0.0, sumHigh = 0.0, sumRelief = 0.0; float worst = 0.0f; int cells = 0, aboveLowest = 0, uncovered = 0;
+            // every 2nd cell at the coarse steps keeps the run short (a full step-16 tile is 1M samples)
+            const int stride = step >= 8 ? 4 : 1;
+            for (int j = 0; j < N; j += stride)
+                for (int i = 0; i < N; i += stride) {
+                    const float t = top[size_t(i) + size_t(j) * N];
+                    if (t < -1e29f) { ++uncovered; continue; }
+                    int lo = INT_MAX, hi = INT_MIN; long sum = 0; int n = 0;
+                    for (int dz = 0; dz < step; ++dz)
+                        for (int dx = 0; dx < step; ++dx) {
+                            const int y = w.gen->sampleSurface(key.x * tileSize + i * step + dx, key.z * tileSize + j * step + dz).surfaceY + 1;
+                            lo = std::min(lo, y); hi = std::max(hi, y); sum += y; ++n;
+                        }
+                    ++cells;
+                    sumMean += double(sum) / n - t; sumHigh += hi - t; sumRelief += hi - lo;
+                    worst = std::max(worst, float(hi) - t);
+                    if (t > float(lo) + 1e-3f) ++aboveLowest;
+                }
+            std::printf("[ M7-I1 ] %s, step %d: %d cells; the tile's top is below the cell's MEAN ground by %.2f cubes on average, below its HIGHEST column by %.2f (worst %.0f); relief inside a cell %.2f on average; cells whose top is above their lowest column %d; cells with no top quad %d%s",
+                        w.name, step, cells, cells ? sumMean / cells : 0.0, cells ? sumHigh / cells : 0.0, worst, cells ? sumRelief / cells : 0.0, aboveLowest, uncovered, "\n");
+            EXPECT_GT(cells, 0);
+            EXPECT_EQ(uncovered, 0) << "a cell with no top quad";
+            EXPECT_GE(sumMean, 0.0) << "the tile stands above the ground's mean";
+            if (step <= 4) EXPECT_EQ(aboveLowest, 0) << "step " << step << ": a cell above its lowest column (the exact scan's rings)";
+        }
+}
