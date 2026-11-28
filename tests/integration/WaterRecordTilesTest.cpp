@@ -789,11 +789,13 @@ TEST_F(WaterRecordTilesTest, ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk) 
 // deferred run deferred seeds (counted within the run), the blocking run none.
 TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    struct State { std::vector<float> f, fPrev; std::vector<int> map; double mass = 0; long woken = 0, deferred = 0, hits = 0, built = 0; bool ok = false; };
-    auto run = [&](bool blocking, bool prefetch = false) {
+    struct State { std::vector<float> f, fPrev; std::vector<int> map; double mass = 0; long woken = 0, deferred = 0, hits = 0, built = 0, moves = 0, regions = 0; bool ok = false; };
+    auto run = [&](bool blocking, bool prefetch = false, bool perBrick = false) {
         State s;
         WaterCoreManager::s_seedDeferOffForTest = blocking;
-        struct Restore { ~Restore() { WaterCoreManager::s_seedDeferOffForTest = false; WaterCoreManager::s_seedPrefetch = true; } } restore;
+        WaterCoreGpu::s_partitionPerBrickForTest = perBrick;   // 58.10: the partition's moves one region a brick (the reference)
+        const WaterCoreGpu::PartitionRegions pr0 = WaterCoreGpu::s_partitionRegions;
+        struct Restore { ~Restore() { WaterCoreManager::s_seedDeferOffForTest = false; WaterCoreManager::s_seedPrefetch = true; WaterCoreGpu::s_partitionPerBrickForTest = false; } } restore;
         WaterCoreManager::s_seedPrefetch = prefetch;   // 58.10: off = every seed built at its wake (the reference)
         const WaterCoreManager::SeedPrefetchStats ps0 = WaterCoreManager::s_seedPrefetchStats;
         auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
@@ -819,6 +821,7 @@ TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
         s.built = WaterCoreManager::s_seedPrefetchStats.built - ps0.built + WaterCoreManager::s_seedPrefetchStats.parallelBuilt - ps0.parallelBuilt;
         const AvRecord* r = mgr.find(id);
         s.woken = r ? r->tilesWoken : -1;
+        s.moves = WaterCoreGpu::s_partitionRegions.moves - pr0.moves; s.regions = WaterCoreGpu::s_partitionRegions.regions - pr0.regions;
         s.ok = mgr.deviceStateForTest(id, s.f, s.fPrev, s.map);
         s.mass = mgr.totalMass();
         return s;
@@ -836,6 +839,20 @@ TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
     EXPECT_EQ(def.woken, blk.woken);
     EXPECT_EQ(cf, 0); EXPECT_EQ(cp, 0); EXPECT_EQ(b, 0);
     EXPECT_EQ(def.mass, blk.mass);
+    {   // 58.10: the partition's moves copied as runs of adjacent slots leave the same device state as one region a brick
+        const State per = run(false, false, true);
+        ASSERT_TRUE(per.ok);
+        long qf = 0, qp = 0, qb = 0;
+        ASSERT_EQ(per.f.size(), def.f.size()); ASSERT_EQ(per.map.size(), def.map.size());
+        for (size_t i = 0; i < def.f.size(); ++i) { qf += def.f[i] != per.f[i]; qp += def.fPrev[i] != per.fPrev[i]; }
+        for (size_t i = 0; i < def.map.size(); ++i) qb += def.map[i] != per.map[i];
+        std::printf("  partition: %ld bricks moved in %ld regions (runs) vs %ld in %ld (a brick each) | f %ld, fPrev %ld cells, map %ld; mass %.6f vs %.6f\n",
+                    def.moves, def.regions, per.moves, per.regions, qf, qp, qb, def.mass, per.mass);
+        EXPECT_GT(def.moves, 0) << "CONTROL: nothing was partitioned - the comparison is of one path with itself";
+        EXPECT_LT(def.regions, per.regions) << "CONTROL: the runs merged nothing";
+        EXPECT_EQ(qf, 0); EXPECT_EQ(qp, 0); EXPECT_EQ(qb, 0);
+        EXPECT_EQ(per.mass, def.mass);
+    }
     {   // 58.10: seeds prefetched between steps and used by the wakes leave the same device state as each wake building its own
         const State pre = run(false, true);
         ASSERT_TRUE(pre.ok);
@@ -1636,7 +1653,7 @@ TEST_F(WaterRecordTilesTest, DISABLED_DiagPatchLife) {
             std::printf("      last seed: settle %.1f host %.1f (flags+need %.1f residency %.1f fresh %.1f fills %.1f tables %.1f) submit+wait %.1f | %d new slots, %d written\n",
                         G.seedSettle, G.seedHost, G.seedPart[0], G.seedPart[1], G.seedPart[2], G.seedPart[3], G.seedPart[4], G.seedSubmit, G.seedFresh, G.seedTouched);
             std::printf("      this frame's seed / wake parts (summed):");
-            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
+            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos || key.find("gpu.07") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
             std::printf("\n");
         }
     }
