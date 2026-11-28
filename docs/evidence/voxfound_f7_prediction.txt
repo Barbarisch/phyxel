@@ -2325,3 +2325,7 @@ D4 DONE -- step 7 (the deletion) complete: today's 1/9 m store, its classes, wri
      unit 4,425 / 0 -- GREEN; integration 188 / 2 -- only GpuFlipBulkParityAndRunup and ShortWaveMatchesAllFine, the
      WaterCore owner's recorded known two (deterministic, identical on main). F7's 'full suite green' now fails ONLY on
      those two WaterCore physics rows.
+
+  F7 CLOSE (2026-11-28, owner decision): the two remaining integration failures (GpuFlipBulkParityAndRunup,
+  ShortWaveMatchesAllFineAndTheBooksAreExact) stay WaterCore's open rows, to be fixed in that workstream; the owner
+  ('Leave them') accepts them as this plan's only exceptions to 'full suite green'. Voxel-foundation plan F0-F8 complete.
