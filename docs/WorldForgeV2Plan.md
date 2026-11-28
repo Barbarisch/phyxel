@@ -303,7 +303,7 @@ inside M0 so they land on the merged generator. The milestone order in §5 stand
 | D92 | **PROPOSED 2026-11-28 (same draft).** Which lots get a far MASSING box: (a) every planned lot; (b) only lots the ledger marks built - recommended (the only option that cannot draw a phantom building; an unbuilt site shows terraces and cleared parcels only); (c) planned lots of sites not refused. |
 | D93 | **PROPOSED 2026-11-28 (same draft).** Massing height and material: the typology's declared storey height x stories, a flat top, one neutral material per style; refused where the storey height is not declared - never a hard-coded default. Recommended: accept. |
 | D94 | **PROPOSED 2026-11-28 (same draft).** "Far tiles render from the meso sheet" is already true on version-2 worlds (sampleSurface reads the meso pager); a direct tile read is a perf lever taken only if a measurement shows sampling dominates - not a second sampling path that could disagree with the first. Recommended: accept and reword the contract. |
-| D95 | **PROPOSED 2026-11-28 (same draft).** A bridge in a far tile is its DECK only, at its true height, a cell wide, no piers or rails; the cube-as-atomic-LOD rule is written into LodTierLedger.md in the same commit. Recommended: accept. |
+| D95 | **PROCEEDING ON IT since 2026-11-28 - NOT an explicit ruling. BUILT headless (pm_chain712.txt): a bridge's deck is drawn in far tiles at all four ring steps where 0 deck columns were; the ledger updated in the same commit; nothing run in the engine.** PROPOSED 2026-11-28 (same draft). A bridge in a far tile is its DECK only, at its true height, a cell wide, no piers or rails; the cube-as-atomic-LOD rule is written into LodTierLedger.md in the same commit. Recommended: accept. |
 
 ---
 

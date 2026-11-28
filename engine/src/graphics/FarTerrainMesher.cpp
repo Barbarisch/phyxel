@@ -220,6 +220,31 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
         }
     }
 
+    // ---- 1b) Bridge decks (M7-I2, pm_chain712.txt; D95 proposed): a cell whose centre lies within a span's half
+    // width + half a cell of its deck line gets ONE extra top quad at the deck's TRUE height (never floored to the
+    // ring's step - a deck is a cube layer, cube-as-atomic) in the deck's material. The carved bed below stays as
+    // sampled; no pier and no rail at this tier. A road without a bridge is untouched.
+    if (roadPlan && !roadPlan->bridges().empty()) {
+        const uint16_t deckTex = tex("Wood", 4);   // what generation places at the deck (WorldGenerator::generateChunk)
+        for (const auto& b : roadPlan->bridges()) {
+            const glm::vec2 ab = b.b - b.a;
+            const float len2 = glm::dot(ab, ab);
+            if (len2 <= 0.0f) continue;
+            const float len = std::sqrt(len2);
+            const glm::vec2 nrm(-ab.y / len, ab.x / len);
+            const float reach = WorldForgePlan::roadHalfWidth(b.cls) + S * 0.5f;
+            const float deckTop = std::round(b.deckY) + 1.0f;
+            for (int j = 0; j < N; ++j)
+                for (int i = 0; i < N; ++i) {
+                    const glm::vec2 c(float(mesh.originXZ.x) + (i + 0.5f) * S, float(mesh.originXZ.y) + (j + 0.5f) * S);
+                    const float t = glm::dot(c - b.a, ab) / len2;
+                    if (t < -0.5f * S / len || t > 1.0f + 0.5f * S / len) continue;   // half a cell past each end (the cell that holds the end)
+                    if (std::abs(glm::dot(c - b.a, nrm)) > reach) continue;
+                    out.top(i * S, (i + 1) * S, j * S, (j + 1) * S, deckTop, deckTex);
+                }
+        }
+    }
+
     // ---- 2) Side walls between adjacent columns of differing quantized height. ----
     // A wall's normal points at the LOWER column; its material comes from the HIGHER
     // column's biome. Interior planes plus the +X/+Z tile borders (using the sampled

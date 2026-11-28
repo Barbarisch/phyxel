@@ -34,6 +34,16 @@ non-render distance systems (streaming residency, sim LOD) listed below the line
 
 **No far tier exists for:** water (other session owns Phase B), kinematic voxel LOD
 (8d is cull-only — no face coarsening at distance), GPU debris, VFX.
+**WorldForge BRIDGE DECKS render in the far-terrain tiles since 2026-11-28 (WorldForgeV2Plan M7-I2,
+`docs/evidence/worldforge_v2/m3c_chains/pm_chain712.txt`; decision D95 PROPOSED, not ruled):** tier 4 gains one
+extra TOP quad per cell whose centre lies within a span's half width + half a cell of its deck line, at the deck's
+TRUE height (`deckY + 1`, never floored to the ring's step) in the deck's material. Deck only - no pier, no rail,
+no water under it. **Cube-as-atomic for far content:** a far proxy of built or planned geometry (a deck, later a
+building's massing) sits on whole-cube planes at its true level; only TERRAIN is quantized to the ring's step.
+Headless only so far (`FarTerrainMesherTest.RoadAndBridgeDrawn`): the deck is the first tile geometry ABOVE the
+sampled surface and its depth arbitration against a resident real deck is unverified in the engine (plan O63);
+at step 16 the deck is drawn 16 u cells wide for a narrower bridge - the same widening roads already take.
+
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample
 `sampleSurface`, which stamps road material, and the mesher's private generator copy

@@ -1,0 +1,41 @@
+pm_chain712 - M7-I2: a BRIDGE is drawn in a far tile (the plan's named red, FarTileTest.RoadAndBridgeDrawn).
+Written 2026-11-28 17:14, before any edit. Release, headless (the far mesher on a generator; no GPU, no engine).
+AUTHORITY: the M7 design draft (m7_design_check_draft_2026-11-28.md) is a PROPOSAL; D95 (a far bridge is its deck
+  only, at its true height, a cell wide, no piers or rails) is proposed - proceeded on by the owner's goal.
+WHY: a road shows in far tiles; where it crosses an order >= 3 river the far tile shows the carved bed and nothing
+  else - the ribbon breaks at the channel and the bridge pops in when chunks arrive (the mesher reads bridgeDeckY
+  only to EXCLUDE the road widening there).
+THE RULE: a far cell whose centre lies within the span's half width + half a cell of a bridge's deck line (between
+  its two ends) gets one extra TOP quad at the deck's true height (deckY + 1, never floored to the ring's step),
+  in the deck's material (Wood - what generation places). The carved bed below stays as it is. No pier, no rail.
+  Nothing else in the tile changes.
+THE TEST (FarTerrainMesherTest.RoadAndBridgeDrawn): the bridge world of RoadFieldSeamTest (two sites pinned across
+  the nearest order >= 3 channel; the test ASSERTS the fixture has a bridge - it does not skip). For each ring step
+  2 / 4 / 8 / 16, every tile the span passes through:
+    asserted: deck columns (Wood top area / step^2) >= 0.8 x the span's length / step; every deck quad at height
+      deckY + 1 (less the mesher's own bias) and its centre within the span's corridor; (control) the tile's
+      NON-deck quads are the same as the same tile built with the deck rule off - checked by count and total area
+      of every other texture; RoadsShowInFarTiles and the seven other mesher tests unchanged.
+PREDICTIONS
+  chain 712 (today's code): RED at all four steps - "step N: 0 deck columns for X u of span".
+  chain 713: deck columns >= the bound at all four; the other quads unchanged. 75 %.
+NUMBERS: 0.8 - the continuity factor RoadsShowInFarTiles already uses (REASONED there); deck thickness - none (one
+  top quad); half a cell of widening - the road rule's own.
+LEDGER: tier 4's content changes - docs/LodTierLedger.md is updated in the same commit (the tier 4 row's note and
+  the roads paragraph; the cube-as-atomic rule stated).
+NOT in this increment: the engine (depth against a resident real deck - O63), piers, rails, water under the deck.
+RESULTS
+  chain 712 (RED; today's code; exe 17:14:55): as predicted at all four steps - "step 2: 1 tiles on the span; 0.0 deck columns (0 quads) for 13.0 u of span (the bound 5.2)" ... "step 16: ... (the bound 0.7)"; the other 8 mesher tests pass. The fixture is live: one bridge, a 13 u span.
+  chain 713 (the deck quad; exe 17:15:32; the mesher's 9 tests, the far-tree suite, RoadFieldSeamTest): 32 ok / 0 failed -
+    "step 2: 32.0 deck columns (32 quads) for 13.0 u of span (the bound 5.2); quads off the deck's height 0, off the
+    span's corridor 0"; step 4: 10.0; step 8: 6.0; step 16: 4.0 (the bound 0.7). As predicted.
+  NOT DONE of what I wrote above: the control "the tile's non-deck quads are the same with the deck rule off" - there
+    is no off switch to build the same tile without the rule; what stands in for it is the 8 older mesher tests
+    (none on a bridge world) and the two assertions that every deck quad is at the deck's height and inside the
+    span's corridor. Said plainly: NOT measured.
+  ALSO SEEN: at step 16 four 16-u cells are drawn for a 13 u span (about 5 u wide) - the deck reads far larger than
+    the bridge; the widening is the road rule's own, and whether it looks wrong is an engine look (O63).
+  LEDGER: docs/LodTierLedger.md updated in this commit (bridge decks in tier 4; cube-as-atomic for far content).
+  NOT MEASURED: the engine at all (depth against a resident real deck, popping at the ring boundary, the deck's
+    look); a long span with piers; a span across a tile border (this one lies in one tile at every step); mesh
+    time. D95 proceeded on, not ruled. Not audited.

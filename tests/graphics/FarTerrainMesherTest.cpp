@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#include <cstdio>
+#include <set>
+#include "core/FlowField.h"
 #include "graphics/FarTerrainMesher.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldGenerator.h"
@@ -428,5 +431,69 @@ TEST(FarTerrainMesherTest, RoadsShowInFarTiles) {
         EXPECT_GE(roadColumns, 0.8f * arcLen / float(step))
             << "step-" << step << " far tile renders the road as dashes ("
             << roadColumns << " road columns for " << arcLen << "u of road)";
+    }
+}
+
+// ============================================================================
+// M7-I2 (docs/evidence/worldforge_v2/m3c_chains/pm_chain712.txt; the plan's named red): a bridge's DECK is drawn in a
+// far tile. The world is RoadFieldSeamTest's BridgeWorld: two sites pinned across the nearest order >= 3 channel.
+// ============================================================================
+TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 20260816);
+    const FlowField* flow = gen.riverNetwork();
+    ASSERT_NE(flow, nullptr);
+    glm::vec2 stem(0.0f); bool found = false;
+    for (int r = 2; r < 40 && !found; ++r)
+        for (int cx = -r; cx <= r && !found; ++cx) for (int cz = -r; cz <= r && !found; ++cz) {
+            if (std::max(std::abs(cx), std::abs(cz)) != r) continue;
+            const glm::vec2 p(cx * 128.0f + 64.0f, cz * 128.0f + 64.0f);
+            if (flow->orderAt(p.x, p.y) >= 3) { stem = p; found = true; }
+        }
+    ASSERT_TRUE(found) << "no order >= 3 channel within 5 km on this seed - the fixture is dead";
+    const glm::vec2 dir = flow->flowDirAt(stem.x, stem.y);
+    ASSERT_GT(glm::length(dir), 0.01f);
+    const glm::vec2 perp = glm::normalize(glm::vec2(-dir.y, dir.x));
+    WorldRecipe r = gen.makeRecipe();
+    r.worldforge.enabled = true; r.worldforge.siteCount = 3; r.worldforge.minSpacing = 256.0f;
+    r.worldforge.regionRadius = 8192.0f;
+    r.worldforge.sitePins = {{static_cast<int>(stem.x + perp.x * 140.0f), static_cast<int>(stem.y + perp.y * 140.0f)},
+                             {static_cast<int>(stem.x - perp.x * 140.0f), static_cast<int>(stem.y - perp.y * 140.0f)}};
+    gen.applyRecipe(r);
+    const WorldForgePlan* plan = gen.worldForge();
+    ASSERT_NE(plan, nullptr);
+    ASSERT_FALSE(plan->bridges().empty()) << "the plan has no bridge - the fixture is dead";
+    const WorldForgeBridgeSpan& b = plan->bridges()[0];
+    const float spanLen = glm::length(b.b - b.a);
+    const uint16_t deckTex = fakeResolver("Wood", 4);
+    for (const int step : {2, 4, 8, 16}) {
+        const int tileSize = FarTerrainMesher::kColumns * step;
+        std::set<std::pair<int, int>> keys;
+        for (int k = 0; k <= 64; ++k) {
+            const glm::vec2 p = b.a + (b.b - b.a) * (float(k) / 64.0f);
+            keys.insert({static_cast<int>(std::floor(p.x / tileSize)), static_cast<int>(std::floor(p.y / tileSize))});
+        }
+        float deckArea = 0.0f; int deckQuads = 0, offHeight = 0, offCorridor = 0;
+        for (const auto& kz : keys) {
+            FarTileKey key; key.ring = 0; key.x = kz.first; key.z = kz.second;
+            FarTerrainMesher mesher(std::make_unique<WorldGenerator>(gen), fakeResolver);
+            const FarTileMesh mesh = mesher.buildTile(key, step);
+            for (const Quad& q : extractQuads(mesh)) {
+                if (q.faceID != 4u || q.tex != deckTex) continue;
+                ++deckQuads; deckArea += q.area();
+                // world position of the quad: the extractor's vertices are tile-local in x / z
+                const glm::vec2 c(float(key.x * tileSize) + (q.minC(0) + q.maxC(0)) * 0.5f, float(key.z * tileSize) + (q.minC(2) + q.maxC(2)) * 0.5f);
+                const glm::vec2 ab = b.b - b.a;
+                const float t = glm::dot(c - b.a, ab) / glm::dot(ab, ab);
+                const float lateral = std::abs(glm::dot(c - b.a, glm::vec2(-ab.y, ab.x) / spanLen));
+                if (t < -float(step) / spanLen || t > 1.0f + float(step) / spanLen || lateral > WorldForgePlan::roadHalfWidth(b.cls) + float(step)) ++offCorridor;
+                if (std::abs(q.v[0].y - (b.deckY + 1.0f)) > 1.0f) ++offHeight;   // the mesher's bias is under a cube
+            }
+        }
+        const float deckColumns = deckArea / float(step * step);
+        std::printf("[ M7-I2 ] step %d: %zu tiles on the span; %.1f deck columns (%d quads) for %.1f u of span (the bound %.1f); quads off the deck's height %d, off the span's corridor %d%s",
+                    step, keys.size(), deckColumns, deckQuads, spanLen, 0.8f * spanLen / float(step), offHeight, offCorridor, "\n");
+        EXPECT_GE(deckColumns, 0.8f * spanLen / float(step)) << "step " << step << ": " << deckColumns << " deck columns for " << spanLen << " u of span";
+        EXPECT_EQ(offHeight, 0) << "a deck quad is not at the deck's true height";
+        EXPECT_EQ(offCorridor, 0) << "a deck quad lies outside the span";
     }
 }
