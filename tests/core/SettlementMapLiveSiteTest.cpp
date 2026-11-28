@@ -4681,3 +4681,43 @@ TEST(SettlementMapLiveSiteTest, TheOrchestratorBuildsFromTheGeneratorsMap) {
     EXPECT_TRUE(on.sameShape);
     EXPECT_TRUE(on.movedRefused) << "a stored map with another origin was accepted";
 }
+
+// M6-8b-1 (docs/evidence/worldforge_v2/m3c_chains/pm_chain691.txt): generation emits a planned settlement's terraces.
+// RED while the recipe's switch is parsed and nothing consults it.
+TEST(SettlementMapLiveSiteTest, GenerationEmitsASitesTerraces) {
+    struct Read { int sites = 0, targets = 0, offTarget = 0, excluded = 0, disagreements = 0; std::vector<int> ring; };
+    // the targets are read from the gate-ON generator (the modifier's own table) and asked of both generators
+    WorldGenerator on(WorldGenerator::GenerationType::Perlin, 20260816u), off(WorldGenerator::GenerationType::Perlin, 20260816u);
+    { WorldRecipe r = civRecipe(20260816u); r.worldforge.siteGroundGate = true; on.applyRecipe(r); }
+    { WorldRecipe r = civRecipe(20260816u); off.applyRecipe(r); }
+    const WorldForgePlan* plan = on.worldForge();
+    ASSERT_NE(plan, nullptr);
+    Read a, b;   // a = gate on, b = gate off
+    for (const auto& site : plan->sites()) {
+        ++a.sites;
+        int dis = 0;
+        const std::vector<glm::ivec3> targets = on.siteTerraceTargets(site.id, &dis);
+        a.disagreements += std::max(0, dis);
+        for (const auto& t : targets) {
+            const auto colOn = on.sampleSurface(t.x, t.z);
+            const bool wet = on.waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) > static_cast<float>(colOn.surfaceY);
+            if (colOn.roadClass > 0 || colOn.riverOrder > 0 || wet) { ++a.excluded; continue; }
+            ++a.targets;
+            if (colOn.surfaceY != t.y) ++a.offTarget;
+            if (off.sampleSurface(t.x, t.z).surfaceY != t.y) ++b.offTarget;
+        }
+        const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
+        for (int x = x0 - 20; x <= x1 + 20; x += 3) for (int z = z0 - 20; z <= z1 + 20; z += 3) {
+            const bool inRing = (x < x0 - 12 || x > x1 + 12 || z < z0 - 12 || z > z1 + 12);
+            if (!inRing) continue;
+            a.ring.push_back(on.sampleSurface(x, z).surfaceY); b.ring.push_back(off.sampleSurface(x, z).surfaceY);
+        }
+    }
+    std::printf("[ M6-8b-1 ] %d sites: terrace target columns %d (+ %d on a road, in a channel or under water, left as generated); off their target with the gate ON %d, with it OFF %d; lots whose grade disagrees with the map's terrace_y %d; ring columns %zu, identical on and off: %d\n",
+                a.sites, a.targets, a.excluded, a.offTarget, b.offTarget, a.disagreements, a.ring.size(), (a.ring == b.ring) ? 1 : 0);
+    ASSERT_GT(a.targets, 0) << "no terrace target was read - the test reads nothing";
+    EXPECT_GT(b.offTarget, 0) << "CONTROL: with the gate off every column already reads its target - the modifier has nothing to do";
+    EXPECT_EQ(a.offTarget, 0) << "columns off their target: " << a.offTarget;
+    EXPECT_EQ(a.disagreements, 0);
+    EXPECT_TRUE(a.ring == b.ring) << "CONTROL: the gate moved ground away from every site";
+}

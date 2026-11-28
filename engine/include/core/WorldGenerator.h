@@ -369,6 +369,9 @@ public:
     /// M6-8b-0 (pm_chain688.txt): the site's settlement map AS GENERATION USES IT - planned once from the generator's
     /// fields alone and shared by the generator's copies. Null when the site is unknown or its plan was refused.
     nlohmann::json siteMapJson(int siteId);
+    /// M6-8b-1 (pm_chain691.txt): the terrace targets generation uses for the site - world (x, target top cube y, z)
+    /// per column - and how many lots' grades disagreed with the map's terrace_y when they were computed.
+    std::vector<glm::ivec3> siteTerraceTargets(int siteId, int* gradeDisagreements = nullptr);
     const WorldForgeParams& worldForgeParams() const { return m_worldForgeParams; }
     void setWorldForgeParams(const WorldForgeParams& p) { m_worldForgeParams = p; rebuildCoarseModel(); }
     // Bake a plan for arbitrary params WITHOUT storing it (the worldforge_plan preview
@@ -517,6 +520,7 @@ private:
     /// ways), baked on first query from the generator's fields and SHARED by the generator's copies.
     std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
     bool siteFloraGated(int wx, int wz);
+    bool siteTerraceAt(int wx, int wz, int& targetY);   ///< M6-8b-1: the terrace level generation emits at this column
     void bakeWorldForgePlan();
 
     // Fine-pond registry cache (Phase B), FIFO-capped like the column cache.

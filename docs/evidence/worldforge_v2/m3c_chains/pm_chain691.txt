@@ -1,0 +1,41 @@
+pm_chain691 - M6-8b-1: GENERATION emits a planned settlement's TERRACES (opt-in per world).
+Written 2026-11-28 15:18, before any edit. Release, headless: the baseline civ world's generator. No chunk, no engine.
+AUTHORITY: D87 (proposed; the ground after the flora gate) - proceeded on. A NEW recipe switch,
+  worldforge.siteGroundGate, OFF by default and absent from the JSON when off (no world, hash or record moves).
+DESIGN CHECK (short)
+  1 voxel aesthetic: cube ground only - each parcel at its terrace level with the realizer's own 4-cube skirt, one
+    cube a cell; the same shelves a built town has today, emitted instead of dug.
+  2 chunk independence: the level of a column is a function of world position and the site's map (planned from the
+    generator's fields, M6-8-0 / M6-8b-0). No chunk, ledger or realization state. Far tiles and never-visited
+    terrain get the same ground. Test: sampleSurface asked column by column == asked in any order (it is a pure
+    read of a baked table), and a ring outside every site is identical with the gate on and off.
+  3 pipeline: terrain stage, in sampleColumn after the road grade blend. The planner must read the ground BEFORE
+    this step (else it would plan on its own terraces): during a site's bake the step is bypassed on that thread.
+    Downstream: flora and far tiles sit on the terraced ground; the realizer's "terracing parcel" units should then
+    find nothing to cut or fill (measured in the next increment, not this one).
+  4 API: recipe worldforge.siteGroundGate (bool). Echoed with the other params. No clamp.
+  5 test: below; L2 on the generator.
+RULE DETAILS: the targets are the planner's rule itself (planParcelTerrace, parcels in map order, each computed on
+  the ground the earlier ones left, skirt 4 - the realizer's constant, REUSED). A column on a world road, in a carved
+  channel or under standing water keeps its generated level (the road, the channel and the water line win).
+  The bake checks its grade for every lot against the map's terrace_y and counts disagreements.
+THE TEST (SettlementMapLiveSiteTest.GenerationEmitsASitesTerraces): two generators (gate off / on), every site.
+    asserted (on): every terrace target column that is not road / channel / water reads its target from
+      sampleSurface; grades disagreeing with the map's terrace_y: 0; (control) a ring 12-20 outside each site's rect
+      is identical off and on; (control) with the gate OFF some target columns do NOT read their target (else the
+      modifier has nothing to do and the test reads nothing).
+PREDICTIONS
+  chain 691 (the switch parsed, nothing consults it): RED - "columns off their target: N" equal off and on, N > 0.
+  chain 692: 0 off their target with the gate on; the ring identical; 0 grade disagreements. 60 %: the bypass during
+    the bake and the planner's own ground cache are the parts I have not seen run.
+RESULTS
+  chain 691 (RED; the switch parsed, the targets API a stub; exe 15:24:13): red, but WEAKER than I predicted - "terrace target columns 0 ...; ring columns 2392, identical on and off: 1" and the test stopped at "no terrace target was read". The stub returns no targets, so the run shows only that the test cannot pass without them, not "N columns off their target". The discriminating read is the gate-OFF count in the green run (the control: > 0).
+  chain 692 (the terraces; exe 15:31:27): 3 ok - "6 sites: terrace target columns 18934 (+ 405 on a road, in a channel or under water, left as generated); off their target with the gate ON 0, with it OFF 3809; lots whose grade disagrees with the map's terrace_y 0; ring columns 2392, identical on and off: 1". As predicted. 3809 of 18934 columns are moved by the modifier; the flora gate's and the generator-map tests' lines unchanged. (The generator's per-chunk column cache is filled outside a bake, so it holds the terraced levels - by code; the chunk path is not read by this test.)
+  chain 693 (written 2026-11-28 15:43; exe 15:31:27; the unit set + every M6 live test): 491 ok / 0 failed; the 82 M5a / M5b
+    prints identical; the pinned plan hashes pass (the switch is off in all of them).
+  WHAT THIS IS: L2 on the generator's column sample (sampleSurface) for one world's six sites.
+  NOT MEASURED: a CHUNK generated with the gate on (the fill under a raised terrace, the cut face, materials); far
+    tiles; flora and water on the terraced ground; a BUILD on it (do the realizer's terrace units then cut and fill
+    nothing? - the next increment); the orchestrator is handed the generator's map only when siteFloraGate is on -
+    NOT yet when only siteGroundGate is (one condition, with the next increment's test); ways, fords and the plaza
+    are not emitted (terraces only); the bake's time on a worker; D87 proceeded on, not ruled; not audited.

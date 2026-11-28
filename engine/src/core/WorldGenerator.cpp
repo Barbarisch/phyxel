@@ -1786,6 +1786,14 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
             }
         }
     }
+    // M6-8b-1 (pm_chain691.txt): a planned settlement's terraces, emitted (recipe opt-in). A column on a world road, in
+    // a carved channel or under standing water keeps its generated level - the road, the channel and the water line win.
+    {
+        int terraceY = 0;
+        if (col.roadClass == 0 && col.riverOrder == 0 && siteTerraceAt(wx, wz, terraceY) &&
+            !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY)))
+            col.surfaceY = terraceY;
+    }
     // M4a / D28: beyond the hydrology box the continent corridor is stamped at macro fidelity —
     // material + drape only (no grade, no crossings; those are the box's); inside the box the box
     // plan's roads already follow the corridor at full fidelity, so the stamp is box-exclusive.
@@ -2012,13 +2020,21 @@ std::string WorldGenerator::materialForColumn(int worldY, const ColumnSample& co
 }  // namespace Phyxel (reopened below: SiteFloraMasks is a namespace-level type)
 namespace Phyxel {
 struct SiteFloraMasks {
-    struct Mask { std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; nlohmann::json mapJson; };
+    struct Mask {
+        std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; nlohmann::json mapJson;
+        std::vector<int> terrace;        ///< M6-8b-1: the terrace target (top cube y) per cell of the same extent; INT_MIN = none
+        int gradeDisagreements = 0;      ///< lots whose grade here is not the map's terrace_y
+    };
     std::mutex mutex;
     std::unordered_map<int, std::unique_ptr<Mask>> bySite;
 };
 
 // One bake per site, shared by the generator's copies: the settlement map from the generator's fields alone (M6-8-0)
 // and, from it, the cells generation plants no tree on. Used by siteMapJson (M6-8b-0) and siteFloraGated (M6-8a).
+// M6-8b-1: while a site is being baked on this thread the ground modifier is bypassed - the planner must read the
+// ground BEFORE the terraces (and a re-entry into the same bake would wait on itself)
+static thread_local int t_inSiteBake = 0;
+
 static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<SiteFloraMasks>& masks, const WorldForgePlan& plan, const WorldForgeSite& site) {
     static constexpr int kReach = 8;         // the mask's skirt around a site's rect (lots and ways lie inside the rect; their margins reach < 8)
     static constexpr int kParcelMargin = 4;  // the realizer's own parcelClearMargin default (SettlementBuildService.cpp)
@@ -2032,6 +2048,7 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
         mk = slot.get();
     }
     std::call_once(mk->once, [&] {
+        struct Bypass { Bypass() { ++t_inSiteBake; } ~Bypass() { --t_inSiteBake; } } bypass;
         const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;
         const int w = site.width + 2 * kReach + 1, d = site.depth + 2 * kReach + 1;
         nlohmann::json params = Core::WorldForgeBuildService::settlementParamsFor(plan, site);
@@ -2055,6 +2072,32 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
         for (const auto& l : map.lots)
             for (int az = map.originZ + l.rect.z - kParcelMargin; az < map.originZ + l.rect.z + l.rect.d + kParcelMargin; ++az)
                 for (int ax = map.originX + l.rect.x - kParcelMargin; ax < map.originX + l.rect.x + l.rect.w + kParcelMargin; ++ax) mark(ax, az);
+        // M6-8b-1: the terraces - the planner's own rule (planParcelTerrace over each parcel in map order, on the
+        // ground the earlier ones left, the realizer's 4-cube skirt), read on the generator's emitted surface
+        {
+            mk->terrace.assign(static_cast<size_t>(w) * d, INT_MIN);
+            std::unordered_map<long long, int> terraced;
+            const auto key = [](int lx, int lz) { return (static_cast<long long>(lx) << 32) ^ static_cast<unsigned int>(lz); };
+            const auto groundAt = [&](int lx, int lz) {
+                const auto it = terraced.find(key(lx, lz));
+                if (it != terraced.end()) return it->second;
+                return gen->sampleSurface(map.originX + lx, map.originZ + lz).surfaceY;
+            };
+            for (const auto& l : map.lots) {
+                const Core::ParcelTerrace t = Core::planParcelTerrace(l.parcelRect(), 4, groundAt);
+                if (!t.ok) continue;
+                if (l.hasTerrace && l.terraceY != t.grade) ++mk->gradeDisagreements;
+                std::vector<std::pair<long long, int>> apply;
+                for (const auto& c : t.cells) {
+                    apply.push_back({key(c.x, c.z), c.target});
+                    const int lx = map.originX + c.x - x0, lz = map.originZ + c.z - z0;
+                    if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->terrace[static_cast<size_t>(lz) * w + lx] = c.target;
+                }
+                for (const auto& a : apply) terraced[a.first] = a.second;
+            }
+            if (mk->gradeDisagreements)
+                LOG_WARN_FMT("WorldGenerator", "site " << site.id << ": " << mk->gradeDisagreements << " lots' terrace grades differ from the map's terrace_y");
+        }
         for (const auto& wy : map.ways) {
             const int r = static_cast<int>(std::ceil(wy.width * 0.5f)) + kWayShoulder;
             for (size_t i = 0; i < wy.nodes.size(); ++i) {
@@ -2071,6 +2114,35 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
         }
     });
     return mk;
+}
+
+std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* gradeDisagreements) {
+    std::vector<glm::ivec3> out;
+    if (gradeDisagreements) *gradeDisagreements = 0;
+    if (!m_worldForge) return out;
+    for (const auto& site : m_worldForge->sites()) {
+        if (site.id != siteId) continue;
+        const SiteFloraMasks::Mask* mk = bakedSite(this, m_siteFloraMasks, *m_worldForge, site);
+        if (gradeDisagreements) *gradeDisagreements = mk->gradeDisagreements;
+        for (size_t i = 0; i < mk->terrace.size(); ++i)
+            if (mk->terrace[i] != INT_MIN) out.push_back({mk->x0 + static_cast<int>(i % mk->w), mk->terrace[i], mk->z0 + static_cast<int>(i / mk->w)});
+    }
+    return out;
+}
+
+bool WorldGenerator::siteTerraceAt(int wx, int wz, int& targetY) {
+    if (t_inSiteBake > 0 || !m_worldForge || !m_worldForge->params().siteGroundGate) return false;
+    static constexpr int kReach = 8;   // bakedSite's skirt
+    for (const auto& site : m_worldForge->sites()) {
+        const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;
+        const int w = site.width + 2 * kReach + 1, d = site.depth + 2 * kReach + 1;
+        if (wx < x0 || wz < z0 || wx >= x0 + w || wz >= z0 + d) continue;
+        const SiteFloraMasks::Mask* mk = bakedSite(this, m_siteFloraMasks, *m_worldForge, site);
+        if (mk->terrace.empty()) continue;
+        const int t = mk->terrace[static_cast<size_t>(wz - mk->z0) * mk->w + (wx - mk->x0)];
+        if (t != INT_MIN) { targetY = t; return true; }
+    }
+    return false;
 }
 
 nlohmann::json WorldGenerator::siteMapJson(int siteId) {
