@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -121,8 +122,17 @@ public:
         /// the orchestrator's settlement-planning seam, passed through (null = SettlementBuildService::plan); a test
         /// wraps the real plan with it
         std::function<SettlementBuildService::Plan(const nlohmann::json& params)> planSettlement;
+        /// the ledger's store when the world has none of its own, given by the host (null = the realizer's own
+        /// in-memory one); a host with a commanded build of its own hands BOTH the same store
+        std::function<std::string()> loadLedger;
+        std::function<void(const std::string&)> saveLedger;
     };
     explicit WorldForgeLazyRealizer(Deps deps) : m_deps(std::move(deps)) {}
+    /// the audit of M6 (pm_chain675.txt): a realizer destroyed while its job runs cancels the job, undoes the site as
+    /// a refusal does and releases its hold - the hold never outlives it
+    ~WorldForgeLazyRealizer();
+    WorldForgeLazyRealizer(const WorldForgeLazyRealizer&) = delete;
+    WorldForgeLazyRealizer& operator=(const WorldForgeLazyRealizer&) = delete;
     void update();
     /// {active_site, started:[ids], outcomes:[{id,status,error}], holds, margin_u, below_u, above_u, sample_stride}
     nlohmann::json status() const;
@@ -135,12 +145,18 @@ private:
     MainThreadJobs::Id m_activeJob = 0;
     std::vector<int> m_started;
     nlohmann::json m_outcomes = nlohmann::json::array();
-    std::string m_ledgerMem;   ///< the ledger when the world has no storage (a headless rig)
-    /// the ledger is READ once and again after each job (it holds every site's whole map - O45 - and update() runs
-    /// every frame); between reads these answer "is it built" and "is the ledger another plan's"
-    glm::ivec3 m_holdMin{0}, m_holdMax{0};   ///< the active site's held box (M6-7a: what a refused site drops)
-    bool m_ledgerRead = false, m_ledgerStale = false;
-    std::vector<int> m_knownBuilt;
+    /// the ledger when neither the world nor the host has a store - SHARED with the job's lambdas, never `this`
+    std::shared_ptr<std::string> m_ledgerMem = std::make_shared<std::string>();
+    glm::ivec3 m_holdMin{0}, m_holdMax{0};   ///< the active site's held box
+    /// what existed when the active job began: an undo removes only what did not (the audit of M6-7a)
+    std::vector<std::string> m_preObjects, m_preLocations;
+    std::vector<glm::ivec3> m_preDirtyChunks;   ///< chunk origins of the box already changed before the job
+    std::vector<int> m_knownBuilt;              ///< sites seen "built" in the ledger (a built site stays built)
+    std::unordered_map<int, int> m_centreY;     ///< each site's centre surface height, asked once
+    unsigned m_calls = 0;
+    static constexpr unsigned kLookEvery = 30;  ///< a site to start is looked for every this many updates (DESIGN: half a second at 60 fps)
+    WorldForgeBuildService::Deps buildDeps() const;
+    void undoSite(nlohmann::json& outcome);
 };
 
 }  // namespace Core

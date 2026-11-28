@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <iterator>
 #include "core/Uuid.h"
+#include "core/LocationRegistry.h"
 #include "core/MainThreadJobs.h"
 #include "core/WorldForgeLedger.h"
 #include "core/TownWall.h"    // towerFootprintCells (M5d-3)
@@ -4243,6 +4244,8 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
         return n;
     };
     const int chunksBefore = boxChunks();
+    for (auto& kv : rig.cm.chunkMap) if (kv.second) kv.second->setDirty(false);   // the streamed world's condition: a generated chunk is pristine (pm_chain675.txt)
+    const auto dirtyChunks = [&] { int n = 0; for (const auto& kv : rig.cm.chunkMap) if (kv.second && kv.second->getIsDirty()) ++n; return n; };
     size_t objectsPeak = 0; int loops = 0;
     for (; loops < 200000; ++loops) {
         lazy.update(); jobs.tick(1);
@@ -4253,14 +4256,15 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     const nlohmann::json after = lazy.status();
     for (int i = 0; i < 50; ++i) { lazy.update(); jobs.tick(1); }
     const std::string status = after["outcomes"].empty() ? std::string("none") : after["outcomes"][0].value("status", std::string());
-    std::printf("[ M6-7a ] hamlet 3 refused through the lazy realizer: outcome %s; objects at the peak %zu, left %zu; box chunks before %d, left %d; holds after %d; started after 50 more updates %s\n",
-                after["outcomes"].dump().substr(0, 260).c_str(), objectsPeak, rig.placed.list().size(), chunksBefore, boxChunks(), after.value("holds", -1),
+    std::printf("[ M6-7a ] hamlet 3 refused through the lazy realizer: outcome %s; objects at the peak %zu, left %zu; box chunks before %d, left %d (changed chunks left %d); holds after %d; started after 50 more updates %s\n",
+                after["outcomes"].dump().substr(0, 260).c_str(), objectsPeak, rig.placed.list().size(), chunksBefore, boxChunks(), dirtyChunks(), after.value("holds", -1),
                 lazy.status()["started"].dump().c_str());
     EXPECT_EQ(status, "refused");
     EXPECT_GT(objectsPeak, 0u) << "the build registered nothing - the test reads no object";
     EXPECT_GT(chunksBefore, 0);
     EXPECT_EQ(rig.placed.list().size(), 0u) << "a refused site's object records were kept";
-    EXPECT_EQ(boxChunks(), 0) << "a refused site's changed chunks were kept (they are saved as they evict)";
+    EXPECT_EQ(dirtyChunks(), 0) << "a refused site's changed chunks were kept (they are saved as they evict)";   // changed with the audit: only CHANGED chunks go
+    EXPECT_LT(boxChunks(), chunksBefore);
     EXPECT_EQ(after.value("holds", -1), 0);
     EXPECT_EQ(lazy.status()["started"].size(), 1u);
 }
@@ -4390,4 +4394,124 @@ TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
     EXPECT_EQ(on.onWays, 0);
     EXPECT_TRUE(on.far == off.far) << "CONTROL: the gate changed flora away from every site";
     EXPECT_TRUE(off.chunkedEqual && on.chunkedEqual) << "the placements depend on which box asks";
+}
+
+// ---- the audit of M6 (docs/evidence/worldforge_v2/m3c_chains/pm_chain675.txt): the auditor's three tests ---------------
+namespace {
+// the streamed world's condition: a generated chunk is pristine (the rig's generator leaves them as it made them)
+int markAllClean(LiveSiteRig& rig) { int n = 0; for (auto& kv : rig.cm.chunkMap) if (kv.second) { if (kv.second->getIsDirty()) ++n; kv.second->setDirty(false); } return n; }
+int runningWorldforgeJobs(const MainThreadJobs& jobs) {
+    int n = 0;
+    for (const auto& j : jobs.listJson()) if (j.value("type", std::string()) == "worldforge_build" && j.value("state", std::string()) == "running") ++n;
+    return n;
+}
+WorldForgeLazyRealizer::Deps lazyDepsFor(LiveSiteRig& rig, MainThreadJobs& jobs, std::shared_ptr<std::string> ledger) {
+    WorldForgeLazyRealizer::Deps d;
+    d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
+    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+    d.jobs = &jobs;
+    d.loadLedger = [ledger] { return *ledger; };
+    d.saveLedger = [ledger](const std::string& s) { *ledger = s; };
+    return d;
+}
+}  // namespace
+
+TEST(SettlementMapLiveSiteTest, ALazyRealizerDestroyedMidJobLeavesNoHold) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    markAllClean(rig);
+    MainThreadJobs jobs;
+    auto ledger = std::make_shared<std::string>();
+    auto lazy = std::make_unique<WorldForgeLazyRealizer>(lazyDepsFor(rig, jobs, ledger));
+    int loops = 0;
+    for (; loops < 200000 && rig.placed.list().empty(); ++loops) { lazy->update(); jobs.tick(1); }   // until a building stands
+    const size_t objectsMid = rig.placed.list().size();
+    const int holdsMid = static_cast<int>(rig.cm.m_streamingManager.evictionHoldCount());
+    lazy.reset();   // the editor's route: disabled mid-job
+    for (int i = 0; i < 3000; ++i) jobs.tick(1);
+    const int holds = static_cast<int>(rig.cm.m_streamingManager.evictionHoldCount());
+    std::printf("[ M6-audit ] destroyed mid-job after %d loops: objects then %zu, holds then %d; after: holds %d, worldforge jobs running %d, objects left %zu\n",
+                loops, objectsMid, holdsMid, holds, runningWorldforgeJobs(jobs), rig.placed.list().size());
+    ASSERT_GT(objectsMid, 0u);
+    EXPECT_EQ(holdsMid, 1);
+    EXPECT_EQ(holds, 0) << "the realizer's hold outlived it";
+    EXPECT_EQ(runningWorldforgeJobs(jobs), 0);
+    EXPECT_EQ(rig.placed.list().size(), 0u) << "a site abandoned mid-build left its object records";
+}
+
+TEST(SettlementMapLiveSiteTest, ASiteBeingBuiltByAnotherJobIsNotStartedAgain) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    markAllClean(rig);
+    MainThreadJobs jobs;
+    auto ledger = std::make_shared<std::string>();
+    WorldForgeLazyRealizer::Deps ld = lazyDepsFor(rig, jobs, ledger);
+    WorldForgeBuildService::Deps manual = WorldForgeBuildService::hostDeps(ld.host);
+    manual.loadLedger = ld.loadLedger; manual.saveLedger = ld.saveLedger;
+    manual.maxResidencyPolls = 200;
+    nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, manual, {3}, immediate);
+    WorldForgeLazyRealizer lazy(ld);
+    int maxRunning = 0, loops = 0;
+    for (; loops < 200000; ++loops) {
+        lazy.update(); jobs.tick(1);
+        maxRunning = std::max(maxRunning, runningWorldforgeJobs(jobs));
+        const auto st = jobs.statusJson(id);
+        if (!st.is_null() && st.value("state", std::string()) == "complete" && runningWorldforgeJobs(jobs) == 0) break;
+    }
+    for (int i = 0; i < 200; ++i) { lazy.update(); jobs.tick(1); maxRunning = std::max(maxRunning, runningWorldforgeJobs(jobs)); }
+    std::printf("[ M6-audit ] a commanded build of site 3 with the realizer updating: most worldforge jobs running at once %d; the realizer started %s; objects %zu\n",
+                maxRunning, lazy.status()["started"].dump().c_str(), rig.placed.list().size());
+    EXPECT_EQ(maxRunning, 1) << "two jobs were building at once";
+    EXPECT_EQ(lazy.status()["started"].size(), 0u) << "the realizer started a site another job was building or had built";
+    EXPECT_EQ(rig.placed.list().size(), 77u);
+}
+
+TEST(SettlementMapLiveSiteTest, ARefusedLazySiteKeepsWhatWasNotItsOwn) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    const int dirtyAtSetUp = markAllClean(rig);
+    Core::LocationRegistry locations;
+    MainThreadJobs jobs;
+    auto ledger = std::make_shared<std::string>();
+    WorldForgeLazyRealizer::Deps d = lazyDepsFor(rig, jobs, ledger);
+    d.host.locations = &locations; d.host.settlement.locations = &locations;
+    d.planSettlement = [settle = d.host.settlement](const nlohmann::json& params) {
+        SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+        if (p.ok() && p.walkability)
+            p.units.push_back({"test: one route blocked", [w = p.walkability] { if (w->is_object()) (*w)["blocked"] = w->value("blocked", 0) + 1; }});
+        return p;
+    };
+    // what is NOT the build's: a record, a location and a changed chunk, inside the margin and outside the site's rect
+    const int sx = rig.site->pos.x - rig.site->width / 2 - 10, sz = rig.site->pos.y;
+    const int sy = rig.gen->sampleSurface(sx, sz).surfaceY;
+    const std::string sentinel = rig.placed.registerItemProp("sentinel", "sentinel", glm::ivec3(sx, sy + 1, sz), 0, glm::ivec3(sx, sy + 1, sz), glm::ivec3(sx, sy + 1, sz), "sentinel");
+    Core::Location loc; loc.id = "sentinel_loc"; loc.name = "sentinel"; loc.position = glm::vec3(sx + 0.5f, sy + 1.0f, sz + 0.5f);
+    locations.addLocation(loc);
+    const glm::ivec3 playerChunk(floorDiv32(sx), floorDiv32(sy), floorDiv32(sz));
+    ASSERT_TRUE(rig.cm.chunkMap.count(playerChunk));
+    rig.cm.chunkMap[playerChunk]->setDirty(true);
+    WorldForgeLazyRealizer lazy(d);
+    size_t objectsPeak = 0, locationsPeak = 0; int loops = 0;
+    for (; loops < 200000; ++loops) {
+        lazy.update(); jobs.tick(1);
+        objectsPeak = std::max(objectsPeak, rig.placed.list().size()); locationsPeak = std::max(locationsPeak, locations.getAllLocations().size());
+        const nlohmann::json st = lazy.status();
+        if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
+    }
+    int dirtyLeft = 0; for (const auto& kv : rig.cm.chunkMap) if (kv.second && kv.second->getIsDirty()) ++dirtyLeft;
+    bool sentinelLeft = false; for (const auto& o : rig.placed.list()) if (o.id == sentinel) sentinelLeft = true;
+    const nlohmann::json out = lazy.status()["outcomes"];
+    std::printf("[ M6-audit ] refused with sentinels (chunks dirty at set-up %d, cleaned): outcome %s; objects peak %zu, left %zu (the sentinel left: %d); locations peak %zu, left %zu (the sentinel left: %d); the player's chunk kept: %d; dirty chunks left %d\n",
+                dirtyAtSetUp, out.empty() ? "none" : out[0].value("status", std::string()).c_str(), objectsPeak, rig.placed.list().size(), sentinelLeft ? 1 : 0,
+                locationsPeak, locations.getAllLocations().size(), locations.getAllLocations().count("sentinel_loc") ? 1 : 0, rig.cm.chunkMap.count(playerChunk) ? 1 : 0, dirtyLeft);
+    ASSERT_FALSE(out.empty());
+    EXPECT_EQ(out[0].value("status", std::string()), "refused");
+    EXPECT_GT(objectsPeak, 1u);
+    EXPECT_TRUE(sentinelLeft) << "a record that was not the build's was forgotten";
+    EXPECT_EQ(rig.placed.list().size(), 1u) << "only the sentinel should remain";
+    EXPECT_EQ(locations.getAllLocations().count("sentinel_loc"), 1u) << "a location that was not the build's was removed";
+    EXPECT_EQ(locations.getAllLocations().size(), 1u);
+    EXPECT_EQ(rig.cm.chunkMap.count(playerChunk), 1u) << "a chunk the player had changed before the build was dropped";
+    EXPECT_EQ(dirtyLeft, 1) << "chunks the build changed are still there (they are saved as they evict)";
 }

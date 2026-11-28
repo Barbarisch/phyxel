@@ -568,7 +568,8 @@ void ChunkStreamingManager::setEvictionHold(const std::string& holder, const glm
     m_evictionHolds.emplace_back(holder, glm::min(minCube, maxCube), glm::max(minCube, maxCube));
 }
 
-size_t ChunkStreamingManager::discardChunksInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+size_t ChunkStreamingManager::discardChunksInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube,
+                                                 const std::function<bool(const Chunk&)>& onlyIf) {
     if (!m_getChunks || !m_getChunkMap) return 0;
     auto& chunks = m_getChunks();
     auto& chunkMap = m_getChunkMap();
@@ -577,7 +578,7 @@ size_t ChunkStreamingManager::discardChunksInBox(const glm::ivec3& minCube, cons
     for (auto it = chunks.begin(); it != chunks.end();) {
         const glm::ivec3 o = (*it)->getWorldOrigin();
         const bool in = o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z;
-        if (!in) { ++it; continue; }
+        if (!in || (onlyIf && !onlyIf(**it))) { ++it; continue; }
         // no save, no far-LOD handoff (the content is being thrown away); the free is deferred like an eviction's
         chunkMap.erase(Utils::CoordinateUtils::worldToChunkCoord(o));
         m_pendingDeletion.push_back(std::move(*it));

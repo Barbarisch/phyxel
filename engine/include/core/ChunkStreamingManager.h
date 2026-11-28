@@ -241,7 +241,9 @@ public:
     /// M6-7a (pm_chain661.txt): DROP every chunk touching the box WITHOUT saving it (deferred free, like an
     /// eviction) - for work that was refused and must leave nothing on disk; the pump regenerates the ground.
     /// An unsaved edit inside the box is lost with it. Returns the number dropped.
-    size_t discardChunksInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube);
+    /// `onlyIf` (optional) narrows it to the chunks it accepts (the audit of M6: only what the refused work changed).
+    size_t discardChunksInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube,
+                              const std::function<bool(const Chunk&)>& onlyIf = nullptr);
     std::vector<glm::ivec3> loadAllChunksFromDatabase();
     bool generateOrLoadChunk(const glm::ivec3& chunkCoord);
     bool loadChunk(const glm::ivec3& chunkCoord);

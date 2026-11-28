@@ -1,0 +1,61 @@
+pm_chain675 - RESPONSES to the audit of M6-1 .. M6-8a (raw verdict in m5b_red_green.txt; three FAIL: M6-6b, M6-6c, M6-7a).
+Written 2026-11-28 13:43, before any edit. Release, the live rig (hamlet 3), headless. No engine run.
+The auditor is right on all three. What I claimed and what was true:
+  - "one site at a time, never twice" (M6-6b): FALSE when another job builds the site while the realizer is idle (its
+    built-list was cached), and when the editor's route replaces the realizer mid-job.
+  - the hold "is released when the job ends": only if update() is still being called; a realizer destroyed mid-job
+    leaks the hold for the session. Also a dangling 'this' in the ledger lambdas of a storage-less world.
+  - "leaves nothing behind" (M6-7a): it dropped EVERYTHING in the box - another site's or the player's records and
+    locations within the margin - and fired on any outcome that was not "built", even when nothing had been built.
+THE FIXES (this increment)
+  F1 lifetime: the realizer's destructor cancels its job, undoes the site (as a refusal does) and releases the hold;
+     the in-memory ledger is a shared string, never 'this'; the editor's route does not replace a live realizer
+     (enabled again = the same one), and a disable goes through the destructor.
+  F2 never twice: the ledger is read again each time a site is about to start; nothing starts while ANY
+     worldforge_build job is running in the queue (the realizer's own or a commanded one).
+  F3 the discard is the JOB'S OWN: object ids and location ids are listed when the job starts - only records and
+     locations that did not exist then are removed; only chunks of the box that are dirty now and were NOT dirty
+     at the start are dropped; and only when a build was attempted (the gate refused it, or the job was cancelled
+     mid-way) - a residency or plan-time refusal, which wrote nothing, drops nothing.
+     STATED LIMIT: a chunk the player had already changed (dirty at the start) and the build changed again is KEPT,
+     build marks and all - the lesser harm, and it is recorded in the outcome as kept_dirty_chunks.
+  F4 cost: update() looks for a site to start only every 30th call (DESIGN: half a second at 60 fps) and builds the
+     host's services only then; the centre's surface height is asked once per site.
+  NOT FIXED HERE (recorded as open, O52..O55): siteResident asks the surface layer only, not the hold's whole box
+     (the streaming world may hold no air chunks - unknown, needs the engine); save_world / saveAllChunks ignore
+     holds; a world switch mid-job (raw pointers); the flora gate turning itself off silently when a site's map is
+     refused, and its unfalsified way gate; stored_map unchecked; no approach L4.
+THE TESTS (the auditor's three, SettlementMapLiveSiteTest)
+  ALazyRealizerDestroyedMidJobLeavesNoHold - destroyed after its job has run 6 units: holds 0, the job cancelled, no
+    object record left, and no worldforge job running.
+  ASiteBeingBuiltByAnotherJobIsNotStartedAgain - a commanded build of site 3 in flight with update() every tick (the
+    two sharing one ledger): never two worldforge jobs; 77 objects at the end; the realizer started nothing.
+  ARefusedLazySiteKeepsWhatWasNotItsOwn - the refused build with a sentinel record and a sentinel location inside the
+    margin and a chunk the "player" dirtied before: both sentinels survive, the pre-dirtied chunk is kept, the
+    build's 77 records go. ARefusedLazySiteLeavesNothingBehind's "box chunks left 0" becomes "the chunks the build
+    changed left 0" - an assertion CHANGED, stated here before any run.
+PREDICTIONS
+  chain 675 (today's code + the test seams only): all three RED - holds 1 after the destructor; a second job
+    started / 154 objects or the realizer's started [3]; sentinels gone.
+  chain 676 (F1-F4): green; the two older lazy tests green with the changed assertion. 60 %.
+RESULTS
+  chain 675 (RED; today's code + the ledger seam; exe 13:44:37): all three red, as predicted -
+    "destroyed mid-job after 13 loops: objects then 25, holds then 1; after: holds 1, worldforge jobs running 0, objects left 77"
+    "a commanded build of site 3 with the realizer updating: most worldforge jobs running at once 2; the realizer started [3]; objects 77"
+    "refused with sentinels (chunks dirty at set-up 32, cleaned): outcome refused; objects peak 78, left 0 (the sentinel left: 0); locations peak 7, left 0 (the sentinel left: 0); the player's chunk kept: 0; dirty chunks left 0"
+    Also learned: the rig's generator leaves 32 chunks marked changed at set-up; the tests clear the marks first (the
+    streamed world's generated chunks are pristine - by the eviction code's own comment, not measured here).
+  chain 676: VOID - my fix did not compile (a const). Re-run as 677.
+  chain 677: VOID - the one-word fix did not apply (my patch missed the file's line endings); nothing ran. Re-run as 678.
+  chain 678 (F1-F4; exe 13:52:31; the three audit tests, the two older lazy tests, the streaming and placed-object suites): 38 ok / 0 failed -
+    "destroyed mid-job after 13 loops: objects then 25, holds then 1; after: holds 0, worldforge jobs running 0, objects left 0"
+    "a commanded build of site 3 with the realizer updating: most worldforge jobs running at once 1; the realizer started []; objects 77"
+    "refused with sentinels ...: outcome refused; objects peak 78, left 1 (the sentinel left: 1); locations peak 7, left 1 (the sentinel left: 1); the player's chunk kept: 1; dirty chunks left 1"
+    the older refused test: "discarded_chunks 16 ...; box chunks before 64, left 48 (changed chunks left 0)" - the build
+    changed 16 of the box's 64 chunks, and only those go (before the fix all 64 went).
+    the built arm unchanged: "started [3] after 26 loops ... objects 77".
+  chains 679 / 680 (written 2026-11-28 14:21; tests exe 13:52:31): unit set 475 ok / 0 failed, the 82 prints identical; live
+    set 57 ok / 0 failed, no record line's text moved. The Release editor compiles and links (exe 13:55:05); NOT run.
+  THESE RESPONSES ARE NOT RE-AUDITED. What they do not cover is listed above (NOT FIXED HERE) and opened as O52-O55.
+  Also not measured: the destructor path in the EDITOR (the route's disable mid-build); a cancel through cancel_job;
+    the look-every-30 throttle's effect in a real frame; the engine at all since run 17 (which predates every fix here).

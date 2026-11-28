@@ -1,4 +1,5 @@
 #include "core/PlacedObjectManager.h"
+#include <unordered_set>
 #include "core/ChunkManager.h"
 #include "core/Uuid.h"
 #include "core/ObjectTemplateManager.h"
@@ -102,13 +103,12 @@ std::string PlacedObjectManager::generateId(const std::string& baseName) {
     return baseName + "_" + std::to_string(counter);
 }
 
-size_t PlacedObjectManager::forgetRecordsInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+size_t PlacedObjectManager::forgetRecordsNotIn(const std::vector<std::string>& keep) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    const glm::ivec3 mn = glm::min(minCube, maxCube), mx = glm::max(minCube, maxCube);
+    const std::unordered_set<std::string> keepSet(keep.begin(), keep.end());
     size_t n = 0;
     for (auto it = m_objects.begin(); it != m_objects.end();) {
-        const glm::ivec3& p = it->second.position;
-        if (p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y && p.z >= mn.z && p.z <= mx.z) {
+        if (!keepSet.count(it->first)) {
             m_uuidToId.erase(it->second.uuid);
             it = m_objects.erase(it);
             ++n;

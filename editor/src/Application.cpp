@@ -14945,7 +14945,7 @@ void Application::registerWorldForgeCommands() {
             } else if (!mainThreadJobs) {
                 r = {{"error", "job system unavailable"}};
                 return;
-            } else {
+            } else if (!worldForgeLazy) {   // the audit of M6: enabled again = the SAME realizer (never replaced mid-job)
                 Core::WorldForgeLazyRealizer::Deps d;
                 d.host.chunkManager = chunkManager;
                 d.host.generator = g;

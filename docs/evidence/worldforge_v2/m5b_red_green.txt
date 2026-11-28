@@ -2211,3 +2211,166 @@ AUDIT (solution-auditor, read-only, after the commit) - raw, condensed only in l
 RESPONSES: wording taken (the rule keeps the market's rect clear of the main street's told ramps; the stall count is
   one site's proxy). The counts are re-run with O38 (e) (chains 594 on). OWED, not done: the built-world measure of
   the square's paving and the fallback test - recorded in the plan's O38 row.
+
+
+==== AUDIT 2026-11-28: M6-1 .. M6-8a (commits 3f7d703a..1632bc3e) - solution-auditor, read-only, RAW VERDICT ====
+AUDIT: WorldForge v2 M6 (3f7d703a..1632bc3e). Read-only. I read code, tests and records, and checked the quoted result lines against the scratchpad outputs r634–r672 and chain 659/664/673/674. All the quotes I checked match. The records' red/green narratives are accurate. The problems are in what the tests do not measure and in reachable defects.
+
+| Increment | VERDICT | One-line reason |
+|---|---|---|
+| M6-1 ledger rows per lot | PASS WITH CONDITIONS | Red was real ("lot rows 0 of 9"). It runs on a stub plan only. |
+| M6-2 name-derived ids | PASS WITH CONDITIONS | Red was real (0 of 77 → 77 of 77). The production key (`wf:<hash>:<site>`) is never asserted stable. |
+| M6-3 host services in core | PASS WITH CONDITIONS | Red was real. The storage half (ledger in world_meta, checkpoint) never ran. |
+| M6-4a build from stored map | PASS WITH CONDITIONS | Red was real (arm C). `stored_map` is unchecked. |
+| M6-4b voxel equality | PASS WITH CONDITIONS | No red was staged. The measure has no single-lot sensitivity control. |
+| M6-5 budget and unit times | PASS WITH CONDITIONS | Reds were real. No caller uses `tickBudget`. Timing tests are wall-clock bounded. |
+| M6-6a eviction hold | PASS WITH CONDITIONS | Red was real and the DB read is a good measure. The hold has no timeout. |
+| M6-6b WorldForgeLazyRealizer | **FAIL** | "One site at a time, never twice" is false (findings 2, 3). The hold leaks (finding 1). Per-frame cost is unmeasured. |
+| M6-6c editor route + L4 run 17 | **FAIL** | The route leaks the hold and can double-build. The L4 run cannot show the trigger it is named for. |
+| M6-7a refused site discarded | **FAIL** | The discard is not scoped to the site's own output. It also fires when nothing was built. "Leaves nothing behind" is measured on one axis. |
+| M6-8-0 map from generator alone | PASS WITH CONDITIONS | The equality assertion was narrowed after a red (stated). Two differences are open (o50, o51). |
+| M6-8a flora gate | PASS WITH CONDITIONS | The lot gate is real (80 → 0). The way gate is unfalsified. The gate can turn itself off silently. |
+
+## Findings
+
+**Your doubts (a)–(g)**
+
+1. **DEFECT: your (a), the hold leaks and the realizer can be destroyed mid-job.**
+ - `editor/src/Application.cpp:14944` and `:14958` call `worldForgeLazy.reset()` or replace it from the route. Nothing else ever clears the `"worldforge_lazy"` hold (`WorldForgeBuildService.cpp:457` runs only inside `update()`). Destroying the realizer mid-job leaks the hold for the session, and `ChunkStreamingManager.cpp:514-520` then never evicts or saves those chunks.
+ - The record admits "a hold never released would pin chunks" (pm_chain654). The route makes that reachable.
+ - There is no destructor, no cancel of `m_activeJob`, and no `clearEvictionHold`.
+ - The `this` capture is at `WorldForgeBuildService.cpp:429-430`. It exists only when `hostDeps` returns no `loadLedger`, which means no storage. `BuildState` copies the lambdas (`s->deps = deps`, line 354), so `persistLedger` then writes through a dangling `this`. This is a use-after-free only in storage-less worlds, but the hold leak happens in every world.
+ - Posting `{"enabled":true}` while already enabled replaces the realizer. The new one has an empty `m_started` and `m_ledgerRead=false`. It sees the site "not built" because the old job is still running, and starts a second job on the same site (see 2).
+ - Not tested: nothing resets the realizer mid-job.
+
+2. **DEFECT: "never twice" is false, because the built-set is cached.**
+ - `WorldForgeBuildService.cpp:465-471` reads the ledger once and again only after the realizer's own job. `m_knownBuilt` is not refreshed otherwise.
+ - A manual `worldforge_build` (which walks the focus and makes sites resident) or any other builder can build site X while lazy is idle.
+ - Lazy then sees X resident and "not built", and starts a second job. `start()` filters by the ledger at start time only (`:380`). The second job rebuilds on top of a built site.
+ - Result: duplicate objects, and ids shifted by the clash rule (`PlacedObjectManager.cpp:137`).
+ - Not tested.
+
+3. **GAP / probable DEFECT: per-frame cost of `update()`.**
+ - `WorldForgeBuildService.cpp:427` rebuilds `hostDeps` every frame (std::function and shared_ptr allocations).
+ - `:473-477` calls `siteResident`, which calls `gen.sampleSurface(centre)` for every untried site every frame.
+ - The earlier note at `SettlementBuildService.cpp:550` puts a full `sampleSurface` at about 7 ms per column on Release. Eight sites could cost tens of ms per frame on the main thread before anything is resident.
+ - pm_chain656 lists this as "unmeasured". It should be a gate before the route ships.
+
+4. **NOTE: your (b), `discardChunksInBox` references.**
+ - `ChunkStreamingManager.cpp:571-588` mirrors the eviction teardown. The chunk is erased from the chunk map and vector, then pushed to `m_pendingDeletion`. The deferred path unregisters the occupancy grid by pointer (`ChunkPhysicsManager.cpp:59`), so same-origin regeneration cannot unregister the new grid.
+ - Skipping `m_onChunkEvicted` is harmless today. It is only the `EvictedLodCache` stash, which is OFF by default (`ChunkManager.cpp:51-55`).
+ - GAP: for up to one pump the discarded chunk's grid (the refused town's collision) stays registered while the regenerated chunk's grid is also present. The same already holds for ordinary eviction and quick return.
+ - Nothing measures nav, the render lists, the rig or regeneration. The test rig has no pump, so "box chunks left 0" means a hole in the world, not "the ground regenerated". Regeneration appears nowhere in the record's measured list.
+
+5. **DEFECT: M6-7a's discard is not scoped to the site's own output.**
+ - `WorldForgeBuildService.cpp:443-456` drops every chunk touching the box. The box is the rect plus 24 on each side. `forgetRecordsInBox` (`PlacedObjectManager.cpp:105-118`) forgets every record by position only. Locations in the footprint are removed the same way.
+ - None of these filter by the site's id scope (`wf:<hash>:<site>`). A neighbouring built site, saved player objects, or a user location within 24 cubes loses its in-memory records and locations.
+ - A later `saveToDb` can then persist the loss.
+ - The record states the cost only for "unsaved voxel edits". It does not mention saved object records or locations.
+ - The discard condition is `status != "built"` (line 443), not "something was built". An outcome of `unknown`, `gone`, or a plan-time or residency refusal also discards chunks and player edits for a build that wrote nothing. The record calls this "harmless by code, untested".
+ - There is no "nothing left behind" measure outside the box. The settlement writes outside the held box (arrival roads, grading, fords). The smallest check is the M6-4b world-sum applied to chunks outside the box, before versus after a refused build.
+ - The test cannot tell "dropped the changed chunks" from "dropped every chunk in the box". There is no unrelated-edit control.
+ - Another hole: refused site X's records can be saved by a later `saveToDb` before the lazy discard if any save path runs during the build. A manual `save_world` goes through `saveAllChunks` or `saveDirtyChunks` (`Application.cpp:18104`, `:18106`, `:20539`) and ignores holds. Hold exemption exists only in `unloadDistantChunks`; `evictAllChunks`, `saveAllChunks` and `saveDirtyChunks` ignore holds. "Not saved while held" is therefore only about eviction, not about "not checkpointed".
+
+6. **NOTE: your (c), `setUuidScope`.**
+ - It is one global scope. `ordinal` is per scope and the clash rule bumps it (`PlacedObjectManager.cpp:130-137`). The guard resets the scope to `""` rather than restoring the previous one (`SettlementBuildService.cpp:3936`).
+ - Units run on the main thread via `MainThreadJobs`, so a player placement between units sees an empty scope. Only a placement from another thread during a unit would get a name-derived id and shift the later ids.
+ - Ids are order-dependent when the same scope runs twice in one world. That happens on a non-lazy rerun of a refused site, whose records are kept. The new objects take shifted ordinals and the old duplicates stay.
+ - GAP: the orchestrator key `wf:<planHash>:<site>` is never asserted stable. The M6-3 test only prints "same ids 0" against the direct build. `AHostWithoutAnEditorBuildsASite` builds once. M6-2's test runs the direct path, keyed on a hash of the params.
+ - L4 run 17 shows "444 distinct ids", which is distinctness, not stability.
+ - The key changes whenever `plan->planHash()` does. Turning `siteFloraGate` on changes it, because the hash includes the field only when true.
+ - Also untested: a reload round trip, a village or town, and a second process.
+
+7. **NOTE: your (d), `siteFloraGated`.**
+ - Indexing: `WorldGenerator.cpp:2074` is safe. The `!mk->cells.empty()` guard short-circuits when the bake returned early, and `x0/z0/w` are set together with `cells`. The guard at `:2028` bounds `wx - mk->x0`.
+ - Defect: a refused or failed bake (`:2044-2048`) only logs a WARN. The `call_once` completes, so the site has NO gate for the generator's lifetime. Nothing surfaces this. The test asserts all six sites plan, but no runtime counter, API field or status shows it.
+ - `plan()` loads `resources/structure_styles.json` by relative path, so a different cwd can fail and silently disable the gate.
+ - With `mapGenerator` set but no hydrology, `plan()` falls to the flat `heightAt` branch (`SettlementBuildService.cpp:574-576`). The mask is then built on a flat stand-in instead of being refused. The `plan()` call is outside the `terrain && !chunkManager` check (`:544`), which only skips the refusal under `map_only`. This is probably unreachable, because a worldforge plan needs a hydrology bake.
+ - `call_once` re-entry: `plan()` calls `sampleSurface`, `naturalGroundAt` and `waterLevelAt`, none of which reach `floraCellLayer`. I found no re-entry path. Nothing pins it, and a future `plan()` input that touches flora would deadlock on MSVC.
+ - Thread safety is acceptable. The mask map is mutex-guarded, and `call_once` orders the cell writes before the reads. The lazy `if (!m_siteFloraMasks) make_shared` at `:2029` is unlocked, but each generator copy owns its member. It is only a hazard if one object is shared across threads.
+ - Staleness: `:775` replaces the masks on the main generator only. Worker copies made before a re-apply keep the old plan's masks.
+ - The first flora query near a site runs a full map plan inside `call_once` on a chunk-decoration worker (0.13–3.26 s per O15). Other threads asking for that site block meanwhile. pm_chain671 lists this as unmeasured.
+ - Red/green weakness: the way gate is UNFALSIFIED. Gate OFF measured 0 on way cells (node cells only), so the way gate has no red and no green. Its constants (`kWayShoulder`, `kReach`) are asserted nowhere.
+ - The parcel measure uses the generator-only map, the same map the gate used. It is not checked against the map the realizer later builds from chunks, which differs at `terrain_y` and the ford ramps (o50, o51).
+
+8. **NOTE: your (e), `MainThreadJobs::tickBudget`.**
+ - `MainThreadJobs.cpp:120-131` reads `m_pendingCancelHooks` under the lock. The loop ends when there is no work and no hooks, or when the budget elapses. I found no defect.
+ - `tickBudget(0)` runs exactly one unit, as designed.
+ - `unitTimes` grows without bound per job.
+ - The `[2,4]` bound in `NoUnitStartsAfterTheBudgetIsSpent` can flake on a loaded laptop. A descheduled spin would run one fewer or one extra unit.
+ - Nothing calls `tickBudget`, so the claimed gain is unmeasured.
+
+9. **DEFECT (latent): your (f), `stored_map` is trusted.**
+ - `SettlementBuildService.cpp:645-646` takes any object as the map. There is no check of site id, origin, size, tier or seed, and no lot-count sanity check.
+ - A map from another site, or one with a different `originX/Z`, builds at this site's position.
+ - pm_chain644 states "the caller's fault for now".
+ - The orchestrator does not pass `stored_map` today, so this is not reachable through WorldForge yet. It is reachable through the settlement build route.
+ - The ledger stores each site's `map`, so a one-line `site.id`/origin check against the ledger entry is cheap.
+
+10. **DEFECT (latent): your (g), `hostDeps` raw pointers.**
+  - `WorldForgeBuildService.cpp:298-337` captures raw `cm`, `gen`, `storage` (from `getWorldStorage()`), `pom` and `loc` for the job's lifetime. `WorldForgeLazyRealizer::Deps` holds raw `chunkManager`, `generator`, `placedObjects`, `locations` and `jobs`.
+  - A scene or world transition during a job can leave these dangling. For example `disconnectWorldStorage()` deletes the storage that `loadLedger` and `saveLedger` capture.
+  - The editor never resets `worldForgeLazy` on world load or switch (only the route does).
+  - `d.plan` is a shared_ptr, which is correct.
+  - Unmeasured and unrecorded. Nothing tests a world switch mid-job.
+
+**Other gaps**
+
+11. **GAP: M6-6b/6c residency does not cover the hold box.**
+  - `siteResident` (`WorldForgeBuildService.cpp:396-418`) tests only the surface chunk at sampled columns. The box extends from `lo-24` to `hi+64` vertically.
+  - Chunks above and below the surface layer are never required resident before the job starts.
+  - A build writing into a missing chunk is not covered by any hold.
+  - The record's "the box's chunks" language is stronger than the check.
+
+12. **GAP: M6-6c L4 run 17 does not prove the lazy trigger.**
+  - The city's ground was "ALREADY resident at spawn". Lazy was enabled, and 1 s later the build started. That is equivalent to "build on enable", not "build because the player arrived".
+  - The script was killed for memory. The tail was read by hand ("two status polls returned nothing readable").
+  - No screenshot was taken.
+  - The unit and live sets were not re-run on the exact tree (it was HEAD + uncommitted wiring).
+  - No eviction pressure was applied during the build. The hold's purpose (a hold that keeps chunks while the player walks away) has never been exercised end to end. It is exercised only on bare chunks in `AHeldBoxKeepsItsChunksFromEviction`.
+  - The route disable path and the second-enable path are untested.
+
+13. **GAP: M6-4b has no red and an unproven measure.**
+  - Only A-before versus A-after sensitivity is shown (884705 cubes vs 884913 + 14857 + 282851).
+  - There is no control showing a one-lot change moves the sum. Arm C of M6-4a would give one.
+  - Water spans, kinematic furniture and item props are outside the sum (stated).
+  - The commit is test-only and the full sets were not re-run.
+
+14. **GAP: M6-1 stage states are theatre.**
+  - `stages` is `{ground, lots, closure}`, written together at the end, with `done` hard-coded (`WorldForgeBuildService.cpp:206`, `:224`). They do not report progress, and nothing resumes from them.
+  - The record says "bookkeeping on a stubbed plan". On a real site (M6-3, L4 run 17) the rows were read back, which is good. The stub-only unit test cannot fail if `lotRows` mapped the wrong index.
+
+15. **NOTE: assertions changed after a run, all stated.**
+  - M6-4a: print added after chain 645.
+  - M6-5: 5 ms sleep changed to a spin; 1/20/40 ms changed to 1/8/40 ms.
+  - M6-6b: the ledger read became cached.
+  - M6-8-0: equality narrowed to exclude `terrace_y` and `ford_note`, opening o50 and o51.
+  - None were hidden. The M6-8-0 narrowing does reduce the claim, which the commit message carries ("except two things found and opened").
+
+16. **NOTE: M6-6a, `evictAllChunks` ignores holds.** It is stated in the record, but a world switch mid-build discards a held build with no refusal path through the realizer.
+
+## Three findings to fix first
+
+1. **Finding 1 and 10 together.** Make the realizer own its hold's lifetime:
+ - In `~WorldForgeLazyRealizer()` and on route reset: cancel `m_activeJob`, run `clearEvictionHold`, and discard only if the job did not finish.
+ - Never capture `this` in the lambdas copied into a job. Use a `shared_ptr<std::string>` for the in-memory ledger.
+ - Add a test that resets the realizer while a job runs and asserts holds == 0, plus no use-after-free (a sanitizer, or a ledger read after the reset).
+
+2. **Finding 2 and 5.** Re-read the ledger at start time:
+ - Before `start()`, refresh the built list. Do not rely on `m_knownBuilt`.
+ - Refuse while any `worldforge_build` job is active.
+ - Scope the discard to the site: use the `wf:<hash>:<site>` id prefix for records and locations, discard only chunks the job changed, and do not discard when `status` is not a build-attempt outcome (`unknown`, `gone`, plan or residency refusal).
+ - Add a control with an unrelated record and location inside the margin, and a world-sum over chunks outside the box.
+
+3. **Finding 3, 11 and 12.**
+ - Measure `update()` per frame on an 8-site world with none resident.
+ - Make `siteResident` also require every chunk of the hold box, not just the surface layer.
+ - Run an L4 where the focus approaches from outside the load radius, with eviction pressure during the build. Run 17 cannot support the word "lazy".
+
+## The test that would catch the bug (the lazy realizer's leak and double build)
+
+On the hamlet-3 rig, with a job running (after about 5 ticks):
+- Call `lazy.reset()` (or the route disable) mid-job, then tick the queue to completion. Assert `cm.m_streamingManager.evictionHoldCount() == 0`. On the current code it is 1 and stays 1.
+- Run the rig with a manual orchestrator build of site 3 in flight, plus `lazy.update()` each tick. Assert `jobs.listJson()` never shows two worldforge jobs for site 3, and the object count stays 77. On the current code the second job starts.
+- Run a refused lazy build with a pre-existing sentinel PlacedObject and Location inside the margin but outside the rect (not site-3-scoped). Assert they survive. On the current code both are removed.
+==== end of the raw verdict. THREE FAIL: M6-6b, M6-6c, M6-7a. Responses: pm_chain675.txt. ====

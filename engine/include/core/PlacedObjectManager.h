@@ -410,9 +410,9 @@ public:
     /// uuid - Core::Uuid::fromName(scope + "#" + its ordinal inside the scope) - so the same generation step gives
     /// the same ids on every run. Empty clears it (ids are random again). Setting a scope restarts its ordinal.
     void setUuidScope(const std::string& scope);
-    /// M6-7a (pm_chain661.txt): forget every record whose position lies in the box (cubes, inclusive). RECORDS
-    /// ONLY - no voxel is touched (the caller has dropped the chunks). Returns the number forgotten.
-    size_t forgetRecordsInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube);
+    /// M6-7a + its audit (pm_chain661.txt, pm_chain675.txt): forget every record whose legacy id is NOT in `keep`.
+    /// RECORDS ONLY - no voxel is touched. For work that listed the ids before it began and is being undone.
+    size_t forgetRecordsNotIn(const std::vector<std::string>& keep);
 private:
     std::string m_uuidScope;
     int m_uuidScopeOrdinal = 0;

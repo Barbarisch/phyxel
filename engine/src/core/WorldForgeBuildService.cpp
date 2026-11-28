@@ -417,65 +417,115 @@ bool WorldForgeLazyRealizer::siteResident(ChunkManager& cm, WorldGenerator& gen,
     return true;
 }
 
+static const char* kLazyHolder = "worldforge_lazy";
+
+WorldForgeBuildService::Deps WorldForgeLazyRealizer::buildDeps() const {
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(m_deps.host);
+    if (!deps.loadLedger && m_deps.loadLedger) { deps.loadLedger = m_deps.loadLedger; deps.saveLedger = m_deps.saveLedger; }
+    if (!deps.loadLedger) {   // neither the world nor the host has a store: the realizer's own, shared with the job
+        deps.loadLedger = [mem = m_ledgerMem] { return *mem; };
+        deps.saveLedger = [mem = m_ledgerMem](const std::string& s) { *mem = s; };
+    }
+    return deps;
+}
+
+// The audit of M6-7a (pm_chain675.txt): only what the JOB made goes - records and locations that did not exist when
+// it began, and the box's chunks that are changed now and were not changed then. A chunk the player had already
+// changed is kept, build marks and all (kept_dirty_chunks) - the lesser harm.
+void WorldForgeLazyRealizer::undoSite(nlohmann::json& outcome) {
+    ChunkManager* cm = m_deps.host.chunkManager;
+    if (!cm) return;
+    int kept = 0;
+    outcome["discarded_chunks"] = cm->m_streamingManager.discardChunksInBox(m_holdMin, m_holdMax, [&](const Chunk& c) {
+        if (!c.getIsDirty()) return false;
+        if (std::find(m_preDirtyChunks.begin(), m_preDirtyChunks.end(), c.getWorldOrigin()) != m_preDirtyChunks.end()) { ++kept; return false; }
+        return true;
+    });
+    outcome["kept_dirty_chunks"] = kept;
+    outcome["forgotten_objects"] = m_deps.host.placedObjects ? m_deps.host.placedObjects->forgetRecordsNotIn(m_preObjects) : size_t(0);
+    int removedLocations = 0;
+    if (LocationRegistry* loc = m_deps.host.locations) {
+        std::vector<std::string> ids;
+        for (const auto& kv : loc->getAllLocations())
+            if (std::find(m_preLocations.begin(), m_preLocations.end(), kv.first) == m_preLocations.end()) ids.push_back(kv.first);
+        for (const auto& id : ids) removedLocations += loc->removeLocation(id) ? 1 : 0;
+    }
+    outcome["removed_locations"] = removedLocations;
+}
+
+WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
+    if (m_activeSite < 0) return;
+    ChunkManager* cm = m_deps.host.chunkManager;
+    if (m_deps.jobs) {
+        const nlohmann::json st = m_deps.jobs->statusJson(m_activeJob);
+        const bool running = !st.is_null() && st.value("state", std::string()) == "running";
+        if (running) {   // an unfinished site leaves nothing behind (D88 a)
+            m_deps.jobs->cancel(m_activeJob);
+            nlohmann::json outcome = nlohmann::json::object();
+            undoSite(outcome);
+            LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: destroyed while site " << m_activeSite << " was being realized - job cancelled, site undone: " << outcome.dump());
+        }
+    }
+    if (cm) cm->m_streamingManager.clearEvictionHold(kLazyHolder);
+}
+
 void WorldForgeLazyRealizer::update() {
-    static const char* kHolder = "worldforge_lazy";
     ChunkManager* cm = m_deps.host.chunkManager;
     WorldGenerator* gen = m_deps.host.generator;
     if (!cm || !gen || !m_deps.jobs) return;
-    const std::shared_ptr<const WorldForgePlan> plan = gen->worldForgeShared();
-    if (!plan) return;
-    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(m_deps.host);
-    if (!deps.loadLedger) {   // a world without storage: the ledger lives here
-        deps.loadLedger = [this] { return m_ledgerMem; };
-        deps.saveLedger = [this](const std::string& s) { m_ledgerMem = s; };
-    }
     if (m_activeSite >= 0) {
         const nlohmann::json st = m_deps.jobs->statusJson(m_activeJob);
         const std::string state = st.is_null() ? std::string("gone") : st.value("state", std::string());
         if (state == "running") return;
+        const WorldForgeBuildService::Deps deps = buildDeps();
         nlohmann::json outcome = {{"id", m_activeSite}, {"status", state == "complete" ? "unknown" : state}, {"error", ""}};
+        bool attempted = (state == "cancelled");   // cancelled mid-way: units may have run
         const WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
         for (const auto& e : ledger.sites)
-            if (e.id == m_activeSite) { outcome["status"] = e.status; outcome["error"] = e.error; outcome["buildings"] = e.buildings; }
-        // M6-7a (pm_chain661.txt, the owner's ruling of 2026-10-14: a refused site is NOT checkpointed): a site that
-        // did not end "built" leaves nothing behind - its box's chunks are dropped unsaved (the pump regenerates the
-        // ground), its object records forgotten, its locations removed. Only then is the hold released.
-        if (outcome.value("status", std::string()) != "built") {
-            outcome["discarded_chunks"] = cm->m_streamingManager.discardChunksInBox(m_holdMin, m_holdMax);
-            outcome["forgotten_objects"] = m_deps.host.placedObjects ? m_deps.host.placedObjects->forgetRecordsInBox(m_holdMin, m_holdMax) : size_t(0);
-            int removedLocations = 0;
-            if (LocationRegistry* loc = m_deps.host.locations) {
-                std::vector<std::string> ids;
-                for (const auto& kv : loc->getAllLocations()) {
-                    const glm::vec3& p = kv.second.position;
-                    if (p.x >= m_holdMin.x && p.x <= m_holdMax.x + 1 && p.z >= m_holdMin.z && p.z <= m_holdMax.z + 1) ids.push_back(kv.first);
-                }
-                for (const auto& id : ids) removedLocations += loc->removeLocation(id) ? 1 : 0;
+            if (e.id == m_activeSite) {
+                if (state == "complete") { outcome["status"] = e.status; outcome["error"] = e.error; outcome["buildings"] = e.buildings; }
+                if (e.stages.is_object()) attempted = true;   // the build ran to its gate (M6-1 writes stages only then)
+                if (e.status == "built") m_knownBuilt.push_back(e.id);
             }
-            outcome["removed_locations"] = removedLocations;
-        }
-        cm->m_streamingManager.clearEvictionHold(kHolder);
+        // M6-7a (the owner's ruling of 2026-10-14: a refused site is NOT checkpointed) + its audit: a site that was
+        // ATTEMPTED and did not end "built" is undone; a residency or plan-time refusal wrote nothing and drops nothing.
+        if (outcome.value("status", std::string()) != "built" && attempted) undoSite(outcome);
+        cm->m_streamingManager.clearEvictionHold(kLazyHolder);
         LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " " << outcome.value("status", std::string("?"))
                      << (outcome.value("error", std::string()).empty() ? "" : ": ") << outcome.value("error", std::string()));
         m_outcomes.push_back(std::move(outcome));
         m_activeSite = -1; m_activeJob = 0;
-        m_ledgerRead = false;
-        return;   // the next site is looked for on the next update
+        return;   // the next site is looked for on a later update
     }
-    if (!m_ledgerRead) {
-        const WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
-        m_ledgerStale = ledger.stale(plan->planHash());
-        m_knownBuilt.clear();
-        for (const auto& e : ledger.sites) if (e.status == "built") m_knownBuilt.push_back(e.id);
-        m_ledgerRead = true;
-    }
-    if (m_ledgerStale) return;   // built against another plan: never interleave two plans' towns
+    if ((m_calls++ % kLookEvery) != 0) return;
+    const std::shared_ptr<const WorldForgePlan> plan = gen->worldForgeShared();
+    if (!plan) return;
+    // never twice (the audit): nothing starts while ANY worldforge build is in the queue - this realizer's or a commanded one
+    for (const auto& j : m_deps.jobs->listJson())
+        if (j.value("type", std::string()) == "worldforge_build" && j.value("state", std::string()) == "running") return;
     for (const auto& site : plan->sites()) {
         if (std::find(m_started.begin(), m_started.end(), site.id) != m_started.end()) continue;   // one try per session
         if (std::find(m_knownBuilt.begin(), m_knownBuilt.end(), site.id) != m_knownBuilt.end()) continue;
+        auto cy = m_centreY.find(site.id);
+        if (cy == m_centreY.end()) cy = m_centreY.emplace(site.id, gen->sampleSurface(site.pos.x, site.pos.y).surfaceY).first;
+        if (!cm->getChunkAtFast(glm::ivec3(site.pos.x, cy->second, site.pos.y))) continue;   // the cheap refusal: most sites are far away
         glm::ivec3 mn, mx;
         if (!siteResident(*cm, *gen, site, m_deps, &mn, &mx)) continue;
-        cm->m_streamingManager.setEvictionHold(kHolder, mn, mx);
+        // the ledger is read NOW, every time a site is about to start (another job may have built it since)
+        WorldForgeBuildService::Deps deps = buildDeps();
+        WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
+        if (ledger.stale(plan->planHash())) return;   // built against another plan: never interleave two plans' towns
+        if (const auto* e = ledger.find(site.id); e && e->status == "built") { m_knownBuilt.push_back(site.id); continue; }
+        // what exists before the job, so an undo removes only what the job made
+        m_preObjects.clear(); m_preLocations.clear(); m_preDirtyChunks.clear();
+        if (m_deps.host.placedObjects) for (const auto& o : m_deps.host.placedObjects->list()) m_preObjects.push_back(o.id);
+        if (m_deps.host.locations) for (const auto& kv : m_deps.host.locations->getAllLocations()) m_preLocations.push_back(kv.first);
+        for (const auto& kv : cm->chunkMap) {
+            if (!kv.second || !kv.second->getIsDirty()) continue;
+            const glm::ivec3 o = kv.second->getWorldOrigin();
+            if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) m_preDirtyChunks.push_back(o);
+        }
+        cm->m_streamingManager.setEvictionHold(kLazyHolder, mn, mx);
         m_holdMin = mn; m_holdMax = mx;
         if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
         // the ground is already there: no residency walk, nothing moves the streaming anchor
@@ -493,7 +543,8 @@ void WorldForgeLazyRealizer::update() {
 nlohmann::json WorldForgeLazyRealizer::status() const {
     return {{"active_site", m_activeSite}, {"started", m_started}, {"outcomes", m_outcomes},
             {"holds", m_deps.host.chunkManager ? static_cast<int>(m_deps.host.chunkManager->m_streamingManager.evictionHoldCount()) : 0},
-            {"margin_u", m_deps.marginU}, {"below_u", m_deps.belowU}, {"above_u", m_deps.aboveU}, {"sample_stride", m_deps.sampleStride}};
+            {"margin_u", m_deps.marginU}, {"below_u", m_deps.belowU}, {"above_u", m_deps.aboveU}, {"sample_stride", m_deps.sampleStride},
+            {"look_every_updates", kLookEvery}};
 }
 
 }  // namespace Core
