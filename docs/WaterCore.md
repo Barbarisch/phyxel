@@ -15726,6 +15726,11 @@ prebuilt walks used 7 of 15 wakes, **f / fPrev / bricks 0 differ, mass equal**; 
 differ. `ADeferredSeedLeavesTheSameDeviceState` also checks its prefetch run used its walks (5 of 5). **Measured**
 (`DiagPatchLife` x2): `seed.0d` 0.00 in the burst's hit frames; frame 2 **under 10 (not printed) / 10.3**, frame 3 **14.3 / 14.7**, frame 4 11.4 / 11.6 ms
 (its one tile built at the wake, walked there: 0.66). Gate not met.
+**The ripple mask's column lookup once a call (2026-11-28, exact):** `buildRippleMask` (rebuilt whenever a column gains or loses
+water - every wake frame) did two floor-divides a layer cell; the field column of each layer x is now computed once per call (it
+does not depend on z) and each row reads the wet row directly. `ARippleMaskByRowsEqualsTheFloatLookup` 0 cells differ (6 checks).
+`ripples.2 masks + layers` in the burst 1.7-1.8 -> 1.3-1.6 ms; that run's whole frames are NOT evidence - the owner was using the
+machine (GPU 25 %, median 10 ms, fence waits 13-16 ms).
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 

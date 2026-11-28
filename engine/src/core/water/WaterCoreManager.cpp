@@ -3944,14 +3944,15 @@ void WaterCoreManager::buildRippleMask(const RippleLayer& L, const WaterSurfaceF
         return;
     }
     auto fd = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    // 58.10: the field column of each layer x once a call (it does not depend on z) - two divides a cell were ~1 ms of a wake frame
+    std::vector<int> colOf(static_cast<size_t>(L.nx()));
+    for (int x = 0; x < L.nx(); ++x) { const int cx = fd(L.origin().x + x, per) - f.origin.x; colOf[static_cast<size_t>(x)] = (cx >= 0 && cx < f.nx) ? cx : -1; }
     for (int z = 0; z < L.nz(); ++z) {
         const int cz = fd(L.origin().y + z, per) - f.origin.z;
-        const bool rowIn = cz >= 0 && cz < f.nz;
-        const size_t row = rowIn ? static_cast<size_t>(f.nx) * cz : 0;
-        for (int x = 0; x < L.nx(); ++x) {
-            const int cx = fd(L.origin().x + x, per) - f.origin.x;
-            mask[L.idx(x, z)] = (rowIn && cx >= 0 && cx < f.nx && wet[static_cast<size_t>(cx) + row]) ? 1 : 0;
-        }
+        uint8_t* out = &mask[L.idx(0, z)];
+        if (cz < 0 || cz >= f.nz) { std::fill(out, out + L.nx(), uint8_t(0)); continue; }
+        const uint8_t* row = &wet[static_cast<size_t>(f.nx) * cz];
+        for (int x = 0; x < L.nx(); ++x) { const int cx = colOf[static_cast<size_t>(x)]; out[x] = (cx >= 0 && row[cx]) ? 1 : 0; }
     }
 }
 
