@@ -4911,3 +4911,85 @@ TEST(SettlementMapLiveSiteTest, WhereTheGullysDepthDiffers) {
                 cols, diff, chunkLower, chunkHigher, maxAbs, inChannel, orders.c_str(), onRoad, wet, diff - inChannel - onRoad - wet, deltas.c_str());
     EXPECT_GT(cols, 0);
 }
+
+// O58 (docs/evidence/worldforge_v2/m3c_chains/pm_chain707.txt): a hamlet pinned at a water rim on a ground-gated world.
+TEST(SettlementMapLiveSiteTest, ATerraceAtAWaterRimNeverBreachesIt) {
+    const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
+    const auto make = [](int px, int pz, bool gate) {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 7001u);
+        WorldRecipe r = cityLabRecipe(false, px, pz, 0.0f, 0.0f);
+        r.worldforge.pinTiers = {"hamlet"};
+        r.worldforge.siteGroundGate = gate;
+        g->applyRecipe(r);
+        return g;
+    };
+    // 1. find a shore: standing water on a 48-cube grid, then the nearest dry column along an axis
+    int rimX = INT_MIN, rimZ = 0, inX = 0, inZ = 0; float rimLevel = 0.0f;
+    {
+        auto probe = make(0, 0, false);
+        const auto wetAt = [&](int x, int z, float* level) {
+            const float wl = probe->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
+            if (!valid(wl)) return false;
+            if (level) *level = wl;
+            return wl > static_cast<float>(probe->sampleSurface(x, z).surfaceY);
+        };
+        int scanned = 0;
+        for (int ring = 1; ring <= 60 && rimX == INT_MIN; ++ring)
+            for (int gx = -ring; gx <= ring && rimX == INT_MIN; ++gx) for (int gz = -ring; gz <= ring && rimX == INT_MIN; ++gz) {
+                if (std::max(std::abs(gx), std::abs(gz)) != ring) continue;
+                ++scanned;
+                float wl = 0.0f;
+                if (!wetAt(gx * 48, gz * 48, &wl)) continue;
+                for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    for (int k = 1; k <= 160; ++k)
+                        if (!wetAt(gx * 48 + d.first * k, gz * 48 + d.second * k, nullptr)) {
+                            // the shore must be LAND that stays land: 30 cubes further in is still dry
+                            if (!wetAt(gx * 48 + d.first * (k + 30), gz * 48 + d.second * (k + 30), nullptr)) { rimX = gx * 48 + d.first * k; rimZ = gz * 48 + d.second * k; inX = d.first; inZ = d.second; rimLevel = wl; }
+                            break;
+                        }
+                    if (rimX != INT_MIN) break;
+                }
+            }
+        std::printf("[ O58 ] the search: %d grid points scanned; a shore at (%d,%d), land toward (%d,%d), the water level %.2f\n", scanned, rimX, rimZ, inX, inZ, rimLevel);
+    }
+    ASSERT_NE(rimX, INT_MIN) << "no standing water with a dry shore found within 2880 cubes of the origin - the rig has no case";
+    // 2. the hamlet pinned so its rect straddles the shore; if the planner seats nothing, step inland
+    int violationsOwn = 0, violationsNeighbour = 0, targets = 0, preWet = 0, moved = 0, lots = -1, inland = -1, shown = 0;
+    for (const int step : {12, 16, 20, 24}) {
+        const int px = rimX + inX * step, pz = rimZ + inZ * step;
+        auto off = make(px, pz, false), on = make(px, pz, true);
+        const WorldForgePlan* plan = on->worldForge();
+        if (!plan || plan->sites().empty()) continue;
+        const WorldForgeSite& site = plan->sites().front();
+        const nlohmann::json map = on->siteMapJson(site.id);
+        lots = map.is_object() ? static_cast<int>(map.value("lots", nlohmann::json::array()).size()) : -1;
+        std::printf("[ O58 ]   pinned %d inland at (%d,%d): the plan's site at (%d,%d) %d x %d; the generator's map: %d lots\n", step, px, pz, site.pos.x, site.pos.y, site.width, site.depth, lots);
+        if (lots <= 0) continue;
+        inland = step;
+        for (const auto& t : on->siteTerraceTargets(site.id)) {
+            ++targets;
+            const auto pre = off->sampleSurface(t.x, t.z);
+            const int post = on->sampleSurface(t.x, t.z).surfaceY;
+            const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
+            if (pre.roadClass > 0 || pre.riverOrder > 0) continue;
+            if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
+            if (post != pre.surfaceY) ++moved;
+            bool bad = false;
+            if (valid(wl) && static_cast<float>(post) < wl) { ++violationsOwn; bad = true; }
+            else
+                for (const auto& n : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const float wn = off->waterLevelAt(static_cast<float>(t.x + n.first), static_cast<float>(t.z + n.second));
+                    if (!valid(wn)) continue;
+                    const bool neighbourWet = wn > static_cast<float>(off->sampleSurface(t.x + n.first, t.z + n.second).surfaceY);
+                    if (neighbourWet && static_cast<float>(pre.surfaceY) >= wn && static_cast<float>(post) < wn) { ++violationsNeighbour; bad = true; break; }
+                }
+            if (bad && shown++ < 6) std::printf("[ O58 ]     column (%d,%d): before %d, terraced %d, the water level there %.2f\n", t.x, t.z, pre.surfaceY, post, wl);
+        }
+        break;
+    }
+    std::printf("[ O58 ] the hamlet %d inland of the shore: %d lots; %d terrace target columns, under water before the terrace %d, moved %d; cut below their own water level %d, below a wet neighbour's %d\n",
+                inland, lots, targets, preWet, moved, violationsOwn, violationsNeighbour);
+    ASSERT_GT(targets, 0) << "the pinned site has no terrace target - the rig has no case";
+    EXPECT_EQ(violationsOwn, 0) << "a terrace cut a dry column below the water level standing at it";
+    EXPECT_EQ(violationsNeighbour, 0) << "a terrace cut a rim column below a wet neighbour's water level";
+}
