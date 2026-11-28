@@ -4615,3 +4615,69 @@ TEST(SettlementMapLiveSiteTest, ACommandedBuildDuringALazyOneIsRefused) {
     EXPECT_EQ(maxRunning, 1);
     EXPECT_EQ(rig.placed.list().size(), 77u);
 }
+
+// M6-8b-0 (docs/evidence/worldforge_v2/m3c_chains/pm_chain688.txt): with a site gate on, the orchestrator builds from
+// the GENERATOR'S map. RED while siteMapJson is a stub and nothing hands it to the planning unit.
+TEST(SettlementMapLiveSiteTest, TheOrchestratorBuildsFromTheGeneratorsMap) {
+    struct Read { bool ok = false; std::string why; bool hasStored = false, storedIsGens = false, sameShape = false; std::string source, note, genNote; bool movedRefused = false; };
+    const auto run = [](bool gate) {
+        Read r;
+        LiveSiteRig rig;
+        const int px = -1200, pz = -1040;
+        rig.recipeKey = gate ? "citylab-A fords floragate" : "citylab-A fords"; rig.worldSeed = 7001u;
+        rig.recipeFn = [px, pz, gate] { WorldRecipe rr = cityLabRecipe(false, px, pz, 0.0f, 0.0f); rr.worldforge.settlementFords = true; rr.worldforge.siteFloraGate = gate; return rr; };
+        if (!rig.setUp(0, 24)) { r.why = rig.why; return r; }
+        nlohmann::json genMap = rig.gen->siteMapJson(rig.site->id);
+        if (genMap.is_object()) { r.genNote = genMap.value("ford_note", std::string()).substr(0, 40); }
+        WorldForgeBuildService::Host host;
+        host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+        host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+        auto ledger = std::make_shared<std::string>();
+        deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };
+        deps.maxResidencyPolls = 200;
+        nlohmann::json seenParams, seenMap;
+        deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
+            seenParams = params;
+            SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+            seenMap = p.map; r.source = p.settlement.is_object() ? p.settlement.value("map_source", std::string("?")) : std::string("?");
+            p.units.clear();
+            p.error = {{"error", "test: stop after the plan"}};   // nothing is built
+            return p;
+        };
+        MainThreadJobs jobs; nlohmann::json immediate;
+        const auto id = WorldForgeBuildService::start(jobs, deps, {rig.site->id}, immediate);
+        for (int i = 0; i < 100000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+        r.hasStored = seenParams.is_object() && seenParams.contains("stored_map");
+        nlohmann::json a = genMap, b = r.hasStored ? seenParams["stored_map"] : nlohmann::json();
+        r.storedIsGens = r.hasStored && a == b;
+        if (seenMap.is_object()) {
+            r.note = seenMap.value("ford_note", std::string()).substr(0, 40);
+            nlohmann::json x = seenMap, y = genMap;
+            for (nlohmann::json* m : {&x, &y}) if (m->is_object()) { m->erase("bake_ms"); m->erase("ford_note"); }
+            r.sameShape = (x == y);
+        }
+        // a stored map that is not this site's (its origin moved one cube) must be refused
+        if (seenMap.is_object()) {
+            nlohmann::json moved = seenMap; moved["origin"]["x"] = moved["origin"].value("x", 0) + 1;
+            nlohmann::json params = WorldForgeBuildService::settlementParamsFor(*rig.gen->worldForge(), *rig.site);
+            params["stored_map"] = moved;
+            r.movedRefused = !SettlementBuildService::plan(params, host.settlement).ok();
+        }
+        r.ok = true;
+        return r;
+    };
+    const Read on = run(true), off = run(false);
+    ASSERT_TRUE(on.ok) << on.why; ASSERT_TRUE(off.ok) << off.why;
+    std::printf("[ M6-8b-0 ] gate ON: the params carry stored_map %d (the generator's: %d); map_source %s; the planned map's ford note '%s' (the generator's '%s'); lots, ways, crossings equal to the generator's %d; a map with its origin moved is refused %d\n",
+                on.hasStored ? 1 : 0, on.storedIsGens ? 1 : 0, on.source.c_str(), on.note.c_str(), on.genNote.c_str(), on.sameShape ? 1 : 0, on.movedRefused ? 1 : 0);
+    std::printf("[ M6-8b-0 ] gate OFF (control): stored_map %d; map_source %s; ford note '%s' (the generator's '%s')\n", off.hasStored ? 1 : 0, off.source.c_str(), off.note.c_str(), off.genNote.c_str());
+    EXPECT_FALSE(off.hasStored) << "CONTROL: with no gate the site is planned as before";
+    EXPECT_EQ(off.source, "planned");
+    EXPECT_TRUE(on.hasStored) << "the orchestrator did not hand the settlement the generator's map";
+    EXPECT_TRUE(on.storedIsGens);
+    EXPECT_EQ(on.source, "stored");
+    EXPECT_EQ(on.note, on.genNote);
+    EXPECT_TRUE(on.sameShape);
+    EXPECT_TRUE(on.movedRefused) << "a stored map with another origin was accepted";
+}

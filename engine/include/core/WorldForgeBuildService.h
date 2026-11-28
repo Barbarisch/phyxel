@@ -59,6 +59,11 @@ public:
         // Checkpoint: save dirty chunks so a crash mid-run loses at most one site.
         std::function<void()> checkpointWorld;
 
+        // M6-8b-0 (pm_chain688.txt): the site's map AS GENERATION USES IT (WorldGenerator::siteMapJson). Set by
+        // hostDeps when the plan's recipe has a site gate on; the planning unit then passes it to the settlement
+        // as stored_map, so the town that is built is the one generation shaped the world around. Null = plan anew.
+        std::function<nlohmann::json(int siteId)> siteMap;
+
         // Settlement planning seam. Defaults to SettlementBuildService::plan(params,
         // settlement); tests inject a stub so the flow runs headless without a world.
         std::function<SettlementBuildService::Plan(const nlohmann::json& params)> planSettlement;

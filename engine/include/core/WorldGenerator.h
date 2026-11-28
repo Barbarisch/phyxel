@@ -366,6 +366,9 @@ public:
     const WorldForgePlan* worldForge() const { return m_worldForge.get(); }
     /// M0: shared ownership for long-lived consumers (the worldforge_build job).
     std::shared_ptr<const WorldForgePlan> worldForgeShared() const { return m_worldForge; }
+    /// M6-8b-0 (pm_chain688.txt): the site's settlement map AS GENERATION USES IT - planned once from the generator's
+    /// fields alone and shared by the generator's copies. Null when the site is unknown or its plan was refused.
+    nlohmann::json siteMapJson(int siteId);
     const WorldForgeParams& worldForgeParams() const { return m_worldForgeParams; }
     void setWorldForgeParams(const WorldForgeParams& p) { m_worldForgeParams = p; rebuildCoarseModel(); }
     // Bake a plan for arbitrary params WITHOUT storing it (the worldforge_plan preview

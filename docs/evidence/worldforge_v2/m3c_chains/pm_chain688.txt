@@ -1,0 +1,37 @@
+pm_chain688 - M6-8b-0: ONE map per site - when generation shapes a world around its sites, the orchestrator builds
+each site from the GENERATOR'S map, not from a second plan.
+Written 2026-11-28 14:57, before any edit. Release, the live rig: the creek city (plan only - no build), headless.
+WHY: with the flora gate on (M6-8a) generation clears trees from the map IT planned from its own fields. The build
+  then plans the site AGAIN with the chunks - and the two plans read one input differently (O51: the gully depth; on
+  the creek city the ford notes say 72 and 87 cells). Nothing ties the town that gets built to the clearing that was
+  generated for it (the re-audit, finding 7). Any ground shaping (M6-8b) would make it worse: the second plan would
+  read ground the first plan changed. D86's rule - a site is built from its STORED map - answers it: the generator's
+  map is the store.
+THE RULE: WorldGenerator::siteMapJson(siteId) gives the site's map as generation uses it (baked once, shared). When
+  the plan's recipe has a site gate on (siteFloraGate today), hostDeps hands the orchestrator that function, and the
+  planning unit passes it to the settlement as stored_map. With every gate off nothing changes (no existing world).
+  ALSO (the first audit, finding 9): a stored_map whose origin or size is not the site's is REFUSED by the
+  settlement plan, where it was trusted.
+THE TEST (SettlementMapLiveSiteTest.TheOrchestratorBuildsFromTheGeneratorsMap): the creek city's rig with the gate ON;
+  the orchestrator through hostDeps with the planning seam wrapped to record the params and the planned map, the job
+  cancelled after the plan (no building is built).
+    asserted: the params carry stored_map == the generator's map; the planned map's ford_note is the generator's
+      ("72 cells ...") and its lots, ways and crossings equal the generator's map; map_source "stored".
+    control: the same with the gate OFF - no stored_map, map_source "planned", the ford note the chunks' ("87").
+    and: SettlementBuildService::plan with a stored_map whose origin is moved by one cube is refused.
+PREDICTIONS
+  chain 688 (today's code + a stub siteMapJson returning null): RED - gate ON: no stored_map, map_source planned,
+    ford note 87; the moved-origin map is ACCEPTED.
+  chain 689: green; the control as stated. Unit + lazy tests 488 / 0.
+RESULTS
+  chain 688 (RED; the stub; exe 15:04:01): as predicted - "gate ON: the params carry stored_map 0 ...; map_source planned; the planned map's ford note '87 cells ...' (the generator's ''); ... a map with its origin moved is refused 0"; the control the same.
+  chain 689 (the generator's map handed to the orchestrator; the stored-map check; exe 15:05:43): 3 ok - "gate ON: the params carry stored_map 1 (the generator's: 1); map_source stored; the planned map's ford note '72 cells ...' (the generator's '72 cells ...'); lots, ways, crossings equal to the generator's 1; a map with its origin moved is refused 1"; "gate OFF (control): stored_map 0; map_source planned; ford note '87 cells ...'". As predicted. The flora gate's and the stored-map tests' lines unchanged.
+  chain 690 (written 2026-11-28 15:16; exe 15:05:43; the unit set + every M6 live test): 490 ok / 0 failed; the 82 M5a / M5b
+    prints identical.
+  WHAT THIS IS: the PLAN of one city through the orchestrator, nothing built; maps compared as JSON.
+  NOT MEASURED: a site actually BUILT from the generator's map with the gate on (the city's build from a stored map -
+    fords, wall, market - has never run; hamlet 3's did in chain 646); the lazy realizer with the gate on (it goes
+    through hostDeps, so by code it gets the map - no test); what the build does where the generator's map and the
+    chunks disagree (O51's 15 cells: the map says fordable, the chunks' gully is deeper there - the paver meets the
+    real ground; unexamined); the rest of the live set; the editor (not rebuilt for this commit); no engine run.
+    Not audited.

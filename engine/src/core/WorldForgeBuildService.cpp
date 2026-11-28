@@ -157,6 +157,11 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
         // M6-3 / M6-2: the settlement's object ids are keyed on the PLAN and the SITE, not on the params a caller sent
         nlohmann::json siteParams = WorldForgeBuildService::settlementParamsFor(*s->deps.plan, site);
         siteParams["object_scope"] = "wf:" + std::to_string(s->deps.plan->planHash()) + ":" + std::to_string(site.id);
+        if (s->deps.siteMap) {   // M6-8b-0: one map per site - the generator's
+            nlohmann::json m = s->deps.siteMap(site.id);
+            if (m.is_object()) siteParams["stored_map"] = std::move(m);
+            else LOG_WARN_FMT("WorldForge", "[WORLDFORGE] site " << site.id << ": the generator has no map for it - planned anew (its clearing, if any, is not this plan's)");
+        }
         auto plan = std::make_shared<SettlementBuildService::Plan>(s->deps.planSettlement(siteParams));
         if (!plan->ok()) {
             // A refusal is an OUTCOME, recorded and surfaced — never retried into a
@@ -291,6 +296,8 @@ WorldForgeBuildService::Deps WorldForgeBuildService::hostDeps(const Host& host) 
     WorldGenerator* gen = host.generator;
     d.plan = gen->worldForgeShared();
     d.worldSeed = gen->getSeed();
+    if (d.plan && d.plan->params().siteFloraGate)   // M6-8b-0: a world generated around its sites builds them from the generator's maps
+        d.siteMap = [gen](int siteId) { return gen->siteMapJson(siteId); };
     // Residency driver: WALK the streaming anchor toward the site (at most StreamingFocus::kMaxStepPerFrame per
     // poll) instead of teleporting it - an instant far anchor jump is the recorded streaming fragility. The load
     // radii are raised to the site's and restored when the job releases the focus.

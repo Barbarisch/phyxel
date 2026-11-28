@@ -2012,65 +2012,82 @@ std::string WorldGenerator::materialForColumn(int worldY, const ColumnSample& co
 }  // namespace Phyxel (reopened below: SiteFloraMasks is a namespace-level type)
 namespace Phyxel {
 struct SiteFloraMasks {
-    struct Mask { std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; };
+    struct Mask { std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; nlohmann::json mapJson; };
     std::mutex mutex;
     std::unordered_map<int, std::unique_ptr<Mask>> bySite;
 };
 
-bool WorldGenerator::siteFloraGated(int wx, int wz) {
-    if (!m_worldForge || !m_worldForge->params().siteFloraGate) return false;
+// One bake per site, shared by the generator's copies: the settlement map from the generator's fields alone (M6-8-0)
+// and, from it, the cells generation plants no tree on. Used by siteMapJson (M6-8b-0) and siteFloraGated (M6-8a).
+static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<SiteFloraMasks>& masks, const WorldForgePlan& plan, const WorldForgeSite& site) {
     static constexpr int kReach = 8;         // the mask's skirt around a site's rect (lots and ways lie inside the rect; their margins reach < 8)
     static constexpr int kParcelMargin = 4;  // the realizer's own parcelClearMargin default (SettlementBuildService.cpp)
-    static constexpr int kWayShoulder = 2;   // the road gate's own shoulder (below: "its 2-column shoulder")
+    static constexpr int kWayShoulder = 2;   // the road gate's own shoulder ("its 2-column shoulder")
+    if (!masks) masks = std::make_shared<SiteFloraMasks>();
+    SiteFloraMasks::Mask* mk = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(masks->mutex);
+        auto& slot = masks->bySite[site.id];
+        if (!slot) slot = std::make_unique<SiteFloraMasks::Mask>();
+        mk = slot.get();
+    }
+    std::call_once(mk->once, [&] {
+        const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;
+        const int w = site.width + 2 * kReach + 1, d = site.depth + 2 * kReach + 1;
+        nlohmann::json params = Core::WorldForgeBuildService::settlementParamsFor(plan, site);
+        params["map_only"] = true;
+        Core::SettlementBuildService::Deps deps;
+        deps.mapGenerator = gen;
+        const auto planned = Core::SettlementBuildService::plan(params, deps);
+        if (!planned.ok() || !planned.map.is_object()) {
+            LOG_WARN_FMT("WorldGenerator", "site map: site " << site.id << " has no map from the generator ("
+                         << planned.error.dump().substr(0, 160) << ") - NO flora gate there, and no stored map for its build");
+            return;
+        }
+        mk->mapJson = planned.map;
+        const Core::SettlementMap map = Core::SettlementMap::fromJson(planned.map);
+        mk->x0 = x0; mk->z0 = z0; mk->w = w; mk->d = d;
+        mk->cells.assign(static_cast<size_t>(w) * d, 0);
+        const auto mark = [&](int ax, int az) {
+            const int lx = ax - x0, lz = az - z0;
+            if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->cells[static_cast<size_t>(lz) * w + lx] = 1;
+        };
+        for (const auto& l : map.lots)
+            for (int az = map.originZ + l.rect.z - kParcelMargin; az < map.originZ + l.rect.z + l.rect.d + kParcelMargin; ++az)
+                for (int ax = map.originX + l.rect.x - kParcelMargin; ax < map.originX + l.rect.x + l.rect.w + kParcelMargin; ++ax) mark(ax, az);
+        for (const auto& wy : map.ways) {
+            const int r = static_cast<int>(std::ceil(wy.width * 0.5f)) + kWayShoulder;
+            for (size_t i = 0; i < wy.nodes.size(); ++i) {
+                const Core::MapNode* a = map.node(wy.nodes[i]);
+                const Core::MapNode* b = map.node(wy.nodes[std::min(i + 1, wy.nodes.size() - 1)]);
+                if (!a || !b) continue;
+                const int steps = std::max(std::abs(b->x - a->x), std::abs(b->z - a->z));
+                for (int t = 0; t <= steps; ++t) {
+                    const int cx = map.originX + a->x + (steps ? (b->x - a->x) * t / steps : 0);
+                    const int cz = map.originZ + a->z + (steps ? (b->z - a->z) * t / steps : 0);
+                    for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) mark(cx + dx, cz + dz);
+                }
+            }
+        }
+    });
+    return mk;
+}
+
+nlohmann::json WorldGenerator::siteMapJson(int siteId) {
+    if (!m_worldForge) return nullptr;
+    for (const auto& site : m_worldForge->sites())
+        if (site.id == siteId) return bakedSite(this, m_siteFloraMasks, *m_worldForge, site)->mapJson;
+    return nullptr;
+}
+
+bool WorldGenerator::siteFloraGated(int wx, int wz) {
+    if (!m_worldForge || !m_worldForge->params().siteFloraGate) return false;
+    static constexpr int kReach = 8;   // bakedSite's skirt
     for (const auto& site : m_worldForge->sites()) {
         const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;
         const int w = site.width + 2 * kReach + 1, d = site.depth + 2 * kReach + 1;
         if (wx < x0 || wz < z0 || wx >= x0 + w || wz >= z0 + d) continue;
-        if (!m_siteFloraMasks) m_siteFloraMasks = std::make_shared<SiteFloraMasks>();
-        SiteFloraMasks::Mask* mk = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(m_siteFloraMasks->mutex);
-            auto& slot = m_siteFloraMasks->bySite[site.id];
-            if (!slot) slot = std::make_unique<SiteFloraMasks::Mask>();
-            mk = slot.get();
-        }
-        std::call_once(mk->once, [&] {
-            // the site's map from the generator's fields alone (M6-8-0): no chunk, no ledger, no realization state
-            nlohmann::json params = Core::WorldForgeBuildService::settlementParamsFor(*m_worldForge, site);
-            params["map_only"] = true;
-            Core::SettlementBuildService::Deps deps;
-            deps.mapGenerator = this;
-            const auto planned = Core::SettlementBuildService::plan(params, deps);
-            if (!planned.ok() || !planned.map.is_object()) {
-                LOG_WARN_FMT("WorldGenerator", "site flora gate: site " << site.id << " has no map from the generator ("
-                             << planned.error.dump().substr(0, 160) << ") - NO gate there");
-                return;
-            }
-            const Core::SettlementMap map = Core::SettlementMap::fromJson(planned.map);
-            mk->x0 = x0; mk->z0 = z0; mk->w = w; mk->d = d;
-            mk->cells.assign(static_cast<size_t>(w) * d, 0);
-            const auto mark = [&](int ax, int az) {
-                const int lx = ax - x0, lz = az - z0;
-                if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->cells[static_cast<size_t>(lz) * w + lx] = 1;
-            };
-            for (const auto& l : map.lots)
-                for (int az = map.originZ + l.rect.z - kParcelMargin; az < map.originZ + l.rect.z + l.rect.d + kParcelMargin; ++az)
-                    for (int ax = map.originX + l.rect.x - kParcelMargin; ax < map.originX + l.rect.x + l.rect.w + kParcelMargin; ++ax) mark(ax, az);
-            for (const auto& wy : map.ways) {
-                const int r = static_cast<int>(std::ceil(wy.width * 0.5f)) + kWayShoulder;
-                for (size_t i = 0; i < wy.nodes.size(); ++i) {
-                    const Core::MapNode* a = map.node(wy.nodes[i]);
-                    const Core::MapNode* b = map.node(wy.nodes[std::min(i + 1, wy.nodes.size() - 1)]);
-                    if (!a || !b) continue;
-                    const int steps = std::max(std::abs(b->x - a->x), std::abs(b->z - a->z));
-                    for (int t = 0; t <= steps; ++t) {
-                        const int cx = map.originX + a->x + (steps ? (b->x - a->x) * t / steps : 0);
-                        const int cz = map.originZ + a->z + (steps ? (b->z - a->z) * t / steps : 0);
-                        for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) mark(cx + dx, cz + dz);
-                    }
-                }
-            }
-        });
+        const SiteFloraMasks::Mask* mk = bakedSite(this, m_siteFloraMasks, *m_worldForge, site);
         if (!mk->cells.empty() && mk->cells[static_cast<size_t>(wz - mk->z0) * mk->w + (wx - mk->x0)]) return true;
     }
     return false;

@@ -644,6 +644,13 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // planner would read ground the build has already changed). The caller answers for the map suiting the site.
             const bool storedMap = p.contains("stored_map") && p["stored_map"].is_object();
             siteMap = storedMap ? Core::SettlementMap::fromJson(p["stored_map"]) : Core::planSettlementMap(mi);
+            // the audit of M6 (finding 9; pm_chain688.txt): a stored map must be THIS site's - its corner and its size
+            if (storedMap && (siteMap.originX != ox || siteMap.originZ != oz || siteMap.W != W || siteMap.D != D)) {
+                res.error = {{"error", "stored_map is not this site's: its origin (" + std::to_string(siteMap.originX) + "," + std::to_string(siteMap.originZ) + ") and size " +
+                                           std::to_string(siteMap.W) + " x " + std::to_string(siteMap.D) + " against the site's (" + std::to_string(ox) + "," + std::to_string(oz) + ") " +
+                                           std::to_string(W) + " x " + std::to_string(D)}};
+                return res;
+            }
             if (!siteMap.ok()) {
                 res.error = {{"error", siteMap.refusal}, {"map_sampler", mapSampler}, {"dropped_lots", siteMap.droppedLots},
                              {"buildable_fraction", siteMap.buildableFraction},
