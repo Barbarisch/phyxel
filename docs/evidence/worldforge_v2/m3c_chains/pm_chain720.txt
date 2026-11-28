@@ -1,0 +1,37 @@
+pm_chain720 - O65: a far tile asks the flora plan only for the trees it will KEEP.
+Written 2026-11-28 17:53, before any edit. Release, headless. The figures are LAB figures.
+WHY (chain 718): at ring step 8 the tree plan is 118-325 ms of a 139-376 ms tile. The tile plans every flora slot
+  of its 512 x 512 u - one full column sample per slot and layer - and THEN drops about 70 % by a hash of the
+  tree's position (the ring's thinning). The position is known before the column is sampled.
+THE CHANGE: planFlora takes an optional keep-predicate on the jittered site (x, z), asked BEFORE the column sample.
+  The far mesher passes its own thinning hash. The result must be EXACTLY what the old order gave: the neighbour
+  test in the plan is a hash of cell coordinates and does not look at whether a neighbour is kept, and a
+  placement's position IS the jittered site - both read in the code, both pinned by the test below.
+  No tier's look changes; LodTierLedger is not touched (cost only).
+THE TEST (FarTerrainMesherTest.ThePreFilteredFloraPlanIsTheSamePlan): for a box per ring step on two worlds,
+  planFlora(box, keep) == the placements of planFlora(box) for which keep holds - the same list in the same order;
+  and the far tile's trees are the same instances as before (count and positions against a tile built with the
+  filter applied after, through a test switch on the mesher).
+  The timing is read from M7-I5's report before and after - a report, not an assertion.
+PREDICTIONS
+  chain 720 (the overload exists and ignores the predicate): RED - the filtered call returns the unfiltered list.
+  chain 721: equal lists; the tile's trees identical; step 8's flora time falls to roughly a third (it keeps 30 %):
+    version 1 325 -> about 100 ms, version 2 118 -> about 35 ms; step 4 (keeps 55 %) 82 -> about 45; step 2 (keeps
+    all) unchanged.
+RESULTS
+  chain 720 (RED; the predicate ignored; exe ~18:00): as predicted - "version 1: the plan of a 512 x 512 box - 1351 plants; kept by the predicate afterwards 403; asked with the predicate 1351; the same list in the same order: 0"; version 2: 1591 / 494 / 1591 / 0. The tile's trees identical both ways (nothing changed yet); the flora phase 302 ms (v1 step 8), 116 ms (v2 step 8), 77 and 30 ms at step 4.
+  chain 721 (the predicate asked before the column sample; exe 18:01:13; the mesher, far-tree, flora and road-seam suites): 49 ok / 0 failed -
+    "version 1: the plan of a 512 x 512 box - 1351 plants; kept by the predicate afterwards 403; asked with the predicate 403; the same list in the same order: 1"; version 2: 1591 / 494 / 494 / 1.
+    the far tile's trees, thinned before the samples against thinned after (the mesher's switch): identical at steps
+      4 and 8 on both worlds (89, 212, 61, 0 trees); the flora phase: v1 step 4 73 -> 41 ms, step 8 302 -> 94 ms;
+      v2 step 4 30 -> 17 ms, step 8 115 -> 38 ms.
+    M7-I5's report after the change: v1 step 8 146.4 ms (was 376.0), v2 step 8 59.2 ms (was 139.4); step 4 unchanged
+      in its samples (389 / 189 ms - sampling is the cost there, untouched).
+  AGAINST MY PREDICTIONS: step 8 to "roughly a third" - 31 % and 33 % (yes); step 4 82 -> about 45 (41 - yes).
+  WHAT THIS IS: a lab figure, one tile, one thread, the laptop. The equality is on one 512 x 512 box and one tile per
+    world - not every tile.
+  NOT MEASURED: the engine's far worker; a tile over a gated site; tree exclusions together with the pre-filter (the
+    exclusion test still runs after the plan, as before - unchanged by code). Step 4's 190-390 ms of sampling is
+    now the far field's largest cost and is not addressed. Not audited.
+  chain 722 (written 2026-11-28 18:17; exe 18:01:13; the unit set + every M6 and M7 test + the flora and fauna suites): 537 ok
+    / 0 failed; the 82 M5a / M5b prints identical; the flora gate's line and the terrace checksum unchanged.

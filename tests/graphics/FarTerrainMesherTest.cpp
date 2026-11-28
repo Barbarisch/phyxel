@@ -724,3 +724,47 @@ TEST(FarTerrainMesherTest, HowLowAFarTileReads) {
             if (step <= 4) EXPECT_EQ(aboveLowest, 0) << "step " << step << ": a cell above its lowest column (the exact scan's rings)";
         }
 }
+
+// ============================================================================
+// O65 (docs/evidence/worldforge_v2/m3c_chains/pm_chain720.txt): the flora plan filtered BEFORE the column samples is
+// the same plan, and a far tile's trees are the same trees.
+// ============================================================================
+TEST(FarTerrainMesherTest, ThePreFilteredFloraPlanIsTheSamePlan) {
+    struct World { const char* name; std::unique_ptr<WorldGenerator> gen; };
+    std::vector<World> worlds;
+    worlds.push_back({"version 1", makeGen()});
+    {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r; r.version = 2; r.type = "Perlin"; r.seed = 20260816u;
+        g->applyRecipe(r);
+        worlds.push_back({"version 2", std::move(g)});
+    }
+    const auto keepThird = [](int wx, int wz) { return ((static_cast<uint32_t>(wx) * 73856093u) ^ (static_cast<uint32_t>(wz) * 19349663u)) % 10u < 3u; };
+    for (World& w : worlds) {
+        // the generator's two entries on one box
+        const int x0 = 384, z0 = -1024, x1 = x0 + 511, z1 = z0 + 511;
+        const auto all = w.gen->planFlora(x0, z0, x1, z1, 0);
+        const auto pre = w.gen->planFlora(x0, z0, x1, z1, 0, keepThird);
+        std::vector<std::string> want, got;
+        for (const auto& p : all) if (keepThird(p.worldX, p.worldZ)) want.push_back(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.surfaceY) + "," + std::to_string(p.worldZ));
+        for (const auto& p : pre) got.push_back(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.surfaceY) + "," + std::to_string(p.worldZ));
+        std::printf("[ O65 ] %s: the plan of a 512 x 512 box - %zu plants; kept by the predicate afterwards %zu; asked with the predicate %zu; the same list in the same order: %d\n",
+                    w.name, all.size(), want.size(), got.size(), (want == got) ? 1 : 0);
+        EXPECT_GT(all.size(), want.size()) << "the predicate drops nothing - the test reads nothing";
+        EXPECT_GT(want.size(), 0u);
+        EXPECT_TRUE(want == got) << "the pre-filtered plan is not the plan filtered afterwards";
+        // a far tile's trees, thinned before and after
+        for (const int step : {4, 8}) {
+            FarTileKey key; key.ring = 0; key.x = 3; key.z = -2;
+            FarTerrainMesher before(std::make_unique<WorldGenerator>(*w.gen), fakeResolver), after(std::make_unique<WorldGenerator>(*w.gen), fakeResolver);
+            after.setFloraPreFilter(false);
+            const FarTileMesh a = before.buildTile(key, step), b = after.buildTile(key, step);
+            bool same = a.trees.size() == b.trees.size();
+            for (size_t i = 0; same && i < a.trees.size(); ++i)
+                same = a.trees[i].localX == b.trees[i].localX && a.trees[i].localZ == b.trees[i].localZ && a.trees[i].worldY == b.trees[i].worldY && a.trees[i].packed == b.trees[i].packed;
+            std::printf("[ O65 ] %s, step %d: trees %zu thinned before the samples, %zu thinned after; identical %d; the flora phase %.1f ms before, %.1f ms after\n",
+                        w.name, step, a.trees.size(), b.trees.size(), same ? 1 : 0, a.floraUs / 1000.0, b.floraUs / 1000.0);
+            EXPECT_TRUE(same) << "step " << step << ": the tile's trees changed";
+        }
+    }
+}

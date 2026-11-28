@@ -441,10 +441,12 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
     };
 
     const glm::ivec2 o = mesh.originXZ;
-    const auto placements = m_generator->planFlora(o.x, o.y,
-                                                   o.x + mesh.tileSize - 1,
-                                                   o.y + mesh.tileSize - 1,
-                                                   /*edgeInset=*/0);
+    // O65 (pm_chain720.txt): the ring's thinning is a hash of the tree's position, known before its column is
+    // sampled - ask the plan only for the trees this tile keeps (the same trees; the test pins it)
+    const std::function<bool(int, int)> keepAt = [keep](int wx, int wz) { return treeHash01(wx, wz, 0xA11CE) < keep; };
+    const auto placements = (m_floraPreFilter && keep < 1.0f)
+                                ? m_generator->planFlora(o.x, o.y, o.x + mesh.tileSize - 1, o.y + mesh.tileSize - 1, /*edgeInset=*/0, keepAt)
+                                : m_generator->planFlora(o.x, o.y, o.x + mesh.tileSize - 1, o.y + mesh.tileSize - 1, /*edgeInset=*/0);
     size_t speciesCount = 0;
     const TreeSpecies* species = treeSpeciesTable(speciesCount);
 

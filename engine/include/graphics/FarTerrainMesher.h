@@ -41,6 +41,9 @@ public:
     /// M7-I2's control (the fifth audit, pm_chain715.txt): bridge decks on (the default) or off - a tile built with
     /// them off is the tile built with them on less its deck quads.
     void setBridgeDecksEnabled(bool on) { m_bridgeDecks = on; }
+    /// O65's control (pm_chain720.txt): the tree plan thinned BEFORE the column samples (the default) or after, as
+    /// it was - the two must give the same trees.
+    void setFloraPreFilter(bool on) { m_floraPreFilter = on; }
 
     /// Build the mesh for one tile. Tile world size = kColumns * step; world origin =
     /// (key.x, key.z) * tileSize. Deterministic for a given generator config.
@@ -66,6 +69,7 @@ private:
     std::vector<glm::vec4> m_treeExclusions;   // guarded by m_exclusionMutex
     mutable std::mutex m_exclusionMutex;
     bool m_bridgeDecks = true;
+    bool m_floraPreFilter = true;
 };
 
 } // namespace Graphics

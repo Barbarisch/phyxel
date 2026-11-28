@@ -443,6 +443,11 @@ public:
     // skipped at the rectangle border so footprints don't spill past a fixed region's edge.
     std::vector<FloraPlacement> planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ,
                                           int edgeInset = 8);
+    /// O65 (pm_chain720.txt): the same plan, asking `keepAt(x, z)` on a plant's jittered site BEFORE its column is
+    /// sampled - exactly the placements of planFlora() for which keepAt holds, at a fraction of the cost when the
+    /// caller will drop most of them (a far tile's ring thinning).
+    std::vector<FloraPlacement> planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset,
+                                          const std::function<bool(int, int)>& keepAt);
 
     // A planned herd anchor: which animal rig, and the surface column it stands on. The
     // runtime FaunaSpawner turns these into wandering NPCs. Kept NPC-subsystem-agnostic so
@@ -529,7 +534,8 @@ private:
     std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
     bool siteFloraGated(int wx, int wz);
     bool siteTerraceAt(int wx, int wz, int& targetY);
-    std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest   ///< M6-8b-1: the terrace level generation emits at this column
+    std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest
+    const std::function<bool(int, int)>* m_floraKeepAt = nullptr;   ///< O65: set for the span of one planFlora(..., keepAt) call   ///< M6-8b-1: the terrace level generation emits at this column
     void bakeWorldForgePlan();
 
     // Fine-pond registry cache (Phase B), FIFO-capped like the column cache.

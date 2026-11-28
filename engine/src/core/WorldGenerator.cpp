@@ -2208,6 +2208,10 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
     const int jx = cx * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xA1u + lsalt)) % kFloraGrid);
     const int jz = cz * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xB2u + lsalt)) % kFloraGrid);
 
+    // O65 (pm_chain720.txt): a caller that will keep only some plants says which BEFORE the column is sampled. Exact:
+    // a placement's position is this jittered site, and the neighbour test below is a hash of cell coordinates only.
+    if (m_floraKeepAt && !(*m_floraKeepAt)(jx, jz)) return false;
+
     ColumnSample col = sampleColumn(jx, jz);
     const Biome& biome = m_biomes[col.biomeIndex];
 
@@ -2284,6 +2288,14 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
     out.procedural = (mode == "procedural");
     out.fullness = fullness;
     return true;
+}
+
+std::vector<WorldGenerator::FloraPlacement>
+WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset,
+                          const std::function<bool(int, int)>& keepAt) {
+    struct Scope { const std::function<bool(int, int)>*& slot; ~Scope() { slot = nullptr; } } scope{m_floraKeepAt};
+    m_floraKeepAt = &keepAt;
+    return planFlora(colMinX, colMinZ, colMaxX, colMaxZ, edgeInset);
 }
 
 std::vector<WorldGenerator::FloraPlacement>
