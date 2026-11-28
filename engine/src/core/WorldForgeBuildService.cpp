@@ -1,6 +1,13 @@
 #include "core/WorldForgeBuildService.h"
 
 #include "utils/Logger.h"
+#include "core/ChunkManager.h"
+#include "core/WorldGenerator.h"
+#include "core/PlacedObjectManager.h"
+#include "core/LocationRegistry.h"
+#include "core/StreamingFocus.h"
+#include "core/WorldStorage.h"
+#include <optional>
 
 #include <algorithm>
 #include <chrono>
@@ -146,8 +153,10 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
     const int siteId = s->queue[s->idx];
     s->jobs->addUnit(s->jobId, "site " + std::to_string(siteId) + ": planning", [s, siteId] {
         const WorldForgeSite& site = s->deps.plan->sites()[siteId];
-        auto plan = std::make_shared<SettlementBuildService::Plan>(s->deps.planSettlement(
-            WorldForgeBuildService::settlementParamsFor(*s->deps.plan, site)));
+        // M6-3 / M6-2: the settlement's object ids are keyed on the PLAN and the SITE, not on the params a caller sent
+        nlohmann::json siteParams = WorldForgeBuildService::settlementParamsFor(*s->deps.plan, site);
+        siteParams["object_scope"] = "wf:" + std::to_string(s->deps.plan->planHash()) + ":" + std::to_string(site.id);
+        auto plan = std::make_shared<SettlementBuildService::Plan>(s->deps.planSettlement(siteParams));
         if (!plan->ok()) {
             // A refusal is an OUTCOME, recorded and surfaced — never retried into a
             // broken build (the grounding gate refused for a reason).
@@ -271,6 +280,64 @@ void queueNextSite(const std::shared_ptr<BuildState>& s) {
 }
 
 }  // namespace
+
+WorldForgeBuildService::Deps WorldForgeBuildService::hostDeps(const Host& host) {
+    // M6-3: the editor's worldforge_build lambdas, moved here unchanged in what they do (pm_chain640.txt).
+    Deps d;
+    d.settlement = host.settlement;
+    if (!host.chunkManager || !host.generator) return d;   // no world: start() answers "no applied worldforge plan"
+    ChunkManager* cm = host.chunkManager;
+    WorldGenerator* gen = host.generator;
+    d.plan = gen->worldForgeShared();
+    d.worldSeed = gen->getSeed();
+    // Residency driver: WALK the streaming anchor toward the site (at most StreamingFocus::kMaxStepPerFrame per
+    // poll) instead of teleporting it - an instant far anchor jump is the recorded streaming fragility. The load
+    // radii are raised to the site's and restored when the job releases the focus.
+    auto savedDist = std::make_shared<std::optional<std::pair<float, float>>>();
+    d.focusResidency = [cm, savedDist](const glm::vec3& target, float radius) {
+        if (!*savedDist) *savedDist = std::make_pair(cm->loadDistance, cm->unloadDistance);
+        cm->loadDistance = std::max(cm->loadDistance, radius);
+        cm->unloadDistance = std::max(cm->unloadDistance, radius + 96.0f);
+        cm->setStreamingFocusOverride(Core::StreamingFocus::stepToward(cm->streamingAnchor(), target), "worldforge_build");
+    };
+    d.releaseFocus = [cm, savedDist] {
+        cm->clearStreamingFocusOverride("worldforge_build");
+        if (*savedDist) {
+            cm->loadDistance = (*savedDist)->first;
+            cm->unloadDistance = (*savedDist)->second;
+            savedDist->reset();
+        }
+    };
+    // Ready when the footprint's centre + corners all have their surface chunk resident (the settlement's
+    // grounding gate then re-verifies every column for real).
+    d.residencyReady = [cm, gen](const WorldForgeSite& site) {
+        auto resident = [&](int wx, int wz) {
+            const int sy = gen->sampleSurface(wx, wz).surfaceY;
+            return cm->getChunkAtFast(glm::ivec3(wx, sy, wz)) != nullptr;
+        };
+        const int hw = site.width / 2, hd = site.depth / 2;
+        return resident(site.pos.x, site.pos.y) && resident(site.pos.x - hw, site.pos.y - hd) && resident(site.pos.x + hw, site.pos.y - hd) &&
+               resident(site.pos.x - hw, site.pos.y + hd) && resident(site.pos.x + hw, site.pos.y + hd);
+    };
+    if (WorldStorage* storage = cm->getWorldStorage()) {
+        d.loadLedger = [storage] { return storage->hasMeta("worldforge_ledger") ? storage->getMeta("worldforge_ledger") : std::string(); };
+        d.saveLedger = [storage](const std::string& s) { storage->setMeta("worldforge_ledger", s); };
+        // Checkpoint = chunks AND placed-object records AND locations together (records save only where chunks
+        // save; chunks alone would leave voxels without their records on reload; locations are what make the
+        // site's residents respawnable).
+        PlacedObjectManager* pom = host.placedObjects;
+        LocationRegistry* loc = host.locations;
+        d.checkpointWorld = [cm, pom, loc] {
+            cm->saveAllChunks();
+            if (WorldStorage* ws = cm->getWorldStorage()) {
+                if (pom) pom->saveToDb(ws->getDb());
+                if (loc) ws->setMeta("locations", loc->toJson().dump());
+            }
+        };
+    }
+    d.residencyTimeoutSeconds = std::max(5, host.residencyTimeoutSeconds);
+    return d;
+}
 
 MainThreadJobs::Id WorldForgeBuildService::start(MainThreadJobs& jobs, const Deps& deps,
                                                  const std::vector<int>& siteFilter,

@@ -14885,76 +14885,15 @@ void Application::registerWorldForgeCommands() {
             r = {{"error", "job system unavailable"}};
             return;
         }
-        Core::WorldForgeBuildService::Deps d;
-        d.settlement = makeSettlementBuildDeps();   // M0: one factory (this copy had lost keepClear)
-        d.plan = g->worldForgeShared();   // M0: shared, never a raw pointer for a job's lifetime
-        d.worldSeed = g->getSeed();
-        // Residency driver: WALK the streaming anchor toward the site (64 u per call, one
-        // call per residency poll) instead of teleporting it — an instant far anchor jump
-        // is the recorded "spawn-swap never finished booting" streaming fragility (it
-        // wedged the gen pipeline on the first live run: generation_pending froze at 48).
-        // Restore player residency + the load radii when the job finishes.
-        auto savedDist = std::make_shared<std::optional<std::pair<float, float>>>();
-        d.focusResidency = [this, savedDist](const glm::vec3& target, float radius) {
-            if (!*savedDist)
-                *savedDist = std::make_pair(chunkManager->loadDistance,
-                                            chunkManager->unloadDistance);
-            chunkManager->loadDistance = std::max(chunkManager->loadDistance, radius);
-            chunkManager->unloadDistance =
-                std::max(chunkManager->unloadDistance, radius + 96.0f);
-            // At most StreamingFocus::kMaxStepPerFrame (64 u) per poll -- ~2 chunks, a fast player,
-            // not a teleport. The poll re-runs every frame, so this is a per-FRAME bound, shared with
-            // every other focus holder. Refused while another holder (e.g. a camera-path benchmark)
-            // holds the focus: this poll then simply waits, bounded by the job's residency deadline.
-            chunkManager->setStreamingFocusOverride(
-                Core::StreamingFocus::stepToward(chunkManager->streamingAnchor(), target), "worldforge_build");
-        };
-        d.releaseFocus = [this, savedDist] {
-            chunkManager->clearStreamingFocusOverride("worldforge_build");
-            if (*savedDist) {
-                chunkManager->loadDistance = (*savedDist)->first;
-                chunkManager->unloadDistance = (*savedDist)->second;
-                savedDist->reset();
-            }
-        };
-        // Ready when the footprint's centre + corners all have their surface chunk resident
-        // (the settlement grounding gate then re-verifies every column for real).
-        d.residencyReady = [this, streamingGen](const Phyxel::WorldForgeSite& site) {
-            Phyxel::WorldGenerator* gen = streamingGen();
-            if (!gen) return false;
-            auto resident = [&](int wx, int wz) {
-                const int sy = gen->sampleSurface(wx, wz).surfaceY;
-                return chunkManager->getChunkAtFast(glm::ivec3(wx, sy, wz)) != nullptr;
-            };
-            const int hw = site.width / 2, hd = site.depth / 2;
-            return resident(site.pos.x, site.pos.y) &&
-                   resident(site.pos.x - hw, site.pos.y - hd) &&
-                   resident(site.pos.x + hw, site.pos.y - hd) &&
-                   resident(site.pos.x - hw, site.pos.y + hd) &&
-                   resident(site.pos.x + hw, site.pos.y + hd);
-        };
-        if (Phyxel::WorldStorage* storage = chunkManager->getWorldStorage()) {
-            d.loadLedger = [storage] {
-                return storage->hasMeta("worldforge_ledger")
-                    ? storage->getMeta("worldforge_ledger") : std::string();
-            };
-            d.saveLedger = [storage](const std::string& s) {
-                storage->setMeta("worldforge_ledger", s);
-            };
-        }
-        // Checkpoint = chunks AND placed-object records AND locations together (the
-        // atomic-persistence rule: records save only where chunks save; chunks-only would
-        // leave ghost voxels without assembly_plan records on reload; locations are what
-        // make the site's residents respawnable).
-        d.checkpointWorld = [this] {
-            chunkManager->saveAllChunks();
-            if (auto* ws = chunkManager->m_streamingManager.getWorldStorage()) {
-                if (placedObjectManager) placedObjectManager->saveToDb(ws->getDb());
-                if (locationRegistry)
-                    ws->setMeta("locations", locationRegistry->toJson().dump());
-            }
-        };
-        d.residencyTimeoutSeconds = std::max(5, cmd.params.value("residency_timeout_s", 120));
+        // M6-3: the host's services (focus, residency, ledger, checkpoint) are core's - WorldForgeBuildService::hostDeps.
+        Core::WorldForgeBuildService::Host host;
+        host.chunkManager = chunkManager;
+        host.generator = g;
+        host.placedObjects = placedObjectManager ? &*placedObjectManager : nullptr;
+        host.locations = locationRegistry ? &*locationRegistry : nullptr;
+        host.settlement = makeSettlementBuildDeps();   // M0: one factory (this copy had lost keepClear)
+        host.residencyTimeoutSeconds = cmd.params.value("residency_timeout_s", 120);
+        const Core::WorldForgeBuildService::Deps d = Core::WorldForgeBuildService::hostDeps(host);
         std::vector<int> siteFilter;
         if (cmd.params.contains("sites") && cmd.params["sites"].is_array())
             for (const auto& s : cmd.params["sites"]) siteFilter.push_back(s.get<int>());

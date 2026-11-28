@@ -13,6 +13,7 @@
 #include "core/WorldForgePlan.h"
 
 namespace Phyxel {
+class WorldGenerator;
 namespace Core {
 
 // ── WorldForge realization orchestrator (docs/WorldForge.md M2) ───────────────────────────────
@@ -74,6 +75,21 @@ public:
     /// derivation (seed from the plan, tier/footprint from the site, terrain mode on,
     /// street axis biased toward the first arriving road so the main street MEETS it).
     /// Pure; unit-pinned so a live build is reproducible from the plan alone.
+    /// M6-3 (pm_chain640.txt): what a HOST - the editor, a packaged game, a headless test - hands over so the
+    /// orchestrator can act on its world. hostDeps() builds the residency focus, the residency test, the ledger's
+    /// load / save in world_meta and the checkpoint (chunks + object records + locations) from it; these were
+    /// lambdas inside the editor's command handler. `settlement` is the caller's (an editor adds undo; a game
+    /// does not). No storage on the chunk manager = the ledger stays in memory and nothing is checkpointed.
+    struct Host {
+        ChunkManager* chunkManager = nullptr;
+        WorldGenerator* generator = nullptr;        ///< the generator carrying the applied worldforge plan
+        PlacedObjectManager* placedObjects = nullptr;
+        LocationRegistry* locations = nullptr;
+        SettlementBuildService::Deps settlement;
+        int residencyTimeoutSeconds = 120;
+    };
+    static Deps hostDeps(const Host& host);
+
     static nlohmann::json settlementParamsFor(const WorldForgePlan& plan,
                                               const WorldForgeSite& site);
 

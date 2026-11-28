@@ -1,0 +1,36 @@
+pm_chain640 - M6-3: the realizer's HOST is engine core - a site is built through worldforge_build's own orchestrator
+with no editor linked.
+Written 2026-11-28 10:13, before any edit. Release, the live rig (real generator and chunks), hamlet 3, headless.
+WHY: the orchestrator (WorldForgeBuildService) is core already, but everything it needs from the world - the
+  residency focus, the residency test, the ledger in world_meta, the checkpoint (chunks + object records +
+  locations) - is ~80 lines of lambdas inside the editor's command handler. A packaged game has none of it
+  (the plan's own red: GameShell hosts no realizer). This increment moves those lambdas, unchanged in what they
+  do, into core as WorldForgeBuildService::hostDeps(Host), and the editor calls it.
+ALSO: the orchestrator passes the settlement an id key - "wf:<plan hash>:<site id>" (M6-2's object_scope) - so the
+  ids no longer depend on which optional params a caller sent.
+THE TEST (SettlementMapLiveSiteTest.AHostWithoutAnEditorBuildsASite): hamlet 3's rig; hostDeps(the rig's chunk
+  manager, generator, object manager) + MainThreadJobs ticked to completion with the site filter {3}; no stub plan.
+    asserted: the job completes; the ledger's site 3 is "built" with buildings >= 3, one lot row per building, all
+      "realized", stages done; the object manager holds > 0 objects, every id valid.
+    control: the same hamlet through the rig's direct realize() (chain 637's 77 objects): the host's build registers
+      the same (name, category, position, rotation) multiset.
+PREDICTIONS
+  chain 640 (hostDeps a stub that returns nothing): RED - "sites built 0 of 1" (the orchestrator answers "no applied
+    worldforge plan").
+  chain 641 (the lambdas moved): built 1 of 1, 5 buildings, 5 rows, 77 objects, shapes 77 of 77 equal to the direct
+    build's. 65 % - I have never run the orchestrator on real chunks outside the editor; the residency focus may
+    behave differently on a chunk manager that is not streaming.
+  ids: NOT equal to the direct build's (a different key, by design) - printed, not asserted.
+  Unit 440 / 0 prints identical; live 48 / 0, no record line's text moved. The editor is rebuilt and L4 run 16's
+  behaviour is NOT re-measured in this increment (stated, owed).
+RESULTS
+  chain 640 (RED; the stub; exe 10:14:16): as predicted - "job complete (no applied worldforge plan); sites built 0 of 1 (status none) ...; objects 0 (the direct build: 77)".
+  chain 641 (the lambdas moved to core; exe 10:15:33; the test + the flow and ledger suites): 16 ok / 0 failed - "job complete (started); sites built 1 of 1 (status built), 6 buildings, lot rows 6 (6 realized), closure 'done'; objects 77 (the direct build: 77), the same shapes 77, the same ids 0, invalid ids 0". As predicted except the count: 6 buildings, not my 5. This is also the first read of M6-1's rows on a REAL settlement. Editor build, then full sets (642 / 643).
+  chains 642 / 643 (written 2026-11-28 10:40; tests exe 10:15:33): unit set 440 ok / 0 failed, the 82 prints identical;
+    live set 48 ok / 0 failed, no record line's text moved (hamlet 3's lot lines now print 5 times: the new test's
+    control build). The Release editor compiles and links with the handler calling hostDeps (exe 10:17:29).
+  WHAT THIS IS: L2/L3-headless on one hamlet: the orchestrator + core host on real chunks, no editor, no storage.
+  NOT MEASURED: the editor's worldforge_build after the move (compiled only - L4 run 16 predates it; a re-run is
+    owed); the storage half of hostDeps (ledger in world_meta, the checkpoint) - the rig has no storage, so those
+    lambdas did not run; the residency walk on a streaming chunk manager; a packaged game (GameShell still hosts
+    nothing: no job queue ticked, no spawner - that is M6-9's red, not closed here); residents. Not audited.

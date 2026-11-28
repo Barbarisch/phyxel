@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <iterator>
 #include "core/Uuid.h"
+#include "core/MainThreadJobs.h"
+#include "core/WorldForgeLedger.h"
 #include "core/TownWall.h"    // towerFootprintCells (M5d-3)
 #include "core/TowerForge.h"  // TowerSpec (the storey, M5d-3)
 #include <string>
@@ -3944,4 +3946,73 @@ TEST(SettlementMapLiveSiteTest, TheSameSiteBuiltTwiceHasTheSameObjectIds) {
     EXPECT_EQ(distinctA, a.ids.size());
     EXPECT_EQ(a.invalid + b.invalid, 0);
     EXPECT_EQ(sameIds.size(), a.ids.size()) << "the same site built twice gives different object ids";
+}
+
+// M6-3 (docs/evidence/worldforge_v2/m3c_chains/pm_chain640.txt): a site is built through the orchestrator with no
+// editor - the host's services come from core (WorldForgeBuildService::hostDeps). RED while hostDeps is a stub.
+TEST(SettlementMapLiveSiteTest, AHostWithoutAnEditorBuildsASite) {
+    const auto shapesOf = [](const LiveSiteRig& rig, std::vector<std::string>& ids) {
+        std::vector<std::string> shapes;
+        for (const auto& o : rig.placed.list()) {
+            ids.push_back(o.uuid);
+            shapes.push_back(o.templateName + "|" + o.category + "|" + std::to_string(o.position.x) + "," + std::to_string(o.position.y) + "," +
+                             std::to_string(o.position.z) + "|" + std::to_string(o.rotation));
+        }
+        std::sort(shapes.begin(), shapes.end()); std::sort(ids.begin(), ids.end());
+        return shapes;
+    };
+    // the CONTROL: the rig's direct build
+    std::vector<std::string> directShapes, directIds;
+    {
+        LiveSiteRig rig;
+        ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+        const auto out = realize(rig, /*legacyLayout=*/false);
+        ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+        directShapes = shapesOf(rig, directIds);
+    }
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    WorldForgeBuildService::Host host;
+    host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+    host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+    std::string ledgerStore;
+    if (!deps.saveLedger) { deps.saveLedger = [&ledgerStore](const std::string& s) { ledgerStore = s; }; deps.loadLedger = [&ledgerStore] { return ledgerStore; }; }
+    deps.maxResidencyPolls = 200;
+    MainThreadJobs jobs;
+    nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, deps, {3}, immediate);
+    nlohmann::json st;
+    for (int i = 0; i < 200000; ++i) {
+        jobs.tick(1);
+        st = jobs.statusJson(id);
+        if (!st.is_null() && st.value("state", std::string()) == "complete") break;
+    }
+    const WorldForgeLedger ledger = WorldForgeLedger::fromJson(ledgerStore);
+    int built = 0, buildings = 0, rows = 0, realized = 0; std::string status = "none", error, closure;
+    for (const auto& s : ledger.sites)
+        if (s.id == 3) {
+            status = s.status; error = s.error; buildings = s.buildings;
+            if (s.status == "built") ++built;
+            if (s.lots.is_array()) for (const auto& r : s.lots) { ++rows; if (r.value("status", "") == "realized") ++realized; }
+            if (s.stages.is_object()) closure = s.stages.value("closure", std::string());
+        }
+    std::vector<std::string> hostIds;
+    const std::vector<std::string> hostShapes = shapesOf(rig, hostIds);
+    std::vector<std::string> sameShapes, sameIds;
+    std::set_intersection(directShapes.begin(), directShapes.end(), hostShapes.begin(), hostShapes.end(), std::back_inserter(sameShapes));
+    std::set_intersection(directIds.begin(), directIds.end(), hostIds.begin(), hostIds.end(), std::back_inserter(sameIds));
+    int invalid = 0; for (const auto& u : hostIds) if (!Core::Uuid::isValid(u)) ++invalid;
+    std::printf("[ M6-3 ] a host without an editor: job %s (%s); sites built %d of 1 (status %s%s%s), %d buildings, lot rows %d (%d realized), closure '%s'; objects %zu (the direct build: %zu), the same shapes %zu, the same ids %zu, invalid ids %d\n",
+                st.is_null() ? "?" : st.value("state", std::string("?")).c_str(), immediate.value("error", std::string("started")).c_str(), built, status.c_str(),
+                error.empty() ? "" : ": ", error.c_str(), buildings, rows, realized, closure.c_str(), hostShapes.size(), directShapes.size(), sameShapes.size(), sameIds.size(), invalid);
+    ASSERT_GT(directShapes.size(), 0u) << "the control registered nothing";
+    EXPECT_EQ(built, 1) << "the host built no site";
+    EXPECT_GE(buildings, 3);
+    EXPECT_EQ(rows, buildings) << "a ledger row per building";
+    EXPECT_EQ(realized, rows);
+    EXPECT_EQ(closure, "done");
+    EXPECT_EQ(hostShapes.size(), directShapes.size());
+    EXPECT_EQ(sameShapes.size(), directShapes.size()) << "the host's build places something other than the direct build";
+    EXPECT_EQ(invalid, 0);
 }
