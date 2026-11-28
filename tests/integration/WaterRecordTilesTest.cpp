@@ -1726,7 +1726,7 @@ TEST_F(WaterRecordTilesTest, DISABLED_DiagPatchLife) {
             std::printf("      last seed: settle %.1f host %.1f (flags+need %.1f residency %.1f fresh %.1f fills %.1f tables %.1f) submit+wait %.1f | %d new slots, %d written\n",
                         G.seedSettle, G.seedHost, G.seedPart[0], G.seedPart[1], G.seedPart[2], G.seedPart[3], G.seedPart[4], G.seedSubmit, G.seedFresh, G.seedTouched);
             std::printf("      this frame's seed / wake parts (summed):");
-            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos || key.find("gpu.07") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
+            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos || key.find("gpu.07") != std::string::npos || key.find("surf.") != std::string::npos || key.find("ripples.") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
             std::printf("\n");
         }
     }

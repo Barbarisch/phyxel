@@ -15731,6 +15731,12 @@ water - every wake frame) did two floor-divides a layer cell; the field column o
 does not depend on z) and each row reads the wet row directly. `ARippleMaskByRowsEqualsTheFloatLookup` 0 cells differ (6 checks).
 `ripples.2 masks + layers` in the burst 1.7-1.8 -> 1.3-1.6 ms; that run's whole frames are NOT evidence - the owner was using the
 machine (GPU 25 %, median 10 ms, fence waits 13-16 ms).
+**surfaceFields in the burst, split (2026-11-28, `DiagPatchLife` now prints `surf.*` / `ripples.*` on wake frames; host parts only -
+the machine in use):** ~1.9-2.0 ms = the GPU surface read 0.9-1.2 (every dry column reset, the wet ones scattered) + `surf.4 mark
+recorded columns` 0.7 (a full read after a seed re-marks EVERY recorded tile's columns "the record's" with the record's drawn top) +
+seed patches 0.04-0.3. The next cut, not taken: the full read skipping recorded brick columns and the marks kept from the last read -
+it needs its own invalidation (a tile recorded, woken, or its record tile rebuilt) and a wrong mark is a visible seam (item 2's
+class of defect); at most ~1 ms. Left for a clean measurement.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 
