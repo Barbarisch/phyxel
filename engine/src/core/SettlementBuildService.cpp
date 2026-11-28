@@ -635,7 +635,10 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 LOG_INFO_FMT("Settlement", "[M5A-WATER-CHECK] (map branch: mi.waterAt vs the realizer's waterAt) " << W << " x " << D << ": planner wet "
                              << plannerWet << ", realizer wet " << realizerWet << ", cells that disagree " << disagree);
             }
-            siteMap = Core::planSettlementMap(mi);
+            // M6-4a (pm_chain644.txt): a STORED map is used as it is - the site is not planned again (a resumed site's
+            // planner would read ground the build has already changed). The caller answers for the map suiting the site.
+            const bool storedMap = p.contains("stored_map") && p["stored_map"].is_object();
+            siteMap = storedMap ? Core::SettlementMap::fromJson(p["stored_map"]) : Core::planSettlementMap(mi);
             if (!siteMap.ok()) {
                 res.error = {{"error", siteMap.refusal}, {"map_sampler", mapSampler}, {"dropped_lots", siteMap.droppedLots},
                              {"buildable_fraction", siteMap.buildableFraction},
@@ -3907,6 +3910,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         programJson["target_lots"] = siteMap.targetLots;   // the growth's aim; fewer buildings than this = lots the site did not seat (surfaced)
         res.map = siteMap.toJson();
         res.settlement["map"] = {{"lots", siteMap.lots.size()}, {"ways", siteMap.ways.size()}, {"nodes", siteMap.nodes.size()}, {"entry_node", siteMap.entryNode}};
+        res.settlement["map_source"] = (params.is_object() && params.contains("stored_map") && params["stored_map"].is_object()) ? "stored" : "planned";   // M6-4a
     }
     res.program      = programJson;
     res.queuedBuilds = queued;

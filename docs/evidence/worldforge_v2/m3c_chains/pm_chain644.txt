@@ -1,0 +1,35 @@
+pm_chain644 - M6-4a: a settlement is REALIZED FROM A STORED MAP - the map is not planned again.
+Written 2026-11-28 10:41, before any edit. Release, the live rig, hamlet 3.
+AUTHORITY: D86 is PROPOSED; proceeded on (a) ("resume reads the map stored at plan time"). Reversible: one optional
+  parameter; absent = planned as today.
+WHY: resuming a half-built site must not plan again - the planner reads ground the build has already changed (ford
+  ramps read live chunks). Everything in M6-4 (resume, a lot alone) stands on the build accepting the map it is
+  given. Whether the map survives its JSON form losslessly has never been tested (the draft's "not traced").
+THE RULE: params.stored_map (a SettlementMap as JSON) is used AS the site's map; the planner does not run; the result
+  says map_source "stored". Absent: planned, map_source "planned". No check that the stored map suits the site
+  beyond what the build already checks (stated: a wrong map is the caller's fault for now).
+THE TEST (SettlementMapLiveSiteTest.ASettlementIsRealizedFromAStoredMap), three builds of hamlet 3 in fresh rigs:
+  A  planned (the reference): its map JSON, its objects.
+  round trip: SettlementMap::fromJson(A's map).toJson() == A's map, as JSON values.
+  B  stored_map = A's map: the same objects (name, category, position, rotation) and the same map JSON back.
+  C  stored_map = A's map with its LAST LOT removed: the build has one building fewer and nothing at that lot.
+     (this is the arm that tells "stored" from "planned again": a re-plan would give all the lots back)
+PREDICTIONS
+  chain 644 (the parameter ignored): the round trip - I do not know; 60 % it is equal. B green (planned again, the same).
+    C RED: "built N of a stored map with N-1 lots".
+  chain 645 (the parameter honoured): C built N-1; B equal. If the round trip is not equal B may differ - then that
+    is the finding and it is fixed in the map's JSON before anything else.
+  Unit 440 / 0, live 49 / 0, no record line's text moved (hamlet 3's lot lines print more often).
+  chain 644: VOID - my patch script did not parse (a quote); the test was never added, 0 tests ran. The red is chain 645, the green 646.
+RESULTS
+  chain 645 (RED; the parameter ignored; exe 10:42:18): "A planned - 6 lots, built 6, 77 objects; the map's JSON round trip equal: 1; B ... built 6, the same objects 77 of 77, the map back equal: 0; C from the map less its last lot (id 5) - 6 lots, built 6, 77 objects". C red as predicted. The round trip IS equal. NOT predicted: B's map differs from A's although both were planned from the same inputs - something in the map's JSON is not a function of the inputs (a time, I expect); to be named in the green run.
+  (stated before chain 646: the test gains a PRINT of the keys where B's map differs from A's; no assertion changed.)
+  chain 646 (the parameter honoured; exe 10:44:02): 1 ok - "A planned - 6 lots, built 6, 77 objects; ... round trip equal: 1; B from A's stored map - built 6, the same objects 77 of 77, the map back equal: 1; C from the map less its last lot (id 5) - 5 lots, built 5, 65 objects". As predicted. The key where two PLANNED maps of the same site differ was not printed (B is now read back from the stored one) - still unnamed; O48 below.
+  chains 647 / 648 (written 2026-11-28 11:09; exe 10:44:02): unit set 440 ok / 0 failed, the 82 prints identical; live
+    set 49 ok / 0 failed. The live record's text: one NEW line and none moved - "gate: passed - 12 walkable, 0 blocked,
+    0 skipped over 5 doors of 5 built; 0 lot failures; 60 fixtures placed", which is arm C (the hamlet less a lot).
+  WHAT THIS IS: L2 on one hamlet: objects compared by (name, category, position, rotation), and the map by JSON.
+  NOT MEASURED: the VOXELS of B against A (objects only - the next increment); a stored map from another site or a
+    damaged one (no check; the caller's fault for now); a village or larger; a site with fords or a wall from a
+    stored map (hamlet 3 has neither). OPEN (O48): two PLANNED maps of the same site were not equal as JSON in
+    chain 645 - the key was not named. D86 proceeded on, not ruled. Not audited.

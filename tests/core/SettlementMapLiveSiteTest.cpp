@@ -4016,3 +4016,58 @@ TEST(SettlementMapLiveSiteTest, AHostWithoutAnEditorBuildsASite) {
     EXPECT_EQ(sameShapes.size(), directShapes.size()) << "the host's build places something other than the direct build";
     EXPECT_EQ(invalid, 0);
 }
+
+// M6-4a (docs/evidence/worldforge_v2/m3c_chains/pm_chain644.txt): the build takes the map it is given. RED while
+// stored_map is ignored: arm C (a stored map with one lot removed) is planned again and builds every lot.
+TEST(SettlementMapLiveSiteTest, ASettlementIsRealizedFromAStoredMap) {
+    struct Built { bool ok = false; std::string why; nlohmann::json out; std::vector<std::string> shapes; };
+    const auto build = [](const nlohmann::json& overrides) {
+        Built b;
+        LiveSiteRig rig;
+        if (!rig.setUp(3, 24)) { b.why = rig.why; return b; }
+        b.out = realize(rig, /*legacyLayout=*/false, overrides);
+        if (b.out.contains("plan_error")) { b.why = b.out["plan_error"].dump(); return b; }
+        for (const auto& o : rig.placed.list())
+            b.shapes.push_back(o.templateName + "|" + o.category + "|" + std::to_string(o.position.x) + "," + std::to_string(o.position.y) + "," +
+                               std::to_string(o.position.z) + "|" + std::to_string(o.rotation));
+        std::sort(b.shapes.begin(), b.shapes.end());
+        b.ok = true;
+        return b;
+    };
+    const Built a = build(nlohmann::json::object());
+    ASSERT_TRUE(a.ok) << a.why;
+    const nlohmann::json mapA = a.out["map"];
+    ASSERT_TRUE(mapA.is_object() && mapA.contains("lots") && mapA["lots"].size() >= 2u);
+    const size_t lotsA = mapA["lots"].size();
+    const nlohmann::json again = Core::SettlementMap::fromJson(mapA).toJson();
+    const bool roundTrip = (again == mapA);
+    if (!roundTrip)
+        for (auto it = mapA.begin(); it != mapA.end(); ++it)
+            if (!again.contains(it.key()) || again[it.key()] != it.value()) std::printf("[ M6-4a ]   round trip differs at key %s\n", it.key().c_str());
+    const Built b = build({{"stored_map", mapA}});
+    ASSERT_TRUE(b.ok) << b.why;
+    if (b.out["map"] != mapA)
+        for (auto it = mapA.begin(); it != mapA.end(); ++it)
+            if (!b.out["map"].contains(it.key()) || b.out["map"][it.key()] != it.value())
+                std::printf("[ M6-4a ]   B's map differs from A's at key %s: %s -> %s\n", it.key().c_str(), it.value().dump().substr(0, 80).c_str(),
+                            (b.out["map"].contains(it.key()) ? b.out["map"][it.key()].dump() : std::string("absent")).substr(0, 80).c_str());
+    std::vector<std::string> same;
+    std::set_intersection(a.shapes.begin(), a.shapes.end(), b.shapes.begin(), b.shapes.end(), std::back_inserter(same));
+    nlohmann::json mapC = mapA;
+    const nlohmann::json removed = mapC["lots"].back();
+    mapC["lots"].erase(mapC["lots"].size() - 1);
+    const Built c = build({{"stored_map", mapC}});
+    ASSERT_TRUE(c.ok) << c.why;
+    const size_t lotsC = c.out["map"].value("lots", nlohmann::json::array()).size();
+    std::printf("[ M6-4a ] hamlet 3: A planned - %zu lots, built %d, %zu objects; the map's JSON round trip equal: %d; B from A's stored map - built %d, the same objects %zu of %zu, the map back equal: %d; C from the map less its last lot (id %d) - %zu lots, built %d, %zu objects\n",
+                lotsA, a.out.value("built", -1), a.shapes.size(), roundTrip ? 1 : 0, b.out.value("built", -1), same.size(), a.shapes.size(), (b.out["map"] == mapA) ? 1 : 0,
+                removed.value("id", -1), lotsC, c.out.value("built", -1), c.shapes.size());
+    EXPECT_TRUE(roundTrip) << "the map does not survive its JSON form";
+    EXPECT_EQ(b.out.value("built", -1), a.out.value("built", -2));
+    EXPECT_EQ(same.size(), a.shapes.size()) << "the build from the stored map places something else";
+    EXPECT_EQ(b.shapes.size(), a.shapes.size());
+    EXPECT_TRUE(b.out["map"] == mapA);
+    EXPECT_EQ(lotsC, lotsA - 1) << "the stored map was not used: the site was planned again";
+    EXPECT_EQ(c.out.value("built", -1), static_cast<int>(lotsA) - 1);
+    EXPECT_LT(c.shapes.size(), a.shapes.size());
+}
