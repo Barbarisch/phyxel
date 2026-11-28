@@ -1,0 +1,98 @@
+{
+  "name": "LazyLab",
+  "description": "A scratch copy of CityLab for L4 run 18 (pm_chain723.txt): the same world, ONE HAMLET pinned at (-1200,-1040) instead of the city, both site gates on, the player spawned 700 u west of it so the site's ground is NOT resident at start.",
+  "version": "1.0",
+  "world": {
+    "type": "Perlin",
+    "seed": 7001,
+    "streaming": true,
+    "loadRadius": 8,
+    "unloadRadius": 11,
+    "from": {
+      "x": -1,
+      "y": 0,
+      "z": -1
+    },
+    "to": {
+      "x": 1,
+      "y": 0,
+      "z": 1
+    },
+    "sheet": {
+      "macroCellU": 512,
+      "continentCells": 16,
+      "mesoCellU": 32,
+      "mesoTileCells": 256,
+      "mesoSteps": 4,
+      "diffusion": 0.1,
+      "talusSlope": 0.7,
+      "thermalRate": 0.5,
+      "pagerTiles": 64,
+      "erosionSteps": 200,
+      "erosionDt": 250000.0,
+      "erosionK": 5.61e-07,
+      "erosionM": 0.5,
+      "erosionUpliftMax": 0.0005,
+      "erosionMaxSlope": 0.577
+    },
+    "heightSpline": [
+      {
+        "x": 0.0,
+        "y": -40.0
+      },
+      {
+        "x": 0.3,
+        "y": 16.0
+      },
+      {
+        "x": 0.55,
+        "y": 220.0
+      },
+      {
+        "x": 0.8,
+        "y": 380.0
+      },
+      {
+        "x": 1.0,
+        "y": 400.0
+      }
+    ],
+    "worldforge": {
+      "enabled": true,
+      "sitePins": [
+        {
+          "x": -1200,
+          "z": -1040
+        }
+      ],
+      "pinTiers": [
+        "hamlet"
+      ],
+      "settlementFords": true,
+      "siteFloraGate": true,
+      "siteGroundGate": true
+    }
+  },
+  "camera": {
+    "position": {
+      "x": -1900,
+      "y": 110,
+      "z": -1000
+    },
+    "yaw": -90,
+    "pitch": -35
+  },
+  "player": {
+    "type": "animated",
+    "position": {
+      "x": -1900,
+      "y": 60,
+      "z": -1040
+    }
+  },
+  "dayNight": {
+    "enabled": true,
+    "timeOfDay": 9.0,
+    "dayLengthSeconds": 1200
+  }
+}

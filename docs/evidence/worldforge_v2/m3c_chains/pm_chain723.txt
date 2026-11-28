@@ -1,0 +1,53 @@
+pm_chain723 - L4 RUN 18: an ARRIVAL. A hamlet on a gated world builds itself when the streaming focus reaches it.
+Written 2026-11-28 18:19, before the run.
+ON LAUNCHING THE ENGINE AGAIN: the harness killed run 17's driver script for memory at 12:06 today and I have not
+  launched the engine since (about six hours). The owner's standing goal is to finish the plan, and its remaining
+  M6 and M7 items cannot be measured without the engine. This is NOT a restart of the killed job: it is a different,
+  much smaller run (one hamlet, not the 20-building city that reached 10 GB), one heavy process, nothing else
+  running. If the harness kills the script again I finish by hand from the engine and stop it, as before.
+THE WORLD: a scratch project (session scratchpad, LazyLab/game.json) - CityLab's world with ONE HAMLET pinned at
+  (-1200,-1040), both site gates on (siteFloraGate, siteGroundGate), the player spawned 700 u west of the site so
+  its ground is NOT resident at start. PRODUCED BY the engine's generator and the lazy realizer; nothing hand-placed.
+WHAT RUNS (Release editor, exe rebuilt from HEAD 6e091dc8): lazy ON; 30 s with the focus left at the player - the
+  CONTROL: nothing may start; then worldforge_focus on the site (it only streams ground toward it) and a poll of
+  /api/worldforge/lazy until an outcome; the ledger and the log read back; one screenshot from above.
+PREDICTIONS
+  - the control: started [] after 30 s (the site is 700 u away, the load radius 256 u). 90 %.
+  - after the focus: the site starts BY ITSELF once its surface chunks are resident, with the log line "lazy: site 0
+    (hamlet) - its ground is resident; realizing" - 65 %. What could stop it: the residency test asks every sampled
+    column's surface chunk over rect + 24 while the streaming pump may hold fewer chunks than that around a
+    focus (O52); if nothing starts in 8 minutes that is the finding and I record how many of the columns were
+    resident.
+  - if it starts: built, the gate passed, the ledger's rows = its buildings, the hold 1 while building and 0
+    after; map_source "stored" (the generator's map, both gates on) - 75 %.
+  - the terrace units' log line: little or no cut and fill (the ground was generated terraced).
+  - memory: well under the city's 10 GB.
+RESULTS (written 2026-11-28 18:23; editor exe built from HEAD 6e091dc8; evidence docs/evidence/worldforge_v2/citylab_l4/lazylab_run18_*;
+  the project's game.json is filed beside it as lazylab_run18_game.json)
+  The script ran to its end; the harness did not kill it. Engine memory 3.2 GB at the start, 5.8 GB at the end.
+  - the CONTROL: 30 s with the focus at the player, the site 700 u away - "started []". As predicted.
+  - THE ARRIVAL: "STARTED BY ITSELF after 6 s of the focus" (active_site 0, holds 1); the log: "18:22:06 lazy: site 0
+    (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)". This is the first time a
+    site has been seen to start because its ground ARRIVED (run 17's was resident at spawn). My 65 %: yes.
+  - "18:22:40 site 0 (hamlet) BUILT: 4 buildings ... lazy: site 0 built" - 34 s from start to built; "walkability
+    gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)"; the ledger: "site 0 status
+    built buildings 4 lot rows 4 realized 4 stages {closure done, ground done, lots done}"; holds 1 while building,
+    0 after; 54 objects registered, 54 distinct ids.
+  - the terraces on generated ground: "terrace: parcel graded (cut 0, fill 0)" on three of the four parcels and
+    "(cut 9, fill 17)" on one. NOT zero on that one - cause not looked at (a road or channel column left as
+    generated is my guess, by the village's precedent; a guess).
+  - by eye (one frame from above): four buildings in fenced plots on open ground, trees around and between them,
+    none standing on a building.
+  FINDINGS FROM THE RUN
+  (a) A SITE WITHOUT A MAP, live: "site map: site 3 has no map from the generator ({... error: no buildable,
+      connectable lot for the tier's minimum (3 of 6 seated) ...}) - NO flora gate there" - the village at
+      (-1160,-248) is REFUSED by the generator-only plan on this world. With the gates on it gets no clearing and no
+      terraces, and only a WARN says so (the first audit's finding 9, now seen in the engine). O55 carries it.
+  (b) /api/worldforge/status does NOT echo the two switches ("siteFloraGate None siteGroundGate None") - I wrote in
+      both design checks that they would be echoed with the other params. They are not. A caller cannot assert
+      they took effect; here the proof they were on is indirect (the bake's log line, the terrace lines).
+  NOT MEASURED: map_source (not logged; the ledger does not carry it); an approach on foot or by flight (the focus
+    was MOVED to the site - the anchor walks there in steps, but nothing was seen arriving from a direction, and
+    not from two); eviction pressure during the build; the frame times; the flora on the site against the mask
+    (by eye only); residents (the BUILT line says 0 residents; NPC rows exist in the outliner - not read); the
+    trees between the buildings are the map's, not judged. No audit of this run.

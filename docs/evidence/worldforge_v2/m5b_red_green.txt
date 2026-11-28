@@ -2727,3 +2727,122 @@ OVERALL: FAIL. The code is mostly honest and the records admit their gaps. Two t
 3. Finding 17, then finding 18: add the decks-off control, then the O63 engine look at the overhang at step 16.
 4. Finding 21: explain the 6, 5 and 3 unexplained trees.
 ==== end of the raw verdict. OVERALL FAIL: H1 FAIL (no test that could fail); the lake arm fails as a control; five items pass with conditions. Responses: pm_chain715.txt. ====
+
+
+==== AUDIT 2026-11-28 (the sixth): commits 016fedc0, 36bdb5d7, bc438790, 6e091dc8 - solution-auditor, read-only, RAW VERDICT ====
+AUDIT: four commits 016fedc0, 36bdb5d7, bc438790, 6e091dc8 (read-only; nothing built or run; raw outputs r715, r716, r718, r719, r721 and r722 read)
+
+OVERALL: FAIL on the strict standard. No fabricated check was found. The raw output matches the quoted numbers, and the commits repeat "not audited" and "lab figure" honestly. Every item has a gap between what was measured and what was concluded. W1 and the far deck are the weakest.
+
+| Item | Verdict | One-line reason |
+|---|---|---|
+| W1 guard wiring via seam | PASS WITH CONDITIONS | The red/green is real. It does not isolate the neighbour arm, and it exercises 1 of 4 neighbour slots on 1 lake. |
+| Far deck checks (height, corridor, overhang, decks-off control) | PASS WITH CONDITIONS | The "real generator, to a thousandth" check is vacuous at steps 8 and 16. "All widening" is overstated. |
+| trees removed == trees in mask | PASS WITH CONDITIONS | It compares counts, not sets. It is green on first run with no mutation. The mask is re-implemented in the test. |
+| M7-I5 timing | PASS WITH CONDITIONS | The figures are real and labelled lab. The "first vs second under 10%" claim is false. The sum test is near-tautological. |
+| M7-I1 characterization | PASS WITH CONDITIONS | The arithmetic is right. "Not the relief" holds only for v2. "A quarter of the cells" is wrong. The O61 sentence extrapolates. |
+| O65 pre-filter | PASS WITH CONDITIONS | Exactness holds by reading the code. It is not tested on a gated-site world. The v2 step-8 tile comparison is 0 == 0. |
+
+FINDINGS
+
+W1 (seam)
+1. GAP, tests/core/SettlementMapLiveSiteTest.cpp:5073-5126. The test never isolates the neighbour arm.
+ - The rim column is "dry with wet neighbour" by construction of the search loop: the previous column on the axis is wetAt.
+ - `terraceKeepsWater` (WorldGenerator.cpp:2168) refuses if ANY of 5 levels exceeds the target. levels[0] is the rim column's OWN `waterLevelAt` (called at WorldGenerator.cpp:1796-1803).
+ - The test itself treats dry columns as possibly carrying a level: the inland control demands `!valid(waterLevelAt)`.
+ - The own level at the rim column is never printed or asserted. The "kept" result (225 vs 221) is therefore consistent with the guard refusing via the column's own level alone.
+ - It also exercises one of the four neighbour slots: d=(+1,0), so the wet neighbour is x-1, levels[2]. A swapped or mis-indexed slot in the other three would pass.
+ - A real discriminator: choose a dry column whose OWN level is NO_WATER, assert that, and do it for all four axes.
+2. NOTE. The red is real and discriminating (r715: "asked 221 -> 221", the rim cut 4 cubes below 224.88).
+ - The guard unit test went red in the same run, so the edit hit `terraceKeepsWater`.
+ - The record says "the guard answering yes" and never says "I edited the function". That is implied, not stated.
+ - The restore is verifiable: the 016fedc0 diff has no hunk in `terraceKeepsWater`. The code is identical to the previously audited code.
+ - Green: r716 and r722 line 271736 and 271753.
+3. NOTE. The seam bypasses `siteGroundGate` and the site-table lookup (WorldGenerator.cpp:2146-2149). The header at WorldGenerator.h:376-378 says "the same bypass, the same exclusions". That is true only of the t_inSiteBake and rim-correction bypass and of the hook's exclusions in `sampleColumn`. The chain's "in place of the site table" is accurate. The gate-on table path is not driven by this test. This is stated only obliquely.
+4. NOTE. `setTerraceForTest` (WorldGenerator.h:379) is public with no `#ifdef` guard. The only caller is the test (grep). Production cannot set it today, but nothing prevents it.
+ - A `std::function` member adds a one-time 32-byte copy per generator copy. That is negligible.
+ - It is read-only on the worker, so there is no thread issue.
+5. DEFECT (cosmetic), WorldGenerator.h:537-538. Two doc comments are mashed together. The `m_floraKeepAt` line carries the stale "M6-8b-1: the terrace level generation emits at this column" text, and `siteTerraceAt` lost its doc.
+6. GAP. H1 (the ground step skipped during rim correction) is still untested. The chain says so plainly. It is not claimed closed.
+
+Far deck (W2)
+7. DEFECT (claim vs measurement), FarTerrainMesherTest.cpp:505-509 and the r715 overhang counts.
+ - The "real generator height to 1e-3" check runs only on non-overhang quads. That is 19 of 32 at step 2 and 6 of 10 at step 4.
+ - At steps 8 and 16 every quad is overhang (6/6, 4/4). The overhang branch falls back to the mesher's own formula (line 508, `b.deckY + 1.0f`). The test therefore checks the mesher against itself there.
+ - So at the two coarse steps the real-generator height check measures nothing. The commit's "to a thousandth" is true for 25 quads at steps 2 and 4 only.
+ - That fallback also differs from the mesher's `round(b.deckY)+1`. It is green only because deckY is integral.
+8. DEFECT (overstated conclusion). The overhang classification uses the cell CENTRE column (line 507-508).
+ - A 16 u cell that fully contains a 13 u span can have a centre on no deck column. It would be counted as overhang while overlapping the real deck.
+ - The record's "NO drawn deck cell is centred on the real deck - the far deck there is all widening" is only a statement about centres. A fair proxy for overlap is the intersection of the cell's column set with the real deck-column set. That was not computed.
+ - The "overhang 13/32, 4/10, 6/6, 4/4" figures are therefore an upper bound on widening.
+9. NOTE. The corridor check now uses the mesher's own `reach` formula, so it is self-referential. It is tighter than before, not weaker.
+10. NOTE. The decks-off control is real (0 other quads differ). It matches decks by `faceID==4 && tex==deckTex`, so any other top quad sharing that texture would show up as a difference. It is one bridge, one world, one tile per step.
+
+trees == mask (W3)
+11. GAP, FarTerrainMesherTest.cpp:619-620. The assertion `treesOff - treesOn == treesInMaskOff` is count equality, not set equality.
+  - A gate that removed some trees outside the mask while leaving the same number inside would pass. It is a strong coincidence but not a proof.
+  - The mask is re-implemented in the test (parcels+4, way bands `ceil(w/2)+2`), duplicating generator logic.
+  - It was green on first run (r715, 29/29, 18/18, 8/8) with no mutation. No red was shown for this assertion. The chain predicted green at 70%.
+  - A set comparison of tree positions would be the real check.
+
+M7-I5 timing
+12. DEFECT (claim), pm_chain717 and the TEST comment. "First-build differs from the second by under 10%" is false in the data.
+  - r718: v2 step 4 is 180.5 vs 200.3 ms (11%).
+  - r721: v2 step 4 is 161.8 first vs 206.4 second (27%, the second build slower).
+  - One sample per figure means ±25% noise on a thermally constrained laptop. The ratios "3x step 2" and "slowest tile" rest on single samples.
+  - The O65 deltas (302 to 94 ms) are well outside that noise.
+13. NOTE. The one-off cache concern is not a real risk here. The second build is not systematically faster. There is no persistent column cache across the fresh mesher's generator copy.
+14. NOTE. The phases are contiguous slices (FarTerrainMesher.cpp tBuild0, tMesh0, tFlora0). The "parts sum to total within 5%+50us" assertion can essentially never fail, and it cannot detect a mislabeled phase.
+  - It is not flaky. It is also not a measurement of anything.
+  - `sampleUs` includes the road widening, since `roadAt` is inside the sample loop. `meshUs` includes texture resolution, decks and walls. `floraUs` includes the tree sort.
+  - Four `steady_clock` calls per tile cost nothing. One mesher is used on one worker thread: FarTerrainManager.cpp:41-46 and 102 give a private generator copy owned by that worker.
+15. NOTE. Claims are within the evidence. The commit says "lab figure" and "nothing in the engine reads the fields". "Step 4 is the slowest (200-490)" and "plan is the cost at step 8 (118-325 of 139-376)" match r718 exactly.
+
+M7-I1
+16. NOTE. The arithmetic is right.
+  - `quantizeTop` floors surfaceY+1 to a multiple of step (FarTerrainMesher.cpp:19-23). The test adds back the 0.5 bias (ring 0).
+  - The expected mean for a uniform residue is (step-1)/2 = 0.5, 1.5, 3.5, 7.5.
+  - v2 measured 0.64, 1.85, 3.55, 7.72.
+  - The excess matches the min over 4 corners + centre (+ the exact scan at steps ≤4) by about 0.1-0.35.
+17. DEFECT (overclaim). The commit says "it is the flooring to the step, not the relief".
+  - On v2 this is supported, with relief 0.1-0.3.
+  - On v1 at steps 8 and 16, the excess over (step-1)/2 is about 1.0 and 1.3 cubes of 4.54 and 8.79. That is 15-25%, and the relief is 1.42 and 2.76.
+  - The min-over-5-points excess is real there.
+18. DEFECT (misstatement), pm_chain719.txt:38. "A quarter of the cells at the coarse steps" is wrong.
+  - The code (FarTerrainMesherTest.cpp:703) uses stride 4 in both axes, which is 1/16 of the cells. The 256 cells in r719 agree.
+  - The test comment at line 702 says "every 2nd cell". Three places state three different values.
+19. GAP. This is n=1 tile per world on ring 0. The O61 sentence ("a terrace in the step-16 ring is on average 8 cubes under where the chunks will put it") is an extrapolation.
+  - What was measured is natural ground vs the column sampler, averaged over residues.
+  - A specific terrace at level T reads (T+1) mod 16 low. That is deterministic, 0-15, not 8 on average.
+  - The mesher's comments say the far rings never reach residency, and the under-read is by design in the overlap band. Whether "where the chunks will put it" matters at step 16 is untested.
+  - The record's own "NOT MEASURED" list is honest. The commit title is also honest ("a characterization").
+
+O65
+20. NOTE. Exactness is supported by reading `floraCellLayer` (WorldGenerator.cpp:2194-2290).
+  - Before the early return at line 2213 there are only the hash lambdas and the jitter. None has side effects.
+  - The neighbour test (lines ~2268-2277) uses only `hashu` of cell coordinates. It never reads another cell's sampled column, so skipping a column cannot change another cell's result.
+  - The position filter in `planFlora` (lines 2320-2322) is applied identically afterward.
+  - The post-plan `keep` check and `excluded()` in `planTrees` are unchanged and still run (FarTerrainMesher.cpp:460-461). The tree exclusions are therefore still correct. The pre-filter is a pure subset of the old path.
+  - `faunaCell` does not call `floraCellLayer`. The other `planFlora` callers (ObjectTemplateManager, Application) leave `m_floraKeepAt` null.
+  - The control is strong: `setFloraPreFilter(false)` selects the old path, and tile trees are compared field by field.
+21. GAP. A skipped `sampleColumn` also skips `siteFloraGated`'s lazy `bakedSite`.
+  - The result is deterministic per the earlier audits, so only the bake timing changes. But no test covers a gated-site world with the pre-filter. The equality test worlds have WorldForge/gates off.
+  - The chain lists this as NOT MEASURED: "a tile over a gated site". The claim is not violated, but the gap is real.
+  - It also lists "tree exclusions together with the pre-filter" as NOT MEASURED.
+22. GAP. The tile-level equality at v2 step 8 is 0 trees on both sides, so it is vacuous (r721 line 718). Only v1 step 4 (89), v1 step 8 (212) and v2 step 4 (61) are real. The 512-box test (1351/403 and 1591/494) is real, with the in-order list compared. It is one box and one predicate per world.
+23. NOTE (thread safety). `m_floraKeepAt` is a plain raw pointer member.
+  - It is safe only because each generator copy lives on one thread. Here that is the one far worker. A second thread calling `planFlora` on the SAME generator would race.
+  - The RAII `Scope` handles exceptions. It resets to nullptr rather than restoring the prior value, so it is not re-entrant. There is no nesting today.
+  - A generator copied while the pointer is set would carry a dangling pointer. That cannot happen in the single-thread flow.
+  - None of this is documented in the header comment.
+24. NOTE. The commit claims match the raw output. 302 to 94 ms, 115 to 38 ms, 376 to 146 ms and 139 to 59 ms are r721's 301.5/94.1, 114.5/38.0 and 376.0/146.4 vs 139.4/59.2. 531 tests (r716) and 537 tests (r722) both read "PASSED". The chain 720 red (predicate ignored: 1351 vs 403, equal=0) is a genuine red.
+
+No assertions were weakened. The deck corridor and height checks were tightened (±1.0 to 1e-3, +step to +step/2).
+
+WHAT I WOULD FIX FIRST
+1. W1: make the test isolate the neighbour arm and print the rim column's own level. Pick a dry column whose own `waterLevelAt` is NO_WATER with a wet 4-neighbour, and cover all four axes. Without that, the one claim the fifth audit asked for is not yet proven for the neighbour arm.
+2. Far deck: replace the centre-column overhang proxy with a real overlap check, meaning the cell's column set intersected with the generator's deck columns. Run the height-vs-real-generator check on those overlapping quads at steps 8 and 16. Drop "all widening" until then.
+3. Correct the misstatements: "a quarter of the cells" should be 1/16, "first/second under 10%" is false, "not the relief" holds only for v2, and the stale "every 2nd cell" comment. Narrow the O61 sentence to "natural ground, one tile".
+4. O65: add a gated-site case (siteFloraGate on) to the pre-filter equality, and give the tile-level comparison a case with trees at step 8. Document the single-thread contract on `m_floraKeepAt`.
+5. Make the trees==mask check a set comparison of tree positions, and show it fail under a mutation. Fix the mangled comment at WorldGenerator.h:537-538.
+==== end of the raw verdict. OVERALL FAIL on the strict standard; all six items PASS WITH CONDITIONS; no fabricated check. Responses: pm_chain724.txt (to be written). ====
