@@ -100,6 +100,15 @@ KIND_HEADER_CATEGORY = {"item": "item", "prop": "prop", "building": "reference"}
 MAX_SAMPLES = 12_000_000      # surface samples (11 bytes each)
 MAX_GRID_CELLS = 16_000_000   # dense label grid + fill working set
 
+# Tiers a kind may be imported at, finest first. An item is the fine-voxel class;
+# a building REFERENCE is never fine (docs/MeshyImport.md, Limits).
+TIER_ORDER = ["fine", "micro", "subcube"]
+KIND_ALLOWED_TIERS = {"item": ["fine"], "prop": ["fine", "micro", "subcube"],
+                      "building": ["micro", "subcube"]}
+SIZE_AXES = ("x", "y", "z", "longest")
+IMAGE_MIME = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+              "webp": "image/webp"}       # what Meshy image-to-3D accepts
+
 # Materials never offered as a nearest-colour candidate (they can still be
 # named in an override).  Emissives, the error material, the mirror, effect
 # states.  Flat palette (vox_*) and projected-surface materials (category is
@@ -139,6 +148,32 @@ class ImportError_(Exception):
 
 class BudgetStop(ImportError_):
     """The next generation would take the balance below the budget floor."""
+
+
+class CapExceeded(ImportError_):
+    """The voxel grid or the surface samples exceed a cap at this tier. import_all
+    answers it by importing at the next coarser tier the kind allows."""
+
+
+class PreflightRefusal(ImportError_):
+    """One or more requests failed the pre-flight validation. Nothing was requested,
+    no balance was read, no ledger line was written. `.problems` lists every one."""
+
+    def __init__(self, problems, what="request"):
+        self.problems = list(problems)
+        super().__init__(f"{len(self.problems)} problem(s) in the {what}; nothing was "
+                         f"requested and no credit was spent:\n"
+                         + "\n".join("  - " + p for p in self.problems))
+
+
+class ImportAfterGeneration(ImportError_):
+    """The paid generation SUCCEEDED and the GLB is saved, but the import failed.
+    A provenance stub marks the entry so a batch does not generate (and pay) again;
+    `.command` re-imports the saved GLB offline."""
+
+    def __init__(self, message, entry=None, glb=None, stub=None, command=None):
+        super().__init__(message)
+        self.entry, self.glb, self.stub, self.command = entry, glb, stub, command
 
 
 # --------------------------------------------------------------------------
@@ -359,7 +394,7 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
     pitch = 1.0 / res
     dims = np.maximum(1, np.ceil(ext_m / pitch - 1e-6).astype(np.int64))
     if int(dims.prod()) > MAX_GRID_CELLS:
-        raise ImportError_(
+        raise CapExceeded(
             f"grid {dims[0]}x{dims[1]}x{dims[2]} = {int(dims.prod()):,} cells exceeds the "
             f"{MAX_GRID_CELLS:,} cap; use a coarser --tier or a smaller --size")
     step = pitch / 2.0   # lattice spacing; covering radius step/sqrt(3) < half a voxel
@@ -384,7 +419,7 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
                 pts = np.einsum("pk,fkd->fpd", B, tri[fi]).reshape(-1, 3)
                 total += len(pts)
                 if total > MAX_SAMPLES:
-                    raise ImportError_(
+                    raise CapExceeded(
                         f"more than {MAX_SAMPLES:,} surface samples needed; use a coarser "
                         f"--tier or a smaller --size")
                 ijk = np.clip(np.floor(pts / pitch).astype(np.int64), 0, dims - 1)
@@ -1295,8 +1330,7 @@ def meshy_image_to_3d(image, dest_glb, params=None, log=print, ids_out=None):
         image_url = image
     else:
         ext = os.path.splitext(image)[1].lower().lstrip(".")
-        mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-                "webp": "image/webp"}.get(ext)
+        mime = IMAGE_MIME.get(ext)
         if not mime:
             raise ImportError_(f"{image}: Meshy accepts JPG, PNG or WebP")
         if not os.path.exists(image):
@@ -2010,8 +2044,26 @@ def import_all(input_path, name, out_dir, spec, source="local-mesh", prompt=None
     r['reduce'] (report or None) and r['outputs'] (every file written)."""
     kw = {k: spec[k] for k in IMPORT_KEYS if spec.get(k) is not None}
     kind = kw.get("kind", "prop")
-    r = import_mesh(input_path, name, out_dir=out_dir, source=source, prompt=prompt,
-                    image=image, meshy_info=meshy_info, log=log, **kw)
+    tier_fallback = None
+    try:
+        r = import_mesh(input_path, name, out_dir=out_dir, source=source, prompt=prompt,
+                        image=image, meshy_info=meshy_info, log=log, **kw)
+    except CapExceeded as cap:
+        # A paid model must not be lost to a cap (batch 01 stopped twice on this: a 46 m
+        # model's micro grid, and a temple's surface samples). Import at the next coarser
+        # tier the kind allows and SAY so; only a cap at the coarsest tier is an error.
+        allowed = KIND_ALLOWED_TIERS.get(kind, TIER_ORDER)
+        cur = TIER_ALIASES.get(kw.get("tier") or "", kw.get("tier")) or allowed[0]
+        coarser = [x for x in allowed if x in TIER_ORDER and cur in TIER_ORDER
+                   and TIER_ORDER.index(x) > TIER_ORDER.index(cur)]
+        if not coarser:
+            raise
+        tier_fallback = {"from": cur, "to": coarser[0], "why": str(cap)}
+        log(f"[import] {name}: {cap} - importing at the {coarser[0]} tier instead (tier fallback)")
+        kw = dict(kw, tier=coarser[0], compact=None)
+        r = import_mesh(input_path, name, out_dir=out_dir, source=source, prompt=prompt,
+                        image=image, meshy_info=meshy_info, log=log, **kw)
+        r["provenance"]["tier_fallback"] = tier_fallback
     r["extra"], r["reduce"] = [], None
     for t in spec.get("also_tier") or []:
         t = TIER_ALIASES.get(t, t)

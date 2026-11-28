@@ -1,0 +1,195 @@
+{
+  "stem": "meshyref_temple_vienne_a",
+  "source": "meshy",
+  "prompt": null,
+  "image": "resources/reference/meshy/roman/source_images/temple_vienne_cc-by-sa-3.0_otourly.jpg",
+  "meshy": null,
+  "input_file": "resources/reference/meshy/roman/temple_vienne_a.meshy.glb",
+  "input_sha256": "fdbd35295cd35145f964ffab28ad3739821cf8714dfaddc1c34a74dd70648521",
+  "input_faces": 27520,
+  "date": "2026-11-28",
+  "kind": "building",
+  "tier": "subcube",
+  "cells_per_metre": 3,
+  "era": "roman",
+  "note": "Source: https://commons.wikimedia.org/wiki/File:Temple_d%27Auguste_et_de_Livie_(Vienne)_01.JPG | Author: Otourly | Licence: CC BY-SA 3.0 | Typology: small temple (podium temple) | What: Temple of Augustus and Livia, Vienne: hexastyle podium temple (early 1st c. AD; date not in the dossier) | Status: in situ, heavily restored | Image: saved 1200x1067 px from a 4272x2848 px original. Saved copy is CROPPED from the Commons file (fractions x0,y0,x1,y1 = 0.07,0,0.82,1). Caveats: cropped both sides to remove a van and a signboard; town houses behind. | SIZE BASIS: NOMINAL - no sourced overall dimension; proportions only. 26.4 m is the length of the Maison Carree, Nimes (26.42 x 13.54 m, roman.md P7, PR-2), a different temple of the same hexastyle class.",
+  "size_m": 26.4,
+  "size_basis": "NOMINAL - no sourced overall dimension; proportions only. 26.4 m is the length of the Maison Carree, Nimes (26.42 x 13.54 m, roman.md P7, PR-2), a different temple of the same hexastyle class.",
+  "size_axis": "z",
+  "islands": {
+    "applied": true,
+    "connectivity": 26,
+    "min_fraction": 0.05,
+    "components": 1,
+    "largest_component_voxels": 43581,
+    "dropped_components": 0,
+    "dropped_voxels": 0,
+    "dropped_component_voxels": [],
+    "dropped_faces": 0,
+    "kept_detached_components": 0,
+    "kept_detached_voxels": 0,
+    "counted_on": "surface voxels of the first pass (before the fill, at the scale that included the stray pieces)",
+    "extent_m_with_islands": [
+      18.6344,
+      18.5419,
+      26.4
+    ],
+    "extent_m_kept": [
+      18.6344,
+      18.5419,
+      26.4
+    ],
+    "components_after": 1
+  },
+  "uniform_scale_applied": 13.885155357551012,
+  "extent_m": [
+    18.6667,
+    18.6667,
+    26.6667
+  ],
+  "extent_cells": [
+    56,
+    56,
+    80
+  ],
+  "fill": "shell",
+  "compact": "none",
+  "emit": "tint",
+  "color_table": "tint",
+  "color_metric": "chroma",
+  "candidate_materials": "building (construction materials; roof clusters -> roof family)",
+  "voxels": {
+    "surface": 43581,
+    "interior": 0,
+    "total": 43581
+  },
+  "primitives": {
+    "C": 0,
+    "S": 43581,
+    "M": 0,
+    "V": 0
+  },
+  "clusters": [
+    {
+      "id": 0,
+      "rgb": [
+        126,
+        115,
+        100
+      ],
+      "tint": "#7e7364",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 12)",
+      "role": "wall",
+      "surface_voxels": 17021,
+      "voxels": 17021
+    },
+    {
+      "id": 1,
+      "rgb": [
+        106,
+        96,
+        85
+      ],
+      "tint": "#6a6055",
+      "material": "StoneBricks",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 11741,
+      "voxels": 11741
+    },
+    {
+      "id": 2,
+      "rgb": [
+        87,
+        74,
+        66
+      ],
+      "tint": "#574a42",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 28)",
+      "role": "roof",
+      "surface_voxels": 8682,
+      "voxels": 8682
+    },
+    {
+      "id": 3,
+      "rgb": [
+        148,
+        137,
+        120
+      ],
+      "tint": "#948978",
+      "material": "Cobblestone",
+      "how": "nearest wall colour (chroma distance 15)",
+      "role": "wall",
+      "surface_voxels": 4998,
+      "voxels": 4998
+    },
+    {
+      "id": 4,
+      "rgb": [
+        68,
+        52,
+        44
+      ],
+      "tint": "#44342c",
+      "material": "StoneSlab",
+      "how": "nearest roof colour (chroma distance 39) WEAK - no close material, use --map",
+      "role": "roof",
+      "surface_voxels": 1139,
+      "voxels": 1139
+    }
+  ],
+  "tool": "tools/meshy_import.py",
+  "verified_in_engine": false,
+  "catalog_intent": {
+    "display_name": "Meshyref Temple Vienne A",
+    "description": "Voxelized from a Meshy AI mesh by tools/meshy_import.py (subcube tier, 26.4 m along z). REFERENCE ONLY - never placed as generator output.",
+    "tags": [
+      "meshy",
+      "generated",
+      "building",
+      "reference",
+      "do-not-place"
+    ],
+    "method": "tools/meshy_import.py (source: meshy)",
+    "model": "meshy",
+    "created": "2026-11-28T12:31:45.269245+00:00",
+    "version": 1,
+    "prompt": "image: resources/reference/meshy/roman/source_images/temple_vienne_cc-by-sa-3.0_otourly.jpg"
+  },
+  "tier_fallback": {
+    "from": "micro",
+    "to": "subcube",
+    "why": "more than 12,000,000 surface samples needed; use a coarser --tier or a smaller --size"
+  },
+  "also_tiers": [],
+  "reduced_copy": {
+    "file": "temple_vienne_a.meshy.reduced.glb",
+    "bytes_before": 5056336,
+    "bytes_after": 1318216,
+    "faces_before": 27520,
+    "faces_after": 27520,
+    "vertices_after": 46572,
+    "max_texture": 1024,
+    "max_faces": 50000,
+    "textures": [
+      {
+        "slot": "baseColorTexture",
+        "from": [
+          2048,
+          2048
+        ],
+        "to": [
+          1024,
+          1024
+        ],
+        "mime": "image/jpeg",
+        "bytes": 220464
+      }
+    ],
+    "decimation": "none (already within the face budget)",
+    "normals": "dropped"
+  }
+}
