@@ -628,6 +628,10 @@ bool autofillRoomLayout(BuildingProgram& program, unsigned seed, const RoomProgr
             program.stories.push_back(proto);
     }
 
+    // M5f-3b (pm_chain628.txt): a typology that declares its storeys' height sets it on every storey
+    if (typology && typology->storyHeight > 0)
+        for (auto& st : program.stories) st.height = typology->storyHeight;
+
     bool typologyApplied = false;
     char frontAxis = 'z'; int frontCoord = 0;                // the entrance's wall (set on story 0)
     for (size_t i = 0; i < program.stories.size(); ++i) {
@@ -686,6 +690,27 @@ bool autofillRoomLayout(BuildingProgram& program, unsigned seed, const RoomProgr
             const int targetRooms = std::max(1, (W * D) / 16);
             rl = generateRoomLayout(W, D, targetRooms, seed + static_cast<unsigned>(i));
         }
+        // M5f-3b (pm_chain628.txt): a typology that declares its ENTRANCE's width. The ground storey's exterior door
+        // is widened to it, centred on where it stood, kept inside its own room's wall - a cell clear of each end
+        // where the wall is long enough (the corner cell holds the cross wall). Undeclared: the door as placed (1).
+        if (typology && i == 0 && typology->entranceWidth > 1)
+            for (auto& po : rl.portals) {
+                if (po.kind != "door" || (po.a != "exterior" && po.b != "exterior")) continue;
+                const std::string& roomId = po.a == "exterior" ? po.b : po.a;
+                const bool alongX = !(po.px == 0 || po.px == W);   // a door in the z0 / z1 wall runs along x
+                for (const auto& r : rl.rooms) {
+                    if (r.id != roomId) continue;
+                    int lo = alongX ? r.rect.x : r.rect.z, hi = lo + (alongX ? r.rect.w : r.rect.d);
+                    const int want = typology->entranceWidth;
+                    if (hi - lo >= want + 2) { ++lo; --hi; }
+                    const int w = std::min(want, hi - lo);
+                    if (w < 1) break;
+                    int& at = alongX ? po.px : po.pz;
+                    at = std::clamp(at - (w - 1) / 2, lo, hi - w);
+                    po.width = w;
+                    break;
+                }
+            }
         // Windows per the typology's grounded rule — every story (chambers upstairs too). The
         // "front" wall (entrance's wall, the surveyed door+windows-share-a-wall pattern) is
         // derived from the ground story's exterior door and reused for upper stories.

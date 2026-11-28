@@ -89,6 +89,10 @@ struct RoomProgram {
     double proportionMin = 0.0, proportionMax = 0.0;  ///< length:width sanity bounds (0 = unset)
 
     int    stories = 1;                      ///< number of stories the typology generates (>=1)
+    /// M5f-3b (pm_chain628.txt): the EXTERIOR entrance's width (json `entrance_width`, whole cubes; 0 = not declared:
+    /// the autofill's 1) and every storey's height (json `story_height`, whole cubes; 0 = not declared: the caller's).
+    int    entranceWidth = 0;
+    int    storyHeight = 0;
     std::string upperPurpose;                ///< room purpose for AUTO-generated upper floors
     /// How an auto-generated upper floor is laid out. "chambers" (default) = the inn plan:
     /// a gallery serving several chambers. "single" = ONE room filling the floor — the TOWER

@@ -7,6 +7,8 @@
 #include "core/StructureRealizer.h"
 #include "core/StyleProfile.h"
 #include "core/BuildingProgram.h"
+#include "core/RoomProgram.h"
+#include "core/RoomLayout.h"
 #include "core/TraversalProbe.h"
 
 using namespace Phyxel::Core;
@@ -534,3 +536,70 @@ TEST(StructureRealizerTest, ThresholdAbovePadIsWhatRealizeBuilds) {
     EXPECT_GE(seen.size(), 3u) << "the shipped styles and substructures gave fewer than three distinct thresholds - the pin does not vary";
 }
 
+// M5f-3b (docs/evidence/worldforge_v2/m3c_chains/pm_chain628.txt): a typology may declare its entrance's width and its
+// storeys' height. The shipped croft's program as a FIXTURE with entrance_width 3 and story_height 4, autofilled and
+// realized. RED (the autofill as it stood): every exterior door is 1 wide and the storey is the caller's 3.
+TEST(StructureRealizerTest, ATypologysEntranceWidthAndStoreyHeightAreBuilt) {
+    RoomProgramRegistry reg;
+    bool loaded = false;
+    for (const char* p : {"resources/room_program.json", "../resources/room_program.json", "../../resources/room_program.json", "../../../resources/room_program.json"})
+        if (reg.loadFromFile(p)) { loaded = true; break; }
+    ASSERT_TRUE(loaded);
+    const RoomProgram* croft = reg.get("croft");
+    ASSERT_NE(croft, nullptr);
+    struct Out { bool ok = false; int doorW = -1, doorAt = -1, storey = -1, airCells = 0, ceilingAt = -1; bool inRoom = false, alongX = false; };
+    const auto run = [&](int entranceWidth, int storyHeight) {
+        Out o;
+        RoomProgram rp = *croft;
+        rp.period = "fixture"; rp.entranceWidth = entranceWidth; rp.storyHeight = storyHeight;
+        BuildingProgram bp;
+        bp.name = "fixture"; bp.typology = "croft"; bp.style = "timber_cottage";
+        bp.footprintW = 8; bp.footprintD = 6; bp.substructure = "slab"; bp.front = "z0";
+        ProgStory st; st.height = 3; bp.stories.push_back(st);
+        if (!autofillRoomLayout(bp, 7u, &rp) || bp.stories.empty()) return o;
+        o.storey = bp.stories[0].height;
+        const ProgPortal* door = nullptr;
+        for (const auto& po : bp.stories[0].portals) if (po.kind == "door" && (po.a == "exterior" || po.b == "exterior")) { door = &po; break; }
+        if (!door) return o;
+        o.doorW = door->width;
+        o.alongX = !(door->px == 0 || door->px == bp.footprintW);
+        o.doorAt = o.alongX ? door->px : door->pz;
+        const std::string roomId = door->a == "exterior" ? door->b : door->a;
+        for (const auto& r : bp.stories[0].rooms)
+            if (r.id == roomId) {
+                const int lo = o.alongX ? r.rect.x : r.rect.z, hi = lo + (o.alongX ? r.rect.w : r.rect.d);
+                o.inRoom = o.doorAt >= lo && o.doorAt + o.doorW <= hi;
+            }
+        const auto shell = StructureRealizer::realizeShell(bp, timberCottageStyle());
+        if (!shell.ok) return o;
+        o.ok = true;
+        // the wall band at mid-door height: count the wall cells along the door's wall whose middle is air through it
+        const int oy = shell.floorTopMicro + 4;
+        const int len = o.alongX ? bp.footprintW : bp.footprintD;
+        for (int c = 0; c < len; ++c) {
+            bool solid = false;
+            for (int t = 0; t < 3 && !solid; ++t) {   // the outer wall band, 3 micro deep
+                const int along = c * 9 + 4;
+                int mx, mz;
+                if (o.alongX) { mx = along; mz = (door->pz == 0) ? t : bp.footprintD * 9 - 1 - t; }
+                else          { mz = along; mx = (door->px == 0) ? t : bp.footprintW * 9 - 1 - t; }
+                solid = shell.canvas.occupiedMicro(mx, oy, mz);
+            }
+            if (!solid) ++o.airCells;
+        }
+        const int floorCube = shell.floorTopMicro / 9;
+        for (int y = floorCube + 1; y <= floorCube + 6; ++y) if (shell.plan.featureAt({4, y, 3}) == "ceiling") { o.ceilingAt = y - floorCube; break; }
+        return o;
+    };
+    const Out fix = run(3, 4), ctl = run(0, 0);
+    std::printf("[ M5f-3b ] fixture (entrance_width 3, story_height 4): door %d wide at %d along %s (inside its room's wall: %d), storey %d; realized: %d wall cells open at mid-door height, ceiling %d cubes above the floor\n",
+                fix.doorW, fix.doorAt, fix.alongX ? "x" : "z", fix.inRoom ? 1 : 0, fix.storey, fix.airCells, fix.ceilingAt);
+    std::printf("[ M5f-3b ] control (undeclared): door %d wide, storey %d; realized: %d wall cells open, ceiling %d cubes above the floor\n", ctl.doorW, ctl.storey, ctl.airCells, ctl.ceilingAt);
+    ASSERT_TRUE(fix.ok); ASSERT_TRUE(ctl.ok);
+    EXPECT_EQ(ctl.doorW, 1); EXPECT_EQ(ctl.storey, 3); EXPECT_EQ(ctl.airCells, 1) << "the control's one door cell, or the measure reads nothing";
+    EXPECT_EQ(fix.doorW, 3);
+    EXPECT_TRUE(fix.inRoom) << "the widened door leaves its room's wall";
+    EXPECT_EQ(fix.storey, 4);
+    EXPECT_EQ(fix.airCells, 3) << "the realized opening is not 3 cells wide";
+    EXPECT_EQ(fix.ceilingAt, ctl.ceilingAt + 1) << "the ceiling is not one cube higher than the control's";
+}

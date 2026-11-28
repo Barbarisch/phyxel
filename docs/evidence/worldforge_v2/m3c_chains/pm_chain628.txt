@@ -1,0 +1,33 @@
+pm_chain628 - M5f-3b: the forge takes an entrance's width and a storey's height from the typology.
+Written 2026-11-28 08:52, before any edit. Release. Headless L2 (program + realized shell); no shipped number.
+AUTHORITY: D79 is PROPOSED; proceeded on (a) as D75 was (the owner's "ok. keep going" and the goal). Reversible.
+WHY: every auto-placed exterior door is 1 wide and 2 high and every settlement storey is 3 high - literals. A Roman
+  shop front is about 3 m wide (roman.md T7) and its ground storey about 4 m (I12); neither can be said in data.
+THE RULE: a room program may declare entrance_width and story_height (whole cubes). Absent = today (1; the caller's
+  height). The autofill widens the ground storey's exterior door to the declared width, centred on where it stood,
+  kept inside its room's wall (a cell clear of each corner where the wall is long enough), and sets every storey's
+  height. The settlement planner's and the build service's predicted door approach faces the opening's middle.
+  NO shipped typology declares either: this increment adds no number to data.
+THE TEST (StructureRealizerTest.ATypologysEntranceWidthAndStoreyHeightAreBuilt): the shipped croft's program copied as
+  a FIXTURE with entrance_width 3 and story_height 4, autofilled on its natural footprint and realized as a shell.
+    asserted, the program: the exterior door is 3 wide, lies inside its room's wall span; the storey is 4 high.
+    asserted, the voxels: at mid-door height the wall band is air across 3 cells of the wall (less the jambs) and
+      solid one cell either side; the ceiling slab is 4 cubes above the floor and not at 3.
+    control: the same croft undeclared - door 1 wide, storey 3, ceiling at 3.
+PREDICTIONS
+  chain 628 (the two fields parsed and ignored): RED - door 1 wide, storey 3 on the fixture; the control passes.
+  chain 629 (the autofill): green. Unit set 419 / 0; every existing print identical (no shipped program declares the
+    fields); live 45 / 0, no line moved.
+  chain 628: VOID - my test did not compile (two includes missing). Re-run as chain 629 (red), the autofill then 630.
+RESULTS
+  chain 629 (RED; the fields parsed and ignored; exe 08:55:23): as predicted - "fixture ...: door 1 wide at 4 along x ..., storey 3; realized: 1 wall cells open at mid-door height, ceiling 3 cubes above the floor"; the control the same (and so the measures read: 1 open cell, ceiling at 3).
+  chain 630 (the autofill; exe 08:56:14; the realizer, period, layout and program suites): 49 ok / 0 failed - "fixture ...: door 3 wide at 3 along x (inside its room's wall: 1), storey 4; realized: 3 wall cells open at mid-door height, ceiling 4 cubes above the floor"; the control "door 1 wide, storey 3; ... 1 wall cells open, ceiling 3". As predicted. Full sets next (631 / 632).
+RESULTS (written 2026-11-28 09:19)
+  chains 631 / 632 (one build, exe 08:56:14): unit set 418 ok / 0 failed (the new test is a StructureRealizerTest - it
+    runs in the live filter), the 82 M5a / M5b prints identical; live set 46 ok / 0 failed (45 + the new test), every
+    record line identical to chain 627's. As predicted (my "419" counted the test in the wrong set).
+  WHAT THIS IS: L2 on ONE fixture (the croft's program, width 3, height 4), program and realized shell, with a control.
+  NOT MEASURED: no agent walk through a wide entrance (L3); a 2-storey typology with a 4-high storey (the stair
+    planner assumes about a 3 m rise - untested); windows beside a widened door; a door wider than its room's wall
+    (clamped by code, no test); the settlement path (the predicted approach faces the middle - no rig, since no
+    shipped typology declares a width); D79 proceeded on, not ruled; not audited.

@@ -971,10 +971,11 @@ LotDoor predictLotDoor(const RoomProgramRegistry* rooms, const std::string& typo
         if (!door || (f && !onFront)) { door = &po; onFront = f; }
     }
     if (!door) return out;
-    if (door->px == 0)         { out.wall = {fp.x, fp.z + door->pz}; out.normal = {-1, 0}; }
-    else if (door->px == fp.w) { out.wall = {fp.x + fp.w - 1, fp.z + door->pz}; out.normal = {1, 0}; }
-    else if (door->pz == 0)    { out.wall = {fp.x + door->px, fp.z}; out.normal = {0, -1}; }
-    else                       { out.wall = {fp.x + door->px, fp.z + fp.d - 1}; out.normal = {0, 1}; }
+    const int mid = (std::max(1, door->width) - 1) / 2;   // M5f-3b: the approach faces the middle of a wide entrance
+    if (door->px == 0)         { out.wall = {fp.x, fp.z + door->pz + mid}; out.normal = {-1, 0}; }
+    else if (door->px == fp.w) { out.wall = {fp.x + fp.w - 1, fp.z + door->pz + mid}; out.normal = {1, 0}; }
+    else if (door->pz == 0)    { out.wall = {fp.x + door->px + mid, fp.z}; out.normal = {0, -1}; }
+    else                       { out.wall = {fp.x + door->px + mid, fp.z + fp.d - 1}; out.normal = {0, 1}; }
     out.found = true; out.onFront = onFront;
     return out;
 }

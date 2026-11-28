@@ -1416,10 +1416,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         }
                         if (door) {
                             glm::ivec2 wall, nrm;
-                            if (door->px == 0)       { wall = {bx, bz + door->pz}; nrm = {-1, 0}; }
-                            else if (door->px == bw) { wall = {bx + bw - 1, bz + door->pz}; nrm = {1, 0}; }
-                            else if (door->pz == 0)  { wall = {bx + door->px, bz}; nrm = {0, -1}; }
-                            else                     { wall = {bx + door->px, bz + bd - 1}; nrm = {0, 1}; }
+                            const int mid = (std::max(1, door->width) - 1) / 2;   // M5f-3b: the middle of a wide entrance
+                            if (door->px == 0)       { wall = {bx, bz + door->pz + mid}; nrm = {-1, 0}; }
+                            else if (door->px == bw) { wall = {bx + bw - 1, bz + door->pz + mid}; nrm = {1, 0}; }
+                            else if (door->pz == 0)  { wall = {bx + door->px + mid, bz}; nrm = {0, -1}; }
+                            else                     { wall = {bx + door->px + mid, bz + bd - 1}; nrm = {0, 1}; }
                             approachCell = wall + nrm * 2;
                             approachNormal = nrm;
                         }

@@ -66,6 +66,8 @@ RoomProgram RoomProgramRegistry::parse(const std::string& name, const nlohmann::
     p.proportionMin = rec.value("proportion_min", 0.0);
     p.proportionMax = rec.value("proportion_max", 0.0);
     p.stories = std::max(1, rec.value("stories", 1));
+    p.entranceWidth = std::max(0, rec.value("entrance_width", 0));   // M5f-3b
+    p.storyHeight = std::max(0, rec.value("story_height", 0));
     p.upperPurpose = rec.value("upper_purpose", "");
     p.upperPlan    = rec.value("upper_plan", "");
     if (rec.contains("upper_purposes") && rec["upper_purposes"].is_array())
