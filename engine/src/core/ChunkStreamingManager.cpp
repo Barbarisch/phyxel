@@ -510,7 +510,15 @@ void ChunkStreamingManager::unloadDistantChunks(const glm::vec3& position, float
         // Bound evictions per pump (same cap as generation) so churn stays smooth; distant
         // stragglers are cleaned up over the next few pumps.
         bool capReached = (m_maxChunksPerUpdate > 0 && evicted >= m_maxChunksPerUpdate);
-        if (distance > radius && !capReached) {
+        bool held = false;   // M6-6a: a chunk touching a held box stays, unsaved, until the hold is cleared
+        if (!m_evictionHolds.empty()) {
+            const glm::ivec3 o = (*it)->getWorldOrigin();
+            for (const auto& h : m_evictionHolds) {
+                const glm::ivec3& mn = std::get<1>(h); const glm::ivec3& mx = std::get<2>(h);
+                if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) { held = true; break; }
+            }
+        }
+        if (distance > radius && !capReached && !held) {
             // Save before unloading — but ONLY chunks with unsaved modifications.
             // Pristine chunks (deterministically generated, or loaded-and-untouched)
             // regenerate/reload identically; unconditionally saving every evicted
@@ -553,6 +561,16 @@ void ChunkStreamingManager::unloadDistantChunks(const glm::vec3& position, float
         LOG_WARN_FMT("ChunkStreaming", "Slow evict loop: total=" << loopMs << "ms evicted=" << evicted
                      << " savedDirty=" << saved << " saveMs=" << saveMs);
     }
+}
+
+void ChunkStreamingManager::setEvictionHold(const std::string& holder, const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+    clearEvictionHold(holder);   // one box per holder: setting again replaces
+    m_evictionHolds.emplace_back(holder, glm::min(minCube, maxCube), glm::max(minCube, maxCube));
+}
+
+void ChunkStreamingManager::clearEvictionHold(const std::string& holder) {
+    for (auto it = m_evictionHolds.begin(); it != m_evictionHolds.end();)
+        it = (std::get<0>(*it) == holder) ? m_evictionHolds.erase(it) : it + 1;
 }
 
 size_t ChunkStreamingManager::evictAllChunks() {

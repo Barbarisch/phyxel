@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdio>
 #include "core/ChunkStreamingManager.h"
 #include "core/ChunkManager.h"
 #include "core/Chunk.h"
@@ -393,4 +394,39 @@ TEST(ChunkStreamingManagerTest, ParallelRegionLoadIsByteIdenticalToTheSequential
                 }
     }
     EXPECT_GT(solid, 1000) << micros << " cells sampled";
+}
+
+// M6-6a (docs/evidence/worldforge_v2/m3c_chains/pm_chain654.txt): a held box keeps its chunks from eviction.
+TEST_F(ChunkStreamingCallbackTest, AHeldBoxKeepsItsChunksFromEviction) {
+    const glm::ivec3 far[3] = {{3200, 0, 0}, {3232, 0, 0}, {3264, 0, 0}};
+    const auto present = [this](const glm::ivec3& o) { return chunkMap.count(o / 32) != 0; };
+    // the CONTROL: no hold - all three go
+    for (const auto& o : far) addChunk(o);
+    csm.setMaxChunksPerUpdate(0);
+    csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);
+    const int controlLeft = static_cast<int>(present(far[0])) + present(far[1]) + present(far[2]);
+    csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);   // frees the deferred husks
+    // the held arm: the middle chunk dirty, inside a held box
+    for (const auto& o : far) addChunk(o);
+    chunkMap[far[1] / 32]->addCube(glm::ivec3(1, 1, 1), "Stone");
+    const bool dirty = chunkMap[far[1] / 32]->getIsDirty();
+    csm.setEvictionHold("test", far[1] + glm::ivec3(4, 4, 4), far[1] + glm::ivec3(8, 8, 8));
+    csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);
+    const bool heldStays = present(far[1]);
+    const int othersLeft = static_cast<int>(present(far[0])) + present(far[2]);
+    const bool savedWhileHeld = csm.getWorldStorage()->chunkExists(far[1] / 32);
+    csm.clearEvictionHold("test");
+    csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);
+    const bool goneAfterClear = !present(far[1]);
+    const bool savedAfterClear = csm.getWorldStorage()->chunkExists(far[1] / 32);
+    std::printf("[ M6-6a ] control: %d of 3 left; held arm: the held chunk (dirty %d) stays %d, the other two left %d, saved while held %d; after the hold is cleared: gone %d, saved %d\n",
+                controlLeft, dirty ? 1 : 0, heldStays ? 1 : 0, othersLeft, savedWhileHeld ? 1 : 0, goneAfterClear ? 1 : 0, savedAfterClear ? 1 : 0);
+    EXPECT_EQ(controlLeft, 0) << "CONTROL: with no hold every distant chunk is evicted";
+    EXPECT_TRUE(dirty) << "the rig's chunk is not dirty - the saved-or-not reading means nothing";
+    EXPECT_TRUE(heldStays) << "held chunk evicted";
+    EXPECT_EQ(othersLeft, 0);
+    EXPECT_FALSE(savedWhileHeld) << "a held chunk was written to the database";
+    EXPECT_TRUE(goneAfterClear);
+    EXPECT_TRUE(savedAfterClear);
+    csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);
 }

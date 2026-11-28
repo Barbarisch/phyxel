@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <tuple>
 
 #include "Types.h"
 #include "Chunk.h"
@@ -230,6 +232,12 @@ public:
     // Manual chunk operations
     void loadChunksAroundPosition(const glm::vec3& position, float radius);
     void unloadDistantChunks(const glm::vec3& position, float radius);
+    /// M6-6a (pm_chain654.txt): a named HOLD on a world-space box (cubes, inclusive). A chunk whose box touches a
+    /// held box is skipped by unloadDistantChunks - neither saved nor evicted - until the hold is cleared. For work
+    /// that must keep its chunks until it commits (a settlement being realized). evictAllChunks ignores holds.
+    void setEvictionHold(const std::string& holder, const glm::ivec3& minCube, const glm::ivec3& maxCube);
+    void clearEvictionHold(const std::string& holder);
+    size_t evictionHoldCount() const { return m_evictionHolds.size(); }
     std::vector<glm::ivec3> loadAllChunksFromDatabase();
     bool generateOrLoadChunk(const glm::ivec3& chunkCoord);
     bool loadChunk(const glm::ivec3& chunkCoord);
@@ -287,6 +295,7 @@ private:
     ChunkVectorAccessFunc m_getChunks;
     DeviceAccessFunc m_getDevices;
     OnChunkLoadedFunc m_onChunkLoaded;
+    std::vector<std::tuple<std::string, glm::ivec3, glm::ivec3>> m_evictionHolds;   ///< M6-6a: (holder, min, max)
     GenerateChunkFunc m_generateChunk;
     OnChunkStreamedInFunc m_onChunkStreamedIn;
     OnChunkEvictedFunc m_onChunkEvicted;

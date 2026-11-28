@@ -1,0 +1,28 @@
+pm_chain654 - M6-6a: chunks inside a HELD box are not evicted.
+Written 2026-11-28 11:21, before any edit. Release, headless (the streaming manager's own test fixture).
+AUTHORITY: D88 (a) is PROPOSED (restart, not resume: an unfinished site leaves nothing on disk). Proceeded on.
+WHY: a site being realized must keep its chunks until it commits. Today eviction is by distance alone, and a DIRTY
+  chunk is SAVED as it is evicted - so a player walking away from a half-built site writes half a town to disk with
+  no object records (O44). A hold is the first half of closing that; the commit is the second (M6-7).
+THE RULE: setEvictionHold(holder, min, max) names a world-space box (cubes, inclusive); a chunk whose 32-cube box
+  touches any held box is skipped by unloadDistantChunks - not saved, not evicted. clearEvictionHold(holder) ends it;
+  the chunk is then evicted like any other on the next pump. Holds are by name (one per holder; setting again
+  replaces). evictAllChunks (shutdown, world switch) is NOT changed: it ignores holds (stated).
+THE TEST (ChunkStreamingCallbackTest.AHeldBoxKeepsItsChunksFromEviction): three chunks far from the position, the
+  middle one dirty and inside a held box.
+    asserted: after unloadDistantChunks two are gone and the held one remains, unsaved (not in the DB); after the
+      hold is cleared it is evicted (and, being dirty, saved).
+    control: the same three with no hold - all three evicted.
+PREDICTIONS
+  chain 654 (setEvictionHold a stub that stores nothing): the control green; the test RED - "held chunk evicted".
+  chain 655: green; the streaming suite otherwise unchanged; unit 444 / 0 with the streaming suite's count added to
+  the filter (I do not know that suite's size - the total is read, not predicted).
+RESULTS
+  chain 654 (RED; the stub; exe 11:25:58): as predicted - "control: 0 of 3 left; held arm: the held chunk (dirty 1) stays 0, the other two left 0, saved while held 1; ...". The red also shows O44's mechanism on a rig: a dirty chunk is written to the database as it is evicted.
+  chain 655 (written 2026-11-28 11:31; exe 11:26:25; the full unit set with the streaming suites added to the filter):
+    461 ok / 0 failed; the 82 M5a / M5b prints identical. "control: 0 of 3 left; held arm: the held chunk (dirty 1)
+    stays 1, the other two left 0, saved while held 0; after the hold is cleared: gone 1, saved 1". As predicted.
+  NOT RUN: the live set (the streaming manager is not in the live rig's path - a code read).
+  NOT DONE: nothing sets a hold yet (the trigger, M6-6b); a held chunk still counts toward memory - a hold never
+    released would pin chunks for the session (no timeout; the holder must release); evictAllChunks ignores
+    holds; the far-LOD handoff for a held chunk simply happens later. No engine run. Not audited.
