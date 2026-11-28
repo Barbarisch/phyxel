@@ -15021,6 +15021,8 @@ reference. if you still need something, i will find something later. overall not
 1. **No stutter:** the splash's whole life without a hitch frame - D9's cut (keep the last patch's buffers), the wake frame, the
    sleep's write-back (H3, the GPU read), the frame before the sleep, 52.5's periodic freeze. Gate: no frame over 2x the median
    in the live 57.6 rig, splash to sleep.
+   **Owner, 2026-11-28: "for 1. lets keep it where it is at. seems fine for the time being."** Item 1 PARKED at 58.10's state (the
+   burst's worst frame 14.3-14.7 ms in clean runs, under 16.7 ms; the 2x-median gate not met). No more cuts unless the owner reopens it.
 2. **No hole:** W4's missing water a short way off (the record tiles' launch fill and any other gap) - the water drawn everywhere
    from the first frame; a splash on generated water visible.
 3. **The clips remade so the effect shows:** A4 (measure the bow wave's size first), A2i (no camera jump, the water seen moving).
