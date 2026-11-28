@@ -1,0 +1,38 @@
+pm_chain708 - RESPONSES to the FOURTH audit (raw verdict in m5b_red_green.txt: OVERALL FAIL - H1 and H2 FAIL).
+Written 2026-11-28 16:47, before any edit (a read-only design agent is still reading the tree; sources untouched until it
+  reports). Release, headless. No engine run.
+What the audit showed that I had wrong or weak:
+  - H1 (skip the ground step during a rim correction): no red, and my "both creation orders" evidence was run BEFORE
+    H1 existed - it shows nothing about H1. Worse, H1 makes the corrector blind to the terraces by construction,
+    and the hook checks only the column itself, never a neighbour: a dry rim column cut below a lake's level is not
+    stopped. Not hit on any world I ran - and "not hit" is not what the owner's rule asks (water untied to terrain
+    must be IMPOSSIBLE). My "no guard, there is no red" was the wrong call.
+  - H2 (the flora mask marks the parcel): it REPLACED the lot's rect instead of adding to it - one tree more
+    survives (48 against 47) and I noted it without looking. A coverage regression. And the test measured with the
+    same parcel again (circular).
+  - the sea-shore rig never enters the rim corrector (the sea returns early) and never reports how many moved, dry
+    columns stand beside water - the only ones that could fail; it could pass with none.
+  - O51: only an aggregate (87 = 87); my code comment says "976 of 976 channel columns", which my own record
+    contradicts.
+THE RESPONSES (chain 709 red, 710 green)
+  G1 THE GUARD, by rule: a column is terraced only if the target is not below any water level standing at it or at
+     one of its 4 neighbours (the neighbours' levels are read; wet or not is not asked - a level that is there
+     bounds the cut). The rule is a pure function, WorldGenerator::terraceKeepsWater(target, levels[5]), so it has a
+     red of its own: TerraceGuardTest - a target below a neighbour's level must be refused (RED while the function
+     says yes to everything), a target at or above every level allowed, no water allowed.
+  G2 the mask marks the UNION of the lot's rect and its parcel (+ 4); the test asserts 0 trees on BOTH, and that
+     trees survive inside the site rect outside the mask (an over-clearing control).
+  G3 the water tests also assert the gate-ON generator's water level == the gate-OFF one's at every target column
+     and its neighbours, report the moved dry columns that have a wet 4-neighbour (the population that can fail) and
+     require it to be > 0 on the shore rig; and they are run in BOTH orders AFTER these changes.
+  G4 the shore rig gets a LAKE arm: the same search for standing water more than 2 above sea level (a perched body -
+     the rim corrector's case). If the world has none within the search, the test says so and the lake stays owed.
+  G5 O51: WhereTheGullysDepthDiffers asserts, for every site column, chunk top == sample - (shelf ? 1 : 0); the
+     wrong comment is corrected.
+PREDICTIONS
+  chain 709 (the tests + a guard function that allows everything): TerraceGuardTest RED; the flora test - trees on the
+    lot rects (+4) with the gate ON: 1 or more (the tree H2 let back) - RED; the shore rig's moved-dry-beside-wet
+    count: I do not know (if 0 the rig is vacuous and I move the pin); O51's per-column assertion: green today
+    (the fix is in), unless a shelf column exists that is not one below - 15 % it is red.
+  chain 710: all green; the terrace checksum on the baseline world UNCHANGED (cbefd666a01b0d40) unless the guard
+    refuses a column there - it has no terrace at water, so unchanged, 85 %.

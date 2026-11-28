@@ -2537,3 +2537,102 @@ FIX FIRST: finding 1. Split the 405 into road, channel and pre-terrace water, ev
 
 THE TEST THAT WOULD MOST LIKELY EXPOSE A REAL DEFECT: for every column in `siteTerraceTargets` on the gate-ON world, take `pre = off.sampleSurface(x, z).surfaceY` and `post = on.sampleSurface(x, z).surfaceY`. Fail if `waterLevelAt(x, z)` (from the OFF generator, so the shared memo is not contaminated) is above `post` while `pre` was at or above the water level. Also fail if any 4-neighbour holds water above `post`. Run it first with the two generators created in the opposite order, which also exercises finding 2. The current test cannot produce this failure, because it excludes those columns as "wet".
 ==== end of the raw verdict. OVERALL FAIL: M6-8a and M6-8b-1 FAIL. Responses: pm_chain699.txt. ====
+
+
+==== AUDIT 2026-11-28 (the fourth): commits d6fb7230, f4d2d016, ea10054a - solution-auditor, read-only, RAW VERDICT ====
+AUDIT of d6fb7230, f4d2d016, ea10054a (7238f741 is a plan row only). Read-only: I ran nothing and quote the raw scratchpad outputs.
+
+OVERALL: FAIL. Two of the three load-bearing hardening changes (H1, H2) have no red and no post-change check that could fail. The new detectors are honest but weak.
+
+| Item | VERDICT | One line |
+|---|---|---|
+| H1 rim-correction skip | FAIL | It has no red, and its stated "two orders" evidence predates it. It also creates a new rim-vs-terrace gap. |
+| H2 parcel mask | FAIL | The mask now covers a different set (the parcel instead of the lot rect), not a superset. The record says one extra tree survives, and nobody looked at why. |
+| Water test (GeneratedTerracesNeverCutBelowWater) | PASS WITH CONDITIONS | The violation rule is sound. The population is weak, and water-level independence is never measured. |
+| Sea-shore rig (O58) | PASS WITH CONDITIONS | It is a real detector. It never enters the rim corrector, and its adversarial coverage is unreported. The "no guard" decision is FAIL against the owner's rule. |
+| O51 fix | PASS WITH CONDITIONS | The code supports the claim. The test only checks an aggregate count (87 = 87), and the code comment is wrong. |
+| Flora test changes | PASS WITH CONDITIONS | The way-band control is real (12 -> 0). The parcel half is circular again, and nothing checks over-clearing. |
+
+**Findings**
+
+1. DEFECT, H1 has no red, and its "both orders" evidence predates it. `WorldGenerator.cpp:2141` was added after the ON-first run. In the scratchpad, `m5b_stp_r699.txt` (OFF-first) and `r699b.txt` (ON-first) ran at 16:09 and 16:10. The pm_chain699 record puts the H1 build at exe 16:12:34, and `r701.txt` carries no ON-first line (grep count 0). So:
+ - The order-independence evidence is pre-H1 code.
+ - The unfixed code already gave identical checksums (`cbefd666a01b0d40`), so nothing red was ever shown.
+ - Post-H1 ON-first was never run.
+ - The record states "by code; its only test is the checksum staying the same", which is honest. It must not be called closed.
+
+2. DEFECT (latent), H1 trades one inconsistency for another. While `inCorrection()` is true, `siteTerraceAt` returns false (`WorldGenerator.cpp:2141`), so the corrector computes rim levels on un-terraced ground (`BasinRimCorrector.cpp:63,79-86`). The world's ground is terraced.
+ - The hook's only water protection is `waterLevelAt > col.surfaceY` on the column itself (`WorldGenerator.cpp:1794-1796`). It checks no neighbour.
+ - A dry rim column that a terrace cuts below the corrected level L is therefore not stopped. That is the breach shape the owner's rule forbids.
+ - Before H1 the corrector could see terraces in some orders. Now it never does. Levels are call-order-stable, but the terrace and the rim are decoupled by construction.
+ - Nothing tests this, because no lake was ever exercised (finding 8).
+
+3. NOTE, `inCorrection` is thread-local (`BasinRimCorrector.cpp:14`). Reading the code, the lock cycle through the direct path is gone:
+ - A thread holding the corrector's `m_mutex` (`BasinRimCorrector.cpp:50`) reaches `siteTerraceAt` and returns before `bakedSite`.
+ - A bake thread (`t_inSiteBake` set, inside `call_once`) can wait on `m_mutex`, but the holder never waits on the bake.
+ - This is unverified. Another thread can sit in `sampleColumn` outside a correction and wait on the `call_once` while holding some other lock. I did not enumerate those locks.
+ - There is no two-thread run. The record admits this (O58).
+
+4. GAP, the water test never measures water-level independence.
+ - `GeneratedTerracesNeverCutBelowWater` (`SettlementMapLiveSiteTest.cpp:4819-4877`) checksums only the ON generator's `surfaceY`.
+ - It reads water levels from the OFF generator only. It never asserts `on->waterLevelAt == off->waterLevelAt` over the sites.
+ - It never fails on order disagreement. The two runs are compared by eye through an environment variable.
+ - The sharing risk (the process-wide hydrology cache) is real. The test cannot detect contamination of the OFF baseline, because it does not compare the two generators' levels.
+ - Line 4836 has an identical-branch ternary (`onFirst ? A : A`), which is noise.
+ - Both runs did take the other branch: the `ON-first` label comes from `getenv`, and `r699b.txt` has 2 ON-first lines.
+
+5. GAP, the violation rule.
+ - It uses the column's own level, then 4-neighbours that were wet, where the column was at or above the neighbour's level before and is below it after. That is correct for the face-adjacent case.
+ - It misses a terrace cut that leaves a dry rim at exactly the corrected level. The rule flags post < wl, so this is conservative, not missed.
+ - It misses a bank raised into the shore line by a terrace fill.
+ - It misses the chunk path and the water spans. It checks the column sample only.
+ - The "0 of 19339" in the commit message overstates the population. 405 are excluded (363 road + 42 channel), 0 were under water before the terrace, and 3809 moved. The measured population is those 3809, with no count of how many touch water.
+
+6. GAP, the sea-shore rig (`SettlementMapLiveSiteTest.cpp:4916-4995`).
+ - It scans for the first wet point, which is the sea at level 16.00. The corrector returns early for the sea (`BasinRimCorrector.cpp:57`, `L <= m_seaLevel + 1.0f`) before `CorrectionGuard` (line 63). So H1 and the rim corrector are never exercised in this rig.
+ - Of 1308 targets, 109 were under water before the terrace (the hook skips them), and 143 moved.
+ - The test does not report how many moved columns are dry and next to a wet column. That is the only population that could fail. It does not assert that count is greater than 0, and there is no control.
+ - It can pass vacuously.
+ - The 109 are target cells in the parcel plus skirt. They are not shown to be terrace cells rather than skirt, because the target list does not separate them.
+
+7. DEFECT, "no guard added (no red)" is not defensible against the owner's rule (water untied to terrain must be impossible). One sea shore with 143 moved columns, and an unreported number near water, cannot show impossibility. The hook still has no neighbour check, so it is possible by construction (finding 2). The record is honest about this (O58 open), but the rule needs a guard or a proof, not a clean sample. The first audit's "fix first" item, `rim_leaks == 0` on a gated world, is still not run.
+
+8. GAP, the lake case is the one that matters and is untested. The corrector case (a perched lake with a rim) is NOT MEASURED in pm_chain707. The test should be a lake rig where the terrace target touches a wet neighbour above sea level, asserting both `on->waterLevelAt == off->waterLevelAt` and the rim.
+
+9. DEFECT, H2 changes coverage rather than extending it (`WorldGenerator.cpp:2073-2077`).
+ - `parcelRect()` returns `parcel[0]` only when there is exactly one parcel, otherwise `rect` (`SettlementMap.cpp:22`).
+ - The gate-ON count in the site rects went 47 -> 48. The record explains it only as "a lot whose rect + 4 covered a cell its parcel + 4 does not; by the count, not looked at".
+ - So there are cells inside rect + 4 that the old mask cleared and the new mask does not. That is a coverage regression, noted but not explained.
+ - The test measures with the same `parcelRect()` +4 (`SettlementMapLiveSiteTest.cpp:~4378`), so "on parcels = 0" is circular again. The first audit's circularity complaint is only half fixed.
+ - Mark the union of `rect` and `parcelRect`, or prove `rect ⊆ parcelRect`.
+
+10. GAP, the flora test never checks over-clearing. `EXPECT_TRUE(on.far == off.far)` (line 4415) covers only more than 16 outside. Nothing asserts that trees survive in the rect outside parcels+4 and the way band+shoulder. The generator's mask uses `ceil(w/2)+2` against the test's `floor(w/2)`, which is a safe subset. The gate-OFF way-band count of 12 is a real control.
+
+11. NOTE, O51: the code supports the claim.
+  - A creek-bed or bed-shelf voxel at `surfaceY` is emitted as 0-2 subcube layers. See `WorldGenerator.cpp:947-958`, the non-carve creek case at lines 974-980, and `creekLayers` clamped to [0,2] at lines 2433-2436.
+  - The settlement scan (`settlementTopScan`, floraBlind, `SettlementBuildService.cpp:52-66`) skips cubeless cells. So the top cube is exactly one below, wherever `creekBed || bedShelf`.
+  - The fix at `SettlementBuildService.cpp:~599-602` is consistent with that for both creek flavours and for bed shelves.
+  - Carved, non-profile channels are not shelves, so they are correctly left alone.
+
+12. DEFECT (small), the O51 code comment contradicts the record. It says "976 of 976 channel columns of the creek city". pm_chain704's first fix overshot (93 vs 87) precisely because not every channel column is lower. The 976 counts differing columns, not channel columns.
+
+13. GAP, O51 verification is aggregate only.
+  - `WhereTheGullysDepthDiffers` (`SettlementMapLiveSiteTest.cpp:4881-4913`) asserts only `cols > 0`. It does not print or assert `creekBed`/`bedShelf` per differing column. The explanation is therefore never measured per column.
+  - The only check is the `ford_note` equality (87 = 87). That equality is on one non-trivial site: hamlet 3 reads `''` for both. Orders >= 3 (bedShelf) are not covered, which the record admits.
+  - The missing test is a scan of every site column asserting `chunkTop == sample.surfaceY - ((creekBed || bedShelf) ? 1 : 0)`.
+
+14. NOTE, first-audit findings 5, 7, 8, 9, 10, 11, 12 and 13 are not addressed by these commits and are still open (O55, O58). The commit titles say "responses" and the record says "not re-audited". That is honest.
+
+**Fix first**
+1. Add the lake rig. It needs a site pinned at a perched-lake rim on a gated world, with `on->waterLevelAt == off->waterLevelAt` over the rim and a count of moved columns adjacent to wet columns, which must be greater than 0 as a control. Run it in both orders, post-H1. Run `rim_leaks == 0` on the gated world too.
+2. If that goes red, or without it, add the neighbour guard to the hook: do not cut a column below a wet 4-neighbour's level. This closes finding 2 by construction instead of by sample.
+3. Mark the union of `rect` and `parcelRect` in the flora mask. Add an over-clear control and an independent parcel measure.
+4. Add the per-column shelf assertion for O51 and fix the "976 of 976" comment.
+
+**Test that would catch a bug H1 hides**
+- On a generator pair (gate OFF, gate ON), create the corrector's memo by whichever asks first.
+- For every lake body whose rim column lies in a site's terrace skirt, assert:
+- `on.waterLevelAt == off.waterLevelAt`, and
+- for every terrace target column that is dry and has a wet 4-neighbour, `post >= floor(neighbour's level)`.
+- This must fail on current code for any site whose terrace skirt lowers a rim column.
+==== end of the raw verdict. OVERALL FAIL: H1 and H2 FAIL. Responses: pm_chain708.txt. ====
