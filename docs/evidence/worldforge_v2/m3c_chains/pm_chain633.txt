@@ -1,0 +1,21 @@
+pm_chain633 - L4 RUN 16: the CityLab creek city on the FINAL code (O38 k), the Release editor.
+Written 2026-11-28 09:20, BEFORE the run. HEAD be248e52.
+WHY NOW: run 15 predates the audit's fixes, the market's move off a ford's ramp (the city re-planned: cross streets at
+  x 90), the ramp-fit rule, in-place resident re-planning, and the door-approach fix. The owner's goal is "finish
+  the current plan"; the plan owes this run. One heavy process: the editor build, then the engine; nothing else.
+WHAT RUNS: citylab_l4_run16.sh (session scratchpad) - a fresh DB, focus + worldforge_build on the pinned city, the
+  ledger and the log read back; every crossing cell routed to the hub (the market's middle, read from the map) and
+  back; screenshots (down on a ford, along the street through it, down on the market); 17.6 h and 12 samples of the
+  residents 30 s apart (those within 14 u of the busiest tavern's keeper). PRODUCED BY the engine's generator and
+  worldforge_build; nothing hand-placed.
+PREDICTIONS
+  - BUILT: 20 buildings, "74 walkable, 0 blocked", 4 gates walked, the residents' graph 0 / 0 (the headless rig on this
+    code: 74 / 0, 337 fixtures). 70 %.
+  - the log: "fords: 3xx cells, ... 0 above it; ... deepest cut ... 27 micro"; "street sweep: ... cut-side columns put
+    back"; "square dressing: 5 placed".
+  - 6 of 6 crossing cells routed to the hub and back.
+  - residents: 17 to 19 of 20 near the tavern by the last sample; the log shows "re-planned where it stands" lines (the
+    new hook) and NO "despawned, spawned again" lines. If a resident mid-walk does not turn when its schedule
+    changes, the count at the tavern falls - that is what this run can show and the unit test cannot.
+  - the harness may kill the script again (three times before); the engine has survived each time and I finish by
+    hand. The engine ending by itself (run 15, cause never found) may repeat; if it does I record when.
