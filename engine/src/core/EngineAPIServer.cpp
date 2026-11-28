@@ -1547,6 +1547,17 @@ void EngineAPIServer::setupRoutes() {
             res.set_content(err.dump(), "application/json");
         }
     });
+    srv.Post("/api/worldforge/lazy", [this](const httplib::Request& req, httplib::Response& res) {   // M6-6c
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("worldforge_lazy", params);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
     srv.Post("/api/worldforge/focus", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);

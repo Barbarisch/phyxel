@@ -3672,6 +3672,7 @@ void Application::update(float deltaTime) {
     if (mainThreadJobs) {
         mainThreadJobs->tick(1);
     }
+    if (worldForgeLazy) worldForgeLazy->update();   // M6-6c: a site whose ground is resident starts its own job
 
     // Skip simulation when paused (API commands and jobs still process)
     if (gamePaused) return;
@@ -14934,6 +14935,34 @@ void Application::registerWorldForgeCommands() {
 
     // Dev/verification: anchor the streaming pump at a world (x,z) without moving the
     // player (chunks stream there through the normal throttled path). {} clears.
+    // M6-6c (pm_chain660.txt): lazy realization on / off + its status. OFF by default.
+    reg.on("worldforge_lazy", [this, streamingGen, noGen](const Core::APICommand& cmd, nlohmann::json& r) {
+        Phyxel::WorldGenerator* g = streamingGen();
+        if (!g) return noGen(r);
+        if (cmd.params.contains("enabled") && cmd.params["enabled"].is_boolean()) {
+            if (!cmd.params["enabled"].get<bool>()) {
+                worldForgeLazy.reset();
+            } else if (!mainThreadJobs) {
+                r = {{"error", "job system unavailable"}};
+                return;
+            } else {
+                Core::WorldForgeLazyRealizer::Deps d;
+                d.host.chunkManager = chunkManager;
+                d.host.generator = g;
+                d.host.placedObjects = placedObjectManager ? &*placedObjectManager : nullptr;
+                d.host.locations = locationRegistry ? &*locationRegistry : nullptr;
+                d.host.settlement = makeSettlementBuildDeps();
+                d.jobs = mainThreadJobs.get();
+                d.marginU = std::clamp(cmd.params.value("margin_u", d.marginU), 0, 96);            // 0 = the rect alone; 96 = three chunks
+                d.sampleStride = std::clamp(cmd.params.value("sample_stride", d.sampleStride), 1, 32);   // never coarser than a chunk
+                worldForgeLazy = std::make_unique<Core::WorldForgeLazyRealizer>(std::move(d));
+            }
+        }
+        r = worldForgeLazy ? worldForgeLazy->status() : nlohmann::json::object();
+        r["enabled"] = worldForgeLazy != nullptr;
+        r["success"] = true;
+    });
+
     reg.on("worldforge_focus", [this, streamingGen, noGen](const Core::APICommand& cmd,
                                                            nlohmann::json& r) {
         Phyxel::WorldGenerator* g = streamingGen();

@@ -1,0 +1,16 @@
+[12:02:59.502] [ERROR] [ScriptingSystem] Failed to import phyxel module: ModuleNotFoundError: No module named 'phyxel'
+[12:02:59.503] [ERROR] [ScriptingSystem] Failed to setup output redirection: ModuleNotFoundError: No module named 'phyxel'
+[12:02:59.503] [ERROR] [ScriptingSystem] Python Error: ModuleNotFoundError: No module named 'phyxel'
+[12:02:59.503] [ERROR] [ScriptingSystem] Python Error: NameError: name 'phyxel' is not defined
+[12:03:41.960] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (city) - its ground is resident; realizing (hold -1304,10,-1144 .. -1096,104,-936)
+[12:03:46.579] [INFO] [Settlement] fords: 315 cells, 17547 way columns laid on the bed, 0 above it; the ways' deepest cut below the ground 27 micro
+[12:07:31.291] [WARN] [Settlement] square dressing: 3 props the tier asks for are not placed: no free LEVEL ground in the market (or no room)
+[12:07:31.351] [INFO] [Settlement] square dressing: 5 placed, 0 skipped (0 found no ground), the widest ground span under a prop 0 micro
+[12:07:39.215] [INFO] [Settlement] walkability gate: the market - 0 crossings walked, 0 blocked; stall fronts reached 3 of 3 (recorded only)
+[12:07:52.272] [INFO] [Settlement] walkability gate: the wall's towers - 5 built, 10 routes walked (door, climb), 0 blocked, 0 not walked; reached from the nearest way: 2 of 5 (recorded only)
+[12:07:52.992] [INFO] [Settlement] walkability gate: the residents' graph - 20 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)
+[12:07:53.019] [INFO] [Settlement] walkability gate: the wall's gates - 4 walked through, 0 blocked
+[12:07:53.019] [INFO] [Settlement] walkability gate: the way out - 1 road route(s) through the wall walked, 0 blocked, 0 passable ONLY by a one-cube hop (not on foot), 0 not walked
+[12:07:53.019] [INFO] [Settlement] walkability gate: 74 walkable, 0 blocked over 74 routes (20 front doors of 20 built, 0 skipped)
+[12:08:00.369] [INFO] [WorldForge] [WORLDFORGE] site 0 (city) BUILT: 20 buildings, 0 residents, 0 lot failures
+[12:08:00.467] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built

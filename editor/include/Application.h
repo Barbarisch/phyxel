@@ -1,4 +1,5 @@
 #pragma once
+#include "core/WorldForgeBuildService.h"   // WorldForgeLazyRealizer (unique_ptr member)
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
@@ -358,6 +359,8 @@ private:
     // [no-frozen-engine] main-thread work sliced into per-frame units with visible progress
     // (settlement/structure builds); ticked in update() next to processCompletedJobs.
     std::unique_ptr<Core::MainThreadJobs> mainThreadJobs;
+    /// M6-6c (pm_chain660.txt): lazy realization, OFF until POST /api/worldforge/lazy {"enabled": true}
+    std::unique_ptr<Core::WorldForgeLazyRealizer> worldForgeLazy;
     std::thread m_animWarmThread;  // background pre-parse of the default character .anim into the cache
     std::unique_ptr<Core::Inventory> inventory;
     std::unique_ptr<Core::GameEventLog> gameEventLog;

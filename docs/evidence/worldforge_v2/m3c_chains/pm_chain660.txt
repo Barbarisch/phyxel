@@ -1,0 +1,44 @@
+pm_chain660 - M6-6c + L4 RUN 17: the lazy realizer in the EDITOR, off by default; CityLab's city builds itself when
+the streaming focus reaches it - no worldforge_build call.
+Written 2026-11-28 12:01, before any edit.
+AUTHORITY: D83 / D88 proposed, proceeded on. NEW (D89, proposed here): lazy realization is OPT-IN -
+  POST /api/worldforge/lazy {"enabled": true} - and OFF by default until it has an L4 record; making it the default
+  is the owner's call (it changes what every session does when the player walks near a planned site).
+THE CHANGE: the editor owns an optional WorldForgeLazyRealizer (the same host services as worldforge_build), updated
+  once per frame after the job queue's tick. Route POST /api/worldforge/lazy {"enabled": bool, optional margin_u,
+  sample_stride}; with no body it returns the status only. Echo: enabled + the realizer's status().
+  No default changes; nothing runs until the route is called.
+L4 RUN 17 (Release editor, CityLab, a fresh DB; ONE heavy process): enable lazy; worldforge_focus on the city's
+  centre (the focus only streams ground - it is not a build command); poll /api/worldforge/lazy.
+  PRODUCED BY: the engine's generator, the lazy realizer starting the orchestrator's job. Nothing hand-placed.
+PREDICTIONS
+  - the city's site is started once its surface chunks are resident, and the log says "lazy: site 0 (city) - its
+    ground is resident; realizing". 55 %: the city's box is 160 + 2 x 24 wide and the test asks every sampled
+    column's surface chunk; whether the focus's load radius covers that I have not read. If it never starts, the
+    finding is the residency test against the real load radius, and I record how far it got.
+  - if it starts: built 20 of 20, gate 74 / 0 as run 16 (the same plan, the same code path below the trigger). 85 %.
+  - the eviction hold is 1 while it builds and 0 after.
+  - object ids: run 16's were keyed on the params (before M6-3); these are keyed on plan hash + site - not comparable.
+RESULTS (written 2026-11-28 12:08; editor exe built from HEAD 4bc62c0e + this increment's uncommitted wiring; evidence
+  docs/evidence/worldforge_v2/citylab_l4/citylab_l4_run17_*)
+  The harness killed the SCRIPT for memory at about t+4 min (the fourth time); the engine survived (10.0 GB) and I
+  read the rest by hand from it, then stopped it. The screenshot was not taken.
+  - lazy ON echoed {"enabled":true, margin_u 24, below_u 24, above_u 64, sample_stride 4, started []}.
+  - "started after 1 s": active_site 0, holds 1 - the city's ground was ALREADY resident when the focus was set
+    (CityLab's player starts at the city). The log: "12:03:41 lazy: site 0 (city) - its ground is resident; realizing
+    (hold -1304,10,-1144 .. -1096,104,-936)". So my 55 % question - does the load radius ever cover the box - was
+    answered yes HERE, but by the spawn position, not by an approach. An approach from outside is NOT measured.
+  - "12:08:00 site 0 (city) BUILT: 20 buildings ... lazy: site 0 built": 4 min 19 s from start to built.
+    "walkability gate: 74 walkable, 0 blocked over 74 routes (20 front doors of 20 built, 0 skipped)"; the residents'
+    graph 0 / 0; "the wall's gates - 4 walked through, 0 blocked"; "fords: 315 cells, 17547 way columns laid on the
+    bed, 0 above it ... 27 micro"; "square dressing: 5 placed". The same as run 16, as predicted.
+  - ledger (read from /api/worldforge/status): "site 0 status built buildings 20 lot rows 20 realized 20 stages
+    {closure done, ground done, lots done}" - M6-1's rows on a real city, in a world.db.
+  - holds: 1 while building (two polls), 0 after. 444 objects registered, 444 distinct ids.
+  - two status polls during the build returned nothing readable (the main thread inside a long unit; the route waits
+    on it) - the poll's -1 / 0 / 0 / 0 lines in the script's output are that, not the realizer's state.
+  - the log's only [ERROR] lines are the 4 scripting-module import lines at boot (present in every CityLab run).
+  NOT MEASURED: an approach from outside the load radius, from two directions; eviction pressure during the build
+    (the hold was set, nothing was asked to leave); frame times during the build; a second site; the engine's
+    memory (10 GB at the end - one city + the editor; not investigated); no screenshot; no audit. Unit and live sets
+    were NOT re-run on this exact tree (the engine-side change since chain 659 is one route in EngineAPIServer.cpp).
