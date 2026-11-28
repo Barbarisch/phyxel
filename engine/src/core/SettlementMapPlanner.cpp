@@ -409,6 +409,15 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
             else if (m == db) for (int x = W / 4; x < (3 * W) / 4; ++x) goal[static_cast<size_t>(g.idx(x, D - 1))] = 1;
             else              for (int x = W / 4; x < (3 * W) / 4; ++x) goal[static_cast<size_t>(g.idx(x, 0))] = 1;
         }
+        // M5f-3a (pm_chain608.txt): a GRID's main street is aimed STRAIGHT across - the cell opposite the entry (kept only
+        // if it is a dry, clear goal; else the middle half above stands)
+        const bool gridTier = tier.morphology == "grid";
+        if (gridTier && !haveSecond) {
+            const int dl = entry.x, dr = W - 1 - entry.x, db = entry.y, dt = D - 1 - entry.y;
+            const int m = std::min({dl, dr, db, dt});
+            const int opp = (m == dl) ? g.idx(W - 1, entry.y) : (m == dr) ? g.idx(0, entry.y) : (m == db) ? g.idx(entry.x, D - 1) : g.idx(entry.x, 0);
+            if (!waterMask[static_cast<size_t>(opp)] && !nearWaterMain[static_cast<size_t>(opp)]) { std::fill(goal.begin(), goal.end(), uint8_t{0}); goal[static_cast<size_t>(opp)] = 1; }
+        }
         for (size_t i = 0; i < N; ++i) if (waterMask[i] || nearWaterMain[i]) goal[i] = 0;   // a goal under water, or with its band over water, is no goal
         std::vector<int> spine;
         if (!haveSecond && tier.street.throughMiddle) {
@@ -593,14 +602,59 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
             for (int z = a.rect.z; z < a.rect.z1(); ++z) for (int x = a.rect.x; x < a.rect.x1(); ++x) reserved[static_cast<size_t>(g.idx(x, z))] = 1;
             }
         }
-        if (tier.morphology == "semi_organic") {   // the crossroads: a second axis through the middle cell to both side edges
+        if (tier.morphology == "semi_organic" || gridTier) {   // the crossroads: a second axis through the middle cell to both side edges
             const bool alongX = std::abs(spine.back() % W - spine.front() % W) >= std::abs(spine.back() / W - spine.front() / W);
+            const int midX = mid % W, midZ = mid / W;
             for (int side = 0; side < 2; ++side) {
                 std::vector<uint8_t> g2(N, 0);
-                if (alongX) { const int zz = side == 0 ? 0 : D - 1; for (int x = W / 4; x < (3 * W) / 4; ++x) if (!waterMask[static_cast<size_t>(g.idx(x, zz))]) g2[static_cast<size_t>(g.idx(x, zz))] = 1; }
+                if (gridTier) {   // straight to the edge, at the middle cell's own coordinate
+                    const int gi2 = alongX ? g.idx(midX, side == 0 ? 0 : D - 1) : g.idx(side == 0 ? 0 : W - 1, midZ);
+                    if (!waterMask[static_cast<size_t>(gi2)]) g2[static_cast<size_t>(gi2)] = 1;
+                }
+                else if (alongX) { const int zz = side == 0 ? 0 : D - 1; for (int x = W / 4; x < (3 * W) / 4; ++x) if (!waterMask[static_cast<size_t>(g.idx(x, zz))]) g2[static_cast<size_t>(g.idx(x, zz))] = 1; }
                 else        { const int xx = side == 0 ? 0 : W - 1; for (int z = D / 4; z < (3 * D) / 4; ++z) if (!waterMask[static_cast<size_t>(g.idx(xx, z))]) g2[static_cast<size_t>(g.idx(xx, z))] = 1; }
                 const std::vector<int> axis = routeMain(mid, g2);
                 if (!axis.empty()) registerWay(axis, "primary", mainW, cls);
+            }
+            if (gridTier) {
+                // M5f-3a (pm_chain608.txt): THE GRID. Streets parallel to each axis, the first at main / 2 + block + street / 2
+                // + 1 cells from the axis's centre line (one block clear of the main street's band), then every block +
+                // street, out to the site's edge; each routed edge to edge at its own coordinate (straight on open
+                // ground, round water where it must) and registered before the growth. The block and the widths are the
+                // tier's data (blocks.min, street.lane_width, street.main_width).
+                const int block = std::max(4, tier.blocksMin), laneW = std::max(1, tier.street.laneWidth);
+                const int first = tier.street.mainWidth / 2 + block + laneW / 2 + 1, pitch = block + laneW, half = laneW / 2;
+                const auto routeStreet = [&](int start, int goalCell) {
+                    std::vector<uint8_t> gg(N, 0);
+                    gg[static_cast<size_t>(goalCell)] = 1;
+                    // (chain 610: with the network's reuse discount the east edge street ran along the streets already
+                    // laid instead of straight down its own line - a grid street is routed with NO discount)
+                    if (!anyWater || (rLaneBand == 0 && !anyFord)) return connect(g, start, gg, 1.0f);
+                    Grid t = g;
+                    for (size_t i = 0; i < N; ++i) if (nearWaterLane[i]) t.blocked[i] = 1;
+                    if (anyFord) { t.ford = fordMask; t.costly = costlyLane; }
+                    return connect(t, start, gg, 1.0f);
+                };
+                const auto lay = [&](bool streetAlongX, int at) {
+                    const int a = streetAlongX ? g.idx(0, at) : g.idx(at, 0), b2 = streetAlongX ? g.idx(W - 1, at) : g.idx(at, D - 1);
+                    if (waterMask[static_cast<size_t>(a)] || waterMask[static_cast<size_t>(b2)] || nearWaterLane[static_cast<size_t>(a)] || nearWaterLane[static_cast<size_t>(b2)]) return;
+                    const std::vector<int> path = routeStreet(a, b2);
+                    if (!path.empty()) registerWay(path, "residential", static_cast<float>(laneW), std::max(1, cls - 1));
+                };
+                for (int k = 0;; ++k) {
+                    const int off = first + k * pitch;
+                    bool any = false;
+                    // beside the spine (parallel to it) and beside the cross axis
+                    for (const int sgn : {-1, 1}) {
+                        const int zAt = (alongX ? midZ : midX) + sgn * off;        // coordinate across the spine
+                        const int limitA = alongX ? D : W;
+                        if (zAt >= half && zAt < limitA - half) { lay(alongX, zAt); any = true; }
+                        const int xAt = (alongX ? midX : midZ) + sgn * off;        // coordinate across the cross axis
+                        const int limitB = alongX ? W : D;
+                        if (xAt >= half && xAt < limitB - half) { lay(!alongX, xAt); any = true; }
+                    }
+                    if (!any) break;
+                }
             }
         }
     }
@@ -1557,8 +1611,8 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
     map.tier = in.tier->name; map.morphology = in.tier->morphology;
     // O41 (pm_chain602.txt): a morphology nobody knows is REFUSED by name - everything that was not "cluster" used to be
     // grown as a street tier, so a typo planned a main street and said nothing.
-    if (in.tier->morphology != "cluster" && in.tier->morphology != "main_street" && in.tier->morphology != "semi_organic") {
-        map.refusal = "unknown morphology '" + in.tier->morphology + "' (known: cluster, main_street, semi_organic)";
+    if (in.tier->morphology != "cluster" && in.tier->morphology != "main_street" && in.tier->morphology != "semi_organic" && in.tier->morphology != "grid") {
+        map.refusal = "unknown morphology '" + in.tier->morphology + "' (known: cluster, main_street, semi_organic, grid)";
         return map;
     }
     if (in.W <= 0 || in.D <= 0 || !in.heightAt) { map.refusal = "no site (size or height sampler missing)"; return map; }

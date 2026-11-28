@@ -69,6 +69,74 @@
             "typology_weights": "The era has one typology so far (M5f-2a). Other attested buildings of a small roadside settlement (simple rectangular houses that are not elongated; a round house at Duston) are not modelled.",
             "tier": "The era's smallest tier (D68). Keyed 'hamlet' because tier names are shared across eras; it does not fit a hamlet's 56 x 44 site rectangle (O33)."
           }
+        },
+        "town": {
+          "description": "A small gridded Roman town: orthogonal streets about square blocks (insulae), strip buildings along every street, narrow ends to it. M5f-3a (pm_chain608.txt).",
+          "morphology": "grid",
+          "buildings": {
+            "min": 16,
+            "max": 20
+          },
+          "street": {
+            "main_width": 9,
+            "lane_width": 5,
+            "material": "Cobblestone"
+          },
+          "plot": {
+            "frontage": "from_typology",
+            "depth_min": 20,
+            "depth_max": 20,
+            "side_gap": 0
+          },
+          "setback": {
+            "min": 1,
+            "max": 1
+          },
+          "typology_weights": {
+            "strip_building": 1
+          },
+          "crofts": {},
+          "public": {},
+          "fences": {
+            "fraction": 0.0
+          },
+          "bells": {
+            "road_access": {
+              "preferred_u": 1,
+              "spread_u": 3,
+              "floor": 0.05
+            },
+            "slope": {
+              "relief_half_u": 3
+            },
+            "water": {
+              "preferred_u": 16,
+              "spread_u": 16,
+              "floor": 0.3
+            },
+            "sociability": {
+              "gap_u": 0,
+              "spread_u": 8,
+              "measure": "edge"
+            }
+          },
+          "sources": {
+            "fences": "NO SOURCE, so NONE BUILT: no fence, hedge or boundary of a strip-house plot is in the grounding record (yards with ovens, wells and pits are; their enclosure is not). fraction 0 switches off the program's default - a picket of Log on every parcel, the medieval fence - which the first in-engine look (2026-11-17) showed standing at the house fronts.",
+            "bells": "DESIGN: the planner's growth parameters, not Roman measurements - the roadside settlement's values, except sociability.spread_u 8 (3 there): with 'measure': 'edge' and a spread of 3 a parcel more than 11 cells from every seated one scores nothing, so the growth could not cross the 9-wide main street to the next block (chain 611: 10 lots of 16, all west of the cross street, on every seed). 8 reaches a block's far side across a street; it is a planner dial, not a dimension.",
+            "morphology": "GROUNDED as a form: orthogonal insulae at Timgad, Carthage and Silchester (m5f_insula_research_2026-11-21.txt section A, page-read Britannia footnotes); strip buildings inside gridded provincial towns: Augusta Raurica Insula 50, Ladenburg, Wimpfen (the strip building's own sources).",
+            "blocks": "DESIGN pick inside a GROUNDED range: 40 square. Read block sizes run from 20.45 m (Timgad) to 75.72 m long (Pompeii VIII.4) - era_reference/roman.md and m5f_insula_research section A. Silchester Insula IV's 39.83 m module is the nearest read value; whether that module includes the street was NOT re-checked, so 40 is not claimed as Silchester's.",
+            "street.main_width": "DESIGN pick inside GROUNDED 8.5-9.8 m (roman.md S1: Via dell'Abbondanza about 28 ft, widest Pompeii street nearly 32 ft; S3: Ostia's main street about 9 m). Italian-city evidence, not provincial - a stated proxy. 9 is odd, so the paved band is exact.",
+            "street.lane_width": "DESIGN pick inside GROUNDED 3.0-6.1 m for ordinary Pompeii streets (roman.md S1; Via dei Teatri 6.11 m): the grid's streets, 5.",
+            "street.material": "DESIGN stand-in: polygonal basalt at Pompeii (roman.md S7); no provincial town surfacing was read. Cobblestone is the settlement sett material in materials.json.",
+            "plot.depth": "DESIGN: 20 = half a 40 block, so two plots back to back fill a block. DEPARTS from the roadside settlement's GROUNDED 33-40 and from Wimpfen's 50-65 m town plots - stated.",
+            "buildings": "REASONED by measurement: 16-20. The 2 x 2 blocks of 40 seat 20 strip buildings (5 a block) and no more - SettlementMapTest.ARomanTownIsPlannedOnAGrid, 20 flat seeds (chain 613: a band of 16-30 was short of its target on 11 seeds, never above 20). Not a sourced count.",
+            "pavement": "NOT BUILT: the sources conflict on pavement width (roman.md S5 against S6) - no kerb or pavement, a stated departure.",
+            "site": "DESIGN: 100 x 100 = 2 x 2 blocks of 40 + the 9-wide cross streets + two 5-wide edge streets (99), rounded up (WorldForgePlan::tierPresetDerived)."
+          },
+          "blocks": {
+            "min": 40,
+            "max": 40
+          }
         }
       }
     },
@@ -102,7 +170,11 @@
             "hall_house": 1
           },
           "crofts": {
-            "typologies": ["croft", "longhouse", "hall_house"]
+            "typologies": [
+              "croft",
+              "longhouse",
+              "hall_house"
+            ]
           },
           "public": {},
           "sources": {
@@ -167,7 +239,11 @@
             "blacksmith": 1
           },
           "crofts": {
-            "typologies": ["croft", "longhouse", "hall_house"]
+            "typologies": [
+              "croft",
+              "longhouse",
+              "hall_house"
+            ]
           },
           "public": {
             "well": true

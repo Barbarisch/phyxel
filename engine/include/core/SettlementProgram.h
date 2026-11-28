@@ -86,7 +86,7 @@ struct SettlementTierPreset {
     std::string era;         ///< owning era key (e.g. "medieval")
     std::string name;        ///< tier key (e.g. "village")
     std::string description;
-    std::string morphology;  ///< "cluster" | "main_street" | "semi_organic"
+    std::string morphology;  ///< "cluster" | "main_street" | "semi_organic" | "grid" (M5f-3a) - any other is refused by the planner (O41)
 
     int buildingsMin = 3;
     int buildingsMax = 8;

@@ -2395,10 +2395,17 @@ TEST(SettlementMapTest, RomanSiteRectSeatsTheBand) {
     }
     // PL.9 (ii): the roman era has no larger tier - a roman world's village / town / city sites keep the medieval
     // rects, and the program holds no roman tier of that name, so a build of one refuses ("unknown era/tier")
-    for (const Was t : {Was{"village", 104, 64}, Was{"town", 140, 60}, Was{"city", 160, 160}}) {
+    // (M5f-3a, pm_chain608.txt, stated before the run: the roman TOWN now has its own tier and rect - 100 x 100, a grid
+    // of 2 x 2 blocks; village and city stay as they were)
+    for (const Was t : {Was{"village", 104, 64}, Was{"city", 160, 160}}) {
         const WorldForgePlan::TierPreset r = WorldForgePlan::tierPresetDerived(t.tier, "roman");
         EXPECT_EQ(r.width, t.w) << t.tier; EXPECT_EQ(r.depth, t.d) << t.tier;
         EXPECT_EQ(program.get("roman", t.tier), nullptr) << "a roman " << t.tier << " tier exists - give it a rect of its own";
+    }
+    {
+        const WorldForgePlan::TierPreset r = WorldForgePlan::tierPresetDerived("town", "roman");
+        EXPECT_EQ(r.width, 100); EXPECT_EQ(r.depth, 100);
+        EXPECT_NE(program.get("roman", "town"), nullptr) << "the roman town tier is missing from the shipped program";
     }
     // PL.9 (iii): the hill rig (the 5 % hillside with the creek), the stress the design check promised
     for (unsigned seed = 1; seed <= 3; ++seed) {
@@ -3062,6 +3069,100 @@ TEST(SettlementMapTest, AnUnknownMorphologyIsRefused) {
     EXPECT_FALSE(m.ok()) << "a morphology nobody knows planned a settlement";
     EXPECT_EQ(m.lots.size(), 0u);
     EXPECT_EQ(m.ways.size(), 0u);
-    for (const char* word : {"grdi", "cluster", "main_street", "semi_organic"})
+    for (const char* word : {"grdi", "cluster", "main_street", "semi_organic", "grid"})
         EXPECT_NE(m.refusal.find(word), std::string::npos) << "the refusal does not name '" << word << "': " << m.refusal;
+}
+
+// M5f-3a (pm_chain608.txt): a Roman TOWN is planned on a street GRID, from the shipped files alone. RED (the planner
+// as it stood): "grid" is a morphology nobody knows - refused by name (O41).
+TEST(SettlementMapTest, ARomanTownIsPlannedOnAGrid) {
+    SettlementProgramRegistry program; RoomProgramRegistry rooms;
+    ASSERT_TRUE(program.loadFromFile("resources/settlement_program.json"));
+    ASSERT_TRUE(rooms.loadFromFile("resources/room_program.json"));
+    ASSERT_TRUE(rooms.loadPeriodPack("resources/room_programs/roman.json", "roman"));
+    const auto* tier = program.get("roman", "town");
+    ASSERT_NE(tier, nullptr) << "the shipped settlement program has no roman town tier";
+    const WorldForgePlan::TierPreset rect = WorldForgePlan::tierPresetDerived("town", "roman");
+    const int W = rect.width, D = rect.depth;
+    const int first = tier->street.mainWidth / 2 + tier->blocksMin + tier->street.laneWidth / 2 + 1;   // centre to centre: 4 + 40 + 2 + 1 = 47
+    const int pitch = tier->blocksMin + tier->street.laneWidth;                                        // 45
+    const auto planFor = [&](const SettlementTierPreset* t, unsigned seed) {
+        SettlementMapInput in;
+        in.tier = t; in.rooms = &rooms; in.era = "roman"; in.seed = seed; in.W = W; in.D = D;
+        in.heightAt = flatHeight; in.waterAt = {};
+        in.entries = {{0, D / 2, 1}};
+        return planSettlementMap(in);
+    };
+    int plans = 0, fewest = 1 << 30, shortSeeds = 0;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        const SettlementMap m = planFor(tier, seed);
+        const std::string what = "seed " + std::to_string(seed);
+        if (!m.ok()) {
+            std::printf("[ M5f-3a ] %s: REFUSED: %s\n", what.c_str(), m.refusal.c_str()); ADD_FAILURE() << what << ": " << m.refusal;
+            if (seed == 1) {   // chain 610 diagnostic: the partial map of a refused plan
+                for (const auto& w : m.ways) {
+                    std::string pts;
+                    for (int nid : w.nodes) if (const MapNode* n = m.node(nid)) pts += " (" + std::to_string(n->x) + "," + std::to_string(n->z) + ")";
+                    std::printf("[ M5f-3a ]   way %d %s width %.0f:%s\n", w.id, w.highway.c_str(), w.width, pts.c_str());
+                }
+                for (const auto& l : m.lots)
+                    std::printf("[ M5f-3a ]   lot %d rect [%d,%d,%d,%d] footprint [%d,%d,%d,%d] orientation %d way %d\n", l.id, l.rect.x, l.rect.z, l.rect.w, l.rect.d, l.footprint.x, l.footprint.z, l.footprint.w, l.footprint.d, l.orientation, l.way);
+            }
+            continue;
+        }
+        ++plans;
+        int primaries = 0, residential = 0, lanes = 0, crooked = 0, offGrid = 0;
+        int axisX = -1, axisZ = -1;   // the cross axis's x and the spine's z, read from the primaries
+        struct Line { bool alongX; int at; std::string kind; };
+        std::vector<Line> lines;
+        for (const auto& w : m.ways) {
+            std::vector<const MapNode*> ns;
+            for (int nid : w.nodes) if (const MapNode* n = m.node(nid)) ns.push_back(n);
+            const bool straight = ns.size() == 2 && (ns[0]->x == ns[1]->x || ns[0]->z == ns[1]->z);
+            if (w.highway == "primary") ++primaries; else if (w.highway == "residential") ++residential; else ++lanes;
+            if (w.highway == "lane" || w.highway == "path") continue;
+            if (!straight) { ++crooked; continue; }
+            const bool alongX = ns[0]->z == ns[1]->z;
+            lines.push_back({alongX, alongX ? ns[0]->z : ns[0]->x, w.highway});
+            if (w.highway == "primary") { if (alongX) axisZ = ns[0]->z; else axisX = ns[0]->x; }
+        }
+        for (const auto& l : lines) {
+            if (l.kind != "residential") continue;
+            const int axis = l.alongX ? axisZ : axisX;
+            const int off = std::abs(l.at - axis);
+            if (axis < 0 || off < first || (off - first) % pitch != 0) ++offGrid;
+        }
+        const Violations v = measure(m, flatHeight, 6);
+        const int want = m.targetLots > 0 ? m.targetLots : tier->buildingsMin;
+        fewest = std::min(fewest, static_cast<int>(m.lots.size()));
+        if (static_cast<int>(m.lots.size()) < want) ++shortSeeds;
+        if (seed <= 8 || static_cast<int>(m.lots.size()) < want)
+            std::printf("[ M5f-3a ] %s: %zu lots of target %d; ways: %d primary, %d residential, %d lane or path; not straight %d, off the grid's pitch %d; axes x %d z %d\n",
+                        what.c_str(), m.lots.size(), want, primaries, residential, lanes, crooked, offGrid, axisX, axisZ);
+        if (seed == 1)
+            for (const auto& w : m.ways) {
+                std::string pts;
+                for (int nid : w.nodes) if (const MapNode* n = m.node(nid)) pts += " (" + std::to_string(n->x) + "," + std::to_string(n->z) + ")";
+                std::printf("[ M5f-3a ]   way %d %s width %.0f:%s\n", w.id, w.highway.c_str(), w.width, pts.c_str());
+            }
+        if (seed > 8) continue;
+        EXPECT_EQ(primaries, 3) << what << ": the spine and the cross axis's two halves";
+        EXPECT_GE(residential, 4) << what << ": the grid's streets";
+        EXPECT_EQ(lanes, 0) << what << ": a lot off every street";
+        EXPECT_EQ(crooked, 0) << what << ": a street that is not straight on flat ground";
+        EXPECT_EQ(offGrid, 0) << what << ": a street off the block pitch (" << first << " + " << pitch << " k from its axis)";
+        EXPECT_GE(static_cast<int>(m.lots.size()), tier->buildingsMin) << what;
+        EXPECT_EQ(v.overlaps + v.lotOutside + v.lotNoWay + v.lotDoorOffWay + v.badWay, 0) << what;
+    }
+    std::printf("[ M5f-3a ] %d x %d, band %d-%d: %d of 20 seeds planned, the fewest lots seated %d, %d seeds short of their target\n", W, D, tier->buildingsMin, tier->buildingsMax, plans, fewest, shortSeeds);
+    EXPECT_EQ(plans, 20);
+    EXPECT_EQ(shortSeeds, 0) << "the band is not seated on every flat seed";
+    // CONTROL: the same tier as a main street has no grid streets - the measure tells the two apart
+    SettlementTierPreset ms = *tier;
+    ms.morphology = "main_street";
+    const SettlementMap c = planFor(&ms, 1);
+    int cRes = 0;
+    for (const auto& w : c.ways) if (w.highway == "residential") ++cRes;
+    std::printf("[ M5f-3a ] control (main_street): %s, %zu lots, %zu ways, %d residential\n", c.ok() ? "planned" : "REFUSED", c.lots.size(), c.ways.size(), cRes);
+    EXPECT_EQ(cRes, 0);
 }

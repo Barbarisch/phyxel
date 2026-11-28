@@ -1,0 +1,77 @@
+pm_chain608 - M5f-3a: a Roman TOWN on a street GRID, built of the shipped strip building.
+Written 2026-11-28 07:33, before any edit. Release. Headless L2 first, then L3 (a live build), L4 owed.
+
+AUTHORITY: D75 and D76 are PROPOSED rows, not rulings. The owner's reply to the message that listed them was "ok. keep
+  going" and the session goal "finish the current plan". I PROCEED ON THE RECOMMENDATIONS ((a) and (a)) and say so in
+  the plan; both are reversible (data + one planner branch). The Silchester footnote (whether its 39.83 m module
+  includes the street) was NOT re-opened: block 40 stands as a DESIGN pick inside the GROUNDED range 20.45 m (Timgad)
+  to 75.72 m (Pompeii VIII.4), not as "Silchester's module".
+DESIGN (the draft docs/evidence/worldforge_v2/m5f3_design_check_draft_2026-11-21.md, section 3):
+  morphology "grid": the spine as every street tier routes it, but aimed STRAIGHT across (the goal is the cell opposite
+  the entry); the cross axis through the spine's middle cell straight to both side edges (the semi-organic branch);
+  then streets parallel to each axis at centre distances main/2 + block + street/2, and block + street after that,
+  out to the site's edge, each routed edge to edge and registered "residential" before the growth. Lots then seat by
+  the unchanged road bell. The build service treats "grid" as a street tier.
+  NUMBERS (all in resources/settlement_program.json with their labels): block 40 (DESIGN in a GROUNDED range, R-A);
+  main street 9 (DESIGN in GROUNDED 8.5-9.8 m, S1-S3; Italian-city evidence, stated); grid streets 5 (DESIGN in
+  GROUNDED 3.0-6.1 m, S1); plot depth 20 (DESIGN: half a block; departs from the hamlet's grounded 33-40); no
+  pavement (S5 / S6 conflict); material Cobblestone (stand-in). Site rect 100 x 100 (DESIGN: 2 x 2 blocks + the
+  9-wide cross + the two 5-wide edge streets = 99, rounded up) - NOT the measured-x-1.25 rule of M5f-2b: a grid's
+  rect is a count of blocks. Buildings band 16-30 (REASONED; checked by measurement below).
+  Resolution: cells only; no micro literal.
+TESTS
+  SettlementMapTest.ARomanTownIsPlannedOnAGrid - the shipped files, tierPresetDerived("town", "roman"), flat, the entry
+    at the west edge's middle, seeds 1..8. Asserted per seed: 3 primary ways (the spine and the cross axis's two
+    halves), every one straight and axis-aligned; at least 4 "residential" ways, each straight, axis-aligned, and at
+    47 + 45 k cells from the axis it runs beside; 0 lane and 0 path ways; lots >= the tier's minimum and == the
+    target; the invariant counts 0. Control: the same tier with morphology "main_street" has 0 residential ways.
+    20 seeds: every target seated (printed: the fewest seated).
+  The pin at SettlementMapTest.cpp:2398 ("no roman town tier exists; it keeps 140 x 60") MOVES, deliberately: the
+    roman town has its own tier and rect now; village and city stay pinned as they were. STATED BEFORE THE RUN.
+PREDICTIONS
+  chain 608 (the tier data, the rect, the tests; planner unchanged): RED - every seed REFUSED "unknown morphology
+    'grid'" (O41's refusal, two days old); the control plans a main street.
+  chain 609 (the planner + the service's switch): green on the flat rig. GUESSES: 4 residential streets (x 3, 97 and
+    z 3, 97) on 100 x 100; lots: the band 16-30 seats on all 20 seeds (48 frontages of 8 fit four 40-blocks' faces -
+    weak: lots at the blocks' corners compete); if not, the band is lowered to what the measurement shows and that
+    is said. RISK: a lot off every street's bell connects by a LANE (the count asserted 0) - the middle of a 40-block
+    is 20 from every street and a 20-deep plot reaches it, so I expect none.
+  then the full sets; the live test (a roman town BUILT on a LiveSiteRig, gate + residents' graph) is the next chain
+    after the planner is green.
+RESULTS
+  chain 608 (RED; data + rect + tests, planner unchanged; exe 07:34:32): as predicted - every seed "REFUSED: unknown morphology 'grid' (known: cluster, main_street, semi_organic)"; the moved pin and the program suite pass (7 ok / 1 failed).
+  chains 609 to 611 (the planner; exe 07:36:27 and after): the grid's streets are laid - "way 0 primary (0,50) (99,50)",
+    the cross axis's two halves at x 50, four residential streets at 3 and 97 each way - but EVERY seed is REFUSED:
+    "no buildable, connectable lot for the tier's minimum (10 of 16 seated)". Two causes, read from the partial map
+    (a diagnostic print added to the test):
+    (1) the east edge street wandered "(97,0) (94,3) (51,3) (50,4) (50,96) (51,97) (95,97) (97,99)" - the network's
+        reuse discount pulled it along the streets already laid. FIXED (chain 611): a grid street is routed with no
+        discount; it now reads "(97,0) (97,99)".
+    (2) all ten lots stand WEST of the cross street. The roadside settlement's sociability bell (edge measure, gap 0,
+        spread 3) scores a parcel more than about 11 cells from every seated one at nothing, so the growth cannot
+        cross a 9-wide street to the next block. NOT predicted (I named lanes as the risk, not this).
+  CHANGE, STATED BEFORE THE RUN: the roman town's sociability spread is 8, not 3 - a planner dial (DESIGN, in the
+    tier's `sources`), not a dimension. PREDICTION chain 612: lots on both sides of the cross street; the band 16-30
+    seated on the 20 seeds (GUESS 60 %: corner competition may still cap a seed below 30).
+  chain 612: VOID - my data edit did not apply (a wrong key path; the script's error was printed and I ran on). Re-run as chain 613, same prediction.
+  chain 613 (sociability spread 8; exe after 07:40): THE GRID PLANS. Every seed: "3 primary, 4 residential, 0 lane or
+    path; not straight 0, off the grid's pitch 0; axes x 50 z 50"; the control (main_street) "17 lots, 1 ways, 0
+    residential". But "11 seeds short of their target": the 2 x 2 blocks seat 20 lots and no more (targets 21 to 30
+    all read 20) - the miss my 60 % guess allowed for.
+  CHANGE, STATED BEFORE THE RUN: the band is 16-20 (the measured capacity; REASONED in the tier's `sources`).
+  PREDICTION chain 614: the test green (20 of 20 seeds seat their target). Then the full sets: unit 418 / 0 (417 + 1);
+    live 44 / 0 with every line unchanged (no live rig builds a roman town yet; the roman hamlet and every medieval
+    tier take no new branch).
+RESULTS (written 2026-11-28 08:01)
+  chains 614 / 615 (the band 16-20; exe 07:37:48 - the planner as of chain 611; the tier data is read at run time):
+    unit set 418 ok / 0 failed - "100 x 100, band 16-20: 20 of 20 seeds planned, the fewest lots seated 16, 0 seeds
+    short of their target"; seed 1 "17 lots of target 17; ways: 3 primary, 4 residential, 0 lane or path; not straight
+    0, off the grid's pitch 0"; the control "main_street: 17 lots, 1 ways, 0 residential". The 82 M5a / M5b prints
+    identical to chain 555's. Live 44 ok / 0 failed, every record line identical to chain 607's. As predicted.
+  WHAT THIS IS: L2 on a FLAT rig, one entry at the west edge's middle, 20 seeds.
+  NOT MEASURED / OPEN: nothing BUILT (the live build is the next chain); terrain - a hill, a creek, a coast (streets
+    are routed round water; nothing asserts or prints the deviation yet); an entry off the edge's middle or at a
+    corner (the grid hangs off the spine wherever it runs); two arriving roads; the lots turn side-on along the
+    west edge street (orientation 3 in the partial map) - a row facing an edge street, not the main street: not
+    looked at; the footnote for block 40; no pavement, no forum, no public building; D75 / D76 are proceeded on,
+    not ruled; not audited.

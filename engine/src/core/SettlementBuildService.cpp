@@ -415,7 +415,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         // main_street AND semi_organic (the city) share the whole street-settlement pipeline —
         // the city planner returns the same MainStreetLayout shape (axes + square + assigned).
         const bool cityMode = tierP && tierP->morphology == "semi_organic";
-        const bool mainStreetMode = cityMode || (tierP && tierP->morphology == "main_street");
+        const bool mainStreetMode = cityMode || (tierP && (tierP->morphology == "main_street" || tierP->morphology == "grid"));   // M5f-3a: a grid is a street tier
         // Typology natural sizes: a building must be sized to its TYPOLOGY (croft small, hall a big
         // hall) — main-street mode sizes the PLOT from the typology up front (the burgage principle);
         // legacy mode centres the natural footprint in its uniform plot below.

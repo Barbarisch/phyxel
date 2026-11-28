@@ -91,6 +91,10 @@ WorldForgePlan::TierPreset WorldForgePlan::tierPresetDerived(const std::string& 
     // margin for slope and water dropouts (REASONED). The era has no larger tier: those keep the medieval rects below
     // and refuse at build. Any other era: the medieval table.
     if (era == "roman" && (tier == "hamlet" || tier == "outpost")) return {"hamlet", 76, 88};
+    // M5f-3a (pm_chain608.txt): the roman TOWN is a grid - its rect is a count of blocks, not a measured seat: 2 x 2
+    // blocks of 40 + the 9-wide cross streets + two 5-wide edge streets = 99, rounded up (DESIGN; the picks are in
+    // resources/settlement_program.json eras.roman.town with their sources).
+    if (era == "roman" && tier == "town") return {"town", 100, 100};
     if (tier == "city") return {"city", 160, 160};
     if (tier == "town") return {"town", 140, 60};
     if (tier == "village") return {"village", 104, 64};   // chain 89: 80 x 48 seated the target on 4 of 6 flat seeds under the growth; smallest 92 x 56; x 1.25 area
