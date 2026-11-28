@@ -5066,3 +5066,61 @@ TEST(TerraceGuardTest, ATerraceIsNotCutBelowAWaterLevelAtItOrBesideIt) {
     EXPECT_FALSE(WorldGenerator::terraceKeepsWater(21, many)) << "below the highest of several";
     EXPECT_TRUE(WorldGenerator::terraceKeepsWater(22, many));
 }
+
+// The fifth audit (pm_chain715.txt, W1): the guard's WIRING, driven on a real lake's rim through the generator's test
+// seam - a cut asked 3 below the lake's level at a dry column with a wet neighbour must be refused, and a cut asked at
+// a dry column inland must be made. RED while the guard function answers yes to everything.
+TEST(TerraceGuardTest, TheHookRefusesACutAtARealLakesRim) {
+    const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
+    const auto make = [] {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 7001u);
+        g->applyRecipe(cityLabRecipe(false, 0, 0, 0.0f, 0.0f));
+        return g;
+    };
+    auto plain = make();
+    const auto wetAt = [&](int x, int z, float* level) {
+        const float wl = plain->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
+        if (!valid(wl) || wl < 18.5f) return false;   // a perched body: more than 2 above the sea (16)
+        if (level) *level = wl;
+        return wl > static_cast<float>(plain->sampleSurface(x, z).surfaceY);
+    };
+    int rimX = INT_MIN, rimZ = 0, inX = 0, inZ = 0; float L = 0.0f;
+    for (int ring = 1; ring <= 60 && rimX == INT_MIN; ++ring)
+        for (int gx = -ring; gx <= ring && rimX == INT_MIN; ++gx) for (int gz = -ring; gz <= ring && rimX == INT_MIN; ++gz) {
+            if (std::max(std::abs(gx), std::abs(gz)) != ring) continue;
+            float wl = 0.0f;
+            if (!wetAt(gx * 48, gz * 48, &wl)) continue;
+            for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                for (int k = 1; k <= 160; ++k)
+                    if (!wetAt(gx * 48 + d.first * k, gz * 48 + d.second * k, nullptr)) {
+                        const int x = gx * 48 + d.first * k, z = gz * 48 + d.second * k;
+                        const auto col = plain->sampleSurface(x, z), colIn = plain->sampleSurface(x + d.first * 30, z + d.second * 30);
+                        // a clean case: the rim and the inland column are plain dry ground (no road, no channel), the inland one away from water
+                        if (col.roadClass == 0 && col.riverOrder == 0 && colIn.roadClass == 0 && colIn.riverOrder == 0 && !wetAt(x + d.first * 30, z + d.second * 30, nullptr) &&
+                            !valid(plain->waterLevelAt(static_cast<float>(x + d.first * 30), static_cast<float>(z + d.second * 30)))) { rimX = x; rimZ = z; inX = d.first; inZ = d.second; L = wl; }
+                        break;
+                    }
+                if (rimX != INT_MIN) break;
+            }
+        }
+    ASSERT_NE(rimX, INT_MIN) << "no perched lake with a clean dry rim and a waterless column 30 inland - the rig has no case";
+    const int inlandX = rimX + inX * 30, inlandZ = rimZ + inZ * 30;
+    const int pre = plain->sampleSurface(rimX, rimZ).surfaceY, preIn = plain->sampleSurface(inlandX, inlandZ).surfaceY;
+    const int askRim = static_cast<int>(std::floor(L)) - 3, askIn = preIn - 3;
+    auto seam = make();
+    seam->setTerraceForTest([=](int x, int z, int& y) {
+        if (x == rimX && z == rimZ) { y = askRim; return true; }
+        if (x == inlandX && z == inlandZ) { y = askIn; return true; }
+        return false;
+    });
+    const int post = seam->sampleSurface(rimX, rimZ).surfaceY, postIn = seam->sampleSurface(inlandX, inlandZ).surfaceY;
+    const float lakeSeam = seam->waterLevelAt(static_cast<float>(rimX - inX), static_cast<float>(rimZ - inZ));
+    const float lakePlain = plain->waterLevelAt(static_cast<float>(rimX - inX), static_cast<float>(rimZ - inZ));
+    std::printf("[ W1 ] a perched lake at level %.2f: the rim column (%d,%d) at %d, asked %d -> %d; the inland column (%d,%d) at %d, asked %d -> %d; the lake's level in the two worlds %.2f / %.2f\n",
+                L, rimX, rimZ, pre, askRim, post, inlandX, inlandZ, preIn, askIn, postIn, lakePlain, lakeSeam);
+    ASSERT_GE(static_cast<float>(pre), L) << "the rim column is not dry - the rig is wrong";
+    ASSERT_LT(static_cast<float>(askRim), L);
+    EXPECT_EQ(post, pre) << "the ground step CUT a lake's rim below the lake's level";
+    EXPECT_EQ(postIn, askIn) << "CONTROL: the seam's cut at a waterless column was not made - the test drives nothing";
+    EXPECT_EQ(lakeSeam, lakePlain) << "the cut changed the lake's level";
+}

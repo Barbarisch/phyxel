@@ -224,7 +224,7 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
     // width + half a cell of its deck line gets ONE extra top quad at the deck's TRUE height (never floored to the
     // ring's step - a deck is a cube layer, cube-as-atomic) in the deck's material. The carved bed below stays as
     // sampled; no pier and no rail at this tier. A road without a bridge is untouched.
-    if (roadPlan && !roadPlan->bridges().empty()) {
+    if (m_bridgeDecks && roadPlan && !roadPlan->bridges().empty()) {
         const uint16_t deckTex = tex("Wood", 4);   // what generation places at the deck (WorldGenerator::generateChunk)
         for (const auto& b : roadPlan->bridges()) {
             const glm::vec2 ab = b.b - b.a;

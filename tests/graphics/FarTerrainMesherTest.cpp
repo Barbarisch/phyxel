@@ -474,11 +474,24 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
             const glm::vec2 p = b.a + (b.b - b.a) * (float(k) / 64.0f);
             keys.insert({static_cast<int>(std::floor(p.x / tileSize)), static_cast<int>(std::floor(p.y / tileSize))});
         }
-        float deckArea = 0.0f; int deckQuads = 0, offHeight = 0, offCorridor = 0;
+        float deckArea = 0.0f; int deckQuads = 0, offHeight = 0, offCorridor = 0, overhang = 0, othersDiffer = 0;
         for (const auto& kz : keys) {
             FarTileKey key; key.ring = 0; key.x = kz.first; key.z = kz.second;
             FarTerrainMesher mesher(std::make_unique<WorldGenerator>(gen), fakeResolver);
             const FarTileMesh mesh = mesher.buildTile(key, step);
+            {   // the control (W2): the same tile with decks OFF is this tile less its deck quads, in order
+                FarTerrainMesher plainMesher(std::make_unique<WorldGenerator>(gen), fakeResolver);
+                plainMesher.setBridgeDecksEnabled(false);
+                const std::vector<Quad> withDecks = extractQuads(mesh), without = extractQuads(plainMesher.buildTile(key, step));
+                std::vector<const Quad*> rest;
+                for (const Quad& q : withDecks) if (!(q.faceID == 4u && q.tex == deckTex)) rest.push_back(&q);
+                if (rest.size() != without.size()) othersDiffer += 1 + static_cast<int>(rest.size() > without.size() ? rest.size() - without.size() : without.size() - rest.size());
+                else for (size_t qi = 0; qi < rest.size(); ++qi) {
+                    bool same = rest[qi]->faceID == without[qi].faceID && rest[qi]->tex == without[qi].tex;
+                    for (int c4 = 0; same && c4 < 4; ++c4) same = rest[qi]->v[c4] == without[qi].v[c4];
+                    if (!same) ++othersDiffer;
+                }
+            }
             for (const Quad& q : extractQuads(mesh)) {
                 if (q.faceID != 4u || q.tex != deckTex) continue;
                 ++deckQuads; deckArea += q.area();
@@ -487,16 +500,22 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
                 const glm::vec2 ab = b.b - b.a;
                 const float t = glm::dot(c - b.a, ab) / glm::dot(ab, ab);
                 const float lateral = std::abs(glm::dot(c - b.a, glm::vec2(-ab.y, ab.x) / spanLen));
-                if (t < -float(step) / spanLen || t > 1.0f + float(step) / spanLen || lateral > WorldForgePlan::roadHalfWidth(b.cls) + float(step)) ++offCorridor;
-                if (std::abs(q.v[0].y - (b.deckY + 1.0f)) > 1.0f) ++offHeight;   // the mesher's bias is under a cube
+                // the fifth audit (W2): the corridor is the mesher's OWN reach (half width + half a cell, half a cell past each end)
+                if (t < -0.5f * float(step) / spanLen - 1e-4f || t > 1.0f + 0.5f * float(step) / spanLen + 1e-4f || lateral > WorldForgePlan::roadHalfWidth(b.cls) + 0.5f * float(step) + 1e-3f) ++offCorridor;
+                // ... and the height is the REAL generator's deck at that column (bridgeDeckY + 1, less the tile's bias), to
+                // a thousandth - where the cell's centre is no deck column of the generator the quad is OVERHANG (the widening)
+                const auto real = gen.sampleSurface(static_cast<int>(std::floor(c.x)), static_cast<int>(std::floor(c.y)));
+                if (real.bridgeDeckY == INT_MIN) { ++overhang; if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - (b.deckY + 1.0f)) > 1e-3f) ++offHeight; }
+                else if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - float(real.bridgeDeckY + 1)) > 1e-3f) ++offHeight;
             }
         }
         const float deckColumns = deckArea / float(step * step);
-        std::printf("[ M7-I2 ] step %d: %zu tiles on the span; %.1f deck columns (%d quads) for %.1f u of span (the bound %.1f); quads off the deck's height %d, off the span's corridor %d%s",
-                    step, keys.size(), deckColumns, deckQuads, spanLen, 0.8f * spanLen / float(step), offHeight, offCorridor, "\n");
+        std::printf("[ M7-I2 ] step %d: %zu tiles on the span; %.1f deck columns (%d quads) for %.1f u of span (the bound %.1f); quads off the REAL deck's height %d, off the span's corridor %d, over no deck column of the generator (overhang) %d; the tile's other quads differing with decks off %d%s",
+                    step, keys.size(), deckColumns, deckQuads, spanLen, 0.8f * spanLen / float(step), offHeight, offCorridor, overhang, othersDiffer, "\n");
         EXPECT_GE(deckColumns, 0.8f * spanLen / float(step)) << "step " << step << ": " << deckColumns << " deck columns for " << spanLen << " u of span";
         EXPECT_EQ(offHeight, 0) << "a deck quad is not at the deck's true height";
         EXPECT_EQ(offCorridor, 0) << "a deck quad lies outside the span";
+        EXPECT_EQ(othersDiffer, 0) << "the deck rule changed a quad that is not a deck";
     }
 }
 
@@ -527,7 +546,7 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
     const uint16_t deckTex = fakeResolver("Wood", 4);
     for (const int step : {2, 4, 8}) {
         const int tileSize = FarTerrainMesher::kColumns * step;
-        int treesOnParcelsOff = 0, treesOnParcelsOn = 0, treesOff = 0, treesOn = 0, exactCells = 0, mismatches = 0, offDiffers = 0, tiles = 0, shown = 0;
+        int treesOnParcelsOff = 0, treesOnParcelsOn = 0, treesOff = 0, treesOn = 0, exactCells = 0, mismatches = 0, offDiffers = 0, tiles = 0, shown = 0, treesInMaskOff = 0;
         for (size_t si = 0; si < 3; ++si) {
             const WorldForgeSite& site = plan->sites()[si];
             const nlohmann::json mapJson = on->siteMapJson(site.id);
@@ -539,6 +558,21 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
                         if (wx >= map.originX + pr.x - 4 && wx < map.originX + pr.x + pr.w + 4 && wz >= map.originZ + pr.z - 4 && wz < map.originZ + pr.z + pr.d + 4) return true;
                 return false;
             };
+            // the fifth audit (W3): the WHOLE mask - parcels and rects (+4) and the way bands (ceil(width / 2) + 2)
+            std::set<std::pair<int, int>> wayMask;
+            for (const auto& w : map.ways) {
+                const int rr = static_cast<int>(std::ceil(w.width * 0.5f)) + 2;
+                for (size_t k = 0; k < w.nodes.size(); ++k) {
+                    const Phyxel::Core::MapNode* a = map.node(w.nodes[k]); const Phyxel::Core::MapNode* bb = map.node(w.nodes[std::min(k + 1, w.nodes.size() - 1)]);
+                    if (!a || !bb) continue;
+                    const int steps = std::max(std::abs(bb->x - a->x), std::abs(bb->z - a->z));
+                    for (int q = 0; q <= steps; ++q) {
+                        const int cx = map.originX + a->x + (steps ? (bb->x - a->x) * q / steps : 0), cz = map.originZ + a->z + (steps ? (bb->z - a->z) * q / steps : 0);
+                        for (int dz = -rr; dz <= rr; ++dz) for (int dx = -rr; dx <= rr; ++dx) wayMask.insert({cx + dx, cz + dz});
+                    }
+                }
+            }
+            const auto inMask = [&](float wx, float wz) { return onParcel(wx, wz) || wayMask.count({static_cast<int>(std::floor(wx)), static_cast<int>(std::floor(wz))}) != 0; };
             std::map<std::pair<int, int>, int> target;
             for (const auto& t : on->siteTerraceTargets(site.id)) target[{t.x, t.z}] = t.y;
             const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
@@ -548,7 +582,7 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
                     FarTileKey key; key.ring = 0; key.x = kx; key.z = kz;
                     FarTerrainMesher mOff(std::make_unique<WorldGenerator>(*off), fakeResolver), mOn(std::make_unique<WorldGenerator>(*on), fakeResolver);
                     const FarTileMesh a = mOff.buildTile(key, step), b = mOn.buildTile(key, step);
-                    for (const auto& t : a.trees) { ++treesOff; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOff; }
+                    for (const auto& t : a.trees) { ++treesOff; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOff; if (inMask(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesInMaskOff; }
                     for (const auto& t : b.trees) { ++treesOn; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOn; }
                     const std::vector<Quad> qa = extractQuads(a), qb = extractQuads(b);
                     for (int j = 0; j < FarTerrainMesher::kColumns; ++j)
@@ -582,6 +616,8 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
                     step, tiles, treesOff, treesOnParcelsOff, treesOn, treesOnParcelsOn, exactCells, mismatches, offDiffers);
         EXPECT_GT(treesOnParcelsOff, 0) << "CONTROL step " << step << ": with the gates off no far tree stands on a parcel - the defect is not reproduced, the test reads nothing";
         EXPECT_EQ(treesOnParcelsOn, 0) << "step " << step << ": far trees on a parcel of a gated site";
+        std::printf("[ M7-I3 ]   step %d: the gates remove %d trees; trees inside the whole mask (parcels, rects, way bands) with the gates off: %d\n", step, treesOff - treesOn, treesInMaskOff);
+        EXPECT_EQ(treesOff - treesOn, treesInMaskOff) << "step " << step << ": the gates removed trees that are not inside their mask, or left some that are";
         EXPECT_EQ(mismatches, 0) << "step " << step << ": a far cell wholly on a terrace is not at the terrace's level";
         if (step == 2) {
             EXPECT_GT(exactCells, 0) << "no cell lies wholly on a terrace at step 2 - the terrace half reads nothing";

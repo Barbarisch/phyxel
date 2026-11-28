@@ -2143,6 +2143,10 @@ std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* grad
 }
 
 bool WorldGenerator::siteTerraceAt(int wx, int wz, int& targetY) {
+    if (m_testTerraceAt) {   // the test seam: the same bypass as the site table's
+        if (t_inSiteBake > 0 || BasinRimCorrector::inCorrection()) return false;
+        return m_testTerraceAt(wx, wz, targetY);
+    }
     if (t_inSiteBake > 0 || !m_worldForge || !m_worldForge->params().siteGroundGate) return false;
     // the audit of M6-8 (pm_chain699.txt, findings 2 / 3): while the rim corrector works on this thread the ground is
     // the ground BEFORE the terraces - water levels never depend on who asked first, and a correction never waits

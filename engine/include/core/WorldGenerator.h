@@ -373,6 +373,10 @@ public:
     /// (its top cube) only if no water level standing at it or at one of its 4 neighbours is above that level.
     /// `levels` = the column's own and its 4 neighbours' (HydrologyMap::NO_WATER where none).
     static bool terraceKeepsWater(int targetY, const float levels[5]);
+    /// A TEST SEAM (the fifth audit of M6, pm_chain715.txt): a function that names a terrace target for a column, used
+    /// IN PLACE OF the site table - under the same bypass, the same exclusions and the same water guard - so a test
+    /// can ask the ground step for a cut at a chosen column of a real world. Null (the default) = no effect.
+    void setTerraceForTest(std::function<bool(int wx, int wz, int& targetY)> fn) { m_testTerraceAt = std::move(fn); }
     /// M6-8b-1 (pm_chain691.txt): the terrace targets generation uses for the site - world (x, target top cube y, z)
     /// per column - and how many lots' grades disagreed with the map's terrace_y when they were computed.
     std::vector<glm::ivec3> siteTerraceTargets(int siteId, int* gradeDisagreements = nullptr);
@@ -524,7 +528,8 @@ private:
     /// ways), baked on first query from the generator's fields and SHARED by the generator's copies.
     std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
     bool siteFloraGated(int wx, int wz);
-    bool siteTerraceAt(int wx, int wz, int& targetY);   ///< M6-8b-1: the terrace level generation emits at this column
+    bool siteTerraceAt(int wx, int wz, int& targetY);
+    std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest   ///< M6-8b-1: the terrace level generation emits at this column
     void bakeWorldForgePlan();
 
     // Fine-pond registry cache (Phase B), FIFO-capped like the column cache.

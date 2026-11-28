@@ -1,0 +1,60 @@
+pm_chain715 - RESPONSES to the FIFTH audit (raw verdict in m5b_red_green.txt: OVERALL FAIL - H1 has no test that
+could fail; the lake arm fails as a control; the guard's WIRING is untested; the far deck's height check is loose).
+Written 2026-11-28 17:24, before any edit. Release, headless. No engine run.
+What I had promised and dropped WITHOUT SAYING SO (finding 10): pm_chain708 said the shore rig would REQUIRE moved
+  dry columns beside water (> 0) and that I would move the pin if there were none. There were none in any world,
+  and I neither asserted it nor moved the pin - I wrote "no natural case" and went on. Stated now.
+THE RESPONSES
+  W1 the guard's WIRING on a real lake rim (findings 4, 10, 11): no planner-made case exists, so the test MAKES one.
+     A test seam on the generator (setTerraceForTest: a function that names a terrace target for a column, used in
+     place of the site table, under the same bypass, the same guard and the same exclusions) lets a test ask for a
+     cut at a chosen column of a real world. The test finds a perched lake's shore, takes a DRY column with a WET
+     4-neighbour and asks for a cut 3 below the lake's level there, and for a cut 3 below the ground at a dry
+     column 30 inland (the control).
+       asserted: the rim column keeps its level; the inland column is cut; the lake's level reads the same in the
+         world with the seam and the world without it.
+       RED (chain 715): the same test with the guard function answering yes to everything - the rim column is cut
+         below the lake. That is the first time the hook has been driven with a column the guard refuses.
+  W2 the far deck against the REAL generator (findings 15, 16, 17): every deck quad whose cell centre is a deck
+     column of the generator sits at that column's bridgeDeckY + 1 less the bias, within 0.001 (was: within 1.0 of
+     the mesher's own formula); deck quads over columns that are NOT deck columns are counted as OVERHANG and
+     printed per step (expected > 0 at the coarse steps - the widening; a number, not an assertion); the corridor
+     bound is the mesher's own (half width + half a cell). And the control I had dropped: a mesher switch
+     (setBridgeDecksEnabled, default on) - the same tile with decks off equals the tile with decks on less its
+     deck quads, vertex for vertex.
+  W3 M7-I3's unexplained trees (finding 21): the test asserts that the trees the gates remove are exactly the trees
+     standing inside the mask (parcels and rects + 4, way bands + shoulder) with the gates off - nothing else.
+  NOT RESPONDED TO, said plainly: H1 (the ground step skipped during a rim correction) STILL has no test that could
+     fail - W1 does not exercise it (a cut the guard refuses changes no rim); a fill that raises a lake's spill
+     column would, and I do not know how to find a spill column from the test. It is recorded as untested in the
+     plan (O58) and I am not calling it closed. The engine's rim_leaks on a gated world: not run.
+PREDICTIONS
+  chain 715 (the tests + seam, the guard answering yes): W1 RED - the rim column cut below the lake's level.
+    W2: the height check - green (the audit read the two formulas as equal); overhang at step 16 > 0; the decks-off
+    control - identical, 85 %. W3: equal at steps 2 / 4 / 8 - 70 % (if not, the remainder is printed and is the finding).
+  chain 716 (the guard restored): all green.
+RESULTS
+  chain 715 (RED; the seam and the tests, the guard answering yes; exe 17:31:51): 2 ok, 2 failed -
+    W1 RED as designed: "a perched lake at level 224.88: the rim column (-2725,-2352) at 225, asked 221 -> 221; the
+      inland column (-2695,-2352) at 224, asked 221 -> 221; the lake's level in the two worlds 224.88 / 224.88" -
+      with the guard off the ground step CUTS the rim four cubes, to below the lake. The hook has now been driven
+      with a column the guard must refuse. (The guard's own unit test is red in the same run, as it must be.)
+    W2 green: at every step "quads off the REAL deck's height 0, off the span's corridor 0"; "the tile's other quads
+      differing with decks off 0"; overhang (deck quads whose cell centre is no deck column of the generator):
+      13 of 32 at step 2, 4 of 10 at step 4, 6 of 6 at step 8, 4 of 4 at step 16. At steps 8 and 16 NO drawn deck
+      cell is centred on the real deck - the far deck there is all widening. A number for O63, not an assertion.
+    W3 green: "step 2: the gates remove 29 trees; trees inside the whole mask ... with the gates off: 29"; 18 / 18;
+      8 / 8 - the 6, 5 and 3 the audit could not account for are the way bands' trees.
+  chain 716 (written 2026-11-28 17:47; the guard restored; exe 17:33:26; the unit set + every M6 and M7 test): 531 ok / 0
+    failed; the 82 M5a / M5b prints identical; the baseline's terrace checksum unchanged (cbefd666a01b0d40).
+    W1 GREEN: "a perched lake at level 224.88: the rim column (-2725,-2352) at 225, asked 221 -> 225; the inland
+      column (-2695,-2352) at 224, asked 221 -> 221; the lake's level in the two worlds 224.88 / 224.88" - the rim is
+      kept, the waterless column is cut (the control), the lake's level is the same.
+  WHAT W1 IS: the hook driven through a TEST SEAM at ONE rim column of one lake. It shows the wiring (the levels
+    array reaches the guard and the guard's answer is obeyed); it does not show a PLANNER-made terrace at a rim - no
+    such terrace exists on any world I have generated.
+  STILL NOT TESTED, stated plainly (the audit's H1 FAIL stands): the skip of the ground step during a rim correction
+    has no test that could fail; no two-thread generation run; the engine's rim_leaks on a gated world not run; a
+    first REAL firing of the guard would make GenerationEmitsASitesTerraces read "off target" (finding 5) - the test
+    would then need the guard's refusals as a fourth exclusion.
+  NOT RUN: the rest of the live set; the editor (not rebuilt); the engine. THESE RESPONSES ARE NOT AUDITED.

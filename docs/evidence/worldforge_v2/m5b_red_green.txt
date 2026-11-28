@@ -2636,3 +2636,94 @@ OVERALL: FAIL. Two of the three load-bearing hardening changes (H1, H2) have no 
 - for every terrace target column that is dry and has a wet 4-neighbour, `post >= floor(neighbour's level)`.
 - This must fail on current code for any site whose terrace skirt lowers a rim column.
 ==== end of the raw verdict. OVERALL FAIL: H1 and H2 FAIL. Responses: pm_chain708.txt. ====
+
+
+==== AUDIT 2026-11-28 (the fifth): commits 4eb4a553, 6c80161a, 8cd14df8 - solution-auditor, read-only, RAW VERDICT ====
+AUDIT of 4eb4a553, 6c80161a and 8cd14df8. This was read-only. I ran nothing and quote the scratchpad outputs r709, r710, r710b, r712, r713 and r714.
+
+OVERALL: FAIL. The code is mostly honest and the records admit their gaps. Two things are not closed. The rim-water property has no test that could fail on any world (the guard, H1 and the lake rig). The far deck has never been checked against the real deck or against an independent height.
+
+| Item | Verdict | One line |
+|---|---|---|
+| Terrace water guard (`terraceKeepsWater`, hook at WorldGenerator.cpp:1792-1807) | PASS WITH CONDITIONS | The comparison matches the generator's own wetness convention. The rule is red-then-green only as a pure function. Its wiring and over-refusal are unmeasured, and it has never fired. |
+| H1 (`siteTerraceAt` skips during a rim correction, WorldGenerator.cpp:2150) | FAIL | Still no test that could fail, and the two-thread case is unverified. The record says so, but the commit message is silent on it. |
+| Union mask + flora test (`bakedSite` 2083-2086; test 4343-4444) | PASS WITH CONDITIONS | The 80 to 0 and 47 = 47 numbers are real. The test mirrors the generator's definition of the mask. |
+| Water tests incl. lake rig (4846-4910, 4957-5052) | PASS WITH CONDITIONS; the lake arm FAILS as a control | The level-equality check is real: 0 differing at 19339 columns, both orders. The rim property is exercised by zero columns anywhere. |
+| O51 per-column assertion (4914-4953) | PASS WITH CONDITIONS | 25600 columns scanned, 976 shelf columns, 0 broken. Only order-1 and order-2 channels occur (r709), so the order >= 3 `bedShelf` arm is untested. |
+| M7-I2 bridge deck (FarTerrainMesher.cpp:223-246; test 443-501) | PASS WITH CONDITIONS | The red was seen (0 columns), then 32 / 10 / 6 / 4. Height tolerance, the absent control, and the floating overhang are listed below. Headless only. |
+| M7-I3 pin (test 507-603) | PASS WITH CONDITIONS | An honest pin. It proves little beyond `quantizeTop(sampleSurface)` plus the gate reaching the far path. Six trees are unexplained. |
+
+**Findings**
+
+**(1) The guard**
+
+1. NOTE, WorldGenerator.cpp:2164-2168 and 1795: the comparison is correct against the repo's own convention. The hook calls a column wet when `level > surfaceY`. The guard refuses when `T < level`. So `T == level` stays dry and `T == level-1` is refused. The refusal is conservative by one cube and never leaks. Whether the water runtime agrees with "surfaceY == level is dry" is not measured. I inferred it from consistent use of `level > surfaceY` at WorldGenerator.cpp:1726, 1749, 2238 and 2344.
+
+2. NOTE, dry land does not get a level. `HydrologyMap::waterLevelAt` returns `NO_WATER` for dry cells (HydrologyMap.cpp:32-39, 49). The rim corrector also returns `NO_WATER` for dried cells (BasinRimCorrector.cpp:132-137). So the guard does not silently disable terraces at "sea level everywhere" or in a dry valley below a perched lake.
+
+3. GAP, the water level is per 128 u coarse cell (HydrologyMap.cpp:42-50). Every column in a wet cell reports the cell's level, even where the ground is high. The guard therefore refuses any cut through that level inside a wet cell, and for neighbours it only needs the neighbour's cell to be wet. That is correct and conservative. Nothing counts how many dry, non-excluded targets it refuses. The sea rig prints 1308 targets, 109 pre-wet and 143 moved, but not "targets left off-grade by the guard". The unchanged baseline checksum proves the guard did nothing on that world. `GenerationEmitsASitesTerraces` ("off their target with the gate ON 0" over 18934 targets, r710) is the stronger evidence of no silent disable. That is one inland world with no site near water. No coastal over-refusal measure exists.
+
+4. GAP, the wiring is untested. The only red is `TerraceGuardTest` (5055-5068) against a stub that allowed everything. That tests the pure function. The hook (1798-1805) is never driven with a column the guard refuses. A wrong levels array, or an ignored `keep`, would pass every test. "A rule with its own unit test, red then green" is accurate. "Never fired on a generated world" is also accurate. Nothing beyond that is claimed, and the commit message says both.
+
+5. GAP, a first firing will break other tests. `siteTerraceTargets` lists guard-refused columns as targets. `GenerationEmitsASitesTerraces` excludes only road, channel and under-water columns (405). A refused dry column would read as "off target with gate ON" and fail that test. It would also make the realizer's assumed terrace differ from the emitted ground. No test covers a refused column.
+
+6. NOTE, cost and re-entrancy, by reading only. The 5 `waterLevelAt` calls (1800-1802) run only after `siteTerraceAt` returned true, so never inside a correction. A correction from there recurses into `sampleSurface`, where `siteTerraceAt` returns false (2150). The same-thread cycle is closed. Neighbour calls can trigger rim corrections of other bodies. The record admits there is no two-thread run. That is unverified, not shown safe.
+
+7. DEFECT (process), H1 is still red-less. The record states "no test that could fail" and "O58 stays open". That is honest. It is not closed. The `rim_leaks == 0` run on a gated world, which the first audit asked for, still has not been run.
+
+**(2) The union mask and the flora test**
+
+8. NOTE, `bakedSite` now marks `{rect, parcelRect}` plus 4 (2083-2086). That restores the pre-H2 coverage plus the parcel. Measured: 80 to 0 on rects, 79 to 0 on parcels, and 47 = 47 outside the mask (r710).
+
+9. GAP, the test is circular by design. `onParcel` and `onRect` (4395-4405) use the generator's own definition (rect or parcel, +4; way `ceil(w/2)+2`). It catches over-clearing relative to that definition, which is real. The 47 = 47 equality with `EXPECT_GT(off.outsideMask.size(),0)` is a true control. It cannot say the definition is right (is +4 enough for a canopy?). An independent reading would be tree canopy or trunk against the built footprints, or the lot's rect with no margin as a strictly weaker subset.
+
+**(3) The water tests and the lake rig**
+
+10. DEFECT, G3 was dropped without being stated. The record promised "require it to be > 0 on the shore rig" and "if 0 the rig is vacuous and I move the pin". The results show `movedBesideWet` is 0 on the baseline, on the sea (1308 / 109 / 143 / 0) and on the lake (930 / 19 / 22 / 0), in both orders. The test has no `EXPECT_GT(movedBesideWet, 0)` (5045-5050). The pin was not moved. The record says "no natural case" and does not say that the promise was waived. So the rim property is measured by zero columns. The lake test cannot fail on the guard's reason for existing.
+
+11. GAP, `ASSERT_TRUE(sea.found)` is required. The lake is optional and only prints a note (5051). The lake found sits at level 224.88. Nothing shows the rim corrector lowered it (L < raw), so "the rim corrector's case" (comment at 5955-5956) is unproven. The hamlet is 16 u inland, outside any wet 4-neighbourhood.
+
+12. NOTE, the checks that are real: `levelDiffers == 0` compares the two worlds' water levels directly (4871, 5018). It runs in both orders after the change (r710, r710b, same checksum `cbefd666a01b0d40`). The ternary noise from the third audit's finding 4 (flagged in the fourth audit's list) is gone.
+
+13. NOTE, the O51 rule check is genuine (4926-4931, 4952): `EXPECT_GT(shelfCols,0)` plus a per-column equality over 25600 columns. The fix at SettlementBuildService.cpp was not re-read here.
+
+**(4) M7-I2, the bridge deck**
+
+14. NOTE, the height is the same as the generator's. `round(b.deckY)+1` equals `static_cast<int>(bh.deckY)+1`. `deckY` is integer-valued in both writers (WorldForgePlan.cpp:1098 `std::round`, 1441 `static_cast<float>(int)`), so there is no trunc/round divergence. Chunk deck cube top is `bridgeDeckY+1` (WorldGenerator.cpp:917).
+
+15. DEFECT, the height assertion is too loose and not independent (FarTerrainMesherTest.cpp:491). It allows `|v.y - (b.deckY+1)| <= 1.0`. The mesher applies a −0.5 bias (kBelowSurfaceBias, FarTerrainMesher.h:30, applied at 378-381). A far deck one cube too HIGH (`deckY+2`, y = deckY+1.5, deviation 0.5) passes. Only a deck one cube too low fails. The expected value is also the mesher's own formula, never `gen.sampleSurface(x,z).bridgeDeckY+1` from the real generator. It cannot catch a deck a cube off the real one in the upward direction, which is the dangerous one.
+
+16. DEFECT, the corridor check is looser than the mesher. The test allows `halfWidth + step` laterally (490). The mesher uses `halfWidth + step/2` (235). The test cannot catch a doubled widening.
+
+17. GAP, the promised control was not done and is cheap. The record admits "non-deck quads unchanged" was not measured. It takes a test-only switch such as `setDecksEnabled(false)` on the mesher, or a mesher with the bridge list cleared, then comparing the two tiles minus deck-texture quads. By reading, step 1b only appends quads before the walls, so the other quads should not change. That is a reading, not a measurement. A bound of 0.8 × span/step is only 0.65 columns at step 16 and passes with one quad. One bridge, one tile, and no tile-border case are tested.
+
+18. DEFECT (visual / correspondence risk), the deck is the first far geometry above the sampled surface. A cell is drawn if its centre is within `halfWidth + S/2` laterally and half a cell past each end (238-244). At step 16 that is 4 cells of 16 u for a 13 u span (measured: 4.0 columns, r713), about 8 u of overhang each side. Over a carved channel or bank that is a floating slab with no real counterpart. Within the real deck footprint the far deck is 0.5 below the real top, so the real deck wins. Beyond it the "far tile strictly below real geometry" rule (comment at 365-377) is broken. Two or more bridges overlapping a cell would emit coplanar duplicate quads. A bank cell whose quantized top equals `deckY+1` would be coplanar with a deck quad. Both are unmeasured. The ledger (LodTierLedger.md:43-45) and the record both admit the engine check is owed (O63). The "correspondence" and "chunks must not be visible" rules are not shown to hold.
+
+19. NOTE, the bounds and consumers are fine by reading. `emit` updates `minY/maxY` for every quad including the deck (lines 36-47), and the bias is applied to both after. There are no duplicates within a ring, because each cell belongs to one tile. `terrainHidden` hides the whole tile terrain including the deck. Trees are filtered by the flora gate. `BuildTile_YBoundsAreTight` and `CellsNeverRiseAboveTheGroundTheyCover` use a world with no bridge (seed 12345), so they do not cover the deck. The invariant the second test names is now false in a bridge world.
+
+**(5) M7-I3**
+
+20. NOTE, the parcel measure is circular again. `onParcel` (536-541) uses rect ∪ parcel +4, the generator's mask definition. The control (23 / 13 / 5 trees on parcels with the gates off) makes the reading real. It cannot show +4 is enough.
+
+21. GAP, the tree count differs by more than the parcel count. Gates off to on: step 2 is 153 → 124 (−29, 23 on parcels), step 4 is 410 → 392 (−18, 13) and step 8 is 634 → 626 (−8, 5). That leaves 6, 5 and 3 unexplained. The likely cause is the way band, which was 12 trees at the generator level, but nobody asserted it or counted it. The record says nothing about the remainder. A check that `off − on` equals the number of off-trees inside the mask would settle it.
+
+22. NOTE, the terrace half is nearly `quantizeTop(sampleSurface)`. The selection requires `on->sampleSurface == level` on every footprint column (565-567), which selects exactly the cells where the tile must be right. The mesher's min-over-footprint then reduces to the same value. What it still proves: the gate reaches the far path (the ungated tile differs at 319 of 2013 cells at step 2) and the min rule holds there. Partial-terrace cells are O61 and not measured; the record says so. `topAt` excludes only the Wood texture. Skirts and walls are not top faces, so no false match. The control is asserted only at step 2.
+
+23. NOTE, "green on the first run, as predicted" is honest. The test reads real mesh output with a real control, so it can fail. It is a pin, not a fix, and the record says so. Steps 16 and up are not measured.
+
+**(6) Claims beyond the measurement**
+
+24. NOTE, the commit message for 4eb4a553 says "cover a perched lake". The lake is covered nominally, with 0 columns that could fail (finding 10). "Count the columns that could fail" is true: the count is 0 everywhere. The record's "RULE with a unit test, not a measured fix on a world" is accurate. Neither commit claims more than that.
+
+**Test that would catch the remaining bugs**
+
+- Guard and H1: a rig with at least one moved dry column that has a wet 4-neighbour. Pin a hamlet at a perched-lake rim until `EXPECT_GT(movedBesideWet, 0)` holds, then assert `post >= floor(level)` for every such column and that `on.waterLevelAt == off.waterLevelAt`. This must go red when the hook ignores the guard. Include a count of guard-refused dry targets and run it in both orders. Run `rim_leaks == 0` on the gated world as well.
+- Deck: assert `|y_far + 0.5 + 0.01*ring − (gen.sampleSurface(c).bridgeDeckY + 1)| < 1e-3` per deck quad against the real generator, with no tolerance of 1.0. Add a mesher-with-decks-off control and a count of deck quads whose cell centre is not on a real deck column (the overhang), expected to be nonzero at step 16.
+
+**Fix first**
+
+1. Finding 10: add the `movedBesideWet > 0` control on a lake rim and make the lake arm required, or state plainly in the record and ledger that the guard is untestable on any known world.
+2. Finding 15: replace the deck height assertion with the real generator's `bridgeDeckY + 1` at a tight tolerance. This is cheap and it closes the only upward-direction hole.
+3. Finding 17, then finding 18: add the decks-off control, then the O63 engine look at the overhang at step 16.
+4. Finding 21: explain the 6, 5 and 3 unexplained trees.
+==== end of the raw verdict. OVERALL FAIL: H1 FAIL (no test that could fail); the lake arm fails as a control; five items pass with conditions. Responses: pm_chain715.txt. ====
