@@ -15690,6 +15690,14 @@ unchanged (17.4-19.5 / 16.2-21.1 - only frame 2's pair ran side by side, `side b
 surfaces 0.1-0.4 - the record write-back costs nothing; what is left of a wake is `seedColumns` (its host part ~2.7 a tile + the
 call's fence). That run's fence waits were 25-35 ms in BOTH arms (`collect.1`; ~2 ms in the rounds before) - the GPU shared with
 the locked machine's screen - so no frame timing from it is evidence; the gate is re-measured with the screen unlocked.
+**Traced (2026-11-28, a temporary per-wake print, reverted):** every wake in the burst now takes a ready seed - frame 2's pair are
+hits from the patch's build frames, frame 3's pair are the side-by-side build, frame 4's one is built alone. So frame 3's 16.4 ms
+(`mgr.2` 8.6) is not the seed: it is the call's two `seedColumns` (host ~2.6 each: the nearest-wet walk 0.6, residency 0.6, the
+scatter 0.9 - already threaded over the slots, ~11 MB of staging a tile written, memory-bound - the fills 0.4) + the side-by-side
+build ~2 + the GPU step 4.0 + surfaceFields 2.1 + ripples 1.8. Moving all of `seedColumns`' host part to a worker would leave
+frame 3 at ~12 ms - over the gate (2 x the median ~5 = 10). **No exact host-side cut is left that meets item 1's gate**; what
+meets it changes behaviour or verification: pacing the wakes (a switch today: `P_TILECAP` / `s_tileWakesPerCall` 1 - waves meet
+recorded walls more often, 58.3) or the GPU seed with a tolerance in its exact tests (above). Both are the owner's call.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 
