@@ -19,3 +19,21 @@ PREDICTIONS
     changes, the count at the tavern falls - that is what this run can show and the unit test cannot.
   - the harness may kill the script again (three times before); the engine has survived each time and I finish by
     hand. The engine ending by itself (run 15, cause never found) may repeat; if it does I record when.
+RESULTS (written 2026-11-28 09:37; editor exe 09:21:07 built from HEAD be248e52; evidence docs/evidence/worldforge_v2/citylab_l4/citylab_l4_run16_*)
+  The script ran to its end this time (no harness kill; the engine was stopped by the script at 09:36:12).
+  - BUILT: ledger "status built buildings 20 lotFailures 0"; "walkability gate: 74 walkable, 0 blocked over 74 routes
+    (20 front doors of 20 built, 0 skipped)"; "the residents' graph - 20 lots asked both ways to the hub, 0 cannot be
+    left, 0 cannot be reached"; "the wall's gates - 4 walked through, 0 blocked". As predicted.
+  - "fords: 315 cells, 17547 way columns laid on the bed, 0 above it; the ways' deepest cut below the ground 27 micro";
+    "street sweep: 1238 cut-side columns put back"; "square dressing: 5 placed" (and a WARN: 3 props the tier asks for
+    not placed - no free level ground in the market). As predicted.
+  - 6 of 6 crossing cells: a route found to the hub (the market's middle, -1189.5 38.111 -1047.5) and back.
+  - residents: 13 "re-planned where it stands" lines at 09:26:10, 0 "despawned" lines. Evening samples: 10 of 20
+    within 14 u of the tavern keeper at the first sample (30 s after the clock was set), 20 of 20 from the second
+    on, through the twelfth. The last dump read row by row: 20 distinct positions, 1.2 to 4.3 u from the keeper.
+    Better than my 17-19. NOT SHOWN: that they WALKED - the furthest home is about 100 u away and all had arrived
+    within 60 s; I did not sample positions in between, so a jump to the scheduled place is not excluded.
+  - by eye (market_down, ford_along; my reading of two frames): the market is paved with three awnings and a well on
+    it; the street into the ford steps down and up between cut sides with no pit beside it. The editor showed 9 and
+    14 FPS in those frames (laptop, just after the build; not a measurement).
+  NOT DONE: no audit of this run; the Roman town is still not run in the engine; nobody walked it by hand.

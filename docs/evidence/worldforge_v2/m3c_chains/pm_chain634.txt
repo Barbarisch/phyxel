@@ -1,0 +1,26 @@
+pm_chain634 - M6-1: the ledger carries a row per LOT and a state per STAGE of every site a build touches.
+Written 2026-11-28 09:27, before any edit (engine run 16 is in progress; sources untouched until it ends).
+AUTHORITY: the M6 design draft (m6_design_check_draft_2026-11-28.md) is a PROPOSAL; D83 is not ruled. M6-1 is the part
+  that holds under either answer to D83: a per-lot row is needed whether lots are triggered one by one or by site.
+  The owner's goal ("finish the current plan") is what I proceed on. Reversible: additive ledger keys only.
+WHY: today a site's ledger entry has counts only (buildings, lotFailures). M6's contract asks a per-lot row
+  (idempotent, resumable, a refusal recorded with its reason). Nothing later can be built without it.
+THE RULE: after worldforge_build finishes a site (built OR refused by the gate) its entry holds
+    lots[]  one row per queued building: {lot (its index in the queue), plot, typology, status, reason}
+            status "realized" | "refused"; refused = a lot-failure entry for that lot that is not marked built;
+            a failure marked built (a door mismatch) leaves the lot "realized" and carries the reason.
+    stages  {ground, lots, closure}: "done" each on a built site; on a gate-refused site closure is "blocked".
+  Old ledgers (no keys) load as before, with no rows. The keys are outside the plan hash (the ledger always was).
+  NOT in this increment: rows written as each lot finishes (resume), any stage actually run apart, identity (M6-2).
+THE TESTS (headless, the build-flow harness with its stubbed settlement plan)
+  WorldForgeLedgerTest.ASiteCarriesARowPerLot - round trip of an entry with 3 rows and stages; an old ledger string
+    without the keys loads with 0 rows.
+  WorldForgeBuildFlowTest.EveryLotOfABuiltSiteHasALedgerRow - the stub plans 3 lots with one failure on lot 1 (not
+    built) and one on lot 2 marked built; asserted: 3 rows; lot 0 realized, lot 1 refused with the stub's reason,
+    lot 2 realized with the mismatch reason; stages all done; and on the gate-refused stub: rows present, closure
+    "blocked".
+PREDICTIONS
+  chain 634 (the fields exist and round-trip; the build service writes nothing): the ledger test GREEN, the flow test
+    RED - "lot rows 0 of 3".
+  chain 635 (the service writes the rows): green. The other 13 flow tests and the ledger's RoundTrip unchanged.
+  Unit set 420 / 0, the 82 prints identical; live 46 / 0, no line moved (nothing realized changes).
