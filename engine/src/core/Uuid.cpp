@@ -49,6 +49,23 @@ std::string generate() {
     return std::string(buf);
 }
 
+std::string fromName(const std::string& name) {
+    // two independent 64-bit FNV-1a passes (different offset bases), each finished with a splitmix64 mix
+    const auto pass = [&name](uint64_t h) {
+        for (unsigned char c : name) { h ^= c; h *= 0x100000001b3ULL; }
+        h ^= h >> 30; h *= 0xbf58476d1ce4e5b9ULL; h ^= h >> 27; h *= 0x94d049bb133111ebULL; h ^= h >> 31;
+        return h;
+    };
+    uint64_t hi = pass(0xcbf29ce484222325ULL), lo = pass(0x84222325cbf29ce4ULL ^ (static_cast<uint64_t>(name.size()) << 32));
+    hi = (hi & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL; // version 4
+    lo = (lo & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL; // variant 10xx
+    char buf[37];
+    std::snprintf(buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx",
+                  static_cast<uint32_t>(hi >> 32), static_cast<uint32_t>((hi >> 16) & 0xFFFFULL), static_cast<uint32_t>(hi & 0xFFFFULL),
+                  static_cast<uint32_t>(lo >> 48), static_cast<unsigned long long>(lo & 0xFFFFFFFFFFFFULL));
+    return std::string(buf);
+}
+
 bool isValid(const std::string& s) {
     if (s.size() != 36) return false;
     for (size_t i = 0; i < 36; ++i) {

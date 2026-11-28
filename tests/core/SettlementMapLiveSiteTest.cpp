@@ -31,6 +31,9 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <algorithm>
+#include <iterator>
+#include "core/Uuid.h"
 #include "core/TownWall.h"    // towerFootprintCells (M5d-3)
 #include "core/TowerForge.h"  // TowerSpec (the storey, M5d-3)
 #include <string>
@@ -3903,4 +3906,42 @@ TEST(SettlementMapLiveSiteTest, ARomanTownIsBuiltOnItsGrid) {
     std::printf("[ M5f-3a ] %d structures placed, %d with a record that is not a roman strip building%s", structures, wrongRecord, chr10().c_str());
     EXPECT_EQ(structures, static_cast<int>(sm.lots.size()));
     EXPECT_EQ(wrongRecord, 0);
+}
+
+// M6-2 (docs/evidence/worldforge_v2/m3c_chains/pm_chain636.txt): the same site built twice registers the same object
+// ids. RED on the code as it stood: ids are random v4.
+TEST(SettlementMapLiveSiteTest, TheSameSiteBuiltTwiceHasTheSameObjectIds) {
+    struct Listing { bool ok = false; std::string why; std::vector<std::string> ids, shapes; int invalid = 0; };
+    const auto build = []() {
+        Listing l;
+        LiveSiteRig rig;
+        if (!rig.setUp(3, 24)) { l.why = rig.why; return l; }
+        const auto out = realize(rig, /*legacyLayout=*/false);
+        if (out.contains("plan_error")) { l.why = out.dump(); return l; }
+        for (const auto& o : rig.placed.list()) {
+            l.ids.push_back(o.uuid);
+            if (!Core::Uuid::isValid(o.uuid)) ++l.invalid;
+            l.shapes.push_back(o.templateName + "|" + o.category + "|" + std::to_string(o.position.x) + "," + std::to_string(o.position.y) + "," +
+                               std::to_string(o.position.z) + "|" + std::to_string(o.rotation));
+        }
+        std::sort(l.ids.begin(), l.ids.end()); std::sort(l.shapes.begin(), l.shapes.end());
+        l.ok = true;
+        return l;
+    };
+    const Listing a = build();
+    ASSERT_TRUE(a.ok) << a.why;
+    const Listing b = build();
+    ASSERT_TRUE(b.ok) << b.why;
+    std::vector<std::string> sameIds, sameShapes;
+    std::set_intersection(a.ids.begin(), a.ids.end(), b.ids.begin(), b.ids.end(), std::back_inserter(sameIds));
+    std::set_intersection(a.shapes.begin(), a.shapes.end(), b.shapes.begin(), b.shapes.end(), std::back_inserter(sameShapes));
+    const size_t distinctA = std::set<std::string>(a.ids.begin(), a.ids.end()).size();
+    std::printf("[ M6-2 ] hamlet 3 built twice: objects %zu and %zu; the same (name, category, position, rotation) %zu of %zu; ids equal %zu of %zu; ids distinct in one build %zu, invalid %d\n",
+                a.ids.size(), b.ids.size(), sameShapes.size(), a.shapes.size(), sameIds.size(), a.ids.size(), distinctA, a.invalid + b.invalid);
+    ASSERT_GT(a.ids.size(), 0u) << "the build registered nothing - the test reads no object";
+    EXPECT_EQ(a.ids.size(), b.ids.size());
+    EXPECT_EQ(sameShapes.size(), a.shapes.size()) << "CONTROL: the two builds place different things - the build is not deterministic";
+    EXPECT_EQ(distinctA, a.ids.size());
+    EXPECT_EQ(a.invalid + b.invalid, 0);
+    EXPECT_EQ(sameIds.size(), a.ids.size()) << "the same site built twice gives different object ids";
 }

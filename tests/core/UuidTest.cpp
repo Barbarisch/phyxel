@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <cstdio>
+#include <algorithm>
 
 #include "core/Uuid.h"
 
@@ -92,3 +94,25 @@ TEST(UuidTest, UniqueAcrossThreads) {
 
 }  // namespace
 }  // namespace Phyxel
+
+// M6-2 (pm_chain636.txt): a name-derived id is the same every time, valid as a v4, and distinct across a large set of
+// names of the shape the settlement build uses (scope / unit / ordinal).
+TEST(UuidTest, FromNameIsStableValidAndDistinctAtVolume) {
+    EXPECT_EQ(Phyxel::Core::Uuid::fromName("settlement:x/3:building 2#0"), Phyxel::Core::Uuid::fromName("settlement:x/3:building 2#0"));
+    EXPECT_NE(Phyxel::Core::Uuid::fromName("a#0"), Phyxel::Core::Uuid::fromName("a#1"));
+    EXPECT_NE(Phyxel::Core::Uuid::fromName(""), Phyxel::Core::Uuid::fromName("a"));
+    std::vector<std::string> all;
+    int invalid = 0;
+    for (int site = 0; site < 50; ++site)
+        for (int unit = 0; unit < 60; ++unit)
+            for (int ord = 0; ord < 100; ++ord) {
+                all.push_back(Phyxel::Core::Uuid::fromName("wf:4428193239815730412:" + std::to_string(site) + "/" + std::to_string(unit) + ":building#" + std::to_string(ord)));
+                if (!Phyxel::Core::Uuid::isValid(all.back())) ++invalid;
+            }
+    const size_t n = all.size();
+    std::sort(all.begin(), all.end());
+    const size_t distinct = static_cast<size_t>(std::unique(all.begin(), all.end()) - all.begin());
+    std::printf("[ M6-2 ] fromName: %zu names, %zu distinct ids, %d invalid\n", n, distinct, invalid);
+    EXPECT_EQ(invalid, 0);
+    EXPECT_EQ(distinct, n);
+}

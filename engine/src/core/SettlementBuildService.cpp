@@ -1,4 +1,5 @@
 #include "core/SettlementBuildService.h"
+#include "core/Uuid.h"
 #include "core/SettlementMapPlanner.h"
 
 #include <algorithm>
@@ -3912,6 +3913,22 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
     res.jobLabel     = programMode
                            ? ("settlement " + era + "/" + tierName + " seed " + std::to_string(seed))
                            : std::string("settlement (legacy params)");
+    // M6-2 (pm_chain636.txt): every unit runs inside its own id scope, so the objects it registers get the same ids
+    // whenever this settlement is built from these params. The key is the caller's `object_scope` when given (the
+    // orchestrator's plan hash + site id, when M6's trigger lands), else a hash of the params.
+    if (deps.placedObjects) {
+        std::string siteKey = params.is_object() ? params.value("object_scope", std::string()) : std::string();
+        if (siteKey.empty()) siteKey = "settlement:" + Core::Uuid::fromName(params.dump());
+        PlacedObjectManager* pom = deps.placedObjects;
+        for (size_t ui = 0; ui < units.size(); ++ui) {
+            const std::string scope = siteKey + "/" + std::to_string(ui) + ":" + units[ui].label;
+            units[ui].run = [inner = std::move(units[ui].run), pom, scope] {
+                struct Scope { PlacedObjectManager* p; ~Scope() { p->setUuidScope(std::string()); } } guard{pom};
+                pom->setUuidScope(scope);
+                inner();
+            };
+        }
+    }
     res.units        = std::move(units);
     return res;
 }

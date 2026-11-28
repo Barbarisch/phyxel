@@ -102,12 +102,24 @@ std::string PlacedObjectManager::generateId(const std::string& baseName) {
     return baseName + "_" + std::to_string(counter);
 }
 
+void PlacedObjectManager::setUuidScope(const std::string& scope) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_uuidScope = scope;
+    m_uuidScopeOrdinal = 0;
+}
+
 void PlacedObjectManager::insertObjectLocked(PlacedObject&& obj) {
     // m_mutex must already be held by caller.
-    if (obj.uuid.empty()) obj.uuid = Core::Uuid::generate();
+    // M6-2: inside a generation scope the id is derived from the scope and the object's ordinal in it; a name already
+    // taken (the same scope run twice in one world) moves to the next ordinal - never a silent overwrite.
+    const auto mint = [this] {
+        return m_uuidScope.empty() ? Core::Uuid::generate()
+                                   : Core::Uuid::fromName(m_uuidScope + "#" + std::to_string(m_uuidScopeOrdinal++));
+    };
+    if (obj.uuid.empty()) obj.uuid = mint();
     // v4 collision is astronomically unlikely, but never silently overwrite an
     // existing identity — re-mint on the (practically impossible) clash.
-    while (m_uuidToId.count(obj.uuid)) obj.uuid = Core::Uuid::generate();
+    while (m_uuidToId.count(obj.uuid)) obj.uuid = mint();
     m_uuidToId[obj.uuid] = obj.id;
     m_objects[obj.id] = std::move(obj);
 }

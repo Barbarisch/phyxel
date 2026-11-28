@@ -1,0 +1,34 @@
+pm_chain636 - M6-2: an object a settlement's build registers has the SAME id whenever the same site is built.
+Written 2026-11-28 09:44, before any edit. Release, the live rig (real generator, real chunks), hamlet 3.
+AUTHORITY: D82 is PROPOSED; proceeded on (a) - the M6 contract's own L4 check ("identical placed-object UUID set from
+  two directions") cannot pass with random ids, so (a) is what the contract already asks. Reversible.
+THE RULE: while a settlement's work unit runs, the placed-object manager mints ids from a NAME - the settlement's key
+  (seed, era, tier, origin, size), the unit's index and label, and the object's ordinal inside that unit - shaped as
+  a valid v4 uuid so every existing resolver takes it. Outside a unit (a player placing a chair) ids stay random.
+  A name already taken moves to the next ordinal (never a silent overwrite). The legacy base_N id is untouched.
+THE TEST (SettlementMapLiveSiteTest.TheSameSiteBuiltTwiceHasTheSameObjectIds): hamlet 3 built from its map in two
+  fresh rigs, one after the other; every registered object listed.
+    control: the two builds register the same number of objects with the same (name, category, position, rotation)
+      multiset. If THAT is red the build is not deterministic and the increment stops there.
+    asserted: the two uuid sets are equal; every uuid is valid and distinct within a build.
+PREDICTIONS
+  chain 636 (the test alone, today's code): the control GREEN, the ids RED - "ids equal 0 of N" (N unknown to me; the
+    hamlet's record shows 5 crofts and their fixtures, so some tens).
+  chain 637 (the scope): "ids equal N of N". Then the unit set 422 / 0 with its prints identical, and the live set
+    47 / 0 with every record line identical (ids are in no record line - if one moves I was wrong).
+RISK I CAN NAME: an object registered OUTSIDE any unit (in plan(), or by a deferred callback) keeps a random id and
+  shows as a short count, not N of N.
+RESULTS
+  chain 636 (RED; today's code; exe 09:45:10): as predicted - "hamlet 3 built twice: objects 77 and 77; the same (name, category, position, rotation) 77 of 77; ids equal 0 of 77; ids distinct in one build 77, invalid 0". The control is green: the build is deterministic in what it places.
+  chain 637 (the scope; exe 09:48:47; the test + the uuid and placed-object suites): 20 ok / 0 failed - "objects 77 and 77; the same ... 77 of 77; ids equal 77 of 77; ids distinct in one build 77, invalid 0"; "fromName: 300000 names, 300000 distinct ids, 0 invalid". As predicted. Full sets next (638 / 639).
+  chains 638 / 639 (one build, exe 09:48:47; written 2026-11-28 10:12): unit set 440 ok / 0 failed (422 + the uuid and
+    placed-object suites now named in the filter + the new volume test), the 82 M5a / M5b prints identical; live set
+    47 ok / 0 failed. The live record: no line's TEXT moved; hamlet 3's lot lines are printed 4 times where they were
+    2 (the new test builds that hamlet twice more) - the only difference from chain 632.
+  WHAT THIS IS: L2 on one hamlet (5 lots, 77 objects), two builds in one process, Release.
+  NOT MEASURED: a village, town or city; two processes or two machines (the hash is of a params dump - key order and
+    number formatting are nlohmann's, assumed stable, not tested across builds); the editor against a packaged
+    game; a site built twice in ONE world (the names clash and move to the next ordinal - by code, no test); objects
+    registered outside a unit; the residents (NPC ids are names, not uuids - not looked at). The key is a hash of
+    the settlement's params, so an override that does not change what is built still changes every id; the
+    orchestrator's own key (plan hash + site id) is not passed yet. D82 proceeded on, not ruled. Not audited.

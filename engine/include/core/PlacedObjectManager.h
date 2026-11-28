@@ -405,6 +405,14 @@ private:
     /// none (create paths) or keep the one restored from JSON (load path), guard
     /// uuid uniqueness, index it in m_uuidToId, then store keyed by the legacy id.
     void insertObjectLocked(PlacedObject&& obj);
+public:
+    /// M6-2 (pm_chain636.txt): while a scope is set, an object inserted without an id of its own gets a NAME-derived
+    /// uuid - Core::Uuid::fromName(scope + "#" + its ordinal inside the scope) - so the same generation step gives
+    /// the same ids on every run. Empty clears it (ids are random again). Setting a scope restarts its ordinal.
+    void setUuidScope(const std::string& scope);
+private:
+    std::string m_uuidScope;
+    int m_uuidScopeOrdinal = 0;
 
     /// Resolve a caller-supplied "id or uuid" to the canonical legacy id (m_mutex
     /// held). A strict-v4 uuid resolves via m_uuidToId (empty string if unknown);
