@@ -538,11 +538,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         if (mapLots) {
             // the standing contract (SettlementBuildServiceTest.TerrainModeWithoutAWorldIsRefused, chain 66
             // caught its loss): terrain mode without a world is refused, not planned on a flat stand-in
-            if (terrain && !chunkManager) { res.error = {{"error", "terrain mode needs a loaded world (no ChunkManager)"}}; return res; }
+            // M6-8-0 (pm_chain665.txt): {"map_only": true} with Deps::mapGenerator plans the map from the generator's
+            // fields alone - no chunk manager, no grounding gate, no unit
+            const bool mapOnly = p.value("map_only", false) && deps.mapGenerator != nullptr;
+            if (terrain && !chunkManager && !mapOnly) { res.error = {{"error", "terrain mode needs a loaded world (no ChunkManager)"}}; return res; }
             Core::SettlementMapInput mi;
             mi.tier = tierP; mi.rooms = &roomReg; mi.era = era; mi.seed = seed;
             mi.W = W; mi.D = D; mi.originX = ox; mi.originY = oy; mi.originZ = oz;
-            WorldGenerator* mapGen = (chunkManager && terrain) ? chunkManager->getStreamingGenerator() : nullptr;
+            WorldGenerator* mapGen = (chunkManager && terrain) ? chunkManager->getStreamingGenerator() : ((mapOnly && terrain) ? deps.mapGenerator : nullptr);
             if (mapGen && mapGen->hydrology()) {
                 // L4 runs 1-2 (2026-11-05): sampleSurface is the FULL column (~7 ms each on Release: 9.4 s for a
                 // 40 x 32 hamlet); naturalGroundAt is the natural emitted ground (phases 0-2, pinned equal to the
@@ -591,8 +594,10 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     // O38 (h) (pm_chain587.txt): the cells of ramp a ford needs each side - the gully's depth (the natural
                     // ground's cube top less the live one) over the ways' grade (the walker's step-up a cell; x 9: cubes to micro)
                     // ("ford_ramp_told": false - the control of the live test: the planner is not told the ramps)
-                    if (p.value("ford_ramp_told", true)) mi.fordRampCellsAt = [mapGen, terrainTopAt, ox, oz](int x, int z) {
-                        const int depth = static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))) - terrainTopAt(ox + x, oz + z);
+                    // (M6-8-0: with no chunks the live top is the generator's emitted surface)
+                    if (p.value("ford_ramp_told", true)) mi.fordRampCellsAt = [mapGen, terrainTopAt, ox, oz, mapOnly](int x, int z) {
+                        const int top = mapOnly ? mapGen->sampleSurface(ox + x, oz + z).surfaceY : terrainTopAt(ox + x, oz + z);
+                        const int depth = static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))) - top;
                         const int step = std::max(1, Core::AgentBox{}.maxStepUpMicro);
                         return depth > 0 ? (depth * 9 + step - 1) / step : 0;
                     };
@@ -646,6 +651,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 res.map = siteMap.toJson();   // the partial map stays on record (L4 run 2: a planner refusal left none)
                 return res;
             }
+            if (mapOnly) { res.map = siteMap.toJson(); return res; }   // M6-8-0: the map and nothing else
             if (mapGen && mapGen->hydrology() && mi.waterAt)
                 for (const auto& cr : siteMap.crossings) {
                     float width = 1.0f;

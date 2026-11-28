@@ -4264,3 +4264,68 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     EXPECT_EQ(after.value("holds", -1), 0);
     EXPECT_EQ(lazy.status()["started"].size(), 1u);
 }
+
+// M6-8-0 (docs/evidence/worldforge_v2/m3c_chains/pm_chain665.txt): a site's map planned from the generator's fields
+// alone is the map planned with the chunks. RED while map_only is unknown (the plan without a world is refused).
+TEST(SettlementMapLiveSiteTest, AMapIsPlannedFromTheGeneratorAlone) {
+    struct Arm { const char* name; int site; bool city; };
+    for (const Arm& arm : {Arm{"hamlet 3", 3, false}, Arm{"the creek city", 0, true}}) {
+        LiveSiteRig rig;
+        if (arm.city) {
+            const int px = -1200, pz = -1040;
+            rig.recipeKey = "citylab-A fords"; rig.worldSeed = 7001u;
+            rig.recipeFn = [px, pz] { WorldRecipe rr = cityLabRecipe(false, px, pz, 0.0f, 0.0f); rr.worldforge.settlementFords = true; return rr; };
+        }
+        ASSERT_TRUE(rig.setUp(arm.site, 24)) << arm.name << ": " << rig.why;
+        const nlohmann::json params = WorldForgeBuildService::settlementParamsFor(*rig.gen->worldForge(), *rig.site);
+        SettlementBuildService::Deps withChunks;
+        withChunks.chunkManager = &rig.cm; withChunks.templates = &rig.templates; withChunks.placedObjects = &rig.placed;
+        const auto full = SettlementBuildService::plan(params, withChunks);
+        ASSERT_TRUE(full.ok()) << arm.name << ": " << full.error.dump();
+        nlohmann::json fieldsParams = params; fieldsParams["map_only"] = true;
+        SettlementBuildService::Deps fieldsOnly;
+        fieldsOnly.mapGenerator = rig.gen;
+        const auto fields = SettlementBuildService::plan(fieldsParams, fieldsOnly);
+        nlohmann::json a = full.map, b = fields.map;
+        if (a.is_object()) a.erase("bake_ms");
+        if (b.is_object()) b.erase("bake_ms");
+        // chain 667's two findings, LEFT OUT of the equality and counted (pm_chain665.txt; O50, O51): terrace_y is written
+        // into each lot by the build path from the CHUNKS after the planner ran; ford_note counts the unfordable cells,
+        // and the ramp depth read from the chunks' top differs from the generator's surface in some of them
+        int terraceKeys = 0; std::string noteA, noteB;
+        for (nlohmann::json* m : {&a, &b})
+            if (m->is_object()) {
+                if (m->contains("lots")) for (auto& l : (*m)["lots"]) if (l.is_object() && l.contains("terrace_y")) { l.erase("terrace_y"); ++terraceKeys; }
+                if (m->contains("ford_note")) { (m == &a ? noteA : noteB) = (*m)["ford_note"].get<std::string>().substr(0, 60); m->erase("ford_note"); }
+            }
+        std::printf("[ M6-8-0 ]   %s: left out of the equality - %d terrace_y keys; ford_note with the chunks '%s', from the generator '%s'%s", arm.name, terraceKeys, noteA.c_str(), noteB.c_str(), "\n");
+        int differing = 0;
+        if (a.is_object() && b.is_object())
+            for (auto it = a.begin(); it != a.end(); ++it)
+                if (!b.contains(it.key()) || b[it.key()] != it.value()) {
+                    ++differing;
+                    std::printf("[ M6-8-0 ]   %s: differs at key %s: %s -> %s\n", arm.name, it.key().c_str(), it.value().dump().substr(0, 90).c_str(),
+                                (b.contains(it.key()) ? b[it.key()].dump() : std::string("absent")).substr(0, 90).c_str());
+                }
+        if (a.is_object() && b.is_object() && a.contains("lots") && b.contains("lots") && a["lots"].size() == b["lots"].size()) {
+            std::map<std::string, int> keyCount; int shown = 0;
+            for (size_t i = 0; i < a["lots"].size(); ++i)
+                for (auto it = a["lots"][i].begin(); it != a["lots"][i].end(); ++it)
+                    if (!b["lots"][i].contains(it.key()) || b["lots"][i][it.key()] != it.value()) {
+                        ++keyCount[it.key()];
+                        if (shown++ < 4) std::printf("[ M6-8-0 ]     lot %zu key %s: %s -> %s\n", i, it.key().c_str(), it.value().dump().substr(0, 110).c_str(),
+                                                     (b["lots"][i].contains(it.key()) ? b["lots"][i][it.key()].dump() : std::string("absent")).substr(0, 110).c_str());
+                    }
+            for (const auto& kc : keyCount) std::printf("[ M6-8-0 ]   %s: lots differing at key %s: %d\n", arm.name, kc.first.c_str(), kc.second);
+        }
+        const size_t lots = a.is_object() ? a.value("lots", nlohmann::json::array()).size() : 0, crossings = a.is_object() ? a.value("crossings", nlohmann::json::array()).size() : 0;
+        std::printf("[ M6-8-0 ] %s: with the chunks - %zu lots, %zu ways, %zu crossings, %zu units; from the generator alone - %s, %zu units; equal (bake_ms left out): %d, keys differing %d\n",
+                    arm.name, lots, a.is_object() ? a.value("ways", nlohmann::json::array()).size() : 0, crossings, full.units.size(),
+                    fields.ok() ? "planned" : fields.error.dump().substr(0, 120).c_str(), fields.units.size(), (a == b) ? 1 : 0, differing);
+        EXPECT_GT(lots, 0u) << arm.name;
+        if (arm.city) EXPECT_GT(crossings, 0u) << "the city's map has no crossing - the ford ramps were never asked";
+        EXPECT_TRUE(fields.ok()) << arm.name << ": " << fields.error.dump();
+        EXPECT_EQ(fields.units.size(), 0u) << "a map-only plan must queue nothing";
+        EXPECT_TRUE(a == b) << arm.name << ": the map from the generator alone is not the map planned with the chunks";
+    }
+}

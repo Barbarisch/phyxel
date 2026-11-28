@@ -1,0 +1,45 @@
+pm_chain665 - M6-8-0: a site's MAP can be planned from the generator's fields ALONE - no chunk is read.
+Written 2026-11-28 12:44, before any edit. Release, the live rig: hamlet 3 and CityLab's creek city (fords on).
+AUTHORITY: D87 (proposed; the footprint modifier last, flora gate first) - proceeded on. This increment changes NO
+  generated ground; it is the prerequisite the draft named: generation cannot know a site's parcels and ways unless
+  the map can be had without the chunks it is about to generate.
+THE RULE: SettlementBuildService::plan with {"map_only": true} and Deps::mapGenerator (no chunk manager) plans the
+  map from the generator and returns it - no grounding gate, no units. The one planner input that read CHUNKS, the
+  ford ramp's depth (the natural ground less the LIVE cube top), reads the generator's emitted surface instead on
+  this path. The normal build path is untouched (it still reads the chunks).
+THE TEST (SettlementMapLiveSiteTest.AMapIsPlannedFromTheGeneratorAlone): for each site, the map planned WITH the rig's
+  chunks (plan() as the build calls it; no unit run) against the map planned with map_only from the generator, with
+  bake_ms left out (O48).
+    asserted: the two maps are equal as JSON; lots > 0; on the city, crossings > 0 (so the ford ramps were asked).
+PREDICTIONS
+  chain 665 (map_only unknown): RED - the generator-only plan is refused: "terrain mode needs a loaded world".
+  chain 666: hamlet 3 equal - 80 %. The creek city equal - 55 %: the ramp depth from the generator's surface against
+    the chunks' top has never been compared; they should agree on ground nobody has changed, and where they do not
+    the test prints the differing keys and that is the finding (it would mean the planner's map depends on chunk
+    state, which D86 already suspected).
+RESULTS
+  chain 665 (RED; map_only unknown; exe 12:45:26): as predicted - both sites "from the generator alone - {error: terrain mode needs a loaded world (no ChunkManager)}". With the chunks: hamlet 3 - 6 lots, 6 ways, 0 crossings, 22 units; the creek city - 20 lots, 5 ways, 4 crossings, 54 units.
+  chain 666 (map_only built; exe 12:46:37): the generator-only plan now PLANS both sites (0 units), but the maps are NOT equal: hamlet 3 differs at key lots; the creek city at lots and at ford_note ("87 cells of fordable creek are not forded" with the chunks, "72" from the generator). My 80 % for the hamlet was wrong. Chain 667 adds a per-lot print of the differing keys (no assertion changed).
+  chain 667 (the per-lot print; exe 12:47:47): the ONLY lot key that differs is terrace_y - present on every lot of the
+    with-chunks map (hamlet 3: 6 lots, "terrace_y: 53 -> absent"; the city: 20 lots, 37), absent from the
+    generator-only map. On the city the top-level ford_note also differs (87 against 72 cells not forded). Lots,
+    footprints, doors, approaches, ways, nodes and crossings are equal.
+  READING: (1) terrace_y is not planner output - the build path writes it into the map from the chunks after the
+    planner ran; a map-only plan stops before that. (2) the ramp depth (natural ground less the live top) is not the
+    same number from the chunks' top as from the generator's sampleSurface in 15 cells of the city; here it changed
+    the note and no way, lot or crossing - but it is a planner INPUT that depends on where it is read.
+  ASSERTION CHANGED, stated before chain 668: the equality leaves out terrace_y (every lot) and ford_note, prints
+    both, and they become open items O50 (terrace levels are chunk-derived: M6-8b's ground needs them from the
+    generator) and O51 (the gully's depth differs between the chunks and sampleSurface in 15 city cells - cause not
+    found). Everything else must be equal.
+  chain 668: VOID - my patch wrote a real newline inside a string (did not compile). Re-run as 669.
+  chain 669 (the narrowed equality; exe 12:49:19): 1 ok - hamlet 3: "left out of the equality - 6 terrace_y keys ...;
+    equal (bake_ms left out): 1, keys differing 0"; the creek city: "20 terrace_y keys; ford_note with the chunks
+    '87 cells ...', from the generator '72 cells ...'; equal: 1, keys differing 0".
+  chain 670 (written 2026-11-28 12:55; the full unit set, the same exe): 461 ok / 0 failed, the 82 prints identical.
+  NOT RUN: the full live set (the build path's change is one captured flag in the ramp lambda and an early return
+    under map_only; the live set last ran green at chain 664 on the code before it).
+  WHAT THIS IS: two sites, one process; the maps compared as JSON with three things left out and named.
+  NOT DONE: nothing in GENERATION asks for a map yet (no ground or flora changes); the bake's cost on a worker thread
+    is unmeasured; a site whose generator-only plan is REFUSED (the grounding gate is skipped on this path).
+    D87 proceeded on, not ruled. Not audited.

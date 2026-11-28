@@ -49,6 +49,7 @@
 #include "core/StructureBuildService.h"   // M0: Deps::structureDeps()
 
 namespace Phyxel {
+class WorldGenerator;
 class ChunkManager;
 class ObjectTemplateManager;
 
@@ -75,6 +76,9 @@ public:
     struct Deps {
         ChunkManager* chunkManager = nullptr;            ///< REQUIRED for anything world-touching
         PlacedObjectManager* placedObjects = nullptr;    ///< optional: no props/registration without it
+        /// M6-8-0 (pm_chain665.txt): the generator a {"map_only": true} plan reads when there is NO chunk manager -
+        /// the site's map from the generator's fields alone (what generation itself can ask for).
+        WorldGenerator* mapGenerator = nullptr;
         ObjectTemplateManager* templates = nullptr;      ///< optional: props/furniture need it
         LocationRegistry* locations = nullptr;           ///< optional: location auto-registration
         NPCManager* npcs = nullptr;                      ///< optional: nav rebuild + residents
