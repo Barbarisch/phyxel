@@ -474,7 +474,7 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
             const glm::vec2 p = b.a + (b.b - b.a) * (float(k) / 64.0f);
             keys.insert({static_cast<int>(std::floor(p.x / tileSize)), static_cast<int>(std::floor(p.y / tileSize))});
         }
-        float deckArea = 0.0f; int deckQuads = 0, offHeight = 0, offCorridor = 0, overhang = 0, othersDiffer = 0;
+        float deckArea = 0.0f; int deckQuads = 0, offHeight = 0, offCorridor = 0, overhang = 0, othersDiffer = 0, overlapping = 0;
         for (const auto& kz : keys) {
             FarTileKey key; key.ring = 0; key.x = kz.first; key.z = kz.second;
             FarTerrainMesher mesher(std::make_unique<WorldGenerator>(gen), fakeResolver);
@@ -504,18 +504,25 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
                 if (t < -0.5f * float(step) / spanLen - 1e-4f || t > 1.0f + 0.5f * float(step) / spanLen + 1e-4f || lateral > WorldForgePlan::roadHalfWidth(b.cls) + 0.5f * float(step) + 1e-3f) ++offCorridor;
                 // ... and the height is the REAL generator's deck at that column (bridgeDeckY + 1, less the tile's bias), to
                 // a thousandth - where the cell's centre is no deck column of the generator the quad is OVERHANG (the widening)
-                const auto real = gen.sampleSurface(static_cast<int>(std::floor(c.x)), static_cast<int>(std::floor(c.y)));
-                if (real.bridgeDeckY == INT_MIN) { ++overhang; if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - (b.deckY + 1.0f)) > 1e-3f) ++offHeight; }
-                else if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - float(real.bridgeDeckY + 1)) > 1e-3f) ++offHeight;
+                // the sixth audit (S2): by OVERLAP - every column of the quad's cell against the generator's deck columns
+                int realDeck = INT_MIN, deckCols = 0;
+                for (int wz = static_cast<int>(std::floor(float(key.z * tileSize) + q.minC(2))); wz < static_cast<int>(std::floor(float(key.z * tileSize) + q.maxC(2))); ++wz)
+                    for (int wx = static_cast<int>(std::floor(float(key.x * tileSize) + q.minC(0))); wx < static_cast<int>(std::floor(float(key.x * tileSize) + q.maxC(0))); ++wx) {
+                        const int dy = gen.sampleSurface(wx, wz).bridgeDeckY;
+                        if (dy != INT_MIN) { realDeck = dy; ++deckCols; }
+                    }
+                if (deckCols == 0) ++overhang;   // overlaps NO deck column of the generator: the widening alone
+                else { ++overlapping; if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - float(realDeck + 1)) > 1e-3f) ++offHeight; }
             }
         }
         const float deckColumns = deckArea / float(step * step);
-        std::printf("[ M7-I2 ] step %d: %zu tiles on the span; %.1f deck columns (%d quads) for %.1f u of span (the bound %.1f); quads off the REAL deck's height %d, off the span's corridor %d, over no deck column of the generator (overhang) %d; the tile's other quads differing with decks off %d%s",
-                    step, keys.size(), deckColumns, deckQuads, spanLen, 0.8f * spanLen / float(step), offHeight, offCorridor, overhang, othersDiffer, "\n");
+        std::printf("[ M7-I2 ] step %d: %zu tiles on the span; %.1f deck columns (%d quads) for %.1f u of span (the bound %.1f); quads off the REAL deck's height %d, off the span's corridor %d, overlapping the generator's deck %d, overlapping none of it (overhang) %d; the tile's other quads differing with decks off %d%s",
+                    step, keys.size(), deckColumns, deckQuads, spanLen, 0.8f * spanLen / float(step), offHeight, offCorridor, overlapping, overhang, othersDiffer, "\n");
         EXPECT_GE(deckColumns, 0.8f * spanLen / float(step)) << "step " << step << ": " << deckColumns << " deck columns for " << spanLen << " u of span";
         EXPECT_EQ(offHeight, 0) << "a deck quad is not at the deck's true height";
         EXPECT_EQ(offCorridor, 0) << "a deck quad lies outside the span";
         EXPECT_EQ(othersDiffer, 0) << "the deck rule changed a quad that is not a deck";
+        EXPECT_GT(overlapping, 0) << "step " << step << ": no drawn deck quad overlaps the generator's deck - the height check reads nothing";
     }
 }
 
@@ -547,6 +554,7 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
     for (const int step : {2, 4, 8}) {
         const int tileSize = FarTerrainMesher::kColumns * step;
         int treesOnParcelsOff = 0, treesOnParcelsOn = 0, treesOff = 0, treesOn = 0, exactCells = 0, mismatches = 0, offDiffers = 0, tiles = 0, shown = 0, treesInMaskOff = 0;
+        std::set<std::string> offAll, onAll, offInMask;   // the sixth audit (S3): positions, not counts
         for (size_t si = 0; si < 3; ++si) {
             const WorldForgeSite& site = plan->sites()[si];
             const nlohmann::json mapJson = on->siteMapJson(site.id);
@@ -582,7 +590,15 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
                     FarTileKey key; key.ring = 0; key.x = kx; key.z = kz;
                     FarTerrainMesher mOff(std::make_unique<WorldGenerator>(*off), fakeResolver), mOn(std::make_unique<WorldGenerator>(*on), fakeResolver);
                     const FarTileMesh a = mOff.buildTile(key, step), b = mOn.buildTile(key, step);
-                    for (const auto& t : a.trees) { ++treesOff; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOff; if (inMask(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesInMaskOff; }
+                    for (const auto& t : a.trees) {
+                        ++treesOff;
+                        const float wx = kx * tileSize + t.localX, wz = kz * tileSize + t.localZ;
+                        const std::string at = std::to_string(static_cast<int>(std::floor(wx))) + "," + std::to_string(static_cast<int>(std::floor(wz)));
+                        offAll.insert(at);
+                        if (onParcel(wx, wz)) ++treesOnParcelsOff;
+                        if (inMask(wx, wz)) { ++treesInMaskOff; offInMask.insert(at); }
+                    }
+                    for (const auto& t : b.trees) onAll.insert(std::to_string(static_cast<int>(std::floor(kx * tileSize + t.localX))) + "," + std::to_string(static_cast<int>(std::floor(kz * tileSize + t.localZ))));
                     for (const auto& t : b.trees) { ++treesOn; if (onParcel(kx * tileSize + t.localX, kz * tileSize + t.localZ)) ++treesOnParcelsOn; }
                     const std::vector<Quad> qa = extractQuads(a), qb = extractQuads(b);
                     for (int j = 0; j < FarTerrainMesher::kColumns; ++j)
@@ -618,6 +634,11 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
         EXPECT_EQ(treesOnParcelsOn, 0) << "step " << step << ": far trees on a parcel of a gated site";
         std::printf("[ M7-I3 ]   step %d: the gates remove %d trees; trees inside the whole mask (parcels, rects, way bands) with the gates off: %d\n", step, treesOff - treesOn, treesInMaskOff);
         EXPECT_EQ(treesOff - treesOn, treesInMaskOff) << "step " << step << ": the gates removed trees that are not inside their mask, or left some that are";
+        std::set<std::string> removed;
+        for (const auto& at : offAll) if (!onAll.count(at)) removed.insert(at);
+        std::printf("[ M7-I3 ]   step %d: as SETS of positions - removed %zu, inside the mask with the gates off %zu, equal: %d; trees with the gates on that were not there with them off: %zu\n",
+                    step, removed.size(), offInMask.size(), (removed == offInMask) ? 1 : 0, [&] { size_t n = 0; for (const auto& at : onAll) if (!offAll.count(at)) ++n; return n; }());
+        EXPECT_TRUE(removed == offInMask) << "step " << step << ": the SET of trees the gates remove is not the set inside the mask";
         EXPECT_EQ(mismatches, 0) << "step " << step << ": a far cell wholly on a terrace is not at the terrace's level";
         if (step == 2) {
             EXPECT_GT(exactCells, 0) << "no cell lies wholly on a terrace at step 2 - the terrace half reads nothing";
@@ -699,7 +720,7 @@ TEST(FarTerrainMesherTest, HowLowAFarTileReads) {
                         if (i >= 0 && j >= 0 && i < N && j < N) top[size_t(i) + size_t(j) * N] = std::max(top[size_t(i) + size_t(j) * N], q.v[0].y + FarTerrainMesher::kBelowSurfaceBias);
             }
             double sumMean = 0.0, sumHigh = 0.0, sumRelief = 0.0; float worst = 0.0f; int cells = 0, aboveLowest = 0, uncovered = 0;
-            // every 2nd cell at the coarse steps keeps the run short (a full step-16 tile is 1M samples)
+            // every 4th cell on BOTH axes at the coarse steps (one cell in sixteen) keeps the run short (a full step-16 tile is 1M samples)
             const int stride = step >= 8 ? 4 : 1;
             for (int j = 0; j < N; j += stride)
                 for (int i = 0; i < N; i += stride) {
@@ -739,10 +760,20 @@ TEST(FarTerrainMesherTest, ThePreFilteredFloraPlanIsTheSamePlan) {
         g->applyRecipe(r);
         worlds.push_back({"version 2", std::move(g)});
     }
+    {   // the sixth audit (S4): a GATED world - the flora gate's site bake is on the plan's path here
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r; r.version = 2; r.type = "Perlin"; r.seed = 20260816u;
+        r.worldforge.enabled = true; r.worldforge.civ = true; r.worldforge.siteCount = 8; r.worldforge.regionRadius = 2048; r.worldforge.minSpacing = 400;
+        r.worldforge.siteFloraGate = true;
+        g->applyRecipe(r);
+        worlds.push_back({"gated (the flora gate on)", std::move(g)});
+    }
     const auto keepThird = [](int wx, int wz) { return ((static_cast<uint32_t>(wx) * 73856093u) ^ (static_cast<uint32_t>(wz) * 19349663u)) % 10u < 3u; };
     for (World& w : worlds) {
         // the generator's two entries on one box
-        const int x0 = 384, z0 = -1024, x1 = x0 + 511, z1 = z0 + 511;
+        int x0 = 384, z0 = -1024;
+        if (const WorldForgePlan* plan = w.gen->worldForge()) if (!plan->sites().empty()) { x0 = plan->sites()[0].pos.x - 256; z0 = plan->sites()[0].pos.y - 256; }   // the box over a site
+        const int x1 = x0 + 511, z1 = z0 + 511;
         const auto all = w.gen->planFlora(x0, z0, x1, z1, 0);
         const auto pre = w.gen->planFlora(x0, z0, x1, z1, 0, keepThird);
         std::vector<std::string> want, got;

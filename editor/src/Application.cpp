@@ -14865,6 +14865,9 @@ void Application::registerWorldForgeCommands() {
         // applied (the job result and the ledger carry ids only), so a probe could not aim at a
         // built site without re-planning.
         if (p) r["site_list"] = p->toJson().value("sites", nlohmann::json::array());
+        // L4 run 18 (pm_chain723.txt, finding b): the plan's params, so a caller can read back the recipe's switches
+        // (settlementFords, siteFloraGate, siteGroundGate - each present only when on)
+        if (p) r["params"] = p->params().toJson();
         if (Phyxel::WorldStorage* storage = chunkManager->getWorldStorage())
             if (storage->hasMeta("worldforge_ledger"))
                 r["ledger"] = nlohmann::json::parse(

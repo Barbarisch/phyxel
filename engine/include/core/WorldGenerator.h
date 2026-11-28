@@ -533,9 +533,12 @@ private:
     /// ways), baked on first query from the generator's fields and SHARED by the generator's copies.
     std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
     bool siteFloraGated(int wx, int wz);
-    bool siteTerraceAt(int wx, int wz, int& targetY);
+    bool siteTerraceAt(int wx, int wz, int& targetY);   ///< M6-8b-1: the terrace level generation emits at this column
     std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest
-    const std::function<bool(int, int)>* m_floraKeepAt = nullptr;   ///< O65: set for the span of one planFlora(..., keepAt) call   ///< M6-8b-1: the terrace level generation emits at this column
+    /// O65: set for the span of ONE planFlora(..., keepAt) call on THIS object and cleared after it. A generator object
+    /// is used by one thread at a time (each streaming / far worker owns its copy): two threads calling planFlora on
+    /// the same object, a nested call, or a copy made while it is set are not supported.
+    const std::function<bool(int, int)>* m_floraKeepAt = nullptr;
     void bakeWorldForgePlan();
 
     // Fine-pond registry cache (Phase B), FIFO-capped like the column cache.

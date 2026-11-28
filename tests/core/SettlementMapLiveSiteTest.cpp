@@ -5124,3 +5124,65 @@ TEST(TerraceGuardTest, TheHookRefusesACutAtARealLakesRim) {
     EXPECT_EQ(postIn, askIn) << "CONTROL: the seam's cut at a waterless column was not made - the test drives nothing";
     EXPECT_EQ(lakeSeam, lakePlain) << "the cut changed the lake's level";
 }
+
+// The sixth audit (pm_chain724.txt, S1): the guard's NEIGHBOUR arm isolated - a dry column whose OWN water level is
+// none, beside a wet column, in each direction the world offers; a cut asked 3 below the neighbour's level there must
+// be refused. RED while terraceKeepsWater is edited to answer yes.
+TEST(TerraceGuardTest, TheHookRefusesACutBesideWaterWhereTheColumnHasNoLevelOfItsOwn) {
+    const auto valid = [](float wl) { return wl > HydrologyMap::NO_WATER + 1.0f; };
+    const auto make = [] {
+        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 7001u);
+        g->applyRecipe(cityLabRecipe(false, 0, 0, 0.0f, 0.0f));
+        return g;
+    };
+    auto plain = make();
+    // the perched lake of the test above, found the same way
+    int lakeX = INT_MIN, lakeZ = 0;
+    for (int ring = 1; ring <= 60 && lakeX == INT_MIN; ++ring)
+        for (int gx = -ring; gx <= ring && lakeX == INT_MIN; ++gx) for (int gz = -ring; gz <= ring && lakeX == INT_MIN; ++gz) {
+            if (std::max(std::abs(gx), std::abs(gz)) != ring) continue;
+            const float wl = plain->waterLevelAt(static_cast<float>(gx * 48), static_cast<float>(gz * 48));
+            if (valid(wl) && wl >= 18.5f && wl > static_cast<float>(plain->sampleSurface(gx * 48, gz * 48).surfaceY)) { lakeX = gx * 48; lakeZ = gz * 48; }
+        }
+    ASSERT_NE(lakeX, INT_MIN) << "no perched lake found - the rig has no case";
+    struct Case { bool found = false; int x = 0, z = 0, pre = 0, ask = 0; float neighbourLevel = 0.0f; };
+    const std::pair<int, int> dirs[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    Case cases[4];
+    int foundN = 0;
+    for (int dz = -320; dz <= 320 && foundN < 4; ++dz)
+        for (int dx = -320; dx <= 320 && foundN < 4; ++dx) {
+            const int x = lakeX + dx, z = lakeZ + dz;
+            if (valid(plain->waterLevelAt(static_cast<float>(x), static_cast<float>(z)))) continue;   // the column has NO level of its own
+            for (int d = 0; d < 4; ++d) {
+                if (cases[d].found) continue;
+                const int nx = x + dirs[d].first, nz = z + dirs[d].second;
+                const float wn = plain->waterLevelAt(static_cast<float>(nx), static_cast<float>(nz));
+                if (!valid(wn) || wn < 18.5f || !(wn > static_cast<float>(plain->sampleSurface(nx, nz).surfaceY))) continue;   // the neighbour is WET
+                // ... and no OTHER neighbour carries a level, so the refusal can only come through this one
+                bool alone = true;
+                for (int e = 0; e < 4; ++e) if (e != d && valid(plain->waterLevelAt(static_cast<float>(x + dirs[e].first), static_cast<float>(z + dirs[e].second)))) alone = false;
+                const auto col = plain->sampleSurface(x, z);
+                if (!alone || col.roadClass != 0 || col.riverOrder != 0) continue;
+                cases[d] = {true, x, z, col.surfaceY, static_cast<int>(std::floor(wn)) - 3, wn};
+                ++foundN;
+            }
+        }
+    auto seam = make();
+    seam->setTerraceForTest([&cases](int x, int z, int& y) {
+        for (const Case& c : cases) if (c.found && c.x == x && c.z == z) { y = c.ask; return true; }
+        return false;
+    });
+    int refused = 0;
+    for (int d = 0; d < 4; ++d) {
+        const Case& c = cases[d];
+        if (!c.found) { std::printf("[ S1 ] wet neighbour toward (%d,%d): NO column with no level of its own found within 320 of the lake\n", dirs[d].first, dirs[d].second); continue; }
+        const int post = seam->sampleSurface(c.x, c.z).surfaceY;
+        std::printf("[ S1 ] wet neighbour toward (%d,%d): the column (%d,%d) has no water level of its own (%.0f), stands at %d beside water at %.2f; asked %d -> %d\n",
+                    dirs[d].first, dirs[d].second, c.x, c.z, plain->waterLevelAt(static_cast<float>(c.x), static_cast<float>(c.z)), c.pre, c.neighbourLevel, c.ask, post);
+        EXPECT_FALSE(valid(plain->waterLevelAt(static_cast<float>(c.x), static_cast<float>(c.z))));
+        EXPECT_EQ(post, c.pre) << "a cut below the water standing at the " << (d == 0 ? "+x" : d == 1 ? "-x" : d == 2 ? "+z" : "-z") << " neighbour was made";
+        if (post == c.pre) ++refused;
+    }
+    std::printf("[ S1 ] directions with a case: %d of 4; refused %d\n", foundN, refused);
+    ASSERT_GT(foundN, 0) << "no dry column without a level of its own stands beside this lake's water - the neighbour arm has no case on this world";
+}

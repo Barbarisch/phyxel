@@ -1,0 +1,65 @@
+pm_chain724 - RESPONSES to the SIXTH audit (raw verdict in m5b_red_green.txt: FAIL on the strict standard; all six
+items pass with conditions; no fabricated check) and to run 18's finding (b).
+Written 2026-11-28 18:24, before any edit. Release, headless. Tests and records; one editor route.
+MY MISSTATEMENTS, corrected here (the audit's findings 12, 17, 18, 19, 8):
+  - pm_chain719: "a quarter of the cells at the coarse steps" - WRONG: every 4th cell on BOTH axes = one sixteenth
+    (256 of 4096); the test's comment said "every 2nd cell" - also wrong.
+  - pm_chain717 / 718: "the first-build figure differs from the second by under 10 %" - FALSE in my own data
+    (version 2 step 4: 180.5 against 200.3 ms, 11 %; in chain 721 161.8 against 206.4, 27 %, the SECOND slower).
+    Every figure in that report is ONE sample on a laptop; read them to about +-25 %. The step-8 flora result
+    (302 -> 94 ms) is far outside that; the "about three times" ratios are not.
+  - pm_chain719 / the commit: "it is the flooring to the step, not the relief" - true on the version-2 world (a
+    cell's relief 0.1-0.3); on version 1 at steps 8 and 16 about 1.0 and 1.3 of the 4.5 and 8.8 cubes ARE the
+    relief (the minimum over the cell's sampled points).
+  - "a terrace in the step-16 ring is on average 8 cubes under where the chunks will put it" - an extrapolation: a
+    terrace at level T reads (T + 1) mod 16 low - a fixed 0 to 15 for that terrace, not 8; and whether the step-16
+    ring ever meets resident chunks was not measured.
+  - pm_chain715: "at steps 8 and 16 NO drawn deck cell is centred on the real deck - the far deck there is all
+    widening" - a statement about cell CENTRES; a 16 u cell can cover the whole 13 u deck without its centre column
+    being a deck column. The counts were an UPPER bound on the widening.
+THE RESPONSES
+  S1 (findings 1, 2): the guard's wiring with the NEIGHBOUR ARM isolated - a dry column whose OWN water level is
+     none, with a wet 4-neighbour, searched for around the perched lake, one for each of the four directions; the
+     own level printed and asserted none. If the world has no such column in a direction (the level is per 128 u
+     cell, so it needs a shore on a cell boundary) the test says which directions it found and asserts at least one.
+     The red is the same edit as chain 715, said plainly this time: terraceKeepsWater is EDITED to answer yes.
+  S2 (findings 7, 8): the far deck by OVERLAP - a deck quad's cell is read column by column against the generator's
+     deck columns; a quad that overlaps the real deck is checked against that deck's height at every step; a quad
+     overlapping no deck column is the overhang.
+  S3 (finding 11): the gates' removed trees == the trees inside the mask as a SET of positions, not a count.
+  S4 (findings 21, 22): the pre-filtered flora plan equals the plan filtered afterwards on a GATED world's box over a
+     site too.
+  S5 (run 18, finding b): /api/worldforge/status carries the plan's params (so siteFloraGate / siteGroundGate /
+     settlementFords can be read back). Editor route - compiled, read back in the next engine run, not here.
+  S6 (findings 5, 23): the mangled header comment fixed; the single-thread contract of the flora predicate written
+     at its declaration.
+PREDICTIONS
+  chain 724 (the tests, the guard EDITED to answer yes): S1 RED in every direction found (the rim cut). The rest green:
+    S2 - overlapping deck quads at steps 8 and 16: more than 0 (65 %); S3 - sets equal (80 %); S4 - equal (85 %).
+  chain 725 (the guard restored): all green.
+RESULTS
+  chain 724 (RED; terraceKeepsWater EDITED to answer yes; exe 18:32:12): 4 ok, 3 failed (the three guard tests) -
+    S1 RED in all FOUR directions, each on a column with NO water level of its own beside water at 224.88:
+      toward (1,0)  (-2753,-2368) at 224, asked 221 -> 221;  toward (-1,0) (-2720,-2368) -> 221;
+      toward (0,1)  (-2752,-2369) -> 221;                    toward (0,-1) (-2752,-2336) -> 221.
+      "directions with a case: 4 of 4; refused 0". With the guard off every one of them is cut three cubes below
+      the lake. The neighbour arm now has a case in each direction, with the own-level arm ruled out.
+    S2 green, and it CORRECTS me: by overlap, the deck quads that overlap the generator's deck are 25 of 32 at step
+      2, 8 of 10 at step 4, 6 of 6 at step 8, 4 of 4 at step 16 - every coarse deck cell OVERLAPS the real deck; the
+      true overhang is 7, 2, 0, 0 quads. My "all widening at steps 8 and 16" was wrong in the other direction. Every
+      overlapping quad is at the real deck's height to a thousandth, at all four steps.
+    S3 green: as SETS of positions, removed == inside the mask at steps 2 / 4 / 8 (29, 18, 8), and no tree exists
+      with the gates on that was not there with them off.
+    S4 green: on the gated world's box over a site, 1318 plants, 386 kept afterwards, 386 asked with the predicate,
+      the same list in the same order; the tile's trees identical (step 4: 61; step 8: 0 - that pair is 0 == 0).
+  chain 725 (written 2026-11-28 18:49; the guard restored - git shows no change to WorldGenerator.cpp against HEAD; exe
+    18:34:10; the unit set + every M6 and M7 test): 538 ok / 0 failed; the 82 M5a / M5b prints identical.
+    S1 GREEN in all four directions: each column "asked 221 -> 224"; "directions with a case: 4 of 4; refused 4".
+    The Release editor compiles with the status route's params echo (exe 18:49:11) - NOT run; the echo is read back
+    in the next engine run.
+  AN OBSERVATION, not followed (O66): in the UNGATED world the four columns stand at 224 with NO water level of
+    their own beside water at 224.88 - the top of that ground is 0.88 below the lake standing next to it. Whether
+    that is a real low rim (water would spill there) or only the coarse 128 u water grid ending at a cell boundary
+    while the runtime's shoreline snap covers it, I do not know. It is the base world's, not the terraces'.
+  STILL NOT TESTED (unchanged): the skip of the ground step during a rim correction; a two-thread generation run;
+    the engine's rim_leaks on a gated world. THESE RESPONSES ARE NOT AUDITED.
