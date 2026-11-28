@@ -1801,12 +1801,35 @@ int WaterCoreGpu::partitionSlots(VkCommandBuffer cmd, Volume& vol) {
         Buffer* per4[9] = {&vol.f, &vol.fLo, &vol.u, &vol.v, &vol.w, &vol.p, &vol.occ, &vol.src, &vol.fPrev};
         const VkDeviceSize bc = vol.bc, brickBytes = bc * (9 * 4 + 16);
         if (vol.scratch.bytes < k * brickBytes) { destroyBuffer(vol.scratch); if (!createBuffer(vol.scratch, k * brickBytes, false, nullptr)) { vol.scratch = Buffer{}; vol.anyFrozen = false; return 0; } }
+        // 58.10: the moves as RUNS - i..e-1 where the source and the destination slot both step by one - one copy region (and one
+        // fill) a run, not one a brick: per-brick regions were 2.1-3.0 ms of host recording in a splash's first frames (thousands of
+        // bricks x 30 lists). The same bytes move. Runs per step, in slot units: {source slot, destination slot, count}.
+        struct Run { size_t s, d, n; };
+        auto runsOf = [k](auto srcAt, auto dstAt, auto keep) {
+            std::vector<Run> out;
+            for (size_t i = 0; i < k; ++i) {
+                if (!keep(i)) continue;
+                const size_t s = srcAt(i), d = dstAt(i);
+                if (!s_partitionPerBrickForTest && !out.empty() && out.back().s + out.back().n == s && out.back().d + out.back().n == d) ++out.back().n;
+                else out.push_back({s, d, 1});
+            }
+            return out;
+        };
+        // scratch units are the brick index i (each buffer's block at its own base)
+        const std::vector<Run> r1 = runsOf([&](size_t i) { return from[i]; }, [](size_t i) { return i; }, [](size_t) { return true; });
+        const std::vector<Run> r2 = runsOf([&](size_t i) { return into[i]; }, [&](size_t i) { return from[i]; }, [&](size_t i) { return vol.slotBrick[into[i]] >= 0; });
+        const std::vector<Run> r2z = runsOf([&](size_t i) { return from[i]; }, [&](size_t i) { return from[i]; }, [&](size_t i) { return vol.slotBrick[into[i]] < 0; });
+        const std::vector<Run> r3 = runsOf([](size_t i) { return i; }, [&](size_t i) { return into[i]; }, [](size_t) { return true; });
+        auto regions = [](const std::vector<Run>& rs, VkDeviceSize bytes, VkDeviceSize srcBase, VkDeviceSize dstBase) {
+            std::vector<VkBufferCopy> c; c.reserve(rs.size());
+            for (const Run& r : rs) { VkBufferCopy q{}; q.srcOffset = srcBase + r.s * bytes; q.dstOffset = dstBase + r.d * bytes; q.size = r.n * bytes; c.push_back(q); }
+            return c;
+        };
         // 1. the awake bricks outside the region -> scratch
         for (int b = 0; b < 10; ++b) {
             const Buffer& src = b < 9 ? *per4[b] : vol.solid;
             const VkDeviceSize bytes = b < 9 ? bc * 4 : bc * 16, base = b < 9 ? k * bc * 4 * b : k * bc * 36;
-            std::vector<VkBufferCopy> c;
-            for (size_t i = 0; i < k; ++i) { VkBufferCopy r{}; r.srcOffset = from[i] * bytes; r.dstOffset = base + i * bytes; r.size = bytes; c.push_back(r); }
+            const std::vector<VkBufferCopy> c = regions(r1, bytes, 0, base);
             vkCmdCopyBuffer(cmd, src.buf, vol.scratch.buf, static_cast<uint32_t>(c.size()), c.data());
         }
         barrier(cmd);
@@ -1814,11 +1837,8 @@ int WaterCoreGpu::partitionSlots(VkCommandBuffer cmd, Volume& vol) {
         for (int b = 0; b < 10; ++b) {
             const Buffer& bf = b < 9 ? *per4[b] : vol.solid;
             const VkDeviceSize bytes = b < 9 ? bc * 4 : bc * 16;
-            std::vector<VkBufferCopy> c;
-            for (size_t i = 0; i < k; ++i) {
-                if (vol.slotBrick[into[i]] >= 0) { VkBufferCopy r{}; r.srcOffset = into[i] * bytes; r.dstOffset = from[i] * bytes; r.size = bytes; c.push_back(r); }
-                else vkCmdFillBuffer(cmd, bf.buf, from[i] * bytes, bytes, 0);
-            }
+            for (const Run& r : r2z) vkCmdFillBuffer(cmd, bf.buf, r.d * bytes, r.n * bytes, 0);
+            const std::vector<VkBufferCopy> c = regions(r2, bytes, 0, 0);
             if (!c.empty()) vkCmdCopyBuffer(cmd, bf.buf, bf.buf, static_cast<uint32_t>(c.size()), c.data());
         }
         barrier(cmd);
@@ -1826,11 +1846,12 @@ int WaterCoreGpu::partitionSlots(VkCommandBuffer cmd, Volume& vol) {
         for (int b = 0; b < 10; ++b) {
             const Buffer& dst = b < 9 ? *per4[b] : vol.solid;
             const VkDeviceSize bytes = b < 9 ? bc * 4 : bc * 16, base = b < 9 ? k * bc * 4 * b : k * bc * 36;
-            std::vector<VkBufferCopy> c;
-            for (size_t i = 0; i < k; ++i) { VkBufferCopy r{}; r.srcOffset = base + i * bytes; r.dstOffset = into[i] * bytes; r.size = bytes; c.push_back(r); }
+            const std::vector<VkBufferCopy> c = regions(r3, bytes, base, 0);
             vkCmdCopyBuffer(cmd, vol.scratch.buf, dst.buf, static_cast<uint32_t>(c.size()), c.data());
         }
         barrier(cmd);
+        s_partitionRegions.moves += static_cast<long>(k);
+        s_partitionRegions.regions += static_cast<long>(r1.size() + r2.size() + r2z.size() + r3.size());
         // the host's map and slot table follow
         for (size_t i = 0; i < k; ++i) {
             const int a = vol.slotBrick[from[i]], z = vol.slotBrick[into[i]];
@@ -3416,11 +3437,13 @@ GpuStepStats WaterCoreGpu::step(Volume& vol, const SolverParams& params, float d
         if (vol.lastCompacted > 0) barrier(cmd);
         WaterHostProfile::lap("gpu.06 compact", hp);
         vol.lastPartitionMoves = partitionSlots(cmd, vol);   // 26.31 step 2: the awake bricks first (after residency + compaction)
+        WaterHostProfile::lap("gpu.07a partition", hp);   // 58.10 measurement: gpu.07 split
         if (vol.tablesDirty) {   // the steady state (nothing allocated, freed or moved) uploads nothing
             writeTablesToStaging(vol);
             copy(cmd, vol.staging, vol.bricks, vol.counterOff * 4, vol.offBricks);
             vol.tablesDirty = false;
         }
+        WaterHostProfile::lap("gpu.07b tables", hp);
         if (vol.settleDirty && vol.colSettle.size() == vol.colCap) {   // 50.6f: the settle flags (one int per brick column)
             const size_t so = vol.tallOff + vol.dColumns;
             auto* hs = reinterpret_cast<int32_t*>(static_cast<char*>(vol.staging.mapped) + vol.offBricks) + so;

@@ -15704,6 +15704,14 @@ takes ~2-3 ms off the worst frame and does NOT meet the gate (2 x the median ~7 
 surfaceFields and the ripples' first frame (12 ms, frame 4 above). Neither lever meets item 1 alone; the gate needs the wake's
 whole frame re-shaped (the tile's upload, the step's partition + tables, the ripples' first frame each cut), or the gate itself
 restated by the owner.
+**The step's partition, cut (2026-11-28, exact):** `gpu.07` split (`gpu.07a partition` / `gpu.07b tables`): the tables 0.05 ms, the
+partition **2.1-3.0 ms** in the burst's frames (0.2 after) - `partitionSlots` recorded one copy region a brick for each of its 10
+buffers x 3 steps. Now one region a RUN of adjacent slots (source and destination both stepping by one) and one fill a run; TEST ONLY
+`s_partitionPerBrickForTest` = the old. **Parity** (`ADeferredSeedLeavesTheSameDeviceState`, a 4th run): 3,507 bricks moved in 5,253
+regions vs 10,521; f / fPrev / the brick map 0 differ, the mass equal (CONTROL: moves > 0, fewer regions). **Measured**
+(`DiagPatchLife` x2): the partition 2.1-3.0 -> **0.7-1.6 ms** (one 3.0 in frame 2 of one run); frames 2-4 11.8-13.9 / 15.0-16.1 /
+11.0-11.1 ms (before 12.3-12.6 / 16.4-17.2 / 11.5-13.4). The free slots are fragmented, so the runs are short (~2 bricks). Gate
+not met.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 
