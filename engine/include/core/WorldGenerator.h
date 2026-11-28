@@ -510,6 +510,10 @@ private:
     bool m_creekCarve = false;   // 25.22: from the recipe (WorldRecipe::creekCarve)
     float m_runoffMmPerYear = 500.0f;   // M2e: from the recipe (WorldRecipe::runoffMmPerYear)
     std::shared_ptr<const WorldForgePlan> m_worldForge;
+    /// M6-8a (pm_chain671.txt): per-site masks of the cells generation plants no tree on (the map's parcels and
+    /// ways), baked on first query from the generator's fields and SHARED by the generator's copies.
+    std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
+    bool siteFloraGated(int wx, int wz);
     void bakeWorldForgePlan();
 
     // Fine-pond registry cache (Phase B), FIFO-capped like the column cache.

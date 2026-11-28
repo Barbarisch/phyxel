@@ -1,0 +1,45 @@
+pm_chain671 - M6-8a: GENERATION plants no tree on a planned settlement's parcels and ways (opt-in per world).
+Written 2026-11-28 12:56, before any edit. Release, headless: the baseline civ world's generator; no chunk, no engine.
+AUTHORITY: D87 (proposed: the flora gate first, the ground later) - proceeded on. The switch is a NEW recipe field,
+  OFF by default: no existing world, pinned plan hash or live record line changes (absent from the JSON = false,
+  the settlementFords pattern).
+DESIGN CHECK (the five keys, short)
+  1 voxel aesthetic: nothing new is drawn; trees are not planted where a town will stand. The shape follows the MAP -
+    each lot's parcel and each way's band - never the site's rectangle (a rectangle of cleared forest is the O28 defect).
+  2 chunk independence: the gate is a pure function of world position and the site's map; the map is planned from the
+    generator's fields alone (M6-8-0), so it reads no chunk, no ledger and no realization state. Never-visited
+    terrain and far tiles get the same answer as resident chunks. Test: the same placements whichever box asks
+    (one region query == the union of 32-cube boxes).
+  3 pipeline: the decoration stage's flora gate (WorldGenerator::floraCellLayer, beside the road gate). Consumes the
+    WorldForge plan + the settlement planner. Later stages: the realizer's "clearing parcels" unit finds less to
+    clear; nothing downstream reads flora positions. The map is baked once per site on first query (a worker
+    thread, the first chunk near a site) and shared by the generator's copies.
+  4 API: recipe field worldforge.siteFloraGate (bool; absent = false); echoed by /api/worldforge/status params like
+    its siblings. No clamp (a bool).
+  5 test: below. L2 on the generator. No L4 here.
+NUMBERS: the parcel margin 4 cubes - the realizer's own parcelClearMargin default (SettlementBuildService.cpp:1022,
+  itself a labelled realizer constant, not grounded); the way band = half the way's width + 2 - the road gate's own
+  shoulder (WorldGenerator.cpp, "no trunks on the road or its 2-column shoulder"). Both REUSED, neither new.
+THE TEST (SettlementMapLiveSiteTest.GenerationPlantsNoTreeOnAParcel): two generators of the baseline civ recipe, the
+  gate off and on; for every site of the plan, the map (map_only) and planFlora over the site's rect + 40.
+    asserted (gate on): 0 placements inside any lot's parcel + 4 or on any way's centre cells; (control) the
+      placements further than 16 outside the site's rect are the same list as with the gate off; (control) with the
+      gate off there ARE placements on parcels (else the test reads nothing); region == union of chunk boxes.
+PREDICTIONS
+  chain 671 (the field parsed, the gate not consulted): RED - "on parcels: N with the gate on" (N = the off count > 0).
+  chain 672: 0 on parcels and ways; the far list identical; chunked == region. 65 %: the bake runs the settlement
+    planner from inside the generator (a new dependency direction) and I have not checked that every site's
+    generator-only plan succeeds - a refused one gets no gate and the test will name it.
+RESULTS
+  chain 671 (RED; the switch parsed, nothing consults it; exe 13:03:31): as predicted - gate OFF and ON alike: "6 sites (6 planned), placements in the site rects 125, on parcels (+4) 80, on way cells 0, far 348; chunked == region 1". All 6 sites plan from the generator alone. NOTE: "on way cells 0" with the gate OFF - the way-node measure reads nothing on this world (no tree stands exactly on a way's node cell); it cannot show the way gate working.
+  chain 672 (the gate; exe 13:10:37): 1 ok - gate ON: "placements in the site rects 47 (125 with it off), on parcels (+4) 0 (80), on way cells 0, far 348 (the same list as OFF: 1); chunked == region 1". As predicted. 78 of the 125 placements inside the six site rects are gone; 47 remain between the parcels and ways (the shape is the map's, not the rectangle's). Full sets next (673 / 674).
+  chains 673 / 674 (written 2026-11-28 13:37; exe 13:10:37): unit set 475 ok / 0 failed (461 + the flora suites now named
+    in the filter), the 82 prints identical, the pinned plan hashes pass; live set 54 ok / 0 failed, no record
+    line's text moved. The switch is off in every one of those worlds.
+  WHAT THIS IS: L2 on the generator's flora PLAN (planFlora) for one world's six sites.
+  NOT MEASURED: a chunk decorated with the gate on (the placements feed the decorator - by code); the far-terrain
+    impostor trees (they read the same plan - by code, not looked at); the way gate (the measure read 0 with the
+    gate off - nothing to show); canopy overhang from a tree just outside the margin; the bake's time on a worker
+    (one map per site, first query: O15's 0.13-3.26 s) and two workers asking for the same site at once (call_once
+    by code, no test); a build on a world with the gate ON (the realizer's clearing units meet fewer trees - the
+    live rigs with flora all run with it off); no engine run; D87 proceeded on, not ruled. Not audited.

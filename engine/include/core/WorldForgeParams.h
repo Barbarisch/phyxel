@@ -50,6 +50,9 @@ struct WorldForgeParams {
     // gives the planner the world road's ford rule. A world asks for it in its recipe; written to JSON only when true
     // (an absent key is the default), so no stored recipe and no pinned plan hash moves.
     bool settlementFords = false;
+    /// M6-8a (pm_chain671.txt): generation plants no tree on a planned settlement's parcels and ways (the map is
+    /// planned from the generator's fields on first query). OFF by default; absent from the JSON = false.
+    bool siteFloraGate = false;
     // ── M3b (D23): the history ledger. civEpochs = number of 25-year epochs simulated after the
     // founding (0 = no history: the plan is M3a's bit for bit); civShockEpoch = the epoch of the one
     // population shock (−1 = none); civShockFraction = the share of every population index the
@@ -106,7 +109,7 @@ struct WorldForgeParams {
     bool operator==(const WorldForgeParams& o) const {
         if (civ != o.civ || civDensityScale != o.civDensityScale || pinTiers != o.pinTiers || pinRefine != o.pinRefine || derivedSiteRects != o.derivedSiteRects) return false;
         if (civEpochs != o.civEpochs || civShockEpoch != o.civShockEpoch || civShockFraction != o.civShockFraction || civAbandonShare != o.civAbandonShare) return false;
-        if (routeReuseFraction != o.routeReuseFraction || settlementFords != o.settlementFords) return false;
+        if (routeReuseFraction != o.routeReuseFraction || settlementFords != o.settlementFords || siteFloraGate != o.siteFloraGate) return false;
         if (era != o.era) return false;
         for (int c = 1; c < 4; ++c) if (gradeCap[c] != o.gradeCap[c]) return false;
         if (bridgeMaxSpanU != o.bridgeMaxSpanU || bridgeSingleSpanU != o.bridgeSingleSpanU || pierSpacingU != o.pierSpacingU || fordMaxDepthU != o.fordMaxDepthU) return false;
@@ -176,6 +179,7 @@ struct WorldForgeParams {
         }
         if (!pinTiers.empty()) j["pinTiers"] = pinTiers;
         if (settlementFords) j["settlementFords"] = true;   // absent = false: the hashes stay
+        if (siteFloraGate) j["siteFloraGate"] = true;       // absent = false: the hashes stay
         if (!sitePins.empty()) {
             nlohmann::json pins = nlohmann::json::array();
             for (const auto& p : sitePins) pins.push_back({{"x", p.x}, {"z", p.y}});
@@ -217,6 +221,7 @@ struct WorldForgeParams {
         p.wallTierU = j.value("wallTierU", 3.0f);
         p.rockCutMaxU = j.value("rockCutMaxU", 36.0f);
         p.settlementFords = j.value("settlementFords", false);
+        p.siteFloraGate = j.value("siteFloraGate", false);
         if (j.contains("pinTiers") && j["pinTiers"].is_array())
             for (const auto& t : j["pinTiers"]) p.pinTiers.push_back(t.get<std::string>());
         return p;

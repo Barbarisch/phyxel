@@ -4329,3 +4329,65 @@ TEST(SettlementMapLiveSiteTest, AMapIsPlannedFromTheGeneratorAlone) {
         EXPECT_TRUE(a == b) << arm.name << ": the map from the generator alone is not the map planned with the chunks";
     }
 }
+
+// M6-8a (docs/evidence/worldforge_v2/m3c_chains/pm_chain671.txt): generation plants no tree on a planned settlement's
+// parcels and ways. RED while the recipe's switch is parsed and nothing consults it.
+TEST(SettlementMapLiveSiteTest, GenerationPlantsNoTreeOnAParcel) {
+    struct Count { int sites = 0, planned = 0, onParcels = 0, onWays = 0, inRect = 0; std::vector<std::string> far; bool chunkedEqual = true; std::string refused; };
+    const auto measure = [](bool gate) {
+        Count c;
+        WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 20260816u);
+        WorldRecipe r = civRecipe(20260816u);
+        r.worldforge.siteFloraGate = gate;
+        gen.applyRecipe(r);
+        const WorldForgePlan* plan = gen.worldForge();
+        if (!plan) return c;
+        for (const auto& site : plan->sites()) {
+            ++c.sites;
+            nlohmann::json params = WorldForgeBuildService::settlementParamsFor(*plan, site);
+            params["map_only"] = true;
+            SettlementBuildService::Deps deps; deps.mapGenerator = &gen;
+            const auto planned = SettlementBuildService::plan(params, deps);
+            if (!planned.ok() || !planned.map.is_object()) { c.refused += " " + std::to_string(site.id); continue; }
+            ++c.planned;
+            const Core::SettlementMap map = Core::SettlementMap::fromJson(planned.map);
+            const int ox = map.originX, oz = map.originZ;
+            const int x0 = site.pos.x - site.width / 2, x1 = site.pos.x + site.width / 2, z0 = site.pos.y - site.depth / 2, z1 = site.pos.y + site.depth / 2;
+            std::set<std::pair<int, int>> wayCells;
+            for (const auto& w : map.ways) for (const int nid : w.nodes) if (const Core::MapNode* n = map.node(nid)) wayCells.insert({ox + n->x, oz + n->z});
+            const auto region = gen.planFlora(x0 - 40, z0 - 40, x1 + 40, z1 + 40, 0);
+            for (const auto& p : region) {
+                bool onParcel = false;
+                for (const auto& l : map.lots)
+                    if (p.worldX >= ox + l.rect.x - 4 && p.worldX < ox + l.rect.x + l.rect.w + 4 && p.worldZ >= oz + l.rect.z - 4 && p.worldZ < oz + l.rect.z + l.rect.d + 4) { onParcel = true; break; }
+                if (onParcel) ++c.onParcels;
+                if (wayCells.count({p.worldX, p.worldZ})) ++c.onWays;
+                if (p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1) ++c.inRect;
+                if (p.worldX < x0 - 16 || p.worldX > x1 + 16 || p.worldZ < z0 - 16 || p.worldZ > z1 + 16)
+                    c.far.push_back(std::to_string(site.id) + ":" + p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ));
+            }
+            // chunked == region: the same placements whichever 32-cube box asks
+            std::set<std::string> a, b;
+            for (const auto& p : region) a.insert(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ));
+            for (int bx = floorDiv32(x0 - 40); bx <= floorDiv32(x1 + 40); ++bx)
+                for (int bz = floorDiv32(z0 - 40); bz <= floorDiv32(z1 + 40); ++bz)
+                    for (const auto& p : gen.planFlora(std::max(bx * 32, x0 - 40), std::max(bz * 32, z0 - 40), std::min(bx * 32 + 31, x1 + 40), std::min(bz * 32 + 31, z1 + 40), 0))
+                        b.insert(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ));
+            if (a != b) c.chunkedEqual = false;
+        }
+        std::sort(c.far.begin(), c.far.end());
+        return c;
+    };
+    const Count off = measure(false), on = measure(true);
+    std::printf("[ M6-8a ] gate OFF: %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, on way cells %d, far (> 16 outside) %zu; chunked == region %d\n",
+                off.sites, off.planned, off.refused.empty() ? "" : "; refused:", off.refused.c_str(), off.inRect, off.onParcels, off.onWays, off.far.size(), off.chunkedEqual ? 1 : 0);
+    std::printf("[ M6-8a ] gate ON:  %d sites (%d planned%s%s), placements in the site rects %d, on parcels (+4) %d, on way cells %d, far %zu (the same list as OFF: %d); chunked == region %d\n",
+                on.sites, on.planned, on.refused.empty() ? "" : "; refused:", on.refused.c_str(), on.inRect, on.onParcels, on.onWays, on.far.size(), (on.far == off.far) ? 1 : 0, on.chunkedEqual ? 1 : 0);
+    ASSERT_GT(off.sites, 0);
+    EXPECT_EQ(off.planned, off.sites) << "a site's generator-only plan was refused:" << off.refused;
+    ASSERT_GT(off.onParcels, 0) << "CONTROL: with the gate off no tree stands on a parcel - the test reads nothing";
+    EXPECT_EQ(on.onParcels, 0) << "on parcels: " << on.onParcels << " with the gate on";
+    EXPECT_EQ(on.onWays, 0);
+    EXPECT_TRUE(on.far == off.far) << "CONTROL: the gate changed flora away from every site";
+    EXPECT_TRUE(off.chunkedEqual && on.chunkedEqual) << "the placements depend on which box asks";
+}
