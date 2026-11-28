@@ -1,0 +1,11 @@
+[18:52:13.738] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)
+[18:52:42.864] [WARN] [WorldGenerator] site map: site 3 has no map from the generator ({"buildable_fraction":0.9007812738418579,"dropped_lots":0,"error":"no buildable, connectable lot for the tier's minimum (3 of 6 seated)","map_sampler":"generato) - NO flora 
+[18:53:20.727] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[18:53:20.986] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 58 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left 
+[18:53:21.140] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[18:53:21.179] [INFO] [Settlement] terrace: parcel graded (cut 9, fill 17)
+[18:53:21.258] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[18:53:21.286] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[18:53:49.578] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[18:54:19.726] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[18:54:19.831] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built

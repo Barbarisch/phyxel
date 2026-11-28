@@ -1,0 +1,41 @@
+pm_chain726 - L4 RUN 19: the SAME TOWN FROM TWO DIRECTIONS (the M6 contract's own L4 check).
+Written 2026-11-28 18:50, before the runs. Release editor (exe 18:49:11, HEAD c36a32ee). Two short engine runs, one at a
+  time, each a fresh database; the hamlet rig of run 18 (the harness left that one alone at 5.8 GB).
+THE CONTRACT (plan, M6 validation): a site "visited from two directions: identical placed-object UUID set and counts".
+THE RIG: LazyLab (one hamlet at (-1200,-1040), both site gates on). Run W: the player spawned 700 u WEST of the site
+  (as run 18). Run E: the player spawned 700 u EAST of it. In each: lazy on, the streaming focus moved to the site
+  (the anchor walks there from the player's side, 64 u a frame), the lazy build to its end, then /api/placed_objects
+  saved and /api/worldforge/status (now with the plan's params) read.
+  STATED LIMIT: "direction" here is the side the streaming anchor walks in from; the player does not walk and the
+  camera does not fly. It is the order chunks arrive in that differs.
+COMPARED: the two runs' objects as sets of uuid, and of (template, category, position, rotation); the ledger rows;
+  the plan hash; the status echo of siteFloraGate / siteGroundGate.
+PREDICTIONS
+  - both runs: started by itself, built 4 of 4, gate 10 / 0, 54 objects (run 18's count). 85 %.
+  - the uuid sets IDENTICAL (ids are a function of plan hash, site, unit, ordinal - M6-2; the plan hash is the same
+    recipe's) - 75 %. What could break it: an object registered outside a unit (a random id), or a unit whose
+    registration order depends on chunk arrival.
+  - the status echo shows siteFloraGate true and siteGroundGate true (the S5 route change, first read). 90 %.
+RESULTS (written 2026-11-28 18:55; editor exe 18:49:11; evidence docs/evidence/worldforge_v2/citylab_l4/lazylab_run19_*)
+  THE HARNESS KILLED THE DRIVER SCRIPT for memory during run E (18:53:59, the engine then at 7.9 GB). Run W had
+  finished and stopped its engine. Run E's engine was still building; I polled it by hand to its outcome, read it
+  and stopped it. I have not started anything again.
+  - run W (the player 700 u WEST): control "started []"; "STARTED BY ITSELF after 7 s of the focus"; built 4 of 4;
+    "walkability gate: 10 walkable, 0 blocked over 10 routes"; ledger 4 rows; 54 objects, 54 distinct ids; memory
+    3.9 -> 4.1 GB.
+  - run E (the player 700 u EAST): control "started []"; "STARTED BY ITSELF after 5 s of the focus"; "site 0 (hamlet)
+    BUILT: 4 buildings"; gate 10 / 0; ledger 4 rows; memory 7.0-7.9 GB (twice run W's - not looked at).
+  - THE COMPARISON: uuid sets - west 54, east 54, common 54, IDENTICAL. (template, category, position, rotation)
+    sets - 52 distinct on each side (two objects share a shape with another), identical. The ledger's lot rows
+    identical. Plan hash 9055894318058997290 in both.
+    HOW THE EAST SIDE WAS READ: its /api/placed_objects answer came back EMPTY (0 bytes, asked seconds after the
+    build ended - the main thread was in the checkpoint, I think; not established) and I had already stopped the
+    engine when I saw it. The east objects are read from the east run's own world.db (the checkpoint's
+    placed_objects row, 54 records, saved 23:54:19 UTC) - so the comparison is the API's list on one side and the
+    checkpointed records on the other. Filed as lazylab_run19_east_objects_from_db.json.
+  - the status route now echoes the switches: "siteFloraGate True siteGroundGate True" in both runs (S5's first read).
+  - the terrace lines the same in both: three parcels (cut 0, fill 0), one (cut 9, fill 17).
+  AGAINST MY PREDICTIONS: started / built / 54 objects (yes); the id sets identical (yes); the echo (yes).
+  WHAT THIS IS: one hamlet; "direction" = the side the streaming anchor walks in from (the player does not walk).
+  NOT MEASURED: the voxels of the two worlds against each other (objects and ledger only); a larger site; a walk or
+    a flight; why run E's engine held twice the memory; the empty objects answer. Not audited.
