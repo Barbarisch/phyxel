@@ -528,6 +528,10 @@ void WorldForgeLazyRealizer::update() {
         cm->m_streamingManager.setEvictionHold(kLazyHolder, mn, mx);
         m_holdMin = mn; m_holdMax = mx;
         if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
+        // O53 (pm_chain681.txt): the save paths skip held chunks, and the orchestrator checkpoints a BUILT site from
+        // inside its job - so the hold is released at that moment (the site is built; the hold's work is over)
+        if (deps.checkpointWorld)
+            deps.checkpointWorld = [inner = deps.checkpointWorld, cm] { cm->m_streamingManager.clearEvictionHold(kLazyHolder); inner(); };
         // the ground is already there: no residency walk, nothing moves the streaming anchor
         deps.focusResidency = nullptr; deps.residencyReady = nullptr; deps.releaseFocus = nullptr;
         nlohmann::json immediate;

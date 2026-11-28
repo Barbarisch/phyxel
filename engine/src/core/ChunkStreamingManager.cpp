@@ -588,6 +588,16 @@ size_t ChunkStreamingManager::discardChunksInBox(const glm::ivec3& minCube, cons
     return dropped;
 }
 
+bool ChunkStreamingManager::isHeld(const Chunk& chunk) const {
+    if (m_evictionHolds.empty()) return false;
+    const glm::ivec3 o = chunk.getWorldOrigin();
+    for (const auto& h : m_evictionHolds) {
+        const glm::ivec3& mn = std::get<1>(h); const glm::ivec3& mx = std::get<2>(h);
+        if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) return true;
+    }
+    return false;
+}
+
 void ChunkStreamingManager::clearEvictionHold(const std::string& holder) {
     for (auto it = m_evictionHolds.begin(); it != m_evictionHolds.end();)
         it = (std::get<0>(*it) == holder) ? m_evictionHolds.erase(it) : it + 1;
@@ -632,13 +642,16 @@ bool ChunkStreamingManager::saveAllChunks() {
     auto& chunks = m_getChunks();
     bool allSuccess = true;
     std::lock_guard<std::mutex> lock(m_storageMutex);  // serialize vs worker DB loads
+    size_t heldSkipped = 0;   // O53: work that holds its chunks has not committed them - a save must not write them
     for (const auto& chunk : chunks) {
+        if (isHeld(*chunk)) { ++heldSkipped; continue; }
         if (!worldStorage->saveChunk(*chunk)) {
             allSuccess = false;
         }
     }
 
-    LOG_INFO_FMT("ChunkStreaming", "Saved " << chunks.size() << " chunks to storage");
+    LOG_INFO_FMT("ChunkStreaming", "Saved " << (chunks.size() - heldSkipped) << " chunks to storage"
+                 << (heldSkipped ? " (" + std::to_string(heldSkipped) + " HELD chunks not saved: work in progress holds them)" : std::string()));
     return allSuccess;
 }
 
@@ -653,6 +666,7 @@ bool ChunkStreamingManager::saveDirtyChunks() {
     
     int dirtyCount = 0;
     for (const auto& chunk : chunks) {
+        if (isHeld(*chunk)) continue;   // O53: held chunks are not committed yet
         chunkRefs.emplace_back(*chunk);
         if (chunk->getIsDirty()) {
             dirtyCount++;

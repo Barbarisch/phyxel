@@ -238,6 +238,8 @@ public:
     void setEvictionHold(const std::string& holder, const glm::ivec3& minCube, const glm::ivec3& maxCube);
     void clearEvictionHold(const std::string& holder);
     size_t evictionHoldCount() const { return m_evictionHolds.size(); }
+    /// O53 (pm_chain681.txt): does a held box touch this chunk? The save paths skip such a chunk too.
+    bool isHeld(const Chunk& chunk) const;
     /// M6-7a (pm_chain661.txt): DROP every chunk touching the box WITHOUT saving it (deferred free, like an
     /// eviction) - for work that was refused and must leave nothing on disk; the pump regenerates the ground.
     /// An unsaved edit inside the box is lost with it. Returns the number dropped.

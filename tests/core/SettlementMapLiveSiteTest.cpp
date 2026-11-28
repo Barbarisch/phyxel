@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <iterator>
 #include "core/Uuid.h"
+#include "core/WorldStorage.h"
+#include <filesystem>
 #include "core/LocationRegistry.h"
 #include "core/MainThreadJobs.h"
 #include "core/WorldForgeLedger.h"
@@ -4514,4 +4516,47 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteKeepsWhatWasNotItsOwn) {
     EXPECT_EQ(locations.getAllLocations().size(), 1u);
     EXPECT_EQ(rig.cm.chunkMap.count(playerChunk), 1u) << "a chunk the player had changed before the build was dropped";
     EXPECT_EQ(dirtyLeft, 1) << "chunks the build changed are still there (they are saved as they evict)";
+}
+
+// O53 + the storage half of M6-3 (docs/evidence/worldforge_v2/m3c_chains/pm_chain681.txt): a lazily built site is
+// checkpointed in a real database - its ledger, and a chunk the build changed.
+TEST(SettlementMapLiveSiteTest, ALazilyBuiltSiteIsCheckpointedInItsDatabase) {
+    const std::filesystem::path dbPath = std::filesystem::temp_directory_path() / "phyxel_lazy_checkpoint_test.db";
+    std::error_code ec; std::filesystem::remove(dbPath, ec);
+    {
+        LiveSiteRig rig;
+        ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+        ASSERT_TRUE(rig.cm.m_streamingManager.initializeWorldStorage(dbPath.string()));
+        markAllClean(rig);
+        MainThreadJobs jobs;
+        WorldForgeLazyRealizer::Deps d;
+        d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
+        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+        d.jobs = &jobs;
+        WorldForgeLazyRealizer lazy(d);
+        int loops = 0; std::vector<glm::ivec3> changed;
+        for (; loops < 200000; ++loops) {
+            lazy.update(); jobs.tick(1);
+            if (changed.empty() && rig.placed.list().size() > 20)   // mid-build: note the chunks the build has changed so far
+                for (const auto& kv : rig.cm.chunkMap) if (kv.second && kv.second->getIsDirty()) changed.push_back(kv.first);
+            const nlohmann::json st = lazy.status();
+            if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
+        }
+        WorldStorage* ws = rig.cm.getWorldStorage();
+        ASSERT_NE(ws, nullptr);
+        int saved = 0; for (const auto& cc : changed) if (ws->chunkExists(cc)) ++saved;
+        const WorldForgeLedger ledger = WorldForgeLedger::fromJson(ws->hasMeta("worldforge_ledger") ? ws->getMeta("worldforge_ledger") : std::string());
+        std::string status = "none"; size_t rows = 0;
+        for (const auto& e : ledger.sites) if (e.id == 3) { status = e.status; rows = e.lots.is_array() ? e.lots.size() : 0; }
+        int stillDirty = 0; for (const auto& kv : rig.cm.chunkMap) if (kv.second && kv.second->getIsDirty()) ++stillDirty;
+        std::printf("[ O53 ] a lazy build with a database: outcome %s; the ledger in world_meta: site 3 %s, %zu lot rows; chunks changed mid-build %zu, of them in the database %d; chunks still marked changed %d; holds %d; objects %zu\n",
+                    lazy.status()["outcomes"].dump().substr(0, 80).c_str(), status.c_str(), rows, changed.size(), saved, stillDirty,
+                    static_cast<int>(rig.cm.m_streamingManager.evictionHoldCount()), rig.placed.list().size());
+        EXPECT_EQ(status, "built");
+        EXPECT_EQ(rows, 6u);
+        ASSERT_GT(changed.size(), 0u) << "no changed chunk was noted - the test reads nothing";
+        EXPECT_EQ(saved, static_cast<int>(changed.size())) << "a chunk the built site changed is not in the database";
+        EXPECT_EQ(rig.cm.m_streamingManager.evictionHoldCount(), 0u);
+    }
+    std::filesystem::remove(dbPath, ec);
 }

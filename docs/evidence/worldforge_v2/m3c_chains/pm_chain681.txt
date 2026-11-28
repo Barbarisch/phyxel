@@ -1,0 +1,33 @@
+pm_chain681 - O53: a HELD chunk is not written by the save paths either; and a lazily BUILT site is checkpointed with
+its chunks, its ledger and its records in a real database (the storage half of M6-3, never run before).
+Written 2026-11-28 14:22, before any edit. Release, headless. No engine run.
+WHY: the hold stops eviction only. save_world -> saveAllChunks / saveDirtyChunks writes a half-built site (audit
+  findings 5, 16). But the built site's own checkpoint calls saveAllChunks while its hold is still set - so the two
+  must be done together: the save paths skip held chunks, AND the lazy realizer releases its hold at the moment its
+  site is checkpointed (the site is built; the hold's work is over).
+THE RULE: saveAllChunks and saveDirtyChunks skip every chunk touching a held box (counted in the log); the realizer
+  wraps the host's checkpoint: release the hold, then checkpoint. evictAllChunks is unchanged (still ignores holds).
+THE TESTS
+  ChunkStreamingCallbackTest.AHeldChunkIsNotSavedByTheSavePaths - a dirty held chunk and a dirty free one:
+    saveAllChunks and saveDirtyChunks write the free one only; after the hold is cleared the held one is written.
+  SettlementMapLiveSiteTest.ALazilyBuiltSiteIsCheckpointedInItsDatabase - hamlet 3's rig WITH a world database: after
+    the lazy build the database holds the ledger (site 3 built, 6 lot rows) and a chunk the build changed, and the
+    hold is released.
+PREDICTIONS
+  chain 681 (today's code): the save-paths test RED ("the held chunk was saved by saveAllChunks"); the database test -
+    I do not know: the storage half of hostDeps has never run on the rig (saveToDb on a fresh database may fail).
+    If it is green today it is the control for chain 682.
+  chain 682 (the save paths skip held chunks, the realizer NOT yet releasing first): the save-paths test green; the
+    database test RED - the built site's changed chunk is not in the database.
+  chain 683 (the release-then-checkpoint wrap): both green.
+RESULTS
+  chain 681 (today's code; exe 14:23:04): the save-paths test RED as predicted - "saveAllChunks with a hold: the held chunk saved 1, the free one 1; saveDirtyChunks: the held chunk saved 1". The database test GREEN today (the control): "outcome built; the ledger in world_meta: site 3 built, 6 lot rows; chunks changed mid-build 16, of them in the database 16; ...; holds 0; objects 77" - the first run of hostDeps' storage half (ledger in world_meta, checkpoint) on a real database.
+  chain 682 (the save paths skip held chunks; the realizer not yet releasing first; exe 14:28:22): as predicted - the save-paths test green ("the held chunk saved 0, the free one 1; saveDirtyChunks: ... 0; after the hold is cleared: saved 1"); the database test RED: "chunks changed mid-build 16, of them in the database 0".
+  chain 683 (written 2026-11-28 14:36; the release-then-checkpoint wrap; exe 14:29:20; the unit set + the six lazy live tests):
+    482 ok / 0 failed; the 82 M5a / M5b prints identical. "a lazy build with a database: ... site 3 built, 6 lot rows;
+    chunks changed mid-build 16, of them in the database 16; ...; holds 0; objects 77". As predicted, all three steps.
+  NOT RUN: the rest of the live set (it does not go through a hold or a save path - a code read).
+  NOT MEASURED: the object RECORDS in the database (saveToDb ran without error; nothing reads them back); a reload of
+    that database into a fresh world; save_world in the editor during a lazy build (the log line that names the
+    held chunks is the only notice the user gets - is that enough? the owner's); evictAllChunks still ignores holds.
+    Not audited.

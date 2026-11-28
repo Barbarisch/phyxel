@@ -430,3 +430,26 @@ TEST_F(ChunkStreamingCallbackTest, AHeldBoxKeepsItsChunksFromEviction) {
     EXPECT_TRUE(savedAfterClear);
     csm.unloadDistantChunks(glm::vec3(0.0f), 64.0f);
 }
+
+// O53 (docs/evidence/worldforge_v2/m3c_chains/pm_chain681.txt): a held chunk is not written by the save paths.
+TEST_F(ChunkStreamingCallbackTest, AHeldChunkIsNotSavedByTheSavePaths) {
+    const glm::ivec3 held(3200, 0, 0), freeOne(3264, 0, 0);
+    addChunk(held); addChunk(freeOne);
+    chunkMap[held / 32]->addCube(glm::ivec3(1, 1, 1), "Stone");
+    chunkMap[freeOne / 32]->addCube(glm::ivec3(1, 1, 1), "Stone");
+    csm.setEvictionHold("test", held + glm::ivec3(4), held + glm::ivec3(8));
+    csm.saveAllChunks();
+    const bool heldAfterAll = csm.getWorldStorage()->chunkExists(held / 32), freeAfterAll = csm.getWorldStorage()->chunkExists(freeOne / 32);
+    chunkMap[held / 32]->setDirty(true);
+    csm.saveDirtyChunks();
+    const bool heldAfterDirty = csm.getWorldStorage()->chunkExists(held / 32);
+    csm.clearEvictionHold("test");
+    csm.saveAllChunks();
+    const bool heldAfterClear = csm.getWorldStorage()->chunkExists(held / 32);
+    std::printf("[ O53 ] saveAllChunks with a hold: the held chunk saved %d, the free one %d; saveDirtyChunks: the held chunk saved %d; after the hold is cleared: saved %d\n",
+                heldAfterAll ? 1 : 0, freeAfterAll ? 1 : 0, heldAfterDirty ? 1 : 0, heldAfterClear ? 1 : 0);
+    EXPECT_FALSE(heldAfterAll) << "the held chunk was saved by saveAllChunks";
+    EXPECT_TRUE(freeAfterAll) << "CONTROL: a chunk that is not held is saved";
+    EXPECT_FALSE(heldAfterDirty) << "the held chunk was saved by saveDirtyChunks";
+    EXPECT_TRUE(heldAfterClear);
+}
