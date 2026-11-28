@@ -191,6 +191,9 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
                 re.status = "refused";
                 re.error = err;
                 re.map = plan->map;   // M5a: the map the refused site was planned from stays on record (L4 run 1 lost it)
+                // M6-1: the lots' rows are written for a refused site too - its buildings stand; only the closure failed
+                re.lots = WorldForgeLedger::lotRows(plan->queuedBuilds, plan->lotFailures ? *plan->lotFailures : nlohmann::json::array());
+                re.stages = {{"ground", "done"}, {"lots", "done"}, {"closure", "blocked"}};
                 persistLedger(*s);
                 s->outcomes.push_back({{"id", st.id}, {"tier", st.tier}, {"status", "refused"},
                                        {"error", err}, {"walkability", walk}, {"gate", gate}});
@@ -207,6 +210,8 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
             e.lotFailures = countOf(plan->lotFailures);
             e.residents = countOf(plan->residents);
             e.map = plan->map;   // M5a: the settlement map the site was realized from (out of the plan hash)
+            e.lots = WorldForgeLedger::lotRows(plan->queuedBuilds, plan->lotFailures ? *plan->lotFailures : nlohmann::json::array());   // M6-1
+            e.stages = {{"ground", "done"}, {"lots", "done"}, {"closure", "done"}};
             persistLedger(*s);
             if (s->deps.checkpointWorld) s->deps.checkpointWorld();
             s->outcomes.push_back({{"id", st.id}, {"tier", st.tier}, {"status", "built"},

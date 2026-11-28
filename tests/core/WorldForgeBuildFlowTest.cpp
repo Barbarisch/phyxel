@@ -412,3 +412,84 @@ TEST(WorldForgeBuildFlowTest, StructureDepsAreDerivedFromSettlementDepsCompletel
     d.pushUndo({}, {}, "x"); d.addPointLight({}, {}, 1.f, 1.f);
     EXPECT_EQ(undo, 1); EXPECT_EQ(lights, 1);
 }
+
+// M6-1 (docs/evidence/worldforge_v2/m3c_chains/pm_chain634.txt): the ledger carries a row per lot and a state per stage.
+TEST(WorldForgeLedgerTest, ASiteCarriesARowPerLot) {
+    WorldForgeLedger l;
+    l.planHash = 7;
+    auto& a = l.ensure(0, "town");
+    a.status = "built";
+    a.lots = WorldForgeLedger::lotRows(
+        nlohmann::json::array({{{"plot", 4}, {"typology", "croft"}}, {{"plot", 9}, {"typology", "tavern"}}, {{"plot", 2}, {"typology", "smithy"}}}),
+        nlohmann::json::array({{{"lot", 1}, {"error", "no ground"}, {"retry_error", "still none"}}, {{"lot", 2}, {"error", "door mismatch"}, {"built", true}}}));
+    a.stages = {{"ground", "done"}, {"lots", "done"}, {"closure", "done"}};
+    const WorldForgeLedger back = WorldForgeLedger::fromJson(l.toJson());
+    ASSERT_EQ(back.sites.size(), 1u);
+    ASSERT_TRUE(back.sites[0].lots.is_array());
+    ASSERT_EQ(back.sites[0].lots.size(), 3u);
+    EXPECT_EQ(back.sites[0].lots[0].value("status", ""), "realized");
+    EXPECT_EQ(back.sites[0].lots[0].value("plot", -1), 4);
+    EXPECT_EQ(back.sites[0].lots[1].value("status", ""), "refused");
+    EXPECT_EQ(back.sites[0].lots[1].value("reason", ""), "no ground; retry: still none");
+    EXPECT_EQ(back.sites[0].lots[2].value("status", ""), "realized") << "a failure marked built leaves the lot realized";
+    EXPECT_EQ(back.sites[0].lots[2].value("reason", ""), "door mismatch");
+    EXPECT_EQ(back.sites[0].lots[2].value("typology", ""), "smithy");
+    EXPECT_EQ(back.sites[0].stages.value("closure", ""), "done");
+    // an entry written before M6-1 loads as before, with no rows
+    const WorldForgeLedger old = WorldForgeLedger::fromJson(R"({"planHash":7,"sites":[{"id":0,"tier":"town","status":"built","error":"","buildings":3,"lotFailures":1,"residents":0}]})");
+    ASSERT_EQ(old.sites.size(), 1u);
+    EXPECT_TRUE(old.sites[0].lots.is_null());
+    EXPECT_TRUE(old.sites[0].stages.is_null());
+    EXPECT_EQ(old.sites[0].buildings, 3);
+}
+
+TEST(WorldForgeBuildFlowTest, EveryLotOfABuiltSiteHasALedgerRow) {
+    for (const bool pinched : {false, true}) {
+        Harness h;
+        h.deps.planSettlement = [pinched](const nlohmann::json& params) {
+            SettlementBuildService::Plan p;
+            p.settlement = {{"buildings", 3}};
+            p.queuedBuilds = nlohmann::json::array({{{"plot", 4}, {"typology", "croft"}}, {{"plot", 9}, {"typology", "tavern"}}, {{"plot", 2}, {"typology", "smithy"}}});
+            p.jobLabel = "stub settlement";
+            p.residents = std::make_shared<nlohmann::json>(nlohmann::json::array());
+            p.lotFailures = std::make_shared<nlohmann::json>(nlohmann::json::array());
+            p.paths = std::make_shared<nlohmann::json>();
+            p.yardProps = std::make_shared<nlohmann::json>();
+            p.walkability = std::make_shared<nlohmann::json>(nlohmann::json::object());
+            p.allowUnwalkable = params.value("allow_unwalkable", false);
+            // the failures appear when the lots' units RUN, as in the real build
+            p.units.push_back({"stub lots", [f = p.lotFailures] {
+                f->push_back({{"lot", 1}, {"typology", "tavern"}, {"error", "no ground"}});
+                f->push_back({{"lot", 2}, {"typology", "smithy"}, {"error", "door mismatch"}, {"built", true}});
+            }});
+            p.units.push_back({"walkability gate", [w = p.walkability, pinched] {
+                *w = {{"walkable", 16}, {"blocked", pinched ? 1 : 0}, {"skipped", 0}};
+            }});
+            return p;
+        };
+        nlohmann::json immediate;
+        const auto id = WorldForgeBuildService::start(h.jobs, h.deps, {}, immediate);
+        const auto st = h.run(id);
+        ASSERT_EQ(st.value("state", std::string()), "complete");
+        const WorldForgeLedger ledger = WorldForgeLedger::fromJson(h.ledgerStore);
+        ASSERT_EQ(ledger.sites.size(), 3u);
+        int rows = 0, refused = 0, withReason = 0, closureAsExpected = 0;
+        for (const auto& s : ledger.sites) {
+            EXPECT_EQ(s.status, pinched ? "refused" : "built");
+            if (s.lots.is_array())
+                for (const auto& r : s.lots) {
+                    ++rows;
+                    if (r.value("status", "") == "refused") { ++refused; EXPECT_EQ(r.value("lot", -1), 1); EXPECT_EQ(r.value("reason", ""), "no ground"); }
+                    if (!r.value("reason", std::string()).empty()) ++withReason;
+                }
+            if (s.stages.is_object() && s.stages.value("ground", "") == "done" && s.stages.value("lots", "") == "done" &&
+                s.stages.value("closure", "") == (pinched ? "blocked" : "done")) ++closureAsExpected;
+        }
+        std::printf("[ M6-1 ] %s sites: lot rows %d of 9, refused %d, with a reason %d, stages as expected on %d of 3 sites\n",
+                    pinched ? "gate-refused" : "built", rows, refused, withReason, closureAsExpected);
+        EXPECT_EQ(rows, 9) << "a row per queued building on every site";
+        EXPECT_EQ(refused, 3);
+        EXPECT_EQ(withReason, 6);
+        EXPECT_EQ(closureAsExpected, 3);
+    }
+}

@@ -24,3 +24,14 @@ PREDICTIONS
     RED - "lot rows 0 of 3".
   chain 635 (the service writes the rows): green. The other 13 flow tests and the ledger's RoundTrip unchanged.
   Unit set 420 / 0, the 82 prints identical; live 46 / 0, no line moved (nothing realized changes).
+RESULTS
+  chain 634 (RED; fields and rows helper only; exe 09:38:12): as predicted - 14 ok / 1 failed: "built sites: lot rows 0 of 9 ...", "gate-refused sites: lot rows 0 of 9 ..."; the ledger test green. (The harness plans 3 sites, so the count is 9 rows, not the 3 I wrote.)
+  chain 635 (the service writes the rows; exe 09:38:41; the full unit set): 422 ok / 0 failed - 418 + the 2 new tests
+    + the ledger suite's 2 older tests, which my filter had never named (added to it now; my "420" missed them).
+    "built sites: lot rows 9 of 9, refused 3, with a reason 6, stages as expected on 3 of 3 sites"; the gate-refused
+    variant the same with closure "blocked". The 82 M5a / M5b prints identical.
+  NOT RUN: the live set (the change is in the orchestrator and the ledger header; the live rig does not go through
+    either - a code read, not a measurement). It runs with the next increment.
+  WHAT THIS IS: bookkeeping written at the END of a site's build, on a stubbed plan. The stages are all written
+    together; nothing is resumable yet and no real settlement's rows have been read back (L4 would show them in
+    /api/worldforge/status only if that route echoes the entry - not checked).
