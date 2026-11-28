@@ -433,11 +433,28 @@ void WorldForgeLazyRealizer::update() {
         const nlohmann::json st = m_deps.jobs->statusJson(m_activeJob);
         const std::string state = st.is_null() ? std::string("gone") : st.value("state", std::string());
         if (state == "running") return;
-        cm->m_streamingManager.clearEvictionHold(kHolder);
         nlohmann::json outcome = {{"id", m_activeSite}, {"status", state == "complete" ? "unknown" : state}, {"error", ""}};
         const WorldForgeLedger ledger = WorldForgeLedger::fromJson(deps.loadLedger());
         for (const auto& e : ledger.sites)
             if (e.id == m_activeSite) { outcome["status"] = e.status; outcome["error"] = e.error; outcome["buildings"] = e.buildings; }
+        // M6-7a (pm_chain661.txt, the owner's ruling of 2026-10-14: a refused site is NOT checkpointed): a site that
+        // did not end "built" leaves nothing behind - its box's chunks are dropped unsaved (the pump regenerates the
+        // ground), its object records forgotten, its locations removed. Only then is the hold released.
+        if (outcome.value("status", std::string()) != "built") {
+            outcome["discarded_chunks"] = cm->m_streamingManager.discardChunksInBox(m_holdMin, m_holdMax);
+            outcome["forgotten_objects"] = m_deps.host.placedObjects ? m_deps.host.placedObjects->forgetRecordsInBox(m_holdMin, m_holdMax) : size_t(0);
+            int removedLocations = 0;
+            if (LocationRegistry* loc = m_deps.host.locations) {
+                std::vector<std::string> ids;
+                for (const auto& kv : loc->getAllLocations()) {
+                    const glm::vec3& p = kv.second.position;
+                    if (p.x >= m_holdMin.x && p.x <= m_holdMax.x + 1 && p.z >= m_holdMin.z && p.z <= m_holdMax.z + 1) ids.push_back(kv.first);
+                }
+                for (const auto& id : ids) removedLocations += loc->removeLocation(id) ? 1 : 0;
+            }
+            outcome["removed_locations"] = removedLocations;
+        }
+        cm->m_streamingManager.clearEvictionHold(kHolder);
         LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " " << outcome.value("status", std::string("?"))
                      << (outcome.value("error", std::string()).empty() ? "" : ": ") << outcome.value("error", std::string()));
         m_outcomes.push_back(std::move(outcome));
@@ -459,6 +476,8 @@ void WorldForgeLazyRealizer::update() {
         glm::ivec3 mn, mx;
         if (!siteResident(*cm, *gen, site, m_deps, &mn, &mx)) continue;
         cm->m_streamingManager.setEvictionHold(kHolder, mn, mx);
+        m_holdMin = mn; m_holdMax = mx;
+        if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
         // the ground is already there: no residency walk, nothing moves the streaming anchor
         deps.focusResidency = nullptr; deps.residencyReady = nullptr; deps.releaseFocus = nullptr;
         nlohmann::json immediate;

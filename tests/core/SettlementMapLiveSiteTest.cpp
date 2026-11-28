@@ -4213,3 +4213,54 @@ TEST(SettlementMapLiveSiteTest, ASiteIsRealizedWhenItsGroundIsThere) {
     EXPECT_EQ(got.size(), direct.size());
     EXPECT_EQ(later["started"].size(), 1u) << "a built site was started again";
 }
+
+// M6-7a / O49 (docs/evidence/worldforge_v2/m3c_chains/pm_chain661.txt): a lazily realized site the gate refuses leaves
+// nothing behind - no object record, no changed chunk. RED on the code as it stood: the hold is released and all stays.
+TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    MainThreadJobs jobs;
+    WorldForgeLazyRealizer::Deps d;
+    d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
+    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+    d.jobs = &jobs;
+    // the REAL plan, and one unit at the end that marks a route blocked: the build runs whole, then the gate's verdict refuses it
+    d.planSettlement = [settle = d.host.settlement](const nlohmann::json& params) {
+        SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+        if (p.ok() && p.walkability)
+            p.units.push_back({"test: one route blocked", [w = p.walkability] { if (w->is_object()) (*w)["blocked"] = w->value("blocked", 0) + 1; }});
+        return p;
+    };
+    WorldForgeLazyRealizer lazy(d);
+    glm::ivec3 mn, mx;
+    ASSERT_TRUE(WorldForgeLazyRealizer::siteResident(rig.cm, *rig.gen, *rig.site, d, &mn, &mx));
+    const auto boxChunks = [&] {
+        int n = 0;
+        for (const auto& kv : rig.cm.chunkMap) {
+            const glm::ivec3 o = kv.first * 32;
+            if (kv.second && o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) ++n;
+        }
+        return n;
+    };
+    const int chunksBefore = boxChunks();
+    size_t objectsPeak = 0; int loops = 0;
+    for (; loops < 200000; ++loops) {
+        lazy.update(); jobs.tick(1);
+        objectsPeak = std::max(objectsPeak, rig.placed.list().size());
+        const nlohmann::json st = lazy.status();
+        if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
+    }
+    const nlohmann::json after = lazy.status();
+    for (int i = 0; i < 50; ++i) { lazy.update(); jobs.tick(1); }
+    const std::string status = after["outcomes"].empty() ? std::string("none") : after["outcomes"][0].value("status", std::string());
+    std::printf("[ M6-7a ] hamlet 3 refused through the lazy realizer: outcome %s; objects at the peak %zu, left %zu; box chunks before %d, left %d; holds after %d; started after 50 more updates %s\n",
+                after["outcomes"].dump().substr(0, 260).c_str(), objectsPeak, rig.placed.list().size(), chunksBefore, boxChunks(), after.value("holds", -1),
+                lazy.status()["started"].dump().c_str());
+    EXPECT_EQ(status, "refused");
+    EXPECT_GT(objectsPeak, 0u) << "the build registered nothing - the test reads no object";
+    EXPECT_GT(chunksBefore, 0);
+    EXPECT_EQ(rig.placed.list().size(), 0u) << "a refused site's object records were kept";
+    EXPECT_EQ(boxChunks(), 0) << "a refused site's changed chunks were kept (they are saved as they evict)";
+    EXPECT_EQ(after.value("holds", -1), 0);
+    EXPECT_EQ(lazy.status()["started"].size(), 1u);
+}

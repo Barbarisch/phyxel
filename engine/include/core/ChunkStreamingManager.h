@@ -238,6 +238,10 @@ public:
     void setEvictionHold(const std::string& holder, const glm::ivec3& minCube, const glm::ivec3& maxCube);
     void clearEvictionHold(const std::string& holder);
     size_t evictionHoldCount() const { return m_evictionHolds.size(); }
+    /// M6-7a (pm_chain661.txt): DROP every chunk touching the box WITHOUT saving it (deferred free, like an
+    /// eviction) - for work that was refused and must leave nothing on disk; the pump regenerates the ground.
+    /// An unsaved edit inside the box is lost with it. Returns the number dropped.
+    size_t discardChunksInBox(const glm::ivec3& minCube, const glm::ivec3& maxCube);
     std::vector<glm::ivec3> loadAllChunksFromDatabase();
     bool generateOrLoadChunk(const glm::ivec3& chunkCoord);
     bool loadChunk(const glm::ivec3& chunkCoord);

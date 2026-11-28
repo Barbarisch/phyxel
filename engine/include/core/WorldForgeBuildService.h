@@ -118,6 +118,9 @@ public:
         int belowU = 24;         ///< the hold's box: this far below the lowest sampled surface (the live rig's)
         int aboveU = 64;         ///< ... and this far above the highest (the live rig's; chain 114's chimney)
         int sampleStride = 4;    ///< residency is asked at a column every this many cubes, and the far edges (DESIGN)
+        /// the orchestrator's settlement-planning seam, passed through (null = SettlementBuildService::plan); a test
+        /// wraps the real plan with it
+        std::function<SettlementBuildService::Plan(const nlohmann::json& params)> planSettlement;
     };
     explicit WorldForgeLazyRealizer(Deps deps) : m_deps(std::move(deps)) {}
     void update();
@@ -135,6 +138,7 @@ private:
     std::string m_ledgerMem;   ///< the ledger when the world has no storage (a headless rig)
     /// the ledger is READ once and again after each job (it holds every site's whole map - O45 - and update() runs
     /// every frame); between reads these answer "is it built" and "is the ledger another plan's"
+    glm::ivec3 m_holdMin{0}, m_holdMax{0};   ///< the active site's held box (M6-7a: what a refused site drops)
     bool m_ledgerRead = false, m_ledgerStale = false;
     std::vector<int> m_knownBuilt;
 };

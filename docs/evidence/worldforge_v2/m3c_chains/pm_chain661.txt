@@ -1,0 +1,37 @@
+pm_chain661 - M6-7a (O49): a lazily realized site the gate REFUSES leaves nothing behind.
+Written 2026-11-28 12:09, before any edit. Release, the live rig (hamlet 3), headless. No engine run in this increment
+  (the harness killed the last background script for memory; I am not launching the engine again unasked).
+AUTHORITY: the owner's ruling of 2026-10-14 for worldforge_build - a refused site is "recorded refused, NOT
+  checkpointed, retried after the generator is fixed". This increment makes that TRUE for the lazy path (today the
+  refused site's changed chunks are written to disk as they evict - O44 / O49). It does not take D84's other road
+  (keep the blocked town standing); D84 stays the owner's.
+THE RULE: when the lazy realizer's job ends and the site is not "built":
+  - every chunk touching the site's held box is DROPPED WITHOUT BEING SAVED (the streaming pump regenerates the
+    ground as it was); - every object record whose position lies in the box is forgotten (records only - the voxels
+    went with the chunks); - every location inside the box's footprint is removed; - then the hold is released.
+  The ledger keeps "refused" with the reason; the site is not tried again this session.
+  STATED COST: an edit the player made inside that box before the site was tried, and not yet saved, is lost with it.
+  worldforge_build's own refusal is NOT changed here (it has no hold; O44 stays open for it).
+THE TEST (SettlementMapLiveSiteTest.ARefusedLazySiteLeavesNothingBehind): hamlet 3 through the lazy realizer with the
+  REAL plan and one unit added at the end that marks one route blocked (the build runs whole - voxels, objects - and
+  is then refused by the real gate verdict).
+    asserted: outcome "refused"; 0 object records left (77 were registered: read while the job runs); 0 chunks of
+      the box left in the chunk map; the hold released; the site not started again.
+    control: chain 657's built arm (objects stay, 77) - the existing test, unchanged.
+PREDICTIONS
+  chain 661 (today's code): RED - "refused; objects left 77; box chunks left N of N".
+  chain 662: objects 0, box chunks 0. 70 % - dropping chunks through the streaming manager on a rig with no GPU has
+    not been done by any test I know (chain 655's eviction test did it on bare chunks).
+RESULTS
+  chain 661 (RED; today's code; exe 12:10:34): as predicted - "outcome [{... error unwalkable: 1 of 17 routes blocked ..., id 3, status refused}]; objects at the peak 77, left 77; box chunks before 64, left 64; holds after 0".
+  chain 662 (the discard; exe 12:16:27; the test, the built arm, the streaming and placed-object suites): 35 ok / 0 failed - "outcome [{buildings 0, discarded_chunks 64, error unwalkable ..., status refused}]; objects at the peak 77, left 0; box chunks before 64, left 0; holds after 0; started after 50 more updates [3]"; the built arm's line unchanged (77 objects stay). As predicted. Full sets next (663 / 664).
+  chains 663 / 664 (written 2026-11-28 12:43; exe 12:16:27): unit set 461 ok / 0 failed, the 82 prints identical; live set
+    52 ok / 0 failed, no record line's text moved.
+  WHAT THIS IS: L3-headless on one hamlet, refused by a unit the TEST adds (the gate's own verdict function does the
+    refusing); the rig has no storage, so "not saved" is read as "the chunks are gone from the chunk map", not as an
+    absence from a database (chain 655 read the database for a held chunk).
+  NOT MEASURED: the engine (the ground regenerating under a player standing there; what the player SEES when a
+    half-built town vanishes - by design under the 2026-10-14 ruling, but never looked at); residents of a refused
+    site (the build spawns none after a failed gate - by code); a site refused for residency or at plan time
+    (nothing was built, the discard still drops the box's chunks - harmless by code, untested); an unsaved player
+    edit in the box is lost (stated cost, no test). worldforge_build's refusal still leaves O44 open. Not audited.
