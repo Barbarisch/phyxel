@@ -19,6 +19,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
 #include "core/water/WaterSpanEdit.h"        // Phase D2: edits never create water
 #include "core/water/WaterCoreGpu.h"         // 26.9: the still-water guess A/B switch
+#include "core/water/FarRipple.h"            // 58.8: the far ripple's bands (echo)
 #include "core/DebrisApiCommands.h"
 #include <cmath>
 #include <cstdlib>
@@ -26,7 +27,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
-#include "graphics/WaterRenderPipeline.h"   // water_render_grid probe (renderWaterAt)
+#include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/ChunkUpdateHitchPlan.md)
 #include "core/MaterialRegistry.h"
 #include "core/PerfApi.h"
@@ -149,7 +150,8 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.
 #include <sstream>
 #include <algorithm>
 #include <unordered_set>
-#include "core/WaterSpanGridKey.h"
+#include "core/WaterSpanGridKey.h"   // residentSetHash / chunkCoordHash64 (the skin's residency key)
+#include "core/WaterSkinSource.h"   // 51.4 step 2
 #include <set>
 #include <chrono>
 #include <thread>
@@ -420,34 +422,6 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         if (auto* reg = runtime ? runtime->getSoundRegistry() : nullptr) reg->playEvent(ev, pos, vol);
     });
 
-    // STEP 6c: INITIALIZE CPU WATER SIMULATION (cellular automaton over a world region).
-    // Solidity is synced from chunks after the world loads (autoLoadGameDefinition).
-    // WATER SIM REGION SIZE. Water is only DRAWN where the sim has cells, so this box is also the
-    // water's render extent â€” which is why any body larger than it reads as a flat slab with hard
-    // straight edges that ignores the terrain and travels with the viewer. At 64x64 the edge sat
-    // ~32 units from the camera, i.e. permanently in view.
-    //
-    // Bounding the SIMULATION is correct and unavoidable (a cellular automaton cannot cover a
-    // world), but the bound was far tighter than it needs to be. The cost is dominated by memory and
-    // by the terrain re-read on recentre, NOT by stepping: the benchmark measures a settled step at
-    // 0.002 us against 242 us active (~150,000x cheaper) and a partially-active step sweeping only
-    // 77 of 4096 columns, so a large mostly-still region is nearly free to step.
-    // âš‘Verify frame time AND the recentre hitch after changing this â€” recentre re-reads solidity for
-    // every cell, so that cost scales 1:1 with the cell count.
-    // âš‘DO NOT GROW THIS TO COVER THE VISIBLE WORLD. That was tried (256x32x256, 2.1M cells) and it
-    // is the wrong axis entirely: growing it means SIMULATING an ocean. Frame rate fell to 19 FPS and
-    // total mass oscillated (531k -> 889k -> 571k) instead of settling, because a cellular automaton
-    // was being asked to solve hundreds of thousands of cells of water that are simply at rest.
-    //
-    // Static water must be a 2D HEIGHT FIELD, not cells: one water-surface level per column (the
-    // hydrology bake already computes exactly that), rendered wherever level > terrain. That costs
-    // AREA rather than VOLUME and scales to a world of any size. The CA is only for water that is
-    // actually CHANGING - near the player, around terrain edits, waterfalls, splashes - so this
-    // region wants to stay SMALL, and can shrink further once static water renders from the field.
-    static constexpr glm::ivec3 kWaterRegionDims(64, 32, 64);
-    waterManager = std::make_unique<Core::WaterManager>(
-        chunkManager, glm::ivec3(0, 8, 0), kWaterRegionDims);
-    renderCoordinator->setWaterManager(waterManager.get());
     // WaterCore (docs/WaterCore.md Phase B): active volumes created by debug routes, solids from
     // the micro occupancy pool's three-state query (Unknown = hold), stepped explicitly by the
     // harness or every frame when realtime is on. The debug feed draws its surface through the
@@ -462,6 +436,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
             return occ ? occ->packRevision() : 0;
         });
+    // 51.3: the cube at once - unknown (not resident: per chunk, so the whole cube) from the micro query at its corner, else the pool's
+    // cube state (empty / solid / mixed). Reads the same packed pool as the micro query (thread-safe on the same terms).
+    waterCore->setCubeStateQuery([this](const glm::ivec3& cube) -> int {
+        const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
+        if (!occ) return 2;
+        if (occ->stateAtMicro(cube * 9) == Graphics::OccupancyState::Unknown) return 2;
+        const Graphics::CubeOccupancy c = occ->cubeOccupancy(cube);
+        return c == Graphics::CubeOccupancy::Solid ? 1 : (c == Graphics::CubeOccupancy::Empty ? 0 : 3);
+    });
     // 39 (A2f step 1b): the state query only reads the packed pool, which only VoxelLightOccupancyGpu::flushIfDirty rewrites - on
     // this (the main) thread, never while a water refresh runs (its workers are joined before it returns)
     waterCore->setStateQueryThreadSafe(true);
@@ -487,12 +470,27 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         // The resident set was today's Chunk map (empty on the switched world: hash 0); the Chunk store went with D4.
         [this]() -> uint64_t { return 0; },
         [this](int cx, int cz) -> uint64_t {
-            if (!chunkManager) return 0;
-            uint64_t h = 0;
-            for (int cy = -4; cy <= 31; ++cy)   // F7.18: residency of the span holder (a Chunk, or the store's entry)
-                if (const auto* c = chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz)))
-                    h += Core::chunkCoordHash64(glm::ivec3(cx, cy, cz)) ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(c));
-            return h;
+            // 51.4: one map lookup (the per-column stamps, rebuilt once a frame before the water's update when the resident set
+            // moved) - the far skin asks thousands of columns a scan; 36 chunk lookups each, or the set's hash each, cost milliseconds
+            if (!m_residentColumnsValid) refreshResidentColumns();
+            const auto it = m_residentColumns.find((static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz));
+            return it == m_residentColumns.end() ? 0 : it->second;
+        });
+    // 51.4f: the far skin reads the world's STORED (edited) chunks for columns with nothing resident (only edited chunks are saved)
+    waterCore->setSkinStoredChunks(
+        [this](int cx0, int cz0, int cx1, int cz1, std::vector<glm::ivec3>& out) {
+            out.clear();
+            if (chunkManager) out = chunkManager->storedChunksInRegion(glm::ivec3(cx0, -4, cz0), glm::ivec3(cx1, 31, cz1));
+        },
+        [this](int cx, int cy, int cz, std::vector<Core::Water::ColumnRuns>& out) {
+            out.clear();
+            std::vector<glm::vec4> spans;
+            if (!chunkManager || !chunkManager->storedChunkWaterSpans(glm::ivec3(cx, cy, cz), spans)) return;
+            for (const glm::vec4& s : spans) {
+                Core::Water::ColumnRuns c; c.x = static_cast<int>(s.x); c.z = static_cast<int>(s.y);
+                Core::Water::ColumnRun r; r.bottomY = s.z; r.topY = s.w; r.mass = static_cast<double>(s.w - s.z);
+                c.runs.push_back(r); out.push_back(std::move(c));
+            }
         });
     waterCore->setSpanIo(
         [this](const std::vector<Core::Water::ColumnRuns>& runs, float yLo, float yHi, long* unwritten, long* chunksTouched) {
@@ -520,24 +518,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     if (have.count(cy)) continue;
                     if (const auto* l = chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz))) have[cy] = l;
                 }
-                std::vector<WorldSpan> world = assembleColumnSpans(have, cx, cz);
-                std::vector<WorldSpan> result;
-                std::set<std::pair<int, int>> written;
-                for (const ColumnRuns* c : cols) written.insert({c->x, c->z});
-                for (const auto& w : world) if (!written.count({w.x, w.z})) result.push_back(w);
-                for (const ColumnRuns* c : cols) { auto m = mergeColumnRuns(world, c->x, c->z, yLo, yHi, c->runs); result.insert(result.end(), m.begin(), m.end()); }
-                // clip back into the resident chunks of this column (only those; others keep their clips)
-                int cyMin = INT_MAX, cyMax = INT_MIN;
-                for (auto& [cy, l] : have) { cyMin = std::min(cyMin, cy); cyMax = std::max(cyMax, cy); }
+                // 58 item 1: the written columns only, and only the chunks whose list changed (WaterSpanWriteBackTest pins it against
+                // the path before: the whole chunk column assembled, merged per written column and re-clipped - 4.7-5.6 ms a tile)
                 std::map<int, std::vector<WaterSpanLocal>> clips;
-                clipSpansToChunks(result, cx, cz, cyMin, cyMax, clips);
-                for (auto& [cy, list] : clips) {
-                    // a span clip aimed at a non-resident chunk outside the box range: it keeps what it had (assembled
-                    // from nothing, so nothing changes there)
-                    if (!chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz))) continue;
-                    chunkManager->setWaterSpansAt(glm::ivec3(cx, cy, cz), std::move(list));
-                    ++touched;
-                }
+                writeRunsIntoChunkColumn(have, cx, cz, cols, yLo, yHi, clips);
+                // merge port: main wrote into the Chunk (setWaterSpans + setDirty); the switched world's span store marks the
+                // chunk edited, which is what persists it (voxFoundEditedSpans -> the world save)
+                for (auto& [cy, list] : clips)
+                    if (chunkManager->setWaterSpansAt(glm::ivec3(cx, cy, cz), std::move(list))) ++touched;
             }
             chunkManager->bumpWaterSpanRevision();
             if (unwritten) *unwritten = unw;
@@ -566,6 +554,23 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         const WaterBodyIndex* idx = sg ? sg->waterBodies() : nullptr;
         return idx ? idx->bodyIdAt(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f) : -1;
     });
+    // 55.4 (W6.2a): which water is the sea - generation's own rule (WorldGenerator: a body whose spill is at or below the sea level IS
+    // the ocean; its spans carry that level): record water standing at the bake's sea level, in a world whose bake has an ocean. Not
+    // the index's body at the column: its 128 m cells call the coast dry where generation's flood put the sea (L4, Coast z 720).
+    waterCore->setSeaQuery(
+        [this](int, int, float& level) -> bool {
+            const WorldGenerator* sg = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+            const HydrologyMap* hm = sg ? sg->hydrology() : nullptr;
+            if (!hm) return false;
+            level = hm->seaLevel(); return true;
+        },
+        [this]() -> bool {
+            const WorldGenerator* sg = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+            const WaterBodyIndex* idx = sg ? sg->waterBodies() : nullptr;
+            if (!idx) return false;
+            for (const auto& b : idx->bodies()) if (b.cls == WaterBodyIndex::Class::Ocean) return true;
+            return false;
+        });
     // Phase E1 (docs/WaterCore.md 19.1): every blast reaches the water. Water at r gets the speed a
     // loose reference piece at r gets from the same blast (DamageSystem's push law: linear falloff to
     // 1.5 x the radius, 0.3 up-bias), clamped per face at 20 m/s inside the solver.
@@ -579,15 +584,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         m_lastKick.volumes = k.volumes; m_lastKick.faces = k.faces; m_lastKick.clamped = k.clamped;
         m_lastKick.speed = speed; m_lastKick.reach = reach; m_lastKick.centre = c;
     });
+    // 54.2 (W5.2): a simulated river reach takes its edges' current from the record (W5.1's rule; the manager does not know the generator)
+    waterCore->setRecordCurrent([this](int wx, int wz, float top, float bottom) { return recordCurrentAt(wx, wz, top, bottom); });
     // E2 (docs/WaterCore.md 19): debris reads the active volumes ahead of the old water (coupling off =
     // the A/B control: debris then ignores the volumes)
     if (debrisRuntime) debrisRuntime->setVolumeWater(
         // 37 (A2e): the column's two highest runs, so a body reads the run it is in (a dry cave under a pond is dry)
         [this](int wx, int wz, DebrisRuntime::WaterRuns& r) {
             Core::Water::WaterCoreManager::ColumnLevels lv;
-            if (!waterCore || !m_waterCouplingOn || !waterCore->columnRuns(wx, wz, lv)) return false;
+            bool fromRecord = false;
+            if (!waterCore || !m_waterCouplingOn || !waterCore->columnRuns(wx, wz, lv, &fromRecord)) return false;
             r = DebrisRuntime::WaterRuns{};
             r.top1 = lv.top[0]; r.bottom1 = lv.bottom[0]; r.flow = lv.flow;
+            if (fromRecord && lv.n > 0) r.flow = recordCurrentAt(wx, wz, lv.top[0], lv.bottom[0]);   // 54 (W5.1): the record's current
             if (lv.n > 1) { r.top2 = lv.top[1]; r.bottom2 = lv.bottom[1]; }
             r.more = static_cast<uint32_t>(lv.more);
             return true;
@@ -599,6 +608,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             uint64_t s = waterCore->fieldsSignature(x0, z0, x1, z1);
             // 40.1 item 7 TEST: the far-dry switch changes what the tiles read, so it is part of their key
             if (s != 0 && Core::Water::WaterCoreManager::s_testFarRecordDry) s = (s ^ 0xC2B2AE3D27D4EB4Full) | 1ull;
+            // 54 (W5.1): the river knobs change the record's current the tiles read, so they are part of the key too
+            if (s != 0) {
+                const auto& k = m_riverKnobs;
+                uint64_t kh = std::hash<float>{}(k.n) ^ (std::hash<float>{}(k.smin) << 1) ^ (std::hash<float>{}(k.scale) << 2) ^ (k.on ? 0x51ull : 0ull);
+                s = (s ^ (kh * 0x9E3779B97F4A7C15ull)) | 1ull;
+            }
             return (s == 0 || m_waterCouplingOn) ? s : ((s ^ 0x9E3779B97F4A7C15ull) | 1ull);
         });
     // G3 (docs/WaterCore.md 18.7): one look resolver for every renderer - the span grid, the underwater
@@ -635,17 +650,21 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Keep the water sim's solid mask in sync with terrain edits so water flows into
     // newly-removed voxels (break / spell / blast) without a manual water_sync.
     chunkManager->setVoxelOccupancyCallback([this](int x, int y, int z, bool solid) {
-        if (waterManager) waterManager->setSolidWorld(x, y, z, solid);
+        (void)x; (void)y; (void)z; (void)solid;   // merge: the old CA water mask went with WaterManager (main W4.3b)
         // 26.19: the water core is NOT marked dirty here - it reads the occupancy pool, and the pool's change list tells it
         // which cells changed once the pool holds the edit (marking here re-read the whole box, before the pool had it)
     });
     // Phase D2 (docs/WaterCore.md 16.3): edits never create water - the stored spans follow rule 3.
     chunkManager->setVoxelEditCallback([this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); });
-    // Create GPU compute resources for the water flow (off by default; toggle with the
-    // water_gpu debug command). Falls back to CPU if creation fails.
-    if (vulkanDevice) waterManager->enableGpu(vulkanDevice);
-    // GPU debris floats / drags / drifts in this water (DebrisInteractionPlan 6c).
-    if (debrisRuntime) debrisRuntime->setWaterSource(waterManager.get());
+    // GPU debris floats / drags / drifts in the new water (setVolumeWater below: the volumes, else the record).
+    // 52 W4.2: the camera reads the new water in every world from the start, not only after a game definition loads
+    if (renderCoordinator) {
+        m_cameraDepthQuery = [this](const glm::vec3& eye) -> float {
+            const Core::Water::ColumnRunsFn column = [this](int wx, int wz, Core::Water::WaterRunsAt& r) { return readerColumn(wx, wz, r); };
+            return Core::Water::cameraDepthFromRuns(column, eye);
+        };
+        renderCoordinator->setWaterDepthQuery(m_cameraDepthQuery);
+    }
 
     // STEP 7: REGISTER INPUT ACTIONS
     // Create InputController to handle input bindings
@@ -721,7 +740,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     entityRegistry = std::make_unique<Core::EntityRegistry>();
     apiCommandQueue = std::make_unique<Core::APICommandQueue>();
     // Register CommandRegistry-based API handlers (incrementally replacing the processAPICommands
-    // if-chain). Handlers read subsystems (waterManager, â€¦) lazily at dispatch, so order is free.
+    // if-chain). Handlers read subsystems (waterCore, …) lazily at dispatch, so order is free.
     registerWaterCommands();
     registerMatSimCommands();
     registerSettlementCommands();
@@ -1768,16 +1787,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     if (raycastVisualizer) {
         npcManager->setRaycastVisualizer(raycastVisualizer.get());
     }
-    // NPC water hooks (tangible-water Phase E â€” closes the "wading was player-only" gap):
-    // copied onto every spawned NPC's character. The lambdas null-check waterManager at CALL
-    // time, so wiring them here â€” before any world/water exists â€” is safe and covers every
+    // NPC water hooks (tangible-water Phase E — closes the "wading was player-only" gap):
+    // copied onto every spawned NPC's character. The lambdas null-check the water at CALL
+    // time, so wiring them here — before any world/water exists — is safe and covers every
     // later spawn path (game.json NPCs, fauna, MCP spawns).
     {
         Scene::AnimatedVoxelCharacter::WaterHooks npcHooks;
         npcHooks.depthAt = [this](const glm::vec3& p) -> float { return wadeDepthAt(p); };   // 48: the core first
-        npcHooks.addRipple = [this](const glm::vec3& p, float radius, float strength) {
-            if (waterManager) waterManager->addRipple(p, radius, strength);
-        };
         npcHooks.flowAt = [this](const glm::vec3& p) -> glm::vec3 { return wadeFlowAt(p); };
         // No entry-splash burst for NPCs (VFX budget: 100 fauna hitting a river edge at once
         // must not monopolize the burst cap); rings + slowdown + current push only.
@@ -2729,11 +2745,6 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     }
 #endif
 
-    // Water renders from what the chunks HOLD (docs/Water.md Â§6 step 2). The --project boot loads
-    // chunks in core WorldInitializer, which cannot reach the render coordinator â€” so the bind
-    // happens here, once everything exists. (applyProjectSelection covers the in-session
-    // project-open path with its own call.) A saved basin shows its water at boot, no command.
-    rebuildGroundedWaterFromSpans();
 
     return true;
 }
@@ -2741,6 +2752,25 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 // ============================================================================
 // PROJECT LAUNCHER
 // ============================================================================
+
+// 51.4: each chunk column's residency stamp (32.4's: the sum over its chunks y -4..31 of the coordinate hash ^ the object), in one map
+// rebuilt only when the resident set's hash moved - O(resident chunks) then, one lookup per ask
+void Application::refreshResidentColumns() {
+    if (!chunkManager) { m_residentColumns.clear(); m_residentColumnsSeen = 0; return; }
+    // merge port: the resident set is the switched world's span store (a chunk's water list is filled when the region
+    // holds it and dropped when it leaves; main iterated today's chunkMap, deleted in D4). The object term is the list's
+    // address, as main's was the Chunk's: a chunk that leaves and comes back re-stamps its column.
+    const auto& store = chunkManager->voxFoundSpanStore();
+    const uint64_t h = Core::residentSetHash(store.begin(), store.end());
+    if (h == m_residentColumnsSeen && m_residentColumnsValid) return;
+    m_residentColumnsSeen = h; m_residentColumnsValid = true;
+    m_residentColumns.clear();
+    for (const auto& [cc, list] : store) {
+        if (cc.y < -4 || cc.y > 31) continue;
+        m_residentColumns[(static_cast<uint64_t>(static_cast<uint32_t>(cc.x)) << 32) | static_cast<uint32_t>(cc.z)] +=
+            Core::chunkCoordHash64(cc) ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&list));
+    }
+}
 
 void Application::onLauncherResult(const LauncherResult& result) {
     namespace fs = std::filesystem;
@@ -2784,45 +2814,6 @@ void Application::onLauncherResult(const LauncherResult& result) {
         default:
             break;
     }
-}
-
-long Application::rebuildGroundedWaterFromSpans() {
-    if (!chunkManager || !renderCoordinator) return 0;
-    const WorldGenerator* sg = chunkManager->getStreamingGenerator();
-    if (sg && sg->hydrology()) return 0;              // baked worlds render via the bake upload
-    // Bounds of the loaded span holders, in columns (F7.18: today's chunks or the switched world's store).
-    glm::ivec3 lo(INT_MAX), hi(INT_MIN);
-    bool any = false;
-    chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList&) {
-        lo = glm::min(lo, cc); hi = glm::max(hi, cc); any = true;
-    });
-    if (!any) return 0;
-    const int minX = lo.x * 32, minZ = lo.z * 32;
-    const int w = (hi.x - lo.x + 1) * 32, d = (hi.z - lo.z + 1) * 32;
-    if (static_cast<long long>(w) * d > (1 << 21)) return 0;   // editor-scale worlds only
-
-    // Derive the per-column grid from what chunks HOLD. A column's surface is the topmost clip
-    // across its vertical chunk stack (clips at a chunk ceiling continue above, so the highest
-    // wet chunk owns the surface).
-    std::vector<float> rgba(static_cast<size_t>(w) * d * 4);
-    for (size_t i = 0; i < rgba.size(); i += 4) {
-        rgba[i] = -1e30f; rgba[i + 1] = 1.0f; rgba[i + 2] = 0.0f; rgba[i + 3] = 1.0f;
-    }
-    long wet = 0;
-    chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& spans) {
-        for (const auto& s : spans) {
-            const int gx = cc.x * 32 + s.x - minX, gz = cc.z * 32 + s.z - minZ;
-            float* px = &rgba[(static_cast<size_t>(gz) * w + gx) * 4];
-            const float topWorld = static_cast<float>(cc.y) * 32.0f + s.top;
-            if (px[0] < -1e5f) ++wet;                  // first span for this column
-            if (topWorld > px[0]) px[0] = topWorld;    // topmost clip wins
-        }
-    });
-    renderCoordinator->uploadGroundedWaterGrid(rgba, w, d,
-                                               static_cast<float>(minX), static_cast<float>(minZ));
-    LOG_INFO("Application", "Grounded water bound from chunk spans: {} wet columns over {}x{}",
-             wet, w, d);
-    return wet;
 }
 
 void Application::applyProjectSelection(const std::string& projectPath) {
@@ -2937,7 +2928,9 @@ void Application::run() {
             // Frame-pacing phase (PerfProgram I11): API commands run on the main thread, inside the
             // frame they arrive in, so a slow command is a hitch like any other.
             ScopedTimer apiTimer(*performanceProfiler, "API Drain");
+            const auto tApi = std::chrono::steady_clock::now();
             processAPICommands();
+            m_frameApiMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tApi).count();
         }
 
         // Process deferred file open (set by File > Open menu, must run before rendering)
@@ -3445,16 +3438,70 @@ float Application::wadeDepthAt(const glm::vec3& probe) const {
             return Core::Water::wadeDepthFromRuns(L.n, L.top, L.bottom, probe.y);   // 0 in a dry room under a pond
         }
     }
-    return waterManager ? waterManager->sampleWater(probe).depthBelow : 0.0f;
+    return 0.0f;
 }
 
 glm::vec3 Application::wadeFlowAt(const glm::vec3& probe) const {
     if (waterCore) {
         Core::Water::WaterCoreManager::ColumnLevels L;
-        if (waterCore->columnRuns(Core::Water::wadeColumn(probe.x), Core::Water::wadeColumn(probe.z), L))
+        bool fromRecord = false;
+        const int wx = Core::Water::wadeColumn(probe.x), wz = Core::Water::wadeColumn(probe.z);
+        if (waterCore->columnRuns(wx, wz, L, &fromRecord)) {
+            if (fromRecord && L.n > 0) { const glm::vec2 f = recordCurrentAt(wx, wz, L.top[0], L.bottom[0]); return glm::vec3(f.x, 0.0f, f.y); }   // 54 (W5.1)
             return glm::vec3(L.flow.x, 0.0f, L.flow.y);
+        }
     }
-    return waterManager ? waterManager->flowAtWorld(probe) : glm::vec3(0.0f);
+    return glm::vec3(0.0f);
+}
+
+// 52 W4.1: the column every reader of water reads - the new water (columnRuns: the awake volumes' fields, else the record's spans).
+// Thread safety: VoxelDynamicsWorld reads its
+// water queries from the parallel velocity phase, and columnRuns fills the record-column cache on a miss (m_recordCols, unlocked)
+// - so every reader serializes here. Nothing it reads is written meanwhile: the fields and the chunks change only
+// on the main thread, which is inside the physics step while its workers read.
+bool Application::readerColumn(int wx, int wz, Core::Water::WaterRunsAt& r, const char** src) const {
+    std::lock_guard<std::mutex> lock(m_waterReadMutex);
+    r = Core::Water::WaterRunsAt{};
+    if (waterCore) {
+        Core::Water::WaterCoreManager::ColumnLevels L;
+        bool fromRecord = false;
+        if (waterCore->columnRuns(wx, wz, L, &fromRecord) && L.n > 0) {
+            r.n = std::min(L.n, 2);
+            for (int k = 0; k < 2; ++k) { r.top[k] = L.top[k]; r.bottom[k] = L.bottom[k]; }
+            r.flow = L.flow;
+            if (fromRecord) r.flow = recordCurrentAt(wx, wz, L.top[0], L.bottom[0]);   // 54 (W5.1): the record's current
+            if (src) *src = fromRecord ? "record" : "core";
+            return true;
+        }
+    }
+    if (src) *src = "none";
+    return false;
+}
+
+Application::RiverCurrentCached Application::riverCurrentColumn(int wx, int wz) const {
+    const int64_t key = (static_cast<int64_t>(wx) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(wz));
+    {
+        std::lock_guard<std::mutex> lock(m_riverCurrentMutex);
+        const auto it = m_riverCurrentCache.find(key);
+        if (it != m_riverCurrentCache.end()) return it->second;
+    }
+    RiverCurrentCached c;
+    const WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+    if (g) {   // const + immutable bake data only (riverCurrentAt): safe off the main thread
+        const WorldGenerator::RiverCurrent rc = g->riverCurrentAt(static_cast<float>(wx) + 0.5f, static_cast<float>(wz) + 0.5f);
+        c.river = rc.river; c.order = rc.order; c.dir = rc.dir; c.slope = rc.slope;
+    }
+    std::lock_guard<std::mutex> lock(m_riverCurrentMutex);
+    if (m_riverCurrentCache.size() >= 65536) m_riverCurrentCache.clear();   // a bound on memory only: entries recompute the same
+    m_riverCurrentCache[key] = c;
+    return c;
+}
+
+glm::vec2 Application::recordCurrentAt(int wx, int wz, float top, float bottom) const {
+    if (!m_riverKnobs.on) return glm::vec2(0.0f);
+    const RiverCurrentCached c = riverCurrentColumn(wx, wz);
+    if (!c.river) return glm::vec2(0.0f);
+    return Core::Water::recordRiverFlow(top - bottom, c.dir, c.slope, m_riverKnobs);
 }
 
 std::vector<Scene::AnimatedVoxelCharacter*> Application::waterCharacters() const {
@@ -3476,7 +3523,8 @@ void Application::waterWorldChanged(const char* reason, bool restore) {
         renderCoordinator->setWaterCoreSurfaceFields(nullptr);
         renderCoordinator->setWaterCoreRipples(&m_rippleLayers, waterCore->rippleStats().smooth);
     }
-    m_waterMaskBoxes.clear(); m_displaceState.clear(); m_lastAutoSleep = {}; m_waterHeldEdits = 0;
+    m_displaceState.clear(); m_lastAutoSleep = {}; m_waterHeldEdits = 0;
+    { std::lock_guard<std::mutex> lock(m_riverCurrentMutex); m_riverCurrentCache.clear(); }   // 54: another world's rivers
     if (shoreBand) shoreBand->clear();
     if (fineBand) fineBand->clear();
     m_shoreLastTry = m_fineLastTry = glm::vec2(1e9f);   // re-site at the next frame, from this world's spans
@@ -3494,7 +3542,7 @@ void Application::waterWorldChanged(const char* reason, bool restore) {
     }
     m_waterWorldLast = {{"reason", reason}, {"volumes_dropped", r.volumes}, {"slept_dropped", r.slept}, {"bodies_dropped", r.bodies},
                         {"kept_released", r.kept}, {"wakes_cancelled", r.jobs}, {"record_tiles_dropped", r.recordTiles},
-                        {"droplets_m3", r.dropletsM3}, {"debris_tiles_dropped", tiles}, {"reset_ms", r.ms},
+                        {"debris_tiles_dropped", tiles}, {"reset_ms", r.ms},
                         {"written_back", m_waterWorldLeft.is_null() ? nlohmann::json() : m_waterWorldLeft},
                         {"restored", restore}, {"slept_restored", slept}, {"slept_skipped", skipped}, {"bodies_restored", bodies}, {"error", err}};
     m_waterWorldLeft = nullptr;
@@ -3663,7 +3711,6 @@ void Application::vfwBind() {
     vfw->camera = camera;
     vfw->chunkManager = chunkManager;
     vfw->physicsWorld = physicsWorld;
-    vfw->waterManager = waterManager.get();
     vfw->renderCoordinator = renderCoordinator.get();
     vfw->voxelInteractionSystem = voxelInteractionSystem.get();
     vfw->placedObjectManager = placedObjectManager.get();
@@ -3705,28 +3752,9 @@ void Application::update(float deltaTime) {
     // at a reduced rate. Set before NPC/entity updates this frame.
     if (camera) Scene::AnimatedVoxelCharacter::setViewerPosition(camera->getPosition());
 
-    // Player-following: keep the sim region centred on the viewer so water can exist anywhere the
-    // camera goes (WaterSystemV2 Phase A2), recentering only once it drifts a quarter-box from centre.
-    // The scope covers followTo (recenter spikes: shift + re-flood) AND update (steps + surface
-    // rebuild), so /api/debug/frame_profile shows the water system's true per-frame share.
     {
         PROFILE_SCOPE(*performanceProfiler, "Water");
-        if (waterManager && camera &&
-            waterManager->followTo(camera->getPosition(), waterManager->dims().x / 4)) {
-            const glm::ivec3 o = waterManager->origin();
-            LOG_INFO_FMT("Water", "[WATER] region followed viewer â†’ origin (" << o.x << "," << o.y << "," << o.z << ")");
-        }
-
-        // Tick the CPU water cellular automaton (fixed-rate internally).
-        if (waterManager) waterManager->update(deltaTime);
-        // MatSim lab (docs/MaterialSimPlan.md): inert until /api/matsim/create; realtime is opt-in.
-        if (matSimLab) {
-            // the real frame time: the lab caps itself at 4 ticks a frame and COUNTS the rest as dropped
-            // (a clamp here would hide a slow frame's lag from realtime_ticks_dropped)
-            matSimLab->update(deltaTime);
-            if (renderCoordinator) renderCoordinator->setMatSimFaces(matSimLab->viewOn() ? &matSimLab->faces() : nullptr);
-        }
-        // WaterCore active volumes: realtime stepping is opt-in (water_av_realtime); the harness
+        // WaterCore active volumes: realtime stepping ON in play since 54.3 (game.json water.core.realtime; water_av_realtime toggles); the harness
         // steps explicitly. The debug feed is rebuilt every frame while any volume exists.
         if (waterCore) {
             using WClock = std::chrono::steady_clock;
@@ -3741,6 +3769,7 @@ void Application::update(float deltaTime) {
                     for (const auto& [lo, hi] : waterCore->volumeBoxes()) boxes.push_back({glm::vec3(lo), glm::vec3(hi) + glm::vec3(1.0f)});
                     // 32: and the boxes of ponds that slept into the record - a body moving through one wakes it (below)
                     for (const auto& b : waterCore->sleptBoxesWorld()) boxes.push_back(b);
+                    for (const auto& b : waterCore->recordReachBoxesWorld()) boxes.push_back(b);   // 58 item 2: generated water near the viewer
                 }
                 debrisRuntime->gpu()->setWaterVolumeBoxes(boxes);
                 std::vector<Core::Water::MovingSolid> solids;
@@ -3828,7 +3857,7 @@ void Application::update(float deltaTime) {
                     float sy = 0.0f; glm::vec2 fl(0.0f);
                     if (waterCore->columnWater(static_cast<int>(std::floor(m.centre.x)), static_cast<int>(std::floor(m.centre.z)), sy, fl)) rel -= glm::vec3(fl.x, 0.0f, fl.y);
                     moving.push_back(m);
-                    gateIn.push_back({m.id, m.halfExtents, glm::length(rel)});
+                    gateIn.push_back({m.id, m.halfExtents, glm::length(rel), true});   // 58 item 3: a limb is exempt from the debris size floor
                 }
                 // A10 (44.2 step 2): one decision per stroke - a stroke starts above kDisplaceOnSpeed and ends at kDisplaceOffSpeed (the
                 // hysteresis this loop had); the gate adds the size floor and the budget (WaterDisplaceGate.h)
@@ -3894,27 +3923,81 @@ void Application::update(float deltaTime) {
                 if (loc.testViewerOn) waterCore->setViewPoint(loc.testViewer);
                 else if (camera) waterCore->setViewPoint(camera->getPosition());
             }
+            refreshResidentColumns();   // 51.4: once a frame (the record cache and the far skin read it)
+            // 54.3 (W5.2b): a simulated reach follows the viewer along a river (throttled inside; water_av_river_follow)
+            { const auto t = WClock::now(); waterCore->followRiver(waterCore->viewPoint(), glfwGetTime());
+              // 55.4 (W6.2a): the shore band follows the viewer along a beach, its sea edge driven by the swell the renderer has
+              // (water_waves) on the renderer's clock (handed to the band's next call: A4)
+              if (const auto* wp = renderCoordinator ? renderCoordinator->waterRenderPipeline() : nullptr) {
+                  Core::Water::SeaSwellParams sw; sw.amplitude = wp->waveAmplitude(); sw.wavelength = wp->waveLength(); sw.windRad = wp->windDirection();
+                  const float waveT = wp->waveTime();   // 55.5: ONE clock a frame - the band's and the sea drawn beside it
+                  waterCore->setSeaSwell(sw); waterCore->setSeaSwellTime(waveT);
+                  renderCoordinator->setWaterSeaSwell(sw, waveT);
+              }
+              waterCore->followShore(waterCore->viewPoint(), glfwGetTime());
+              m_waterCpu.follow = wms(t); }
             { const auto t = WClock::now(); waterCore->update(std::min(deltaTime, 0.05f)); m_waterCpu.update = wms(t); }
+            // W6.1 (§55.1): the skin's reach follows the far terrain's (maxDistance x its view scale - FarTerrainManager's own reach),
+            // so the water is drawn as far as the land is; 1024 with no far terrain. water_av_skin far_m pins it (far_m_follow resumes)
+            if (!m_skinFarMPinned) {
+                const auto* ft = renderCoordinator ? renderCoordinator->getFarTerrainManager() : nullptr;
+                const bool farOn = ft && ft->params().enabled;   // (not `far`: a Windows macro)
+                Core::Water::WaterCoreManager::s_skin.farM = farOn ? ft->params().maxDistance * ft->params().viewScale : 1024.0f;
+                m_skinFarMSource = farOn ? "far_terrain" : "default";
+            }
+            // 51.4 step 2: the far skin's generator source - its own copy of the streaming generator (the worker shares nothing with
+            // this thread), made when the skin is on and the generator or the world changed
+            if (Core::Water::WaterCoreManager::s_skin.on) {
+                const WorldGenerator* sg = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+                const bool genCache = Core::Water::WaterCoreManager::s_skin.genCache;
+                if (sg != m_skinGenFrom || waterCore->worldResets() != m_skinGenResets || genCache != m_skinGenCacheOn) {
+                    m_skinGenFrom = sg; m_skinGenResets = waterCore->worldResets(); m_skinGenCacheOn = genCache;
+                    if (sg && sg->hydrology()) {
+                        waterCore->setSkinGeneratorSource([sg]() -> Core::Water::WaterSkin::GeneratorSource {
+                            auto copy = std::make_shared<WorldGenerator>(*sg);   // one per worker, copied on this thread
+                            return [copy](const glm::ivec2& c, std::vector<Core::Water::ColumnRuns>& out) { generatedWaterRuns(*copy, c, out); };
+                        }, [sg]() -> Core::Water::WaterSkin::GeneratorSource {   // W6.1: the sampled source - its own copy too
+                            auto copy = std::make_shared<WorldGenerator>(*sg);
+                            return [copy](const glm::ivec2& c, std::vector<Core::Water::ColumnRuns>& out) { sampledWaterRuns(*copy, c, out); };
+                        });
+                        // 51.16: the generator summaries cached beside the world DB (a pure cache, keyed by the recipe + the water version)
+                        std::string cachePath;
+                        if (genCache && chunkManager)
+                            if (auto* ws = chunkManager->m_streamingManager.getWorldStorage(); ws && !ws->getDbPath().empty() && ws->getDbPath() != ":memory:")
+                                cachePath = ws->getDbPath() + ".watergen";
+                        waterCore->setSkinGeneratorCache(cachePath, generatedWaterCacheKey(*sg));
+                    } else waterCore->setSkinGeneratorSource(nullptr);
+                }
+            }
             // 32.4 (A2b): chunk columns whose record changed by residency - their debris water tiles are rebuilt, not left to the rotation
             if (auto ch = waterCore->takeRecordChanged(); !ch.empty() && debrisRuntime) debrisRuntime->invalidateWaterTiles(ch);
             const auto wtFeed = WClock::now();
             if (renderCoordinator) {
-                // 26.12: the per-voxel cell list feeds only the Cells debug draw - building it read the whole volume back once a second
-                // (a 257 ms hitch on a creek-sized box); the shipped Mesh mode never asks
-                const bool cellsMode = renderCoordinator->waterCoreRenderMode() == Core::Water::WaterCoreRenderMode::Cells;
-                renderCoordinator->setWaterCoreSurfaceCells((cellsMode && waterCore->totalCells()) ? &waterCore->surfaceCells() : nullptr);
                 renderCoordinator->setWaterCoreParticles(waterCore->totalCells() ? &waterCore->particleDrawList() : nullptr);   // Phase B2 debug draw
                 {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (Â§27 W1a), so asked
                     // for even with no volume live
+                    auto tf = WClock::now();   // 58 item 1: feed by part
                     const auto& sf = waterCore->surfaceFields();
-                    renderCoordinator->setWaterCoreSurfaceFields(sf.empty() ? nullptr : &sf);
+                    m_waterCpu.feedSurf = wms(tf); tf = WClock::now();
+                    // 51.4 S3: then the far skin (the renderer's only - no body reads it); off, it is empty and nothing is copied
+                    const auto& skin = waterCore->skinFields();
+                    m_waterCpu.feedSkin = wms(tf);
+                    { const auto& ks = waterCore->skinStats(); m_waterCpu.skinSummaries = ks.summariesBuiltLastCall; m_waterCpu.skinCells = ks.cellsAggregatedLastCall; m_waterCpu.skinFieldsWalked = ks.fieldsExaminedLastCall;
+                      m_waterCpu.skinScan = ks.msScan; m_waterCpu.skinRead = ks.msRead; m_waterCpu.skinBuild = ks.msBuild; m_waterCpu.skinFields = ks.msFields; }
+                    if (skin.empty()) renderCoordinator->setWaterCoreSurfaceFields(sf.empty() ? nullptr : &sf);
+                    else {
+                        m_surfaceFieldsWithSkin.assign(sf.begin(), sf.end());
+                        m_surfaceFieldsWithSkin.insert(m_surfaceFieldsWithSkin.end(), skin.begin(), skin.end());
+                        renderCoordinator->setWaterCoreSurfaceFields(&m_surfaceFieldsWithSkin);
+                    }
                     m_gpuSurfaceDraws = waterCore->gpuSurfaceDraws();   // 29 S1: the volumes the device draws
                     renderCoordinator->setWaterCoreGpuSurfaces(m_gpuSurfaceDraws.empty() ? nullptr : &m_gpuSurfaceDraws);
                 }
                 renderCoordinator->setWaterCoreDroplets(&waterCore->dropletDrawList());   // 21: the droplet crown
-                m_rippleLayers = waterCore->rippleLayers();   // 22
+                { const auto tr = WClock::now(); m_rippleLayers = waterCore->rippleLayers(); m_waterCpu.feedRipples = wms(tr); }   // 22
                 renderCoordinator->setWaterCoreRipples(&m_rippleLayers, waterCore->rippleStats().smooth);
                 renderCoordinator->setWaterCoreRippleFade(waterCore->rippleFade());   // L2 (43.2): the ripples' fade by distance
+                renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
                 if (!m_watchPoints.empty() && m_watchRows.size() < 20000) {   // water_av_watch: every frame
                     std::vector<float> row;
                     row.push_back(static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_watchT0));
@@ -3935,6 +4018,7 @@ void Application::update(float deltaTime) {
                 }
             }
             m_waterCpu.feed = wms(wtFeed);
+            const auto tShore = WClock::now();   // 58 item 1
             // Phase G: the shore band follows the camera along the shore and is stepped every frame at the
             // sheet's clock; its box joins the volumes' in the span-grid mask (D3) and its surface is meshed (F1)
             if (m_shoreOn && shoreBand && camera) {
@@ -3972,16 +4056,10 @@ void Application::update(float deltaTime) {
                 }
             }
             if (renderCoordinator) {
-                m_waterMaskBoxes = waterCore->volumeBoxes();
-                uint64_t maskRev = waterCore->avRevision() * 1000003ull;
-                // Â§27 W1a: the record tiles near the camera are drawn by the pond surface - the span sheet leaves them too
-                for (const auto& b : waterCore->recordTileBoxes()) m_waterMaskBoxes.push_back(b);
-                maskRev ^= waterCore->recordRevision() * 0x9E3779B97F4A7C15ull;
-                if (m_shoreOn && shoreBand && shoreBand->active()) { m_waterMaskBoxes.push_back(shoreBand->maskBox()); maskRev ^= shoreBand->record().revision; }
-                renderCoordinator->setWaterCoreVolumeBoxes(&m_waterMaskBoxes, maskRev);   // Phase D: the span grid leaves these columns to the volumes (+ the band)
                 renderCoordinator->setWaterShoreField(m_shoreOn && shoreBand && shoreBand->active() ? &shoreBand->field() : nullptr);
                 renderCoordinator->setWaterFineField(m_shoreOn && m_fineOn && fineBand && fineBand->active() ? &fineBand->field() : nullptr);   // G4
             }
+            m_waterCpu.shore = wms(tShore);
             // E2 (docs/WaterCore.md 19.6): sleeping debris over MOVING water wakes - a floater frozen while
             // the water swings under it hangs in air or sinks into the water (measured: 40 cm swings, 0 woke)
             m_waterCpu.motion = 0.0;
@@ -4008,41 +4086,11 @@ void Application::update(float deltaTime) {
                 m_waterCpu.exchange = wms(te);
             }
             m_waterCpu.total = wms(wt0);
-            if (m_waterCpu.total > m_waterCpuAtMax.total) m_waterCpuAtMax = m_waterCpu;   // 39.3 item 6
+            if (m_waterCpu.total > m_waterCpuAtMax.total) { m_waterCpuAtMax = m_waterCpu; m_waterUpdateAtMax = waterCore->updateCpu(); }   // 39.3 item 6; 58
             for (const auto& rec : waterCore->drainAutoSleepRecords()) {
                 if (rec.ok) LOG_INFO("WaterCore", "volume {} slept: {} columns / {} runs written ({} m^3, seeded {} m^3), surface-vs-mass {} mm, spread {} mm, {} chunks, body {}; film {} columns, {} m^3 joined (max {} m), {} m^3 dropped", rec.id, rec.columns, rec.runs, rec.massWritten, rec.massSeeded, rec.surfaceVsMassMm, rec.spreadMm, rec.chunksTouched, rec.bodyId, rec.filmColumns, rec.filmJoined, rec.filmJoinMaxM, rec.thinDropped);
                 if (rec.ok) m_lastAutoSleep = rec;
                 else LOG_WARN("WaterCore", "volume {} could not write back: {} (held {}, unwritten {}); auto_sleep is off for it", rec.id, rec.error, rec.heldColumns, rec.unwrittenColumns);
-            }
-        }
-    }
-
-    // Waterfall mist: emit soft rising spray at the base of each detected fall lip.
-    if (waterManager && renderCoordinator && renderCoordinator->getVfxSystem()) {
-        const auto& falls = waterManager->waterfalls();
-        if (!falls.empty()) {
-            auto* vfx = renderCoordinator->getVfxSystem();
-            for (const auto& f : falls) {
-                const float drop = f.w;                 // fall height -> a bit bigger/fuller
-                VfxBurstParams mist;
-                mist.count       = std::min(3 + static_cast<int>(drop * 0.5f), 8);
-                mist.speed       = 0.8f;  mist.speedVar    = 1.0f;
-                mist.upBias      = 0.55f;           // drift up the fall face (no hard band)
-                mist.gravity     = -0.8f;
-                mist.drag        = 3.0f;            // slow fast -> hangs like fog
-                mist.lifetime    = 1.5f;  mist.lifetimeVar = 0.6f;
-                mist.size        = 0.12f + 0.02f * drop;
-                mist.sizeVar     = 0.05f;
-                mist.intensity   = 0.09f;           // low: even spread, no additive blowout
-                mist.color       = glm::vec3(0.80f, 0.88f, 0.97f); // cool white
-                mist.shape       = VfxShape::Dome;
-                mist.direction   = glm::vec3(0.0f, 1.0f, 0.0f);
-                // Spread each cell's particles across its width and a soft vertical band
-                // at the foot, so neighbouring cells blend into one even cloud instead of
-                // a row of point-clumps. Concentrated at the base; upBias lifts it.
-                mist.posJitter   = glm::vec3(0.6f, 0.8f, 0.6f);
-                glm::vec3 base(f.x, f.y - drop + 0.8f, f.z); // plunge point
-                vfx->spawnBurst(base, mist);
             }
         }
     }
@@ -4422,6 +4470,11 @@ void Application::update(float deltaTime) {
             s.camYaw = camera->getYaw();
         }
         s.dtMs = deltaTime * 1000.0f;
+        s.apiMs = m_frameApiMs;
+        s.waterMs = static_cast<float>(m_waterCpu.total);
+        s.waterUpdateMs = static_cast<float>(m_waterCpu.update);
+        if (const auto* gp = renderCoordinator ? renderCoordinator->getGpuProfiler() : nullptr)
+            s.gpuMs = static_cast<float>(gp->getLastGpuFrameMsAtomic());
         ring[s.frame % kFrameTraceLen] = s;
     }
 
@@ -6194,9 +6247,6 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
     {
         Scene::AnimatedVoxelCharacter::WaterHooks hooks;
         hooks.depthAt = [this](const glm::vec3& p) -> float { return wadeDepthAt(p); };   // 48: the core first
-        hooks.addRipple = [this](const glm::vec3& p, float radius, float strength) {
-            if (waterManager) waterManager->addRipple(p, radius, strength);
-        };
         // Current push (tangible-water Phase E): flowing water shoves a wader downstream.
         hooks.flowAt = [this](const glm::vec3& p) -> glm::vec3 { return wadeFlowAt(p); };
         hooks.splash = [this](const glm::vec3& p, float intensity) {
@@ -6871,30 +6921,37 @@ void Application::autoLoadGameDefinition() {
         {
             nlohmann::json water = gameDef.contains("water") ? gameDef["water"] : nlohmann::json::object();
             const float seaLevel = water.value("seaLevel", Core::kSeaLevelY);
-            if (renderCoordinator) {
-                renderCoordinator->setWaterEnabled(water.value("enabled", false));
-                renderCoordinator->setSeaLevel(seaLevel);
+            // 54.3 (W5.2b): the water core steps in play - the plan's stated behaviour (Phase B: "realtime off in the harness, on in
+            // the game"), which no game session did until now (54.2 found it: only water_av_realtime switched it on). game.json
+            // water.core.realtime (default true); the integration tests own their managers (default off).
+            if (waterCore) {
+                const nlohmann::json core = water.contains("core") && water["core"].is_object() ? water["core"] : nlohmann::json::object();
+                waterCore->setRealtime(core.value("realtime", true));
             }
-            if (waterManager) {
-                waterManager->setSeaLevel(seaLevel);
-                // Entity/camera water queries fall back to an implicit flat sea OUTSIDE the sim
-                // region only when this world actually has water (small-scale Phase 4.1).
-                waterManager->setImplicitSea(water.value("enabled", false));
-            }
+            // water.enabled switched the old flat sea sheet only (52 W4.2); the sheet is deleted (WaterCore §55.2 W6.1b) and the key
+            // is ignored - the new water draws whatever the world records.
+            if (renderCoordinator) renderCoordinator->setSeaLevel(seaLevel);
             // Buoyancy + water drag for dynamic bodies (small-scale Phase 4.2): the CPU
-            // rigid-body world reads submersion through this injected query â€” physics never
-            // links WaterManager. Null-safe: a missing manager reads as dry.
+            // rigid-body world reads submersion through this injected query — physics never
+            // links the water.
+            // 52 W4.1: every reader asks the NEW water (readerColumn: the awake volumes, else the record), the old CA water only
+            // while this world runs it. Before, these read the old water alone - off by default, so a crate in a generated lake
+            // read the old baked table (1 m off the record's level at the RiverCarve lake) and the camera drew no underwater fog.
+            const Core::Water::ColumnRunsFn column = [this](int wx, int wz, Core::Water::WaterRunsAt& r) { return readerColumn(wx, wz, r); };
+            m_bodyWaterQuery = [column](const glm::vec3& mn, const glm::vec3& mx) -> float {
+                return Core::Water::submergedFractionFromRuns(column, mn, mx);
+            };
+            // Current forces (tangible-water Phase E): moving water carries floating bodies - the flow of the run the point is in
+            // (the record's: a river's current, 54 W5.1)
+            m_bodyFlowQuery = [column](const glm::vec3& p) -> glm::vec3 {
+                const Core::Water::WaterPointSample s = Core::Water::sampleWaterAt(column, p);
+                return s.inWater ? glm::vec3(s.flow.x, 0.0f, s.flow.y) : glm::vec3(0.0f);
+            };
+            m_cameraDepthQuery = [column](const glm::vec3& eye) -> float { return Core::Water::cameraDepthFromRuns(column, eye); };
+            if (renderCoordinator) renderCoordinator->setWaterDepthQuery(m_cameraDepthQuery);
             if (chunkManager && chunkManager->physicsWorld && chunkManager->physicsWorld->getVoxelWorld()) {
-                chunkManager->physicsWorld->getVoxelWorld()->setWaterQuery(
-                    [this](const glm::vec3& mn, const glm::vec3& mx) -> float {
-                        return waterManager ? waterManager->submergedFraction(mn, mx) : 0.0f;
-                    });
-                // Current forces (tangible-water Phase E): moving water carries floating
-                // bodies â€” same dependency-inversion, same thread-safety contract.
-                chunkManager->physicsWorld->getVoxelWorld()->setWaterFlowQuery(
-                    [this](const glm::vec3& p) -> glm::vec3 {
-                        return waterManager ? waterManager->flowAtWorld(p) : glm::vec3(0.0f);
-                    });
+                chunkManager->physicsWorld->getVoxelWorld()->setWaterQuery(m_bodyWaterQuery);
+                chunkManager->physicsWorld->getVoxelWorld()->setWaterFlowQuery(m_bodyFlowQuery);
             }
         }
 
@@ -6982,166 +7039,9 @@ void Application::autoLoadGameDefinition() {
             applyFarTerrainConfig(gameDef);
 
 
-            // Sync terrain solidity into the water sim now the world is loaded, then
-            // restore persisted water (sea level / ocean seeds / springs). The field
-            // itself reconstructs: the ocean re-floods from its seeds and springs re-emit.
-            if (waterManager) {
-                waterManager->syncSolidsFromChunks();
-                // Applied unconditionally (empty object when no "water" block) so switching
-                // to a water-less world RESETS the boundary flag rather than leaking the
-                // previous world's ocean. seaLevel was already applied above (unified with
-                // the render plane).
-                const nlohmann::json w =
-                    gameDef.contains("water") ? gameDef["water"] : nlohmann::json::object();
-                // Ocean boundary condition (WaterSystemV2 A2b): seed the sea from the
-                // region frontier so it survives the player-following recenters.
-                waterManager->setOceanBoundary(w.value("oceanBoundary", false));
-                if (w.contains("oceanSeeds"))
-                    for (const auto& s : w["oceanSeeds"])
-                        if (s.is_array() && s.size() == 3)
-                            waterManager->addOceanSeed(glm::vec3(s[0].get<float>(), s[1].get<float>(), s[2].get<float>()));
-                if (w.contains("springs"))
-                    for (const auto& sp : w["springs"])
-                        waterManager->addSpring(glm::vec3(sp.value("x", 0.0f), sp.value("y", 0.0f), sp.value("z", 0.0f)),
-                                                sp.value("mass", 1.0f));
-                if (w.contains("channels"))
-                    for (const auto& c : w["channels"])
-                        if (c.is_array() && c.size() == 3)
-                            waterManager->setChannelWorld(c[0].get<int>(), c[1].get<int>(), c[2].get<int>(), true);
-                // Phase C (generation feeds water): bind the baked hydrology water table when this
-                // world's streaming generator baked one (height-based non-Flat types) â€” the sim then
-                // fills the baked ocean AND lakes at their own levels wherever the region travels,
-                // with no authored seeds. Opt out per-world with water.bakedTable=false. Applied /
-                // cleared unconditionally so a world switch resets the binding.
-                {
-                    const WorldGenerator* gen =
-                        chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                    if (w.value("bakedTable", true) && gen && gen->hydrology()) {
-                        waterManager->setWaterTable([this](float wx, float wz) -> float {
-                            const WorldGenerator* g =
-                                chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                            const HydrologyMap* h = g ? g->hydrology() : nullptr;
-                            return h ? h->waterLevelAt(wx, wz) : -1e30f; // NO_WATER
-                        });
-                        LOG_INFO("Application", "[WATER] baked hydrology water table bound (Phase C)");
-                        // Water BODY identity (tangible-water Phase C). BAKE bodies are ALL
-                        // infinite for now â€” including bake-cell "ponds": a 128-u cell's flood
-                        // level does not bind to fine terrain, so hydrating one as finite water
-                        // FRAGMENTS into sub-basins at different levels, the flat-body invariant
-                        // breaks, and the min-level capture reads near-total drain (measured
-                        // live: a 6.5k-mass pond returned as 17.8). FINITE bodies arrive with
-                        // the fine-scale pond pass (Phase B): true sub-cell ponds, contained by
-                        // construction, genuinely flat â€” the machinery below this binding is
-                        // already tested against exactly those.
-                        waterManager->setBodyQuery(
-                            [this](float wx, float wz) -> Core::WaterManager::BodyInfo {
-                                Core::WaterManager::BodyInfo out;
-                                WorldGenerator* g =
-                                    chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                                if (!g) return out;
-                                const WaterBodyIndex* wb = g->waterBodies();
-                                if (const WaterBodyIndex::Body* b = wb ? wb->bodyAt(wx, wz) : nullptr) {
-                                    out.id = b->id;
-                                    out.finite = false;   // bake bodies are infinite (see above)
-                                    out.baselineLevel = b->level;
-                                    return out;
-                                }
-                                // Fine-scale ponds (Phase B): THE finite bodies â€” sub-cell,
-                                // contained by construction, genuinely flat.
-                                const auto fp = g->finePondAt(static_cast<int>(std::floor(wx)),
-                                                              static_cast<int>(std::floor(wz)));
-                                if (fp.id >= 0) {
-                                    out.id = fp.id;
-                                    out.finite = true;
-                                    out.baselineLevel = fp.level;
-                                    out.areaColumns = fp.areaColumns;
-                                }
-                                return out;
-                            });
-                        LOG_INFO("Application", "[WATER] water body identity bound (bake infinite + fine ponds finite)");
-                    } else {
-                        waterManager->setWaterTable(nullptr);
-                        waterManager->setBodyQuery(nullptr);
-                    }
-                    // Rivers (Phase C2): orderâ‰¥3 carved channels get water â€” channel-tagged beds +
-                    // upstream inflow at the region frontier, flowing downhill through the valley.
-                    if (w.value("bakedTable", true) && gen && gen->riverNetwork()) {
-                        // channelHitAt, NOT riverNetwork()->channelAt: the generator carves the
-                        // channel along a MEANDER-WARPED line (displacement up to ~55 u). Raw
-                        // coordinates put the ribbon beside its carved bed â€” measured live as
-                        // creek pins with no shelf under them (water-as-terrain-stage P2).
-                        waterManager->setRiverQuery([this](float wx, float wz) -> float {
-                            const WorldGenerator* g =
-                                chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                            if (!g) return 0.0f;
-                            const auto h = g->channelHitAt(wx, wz);
-                            return h.hit ? h.depth : 0.0f;
-                        });
-                        LOG_INFO("Application", "[WATER] baked river channels bound (Phase C2)");
-                        // Strahler order (small-scale Phase 2a): lets the pin mapping distinguish
-                        // creeks (orders 1-2 â†’ fractional MIN_HOLD-clamped ribbon) from rivers
-                        // (order â‰¥ 3 â†’ full pins in the recessed carve).
-                        //
-                        // MUST be channelAt().order â€” the order OF THE HIT SEGMENT the depth came
-                        // from â€” NEVER orderAt (the column's coarse CELL order). They disagree
-                        // wherever a creek segment crosses a higher-order cell (every junction
-                        // cell: its 128-unit cell claims order 3 while the order-2 segment runs
-                        // through it). Cell-order + segment-depth pinned FULL voxels onto uncarved
-                        // creek ground there â€” a ~900-mass sheet flood, measured live in CreekLab
-                        // 2026-07-30 before this binding was corrected.
-                        waterManager->setRiverOrderQuery([this](float wx, float wz) -> int {
-                            const WorldGenerator* g =
-                                chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                            if (!g) return 0;
-                            const auto h = g->channelHitAt(wx, wz);
-                            return h.hit ? h.order : 0;
-                        });
-                        // Phase 3 (WaterSystemV3): rivers are pinned full, so the CA derives no
-                        // flow for them. Feed the shader the bake's downhill direction so a river
-                        // reads as MOVING. Visual only â€” the field stays hydrostatic.
-                        waterManager->setRiverFlowQuery([this](float wx, float wz) -> glm::vec2 {
-                            const WorldGenerator* g =
-                                chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
-                            // channelFlowDirAt claims a direction only where the (meandered)
-                            // channel runs; elsewhere the CA's own proxy stands (a spill on open
-                            // ground must not read as a river).
-                            return g ? g->channelFlowDirAt(wx, wz) : glm::vec2(0.0f);
-                        });
-                        LOG_INFO("Application", "[WATER] baked river flow direction bound (V3 P3)");
-                    } else {
-                        waterManager->setRiverQuery(nullptr);
-                        waterManager->setRiverOrderQuery(nullptr);
-                        waterManager->setRiverFlowQuery(nullptr);
-                    }
-                    // Evaporation default (river flow tuning): generation-fed worlds want bounded
-                    // spill â€” river inflow otherwise pools and RISES forever (observed live at the
-                    // order-3 river, 2026-07-11). Evaporation dries only THIN unpinned water; the
-                    // channel-tagged riverbed, full sea/lake pins, and deep pools are untouched.
-                    // Authored worlds (no baked table) keep the v1 default (off, mass-conserving).
-                    // Override either way with water.evaporation.
-                    waterManager->setEvaporation(
-                        w.value("evaporation", waterManager->hasWaterTable()));
-                    // CA edge outflow (water-as-terrain-stage P4): baked worlds' window edges
-                    // bleed unpinned water into the world-keyed bank instead of walling it.
-                    // Authored worlds keep legacy walls unless opted in via water.edgeOutflow.
-                    waterManager->setEdgeOutflow(
-                        w.value("edgeOutflow", waterManager->hasWaterTable()));
-                    // Poured-water persistence (water-as-terrain-stage P3): restore captured
-                    // pours from world_meta â€” they reseed as unpinned mass when the sim window
-                    // reaches their columns.
-                    if (chunkManager) {
-                        if (auto* ws = chunkManager->m_streamingManager.getWorldStorage();
-                            ws && ws->getDb()) {
-                            const std::string ov = ws->getMeta("water_overrides");
-                            if (!ov.empty() && !waterManager->loadOverrides(ov))
-                                LOG_WARN("Application", "world_meta water_overrides failed to parse â€” pours not restored");
-                        }
-                    }
-                    // Phase D / 35 (A2c) / A2i (47): the water core's records - the last world's volumes, boxes and rows dropped, this
-                    // world's restored (an absent key = none, never the last world's)
-                    waterWorldChanged("load", true);
-                }
-            }
+            // Phase D / 35 (A2c) / A2i (47): the water core's records - the last world's volumes, boxes and rows dropped, this
+            // world's restored (an absent key = none, never the last world's)
+            waterWorldChanged("load", true);
 
             // Build navigation grid for NPC pathfinding
             if (npcManager) {
@@ -12761,29 +12661,18 @@ void Application::registerMatSimCommands() {
     }
 }
 
+// ============================================================================
+// Water debug commands — first domain migrated off the processAPICommands
+// if-chain onto the CommandRegistry. Handlers run on the game-loop thread; the dispatcher owns
+// onComplete. Registered once during init.
 void Application::registerWaterCommands() {
     auto& reg = m_commandRegistry;
-    auto noWater = [](nlohmann::json& r) { r = {{"error", "WaterManager not available"}}; };
+    static constexpr float kTableDry = -1e29f;   // below it a bake level reads dry (HydrologyMap's NO_WATER is -1e30)
 
-    reg.on("place_water", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        glm::vec3 p(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
-        waterManager->placeWater(p, cmd.params.value("amount", 1.0f));
-        r = {{"success", true}, {"total_mass", waterManager->totalMass()}};
-    });
-    // Scoop (tangible-water Phase D): bucket semantics â€” removes up to `amount` from the column,
-    // reports what was actually taken. Finite ponds stay lowered; pinned bodies refill.
-    reg.on("water_scoop", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        glm::vec3 p(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
-        const float removed = waterManager->scoopWater(p, cmd.params.value("amount", 1.0f));
-        r = {{"success", true}, {"removed", removed}, {"total_mass", waterManager->totalMass()},
-             {"body_deltas", waterManager->bodyDeltaCount()}};
-    });
-    // â”€â”€ water_ground_sync (docs/Water.md â€” grounded water for UN-BAKED worlds) â”€â”€â”€â”€
-    // Builds a per-voxel-column water grid from the LIVE chunk terrain and binds it to the water
-    // renderer, replacing the implicit flat sea. Per column: find the topmost solid voxel, then let
-    // Phyxel::buildOpenWaterSpan decide wetness against the world's sea level â€” the SAME function
+    // ── water_ground_sync (docs/Water.md — grounded water for UN-BAKED worlds) ────
+    // Writes open-water spans into the loaded chunks from the LIVE terrain (the new water draws them from the record; the old
+    // sheet's grid this used to bind was deleted, WaterCore §55.2 W6.1b). Per column: find the topmost solid voxel, then let
+    // Phyxel::buildOpenWaterSpan decide wetness against the world's sea level — the SAME function
     // whose structural guarantee is "a span's bottom is the terrain surface and nothing else". So:
     //   * a column whose ground stands at/above sea level  -> dry (no sheet through hillsides);
     //   * a column with NO terrain at all (void)           -> dry (water cannot rest on nothing);
@@ -12794,16 +12683,101 @@ void Application::registerWaterCommands() {
     // (camera inside the landmass at (-63,12,9) saw open sea with waves and foam).
     // âš‘Refused on baked worlds: their water layer is the hydrology upload; two writers to one
     // binding would fight across world loads.
-    reg.on("water_ground_sync", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
+    reg.on("water_ground_sync", [this](const Core::APICommand&, nlohmann::json& r) {
         if (!chunkManager || !renderCoordinator) { r = {{"error", "engine not ready"}}; return; }
         const WorldGenerator* sg = chunkManager->getStreamingGenerator();
         if (sg && sg->hydrology()) {
             r = {{"error", "this world has a hydrology bake; its water layer comes from the bake"}};
             return;
         }
-        // It scanned today's Chunk terrain (the Chunk store went with D4); with no chunk loaded it answered:
-        r = {{"error", "no chunks loaded"}};
-        (void)noWater;
+        // merge port: the loaded chunks are the switched world's span store (main read today's chunkMap, deleted in D4)
+        if (chunkManager->voxFoundSpanStore().empty()) { r = {{"error", "no chunks loaded"}}; return; }
+
+        // World-space bounds of the loaded chunks.
+        glm::ivec3 lo(INT_MAX), hi(INT_MIN);
+        for (const auto& [cc, list] : chunkManager->voxFoundSpanStore()) {
+            lo = glm::min(lo, cc); hi = glm::max(hi, cc);
+        }
+        const int minX = lo.x * 32, maxX = hi.x * 32 + 31;
+        const int minZ = lo.z * 32, maxZ = hi.z * 32 + 31;
+        const int minY = lo.y * 32, maxY = hi.y * 32 + 31;
+        const int w = maxX - minX + 1, d = maxZ - minZ + 1;
+        // Editor-scale worlds only: the texture is one texel per voxel column. A streaming world
+        // must come through the bake + span-storage path, not a whole-world texture.
+        if (static_cast<long long>(w) * d > (1 << 21)) {
+            r = {{"error", "world too large for a grounded grid"}, {"columns", (long long)w * d}};
+            return;
+        }
+
+        const float sea = renderCoordinator->getSeaLevel();
+        // Spans grouped per chunk — this command is the EDITOR-WORLD writer of chunk-resident
+        // water (docs/Water.md §2 layer 1): un-baked worlds have no generation-time span pass, so
+        // the scan persists its result into the chunks (and from there into the world DB via the
+        // normal blob save). The scan never feeds the renderer: the water core draws what the chunks hold.
+        std::unordered_map<glm::ivec3, std::vector<WaterSpanLocal>, ChunkCoordHash> chunkSpans;
+        auto floorDiv32 = [](int a) { return (a >= 0) ? (a / 32) : -(((-a) + 31) / 32); };
+        long wet = 0, solidCols = 0;
+        for (int z = 0; z < d; ++z)
+            for (int x = 0; x < w; ++x) {
+                // Topmost solid voxel in the column, scanned within the loaded vertical range.
+                int surfaceY = INT_MIN;
+                for (int y = maxY; y >= minY; --y)
+                    if (chunkManager->hasVoxelAt(glm::ivec3(minX + x, y, minZ + z))) { surfaceY = y; break; }
+                Phyxel::WaterSpan span;
+                bool isWet = false;
+                if (surfaceY != INT_MIN) {
+                    ++solidCols;
+                    isWet = Phyxel::buildOpenWaterSpan(surfaceY, sea, span);
+                }
+                if (!isWet) continue;
+                ++wet;
+                // Clip the world-space span into every vertical chunk it crosses.
+                const int wx = minX + x, wz = minZ + z;
+                const int cx = floorDiv32(wx), czc = floorDiv32(wz);
+                for (int cy = floorDiv32(span.bottomY);
+                     cy <= floorDiv32(static_cast<int>(std::ceil(span.topY)) - 1); ++cy) {
+                    const float bse = static_cast<float>(cy) * 32.0f;
+                    const float lo = std::max(static_cast<float>(span.bottomY), bse);
+                    const float hi = std::min(span.topY, bse + 32.0f);
+                    if (hi <= lo) continue;
+                    chunkSpans[glm::ivec3(cx, cy, czc)].push_back(
+                        {static_cast<uint8_t>(wx - cx * 32), static_cast<uint8_t>(wz - czc * 32),
+                         lo - bse, hi - bse});
+                }
+            }
+
+        // Write-through: every loaded chunk in the scan gets the truth — including chunks whose
+        // spans just became EMPTY (a drained basin must not keep stale water in its blob).
+        long spanChunks = 0, spansStored = 0;
+        std::vector<glm::ivec3> held;
+        for (const auto& [cc, list] : chunkManager->voxFoundSpanStore()) held.push_back(cc);
+        for (const glm::ivec3& cc : held) {
+            auto it = chunkSpans.find(cc);
+            // merge port: setWaterSpansAt marks the chunk edited, which is what the save persists (main: setDirty)
+            if (it == chunkSpans.end()) {
+                const auto* cur = chunkManager->waterSpansAt(cc);
+                if (cur && !cur->empty()) chunkManager->setWaterSpansAt(cc, {});
+                continue;
+            }
+            // The scan runs z-outer, so per-chunk vectors arrive out of (x,z) order — sort to the
+            // storage contract rather than weakening the contract.
+            std::sort(it->second.begin(), it->second.end(),
+                      [](const WaterSpanLocal& a, const WaterSpanLocal& b) {
+                          const uint32_t ka = (uint32_t(a.x) << 8) | a.z;
+                          const uint32_t kb = (uint32_t(b.x) << 8) | b.z;
+                          return ka != kb ? ka < kb : a.bottom < b.bottom;
+                      });
+            spansStored += static_cast<long>(it->second.size());
+            ++spanChunks;
+            chunkManager->setWaterSpansAt(cc, std::move(it->second));
+        }
+        chunkManager->bumpWaterSpanRevision();
+
+        r = {{"success", true}, {"columns", (long long)w * d}, {"solid_columns", solidCols},
+             {"wet_columns", wet}, {"sea_level", sea},
+             {"chunks_with_spans", spanChunks}, {"spans_stored", spansStored},
+             {"bounds", {{"minX", minX}, {"maxX", maxX}, {"minZ", minZ}, {"maxZ", maxZ}}},
+             {"mode", "spans written to the chunks (drawn by the water core's record tiles)"}};
     });
 
     // â”€â”€ water_spans_stored â€” read back the CHUNK-RESIDENT spans (docs/Water.md Â§2 layer 1) â”€â”€â”€
@@ -12867,91 +12841,12 @@ void Application::registerWaterCommands() {
              {"source", "chunk-resident (world data, not a derivation)"}};
     });
 
-    // What the RENDERER holds per column over a world-XZ rect â€” the camera-walk probe's observable
-    // (Water.md Â§8 #8b, WaterRethink.md WP0). Reads the sea sheet's CPU shadow of the uploaded
-    // level grid through the same lookup rules as water.vert/water.frag, so "wet here?" is
-    // answered without a screenshot. Diffing this from two vantages, and against
-    // `water_spans_stored`, is how a camera-existence violation is caught automatically.
-    // {x1,z1,x2,z2, "columns": bool (list wet columns), "max_columns": N (default 65536)}
-    // Phase D5: the camera-walk probe's self-test injection. {"dry": true} uploads an all-dry grid and
-    // freezes the span grid (the renderer now disagrees with the stored spans everywhere there is
-    // water); {"dry": false} restores by forcing a rebuild. Replaces the bake-upload reversion the
-    // self-test used to provoke through water_look, which no longer exists.
-    reg.on("water_render_inject", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!renderCoordinator) { r = {{"error", "no render coordinator"}}; return; }
-        const bool on = cmd.params.value("dry", true);
-        renderCoordinator->injectDrySpanGrid(on);
-        const auto* wp = renderCoordinator->waterRenderPipeline();
-        r = {{"success", true}, {"dry_injected", on}, {"source", wp ? wp->hydroModeName() : "n/a"}};
-    });
-    reg.on("water_render_grid", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        const auto* wp = renderCoordinator ? renderCoordinator->waterRenderPipeline() : nullptr;
-        if (!wp) { r = {{"error", "water render pipeline not available"}}; return; }
-        const int x1 = cmd.params.value("x1", 0), z1 = cmd.params.value("z1", 0);
-        const int x2 = cmd.params.value("x2", 0), z2 = cmd.params.value("z2", 0);
-        const int lx = std::min(x1, x2), hx = std::max(x1, x2);
-        const int lz = std::min(z1, z2), hz = std::max(z1, z2);
-        const long long cols = static_cast<long long>(hx - lx + 1) * (hz - lz + 1);
-        // Bounded so a typo cannot stall the game loop: 2048Â² is the span grid's own ceiling.
-        if (cols > 2048LL * 2048LL) { r = {{"error", "rect too large (max 2048x2048 columns)"}}; return; }
-        const bool listWet = cmd.params.value("columns", false);
-        const size_t maxList = static_cast<size_t>(std::max(0, cmd.params.value("max_columns", 65536)));
-        const float seaLevel = renderCoordinator->getSeaLevel();
-        long wet = 0, dry = 0, offGrid = 0;
-        float minLv = 1e30f, maxLv = -1e30f;
-        nlohmann::json list = nlohmann::json::array();
-        bool truncated = false;
-        for (int z = lz; z <= hz; ++z) {
-            for (int x = lx; x <= hx; ++x) {
-                const auto c = wp->renderWaterAt(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f, seaLevel);
-                if (!c.onGrid) ++offGrid;
-                if (!c.wet) { ++dry; continue; }
-                ++wet;
-                minLv = std::min(minLv, c.level); maxLv = std::max(maxLv, c.level);
-                if (listWet) {
-                    if (list.size() < maxList) list.push_back({x, z, c.level});
-                    else truncated = true;
-                }
-            }
-        }
-        const glm::vec3 hp = wp->hydroParams();
-        r = {{"source", wp->hydroModeName()},
-             {"water_enabled", renderCoordinator->isWaterEnabled()},
-             {"sea_level", seaLevel},
-             {"cells", {{"x", wp->hydroCellsX()}, {"z", wp->hydroCellsZ()}}},
-             {"origin", {{"x", hp.x}, {"z", hp.y}}},
-             {"cell_size", hp.z != 0.0f ? 1.0f / hp.z : 0.0f},
-             {"columns", cols}, {"wet", wet}, {"dry", dry}, {"off_grid", offGrid},
-             {"min_level", wet ? minLv : 0.0f}, {"max_level", wet ? maxLv : 0.0f},
-             {"wet_columns", list}, {"wet_columns_truncated", truncated},
-             {"note", "sheet PLACEMENT source only: per-pixel depth gates (dry-land, rim-wall) are not reproduced; cell water (authored worlds) is a separate source"}};
-    });
-
-    // A/B toggle for the camera-invariant cell-render gate: {"mode": -1|0|1}.
-    reg.on("water_cell_render", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->setCellRenderOverride(cmd.params.value("mode", -1));
-        r = {{"success", true}, {"mode", waterManager->cellRenderOverride()},
-             {"baked_table", waterManager->hasWaterTable()}};
-    });
-
-    reg.on("water_sync", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->syncSolidsFromChunks();
-        r = {{"success", true}};
-    });
-    reg.on("set_sea_level", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        const float level = cmd.params.value("level", Core::kSeaLevelY);
-        waterManager->setSeaLevel(level);
-        // Keep the flat sea-plane renderer at the same height as the sim â€” these two
-        // drifting apart is exactly the bug the shared kSeaLevelY default fixed.
-        if (renderCoordinator) renderCoordinator->setSeaLevel(level);
-        // "implicit": the flat sea everywhere outside the sim region / water table (game.json
-        // water.enabled) - omitted = unchanged. The debris water test (DebrisInteractionPlan 6c)
-        // floods a lab world with it.
-        if (cmd.params.contains("implicit")) waterManager->setImplicitSea(cmd.params.value("implicit", false));
-        r = {{"success", true}, {"sea_level", waterManager->seaLevel()}, {"implicit_sea", waterManager->implicitSea()}};
+    // set_sea_level {level}: the level water_ground_sync fills editor worlds to (the record's sea is generation's - 52 W4.3b;
+    // the sheet drawn at it is deleted, §55.2). Echoes it.
+    reg.on("set_sea_level", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
+        renderCoordinator->setSeaLevel(cmd.params.value("level", Core::kSeaLevelY));
+        r = {{"success", true}, {"sea_level", renderCoordinator->getSeaLevel()}};
     });
     // Gerstner swell on the sea sheet (WaterSystemV3 Phase 2). Setting amplitude 0 flattens the
     // sheet back to the pre-Phase-2 plane â€” the A/B control for before/after captures.
@@ -13164,7 +13059,6 @@ void Application::registerWaterCommands() {
             }
             std::vector<std::string> notes;
             rec->look = clampLook(lk, &notes);
-            renderCoordinator->bumpWaterLookRevision();   // the span grid re-packs the per-column look
             const WaterLookPacked pk = packLook(rec->look);
             const nlohmann::json named = r.contains("named_region") ? r["named_region"] : nlohmann::json();
             r = {{"success", true}, {"body", rec->id}, {"cls", rec->cls}, {"origin", rec->origin}, {"level", rec->level},
@@ -13219,14 +13113,16 @@ void Application::registerWaterCommands() {
         }
     });
 
-    reg.on("water_table_level", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
+    reg.on("water_table_level", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         const float wx = cmd.params.value("x", 0.0f), wz = cmd.params.value("z", 0.0f);
-        const float wl = waterManager->tableLevelAt(wx, wz);
-        r = {{"x", wx}, {"z", wz}, {"table_bound", waterManager->hasWaterTable()},
-             {"wet", wl > Core::WaterManager::TABLE_DRY},
-             {"level", wl > Core::WaterManager::TABLE_DRY ? wl : 0.0f}};
-        // River probe (Phase C2): Strahler order + whether an orderâ‰¥3 channel covers this column.
+        // 52 W4.3b: the bake's level straight from the generator's HydrologyMap (before: the old water's bound copy of it)
+        const WorldGenerator* gh = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+        const HydrologyMap* hm = gh ? gh->hydrology() : nullptr;
+        const float wl = hm ? hm->waterLevelAt(wx, wz) : -1e30f;
+        r = {{"x", wx}, {"z", wz}, {"table_bound", hm != nullptr},
+             {"wet", wl > kTableDry},
+             {"level", wl > kTableDry ? wl : 0.0f}};
+        // River probe (Phase C2): Strahler order + whether an order≥3 channel covers this column.
         const WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (const FlowField* f = g ? g->riverNetwork() : nullptr) {
             r["river_order"]   = f->orderAt(wx, wz);
@@ -13250,7 +13146,10 @@ void Application::registerWaterCommands() {
         auto one = [&](int x, int z) {
             const WorldGenerator::ColumnSample c = g->sampleSurface(x, z);
             return nlohmann::json{{"x", x}, {"z", z}, {"surface_y", c.surfaceY}, {"bed_height", c.bedHeight}, {"drawn_top", g->drawnTop(c)},
-                                  {"creek_bed", c.creekBed}, {"river_order", c.riverOrder}, {"channel_depth", c.channelDepth}};
+                                  {"creek_bed", c.creekBed}, {"river_order", c.riverOrder}, {"channel_depth", c.channelDepth},
+                                  // 51.13 / 51.14: the shore and bank guarantees' lift, the relief-free floor, the river's stage
+                                  {"shore_lift", c.shoreLift}, {"valley_floor", c.valleyFloor},
+                                  {"river_stage", c.riverStage > -1e29f ? nlohmann::json(c.riverStage) : nlohmann::json(nullptr)}};
         };
         if (cmd.params.contains("points")) {
             nlohmann::json a = nlohmann::json::array();
@@ -13334,10 +13233,10 @@ void Application::registerWaterCommands() {
             // The surface height there, so a caller can put a camera at the water rather than
             // having to probe separately.
             e["surface_y"] = g->sampleSurface(static_cast<int>(h.x), static_cast<int>(h.z)).surfaceY;
-            if (waterManager) {
-                const float wl = waterManager->tableLevelAt(h.x, h.z);
-                e["water_level"] = wl > Core::WaterManager::TABLE_DRY ? wl : 0.0f;
-                e["wet"] = wl > Core::WaterManager::TABLE_DRY;
+            if (const HydrologyMap* hm = g->hydrology()) {   // 52 W4.3b: the bake itself
+                const float wl = hm->waterLevelAt(h.x, h.z);
+                e["water_level"] = wl > kTableDry ? wl : 0.0f;
+                e["wet"] = wl > kTableDry;
             }
             arr.push_back(e);
         }
@@ -13351,112 +13250,37 @@ void Application::registerWaterCommands() {
         }
     });
 
-    reg.on("water_validate", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        if (!waterManager->hasWaterTable()) { r = {{"error", "no water table bound"}}; return; }
+    // water_validate {x1,z1,x2,z2,maxY}: the L2 bake-vs-terrain rim-leak check (moved here from the deleted WaterManager, 52 W4.3b;
+    // the same scan over the bake). A rim column is baked-DRY next to a baked-wet neighbour; it LEAKS when its carved surface sits
+    // below that neighbour's water level. maxY caps the per-column downward surface scan (200 over 64^2 is ~850k voxel queries).
+    reg.on("water_validate", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        const WorldGenerator* gv = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
+        const HydrologyMap* hm = gv ? gv->hydrology() : nullptr;
+        if (!hm) { r = {{"error", "no water table bound"}}; return; }
         const glm::ivec2 lo(cmd.params.value("x1", 0), cmd.params.value("z1", 0));
         const glm::ivec2 hi(cmd.params.value("x2", lo.x), cmd.params.value("z2", lo.y));
-        // maxY caps the per-column downward surface scan â€” the default 200 over a 64Â² rect is
-        // ~850k voxel queries and blows the 5s game-loop budget in Debug; pass a ceiling just
-        // above the local terrain (e.g. 64 at the coast) for interactive use.
-        const auto v = waterManager->validateTable(lo, hi, cmd.params.value("maxY", 200));
+        const int maxScanY = cmd.params.value("maxY", 200);
+        if (static_cast<long long>(std::abs(hi.x - lo.x) + 1) * (std::abs(hi.y - lo.y) + 1) > (1 << 20)) { r = {{"error", "rect too large (max 2^20 columns)"}}; return; }
+        const auto v = Core::Water::validateWaterTable(
+            [hm](int wx, int wz) { return hm->waterLevelAt(wx + 0.5f, wz + 0.5f); },
+            [this, maxScanY](int wx, int wz) {
+                for (int y = maxScanY; y >= 0; --y) if (chunkManager->hasVoxelAt(glm::ivec3(wx, y, wz))) return y;
+                return INT_MIN;
+            }, lo, hi);
         r = {{"columns", v.columns}, {"unloaded", v.unloaded}, {"wet", v.wet},
              {"rim", v.rim}, {"rim_leaks", v.rimLeaks},
              {"worst_leak_depth", v.worstLeakDepth},
              {"worst_leak_at", {{"x", v.worstLeakAt.x}, {"z", v.worstLeakAt.y}}}};
     });
-    reg.on("water_ocean_boundary", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->setOceanBoundary(cmd.params.value("on", true));
-        r = {{"success", true}, {"ocean_boundary", waterManager->oceanBoundary()},
-             {"sea_level", waterManager->seaLevel()}};
-    });
-    reg.on("add_ocean_seed", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        glm::vec3 p(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
-        waterManager->addOceanSeed(p);
-        r = {{"success", true}, {"sea_level", waterManager->seaLevel()}};
-    });
-    reg.on("clear_ocean", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->clearOcean();
-        r = {{"success", true}};
-    });
-    reg.on("place_spring", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        glm::vec3 p(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
-        waterManager->addSpring(p, cmd.params.value("mass", 1.0f));
-        r = {{"success", true}};
-    });
-    reg.on("clear_springs", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->clearSprings();
-        r = {{"success", true}};
-    });
-    reg.on("water_gpu", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        waterManager->setUseGpu(cmd.params.value("on", true));
-        r = {{"success", true}, {"gpu", waterManager->useGpu()}};
-    });
-    reg.on("set_channel_region", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        glm::ivec3 a(cmd.params.value("x1", 0), cmd.params.value("y1", 0), cmd.params.value("z1", 0));
-        glm::ivec3 b(cmd.params.value("x2", a.x), cmd.params.value("y2", a.y), cmd.params.value("z2", a.z));
-        waterManager->setChannelRegion(a, b);
-        r = {{"success", true}, {"channel_cells", waterManager->channelCells().size()}};
-    });
-    reg.on("water_save", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        std::string path = !projectDir_.empty() ? (projectDir_ + "/game.json")
-            : (!engineConfig.gameDefinitionFile.empty() ? engineConfig.gameDefinitionFile : "game.json");
-        nlohmann::json doc;
-        { std::ifstream f(path); if (f.is_open()) { try { doc = nlohmann::json::parse(f); } catch (...) {} } }
-        if (!doc.is_object()) doc = nlohmann::json::object();
-        nlohmann::json w = doc.contains("water") ? doc["water"] : nlohmann::json::object();
-        w["enabled"]  = renderCoordinator ? renderCoordinator->isWaterEnabled() : false;
-        w["seaLevel"] = waterManager->seaLevel();
-        w["oceanBoundary"] = waterManager->oceanBoundary();
-        nlohmann::json seeds = nlohmann::json::array();
-        for (const auto& s : waterManager->oceanSeeds()) seeds.push_back({s.x, s.y, s.z});
-        w["oceanSeeds"] = seeds;
-        nlohmann::json springs = nlohmann::json::array();
-        for (const auto& sp : waterManager->springsData())
-            springs.push_back({{"x", sp.x}, {"y", sp.y}, {"z", sp.z}, {"mass", sp.w}});
-        w["springs"] = springs;
-        nlohmann::json channels = nlohmann::json::array();
-        for (const auto& c : waterManager->channelCells()) channels.push_back({c.x, c.y, c.z});
-        w["channels"] = channels;
-        doc["water"] = w;
-        std::ofstream out(path);
-        if (out.is_open()) {
-            out << doc.dump(2);
-            r = {{"success", true}, {"path", path}, {"ocean_seeds", seeds.size()}, {"springs", springs.size()}};
-        } else {
-            r = {{"error", "could not write game.json"}, {"path", path}};
-        }
-    });
-    reg.on("water_stats", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        r = {{"total_mass", waterManager->totalMass()},
-             {"water_table", waterManager->hasWaterTable()},
-             {"overrides", waterManager->overrideCount()},          // P3: captured pour columns
-             {"edge_outflow", waterManager->edgeOutflow()},         // P4: frontier bleed on?
-             {"outflow_bank", waterManager->outflowBankTotal()},    // P4: banked mass awaiting return
-             {"origin", {{"x", waterManager->origin().x}, {"y", waterManager->origin().y}, {"z", waterManager->origin().z}}},
-             {"dims",   {{"x", waterManager->dims().x},   {"y", waterManager->dims().y},   {"z", waterManager->dims().z}}}};
-        if (cmd.params.contains("x")) {
-            glm::vec3 p(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
-            r["mass_at"] = waterManager->massAtWorld(p);
-        }
-        // Render-side water state (WaterSystemV3 Phase 1) â€” the sea PLANE is a separate switch from
-        // the sim, and the underwater overlay is gated on both, so an L4 check needs to see both.
+    // water_stats: the sea plane and the camera's water (52 W4.3b: the old CA water's mass / region / table / overrides fields went
+    // with it; total_mass kept at 0 for callers - the new water's mass is water_ledger / water_av_list).
+    reg.on("water_stats", [this](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"total_mass", 0.0}};
         if (renderCoordinator) {
             float depthBelow = 0.0f;
-            r["plane_enabled"]       = renderCoordinator->isWaterEnabled();
             r["render_sea_level"]    = renderCoordinator->getSeaLevel();
             r["camera_submergence"]  = renderCoordinator->cameraSubmergence(depthBelow);
             r["camera_depth_below"]  = depthBelow;
-            r["surface_cells"]       = static_cast<int>(waterManager->surfaceCells().size());
         }
     });
 
@@ -13480,29 +13304,27 @@ void Application::registerWaterCommands() {
                 for (const auto& s : l) { spans += s.top - s.bottom; ++spanCount; }
             });
         }
-        const double cells = waterManager ? waterManager->totalMass() : 0.0;
+        const double cells = 0.0;   // 52 W4.3b: the old CA water is deleted (the key kept for callers)
         const double coreCells = waterCore ? waterCore->totalMass() : 0.0;
         const double bodies = waterCore ? waterCore->bodies().avMass() : 0.0;   // Phase D: av-origin records (exact); generation rows are estimates and stay out of the sum
         const double displaced = waterCore ? waterCore->bodies().displacedTotal() : 0.0;
-        const double droplets = waterCore ? waterCore->dropletVolume() : 0.0;   // 21: water in flight (left a volume's grid, lands back)
+        const double droplets = 0.0;   // 51.11: droplets are cosmetic - no water in flight (the key kept for callers)
         r = {{"cells", cells}, {"core_cells", coreCells}, {"spans", spans}, {"span_count", spanCount},
              {"bodies", bodies}, {"displaced", displaced}, {"held_edits", m_waterHeldEdits}, {"reserves", 0.0}, {"droplets", droplets},
              {"total", cells + coreCells + spans + droplets},
              {"units", "m^3 (voxel-volumes); cells = the CA's mass field, spans = chunk-resident span depth"},
-             {"sim_region", waterManager ? nlohmann::json{{"origin", {waterManager->origin().x, waterManager->origin().y, waterManager->origin().z}},
-                                                           {"dims", {waterManager->dims().x, waterManager->dims().y, waterManager->dims().z}}}
-                                         : nlohmann::json(nullptr)}};
+             {"sim_region", nlohmann::json(nullptr)}};
     });
 
     // water_probe_rect {x1,z1,x2,z2, y1?, y2?}: per column the surface (highest cell with mass >
     // 0.05 plus its fill) and the column mass, in ONE call â€” the harness samples a dam-break front
     // at ~10 Hz over HTTP, which per-cell probes cannot do. Columns outside the sim region read
     // null. Capped at 4096 columns so a typo cannot stall the game loop.
-    reg.on("water_probe_rect", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
+    reg.on("water_probe_rect", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         const int x1 = cmd.params.value("x1", 0), z1 = cmd.params.value("z1", 0);
         const int x2 = cmd.params.value("x2", 0), z2 = cmd.params.value("z2", 0);
         const int lx = std::min(x1, x2), hx = std::max(x1, x2), lz = std::min(z1, z2), hz = std::max(z1, z2);
-        if (cmd.params.value("target", std::string("ca")) == "core") {
+        {   // 52 W4.3b: the core is the only target (the old CA water is deleted; target is ignored)
             // WaterCore active volumes: per world column, the highest surface and the mass.
             if (!waterCore) { r = {{"error", "WaterCore not available"}}; return; }
             if (static_cast<long long>(hx - lx + 1) * (hz - lz + 1) > 4096) { r = {{"error", "rect too large (max 4096 columns)"}}; return; }
@@ -13514,55 +13336,23 @@ void Application::registerWaterCommands() {
                 cols.push_back({c.x, c.z, (c.inVolume && !std::isnan(c.surfaceY)) ? nlohmann::json(c.surfaceY) : nlohmann::json(nullptr), c.mass});
             }
             r = {{"target", "core"}, {"columns", cols}, {"total_mass", total}, {"format", "[x, z, surface_y|null, column_mass]"}};
-            return;
         }
-        if (!waterManager) return noWater(r);
-        const glm::ivec3 o = waterManager->origin(), d = waterManager->dims();
-        const int y1 = cmd.params.value("y1", o.y), y2 = cmd.params.value("y2", o.y + d.y - 1);
-        if (static_cast<long long>(hx - lx + 1) * (hz - lz + 1) > 4096) { r = {{"error", "rect too large (max 4096 columns)"}}; return; }
-        nlohmann::json cols = nlohmann::json::array();
-        double total = 0.0;
-        for (int z = lz; z <= hz; ++z) for (int x = lx; x <= hx; ++x) {
-            if (x < o.x || x >= o.x + d.x || z < o.z || z >= o.z + d.z) { cols.push_back({x, z, nullptr, 0.0}); continue; }
-            double colMass = 0.0; float surface = -1e30f;
-            for (int y = std::max(y1, o.y); y <= std::min(y2, o.y + d.y - 1); ++y) {
-                const float m = waterManager->massAtWorld(glm::vec3(x + 0.5f, y + 0.5f, z + 0.5f));
-                if (m > 0.05f) surface = static_cast<float>(y) + std::min(m, 1.0f);
-                colMass += m;
-            }
-            total += colMass;
-            cols.push_back({x, z, surface > -1e29f ? nlohmann::json(surface) : nlohmann::json(nullptr), colMass});
-        }
-        r = {{"columns", cols}, {"total_mass", total}, {"format", "[x, z, surface_y|null, column_mass]"},
-             {"sim_origin", {o.x, o.y, o.z}}, {"sim_dims", {d.x, d.y, d.z}}};
     });
 
     // place_water_box {x1,y1,z1,x2,y2,z2, mass=1.0}: fill every cell of a box with `mass` in one
     // command (a dam-break block is ~250 cells; 250 HTTP round-trips would let the CA spread for
     // seconds during placement). Reports placed cells and the resulting total.
-    reg.on("place_water_box", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
+    reg.on("place_water_box", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         const int x1 = cmd.params.value("x1", 0), y1 = cmd.params.value("y1", 0), z1 = cmd.params.value("z1", 0);
         const int x2 = cmd.params.value("x2", 0), y2 = cmd.params.value("y2", 0), z2 = cmd.params.value("z2", 0);
         const float mass = cmd.params.value("mass", 1.0f);
-        if (cmd.params.value("target", std::string("ca")) == "core") {
+        {   // 52 W4.3b: the core is the only target (the old CA water is deleted; target is ignored)
             if (!waterCore) { r = {{"error", "WaterCore not available"}}; return; }
             long outside = 0;
             const long set = waterCore->placeBox(glm::ivec3(x1, y1, z1), glm::ivec3(x2, y2, z2), mass, &outside);
             r = {{"success", true}, {"target", "core"}, {"cells_set", set}, {"voxels_outside_any_volume", outside},
                  {"fill_each", mass}, {"layering", "bottom_up"}, {"core_total_mass", waterCore->totalMass()}};
-            return;
         }
-        if (!waterManager) return noWater(r);
-        const long long n = static_cast<long long>(std::abs(x2 - x1) + 1) * (std::abs(y2 - y1) + 1) * (std::abs(z2 - z1) + 1);
-        if (n > 100000) { r = {{"error", "box too large (max 100000 cells)"}}; return; }
-        long placed = 0;
-        for (int y = std::min(y1, y2); y <= std::max(y1, y2); ++y)
-            for (int z = std::min(z1, z2); z <= std::max(z1, z2); ++z)
-                for (int x = std::min(x1, x2); x <= std::max(x1, x2); ++x) {
-                    waterManager->placeWater(glm::vec3(x + 0.5f, y + 0.5f, z + 0.5f), mass);
-                    ++placed;
-                }
-        r = {{"success", true}, {"placed", placed}, {"mass_each", mass}, {"total_mass", waterManager->totalMass()}};
     });
 
     // â”€â”€ WaterCore Phase B active-volume routes (docs/WaterCore.md Â§15.4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -13572,7 +13362,7 @@ void Application::registerWaterCommands() {
                               {"cellSize", a.cellSize}, {"transport", a.transport}, {"backend", a.backend}, {"rbgs_residual", a.rbgsResidual}, {"gpu_sweeps", a.gpuSweeps}, {"gpu_ms_last_call", a.gpuMs}, {"gpu_device_ms", a.gpuDeviceMs}, {"partial_wake", a.partialWake}, {"tall_band_m", a.tallBandM}, {"tall_active", a.tallActive}, {"tall_floor_y", a.tallFloorY}, {"tall_rest_y", a.tallRestY}, {"tall_columns", a.tallColumns}, {"tall_regrids", a.tallRegrids}, {"tall_expand_held", a.tallExpandHeld}, {"tall_reason", a.tallReason}, {"tall_offs", a.tallOffs}, {"writes_in_place", a.writesInPlace}, {"writes_round_trip", a.writesRoundTrip}, {"tall_last_off", a.tallLastOff}, {"record_tiles", a.recordTiles}, {"recorded_m3", a.recordedM3}, {"recorded_tiles", a.recordedTiles}, {"tiles_recorded", a.tilesRecorded}, {"tiles_woken", a.tilesWoken}, {"tiles_woken_by_write", a.tilesWokenByWrite}, {"tiles_held_by_neighbours", a.tilesHeldByNeighbours}, {"gpu_wake_all", a.gpuWakeAll}, {"record_spread_mm_max", a.recordSpreadMmMax}, {"record_jump_mm_max", a.recordJumpMmMax}, {"last_record_ms", a.lastRecordMs}, {"last_wake_ms", a.lastWakeMs}, {"seed_unplaced_m3", a.seedUnplacedM3}, {"awake_columns", a.awakeColumns}, {"frozen_columns", a.frozenColumns}, {"moving_columns", a.movingColumns}, {"settling_columns", a.settlingColumns}, {"is_patch", a.isPatch}, {"patch_of", {a.patchParentLo.x, a.patchParentLo.z, a.patchParentHi.x, a.patchParentHi.z}}, {"step_slots", a.stepSlots}, {"partition_moves", a.partitionMoves}, {"carry_body_m3", a.carryBodyM3}, {"carry_rate_m3", a.carryRateM3}, {"carry_flow_m3", a.carryFlowM3}, {"carry_parked_m3", a.carryParkedM3}, {"gpu_host_ms", a.gpuHostMs}, {"gpu_wait_ms", a.gpuWaitMs}, {"gpu_ticks", a.gpuTicks}, {"gpu_async", a.gpuAsync}, {"gpu_bricks", a.gpuBricks}, {"gpu_dispatches", a.gpuDispatches}, {"gpu_pool_grows", a.gpuPoolGrows}, {"gpu_reduce_slots", a.gpuReduceSlots}, {"gpu_reduce_cached", a.gpuReduceCached}, {"gpu_barriers", a.gpuBarriers}, {"gpu_brick_capacity", a.gpuBrickCapacity}, {"gpu_brick_height", a.gpuBrickHeight}, {"gpu_ground_bricks", a.gpuGroundBricks}, {"gpu_upload_ms", a.gpuUploadMs}, {"gpu_uploads", a.gpuUploads}, {"occ_refresh_ms", a.occRefreshMs}, {"occ_full_refreshes", a.occFullRefreshes}, {"occ_local_refreshes", a.occLocalRefreshes}, {"occ_cells_resampled", a.occCellsResampled}, {"occ_cells_changed", a.occCellsChanged}, {"gpu_patch_ms", a.gpuPatchMs}, {"gpu_patches", a.gpuPatches}, {"particles", a.particles}, {"cells", a.cells}, {"asleep", a.asleep},
                               {"mass", a.mass}, {"kinetic_energy", a.kineticEnergy}, {"quiet_ticks", a.quietTicks},
                               {"last", {{"substeps", a.lastSubsteps}, {"pcg_iterations", a.lastPcgIterations}, {"pcg_residual", a.lastPcgResidual}, {"source_unplaced", a.sourceUnplaced}}}, {"residue_dropped_m3", a.residueDropped},
-                              {"source_placed_m3", a.sourcePlaced}, {"source_count", a.sourceCount}, {"source_in_m3", a.sourceIn}, {"outfall_out_m3", a.outfallOut}, {"outfalls", a.outfalls}, {"manning_n", a.manningN}, {"auto_sleep", a.autoSleep}, {"seeded_mass", a.seededMass}, {"surface_age_ms", a.surfaceAgeMs}};
+                              {"source_placed_m3", a.sourcePlaced}, {"source_count", a.sourceCount}, {"source_in_m3", a.sourceIn}, {"outfall_out_m3", a.outfallOut}, {"outfalls", a.outfalls}, {"manning_n", a.manningN}, {"is_reach", a.isReach}, {"boundary_columns", a.boundaryColumns}, {"boundary_inflow", a.boundaryInflow}, {"boundary_exchange_m3", a.boundaryExchange}, {"auto_sleep", a.autoSleep}, {"seeded_mass", a.seededMass}, {"surface_age_ms", a.surfaceAgeMs}};
     };
     // 51 S2: {x1, z1, x2, z2, bottom, top, cellSize, partial_wake, tall_band, record_tiles} - a lake written STRAIGHT INTO THE RECORD
     // (spans + one slept box; no volume - any size). Echoes the box, the m^3 written and the columns the writer refused.
@@ -13645,6 +13435,8 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("event_log")) { M::s_tileEventLog = cmd.params.value("event_log", false); M::s_tileEvents.clear(); }
         if (cmd.params.contains("no_margin_wake_test")) M::s_noMarginWakeForTest = cmd.params.value("no_margin_wake_test", false);   // TEST ONLY (50 W1g.1 bisection)
         if (cmd.params.contains("ignore_neighbours_test")) M::s_recordIgnoresNeighboursForTest = cmd.params.value("ignore_neighbours_test", false);   // TEST ONLY: the old rule
+        // 51.9 TEST ONLY: a tile seed by the path before 51.9 (the whole brick map walked, three cell walks) - the live A/B; same device state
+        if (cmd.params.contains("seed_whole_map_test")) Core::Water::WaterCoreGpu::s_seedWholeMapForTest = cmd.params.value("seed_whole_map_test", false);
         nlohmann::json events = nlohmann::json::array();
         if (cmd.params.value("events_take", false)) {
             for (const auto& e : M::s_tileEvents)
@@ -13652,16 +13444,18 @@ void Application::registerWaterCommands() {
             M::s_tileEvents.clear();
         }
         r = {{"default", M::s_recordTilesDefault}, {"after_s", M::s_recordAfterS}, {"tile_m", 8}, {"measure_jump", M::s_measureRecordJump},
-             {"event_log", M::s_tileEventLog}, {"events", events},
+             {"event_log", M::s_tileEventLog}, {"events", events}, {"seed_whole_map_test", Core::Water::WaterCoreGpu::s_seedWholeMapForTest},
              {"write_wake_m", M::s_writeWakeReachM}, {"after_step_test", M::s_recordAfterStepForTest}, {"settle_after_test", M::s_settleAfterStepForTest}};
         {   // 27.19 measurement: the record / wake call's phases (ms, last + max); phases_reset:true clears the maxima first
             auto& P = M::s_tilePhases;
-            if (cmd.params.value("phases_reset", false)) P = M::TilePhases{};
+            if (cmd.params.value("phases_reset", false)) { P = M::TilePhases{}; Core::Water::WaterCoreGpu::s_tileGpuMs = {}; }
             r["phases"] = {{"record_names", {"gpu_read", "runs", "spans", "gpu_flags", "draw"}}, {"record_last", P.rec}, {"record_max", P.recMax}, {"records", P.recN},
                            {"wake_names", {"span_read", "occupancy", "seed_surface", "gpu_upload", "span_clear", "draw"}}, {"wake_last", P.wake}, {"wake_max", P.wakeMax}, {"wakes", P.wakeN}};
             const auto& G = Core::Water::WaterCoreGpu::s_tileGpuMs;   // the last call's GPU waits split out
             r["phases"]["gpu_last"] = {{"seed_settle", G.seedSettle}, {"seed_host", G.seedHost}, {"seed_submit", G.seedSubmit},
                                        {"read_settle", G.readSettle}, {"read_submit", G.readSubmit}, {"read_host", G.readHost}, {"seed_parts", G.seedPart}, {"record_build_parts", P.build}};
+            r["phases"]["seed_max"] = {{"settle", G.seedSettleMax}, {"host", G.seedHostMax}, {"submit", G.seedSubmitMax}, {"parts", G.seedPartMax},
+                                       {"pool_grows", G.seedGrows}, {"seeds", G.seeds}};   // 51.9b: since phases_reset
         }
         if (cmd.params.contains("id")) r["applied"] = waterCore->setRecordTiles(cmd.params.value("id", 0), cmd.params.value("on", true));
     });
@@ -13679,20 +13473,83 @@ void Application::registerWaterCommands() {
         if (tl) r["tiler_last"] = {{"ms", tl->ms}, {"build_ms", tl->buildMs}, {"rebuilt", tl->rebuilt}};
         {   const auto& m = m_waterCpuAtMax;   // 39.3 item 6: the longest water block since the reset, by part
             r["app_water_cpu_ms_worst_frame"] = {{"total", m.total}, {"update", m.update}, {"feed", m.feed}, {"motion", m.motion}, {"bodies", m.bodies},
-                                                 {"solids", m.solids}, {"pressure", m.pressure}, {"exchange", m.exchange}}; }
-        if (cmd.params.value("reset", false)) { P::reset(); m_waterCpuAtMax = WaterCpuMs{}; }
+                                                 {"solids", m.solids}, {"pressure", m.pressure}, {"exchange", m.exchange},
+                                                 {"feed_surface_fields", m.feedSurf}, {"feed_skin", m.feedSkin}, {"feed_ripple_layers", m.feedRipples}, {"shore", m.shore},
+                                                 {"skin_summaries", m.skinSummaries}, {"skin_cells", m.skinCells}, {"skin_fields_walked", m.skinFieldsWalked},
+                                                 {"skin_scan_ms", m.skinScan}, {"skin_read_ms", m.skinRead}, {"skin_build_ms", m.skinBuild}, {"skin_fields_ms", m.skinFields}};   // 58
+            const auto& u = m_waterUpdateAtMax;
+            r["app_water_cpu_ms_worst_frame"]["in_update"] = {{"residency", u.residency}, {"kept", u.kept}, {"retiring", u.retiring}, {"occupancy", u.occupancy},
+                {"step", u.step}, {"step_call", u.stepCall}, {"births", u.births}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep}}; }
+        {   const auto& ms = Core::Water::WaterCoreManager::s_motionScanMax;   // 58.3: the largest host motion scan since the reset
+            r["motion_scan_max"] = {{"fields", ms.fields}, {"volume_fields", ms.volumeFields}, {"cols", ms.cols}}; }
+        if (cmd.params.value("reset", false)) { P::reset(); m_waterCpuAtMax = WaterCpuMs{}; m_waterUpdateAtMax = {}; Core::Water::WaterCoreManager::s_motionScanMax = {}; }
     });
     reg.on("water_av_record_draw", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         using M = Core::Water::WaterCoreManager;
         if (!waterCore) return noCore(r);
         if (cmd.params.contains("on")) M::s_recordDraw.on = cmd.params.value("on", true);
+        // 57.8: record tiles a patch's return builds a frame. 0 = the one-frame return (all at once); clamped 0..kHandoverTilesMax (past
+        // a 40 m patch's ~36 tiles it is one frame again - the knob would silently do nothing). Cost only, never the water
+        if (cmd.params.contains("handover_tiles_per_frame"))
+            M::s_recordDraw.handoverTilesPerFrame = std::clamp(cmd.params.value("handover_tiles_per_frame", 4), 0, M::kHandoverTilesMax);
         // 40 (L1): an alias of water_locality draw_m - one value. 0..256 m (the record cache's reach)
         if (cmd.params.contains("radius")) M::s_locality.drawM = std::clamp(cmd.params.value("radius", Core::Water::WaterLocality::kDrawMDefault), 0.0f, Core::Water::WaterLocality::kDrawMMax);
         const auto& s = waterCore->recordDrawStats();
         r = {{"on", M::s_recordDraw.on}, {"radius_m", M::s_locality.drawM}, {"tile_m", M::kRecordTile}, {"tiles", s.tiles},
              {"wet_tiles", s.wetTiles}, {"built_last_call", s.builtLastCall}, {"pending", s.pending},
              {"build_ms_last_call", s.buildMsLastCall}, {"build_ms_max", s.buildMsMax}, {"build_ms_on_sleep_last", s.buildMsOnSleepLast},
-             {"revision", waterCore->recordRevision()}};
+             {"revision", waterCore->recordRevision()}, {"handover_tiles_per_frame", M::s_recordDraw.handoverTilesPerFrame},
+             {"retiring", s.retiring}, {"handover_frames_last", s.handoverFramesLast}, {"handover_tiles_max_per_frame", s.handoverTilesMaxPerFrame},
+             {"handovers", s.handovers}, {"sleep_tiles_built", s.sleepTilesBuilt},
+             {"occ_staled_by_place", s.occStaledByPlace}, {"occ_all_stale", s.occAllStale},
+             {"tile_builds", s.tileBuilds}, {"ripple_bumps", s.rippleBumps}};   // 58.3
+    });
+    // 51.4 S3: the far skin - recorded water beyond the record tiles (draw_m) drawn as coarse fields on clipmap rings. Omitted =
+    // unchanged. on (default ON - owner 2026-11-11, 51.4g); far_m its reach (m) - by default it FOLLOWS the far terrain's reach
+    // (W6.1, §55.1: the water drawn as far as the land); setting it pins it, far_m_follow:true resumes following. Clamped to
+    // 0..max(4096, the far terrain's reach): the clamp was maxChunkRenderDistance (its comment: "beyond it the quads are clipped") -
+    // measured false (55.0: Coast's 96 m with the skin drawing to 1 km), and it refused a reach the far terrain draws. Past the far
+    // terrain the skin would draw water with no land beside it; levels are capped at kMaxLevels anyway. gen_m (W6.1): the generator's
+    // summaries within it, the sampled ones everywhere first - 0..far_m; base_cell_m 4 or 8 (a level-0 cell must lie inside one 8 m record tile, or the seam would cut
+    // it - anything else is refused, not rounded); ring_cells 8..256, rounded up to a multiple of 4 (each level then sits on the next
+    // one's lattice); summaries_per_call 1..1024 (chunk columns summarized a call). The echo: the values in force and the stats.
+    reg.on("water_av_skin", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        using M = Core::Water::WaterCoreManager;
+        if (!waterCore) return noCore(r);
+        auto& k = M::s_skin;
+        if (cmd.params.contains("base_cell_m")) {
+            const int b = cmd.params.value("base_cell_m", 4);
+            if (b != 4 && b != 8) { r = {{"error", "base_cell_m must be 4 or 8"}}; return; }
+            k.baseCellM = b;
+        }
+        if (cmd.params.contains("on")) k.on = cmd.params.value("on", false);
+        if (cmd.params.contains("gen_cache")) k.genCache = cmd.params.value("gen_cache", true);   // 51.16: applied next frame (the source is remade)
+        {
+            const auto* ft = renderCoordinator ? renderCoordinator->getFarTerrainManager() : nullptr;
+            const float farCap = std::max(4096.0f, ft ? ft->params().maxDistance * ft->params().viewScale : 0.0f);
+            if (cmd.params.contains("far_m")) { k.farM = std::clamp(cmd.params.value("far_m", 1024.0f), 0.0f, farCap); m_skinFarMPinned = true; m_skinFarMSource = "api"; }
+            if (cmd.params.value("far_m_follow", false)) m_skinFarMPinned = false;   // the next frame sets it from the far terrain
+        }
+        if (cmd.params.contains("gen_m")) k.genM = std::clamp(cmd.params.value("gen_m", 1024.0f), 0.0f, 8192.0f);
+        if (cmd.params.contains("ring_cells")) k.ringCells = (std::clamp(cmd.params.value("ring_cells", 64), 8, 256) + 3) / 4 * 4;
+        if (cmd.params.contains("summaries_per_call")) k.summariesPerCall = std::clamp(cmd.params.value("summaries_per_call", 32), 1, 1024);
+        if (cmd.params.contains("generator_threads")) {   // 1..8; applies when the source is next made (the world or the generator changes)
+            k.generatorThreads = std::clamp(cmd.params.value("generator_threads", 2), 1, 8);
+            m_skinGenFrom = nullptr; m_skinGenResets = -1;   // remade on the next frame with the new count
+        }
+        const auto& s = waterCore->skinStats();
+        r = {{"on", k.on}, {"far_m", k.farM}, {"far_m_source", m_skinFarMPinned ? "api" : m_skinFarMSource}, {"gen_m", k.genM},
+             {"sampled_source", waterCore->hasSkinSampledSource()}, {"sampled_built", s.sampledBuilt}, {"sampled_held", s.sampledHeld},
+             {"upgrades", s.upgrades}, {"base_cell_m", k.baseCellM}, {"ring_cells", k.ringCells}, {"summaries_per_call", k.summariesPerCall},
+             {"draw_m", M::s_locality.drawM}, {"levels", s.levels}, {"ring_cells_used", s.ringCells}, {"fields", s.fields}, {"wet_cells", s.wetCells},
+             {"summaries", s.summaries}, {"summaries_built", s.summariesBuilt}, {"summaries_built_last_call", s.summariesBuiltLastCall},
+             {"pending", s.pending}, {"fields_rebuilt_last_call", s.fieldsRebuiltLastCall}, {"ms_last_call", s.msLastCall}, {"ms_max", s.msMax},
+             {"generator_threads", k.generatorThreads}, {"generator_source", waterCore->hasSkinGeneratorSource()}, {"gen_pending", s.genPending}, {"mask_tiles", s.maskTiles}, {"record_pending", waterCore->recordDrawStats().pending},
+             {"gen_built", s.genBuilt}, {"gen_held", s.genHeld}};
+        const auto& gc = waterCore->skinGenCacheStats();   // 51.16
+        r["gen_cache"] = {{"on", k.genCache}, {"state", Core::Water::WaterSkin::genCacheStateName(gc.state)}, {"columns_loaded", gc.columnsLoaded},
+                          {"hits", gc.hits}, {"misses", gc.misses}, {"bypassed_stored", gc.bypassedStored}, {"written", gc.written},
+                          {"verified", gc.verified}, {"load_ms", gc.loadMs}, {"file_bytes", gc.fileBytes}};
     });
     // Â§27 W1 step 0: {id} where the volume's water is - m^3 in air / inside ground / in unknown occupancy / above full cells
     reg.on("water_av_census", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -13740,6 +13597,9 @@ void Application::registerWaterCommands() {
         }
         if (cmd.params.contains("test_keep_memory_off") && cmd.params["test_keep_memory_off"].is_boolean())   // 41 TEST: the control
             loc.testKeepMemoryOff = cmd.params["test_keep_memory_off"].get<bool>();
+        // 58 item 1 (D9's cut): patch_spare - one patch's buffers kept for the next patch (~390 MB, outside memory_cap_mb). Cost only
+        if (cmd.params.contains("patch_spare") && cmd.params["patch_spare"].is_boolean())
+            Core::Water::WaterCoreManager::s_patchSpare.on = cmd.params["patch_spare"].get<bool>();
         // L2 (43): ripple_reach (on / off; off = exactly before L2), ripple_m (m, 0..24: beyond 24 the derived window would pass the
         // renderer's 512-cell atlas, so a point the fade shows could go unsimulated - WaterLocality::kRippleMMax) and ripple_fade_m
         // (m, 0..ripple_m: full detail to ripple_m - fade). With the reach on the window side is derived (ripple_window_cells unused)
@@ -13763,6 +13623,7 @@ void Application::registerWaterCommands() {
              {"ripple_window_cells_used", !loc.rippleReach},
              {"memory_m", loc.memoryM}, {"memory_m_default", L::kMemoryMDefault}, {"memory_cap_mb", loc.memoryCapMb},
              {"memory_cap_mb_default", L::kMemoryCapMbDefault}, {"test_keep_memory_off", loc.testKeepMemoryOff},
+             {"patch_spare", Core::Water::WaterCoreManager::s_patchSpare.on},
              {"test_viewer_on", loc.testViewerOn}, {"test_viewer", {loc.testViewer.x, loc.testViewer.y, loc.testViewer.z}},
              {"viewer", {v.x, v.y, v.z}}, {"test_far_record_dry", Core::Water::WaterCoreManager::s_testFarRecordDry}};
         if (!waterCore) r["note"] = "no water core: the settings are held for when one exists";
@@ -13946,6 +13807,27 @@ void Application::registerWaterCommands() {
         for (const auto& [n, ms] : t) { st[n] = calls ? ms / calls : 0.0; sum += ms; }
         r = {{"calls", calls}, {"ms_per_call", st}, {"total_ms_per_call", calls ? sum / calls : 0.0}};
     });
+    // D9 (WaterCore §53): the per-call log - {"on", "reset", "since"(row index)}; every collected GPU call: the fence wait, submit to
+    // signal, in flight before the collection, the device's own time, ticks / substeps / bricks / dispatches, device ms per stage.
+    reg.on("water_av_call_log", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        using M = Core::Water::WaterCoreManager;
+        if (cmd.params.contains("on") || cmd.params.value("reset", false))
+            M::setCallLog(cmd.params.value("on", M::callLogOn()), cmd.params.value("reset", false));
+        const auto& rows = M::callLog();
+        const size_t since = std::min(rows.size(), cmd.params.value("since", size_t(0)));
+        nlohmann::json out = nlohmann::json::array();
+        for (size_t i = since; i < rows.size(); ++i) {
+            const auto& c = rows[i];
+            nlohmann::json stg = nlohmann::json::object();
+            for (int k = 1; k < 18; ++k) if (c.stageMs[static_cast<size_t>(k)] > 0.0) stg[M::kernelStageName(k)] = c.stageMs[static_cast<size_t>(k)];
+            out.push_back({{"t_ms", c.tMs}, {"wait_ms", c.waitMs}, {"submit_to_signal_ms", c.submitToSignalMs}, {"in_flight_ms", c.inFlightMs},
+                           {"device_ms", c.deviceMs}, {"ticks", c.ticks}, {"substeps", c.substeps}, {"bricks", c.bricks},
+                           {"dispatches", c.dispatches}, {"stamps", c.stamps}, {"stage_ms", stg}});
+        }
+        r = {{"on", M::callLogOn()}, {"rows", out}, {"next", rows.size()},
+             {"now_ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count()}};
+    });
     reg.on("water_av_units", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
         if (cmd.params.contains("capture")) Core::Water::WaterCoreManager::setUnitCapture(cmd.params.value("capture", false));
@@ -14092,6 +13974,159 @@ void Application::registerWaterCommands() {
     // at those world points every frame (up to 8 points, 20000 frames); {} returns the rows; {stop: true} ends it.
     // 26.13: the drawn surface at voxel columns - {points: [[x, z], ...]} (up to 64) -> per point the surface y (m) and the surface
     // velocity (u, w m/s; the top cells') from the volumes' surface fields (no read-back; null = no volume water there)
+    // 52 W4.1: what the readers of water read - {points: [[x, y, z]], boxes: [[minx, miny, minz, maxx, maxy, maxz]]}, at most 64 of
+    // each (a typo cannot stall the main thread). Calls the SAME functions the physics world and the camera were given (empty until a
+    // game definition loads: "installed": false). Echoes per point: in_water, surface_y, depth_below (m), flow (m/s), source
+    // (core | record | none), camera_depth (the camera's query there); per box: submerged_fraction (0-1).
+    reg.on("water_query", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        const Core::Water::ColumnRunsFn column = [this](int wx, int wz, Core::Water::WaterRunsAt& w) { return readerColumn(wx, wz, w); };
+        nlohmann::json pts = nlohmann::json::array(), boxes = nlohmann::json::array();
+        if (cmd.params.contains("points"))
+            for (const auto& p : cmd.params["points"]) {
+                if (!p.is_array() || p.size() < 3 || pts.size() >= 64) continue;
+                const glm::vec3 q(p[0].get<float>(), p[1].get<float>(), p[2].get<float>());
+                const char* src = "none";
+                Core::Water::WaterRunsAt w;
+                readerColumn(static_cast<int>(std::floor(q.x)), static_cast<int>(std::floor(q.z)), w, &src);
+                const Core::Water::WaterPointSample s = Core::Water::sampleWaterAt(column, q);
+                nlohmann::json o = {{"p", {q.x, q.y, q.z}}, {"in_water", s.inWater}, {"surface_y", s.inWater ? nlohmann::json(s.surfaceY) : nlohmann::json()},
+                                    {"depth_below", s.depthBelow}, {"flow", {s.flow.x, s.flow.y}}, {"source", src}};
+                if (m_cameraDepthQuery) o["camera_depth"] = m_cameraDepthQuery(q);
+                {   // 54 (W5.1): the river the column is on (the generator's) and the record's current there
+                    const RiverCurrentCached c = riverCurrentColumn(static_cast<int>(std::floor(q.x)), static_cast<int>(std::floor(q.z)));
+                    const float depth = w.n > 0 ? w.top[0] - w.bottom[0] : 0.0f;
+                    o["river"] = {{"on_river", c.river}, {"order", c.order}, {"dir", {c.dir.x, c.dir.y}}, {"slope", c.slope},
+                                  {"depth_m", depth}, {"speed_mps", glm::length(Core::Water::recordRiverFlow(depth, c.dir, c.slope, m_riverKnobs))}};
+                }
+                pts.push_back(o);
+            }
+        if (cmd.params.contains("boxes"))
+            for (const auto& b : cmd.params["boxes"]) {
+                if (!b.is_array() || b.size() < 6 || boxes.size() >= 64) continue;
+                const glm::vec3 mn(b[0].get<float>(), b[1].get<float>(), b[2].get<float>()), mx(b[3].get<float>(), b[4].get<float>(), b[5].get<float>());
+                nlohmann::json o = {{"min", {mn.x, mn.y, mn.z}}, {"max", {mx.x, mx.y, mx.z}}};
+                o["submerged_fraction"] = m_bodyWaterQuery ? nlohmann::json(m_bodyWaterQuery(mn, mx)) : nlohmann::json();
+                boxes.push_back(o);
+            }
+        r = {{"success", true}, {"installed", static_cast<bool>(m_bodyWaterQuery)}, {"points", pts}, {"boxes", boxes}};
+    });
+    // 54 (W5.1): the recorded river's current - {n (Manning), smin (slope floor), scale (x speed), on}; omitted or negative =
+    // unchanged; clamped (clampRiverKnobs: n >= 0.01 since v ~ 1/n, smin [0, 0.1], scale [0, 4]); echoes the knobs in force.
+    reg.on("water_av_river", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        Core::Water::RiverKnobs k = m_riverKnobs;
+        if (cmd.params.value("n", -1.0f) >= 0.0f) k.n = cmd.params["n"].get<float>();
+        if (cmd.params.value("smin", -1.0f) >= 0.0f) k.smin = cmd.params["smin"].get<float>();
+        if (cmd.params.value("scale", -1.0f) >= 0.0f) k.scale = cmd.params["scale"].get<float>();
+        if (cmd.params.contains("on")) k.on = cmd.params["on"].get<bool>();
+        m_riverKnobs = Core::Water::clampRiverKnobs(k);
+        size_t cached = 0;
+        { std::lock_guard<std::mutex> lock(m_riverCurrentMutex); cached = m_riverCurrentCache.size(); }
+        r = {{"success", true}, {"n", m_riverKnobs.n}, {"smin", m_riverKnobs.smin}, {"scale", m_riverKnobs.scale}, {"on", m_riverKnobs.on},
+             {"cached_columns", cached}};
+    });
+    // 54.2 (W5.2): a simulated river REACH - {x, z (world m), half_m (m, default 20), y (the surface hint, default the record's at
+    // (x, z))} makes one; {release: id} writes it back to the record and frees it. half_m is clamped 8..31: below 8 the box is one
+    // record tile (no reach to speak of), above 31 it would pass 56 m (the patch cap kPatchMaxM is 64 m, and the CPU mirror's
+    // cells grow with the box). Echoes the box, the ring's columns (inflow / level-only), the record's discharge across the ring.
+    reg.on("water_av_river_reach", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        if (cmd.params.contains("release")) {
+            const int id = cmd.params.value("release", 0);
+            const auto* rec = waterCore->find(id);
+            if (!rec || !rec->isReach) { r = {{"success", false}, {"error", "no reach with that id"}}; return; }
+            const auto wb = waterCore->sleep(id, true);
+            r = {{"success", wb.ok}, {"released", id}, {"error", wb.error}, {"exchange_m3", rec ? rec->boundaryExchange : 0.0}};
+            return;
+        }
+        const float x = cmd.params.value("x", 0.0f), z = cmd.params.value("z", 0.0f);
+        const float half = std::clamp(cmd.params.value("half_m", 20.0f), 8.0f, 31.0f);
+        float y = cmd.params.value("y", std::numeric_limits<float>::quiet_NaN());
+        if (std::isnan(y)) {
+            Core::Water::WaterCoreManager::ColumnLevels lv;
+            if (!waterCore->columnRuns(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)), lv) || lv.n <= 0) {
+                r = {{"success", false}, {"error", "no water at (x, z) to place a reach on - pass y"}}; return;
+            }
+            y = lv.top[0];
+        }
+        const auto rr = waterCore->makeRiverReach(glm::vec2(x, z), half, y);
+        // {edges: false} - the RED control: the same reach with its edge columns removed (a volume over the river with nothing feeding
+        // or draining it - what any patch over a river was before 54.2)
+        const bool edges = cmd.params.value("edges", true);
+        if (rr.id && !edges) { std::string e; waterCore->setBoundaries(rr.id, {}, &e); }
+        r = {{"success", rr.id != 0}, {"id", rr.id}, {"error", rr.error}, {"half_m", half}, {"edges", edges},
+             {"min", {rr.lo.x, rr.lo.y, rr.lo.z}}, {"max", {rr.hi.x, rr.hi.y, rr.hi.z}},
+             {"ring_columns", rr.columns}, {"inflow_columns", rr.inflow}, {"level_only_columns", rr.levelOnly},
+             {"record_q_in_m3s", rr.qIn}, {"record_q_out_m3s", rr.qOut}, {"seeded_m3", rr.seeded}, {"make_ms", rr.createMs}};
+    });
+    // 54.3 (W5.2b): the follow trigger's knobs and state. {on, radius_m, half_m, margin_m} - each omitted = unchanged; echoes them
+    // and the follow's state (its reach, makes / releases / refusals, the last error, the make's ms).
+    reg.on("water_av_river_follow", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        auto f = waterCore->riverFollow();
+        if (cmd.params.contains("on")) f.on = cmd.params.value("on", true);
+        // radius: under 8 m the search sits inside one record tile (a viewer beside a river would not find it); over 48 m the 2 m
+        // lattice search (~1800 columns) outgrows its 0.5 s budget and the reach is made where the viewer cannot see it
+        if (cmd.params.contains("radius_m")) f.radiusM = std::clamp(cmd.params.value("radius_m", 24.0f), 8.0f, 48.0f);
+        // half: makeRiverReach's own rule (k = clamp(floor(half / 8), 1, 3) tiles: 24 / 40 / 56 m); the reach route's range
+        if (cmd.params.contains("half_m")) f.halfM = std::clamp(cmd.params.value("half_m", 20.0f), 8.0f, 31.0f);
+        if (cmd.params.contains("margin_m")) f.marginM = std::clamp(cmd.params.value("margin_m", 8.0f), 2.0f, 16.0f);
+        // the margin must stay under the distance a fresh reach leaves round its centre tile (k x 8 m), or the reach just made
+        // fails the keep test at the next check and is remade every 0.5 s
+        const float keep = 8.0f * static_cast<float>(std::clamp(static_cast<int>(std::floor(f.halfM / 8.0f)), 1, 3));
+        f.marginM = std::min(f.marginM, keep - 1.0f);
+        waterCore->setRiverFollow(f);
+        const auto& st = waterCore->riverFollowState();
+        r = {{"success", true}, {"on", f.on}, {"radius_m", f.radiusM}, {"half_m", f.halfM}, {"margin_m", f.marginM}, {"check_s", f.checkS},
+             {"realtime", waterCore->realtime()},
+             {"reach_id", st.id}, {"min", {st.lo.x, st.lo.y, st.lo.z}}, {"max", {st.hi.x, st.hi.y, st.hi.z}},
+             {"point_found", st.pointFound}, {"point", {st.point.x, st.point.y}},
+             {"makes", st.makes}, {"releases", st.releases}, {"refusals", st.refusals}, {"last_error", st.lastError},
+             {"last_make_ms", st.lastMakeMs}, {"max_make_ms", st.maxMakeMs}, {"exchanged_m3", st.exchangedM3}, {"residue_m3", st.residueM3}, {"thin_dropped_m3", st.thinDroppedM3}};
+    });
+    // 55.5 (W6.2b): the swell DRAWN on the record's sea - {on, reach_m, fade_m}, each omitted = unchanged; echoes the result and the
+    // swell it draws (water_waves sets that). Appearance only: the record is never moved.
+    reg.on("water_sea_draw", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
+        auto d = renderCoordinator->waterSeaDraw();
+        if (cmd.params.contains("on")) d.on = cmd.params.value("on", true);
+        // reach at most the record tiles' own (WaterLocality drawM, 48 m): past it the far skin draws the sea FLAT, so a drawn swell
+        // reaching further would end in a step at the skin
+        if (cmd.params.contains("reach_m")) d.reachM = std::clamp(cmd.params.value("reach_m", d.reachM), 0.0f, Core::Water::WaterLocality::kDrawMDefault);
+        // fade at most the reach (a fade wider than the reach would start it behind the viewer)
+        if (cmd.params.contains("fade_m")) d.fadeM = std::clamp(cmd.params.value("fade_m", d.fadeM), 0.0f, 24.0f);
+        d.fadeM = std::min(d.fadeM, d.reachM);
+        renderCoordinator->setWaterSeaDraw(d);
+        const auto* wp = renderCoordinator->waterRenderPipeline();
+        r = {{"success", true}, {"on", d.on}, {"reach_m", d.reachM}, {"fade_m", d.fadeM},
+             {"swell", {{"amplitude", wp ? wp->waveAmplitude() : 0.0f}, {"wavelength", wp ? wp->waveLength() : 0.0f}, {"wind", wp ? wp->windDirection() : 0.0f}}}};
+    });
+    // 55.4 (W6.2a): the shore band's follow - {on, radius_m, landward_m, margin_m}, each omitted = unchanged; echoes them and the
+    // follow's state (its band, makes / releases / refusals, the last error, swell columns, the make's ms, the books' terms).
+    reg.on("water_av_shore_follow", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        auto f = waterCore->shoreFollow();
+        if (cmd.params.contains("on")) f.on = cmd.params.value("on", true);
+        // radius: under 8 m the search sits inside one record tile; over 48 m the 2 m lattice search (each point reads its 9 x 9
+        // neighbours for a dry one) outgrows its 0.5 s budget and the band is made where the viewer cannot see it
+        if (cmd.params.contains("radius_m")) f.radiusM = std::clamp(cmd.params.value("radius_m", 24.0f), 8.0f, 48.0f);
+        // landward: the box's middle tile this far up the beach from the shore point - 0 puts the waterline in the middle (half the
+        // box over the sea), over 12 m leaves the waterline outside the box's seaward tile and the band holds no swash
+        if (cmd.params.contains("landward_m")) f.landwardM = std::clamp(cmd.params.value("landward_m", 4.0f), 0.0f, 12.0f);
+        // margin: under the 8 m a fresh band leaves round its middle tile, or the band just made fails the keep test at the next check
+        if (cmd.params.contains("margin_m")) f.marginM = std::clamp(cmd.params.value("margin_m", 6.0f), 2.0f, 7.0f);
+        waterCore->setShoreFollow(f);
+        const auto& st = waterCore->shoreFollowState();
+        const auto& sw = waterCore->seaSwell();
+        r = {{"success", true}, {"on", f.on}, {"radius_m", f.radiusM}, {"landward_m", f.landwardM}, {"margin_m", f.marginM}, {"check_s", f.checkS},
+             {"realtime", waterCore->realtime()}, {"sea_present", st.seaPresent},
+             {"band_id", st.id}, {"min", {st.lo.x, st.lo.y, st.lo.z}}, {"max", {st.hi.x, st.hi.y, st.hi.z}},
+             {"point_found", st.pointFound}, {"point", {st.point.x, st.point.y}}, {"swell_columns", st.swellColumns},
+             {"swell", {{"amplitude", sw.amplitude}, {"wavelength", sw.wavelength}, {"wind", sw.windRad}}},
+             {"makes", st.makes}, {"releases", st.releases}, {"refusals", st.refusals}, {"last_error", st.lastError},
+             {"last_make_ms", st.lastMakeMs}, {"max_make_ms", st.maxMakeMs}, {"exchanged_m3", st.exchangedM3}, {"returned_m3", st.returnedM3},
+             {"residue_m3", st.residueM3}, {"thin_dropped_m3", st.thinDroppedM3},
+             {"release_ms", {{"sync", st.releaseSyncMs}, {"sea_rule", st.releaseRuleMs}, {"write_back", st.releaseWriteMs}, {"max", st.maxReleaseMs}}}};
+    });
     reg.on("water_av_column", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
         nlohmann::json out = nlohmann::json::array();
@@ -14183,6 +14218,28 @@ void Application::registerWaterCommands() {
         if (!waterCore) { r = {{"error", "no water core"}}; return; }
         if (cmd.params.contains("enabled")) waterCore->setRipples(cmd.params.value("enabled", true));
         if (cmd.params.contains("smooth")) waterCore->setRippleSmooth(cmd.params.value("smooth", false));
+        // 54.4 (W5.3): {river: {on}} the river ripple layer (the record's river and its reaches alike, one window round the viewer);
+        // omitted = unchanged; its reach is ripple_m (water_locality). Echoed under "river".
+        // 58.8 (item 6) LOOK switch: {far: {on, gain}} the far ripple past a layer's window / fade (OFF by default until the owner has
+        // seen it); gain clamped 0..4 (1 = the layer's roughness at the edge). Echoed under "far".
+        if (cmd.params.contains("far") && cmd.params["far"].is_object()) {
+            using WP = Graphics::WaterSurfaceRenderPipeline;
+            WP::s_farRippleOn = cmd.params["far"].value("on", WP::s_farRippleOn);
+            Core::Water::WaterCoreManager::s_farRippleTiles = WP::s_farRippleOn;   // the record tiles carry the patch's slot
+            if (cmd.params["far"].contains("gain")) WP::s_farRippleGain = std::clamp(cmd.params["far"].value("gain", 1.0f), 0.0f, 4.0f);
+        }
+        // 58.11 LOOK switch: {edge_blend: {on, m (0-8)}} - the record's drawn surface near a live box lifted toward its edge; echoed
+        if (cmd.params.contains("edge_blend") && cmd.params["edge_blend"].is_object()) {
+            using M = Core::Water::WaterCoreManager;
+            M::s_edgeBlendOn = cmd.params["edge_blend"].value("on", M::s_edgeBlendOn);
+            if (cmd.params["edge_blend"].contains("m")) M::s_edgeBlendM = std::clamp(cmd.params["edge_blend"].value("m", 3.0f), 0.0f, 8.0f);
+            Core::Water::WaterCoreGpu::s_meshOwnTopAtRecord = M::s_edgeBlendOn; Core::Water::s_meshOwnTopAtRecord = M::s_edgeBlendOn;   // the meshers' corners follow
+        }
+        if (cmd.params.contains("river") && cmd.params["river"].is_object()) {
+            auto rv = waterCore->riverRipple();
+            rv.on = cmd.params["river"].value("on", rv.on);
+            waterCore->setRiverRipple(rv);
+        }
         // 25.26 RC: the flow forcing's constant C_f (impulse per area per step = C_f rho u*^2 dt xi); 0 = off. Clamped to 20: past
         // it the ripples of a 0.5 m/s creek exceed the breaking limit everywhere (all forcing, no water)
         if (cmd.params.contains("gpu")) waterCore->setRippleGpu(cmd.params.value("gpu", true));   // 25.34: the A/B switch
@@ -14233,6 +14290,13 @@ void Application::registerWaterCommands() {
         r = {{"enabled", s.on}, {"smooth", s.smooth}, {"layers", s.layers}, {"awake", s.awake}, {"cells", s.cells}, {"refused", s.refused},
              // L2 (43.3 item 5): slots held of kRippleMaxLayers, ponds within reach waiting for one, layers made / dropped (session),
              // the ripple GPU's device states held, the window side in force, the draw's fade (near, far; far < 0 = none)
+             {"edge_blend", {{"on", Core::Water::WaterCoreManager::s_edgeBlendOn}, {"m", Core::Water::WaterCoreManager::s_edgeBlendM}, {"profiles", waterCore->edgeProfiles().size()}}},   // 58.11
+             {"far", {{"on", Graphics::WaterSurfaceRenderPipeline::s_farRippleOn}, {"gain", Graphics::WaterSurfaceRenderPipeline::s_farRippleGain},
+                      {"record_tiles_with_layer", waterCore->recordTilesWithRippleLayer()},
+                      {"bands", [&] { nlohmann::json a = nlohmann::json::array();   // 58.8: each layer's octave slopes (as the draw writes them)
+                          for (const auto* L : waterCore->rippleLayers()) { if (!L) continue; const glm::vec3 S = Core::Water::farBandSlopes(L->heights(), L->nx(), L->nz(), Core::Water::RippleLayer::kPitch, 8);
+                              a.push_back({S.x, S.y, S.z}); }
+                          return a; }()}}},   // 58.8
              {"slots_held", s.slotsHeld}, {"slots", Core::Water::WaterCoreManager::kRippleMaxLayers}, {"waiting", s.waiting},
              {"made", s.made}, {"dropped", s.dropped}, {"gpu_states", s.gpuStates}, {"window_side", s.windowSide},
              {"fade", {{"near_m", fade.z}, {"far_m", fade.w}, {"viewer_xz", {fade.x, fade.y}}}},
@@ -14249,7 +14313,15 @@ void Application::registerWaterCommands() {
                            {"count", s.handovers}, {"last_s", s.lastHandoverS}}},
              {"wind", {{"pa", waterCore->rippleWind().pa}, {"deg", waterCore->rippleWind().deg}, {"mps", waterCore->rippleWind().mps},
                        {"length_m", waterCore->rippleWind().lengthM}, {"evolve_s", waterCore->rippleWind().evolveS}}},
-             {"pitch_m", Core::Water::RippleLayer::kPitch}};
+             {"pitch_m", Core::Water::RippleLayer::kPitch},
+             {"river", [&] { const auto& rs = waterCore->riverRippleStats();
+                 return nlohmann::json{{"on", waterCore->riverRipple().on}, {"active", rs.active}, {"slot", rs.slot}, {"origin", {rs.origin.x, rs.origin.y}},
+                                       {"side", rs.side}, {"wet_cells", rs.wetCells}, {"river_cells", rs.riverCells}, {"reach_cells", rs.reachCells},
+                                       {"forced_cells", rs.forcedCells}, {"kinematic_cells", rs.kinematicCells}, {"rebuilds", rs.rebuilds},
+                                       {"rebuild_ms", rs.rebuildMs}, {"shift_ms", rs.shiftMs}, {"overlay_ms", rs.overlayMs}, {"step_ms", rs.stepMs},
+                                       {"max_ms", {{"all", rs.msMax}, {"shift", rs.shiftMsMax}, {"rebuild", rs.rebuildMsMax}, {"overlay", rs.overlayMsMax}, {"step", rs.stepMsMax}}},
+                                       {"made", rs.made}, {"dropped", rs.dropped}, {"waiting", rs.waiting}, {"ms", rs.ms},
+                                       {"asleep", waterCore->riverRippleLayer() ? waterCore->riverRippleLayer()->asleep() : true}}; }()}};
     });
     reg.on("water_transport", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // WaterCore 26.5 - the owner's A/B
         // all_faces: the all-faces-at-once fill transport (the fixed creek) on every volume, CPU and GPU, from the next step;
@@ -14297,8 +14369,8 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("lateral")) Core::Water::DropletPool::s_lateralSpread = std::clamp(cmd.params.value("lateral", 1.0f), 0.0f, 1.0f);   // 26.31 look A/B
         const auto& d = waterCore->dropletStats();
         r = {{"enabled", d.on}, {"size", d.size}, {"lateral", Core::Water::DropletPool::s_lateralSpread}, {"alive", d.alive}, {"cap", Core::Water::DropletPool::kCap},
-             {"born_m3", d.bornM3}, {"landed_m3", d.landedM3}, {"in_flight_m3", waterCore->dropletVolume()},
-             {"refused_m3", d.refusedM3}, {"relocated_m3", d.relocatedM3}, {"flushed_m3", d.flushedM3}, {"destroyed_m3", d.destroyedM3},
+             // 51.11: born / landed / refused are the volume SHOWN - droplets carry no water, so none is in flight
+             {"born_m3", d.bornM3}, {"landed_m3", d.landedM3}, {"in_flight_m3", 0.0}, {"refused_m3", d.refusedM3}, {"cosmetic", true},
              {"births", d.births}, {"landings", d.landings}, {"cpu_scraps", d.scraps}, {"cpu_sprays", d.sprays}};
     });
     reg.on("water_jet_scan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -14354,6 +14426,16 @@ void Application::registerWaterCommands() {
             if (cmd.params.contains("wake_budget_ms") && cmd.params["wake_budget_ms"].is_number() && cmd.params["wake_budget_ms"].get<double>() >= 0.0)
                 M::s_wakeBudgetMs = std::clamp(cmd.params["wake_budget_ms"].get<double>(), M::kWakeBudgetMsMin, M::kWakeBudgetMsMax);
             if (cmd.params.contains("test_pace_late") && cmd.params["test_pace_late"].is_boolean()) M::s_paceLateForTest = cmd.params["test_pace_late"].get<bool>();   // 42.4 item 2 TEST
+            // 58.3: patch_pace (bool) builds a patch over frames (under the same budget); a push meanwhile is held. Off by default until
+            // the owner has seen it. patch_pace_reset (bool) zeroes its counters
+            if (cmd.params.contains("patch_pace") && cmd.params["patch_pace"].is_boolean()) M::s_patchPace = cmd.params["patch_pace"].get<bool>();
+            if (cmd.params.value("patch_pace_reset", false) && waterCore) waterCore->resetPatchPaceStats();
+            // 58.3 TEST: a tile wake's seed in its own blocking submission (the A/B reference for the deferred seed); not saved, echoed
+            if (cmd.params.contains("test_seed_defer_off") && cmd.params["test_seed_defer_off"].is_boolean()) M::s_seedDeferOffForTest = cmd.params["test_seed_defer_off"].get<bool>();
+            // 58 item 2: generated_wake (bool) - a touch on generated record water makes a slept box there so a patch wakes (ON by
+            // default; off = no splash on generated water, the old behaviour). generated_wake_reset (bool) zeroes its counters. Not saved
+            if (cmd.params.contains("generated_wake") && cmd.params["generated_wake"].is_boolean()) M::s_generatedWake = cmd.params["generated_wake"].get<bool>();
+            if (cmd.params.value("generated_wake_reset", false) && waterCore) waterCore->resetGeneratedWakeStats();
         }
         if (cmd.params.value("dump_window", false) && debrisRuntime && debrisRuntime->gpu() && !debrisRuntime->gpu()->wetBodies().empty()) {
             // 31 DEBUG: the first wet body's pressure window - its centre column (and one 1 m off it), p per cell bottom-up
@@ -14411,6 +14493,18 @@ void Application::registerWaterCommands() {
                      s["paced"] = {{"started", ps.started}, {"live", ps.live}, {"forced_by_deadline", ps.forcedByDeadline}, {"immediate", ps.immediate},
                                    {"rebuilt", ps.rebuilt}, {"cancelled", ps.cancelled}, {"stages", ps.stages}, {"max_stage_ms", ps.maxStageMs},
                                    {"last_job_ms", ps.lastJobMs}, {"building", ps.building}, {"last_due_s", ps.lastDueS}}; }
+                 {   const auto pp = waterCore->patchPaceStats();   // 58.3
+                     s["patch_pace"] = Core::Water::WaterCoreManager::s_patchPace;
+                     s["test_seed_defer_off"] = Core::Water::WaterCoreManager::s_seedDeferOffForTest;   // 58.3 TEST
+                     s["generated_wake"] = Core::Water::WaterCoreManager::s_generatedWake;   // 58 item 2
+                     {   const auto& g = waterCore->generatedWakeStats(); long live = 0;
+                         for (const auto& v : waterCore->sleptVolumes()) live += v.generated ? 1 : 0;
+                         s["generated_boxes"] = {{"made", g.made}, {"refused_current", g.refusedCurrent}, {"refused_overlap", g.refusedOverlap},
+                                                 {"dropped", g.dropped}, {"checks", g.checks}, {"live", live}}; }
+                     s["patch_paced"] = {{"started", pp.started}, {"live", pp.live}, {"forced", pp.forced}, {"held", pp.held}, {"applied", pp.applied},
+                                         {"empty", pp.empty}, {"refused", pp.refused}, {"cancelled", pp.cancelled}, {"stages", pp.stages},
+                                         {"max_stage_ms", pp.maxStageMs}, {"max_stage", pp.maxStage}, {"max_frame_ms", pp.maxFrameMs}, {"last_job_ms", pp.lastJobMs},
+                                         {"last_frames", pp.lastFrames}, {"building", pp.building}}; }
                  nlohmann::json boxes = nlohmann::json::array();
                  for (const auto& v : waterCore->sleptVolumes()) boxes.push_back({v.lo.x, v.lo.y, v.lo.z, v.hi.x, v.hi.y, v.hi.z});
                  const auto& ws = waterCore->sleptWakeStats();
@@ -14423,6 +14517,7 @@ void Application::registerWaterCommands() {
                                             {"occupancy_threads", waterCore->occupancyThreads()},
                                             {"gpu_buffers", ws.gpuBuffersMs}, {"gpu_pipelines", ws.gpuPipelinesMs}, {"gpu_fill", ws.gpuFillMs},
                                             {"gpu_pipeline_count", ws.gpuPipelines}, {"gpu_pipelines_reused", ws.gpuPipelinesReused}};
+                 s["last_patch_split_ms"] = {{"size", ws.patchSizeMs}, {"create", ws.patchCreateMs}, {"adopt", ws.patchAdoptMs}, {"wake_tile", ws.patchWakeTileMs}};   // D9: 51.3d's parts
                  {   const auto us = waterCore->gpuUploadSplit();   // 39.8: the last upload (after a wake: the first step's, the seeded grid)
                      s["last_upload_split_ms"] = {{"settle", us.settleMs}, {"host", us.hostMs}, {"residency", us.residencyMs}, {"clear", us.clearMs},
                                                   {"scatter", us.scatterMs}, {"tables", us.tablesMs}, {"submit", us.submitMs}, {"bricks", us.bricks}};
@@ -14437,7 +14532,9 @@ void Application::registerWaterCommands() {
                                   {"hits", km.hits}, {"misses", km.misses}, {"last_wake_hit", km.lastWakeHit}, {"released_far", km.releasedFar},
                                   {"released_cap", km.releasedCap}, {"released_orphan", km.releasedOrphan}, {"released_oom", km.releasedOom},
                                   {"buffers_adopted", km.buffersAdopted}, {"buffers_allocated", km.buffersAllocated},
-                                  {"last_sleep_free_ms", km.lastSleepFreeMs}, {"max_pump_ms", km.maxPumpMs}}; }
+                                  {"last_sleep_free_ms", km.lastSleepFreeMs}, {"max_pump_ms", km.maxPumpMs},
+                                  {"patch_spare", {{"held", km.patchSpareHeld}, {"bytes", km.patchSpareBytes}, {"kept", km.patchSpareKept},   // 58 item 1
+                                                   {"adopted", km.patchSpareAdopted}, {"released", km.patchSpareReleased}, {"last_patch_adopted", km.lastPatchAdopted}}}}; }
                  const auto& ls = waterCore->sleptLoadStats();           // 35 (A2c): what the last world load restored
                  s["restored"] = ls.restored; s["restore_skipped"] = ls.skipped; s["restore_error"] = ls.error;
                  const auto& rc = waterCore->recordCacheStats();   // 32.4 (A2b): the record cache following residency
@@ -14490,12 +14587,14 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("mesh_no_ring")) Core::Water::WaterCoreGpu::s_meshNoRingForTest = cmd.params.value("mesh_no_ring", false);   // TEST ONLY
         // 27.27 TEST ONLY: upload_key_order:true - deferred tiles uploaded in key order again (the back ones starve)
         if (cmd.params.contains("upload_key_order")) Graphics::WaterSurfaceRenderPipeline::s_uploadKeyOrderForTest = cmd.params.value("upload_key_order", false);
+        // 58.5 LOOK switch: top_normal_smooth (cells, 0..9; 0 = today's) - the device-drawn top quads shaded over +-k cells; echoed
+        if (cmd.params.contains("top_normal_smooth") && cmd.params["top_normal_smooth"].is_number())
+            Graphics::WaterSurfaceRenderPipeline::s_topNormalSmoothCells = std::clamp(cmd.params["top_normal_smooth"].get<int>(), 0, Graphics::WaterSurfaceRenderPipeline::kTopNormalSmoothMax);
         if (cmd.params.contains("mode")) {
             const std::string m = cmd.params.value("mode", std::string("mesh"));
             if (m == "mesh") renderCoordinator->setWaterCoreRenderMode(WaterCoreRenderMode::Mesh);
-            else if (m == "cells") renderCoordinator->setWaterCoreRenderMode(WaterCoreRenderMode::Cells);
             else if (m == "off") renderCoordinator->setWaterCoreRenderMode(WaterCoreRenderMode::Off);
-            else { r = {{"error", "mode must be mesh, cells or off"}}; return; }
+            else { r = {{"error", "mode must be mesh or off"}}; return; }
         }
         if (cmd.params.contains("debug")) {   // 0 off, 1 normals, 2 body, 3 reflection, 4 thickness, 5 fresnel (water_common.glsl taps), 6 foam/flow (G2)
             const auto& d = cmd.params["debug"];
@@ -14538,7 +14637,7 @@ void Application::registerWaterCommands() {
                 tiles["holes_deferred"] = gs->holesDeferred; tiles["oldest_wait_frames"] = gs->oldestWaitFrames;   // 27.27: the upload order
             }
         }
-        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"feed", m_waterCpu.feed}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
+        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"follow", m_waterCpu.follow}, {"feed", m_waterCpu.feed}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
         if (waterCore) { const auto& u = waterCore->updateCpu(); tiles["water_cpu_ms"]["in_update"] = {{"occupancy", u.occupancy}, {"step", u.step}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep},
                                                                                        {"step_call", u.stepCall}, {"births", u.births}, {"r_collect", u.rCollect}, {"r_mask", u.rMask}, {"r_layer", u.rLayer}, {"r_submit", u.rSubmit}}; }
         r = {{"mode", Core::Water::waterCoreRenderModeName(renderCoordinator->waterCoreRenderMode())}, {"tiles", tiles},
@@ -14546,85 +14645,16 @@ void Application::registerWaterCommands() {
              {"side_quads", renderCoordinator->waterCoreMeshSideQuads()}, {"mesh_build_ms", renderCoordinator->waterCoreMeshMs()},
              {"truncated", renderCoordinator->waterCoreMeshTruncated()}, {"debug", renderCoordinator->waterCoreDebugMode()},
              {"scatter", renderCoordinator->waterCoreScatterLegacy() ? "legacy" : "lit"},
-             {"horizon_guard", renderCoordinator->waterCoreHorizonGuard()}, {"default_clarity", renderCoordinator->waterCoreDefaultClarity()}};
+             {"horizon_guard", renderCoordinator->waterCoreHorizonGuard()}, {"default_clarity", renderCoordinator->waterCoreDefaultClarity()},
+             {"top_normal_smooth", Graphics::WaterSurfaceRenderPipeline::s_topNormalSmoothCells}};   // 58.5
     });
     reg.on("water_av_realtime", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
         if (cmd.params.contains("on")) waterCore->setRealtime(cmd.params.value("on", false));
-        r = {{"realtime", waterCore->realtime()}};
-    });
-
-    reg.on("water_probe", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        const glm::ivec3 w(cmd.params.value("x", 0), cmd.params.value("y", 0), cmd.params.value("z", 0));
-        const glm::ivec3 o = waterManager->origin(), d = waterManager->dims();
-        const glm::ivec3 l = w - o;
-        r = {{"x", w.x}, {"y", w.y}, {"z", w.z},
-             {"in_region", l.x >= 0 && l.y >= 0 && l.z >= 0 && l.x < d.x && l.y < d.y && l.z < d.z}};
-        if (!r["in_region"].get<bool>()) {
-            r["detail"] = "outside the sim region; region origin/dims included";
-            r["origin"] = {{"x", o.x}, {"y", o.y}, {"z", o.z}};
-            r["dims"]   = {{"x", d.x}, {"y", d.y}, {"z", d.z}};
-            return;
-        }
-        const auto& sim = waterManager->sim();
-        const glm::vec2 flow = sim.flowAt(l.x, l.y, l.z);
-        const float src = sim.sourceAt(l.x, l.y, l.z);
-        r["mass"]    = sim.massAt(l.x, l.y, l.z);
-        r["solid"]   = sim.isSolid(l.x, l.y, l.z);
-        r["floor"]   = sim.floorAt(l.x, l.y, l.z);
-        r["channel"] = sim.isChannel(l.x, l.y, l.z);
-        r["source_pinned"] = src >= 0.0f;
-        r["source_mass"]   = src;
-        r["flow"] = {{"x", flow.x}, {"z", flow.y}};
-    });
-
-    // Current waterfall lips (world lip point + drop height) â€” the mist emitter inputs.
-    reg.on("water_waterfalls", [this, noWater](const Core::APICommand&, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        nlohmann::json arr = nlohmann::json::array();
-        for (const glm::vec4& f : waterManager->waterfalls())
-            arr.push_back({{"x", f.x}, {"y", f.y}, {"z", f.z}, {"drop", f.w}});
-        r = {{"waterfalls", arr}, {"count", arr.size()},
-             {"cap", Core::WaterManager::MAX_WATERFALLS}};
-    });
-
-    // Rect confinement scan â€” THE L2 assertion surface for "water stays where it belongs"
-    // (puddle footprints, creek ribbons, no hillside sheets). Scans the world rect clipped to
-    // the sim region; wet = mass > threshold (default RENDER_MIN, i.e. what would draw).
-    reg.on("water_footprint", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        const glm::ivec3 o = waterManager->origin(), d = waterManager->dims();
-        const int minX = cmd.params.value("minX", o.x),  maxX = cmd.params.value("maxX", o.x + d.x - 1);
-        const int minZ = cmd.params.value("minZ", o.z),  maxZ = cmd.params.value("maxZ", o.z + d.z - 1);
-        const float thresh = cmd.params.value("threshold", Core::WaterManager::RENDER_MIN);
-        const int x0 = std::max(minX, o.x), x1 = std::min(maxX, o.x + d.x - 1);
-        const int z0 = std::max(minZ, o.z), z1 = std::min(maxZ, o.z + d.z - 1);
-        const auto& sim = waterManager->sim();
-        long wetCells = 0, wetCols = 0;
-        double mass = 0.0;
-        glm::ivec2 lo(INT_MAX), hi(INT_MIN);
-        for (int wz = z0; wz <= z1; ++wz)
-            for (int wx = x0; wx <= x1; ++wx) {
-                bool colWet = false;
-                for (int ly = 0; ly < d.y; ++ly) {
-                    const float m = sim.massAt(wx - o.x, ly, wz - o.z);
-                    if (m <= 0.0f) continue;
-                    mass += m;
-                    if (m > thresh) { ++wetCells; colWet = true; }
-                }
-                if (colWet) {
-                    ++wetCols;
-                    lo.x = std::min(lo.x, wx); lo.y = std::min(lo.y, wz);
-                    hi.x = std::max(hi.x, wx); hi.y = std::max(hi.y, wz);
-                }
-            }
-        r = {{"wet_cells", wetCells}, {"wet_columns", wetCols}, {"mass", mass},
-             {"threshold", thresh},
-             {"rect_scanned", {{"minX", x0}, {"minZ", z0}, {"maxX", x1}, {"maxZ", z1}}},
-             {"rect_clipped", x0 != minX || z0 != minZ || x1 != maxX || z1 != maxZ}};
-        if (wetCols > 0)
-            r["wet_bbox"] = {{"minX", lo.x}, {"minZ", lo.y}, {"maxX", hi.x}, {"maxZ", hi.y}};
+        // 58.10: max_ticks (1..4, default 4) - the ticks a frame's water call may take; echoed with the ticks dropped so far
+        if (cmd.params.contains("max_ticks") && cmd.params["max_ticks"].is_number())
+            Core::Water::WaterCoreManager::s_maxTicksPerFrame = std::clamp(cmd.params["max_ticks"].get<int>(), 1, Core::Water::WaterCoreManager::kMaxTicksPerFrame);
+        r = {{"realtime", waterCore->realtime()}, {"max_ticks", Core::Water::WaterCoreManager::s_maxTicksPerFrame}, {"ticks_dropped", waterCore->ticksDropped()}};
     });
 
     // The bake's sea-level configuration + the Â§2e closed-basin detector, queryable at runtime.
@@ -14636,7 +14666,23 @@ void Application::registerWaterCommands() {
                             "(world.streaming: true in a height-based world)"}};
             return;
         }
-        r = {{"generator_sea_level", g->getTerrainParams().seaLevelY}};
+        r = {{"generator_sea_level", g->getTerrainParams().seaLevelY},
+             // WaterCore.md 51.12 / 51.13: which bake ran (recipe flags) and what the drain did
+             {"carve_drains_basins", g->carveDrainsBasins()}, {"bake_floods_terrain", g->bakeFloodsTerrain()},
+             {"bake_min_stride", g->bakeMinStride()}, {"bake_seconds", g->bakeSeconds()}, {"level_rivers", g->levelRivers()}};
+        {   // 51.17: the stored bake and where a fresh bake's time went
+            const auto& bs = g->bakeStoreStats();
+            r["bake_store"] = {{"on", WorldGenerator::s_bakeStoreOn}, {"state", WorldGenerator::bakeStoreStateName(bs.state)},
+                               {"load_ms", bs.loadMs}, {"verify_ms", bs.verifyMs}, {"verified_minima", bs.verifiedMinima},
+                               {"verified_drain", bs.verifiedDrain}, {"drain_cells", bs.drainCells}, {"file_bytes", bs.fileBytes},
+                               {"from_memory", bs.fromMemory}};
+            r["bake_phases"] = {{"flow", g->bakePhaseSeconds(0)}, {"minima", g->bakePhaseSeconds(1)}, {"flood", g->bakePhaseSeconds(2)},
+                                {"drain", g->bakePhaseSeconds(3)}, {"bodies", g->bakePhaseSeconds(4)}};
+        }
+        if (const HydrologyMap* hd = g->hydrology()) {
+            r["basins_drained"] = hd->basinsDrained();
+            r["basins_unresolved"] = hd->basinsUnresolved();
+        }
         const HydrologyMap* h = g->hydrology();
         const FlowField* f = g->riverNetwork();
         if (!h || !f) {
@@ -14764,20 +14810,6 @@ void Application::registerWaterCommands() {
              {"bodies", list}};
     });
 
-    // Ripple/disturbance injection (small-scale plan Phase 3) â€” the entity-independent L4 hook:
-    // poke the field at a world point and watch the ring, no character needed.
-    reg.on("water_ripple", [this, noWater](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterManager) return noWater(r);
-        const glm::vec3 p(cmd.params.value("x", 0.0f), 0.0f, cmd.params.value("z", 0.0f));
-        waterManager->addRipple(p, cmd.params.value("radius", 1.5f),
-                                cmd.params.value("strength", 0.35f));
-        const auto& f = waterManager->ripple();
-        r = {{"success", true}, {"asleep", f.asleep()},
-             {"total_amplitude", f.totalAmplitude()},
-             {"height_at_injection", f.heightAt(glm::vec2(p.x, p.z))},
-             {"window", {{"minX", f.origin().x}, {"minZ", f.origin().y},
-                          {"size", f.windowSize()}}}};
-    });
 }
 
 // build_settlement â€” thin glue over Core::SettlementBuildService. The composition itself
@@ -15142,11 +15174,22 @@ void Application::registerWorldForgeCommands() {
     });
 
     // Diagnostic: dump the per-frame character/camera trace ring (see the update-loop
-    // recorder). Full float precision â€” this exists because the polling API rounds.
-    reg.on("frame_trace", [this](const Core::APICommand&, nlohmann::json& r) {
+    // recorder). Full float precision — this exists because the polling API rounds.
+    reg.on("frame_trace", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         nlohmann::json rows = nlohmann::json::array();
         const uint64_t n = std::min<uint64_t>(m_frameTraceCounter, kFrameTraceLen);
-        const uint64_t start = m_frameTraceCounter - n;
+        uint64_t start = m_frameTraceCounter - n;
+        // D9: {"since": frame} returns only later frames; {"timing": true} returns the frame-time fields only
+        if (cmd.params.contains("since")) start = std::max<uint64_t>(start, cmd.params.value("since", uint64_t(0)));
+        if (cmd.params.value("timing", false)) {
+            for (uint64_t f = start; f < m_frameTraceCounter; ++f) {
+                const auto& s = m_frameTrace[f % kFrameTraceLen];
+                rows.push_back({s.frame, s.dtMs, s.apiMs, s.waterMs, s.waterUpdateMs, s.gpuMs});
+            }
+            r = {{"success", true}, {"columns", {"f", "dt_ms", "api_ms", "water_ms", "water_update_ms", "gpu_ms"}}, {"frames", rows},
+                 {"next", m_frameTraceCounter}};
+            return;
+        }
         for (uint64_t f = start; f < m_frameTraceCounter; ++f) {
             const auto& s = m_frameTrace[f % kFrameTraceLen];
             rows.push_back({{"f", s.frame},
@@ -17787,16 +17830,6 @@ void Application::processAPICommands() {
                                     }
                                     Core::RuntimeEntityStore::saveToDb(ws->getDb(), rvec);
                                 }
-                            }
-                        }
-                        // Poured-water persistence (water-as-terrain-stage P3): fold the pours
-                        // still inside the sim window into the override store, then persist the
-                        // whole store â€” a hand-made pond survives save/reload like terrain does.
-                        if (waterManager) {
-                            auto* ws = chunkManager->m_streamingManager.getWorldStorage();
-                            if (ws && ws->getDb()) {
-                                waterManager->captureOverridesInWindow();
-                                ws->setMeta("water_overrides", waterManager->serializeOverrides());
                             }
                         }
                         saveWaterMeta();   // Phase D body rows + 35 slept boxes

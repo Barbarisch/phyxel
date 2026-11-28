@@ -7,6 +7,8 @@
 #include "core/water/WaterCoreGpu.h"
 #include "core/water/WaterSurfaceMesh.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/water/ShoreSolver.h"
+#include "core/water/SeaSwell.h"
 #include <cmath>
 #include <chrono>
 #include <algorithm>
@@ -1960,6 +1962,415 @@ TEST_F(WaterCoreGpuParityTest, GpuMomentumMatchesCpu) {
                     worst, gotCpu[0], gotCpu[1], gotCpu[2], mGpu[0], mGpu[1], mGpu[2]);
         EXPECT_LT(worst, 1e-5f) << (sparse ? "sparse" : "dense") << ": the device's faces differ from addMomentum's";
         for (int a = 0; a < 3; ++a) EXPECT_NEAR(mGpu[a], gotCpu[a], 1e-5 * std::max(1.0, std::abs(gotCpu[a])));
+        gpu.destroyVolume(vol);
+    }
+}
+
+// 54.2 (W5.2): PRESCRIBED-SURFACE columns on the GPU (wc_boundary.comp) are the CPU's WaterSolver::applyBoundaries. The rig: a
+// flat 16 m channel at 1/9 m, 1 m wide, still water 3 cells (0.333 m) deep; across its head (x 0) the level held at 3 rows with
+// the velocity PRESCRIBED at 0.5 m/s (an inflow edge), across its foot (x 143) the level held with the velocity FREE (an outflow
+// edge - amendment A1); Manning n 0.035; 5 s. Predictions (written before the run): the mid-reach's mean speed on the GPU within
+// 3 % of the CPU's and > 0.25 m/s (the head drives the reach); the depth along the channel within 5 mm of the CPU's; each side's
+// books (water now - water at the start - what its boundaries exchanged) within 1e-5 m^3. RED control: the same GPU volume with
+// the boundary kernel not dispatched (today's GPU): the reach stays still (< 0.05 m/s) and nothing is exchanged.
+TEST_F(WaterCoreGpuParityTest, GpuBoundaryMatchesCpu) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const float h = 1.0f / 9.0f;
+    constexpr int NX = 144, NY = 9, NZ = 9;
+    const float rows = 3.0f;
+    auto setup = [&](Tank& t) { t.grid.fillBox({0, 0, 0}, {NX - 1, 2, NZ - 1}, 1.0f); };
+    auto midU = [&](WaterGrid& g) {
+        double s = 0.0; long n = 0;
+        for (int x = NX * 3 / 8; x < NX * 5 / 8; ++x) for (int z = 0; z < NZ; ++z) for (int y = 0; y < NY; ++y)
+            if (g.f(x - 1, y, z) > 0.0f && g.f(x, y, z) > 0.0f) { s += g.u(x, y, z); ++n; }
+        return n ? s / n : 0.0;
+    };
+    auto depthAt = [&](WaterGrid& g, int x) { double d = 0.0; for (int z = 0; z < NZ; ++z) d += g.columnMass(x, z) / (static_cast<double>(h) * h); return d / NZ; };   // columnMass is m^3 over an h x h column
+    SolverParams p; p.pondFriction = 0.0f; p.bedManning = 0.035f;
+    const double cellV = static_cast<double>(h) * h * h;
+    // CPU
+    Tank c(NX, NY, NZ, h); setup(c);
+    WaterSolver cpu(c.grid, c.query(), p);
+    for (int z = 0; z < NZ; ++z) {
+        BoundarySpec& in = cpu.setBoundary({0, z}, rows * h); in.uSurface = glm::vec2(0.5f, 0.0f); in.inflowSpeed = 0.5f;
+        BoundarySpec& out = cpu.setBoundary({NX - 1, z}, rows * h); out.freeVelocity = true;
+    }
+    const double c0 = c.grid.totalMass();   // m^3 already (totalMass is the volume, not fill units)
+    for (int k = 0; k < 300; ++k) cpu.step(kDt);
+    double cEx = 0.0; for (const auto& b : cpu.boundaries()) cEx += b.exchanged;
+    const double cBooks = c.grid.totalMass() - c0 - cEx;
+    // GPU, and the red control (the kernel not dispatched)
+    double residue = 0.0;
+    auto runGpu = [&](bool off, Tank& t, double& books, double& ex) {
+        setup(t);
+        auto* vol = make(t); if (!vol) return;
+        std::vector<GpuBoundary> bs;
+        for (int z = 0; z < NZ; ++z) {
+            GpuBoundary in; in.col = 0 + NX * z; in.rows = rows; in.ux = 0.5f; in.qn = 0.5f; bs.push_back(in);
+            GpuBoundary out; out.col = (NX - 1) + NX * z; out.rows = rows; out.freeVel = 1.0f; bs.push_back(out);
+        }
+        std::string err; ASSERT_TRUE(gpu.setBoundaries(*vol, bs, &err)) << err;
+        WaterCoreGpu::s_boundariesOffForTest = off;
+        const double g0 = t.grid.totalMass();
+        const GpuStepStats st = gpu.step(*vol, p, kDt, 300, 40);
+        WaterCoreGpu::s_boundariesOffForTest = false;
+        gpu.download(*vol, t.grid);
+        std::vector<GpuBoundary> rb; gpu.readBoundaries(*vol, rb);
+        ex = 0.0; for (const auto& b : rb) ex += b.exchanged() * cellV;
+        residue = st.residueDropped;   // the residue sweep's drops (m^3), counted as the manager's books count them
+        if (!off) std::printf("  GPU call: flux into absent %ld, sentinel dirty %d, carry flow %.2e parked %.2e m^3, unstored %.2e\n", st.fluxIntoAbsent, st.sentinelDirty ? 1 : 0, st.carryFlowM3, st.carryParkedM3, st.unstoredWater);
+        books = t.grid.totalMass() + gpu.sumFLoForTest(*vol) * cellV + residue - g0 - ex;   // the exchange comes back in fill units (x h^3 above); + the fills' remainders (the download reads f only)
+        gpu.destroyVolume(vol);
+    };
+    Tank g(NX, NY, NZ, h), r(NX, NY, NZ, h);
+    double gBooks = 0.0, gEx = 0.0, rBooks = 0.0, rEx = 0.0;
+    runGpu(false, g, gBooks, gEx);
+    const double gResidue = residue;
+    runGpu(true, r, rBooks, rEx);
+    const double uc = midU(c.grid), ug = midU(g.grid), ur = midU(r.grid);
+    double depthWorst = 0.0;
+    std::printf("  depth along x (m), CPU / GPU:");
+    for (int x = 4; x < NX; x += 18) std::printf(" %.4f/%.4f", depthAt(c.grid, x), depthAt(g.grid, x));
+    std::printf("\n");
+    for (int x = 0; x < NX; ++x) depthWorst = std::max(depthWorst, std::abs(depthAt(c.grid, x) - depthAt(g.grid, x)));
+    std::printf("  mid-reach mean u: CPU %.4f, GPU %.4f m/s (%.2f %% apart); RED (no boundary kernel) %.4f m/s\n", uc, ug, 100.0 * std::abs(ug - uc) / std::max(std::abs(uc), 1e-9), ur);
+    std::printf("  exchanged: CPU %+.6f, GPU %+.6f, RED %+.6f m^3; books CPU %+.2e, GPU %+.2e (its residue swept %.2e), RED %+.2e m^3; depth worst %.2f mm\n", cEx, gEx, rEx, cBooks, gBooks, gResidue, rBooks, depthWorst * 1000.0);
+    EXPECT_GT(uc, 0.25) << "the CPU's head must drive the reach (the rig's own premise)";
+    EXPECT_NEAR(ug, uc, 0.03 * std::abs(uc));
+    EXPECT_LT(depthWorst, 0.005);
+    EXPECT_LT(std::abs(cBooks), 1e-5);
+    // [my 1e-5 was a guess: measured 1.6e-5 m^3 with ~0.7 m^3 passed through - 2.3e-5 of the throughput, the GPU float transport's
+    // known level (GpuOutfallTakesWhatArrives: 3e-6 over 0.06 m^3, 5e-5); no water into absent bricks, none parked (printed above).
+    // Before the exact per-cell exchange (wc_boundary addEx) the reach's books were 10x worse - that defect is fixed. Gate 2e-5.]
+    EXPECT_LT(std::abs(gBooks), 2e-5);
+    EXPECT_LT(std::abs(ur), 0.05) << "the red control: without the kernel the GPU reach stays still";
+    EXPECT_EQ(rEx, 0.0);
+}
+
+// WaterCore §55.4 (W6.2a, amendment A1): a SWELL boundary column on the GPU holds the sea's still level PLUS the swell at its world
+// position and the tick's time, with the swell's depth-averaged velocity - SeaSwell's seaSwellColumn, the swell's only definition,
+// ported to GLSL (sea_swell.glsl). The kernel's level (rows) and velocity per ring column after a 1-tick call, at three clock values,
+// against the CPU function at the same (x, z, t, depth): within 1e-4 m and 1e-4 m/s. The rig: a 2 x 2 m tank 1 m deep at 1/9 m, the
+// ring columns swell columns at world x/z offset by 100 m (the swell reads world position, not grid position); 0.3 m swell, 14 m,
+// wind 0.6 rad (the rig's 0.3 m vs shipped 0.45 m: 1 m of depth depth-limits both - gamma 0.78 - so the limit is exercised).
+// Controls: one non-swell column (amplitude 0) keeps its own level and velocity; RED today: no swell in the kernel (rows static).
+TEST_F(WaterCoreGpuParityTest, GpuSwellBoundaryMatchesTheCpuSwell) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const float h = 1.0f / 9.0f;
+    constexpr int N = 18, NY = 27;
+    const float still = 9.0f, depth = 1.0f, off = 100.0f;
+    Tank t(N, NY, N, h);
+    t.grid.fillBox({0, 0, 0}, {N - 1, 8, N - 1}, 1.0f);
+    auto* vol = make(t); ASSERT_TRUE(vol);
+    SeaSwellParams sp; sp.amplitude = 0.3f; sp.wavelength = 14.0f; sp.windRad = 0.6f;
+    std::vector<GpuBoundary> bs;
+    for (int z = 0; z < N; ++z) for (int x = 0; x < N; ++x) {
+        if (x != 0 && z != 0 && x != N - 1 && z != N - 1) continue;
+        GpuBoundary b; b.col = x + N * z; b.rows = still;
+        b.swellAmp = sp.amplitude; b.swellLambda = sp.wavelength; b.swellWind = sp.windRad;
+        b.worldX = off + (static_cast<float>(x) + 0.5f) * h; b.worldZ = off + (static_cast<float>(z) + 0.5f) * h;
+        b.stillRows = still; b.depth = depth;
+        if (x == 5 && z == 0) { b.swellAmp = 0.0f; b.rows = 8.5f; b.ux = 0.1f; b.uz = 0.2f; }   // the control: an ordinary held column
+        bs.push_back(b);
+    }
+    std::string err; ASSERT_TRUE(gpu.setBoundaries(*vol, bs, &err)) << err;
+    SolverParams p; p.pondFriction = 0.0f;
+    double worstH = 0.0, worstU = 0.0, ctlWorst = 0.0; int swellCols = 0;
+    for (double t0 : {3.0, 17.25, 123.4}) {
+        gpu.setSwellTime(*vol, t0);
+        gpu.step(*vol, p, kDt, 1, 20);
+        gpu.settle(*vol);
+        std::vector<GpuBoundary> rb; gpu.readBoundaries(*vol, rb);
+        ASSERT_EQ(rb.size(), bs.size());
+        swellCols = 0;
+        for (const GpuBoundary& b : rb) {
+            if (b.swellAmp <= 0.0f) { ctlWorst = std::max({ctlWorst, (double)std::abs(b.rows - 8.5f), (double)std::abs(b.ux - 0.1f), (double)std::abs(b.uz - 0.2f)}); continue; }
+            ++swellCols;
+            // 55.5: the entry holds what was held LAST - the call's end pin (wc_boundary modes 5 / 6) at t0 + the call's one tick
+            const SeaSwellColumn c = seaSwellColumn(sp, b.worldX, b.worldZ, static_cast<float>(t0 + kDt), b.depth, false);   // the band's drive: no return current
+            worstH = std::max(worstH, (double)std::abs((b.rows - still) * h - c.height));
+            worstU = std::max(worstU, (double)std::max(std::abs(b.ux - c.uAvg.x), std::abs(b.uz - c.uAvg.y)));
+        }
+        const SeaSwellColumn c0 = seaSwellColumn(sp, bs[0].worldX, bs[0].worldZ, static_cast<float>(t0 + kDt), depth, false);
+        std::printf("  t %.2f s: column (0,0) GPU level %+.4f m, u (%+.4f, %+.4f); CPU %+.4f m, u (%+.4f, %+.4f), depth scale %.3f\n", t0,
+                    (rb[0].rows - still) * h, rb[0].ux, rb[0].uz, c0.height, c0.uAvg.x, c0.uAvg.y, c0.depthScale);
+    }
+    std::printf("  %d swell columns x 3 times: worst level %.2e m, worst velocity %.2e m/s; the control column off its own values by %.2e\n", swellCols, worstH, worstU, ctlWorst);
+    gpu.destroyVolume(vol);
+    EXPECT_EQ(swellCols, 4 * (N - 1) - 1);
+    EXPECT_LT(worstH, 1e-4);
+    EXPECT_LT(worstU, 1e-4);
+    EXPECT_LT(ctlWorst, 1e-6) << "a column with no swell keeps the level and velocity it was given";
+}
+
+// W6.2 STEP 0 (WaterCore 55.3) - does TODAY's pond model (the GPU core, its boundary kernel) carry a swell onto a beach? 18.4
+// measured the old CPU core: at 1 m and 1/3 m a 0.3 m swell died within 12 m (0.03 m left), at 1/9 m half of it arrived - and 18.4
+// moved the shore to a column solver, which 27.4 (W6) refuses without the owner's explicit call. A measurement, not a gate (run with
+// --gtest_also_run_disabled_tests). The rig (18.4's): a channel 1 m wide, 3 m deep for 40 m, then a 1:10 beach to 3.6 m at 76 m;
+// the first 2 m held at 3 m + eta with the depth-averaged velocity written (a wavemaker through the W5.2 kernel, re-sent every tick);
+// eta = a cos(k x - w t), a 0.3 m, lambda 14 m at 3 m depth (linear dispersion: T 3.2 s, c 4.37 m/s), ramped in over two periods;
+// 24 s at 60 Hz. Reported: the wave's height (half the crest-to-trough range over 12-24 s) 12 m and 24 m past the driver and at
+// 36 m (the beach's toe), against the driven 0.3 m; the run-up (the highest beach bed with >= 1 cm of water, above the still line)
+// against Hunt (R = H xi, xi = tan(beta) / sqrt(H / L0), H 0.6 m, L0 = g T^2 / 2 pi: 0.31 m); the books; ms per tick. Control: a 0
+// (calm) - the surface still within 5 mm, no run-up.
+TEST_F(WaterCoreGpuParityTest, DISABLED_DiagW62DoesTheCoreCarryASwell) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const double d0 = 3.0, L = 76.0, toe = 40.0, slope = 0.1, lambda = 14.0;
+    const double kw = 2.0 * 3.14159265358979 / lambda;
+    const double om = std::sqrt(kG * kw * std::tanh(kw * d0)), T = 2.0 * 3.14159265358979 / om, c = om / kw;
+    auto bedAt = [&](double x) { return x < toe ? 0.0 : (x - toe) * slope; };
+    struct Out { double amp[3] = {0, 0, 0}; double runUp = 0.0, runUp1mm = 0.0, crest = 0.0, books = 0.0, ex = 0.0, msTick = 0.0; double calmMax = 0.0; };
+    auto run = [&](float h, double a, float thr) {
+        Out o;
+        const int NX = static_cast<int>(std::lround(L / h)), NY = static_cast<int>(std::lround(4.333 / h)), NZ = std::max(3, static_cast<int>(std::lround(1.0 / h)));
+        Tank t(NX, NY, NZ, h);
+        t.extra = [&, h](const glm::ivec3& cc) { return (cc.y + 0.5) * h < bedAt((cc.x + 0.5) * h) ? Occ::Solid : Occ::Air; };
+        const int dRows = static_cast<int>(std::lround(d0 / h));
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < NX; ++x) for (int y = 0; y < dRows; ++y)
+            if ((y + 0.5) * h >= bedAt((x + 0.5) * h)) t.grid.f(x, y, z) = 1.0f;
+        auto* vol = make(t); if (!vol) return o;
+        SolverParams p; p.pondFriction = 0.0f; p.bedManning = 0.025f; p.liquidThreshold = thr;   // sand
+        const int nDrive = static_cast<int>(std::lround(2.0 / h));
+        std::vector<GpuBoundary> bs;
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < nDrive; ++x) { GpuBoundary b; b.col = x + NX * z; b.rows = static_cast<float>(d0 / h); bs.push_back(b); }
+        std::string err; if (!gpu.setBoundaries(*vol, bs, &err)) { ADD_FAILURE() << err; gpu.destroyVolume(vol); return o; }
+        const double g0 = t.grid.totalMass(), cellV = static_cast<double>(h) * h * h;
+        const int st[3] = {static_cast<int>((2.0 + 12.0) / h), static_cast<int>((2.0 + 24.0) / h), static_cast<int>(36.0 / h)};
+        double lo[3] = {1e9, 1e9, 1e9}, hi[3] = {-1e9, -1e9, -1e9};
+        WaterGrid out = t.grid;
+        auto surf = [&](int x) { double s = 0.0; for (int z = 0; z < NZ; ++z) s += out.columnMass(x, z) / (static_cast<double>(h) * h); return bedAt((x + 0.5) * h) + s / NZ; };
+        const int ticks = 24 * 60;
+        double ms = 0.0;
+        for (int k = 0; k < ticks; ++k) {
+            const double tt = (k + 1) * static_cast<double>(kDt), ramp = std::min(1.0, tt / (2.0 * T));
+            std::vector<GpuBoundary> cur; gpu.readBoundaries(*vol, cur);
+            for (GpuBoundary& b : cur) {
+                const double x = (b.col % NX + 0.5) * h, eta = a * ramp * std::cos(kw * x - om * tt);
+                b.rows = static_cast<float>((d0 + eta) / h); b.ux = static_cast<float>(eta * c / d0); b.qn = (b.col % NX == 0) ? std::max(0.0f, b.ux) : 0.0f;
+            }
+            if (!gpu.setBoundaries(*vol, cur, &err)) { ADD_FAILURE() << err; break; }
+            const auto t0 = std::chrono::steady_clock::now();
+            gpu.step(*vol, p, kDt, 1, 40); gpu.settle(*vol);
+            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (k % 4) continue;
+            gpu.download(*vol, out);
+            if (tt >= 12.0) for (int i = 0; i < 3; ++i) { const double s = surf(st[i]); lo[i] = std::min(lo[i], s); hi[i] = std::max(hi[i], s); }
+            for (int x = static_cast<int>(toe / h); x < NX; ++x) {
+                double dep = 0.0; for (int z = 0; z < NZ; ++z) dep += out.columnMass(x, z) / (static_cast<double>(h) * h); dep /= NZ;
+                if (dep >= 0.01) o.runUp = std::max(o.runUp, bedAt((x + 0.5) * h) - d0);
+                if (dep >= 0.001) o.runUp1mm = std::max(o.runUp1mm, bedAt((x + 0.5) * h) - d0);
+                if (dep >= 0.01) o.crest = std::max(o.crest, bedAt((x + 0.5) * h) + dep - d0);
+            }
+            for (int i = 0; i < 3; ++i) o.calmMax = std::max(o.calmMax, std::abs(surf(st[i]) - d0));
+        }
+        for (int i = 0; i < 3; ++i) o.amp[i] = 0.5 * (hi[i] - lo[i]);
+        std::vector<GpuBoundary> rb; gpu.readBoundaries(*vol, rb);
+        for (const auto& b : rb) o.ex += b.exchanged() * cellV;
+        gpu.download(*vol, out);
+        o.books = out.totalMass() + gpu.sumFLoForTest(*vol) * cellV - g0 - o.ex;
+        o.msTick = ms / ticks;
+        gpu.destroyVolume(vol);
+        return o;
+    };
+    const double L0 = kG * T * T / (2.0 * 3.14159265358979), H = 0.6, hunt = H * slope / std::sqrt(H / L0);
+    std::printf("  the wave: a 0.30 m, lambda 14 m, d 3 m -> T %.2f s, c %.2f m/s; Hunt's run-up %.2f m (L0 %.1f m)\n", T, c, hunt, L0);
+    for (const auto& [h, thr] : std::vector<std::pair<float, float>>{{1.0f / 9.0f, 0.5f}, {1.0f / 3.0f, 0.5f}, {1.0f / 9.0f, 0.2f}}) {
+        const Out w = run(h, 0.3, thr), calm = run(h, 0.0, thr);
+        std::printf("  h 1/%d, liquid threshold %.1f: height 12 m in %.3f, 24 m in %.3f, at the toe %.3f m (driven 0.300); run-up %.3f m (>= 1 mm: %.3f; highest wet surface on the beach %+.3f; Hunt %.2f); books %+.2e m^3 (exchanged %+.4f); %.2f ms/tick\n",
+                    static_cast<int>(std::lround(1.0 / h)), thr, w.amp[0], w.amp[1], w.amp[2], w.runUp, w.runUp1mm, w.crest, hunt, w.books, w.ex, w.msTick);
+        std::printf("         CALM control: surface off the still line at most %.4f m; run-up %.3f m; books %+.2e m^3\n", calm.calmMax, calm.runUp, calm.books);
+    }
+}
+
+// W6.2 STEP 0 (55.3), part 2 - what a shore PATCH of a useful size costs in today's pond model: a 24 m wide, 36 m long beach at
+// 1/9 m (1:20 from 1.5 m deep at its seaward edge to the still line at 30 m, 6 m of dry sand above), sparse bricks (the engine's
+// volumes), the same 0.3 m / 14 m wavemaker over its seaward 2 m; 8 s at 60 Hz, ms per tick (step + settle - the test's
+// synchronous call, not the engine's async one) after the first 2 s; the cells and bricks held. A measurement (disabled).
+TEST_F(WaterCoreGpuParityTest, DISABLED_DiagW62ShorePatchCost) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const double d0 = 1.5, L = 36.0, W = 24.0, slope = 0.05, lambda = 14.0, a = 0.3;
+    const double kw = 2.0 * 3.14159265358979 / lambda, om = std::sqrt(kG * kw * std::tanh(kw * d0)), c = om / kw;
+    for (float h : {1.0f / 9.0f, 1.0f / 3.0f}) {
+        const int NX = static_cast<int>(std::lround(L / h)), NY = static_cast<int>(std::lround(2.4 / h)), NZ = static_cast<int>(std::lround(W / h));
+        Tank t(NX, NY, NZ, h);
+        t.extra = [h, slope](const glm::ivec3& cc) { return (cc.y + 0.5) * h < (cc.x + 0.5) * h * slope ? Occ::Solid : Occ::Air; };
+        const int dRows = static_cast<int>(std::lround(d0 / h));
+        long wet = 0;
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < NX; ++x) for (int y = 0; y < dRows; ++y)
+            if ((y + 0.5) * h >= (x + 0.5) * h * slope) { t.grid.f(x, y, z) = 1.0f; ++wet; }
+        t.bakeOcc();
+        std::string err;
+        WaterCoreGpu::Volume* vol = gpu.createVolume(t.grid, &err, BrickOptions{true, 0, false});
+        ASSERT_NE(vol, nullptr) << err;
+        SolverParams p; p.pondFriction = 0.0f; p.bedManning = 0.025f;
+        const int nDrive = static_cast<int>(std::lround(2.0 / h));
+        std::vector<GpuBoundary> bs;
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < nDrive; ++x) { GpuBoundary b; b.col = x + NX * z; b.rows = static_cast<float>(d0 / h); bs.push_back(b); }
+        ASSERT_TRUE(gpu.setBoundaries(*vol, bs, &err)) << err;
+        double ms = 0.0, msSet = 0.0; int n = 0;
+        for (int k = 0; k < 8 * 60; ++k) {
+            const double tt = (k + 1) * static_cast<double>(kDt), ramp = std::min(1.0, tt * om / (4.0 * 3.14159265358979));
+            const auto ts = std::chrono::steady_clock::now();
+            std::vector<GpuBoundary> cur; gpu.readBoundaries(*vol, cur);
+            for (GpuBoundary& b : cur) {
+                const double x = (b.col % NX + 0.5) * h, eta = a * ramp * std::cos(kw * x - om * tt);
+                b.rows = static_cast<float>((d0 + eta) / h); b.ux = static_cast<float>(eta * c / d0); b.qn = (b.col % NX == 0) ? std::max(0.0f, b.ux) : 0.0f;
+            }
+            ASSERT_TRUE(gpu.setBoundaries(*vol, cur, &err)) << err;
+            const auto t0 = std::chrono::steady_clock::now();
+            gpu.step(*vol, p, kDt, 1, 40); gpu.settle(*vol);
+            const auto t1 = std::chrono::steady_clock::now();
+            if (tt < 2.0) continue;
+            ms += std::chrono::duration<double, std::milli>(t1 - t0).count(); msSet += std::chrono::duration<double, std::milli>(t0 - ts).count(); ++n;
+        }
+        std::printf("  shore patch %.0f x %.0f m at 1/%d: %d x %d x %d cells, %ld wet at the start (%.2f M); step + settle %.2f ms/tick, the wavemaker's re-send %.2f ms/tick\n",
+                    W, L, static_cast<int>(std::lround(1.0 / h)), NX, NY, NZ, wet, wet / 1e6, ms / n, msSet / n);
+        gpu.destroyVolume(vol);
+    }
+}
+
+// W6.2 STEP 0 (55.3), part 3 - the swash on the ground the WORLD has. Generated beaches are full-cube staircases (18.5: Coast's
+// "1:20 beach" is a 1 m riser every ~22 m with a 24 m shelf exactly at the still level), where Hunt's formula has no meaning. The
+// profile here (still level 0): bed -3 to 12 m, -2 to 30 m, -1 to 50 m, the SHELF at 0 from 50 to 74 m, +1 beyond (dry); the same
+// 0.3 m / 14 m wave over the first 2 m; 24 s. The pond model (GPU, 1/9 m) beside the column solver (ShoreSolver, 1/3 m - 18.5's
+// run-up reference: Hunt within 21 % on a smooth beach) on the same profile and driver. Reported for each: how far onto the shelf
+// water >= 1 cm reached (max over 8-24 s) and the front's swing over the last 8 s (min..max - does the waterline move back and
+// forth or only advance?), the depth on the shelf 2 / 6 / 12 m in at the end, the books. A measurement (disabled).
+TEST_F(WaterCoreGpuParityTest, DISABLED_DiagW62CoastStepsPondVsColumn) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const double L = 80.0, shelf0 = 50.0, a = 0.3, lambda = 14.0, dDrive = 3.0;
+    const double kw = 2.0 * 3.14159265358979 / lambda, om = std::sqrt(kG * kw * std::tanh(kw * dDrive)), c = om / kw, T = 2.0 * 3.14159265358979 / om;
+    auto bed = [&](double x) { return x < 12.0 ? -3.0 : x < 30.0 ? -2.0 : x < shelf0 ? -1.0 : x < 74.0 ? 0.0 : 1.0; };
+    auto drive = [&](double x, double tt, double& eta, double& u) { const double ramp = std::min(1.0, tt / (2.0 * T)); eta = a * ramp * std::cos(kw * x - om * tt); u = eta * c / dDrive; };
+    struct Res { double runIn = -1.0, swingLo = 1e9, swingHi = -1e9, dep[3] = {0, 0, 0}, books = 0.0; };
+    auto frontOf = [&](const std::function<double(double)>& depthAtX, double dx) {
+        double f = -1.0; for (double x = shelf0 + 0.5 * dx; x < 74.0; x += dx) if (depthAtX(x) >= 0.01) f = x - shelf0; return f; };
+    // the column solver
+    Res col;
+    {
+        const float h = 1.0f / 3.0f; const int nx = static_cast<int>(std::lround(L / h));
+        ShoreSolver sv(glm::vec2(0.0f), nx, 1, h);
+        for (int x = 0; x < nx; ++x) { const double wx = (x + 0.5) * h; sv.col(x, 0).bed = static_cast<float>(bed(wx)); sv.col(x, 0).eta = std::max(0.0, bed(wx)); }
+        const double m0 = sv.totalMass(); double ex = 0.0;
+        for (int k = 1; k <= 24 * 60; ++k) {
+            const double tt = k * static_cast<double>(kDt);
+            const double before = sv.totalMass();
+            for (int x = 0; x < static_cast<int>(2.0 / h); ++x) { double e, u; drive((x + 0.5) * h, tt, e, u); sv.prescribe(x, 0, e, glm::vec2(static_cast<float>(u), 0.0f)); }
+            const ShoreStepReport rr = sv.step(kDt); (void)before; (void)rr;
+            if (tt < 8.0) continue;
+            const double f = frontOf([&](double x) { return sv.depth(static_cast<int>(x / h), 0); }, h);
+            col.runIn = std::max(col.runIn, f);
+            if (tt >= 16.0) { col.swingLo = std::min(col.swingLo, f); col.swingHi = std::max(col.swingHi, f); }
+        }
+        (void)ex; (void)m0;
+        const double at[3] = {2.0, 6.0, 12.0};
+        for (int i = 0; i < 3; ++i) col.dep[i] = sv.depth(static_cast<int>((shelf0 + at[i]) / h), 0);
+    }
+    // the pond model
+    Res pond; double msTick = 0.0;
+    {
+        const float h = 1.0f / 9.0f;
+        const int NX = static_cast<int>(std::lround(L / h)), NY = static_cast<int>(std::lround(4.333 / h)), NZ = 9;
+        Tank t(NX, NY, NZ, h);
+        t.extra = [&, h](const glm::ivec3& cc) { return (cc.y + 0.5) * h - 3.0 < bed((cc.x + 0.5) * h) ? Occ::Solid : Occ::Air; };
+        const int dRows = static_cast<int>(std::lround(3.0 / h));
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < NX; ++x) for (int y = 0; y < dRows; ++y)
+            if ((y + 0.5) * h - 3.0 >= bed((x + 0.5) * h)) t.grid.f(x, y, z) = 1.0f;
+        auto* vol = make(t); ASSERT_NE(vol, nullptr);
+        SolverParams p; p.pondFriction = 0.0f; p.bedManning = 0.025f;
+        std::vector<GpuBoundary> bs;
+        for (int z = 0; z < NZ; ++z) for (int x = 0; x < static_cast<int>(2.0 / h); ++x) { GpuBoundary b; b.col = x + NX * z; b.rows = static_cast<float>(3.0 / h); bs.push_back(b); }
+        std::string err; ASSERT_TRUE(gpu.setBoundaries(*vol, bs, &err)) << err;
+        const double g0 = t.grid.totalMass(), cellV = static_cast<double>(h) * h * h;
+        WaterGrid out = t.grid;
+        auto depthAtX = [&](double x) { const int ix = static_cast<int>(x / h); double s = 0.0; for (int z = 0; z < NZ; ++z) s += out.columnMass(ix, z) / (static_cast<double>(h) * h); return s / NZ; };
+        for (int k = 1; k <= 24 * 60; ++k) {
+            const double tt = k * static_cast<double>(kDt);
+            std::vector<GpuBoundary> cur; gpu.readBoundaries(*vol, cur);
+            for (GpuBoundary& b : cur) { double e, u; drive((b.col % NX + 0.5) * h, tt, e, u); b.rows = static_cast<float>((3.0 + e) / h); b.ux = static_cast<float>(u); b.qn = (b.col % NX == 0) ? std::max(0.0f, b.ux) : 0.0f; }
+            ASSERT_TRUE(gpu.setBoundaries(*vol, cur, &err)) << err;
+            const auto t0 = std::chrono::steady_clock::now();
+            gpu.step(*vol, p, kDt, 1, 40); gpu.settle(*vol);
+            msTick += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (tt < 8.0 || (k % 4)) continue;
+            gpu.download(*vol, out);
+            const double f = frontOf(depthAtX, h);
+            pond.runIn = std::max(pond.runIn, f);
+            if (tt >= 16.0) { pond.swingLo = std::min(pond.swingLo, f); pond.swingHi = std::max(pond.swingHi, f); }
+        }
+        gpu.download(*vol, out);
+        const double at[3] = {2.0, 6.0, 12.0};
+        for (int i = 0; i < 3; ++i) pond.dep[i] = depthAtX(shelf0 + at[i]);
+        std::vector<GpuBoundary> rb; gpu.readBoundaries(*vol, rb);
+        double ex = 0.0; for (const auto& b : rb) ex += b.exchanged() * cellV;
+        pond.books = out.totalMass() + gpu.sumFLoForTest(*vol) * cellV - g0 - ex;
+        gpu.destroyVolume(vol);
+        msTick /= 24 * 60;
+    }
+    for (const auto& [name, r] : std::vector<std::pair<const char*, Res>>{{"column solver 1/3 m", col}, {"pond model 1/9 m  ", pond}})
+        std::printf("  %s: onto the 24 m shelf %.2f m (front's swing over 16-24 s %.2f .. %.2f m); depth on the shelf at 2 / 6 / 12 m %.3f / %.3f / %.3f m\n",
+                    name, r.runIn, r.swingLo, r.swingHi, r.dep[0], r.dep[1], r.dep[2]);
+    std::printf("  pond books %+.2e m^3; %.2f ms/tick\n", pond.books, msTick);
+}
+
+// W6.2a amendment A2 (55.4) - how wide must the band's drive strip be? Step 0 drove the first 2 m; a reach's ring is ONE 1/9 m
+// column. Step 0's Coast staircase profile (still level 0; bed -3 / -2 / -1, the 24 m shelf at 0 from 50 m, +1 beyond), driven
+// now by the boundary kernel's own SWELL columns (55.4: SeaSwell's four components, 0.3 m, 14 m, wind 0 - travelling up the beach)
+// over a strip 1 column, 1 m or 2 m wide at x = 0. The channel's side rows are solid (inside the grid), so no drive column lies on
+// the box's z edge (the kernel's qn would otherwise pour through a rig wall). Reported per width: how far onto the shelf water
+// >= 1 cm reached (8-24 s), the front's swing over 16-24 s, the books, ms a tick. The narrowest within 5 % of 2 m ships.
+TEST_F(WaterCoreGpuParityTest, DISABLED_DiagW62DriveWidth) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const double L = 80.0, shelf0 = 50.0;
+    auto bed = [&](double x) { return x < 12.0 ? -3.0 : x < 30.0 ? -2.0 : x < shelf0 ? -1.0 : x < 74.0 ? 0.0 : 1.0; };
+    const float h = 1.0f / 9.0f;
+    const int NX = static_cast<int>(std::lround(L / h)), NY = static_cast<int>(std::lround(4.333 / h)), NZ = 11;
+    const int dRows = static_cast<int>(std::lround(3.0 / h));
+    for (int width : {1, 9, 18}) {
+        Tank t(NX, NY, NZ, h);
+        t.extra = [&, h](const glm::ivec3& cc) { return (cc.z == 0 || cc.z == NZ - 1 || (cc.y + 0.5) * h - 3.0 < bed((cc.x + 0.5) * h)) ? Occ::Solid : Occ::Air; };
+        for (int z = 1; z < NZ - 1; ++z) for (int x = 0; x < NX; ++x) for (int y = 0; y < dRows; ++y)
+            if ((y + 0.5) * h - 3.0 >= bed((x + 0.5) * h)) t.grid.f(x, y, z) = 1.0f;
+        auto* vol = make(t); ASSERT_NE(vol, nullptr);
+        SolverParams p; p.pondFriction = 0.0f; p.bedManning = 0.025f;
+        std::vector<GpuBoundary> bs;
+        for (int z = 1; z < NZ - 1; ++z) for (int x = 0; x < width; ++x) {
+            GpuBoundary b; b.col = x + NX * z; b.rows = static_cast<float>(dRows);
+            b.swellAmp = 0.3f; b.swellLambda = 14.0f; b.swellWind = 0.0f;
+            b.worldX = (static_cast<float>(x) + 0.5f) * h; b.worldZ = (static_cast<float>(z) + 0.5f) * h;
+            b.stillRows = static_cast<float>(dRows); b.depth = 3.0f;
+            bs.push_back(b);
+        }
+        std::string err; ASSERT_TRUE(gpu.setBoundaries(*vol, bs, &err)) << err;
+        gpu.setSwellTime(*vol, 0.0);
+        const double g0 = t.grid.totalMass(), cellV = static_cast<double>(h) * h * h;
+        WaterGrid out = t.grid;
+        auto depthAtX = [&](double x) { const int ix = static_cast<int>(x / h); double s = 0.0; for (int z = 1; z < NZ - 1; ++z) s += out.columnMass(ix, z) / (static_cast<double>(h) * h); return s / (NZ - 2); };
+        auto frontOf = [&]() { double f = -1.0; for (double x = shelf0 + 0.5 * h; x < 74.0; x += h) if (depthAtX(x) >= 0.01) f = x - shelf0; return f; };
+        double runIn = -1.0, lo = 1e9, hi = -1e9, ms = 0.0, meanOff = 0.0, meanStrip = 0.0; int nMean = 0;
+        for (int k = 1; k <= 24 * 15; ++k) {   // 4 ticks a call (the follow's async call carries a frame's ticks), read every call
+            const auto t0 = std::chrono::steady_clock::now();
+            gpu.step(*vol, p, kDt, 4, 40); gpu.settle(*vol);
+            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const double tt = k * 4.0 * kDt;
+            if (tt < 8.0) continue;
+            gpu.download(*vol, out);
+            const double f = frontOf();
+            runIn = std::max(runIn, f);
+            if (tt >= 16.0) {
+                lo = std::min(lo, f); hi = std::max(hi, f);
+                double so = 0.0; int no = 0; for (double x = 14.0; x < 28.0; x += h) { so += depthAtX(x) - 2.0; ++no; }   // the bed -2 reach: the surface off the still level
+                double ss = 0.0; int ns = 0; for (double x = 2.5; x < 10.0; x += h) { ss += depthAtX(x) - 3.0; ++ns; }
+                meanOff += so / no; meanStrip += ss / ns; ++nMean;
+            }
+        }
+        gpu.download(*vol, out);
+        std::vector<GpuBoundary> rb; gpu.readBoundaries(*vol, rb);
+        double ex = 0.0; for (const auto& b : rb) ex += b.exchanged() * cellV;
+        const double books = out.totalMass() + gpu.sumFLoForTest(*vol) * cellV - g0 - ex;
+        std::printf("  drive %2d column(s) (%.2f m): onto the shelf %.2f m, the front's swing (16-24 s) %.2f .. %.2f m; exchanged %+.3f m^3, books %+.2e m^3; %.2f ms a tick\n",
+                    width, width * h, runIn, lo, hi, ex, books, ms / (24 * 60));
+        std::printf("      the mean surface off the still level over 16-24 s: 2.5-10 m %+.4f m, 14-28 m %+.4f m\n", meanStrip / std::max(nMean, 1), meanOff / std::max(nMean, 1));
         gpu.destroyVolume(vol);
     }
 }

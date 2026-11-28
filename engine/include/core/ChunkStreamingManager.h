@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 
 #include "Types.h"
 #include <glm/glm.hpp>
@@ -54,6 +55,11 @@ public:
     bool initializeWorldStorage(const std::string& worldPath);
     void disconnectWorldStorage();
     WorldStorage* getWorldStorage() const { return worldStorage; }
+    /// WaterCore 51.4f: the far skin's reads of the STORED (edited) chunks, under m_storageMutex like every other DB access.
+    /// The stored chunks in a box (chunk coords, inclusive; no decode), and one stored chunk's water spans (world Y; decodes it).
+    std::vector<glm::ivec3> storedChunksInRegion(const glm::ivec3& minChunk, const glm::ivec3& maxChunk);
+    bool storedChunkWaterSpans(const glm::ivec3& chunkCoord, std::vector<glm::vec4>& xzBottomTop);
+    std::mutex m_storageMutex;   // merge (main 51.4f): serializes the far skin's stored-chunk reads with other DB access
 
     /// Loading observability (/api/debug/load_state): no chunk generation or deferred DB loads exist since D4.
     size_t pendingGenerationCount() const { return 0; }

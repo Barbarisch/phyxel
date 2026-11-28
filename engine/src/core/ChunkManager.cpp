@@ -48,6 +48,7 @@ const char* ChunkManager::playBoundsSource() const {
 
 void ChunkManager::configureStreamingGeneration(bool enabled, WorldGenerator::GenerationType type, uint32_t seed) {
     m_streamingGenerationEnabled = enabled;
+    ++m_streamingGenEpoch;   // 58 item 3: far terrain re-checks its snapshot
     if (enabled) {
         m_worldGenerator = std::make_unique<WorldGenerator>(type, seed);
     }

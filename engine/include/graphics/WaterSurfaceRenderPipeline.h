@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/water/EdgeBlend.h"   // 58.11
 #include "core/water/RippleLayer.h"
 #include <vulkan/vulkan.h>
 #include <glm/glm.hpp>
@@ -9,6 +10,7 @@
 
 #include "core/water/WaterSurfaceMesh.h"
 #include "core/water/WaterGpuSurfaceDraw.h"
+#include "core/water/SeaDraw.h"   // 55.5 W6.2b
 
 namespace Phyxel {
 namespace Graphics {
@@ -90,6 +92,10 @@ public:
     /// on screen for 15 s+. Now: tiles drawing nothing where the new mesh has water first, then the longest-waiting. TEST ONLY
     /// (the live red control, water_render_core {upload_key_order}): the key order.
     static inline bool s_uploadKeyOrderForTest = false;
+    /// 58.5 (a LOOK switch, the owner's call - 0 by default = today's): the device-drawn surface's top quads shaded with the normal of
+    /// the surface over +-k cells (the river reach's per-cell glare). Clamped 0..kTopNormalSmoothMax (each step is 4 more column reads a vertex)
+    static inline int s_topNormalSmoothCells = 0;
+    static constexpr int kTopNormalSmoothMax = 9;
     static constexpr VkDeviceSize kStagingBytes     = 24ull << 20;   ///< per frame slot: what one frame may upload (the rest waits a frame)
 
     bool lastTruncated() const { return m_lastTruncated; }
@@ -97,6 +103,10 @@ public:
     int  debugMode() const { return m_debugMode; }
     /// WaterCore 21.3 A/B: true draws the pre-21.3 constant (unlit) in-scatter. Default false (lit).
     void setScatterLegacy(bool on) { m_scatterLegacy = on; }
+    /// §55.5 (W6.2b): the swell drawn on the record's sea - the band's swell and clock (set once a frame with the band's), the draw's knobs
+    void setSeaSwell(const Core::Water::SeaSwellParams& p, float t) { m_seaSwell = p; m_seaTime = t; }
+    void setSeaDraw(const Core::Water::SeaDrawParams& d) { m_seaDraw = d; }
+    const Core::Water::SeaDrawParams& seaDraw() const { return m_seaDraw; }
     void setHorizonGuard(bool on) { m_horizonGuard = on; }   ///< WaterCore 22.12 B2 (default on; off = the A/B control)
     /// WaterCore 25.26 M: the simulated water's default Secchi depth (m) where a body sets none; 0 = the derived clear water.
     void setDefaultClarity(float m) { m_defaultClarity = m < 0.0f ? 0.0f : m; }
@@ -107,7 +117,14 @@ public:
     /// L2 (43.2): the ripples' fade by distance - (viewer x, viewer z, near, far); far < 0 = none (weight 1)
     void setRippleFade(const glm::vec4& f) { m_rippleFade = f; }
     static constexpr int    kRippleIndices = 8;                      ///< header entries (field rippleLayer 0..7)
-    static constexpr size_t kRippleHeaderBytes = 16 + kRippleIndices * 32;   ///< vec4 fade, vec4 geo[8], ivec4 meta[8]
+    /// vec4 fade, vec4 geo[8], ivec4 meta[8], vec4 far[8] (58.8); 58.11's edge blend: vec4 edgeParams (M, count), vec4 edgeBox[8],
+    /// ivec4 edgeN[8], float edgeTops[8 x 4 x 96]
+    static constexpr size_t kRippleHeaderBytes = 16 + kRippleIndices * 48 + 16 + 8 * 16 + 8 * 96 * 96 * 4;   // 58.11: params, ivec4 box[8], tops[8][96 x 96]
+    void setEdgeProfiles(std::vector<Core::Water::EdgeProfile> p, float m) { m_edgeProfiles = std::move(p); m_edgeM = m; }   ///< 58.11
+    /// 58.8 (item 6, a LOOK switch - OFF until the owner has seen it): the far ripple - past a layer's window and its distance fade, a
+    /// procedural slope carrying the layer's own roughness (FarRipple.h). gain scales it (1 = equal roughness at the edge)
+    static inline bool s_farRippleOn = false;
+    static inline float s_farRippleGain = 1.0f;
     static constexpr size_t kRippleFloats = 4u * 512u * 512u;        ///< heights per frame slot (4 layers of 512 x 512, the manager's budget)
     bool scatterLegacy() const { return m_scatterLegacy; }
     uint32_t lastVertices() const { return m_lastVertices; }
@@ -141,12 +158,15 @@ private:
     int      m_debugMode = 0;
     bool     m_scatterLegacy = false;
     bool     m_horizonGuard = true;
+    Core::Water::SeaSwellParams m_seaSwell; float m_seaTime = 0.0f; Core::Water::SeaDrawParams m_seaDraw;   // 55.5
+    void pushSea(VkCommandBuffer cmd);
     float    m_defaultClarity = 5.0f;   // 25.26 M (owner: "a slight murkiness... not much"; 5 m picked from the A/B sheets, 3 m read too strong on the creek)
     // 22: ripple heights, one host-coherent buffer of kFrames slots, bound as a dynamic storage buffer (set 1 binding 2)
     VkBuffer m_rippleBuffer = VK_NULL_HANDLE; VkDeviceMemory m_rippleMemory = VK_NULL_HANDLE; void* m_rippleMapped = nullptr;
     VkDeviceSize m_rippleSlotBytes = 0;
     const std::vector<const Core::Water::RippleLayer*>* m_ripples = nullptr;
     bool m_rippleSmooth = false;
+    std::vector<Core::Water::EdgeProfile> m_edgeProfiles; float m_edgeM = 0.0f;   // 58.11
     glm::vec4 m_rippleFade{0.0f, 0.0f, 0.0f, -1.0f};
     uint32_t m_lastVertices = 0;
     std::chrono::high_resolution_clock::time_point m_startTime;

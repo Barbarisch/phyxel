@@ -1168,7 +1168,7 @@ std::vector<uint8_t> encodePxb2FromRows(const V1ChunkRows& rows, Pxb2Counts* cou
 }
 
 bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<std::string>& names,
-                 Pxb2ConvertStats* stats, std::string* err) {
+                 Pxb2ConvertStats* stats, std::string* err, std::vector<glm::vec4>* waterSpans) {
     auto fail = [&](const std::string& why) {
         if (err) *err = "PXB2 converter: " + why;
         return false;
@@ -1250,6 +1250,16 @@ bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<
     if (st.version >= 2) {   // water spans: not carried by the store (the water runtime keeps its own)
         const uint32_t spans = r.u32();
         if (!r.ok || spans > 32u * 32u * 8u || !r.need(size_t(spans) * 10)) return fail("bad water section");
+        if (waterSpans) {   // u8 localX, u8 localZ, f32 bottom, f32 top (ChunkBlobCodec.h)
+            waterSpans->clear();
+            for (uint32_t k = 0; k < spans; ++k) {
+                const uint8_t* q = r.p + r.at + size_t(k) * 10;
+                float b, t;
+                std::memcpy(&b, q + 2, 4);
+                std::memcpy(&t, q + 6, 4);
+                waterSpans->push_back(glm::vec4(float(q[0]), float(q[1]), b, t));
+            }
+        }
         r.at += size_t(spans) * 10;
         st.waterSpans = spans;
     }

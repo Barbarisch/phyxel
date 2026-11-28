@@ -60,6 +60,7 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     // 32: a new volume over a remembered (slept) box replaces it - two volumes would wake over the same record. L4: a paced wake
     // erases when it goes live (adopt's caller), not here - its box stays a slept box while it is built
     if (eraseSlept && !m_createKeepsSlept) eraseSleptOverlapping(lo, hi);   // 51 S2: a patch's parent pond stays slept
+    finishRetiringOverlapping(lo, hi);   // 57.8: a wake reads the record tiles over its box (adoptRecordedTiles) - they must be live
     const glm::ivec3 dims = (hi - lo + glm::ivec3(1)) * per;
     const size_t cells = static_cast<size_t>(dims.x) * dims.y * dims.z;
     if (transport != "eulerian" && transport != "flip") { if (err) *err = "transport must be 'eulerian' or 'flip'"; return nullptr; }
@@ -83,8 +84,18 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     av->id = m_nextId++;
     av->h = h; av->per = per; av->minVoxel = lo; av->maxVoxel = hi; av->transport = transport;
     GridSpec spec; spec.origin = lo * per; spec.dims = dims; spec.h = h;
-    av->grid = std::make_unique<WaterGrid>(spec);
+    auto ca = PClock::now();   // 58: the allocation's parts
+    auto caLap = [&](const char* n) { const auto t = PClock::now(); WaterHostProfile::add(n, std::chrono::duration<double, std::milli>(t - ca).count()); ca = t; };
+    if (m_gridForCreate && m_gridSpare && m_gridSpare->spec().dims == spec.dims && m_gridSpare->spec().h == spec.h) {
+        // 58 item 1: the last patch's grid - cleared already (paced), or the rest of it now
+        while (!m_gridSpareClear) m_gridSpareClear = m_gridSpare->clearStep(m_gridSpareCursor, kGridClearPerFrame);
+        av->grid = std::move(m_gridSpare); av->grid->rebase(spec.origin);
+        m_gridSpareClear = false; m_gridSpareCursor = 0; ++m_keptMem.gridSpareAdopted;
+    } else av->grid = std::make_unique<WaterGrid>(spec);
+    caLap("create.0 grid");
     av->occCache.assign(cells, Occ::Air);
+    ++av->occGen;   // 58.10
+    caLap("create.1 occupancy cache");
     Av* raw = av.get();
     SolidQuery q = [raw](const glm::ivec3& cellWorld) -> Occ {
         const glm::ivec3 c = cellWorld - raw->grid->spec().origin;
@@ -94,6 +105,7 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     // 39 (A2f): no first refreshSolids - refreshOccupancy below writes the grid's occupancy, and a new grid has no water or velocity
     // for the solid cells and faces to clear (WaterWakeSame pins the volume cell for cell)
     av->solver = std::make_unique<WaterSolver>(*av->grid, q, SolverParams{}, false);
+    caLap("create.2 solver");
     av->solver->setPondFriction(m_pondFriction);   // 24.7: the session's setting, not just the default
     av->solver->setVolumeCorrection(m_vcTime, m_vcBand);   // 26.21: likewise
     if (transport == "flip") av->solver->setTransport(std::make_unique<FlipTransport>());   // empty until water is placed
@@ -107,7 +119,7 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     const int autoSweeps = static_cast<int>(std::lround(1.5 * longest));
     av->gpuSweeps = gpuSweeps > 0 ? std::clamp(gpuSweeps, kGpuSweepsMin, kGpuSweepsMax) : std::clamp(autoSweeps, kGpuSweepsMin, kGpuSweepsAutoMax);   // 26.23
     const auto pc1 = PClock::now();
-    refreshOccupancy(*av);
+    if (!m_createSkipsOccupancy) refreshOccupancy(*av);   // 58.3: a staged patch reads it a band of rows a stage
     const auto pc2 = PClock::now();
     // 39 (A2f step 1a): the refreshSolids that stood here asked the query again for every cell (19 ms on an 8 m pit) for the
     // occupancy refreshOccupancy has just mirrored into the grid, then cleared water and velocities a new grid does not have yet -
@@ -125,15 +137,17 @@ bool WaterCoreManager::buildGpu(Av& avr, std::string* err) {
     const int brickHeight = av->brickHeightReq, groundBricks = av->groundBricksReq;
     const auto pc3 = PClock::now();
     if (av->backend == "gpu") {
-        // the grid's occupancy must hold the hold boundary the GPU reads (it is the solver's query on the CPU)
-        for (int z = 0; z < av->grid->nz(); ++z) for (int y = 0; y < av->grid->ny(); ++y) for (int x = 0; x < av->grid->nx(); ++x)
-            av->grid->occ(x, y, z) = av->occCache[av->grid->idx(x, y, z)];
+        // the grid's occupancy must hold the hold boundary the GPU reads (it is the solver's query on the CPU) - 51.3d: the cache is
+        // in the grid's idx() order, one copy (cell by cell it was 6 ms on a patch's 3.5 M cells)
+        std::copy(av->occCache.begin(), av->occCache.end(), av->grid->occData().begin());
         // 26.12 P2b: a fill volume is SPARSE - it stores and steps only the bricks holding water and their halo (26.6), bit-identical
         // to keeping every brick (WaterBrickTest); the particle transport stays dense (26.6 point 7)
         const auto pg0 = PClock::now();
         BrickOptions bo{transport != "flip", 0, false, brickHeight, groundBricks};   // 26.17: the brick height (refused with the reason unless 2 / 4 / 8)
         bo.adoptKept = m_adoptForCreate; bo.initialSlots = m_slotsForCreate;   // L3 (41): a wake on kept memory (0 = none)
         av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, transport == "flip", 0, bo);
+        if (!av->gpuVol && m_patchSpare) { releasePatchSpare(); m_gpu->pumpRelease(-1.0); ++m_keptMem.releasedOom;   // 58: the spare first
+            av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, transport == "flip", 0, bo); }
         if (!av->gpuVol && !m_kept.empty()) {   // 41.4 item 7: out of device memory - give every kept set back and try once more
             m_keptMem.releasedOom += static_cast<long>(m_kept.size());
             for (const KeptEntry& k : m_kept) m_gpu->releaseKept(k.handle);
@@ -164,6 +178,7 @@ void WaterCoreManager::applyNewVolumeDefaults(Av& av) {
 }
 
 int WaterCoreManager::adopt(std::unique_ptr<Av> av, bool applyDefaults) {
+    finishRetiringOverlapping(av->minVoxel, av->maxVoxel);   // 57.8: (a paced wake built in frames before a retire began over it)
     Av* raw = av.get();
     m_avs.push_back(std::move(av));
     refreshBoxes();
@@ -179,7 +194,7 @@ void WaterCoreManager::eraseSleptOverlapping(const glm::ivec3& lo, const glm::iv
 bool WaterCoreManager::destroy(int id) {
     auto it = std::find_if(m_avs.begin(), m_avs.end(), [id](const std::unique_ptr<Av>& a) { return a->id == id; });
     if (it == m_avs.end()) return false;
-    for (const Droplet& d : m_pool.take(id)) m_dstats.destroyedM3 += d.volume;   // 21: discarded with the volume's water
+    m_pool.drop(id);   // 51.11: droplets carry no water - nothing to discard with it
     if ((*it)->gpuVol && m_gpu) m_gpu->destroyVolume((*it)->gpuVol);
     m_avs.erase(it);
     m_fields.clear(); for (const auto& a : m_avs) m_fields.push_back(&a->field);   // 26.30 step 3: no pointer to the destroyed field survives
@@ -206,12 +221,12 @@ WaterCoreManager::RemoveResult WaterCoreManager::remove(int id, bool discard) {
         out.ok = true; out.keptM3 = rec.massStored + recorded; out.heldM3 = rec.heldMass; out.unwrittenColumns = rec.unwrittenColumns;
         return out;
     }
-    // discard: the cells, the droplets in flight and every run the record holds in the box
+    // discard: the cells and every run the record holds in the box (51.11: droplets carry no water)
     syncFromGpu(*av, false);
     double cells = av->grid->totalMass();
     const double recorded = av->recordedM3;   // the books of a live volume: its cells + its recorded tiles (the spans under its
                                               // awake columns are the copy it was seeded from - cleared below, not counted twice)
-    for (const Droplet& d : m_pool.take(id)) { cells += d.volume; m_dstats.destroyedM3 += d.volume; }
+    m_pool.drop(id);
     std::vector<WaterBodyTable::ColumnMass> before, written;
     double spans = 0.0;
     if (m_spanReader) {
@@ -238,9 +253,26 @@ WaterCoreManager::RemoveResult WaterCoreManager::remove(int id, bool discard) {
 }
 
 void WaterCoreManager::refreshBoxes() {
+    std::vector<std::pair<glm::ivec3, glm::ivec3>> old = std::move(m_boxes);
     m_boxes.clear();
     for (const auto& av : m_avs) m_boxes.emplace_back(av->minVoxel, av->maxVoxel);
     ++m_avRevision;
+    // 51.3b: only the record draw tiles under a box that came or went go stale (their columns changed owner). Every tile in range
+    // went stale on any volume change: a patch's wake rebuilt ~70 tiles, ~4 ms each, 17-19 ms a frame for its first ~17 frames
+    // (DiagPatchLife). A patch is made with every column the record's (adoptRecordedTiles, before any draw): nothing changes owner
+    if (s_drawStaleOnAnyBoxForTest) { for (auto& [key, t] : m_recordTiles) t.avRev = ~0ull; return; }   // TEST ONLY: the old rule, the control
+    if (m_createKeepsSlept) return;
+    auto changed = [](const std::vector<std::pair<glm::ivec3, glm::ivec3>>& a, const std::vector<std::pair<glm::ivec3, glm::ivec3>>& b, auto&& f) {
+        for (const auto& x : a) if (std::find(b.begin(), b.end(), x) == b.end()) f(x);
+    };
+    auto stale = [&](const std::pair<glm::ivec3, glm::ivec3>& box) {
+        const int T = kRecordTile;
+        for (auto& [key, t] : m_recordTiles)
+            if (key.first * T <= box.second.x && key.first * T + T - 1 >= box.first.x && key.second * T <= box.second.z && key.second * T + T - 1 >= box.first.z)
+                t.avRev = ~0ull;
+    };
+    changed(old, m_boxes, stale);
+    changed(m_boxes, old, stale);
 }
 
 AvRecord WaterCoreManager::record(const Av& av) const {
@@ -265,6 +297,8 @@ AvRecord WaterCoreManager::record(const Av& av) const {
         if (src.outfall) { r.outfallOut -= src.placedTotal; ++r.outfalls; } else if (src.placedTotal > 0.0) r.sourceIn += src.placedTotal;
     }
     r.manningN = av.solver->params().bedManning;
+    r.isReach = av.isReach;
+    for (const auto& b : av.solver->boundaries()) { ++r.boundaryColumns; r.boundaryExchange += b.exchanged; if (!b.freeVelocity) ++r.boundaryInflow; }
     return r;
 }
 
@@ -330,29 +364,66 @@ void WaterCoreManager::refreshOccupancy(Av& av) {
     }
     if (!av.occDirty) return;
     const auto tOcc = std::chrono::steady_clock::now();   // 26.18: measured - it runs on every world change
+    readOccupancyRows(av, 0, occupancyRows(av));
+    finishOccupancyRead(av);
+    av.occRefreshMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tOcc).count();
+    ++av.occFullRefreshes; av.occCellsResampled = static_cast<long>(av.occCache.size()); av.occCellsChanged = -1;   // -1: not compared
+}
+
+bool WaterCoreManager::occupancyByCube(const Av& av) const {
+    // 51.3: at 1/9 m a cell IS a micro cell and a world cube is 9 x 9 x 9 of them - with the cube query, a uniform cube (empty, solid,
+    // or in a chunk not resident) is asked once, a mixed one cell by cell. The volume's grid starts on a cube (its box is in voxels).
+    return m_cubeState && !s_cubeOccupancyOffForTest && av.per == kMicroPerVoxel && av.h <= 1.0f / kMicroPerVoxel + 1e-6f;
+}
+
+int WaterCoreManager::occupancyRows(const Av& av) const {
+    return occupancyByCube(av) ? (av.grid->nz() + av.per - 1) / av.per : av.grid->nz();
+}
+
+void WaterCoreManager::readOccupancyRows(Av& av, int r0, int r1) {
+    ++av.occGen;   // 58.10: a prefetched tile seed read the cache before this
     const WaterGrid& g = *av.grid;
+    const int per = av.per;
+    const bool byCube = occupancyByCube(av);
     auto slab = [&](int z0, int z1) {
+        if (byCube) {   // z0, z1 in cube rows
+            const glm::ivec3 o = g.spec().origin;   // cells = micro units, a multiple of per
+            for (int cz = z0; cz < z1; ++cz) for (int cy = 0; cy < (g.ny() + per - 1) / per; ++cy) for (int cx = 0; cx < (g.nx() + per - 1) / per; ++cx) {
+                const glm::ivec3 cube((o.x / per) + cx, (o.y / per) + cy, (o.z / per) + cz);
+                const int q = m_cubeState(cube);
+                const int x0 = cx * per, y0 = cy * per, zc0 = cz * per;
+                const int x1 = std::min(g.nx(), x0 + per), y1 = std::min(g.ny(), y0 + per), zc1 = std::min(g.nz(), zc0 + per);
+                if (q == 3) { for (int z = zc0; z < zc1; ++z) for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) av.occCache[g.idx(x, y, z)] = sampleOccupancy(av, glm::ivec3(x, y, z)); continue; }
+                const Occ v = q == 1 ? Occ::Solid : (q == 2 ? Occ::Unknown : Occ::Air);
+                for (int z = zc0; z < zc1; ++z) for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) av.occCache[g.idx(x, y, z)] = v;
+            }
+            return;
+        }
         for (int z = z0; z < z1; ++z)
             for (int y = 0; y < g.ny(); ++y)
                 for (int x = 0; x < g.nx(); ++x)
                     av.occCache[g.idx(x, y, z)] = sampleOccupancy(av, glm::ivec3(x, y, z));
     };
     // 39 (A2f step 1b): split by z slabs over the workers (each cell its own slot - the same result); a small box stays on this thread
-    const int workers = (m_occThreads > 1 && g.cellCount() >= 32768) ? std::min(m_occThreads, g.nz()) : 1;
-    if (workers == 1) slab(0, g.nz());
+    const int rows = r1 - r0;
+    if (rows <= 0) return;
+    const size_t cellsPerRow = g.cellCount() / static_cast<size_t>(std::max(1, occupancyRows(av)));
+    const int workers = (m_occThreads > 1 && cellsPerRow * static_cast<size_t>(rows) >= 32768) ? std::min(m_occThreads, rows) : 1;
+    if (workers == 1) slab(r0, r1);
     else {
         std::vector<std::thread> pool;
-        for (int i = 1; i < workers; ++i) pool.emplace_back(slab, g.nz() * i / workers, g.nz() * (i + 1) / workers);
-        slab(0, g.nz() / workers);
+        for (int i = 1; i < workers; ++i) pool.emplace_back(slab, r0 + rows * i / workers, r0 + rows * (i + 1) / workers);
+        slab(r0, r0 + rows / workers);
         for (auto& t : pool) t.join();
     }
+}
+
+void WaterCoreManager::finishOccupancyRead(Av& av) {
     av.occDirty = false;
-    // the GPU reads occupancy from the grid, and so does the Phase F surface extraction: mirror the cache
-    for (int z = 0; z < av.grid->nz(); ++z) for (int y = 0; y < av.grid->ny(); ++y) for (int x = 0; x < av.grid->nx(); ++x)
-        av.grid->occ(x, y, z) = av.occCache[av.grid->idx(x, y, z)];
+    // the GPU reads occupancy from the grid, and so does the Phase F surface extraction: mirror the cache (58.3: one copy - the cache
+    // is in the grid's idx() order; cell by cell it was a single-threaded walk of the box)
+    std::copy(av.occCache.begin(), av.occCache.end(), av.grid->occData().begin());
     if (av.gpuVol) av.gpuDirty = true;
-    av.occRefreshMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tOcc).count();
-    ++av.occFullRefreshes; av.occCellsResampled = static_cast<long>(av.occCache.size()); av.occCellsChanged = -1;   // -1: not compared
 }
 
 void WaterCoreManager::refreshOccupancyLocal(Av& av, const std::vector<SolidsChangeBox>& boxes) {
@@ -379,6 +450,7 @@ void WaterCoreManager::refreshOccupancyLocal(Av& av, const std::vector<SolidsCha
             if (s == av.occCache[i]) continue;
             av.occCache[i] = s; g.occ(x, y, z) = s;
             changed.push_back(static_cast<int>(i));
+            ++av.occGen;   // 58.10
         }
     }
     ++av.occLocalRefreshes; av.occCellsResampled = resampled; av.occCellsChanged = static_cast<long>(changed.size());
@@ -424,6 +496,16 @@ void WaterCoreManager::updateKeptMemory(double freeBudgetMs) {
     }
     if (!m_gpu) return;
     const WaterLocality& L = s_locality;
+    if (m_patchSpare) {   // 58 item 1: the spare waits only while a patch could be made near the viewer
+        bool near = s_patchSpare.on && L.memoryM > 0.0f && !L.testKeepMemoryOff;
+        if (near) {
+            near = false;
+            for (const SleptVolume& sv : m_slept)
+                if (sv.partialWake && WaterLocality::horizontalDistanceToBox(m_view, glm::vec2(sv.lo.x, sv.lo.z), glm::vec2(sv.hi.x + 1, sv.hi.z + 1)) <= L.memoryM) { near = true; break; }
+        }
+        if (!near) { releasePatchSpare(); m_gridSpare.reset(); }
+    }
+    if (!s_patchSpare.on) m_gridSpare.reset();
     // orphans: a kept set whose box no longer sleeps (re-slept, loaded over, forgotten) - nothing will ever adopt it
     for (size_t i = m_kept.size(); i-- > 0;) {
         bool slept = false;
@@ -444,11 +526,22 @@ void WaterCoreManager::updateKeptMemory(double freeBudgetMs) {
         }
     }
     if (freeBudgetMs != 0.0) { m_gpu->pumpRelease(freeBudgetMs); m_keptMem.maxPumpMs = std::max(m_keptMem.maxPumpMs, m_gpu->keptStats().lastFreeMs); }
+    if (freeBudgetMs != 0.0) m_gpu->pumpKeptClear(kKeptFreeMsPerFrame);   // 58 item 1: kept host memory cleared ahead of its adoption
+    if (freeBudgetMs != 0.0 && m_gridSpare && !m_gridSpareClear) m_gridSpareClear = m_gridSpare->clearStep(m_gridSpareCursor, kGridClearPerFrame);   // 58
+}
+
+void WaterCoreManager::releasePatchSpare() {
+    if (!m_patchSpare) return;
+    if (m_gpu) m_gpu->releaseKept(m_patchSpare);   // queued: pumpRelease frees it a few buffers a frame
+    m_patchSpare = 0; ++m_keptMem.patchSpareReleased;
 }
 
 WaterCoreManager::KeptMemoryStats WaterCoreManager::keptMemoryStats() const {
     KeptMemoryStats s = m_keptMem;
     s.ponds = m_kept.size();
+    s.patchSpareHeld = m_patchSpare != 0;
+    s.gridSpareHeld = m_gridSpare != nullptr; s.gridSpareClear = m_gridSpareClear;
+    s.patchSpareBytes = m_patchSpare && m_gpu ? m_gpu->keptHeldBytes(m_patchSpare) : 0;
     if (m_gpu) {
         const auto g = m_gpu->keptStats();
         s.heldBytes = g.heldBytes; s.releasingBytes = g.queuedBytes; s.buffersAdopted = g.buffersAdopted; s.buffersAllocated = g.buffersAllocated;
@@ -457,33 +550,46 @@ WaterCoreManager::KeptMemoryStats WaterCoreManager::keptMemoryStats() const {
 }
 
 void WaterCoreManager::update(float dt) {
-    checkRecordResidency();   // 32.4: before the realtime return - a harness that steps by hand still follows residency
-    updateKeptMemory();       // L3 (41): kept memory follows the viewer; the given-up part freed a little each frame
-    if (!m_realtime) return;
     using UClock = std::chrono::steady_clock;
     auto ums = [](UClock::time_point a) { return std::chrono::duration<double, std::milli>(UClock::now() - a).count(); };
-    m_updateCpu = UpdateCpu{};
+    UpdateCpu pre;   // 58 item 1: the three calls before the realtime return, timed (a hitch's update was outside every lap)
+    { const auto t = UClock::now(); checkRecordResidency(); pre.residency = ums(t); }   // 32.4: before the realtime return - a harness that steps by hand still follows residency
+    { const auto t = UClock::now(); updateKeptMemory(); pre.kept = ums(t); }            // L3 (41): kept memory follows the viewer; the given-up part freed a little each frame
+    { const auto t = UClock::now(); stepRetiring(); pre.retiring = ums(t); }            // 57.8: a returning patch's tiles, a few a frame (a sleep at this frame's end starts next frame)
+    if (s_generatedWake || !m_slept.empty()) dropIdleGeneratedBoxes();   // 58 item 2: a generated box goes with its last patch (cheap: a box list)
+    pumpPatchJobs(0);   // 58.3: patches building over frames, a stage or more a frame under s_wakeBudgetMs
+    if (!m_realtime) return;
+    m_updateCpu = pre;
     ++WaterHostProfile::frames;   // 27.28
     int ticks = 1; float tickDt = dt;   // 27.26: the fixed water tick
     if (s_fixedTickS > 0.0f) {
         m_tickAccum += dt;
         ticks = static_cast<int>(std::floor(m_tickAccum / s_fixedTickS));
-        if (ticks > kMaxTicksPerFrame) { m_ticksDropped += ticks - kMaxTicksPerFrame; ticks = kMaxTicksPerFrame; m_tickAccum = 0.0; }
+        const int cap = std::clamp(s_maxTicksPerFrame, 1, kMaxTicksPerFrame);   // 58.10
+        if (ticks > cap) { m_ticksDropped += ticks - cap; ticks = cap; m_tickAccum = 0.0; }
         else m_tickAccum -= ticks * static_cast<double>(s_fixedTickS);
         tickDt = s_fixedTickS;
     }
+    long wokeBefore = 0;   // 58.10: a frame that woke no tile prefetches one tile's seed
+    for (const auto& av : m_avs) wokeBefore += av->tilesWoken;
     for (auto& av : m_avs) {
         if (ticks == 0) break;   // 27.26: no water tick due this frame - nothing steps (droplets and ripples still run on the frame)
         { const auto t = UClock::now(); refreshOccupancy(*av); m_updateCpu.occupancy += ums(t); }
         const auto t = UClock::now();
         if (av->backend == "gpu") {
             if (av->gpuVol && m_gpu) m_gpu->setDroplets(*av->gpuVol, m_dstats.on);
-            if (!av->gpuLast.asleep || (av->gpuVol && !av->gpuVol->asleep)) {
+            // 58.3: a volume with tile wakes queued steps (its wakes run in stepGpu, right before the call that carries their seed) - in
+            // the asleep branch a tile was woken with no call after it: drawn by nobody until something woke the volume
+            // ... and a volume with host surface writes queued (a tile woken BETWEEN frames - an API write's wakeRecordedNear, a test's
+            // hook): asleep it never stepped, so the surface-only call never ran and the tile stayed drawn by nobody
+            // (ASleepingPatchsWokenTileIsDrawnByTheNextCall: 10 of 10 frames before this)
+            const bool surfQueued = av->gpuVol && (!av->gpuVol->surfPending.empty() || !av->gpuVol->surfRows.empty()) && !s_surfQueuedStaysAsleepForTest;
+            if (!av->gpuLast.asleep || (av->gpuVol && !av->gpuVol->asleep) || !av->pendingTileWakes.empty() || surfQueued) {
                 { const auto tc = UClock::now(); stepGpu(*av, ticks, tickDt); m_updateCpu.stepCall += ums(tc); }
                 ++av->stepCount;
                 { const auto tb = UClock::now(); collectBirths(*av, ticks * tickDt); m_updateCpu.births += ums(tb); }
             } else {
-                recordTilesStep(*av, dt);   // §27 W1b: an asleep body steps nothing, but its frozen tiles still count toward the record
+                recordTilesStep(*av, dt, false);   // §27 W1b: an asleep body steps nothing, but its frozen tiles still count toward the record (58.3: its wakes wait for a step)
                 if (av->tallBand > 0.0f && std::isnan(av->tallRestY)) captureTallRest(*av);   // 27.22: the rest level, read while it sleeps
             }
         }
@@ -493,9 +599,18 @@ void WaterCoreManager::update(float dt) {
         }
         m_updateCpu.step += ums(t);
     }
+    {   long wokeAfter = 0;
+        for (const auto& av : m_avs) wokeAfter += av->tilesWoken;
+        if (wokeAfter == wokeBefore) prefetchTileSeeds();   // 58.10: its cost in s_seedPrefetchStats
+    }
     { const auto t = UClock::now(); stepDroplets(dt); m_updateCpu.droplets = ums(t); }   // 21: flight + landing (deposits reach a GPU volume at its next step)
     { const auto t = UClock::now(); stepRipples(dt); m_updateCpu.ripples = ums(t); }     // 22: the sub-cell wave layer
     const auto tSleep = UClock::now();
+    sleepRested();
+    m_updateCpu.sleep = ums(tSleep);
+}
+
+void WaterCoreManager::sleepRested() {
     // Phase D (16.2): a volume that slept this tick writes back and frees itself (auto_sleep). Ids
     // first - sleep() destroys. A refused write-back (held or non-resident columns) leaves the
     // volume alive and is reported through the drained records, never silent.
@@ -507,7 +622,6 @@ void WaterCoreManager::update(float dt) {
         if (!rec.ok) { for (auto& av : m_avs) if (av->id == id) av->autoSleep = false; }   // once: do not retry every tick
         m_autoSlept.push_back(std::move(rec));
     }
-    m_updateCpu.sleep = ums(tSleep);
 }
 
 bool WaterCoreManager::unitMap(int id, std::vector<glm::vec4>& units, glm::ivec3& dims, glm::ivec3& cellOffset, float& h) const {
@@ -524,15 +638,20 @@ void WaterCoreManager::setKernelTiming(bool on, bool reset) {
     WaterCoreGpu::s_kernelTiming = on;
     if (reset) { for (double& m : WaterCoreGpu::s_tsMs) m = 0.0; WaterCoreGpu::s_tsCalls = 0; }
 }
+namespace { const char* const kStageNames[] = {"start", "residency", "sources", "transport", "vel_advect", "compaction", "forces", "classify", "sweeps",
+                                               "vel_update", "extrapolate", "settle", "sweep_births", "brick_record", "reduce", "surface_kernel", "surface_copy", "reduce_surface"};
+static_assert(sizeof(kStageNames) / sizeof(kStageNames[0]) == WaterCoreGpu::TsLabelCount, "one name per label");
+static_assert(WaterCoreGpu::TsLabelCount == 18, "CallLogRow::stageMs holds one entry per label"); }
 std::vector<std::pair<std::string, double>> WaterCoreManager::kernelTiming(long& calls) {
-    static const char* names[] = {"start", "residency", "sources", "transport", "vel_advect", "compaction", "forces", "classify", "sweeps",
-                                  "vel_update", "extrapolate", "settle", "sweep_births", "brick_record", "reduce", "surface_kernel", "surface_copy", "reduce_surface"};
-    static_assert(sizeof(names) / sizeof(names[0]) == WaterCoreGpu::TsLabelCount, "one name per label");
     calls = WaterCoreGpu::s_tsCalls;
     std::vector<std::pair<std::string, double>> out;
-    for (int k = 1; k < WaterCoreGpu::TsLabelCount; ++k) out.push_back({names[k], WaterCoreGpu::s_tsMs[k]});
+    for (int k = 1; k < WaterCoreGpu::TsLabelCount; ++k) out.push_back({kStageNames[k], WaterCoreGpu::s_tsMs[k]});
     return out;
 }
+void WaterCoreManager::setCallLog(bool on, bool reset) { WaterCoreGpu::s_callLog = on; if (reset) WaterCoreGpu::s_callLogRows.clear(); }
+bool WaterCoreManager::callLogOn() { return WaterCoreGpu::s_callLog; }
+const std::vector<WaterCoreGpu::CallLogRow>& WaterCoreManager::callLog() { return WaterCoreGpu::s_callLogRows; }
+const char* WaterCoreManager::kernelStageName(int label) { return (label >= 0 && label < WaterCoreGpu::TsLabelCount) ? kStageNames[label] : "?"; }
 bool WaterCoreManager::unitCapture() { return WaterCoreGpu::s_unitCapture; }
 
 bool WaterCoreManager::setAutoSleep(int id, bool on) {
@@ -580,17 +699,38 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
     for (auto& a : m_avs) if (a->id == id) av = a.get();
     if (!av) { rec.error = "no such volume"; return rec; }
     if (!m_spanWriter) { rec.error = "no span writer installed (the application owns the chunks)"; return rec; }
-    refreshOccupancy(*av);
-    syncFromGpu(*av, false);   // forced: never the rate-limited mirror, or the record is a second old
-    {   // 21: in-flight droplets land now, into the grid the write-back reads (sleep must not lose them)
-        const std::vector<Droplet> flying = m_pool.take(id);
-        for (const Droplet& d : flying) {
-            const double left = depositIntoGrid(*av->grid, d.pos, d.volume);
-            m_dstats.flushedM3 += d.volume - left;
-            if (left > 0.0) { DropletBirth b; b.pos = d.pos; b.volume = static_cast<float>(left); m_pool.spawn(b, id, av->h, m_dstats.size, m_dropletTick); }
-        }
-        if (!flying.empty()) { av->solver->wake(); if (av->gpuVol) av->gpuDirty = true; }
+    auto hs = WaterHostProfile::Clock::now();   // 57.7: the sleep frame, by part (a patch's return to the record read 255 ms, untimed)
+    // 58.3 item 1 (H3): a GPU volume with tiles already recorded holds cells only in the others (a recorded column's bricks are
+    // freed) - so only those are read back (one submission) and turned into runs. The whole-grid read was 19 ms live (39 in the 60 m
+    // rig) and the runs from it 7-8 ms, for a patch with 10 of its 25 tiles still in cells; the recorded columns' runs were then all
+    // dropped by the filter below. Every tile recorded: nothing read at all
+    bool allRecorded = false, byTiles = false;
+    std::vector<std::pair<int, int>> liveTiles;
+    if (av->gpuVol && av->gpuVol->bricked && av->gpuVol->sparse && av->backend == "gpu" && !av->recordedTileList.empty() && !s_sleepReadsAllForTest) {
+        auto fd = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+        int tiles = 0;
+        for (int tz = fd(av->minVoxel.z, kRecordTile); tz <= fd(av->maxVoxel.z, kRecordTile); ++tz)
+            for (int tx = fd(av->minVoxel.x, kRecordTile); tx <= fd(av->maxVoxel.x, kRecordTile); ++tx) {
+                ++tiles;
+                if (std::find(av->recordedTileList.begin(), av->recordedTileList.end(), std::make_pair(tx, tz)) == av->recordedTileList.end()) liveTiles.push_back({tx, tz});
+            }
+        allRecorded = liveTiles.empty();
+        byTiles = !allRecorded;
+        m_lastSleepTiles = tiles; m_lastSleepLiveTiles = static_cast<int>(liveTiles.size());
     }
+    if (allRecorded) ++m_sleepsAllRecorded;
+    if (!allRecorded) refreshOccupancy(*av);
+    WaterHostProfile::lap("sleep.1 occupancy refresh", hs);
+    std::vector<WaterGrid> tileGrids;
+    if (byTiles) {
+        std::vector<std::pair<glm::ivec2, glm::ivec2>> rects;
+        for (const auto& [tx, tz] : liveTiles) { glm::ivec2 bLo, bHi; if (tileBricks(*av, tx, tz, bLo, bHi)) rects.push_back({bLo, bHi}); }
+        if (rects.empty() || !m_gpu->readColumnsMulti(*av->gpuVol, rects, tileGrids)) { byTiles = false; tileGrids.clear(); }
+        else ++m_sleepsByTiles;
+    }
+    if (!allRecorded && !byTiles) syncFromGpu(*av, false);   // forced: never the rate-limited mirror, or the record is a second old
+    WaterHostProfile::lap("sleep.2 read the GPU grid", hs);
+    m_pool.drop(id);   // 51.11: droplets in flight carry no water - nothing to land before the write-back
     if (!isAsleep(*av) && !force) {
         const int q = av->backend == "gpu" ? av->gpuLast.quietTicks : av->last.quietTicks;
         rec.error = "volume is awake (quiet_ticks " + std::to_string(q) + "/" + std::to_string(av->solver->params().restTicks) + "); force:true writes a snapshot";
@@ -599,11 +739,26 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
     // held columns: any Unknown occupancy in the column's cells (the 5.1 hold boundary)
     std::vector<uint8_t> heldCol(static_cast<size_t>((av->maxVoxel.x - av->minVoxel.x + 1) * (av->maxVoxel.z - av->minVoxel.z + 1)), 0);
     const int cw = av->maxVoxel.x - av->minVoxel.x + 1;
-    for (int z = 0; z < av->grid->nz(); ++z) for (int y = 0; y < av->grid->ny(); ++y) for (int x = 0; x < av->grid->nx(); ++x)
-        if (av->occCache[av->grid->idx(x, y, z)] == Occ::Unknown) heldCol[static_cast<size_t>((z / av->per) * cw + (x / av->per))] = 1;
+    if (byTiles) {   // 58.3: only the tiles read (their cells, the same occupancy cache)
+        const glm::ivec3 go = av->grid->spec().origin;
+        for (const WaterGrid& tg : tileGrids) {
+            const glm::ivec3 o = tg.spec().origin - go;
+            for (int z = 0; z < tg.nz(); ++z) for (int y = 0; y < tg.ny(); ++y) for (int x = 0; x < tg.nx(); ++x)
+                if (av->occCache[av->grid->idx(x + o.x, y + o.y, z + o.z)] == Occ::Unknown) heldCol[static_cast<size_t>(((z + o.z) / av->per) * cw + ((x + o.x) / av->per))] = 1;
+        }
+    } else if (!allRecorded)
+        for (int z = 0; z < av->grid->nz(); ++z) for (int y = 0; y < av->grid->ny(); ++y) for (int x = 0; x < av->grid->nx(); ++x)
+            if (av->occCache[av->grid->idx(x, y, z)] == Occ::Unknown) heldCol[static_cast<size_t>((z / av->per) * cw + (x / av->per))] = 1;
     auto held = [&](int vx, int vz) { return heldCol[static_cast<size_t>((vz - av->minVoxel.z) * cw + (vx - av->minVoxel.x))] != 0; };
+    WaterHostProfile::lap("sleep.3 held columns", hs);
     std::vector<ColumnRuns> runs;
-    const WriteBackStats st = columnRunsFromGrid(*av->grid, held, runs);
+    WriteBackStats st;
+    if (byTiles) {
+        std::vector<const WaterGrid*> ptrs;
+        for (const WaterGrid& tg : tileGrids) ptrs.push_back(&tg);
+        st = columnRunsFromGrids(ptrs, held, runs);
+    } else if (!allRecorded) st = columnRunsFromGrid(*av->grid, held, runs);
+    WaterHostProfile::lap("sleep.4 runs from the grid", hs);
     // §27 W1b: a recorded tile's columns are already in the record (the volume holds no cells there) - writing the grid's empty
     // columns over them would erase that water
     runs.erase(std::remove_if(runs.begin(), runs.end(), [&](const ColumnRuns& c) { return columnRecorded(*av, c.x, c.z); }), runs.end());
@@ -623,7 +778,9 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
         m_spanReader(av->minVoxel, av->maxVoxel, prior);
         for (const auto& c : prior) { WaterBodyTable::ColumnMass m; m.x = c.x; m.z = c.z; for (const auto& r : c.runs) m.mass += static_cast<double>(r.topY - r.bottomY); before.push_back(m); }
     }
+    WaterHostProfile::lap("sleep.5 read the record before", hs);
     writeSpans(runs, yLo, yHi, &unwritten, &chunks);
+    WaterHostProfile::lap("sleep.6 write the spans", hs);
     rec.unwrittenColumns = st.heldColumns + unwritten; rec.chunksTouched = chunks;
     if (unwritten > 0 && !force) {
         // the writer refuses whole columns atomically (a non-resident vertical chunk): nothing of
@@ -639,11 +796,27 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
     // leg read a -2.5e-6 drift from mixing the units, 2026-10-08)
     for (const auto& c : runs) { if (c.held || c.runs.empty()) continue; WaterBodyTable::ColumnMass m; m.x = c.x; m.z = c.z; for (const auto& r : c.runs) { m.mass += static_cast<double>(r.topY - r.bottomY); m.top = std::max(m.top, r.topY); } written.push_back(m); rec.massStored += m.mass; }
     rec.bodyId = m_bodies.credit(written, before, m_bakeBodyAt);
+    WaterHostProfile::lap("sleep.7 credit the bodies", hs);
     rec.ok = true;
     const glm::ivec3 lo = av->minVoxel, hi = av->maxVoxel;
-    if (av->isPatch) {   // 51 S2: a patch's water is back in the record; its pond is still the slept box - no box for the patch
-        buildRecordTilesNow(lo, hi);
+    // 54.2: a river REACH too - a slept box over a river is a pond to every later touch: its patches had no edges and pulled the
+    // river's water into an edge-less volume (the first live W5.2 run: a wood block still afloat after the release woke one)
+    if (av->isPatch || av->isReach || av->isShoreBand) {   // 55.4: a shore band too; 51 S2: a patch's water is back in the record; its pond is still the slept box - no box for the patch
+        // 51.3c: destroyed FIRST - built while it lived, its woken columns were still its own (buildRecordTile skips a live volume's
+        // columns): the tiles were built dry there and marked current, then the destroy staled them and they were rebuilt 4 a frame
+        // (the 40 x 40 m patch showed the bed for ~4 frames, live)
+        if (s_patchSleepDrawFirstForTest) { buildRecordTilesNow(lo, hi); destroy(id); return rec; }   // TEST ONLY: the red control
+        // 57.8: the spread hand-over - the patch retires (out of every reader now) and keeps drawing while its tiles are built a few a
+        // frame (stepRetiring); a hand-stepped harness (not realtime) and handoverTilesPerFrame 0 take the one-frame return below
+        if (m_realtime && s_recordDraw.on && m_spanReader && s_recordDraw.handoverTilesPerFrame > 0) {
+            beginRetire(id, lo, hi);
+            WaterHostProfile::lap("sleep.8 retire (57.8)", hs);
+            return rec;
+        }
         destroy(id);
+        WaterHostProfile::lap("sleep.8 destroy", hs);
+        buildRecordTilesNow(lo, hi);
+        WaterHostProfile::lap("sleep.9 build the record tiles", hs);
         return rec;
     }
     if (const AvRecord* ar = find(id)) {   // 32: remembered - a disturbance inside the box wakes it from the record
@@ -667,6 +840,7 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
             av->gpuVol = nullptr;
         }
         destroy(id);
+        WaterHostProfile::lap("sleep.8 destroy", hs);
         m_keptMem.lastSleepFreeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tf).count();   // 41.3: the sleep frame's free
         if (handle) {
             for (const KeptEntry& k : m_kept) if (k.lo == lo && k.hi == hi) m_gpu->releaseKept(k.handle);   // the box's older set
@@ -677,6 +851,7 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
         }
     }
     buildRecordTilesNow(lo, hi);   // §27 W1a: the record draws these columns in the frame the volume stops drawing them
+    WaterHostProfile::lap("sleep.9 build the record tiles", hs);
     return rec;
 }
 
@@ -805,6 +980,7 @@ void WaterCoreManager::refreshRippleShapeStats() {
 std::vector<RippleLayer*> WaterCoreManager::liveRippleLayers() {
     std::vector<RippleLayer*> out;
     for (auto& av : m_avs) if (av->ripple) out.push_back(av->ripple.get());
+    if (m_riverLayer) out.push_back(m_riverLayer.get());   // 54.4
     return out;
 }
 
@@ -844,6 +1020,7 @@ void WaterCoreManager::syncFromGpu(Av& av, bool rateLimited) {
     if (rateLimited && av.gpuLastDownloadSec >= 0.0 && now - av.gpuLastDownloadSec < 1.0) return;   // §15.11: realtime readers see the grid once a second
     m_gpu->download(*av.gpuVol, *av.grid);
     if (av.gpuVol->sourceCount > 0) pullSourceTotals(av);   // 26.16: the grid is the newest call's (download settled it) - so are the totals
+    if (av.gpuVol->boundaryCount > 0) pullBoundaryTotals(av);   // 54.2: so are the exchanges
     if (av.solver->transport().ownsMass()) {
         auto* flip = dynamic_cast<FlipTransport*>(&av.solver->transport());
         if (flip) { std::vector<FlipParticle> ps; m_gpu->readParticles(*av.gpuVol, ps); flip->setParticles(std::move(ps)); }
@@ -878,6 +1055,11 @@ static double fieldWater(const WaterSurfaceField& f) {
 bool WaterCoreManager::captureTallRest(Av& av) {
     const WaterSurfaceField& fld = av.field;
     if (fld.cols.size() != static_cast<size_t>(fld.nx) * fld.nz) return false;
+    // 51.3: a PATCH is not at rest in its first seconds (its no-sleep window) - it was woken for a splash, and its seed reads flat for
+    // the call or two before the splash reaches the surface the device reports: the tall cells collapsed there and the trough
+    // expanded them again at once (31 ms and a pool grow to 16 k slots, every splash - DiagPatchWakeStall). Waiting for the whole
+    // disturbance to expire instead held the tall cells off its whole life and it settled 2.4x later (15.8 -> 37.8 s, the S2 test).
+    if (av.isPatch && std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() < av.noSleepBefore) return false;
     std::vector<float> tops;
     for (const SurfaceColumn& c : fld.cols) { const int runs = static_cast<int>(c.runs + 0.5f); if (runs >= 1) tops.push_back(c.top[std::min(runs, kSurfaceMaxRuns) - 1]); }
     if (tops.empty()) return false;
@@ -935,7 +1117,11 @@ void WaterCoreManager::updateTall(Av& av) {
     // fills a pond in layers: the first layer is flat, and a 2 m pond got the floor of a 1 m one)
     if (!std::isnan(av.tallRestY) && fld.cols.size() == static_cast<size_t>(fld.nx) * fld.nz) {
         const double area = av.tallRestArea;   // 49 item 2: the water's own area, not the box's (a wider box re-read later)
-        if (std::abs((dev ? devWater : fieldWater(fld)) + av.recordedM3 - av.tallRestMass) > 0.5 * av.h * area) { off("the water changed - a new rest level"); av.tallRestY = std::numeric_limits<float>::quiet_NaN(); }
+        // 51.3: the device's water is the last COLLECTED call's, the record's share is now - until a call submitted after a tile's wake
+        // (or record) is collected, the tile's water is counted in neither or both: a false "changed" (a patch's tall cells went off, then
+        // the expand grew its pool to 16 k slots, the frame after every splash - DiagPatchWakeStall)
+        const bool lagging = dev && m_gpu->surfaceCallId(vol) <= av.tileMassMovedCall;
+        if (!lagging && std::abs((dev ? devWater : fieldWater(fld)) + av.recordedM3 - av.tallRestMass) > 0.5 * av.h * area) { off("the water changed - a new rest level"); av.tallRestY = std::numeric_limits<float>::quiet_NaN(); }
     }
     // the rest level is read while the volume SLEEPS (WaterCoreManager::update -> captureTallRest): a sleeping volume is never stepped,
     // and the call that decides it sleeps returns before the decision (26.16) - so rarely here
@@ -1035,6 +1221,7 @@ void WaterCoreManager::stepGpu(Av& av, int ticks, float dt) {
     if (m_gpu->surfaceTemplatePending(*av.gpuVol) && av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz)   // 29 S1
         for (const auto& [tx, tz] : av.recordedTileList) { markRecordedColumns(av, tx, tz); queueTileSurface(av, tx, tz); }
     m_gpu->setAsync(*av.gpuVol, m_realtime);   // 26.16: realtime frames never wait on the water's call (collected next frame)
+    if (av.isShoreBand && m_seaSwellTimeSet) m_gpu->setSwellTime(*av.gpuVol, m_seaSwellTime);   // 55.4 A4: the renderer's clock, this call's first tick
     const GpuStepStats st = m_gpu->step(*av.gpuVol, av.solver->params(), dt, ticks, av.gpuSweeps);
     WaterHostProfile::lap("mgr.4 the GPU step (= gpu.* + collect.*)", hp);
     av.gpuStale = true;
@@ -1047,6 +1234,7 @@ void WaterCoreManager::stepGpu(Av& av, int ticks, float dt) {
         av.gpuVol->particles = false; av.gpuVol->particleCount = 0;
         m_gpu->upload(*av.gpuVol, *av.grid);
     }
+    if (av.gpuVol->boundaryCount > 0) pullBoundaryTotals(av);   // 54.2: the exchanges, as the sources' totals
     if (av.gpuVol->sourceCount > 0) {   // the ledger: placedTotal/pending back into the solver's list
         pullSourceTotals(av);
         av.last.sourceUnplaced = 0.0; for (const auto& s : av.solver->sources()) av.last.sourceUnplaced += s.unplaced;
@@ -1069,6 +1257,383 @@ bool WaterCoreManager::clearSources(int id) {
 // placedTotal/pending come back after every step so the ledger reads as for the CPU.
 // 26.16: the sources' totals as the GPU's last collected call left them, into the solver's list (the GPU's list is the solver's
 // list as last pushed: sources are only appended or cleared, so the GPU's entries are the solver's first ones).
+void WaterCoreManager::pullBoundaryTotals(Av& av) {
+    std::vector<GpuBoundary> gb; m_gpu->readBoundaries(*av.gpuVol, gb);
+    auto& bs = av.solver->boundariesMutable();
+    const double cellV = av.grid->cellVolume();
+    for (size_t i = 0; i < gb.size() && i < bs.size(); ++i) bs[i].exchanged = gb[i].exchanged() * cellV;
+}
+
+// 54.2 (W5.2): the solver's boundary list is the authority (as its sources are); a GPU volume holds the mirror, its exchanges
+// read back after each collected call (pullBoundaryTotals).
+bool WaterCoreManager::setBoundaries(int id, const std::vector<BoundarySpec>& b, std::string* err) {
+    for (auto& avp : m_avs) {
+        if (avp->id != id) continue;
+        Av& av = *avp;
+        av.solver->boundariesMutable() = b;
+        av.solver->wake();
+        if (av.backend != "gpu" || !av.gpuVol || !m_gpu) return true;
+        m_gpu->settle(*av.gpuVol);
+        const GridSpec sp = av.grid->spec();
+        const double cellV = av.grid->cellVolume();
+        std::vector<GpuBoundary> gb;
+        for (const BoundarySpec& s : b) {
+            if (s.k > 0.0f) { if (err) *err = "the GPU boundary is uniform only (k 0)"; return false; }
+            GpuBoundary g; g.col = s.column.x + sp.dims.x * s.column.y;
+            g.rows = s.targetY / sp.h - static_cast<float>(sp.origin.y);
+            g.ux = s.uSurface.x; g.uz = s.uSurface.y; g.wy = s.wSurface; g.freeVel = s.freeVelocity ? 1.0f : 0.0f; g.qn = std::max(0.0f, s.inflowSpeed);
+            g.swellAmp = s.swellAmp; g.swellLambda = s.swellLambda; g.swellWind = s.swellWind;   // 55.4: a swell column
+            g.worldX = s.worldXZ.x; g.worldZ = s.worldXZ.y; g.stillRows = g.rows; g.depth = s.stillDepth;
+            g.setExchanged(s.exchanged / cellV);
+            gb.push_back(g);
+        }
+        return m_gpu->setBoundaries(*av.gpuVol, gb, err);
+    }
+    if (err) *err = "no such volume";
+    return false;
+}
+
+WaterCoreManager::RiverReachResult WaterCoreManager::makeRiverReach(const glm::vec2& c, float halfM, float yHint, const std::string& backend) {
+    RiverReachResult r;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!m_spanReader) { r.error = "no span reader installed (the application owns the record)"; return r; }
+    if (!m_recordCurrent) { r.error = "no record current installed (setRecordCurrent)"; return r; }
+    const int T = kRecordTile;
+    const int k = std::clamp(static_cast<int>(std::floor(halfM / static_cast<float>(T))), 1, 3);   // 24 / 40 / 56 m: under kPatchMaxM (64)
+    const int ctx = riverFloorDiv(static_cast<int>(std::floor(c.x)), T), ctz = riverFloorDiv(static_cast<int>(std::floor(c.y)), T);
+    glm::ivec3 lo((ctx - k) * T, 0, (ctz - k) * T), hi((ctx + k + 1) * T - 1, 0, (ctz + k + 1) * T - 1);
+    // the record round the hint: the river's bed and surface give the box's height
+    std::vector<ColumnRuns> runs;
+    m_spanReader(glm::ivec3(lo.x, static_cast<int>(std::floor(yHint)) - 24, lo.z), glm::ivec3(hi.x, static_cast<int>(std::ceil(yHint)) + 8, hi.z), runs);
+    float bed = std::numeric_limits<float>::max(), top = std::numeric_limits<float>::lowest();
+    for (const auto& col : runs) for (const auto& run : col.runs) { bed = std::min(bed, run.bottomY); top = std::max(top, run.topY); }
+    if (runs.empty() || top <= bed) { r.error = "no recorded water in the box"; return r; }
+    lo.y = static_cast<int>(std::floor(bed)) - 1; hi.y = static_cast<int>(std::ceil(top)) + 2;   // + 3 m of room over the highest surface
+    {   // never two volumes over the same water (51 S2 amendment B): refused, naming what is there
+        auto overlaps = [&](const glm::ivec3& a0, const glm::ivec3& a1) { return a0.x <= hi.x && a1.x >= lo.x && a0.z <= hi.z && a1.z >= lo.z && a0.y <= hi.y && a1.y >= lo.y; };
+        std::string who;
+        for (const auto& a : m_avs) if (overlaps(a->minVoxel, a->maxVoxel)) who += " volume " + std::to_string(a->id);
+        for (const auto& sv : m_slept) if (overlaps(sv.lo, sv.hi)) who += " a slept box";
+        if (!who.empty()) { r.error = "the box overlaps live or slept water:" + who + " (release / wake it first)"; return r; }
+    }
+    std::string err;
+    const int id = create(lo, hi, 1.0f / static_cast<float>(kMicroPerVoxel), "eulerian", &err, backend, 0);
+    if (!id) { r.error = "create refused: " + err; return r; }
+    setPartialWake(id, false); setTallBand(id, 0.0f); setRecordTiles(id, false); setAutoSleep(id, false);
+    setBedManning(id, kRiverBedManning);   // the creek bench's n (26.13), W5.1's default; the river ripple layer forces the record with it (54.4)
+    const double seeded = seedFromSpans(id);
+    Av* av = nullptr;
+    for (auto& a : m_avs) if (a->id == id) av = a.get();
+    if (!av) { r.error = "the volume vanished"; return r; }
+    if (std::find(av->occCache.begin(), av->occCache.end(), Occ::Unknown) != av->occCache.end()) {   // A3: a chunk not resident
+        destroy(id); r.error = "a chunk under the box is not resident (the record would read dry there): not made"; return r;
+    }
+    const GridSpec sp = av->grid->spec();
+    std::vector<ColumnRuns> boxRuns;
+    m_spanReader(lo, hi, boxRuns);
+    const std::vector<RingColumn> ring = ringBoundaries(sp, boxRuns, m_recordCurrent);
+    {   // 54.2: the seed carries the record's CURRENT (W5.1), not only its water - found by ASimulatedReachCarriesTheRecordsRiver's
+        // first run: seeded at rest, a 2 m deep, 24 m reach was still at 0.07 m/s after 30 s (the edges must accelerate all of it
+        // through a surface slope), its inlet mounded 0.64 m. Every wet cell's x and z faces start at its column's record current.
+        std::map<std::pair<int, int>, glm::vec2> cur;
+        for (const ColumnRuns& c : boxRuns) {
+            float t = std::numeric_limits<float>::lowest(), b = std::numeric_limits<float>::max();
+            for (const ColumnRun& run : c.runs) { t = std::max(t, run.topY); b = std::min(b, run.bottomY); }
+            if (t > b) cur[{c.x, c.z}] = m_recordCurrent(c.x, c.z, t, b);
+        }
+        WaterGrid& g = *av->grid;
+        const int per = std::max(1, av->per);
+        auto open = [&](int x, int y, int z) { return g.inBounds(x, y, z) && g.occ(x, y, z) == Occ::Air; };
+        for (int z = 0; z < g.nz(); ++z) for (int x = 0; x < g.nx(); ++x) {
+            const auto it = cur.find({riverFloorDiv(sp.origin.x + x, per), riverFloorDiv(sp.origin.z + z, per)});
+            if (it == cur.end() || (it->second.x == 0.0f && it->second.y == 0.0f)) continue;
+            for (int y = 0; y < g.ny(); ++y) {
+                if (g.f(x, y, z) <= 0.0f || !open(x, y, z)) continue;
+                if (open(x - 1, y, z)) g.u(x, y, z) = it->second.x;
+                if (open(x + 1, y, z)) g.u(x + 1, y, z) = it->second.x;
+                if (open(x, y, z - 1)) g.w(x, y, z) = it->second.y;
+                if (open(x, y, z + 1)) g.w(x, y, z + 1) = it->second.y;
+            }
+        }
+        av->gpuDirty = true;
+    }
+    std::vector<BoundarySpec> bs;
+    for (const RingColumn& rc : ring) {
+        BoundarySpec b; b.column = rc.local; b.targetY = rc.topY;
+        if (rc.inflow) { b.uSurface = rc.vel; b.inflowSpeed = glm::dot(rc.vel, rc.inward); } else b.freeVelocity = true;
+        bs.push_back(b);
+        ++r.columns; if (rc.inflow) ++r.inflow; else ++r.levelOnly;
+    }
+    if (!setBoundaries(id, bs, &err)) { destroy(id); r.error = "boundaries refused: " + err; return r; }
+    ringDischarge(ring, sp.h, r.qIn, r.qOut);
+    av->isReach = true;
+    av->noSleepBefore = std::numeric_limits<double>::max();
+    r.id = id; r.lo = lo; r.hi = hi; r.seeded = seeded;
+    r.createMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return r;
+}
+
+void WaterCoreManager::releaseFollowReach() {
+    RiverFollowState& s = m_followState;
+    if (!s.id) return;
+    // the GPU call in flight settled FIRST (sleep() does it too, after this read): its water is written back, so its exchange must be
+    // counted - found by AReachFollowsTheViewerAlongARiver's first run (books +0.03 m^3 over 11 swaps, +0.30 with a dam: one call's
+    // edge exchange missing per swap)
+    for (auto& a : m_avs) if (a->id == s.id) syncFromGpu(*a, false);
+    if (const AvRecord* rec = find(s.id)) {
+        s.exchangedM3 += rec->boundaryExchange; s.residueM3 += rec->residueDropped;   // copied before sleep() destroys the volume
+        const WriteBackRecord wb = sleep(s.id, true);
+        if (!wb.ok) s.lastError = "release: " + wb.error;
+        s.thinDroppedM3 += wb.thinDropped;
+        ++s.releases;
+    }
+    s.id = 0;
+}
+
+void WaterCoreManager::followRiver(const glm::vec3& viewer, double nowS) {
+    RiverFollowState& s = m_followState;
+    if (s.id && !find(s.id)) s.id = 0;   // released elsewhere (the API, a world change)
+    if (!m_follow.on) { releaseFollowReach(); return; }
+    if (nowS - s.lastCheckS < static_cast<double>(m_follow.checkS)) return;
+    s.lastCheckS = nowS;
+    const RecordColumnFn column = [this](int wx, int wz, float& top, float& bottom) {
+        ColumnLevels lv;
+        if (!recordColumnRuns(wx, wz, lv) || lv.n <= 0) return false;
+        top = lv.top[0]; bottom = lv.bottom[0]; return true;
+    };
+    const glm::vec2 v(viewer.x, viewer.z);
+    const RiverPoint p = nearestRiverPoint(v, m_follow.radiusM, column, m_recordCurrent);
+    s.pointFound = p.found; if (p.found) s.point = {p.wx, p.wz};
+    if (!p.found) {
+        if (!s.id) return;
+        // the horizontal distance from the viewer to the reach's box (0 inside it)
+        const float dx = std::max({static_cast<float>(s.lo.x) - v.x, 0.0f, v.x - static_cast<float>(s.hi.x + 1)});
+        const float dz = std::max({static_cast<float>(s.lo.z) - v.y, 0.0f, v.y - static_cast<float>(s.hi.z + 1)});
+        if (std::sqrt(dx * dx + dz * dz) > m_follow.radiusM + kFollowLeaveM) releaseFollowReach();
+        return;
+    }
+    if (s.id) {
+        const float m = m_follow.marginM;
+        const float px = static_cast<float>(p.wx) + 0.5f, pz = static_cast<float>(p.wz) + 0.5f;
+        if (px >= static_cast<float>(s.lo.x) + m && px <= static_cast<float>(s.hi.x + 1) - m &&
+            pz >= static_cast<float>(s.lo.z) + m && pz <= static_cast<float>(s.hi.z + 1) - m) return;   // still well inside: keep it
+    }
+    if (nowS < s.nextTryS) return;
+    releaseFollowReach();   // written back first: the new reach seeds from what this one left
+    const RiverReachResult r = makeRiverReach(glm::vec2(static_cast<float>(p.wx) + 0.5f, static_cast<float>(p.wz) + 0.5f), m_follow.halfM, p.top);
+    if (!r.id) { ++s.refusals; s.lastError = r.error; s.nextTryS = nowS + kFollowRetryS; return; }
+    s.id = r.id; s.lo = r.lo; s.hi = r.hi; ++s.makes;
+    s.lastMakeMs = r.createMs; s.maxMakeMs = std::max(s.maxMakeMs, r.createMs);
+}
+
+// 55.4 (W6.2a): the record's water at (wx, wz) with surface `top` belongs to the sea - its body (the bake's index, else the av
+// table's box match within 5 cm of `top`) is class "ocean"
+bool WaterCoreManager::isSeaColumn(int wx, int wz, float top) const {
+    if (m_seaAt) {   // at or below the sea's level (+5 cm, bodyAt's tolerance) - generation puts no water below the sea level beside
+        // it (a basin spilling at or below the sea IS the ocean), so water there is the sea's (L4: columns a release had left at
+        // 15.5 m were 'other' to the next band and drifted on); water standing above it is another body (a lake behind the beach)
+        float level = 0.0f;
+        return m_seaAt(wx, wz, level) && top <= level + 0.05f;
+    }
+    const int b = bodyAt(wx, wz, top);
+    if (b == WaterBodyTable::kNoBody) return false;
+    const WaterBodyRecord* r = m_bodies.find(b);
+    return r && r->cls == "ocean";
+}
+
+SeaDepthGrid WaterCoreManager::seaDepthGridFor(const glm::ivec3& lo, const glm::ivec3& hi) const {
+    SeaDepthGrid g;
+    const int H = s_seaDrawNoHaloForTest ? 0 : kSeaDrawHaloVoxels;
+    g.x0 = lo.x - H; g.z0 = lo.z - H; g.nx = hi.x - lo.x + 1 + 2 * H; g.nz = hi.z - lo.z + 1 + 2 * H;
+    g.d.assign(static_cast<size_t>(std::max(0, g.nx)) * static_cast<size_t>(std::max(0, g.nz)), 0.0f);
+    if (!m_spanReader || g.nx <= 0 || g.nz <= 0) return g;
+    std::vector<ColumnRuns> runs;
+    m_spanReader(glm::ivec3(g.x0, lo.y, g.z0), glm::ivec3(g.x0 + g.nx - 1, hi.y, g.z0 + g.nz - 1), runs);
+    const auto col = joinColumnRuns(runs, static_cast<float>(lo.y), static_cast<float>(hi.y + 1));
+    for (const auto& [k, tb] : col) {
+        const int X = k.first - g.x0, Z = k.second - g.z0;
+        if (X < 0 || Z < 0 || X >= g.nx || Z >= g.nz || tb.first <= tb.second) continue;
+        if (isSeaColumn(k.first, k.second, tb.first)) g.d[static_cast<size_t>(X) + static_cast<size_t>(g.nx) * Z] = tb.first - tb.second;
+    }
+    return g;
+}
+
+WaterCoreManager::ShoreBandResult WaterCoreManager::makeShoreBand(const glm::vec2& c, const glm::vec2& landward, float yHint) {
+    ShoreBandResult r;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!m_spanReader) { r.error = "no span reader installed (the application owns the record)"; return r; }
+    if (!m_gpu) { r.error = "the shore band's swell columns are GPU only (no GPU backend)"; return r; }
+    const int T = kRecordTile, k = 1;   // A2: a 24 m box - its 1 m drive strip (7,452 columns) fits kMaxBoundaries (a 40 m box's would not)
+    const glm::vec2 at = c + landward * m_shoreFollow.landwardM;   // the swash runs up the beach: the box's middle tile is landward of the point
+    const int ctx = riverFloorDiv(static_cast<int>(std::floor(at.x)), T), ctz = riverFloorDiv(static_cast<int>(std::floor(at.y)), T);
+    glm::ivec3 lo((ctx - k) * T, 0, (ctz - k) * T), hi((ctx + k + 1) * T - 1, 0, (ctz + k + 1) * T - 1);
+    std::vector<ColumnRuns> runs;
+    m_spanReader(glm::ivec3(lo.x, static_cast<int>(std::floor(yHint)) - 24, lo.z), glm::ivec3(hi.x, static_cast<int>(std::ceil(yHint)) + 8, hi.z), runs);
+    float bed = std::numeric_limits<float>::max(), top = std::numeric_limits<float>::lowest();
+    for (const auto& col : runs) for (const auto& run : col.runs) { bed = std::min(bed, run.bottomY); top = std::max(top, run.topY); }
+    if (runs.empty() || top <= bed) { r.error = "no recorded water in the box"; return r; }
+    lo.y = static_cast<int>(std::floor(bed)) - 1; hi.y = static_cast<int>(std::ceil(top)) + 2;   // + 3 m over the still level: the swash and crests
+    {   // never two volumes over the same water (51 S2 amendment B)
+        auto overlaps = [&](const glm::ivec3& a0, const glm::ivec3& a1) { return a0.x <= hi.x && a1.x >= lo.x && a0.z <= hi.z && a1.z >= lo.z && a0.y <= hi.y && a1.y >= lo.y; };
+        std::string who;
+        for (const auto& a : m_avs) if (overlaps(a->minVoxel, a->maxVoxel)) who += " volume " + std::to_string(a->id);
+        for (const auto& sv : m_slept) if (overlaps(sv.lo, sv.hi)) who += " a slept box";
+        if (!who.empty()) { r.error = "the box overlaps live or slept water:" + who + " (release / wake it first)"; return r; }
+    }
+    std::string err;
+    const int id = create(lo, hi, 1.0f / static_cast<float>(kMicroPerVoxel), "eulerian", &err, "gpu", 0);
+    if (!id) { r.error = "create refused: " + err; return r; }
+    setPartialWake(id, false); setTallBand(id, 0.0f); setRecordTiles(id, false); setAutoSleep(id, false);
+    setBedManning(id, kShoreBedManning);
+    const double seeded = seedFromSpans(id);
+    Av* av = nullptr;
+    for (auto& a : m_avs) if (a->id == id) av = a.get();
+    if (!av) { r.error = "the volume vanished"; return r; }
+    if (std::find(av->occCache.begin(), av->occCache.end(), Occ::Unknown) != av->occCache.end()) {   // a chunk not resident
+        destroy(id); r.error = "a chunk under the box is not resident (the record would read dry there): not made"; return r;
+    }
+    const GridSpec sp = av->grid->spec();
+    std::vector<ColumnRuns> boxRuns;
+    m_spanReader(lo, hi, boxRuns);
+    const auto col = joinColumnRuns(boxRuns, static_cast<float>(lo.y), static_cast<float>(hi.y + 1));
+    // what each world column held when made: the release rule's classes (A3)
+    av->shoreSea.clear(); av->shoreDry.clear();
+    for (int wz = lo.z; wz <= hi.z; ++wz) for (int wx = lo.x; wx <= hi.x; ++wx) {
+        const auto it = col.find({wx, wz});
+        if (it == col.end() || it->second.first <= it->second.second) { av->shoreDry.insert({wx, wz}); ++r.dryColumns; continue; }
+        if (isSeaColumn(wx, wz, it->second.first)) { av->shoreSea[{wx, wz}] = it->second.first; ++r.seaColumns; }
+    }
+    // 55.5 (W6.2b): the swell columns' depth is the DRAWN sea's (seaDepthGridFor, quantised as the record's corners are), so the
+    // band's edge and the record beside it evaluate one function with one input
+    const SeaDepthGrid seaD = seaDepthGridFor(lo, hi);
+    const int per = std::max(1, av->per), nx = sp.dims.x, nz = sp.dims.z, S = kShoreStripCells;
+    std::vector<BoundarySpec> bs;
+    for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x) {
+        const bool ring = x == 0 || z == 0 || x == nx - 1 || z == nz - 1;
+        const bool strip = x < S || z < S || x >= nx - S || z >= nz - S;
+        if (!strip) continue;
+        const int wx = riverFloorDiv(sp.origin.x + x, per), wz = riverFloorDiv(sp.origin.z + z, per);
+        const auto it = col.find({wx, wz});
+        if (it == col.end() || it->second.first <= it->second.second) continue;   // dry: the box's wall
+        BoundarySpec b; b.column = {x, z}; b.targetY = it->second.first;
+        if (av->shoreSea.count({wx, wz})) {   // the sea: a swell column
+            b.swellAmp = m_seaSwell.amplitude; b.swellLambda = m_seaSwell.wavelength; b.swellWind = m_seaSwell.windRad;
+            b.worldXZ = glm::vec2((static_cast<float>(sp.origin.x + x) + 0.5f) * sp.h, (static_cast<float>(sp.origin.z + z) + 0.5f) * sp.h);
+            b.stillDepth = s_seaDrawOffForTest ? it->second.first - it->second.second : seaDepthFromQ(seaDepthQ(seaD.at(b.worldXZ.x, b.worldXZ.y)));
+            ++r.swellColumns;
+        } else if (ring) { b.freeVelocity = true; ++r.levelColumns; }   // other water at the edge (a lake): its level held, open
+        else continue;
+        bs.push_back(b);
+    }
+    if (m_seaSwellTimeSet) m_gpu->setSwellTime(*av->gpuVol, m_seaSwellTime);
+    if (!setBoundaries(id, bs, &err)) { destroy(id); r.error = "boundaries refused: " + err; return r; }
+    av->isShoreBand = true;
+    av->noSleepBefore = std::numeric_limits<double>::max();
+    r.id = id; r.lo = lo; r.hi = hi; r.seeded = seeded;
+    r.createMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return r;
+}
+
+// A3 (55.4): the band goes back to the record under the SEA RULE - the sea is infinite and its level is the still level: a column
+// that held sea is written back at EXACTLY it (a trough at release would otherwise leave a dent in the sea, a crest a mound); a
+// column that was dry and holds water now (the swash) at exactly it too - none on sand above it, the sea's level in a hollow below
+// it (the swash reached it: it is open to the sea); a dry column the swash never reached stays dry; any other column as any patch. What that adds or takes is counted (returnedM3: + taken back to the sea).
+void WaterCoreManager::releaseShoreBand() {
+    ShoreFollowState& s = m_shoreState;
+    if (!s.id) return;
+    using RClock = std::chrono::steady_clock;
+    auto rms = [](RClock::time_point a) { return std::chrono::duration<double, std::milli>(RClock::now() - a).count(); };
+    const auto r0 = RClock::now();
+    s.releaseSyncMs = s.releaseRuleMs = s.releaseWriteMs = 0.0;
+    Av* av = nullptr;
+    for (auto& a : m_avs) if (a->id == s.id) av = a.get();
+    if (av) {
+        syncFromGpu(*av, false);   // the call in flight settled first: its exchange is counted
+        s.releaseSyncMs = rms(r0);
+        WaterGrid& g = *av->grid;
+        const GridSpec sp = g.spec();
+        const int per = std::max(1, av->per);
+        const double cellV = g.cellVolume();
+        double taken = 0.0;
+        for (int z = 0; z < g.nz(); ++z) for (int x = 0; x < g.nx(); ++x) {
+            const std::pair<int, int> w{riverFloorDiv(sp.origin.x + x, per), riverFloorDiv(sp.origin.z + z, per)};
+            const auto sea = av->shoreSea.find(w);
+            const bool dry = av->shoreDry.count(w) != 0;
+            if (sea == av->shoreSea.end() && !dry) continue;
+            const float L = sea != av->shoreSea.end() ? sea->second : (av->shoreSea.empty() ? std::numeric_limits<float>::max() : av->shoreSea.begin()->second);
+            const float Lrows = L / sp.h - static_cast<float>(sp.origin.y);
+            if (sea == av->shoreSea.end()) {   // dry when made: still dry -> untouched; wet now -> the swash's water, connected to the sea
+                bool wet = false;
+                for (int y = 0; y < g.ny() && !wet; ++y) wet = g.occ(x, y, z) == Occ::Air && g.f(x, y, z) > 0.0f;
+                if (!wet) continue;
+            }
+            // (L4, Coast: "at most L" left the swash in sand hollows below the sea level as pools at 15.5 m - a step beside the sea)
+            for (int y = 0; y < g.ny(); ++y) {
+                if (g.occ(x, y, z) != Occ::Air) continue;
+                const float want = std::clamp(Lrows - static_cast<float>(y), 0.0f, 1.0f);
+                float& f = g.f(x, y, z);
+                taken += static_cast<double>(f - want) * cellV;
+                f = want;
+            }
+        }
+        s.returnedM3 += taken;
+        s.releaseRuleMs = rms(r0) - s.releaseSyncMs;
+    }
+    if (const AvRecord* rec = find(s.id)) {
+        s.exchangedM3 += rec->boundaryExchange; s.residueM3 += rec->residueDropped;
+        const auto w0 = RClock::now();
+        const WriteBackRecord wb = sleep(s.id, true);
+        s.releaseWriteMs = rms(w0);
+        if (!wb.ok) s.lastError = "release: " + wb.error;
+        s.thinDroppedM3 += wb.thinDropped;
+        ++s.releases;
+    }
+    s.maxReleaseMs = std::max(s.maxReleaseMs, rms(r0));
+    s.id = 0;
+}
+
+void WaterCoreManager::followShore(const glm::vec3& viewer, double nowS) {
+    ShoreFollowState& s = m_shoreState;
+    if (s.id && !find(s.id)) s.id = 0;   // released elsewhere
+    if (!m_shoreFollow.on) { releaseShoreBand(); return; }
+    if (nowS - s.lastCheckS < static_cast<double>(m_shoreFollow.checkS)) return;
+    s.lastCheckS = nowS;
+    s.seaPresent = false;   // a world with no ocean body: nothing to follow (the default ON costs one scan)
+    if (m_seaAnywhere) s.seaPresent = m_seaAnywhere();
+    else for (const auto& b : m_bodies.records()) if (b.cls == "ocean") { s.seaPresent = true; break; }
+    if (!s.seaPresent) { releaseShoreBand(); return; }
+    const RecordColumnFn column = [this](int wx, int wz, float& top, float& bottom) {
+        ColumnLevels lv;
+        if (!recordColumnRuns(wx, wz, lv) || lv.n <= 0) return false;
+        top = lv.top[0]; bottom = lv.bottom[0]; return true;
+    };
+    const RecordSeaFn sea = [this](int wx, int wz, float top) { return isSeaColumn(wx, wz, top); };
+    const glm::vec2 v(viewer.x, viewer.z);
+    const ShorePoint p = nearestShorePoint(v, m_shoreFollow.radiusM, column, sea);
+    s.pointFound = p.found; if (p.found) s.point = {p.wx, p.wz};
+    if (!p.found) {
+        if (!s.id) return;
+        const float dx = std::max({static_cast<float>(s.lo.x) - v.x, 0.0f, v.x - static_cast<float>(s.hi.x + 1)});
+        const float dz = std::max({static_cast<float>(s.lo.z) - v.y, 0.0f, v.y - static_cast<float>(s.hi.z + 1)});
+        if (std::sqrt(dx * dx + dz * dz) > m_shoreFollow.radiusM + kFollowLeaveM) releaseShoreBand();
+        return;
+    }
+    if (s.id) {
+        // the point the band was centred by: landwardM up the beach from the shore point (the shore point itself sits in the box's
+        // seaward tile - kept by it, the band would be remade at every check)
+        const float m = m_shoreFollow.marginM;
+        const float px = static_cast<float>(p.wx) + 0.5f + p.landward.x * m_shoreFollow.landwardM, pz = static_cast<float>(p.wz) + 0.5f + p.landward.y * m_shoreFollow.landwardM;
+        if (px >= static_cast<float>(s.lo.x) + m && px <= static_cast<float>(s.hi.x + 1) - m &&
+            pz >= static_cast<float>(s.lo.z) + m && pz <= static_cast<float>(s.hi.z + 1) - m) return;   // still well inside: keep it
+    }
+    if (nowS < s.nextTryS) return;
+    releaseShoreBand();   // written back first: the new band seeds from what this one left
+    const ShoreBandResult r = makeShoreBand(glm::vec2(static_cast<float>(p.wx) + 0.5f, static_cast<float>(p.wz) + 0.5f), p.landward, p.top);
+    if (!r.id) { ++s.refusals; s.lastError = r.error; s.nextTryS = nowS + kFollowRetryS; return; }
+    s.id = r.id; s.lo = r.lo; s.hi = r.hi; ++s.makes; s.swellColumns = r.swellColumns;
+    s.lastMakeMs = r.createMs; s.maxMakeMs = std::max(s.maxMakeMs, r.createMs);
+}
+
 void WaterCoreManager::pullSourceTotals(Av& av) {
     std::vector<GpuSource> gs; m_gpu->readSources(*av.gpuVol, gs);
     auto& srcs = av.solver->sourcesMutable();
@@ -1199,6 +1764,55 @@ WaterCoreManager::PressureWindowStats WaterCoreManager::setPressureWindows(const
     return st;
 }
 
+// 58 item 2: generated record water has no box, so the debris integrator reported no body there (it reports the bodies inside the
+// water boxes) and nothing could make its generated box. One box: the wet record tiles near the viewer (their x/z, the lowest bed to
+// the highest surface + 1 m: a slept box's reach). Bodies inside it over dry ground are read (capped a call) and refused
+// (generatedBoxFor). Beyond the record tiles' reach no body is reported: a splash there makes no patch (the skin draws that water,
+// unsimulated - §27's "simulate where it counts"; the reach is locality's drawM).
+// 58.11: each live volume bordering the record (a patch, a reach, a shore band) - its box as a 1 m grid, each cell the mean drawn top
+// of the sub-columns the volume draws in that metre (kEdgeDry where it draws none: dry, or a recorded tile the record draws). The
+// second cut: the box's four sides missed a patch's INNER boundary (its awake water against its own recorded tiles).
+std::vector<EdgeProfile> WaterCoreManager::edgeProfiles() const {
+    std::vector<EdgeProfile> out;
+    if (!s_edgeBlendOn) return out;
+    for (const auto& av : m_avs) {
+        if (!(av->isPatch || av->isReach || av->isShoreBand) || out.size() >= static_cast<size_t>(kEdgeBoxes)) continue;
+        const WaterSurfaceField& f = av->field;
+        if (f.nx <= 0 || f.nz <= 0 || f.cols.size() != static_cast<size_t>(f.nx) * f.nz) continue;
+        const int per = std::max(1, static_cast<int>(std::lround(1.0f / f.h)));
+        EdgeProfile p;
+        p.lo = glm::ivec2(av->minVoxel.x, av->minVoxel.z);
+        p.nx = std::min(av->maxVoxel.x - av->minVoxel.x + 1, kEdgeGridMax); p.nz = std::min(av->maxVoxel.z - av->minVoxel.z + 1, kEdgeGridMax);
+        p.tops.assign(static_cast<size_t>(p.nx) * p.nz, kEdgeDry);
+        for (int mz = 0; mz < p.nz; ++mz) for (int mx = 0; mx < p.nx; ++mx) {
+            double sum = 0.0; int wet = 0;
+            for (int kz = 0; kz < per; ++kz) for (int kx = 0; kx < per; ++kx) {
+                const int fx = (p.lo.x + mx) * per + kx - f.origin.x, fz = (p.lo.y + mz) * per + kz - f.origin.z;
+                if (fx < 0 || fz < 0 || fx >= f.nx || fz >= f.nz) continue;
+                const auto& c = f.at(fx, fz); const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                if (n > 0) { sum += c.top[n - 1]; ++wet; }
+            }
+            if (wet) p.tops[static_cast<size_t>(mx + p.nx * mz)] = static_cast<float>(sum / wet);
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::vector<std::pair<glm::vec3, glm::vec3>> WaterCoreManager::recordReachBoxesWorld() const {
+    std::vector<std::pair<glm::vec3, glm::vec3>> out;
+    if (!s_generatedWake || !s_patchWake || !s_wakeOnTouch) return out;
+    glm::vec3 lo(1e30f), hi(-1e30f);
+    const float T = static_cast<float>(kRecordTile);
+    for (const auto& [key, t] : m_recordTiles) {
+        if (!t.wet || t.yHi < t.yLo) continue;
+        lo = glm::min(lo, glm::vec3(key.first * T, t.yLo, key.second * T));
+        hi = glm::max(hi, glm::vec3(key.first * T + T, t.yHi + 1.0f, key.second * T + T));
+    }
+    if (hi.x > lo.x) out.push_back({lo, hi});
+    return out;
+}
+
 std::vector<std::pair<glm::vec3, glm::vec3>> WaterCoreManager::sleptBoxesWorld() const {
     std::vector<std::pair<glm::vec3, glm::vec3>> out;
     for (const SleptVolume& s : m_slept) out.push_back({glm::vec3(s.lo), glm::vec3(s.hi) + glm::vec3(1.0f)});
@@ -1292,6 +1906,14 @@ int WaterCoreManager::wakePatch(size_t i, const glm::vec3& c) {
             return av->id;
         }
     }
+    // 58.3: a patch of this pond still building - a disturbance inside it is its own (a push is held by addImpulse, a body brings its
+    // deadline forward in wakeSleptTouching); one elsewhere in the pond finishes it first (never two patches of one pond in flight)
+    for (const PatchJob& pj : m_patchJobs) {
+        if (pj.parentLo != sv.lo || pj.parentHi != sv.hi) continue;
+        if (c.x >= pj.lo.x && c.x < pj.hi.x + 1 && c.z >= pj.lo.z && c.z < pj.hi.z + 1) return 0;
+        pumpPatchJobs(1);
+        return wakePatch(i, c);   // the pond's patch is live now: the rules below place this one beside (or merge with) it
+    }
     // amendment B: never two live patches over the same water - an overlapping one merges (written back, the union woken), or past
     // kPatchMaxM the new box is clipped off it
     for (bool again = true; again;) {
@@ -1315,21 +1937,86 @@ int WaterCoreManager::wakePatch(size_t i, const glm::vec3& c) {
         }
     }
     std::string err;
-    m_createKeepsSlept = true; m_createLeavesUploadToStep = true;
-    const int id = create(lo, hi, sv.cellSize, sv.transport.empty() ? "eulerian" : sv.transport, &err, sv.backend.empty() ? "auto" : sv.backend, sv.sweeps);
-    m_createKeepsSlept = false; m_createLeavesUploadToStep = false;
-    if (!id) { ++m_sleptWake.refused; m_sleptWake.lastError = err; return 0; }
-    setPartialWake(id, sv.partialWake);
-    setTallBand(id, sv.tallBandM);
-    if (sv.recordTiles) setRecordTiles(id, true);
-    const double seeded = seedFromSpans(id);
-    if (seeded <= 0.0) { destroy(id); ++m_sleptWake.wokenEmpty; return 0; }   // nothing recorded under the patch: dry ground at the pond's edge
-    for (auto& av : m_avs) if (av->id == id) {
-        av->isPatch = true; av->patchParentLo = sv.lo; av->patchParentHi = sv.hi;
-        av->noSleepBefore = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + kWokenNoSleepS;
-        if (av->gpuVol && m_gpu) m_gpu->noteDisturbance(*av->gpuVol, c);
+    // 51.3: made EMPTY - its tiles taken as recorded (the record keeps the water, counted once) and only the disturbance's own tile
+    // woken (one tile's seed and upload); the waves' margin wakes the next tiles as they spread (s_tileWakesPerCall a call). The whole
+    // box seeded and uploaded at once cost 110-120 ms + 260-280 ms the next frame (DiagPatchWakeStall); recording is ON in a patch
+    // (its tiles record back as they freeze - the patch's own way back to the record)
+    // 51.3b: the pool sized once, for the bricks the S1 disc can wake - its tiles (they wake whole) within the disturbance radius and
+    // the partial wake's margin, every recorded run's bricks and a halo brick each side, x 0.75. Started at 510 slots it doubled five
+    // times in a patch's first second (510 -> 16,383), each grow ~40 ms of host work (alloc 20, free 15, copy 6 - DiagPatchLife); sized,
+    // it started at 15,311 and never grew. A bound on cost only: past it the pool still grows; never the whole box (28,352 slots, 665 MB)
+    auto tp = std::chrono::steady_clock::now();   // 51.3d: the wake's parts
+    auto lapMs = [&tp]() { const auto n = std::chrono::steady_clock::now(); const double ms = std::chrono::duration<double, std::milli>(n - tp).count(); tp = n; return ms; };
+    size_t slots = 0;
+    float recordTop = static_cast<float>(hi.y + 1);   // 58.3: the highest recorded water near c (a body's deadline is to it)
+    bool topSeen = false;
+    if (m_spanReader && sv.cellSize > 0.0f && !s_patchPoolUnsizedForTest) {
+        const int T = kRecordTile, per = std::max(1, static_cast<int>(std::lround(1.0f / sv.cellSize))), by = std::max(1, WaterCoreGpu::s_brickHeight);
+        const float reach = WaterCoreGpu::s_disturbanceRadiusM + 2.0f;
+        double bricks = 0.0;
+        auto fd = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+        for (int tz = fd(lo.z, T); tz <= fd(hi.z, T); ++tz) for (int tx = fd(lo.x, T); tx <= fd(hi.x, T); ++tx) {
+            if (WaterLocality::horizontalDistanceSqToBox(c, glm::vec2(static_cast<float>(tx * T), static_cast<float>(tz * T)),
+                                                         glm::vec2(static_cast<float>(tx * T + T), static_cast<float>(tz * T + T))) > reach * reach) continue;
+            const glm::ivec3 tLo(std::max(lo.x, tx * T), lo.y, std::max(lo.z, tz * T)), tHi(std::min(hi.x, tx * T + T - 1), hi.y, std::min(hi.z, tz * T + T - 1));
+            std::vector<ColumnRuns> runs;
+            m_spanReader(tLo, tHi, runs);
+            for (const auto& col : runs) for (const auto& r : col.runs) {
+                recordTop = topSeen ? std::max(recordTop, r.topY) : r.topY; topSeen = true;
+                const double run = std::floor(r.topY * per / by) - std::floor(r.bottomY * per / by) + 1.0;
+                bricks += run + 2.0;   // the run's bricks + a halo brick each side (tall cells come on 2 s in: the whole depth is stored first)
+            }
+        }
+        const double perColumn = (static_cast<double>(per) / 8.0) * (per / 8.0);   // world columns -> 8-cell brick columns
+        // x kPatchPoolFactor (51.9b; was 0.75 - 13 of 21 tiles woke without droplets, the peak 14,742 bricks against 20,400 counted;
+        // with droplets and live the peak is 0.86-0.99 of the count, and the 0.75 pool grew every splash)
+        slots = static_cast<size_t>(std::ceil((s_patchPoolFactorForTest > 0.0 ? s_patchPoolFactorForTest : kPatchPoolFactor) * bricks * perColumn)) + 2;
+        if (slots <= WaterCoreGpu::kInitialSlots + 2) slots = 0;   // the default start covers it
     }
+    m_lastPatchSlots = slots;
+    m_sleptWake.patchSizeMs = lapMs();
+    {   // 58.3: built over frames - only a GPU fill patch (what `auto` makes when the device is up)
+        const bool gpuFill = (sv.backend.empty() || sv.backend == "auto" || sv.backend == "gpu") && (sv.transport.empty() || sv.transport == "eulerian") && gpuReady();
+        if (s_patchPace && gpuFill) {
+            PatchJob pj; pj.parentLo = sv.lo; pj.parentHi = sv.hi; pj.lo = lo; pj.hi = hi; pj.sv = sv; pj.centre = c; pj.slots = slots; pj.top = recordTop;
+            m_patchJobs.push_back(std::move(pj));
+            ++m_patchPaced.started;
+            return 0;   // no id this call: the patch goes live in a later frame (water_av_list shows it then)
+        }
+    }
+    m_createKeepsSlept = true; m_slotsForCreate = slots;
+    // 58 item 1 (D9's cut): the last patch's buffers, kept at its return, taken here (each buffer that fits; the rest allocated)
+    m_keptMem.lastPatchAdopted = false;
+    if (m_patchSpare && s_patchSpare.on && m_gpu) {
+        m_adoptForCreate = m_patchSpare; m_patchSpare = 0;
+        m_keptMem.lastPatchAdopted = true; ++m_keptMem.patchSpareAdopted;
+        if (m_slotsForCreate) m_slotsForCreate = std::max(m_slotsForCreate, m_gpu->keptSlots(m_adoptForCreate));   // the kept pool fits whole
+    }
+    m_gridForCreate = s_patchSpare.on;   // 58 item 1: the last patch's host grid, if its dims fit
+    const int id = create(lo, hi, sv.cellSize, sv.transport.empty() ? "eulerian" : sv.transport, &err, sv.backend.empty() ? "auto" : sv.backend, sv.sweeps);
+    m_gridForCreate = false;
+    if (m_adoptForCreate && m_gpu) m_gpu->releaseKept(m_adoptForCreate);   // not taken (a refusal): given up (no-op if taken)
+    m_adoptForCreate = 0;
+    m_createKeepsSlept = false; m_slotsForCreate = 0;
+    m_sleptWake.patchCreateMs = lapMs();
+    if (!id) { ++m_sleptWake.refused; m_sleptWake.lastError = err; return 0; }
+    bool woke = false;
+    for (auto& av : m_avs) if (av->id == id) {
+        lapMs();
+        patchSettle(*av, sv, c);
+        m_sleptWake.patchAdoptMs = lapMs();
+        auto fd = [](int v, int b) { return v >= 0 ? v / b : -((-v + b - 1) / b); };
+        woke = wakeTile(*av, fd(static_cast<int>(std::floor(c.x)), kRecordTile), fd(static_cast<int>(std::floor(c.z)), kRecordTile), 'M');
+    }
+    m_sleptWake.patchWakeTileMs = lapMs();
+    if (!woke) { destroy(id); ++m_sleptWake.wokenEmpty; return 0; }   // nothing recorded at the disturbance (dry ground at the pond's edge)
     ++m_sleptWake.woken; ++m_patchesWoken;
+    // the wake's parts, as wakeSlept records them (A2f) - the patch's stall measured by the same split
+    m_sleptWake.allocMs = m_createSplit.allocMs; m_sleptWake.occMs = m_createSplit.occMs; m_sleptWake.solidsMs = m_createSplit.solidsMs;
+    m_sleptWake.gpuMs = m_createSplit.gpuMs; m_sleptWake.cells = m_createSplit.cells;
+    m_sleptWake.gpuOccCopyMs = m_createGpuSplit.occCopyMs; m_sleptWake.gpuCreateVolumeMs = m_createGpuSplit.createVolumeMs; m_sleptWake.gpuUploadMs = m_createGpuSplit.uploadMs;
+    if (m_gpu) { const auto& cs = m_gpu->lastCreateSplit(); m_sleptWake.gpuBuffersMs = cs.buffersMs; m_sleptWake.gpuPipelinesMs = cs.pipelinesMs; m_sleptWake.gpuFillMs = cs.fillMs; m_sleptWake.gpuPipelines = cs.pipelines; m_sleptWake.gpuPipelinesReused = cs.pipelinesReused; }
+    m_sleptWake.spanReadMs = m_seedSplit.spanReadMs; m_sleptWake.seedOccMs = m_seedSplit.occMs; m_sleptWake.seedMs = m_seedSplit.seedMs;
     return id;
 }
 
@@ -1518,12 +2205,312 @@ void WaterCoreManager::pumpWakeJobs() {
     }
 }
 
+void WaterCoreManager::patchSettle(Av& av, const SleptVolume& sv, const glm::vec3& c) {
+    setPartialWake(av.id, true);
+    setTallBand(av.id, sv.tallBandM);
+    setRecordTiles(av.id, true);
+    av.isPatch = true; av.patchParentLo = sv.lo; av.patchParentHi = sv.hi;
+    av.noSleepBefore = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + kWokenNoSleepS;
+    if (av.gpuVol && m_gpu) m_gpu->noteDisturbance(*av.gpuVol, c);
+    {   // 51.3: the patch's field sized now - every column is a recorded tile's (adopt marks it the record's) or a woken tile's
+        // (wakeTile writes its seed), so the field is whole before the first read and the CPU fallback is skipped (surfaceFields)
+        WaterSurfaceField& f = av.field;
+        f.origin = av.grid->spec().origin; f.nx = av.grid->nx(); f.nz = av.grid->nz(); f.h = av.h; f.source = av.id;
+        f.cols.assign(static_cast<size_t>(f.nx) * f.nz, SurfaceColumn{});
+    }
+    const size_t q0 = av.gpuVol ? av.gpuVol->surfPending.size() : 0;
+    adoptRecordedTiles(av);
+    m_sleptWake.adoptQueuedColumns = av.gpuVol ? static_cast<long>(av.gpuVol->surfPending.size() - q0) : 0;   // 58.2
+}
+
+void WaterCoreManager::endPatchJob(PatchJob& j) {
+    if (j.coldKept && m_gpu) { m_gpu->releaseKept(j.coldKept); j.coldKept = 0; }   // 58.3: a set built (or building) ahead, given back
+    if (j.av && j.av->gpuVol && m_gpu) { m_gpu->destroyVolume(j.av->gpuVol); j.av->gpuVol = nullptr; }
+    j.av.reset();
+}
+
+bool WaterCoreManager::holdForPatchJobs(const PatchHeld& h) {
+    bool any = false;
+    for (PatchJob& j : m_patchJobs) {
+        if (j.stage > 5) continue;   // adopted (stage 6): the live volume takes it
+        const glm::vec3 q = glm::clamp(h.at, glm::vec3(j.lo), glm::vec3(j.hi) + glm::vec3(1.0f));   // the sphere touches the box
+        if (glm::dot(q - h.at, q - h.at) > h.radius * h.radius) continue;
+        j.held.push_back(h); ++m_patchPaced.held; any = true;
+    }
+    return any;
+}
+
+bool WaterCoreManager::runPatchStage(PatchJob& j) {
+    if (sleptIndex(j.parentLo, j.parentHi) < 0) { ++m_patchPaced.cancelled; endPatchJob(j); return false; }   // the pond was replaced or loaded over
+    std::string err;
+    const std::string transport = j.sv.transport.empty() ? "eulerian" : j.sv.transport, backend = j.sv.backend.empty() ? "auto" : j.sv.backend;
+    auto refuse = [&]() { ++m_patchPaced.refused; ++m_sleptWake.refused; m_sleptWake.lastError = err; endPatchJob(j); return false; };
+    switch (j.stage) {
+    case 0: {  // create's CPU part: the grid (the last patch's, when its dims fit), the solver - the occupancy read is the next stage's
+        // 58.3 item 1, the cold path: no spare grid of these dims - one allocated on a worker (12 ms on the session's first patch, live)
+        // and taken as the spare once ready; this stage waits for it
+        float h = 1.0f;
+        if (!s_patchColdAtOnceForTest && snapCellSize(j.sv.cellSize, &h)) {
+            const int per = static_cast<int>(std::lround(1.0f / h));
+            const GridSpec gs{j.lo * per, (j.hi - j.lo + glm::ivec3(1)) * per, h};
+            const bool fits = m_gridSpare && m_gridSpare->spec().dims == gs.dims && m_gridSpare->spec().h == gs.h;
+            if (!fits) {
+                if (!j.gridAhead.valid()) { j.gridAhead = std::async(std::launch::async, [gs]() { return std::make_unique<WaterGrid>(gs); }); ++m_patchPaced.coldGrids; }
+                if (j.gridAhead.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { j.waiting = true; return true; }
+                m_gridSpare = j.gridAhead.get(); m_gridSpareClear = true; m_gridSpareCursor = 0;   // new: all zero
+            }
+        }
+        m_createKeepsSlept = true; m_gridForCreate = s_patchSpare.on || !s_patchColdAtOnceForTest; m_createSkipsOccupancy = true;
+        j.av = buildCpu(j.lo, j.hi, j.sv.cellSize, transport, &err, backend, j.sv.sweeps, 0, -1, true);
+        m_gridForCreate = false; m_createKeepsSlept = false; m_createSkipsOccupancy = false;
+        if (!j.av) return refuse();
+        if (m_revision) j.av->occRevision = m_revision();   // read from here: a change during the read is re-read after adopt (refreshOccupancy)
+        break;
+    }
+    case 1: {   // the occupancy read, kPatchOccRowsPerStage cube rows a stage (the whole 60 m box was 7-13 ms in one)
+        const int rows = occupancyRows(*j.av), r1 = std::min(rows, j.occRow + kPatchOccRowsPerStage);
+        readOccupancyRows(*j.av, j.occRow, r1);
+        j.occRow = r1;
+        if (r1 < rows) return true;   // the same stage: the next band next (this frame while the budget lasts)
+        finishOccupancyRead(*j.av);
+        break;
+    }
+    case 2: {   // the GPU volume, on the last patch's buffers where they are kept (D9's spare); its upload left to the next stages
+        // 58.3 item 1, the cold path: no spare - the pipelines built one a step and the buffers a few a step into a kept set first
+        // (the session's first patch built them all here in one frame: 30 ms, live), then adopted below like a spare
+        if (!(m_patchSpare && s_patchSpare.on) && m_gpu && !s_patchColdAtOnceForTest) {
+            if (!j.pipesWarm) {
+                const int missing = m_gpu->warmPipelineStep(&err);
+                if (missing < 0) return refuse();
+                ++m_patchPaced.coldSteps;
+                if (missing > 0) return true;
+                j.pipesWarm = true;
+                return true;
+            }
+            if (!j.coldKept) {
+                BrickOptions bo{j.av->transport != "flip", 0, false, j.av->brickHeightReq, j.av->groundBricksReq};
+                bo.initialSlots = j.slots;
+                j.coldKept = m_gpu->beginKeptAlloc(j.av->grid->spec(), bo, &err);
+                if (!j.coldKept) return refuse();
+                return true;
+            }
+            const int left = m_gpu->stepKeptAlloc(j.coldKept, 1.0, &err);
+            ++m_patchPaced.coldSteps;
+            if (left < 0) { j.coldKept = 0; return refuse(); }
+            if (left > 0) return true;
+        }
+        m_keptMem.lastPatchAdopted = false;
+        size_t slots = j.slots;
+        if (j.coldKept && m_gpu) {   // 58.3: the set built ahead - every buffer of this create
+            m_adoptForCreate = j.coldKept; j.coldKept = 0;
+            ++m_patchPaced.coldAdopted;
+            if (slots) slots = std::max(slots, m_gpu->keptSlots(m_adoptForCreate));
+        } else if (m_patchSpare && s_patchSpare.on && m_gpu) {
+            m_adoptForCreate = m_patchSpare; m_patchSpare = 0;
+            m_keptMem.lastPatchAdopted = true; ++m_keptMem.patchSpareAdopted;
+            if (slots) slots = std::max(slots, m_gpu->keptSlots(m_adoptForCreate));
+        }
+        m_slotsForCreate = slots; m_createLeavesUploadToStep = true; m_createKeepsSlept = true;
+        const bool ok = buildGpu(*j.av, &err);
+        m_createLeavesUploadToStep = false; m_createKeepsSlept = false; m_slotsForCreate = 0;
+        if (m_adoptForCreate && m_gpu) m_gpu->releaseKept(m_adoptForCreate);   // not taken: given up (no-op if taken)
+        m_adoptForCreate = 0;
+        if (!ok) return refuse();
+        // the wake's split (A2f) as the one-frame wake fills it - m_createSplit is written by buildGpu (stage 0's CPU part timed from
+        // its own clock marks), so it is read here, not after stage 0
+        m_sleptWake.allocMs = m_createSplit.allocMs; m_sleptWake.cells = m_createSplit.cells;
+        if (m_gpu) { const auto& cs = m_gpu->lastCreateSplit(); m_sleptWake.gpuBuffersMs = cs.buffersMs; m_sleptWake.gpuPipelinesMs = cs.pipelinesMs;
+                     m_sleptWake.gpuFillMs = cs.fillMs; m_sleptWake.gpuPipelines = cs.pipelines; m_sleptWake.gpuPipelinesReused = cs.pipelinesReused; }
+        break;
+    }
+    case 3:   // the upload's host work into staging (the grid is new or the cleared spare: no water, no velocity - not scanned)
+        m_gpu->uploadPrepare(*j.av->gpuVol, *j.av->grid, true);
+        break;
+    case 4:   // its copies and fills
+        m_gpu->uploadSubmit(*j.av->gpuVol);
+        j.av->uploadedAtStep = j.av->stepCount; ++j.av->gpuUploads; j.av->gpuDirty = false;
+        break;
+    case 5: {   // adopted: every tile the record's (the record keeps drawing them), the settings - the volume is live but holds no water
+        m_createKeepsSlept = true;   // the parent pond stays slept; no draw tile goes stale (refreshBoxes)
+        j.id = adopt(std::move(j.av), true);
+        m_createKeepsSlept = false;
+        Av* av = nullptr;
+        for (auto& a : m_avs) if (a->id == j.id) av = a.get();
+        if (!av) { ++m_patchPaced.cancelled; return false; }
+        patchSettle(*av, j.sv, j.centre);
+        break;
+    }
+    default: {   // live: the disturbance's own tile, then every tile the held pushes reach (wakeRecordedNear's rule), then the pushes
+        // into cells. The tiles are woken by the patch's own pace (pendingTileWakes, ONE A CALL - a tile is ~5-7 ms), in stepGpu right
+        // before the GPU call that carries their seed: woken here, in a frame with no water tick (live ~130 fps: every other frame) or
+        // while the patch was asleep, a tile was drawn by NOBODY until the next call - the record had let it go and the patch's GPU mesh
+        // did not have it yet (the owner, 2026-11-21: "squares of non rendered water")
+        Av* av = nullptr;
+        for (auto& a : m_avs) if (a->id == j.id) av = a.get();
+        if (!av) { ++m_patchPaced.cancelled; return false; }
+        auto fd = [](int v, int b) { return v >= 0 ? v / b : -((-v + b - 1) / b); };
+        auto recorded = [&](const std::pair<int, int>& t) { return std::find(av->recordedTileList.begin(), av->recordedTileList.end(), t) != av->recordedTileList.end(); };
+        if (!j.listed) {
+            j.listed = true;
+            j.toWake.push_back({fd(static_cast<int>(std::floor(j.centre.x)), kRecordTile), fd(static_cast<int>(std::floor(j.centre.z)), kRecordTile)});
+            if (!recorded(j.toWake.front())) { destroy(j.id); ++m_sleptWake.wokenEmpty; ++m_patchPaced.empty; return false; }   // no tile there: dry ground
+            for (const PatchHeld& h : j.held) {
+                const float r = h.radius + s_writeWakeReachM;
+                for (int tz = fd(static_cast<int>(std::floor(h.at.z - r)), kRecordTile); tz <= fd(static_cast<int>(std::floor(h.at.z + r)), kRecordTile); ++tz)
+                    for (int tx = fd(static_cast<int>(std::floor(h.at.x - r)), kRecordTile); tx <= fd(static_cast<int>(std::floor(h.at.x + r)), kRecordTile); ++tx)
+                        if (std::find(j.toWake.begin(), j.toWake.end(), std::make_pair(tx, tz)) == j.toWake.end()) j.toWake.push_back({tx, tz});
+            }
+            for (const auto& t : j.toWake)
+                if (recorded(t) && std::find(av->pendingTileWakes.begin(), av->pendingTileWakes.end(), t) == av->pendingTileWakes.end()) av->pendingTileWakes.push_back(t);
+            av->tileWakeCap = 1;
+            av->gpuLast.asleep = false; av->solver->wake();   // the stepping branch: the tiles wake right before a call
+            if (av->gpuVol && m_gpu) m_gpu->noteDisturbance(*av->gpuVol, j.centre);
+        }
+        j.waiting = false;
+        for (const auto& t : j.toWake) if (recorded(t)) { j.waiting = true; break; }
+        if (j.waiting) { av->gpuLast.asleep = false; return true; }   // the same stage; the pump moves on (nothing to do until a call)
+        av->tileWakeCap = 0;
+        m_patchPaced.tilesWoken += static_cast<long>(j.toWake.size());
+        ++m_sleptWake.woken; ++m_patchesWoken; ++m_patchPaced.live;
+        if (j.forced) ++m_patchPaced.forced;
+        for (const PatchHeld& h : j.held) {
+            if (h.kind == 0) addImpulse(h.at, h.radius, h.speed, h.dir); else addRadialImpulse(h.at, h.radius, h.speed, h.upBias);
+            ++m_patchPaced.applied;
+        }
+        m_patchPaced.lastFrames = j.frames;
+        return false;
+    }
+    }
+    ++j.stage;
+    return true;
+}
+
+void WaterCoreManager::pumpPatchJobs(int mode) {
+    // mode 0: a frame's pump (at least one stage a job, more while s_wakeBudgetMs lasts; a due job every stage); 1: every job to live
+    // now (a second disturbance elsewhere in its pond); 2: due jobs only (a body nearly at the water - the touch pump)
+    if (m_patchJobs.empty()) return;
+    using JClock = std::chrono::steady_clock;
+    const auto t0 = JClock::now();
+    bool ranOne = false;
+    for (size_t k = 0; k < m_patchJobs.size();) {
+        PatchJob& j = m_patchJobs[k];
+        const bool due = mode == 1 || m_physTicks >= j.dueTick;
+        if (mode == 2 && !due) { ++k; continue; }
+        if (due) j.forced = true;
+        if (mode == 0) { ++j.frames; ++m_patchPaced.stageFrames[std::min(j.stage, 6)]; }
+        bool alive = true;
+        while (alive && (due || !ranOne || std::chrono::duration<double, std::milli>(JClock::now() - t0).count() < s_wakeBudgetMs)) {
+            const auto ts = JClock::now();
+            const int stage = j.stage;
+            j.waiting = false;
+            alive = runPatchStage(j);
+            const double ms = std::chrono::duration<double, std::milli>(JClock::now() - ts).count();
+            j.ms += ms; ++m_patchPaced.stages; ranOne = true;
+            if (alive && j.waiting) break;   // waiting on the patch's own calls (its tile wakes): no more this frame
+            if (ms > m_patchPaced.maxStageMs) { m_patchPaced.maxStageMs = ms; m_patchPaced.maxStage = stage; }
+            m_patchPaced.stageMaxMs[std::min(stage, 6)] = std::max(m_patchPaced.stageMaxMs[std::min(stage, 6)], ms);
+        }
+        if (!alive) { m_patchPaced.lastJobMs = j.ms; m_patchJobs.erase(m_patchJobs.begin() + static_cast<long>(k)); continue; }
+        ++k;
+    }
+    if (ranOne) m_patchPaced.maxFrameMs = std::max(m_patchPaced.maxFrameMs, std::chrono::duration<double, std::milli>(JClock::now() - t0).count());
+}
+
+// 58 item 2 (W4's "no splash"): generated record water (the bake's spans) has no slept box, so a touch woke nothing there (54.2 step
+// 0). The box a touch makes: its 8 m record tile and kGeneratedBoxTiles each side (world-aligned - no chunk enters it), clipped off any
+// slept box or live volume over the same water (two parents' patches must never hold the same water: amendment B merges only one
+// parent's), its y from the lowest bed to the highest surface the record holds in it (recordLake's rule)
+bool WaterCoreManager::generatedBoxFor(const glm::vec3& c, float bottomY, float topY, glm::ivec3& lo, glm::ivec3& hi, bool count) {
+    if (!s_generatedWake || !s_patchWake || !m_spanReader) return false;
+    const int cx = static_cast<int>(std::floor(c.x)), cz = static_cast<int>(std::floor(c.z));
+    auto holds = [&](const glm::ivec3& a0, const glm::ivec3& a1) {   // the touch's column, within the box's y range +1 (a slept box's touch rule)
+        return cx >= a0.x && cx <= a1.x && cz >= a0.z && cz <= a1.z && bottomY <= static_cast<float>(a1.y + 2) && topY >= static_cast<float>(a0.y); };
+    for (const SleptVolume& sv : m_slept) if (holds(sv.lo, sv.hi)) return false;   // a slept box's own path
+    for (const auto& av : m_avs) if (holds(av->minVoxel, av->maxVoxel)) return false;   // live water: the volume takes the touch
+    for (const PatchJob& j : m_patchJobs) if (holds(j.lo, j.hi)) return false;   // a patch building there
+    // the touch's own column: record water the body reaches (its bottom at most 1 m over the surface - a slept box's reach)
+    const int yLo = static_cast<int>(std::floor(bottomY)) - 24, yHi = static_cast<int>(std::ceil(topY)) + 8;
+    if (count) ++m_genWake.checks;
+    std::vector<ColumnRuns> col;
+    m_spanReader(glm::ivec3(cx, yLo, cz), glm::ivec3(cx, yHi, cz), col);
+    float surf = std::numeric_limits<float>::lowest();
+    for (const auto& cr : col) for (const auto& r : cr.runs) if (r.bottomY <= topY && r.topY + 1.0f >= bottomY) surf = std::max(surf, r.topY);
+    if (surf == std::numeric_limits<float>::lowest()) return false;   // dry here (the common case: a body over land)
+    if (m_recordCurrent) {
+        const glm::vec2 u = m_recordCurrent(cx, cz, surf, surf - 1.0f);
+        if (glm::length(u) > kGeneratedMaxCurrent) { if (count) ++m_genWake.refusedCurrent; return false; }   // a river: its reach owns it
+    }
+    const int T = kRecordTile, K = kGeneratedBoxTiles;
+    auto fd = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    const int tx = fd(cx, T), tz = fd(cz, T);
+    lo = glm::ivec3((tx - K) * T, 0, (tz - K) * T); hi = glm::ivec3((tx + K + 1) * T - 1, 0, (tz + K + 1) * T - 1);
+    std::vector<ColumnRuns> runs;
+    m_spanReader(glm::ivec3(lo.x, yLo, lo.z), glm::ivec3(hi.x, yHi, hi.z), runs);
+    float bed = std::numeric_limits<float>::max(), top = std::numeric_limits<float>::lowest();
+    for (const auto& cr : runs) for (const auto& r : cr.runs) { bed = std::min(bed, r.bottomY); top = std::max(top, r.topY); }
+    if (top <= bed) return false;
+    lo.y = static_cast<int>(std::floor(bed)); hi.y = static_cast<int>(std::ceil(top));
+    // clipped off every box over the same water, on the touch's side, along the axis it overlaps less (amendment B's clip)
+    auto clip = [&](const glm::ivec3& o0, const glm::ivec3& o1) {
+        if (!(o0.x <= hi.x && o1.x >= lo.x && o0.z <= hi.z && o1.z >= lo.z && o0.y <= hi.y && o1.y >= lo.y)) return true;
+        const int ox = std::min(hi.x, o1.x) - std::max(lo.x, o0.x) + 1, oz = std::min(hi.z, o1.z) - std::max(lo.z, o0.z) + 1;
+        if (ox <= oz) { if (cx < o0.x) hi.x = o0.x - 1; else lo.x = o1.x + 1; }
+        else          { if (cz < o0.z) hi.z = o0.z - 1; else lo.z = o1.z + 1; }
+        return hi.x >= lo.x && hi.z >= lo.z;
+    };
+    bool room = true;
+    for (int pass = 0; pass < 4 && room; ++pass) {   // a clip only shrinks the box - a few passes settle it
+        for (const SleptVolume& sv : m_slept) if (room) room = clip(sv.lo, sv.hi);
+        for (const auto& av : m_avs) if (room) room = clip(av->minVoxel, av->maxVoxel);
+        for (const PatchJob& j : m_patchJobs) if (room) room = clip(j.lo, j.hi);
+    }
+    if (!room || cx < lo.x || cx > hi.x || cz < lo.z || cz > hi.z) { if (count) ++m_genWake.refusedOverlap; return false; }
+    return true;
+}
+
+int WaterCoreManager::makeGeneratedBox(const glm::vec3& c, float bottomY, float topY) {
+    glm::ivec3 lo, hi;
+    if (!generatedBoxFor(c, bottomY, topY, lo, hi)) return -1;
+    SleptVolume sv;
+    sv.lo = lo; sv.hi = hi; sv.cellSize = 1.0f / static_cast<float>(kMicroPerVoxel); sv.transport = "eulerian"; sv.backend = "gpu"; sv.sweeps = 0;
+    sv.partialWake = true; sv.recordTiles = true; sv.tallBandM = s_tallBandDefault; sv.generated = true;
+    m_slept.push_back(sv);
+    ++m_genWake.made;
+    return static_cast<int>(m_slept.size()) - 1;
+}
+
+void WaterCoreManager::dropIdleGeneratedBoxes() {
+    for (size_t i = m_slept.size(); i-- > 0;) {
+        const SleptVolume& sv = m_slept[i];
+        if (!sv.generated || sv.waking) continue;
+        bool used = false;
+        for (const auto& av : m_avs) if (av->isPatch && av->patchParentLo == sv.lo && av->patchParentHi == sv.hi) { used = true; break; }
+        for (const PatchJob& j : m_patchJobs) if (!used && j.parentLo == sv.lo && j.parentHi == sv.hi) used = true;
+        if (used) continue;
+        m_slept.erase(m_slept.begin() + static_cast<long>(i));   // its water is the record's (a patch wrote it back): nothing to keep
+        ++m_genWake.dropped;
+    }
+}
+
 std::vector<int> WaterCoreManager::wakeSleptTouching(const std::vector<MovingSolid>& bodies, const std::vector<MovingSolid>* inBoxes) {
     std::vector<int> ids;
     for (WakeJob& j : m_jobs) { dueFromBodies(j, bodies); if (inBoxes) dueFromBodies(j, *inBoxes); }   // 42.3: the deadline only comes forward
+    if (s_generatedWake && s_wakeOnTouch) {   // 58 item 2: a body on generated record water - a box over it, woken below as any slept box
+        int checks = 0;
+        for (const MovingSolid& b : bodies) {
+            if (checks >= kGeneratedChecksPerCall) break;
+            const glm::vec3 c = b.centre;
+            bool covered = false;   // a box (made this call or before) already holds its column: no second read
+            for (const SleptVolume& sv : m_slept)
+                if (c.x >= sv.lo.x && c.x < sv.hi.x + 1 && c.z >= sv.lo.z && c.z < sv.hi.z + 1) { covered = true; break; }
+            if (covered) continue;
+            ++checks;
+            makeGeneratedBox(c, c.y - b.halfExtents.y, c.y + b.halfExtents.y);
+        }
+    }
     // 39.4: with a test delay a touched pond keeps waking after its body has gone (step 2 would finish a wake it started), so an
     // empty body list still runs the loop
-    if (!s_wakeOnTouch || m_slept.empty() || (bodies.empty() && s_wakeDelaySForTest <= 0.0)) { pumpWakeJobs(); return ids; }
+    if (!s_wakeOnTouch || m_slept.empty() || (bodies.empty() && s_wakeDelaySForTest <= 0.0)) { pumpWakeJobs(); dropIdleGeneratedBoxes(); return ids; }
     const double nowS = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for (size_t i = m_slept.size(); i-- > 0;) {
         if (m_slept[i].waking) continue;   // L4: a paced wake is building it (its deadline was taken above)
@@ -1545,6 +2532,7 @@ std::vector<int> WaterCoreManager::wakeSleptTouching(const std::vector<MovingSol
             }
             if (patched) continue;
         }
+        if (m_slept[i].generated) continue;   // 58 item 2: a generated box only wakes patches (woken whole it would leave a box for good)
         (void)touchAt;
         if (s_wakeDelaySForTest > 0.0) {
             if (touched && m_slept[i].touchedAt < 0.0) m_slept[i].touchedAt = nowS;
@@ -1557,12 +2545,28 @@ std::vector<int> WaterCoreManager::wakeSleptTouching(const std::vector<MovingSol
         }
         const int id = wakeSlept(i); if (id) ids.push_back(id);
     }
+    // 58.3: a patch building where a body is falling (made this call or before) is due at half the body's time to the water (L4's
+    // rule; with no physics clock, now) - and every due job is finished here, before the body can reach the water
+    if (!m_patchJobs.empty()) {
+        auto dueFrom = [&](const std::vector<MovingSolid>& bs) {
+            for (PatchJob& j : m_patchJobs) {
+                const glm::vec3 lo(j.lo), hi = glm::vec3(j.hi) + glm::vec3(1.0f);
+                for (const MovingSolid& b : bs)
+                    if (glm::all(glm::greaterThanEqual(b.centre + b.halfExtents, lo)) && glm::all(glm::lessThanEqual(b.centre - b.halfExtents, hi)))
+                        j.dueTick = std::min(j.dueTick, m_physTickS > 0.0 ? m_physTicks + static_cast<uint64_t>(std::floor(0.5 * secondsToWater(b, j.top) / m_physTickS)) : 0ull);
+            }
+        };
+        dueFrom(bodies); if (inBoxes) dueFrom(*inBoxes);
+        pumpPatchJobs(2);
+    }
     pumpWakeJobs();   // a job that goes live returns no id here (it is not this frame's touch); water_av_list shows it
+    dropIdleGeneratedBoxes();   // 58 item 2
     return ids;
 }
 
 std::vector<int> WaterCoreManager::wakeSleptNear(const glm::vec3& c, float radius) {
     std::vector<int> ids;
+    if (s_generatedWake && s_wakeOnTouch) makeGeneratedBox(c, c.y - radius, c.y + radius);   // 58 item 2: a push on generated record water
     if (!s_wakeOnTouch || m_slept.empty()) return ids;
     const double nowS = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for (size_t i = m_slept.size(); i-- > 0;) {
@@ -1576,9 +2580,11 @@ std::vector<int> WaterCoreManager::wakeSleptNear(const glm::vec3& c, float radiu
             continue;
         }
         {   const int pid = wakePatch(i, c); if (pid >= 0) { if (pid) ids.push_back(pid); continue; } }   // 51 S2: a patch round the blast
+        if (m_slept[i].generated) continue;   // 58 item 2: patches only
         const int id = wakeSlept(i); if (id) ids.push_back(id);
     }
     pumpWakeJobs();
+    dropIdleGeneratedBoxes();   // 58 item 2 (a refused or held wake leaves no box)
     return ids;
 }
 
@@ -1606,7 +2612,7 @@ double WaterCoreManager::recordLake(const glm::ivec3& lo, const glm::ivec3& hi, 
 std::string WaterCoreManager::serializeSlept() const {
     nlohmann::json boxes = nlohmann::json::array();
     for (const SleptVolume& s : m_slept)
-        boxes.push_back({{"lo", {s.lo.x, s.lo.y, s.lo.z}}, {"hi", {s.hi.x, s.hi.y, s.hi.z}}, {"cellSize", s.cellSize}, {"transport", s.transport},
+        if (!s.generated) boxes.push_back({{"lo", {s.lo.x, s.lo.y, s.lo.z}}, {"hi", {s.hi.x, s.hi.y, s.hi.z}}, {"cellSize", s.cellSize}, {"transport", s.transport},
                          {"backend", s.backend}, {"sweeps", s.sweeps}, {"partialWake", s.partialWake}, {"recordTiles", s.recordTiles},
                          {"tallBandM", s.tallBandM}});
     return nlohmann::json{{"v", 1}, {"boxes", boxes}}.dump();
@@ -1675,15 +2681,21 @@ WaterCoreManager::WorldReset WaterCoreManager::resetWorld() {
     if (s_resetWorldOffForTest) return out;
     for (WakeJob& j : m_jobs) { endWakeJob(j); ++out.jobs; }   // half-built volumes and the kept sets they took
     m_jobs.clear();
+    for (PatchJob& j : m_patchJobs) { endPatchJob(j); ++out.jobs; }   // 58.3: patches half built (an adopted one goes with the volumes below)
+    m_patchJobs.clear();
+    // 58 (found reading 57.8's code): a patch handing back to the record belongs to the world being left - its held tiles are
+    // dropped (never switched into the next world's record) and its volume freed, paced
+    for (Retiring& r : m_retiring) { if (r.av && r.av->gpuVol && m_gpu) m_gpu->destroyVolume(r.av->gpuVol, true); if (r.av) r.av->gpuVol = nullptr; ++out.volumes; }
+    m_retiring.clear(); m_recordStats.retiring = 0;
     std::vector<int> ids;
     for (const auto& a : m_avs) ids.push_back(a->id);
     for (int id : ids) {
-        for (const Droplet& d : m_pool.take(id)) out.dropletsM3 += d.volume;   // destroy() would count them as destroyed water
         if (destroy(id)) ++out.volumes;
     }
-    out.dropletsM3 += m_pool.clear();
+    m_pool.clear();
     m_dropletDraw.clear(); m_particleDraw.clear();
     if (m_gpu) for (const KeptEntry& k : m_kept) m_gpu->releaseKept(k.handle);
+    releasePatchSpare(); m_gridSpare.reset(); m_gridSpareClear = false;   // 58 item 1
     out.kept = static_cast<int>(m_kept.size());
     m_kept.clear();
     out.slept = static_cast<int>(m_slept.size());
@@ -1691,13 +2703,15 @@ WaterCoreManager::WorldReset WaterCoreManager::resetWorld() {
     out.bodies = static_cast<int>(m_bodies.size());
     m_bodies.clear();
     m_rippleBodies.clear();
+    m_riverLayer.reset(); m_riverSlot = -1; m_riverRecRev = ~0ull; m_riverRec = RiverRippleRecord{};   // 54.4: another world's river
     m_solidHold.clear();
     // the record's caches: another world's columns must never answer for this one (the residency hash is not trusted with a full swap)
     m_recordCols.clear(); ++m_recordGen;
     m_recordChanged.clear(); m_resGlobalSeen = 0;
     out.recordTiles = static_cast<int>(m_recordTiles.size());
-    m_recordTiles.clear(); m_recordBoxes.clear(); ++m_recordRevision;
-    m_fields.clear(); m_surface.clear();   // no pointer into a destroyed volume or tile survives
+    m_recordTiles.clear(); m_recordBoxes.clear(); ++m_recordRevision; m_recordOccSeen = ~0ull;
+    m_skin.clear();   // 51.4: no summary of another world answers here (the editor replaces the generator source)
+    m_fields.clear();   // no pointer into a destroyed volume or tile survives
     m_motionSeen.clear(); m_motionPrevTops.clear(); ++m_fieldBumps;
     m_tickAccum = 0.0;
     ++m_worldResets;
@@ -1743,29 +2757,75 @@ bool WaterCoreManager::tileBricks(const Av& av, int tx, int tz, glm::ivec2& bLo,
     return bHi.x >= bLo.x && bHi.y >= bLo.y;
 }
 
+bool WaterCoreManager::wakeTileAtForTest(int id, float x, float z) {
+    for (auto& a : m_avs) if (a->id == id && a->gpuVol && m_gpu) {
+        const std::pair<int, int> t(floorDivI(static_cast<int>(std::floor(x)), kTileVoxels), floorDivI(static_cast<int>(std::floor(z)), kTileVoxels));
+        if (std::find(a->recordedTileList.begin(), a->recordedTileList.end(), t) == a->recordedTileList.end()) return false;
+        return wakeTile(*a, t.first, t.second, 'T');
+    }
+    return false;
+}
+
 bool WaterCoreManager::columnRecorded(const Av& av, int wx, int wz) const {
     if (!av.gpuVol || av.recordedTileList.empty()) return false;
     const std::pair<int, int> t(floorDivI(wx, kTileVoxels), floorDivI(wz, kTileVoxels));
     return std::find(av.recordedTileList.begin(), av.recordedTileList.end(), t) != av.recordedTileList.end();
 }
 
-void WaterCoreManager::recordTilesStep(Av& av, float seconds) {
+void WaterCoreManager::recordTilesStep(Av& av, float seconds, bool stepFollows) {
     if (!av.gpuVol || !m_gpu || !av.gpuVol->bricked || !av.gpuVol->sparse) return;
     auto& vol = *av.gpuVol;
     const glm::ivec3 so = av.grid->spec().origin;
     const int offX = (so.x - vol.o.x) / 8, offZ = (so.z - vol.o.z) / 8;
     // 1. wakes first (a recorded tile the awake margin or a wake box reached) - even with recording off, nothing stays stranded
     const std::vector<int> wakes = m_gpu->takeRecordedWakes(vol);
-    if (!wakes.empty() || !av.pendingTileWakes.empty()) {
-        std::set<std::pair<int, int>> tiles(av.pendingTileWakes.begin(), av.pendingTileWakes.end());   // + the droplets' landings (deferred)
+    if (!stepFollows && !s_tileWakeWithoutCallForTest) {   // 58.3: no call after this one - a tile woken here is drawn by nobody until one runs; queued, the volume steps next tick
+        for (int c : wakes) {
+            const std::pair<int, int> t{floorDivI(c % vol.bn.x + offX, kTileBricks), floorDivI(c / vol.bn.x + offZ, kTileBricks)};
+            if (std::find(av.pendingTileWakes.begin(), av.pendingTileWakes.end(), t) == av.pendingTileWakes.end()) av.pendingTileWakes.push_back(t);
+            av.tileAskedAt.emplace(t, m_gpu->callsSubmitted(vol));   // 58.3 measurement
+        }
+    } else if (!wakes.empty() || !av.pendingTileWakes.empty()) {
+        std::set<std::pair<int, int>> tiles(av.pendingTileWakes.begin(), av.pendingTileWakes.end());   // + the wakes 51.3's pace held back
         const std::set<std::pair<int, int>> deferredTiles = tiles;   // §50 W1g measurement: the cause ('L' deferred, 'M' the margin)
         for (int c : wakes) tiles.insert({floorDivI(c % vol.bn.x + offX, kTileBricks), floorDivI(c / vol.bn.x + offZ, kTileBricks)});
-        for (const auto& [tx, tz] : tiles)
-            if (std::find(av.recordedTileList.begin(), av.recordedTileList.end(), std::make_pair(tx, tz)) != av.recordedTileList.end()) {
-                if (s_noMarginWakeForTest && !deferredTiles.count({tx, tz})) continue;
-                wakeTile(av, tx, tz, deferredTiles.count({tx, tz}) ? 'L' : 'M');
+        // 51.3: nearest a live disturbance first, at most s_tileWakesPerCall a call - the rest wait (pendingTileWakes) for the next
+        std::vector<std::pair<float, std::pair<int, int>>> order;
+        for (const auto& t : tiles) {
+            if (std::find(av.recordedTileList.begin(), av.recordedTileList.end(), t) == av.recordedTileList.end()) continue;
+            if (s_noMarginWakeForTest && !deferredTiles.count(t)) continue;
+            float d2 = 0.0f;
+            if (!vol.discCentres.empty()) {
+                d2 = 1e30f;
+                const glm::vec2 mid((t.first + 0.5f) * kTileVoxels * av.per - so.x, (t.second + 0.5f) * kTileVoxels * av.per - so.z);   // volume-local cells
+                for (const glm::vec2& c : vol.discCentres) { const glm::vec2 q = mid - c; d2 = std::min(d2, glm::dot(q, q)); }
             }
+            order.push_back({d2, t});
+        }
+        std::sort(order.begin(), order.end());
         av.pendingTileWakes.clear();
+        int woke = 0;
+        const uint64_t callNow = m_gpu->callsSubmitted(vol);
+        // 58.3: these wakes run right before this volume's call (stepGpu) - their seeds ride it (no blocking submission each)
+        struct DeferScope { bool& f; DeferScope(bool& x, bool on) : f(x) { f = on; } ~DeferScope() { f = false; } } deferScope(m_seedDefer, !s_recordAfterStepForTest);
+        {   // 58.10: this call's wakes' seeds built side by side (a pure function each; the wakes use them through the seed cache)
+            const int cap = av.tileWakeCap > 0 ? std::min(av.tileWakeCap, std::max(1, s_tileWakesPerCall)) : std::max(1, s_tileWakesPerCall);
+            std::vector<std::pair<int, int>> next;
+            for (const auto& [d2, t] : order) { if (static_cast<int>(next.size()) >= cap) break; next.push_back(t); }
+            prebuildSeeds(av, next);
+        }
+        for (const auto& [d2, t] : order) {
+            av.tileAskedAt.emplace(t, callNow);   // 58.3 measurement: the first ask (kept while it waits)
+            const int cap = av.tileWakeCap > 0 ? std::min(av.tileWakeCap, std::max(1, s_tileWakesPerCall)) : std::max(1, s_tileWakesPerCall);
+            if (woke >= cap) { av.pendingTileWakes.push_back(t); continue; }
+            if (wakeTile(av, t.first, t.second, deferredTiles.count(t) ? 'L' : 'M')) {
+                ++woke;
+                const long waited = static_cast<long>(callNow - av.tileAskedAt[t]);
+                s_tilePhases.askWaitMaxCalls = std::max(s_tilePhases.askWaitMaxCalls, waited);
+                if (waited > 0) ++s_tilePhases.askWaitedWakes;
+            }
+            av.tileAskedAt.erase(t);
+        }
     }
     if (!av.recordTiles || !vol.partialWake || !m_spanWriter || !m_spanReader) return;
     // 2. tiles frozen long enough record - never with droplets in flight for this volume (they land into cells)
@@ -1843,6 +2903,51 @@ void WaterCoreManager::recordTilesStep(Av& av, float seconds) {
     av.tilesHeldByNeighbours = held;
 }
 
+void WaterCoreManager::adoptRecordedTiles(Av& av) {
+    if (!av.gpuVol || !m_gpu || !m_spanReader) return;
+    auto& vol = *av.gpuVol;
+    const int tx0 = floorDivI(av.minVoxel.x, kTileVoxels), tx1 = floorDivI(av.maxVoxel.x, kTileVoxels);
+    const int tz0 = floorDivI(av.minVoxel.z, kTileVoxels), tz1 = floorDivI(av.maxVoxel.z, kTileVoxels);
+    const bool fieldOk = av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz;
+    std::vector<std::pair<glm::ivec2, glm::ivec2>> rects;   // 51.3d: every tile's columns in one residency pass + one submission
+    auto ta = std::chrono::steady_clock::now();   // 58: adopt's parts
+    auto taLap = [&](const char* n) { const auto t = std::chrono::steady_clock::now(); WaterHostProfile::add(n, std::chrono::duration<double, std::milli>(t - ta).count()); ta = t; };
+    for (int tz = tz0; tz <= tz1; ++tz) for (int tx = tx0; tx <= tx1; ++tx) {
+        glm::ivec2 bLo, bHi;
+        if (!tileBricks(av, tx, tz, bLo, bHi)) continue;
+        if (std::find(av.recordedTileList.begin(), av.recordedTileList.end(), std::make_pair(tx, tz)) != av.recordedTileList.end()) continue;
+        const glm::ivec3 vLo(std::max(av.minVoxel.x, tx * kTileVoxels), av.minVoxel.y, std::max(av.minVoxel.z, tz * kTileVoxels));
+        const glm::ivec3 vHi(std::min(av.maxVoxel.x, tx * kTileVoxels + kTileVoxels - 1), av.maxVoxel.y, std::min(av.maxVoxel.z, tz * kTileVoxels + kTileVoxels - 1));
+        std::vector<ColumnRuns> runs;
+        m_spanReader(vLo, vHi, runs);
+        double m = 0.0;
+        for (const auto& c : runs) for (const auto& r : c.runs) m += static_cast<double>(r.topY - r.bottomY);
+        rects.push_back({bLo, bHi});
+        av.recordedTileList.push_back({tx, tz});
+        av.recordedM3 += m;
+    }
+    taLap("adopt.1 span reads");
+    m_gpu->setColumnsRecorded(vol, rects);
+    taLap("adopt.2 GPU columns recorded");
+    if (fieldOk) for (size_t i = av.recordedTileList.size() - rects.size(); i < av.recordedTileList.size(); ++i)
+        markRecordedColumns(av, av.recordedTileList[i].first, av.recordedTileList[i].second);
+    taLap("adopt.3a mark");
+    // 58.2: the marked tiles' rows copied as runs (queueTileSurface one column at a time was 130k entries for a patch, sorted again
+    // in its first step)
+    if (fieldOk && av.gpuVol && m_gpu && WaterCoreGpu::s_gpuSurface) {
+        const WaterSurfaceField& f = av.field;
+        const glm::ivec3 so = av.grid->spec().origin;
+        for (size_t i = av.recordedTileList.size() - rects.size(); i < av.recordedTileList.size(); ++i) {
+            const int tx = av.recordedTileList[i].first, tz = av.recordedTileList[i].second;
+            const int x0 = std::max(0, tx * kTileVoxels * av.per - so.x), x1 = std::min(f.nx - 1, (tx + 1) * kTileVoxels * av.per - 1 - so.x);
+            const int z0 = std::max(0, tz * kTileVoxels * av.per - so.z), z1 = std::min(f.nz - 1, (tz + 1) * kTileVoxels * av.per - 1 - so.z);
+            if (x1 >= x0 && z1 >= z0) m_gpu->queueSurfaceRows(*av.gpuVol, f, x0, z0, x1 + 1, z1 + 1);
+        }
+    }
+    taLap("adopt.3b queue surface rows");
+    av.field.version = (1ull << 62) + (++m_fieldBumps);
+}
+
 bool WaterCoreManager::recordTile(Av& av, int tx, int tz) {
     auto& vol = *av.gpuVol;
     const auto t0 = std::chrono::steady_clock::now();
@@ -1878,9 +2983,13 @@ bool WaterCoreManager::recordTile(Av& av, int tx, int tz) {
     const glm::ivec3 vLo(std::max(av.minVoxel.x, tx * kTileVoxels), av.minVoxel.y, std::max(av.minVoxel.z, tz * kTileVoxels));
     const glm::ivec3 vHi(std::min(av.maxVoxel.x, tx * kTileVoxels + kTileVoxels - 1), av.maxVoxel.y, std::min(av.maxVoxel.z, tz * kTileVoxels + kTileVoxels - 1));
     std::vector<ColumnRuns> prior;
+    auto hpMs = [](std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };   // 58
+    auto tp = std::chrono::steady_clock::now();
     m_spanReader(vLo, vHi, prior);
+    WaterHostProfile::add("record.2a prior spans read", hpMs(tp)); tp = std::chrono::steady_clock::now();
     long unwritten = 0, chunks = 0;
     writeSpans(runs, yLo, yHi, &unwritten, &chunks);
+    WaterHostProfile::add("record.2b spans written", hpMs(tp)); tp = std::chrono::steady_clock::now();
     if (unwritten > 0) {   // a non-resident chunk: put back what was there, keep the tile in cells
         long u2 = 0, c2 = 0; writeSpans(prior, yLo, yHi, &u2, &c2);
         return false;
@@ -1890,17 +2999,20 @@ bool WaterCoreManager::recordTile(Av& av, int tx, int tz) {
     double stored = 0.0;
     for (const auto& c : runs) { if (c.runs.empty()) continue; WaterBodyTable::ColumnMass m; m.x = c.x; m.z = c.z; for (const auto& r : c.runs) { m.mass += static_cast<double>(r.topY - r.bottomY); m.top = std::max(m.top, r.topY); } written.push_back(m); stored += m.mass; }
     m_bodies.credit(written, before, m_bakeBodyAt);
+    WaterHostProfile::add("record.2c bodies credited", hpMs(tp));
     lap(P.rec, P.recMax, 2);
     m_gpu->setColumnsRecorded(vol, bLo, bHi);
     lap(P.rec, P.recMax, 3);
     av.recordedTileList.push_back({tx, tz});
     av.recordedM3 += stored;
+    av.tileMassMovedCall = m_gpu->callsSubmitted(vol);   // 51.3
     ++av.tilesRecorded;
     av.gpuStale = true;   // the grid mirror re-reads: the tile's cells are gone from the volume
     // the volume stops drawing the tile's columns: the record draws them (built here, this frame) - 27.16: marked the record's
     // (runs -1), never cleared to dry - dry, the live water beside the tile walled them off until the volume's next step (a dark
     // line swept across the pond as its tiles recorded; a pond asleep as a whole never steps again)
-    buildRecordTilesNow(vLo, vHi);
+    { const auto td = std::chrono::steady_clock::now(); buildRecordTilesNow(vLo, vHi); WaterHostProfile::add("record.4a tiles built", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - td).count()); }   // 58
+    const auto tMark = std::chrono::steady_clock::now();
     if (s_handoverRevertForTest & 1) {   // TEST ONLY: the 27.16 red control - cleared to dry
         const glm::ivec3 o = g.spec().origin - av.grid->spec().origin;
         for (int z = 0; z < g.nz(); ++z) for (int x = 0; x < g.nx(); ++x) {
@@ -1908,7 +3020,13 @@ bool WaterCoreManager::recordTile(Av& av, int tx, int tz) {
             if (fx >= 0 && fz >= 0 && fx < av.field.nx && fz < av.field.nz && av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz)
                 av.field.cols[static_cast<size_t>(fx) + static_cast<size_t>(av.field.nx) * fz] = SurfaceColumn{};
         }
-    } else if (av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz) { markRecordedColumns(av, tx, tz); queueTileSurface(av, tx, tz); }   // 29 S1
+    } else if (av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz) {   // 29 S1
+        markRecordedColumns(av, tx, tz);
+        const auto tq = std::chrono::steady_clock::now();
+        WaterHostProfile::add("record.4b mark columns", std::chrono::duration<double, std::milli>(tq - tMark).count());   // 58
+        queueTileSurface(av, tx, tz);
+        WaterHostProfile::add("record.4c queue surface", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tq).count());
+    }
     av.field.version = (1ull << 62) + (++m_fieldBumps);
     lap(P.rec, P.recMax, 4); ++P.recN;
     av.lastRecordMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1940,31 +3058,188 @@ void WaterCoreManager::logTileEvent(Av& av, int tx, int tz, char cause, double m
     at = now;
 }
 
+namespace {
+// 58.10: equal in everything seedGridFromRuns reads (the column, held, each run's bottom and top)
+bool sameSeedRuns(const std::vector<ColumnRuns>& a, const std::vector<ColumnRuns>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const ColumnRuns& p = a[i];
+        const ColumnRuns& q = b[i];
+        if (p.x != q.x || p.z != q.z || p.held != q.held || p.runs.size() != q.runs.size()) return false;
+        for (size_t k = 0; k < p.runs.size(); ++k)
+            if (p.runs[k].bottomY != q.runs[k].bottomY || p.runs[k].topY != q.runs[k].topY) return false;
+    }
+    return true;
+}
+}
+
+bool WaterCoreManager::tileSeedBox(const Av& av, int tx, int tz, glm::ivec3& vLo, glm::ivec3& vHi, int& x0, int& x1, int& z0, int& z1) const {
+    const glm::ivec3 so = av.grid->spec().origin, n(av.grid->nx(), av.grid->ny(), av.grid->nz());
+    vLo = glm::ivec3(std::max(av.minVoxel.x, tx * kTileVoxels), av.minVoxel.y, std::max(av.minVoxel.z, tz * kTileVoxels));
+    vHi = glm::ivec3(std::min(av.maxVoxel.x, tx * kTileVoxels + kTileVoxels - 1), av.maxVoxel.y, std::min(av.maxVoxel.z, tz * kTileVoxels + kTileVoxels - 1));
+    // the tile's cells in the volume (world-aligned tile, clipped to the box)
+    x0 = std::max(0, tx * kTileVoxels * av.per - so.x); x1 = std::min(n.x - 1, (tx + 1) * kTileVoxels * av.per - 1 - so.x);
+    z0 = std::max(0, tz * kTileVoxels * av.per - so.z); z1 = std::min(n.z - 1, (tz + 1) * kTileVoxels * av.per - 1 - so.z);
+    return x1 >= x0 && z1 >= z0;
+}
+
+void WaterCoreManager::buildTileSeed(Av& av, const std::vector<ColumnRuns>& runs, int x0, int x1, int z0, int z1, std::unique_ptr<WaterGrid>& g, WaterSurfaceField& sf) {
+    const glm::ivec3 so = av.grid->spec().origin;
+    const int ny = av.grid->ny();
+    g = std::make_unique<WaterGrid>(GridSpec{so + glm::ivec3(x0, 0, z0), glm::ivec3(x1 - x0 + 1, ny, z1 - z0 + 1), av.h});
+    // 58.3: a row at a time (both grids are x-fastest: idx(x0..x1, y, z) is one run) - a per-cell idx() was ~0.9 ms of a tile wake
+    for (int z = z0; z <= z1; ++z) for (int y = 0; y < ny; ++y) {
+        const size_t src = av.grid->idx(x0, y, z);
+        std::copy(av.occCache.begin() + static_cast<long>(src), av.occCache.begin() + static_cast<long>(src) + (x1 - x0 + 1), g->occData().begin() + static_cast<long>(g->idx(0, y, z - z0)));
+    }
+    seedGridFromRuns(*g, runs);   // 27.9: level-filled into the air cells
+    extractSurfaceField(*g, sf);
+}
+
+void WaterCoreManager::prebuildSeeds(Av& av, const std::vector<std::pair<int, int>>& tiles) {
+    if (!s_seedPrefetch || !m_spanReader || !av.grid || tiles.size() < 2) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    refreshOccupancy(av);   // the wakes refresh too: unchanged, occGen holds and they use these
+    const glm::ivec3 so = av.grid->spec().origin, dims(av.grid->nx(), av.grid->ny(), av.grid->nz());
+    std::vector<Av::SeedCache> built;
+    struct Box { int x0 = 0, x1 = -1, z0 = 0, z1 = -1; };
+    std::vector<Box> boxes;
+    for (const auto& t : tiles) {
+        bool have = false;
+        for (const auto& c : av.seedCache) have = have || (c.tx == t.first && c.tz == t.second && c.occGen == av.occGen && c.origin == so && c.dims == dims);
+        if (have) continue;
+        glm::ivec3 vLo(0), vHi(0);
+        Box b;
+        if (!tileSeedBox(av, t.first, t.second, vLo, vHi, b.x0, b.x1, b.z0, b.z1)) continue;
+        Av::SeedCache c;
+        c.tx = t.first; c.tz = t.second; c.origin = so; c.dims = dims; c.occGen = av.occGen;
+        m_spanReader(vLo, vHi, c.runs);   // the record read on this thread
+        built.push_back(std::move(c)); boxes.push_back(b);
+    }
+    if (built.size() < 2) return;   // one seed: nothing to run side by side (its wake builds it)
+    std::vector<std::future<void>> jobs;
+    for (size_t i = 1; i < built.size(); ++i)
+        jobs.push_back(std::async(std::launch::async, [this, &av, &built, &boxes, i]() { buildTileSeed(av, built[i].runs, boxes[i].x0, boxes[i].x1, boxes[i].z0, boxes[i].z1, built[i].g, built[i].sf); }));
+    buildTileSeed(av, built[0].runs, boxes[0].x0, boxes[0].x1, boxes[0].z0, boxes[0].z1, built[0].g, built[0].sf);
+    for (auto& j : jobs) j.get();
+    // a stale entry for one of these tiles would be found first by the wake: dropped
+    for (const auto& c : built)
+        av.seedCache.erase(std::remove_if(av.seedCache.begin(), av.seedCache.end(), [&](const Av::SeedCache& e) { return e.tx == c.tx && e.tz == c.tz; }), av.seedCache.end());
+    for (auto& c : built) av.seedCache.push_back(std::move(c));
+    s_seedPrefetchStats.parallelBuilt += static_cast<long>(boxes.size());
+    s_seedPrefetchStats.parallelMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+bool WaterCoreManager::prefetchTileSeeds() {
+    if (!s_seedPrefetch || !m_spanReader) return false;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (auto& avp : m_avs) {
+        Av& av = *avp;
+        if (av.backend != "gpu" || !av.gpuVol || !av.grid || !av.recordTiles || av.recordedTileList.empty()) continue;
+        if (av.gpuVol->asleep && av.pendingTileWakes.empty()) continue;   // nothing moving: no wake is coming
+        const glm::ivec3 so = av.grid->spec().origin, dims(av.grid->nx(), av.grid->ny(), av.grid->nz());
+        auto recorded = [&](const std::pair<int, int>& t) { return std::find(av.recordedTileList.begin(), av.recordedTileList.end(), t) != av.recordedTileList.end(); };
+        // stale seeds first (the occupancy or the box changed, the tile no longer recorded): never used, so dropped
+        av.seedCache.erase(std::remove_if(av.seedCache.begin(), av.seedCache.end(), [&](const Av::SeedCache& c) {
+            const bool stale = c.occGen != av.occGen || c.origin != so || c.dims != dims || !recorded({c.tx, c.tz});
+            if (stale) ++s_seedPrefetchStats.dropped;
+            return stale;
+        }), av.seedCache.end());
+        auto cached = [&](const std::pair<int, int>& t) {
+            for (const auto& c : av.seedCache) if (c.tx == t.first && c.tz == t.second) return true;
+            return false;
+        };
+        // the wake's own order (51.3): nearest a live disturbance first - the tiles the waves reach next
+        const auto& discs = av.gpuVol->discCentres;
+        auto dist2 = [&](const std::pair<int, int>& t) {
+            if (discs.empty()) return 0.0f;
+            const glm::vec2 mid((t.first + 0.5f) * kTileVoxels * av.per - so.x, (t.second + 0.5f) * kTileVoxels * av.per - so.z);   // volume-local cells
+            float d2 = 1e30f;
+            for (const glm::vec2& c : discs) { const glm::vec2 q = mid - c; d2 = std::min(d2, glm::dot(q, q)); }
+            return d2;
+        };
+        // the tile: a queued wake first, else the nearest recorded tile with a tile beside it that is not recorded (awake water)
+        std::pair<int, int> pick{0, 0};
+        bool have = false;
+        float pickD2 = 0.0f;
+        for (const auto& t : av.pendingTileWakes) if (recorded(t) && !cached(t)) { pick = t; have = true; break; }
+        if (!have) {
+            const int tx0 = floorDivI(av.minVoxel.x, kTileVoxels), tx1 = floorDivI(av.maxVoxel.x, kTileVoxels);
+            const int tz0 = floorDivI(av.minVoxel.z, kTileVoxels), tz1 = floorDivI(av.maxVoxel.z, kTileVoxels);
+            const std::set<std::pair<int, int>> rec(av.recordedTileList.begin(), av.recordedTileList.end());
+            for (const auto& t : av.recordedTileList) {
+                if (cached(t)) continue;
+                bool awakeBeside = false;
+                for (int dz = -1; dz <= 1 && !awakeBeside; ++dz) for (int dx = -1; dx <= 1 && !awakeBeside; ++dx) {
+                    if (dx == 0 && dz == 0) continue;
+                    const int nx = t.first + dx, nz = t.second + dz;
+                    if (nx < tx0 || nx > tx1 || nz < tz0 || nz > tz1) continue;
+                    awakeBeside = !rec.count({nx, nz});
+                }
+                if (!awakeBeside) continue;
+                const float d2 = dist2(t);
+                if (!have || d2 < pickD2) { pick = t; pickD2 = d2; have = true; }
+            }
+        }
+        if (!have) continue;
+        if (static_cast<int>(av.seedCache.size()) >= kSeedCacheMax) {   // full: the farthest seed gives way to a nearer tile
+            size_t far = 0;
+            for (size_t i = 1; i < av.seedCache.size(); ++i) if (dist2({av.seedCache[i].tx, av.seedCache[i].tz}) > dist2({av.seedCache[far].tx, av.seedCache[far].tz})) far = i;
+            if (dist2({av.seedCache[far].tx, av.seedCache[far].tz}) <= dist2(pick)) continue;
+            av.seedCache.erase(av.seedCache.begin() + static_cast<long>(far));
+            ++s_seedPrefetchStats.dropped;
+        }
+        glm::ivec3 vLo(0), vHi(0);
+        int x0 = 0, x1 = -1, z0 = 0, z1 = -1;
+        if (!tileSeedBox(av, pick.first, pick.second, vLo, vHi, x0, x1, z0, z1)) continue;
+        // the cache is read as it stands (no refresh here: a refresh that changes it bumps occGen, and the wake then builds its own)
+        Av::SeedCache c;
+        c.tx = pick.first; c.tz = pick.second; c.origin = so; c.dims = dims; c.occGen = av.occGen;
+        m_spanReader(vLo, vHi, c.runs);
+        buildTileSeed(av, c.runs, x0, x1, z0, z1, c.g, c.sf);
+        av.seedCache.push_back(std::move(c));
+        ++s_seedPrefetchStats.built;
+        s_seedPrefetchStats.lastMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        s_seedPrefetchStats.maxMs = std::max(s_seedPrefetchStats.maxMs, s_seedPrefetchStats.lastMs);
+        return true;   // one a frame
+    }
+    return false;
+}
+
 bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
     auto& vol = *av.gpuVol;
     const auto t0 = std::chrono::steady_clock::now();
     glm::ivec2 bLo, bHi;
     if (!tileBricks(av, tx, tz, bLo, bHi)) return false;
-    const glm::ivec3 so = av.grid->spec().origin, n(av.grid->nx(), av.grid->ny(), av.grid->nz());
-    const glm::ivec3 vLo(std::max(av.minVoxel.x, tx * kTileVoxels), av.minVoxel.y, std::max(av.minVoxel.z, tz * kTileVoxels));
-    const glm::ivec3 vHi(std::min(av.maxVoxel.x, tx * kTileVoxels + kTileVoxels - 1), av.maxVoxel.y, std::min(av.maxVoxel.z, tz * kTileVoxels + kTileVoxels - 1));
+    glm::ivec3 vLo(0), vHi(0);
+    int x0 = 0, x1 = -1, z0 = 0, z1 = -1;
+    if (!tileSeedBox(av, tx, tz, vLo, vHi, x0, x1, z0, z1)) return false;
     auto tl = t0;
     auto lap = [&](double* last, double* mx, int k) { const auto n = std::chrono::steady_clock::now(); last[k] = std::chrono::duration<double, std::milli>(n - tl).count(); mx[k] = std::max(mx[k], last[k]); tl = n; };   // 27.19 measurement
     auto& P = s_tilePhases;
     std::vector<ColumnRuns> runs;
     if (m_spanReader) m_spanReader(vLo, vHi, runs);
     lap(P.wake, P.wakeMax, 0);
-    // the tile's cells in the volume (world-aligned tile, clipped to the box), its occupancy the volume's own
-    const int x0 = std::max(0, tx * kTileVoxels * av.per - so.x), x1 = std::min(n.x - 1, (tx + 1) * kTileVoxels * av.per - 1 - so.x);
-    const int z0 = std::max(0, tz * kTileVoxels * av.per - so.z), z1 = std::min(n.z - 1, (tz + 1) * kTileVoxels * av.per - 1 - so.z);
-    if (x1 < x0 || z1 < z0) return false;
-    WaterGrid g(GridSpec{so + glm::ivec3(x0, 0, z0), glm::ivec3(x1 - x0 + 1, n.y, z1 - z0 + 1), av.h});
     refreshOccupancy(av);
-    for (int z = z0; z <= z1; ++z) for (int y = 0; y < n.y; ++y) for (int x = x0; x <= x1; ++x) g.occ(x - x0, y, z - z0) = av.occCache[av.grid->idx(x, y, z)];
+    // 58.10: a seed built ahead (prefetchTileSeeds) is used only when the grid's spec, its occupancy and the runs are the ones it was
+    // built from - the seed is a pure function of those three, so it is the grid this wake would build (bit for bit)
+    std::unique_ptr<WaterGrid> g;
+    WaterSurfaceField sf;
+    {
+        const glm::ivec3 so = av.grid->spec().origin, dims(av.grid->nx(), av.grid->ny(), av.grid->nz());
+        for (auto it = av.seedCache.begin(); it != av.seedCache.end(); ++it) {
+            if (it->tx != tx || it->tz != tz) continue;
+            if (!s_seedPrefetchIgnoreForTest && it->g && it->origin == so && it->dims == dims && it->occGen == av.occGen && sameSeedRuns(it->runs, runs)) {
+                g = std::move(it->g); sf = std::move(it->sf); ++s_seedPrefetchStats.hits;
+                if (s_seedPrefetchCorruptForTest) for (float& f : g->fData()) if (f > 0.0f) { f = std::max(0.0f, f - 0.25f); break; }   // TEST ONLY: the red
+            } else ++s_seedPrefetchStats.misses;
+            av.seedCache.erase(it);
+            break;
+        }
+    }
     lap(P.wake, P.wakeMax, 1);
-    seedGridFromRuns(g, runs);   // 27.9: level-filled into the air cells
+    if (!g) buildTileSeed(av, runs, x0, x1, z0, z1, g, sf);   // the tile's cells, its occupancy the volume's own; 27.9: level-filled
     {   // the volume draws the woken tile at once from the seed (the GPU's surface replaces it at the next collected call)
-        WaterSurfaceField sf; extractSurfaceField(g, sf);
         for (int z = 0; z < sf.nz; ++z) for (int x = 0; x < sf.nx; ++x) {
             const int fx = x0 + x, fz = z0 + z;
             if (fx < av.field.nx && fz < av.field.nz && av.field.cols.size() == static_cast<size_t>(av.field.nx) * av.field.nz)
@@ -1978,7 +3253,7 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
         if (!(s_handoverRevertForTest & 4)) av.seedPatches.push_back(std::move(sp));   // TEST ONLY bit 4: the B red control
     }
     lap(P.wake, P.wakeMax, 2);
-    m_gpu->seedColumns(vol, std::move(g), bLo, bHi);
+    m_gpu->seedColumns(vol, std::move(*g), bLo, bHi, m_seedDefer && !s_seedDeferOffForTest);   // 58.3: deferred into the call right after
     lap(P.wake, P.wakeMax, 3);
     if (s_handoverRevertForTest & 2) vol.surfaceFullNext = false;   // TEST ONLY: the A red control
     // the record gives the water back: its columns cleared, the body debited
@@ -1991,6 +3266,7 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
     m_bodies.credit(written, before, m_bakeBodyAt);
     av.recordedTileList.erase(std::remove(av.recordedTileList.begin(), av.recordedTileList.end(), std::make_pair(tx, tz)), av.recordedTileList.end());
     av.recordedM3 -= back;
+    av.tileMassMovedCall = m_gpu->callsSubmitted(vol);   // 51.3
     ++av.tilesWoken;
     av.gpuStale = true;
     lap(P.wake, P.wakeMax, 4);
@@ -2004,15 +3280,14 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
 // §27 W1b: before anything writes into a volume's water (a push, placed water, debris momentum, a moving body), the recorded tiles
 // it touches - and a 2 m margin, so its first waves meet cells - are woken from the record, synchronously: a write into a recorded
 // tile's empty cells is lost (a push did nothing; a stone would fall through a recorded lake without a splash).
-void WaterCoreManager::wakeRecordedNear(Av& av, const glm::vec3& world, float radius, bool deferred) {
+void WaterCoreManager::wakeRecordedNear(Av& av, const glm::vec3& world, float radius) {
     if (!av.gpuVol || av.recordedTileList.empty()) return;
     const float r = radius + s_writeWakeReachM;
     const int tx0 = floorDivI(static_cast<int>(std::floor(world.x - r)), kTileVoxels), tx1 = floorDivI(static_cast<int>(std::floor(world.x + r)), kTileVoxels);
     const int tz0 = floorDivI(static_cast<int>(std::floor(world.z - r)), kTileVoxels), tz1 = floorDivI(static_cast<int>(std::floor(world.z + r)), kTileVoxels);
     for (int tz = tz0; tz <= tz1; ++tz) for (int tx = tx0; tx <= tx1; ++tx) {
         if (std::find(av.recordedTileList.begin(), av.recordedTileList.end(), std::make_pair(tx, tz)) == av.recordedTileList.end()) continue;
-        if (deferred) { av.pendingTileWakes.push_back({tx, tz}); ++av.tilesWokenByWrite; }
-        else if (wakeTile(av, tx, tz, 'W')) ++av.tilesWokenByWrite;
+        if (wakeTile(av, tx, tz, 'W')) ++av.tilesWokenByWrite;
     }
 }
 
@@ -2039,6 +3314,8 @@ bool WaterCoreManager::addImpulse(const glm::vec3& world, float radius, float de
     // upload, the next download overwrote it, a sleeping volume was skipped). Now: the current state
     // first, the write, then upload + wake - the placeBox discipline.
     bool any = false;
+    {   PatchHeld h; h.kind = 0; h.at = world; h.radius = radius; h.speed = deltaSpeed; h.dir = dir;   // 58.3: a patch still building keeps it
+        any = holdForPatchJobs(h); }
     for (auto& av : m_avs) {
         if (!sphereTouchesBox(world, radius, av->minVoxel, av->maxVoxel)) continue;
         wakeRecordedNear(*av, world, radius);   // §27 W1b: into cells, not into the record's empty ones
@@ -2093,6 +3370,8 @@ WaterCoreManager::MomentumReport WaterCoreManager::applyMomentum(const std::vect
 
 WaterCoreManager::KickReport WaterCoreManager::addRadialImpulse(const glm::vec3& centre, float reach, float speedAtCentre, float upBias) {
     KickReport rep;
+    {   PatchHeld h; h.kind = 1; h.at = centre; h.radius = reach; h.speed = speedAtCentre; h.upBias = upBias;   // 58.3: held for its live frame
+        holdForPatchJobs(h); }
     for (auto& av : m_avs) {
         if (!sphereTouchesBox(centre, reach, av->minVoxel, av->maxVoxel)) continue;
         if (av->gpuVol && m_gpu && !s_writesRoundTripForTest && !av->gpuDirty) {   // 27.23 W1d.2: on the device (its face count is the device's)
@@ -2248,7 +3527,11 @@ const std::vector<const WaterSurfaceField*>& WaterCoreManager::surfaceFields() {
             WaterHostProfile::lap("surf.2 seed patches", hp);
             // 39.10: the first frame after an upload (a wake) reads no device surface - 12 ms on an 8 m pit on one thread; the
             // extraction only reads the grid, so it takes the occupancy read's worker count (the same field, pinned)
-            if (!got) {
+            // 51.3: a PATCH's field is already whole before its first surface read - the record tiles' surfaces (adoptRecordedTiles) and
+            // each woken tile's seed (wakeTile) - so the fallback (a whole-grid read back + extract: 41 ms on a 40 m patch) is skipped
+            const bool patchFieldWhole = av->isPatch && av->field.nx == av->grid->nx() && av->field.nz == av->grid->nz()
+                                         && av->field.cols.size() == static_cast<size_t>(av->field.nx) * av->field.nz;
+            if (!got && !patchFieldWhole) {
                 // 39.10: in the frame after an upload (a wake, an edit) the device has no surface yet - the one call since the upload
                 // is still in flight. Every other frame draws the last COLLECTED call, one call behind; the CPU grid is the uploaded
                 // state, which is exactly one call behind here too. The download waited for the call in flight and read the whole
@@ -2273,12 +3556,31 @@ const std::vector<const WaterSurfaceField*>& WaterCoreManager::surfaceFields() {
             av->fieldStepSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
         av->field.rippleLayer = (av->ripple && m_rstats.on && av->rippleSlot >= 0) ? av->rippleSlot : -1;   // 22; L2: the slot (rippleLayers())
+        if (av->isReach && riverCoversReaches() && m_riverLayer && m_riverSlot >= 0) av->field.rippleLayer = m_riverSlot;   // 54.4: the river layer
         av->field.gpuDrawn = av->gpuVol && m_gpu && m_gpu->surfaceView(*av->gpuVol).ok;   // 29 S1
         m_fields[i] = &av->field;
     }
+    for (const auto& r : m_retiring) if (r.av) m_fields.push_back(&r.av->field);   // 57.8: drawn until the switch (frozen: no read)
     WaterHostProfile::lap("surf.5 rest", hp);
     refreshRecordTiles();   // §27 W1a: the recorded water near the camera, after the volumes (a volume owns its columns first)
     WaterHostProfile::lap("surf.6 record tiles' surfaces", hp);
+    {   // 54.4: the record's tiles draw the river ripple layer (the shader reads 0 outside its window); a change of slot re-meshes them
+        const int river = (m_riverLayer && m_riverSlot >= 0 && m_rstats.on) ? m_riverSlot : -1;
+        const int T = kRecordTile;
+        for (auto& [key, t] : m_recordTiles) {
+            int want = river;
+            // 58.8: with the far ripple on, a lake's record tile carries the ripple slot of a live patch of its pond (the patch's parent
+            // box holds it) - past the patch's window the shader draws the far ripple there (outside the window the simulated read is 0)
+            if (want < 0 && s_farRippleTiles && m_rstats.on)
+                for (const auto& av : m_avs)
+                    if (av->isPatch && av->rippleSlot >= 0 && key.first * T >= av->patchParentLo.x && key.first * T + T - 1 <= av->patchParentHi.x &&
+                        key.second * T >= av->patchParentLo.z && key.second * T + T - 1 <= av->patchParentHi.z) { want = av->rippleSlot; break; }
+            if (t.wet && t.field.rippleLayer != want) {   // 58.3: a drawing change only - the columns (colsVersion) stand
+                if (t.field.colsVersion == 0) t.field.colsVersion = t.field.version;
+                t.field.rippleLayer = want; t.field.version = ++m_recordBuilds; ++m_recordStats.rippleBumps;
+            }
+        }
+    }
     for (auto& [key, t] : m_recordTiles) if (t.wet) m_fields.push_back(&t.field);
     return m_fields;
 }
@@ -2306,13 +3608,32 @@ void WaterCoreManager::refreshRecordTiles() {
     for (auto it = m_recordTiles.begin(); it != m_recordTiles.end();) {
         if (!inRange(it->first.first, it->first.second)) { changed |= it->second.wet; it = m_recordTiles.erase(it); } else ++it;
     }
+    // 58.3 item 1 (52.5's periodic freeze): the occupancy revision is the WORLD's - any chunk streamed, remeshed or edited anywhere
+    // moved it, and every tile in range went stale at once (RiverCarve live: pending 127 of 135, 5 s of 50-60 ms water frames, again
+    // every ~20-40 s with the camera still). The pool says where solids changed since a revision (m_changes, the volumes' 26.19
+    // local refresh): a tile current at the last revision seen and outside every changed box is current at this one. No list (none
+    // installed, history gone): every tile stale, as before
+    if (orv != m_recordOccSeen) {
+        std::vector<SolidsChangeBox> boxes;
+        if (m_recordOccSeen != ~0ull && m_changes && !s_recordOccAllStaleForTest && m_changes(m_recordOccSeen, boxes)) {
+            for (auto& [key, t] : m_recordTiles) {
+                if (t.occRev != m_recordOccSeen) continue;   // stale already, or built at another revision: its own test below
+                bool hit = false;
+                for (const SolidsChangeBox& b : boxes)
+                    if (b.lo.x <= key.first * T + T - 1 && b.hi.x >= key.first * T && b.lo.z <= key.second * T + T - 1 && b.hi.z >= key.second * T) { hit = true; break; }
+                if (!hit) t.occRev = orv; else ++m_recordStats.occStaledByPlace;
+            }
+        } else ++m_recordStats.occAllStale;
+        m_recordOccSeen = orv;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     // stale tiles, nearest first (a stale tile keeps drawing its last field until it is rebuilt - late, never blank)
     std::vector<std::pair<float, std::pair<int, int>>> stale;
     for (int tz = tz0; tz <= tz1; ++tz) for (int tx = tx0; tx <= tx1; ++tx) {
         if (!inRange(tx, tz)) continue;
+        if (retiringHolds({tx, tz})) continue;   // 57.8: built by the hand-over, held, switched at once with the patch's release
         RecordTile& t = m_recordTiles[{tx, tz}];
-        if (t.spanRev == sr && t.occRev == orv && t.avRev == m_avRevision) continue;
+        if (t.spanRev == sr && t.occRev == orv && t.avRev != ~0ull) continue;   // 51.3b: avRev ~0 = a box over it came or went (refreshBoxes)
         const float dx = (tx + 0.5f) * T - m_view.x, dz = (tz + 0.5f) * T - m_view.z;
         stale.push_back({dx * dx + dz * dz, {tx, tz}});
     }
@@ -2323,7 +3644,7 @@ void WaterCoreManager::refreshRecordTiles() {
         const bool wasWet = t.wet;
         buildRecordTile(key.first, key.second, t);
         remarkRecordedTile(key.first, key.second);   // 29 S1
-        t.spanRev = sr; t.occRev = orv; t.avRev = m_avRevision;
+        t.spanRev = sr; t.occRev = orv; t.avRev = 0;
         ++m_recordStats.builtLastCall;
         changed |= wasWet || t.wet;
     }
@@ -2349,17 +3670,26 @@ void WaterCoreManager::buildRecordTilesNow(const glm::ivec3& lo, const glm::ivec
     const float r = std::max(0.0f, s_locality.drawM);   // 40 (L1)
     const auto t0 = std::chrono::steady_clock::now();
     bool changed = false;
+    double part[5] = {0, 0, 0, 0, 0};   // 57.7: the tiles' parts, summed (the sleep frame's buildRecordTilesNow, by part)
     for (int tz = floorDiv(lo.z, T); tz <= floorDiv(hi.z, T); ++tz) for (int tx = floorDiv(lo.x, T); tx <= floorDiv(hi.x, T); ++tx) {
         if (WaterLocality::horizontalDistanceSqToBox(m_view, glm::vec2(static_cast<float>(tx * T), static_cast<float>(tz * T)),
                                                      glm::vec2(static_cast<float>(tx * T + T), static_cast<float>(tz * T + T))) > r * r)
             continue;   // out of range: W2's (the sheet / far tiles)
         RecordTile& t = m_recordTiles[{tx, tz}];
         const bool wasWet = t.wet;
+        ++m_recordStats.sleepTilesBuilt;   // 57.8 (T2)
+        s_tilePhases.build[0] = s_tilePhases.build[1] = s_tilePhases.build[2] = s_tilePhases.build[3] = 0.0;
         buildRecordTile(tx, tz, t);
+        for (int k = 0; k < 4; ++k) part[k] += s_tilePhases.build[k];
+        const auto tr = std::chrono::steady_clock::now();
         remarkRecordedTile(tx, tz);   // 29 S1
-        t.spanRev = sr; t.occRev = orv; t.avRev = m_avRevision;
+        part[4] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tr).count();
+        t.spanRev = sr; t.occRev = orv; t.avRev = 0;
         changed |= wasWet || t.wet;
     }
+    WaterHostProfile::add("tilesNow.0 span read + owned", part[0]); WaterHostProfile::add("tilesNow.1 occupancy", part[1]);
+    WaterHostProfile::add("tilesNow.2 surface", part[2]); WaterHostProfile::add("tilesNow.3 sea marks + owned", part[3]);
+    WaterHostProfile::add("tilesNow.4 remark", part[4]);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     m_recordStats.buildMsMax = std::max(m_recordStats.buildMsMax, ms);
     m_recordStats.buildMsOnSleepLast = ms;
@@ -2372,7 +3702,10 @@ void WaterCoreManager::buildRecordTilesNow(const glm::ivec3& lo, const glm::ivec
 
 void WaterCoreManager::writeSpans(const std::vector<ColumnRuns>& runs, float yLo, float yHi, long* unwritten, long* chunks) {
     const uint64_t before = m_spanRevision ? m_spanRevision() : 0;
+    const auto tw = std::chrono::steady_clock::now();
     m_spanWriter(runs, yLo, yHi, unwritten, chunks);
+    WaterHostProfile::add("spans.1 the chunk writer", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count());   // 58
+    ++m_riverSpanWrites;   // 54.4: the river layer's record part reads again
     const uint64_t after = m_spanRevision ? m_spanRevision() : 0;
     if (!m_spanRevision || after == before || s_recordTilesAllStaleForTest) return;
     std::set<std::pair<int, int>> touched;
@@ -2381,6 +3714,18 @@ void WaterCoreManager::writeSpans(const std::vector<ColumnRuns>& runs, float yLo
     for (const ColumnRuns& c : runs) touched.insert({floorDiv(c.x, T), floorDiv(c.z, T)});
     for (auto& [key, t] : m_recordTiles)   // up to date before this write and not touched by it: still up to date
         if (t.spanRev == before && !touched.count(key)) t.spanRev = after;
+    for (auto& r : m_retiring) for (auto& [key, t] : r.held)   // 57.8: the held tiles by the same rule
+        if (t.spanRev == before && !touched.count(key)) t.spanRev = after;
+    // §56 (the sweep): the far skin's summaries by the same rule, per chunk column. Without it ONE write (a pond slept, a volume
+    // removed) re-read every summary in reach - on a world with no streaming generator every column within far_m is resident:
+    // ~58,000 at 4 km, 32 a frame, 16-19 ms of main-thread CPU a frame for ~30 s after each write (measured on WaterBench_Small)
+    if (s_skinAllStaleForTest) return;
+    std::unordered_set<uint64_t> cols;
+    for (const ColumnRuns& c : runs)
+        cols.insert((static_cast<uint64_t>(static_cast<uint32_t>(floorDiv(c.x, 32))) << 32) | static_cast<uint32_t>(floorDiv(c.z, 32)));
+    const auto tk = std::chrono::steady_clock::now();
+    m_skin.spansWritten(before, after, cols);
+    WaterHostProfile::add("spans.2 the skin told", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tk).count());   // 58
 }
 
 void WaterCoreManager::remarkRecordedTile(int tx, int tz) {
@@ -2398,6 +3743,13 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
     const int T = kRecordTile, per = kMicroPerVoxel;   // the record is drawn at the 1/9 m lattice (the pond's)
     const int vy = static_cast<int>(std::floor(m_view.y));
     const glm::ivec3 lo(tx * T, vy - kRecordBandVoxels, tz * T), hi(tx * T + T - 1, vy + kRecordBandVoxels, tz * T + T - 1);
+    // 58.3: the tops before this build (takeMotion's reference for a record tile - its rise is found here, see the end)
+    std::vector<float> oldTops; glm::ivec3 oldOrigin(0); int oldNx = 0, oldNz = 0;
+    if (t.wet && t.field.cols.size() == static_cast<size_t>(t.field.nx) * t.field.nz && !s_recordMotionScanForTest) {
+        oldOrigin = t.field.origin; oldNx = t.field.nx; oldNz = t.field.nz;
+        oldTops.assign(t.field.cols.size(), std::numeric_limits<float>::quiet_NaN());
+        for (size_t i = 0; i < t.field.cols.size(); ++i) { const int r = static_cast<int>(t.field.cols[i].runs + 0.5f); if (r > 0) oldTops[i] = t.field.cols[i].top[std::min(r, kSurfaceMaxRuns) - 1]; }
+    }
     auto tb = std::chrono::steady_clock::now();   // 27.19 measurement
     auto bpart = [&](int k) { const auto n = std::chrono::steady_clock::now(); s_tilePhases.build[k] = std::chrono::duration<double, std::milli>(n - tb).count(); tb = n; };
     std::vector<ColumnRuns> runs;
@@ -2407,6 +3759,9 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
     auto owned = [&](int x, int z) {
         for (const auto& av : m_avs)
             if (x >= av->minVoxel.x && x <= av->maxVoxel.x && z >= av->minVoxel.z && z <= av->maxVoxel.z && !columnRecorded(*av, x, z)) return true;
+        if (s_handoverGhostOwnsForTest)   // TEST ONLY (57.8 T4's red): a retiring patch counted as an owner - built dry under it
+            for (const auto& r : m_retiring)
+                if (r.av && x >= r.lo.x && x <= r.hi.x && z >= r.lo.z && z <= r.hi.z && !columnRecorded(*r.av, x, z)) return true;
         return false;
     };
     float yMin = 1e30f, yMax = -1e30f;
@@ -2417,7 +3772,23 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
         kept.push_back(std::move(c));
     }
     t.wet = !kept.empty();
+    t.yLo = yMin; t.yHi = yMax;   // 58 item 2: the tile's water range (the bodies' reach box)
     if (!t.wet) { t.field = WaterSurfaceField{}; return; }
+    // 51.4d: only the top of the water is drawn, so only the top is woken - from kRecordTileDepthWindowM under the LOWEST run top in
+    // the tile (every run keeps its own surface), the runs' true bottoms restored after the extraction (the shader's depth, a lateral
+    // face's foot). The whole height was woken: ~60 m of generated lake made a 72 x 558 x 72-cell scratch, 309-513 ms a call (live)
+    float topMin = 1e30f;
+    for (const auto& c : kept) for (const auto& r : c.runs) topMin = std::min(topMin, r.topY);
+    const float clipY = std::floor(topMin - kRecordTileDepthWindowM);
+    std::vector<ColumnRuns> whole;   // the runs as recorded (their bottoms), when clipped
+    if (!s_recordTileWholeDepthForTest && yMin < clipY) {
+        whole = kept;
+        for (auto& c : kept) {
+            for (auto& r : c.runs) { if (r.bottomY < clipY) { r.mass *= static_cast<double>((r.topY - clipY) / std::max(1e-6f, r.topY - r.bottomY)); r.bottomY = clipY; } }
+            c.runs.erase(std::remove_if(c.runs.begin(), c.runs.end(), [](const ColumnRun& r) { return r.topY <= r.bottomY; }), c.runs.end());
+        }
+        yMin = clipY;
+    }
     const int y0 = static_cast<int>(std::floor(yMin)) - 1, y1 = static_cast<int>(std::ceil(yMax)) + 1;   // voxels: a cell of ground below, air above
     WaterGrid scratch(GridSpec{glm::ivec3(lo.x * per, y0 * per, lo.z * per), glm::ivec3(T * per, (y1 - y0) * per, T * per), 1.0f / static_cast<float>(per)});
     bpart(0);
@@ -2428,6 +3799,22 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
     std::vector<const Av*> caches;
     for (const auto& av : m_avs)
         if (av->per == per && !av->occDirty && av->occRevision == rev && av->occCache.size() == av->grid->cellCount()) caches.push_back(av.get());
+    // 57.7: the world is asked a 1 m cube at a time (refreshOccupancy's 51.3 path), cell by cell only through a mixed cube. Asked per
+    // micro cell, a tile was ~187,000 calls: the ~36 tiles built at once over a slept 40 x 40 m patch were 180 ms of ONE frame (live,
+    // WaterBench_Creek, sleep.9 of the sleep.* laps) - the 250 ms frame 57.6 found each time a lake's patch goes back to the record
+    const bool byCube = m_cubeState && !s_cubeOccupancyOffForTest;
+    if (byCube) {
+        const int cnx = scratch.nx() / per, cny = scratch.ny() / per, cnz = scratch.nz() / per;   // the scratch starts and ends on cubes
+        for (int cz = 0; cz < cnz; ++cz) for (int cy = 0; cy < cny; ++cy) for (int cx = 0; cx < cnx; ++cx) {
+            const int q = m_cubeState(glm::ivec3(o.x / per + cx, o.y / per + cy, o.z / per + cz));
+            const Occ v = q == 1 ? Occ::Solid : (q == 2 ? Occ::Unknown : Occ::Air);
+            for (int z = cz * per; z < cz * per + per; ++z) for (int y = cy * per; y < cy * per + per; ++y) for (int x = cx * per; x < cx * per + per; ++x) {
+                if (q != 3) { scratch.occ(x, y, z) = v; continue; }
+                const int s = m_state ? m_state(o + glm::ivec3(x, y, z)) : 0;
+                scratch.occ(x, y, z) = s == 1 ? Occ::Solid : (s == 2 ? Occ::Unknown : Occ::Air);
+            }
+        }
+    }
     for (int z = 0; z < scratch.nz(); ++z) for (int x = 0; x < scratch.nx(); ++x) {
         const Av* src = nullptr;
         glm::ivec3 l(0);
@@ -2438,6 +3825,7 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
         for (int y = 0; y < scratch.ny(); ++y) {
             const int ly = o.y + y - (src ? src->grid->spec().origin.y : 0);
             if (src && ly >= 0 && ly < src->grid->ny()) { scratch.occ(x, y, z) = src->occCache[src->grid->idx(l.x, ly, l.z)]; continue; }
+            if (byCube) continue;   // read above
             const int s = m_state ? m_state(o + glm::ivec3(x, y, z)) : 0;   // the cell IS a micro cell at 1/9 m
             scratch.occ(x, y, z) = s == 1 ? Occ::Solid : (s == 2 ? Occ::Unknown : Occ::Air);
         }
@@ -2445,10 +3833,135 @@ void WaterCoreManager::buildRecordTile(int tx, int tz, RecordTile& t) {
     bpart(1);
     recordSurfaceField(scratch, kept, t.field);
     bpart(2);
+    if (!whole.empty()) {
+        // 51.4d: a run extracted from the window's floor is a clipped one - its bottom is the recorded run's (the one holding its top)
+        std::unordered_map<uint64_t, const ColumnRuns*> byCol;
+        for (const auto& c : whole) byCol[(static_cast<uint64_t>(static_cast<uint32_t>(c.x)) << 32) | static_cast<uint32_t>(c.z)] = &c;
+        const float hf = t.field.h, floorY = clipY;
+        auto floorDivI = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+        for (int fz = 0; fz < t.field.nz; ++fz) for (int fx = 0; fx < t.field.nx; ++fx) {
+            SurfaceColumn& sc = t.field.cols[static_cast<size_t>(fx) + static_cast<size_t>(t.field.nx) * fz];
+            const int n = std::min(static_cast<int>(sc.runs + 0.5f), kSurfaceMaxRuns);
+            if (n <= 0) continue;
+            const int wx = floorDivI(t.field.origin.x + fx, per), wz = floorDivI(t.field.origin.z + fz, per);
+            const auto it = byCol.find((static_cast<uint64_t>(static_cast<uint32_t>(wx)) << 32) | static_cast<uint32_t>(wz));
+            if (it == byCol.end()) continue;
+            for (int r = 0; r < n; ++r) {
+                if (std::abs(sc.bottom[r] - floorY) > 0.5f * hf) continue;   // not cut by the window
+                for (const ColumnRun& w : it->second->runs)
+                    if (w.bottomY < floorY && w.topY >= sc.top[r] - hf) { sc.bottom[r] = w.bottomY; break; }
+            }
+        }
+    }
+    if (!s_seaDrawOffForTest) {
+        // 55.5 (W6.2b) B1: a column a live volume draws is ANOTHER drawer's (27.15: runs < 0, its top = bottom: no level to meet) -
+        // dropped, it read as an empty neighbour and the mesher walled the volume's box from the record's top down to the bed (the
+        // owner's "gaps" on w62_clip: a water wall where the band was lower, a see-through sliver over the bed where it was higher)
+        for (int fz = 0; fz < t.field.nz; ++fz) for (int fx = 0; fx < t.field.nx; ++fx) {
+            const int wx = seaFloorDiv(t.field.origin.x + fx, per), wz = seaFloorDiv(t.field.origin.z + fz, per);
+            if (!owned(wx, wz)) continue;
+            SurfaceColumn& sc = t.field.cols[static_cast<size_t>(fx) + static_cast<size_t>(t.field.nx) * fz];
+            sc = SurfaceColumn{}; sc.top[0] = sc.bottom[0] = 0.0f; sc.runs = -1.0f;
+        }
+        // B2: the sea's depth at every corner (the drawn swell's limit; 0 off the sea and on a waterline)
+        const SeaDepthGrid g = seaDepthGridFor(lo, hi);
+        const int cnx = t.field.nx + 1, cnz = t.field.nz + 1;
+        t.field.seaQ.assign(static_cast<size_t>(cnx) * static_cast<size_t>(cnz), 0);
+        bool any = false;
+        for (int cz = 0; cz < cnz; ++cz) for (int cx = 0; cx < cnx; ++cx) {
+            const uint32_t q = seaCornerQ(g, t.field.origin.x + cx, t.field.origin.z + cz, per);
+            t.field.seaQ[static_cast<size_t>(cx) + static_cast<size_t>(cnx) * cz] = static_cast<uint8_t>(q);
+            any = any || q != 0u;
+        }
+        if (!any) t.field.seaQ.clear();
+    } else t.field.seaQ.clear();
+    // 58.5: the record's current drawn - a recorded river's tile carried no flow (u = w = 0) while a simulated reach over the same
+    // river carries its own: the shader draws moving water choppier (roughness + 0.45 x flow, streaks), so one river looked calm where
+    // recorded and rough where simulated, with the reach's box edge between (the flow debug view: green reach, black record). The
+    // current a column of the record holds is m_recordCurrent's (W5.1's recordCurrentAt) - read once a 1 m column, on its top run
+    if (m_recordCurrent && !s_recordFlowOffForTest) {
+        for (int bz = 0; bz < t.field.nz; bz += per) for (int bx = 0; bx < t.field.nx; bx += per) {
+            float top = -1e30f, bottom = 0.0f;
+            for (int k = 0; k < per && bz + k < t.field.nz; ++k) for (int i = 0; i < per && bx + i < t.field.nx; ++i) {
+                const SurfaceColumn& c = t.field.at(bx + i, bz + k); const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                if (n > 0 && c.top[n - 1] > top) { top = c.top[n - 1]; bottom = c.bottom[n - 1]; }
+            }
+            if (top < -1e29f) continue;
+            const int wx = seaFloorDiv(t.field.origin.x + bx, per), wz = seaFloorDiv(t.field.origin.z + bz, per);
+            const glm::vec2 u = m_recordCurrent(wx, wz, top, bottom);
+            if (u.x == 0.0f && u.y == 0.0f) continue;
+            for (int k = 0; k < per && bz + k < t.field.nz; ++k) for (int i = 0; i < per && bx + i < t.field.nx; ++i) {
+                SurfaceColumn& c = t.field.cols[static_cast<size_t>(bx + i) + static_cast<size_t>(t.field.nx) * (bz + k)];
+                if (c.runs >= 0.5f) { c.u = u.x; c.w = u.y; }
+            }
+        }
+    }
+    bpart(3);
     t.field.source = kRecordDrawSourceBit | ((tx & 0x7FFF) << 15) | (tz & 0x7FFF);   // never a volume id (those count up from 1)
     t.field.version = ++m_recordBuilds;
-    t.field.rippleLayer = -1;
+    t.field.colsVersion = t.field.version;   // 58.3: built - the columns are new
+    ++m_recordStats.tileBuilds;
+    // 58.3: takeMotion's rule, here: a column whose top moved by more than kRecordMotionMoveM since the last build rose (a column dry
+    // before or now has no reference - as the scan); the box waits for takeMotion (pending, unioned with one not yet emitted)
+    if (!oldTops.empty() && oldOrigin == t.field.origin && oldNx == t.field.nx && oldNz == t.field.nz) {
+        for (int z = 0; z < t.field.nz; ++z) for (int x = 0; x < t.field.nx; ++x) {
+            const size_t i = static_cast<size_t>(x) + static_cast<size_t>(t.field.nx) * z;
+            const SurfaceColumn& c = t.field.cols[i];
+            const int runs = static_cast<int>(c.runs + 0.5f);
+            if (runs <= 0 || std::isnan(oldTops[i])) continue;
+            const float top = c.top[std::min(runs, kSurfaceMaxRuns) - 1];
+            if (std::abs(top - oldTops[i]) <= kRecordMotionMoveM) continue;
+            const glm::vec2 wc((t.field.origin.x + x + 0.5f) * t.field.h, (t.field.origin.z + z + 0.5f) * t.field.h);
+            if (!t.risePending) { t.risePending = true; t.riseCols = 0; t.riseLo = t.riseHi = wc; t.riseYLo = t.riseYHi = top; }
+            t.riseLo = glm::min(t.riseLo, wc); t.riseHi = glm::max(t.riseHi, wc); t.riseYLo = std::min(t.riseYLo, top); t.riseYHi = std::max(t.riseYHi, top);
+            ++t.riseCols;
+        }
+    }
+    t.field.rippleLayer = (m_riverLayer && m_riverSlot >= 0 && m_rstats.on) ? m_riverSlot : -1;   // 54.4: the river ripple layer
     t.field.look = packLook(lookAt(tx * T + T / 2, tz * T + T / 2));
+}
+
+// 58.3 item 1: a ripple layer's mask from its field's wet columns. The lattice pitch divides the field's cell (per = h / pitch, 1 at
+// 1/9 m): lattice cell x lies in field column floorDiv(origin + x, per) - the float lookup per cell (two divides and floors, the
+// +0.5 never crossing a column edge) gave the same and was 3.6-8 ms a call in a patch's first live frames (a new field each step, its
+// wet columns changing as the tiles seeded). The float walk is kept as the reference (s_rippleMaskByFloatForTest)
+void WaterCoreManager::buildRippleMask(const RippleLayer& L, const WaterSurfaceField& f, const std::vector<uint8_t>& wet, std::vector<uint8_t>& mask) const {
+    const float d = RippleLayer::kPitch;
+    const int per = static_cast<int>(std::lround(f.h / d));
+    if (s_rippleMaskByFloatForTest || per < 1 || std::abs(per * d - f.h) > 1e-6f || wet.size() != f.cols.size()) {
+        for (int z = 0; z < L.nz(); ++z) for (int x = 0; x < L.nx(); ++x) {
+            const float wx = (L.origin().x + x + 0.5f) * d, wz = (L.origin().y + z + 0.5f) * d;
+            const int cx = static_cast<int>(std::floor(wx / f.h)) - f.origin.x, cz = static_cast<int>(std::floor(wz / f.h)) - f.origin.z;
+            const bool in = !(cx < 0 || cz < 0 || cx >= f.nx || cz >= f.nz);
+            mask[L.idx(x, z)] = (in && f.cols[static_cast<size_t>(cx) + static_cast<size_t>(f.nx) * cz].runs >= 0.5f) ? 1 : 0;
+        }
+        return;
+    }
+    auto fd = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    for (int z = 0; z < L.nz(); ++z) {
+        const int cz = fd(L.origin().y + z, per) - f.origin.z;
+        const bool rowIn = cz >= 0 && cz < f.nz;
+        const size_t row = rowIn ? static_cast<size_t>(f.nx) * cz : 0;
+        for (int x = 0; x < L.nx(); ++x) {
+            const int cx = fd(L.origin().x + x, per) - f.origin.x;
+            mask[L.idx(x, z)] = (rowIn && cx >= 0 && cx < f.nx && wet[static_cast<size_t>(cx) + row]) ? 1 : 0;
+        }
+    }
+}
+
+long WaterCoreManager::rippleMaskDiffersForTest(int id, long* dryCells) {
+    for (auto& a : m_avs) {
+        if (a->id != id || !a->ripple) continue;
+        const RippleLayer& L = *a->ripple;
+        std::vector<uint8_t> wet(a->field.cols.size()), m1(static_cast<size_t>(L.nx()) * L.nz()), m2(m1.size());
+        for (size_t i = 0; i < wet.size(); ++i) wet[i] = a->field.cols[i].runs >= 0.5f ? 1 : 0;
+        buildRippleMask(L, a->field, wet, m1);
+        s_rippleMaskByFloatForTest = true; buildRippleMask(L, a->field, wet, m2); s_rippleMaskByFloatForTest = false;
+        long n = 0, dry = 0; for (size_t i = 0; i < m1.size(); ++i) { n += m1[i] != m2[i]; dry += m2[i] == 0; }
+        if (dryCells) *dryCells = dry;
+        return n;
+    }
+    return -1;
 }
 
 std::vector<std::pair<glm::vec3, float>> WaterCoreManager::takeMotion(float moveM) {
@@ -2457,8 +3970,18 @@ std::vector<std::pair<glm::vec3, float>> WaterCoreManager::takeMotion(float move
     std::vector<std::pair<glm::vec3, float>> out;
     m_motionStats = MotionStats{};
     if (m_motionPrevTops.size() != m_fields.size()) { m_motionPrevTops.assign(m_fields.size(), {}); m_motionSeen.assign(m_fields.size(), {}); }
+    // 58.3: a record tile's rise was found when it was built (buildRecordTile) - emitted here, never scanned
+    if (!s_recordMotionScanForTest)
+        for (auto& [key, t] : m_recordTiles) {
+            if (!t.risePending) continue;
+            const glm::vec3 c(0.5f * (t.riseLo.x + t.riseHi.x), 0.5f * (t.riseYLo + t.riseYHi), 0.5f * (t.riseLo.y + t.riseHi.y));
+            const float r = 0.5f * glm::length(glm::vec3(t.riseHi.x - t.riseLo.x, t.riseYHi - t.riseYLo, t.riseHi.y - t.riseLo.y)) + t.field.h;
+            out.push_back({c, r}); ++m_motionStats.spheres; m_motionStats.lastRadius = r; m_motionStats.riseCols += t.riseCols;
+            t.risePending = false; t.riseCols = 0;
+        }
     for (size_t fi = 0; fi < m_fields.size(); ++fi) {
         const WaterSurfaceField& f = *m_fields[fi];
+        if ((f.source & kRecordDrawSourceBit) && !s_recordMotionScanForTest) continue;   // 58.3: above
         if (f.gpuDrawn && m_gpu) {   // 29 S2: the device scanned it in the water's call (the covered columns; a frozen column cannot move)
             Av* av = nullptr;
             for (auto& a : m_avs) if (a->id == f.source) av = a.get();
@@ -2480,10 +4003,13 @@ std::vector<std::pair<glm::vec3, float>> WaterCoreManager::takeMotion(float move
         // 26.30 step 3: the same field as the last scan (source + version): no column moved since, so nothing rose; its flow
         // figures stand (the scan cost 0.24 ms a frame on a sleeping 20 x 20 m pond)
         MotionSeen& seen = m_motionSeen[fi];
-        if (f.version != 0 && seen.source == f.source && seen.version == f.version) {
+        const uint64_t colsKey = f.colsVersion != 0 ? f.colsVersion : f.version;   // 58.3: the columns' own version (a ripple slot bump is not motion)
+        if (colsKey != 0 && seen.source == f.source && seen.version == colsKey) {
             m_motionStats.maxFlow = std::max(m_motionStats.maxFlow, seen.maxFlow); m_motionStats.flowCols += seen.flowCols;
             continue;
         }
+        ++m_motionStats.hostFields; m_motionStats.hostCols += static_cast<long>(f.cols.size());   // 58.3 measurement
+        if ((f.source & kRecordDrawSourceBit) == 0) ++m_motionStats.hostVolumeFields;
         const float maxFlowBefore = m_motionStats.maxFlow; const int flowColsBefore = m_motionStats.flowCols;
         m_motionStats.maxFlow = 0.0f;
         std::vector<float>& prev = m_motionPrevTops[fi];
@@ -2512,13 +4038,14 @@ std::vector<std::pair<glm::vec3, float>> WaterCoreManager::takeMotion(float move
             lo = glm::min(lo, wc); hi = glm::max(hi, wc); yLo = std::min(yLo, top); yHi = std::max(yHi, top); any = true;
         }
         prev.swap(cur);
-        seen = MotionSeen{f.source, f.version, m_motionStats.maxFlow, m_motionStats.flowCols - flowColsBefore};
+        seen = MotionSeen{f.source, colsKey, m_motionStats.maxFlow, m_motionStats.flowCols - flowColsBefore};
         m_motionStats.maxFlow = std::max(m_motionStats.maxFlow, maxFlowBefore);
         if (!any) continue;
         const glm::vec3 c(0.5f * (lo.x + hi.x), 0.5f * (yLo + yHi), 0.5f * (lo.y + hi.y));
         const float r = 0.5f * glm::length(glm::vec3(hi.x - lo.x, yHi - yLo, hi.y - lo.y)) + f.h;
         out.push_back({c, r}); ++m_motionStats.spheres; m_motionStats.lastRadius = r;
     }
+    if (m_motionStats.hostCols > s_motionScanMax.cols) s_motionScanMax = {m_motionStats.hostFields, m_motionStats.hostVolumeFields, m_motionStats.hostCols};
     return out;
 }
 
@@ -2555,35 +4082,7 @@ void WaterCoreManager::collectBirths(Av& av, float dt) {
     for (const DropletBirth& b : births) {
         m_dstats.bornM3 += b.volume; ++m_dstats.births;
         const double refused = m_pool.spawn(b, av.id, av.h, m_dstats.size, m_dropletTick);
-        if (refused > 0.0) { m_dstats.refusedM3 += refused; depositDroplet(av, b.pos, refused); }   // pool full: straight back
-    }
-}
-
-void WaterCoreManager::depositDroplet(Av& av, const glm::vec3& at, double volume) {
-    if (volume <= 0.0) return;
-    if (av.backend == "gpu" && av.gpuVol && m_gpu) {
-        // §27 W1b: a landing on a recorded tile wakes it first - its cells are the GROUND sentinel's until then, and the deposit
-        // would have written its water into the sentinel every ground brick shares
-        // would have written its water into the sentinel every ground brick shares. Deferred: the deposit lands at the next call, and
-        // the tile is woken just before it (27.13: a wake here, after the call was submitted, collected it early)
-        wakeRecordedNear(av, at, 0.0f, true);
-        // the GPU applies it at its next step (wc_column_ops mode 5); the cell is chosen as depositIntoGrid does
-        const WaterGrid& g = *av.grid;
-        glm::ivec3 c = g.worldToCell(at);
-        c.x = std::clamp(c.x, 0, g.nx() - 1); c.z = std::clamp(c.z, 0, g.nz() - 1); c.y = std::clamp(c.y, 0, g.ny() - 1);
-        while (c.y < g.ny() - 1 && av.occCache[g.idx(c.x, c.y, c.z)] != Occ::Air) ++c.y;
-        if (av.pendingDeposit.size() != g.cellCount()) av.pendingDeposit.assign(g.cellCount(), 0.0f);
-        av.pendingDeposit[g.idx(c.x, c.y, c.z)] += static_cast<float>(volume / g.cellVolume());
-        av.hasPendingDeposit = true;
-        m_gpu->wakeBox(*av.gpuVol, c, c);   // 26.31: the landing's column (the partial wake; a no-op without it)
-        return;
-    }
-    const double left = depositIntoGrid(*av.grid, at, volume);
-    av.solver->wake();
-    if (left > 0.0) {   // a ceiling over it: it flies again (never dropped)
-        DropletBirth b; b.pos = at; b.volume = static_cast<float>(left);
-        const double refused = m_pool.spawn(b, av.id, av.h, m_dstats.size, m_dropletTick);
-        if (refused > 0.0) av.grid->f(0, 0, 0) += static_cast<float>(refused / av.grid->cellVolume());   // unreachable in practice (pool full AND a ceiling): kept in the grid, mass exact
+        m_dstats.refusedM3 += refused;   // pool full: shown by none (51.11: the water never left the grid)
     }
 }
 
@@ -2614,7 +4113,6 @@ void WaterCoreManager::stepDroplets(float dt) {
         if (outside) {   // left its volume's box: lands at the nearest column's surface (21.9 F1 - no wall in mid-air), counted
             const float y = runs > 0 ? c.top[runs - 1] : ground;
             if (d.pos.y > y) return false;   // still above the water there: let it fly
-            m_dstats.relocatedM3 += d.volume;
             landAt.push_back(glm::vec3(colXZ.x, y - 0.01f, colXZ.z));
             return true;
         }
@@ -2628,15 +4126,14 @@ void WaterCoreManager::stepDroplets(float dt) {
         Av* av = volumeById(landed[i].volumeId);
         if (!av) continue;
         m_dstats.landedM3 += landed[i].volume; ++m_dstats.landings;
-        if (av->ripple && m_rstats.on && landed[i].vel.y < 0.0f) {   // 22.3.1: the drop's downward momentum, per unit area of its lattice cell
+        RippleLayer* landL = av->ripple ? av->ripple.get() : (av->isReach && m_riverLayer ? m_riverLayer.get() : nullptr);   // 54.4: a reach's rings are the river layer's
+        if (landL && m_rstats.on && landed[i].vel.y < 0.0f) {   // 22.3.1: the drop's downward momentum, per unit area of its lattice cell
             const float d = RippleLayer::kPitch;
-            av->ripple->addImpulse(landAt[i].x, landAt[i].z, 1000.0f * landed[i].volume * -landed[i].vel.y / (d * d));
+            landL->addImpulse(landAt[i].x, landAt[i].z, 1000.0f * landed[i].volume * -landed[i].vel.y / (d * d));
             ++m_rstats.impulses;
         }
-        depositDroplet(*av, landAt[i], landed[i].volume);
+        // 51.11: no deposit - the droplet carried no water (the owner's decision, 2026-10-11)
     }
-    for (auto& av : m_avs)
-        if (av->hasPendingDeposit && av->gpuVol && m_gpu) { m_gpu->setDeposits(*av->gpuVol, av->pendingDeposit); std::fill(av->pendingDeposit.begin(), av->pendingDeposit.end(), 0.0f); av->hasPendingDeposit = false; av->gpuLast.asleep = false; }
     Phyxel::Core::Water::dropletDrawList(m_pool, m_dropletDraw);
     m_dstats.alive = static_cast<int>(m_pool.droplets().size());
 }
@@ -2646,6 +4143,7 @@ std::vector<const RippleLayer*> WaterCoreManager::rippleLayers() const {
     if (!m_rstats.on) return out;
     for (const auto& av : m_avs)
         if (av->ripple && av->rippleSlot >= 0 && av->rippleSlot < kRippleMaxLayers) out[av->rippleSlot] = av->ripple.get();
+    if (m_riverLayer && m_riverSlot >= 0 && m_riverSlot < kRippleMaxLayers) out[m_riverSlot] = m_riverLayer.get();   // 54.4
     return out;
 }
 
@@ -2664,6 +4162,11 @@ std::vector<WaterCoreManager::RippleSlotInfo> WaterCoreManager::rippleSlots() co
         if (av->rippleSlot < 0) continue;
         RippleSlotInfo i; i.slot = av->rippleSlot; i.volumeId = av->id;
         if (av->ripple) { i.origin = av->ripple->origin(); i.nx = av->ripple->nx(); i.nz = av->ripple->nz(); }
+        out.push_back(i);
+    }
+    if (m_riverSlot >= 0) {   // 54.4: the river layer (volume id -1)
+        RippleSlotInfo i; i.slot = m_riverSlot; i.volumeId = -1;
+        if (m_riverLayer) { i.origin = m_riverLayer->origin(); i.nx = m_riverLayer->nx(); i.nz = m_riverLayer->nz(); }
         out.push_back(i);
     }
     std::sort(out.begin(), out.end(), [](const RippleSlotInfo& a, const RippleSlotInfo& b) { return a.slot < b.slot; });
@@ -2688,12 +4191,13 @@ void WaterCoreManager::assignRippleSlots() {
     auto boxD = [&](const Av& av) {
         return WaterLocality::horizontalDistanceToBox(m_view, glm::vec2(av.minVoxel.x, av.minVoxel.z), glm::vec2(av.maxVoxel.x + 1, av.maxVoxel.z + 1));
     };
-    auto eligible = [](const Av& av) { return av.transport == "eulerian" && !av.solver->transport().ownsMass(); };
+    // 54.4: a reach takes no layer of its own while the river layer covers it
+    auto eligible = [this](const Av& av) { return av.transport == "eulerian" && !av.solver->transport().ownsMass() && !(av.isReach && riverCoversReaches()); };
     // drop: a layer made under the other rule; with the reach on, a pond beyond r + kRippleDropM, or a window whose side r changed
     for (auto& up : m_avs) {
         Av& av = *up;
         if (!av.ripple && av.rippleSlot < 0) continue;
-        bool drop = av.rippleReachMade != reach;
+        bool drop = av.rippleReachMade != reach || (av.isReach && riverCoversReaches());   // 54.4
         if (!drop && reach) {
             const int boxX = (av.maxVoxel.x - av.minVoxel.x + 1) * 9, boxZ = (av.maxVoxel.z - av.minVoxel.z + 1) * 9;
             drop = r <= 0.0f || boxD(av) > r + WaterLocality::kRippleDropM ||
@@ -2705,6 +4209,30 @@ void WaterCoreManager::assignRippleSlots() {
     }
     bool used[kRippleMaxLayers] = {};
     for (const auto& av : m_avs) if (av->rippleSlot >= 0 && av->rippleSlot < kRippleMaxLayers) used[av->rippleSlot] = true;
+    {   // 54.4 (W5.3): the river layer - wanted while river water (a non-zero record current, or a reach) lies in its window; its slot
+        // is taken before any waiting pond's (it holds the river's ripples across every reach swap); a held slot is never taken away
+        const int rside = WaterLocality::rippleWindowSide(r);
+        bool wanted = false;
+        m_riverStats.waiting = 0;
+        if (riverCoversReaches() && r > 0.0f) {
+            if (m_riverLayer && (m_riverLayer->nx() != rside || m_riverLayer->nz() != rside)) { m_riverLayer.reset(); ++m_riverStats.dropped; }   // ripple_m changed
+            const glm::ivec2 o = riverWindowOrigin(m_riverLayer != nullptr, m_riverLayer ? m_riverLayer->origin() : glm::ivec2(0), rside);
+            refreshRiverRecord(o, rside);
+            bool reachIn = false;
+            for (const auto& av : m_avs)
+                if (av->isReach && av->minVoxel.x * 9 < o.x + rside && (av->maxVoxel.x + 1) * 9 > o.x && av->minVoxel.z * 9 < o.y + rside && (av->maxVoxel.z + 1) * 9 > o.y) reachIn = true;
+            wanted = m_riverRec.riverCells > 0 || reachIn;
+        }
+        if (!wanted) {
+            if (m_riverLayer) ++m_riverStats.dropped;
+            m_riverLayer.reset(); m_riverSlot = -1;
+        } else if (m_riverSlot < 0) {
+            for (int s = 0; s < kRippleMaxLayers && m_riverSlot < 0; ++s) if (!used[s]) m_riverSlot = s;
+            if (m_riverSlot < 0) m_riverStats.waiting = 1;
+        }
+        if (m_riverSlot >= 0) used[m_riverSlot] = true;
+        m_riverStats.active = wanted && m_riverSlot >= 0;
+    }
     auto take = [&](Av& av) {
         for (int s = 0; s < kRippleMaxLayers; ++s)
             if (!used[s]) { used[s] = true; av.rippleSlot = s; av.rippleReachMade = reach; ++m_rstats.made; return true; }
@@ -2747,6 +4275,149 @@ RippleLayer& WaterCoreManager::rippleWindow(std::unique_ptr<RippleLayer>& layer,
     return L;
 }
 
+glm::ivec2 WaterCoreManager::riverWindowOrigin(bool has, const glm::ivec2& cur, int side) const {
+    // the reach rule's placement (L2) over an unbounded box: centred on the viewer, moved in kRippleMoveCells (4 m) steps
+    const glm::ivec3 lo(-1000000, 0, -1000000), hi(1000000, 0, 1000000);
+    return WaterLocality::rippleWindowOrigin(has, cur, m_view, lo, hi, side, side, true);
+}
+
+void WaterCoreManager::refreshRiverRecord(const glm::ivec2& origin, int side) {
+    const glm::ivec4 key(origin.x, origin.y, side, 0);
+    const uint64_t rev = (m_spanRevision ? m_spanRevision() : 0) * 1000003ull + m_riverSpanWrites * 7919ull + static_cast<uint64_t>(m_recordGen);
+    if (key == m_riverRecKey && rev == m_riverRecRev && m_riverRec.nx == side) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    const RecordColumnFn column = [this](int wx, int wz, float& top, float& bottom) {   // the cached record (followRiver's read)
+        ColumnLevels lv;
+        if (!recordColumnRuns(wx, wz, lv) || lv.n <= 0) return false;
+        top = lv.top[0]; bottom = lv.bottom[0]; return true;
+    };
+    riverRippleFromRecord(origin, side, side, m_spanReader ? column : RecordColumnFn(), m_recordCurrent, m_riverRec, kMicroPerVoxel);
+    m_riverRecKey = key; m_riverRecRev = rev;
+    ++m_riverStats.rebuilds;
+    m_riverStats.rebuildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    m_riverStats.rebuildMsMax = std::max(m_riverStats.rebuildMsMax, m_riverStats.rebuildMs);
+}
+
+void WaterCoreManager::stepRiverRipple(float dt, bool gpu) {
+    const auto t0 = std::chrono::steady_clock::now();
+    RiverRippleStats& st = m_riverStats;
+    st.wetCells = st.riverCells = st.reachCells = st.forcedCells = st.kinematicCells = 0;
+    st.slot = m_riverSlot; st.side = 0;
+    if (!m_riverStats.active || m_riverSlot < 0) { st.ms = 0.0; return; }
+    const float r = std::clamp(s_locality.rippleM, 0.0f, WaterLocality::kRippleMMax);
+    const int side = WaterLocality::rippleWindowSide(r);
+    const glm::ivec2 want = riverWindowOrigin(m_riverLayer != nullptr, m_riverLayer ? m_riverLayer->origin() : glm::ivec2(0), side);
+    if (!m_riverLayer) { m_riverLayer = std::make_unique<RippleLayer>(want, side, side, 9.81f); ++st.made; }   // the border absorbs
+    RippleLayer& L = *m_riverLayer;
+    using SC = std::chrono::steady_clock;
+    auto msSince = [](SC::time_point a) { return std::chrono::duration<double, std::milli>(SC::now() - a).count(); };
+    st.shiftMs = 0.0;
+    if (want != L.origin()) {   // the window moved (4 m steps): the field keeps its world position (as every window)
+        const auto ts = SC::now();
+        // on the device, recorded after what is in flight - no wait (syncPrev's drain + fence waited behind the water's GPU work:
+        // 103 ms worst a move, the first integration run); without a device state the CPU's copy is the newest: shifted here
+        if (!(gpu && m_rgpu->shift(L, want))) { L.shiftOrigin(want); if (gpu) m_rgpu->markDirty(L); }
+        st.shiftMs = msSince(ts); st.shiftMsMax = std::max(st.shiftMsMax, st.shiftMs);
+    }
+    refreshRiverRecord(L.origin(), side);   // a no-op unless the window moved or the record changed
+    const auto tOverlay = SC::now();
+    const int nx = L.nx(), nz = L.nz();
+    const size_t N = static_cast<size_t>(nx) * nz;
+    const float d = RippleLayer::kPitch;
+    // the cells: the record's, then every reach's surface over them (the awake volume wins its columns - readerColumn's rule)
+    auto& mask = L.mask();
+    mask = m_riverRec.wet;
+    m_riverVel = m_riverRec.vel; m_riverDepth = m_riverRec.depth; m_riverTop = m_riverRec.top;
+    m_riverIsReach.assign(N, 0);
+    std::vector<float> nBedOf;   // per cell only where a reach holds it (its own n); else kRiverBedManning
+    for (const auto& up : m_avs) {
+        const Av& av = *up;
+        if (!av.isReach) continue;
+        const WaterSurfaceField& f = av.field;
+        if (f.nx <= 0 || f.cols.empty()) continue;
+        // the volume's box in lattice cells, clipped to the window
+        const int bx0 = std::max(av.minVoxel.x * 9 - L.origin().x, 0), bx1 = std::min((av.maxVoxel.x + 1) * 9 - L.origin().x, nx);
+        const int bz0 = std::max(av.minVoxel.z * 9 - L.origin().y, 0), bz1 = std::min((av.maxVoxel.z + 1) * 9 - L.origin().y, nz);
+        if (bx0 >= bx1 || bz0 >= bz1) continue;
+        const float nBed = av.solver->params().bedManning > 0.0f ? av.solver->params().bedManning : kRiverBedManning;
+        if (nBedOf.empty()) nBedOf.assign(N, kRiverBedManning);
+        for (int z = bz0; z < bz1; ++z) for (int x = bx0; x < bx1; ++x) {
+            const size_t i = L.idx(x, z);
+            const float wx = (L.origin().x + x + 0.5f) * d, wz = (L.origin().y + z + 0.5f) * d;
+            const int cx = static_cast<int>(std::floor(wx / f.h)) - f.origin.x, cz = static_cast<int>(std::floor(wz / f.h)) - f.origin.z;
+            m_riverIsReach[i] = 1; nBedOf[i] = nBed;
+            if (cx < 0 || cz < 0 || cx >= f.nx || cz >= f.nz) { mask[i] = 0; m_riverVel[i] = glm::vec2(0.0f); continue; }
+            const SurfaceColumn& c = f.at(cx, cz);
+            const int runs = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+            if (runs <= 0) { mask[i] = 0; m_riverVel[i] = glm::vec2(0.0f); continue; }
+            mask[i] = 1; m_riverVel[i] = glm::vec2(c.u, c.w);
+            m_riverTop[i] = c.top[runs - 1]; m_riverDepth[i] = std::max(c.top[runs - 1] - c.bottom[runs - 1], 1e-3f);
+            ++st.reachCells;
+        }
+    }
+    // the forcing: the bed shear of the water's current within rippleM of the viewer (where the draw's fade shows it - amendment 1:
+    // full to the reach, zero past it; the window's margin lies past it on every side after any move, so the absorbing rim is quiet)
+    const uint32_t frame = ++m_riverFrame;
+    std::vector<float> raw;
+    const float r2 = r * r;
+    if (m_flowForcing > 0.0f && m_rpattern.slope < 0.0f) {
+        for (int z = 0; z < nz; ++z) {
+            const float wz = (L.origin().y + z + 0.5f) * d, dz = wz - m_view.z;
+            if (dz * dz > r2) continue;
+            for (int x = 0; x < nx; ++x) {
+                const size_t i = L.idx(x, z);
+                if (!mask[i]) continue;
+                const float wx = (L.origin().x + x + 0.5f) * d, dx = wx - m_view.x;
+                if (dx * dx + dz * dz > r2) continue;
+                const float speed = std::sqrt(m_riverVel[i].x * m_riverVel[i].x + m_riverVel[i].y * m_riverVel[i].y);
+                if (speed < 1e-3f) continue;
+                const float a = bedShearRippleImpulse(speed, m_riverDepth[i], nBedOf.empty() ? kRiverBedManning : nBedOf[i], m_flowForcing, dt);
+                // the volume's hash on WORLD lattice cells (a pure function of world position and the frame)
+                uint32_t hh = static_cast<uint32_t>(L.origin().x + x) * 73856093u ^ static_cast<uint32_t>(L.origin().y + z) * 19349663u ^ frame * 83492791u;
+                hh ^= hh >> 13; hh *= 0x5bd1e995u; hh ^= hh >> 15;
+                const float xi = (hh & 0xFFFFu) / 32767.5f - 1.0f;
+                if (raw.empty()) raw.assign(N, 0.0f);
+                raw[i] = a * xi;
+                ++st.forcedCells;
+            }
+        }
+    }
+    if (!raw.empty()) L.addImpulseField(raw);
+    // bodies crossing the RECORD's surface: their whole vertical motion (no grid holds it); in a reach the 1/9 m grid holds the body
+    // itself (the kinematic remainder is 0 there, as on the reach's own layer before)
+    for (const MovingSolid& b : m_rippleBodies) {
+        if (std::abs(b.velocity.y) < 0.01f) continue;
+        const glm::ivec2 c0 = L.cellAt(b.centre.x, b.centre.z);
+        if (!L.inBounds(c0.x, c0.y)) continue;
+        const size_t ic = L.idx(c0.x, c0.y);
+        if (!mask[ic] || m_riverIsReach[ic]) continue;
+        const float top = m_riverTop[ic];
+        if (!(b.centre.y - b.halfExtents.y < top && b.centre.y + b.halfExtents.y > top)) continue;   // not at the waterline
+        const glm::vec2 lo(b.centre.x - b.halfExtents.x, b.centre.z - b.halfExtents.z), hi(b.centre.x + b.halfExtents.x, b.centre.z + b.halfExtents.z);
+        const glm::ivec2 a0 = L.cellAt(lo.x, lo.y), a1 = L.cellAt(hi.x, hi.y);
+        for (int z = std::max(a0.y, 0); z <= std::min(a1.y, nz - 1); ++z) for (int x = std::max(a0.x, 0); x <= std::min(a1.x, nx - 1); ++x) {
+            const size_t i = L.idx(x, z);
+            if (!mask[i] || m_riverIsReach[i]) continue;
+            const float x0 = (L.origin().x + x) * d, z0 = (L.origin().y + z) * d;
+            const float ox = std::max(0.0f, std::min(x0 + d, hi.x) - std::max(x0, lo.x)), oz = std::max(0.0f, std::min(z0 + d, hi.y) - std::max(z0, lo.y));
+            const float vhp = b.velocity.y * ox * oz / (d * d);
+            if (std::abs(vhp) < 1e-5f) continue;
+            L.setKinematic(x, z, vhp);
+            ++st.kinematicCells; ++m_rstats.kinematicCellsTotal;
+        }
+    }
+    for (size_t i = 0; i < N; ++i) if (mask[i]) { ++st.wetCells; if (m_riverVel[i].x != 0.0f || m_riverVel[i].y != 0.0f) ++st.riverCells; }
+    L.setBreakSlope(m_rstats.breakSlope);
+    st.overlayMs = msSince(tOverlay); st.overlayMsMax = std::max(st.overlayMsMax, st.overlayMs);
+    { const auto tl = SC::now(); stepLayer(L, dt, &m_riverVel); st.stepMs = msSince(tl); st.stepMsMax = std::max(st.stepMsMax, st.stepMs); m_updateCpu.rLayer += st.stepMs; }
+    m_rstats.brokenM3 += L.takeBroken();
+    ++m_rstats.layers; m_rstats.cells += static_cast<long>(N);
+    if (!L.asleep()) ++m_rstats.awake;
+    st.origin = L.origin(); st.side = side;
+    st.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    st.msMax = std::max(st.msMax, st.ms);
+}
+
 void WaterCoreManager::stepRipples(float dt) {
     const auto t0 = std::chrono::steady_clock::now();
     m_rstats.layers = 0; m_rstats.awake = 0; m_rstats.cells = 0; m_rstats.kinematicCells = 0; m_rstats.handingOver = 0;
@@ -2757,7 +4428,7 @@ void WaterCoreManager::stepRipples(float dt) {
     const bool gpu = rippleGpuOn();
     using RClock = std::chrono::steady_clock;
     auto rms = [](RClock::time_point a) { return std::chrono::duration<double, std::milli>(RClock::now() - a).count(); };
-    { const auto tc = RClock::now(); if (gpu) m_rgpu->collect(liveRippleLayers()); m_updateCpu.rCollect = rms(tc); }   // 25.34: last frame's GPU step into the layers (heights, sleep)
+    { const auto tc = RClock::now(); if (gpu) m_rgpu->collect(liveRippleLayers()); m_updateCpu.rCollect = rms(tc); WaterHostProfile::add("ripples.2d GPU collect", rms(tc)); }   // 25.34: last frame's GPU step into the layers (heights, sleep)
     m_rstats.gpuStates = m_rgpu ? m_rgpu->statesHeld() : 0;
     assignRippleSlots();   // L2 (43.2): the renderer's atlas holds kRippleMaxLayers - off: first come, refused (22.5); on: by the reach
     m_rwindT += std::max(dt, 0.0f);   // A12 v2 (45.3) prototype: the gusts' clock
@@ -2768,7 +4439,9 @@ void WaterCoreManager::stepRipples(float dt) {
         if (av.rippleSlot < 0) continue;
         // 26.13: a WINDOW over the volume (the regions' rule - one code path); a pond that fits is the whole box,
         // exactly the layer it had (the 512-cell refusal is gone: a 100 m creek volume gets a window instead of nothing)
+        const auto tWin = RClock::now();
         RippleLayer& L = rippleWindow(av.ripple, av.minVoxel, av.maxVoxel, gpu, av.rippleReachMade);
+        WaterHostProfile::add("ripples.2e window", rms(tWin));   // 58.3
         const WaterSurfaceField& f = av.field;
         if (f.nx <= 0 || f.cols.empty()) continue;
         auto column = [&](float wx, float wz) -> const SurfaceColumn* {
@@ -2793,13 +4466,12 @@ void WaterCoreManager::stepRipples(float dt) {
         if (wetChanged || av.rippleMaskKey != maskKey || mask.size() != static_cast<size_t>(L.nx()) * L.nz()) {
             av.rippleWet.resize(f.cols.size());
             for (size_t i = 0; i < f.cols.size(); ++i) av.rippleWet[i] = f.cols[i].runs >= 0.5f ? 1 : 0;
-            for (int z = 0; z < L.nz(); ++z) for (int x = 0; x < L.nx(); ++x) {
-                const SurfaceColumn* c = column((L.origin().x + x + 0.5f) * d, (L.origin().y + z + 0.5f) * d);
-                mask[L.idx(x, z)] = (c && c->runs >= 0.5f) ? 1 : 0;
-            }
+            buildRippleMask(L, f, av.rippleWet, mask);
             av.rippleMaskVersion = f.version; av.rippleMaskKey = maskKey;
         }
         m_updateCpu.rMask += rms(tMask);
+        WaterHostProfile::add("ripples.2a mask", rms(tMask));   // 58.3: ripples.2 split (7-10 ms in a patch's first live frames)
+        const auto tImp = RClock::now();
         if (m_rpattern.slope >= 0.0f) {   // 22.11 measurement: a uniform tilt, held (no bodies, no step)
             const float a = glm::radians(m_rpattern.azimuthDeg), gx = m_rpattern.slope * std::cos(a) * d, gz = m_rpattern.slope * std::sin(a) * d;
             std::vector<float> hp(static_cast<size_t>(L.nx()) * L.nz());
@@ -2855,8 +4527,7 @@ void WaterCoreManager::stepRipples(float dt) {
                 if (speed < 1e-3f) continue;
                 const int top = std::min(static_cast<int>(c->runs + 0.5f), kSurfaceMaxRuns) - 1;
                 const float depth = std::max(c->top[top] - c->bottom[top], 1e-3f);
-                const float ustar = speed * nBed * std::sqrt(9.81f) / std::pow(depth, 1.0f / 6.0f);
-                const float a = m_flowForcing * 1000.0f * ustar * ustar * dt;
+                const float a = bedShearRippleImpulse(speed, depth, nBed, m_flowForcing, dt);   // 54.4: one formula with the river layer's
                 // fade over the window's outer 8 m where its border is open (the ripples die away before the absorbing rim)
                 const float edge = static_cast<float>(std::min(std::min(x, z), std::min(nx - 1 - x, nz - 1 - z)));
                 const float fade = std::clamp(edge / 72.0f, 0.0f, 1.0f);
@@ -2917,7 +4588,8 @@ void WaterCoreManager::stepRipples(float dt) {
             }
             if (ho) ++m_rstats.handingOver;
         }
-        { const auto tl = RClock::now(); if (m_rpattern.slope < 0.0f) stepLayer(L, dt, vel.empty() ? nullptr : &vel); m_updateCpu.rLayer += rms(tl); }
+        WaterHostProfile::add("ripples.2b bodies + forcing + hand-over", rms(tImp));
+        { const auto tl = RClock::now(); if (m_rpattern.slope < 0.0f) stepLayer(L, dt, vel.empty() ? nullptr : &vel); m_updateCpu.rLayer += rms(tl); WaterHostProfile::add("ripples.2c the layer step", rms(tl)); }
         if (av.rippleHandingOver && L.asleep()) {   // A12: a CPU step sleeps the rings inside it - the pond may record before the next frame looks
             av.rippleHandingOver = false;
             m_rstats.lastHandoverS = static_cast<float>(std::chrono::duration<double>(RClock::now().time_since_epoch()).count() - av.rippleHandoverStart);
@@ -2927,6 +4599,8 @@ void WaterCoreManager::stepRipples(float dt) {
         if (!L.asleep()) ++m_rstats.awake;   // the shape stats: refreshRippleShapeStats (on demand)
     }
     WaterHostProfile::lap("ripples.2 masks + layers", hpr);
+    stepRiverRipple(dt, gpu);   // 54.4 (W5.3)
+    WaterHostProfile::lap("ripples.3 the river layer", hpr);
     m_rstats.gpu = gpu;
     if (gpu) {
         { const auto ts = RClock::now(); m_rgpu->submit(); m_updateCpu.rSubmit = rms(ts); }   // 25.34: no wait - the next frame collects it
@@ -2970,6 +4644,42 @@ bool WaterCoreManager::surfaceAtWorld(float x, float z, float& level, float& top
     return false;
 }
 
+const std::vector<const WaterSurfaceField*>& WaterCoreManager::skinFields() {
+    // 51.4 S3: the record tiles' own mask (the same radius, tile and on-switch), the live volumes' boxes, the record's revisions
+    WaterSkin::Inputs in;
+    in.view = m_view; in.drawM = s_locality.drawM; in.recordTilesOn = s_recordDraw.on && static_cast<bool>(m_spanReader);
+    in.recordTileM = kRecordTile;
+    // 51.5 (S4 step 1): the tiles that draw - built at least once (a stale tile keeps its last field); a pending one stays the skin's
+    m_skinRecordDrawn.clear();
+    for (const auto& [key, t] : m_recordTiles) if (t.spanRev != ~0ull) m_skinRecordDrawn.push_back(key);
+    in.recordDrawn = &m_skinRecordDrawn;
+    in.reader = &m_spanReader;
+    in.spanRevision = m_spanRevision ? m_spanRevision() : 0;
+    in.residentGlobal = m_resGlobal ? m_resGlobal() : 0; in.residentColumn = &m_resColumn;
+    // 57.8: a RETIRING patch still draws its box until the switch - the skin leaves it to it, as to a live volume (the readers'
+    // m_boxes do not hold it: bodies read the record). Without it the skin drew the box beside the ghost for the hand-over's frames
+    // (TheFlyInToASplash...: one frame, 176 points drawn twice, the camera 600 m off - no tiles in range, the switch the next frame)
+    m_skinBoxes = m_boxes;
+    for (const auto& r : m_retiring) if (r.av) m_skinBoxes.emplace_back(r.lo, r.hi);
+    in.volumeBoxes = &m_skinBoxes;
+    // 51.7: a volume draws its box minus its RECORDED tiles (the record's); the revision follows the recorded tiles too
+    uint64_t rv = m_avRevision * 1099511628211ull;
+    for (const auto& r : m_retiring) if (r.av) { rv ^= static_cast<uint64_t>(r.av->id) << 29; rv *= 1099511628211ull; }   // 57.8
+    for (const auto& av : m_avs) for (const auto& [tx, tz] : av->recordedTileList) { rv ^= (static_cast<uint64_t>(static_cast<uint32_t>(tx)) << 32) ^ static_cast<uint32_t>(tz) ^ (static_cast<uint64_t>(av->id) << 17); rv *= 1099511628211ull; }
+    in.volumeBoxesRevision = rv;
+    in.volumeDraws = [this](int x, int z) {
+        for (const auto& av : m_avs)
+            if (x >= av->minVoxel.x && x <= av->maxVoxel.x && z >= av->minVoxel.z && z <= av->maxVoxel.z && !columnRecorded(*av, x, z)) return true;
+        for (const auto& r : m_retiring)   // 57.8: the ghost, until the switch
+            if (r.av && x >= r.lo.x && x <= r.hi.x && z >= r.lo.z && z <= r.hi.z && !columnRecorded(*r.av, x, z)) return true;
+        return false;
+    };
+    in.look = [this](int x, int z, float top) { return packLook(lookAt(x, z, top)); };
+    in.storedChunks = &m_skinStoredList; in.storedRuns = &m_skinStoredRuns;   // 51.4f
+    m_skin.update(s_skin, in);
+    return m_skin.fields();
+}
+
 bool WaterCoreManager::drawnAtWorld(float x, float z, float& top, bool& recorded) const {
     bool any = false; top = -1e30f; recorded = false;
     for (const WaterSurfaceField* fp : m_fields) {
@@ -2984,6 +4694,164 @@ bool WaterCoreManager::drawnAtWorld(float x, float z, float& top, bool& recorded
     const int wx = static_cast<int>(std::floor(x)), wz = static_cast<int>(std::floor(z));
     for (const auto& av : m_avs) if (columnRecorded(*av, wx, wz)) recorded = true;
     return any;
+}
+
+int WaterCoreManager::seedsUndrawn() const {
+    int n = 0;
+    for (const auto& av : m_avs) {
+        if (!av->gpuVol || !m_gpu || !av->field.gpuDrawn) continue;
+        const uint64_t sent = m_gpu->callsSubmitted(*av->gpuVol);
+        for (const auto& sp : av->seedPatches) if (sent <= sp.afterCall) ++n;
+    }
+    return n;
+}
+
+int WaterCoreManager::drawnClaimsAtWorld(float x, float z) const {
+    int n = 0;
+    for (const WaterSurfaceField* fp : m_fields) {
+        const WaterSurfaceField& f = *fp;
+        const int cx = static_cast<int>(std::floor(x / f.h)) - f.origin.x, cz = static_cast<int>(std::floor(z / f.h)) - f.origin.z;
+        if (cx < 0 || cz < 0 || cx >= f.nx || cz >= f.nz) continue;
+        if (std::min(static_cast<int>(f.at(cx, cz).runs + 0.5f), kSurfaceMaxRuns) > 0) ++n;
+    }
+    return n;
+}
+
+// ---- 57.8: the spread hand-over ----
+// 57.7 measured a patch's return to the record at 116-124 ms in ONE frame, ~50 of it the ~36 record tiles over its box built at once.
+// Now the patch RETIRES at its write-back: it leaves m_avs (so no step, no reader, no books, no owner - the record holds its water
+// from this frame, as after the one-frame return) but keeps drawing its last surface; its box's tiles are built a few a frame into a
+// HELD set while the tiles' old versions (the box's columns another drawer's) keep drawing; when the last is built, every held tile
+// goes live and the patch is freed in one frame. Every point of the box has exactly one drawer every frame (51.3c's rule).
+bool WaterCoreManager::retiringHolds(const std::pair<int, int>& key) const {
+    for (const auto& r : m_retiring) if (std::find(r.todo.begin(), r.todo.end(), key) != r.todo.end() || r.held.count(key)) return true;
+    return false;
+}
+
+void WaterCoreManager::beginRetire(int id, const glm::ivec3& lo, const glm::ivec3& hi) {
+    auto it = std::find_if(m_avs.begin(), m_avs.end(), [id](const std::unique_ptr<Av>& a) { return a->id == id; });
+    if (it == m_avs.end()) return;
+    m_pool.drop(id);
+    Retiring r; r.av = std::move(*it); r.lo = lo; r.hi = hi;
+    m_avs.erase(it);
+    r.av->field.rippleLayer = -1; ++r.av->field.version;   // asleep: its ripples were flat (sleepRested); its slot may be reused
+    if (s_handoverGhostOffForTest) {   // TEST ONLY: the patch stops drawing now - the hole the ghost exists to cover
+        if (r.av->gpuVol && m_gpu) m_gpu->destroyVolume(r.av->gpuVol);
+        r.av.reset();
+    }
+    const int T = kRecordTile;
+    auto floorDiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    const float rr = std::max(0.0f, s_locality.drawM);
+    std::vector<std::pair<float, std::pair<int, int>>> keys;
+    for (int tz = floorDiv(lo.z, T); tz <= floorDiv(hi.z, T); ++tz) for (int tx = floorDiv(lo.x, T); tx <= floorDiv(hi.x, T); ++tx) {
+        if (WaterLocality::horizontalDistanceSqToBox(m_view, glm::vec2(static_cast<float>(tx * T), static_cast<float>(tz * T)),
+                                                     glm::vec2(static_cast<float>(tx * T + T), static_cast<float>(tz * T + T))) > rr * rr)
+            continue;   // out of range: W2's (as buildRecordTilesNow)
+        const float dx = (tx + 0.5f) * T - m_view.x, dz = (tz + 0.5f) * T - m_view.z;
+        keys.push_back({dx * dx + dz * dz, {tx, tz}});
+    }
+    std::sort(keys.begin(), keys.end());
+    for (const auto& k : keys) r.todo.push_back(k.second);
+    m_retiring.push_back(std::move(r));
+    m_fields.clear(); for (const auto& a : m_avs) m_fields.push_back(&a->field);   // as destroy(): no stale pointer (the retiring one is re-added by surfaceFields)
+    for (const auto& q : m_retiring) if (q.av) m_fields.push_back(&q.av->field);
+    refreshBoxes();
+    m_recordStats.retiring = static_cast<int>(m_retiring.size());
+}
+
+void WaterCoreManager::buildRetiringTile(Retiring& r, const std::pair<int, int>& key) {
+    const uint64_t sr = m_spanRevision ? m_spanRevision() : 0, orv = m_revision ? m_revision() : 0;
+    ++m_recordStats.sleepTilesBuilt;
+    if (s_handoverHeldOffForTest) {   // TEST ONLY: live as built - beside the still-drawn patch
+        RecordTile& t = m_recordTiles[key];
+        buildRecordTile(key.first, key.second, t);
+        remarkRecordedTile(key.first, key.second);
+        t.spanRev = sr; t.occRev = orv; t.avRev = 0;
+        return;
+    }
+    RecordTile& t = r.held[key];
+    buildRecordTile(key.first, key.second, t);
+    t.spanRev = sr; t.occRev = orv; t.avRev = 0;
+}
+
+void WaterCoreManager::switchRetiring(Retiring& r) {
+    for (auto& [key, t] : r.held) {
+        m_recordTiles[key] = std::move(t);
+        remarkRecordedTile(key.first, key.second);   // 29 S1
+    }
+    r.held.clear();
+    const int T = kRecordTile;
+    m_recordBoxes.clear(); ++m_recordRevision;
+    for (const auto& [key, t] : m_recordTiles)
+        if (t.wet) m_recordBoxes.push_back({glm::ivec3(key.first * T, -1000000, key.second * T), glm::ivec3(key.first * T + T - 1, 1000000, key.second * T + T - 1)});
+    // H2: its buffers freed a few a frame (pumpRelease, updateKeptMemory's budget) - freed at once they were 19.5 ms of this frame
+    if (r.av && r.av->gpuVol && m_gpu) {
+        // 58 item 1 (D9's cut): a patch's buffers kept for the next patch (the older spare given back, paced)
+        int h = 0;
+        if (r.av->isPatch && s_patchSpare.on && !s_handoverFreesAtOnceForTest && !s_locality.testKeepMemoryOff && s_locality.memoryM > 0.0f) {
+            h = m_gpu->keepVolume(r.av->gpuVol);   // 0 = not keepable: destroyed as by destroyVolume
+            if (h) {
+                releasePatchSpare(); m_patchSpare = h; ++m_keptMem.patchSpareKept;
+                if (r.av->grid) { m_gridSpare = std::move(r.av->grid); m_gridSpareCursor = 0; m_gridSpareClear = false; ++m_keptMem.gridSpareKept; }   // 58: its host grid too
+            }
+        } else m_gpu->destroyVolume(r.av->gpuVol, !s_handoverFreesAtOnceForTest);
+        r.av->gpuVol = nullptr;
+    }
+    r.av.reset();
+    m_recordStats.handoverFramesLast = r.frames;
+    ++m_recordStats.handovers;
+}
+
+void WaterCoreManager::stepRetiring() {
+    if (m_retiring.empty()) return;
+    const int perFrame = s_recordDraw.handoverTilesPerFrame;
+    int built = 0; bool switched = false;
+    for (auto& r : m_retiring) {
+        ++r.frames;
+        // knob 0 or the record draw off meanwhile: the rest at once (the one-frame return)
+        const bool all = perFrame <= 0 || !s_recordDraw.on || !m_spanReader;
+        while (!r.todo.empty() && (all || built < perFrame)) {
+            const auto key = r.todo.front(); r.todo.erase(r.todo.begin());
+            if (s_recordDraw.on && m_spanReader) buildRetiringTile(r, key);
+            ++built;
+        }
+        if (r.todo.empty()) { switchRetiring(r); switched = true; }
+    }
+    m_retiring.erase(std::remove_if(m_retiring.begin(), m_retiring.end(), [](const Retiring& r) { return r.todo.empty(); }), m_retiring.end());
+    m_recordStats.handoverTilesMaxPerFrame = std::max(m_recordStats.handoverTilesMaxPerFrame, built);
+    m_recordStats.retiring = static_cast<int>(m_retiring.size());
+    if (switched) { m_fields.clear(); for (const auto& a : m_avs) m_fields.push_back(&a->field); for (const auto& q : m_retiring) if (q.av) m_fields.push_back(&q.av->field); }
+}
+
+void WaterCoreManager::finishRetiringOverlapping(const glm::ivec3& lo, const glm::ivec3& hi) {
+    bool any = false;
+    for (auto& r : m_retiring) {
+        if (r.lo.x > hi.x || r.hi.x < lo.x || r.lo.z > hi.z || r.hi.z < lo.z) continue;
+        while (!r.todo.empty()) { const auto key = r.todo.front(); r.todo.erase(r.todo.begin()); if (s_recordDraw.on && m_spanReader) buildRetiringTile(r, key); }
+        switchRetiring(r);
+        any = true;
+    }
+    if (!any) return;
+    m_retiring.erase(std::remove_if(m_retiring.begin(), m_retiring.end(), [](const Retiring& r) { return r.todo.empty(); }), m_retiring.end());
+    m_recordStats.retiring = static_cast<int>(m_retiring.size());
+    m_fields.clear(); for (const auto& a : m_avs) m_fields.push_back(&a->field); for (const auto& q : m_retiring) if (q.av) m_fields.push_back(&q.av->field);
+}
+
+long WaterCoreManager::recordTilesDifferFromFreshForTest(const glm::ivec3& lo, const glm::ivec3& hi) {
+    const int T = kRecordTile;
+    auto floorDiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    long differ = 0;
+    for (int tz = floorDiv(lo.z, T); tz <= floorDiv(hi.z, T); ++tz) for (int tx = floorDiv(lo.x, T); tx <= floorDiv(hi.x, T); ++tx) {
+        auto it = m_recordTiles.find({tx, tz});
+        if (it == m_recordTiles.end()) continue;
+        RecordTile fresh;
+        buildRecordTile(tx, tz, fresh);
+        const WaterSurfaceField& a = it->second.field; const WaterSurfaceField& b = fresh.field;
+        if (it->second.wet != fresh.wet || a.nx != b.nx || a.nz != b.nz || a.origin != b.origin || a.cols.size() != b.cols.size()) {
+            differ += std::max<long>(1, static_cast<long>(std::max(a.cols.size(), b.cols.size()))); continue; }
+        for (size_t i = 0; i < a.cols.size(); ++i) if (std::memcmp(&a.cols[i], &b.cols[i], sizeof(SurfaceColumn)) != 0) ++differ;
+    }
+    return differ;
 }
 
 double WaterCoreManager::recordedWaterIn(const glm::ivec3& lo, const glm::ivec3& hi) const {
@@ -3104,8 +4972,9 @@ struct RunMerge {
 };
 }  // namespace
 
-bool WaterCoreManager::columnRuns(int wx, int wz, ColumnLevels& out) const {
+bool WaterCoreManager::columnRuns(int wx, int wz, ColumnLevels& out, bool* fromRecord) const {
     out = ColumnLevels{};
+    if (fromRecord) *fromRecord = false;
     for (const WaterSurfaceField* fp : m_fields) {
         const WaterSurfaceField& f = *fp;
         // L6 (§40.4): a draw tile exists only within drawM of the viewer and holds only +-kRecordBandVoxels round its height - read
@@ -3135,6 +5004,7 @@ bool WaterCoreManager::columnRuns(int wx, int wz, ColumnLevels& out) const {
         out.flow = sum / static_cast<float>(wet);
         return true;
     }
+    if (fromRecord) *fromRecord = true;
     return recordColumnRuns(wx, wz, out);
 }
 
@@ -3299,33 +5169,6 @@ bool WaterCoreManager::census(int id, Census& out) {
     return false;
 }
 
-const std::vector<WaterSurfaceCell>& WaterCoreManager::surfaceCells() {
-    for (auto& av : m_avs) syncFromGpu(*av, m_realtime);   // the renderer: once a second in realtime, every step otherwise
-    m_surface.clear();
-    for (const auto& av : m_avs) {
-        for (int vz = av->minVoxel.z; vz <= av->maxVoxel.z; ++vz) for (int vx = av->minVoxel.x; vx <= av->maxVoxel.x; ++vx) {
-            const int bx = vx * av->per - av->grid->spec().origin.x, bz = vz * av->per - av->grid->spec().origin.z;
-            double mass = 0.0; float top = -1e30f, bottom = 1e30f;
-            for (int k = 0; k < av->per; ++k) for (int i = 0; i < av->per; ++i) {
-                const int gx = bx + i, gz = bz + k;
-                mass += av->grid->columnMass(gx, gz);
-                const float s = av->grid->surfaceWorldY(gx, gz);
-                if (!std::isnan(s)) top = std::max(top, s);
-                for (int gy = 0; gy < av->grid->ny(); ++gy)
-                    if (av->grid->f(gx, gy, gz) > 0.0f) { bottom = std::min(bottom, (av->grid->spec().origin.y + gy) * av->h); break; }
-            }
-            if (mass <= 0.0 || top < -1e29f) continue;
-            WaterSurfaceCell cell;
-            cell.centerDepth = glm::vec4(vx + 0.5f, top, vz + 0.5f, static_cast<float>(mass));
-            cell.corners = glm::vec4(top);
-            cell.skirt = glm::vec4(bottom);
-            cell.flow = glm::vec4(0.0f);
-            m_surface.push_back(cell);
-        }
-    }
-    return m_surface;
-}
-
 } // namespace Water
 } // namespace Core
 } // namespace Phyxel
@@ -3335,8 +5178,11 @@ namespace Phyxel::Core::Water {
 std::vector<GpuSurfaceDraw> WaterCoreManager::gpuSurfaceDraws() {
     std::vector<GpuSurfaceDraw> out;
     if (!m_gpu || !WaterCoreGpu::s_gpuSurface) return out;
-    for (auto& up : m_avs) {
-        Av& av = *up;
+    std::vector<Av*> drawn;
+    for (auto& up : m_avs) drawn.push_back(up.get());
+    for (auto& r : m_retiring) if (r.av) drawn.push_back(r.av.get());   // 57.8: a retiring patch draws its last surface until the switch
+    for (Av* ap : drawn) {
+        Av& av = *ap;
         if (!av.gpuVol) continue;
         const WaterCoreGpu::SurfaceView v = m_gpu->surfaceView(*av.gpuVol);
         if (!v.ok) continue;

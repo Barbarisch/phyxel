@@ -102,3 +102,27 @@ TEST(TerrainRecipeTest, HeightSplineRoundTripsThroughRecipeJson) {
 
 }  // namespace
 }  // namespace Phyxel
+
+// WaterCore.md 51.12: carveDrainsBasins is a bake input that changes lake levels, so a world made before it must keep it OFF
+// (its unsaved chunks have to agree with its saved lakes) while a new world gets it ON; and it round-trips through world_meta.
+TEST(TerrainRecipeTest, CarveDrainsBasinsIsOffForOldWorldsOnForNewAndRoundTrips) {
+    EXPECT_FALSE(Phyxel::WorldRecipe::fromJson(R"({"version":1,"seed":7,"climateFrequency":0.002,"biomes":[]})").carveDrainsBasins);
+    Phyxel::WorldGenerator g(Phyxel::WorldGenerator::GenerationType::Perlin, 7u);
+    const Phyxel::WorldRecipe made = g.makeRecipe();
+    EXPECT_TRUE(made.carveDrainsBasins);
+    EXPECT_TRUE(made.bakeFloodsTerrain);   // 51.13 step 2: new worlds have no wall of water
+    EXPECT_EQ(made.bakeMinStride, 8);
+    EXPECT_FALSE(Phyxel::WorldRecipe::fromJson(R"({"version":1,"seed":7,"climateFrequency":0.002,"biomes":[]})").bakeFloodsTerrain);
+    Phyxel::WorldRecipe on = made; on.bakeMinStride = 16;
+    const Phyxel::WorldRecipe back = Phyxel::WorldRecipe::fromJson(on.toJson());
+    EXPECT_TRUE(back.bakeFloodsTerrain);
+    EXPECT_EQ(back.bakeMinStride, 16);
+    EXPECT_TRUE(made.levelRivers);   // 51.14: new worlds' rivers hold level water
+    EXPECT_FALSE(Phyxel::WorldRecipe::fromJson(R"({"version":1,"seed":7,"climateFrequency":0.002,"biomes":[]})").levelRivers);
+    EXPECT_TRUE(back.levelRivers);
+    Phyxel::WorldRecipe noLevel = made; noLevel.levelRivers = false;
+    EXPECT_EQ(noLevel.toJson().find("levelRivers"), std::string::npos) << "written only when true";
+    EXPECT_TRUE(Phyxel::WorldRecipe::fromJson(made.toJson()).carveDrainsBasins);
+    Phyxel::WorldRecipe off = made; off.carveDrainsBasins = false;
+    EXPECT_EQ(off.toJson().find("carveDrainsBasins"), std::string::npos) << "written only when true (old recipes stay byte-identical)";
+}

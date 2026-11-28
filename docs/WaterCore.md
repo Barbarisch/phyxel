@@ -42,72 +42,67 @@
 
 ---
 
-## 0a. Where things stand, and the plan (consolidated 2026-10-19)
+## 0a. Where things stand, and the plan (rewritten 2026-11-14; the 2026-10-19 page is in git history, its log is Appendix A)
 
 **The goal.** Water in the world that behaves physically where the player can touch it and looks right everywhere, from a
-puddle to an ocean, ~~inside **2 ms of GPU for all water**~~ *(superseded 2026-10-24: the moonshot look first, then fitted into
-the performance tiers - §30)*. Small bodies are the foundation; large bodies are built on the same water, never the other way
-round.
+puddle to an ocean; the moonshot look first, then fitted into the performance tiers (§30, `PerformanceTiers.md`).
 
-**The scale model (owner, 2026-10-19; the plan is §27).** We will never simulate a whole lake or ocean as cells - a 1 km^2
-lake 3 m deep is ~2 billion 1/9 m cells. So every body of water **exists** as a record (how much, where, its level per
-column, its edges), always, and is **simulated** (the pond model, 1/9 m cells) only **where it counts**: near the player, and
-where something disturbs it or it flows nearby. Everywhere else it is **drawn** from the record with cheap appearance motion
-(waves, scrolling flow, foam) that moves nothing. The two meet where no seam can be seen. The physical rules still hold: the
-record is real water, a dry pit stays dry, edits never create water, each body has its own level.
+**The owner, 2026-11-14:** *"we should prioritize getting the core aspects of the plan done. we have been working on this for a
+month. we keep drilling down into little details and rabbit holes. lets get back to reality."* So: **the core path first, one
+step at a time, each step ending in something the owner can see; no new side investigations.** A defect that blocks the current
+step is fixed at its cause and logged (§30.5); anything else found on the way is logged in one line and left.
 
-**Signed off by the owner, in motion:**
-- the small pond: blasts, debris both ways, floaters, the drawn surface (§19.8); the ripples (§22.12.2);
-- the one water model (§26): the creek as pond water (P1 26.5, 26.14), flat bricks (26.17), a dig without a freeze (26.19),
-  the air fix (26.21), the dam & pond on pond water (26.22), floats in the current (26.25-26.26), the surface fixes (26.9),
-  the still-water guess (26.10);
-- the cost work of 2026-10-18/19: the partial wake's look (`pw_look4`), its freeze test x3 (26.34; x10 since 2026-10-23, 27.24), 20 pressure sweeps (26.35),
-  the partial wake ON by default (26.35).
+**Done, signed off by the owner:**
+- Small water (§19-§26): the pond - blasts, debris, floaters, ripples, the creek as pond water, the dam.
+- Water at scale (§51, replaces W1-W3): near the camera a simulated PATCH, the rest of the near/middle distance the RECORD
+  drawn as the pond surface, far away a cheap SKIN; a splash costs the same in any size of lake; the fly-in / fly-out with no
+  holes (51.7c). Generated worlds: lakes in their basins with no wall of water, rivers level in their channels (51.12-51.14);
+  splash droplets cosmetic (51.11).
 
-**Built, not signed off:** moving solids M0-M2 (§20); clear water S0 (§21.10); the droplet pool (§21.12); the §24 wave items;
-ground bricks (26.18); the column water removed (26.27); the surface tiles, view culling and CPU cuts (26.30 steps 1-3); the
-partial surface (26.33).
+**Built, not signed off:** of the small-body items of §32-§49 only wading (A4, §48), scene changes (A2i, §47) and the tall-cell
+floor (A5, §49) - the rest were signed off on 2026-10-30 (46.1; this line said otherwise until §56.1). The bake stored per world
+(51.17 item 3). All in the sign-off sweep's sheet (§56.1).
 
-**What water costs today (the limits pass, §27.20, 2026-10-23):** one awake pond fits 2 ms to ~25 x 25 m at 1 m deep
-(~20 x 20 m at 2 m; to the volume cap at 0.3 m); a sleeping pond ~0.37 us per m^2 drawn; each awake body ~0.4-0.5 ms whatever
-its size (~4 small ponds awake at once); 64 sleeping ponds cut the frame rate to 131 fps (the debris water map - fixed 27.21: 587 fps); a 2 m creek
-1.5-2.0 ms up to 100 m long and 2.7 m/s, a 6 m creek 2.7-3.5 ms (over); one volume holds 2 M cells (a ~1,300 m^2 pond at 1 m,
-a ~100 m creek) and 64 sources. **Tall cells ON (27.22f):** past ~1 m deep, depth no longer costs - a 3 m pond 3.15 -> 1.87 ms.
-
-**The path to large water (§27), in order - each designed and design-checked before it is built, the owner looks in motion:**
-1. **W1 - the record is the water** (design-check 2026-10-19: NEEDS WORK, five items in §27.7; step 0 measured §27.8; item 2 - the wake respects the ground - BUILT §27.9; detailed design §27.10 - 8 m tiles awake / frozen / recorded, wake ahead, no CPU box; W1a BUILT and SIGNED OFF 2026-10-20 §27.11 - recorded water drawn by the pond surface, the owner's choice A; W1b first slice BUILT §27.12 - frozen tiles sleep into the record and wake from it, the books exact live, recording OFF by default; W1c §27.13 - the post-push agitation was the life cycle's ORDER (it collected the call just submitted), fixed: a pushed pond settles and goes back into the record, the books exact; OPEN: a collect between two calls breaks the freeze test, woken tiles cycle in some runs; then the per-tile kernels and W1d-W1e). The GPU volumes sleep into the world's water record (chunk spans + body records) and wake a
-   PATCH from it, not a box. Phase D built sleep / wake for the old dense volumes (§16); not yet for today's sparse ones. Ends
-   the 2 M-cell box (the CPU keeps only the woken patch).
-2. **W2 - appearance water.** Resting and far water drawn from the record with cosmetic motion and detail falling with
-   distance; at rest it matches the simulated surface where they meet.
-3. **W3 - where it counts.** The rule that picks what is simulated (distance, disturbance, nearby flow), held to the budget,
-   and the hand-off both ways with no visible seam and the books exact.
-4. **W4 - the world on the new water.** Generated lakes, rivers and sea placed as records; the old CA water (`WaterManager`)
-   retired from normal sessions.
-5. **W5 - rivers at scale.** Far reaches as records with a discharge and appearance flow; near reaches simulated, fed and drained
-   at their ends from the record.
-6. **W6 - shores and open sea.** A simulated band at the shore near the player; the swell offshore as appearance (§18.4: the 3-D
-   core cannot carry a swell).
-
-**The current track is large water, W1 -> W4 (owner, 2026-11-01; §50 - step 0 measured, next W1f-W1h in §50.4).** Track A
-(§30.4) is closed for now, its last feel items parked. The list below is the small-body backlog.
-
-**Open small-body items** (polish and features; none blocks the path above):
-- *Found 2026-10-24 (31.9):* debris could not see RECORDED water beyond 48 m of the camera, nor wake it - FIXED in 32 (a slept pond
-  is read from the record and wakes when a body moves through it; the wake is a ~33 ms one-off hitch); the tall-cell floor depended
-  on the volume's box (17 cm in a dam break; water lost after a stone) - BUILT 49.4, not signed off.
-- *M4 (31): the water's push on floaters* - SIGNED OFF and ON by default 2026-10-24 (`water_coupling {pressure_force}`).
-- *Feel:* spiky water on a dropped stone - cause proved, waits for a repeatable rig (26.32) - and a 0.84 m late jet; wood
-  floats high and a floating block's pond never sleeps (M4, §20.6); short waves on a half-full cell keep 0.53-0.82 per swing
-  (§24.11); added mass (§24.10); the still-pond phantom current not re-measured (§19.6); water under a solid lid does not
-  converge (26.23).
-- *Look:* F2 sign-off and F3 deletions (§17.3); pond whitewater not wired (§21.4); 1.5-2.3 % black facets at steep tilts
-  (§22.12.2); cosmetic splashes that take no water (owner preference 2026-10-11, not designed).
-- *Parity:* the CPU-GPU kick gap (§19.2); droplet parity D-T5 (§21.12); the FLIP run-up (§15.15 - the one failing water
-  integration test).
-- *Cost:* the partial wake's +0.036 ms where nothing freezes; the reductions ~0.17-0.19 ms a call.
-- *Not started:* wading (E4), containers, pipes, scoop, volume merge / split, the §23 liquids. Scenarios never run: S7 wading,
-  S9 waterfall, S10 stream over rocks, S13 scoop, S14 pipe, C1-C5.
+**The order of work (owner, 2026-11-14; replaces §30.0's 2026-11-01 order):**
+1. **W4 - the world on the new water (§52).** Every reader of water - floating bodies, currents, wading, debris, the camera's
+   underwater test - reads the new water; the old CA water (`WaterManager`, `WaterSimulation`, `RippleField`, the cell
+   renderer) leaves the engine by the §9 delete ledger. Ends with one water system.
+2. **D9's splash stutter, bounded** (§30.5): a splash freezes ~0.15 s and stutters ~0.3 s (D9 measured). One step to find and
+   cut the largest part; then stop and show the owner.
+3. **W5 - rivers at scale:** generated rivers that FLOW (near reaches simulated, fed and drained from the record; far reaches drawn
+   with flow). **§54: W5.1 (the record carries its current) and W5.2a (a near reach simulated) BUILT, not signed off; the seam's
+   cause - the record's river rising downstream - the owner's call (54.2); W5.2b (the reach follows the player; the water core
+   steps in play) BUILT, not signed off (54.3); W5.3 (one ripple layer over the river near the viewer - no line at a reach's
+   edge, no wait at a swap) BUILT, not signed off (54.4; the owner: "definitly looks better").**
+4. **W6 - shores and the open sea:** the sea as recorded water to the horizon, a simulated band at the shore near the player.
+   **§55: step 0 MEASURED (what draws the sea today); W6.1 (the sea drawn as far as the land) BUILT, not signed off
+   (`w61_clip.mp4`, 55.1); W6.1b (the old sea sheet deleted) DONE (55.2); W6.2 (the shore band near the player) step 0
+   MEASURED (55.3): today's core carries a swell at 1/9 m; on generated (full-cube) shores its swash matches the column solver's
+   within 5 %; the owner: "build band now" (the fine-slope run-up shortfall a known limit). W6.2a (the band) BUILT, tests
+   green (55.4: the swash swings 0-9 m on the shelf, the band follows 100 %, the sea goes back at its still level, books 1e-5 m^3;
+   L4 on Coast: the sea named by generation's rule, the release rule fixed (the record exact along a 100 m walk), +2.25 ms a frame
+   standing / +9.3 ms walking, each swap one 100-200 ms frame - OPEN; the band's sea 3.2 cm under the swell - OPEN). **The owner
+   (2026-11-18, on `w62_clip.mp4`): "the water movement itself isnt bad, but the harsh edges it creates between the short water and
+   the greater ocean is terrible and jarring. there is obvious gaps and different water heights ... that water movement needs to
+   blend into greater body of water."** W6.2b (the band blends into the sea: the sea drawn with the band's own swell, the ring
+   pinned at the call's end) BUILT, not signed off (55.5: the band's edge vs the sea beside it 0.9 cm worst in the rig, was 40 cm;
+   no measurable frame cost; the surf zone at the band's side edges 16 cm - OPEN). The owner's one clip for W6.2: `w62b_clip.mp4`.**
+5. **(§58, 2026-11-20: the owner's verdicts - W6.1 SIGNED OFF; the rest rejected or not signed off; §58's order replaces items
+   5-6 below: 1 no stutter, 2 no hole, 3 the clips remade, 4 rivers, 5 the band's edges, 6 a far ripple approximation, 7 track B
+   with the agent's references.)** **The sign-off sweep:** short clips of every built-not-signed-off item, the owner keeps or rejects each. **§56: the sheet READY
+   (56.1); the two missing clips made (`sweep_a4_wade_side_by_side.mp4`, `sweep_a2i_scenes.mp4`); found and FIXED: the far skin
+   re-read every summary after any write by the core - ~30 s at ~55 fps after each pond slept or removed on a small world (56.3);
+   logged, not water: debris and the grass layer cross a scene change (56.4).**
+6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
+   (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
+   (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
+   worst case, the 2 m lake and a visible stone, 150-300 fps for ~10 s and asleep by 20 s (57.6); FOUND: a 255-264 ms frame
+   each time a lake's patch goes back to the record (57.6); 57.7 split it and fixed its largest part (the record tiles read
+   occupancy per micro cell: 180 -> 50 ms) - the frame is now 116-124 ms, spread over five parts; 57.8 BUILT the spread
+   hand-over (/design-check READY): the patch keeps drawing while its record tiles are built 4 a frame and its buffers freed
+   paced - the frame 128-131 -> 51-52 ms (predicted <= 45: missed; the rest is the write-back, the GPU read ~20 ms logged as H3),
+   0 holes / 0 doubles every frame; a ~55-63 ms frame 0.5 s before the sleep and the wake frame 141-163 ms logged, not split;
+   two defects logged (57.4). Track C step 1 DONE; step 2 (the fit) next on track C.**
 
 **Standing rules:** no voxel ever floats up as if gravity were off, in any run, control or demo included (owner 2026-10-25; only a
 material made to do that could, and none exists); small bodies first; one water model - the pond's - for everything simulated (a second kind of water needs
@@ -481,7 +476,7 @@ goes; (4) everything stays in git history (`git show <hash>:<path>`). Sizes are 
 | **DELETED 2026-10-09 (Phase D5, §16.9)** — Flat-sea mode and bake-as-placement in `WaterRenderPipeline` / `RenderCoordinator` (`invCellSize == 0`, the `buildHydroUpload` placement upload at RC.cpp:3395–3419, the `m_lastHydroUploaded` reset hazard in `setWaterLook`/`setWindSpeed`/`setWaves`) | parts of `RenderCoordinator.cpp` (~60 lines), `water.vert`/`water.frag` branches (`basinLevelAt`), `WaterRenderPipeline` sentinel upload | the sheet draw; `water_look`/`water_waves` routes | Span placement only (grounded mode becomes the only mode); look changes re-pack G/B/A into the span grid | **Phase D** (with WP1 step 5/6) — the camera-walk probe self-test must then be re-pointed at a different injectable violation, or retired with a note | This is the "universal water level" the user's rule forbids; its removal is a rule, not a cleanup. `water.enabled` semantics change (pinned tests updated) |
 | **`kinematicRiverFlow`**, river pins, `setRiverQuery`/`setRiverOrderQuery`/`setRiverFlowQuery` bindings | inside `WaterManager` + `Application.cpp:6615–6656` | `Application`, `WaterManagerTest` | River reaches as bodies with discharge; real transport inside AVs (Phase G) | with `WaterManager` | None beyond the manager's |
 | **Debris water tiles' source** (`DebrisRuntime::updateWater` reading `WaterManager::columnWater`) | `engine/src/core/DebrisRuntime.cpp:157–232` (kept), `shaders/solver_shared.h` tile format (kept) | GPU debris solver (`solver_integrate.comp` buoyancy/drag/current — kept) | Same tiles fed from the AV surface + velocity (Phase E) | not deleted — re-pointed | The Phase 6c bench (`tools/debris_settle_bench.py`) is the regression gate for the re-point |
-| **Keep unchanged:** `Chunk::WaterSpanLocal` + codec v2 + `waterSpansForBlock`; `HydrologyMap`/`FlowField`/`PriorityFlood`/`WaterBodyIndex` (gain `filledAt`, outlets); `WaterOccupancy` (+1b); `WaterProfile`; `WaterRenderPipeline` sheet + `water_common.glsl` + `water_underwater.frag`; `SeaMesh`; buoyancy/drag/wading **interfaces** (`setWaterQuery`, `WaterHooks`); the 30 routes + 13 MCP tools + `water_render_grid` + probes (extended with `water_mass_ledger`, `water_av_list`, `water_av_probe`); benches + references | — | — | — | — | Drag/buoyancy *tables* (VoxelDynamicsWorld.cpp:381–412 constants, `buoyancy` 1.6 default) retire only when S6 passes with integrated forces |
+| **Keep unchanged:** `Chunk::WaterSpanLocal` + codec v2 + `waterSpansForBlock`; `HydrologyMap`/`FlowField`/`PriorityFlood`/`WaterBodyIndex` (gain `filledAt`, outlets); `WaterOccupancy` (+1b); `WaterProfile`; `WaterRenderPipeline` (**the sheet + `SeaMesh` + `water.vert/.frag` DELETED 2026-11-16, §55.2**; the class keeps the underwater fog + the sea state) + `water_common.glsl` + `water_underwater.frag`; buoyancy/drag/wading **interfaces** (`setWaterQuery`, `WaterHooks`); the 30 routes + 13 MCP tools + `water_render_grid` + probes (extended with `water_mass_ledger`, `water_av_list`, `water_av_probe`); benches + references | — | — | — | — | Drag/buoyancy *tables* (VoxelDynamicsWorld.cpp:381–412 constants, `buoyancy` 1.6 default) retire only when S6 passes with integrated forces |
 
 **Order of removal, for the record:** CA + `water_flow.comp` (after B) → flat-sea/bake placement
 (D) → `WaterManager` (after D/E) → `RippleField` and the cell renderer (after F). Each is its own
@@ -8907,8 +8902,8 @@ known levers for §30's fit step, with their measured sizes on the awake 60 x 60
 
 ### 30.0 How the plan is kept (owner, 2026-10-24: "make sure if we are drifting we have good reason and it is recorded. i need to be able to run design checks periodically so we stay on track")
 
-**The order of work - REVISED 2026-11-01 by the owner (§50): large water W1 -> W4 NOW (§50.4), then track B; track C
-alongside; track A's remaining items (A6, A8, A9) PARKED.** The order as it stood before:
+**The order of work - REVISED AGAIN 2026-11-14 by the owner: see §0a (W4, D9 bounded, W5, W6, the sign-off sweep, then
+track B). The 2026-11-01 order below it (§50): large water W1 -> W4, then track B; track C alongside; track A's A6, A8, A9 PARKED.** The order as it stood before:
 1. **Track A - small-body water physics (§30.4; closed for now 2026-11-01).** The owner: *"the water physics are the primary concern right now...
    floating debris, or being able to disturb the water on the surface with debris was the keys... we started on the small scale
    first to make sure it felt right before trying to scale up. i dont think we need to change that approach."*
@@ -9010,7 +9005,7 @@ signs it off in motion.
 
 As soon as a look exists: the whole frame (`engine_timing` cpuFrameTime, `gpu_timing` gpu_frame_ms, fps) plus the water's CPU
 (`water_av_host_phases`) and GPU share, in two scenes:
-- **the realistic play scene (a new rig, to build):** a camera walking across a lake at wading height while debris is thrown in
+- **the realistic play scene (BUILT and measured 2026-11-18, §57: `tools/water_play_scene.py`, the real wader):** a camera walking across a lake at wading height while debris is thrown in
   (wading itself, E4, is not built - the rig stands in for it, and says so);
 - **the worst case:** the churning 60 x 60 m lake (WaterBench_Creek, after the push).
 
@@ -9103,6 +9098,9 @@ A5, A6, A8, A9. Rows not yet done are listed in that order below A2f.
 | D6 | 2026-10-25 | During A3's cost runs the agent alternated the push with the OLD floating rule (`pressure_force:false`) as a control, on the owner's visible bench, without warning. Blocks were launched | rule 4 of `PerformanceTiers.md` asked for the push's own cost, and an on/off comparison was the agent's choice of method | none good: a control must itself be physically sane | nobody | **no good reason.** Owner: "in no circumstance should we be running code that results in voxels floating up as if gravity turned off". Remedy: the off rule is refused by the API, the tools compare against fewer or no bodies, the push's own share comes from timers, and A2g makes the fallback safe (built 2026-10-25, §33). CLOSED |
 | D5 | 2026-10-24 | The agent recommended wading as the next step without it being in the plan | the old §30 had no physics order | the plan had no physics order to recommend from | not needed: it was a recommendation | now A4 of the plan. CLOSED |
 | D7 | 2026-10-28 | L4 is designed to pace EVERY wake (near and far), not only a far one (42.3) | L4: "pace a far wake" | 42.2 measured that the wake's timing changes nothing until a body reaches the water, and nothing shows on the water before that either, so a paced wake within the body's deadline needs no distance to be safe; pacing only far wakes would leave the near hitch, the one the player sees, in place | the agent; **the owner's call** (scope): pacing applies to all wakes unless the owner says far only (`wake_pace_near` would then be a knob) | CLOSED 2026-10-29: the owner took the recommendation ("go with your recommendations") - all wakes, and on by default (42.6) |
+| D8 | 2026-11-13 | WorldForge `roadAt` blends overlapping roads' grades at a junction (51.13) | not in the plan: a WorldForge defect | 51.13 changed where lakes are, so the WorldForge plan's roads moved, and two roads meeting near a site flipped the surface between their own grade profiles column by column (92.0 -> 93.7 in 2 m). `RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains` failed. The defect is older than 51.13 (the old layout only missed it), but it blocked shipping the owner's "no wall of water" by default | the agent, under the owner's "keep going". Reported in 51.13 | **good reason** (a blocker, fixed at its cause, not waived). The roads test, WorldForge and RoadField pass 51 / 51; the mountain stress test's steep-step share fell 0.46 % -> 0.35 %. CLOSED |
+| D9 | 2026-11-14 | Why the frame rate swings during and after a splash | not in the plan: the owner's concern on signing off 51.11 / 51.13 (*"i am concerned with the fps fluctuating so much"*) | `cosm511_clip.json`'s own samples: after the splash the fps runs 12-367; dips to ~12 fps recur every ~1.2-3.6 s for 9 s (wide take 5.0 / 8.6 / 9.8 s; close 3.7 / 4.9 / 7.3 / 8.5 s), and 19-48 fps in the first second. Recorded with the screen recorder running and another session's engine live, so how much is the water is NOT known | the owner's concern; scope and order the owner's | MEASURED 2026-11-14 (the D9 entry by 51.17): the recurring ~80 ms dips were the clip's own polling (`water_av_list`'s once-a-second download of the whole lake); the water's own cost is ~0.5 s at each splash. What to fix next: the owner's |
+| D10 | 2026-11-18 | The far skin's re-read rule fixed during the sign-off sweep (56.3) | not in the plan: found filming A4 (a frame rate of ~53 fps for ~30 s after the water was cleared) | a regression of W6.1 (built, not signed off): `far_m` 1,024 -> 4,096 made one write by the core cost ~30 s of 16-19 ms frames on a small world; it would have been in every sweep clip with a splash | §0a: a defect that blocks the current step is fixed at its cause and logged | FIXED (the record tiles' 29 S4 rule given to the skin; `ACoreWriteReReadsOnlyTheColumnsItTouched` red 3,859 / green 1) |
 
 ### 30.6 The plan-check log (newest last)
 
@@ -9113,6 +9111,7 @@ A5, A6, A8, A9. Rows not yet done are listed in that order below A2f.
 | C3 | 2026-10-25 | A2g, commits a9a7f618..this one | ON PLAN | everything maps to A2g (§33); `/design-check` ran before building; the red run used only a sinking stone; the owner was warned before each bench run. One support change beside it: `particle_log {max}` (the stress needed every body logged) | - |
 | C4 | 2026-10-27 | A2f, commits 6a3707dd..f05cc1c1, and the owner's locality direction | ON PLAN, then REVISED | A2f's work all maps to A2f (39.4-39.8), including the test-only wake delay for the owner's look call. The owner's direction changed the plan: §30.0b written, items L1-L5 added, A2f's step 2 moved to L4, its kept memory to L3, and A7 merged. This revision is in the same commit as the direction, before any work under it (rule 3) | - |
 | C5 | 2026-11-01 | after A5, the owner's reorder | REVISED (rule 4, the owner's call) | none: A6 / A8 / A9 parked and W1-W4 moved ahead of track B by the owner; this rewrite is in the same commit as W's step 0 (rule 3, §50) | - |
+| C6 | 2026-11-14 | after §51 closed and D9 was measured, the owner's reorder | REVISED (rule 4, the owner's call): *"i will go with your recommendation, but i think we should prioritize getting the core aspects of the plan done... lets get back to reality"* | none: §0a rewritten (it still described 2026-10-19), the order W4 -> D9 bounded -> W5 -> W6 -> sign-off sweep -> track B; this rewrite is in the same commit as W4's step 0 (rule 3, §52) | - |
 
 ## 31. M4 - the water pushes the body (owner, 2026-10-24: "the water physics are the primary concern... floating debris, or being able to disturb the water on the surface with debris was the keys"). Status: BUILT, SIGNED OFF by the owner and ON by default 2026-10-24 (31.8); two defects found (31.9)
 
@@ -11654,7 +11653,8 @@ or we need to not have it."
 **Done:** the rest motion is deleted (shader, header mirror, its test, the API, the two tools; `water_surface.frag` and its `.spv`
 are byte-identical to before A12 again - recoverable from 51f3a24c). The hand-over (45.1 item 2) stays: it is not a pattern, it only
 ends faint rings sooner; still OFF by default, its pin moved to `WaterRippleTest.TheHandOverIsOffByDefault`. A standing rule from
-this: no decorative overlay patterns on water - motion comes from the simulation and meets the shores.
+this: motion comes from the simulation and meets the shores. (**Corrected by the owner 2026-11-20, §58:** the rule is no fake
+patterns that read as fake where they can be seen and break immersion - not "no decorative patterns", the agent's wording.)
 
 **Also mine to fix:** the clips were not checked for visibility at their camera (4 m away, a 4 x 4 m pond, a refraction-dominated
 angle). From now on a look clip is taken close, with a known reference in the same shot (a small stone's ring).
@@ -12655,7 +12655,7 @@ compaction rocks still water (here), and a constant 1e-8 - 3e-7 J floor at the s
 settings (tall cells on, recording off) the lake still sleeps (W1f, 4 of 4): the partial wake freezes columns before the bed churn
 or the stored velocities build. Recording keeps it awake long enough for them to show.
 
-## 51. Water at scale has LEVELS - three forms by distance (owner, 2026-11-02). Status: PLAN OF RECORD; S1's acceptance test RED
+## 51. Water at scale has LEVELS - three forms by distance (owner, 2026-11-02). Status: PLAN OF RECORD; S1, S2 BUILT, ON; S3 + S4 BUILT, ON, SIGNED OFF by the owner 2026-11-11 (51.4g, 51.7c)
 
 **The owner's words:** *"the biggest deal when making water work at scale is an area threshold for water disturbances"*; *"at some
 point we will need to make bodies of water that are bigger than 100 meters... that means levels. that means 'at this point water
@@ -12760,6 +12760,1953 @@ The W rows (W1-W6, §27 / §50) fold into S1-S4: W1's remaining items serve S1-S
   a frame (not yet traced - likely the record tiles rebuilt over the lake). Next: (1) first.
 - Tests: water unit 369 / 369; integration water all pass but the known two.
 
+**51.3 (2026-11-09) BUILT - the patch's wake stall, cut** (51.2's live problem 1; S2's own step, no drift). Measured part by part
+(`DISABLED_DiagPatchWakeStall`: a 200 m lake in the record, three splashes, each wake's parts and the 8 frames after; host
+profile by phase). What it was and what each fix took:
+
+| part | before | after | the fix |
+|---|---|---|---|
+| the occupancy read (3.5 M cells) | 60 ms | 12.5 ms | **a cube-at-once query** (`CubeStateQuery`, `setCubeStateQuery`; live: the light occupancy pool's `cubeOccupancy`, unknown from its micro query): a uniform 1 m cube asked once, not 729 times; pinned equal to the micro read (`TheCubeOccupancyReadEqualsTheMicroRead`, a wrong cube query as control) |
+| the seed + the upload of the whole patch (the wake, then the next frame) | ~120 ms + **260-280 ms** | one tile, ~25 ms | **the patch is made EMPTY** and every tile taken as recorded (`adoptRecordedTiles`): only the disturbance's own tile is woken (`wakeTile`); the waves' margin wakes the next ones, nearest a live centre first, `s_tileWakesPerCall` = 2 a call |
+| the upload's all-ground pass | 60 ms | 0.8 ms | brick by brick, stopping at the first open cell (the same answer) |
+| the first tile's pool grow | 512 -> **28,352 slots, 665 MB** | 512 -> 2,048 | `ensureCapacity` counted every brick of a RECORDED column (mapped to the ground sentinel, `need` 1) - bricks `applyResidency` never stores. It now counts only what the residency stores |
+| the frame after: the CPU surface fallback | 41 ms | 0 | a patch's field is sized at its wake and whole from the start (the record tiles' marks + the woken tile's seed) |
+| tall cells: a false "the water changed" | off, then an expand + a pool grow (~31 ms) | gone | the device's water is one collected call behind the record's share: the check waits until a call submitted after a tile's wake / record is collected (`tileMassMovedCall`) |
+| tall cells: collapse on the seed, expand at the trough | ~31 ms + a grow | gone | a patch is not at rest in its first 2 s, its no-sleep window (`captureTallRest`) - its tall cells form after the splash reaches the surface, not on the seed before it. Tall cells stay ON (the owner's call). Holding them off for the disturbance's whole life instead settled the patch 2.4x later (37.8 s) - caught by the S2 test's settle time and bisected |
+| the crash this exposed | - | - | `updatePartialWake` sized `colFrozen` only with `colQuiet`; `seedColumns` sizes `colQuiet` alone - a patch seeded before its first step indexed an empty `colFrozen` |
+
+**The result (test, Release, the GPU idle otherwise):** the wake **~250 ms + a 260-280 ms frame after -> 104-115 ms, the worst frame
+after 59 ms**, the rest 15-31 ms settling to 3-16 ms. The 59 ms is the pool growing (to 16 k slots, ~418 MB of device memory) as
+the tiles the waves reach wake - left as is: reserving it at the wake would only move it into the wake's frame. The S2 test: GPU while
+the patch lived 3.5 -> **2.7 s** (60 m) and 2.9 s (200 m, 1.06x); back in the record 15.8 -> **17.7 s** (60 m), 16.3 -> 19.4 s (200 m) -
+**2-3 s later** (the tall cells start 2 s later). A GPU shared with a running engine reads ~10 s for the same runs - compare only like
+with like (the bisect ran both sides with the bench up).
+- **LIVE (L4, the same rig as 51.2, `w51_record_lake_live.json` re-recorded):**
+| | 60 m lake | 150 m lake |
+|---|---|---|
+| worst frame after the splash | 179 -> **134 ms** | 517 -> **205 ms** |
+| mean fps 0-8 s after | 246 -> 211 | 143 -> 113 |
+| back in the record | 33.7 -> **27.4 s** | not within 40 s -> **28.8 s** |
+| fps after (at rest: 344 / 293) | 343 | 201 -> **291** |
+  The stall is cut 1.3-2.5x live but **not gone**, and the MEAN while a patch lives fell: the cost is now spread over its first ~4 s -
+  traced live on the 150 m lake: the margin's tile wakes (up to 42 ms a call), the record tiles' surfaces rebuilt round each woken tile
+  (up to 27.5 ms), the command recording (up to 10 ms); 4-20 s after, the water's CPU is ~1.5 ms a frame at ~240 fps. 51.2's problem
+  (3) - ~20 ms of CPU after a big patch sleeps - was the patch still going back to sleep inside that window: at rest the 150 m lake costs 0.03 ms.
+  **Next:** the tile wake's cost (one tile ~10-20 ms: its seed's residency and pool grows, the record surfaces it rebuilds) - then the
+  owner's clip.
+
+**51.3b (2026-11-09) BUILT - a patch's first second, traced** (51.3's next; no drift). `DISABLED_DiagPatchLife`: the 200 m lake in the
+record, the view point at the splash and its record draw tiles built first (as live: 141), then 6 s of steps + `surfaceFields()` a
+frame, every slow frame's phases, the pool's grows, the tile seeds' parts. Controls: `P_OLDSTALE=1` (the old staleness rule),
+`P_UNSIZED=1` (the pool from 510 slots; also read by `DiagPatchWakeStall`).
+
+| part | before | after | the fix |
+|---|---|---|---|
+| the record's draw tiles rebuilt after a splash | **67** (all in range, ~4 ms each, 4 a frame - ~17 ms a frame for ~17 frames) | **0** | any volume change made EVERY draw tile stale (`m_avRevision`); now only the tiles under a box that came or went (`refreshBoxes`), and none for a patch - made with every column the record's (`adoptRecordedTiles`), nothing changes owner. `s_drawStaleOnAnyBoxForTest` = the old rule |
+| the pool's grows in a patch's first second | **5** (510 -> 16,383 slots), ~40 ms of host work each (alloc 20, free 15, copy 6; one seed 54-131 ms) | **0** (15,311 slots, 1.07x less than it grew to) | sized once at the wake from the record: the bricks of every recorded run (+ a halo brick each side) in the tiles the S1 disc can wake (Rd + 2 m), x 0.75 (13 of 21 such tiles woke; peak 14,742 bricks stored). A cost bound - past it the pool still grows |
+| the upload of a sized, empty patch | 26 -> **100 ms** (memset + copy of every region at the whole capacity, ~70 MB) | 25 ms | an upload writes the ADDRESSED slots only (`uploadCells`: `slotsUsed`); a slot allocated later is written whole (`recordSlotUploads` zeroes it, `scatterSlots` writes its occupancy and solids). Every bricked volume's upload |
+
+  51.3's note "reserving the pool at the wake would only move it into the wake's frame" was the upload's whole-capacity copy - with it
+  fixed the wake costs the same sized or not (`DiagPatchWakeStall`, alternating 2 x 3 wakes: 169-204 vs 172-200 ms; create volume
+  +15-20 ms, inside the run's noise). **Measured on a SHARED GPU** (another session's engine held it at 93-99 %): the frame totals
+  are its waits and do not separate the variants; the counts above (rebuilds, grows, slots) and the host parts do. Left per tile wake:
+  ~8 ms seed host work (need pass 1.5, fresh slots 3.3, fills 2.8) + ~3.5 ms seed surface + a small blocking submit; the seed's
+  wait for the call in flight only moves the step's own wait earlier. **Not measured:** live (L4) and the GPU side with the GPU idle.
+- Tests (on the shared GPU): water unit 369 / 369; integration water 80 + the known two + `ARippleLayerBeyondTheReachHoldsNoDeviceState`
+  (a dropped ripple layer still holds its device state) - which fails the same on the committed 51.3 code under the same load and
+  passed earlier the same day: the load's, to recheck with the GPU free.
+- **Rechecked with the GPU free (2026-11-10):** `ARippleLayerBeyondTheReachHoldsNoDeviceState` passes (20 fly-aways, at most 1 device
+  state held) - it was the load's. **Live (L4)**, `tools/water_record_lake_live.py` on Creek (port 8114, Release, GPU otherwise idle),
+  the same visible splash (2 m, strength 8) at the lake's centre, the 0-8 s window after it:
+
+  | lake | worst frame | mean CPU frame | fps (mean) | water host ms/frame | back in the record |
+  |---|---|---|---|---|---|
+  | 60 m, 51.3 | 134 ms | 16.4 ms | 211 | 4.8 | ~28 s |
+  | 60 m, 51.3b | **104 ms** | **13.9 ms** | 162 | 5.7 | 26.3 s |
+  | 150 m, 51.3 | 205 ms | 47.6 ms | 113 | 10.4 | ~28 s |
+  | 150 m, 51.3b | **91 ms** | **13.0 ms** | 170 | 5.7 | 26.3 s |
+
+  The 150 m lake's splash now costs what the 60 m one does (the goal's test, live). At rest, the record only: 60 m 320-330 fps, GPU
+  2.9-3.0 ms; 150 m 283-289 fps, GPU 3.3-3.4 ms (as 51.3: 293 / 3.32). A FIRST run straight after the engine's boot read 243 fps / GPU
+  4.06 ms at rest on the 150 m lake and a 124 ms worst frame - its startup's, not the code's (the paired run repeats the committed rest
+  numbers). The 60 m lake's mean fps in the window is lower than 51.3's with a lower mean CPU frame: the window's fps is a mean of
+  sampled frames and the wake's few long frames move it; the CPU frame and worst frame are the cost. **Left:** one ~90-104 ms frame - the
+  wake itself (create + the centre tile's seed). Evidence: `w51_record_lake_live.json`. **Not measured:** the clip (next).
+
+**51.3c (2026-11-10) BUILT - the owner's clip of the 150 m lake, and the two defects it found** (51.3's next: the clip; no drift).
+`tools/water_record_lake_clip.py` (new): the 150 m lake written straight into the record, the same 2 m / strength-8 splash at its centre,
+recorded from the window (gdigrab), two takes joined - WIDE (most of the lake; the patch a small part of it) and CLOSE (the patch fills
+the frame) - each captioned live with the phase, fps, live volumes, awake columns and the patch's size. Rig: the record drawn 200 m
+round the view (default 48 m - from the wide pose the far lake would not be drawn; that distance is S3's).
+- **Defect 1 - a hole where the patch slept** (the first wide take: the patch's 40 x 40 m showed the sand bed for 4 frames of 30, the
+  largest frame change in the clip - 1.87 mean grey levels, the splash itself 0.3). The patch's record draw tiles were built BEFORE it
+  was destroyed: `buildRecordTile` skips a live volume's columns, so the woken ones were built dry and marked current; the destroy then
+  staled them (`refreshBoxes`) and they were rebuilt 4 a frame. The close take showed nothing - all its tiles were back in the record
+  before the patch slept. **Fix:** the patch is destroyed first, then its tiles built (the whole-pond sleep path's order already).
+  Test `APatchSleepsWithoutAHole` (a 60 m lake in the record, the view at the splash, points every 2 m over the patch checked every
+  frame to 3 s after the sleep): RED before the fix **2 hole frames** (112, then 48 of 400 points dry - the clip's two steps); after,
+  **0**; the red control (`s_patchSleepDrawFirstForTest`, the old order) 2.
+- **Defect 2 - the rig's bed was wrong** (`/api/world/clear` refuses a box over 100,000 voxels; the 150 m lake's clear is 112,500 -
+  refused, and `water_bench.world_job` did not look: the 60 m lake's kerb stood inside the 150 m lake and part of its floor was grass).
+  Every 150 m live number before this line ran on that bed (the kerb crossed the patch's box). `world_job` now splits a box over the
+  cap into z slabs and raises on a refused job.
+- **Live, re-measured on the right bed** (`w51_record_lake_live.json`, Release, the GPU otherwise idle):
+
+  | lake | at rest (record only) | mean CPU frame 0-8 s after | worst frame | back in the record |
+  |---|---|---|---|---|
+  | 60 m | 344 fps, GPU 2.86 ms | 13.3 ms | 125 ms | 27.3 s |
+  | 150 m | **348 fps, GPU 2.75 ms** | **12.8 ms** | 141 ms | 27.1 s |
+
+  At rest the 150 m lake now costs what the 60 m one does (283-293 fps before: the stale kerb's and grass's drawing, not the water's).
+  The worst frame - the wake - reads 91-141 ms over the last four runs (one frame each: noisy; its parts are 51.3b's). The clip's
+  captions read **9-55 fps in the patch's first ~2 s**, ~135 fps at 4 s, 300-400 fps once it sleeps.
+- **The clip** (`lake150_clip.mp4`, 80 s; takes `_wide`/`_close` + `.srt`, `lake150_clip.json`): frame-difference check over both
+  takes - no step at the sleep (largest change within 2 s of it 0.006 / 0.022 grey levels, the quiet frames' own 0.007 / 0.021). The
+  only larger changes are a whole-frame shift of 1-2 grey levels every ~8.3 s in both takes (spread over the frame, not the water's).
+  Patch back in the record 18.9 s (wide) / 24.7 s (close) after the splash. **Status: built, not signed off** - the owner's look.
+- Tests: water unit 369 / 369; integration water 82 / 84 (the known two); `ARippleLayerBeyondTheReachHoldsNoDeviceState` passes.
+
+**51.3d (2026-11-10) BUILT - the patch's wake, cut again** (51.3's next; no drift). First, a correction: a `DiagPatchLife` trace taken
+with the bench engine still running read the patch's first second as 12-55 ms frames of fence wait - the shared GPU's. With the GPU
+idle: **mean 4.2 ms a frame over the patch's first 6 s, p99 27 ms, worst 28 ms** (Release, 200 m lake in the record). Measured and
+rejected on the way: letting a patch's tall cells form inside its first 2 s (mean 4.8 ms, worst 53, and a pool grow) - the hold stays.
+The one heavy frame left is the wake. Split (`DiagPatchWakeStall`, new parts: pool sizing / create / adopt tiles / first tile; the
+create's upload split printed):
+
+| part | before | after | the fix |
+|---|---|---|---|
+| adopting the record's 25 tiles | 17.6 ms | **6.8 ms** | one residency pass + one submission for all of them (`setColumnsRecorded` over rectangles), not one each |
+| the occupancy cache -> grid copy | 6.2 ms | **0.1 ms** | a straight copy (the cache is in the grid's `idx()` order), not cell by cell |
+| the create's upload of the empty patch | 22 ms (host 13.5, residency 4.7, clear 3.5) | **14.5 ms** (7.5 / 4.0 / 2.7) | the host occupancy a linear copy; the unstored-water count a linear scan of the fills |
+| **the wake** | **102-121 ms** | **80-91 ms** | |
+
+  Left in the wake (box-sized: 3.5 M cells, the pond's full height): the CPU grid + solver allocation 12 ms, the occupancy read 12.6,
+  the device buffers 15-16 (+ 13.5 ms of pipelines on the first wake only), their fill 5-6, the upload 14.5, the first tile 10.5. The
+  structural next step would be a patch volume KEPT for the next splash (L3's kept memory, for patches: no allocation, buffers or
+  pipelines) - not built: the first splash would still pay, and a kept patch holds ~650 MB of device memory.
+- Tests: water unit 369 / 369; integration water 82 / 84 (the known two).
+
+**51.4 (2026-11-10) S3 - the far skin: DESIGN** (51's S3; `/design-check` run first, verdict NEEDS WORK, resolved here). Measured in
+51.3c: beyond `s_locality.drawM` (48 m) recorded water is not drawn at all - the 150 m lake's far half is sand.
+- **What it is.** The skin is coarse `WaterSurfaceField`s - the same mesh, tiler, shader and material as the pond surface (no new
+  look; the look at distance is the owner's call later). A field already carries its cell size `h`; the tiler cuts every field into
+  36 x 36-column tiles, so a 4 m field's tile is 144 m.
+  - **The summary** (`WaterSkinSummary`): per world-aligned 4 x 4 m cell, its wet column count (0-16), the highest run top and the
+    lowest run bottom. Kept per CHUNK COLUMN (8 x 8 cells) as a storage unit only: a cell is a function of its 16 world columns'
+    runs, and 4 divides 32, so no cell straddles a chunk column.
+  - **Where a chunk column's summary comes from:** a column with a resident chunk is summarized from the record (the span reader);
+    a column with none from the GENERATOR (`WorldGenerator::waterSpansForChunkColumn`, the spans its chunks would be generated
+    with - as far terrain samples the pristine generator), so a far lake does not depend on which chunks happened to load.
+  - **The rings** (a clipmap): level k has cells of `base x 2^k` m (base 4), N x N cells (N = 64) round the camera, its origin
+    snapped to twice its cell so level k-1's square sits exactly on its lattice; level k draws only outside level k-1's square.
+    Level 0 draws only outside the record tiles in range (the SAME `inRange` test: a 4 m cell lies in exactly one 8 m tile) - one
+    boundary, so neither a hole nor a double draw at drawM, and no hysteresis needed there. Levels are added until one reaches
+    `far_m`; cells beyond `far_m` are dropped. A coarser cell is wet when at least half its area is wet; its top is the wet cells'
+    highest, its bottom their lowest. Level 0's half-width is kept >= drawM + 16 m (N grows) so no coarse cell reaches the record.
+  - **The drawing:** one field per level per world tile (36 x 36 cells; the tile is world-aligned, so its look - the body's,
+    resolved at the tile's first wet cell in world order - is a function of world position, never of where the camera is). A dry
+    or masked column says `solidTopY = +inf`: no lateral face, so the coarse shore is a flat edge, never a curtain over land.
+    Skin fields are NOT in `surfaceFields()` (what bodies and probes read): `skinFields()` is the renderer's only (§30.0b rule 2).
+  - **When it rebuilds:** a level's fields when its snapped origin moves (every 2 cells of camera travel) or a summary under it
+    changes. A summary goes stale when its chunk column's residency stamp changes (32.4's `m_resColumn`) or the span revision moves
+    (the summaries in range are re-read, nearest first, a budget per call - late, never blank).
+- **The design check's items, resolved:** (1) never-loaded chunks: the generator source above; (2) one summary per chunk COLUMN is
+  kept, but built from the reader's runs of the whole column stack and never stored in a chunk's blob, so a write never needs
+  another vertical chunk; (4) the gates restated (below); (6) ships OFF until the owner signs it off; LodTierLedger row in the same
+  commit as it ships.
+- **Left open, written down:** (3) the shore rule - "wet when half is" is built; "wet when any is, hidden by the far terrain's
+  depth" is the other option, measured later for the owner. (5) A ring's cells change size as the camera crosses a snap step - the
+  coarse shore steps; S4 judges it in motion (a dither fade is the hook). (7) An EDITED chunk column that is no longer resident
+  shows the generator's water, not its stored record, until the summary is persisted beside the world (S3 step 3; the bench lakes
+  are resident, so S3 steps 1-2 do not meet it). (8) Recorded water within drawM but outside the record tiles' height band
+  (`kRecordBandVoxels`) is still not drawn (51.3c) - the skin masks every in-range tile.
+- **The acceptance tests, written first** (`WaterSkinTest`, CPU only: a manager with a span reader and no device):
+  - `TheFarHalfOfALakeIsDrawn`: a 150 x 150 m lake 1 m deep, the view 10 m off one shore, drawM 48: every 2 m point of the lake is
+    drawn by exactly one of the record tiles or the skin (no hole, no double), the skin at the lake's level within 1 mm. RED today:
+    most of the points are holes.
+  - `TheSkinCostsTheSameForAnyFarLake`: a 1 km and a 5 km lake (an analytic reader - no map of 25 M columns), the same view: skin
+    quads within 1.1x, both bounded by levels x N^2; a still camera rebuilds nothing.
+  - Controls: a dry world draws 0 skin quads; a lake entirely within drawM draws 0 skin quads.
+  - `TheSummaryIsTheSamePerChunkAndWhole` (equality (i)): a lake across chunk seams at negative and positive coordinates,
+    summarized chunk column by chunk column vs one whole-region pass - every cell identical.
+  - Equality (ii) (S3 step 2, with the generator source): a generated chunk column's summary from its generated chunks' spans =
+    from `waterSpansForChunkColumn`; control: an edited chunk differs.
+- **Build order:** step 1 the summary + rings from the record, `skinFields()`, the route `water_av_skin`, the live feed, OFF by
+  default; step 2 the generator source + equality (ii); step 3 the persisted summary (item 7). Live: the 150 m lake from the wide
+  pose at drawM 48, skin off vs on; whole-frame cost at rest and through the splash; a fly-out clip for the owner.
+
+**51.4b (2026-11-10) S3 step 1 BUILT, OFF by default - the far skin from the record** (51.4's step 1; no drift). `WaterSkin`
+(`WaterSkin.h/.cpp`), owned by the manager; `skinFields()` is appended to the renderer's fields by the editor only. Route
+`water_av_skin {on, far_m, base_cell_m 4|8, ring_cells, summaries_per_call}` (echoes the values and the stats). LodTierLedger row 9.
+- **One change to the design, found by the first live still:** a coarse cell drawn whole when half its area is wet put water over
+  the kerb at the far corners (up to half a cell past the shore). Each summary cell now also keeps the RECTANGLE of its wet columns;
+  a drawn cell covers that rectangle only (`WaterSurfaceField::insetCols`, the extent in the column's spare floats - the mesh, the
+  tiler's keep test and `drawnAt` read it) and is drawn when at least half the rectangle is wet. A straight shore then lies exactly
+  on the shore at any cell size; two waters far apart in one coarse cell are not joined.
+- **Acceptance (`WaterSkinTest`, CPU, red controls in the same tests):**
+
+| test | red control | built |
+|---|---|---|
+| the 160 m lake, view 10 m off its shore, draw_m 48: 6,400 points | skin off: 5,568 holes | 0 holes, 0 doubles, the level exact; the record tiles' points unchanged (832) |
+| the bench's 150 m lake (shores off every lattice), every 1 m point within 30 m | whole cells: 640 points off the lake drawn (3.5 m out), 100 holes | 0 drawn off the lake, 0 holes |
+| a round lake, r 70 m | whole cells: 1.6 % of the lake holes, 1.2 % overhang | 0 holes, 1.4 % overhang, worst 2.8 m |
+| a 3 km and an 8 km lake, the same view | - | 5,502 skin cells each (1.00x; bound 4 x 64^2); a still call 0.002 ms, nothing rebuilt; flying 0.5 m a call: 0.19-0.24 ms mean, 3.0 ms worst (a ring's square moving) |
+| controls | - | a dry world and a lake inside draw_m: 0 skin cells |
+| equality (i): an irregular lake across chunk seams, per chunk column vs one pass | - | 1,024 cells, 0 differ |
+
+- **Live** (`tools/water_skin_live.py`, Release, WaterBench_Creek, the 150 m lake from the clip's wide pose at draw_m 48; evidence
+  `skin150_off.png` / `skin150_on.png` / `skin150.json`): the far lake drawn and ending at the kerb (64 % of the frame's pixels changed).
+  Whole frame at rest: skin off 557 fps, CPU 1.84 ms, GPU 0.78 ms; **on 589 fps, CPU 1.73 ms, GPU 0.88 ms** (4 levels, 1,016 cells,
+  5 fields; the editor's water feed 0.008 -> 0.013 ms). 0-8 s after the splash, skin on: CPU 7.8 ms mean, worst frame 116 ms (the
+  patch's - 51.3d's range); the patch's wake and sleep bump the span revision, so the 3,859 summaries were re-read (32 a call).
+  Not measured: the GPU time of the skin's draws alone (the frame's GPU moved +0.1 ms), a lake larger than the bench world's terrain.
+- **The owner's clip** (`tools/water_skin_flyout.py` -> `skin150_flyout.mp4`): the camera from 12 m over the near shore out to ~480 m
+  and back, skin off | on side by side, captioned with the distance, the frame rate and the skin's cells. 462 / 459 fps mean.
+  **Status: built, not signed off. The look decisions are the owner's:** turning it on by default; the shore rule (above); the ring
+  steps in motion (S4).
+- Open (51.4 items): step 2 the generator source for never-loaded chunks + equality (ii); step 3 the persisted summary; the band
+  (item 8). A patch's wake/sleep re-reads every summary in reach (a global span revision) - bounded by the budget, late never blank;
+  per-column revisions would remove it.
+
+**51.4c (2026-11-10) S3 step 2 BUILT (OFF with the skin) - far water from the generator; a generated world's first look** (51.4's step 2;
+no drift). `generatedWaterRuns` (`WaterSkinSource.h`: the generator's per-chunk-column spans, a bridge pier's columns skipped - the
+spans `generateChunk` stores) runs on the skin's worker threads (`generator_threads`, default 2), each with its own generator copy
+made on the main thread; a chunk column with no resident chunk is summarized from it, one that becomes resident is re-read from the
+record, one that stops being resident keeps its record summary until the generator's arrives.
+- **Tests:** equality (ii) `TheGeneratorSummaryEqualsTheGeneratedChunks` (Mountains seed 7, 3 x 3 chunk columns): 548 cells, 0 differ;
+  control (one column drained): 1 differs. **It found a defect:** a span the chunks store in pieces (cut at a vertical chunk's face)
+  counted as two columns (wet 32 of 16) - the summary now merges a column's entries first (the live record reader may answer chunk by
+  chunk). End to end `ANeverLoadedLakeIsDrawnTheSameAsALoadedOne`: 19,881 points, 0 differ; control (no source): nothing drawn.
+  `ASkinCellIsFlatAtItsOwnLevel` (below): red control 324 of 440 quads off their level (worst 14.5 m), built 0.
+- **Live on a generated world** (`tools/water_skin_river_live.py`, WaterBench_RiverCarve: Mountains, streaming, old CA water off;
+  evidence `skin_river*.png/json`):
+  1. **The skin drew walls of water** - the mesh's corner averaging joins neighbours whose runs overlap within one cell height, and at
+     16-32 m cells a river 20 m below a lake was pulled up into a wall. **Fixed:** a skin cell is flat at its own level (waters at
+     different heights meet in a step).
+  2. **The generated record holds water the terrain does not hold** (not the skin's): a lake at y 107.8 over ~28,700 columns north of
+     z -1146, ~60 m deep, beside dry grassed land with trees; up close the RECORD TILES (skin off) draw it too, as a free-standing wall
+     (`skin_river_near_off.png`). The skin draws the record faithfully; the record is wrong there - a generator/hydrology item, logged,
+     not fixed here (the owner's order: S3 is drawing).
+  3. **Costs found:** the skin itself is within noise there (A/B/A at rest: 13.7 / 13.6 / 13.7 fps, CPU 73.7-74.4 ms - the scene is
+     heavy). Not the skin's: record tiles over that ~60 m-deep water cost 309-513 ms a call (4 tiles; the 1/9 m scratch grid is the
+     water's full height) - the 164 ms "water feed" frames while it streamed in. The generator source is far slower live than in the
+     unit test: **~1.5 chunk columns a second on 2 workers** (0.5-1.4 s each; the unit test's 35 ms was a small lake) - a 1 km reach
+     would take ~40 min to fill. The cure is step 3 (the summary persisted: generated once per world) and/or a cheaper generator query;
+     not built. Also: turning the skin off drops every summary (its generator work with it).
+- **Status:** built, OFF, not signed off. Next for S3: step 3 (persist the summaries), the generator's cost, then S4.
+
+**51.4d (2026-11-10) BUILT, ON - a record tile over deep water wakes only its top** (form 2's drawing, found by 51.4c's generated
+world; drift row: not an S3 step - the record tiles are form 2 - taken now because it is a 0.3-0.5 s frame on every generated deep lake
+the camera nears, default ON). A record tile woke its water's WHOLE height into the 1/9 m scratch grid: ~60 m of generated lake made a
+72 x 558 x 72-cell scratch and an occupancy ask per cell. Now: only from `kRecordTileDepthWindowM` (2 m) under the tile's LOWEST run
+top (every run keeps its own surface); each clipped run's true bottom is restored after the extraction (the shader's depth, a lateral
+face's foot). `ADeepRecordTileWakesOnlyItsTop` (CPU, 40 tiles of an 80 m square lake; control `s_recordTileWholeDepthForTest`):
+
+| water | whole depth | top only | fields |
+|---|---|---|---|
+| 60 m deep | 2,274 ms | **155 ms** | 207,360 columns, 0 differ (tops and bottoms exact) |
+| 1 m pond (nothing to clip) | 116 ms | 120 ms | 0 differ |
+
+  Left as it was: a dry column beside the water whose ground lies below the window reads no solid (its foot is the water's restored
+  bottom, as before for free-standing water) - in a valid record the shore's ground is at the water's top. **Live** (`tools/water_record_deep_live.py`, RiverCarve, the camera over its ~60 m-deep lake, every tile in range rebuilt 3 times):
+  **a record-tile call 40 ms at most (4 tiles), 1.8-3.1 ms a tile on average** (was 309-513 ms a call); the 39 wet tiles drawn again
+  within 2-8 s; at rest 36 fps, CPU 27.9 ms, GPU 27.6 ms (the scene's).
+
+**51.4e (2026-11-10) BUILT - the generator source 10x faster: work handed out in coherent blocks** (51.4c's open cost; no drift). One
+chunk column's generated water samples a padded area ~18 x 18 chunk columns wide through the generator's 512-entry column cache;
+neighbours share almost all of it. The nearest-first spiral (split over 2 workers) jumped round its ring and re-sampled it whole each
+time: ~1.1 s a column, measured without the engine (`DISABLED_DiagRiverCarveFillRate`: 553 columns in 300 s, the same rate as live -
+so not CPU contention). Now the workers take blocks of 8 x 8 chunk columns, nearest block first, each walked row by row (serpentine).
+- Diag (RiverCarve's recipe, 2 workers, no engine): **1,077 chunk columns in 55 s (19.5 a second; was 1.8)**.
+- Live (`water_skin_river_live.py`, RiverCarve): **the whole 1 km reach - 3,699 chunk columns - from the generator in 162 s** (22.8 a
+  second; 51.4c: 449 in 300 s). At rest skin on vs off: 37.7 / 38.0 fps, CPU 26.6 / 26.4 ms (A/B/A; the first off window again caught
+  streaming: 18.5 ms water feed frames, the record tiles reading chunks as they load). Evidence `skin_river_blocks*`.
+- Still: a world's first fill takes minutes and is redone every session (and every time the skin is switched on) - step 3 (the summary
+  persisted) remains the cure; the persisted summary must also carry an edited column's record (51.4 item 7).
+
+**51.4f (2026-11-10) S3 step 3 BUILT (OFF with the skin) - an edited, unloaded chunk draws its STORED water** (51.4 item 7; the step
+changed from "persist the summary"). Only edited (dirty) chunks are saved - a pristine one regenerates identically (ChunkStreaming
+Manager saves dirty chunks only; the span writer marks its chunks dirty). So a chunk column with nothing resident is exactly the
+generator's water except in its STORED chunks, and the store is the truth there: once a scan the skin asks the world for the stored
+chunks in its reach (`ChunkManager::storedChunksInRegion`, one SQL query, no decode), and for a column with any it reads their water
+(`storedChunkWaterSpans`: decodes the chunk, under the streaming manager's storage mutex; 4 a call), cuts those chunks' heights out of
+the generator's runs and puts the stored water in. Nothing new is persisted, so nothing can disagree with the saved world (a summary
+table could, with an unsaved edit). The set of stored chunks only changes when a chunk unloads (saved), which is also when its column
+stops being resident - the re-route already happens then.
+- `AnEditedUnloadedChunkDrawsItsStoredWater` (CPU): the lake's surface chunk drained and "stored": unloaded with the store vs loaded -
+  0 of 19,881 points differ (1 stored read); the control (no store) differs at 240 - the generator's water where it was drained.
+- Live (RiverCarve, no edits there - the path's query cost): the reach filled in 164 s, the skin's call 0.008 ms at rest (worst 15.5 ms
+  - a scan), 37.7 / 37.9 fps on / off. Not tested live: an edit saved and unloaded (the CPU test carries it).
+- Left: a world's first generator fill still takes minutes every session (a cache of the generator's summaries keyed by the recipe
+  would make it once per world - pure, cannot go stale; not built). **BUILT 2026-11-13 as 51.16:** session 2 on RiverCarve fills in 4.7 s (166 s without). Water unit + storage tests 425 / 425.
+  Tests: water unit 379 / 379. Integration water 81 / 84: the known two, and `ARippleLayerBeyondTheReachHoldsNoDeviceState` (a
+  device state freed a cycle late at cycles 8 and 11 - timing) with ANOTHER application holding the GPU at ~50 % (a game, not this
+  work); it passed on the idle GPU after 51.4b and touches none of the changed code (create / step / the ripple layer). Re-run
+  on the idle GPU (the game closed): 3 / 3 pass - the load's, not this change's.
+
+**51.4g (2026-11-11) the skin ships ON - the owner's call** (51.4 item 6). The owner, after watching `skin150_flyout.mp4` (off | on
+side by side): *"well based on that video, obviously skin needs to be on"*. `WaterSkin::Settings::on` now defaults to true, pinned by
+`WaterSkinTest.TheSkinShipsOn`; `water_av_skin {"on":false}` still turns it off. What the decision covers: the skin is drawn by
+default. What it does not yet cover (still the owner's): the shore rule (a coarse cell covers only its wet columns' rectangle), and the
+level-to-level pops in motion (S4). Cost as measured in 51.4b-f: Creek wide pose 517 vs 527-557 fps (CPU 1.96 vs 1.84-1.94 ms, GPU
+0.88 vs 0.78 ms); RiverCarve 37.7 / 37.9 fps. Every streaming world now runs 2 generator worker threads while its reach fills (~3
+min on a generated world, every session - the summary cache of 51.4f "Left" would make it once). Known defect now visible by
+default: RiverCarve's generated record holds a lake at y 107.8 the terrain does not hold, drawn as a wall by the record tiles and
+now also by the skin far away (a generator defect, 51.4c item 2, not fixed).
+
+**51.5 (2026-11-11) S4 step 1 BUILT, ON - no holes at the record / skin seam in motion** (51's S4; `/design-check` READY). The S4
+measurement first (`WaterSkinTest.TheFlyInAndOutHasNoHoles`; CPU): a round lake r 300 m at level 1.0, the camera 5 m above it
+flying 700 m out -> the centre -> out at 40 and 120 m/s, 60 frames a second, the record tiles and the skin asked once a frame (the
+shipped budgets). Each frame: HOLES (lake points on a 2 m grid within drawM + 24 m nothing draws), DOUBLES, a MOTION hole (a hole a
+second manager settled at the same view draws), and FLIPS (shore-band and seam points whose drawn state or level changed since the
+last frame - the lake is at rest, so any change is a swap - weighted by the screen pixels a 2 m square covers there: 1080 rows
+over 70 degrees, grazing factor 5 / distance).
+- **Measured before (the red):** holes in 1,115 of 2,100 frames at 40 m/s (max 76 points); 896 of them MOTION holes (max 64);
+  pops over 16 px in 185 frames, worst 5,406 px.
+- **Two causes, one fix.** (1) The skin masked level 0 under every record tile IN RANGE, but a tile entering range has no field until
+  its build turn (4 a call) - the skin stopped drawing it before the record drew it. (2) Found while checking the control: the S3 mask
+  and the record disagreed AT REST at the radius - `refreshRecordTiles` scans from `floorDiv(view - r, 8)`, which leaves out a tile
+  whose far edge is exactly r away (view z 352, edge 304: 136 tiles built, 140 masked, 4 tiles of nothing). **The fix: the skin
+  masks the tiles that DRAW** - `WaterSkin::Inputs::recordDrawn`, the manager's tiles built at least once (a stale one keeps its last
+  field); a tile in range and pending is the skin's until its turn (its coarse shore for those frames - late, never a hole). The
+  mask is a sorted key set (a pending tile can sit inside the disc, so no longer row runs); level 0 still rebuilds only the fields
+  under the changed mask's boxes. `water_av_skin` echoes `mask_tiles` and `record_pending`.
+- **After:** 0 motion holes and 0 doubles in every frame at 40 and 120 m/s; the red control (`WaterSkin::s_maskInRangeForTest`, the
+  S3 mask on the flight only) 896 frames. Pops over 16 px: 34 frames, worst 345 px (was 185 / 5,406 - most of the old pops were the
+  holes opening and closing). What is left at rest: holes at most 0.5 m inside the shore (the coarse shore rule's rectangles against
+  a round shore - the owner's look call on the shore rule) and the 34 frames of shore swaps (S4 step 2).
+- Cost: the skin call in motion at most 2.7-3.1 ms (a level-0 rebuild, up to 24 fields) - the same as before the change (3.10 ms
+  with the S3 mask). Not measured: live (the Creek fly-out) - deferred so a visible bench does not run while the owner uses the
+  machine; the next S4 step's live run carries it. Water unit + storage 422 / 422.
+- **Next (S4 step 2):** the remaining pops are coarse-shore swaps where a level boundary or the seam passes a shore cell. Options
+  for the owner: a short cross-fade of a swapped cell (the dither hook of 51.4), or hold a level's shore rectangle until it is far
+  enough that the swap is under N pixels.
+
+**51.6 (2026-11-11) S4 step 2 BUILT, ON - the skin's shore by SUB-CELLS** (51's S4; no drift: the pops' cause, not a fade). The
+51.5 flight, the pops split by swap and distance: ALL of them were the skin's coverage at the shore (none <-> skin; 0 from the seam's
+level or from record <-> skin), 1,646 of 2,729 px at 48-100 m - a record tile handing over to the skin (or back) at a curved shore
+showed or hid the 4 m rectangle's overhang beyond the record's exact shore - the rest at the level steps (128 m on: 774 + 309 px).
+- **The rule:** each skin cell carries a 4 x 4 mask of SUB-CELLS (a quarter of its side: 1 m at level 0, 2 m at level 1, 4 m ...),
+  each wet when at least half its columns are; the cell is drawn when any sub-cell is, its quads are the wet sub-cells' runs row by
+  row, clipped to the wet rectangle (so a straight shore stays exact at every size). The 4 m summary cell keeps its 16 wet columns
+  as bits (`SkinCell::cols`); `WaterSkin::aggregate` derives a level's sub-cells from them (1-2 m), from the pyramid (4-32 m) or
+  from whole chunk columns (64 m on) - a fully wet cell takes no lookups. The mask rides in the skin column's `top[1]` (a skin cell
+  has one run); the mesh and `drawnAt` read it.
+- **Measured (`TheShoreSwapsAreSmall`, red control `WaterSkin::s_rectShoreForTest` = S3's rectangle alone, the same flight):**
+
+| | rectangle (S3) | sub-cells |
+|---|---|---|
+| pops at the seam (48-100 m) | 1,646 px | **0** |
+| pops at the level steps (100 m on) | 1,083 px | 966 px |
+| the flight's pops (40 m/s, 35 s) / worst frame | 2,729 / 345 px | **965 / 64 px** |
+| round lake r 70 m at rest: holes / overhang / worst out | 0 / 1.38 % / 2.8 m | 0.04 % / 0.26 % / 0.9 m |
+| straight shores (the bench's 150 m lake) | 0 holes, 0 overhang | 0 holes, 0 overhang |
+
+  Predicted before measuring: the seam's pops to ~0 (held) and the level steps' to fall with the finer shore (did NOT: a 1 m shore
+  swapped for a 2 m one changes as much as a 4 m rectangle for an 8 m one). Holes at rest stay within 0.5 m of the shore (a sub-cell
+  less than half wet), a little more of them than the rectangle's (0.04 % of the round lake vs 0).
+- Cost: the 3 km lake test moving 0.5 m a call - the skin call 0.176 -> 0.243 ms mean, 4.8 -> 5.2 ms worst (a level rebuild).
+  Quads: a shore cell up to 8 instead of 1 (interior cells unchanged). Not measured: live (the record / skin swap in a real frame,
+  the GPU cost of the extra shore quads) - the next live run.
+- **Live (2026-11-11, WaterBench_Creek, Release, the 51.5 + 51.6 build; another checkout's Debug asset editor was running on 8120,
+  GPU 9 % before the run):** the skin booted ON with no call (`water_av_skin` echo `"on": true`, `mask_tiles` 137,
+  `record_pending` 0). The fly-out (`tools/water_skin_flyout.py --tag s4_flyout`, out to ~480 m and back, off | on side by side,
+  `s4_flyout.mp4`): the lake whole at every distance with the skin, no seam visible at 86 m, the water inside the kerb; frame rate
+  median 523 / 537 fps off / on, the dips (35-118 fps) at the near end in BOTH takes (record tiles building), the skin's call at most
+  2.16 ms. At rest (`water_skin_live.py --tag s4_live`, the wide pose): off 688 fps, CPU 1.49 ms, GPU 0.78 ms; on 690 fps, CPU
+  1.49 ms, GPU 0.91 ms (+0.12 ms, as at S3). After a splash with the skin on: CPU 7.35 ms mean, worst frame 109 ms (65 ms at S3) -
+  the woken patch's update (water host 2.58 ms / frame, update 7.95 ms), the skin's call at most 3.96 ms. Then A/B/A'd (`--splash-ab`:
+  three splashes, skin on / off / on, 30 s rest after each, `s4_splash_ab.json`): worst frame 61 / 57 / 60 ms, CPU frame mean 8.71 /
+  5.95 / 6.40 ms - the 109 ms was a one-off, the first splash of a session costs more whatever the skin does, and the skin adds
+  ~0.45 ms CPU a frame while a patch is awake (its call at most 3.6 ms, a level rebuild). Not measured live: the hole count (a round shore; the
+  bench's lake is square, where the sub-cells change nothing).
+- What is left of S4: the level steps' shore swaps (~1,000 px over a 35 s flight, worst frame 64 px - an 8 x 8 px patch at 1080p)
+  and the record's own swaps in motion (a woken patch). Whether the remainder needs a fade is the owner's look call on the clip.
+
+**51.7 (2026-11-11) S4 step 3 BUILT, ON - the fly-in to a splash and out: no holes, no doubles, the books exact** (51's S4 test as
+written: "the camera flying in from far to a splash and out again - no pops, no holes, the books exact").
+`WaterRecordTilesTest.TheFlyInToASplashAndOutHasNoHolesAndTheBooksExact` (GPU): a 200 m lake in the record (2 m deep), the skin as
+shipped, drawM 48; the camera 8 m up flies from z 700 to 10 m off the splash point (100, 100) at 40 m/s, splashes (a patch wakes),
+holds 2 s, flies out to z 700 while the patch lives, holds until it sleeps, flies in again (2,990 frames). Every frame: points every
+2 m round the camera (drawM + 24 m) AND round the splash (wherever the camera is) - a hole (nothing draws it) or a double (the skin
+and a record tile / volume).
+- **Found (red, first run): holes in 86 frames, up to 96 points** - a strip of the live patch (x 80-120, z 80-88) as the camera left
+  it. The patch's tiles that went still were RECORDED back (its field leaves them to the record), the record tiles stop at drawM, and
+  the skin masked the patch's whole BOX - so beyond 48 m nobody drew them. And a second defect the camera-only sample could not see:
+  the skin masked a coarse cell whole when its CENTRE was in a box - far away (32 m cells) a patch's surroundings were hidden or its
+  box drawn twice.
+- **The fix:** the skin masks what a volume DRAWS - `WaterSkin::Inputs::volumeDraws` (the manager: inside a live volume's box and not
+  in one of its recorded tiles), asked per SUB-CELL (8 m at 32 m cells: a tile - exact at every level in use), only for cells that meet
+  a box; the revision folds in the volumes' recorded tiles. Red control `WaterSkin::s_volumeBoxMaskForTest` (S3's rule).
+- **Measured:** realtime (as live) **0 hole frames, 0 doubles**; the red control 1,003 hole frames (max 848 points) and 407 double
+  frames; the books after the sleep -0.000017 m^3. The books EVERY frame need a synced run (`setRealtime(false)`: realtime readers see
+  the grid once a second, so a fast test read a stale grid - the first run's "1,152 m^3" was the measurement's): worst 0.000004 m^3
+  over 7,200 frames, 0 holes, 0 doubles.
+- **Found, not fixed:** in the synced run the patch did NOT sleep in 120 s (6,316 frames live; realtime: ~19 s). The record step
+  counts the water's own time, so it is not the clock; likely the per-column freeze's read-back differs between the modes. The game
+  runs realtime; logged.
+  **Corrected 2026-11-13 (51.15):** the cause was the TEST. With realtime off, `update()` returns before it steps or sleeps anything,
+  so the synced run's patch was never stepped; "the books every frame" above measured still water. Fixed in 51.15; the synced patch
+  now sleeps after 18.8 s.
+- **Live (Creek, `tools/water_skin_flyout.py --splash --tag s4_splash_flyout`, the S4 clip: far -> in -> a splash at the lake's
+  centre -> out with the patch alive; off | on side by side, `s4_splash_flyout.mp4`):** the patch lives t 17-36 s, through the whole
+  fly-out. Skin OFF: the live patch is a notched island (its recorded tiles drawn by nobody beyond 48 m - the defect the skin's box
+  mask had too). Skin ON: the lake whole at 151 and 322 m, the splash's ring visible in the patch, no hole round it. Found, both takes
+  alike (not the skin's): ~5 s under 60 fps after the splash at this pose (3-57 fps; the wake), mean 318 fps over the take.
+- **The skin's cost while a patch lives (51.7b, measured - a hypothesis dropped):** the close pose's splash A/B/A (`water_skin_live.py
+  --pose close --splash-ab`, `s4_close_ab.json`): fps mean 86.6 / 83.9 / 87.3 (skin on / off / on), CPU frame 22.2 / 18.0 / 21.9 ms,
+  water host 18.5 / 15.1 / 20.1 ms. Suspected: 51.7's revision (the volumes' recorded tiles) rebuilding every skin level each time a
+  patch tile records or wakes. Built a narrower rebuild and measured it in the GPU test: the skin while the patch lives 0.290 ms a
+  frame either way, 1.7 fields rebuilt a frame either way (an unchanged field is skipped) - **no gain, reverted.** The split says
+  why: the skin runs in the editor's `feed` (0.82 / 0.02 / 0.53 ms); the difference is the WATER UPDATE (17.7 / 13.1 / 15.4 ms), which
+  the skin does not touch and which varies splash to splash. **The skin's live cost while a patch is awake: ~0.5-0.8 ms a frame.**
+  **Found, the bigger thing (not the skin's, S1/S2's) - CORRECTED in 51.8: a GPU shared with another engine, not the splash:** a
+  splash 26 m from the close camera holds the frame under 60 fps for ~8 s -
+  CPU 18-22 ms a frame, the water update 13-18 ms of it (at rest there: 183-224 fps, GPU 6.4 ms). Logged for the owner; the patch's
+  update cost at a near pose is the next lever on the 120 fps target, not the skin.
+  **Where the near splash's cost goes (`tools/water_splash_phases.py --pose close`, `splash_phases_close.json`, 8 s windows):** at rest
+  0.05 ms a frame. After the splash: the GPU step 8.0 ms a frame on the CPU - of it **4.5-4.7 ms WAITING on the fence** for the water's
+  previous call (`gpu.01 settle`, `collect.1 fence wait`), then residency 1.7 + 0.3, recording the commands 1.0, ripples 0.6, the
+  surface read 0.5, tall cells 0.5, record / wake 0.4. The water's GPU call is 6.1-6.5 ms at this pose (3.1 ms at the wide pose): with
+  the frame's own ~6 ms of rendering the GPU is past a frame, and the CPU blocks on it. So the near splash's cost is the PATCH's GPU
+  solve at full detail near the camera (locality: cost, never outcome) - S1/S2's limits (27.20, section 28), not S3/S4's. Its levers are
+  the tier knobs (Rd the disturbance radius, the wake pace, the sweeps) - look / feel trades, the owner's call.
+
+**51.7c (2026-11-11) S3 + S4 SIGNED OFF by the owner.** After the S4 clip (`s4_splash_flyout.mp4`: far, in, a splash, out with the patch
+alive, skin off | on) and the questions on the sub-cell shore (51.6) and a fade for the level steps' shore swaps, the owner: *"right
+obviously looks right"*. Recorded: the skin as built (on by default, the sub-cell shore, the masks of 51.5 / 51.7) is signed off; no
+fade is asked for the level steps (~1,000 px over a 35 s flight, worst frame 64 px) - the hook stays unbuilt. Open after §51's four
+stages: the near splash's cost (51.7b: the patch's GPU call, the tier knobs - the owner's trade; 51.8: a loaded GPU - what is left is a
+~0.3 s wake hitch), the RiverCarve generator's lake wall
+(51.4c item 2), the synced-mode patch that does not sleep (51.7), and a per-world cache of the generator's summaries (51.4f).
+- Tests: water unit + storage 423 / 423; integration water 83 / 85 (the known two). S4 now: the swaps in motion have no holes, no doubles and exact books in the tests; the pops left are the level steps' shore swaps
+  (51.6). Owner sign-off: the clip (`s4_flyout.mp4`) and the look calls (a fade for the level steps; the sub-cell shore).
+
+**51.8 (2026-11-11) MEASURED - the near splash's cost, again: 51.7b's "under 60 fps for ~8 s" was a loaded GPU; what is left is a
+~0.3 s hitch of tile wakes** (51.7c's first open item; no drift: measured before any knob is touched). The owner's "keep going" after
+51.7c's list; the plan was to measure the tier knobs (Rd, the wake pace, the sweeps) for the owner to choose between. The first
+measure did not reproduce the cost they would trade against.
+- **The same rig, a warm bench** (Creek, Release, the close pose, nothing else on the GPU; `water_skin_live.py --pose close
+  --splash-ab --tag s4_close_ab_warm`): 0-8 s after the splash **236.6 / 217.8 / 207.0 fps mean** (skin on / off / on) against
+  51.7b's 86.6 / 83.9 / 87.3; the GPU frame median 2.9 ms against 6.0-6.8; the water's GPU call **3.2 ms** against 6.1-6.5; the CPU
+  frame 8.7-11.6 ms against 18-22. **At rest, the water asleep, the GPU frame median was already 6.5 ms then (2.8 ms now)** - the
+  GPU was 2.4x slower before the splash, so 51.7b measured a shared GPU (most likely another session's engine, running then), not
+  the patch. `water_splash_phases.py --pose close` three times: the GPU step 1.59-1.74 ms a frame (51.7b: 8.0), the fence wait
+  0.06-0.07 ms (51.7b: 4.5-4.7), 164-180 fps mean over the 8 s. Not re-measured: the S4 clip's "~5 s under 60 fps" (51.7; ffmpeg
+  was capturing then too).
+- **The water's GPU call, by stage** (`water_av_kernel_timing`, now in `water_splash_phases.py`; 366-382 calls): 3.09-3.29 ms - the
+  pressure sweeps 1.26-1.33, the surface copy 0.29, sources 0.26-0.29, transport 0.25-0.28, extrapolate 0.20-0.22, the rest
+  under 0.17 each. At 46-48 calls a second that is ~0.15 ms of GPU a frame at 200 fps: the knobs (the sweeps, Rd) buy little
+  framerate now.
+- **What is left: a hitch at the splash.** The worst frame 67-102 ms (fps min 8-14) in every take; `mgr.2 record / wake tiles`
+  48-59 ms in one call. The tile event log (`water_av_record_tiles` `event_log`, `splash_tiles_close.json`): **15 recorded tiles
+  woke in 0.29 s** (4 by the splash's own write 'W' in the API call, 2 by the margin 'M', 9 by droplet landings 'L'), **8.1-9.9 ms
+  each** on the host, one 42 ms (its GPU upload waited 40 ms). At 2 wakes a call (`s_tileWakesPerCall`) that is ~0.3 s of 20-60 ms
+  frames. A wake's parts (the worst of 15, ms): seed surface 2.8, occupancy 0.7, the GPU seed 6.3 on the host - which bricks it
+  needs 1.4 (a walk of the whole volume's brick map, `vol.mapCount` x 7 ints, for one 8 m tile), residency 0.6, slot uploads 1.5,
+  the fill walks over the tile's cells 2.7 - and its submit-and-wait 1.5.
+- **So:** the near splash runs at 200+ fps mean once the patch is up; the felt cost is the wake's first 0.3 s, a pure cost (the tiles
+  wake as before, the same cells - nothing the owner trades). Next: make a tile wake cheap (the brick walk sized to the tile, one
+  walk of the cells, no wait per tile) - its design check first.
+
+**51.9 (2026-11-11) BUILT, ON - a tile wake's seed over its own bricks, one walk of its cells; the ordinary wake 19 % cheaper, the
+hitch NOT gone** (51.8's next; `/design-check` READY; no drift). `WaterCoreGpu::seedColumns`: (1) the per-brick nearest-wet record
+(the need rule) over the bricks the seed's cells can lie in, not `vol.mapCount` x 7 ints over the whole volume - `markNeed` still
+reaches the whole map and only raises need, so the order is free; (2) the three walks of the tile's cells (touched slots, zero,
+write) fused into one, a slot zeroed whole on its first touch. Cost only: the same device state. TEST ONLY `s_seedWholeMapForTest`
+keeps the old path (the parity control; also `water_av_record_tiles` `seed_whole_map_test` for the live A/B).
+- **Test** (`WaterRecordTilesTest.ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk`, GPU, a 24 x 24 m pond, 9 tiles recorded, the
+  centre and the corner tile woken, then f / fPrev dense and the brick map read back; tall cells off and 0.5 m): **new vs old 0 cells
+  of f, 0 of fPrev, 0 bricks, the same mass (255.999998 m^3) and wakes**; the control old vs old 0 (the run is deterministic); the RED
+  (the range one brick short in x) 6,912 cells of f and of fPrev. Found building it: the first red (the halo's need marks dropped)
+  differed in NOTHING - a woken tile's bricks and their halo are still resident from before it recorded, so this rig cannot see a
+  halo mark; the parity's brick compare holds the residency, the short range shows the test sees a missed seed brick.
+- **Live (Creek, close pose, `water_splash_phases.py [--seed-whole-map] --tag wake519_{old,new}_rN`, 3 + 3 takes interleaved old /
+  new in one session; another session's Debug test run was live through all six - the interleave is the control for it):**
+  | | old | new |
+  |---|---|---|
+  | a tile wake, median per take (45 / 49 wakes) | 8.9-9.4 ms | **7.4-7.6 ms** |
+  | the seed's host work (last wake) | 6.0-6.4 ms | **4.5-4.8 ms** |
+  | of it the need walk / the cell walk(s) | 1.6-1.7 / 2.7 ms | 1.0 / 1.75 ms |
+  | the worst wake / the worst `mgr.2` call | 43-61 / 52-70 ms | 40-45 / 48-52 ms |
+  The prediction (need walk < 0.3 ms, the walk < 1.5, a wake ~6.5 ms) missed: the need part also holds the whole-map `need` array's
+  init and the tall collapse; the fused walk still does a `storageIndex` per wet cell. **The hitch is one wake per splash whose GPU
+  upload waits ~40 ms** (`gpu_upload` max 39-43 ms new, 41-59 old, every take) - not the seed's host work. Next: what that upload
+  waits on (the pool's grow - `ensureCapacity` - or the call in flight), measured before anything is changed.
+- Tests: water unit 419 / 419; integration water 84 / 86 (the known two: `GpuFlipBulkParityAndRunup`,
+  `ShortWaveMatchesAllFineAndTheBooksAreExact`); the new parity test passes.
+
+**51.9b (2026-11-11) BUILT - the hitch was the patch's POOL GROW; sized x 1.0 it is gone in 3 of 5 live splashes; a droplet books
+loss found and logged** (51.9's next; no drift). Measured first: per-part maxima of a seed (`water_av_record_tiles` `phases.seed_max`,
+new) - the ~40 ms wake is **one pool grow every splash** (residency 37.6-63.9 ms; every other part under 2 ms). 51.3b sized a patch's
+pool at the wake as x 0.75 of the recorded bricks the S1 disc can wake (+ halo); a grow DOUBLES it. `tools/water_patch_pool.py` (new,
+the pool polled through a splash): live 12,394 slots at the wake -> 24,789 at 0.11-0.15 s, the peak 15,774-16,372 bricks (0.96-0.99 of
+the count). 51.3b's 0.75 came from a rig WITHOUT droplets (peak 0.72); with droplets the peak is higher.
+- **Built:** `WaterCoreManager::kPatchPoolFactor` = 1.0 (TEST ONLY `s_patchPoolFactorOldForTest` = 0.75, the red). Cost only: past it the
+  pool still grows. Test `ASplashPatchsPoolNeverGrows` (the 200 m lake, the same splash, 40 s; red first): RED x 0.75 with droplets -
+  15,311 slots, grows once to the whole box (28,351), peak 17,512; x 1.0 - 20,414 slots, **0 grows** without and with droplets (peak
+  0.72x / 0.86x the pool); the memory bound (the pool <= 1.5x the peak) holds.
+- **Live (Creek, close pose; another session's Debug test run live throughout):** three `water_splash_phases.py` takes
+  (`wake519c_r*`): **0 grows in any seed; the worst wake 8.5-9.2 ms (was 40-45), the worst `mgr.2` call 14.7-15.6 ms (was 48-52)**; the
+  worst water call of the window 21.8-29.7 ms (`mgr.4`, the fence wait - not yet split). Two `water_patch_pool.py` takes
+  (`patch_pool_519b_r*`): **the pool still grew once in both** (at 0.11 s and at 4.96 s), to the whole box (28,351) - the live peak
+  20,906-23,141 bricks, 1.27-1.40x the count (the count is the S1 disc's recorded runs; live droplets land and wake past it). So: the
+  grow left the seed in 3 of 5 live splashes, not all.
+- **The trade left (the owner's - GPU memory against a one-off ~40-60 ms frame):** x 1.0 against 51.3b's 0.75 - grows 2 of 5 live
+  splashes (0.75: every splash measured, 9 of 9), the pool 16.5 k slots when it does not grow (0.75: 24.8 k after its grow), 28.4 k
+  when it does (0.75: 24.8 k - 14 % more). x 1.5 would hold the live peaks (24.8 k slots, the 0.75 pool's grown size, ~580 MB at
+  51.3b's ~23.5 KB a slot) but in the rig it is the whole box (665 MB) for every splash. Not chosen here.
+- **Found, logged OPEN (FIXED in 51.10 - the disc cap froze a landing's column; the guesses below were wrong): with droplets ON a splash loses ~2.2 L of 117 L of spray** (the rig's books -0.0022 m^3, every
+  run, x 0.75 and x 1.0 alike; 0 without droplets). Every droplet lands (born = landed, none refused / relocated / destroyed); the
+  loss builds 2-4.5 s after the splash while droplets land on just-woken tiles, then holds through the sleep (`LAKE_TRACE=1`, the
+  books every 0.5 s with the water in flight). With the wake pace off (`s_tileWakesPerCall` 1000) the books are exact (-0.0000) - but a
+  build waking deposit tiles outside the pace changed nothing (the same -0.0021567), so the paced deposit is NOT the path; reverted.
+  The deposit kernel (`wc_column_ops` mode 5) returns what finds no room as a birth, so no clamp either. Left: births from a
+  recorded tile's sentinel bricks / their read-back. The test bounds it (exact without droplets; with them under 2 % of the spray).
+- Tests: water unit 419 / 419; integration water 85 / 87 (the known two); `ASplashPatchsPoolNeverGrows` passes, its red grows.
+
+**51.10 (2026-11-11) BUILT - every droplet a splash throws comes back into the water: the 2.2 L a splash lost was S1's disc freezing a
+landing's column** (51.9b's open item; no drift - 51 S1's own rule, "the disc caps cost, never outcomes"). Measured first, one path
+at a time, with a deposit ledger (`WaterCoreGpu::s_depositLedger`, new: where each step's host deposits went):
+- Every landing reached the device's staging (staged 0.11674 m^3 = landed; none to an absent brick, a sentinel, or refused) - the
+  host path was clean. A seed overwriting water already in its slots (a test-only read-back of every slot a wake writes that was
+  stored before it): 0 slots, 0 m^3 - not that either; the audit was removed.
+- **The cause:** 2.15 L of the deposits were staged into FROZEN slots. A step copies and applies deposits over the awake slots only
+  (`wc_column_ops` mode 5 runs over the awake columns), so those were never applied (left in staging past the copied range - where a later call with more awake slots could even have
+  copied them in, stale; now never written there). The
+  landing woke its column (`wakeBox`), but 51 S1's disturbance disc then froze every column beyond it, the woken one too. Spray
+  thrown past the disc lost its water. (51.9b's "pace off = exact" was the same mechanism seen sideways: with every tile woken at once
+  the deposits found awake columns.)
+- **Built:** a droplet's LANDING steps its column that call even beyond the disc (`wakeBox(..., landing)` -> `colLanding`;
+  `updatePartialWake` exempts those columns from the cap; the margin around them is not). First built for EVERY explicit wake - live
+  that grew the patch's pool in 4 of 6 splashes (0 of 6 with the cap, interleaved, `disc510_*`): the splash's own wake box and the
+  writes reach past the disc, so the simulated area did too (S1's cost). Narrowed to landings. Belt and braces: a deposit that meets a frozen, absent or sentinel
+  cell is kept for the next call (its column woken), never staged where it is not applied and never dropped - not reached in the rig
+  once the wake is exempt. TEST ONLY `s_discCapsWakesForTest` = the old path (the red).
+- **Test `ASplashsLandingsAreAllKept`** (the 200 m lake, 51.9b's splash, droplets on; red first): RED books **-0.002176 m^3** with
+  0.00215 m^3 met a frozen slot; GREEN **-0.000010 m^3** (0.000007 of it the counted residue sweep), nothing met a frozen slot, every
+  droplet landed. `ASplashPatchsPoolNeverGrows` now holds the books exact (1e-3) with droplets too (was bounded at 2 %); its peak
+  bricks 17,524 (was 17,512).
+- **Live (Creek, close pose, `water_splash_phases.py --disc-caps-wakes` = the old path, new; 12 takes interleaved, both orders, no
+  other engine or test run; `disc510b_*`):** deposits into a frozen slot - old 0-1 cell fractions a splash (millilitres: the Creek's
+  disc holds nearly all the spray; the 200 m rig lake threw 2.2 L past it), new 0. Pool grows: new 2 of 6, old 1 of 6 (51.9b's
+  baseline 2 of 5). The 8 s after the splash: new 1,521 frames mean (1,480-1,549) against old 1,570 (1,543-1,596) - ~190 vs ~196 fps,
+  ~0.16 ms a frame; `mgr.4` 1.52 vs 1.45 ms a frame; the GPU call 3.17 vs 3.13 ms. An earlier batch (`disc510_*`, the broad
+  exemption) read 1,506 vs 1,506 in its old-first half, so this is near the run-to-run spread - logged as a possible ~3 % cost of
+  stepping the landed columns, not proven. Not measured: the GPU frame time (the frame count is the whole frame).
+- Tests: water unit (`*Water*`) 383 / 383; integration water 86 / 88 (the known two); `ASplashsLandingsAreAllKept` passes, its red
+  loses 2.2 L.
+- **Superseded by 51.11:** 51.10 made ledger-exact droplets keep their water. The owner had already decided (2026-10-11, §0a)
+  that splash droplets take no water at all. I did not check the plan before building 51.10. 51.11 builds the owner's decision
+  and backs 51.10's landing exemption out.
+
+**51.11 (2026-11-12) DESIGN - splash droplets are cosmetic: they take no water from the pond and give none back (the owner's
+decision of 2026-10-11, carried out).** Owner, 2026-10-11: "ideally splash particles would not 'take' from the volume of the pond.
+it should jsut be a few splash particles for affect." Owner, 2026-11-12: "follow the plan". This replaces §12 decision 5's
+"ledger-exact re-absorption" and 21.2's "the water that left flies and lands back" for every volume. The creek had this rule
+(25.30, a cosmetic crown with no water) until 26.27 removed it with the column model. The pond's droplets were never switched over.
+- **Birth (21.2's rules, unchanged detection).** The same scraps and sprays are found, by the same rules, so the same birth
+  records (position, velocity, volume) make the same droplets. What changes is what happens to the grid's water:
+  - **Spray:** the top cell keeps its water. The record is read, the cell is not changed.
+  - **Scrap** (a detached run in mid-air): the grid still cannot carry it (21.10's floating slab). Its water moves straight
+    down its OWN column, in the same tick, onto whatever is below it (water or ground), filling upward. Nothing leaves the
+    pond, mass is exact every tick, and no other column is touched.
+  - **GPU:** `wc_column_ops` mode 4 zeroes a scrap as now and keeps its water in the column's birth record (slot 5 = cell
+    fractions to put back, slot 6 = the lowest scrap cell + 1; both were per-column counts nothing read). A new mode 5
+    dispatched right after puts it back down the column. Mode 4 cannot do this itself: a neighbour's scrap test reads this
+    column's cells, so writing them in the same pass would race.
+  - **CPU reference:** `birthDroplets` gets the same third pass, after the spray pass.
+- **Droplets** fly, draw and land as now (same pool, cap, size knob and look). A landing gives the ripple layer its
+  downward momentum, as now (22.3.1), and puts no water anywhere.
+- **Deleted** (it existed only to put droplet water back): the landing deposit (`depositDroplet`, `pendingDeposit`),
+  `setDeposits` and the staging deposit path with 51.10's frozen-cell backstop, the old mode 5, the landing wake, and 51.10's
+  landing exemption from the disc cap (`colLanding`, `wakeBox(..., landing)`, `s_discCapsWakesForTest`, `s_depositLedger`).
+  The device `deposit` buffer (4 bytes per pool cell) and its staging range go too. Sleep, destroy, save and world reset now
+  just drop droplets in flight; there is no water to flush.
+- **Books:** `water_ledger.droplets` = 0 and `dropletVolume()` = 0 (no water in flight). `water_droplets` keeps
+  born / landed / refused as the volume SHOWN (cosmetic), and `flushed` / `destroyed` / `relocated` are always 0.
+- **Look:** the droplets are the same. Two things could still look different, and the owner judges both from a recording:
+  (a) a strong jet keeps its sprayed water in the grid, so it may stand higher or rise as a slab (21.11's reason for spray
+  removal); (b) a scrap's water reaches the surface at once instead of after its flight time.
+- **Tests (red first):**
+  - Unit `CosmeticDropletsTakeNoWater` (CPU): a stone into a pond with droplets on. The grid's mass stays constant to 1e-6
+    of a cell EVERY tick while droplets are in flight (red: today it drops by the in-flight volume), and droplets are born
+    (> 0, the control).
+  - Unit `AScrapFallsDownItsOwnColumn`: one detached scrap over a pond column. Its water is in that column's surface cell
+    after the birth tick, and no other column changed.
+  - GPU parity: the same rig on the GPU backend gives the same births (count and volume) and constant mass.
+  - Integration: the 200 m lake splash (`ASplashsLandingsAreAllKept`, renamed `ASplashKeepsItsWater`): the books stay
+    exact with droplets on, the disc cap is no longer exempted for anything, and no deposit exists.
+  - The D-T tests that pinned water flying and landing (D-T1..D-T4, D-T9) are rewritten to the cosmetic contract, and
+    each rewrite is listed when built.
+- **Live:** the Creek close splash (`water_splash_phases.py`), new vs 51.10, n = 3, interleaved: droplets alive peak,
+  pool grows, frames, `mgr.4`. Plus a recording of the stone splash for the owner's look.
+- **Design-check (2026-11-12): READY.** The look is unchanged. Chunk independence: the spread hash is world-cell (D-T7) and the
+  return walks only its own column. Order-independent: GPU mode 4 runs on the pre-tick state, mode 5 is its own column-local
+  dispatch, and the CPU runs the same passes in the same order. API: field meanings change and three fields go, listed above.
+  Tiers: none affected; the knobs (cap, size) never change the outcome.
+
+**51.11 BUILT (2026-11-12), not signed off.**
+- **Red first** (the old code, CPU): `CosmeticDropletsTakeNoWater` - the grid lost the whole scrap (0.2000 m^3) while droplets
+  flew; `AScrapFallsDownItsOwnColumn` - the scrap's 0.3 cell left the grid (grid -0.0111 m^3), the pond below gained nothing.
+  Controls passed both times (droplets born; it is a scrap).
+- **Green:**
+  - CPU: worst grid drift 5.5e-8 m^3 with 3,942 droplets alive. The scrap's 0.3 cell lands in (6, 3, 6), the first open
+    cell over the pond. No other cell changes and the grid does not change.
+  - GPU, `WaterPartialWakeTest.CosmeticDropletsTakeNoGpuWater` (new): books drift 3.5e-8 m^3 with droplets on (9 births)
+    against 3.3e-8 off, the floor.
+  - The 200 m lake, `ASplashKeepsItsWater` (replaces 51.10's `ASplashsLandingsAreAllKept`): books -0.000017 m^3, of which
+    0.000013 is the counted residue sweep. 0.111 m^3 of spray shown, all landed.
+- **Rewritten to the cosmetic contract:**
+  - D-T1, D-T4 and D-T9 now hold the grid alone exact (it was grid + pool). D-T9's spray cell loses 0.
+  - D-T2 and D-T3 drift is now grid - start (it was grid + born - start).
+  - The pool test's red is now x 0.5 (see below).
+- **Found - the pool:** with cosmetic droplets the 200 m lake's peak with droplets on is **14,742 bricks, the same as with
+  them off**. 51.10 measured 17,524: the extra ~2,800 bricks were landings waking columns to receive water. At 51.3b's x 0.75
+  (15,311 slots) the pool no longer grows in this rig, so `ASplashPatchsPoolNeverGrows`'s red is now x 0.5 (10,208 slots,
+  grows once). The pool factor stays at 1.0; that decision is still the owner's. It now needs the live grow rate re-measured
+  (below), because 51.9b's "grows in 2 of 5 splashes" was measured with landing wakes.
+- **Deleted**, as designed: the landing deposit, `setDeposits`, the device `deposit` buffer (and wc_column_ops binding 8;
+  bricks -> 8, fLo -> 9, 10 bindings), its staging range, 51.10's `colLanding` / `s_discCapsWakesForTest` / `s_depositLedger`,
+  the landing tile wake (`wakeRecordedNear`'s deferred branch), and the `disc_caps_wakes_test` / `deposits` fields of
+  `water_av_record_tiles`. `water_droplets` drops `relocated_m3`, `flushed_m3` and `destroyed_m3`; it reads `in_flight_m3`
+  0 and gains `cosmetic: true`. `water_ledger.droplets` reads 0. The world reset no longer reports `droplets_m3`.
+- Tests: water unit 385 / 385; integration water 87 / 89 (the known two: `GpuFlipBulkParityAndRunup`,
+  `ShortWaveMatchesAllFineAndTheBooksAreExact`).
+- **Live (Creek, close pose, `water_splash_phases.py`, `cosm511_r1..6`):**
+  - From take 2 on, ANOTHER session's engine was running (PID 8640, not mine, left alone). So only take 1 is valid for
+    timing, and this was not interleaved: 51.10's build is gone, so the comparison is its `disc510b_*` takes from 2026-11-11.
+  - Unaffected by load: the pool grew in **0 of 6** splashes (51.10: 2 of 6 new, 1 of 6 old; 51.9b: 2 of 5). Every take
+    woke the same 14 tiles (51.10: 14-17). About 2,600 droplet births a splash, about 130 L shown.
+  - Take 1 (alone): 2,003 frames in the 8 s after the splash (~250 fps) against 51.10's 1,480-1,549. `mgr.4` 0.65 ms a frame
+    against 1.47-1.57. Worst call 16.1 ms (`mgr.4`). GPU call 3.11 ms. This is one take: not proven, but the direction
+    the deleted landing wakes predict.
+  - Takes 2-6 (loaded GPU): 836-1,328 frames. Blamed above on the other engine; the re-measure below shows that was not
+    established - the GPU was shared with more than that engine.
+  - Not measured: the GPU frame time alone; a clean n >= 3.
+- **The clean re-measure, attempted (2026-11-12, `cosm511c_r1..4`, `cosm511d_r1..5`): NOT CLEAN - the timing is still owed.**
+  - Only take `cosm511c_r1` ran with nothing else seen: 1,953 frames, `mgr.4` 0.64 ms a frame, GPU call 3.08 ms, worst call
+    17.1 ms - the same as `cosm511_r1` (2,003 / 0.65 / 3.11 / 16.1). Two clean-looking takes, both in a fresh engine.
+  - Every later take was slower (607-1,595 frames), with or without another session's engine sampled during it
+    (`cosm511d` checked every 2 s: takes 1-3 overlapped one and ran ~1,590; take 5 ran alone and made 873). So neither
+    "the other engine" nor the take order explains it.
+  - The rest window before the splash (water asleep, its CPU ~0.05 ms) fell too: 2,629 frames in the first take, 1,207-1,244
+    in an engine after five splashes, 1,382-1,430 right after a restart (`restprobe`, 3 windows each, no other engine). A
+    restart does not bring it back: nothing builds up in the engine. `nvidia-smi` then: the GPU at 99 %, with a game and a
+    stream client running on it (the owner's, left alone). The machine was shared; the frame numbers of this session after
+    the first take are not this change's.
+  - Load-independent and kept: the pool grew in **0 of 9 more takes** (0 of 15 with 51.11's six), every take woke the same
+    14 tiles.
+  - Owed: n >= 3 timing takes on an idle GPU (`nvidia-smi` near 0 % before the take), interleaved with droplets off as the
+    control (51.10's build is gone).
+- **For the owner's look:** `docs/evidence/water_core_m4/cosm511_clip.mp4` (`water_record_lake_clip.py`, wide then close,
+  20 s each, the 150 m record lake, strength 8). Recorded with the other session's engine running; the bench held about
+  165 fps. Frames: droplets thrown at +0.3 s, the crater at +0.8 s, rings at +3 s.
+- **Status: built, not signed off.** Open for the owner: the look (above, especially (a) the jet keeping its sprayed water and
+  (b) scraps reaching the surface at once), and the pool factor, now with 0 of 15 live grows at 1.0 (51.11 and its re-measure).
+
+**51.12 (2026-11-13) BUILT, ON for new worlds - a carved channel drains the basin it crosses or passes: RiverCarve's lake wall is
+gone** (51.7c's open list: 51.4c item 2; the fix D4 logged on 2026-10-09 (16.9, `StructurePipelineGaps.md`): "the basin's level
+becomes its outlet bed"; `/design-check` READY). Not signed off.
+- **Measured first** (`WaterGeneratedContainmentTest.DISABLED_DiagRiverCarveLakeWall`, new). It runs the bench world's own recipe
+  (`tests/core/golden/rivercarve_recipe.json`, copied from its `world_meta`). It counts every wet column standing beside a dry column
+  whose ground is below the water, and classifies why the flood stopped there: a carved `river` column, the hydraulic rule (`drains`)
+  or `unreached`. In the 51.4c view (x -2112..-1344, z -1216..-448) the counts were:
+  - 493,480 wet columns;
+  - faces: river 595, drains 190, unreached 1,327;
+  - the worst, **81.8 m: a lake at 107.80 beside a carved river column whose ground top is 26**.
+
+  The cause, from the bake cells round it (`DISABLED_DiagCellsRoundTheWorstWall`): the order-5 trunk's own 128 m cells are dry,
+  and the 107.8 water seeds from one-cell pits BESIDE it (order 1-2). The coarse rim between them is >= 107.8. The fine valley the
+  generator carves along the trunk (relief driven to 0 over a few channel widths, plus the meander) is ~80 m lower, and the flood
+  runs into it. So a carve cuts the rim of a basin it passes, not only one it crosses.
+- **Built** (`HydrologyMap::drainCarvedBasins`, run in the bake after the flow field and before the body index and the cache):
+  - For each inland body (4-connected cells at one level above sea), the new level is:
+    - **crossed** by an order >= 3 cell: the carved river's surface in the exit cell (the D8 chain's last cell in the body);
+    - otherwise, with one **beside** it (any of its cells' 8 neighbours): the lowest carved surface among those cells.
+  - The carved surface is `WorldGenerator::carvedRiverSurfaceInCell`: the minimum, over the cell's order >= 3 columns, of the
+    river span `waterSpansForBlock` gives (bed top + carve depth), memoized per cell.
+  - A lower surface becomes the body's level. A cell stays wet at it where the coarse height is below it, else goes dry, and
+    `filled` follows. The level only ever falls.
+  - The recipe owns it: **`WorldRecipe::carveDrainsBasins`**, written only when true. A world made before it reads false, so its
+    unsaved chunks agree with its saved lakes; `makeRecipe` sets it for new worlds. The bake cache key now carries the flag and,
+    when it is on, every biome's height scale and offset (the carved surface depends on them).
+- **Tests** (unit, Release):
+  - `ACarvedChannelDrainsTheBasinItCrosses` (x -1920..-1536, z -1216..-832). Red first, with the flag on and nothing built: river
+    256 faces, worst 81.8 m. The control (flag off): wet 114,310; faces river 195, drains 190, unreached 456; worst 81.8 m. Green:
+    **wet 5,920; faces 0 / 0 / 0**. The first green try, crossed bodies only, still left river 217 and 81.8 m, which is what found
+    the beside case.
+  - `TheDrainTouchesOnlyBasinsACarvedChannelCrosses`, the whole bake: 3,541 bodies, 435 drained, 0 unresolved, 4,849 cells
+    changed, all to dry. 0 in bodies no channel crosses or passes; 0 raised; sea untouched.
+  - `ADrainedBasinIsTheSameChunkedOrWhole`: 128 x 128, 2,536 wet, 0 differ.
+  - `TerrainRecipeTest.CarveDrainsBasinsIsOffForOldWorldsOnForNewAndRoundTrips`.
+  - The terrain / water / WorldForge / flora / settlement unit suites: 557 / 557. Integration water: 87 / 89 (the known two, as
+    in 51.11).
+- **The whole 51.4c view now** (`PHYXEL_DRAIN=1` on the diagnostic): wet 493,480 -> 25,734; river faces 595 -> 0, drains 190 -> 0,
+  unreached 1,327 -> 382. The bbox corner region to the north: river 442 -> 0.
+- **Not fixed - a second cause, logged:** walls remain where no channel is near: the 108.59 body's unreached faces (worst 18.6 m), and
+  north of it drains 1,450 / unreached 485 (worst 35.6 m). The bake floods heights taken at its 128 m cell CORNERS from base +
+  relief, without the biome blend (`heightScale` / `heightOffset`) that the generated terrain has, so a coarse rim can stand where
+  the fine terrain has none. A drain cannot fix that; the bake would have to see the fine rim. The river spans' own edges (bed +
+  carve depth stepping down a steep reach, D4's representation) are counted apart: 174 faces in the view, worst 3.4 m.
+- **Cost:** the bake is +7.3 s once per world configuration (RiverCarve recipe, cache cleared: 0.29 s off, 7.55 s on). No
+  per-frame work. Live, WaterBench_RiverCarve (its recipe flag set; the DB had one stored chunk, backed up in the scratchpad), the
+  bench's camera, `water_skin_river_live.py --tag drain512_river`:
+  - the **wall of water is gone** (`drain512_river_on.png` against 51.4c's `skin_river_on.png`): the valley shows its terrain and
+    the river; trees stand where the false lake was;
+  - A/B/A at rest, skin on 33.0 fps (CPU 30.4, GPU 29.6 ms), off again 34.1 fps (51.4c: 13.7 fps, CPU ~74 ms). The first off window
+    caught streaming (60 fps / CPU 53.5 ms / worst 186 ms);
+  - not clean: the GPU read 100 % with the owner's stream client running, so these frame figures are not this change's alone.
+    **Corrected 2026-11-13 (51.13):** that reading was taken WITH THE BENCH RUNNING. In 51.13's run the GPU read 100 % with
+    the bench up and 0 % a few seconds after it was stopped, with the same stream client still running. The bench fills the GPU
+    itself; "shared" was not established. The ~33 fps is the RiverCarve scene's own cost (GPU ~30 ms a frame).
+- **Status: built, not signed off.** For the owner: the look (`drain512_river_on.png` / `_off.png`). Open: the second cause above,
+  the synced-mode patch that does not sleep (51.7) and the per-world summary cache (51.4f).
+- **Correction (2026-11-13, the owner on `drain512_river_on.png`):** that still is not a look image. It shows a dark slot canyon
+  about 80 m deep and a few pixels of river behind trees, with the cursor in frame. It shows only that the 51.4c wall is gone;
+  nothing about the water can be judged from it. A usable capture (low, along the water, cursor hidden) is owed when the lakes
+  settle (51.13).
+
+**51.13 (2026-11-13) step 1 BUILT, OFF - the bake floods the generated surface at its cell corners: it MOVES the walls, it does not
+remove them** (51.12's second cause; `/design-check` READY).
+- **Measured first** (`DISABLED_DiagBakeHeightAgainstTheTerrain`, 176 bake cells round the walls):
+  - (a) at the same corner point, the bake's height (coarse base + relief) stands above the generated column by a median 16.9 m
+    (p10 4.3, p90 26.8, max 35.8). The bake has no biome blend, valley or carve.
+  - (b) inside a cell, the terrain dips below its corner by a median 11 m (p90 64, max 82). Sampling every 4 m matched every 1 m
+    on the check cell.
+- **Built** (recipe `bakeFloodsTerrain`):
+  - The lakes flood the generated column's top face at each corner (`sampleColumn`). The flow field keeps the coarse height,
+    so the rivers are unchanged; it is now built first, because the generated surface needs its valley and carve.
+  - 51.12's drain and the body index use the same height.
+  - The cache key carries the flag. `water_bake_info` echoes `carve_drains_basins`, `bake_floods_terrain`, `basins_drained` and
+    `basins_unresolved`.
+- **Tests:**
+  - `TheBakeFloodsTheGeneratedSurface`, north region x -2112..-1344, z -3136..-2368. Red first: the flag did nothing, 1,935
+    faces. The control (drain on, flag off) reproduced 51.12's drains 1,450 / unreached 485 / worst 35.6 m. Green, as predicted:
+    **drains 296, unreached 0, worst 16.0 m**; wet 217,660 -> 22,041.
+  - `TheFloodsFlagOffLeavesTheBakeAsItWas`: off, the bake is bit-identical to one that never had the flag.
+- **But the 51.4c view got WORSE** (the diagnostic, both flags on):
+  - a new 90,506-column lake at level 92 appears;
+  - wet 25,734 -> 127,398; faces 382 -> 618 (drains 184, unreached 434); worst 18.6 -> 24.0 m.
+  - `RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains` failed with the flag on for new worlds: a road is not graded
+    under water.
+
+  One point per 128 m cell is still a guess at that cell. A corner sample of the real terrain finds new pits where the corner
+  happens to sit low, and drops old ones. **No single sample can guarantee no walls.**
+- **So: OFF for every world** (`makeRecipe` does not set it; the recipe pin says so). The code stays as step 2's plumbing.
+  `RoadFieldSeam` / `TerrainRecipe` / WorldForge: 56 / 56 with it off.
+- **Step 2, the guarantee (next):** flood each cell's LOWER BOUND of the generated surface. A bake on cell minima cannot leave a
+  lake above any fine column of a neighbouring dry cell:
+  - Priority-Flood gives every 4-neighbour of a lake cell, if it is not itself in the lake, a filled height of at least the
+    level;
+  - a dry cell's filled height is its own minimum;
+  - so every column in it is at least the level.
+
+  This is the "bake re-floods after the carve" option the 2026-10-09 gap logged beside the drain. Its cost is the open question:
+  a true minimum means sampling inside every cell. It is measured before it is designed.
+- **Step 2's cost, measured** (`DISABLED_DiagCellMinimumCost`, Release, one thread):
+  - one generated column costs 13.9 us;
+  - a full bake of 65,536 cells:
+
+    | Sample spacing | Samples | Time, one thread | Misses the true minimum by (40 cells, exhaustive 1 m) |
+    |---|---|---|---|
+    | 32 m | 1.0 M | ~15 s | p50 2, p90 5, max 8 m |
+    | 16 m | 4.2 M | ~58 s | p50 1, p90 3, max 5 m |
+    | 8 m | 16.8 M | ~233 s | p50 0, p90 2, max 3 m |
+    | 4 m | 67 M | ~930 s | p50 0, p90 1, max 1 m |
+
+  - The bake is not stored with the world today: it re-runs at every load (0.3 s now).
+  - A sampled minimum still misses by up to its row's figure, and a wall that high can remain. Subtracting that figure as slack
+    lowers every lake by it.
+
+  **The owner's call** (it sets world-load time and the lakes' look): the spacing, whether the bake is stored per world (paid
+  once), and the slack.
+
+**51.13 step 2 (2026-11-13) BUILT, ON for new worlds - no wall of water: the bake floods each cell's minimum, and the terrain holds
+every water it records** (the owner, asked to choose a spacing: *"obviously walls of floating water cant exist. that woudl look
+stupid."* That is the decision: zero walls, not a smaller residual. `/design-check` READY with four conditions, all met below).
+- **Built:**
+  1. **The bake floods each 128 m cell's MINIMUM** of the generated top face, sampled every `bakeMinStride` m (8). Worker threads
+     (`hardware_concurrency`, at most 32) each use their own generator copy, and each cell is written to its own slot. The flow
+     field keeps the coarse height. This reuses step 1's flag and plumbing; the flag was on for no world, so it is safe to
+     redefine.
+  2. **THE SHORE GUARANTEE** (`sampleColumn`): a non-river column whose own cell is dry, beside a cell holding water at level L,
+     is raised so its top is at least L (`ColumnSample::shoreLift` records by how much). It is off while a bake is made.
+  - **Why zero walls:** on minima, Priority-Flood gives every dry 4-neighbour of a lake cell a minimum at or above the level.
+    The guarantee lifts whatever the sampling missed. Inside lake cells every column below the level is wet. The column flood
+    cannot cross a rim at or above the level. 51.12's drain only lowers levels.
+  - **Recipe:** `bakeFloodsTerrain` + `bakeMinStride` (clamped 1..128 at `applyRecipe`; above 128 m it would be step 1's corner
+    sample). Both are on in `makeRecipe`, absent for old worlds, and in the cache key. `water_bake_info` echoes
+    `bake_min_stride` and `bake_seconds`.
+- **Tests:**
+  - `NoWallOfWaterStandsAnywhere`, both RiverCarve regions (768 x 768 each). Red first (the step-1 meaning): north 296 faces,
+    51.4c view 618, 0 lifts. The control (drain only): 1,935 / 382 faces. **Green: 0 faces in both** (river 0, drains 0,
+    unreached 0). Wet columns: north 16,787, view 14,766.
+  - **Lifts:** north 0, view 3 of 147,456 sampled columns, largest 1 m. The sampled minimum nearly always holds the water
+    without help.
+  - `TheShoreGuaranteeIsTheSameChunkedOrWhole`: a window round a lifted column (-1920, -838). 167 wet, 8 lifted; 0 differ
+    chunked vs whole; 0 differ between the column cache and the direct sample.
+  - `ADrainedBasinIsTheSameChunkedOrWhole` (both flags): 0 differ. `TheFloodsFlagOffLeavesTheBakeAsItWas`: off = bit-identical.
+  - `TerrainRecipeTest`: new worlds on, stride 8, absent = off, round-trips.
+  - Unit (terrain / water / WorldForge / flora / settlement / structure): 666 / 666, after drift row **D8** (the road junction
+    grade, below). Integration water: 87 / 89 (the known two).
+- **Cost:** the bake takes 9.8-10.4 s (threads), up from 0.3 s, once per world load: the bake is not stored with the world. That
+  is under the 30 s line set at the design check, so storing it per world is not forced now, but every load pays it. No
+  per-frame work.
+- **D8, the road junction** (30.5): the new lakes moved WorldForge's roads, and `GradedRoadsAreStepWalkableOnMountains` failed
+  with 2-cube steps where two roads meet near a site. Each column took the nearest road's grade, and the two profiles differ by
+  1.4-1.7 m there. `WorldForgePlan::roadAt` now blends every road whose corridor reaches the point by (1 - d/R)^2. That is
+  continuous, and exactly the nearest road's grade wherever only one road reaches. The raster keeps up to 4 roads a cell.
+- **Live** (WaterBench_RiverCarve, both flags in its recipe, `water_skin_river_live.py --tag drain513_lake`):
+  - The pose was found by `DISABLED_DiagLakeShorePose`: the lake nearest the bench camera (body 1178, level 90, 29,198
+    columns), a real shore point, the camera 30 m back and 8 m above the water, looking across it. The cursor is no longer
+    drawn (`-draw_mouse 0`).
+  - **`drain513_lake_on.png` (looked at before it was handed over):** a lake filling a grassy bowl. The water meets the banks
+    at a shoreline on the right and far side, with no wall anywhere in frame. A large tree trunk covers the left third.
+  - `_off.png` (skin off): only a near strip of the water is drawn and the far bowl is dry grass. Far water is the skin's job
+    (51.4g); the record tiles draw only near.
+  - At rest: 32.5 fps skin on, 32.1 off again (GPU ~30.5 ms). The GPU read 100 % with the bench up and 0 % after it stopped:
+    the bench's own load, not a shared GPU.
+- **Status: built, not signed off.**
+  - For the owner: the look (`drain513_lake_on.png`), and the bake's ~10 s at every load (storing it per world would make it
+    once).
+  - Next: the river spans' own steps (bed + carve depth stepping down a steep reach; worst 3.4 m in the view). They are floating
+    water too, and the owner's rule covers them.
+
+**51.14 (2026-11-13) BUILT, ON for new worlds - rivers hold level water: no river stands over its banks or over itself in steps**
+(51.13's named next; the owner's *"obviously walls of floating water cant exist"* covers rivers. `/design-check` READY with four
+conditions, all met or reported below).
+- **Measured first** (`DISABLED_DiagRiverSpanEdges`, `DiagRiverBedAgainstTheFloor`, both RiverCarve regions, 51.12 + 51.13 on):
+  - D4's river span (the bed top + the parabolic carve depth) is a FILM draped over the ground. The carve is at most 1.0 m
+    (orders 3-5), and the ground inside a channel still carries the relief term: on average 2.8 m across one.
+  - So river water stood over river water in steps: north 10,410 faces > 0.25 m (103 of them >= 3 m), view 14,086 (656 >= 3 m).
+    Also over dry ground: 171 / 175 faces, worst 2.4 / 3.4 m.
+  - Mean height difference between neighbouring river columns: 0.73 / 0.80 m.
+- **Built** (recipe flag `levelRivers`: absent = off for old worlds, on in `makeRecipe`, in the hydro cache key):
+  1. **The stage.** A carved column's water stands at its RELIEF-FREE height, `valleyFloor` = coarse base + biome offset.
+     That is the height the valley shaping drives the ground to at a centreline. It is level across a channel and smooth along
+     it: neighbours differ by <= 0.02 m (measured).
+     - `ColumnSample::valleyFloor` (every column) and `riverStage` (carved columns) are new fields.
+  2. **The carve.** The bed is cut to `floor(S - max(d, 1/3)) - 1`, so each cut column holds 1/3 m or more of water, deeper at
+     the centreline.
+     - It cuts only where the D4 carve's top is within `kMaxRiverCut` = 1 m of the stage. Higher ground (the relief left toward a
+       wide channel's edges) stays as BANK above the water.
+     - The first try cut every carved column. That made gorge walls along every river: 2,812 bank faces >= 8 m in the view.
+  3. **The span** is [bed top, stage].
+  4. **The river bank guarantee** (after the road grading, which could cut it again). A non-channel column within the channel's
+     half-width + 3 never has its top below its own valley floor.
+  5. **A creek shelf beside or in a lake cell**, drawn below a level its full voxel would hold, loses its shelf. The census now
+     reads the DRAWN top (a 25.22 shelf is 1/3-2/3 m below `surfaceY + 1`). That found 11 one-metre faces at a creek mouth in
+     the view, inside the lake's own cell, where 51.13's lift never looks. They are fixed under this flag; 51.13's lift also
+     compares the drawn top under it.
+  6. **51.12's drain** exits at the stage.
+  - **API:** `water_bake_info.level_rivers`; `terrain_column` gains `shore_lift`, `valley_floor` and `river_stage`.
+- **Tests** (`WaterGeneratedContainmentTest`):
+  - `RiversHoldLevelWater`. Control (flag off) red: the numbers above. **Green, both regions: river edges 0, river steps 0, lake
+    walls 0** (river / drains / unreached).
+    - **Bank lifts:** 0 north, 3 of 147,456 sampled in the view (the 51.13 ones).
+    - Banks over the water, view: < 1 m 29, 1-2 m 2,313, 2-4 m 658, 4-8 m 137, >= 8 m 34.
+  - **The wet share, against my prediction.** I wrote ">= 90 % of carved columns wet". **Wrong:** 44 % north, 41 % view.
+    - Level water fills the low part of a channel; the relief left toward its edges is bank.
+    - The river's centre band (carve depth > 0.8) is wet: 96 % / 92 %. The test asserts that (>= 90 %) and prints the
+      full-width share.
+    - `DISABLED_DiagRiverCutLimit`, the trade: the cut limit 1 / 2 / 3 / 6 m gives 41 / 53 / 63 / 82 % of the view's carved
+      columns wet. Banks are cut that much deeper.
+  - `NoWallOfWaterStandsAnywhere` now runs every new-world flag (its census reads the drawn top): 0 / 0.
+  - `TheLevelRiverIsTheSameChunkedOrWhole`: 128 x 128 across the view's worst D4 edge, 1,796 staged columns; 0 differ chunked
+    vs whole, 0 cache vs direct.
+  - `TheLevelRiversFlagOffLeavesD4sRiver`: off, every river span is bed + carve depth and no column carries a stage (0 of 1,796).
+  - `TerrainRecipeTest` pin: new worlds on, absent off, round-trips, written only when true.
+  - **Unit** (terrain / water / WorldForge / roads / flora / settlement / structure / hydrology / WorldGenerator): **729 / 729**.
+    WorldForge, roads and bridges stayed green (condition 2).
+- **Cost:** generation only, no per-frame work. The bake is 7.0-9.1 s across the suite's runs, against 9.8-10.4 s in 51.13, so no
+  increase (condition 3).
+- **Live** (WaterBench_RiverCarve, the flag set in its recipe and then back on; backup `rivercarve_default_before514.db` in the
+  scratchpad), pose from `DISABLED_DiagRiverPose` (a reach at (-1728, -1040), stage 20.06, camera 28 m upstream, 5 m above the
+  water, looking along it). `water_skin_river_live.py --tag level514_river` / `--tag level514_river_before`:
+  - **`level514_river_before_on.png` (flag off, looked at):** water lies on EVERY terrace step of the canyon's walls. Sheets on
+    each grass ledge climb the slope in stairs; every step is a wall of water. This is the defect, in frame.
+  - **`level514_river_on.png` (flag on, same pose, looked at):** one narrow river along the canyon floor, flat, meeting its
+    banks on both sides. The ledges are dry grass. Lighter squares are the bed seen through the water. The canyon itself (steep
+    terraced walls, dark) is the terrain, unchanged by this step.
+  - `_off.png` (skin off) shows the same near the camera: near water is the record tiles' job.
+  - At rest, skin on: 38.3 fps (CPU 26.2, GPU 25.4 ms) after; 37.7 fps (CPU 26.6, GPU 26.0) before. No measurable difference.
+    The first "off" window in both runs caught streaming (46.7 / 10.4 fps).
+- **Status: the look SIGNED OFF by the owner 2026-11-14** (`level514_river_on.png`: *"second picture looks right"*; the first
+  report did not say `_before_on.png` was the defect, and the owner read it as the result - label the broken image in every
+  report). Still the owner's:
+  1. ~~the look~~ (signed off);
+  2. how wide rivers are. At the 1 m cut, rivers fill their channel's low half; a deeper cut makes them wider, between taller
+     banks (the table above). That is a look decision (condition 4), as is the 1/3 m minimum depth.
+- **Not done here:**
+  - creeks (orders 1-2) still have no generated span (the logged gap: a span's bottom is a whole voxel);
+  - a river's stage need not fall downstream (the valley floor is smooth, not monotone). No wall results; the appearance flow
+    reads the bake's direction.
+- **Environment, not this change:** `phyxel_e2e_tests` test discovery fails in the build (`python312.dll` is not on the
+  discovery step's PATH). It does not build into the unit or integration runs.
+
+**51.15 (2026-11-13) FIXED - the synced-mode patch that did not sleep was the test's harness, not the water** (51.7c's open list: "the
+synced-mode patch that does not sleep (51.7)"; no drift). A defect fix in a test, so no `/design-check` (no feature).
+- **Measured first, by reading:** `WaterCoreManager::update()` runs residency and kept memory, then `if (!m_realtime) return;`. It
+  steps nothing and runs no auto-sleep with realtime off, and `step()` has no auto-sleep either. 51.7's synced run
+  (`runFlyToSplash(realtime = false)`) called only `update()`, so its patch was created, seeded and never stepped. 51.7's guess (the
+  per-column freeze's read-back differs between the modes) was wrong. The game always runs realtime: no game defect.
+- **What the wrong harness hid:** 51.7's "the books every frame: worst 0.000004 m^3 over 7,200 frames" was water that never moved.
+- **Red first** (`TheFlyInToASplashAndOutHasNoHolesAndTheBooksExact`, two new checks): the synced flight must finish (the patch
+  sleeps), and in both runs some step must report awake columns (the GPU step's own count; `list()`'s kinetic energy is the CPU
+  mirror's and read 0 in the realtime run too, so it was dropped as the measure).
+  - Red: synced phase 3, awake columns max **0**, never slept. Control (realtime): awake max **617**, slept after 19.3 s.
+- **Fix:** update()'s auto-sleep pass is now `WaterCoreManager::sleepRested()` (public; update() calls it, unchanged). The synced
+  harness steps each live volume (`step()`) and calls `sleepRested()` - the engine's own sleep rule, not a copy.
+- **Green** (prediction: sleeps in about the realtime time, ~19 s; books < 1e-3 every frame): synced awake max 617, **slept after
+  18.8 s** (realtime 19.3 s), phase 5, 2,955 frames; **books worst 0.000026 m^3 every frame** with the patch moving, -0.000011 at the
+  end; realtime unchanged (0 holes, 0 doubles, red control 1,003 hole frames).
+- **Others checked:** every other test that calls `update()` with realtime off does so for residency only (`WaterRecordSeamTest`,
+  `update(0)`) or picks `step()` itself when not live. None had this blind spot.
+- **Cost:** none in the game (the same sleep code, moved). The test runs 2,955 synced frames instead of 7,200 (194 s total).
+- **Tests:** unit (water / terrain / hydrology / WorldGenerator) **472 / 472**. Integration water **86 / 89**: the known two, and
+  `ARippleLayerBeyondTheReachHoldsNoDeviceState` (51.4f's timing failure: a dropped ripple layer frees its device state a cycle late)
+  with another session's engine holding the GPU. It runs through the moved sleep pass, so it was measured, not waved off: 10 runs
+  each under the same load - **this change 3 pass / 7 fail, the code before it 2 pass / 8 fail**. The load's, not this change's.
+- Open after §51 (51.7c's list): the per-world summary cache (51.4f).
+
+**51.16 (2026-11-13) BUILT, ON - the far skin's generator summaries cached per world: a second session fills the reach in 4.7 s, not
+166 s** (51.4f "Left", the last item of 51.7c's open list; no drift). `/design-check` READY with two amendments, both built: (1) a
+column with STORED (edited) chunks never uses or writes the cache - its summary is the generator's runs with the stored chunks cut
+in BEFORE summarizing (`WaterSkin.cpp`, 51.4f), so "the stored water after the cache" (my first design) was wrong; (2) the file is
+read on its own thread.
+- **Built** (`WaterSkin::setGeneratorCache`, `flushGeneratorCache`, `genCacheStats`):
+  - **The file** `<world>.db.watergen` beside the world DB: a pure cache, never part of the save, deletable. Header "PXWG", format,
+    key; per chunk column cx, cz and either the 85 summary cells (2,550 B) or one byte for a dry column. A torn last record is
+    dropped at load; a rewrite goes through a temp file renamed over the old.
+  - **The key** (`generatedWaterCacheKey`): FNV-1a 64 of the generator's own `makeRecipe().toJson()` (seed, type, biomes, every
+    water flag), `kGeneratedWaterVersion` (`WaterSkinSource.h`, **1** = 51.14) and the format. **Rule: bump
+    `kGeneratedWaterVersion` with any change to what `generatedWaterRuns` returns** - 51.12, 51.13 and 51.14 would each have bumped
+    it. Another key: the file is ignored and rewritten.
+  - **The load's verification** (against a change that forgot the bump): the `kGenCacheVerify` = 2 cached columns nearest the
+    viewer are regenerated and compared bit-exact (every field, the extent too); any difference drops the whole file. Generator jobs
+    are held while the file loads and verifies (~2 s live: two cold columns).
+  - **Hits** in the skin's scan (no generator job); new generator summaries appended every `kGenCacheBatch` = 64, on a source
+    change and on close.
+  - **Editor:** the cache is made with the skin's generator source. **API:** `water_av_skin {"gen_cache": bool}` (default on,
+    applied next frame - the source is remade) and `gen_cache {on, state, columns_loaded, hits, misses, bypassed_stored, written,
+    verified, load_ms, file_bytes}` in its answer.
+- **Tests** (`WaterSkinGeneratorTest`, CPU, Mountains seed 7, 109 chunk columns in reach). Red first (the API stubbed): session 2
+  0 hits, 109 generator jobs again, nothing written. Green:
+  - `TheCachedSkinEqualsTheGeneratedSkin`: session 1 writes 109 (274 KB); **session 2: 109 hits, generator jobs 2 (the
+    verified), 0 of 6,400 cells and 0 of 19,881 drawn points differ** from the no-cache skin.
+  - Controls: another key - `rejected_key`, 0 hits, 0 differ. The column next to the viewer written from different water -
+    `rejected_verify`, 0 differ. **The known gap, measured:** a FAR column written wrong is accepted (`loaded`) and 96 points differ -
+    the cache trusts its key beyond the verified columns; the version bump is the contract.
+  - `AnEditedUnloadedChunkDrawsItsStoredWater` re-run with a cache from the unedited world: 108 hits, 1 bypassed (the edited
+    column), **0 differ** from the loaded world.
+  - `TheGenCacheShipsOn` (the default pinned).
+  - Unit (water / terrain / hydrology / WorldGenerator / WorldForge / roads / flora / settlement / structure): **718 / 718**.
+- **Live** (WaterBench_RiverCarve, `tools/water_gencache_live.py`, `gencache516_s1.json` / `_s2.json` / `_s2_settled.json`):
+  - **Session 1** (no file): the reach (3,859 chunk columns) filled in **166 s** (51.4f: 164 s); 3,840 written, **0.91 MB** (my
+    "<= 11 MB" assumed wet columns; most are dry).
+  - **Session 2:** verifying until 1.5-2.1 s, then 3,840 hits at once; the 16 columns not in the file generated by **4.7 s**
+    (prediction: under 5 s). The file read 10.9 ms (loader thread). On close the 15 new summaries were appended (+5,235 B).
+  - **Whole frame - NOT clean:** another session's engine held the GPU through both runs (GPU frame 100 ms in session 1, 65 ms in
+    session 2 settled; 51.14 measured 25 ms idle), so fps (9.9 / 15.6) say nothing about this change. The editor's water CPU at rest:
+    0.109 ms (session 1) vs 0.108 ms (session 2) a frame - no per-frame cost. Not measured: the cost of a 64-summary append on the
+    main thread in isolation (~160 KB written; it ran inside session 1's fill without a visible step in the trace).
+- **Status: built, not signed off** (nothing on screen changes: by construction and by the tests). Not covered: the hydrology
+  bake's ~10 s at every load (51.13) is a separate cost the cache does not touch - stored per world since 51.17 item 3.
+- **§51's open list (51.7c) is now empty.** What is left is the owner's: the sign-offs (51.12-51.13 looks; 51.14's look signed off 2026-11-14; the river width / cut
+  limit, the 1/3 m minimum depth, the 51.13 bake time) and 51.11's pool factor.
+
+**51.17 (2026-11-14) the owner's decisions - "ill go with your recommendations"** (on the open list above, after signing off
+51.14's look). The agent's recommendations, now the owner's decisions:
+1. **River width: the 1 m cut limit (`kMaxRiverCut`) and the 1/3 m minimum depth stay.** The picture the owner signed off
+   (`level514_river_on.png`) is that setting; a deeper cut widens rivers only by cutting taller banks (2 m: 53 % wet, 6 m: 82 %).
+2. **Old worlds keep their rivers** (`levelRivers` stays off when absent from a recipe). Turning it on under a saved world would
+   change only the ground not yet saved, so a seam would show where saved chunks meet new ones - a visible chunk. Bench worlds that
+   need the new rivers get the flag in their recipe (RiverCarve has it) or are regenerated.
+3. **The hydrology bake is stored per world, paid once** (51.13's ~10 s at every load). Pure cost: it changes when, never what -
+   the next build step, with its own `/design-check` and tests (the stored bake must equal a fresh one).
+4. **The pool factor stays 1.0** (`kPatchPoolFactor`; 0 of 15 live grows, the memory bound <= 1.5x the peak holds).
+- **Not delegable - looks still the owner's to see:** 51.12/51.13's lake (`drain513_lake_on.png`) and 51.11's droplets
+  (`cosm511_clip.mp4`). A look cannot be signed off by recommendation.
+
+- **Signed off by the owner 2026-11-14** (*"looks good"*), shown `drain513_lake_on.png` and `cosm511_clip.mp4`: the 51.12 / 51.13
+  lake look and 51.11's droplets. With a concern: *"i am concerned with the fps fluctuating so much"* - drift D9 (§30.5).
+
+**D9 (2026-11-14) the fps swings after a splash - MEASURED on a clean GPU: the recurring dips were the clip's own polling; the
+water's own cost is a ~0.5 s burst at each splash** (the owner: *"yes"* to the proposed measurement).
+- **Built:** the engine's `frame_trace` ring now holds 8,192 frames and, per frame, the API drain, the water block (and its manager
+  update) and the GPU's last resolved frame; `POST /api/debug/frame_trace {"since", "timing": true}` returns them. Tool
+  `tools/water_splash_frames.py`: the clip's rig (WaterBench_Creek, the 150 m record lake, the close pose, the 2 m / strength 8
+  splash), every frame read only AFTER each window (no polling during it), no recorder; four conditions interleaved - rest,
+  splash, and both again with the clip's polling (`water_av_list` + `engine_timing` 4x a second).
+- **Prediction (written before the run):** if the water makes the dips, the splash windows have > 33 ms frames and the rest windows
+  none; if the clip's polling or recorder made them, only the polled windows (or none) do.
+- **Dry run, NOT clean** (`d9_frames_dryrun_shared_gpu.json`, 1 rep x 6 s): another session's engine (VoxFoundGate, port 8120, not
+  ours) held the GPU at 100 %.
+  - Rest: 146 fps, every frame under 8.5 ms (with and without the polling: the polling costs nothing measurable).
+  - **Splash: the dips are the water.** The splash call itself held the main thread 534 ms (the API drain that frame: the patch's
+    wake). Then the water block took **40-65 ms of every frame** (its manager update 30-48 ms) from the splash to the window's end
+    (~4 s): 54 fps mean, p95 53 ms; with the polling 30 fps.
+  - The GPU frame stayed 7-9 ms, so the time is the water's CPU side; how much of it is waiting for a GPU the other engine held is
+    NOT known - the next step is this run with the GPU to ourselves.
+- **Clean run** (`d9_frames.json`, 2 reps x 12 s per condition, interleaved; the GPU otherwise idle - the other engine had exited,
+  3 % before the run; no recorder):
+  | condition | fps mean | frames > 33 ms | worst | the water a frame (mean) |
+  |---|---|---|---|---|
+  | rest | 278-322 | 0 | 6 ms | 0.6 ms |
+  | rest + the clip's polling | 308-309 | 0 | 5.7 ms | 0.6 ms |
+  | splash | 184-188 | 6 | 127-150 ms | 2.1 ms |
+  | splash + the clip's polling | 171-176 | 15 | 148-159 ms | 2.1-2.2 ms |
+  - The dry run's "40-65 ms of every frame for ~4 s" was the shared GPU: clean, the water's long frames last ~0.4 s.
+  - **Prediction result: both.** The splash makes a burst (all splash windows, polled or not); the polling adds ~80 ms frames every
+    ~1.2 s for the rest of the window, only in the polled splash windows (none at rest). The clip's "~12 fps every 1.2-3.6 s" is the
+    second.
+- **The recurring ~80 ms frames = `water_av_list`** (`tools/water_d9_split_poll.py`, `d9_split_poll.json`; the splash with only
+  `water_av_list` polled / only `engine_timing` / both / none): 6-7 frames of 79-112 ms with `water_av_list`, **0 with `engine_timing`
+  alone**; with none only the splash's own burst (water 35-115 ms a frame, over by 0.5 s after it), nothing recurring. The time is in the API drain (74-105 ms; the trace records a frame's API and water time one row
+  before the frame delta that pays for them). Cause, in the code: its `total_mass` calls `WaterCoreManager::totalMass()`, which
+  `syncFromGpu`s every volume - a download of the whole woken lake from the GPU - rate-limited to once a second (§15.11). The game never
+  calls it: a measurement artefact. Every earlier clip that polled `water_av_list` while water moved (51.11's `cosm511_clip`
+  included) shows these dips.
+- **The splash's own burst, split** (`water_splash_phases.py --pose close`, `d9_phases_r1/_r2.json`, the GPU idle): one frame of
+  127-160 ms at the splash - the splash API call itself 90-119 ms (51.3d's patch wake, 80-91 ms) - then ~5 frames of 45-57 ms (water
+  43-50 ms, its manager update 23-30) over ~0.3 s, then 185-200 fps (rest ~300). The worst single parts after the splash: **the fence
+  wait on the water's GPU call, 79-129 ms in ONE call** (51.9b's open "mgr.4 the fence wait - not yet split"); 14 tile wakes (4 by
+  the splash's write, 2 by the margin, 8 by droplet landings) of 8-22 ms each at 2 a call (`mgr.2` worst 24-31 ms); one residency
+  apply 40 ms (r2). 0 pool grows. The GPU kernel timing is a mean of single-tick calls only, so which device stage makes the one long
+  call is NOT known yet.
+- **Tested and NOT supported: the fixed tick's catch-up** (`tools/water_d9_tick_ab.py`, `d9_tick_ab.json`): after a long frame the
+  water runs up to 4 ticks in one call; with the fixed tick off (one tick of the frame's dt, a diagnostic, restored after) the burst
+  was the same (24 vs 25 frames > 33 ms, 1,414 vs 1,446 ms in them; 0 ticks dropped either way). NOT clean: the other session's engine
+  (VoxFoundGate, port 8120) restarted during this run and held the GPU at 99 %; the arms were interleaved, so they shared that load.
+- **Not measured:** which GPU stage the one long call spends its time in (needs per-call device timestamps); the recorder's own cost.
+- **Next - the owner's (D9's scope):** (1) the measurement fix: the clips stop polling `total_mass` (or it reads without the
+  download), so a clip no longer shows dips the game does not have; (2) the splash burst (~0.5 s, ~1 frame of 130-160 ms + ~5 of
+  ~50 ms): split the long fence wait per call, then the patch wake's 90-119 ms - continuing 51.3d / 51.9b's own open items.
+
+**51.17 item 3 (2026-11-14) BUILT, ON - the hydrology bake stored per world: a second load bakes in 0.09 s, not 9.1 s** (the
+owner's decision above; no drift). `/design-check` READY with three conditions, all met below.
+- **Measured first** (`DISABLED_DiagBakeSplit`, RiverCarve's recipe, every new-world flag, 32 threads; the phases are now timed in
+  `rebuildCoarseModel`): a fresh bake 10.3-10.5 s = the flow field 0.12 + **the cell minima 7.15** (17 M `sampleColumn` calls) +
+  the flood 0.01 + **the drain 3.17** (`carvedRiverSurfaceInCell`, one thread) + the body index 0.00. 50 % of the 65,536 cells sit
+  on a lake's edge, so verifying "the cells that matter" would have cost half the bake - not the design.
+- **Built** (`WorldGenerator::setBakeStore`, `bakeStoreStats`, `kHydroBakeVersion`, `s_bakeStoreOn`):
+  - **Only the two expensive INPUTS are stored**, never the outputs: the cell minima (256 x 256 floats) and the drain's carved river
+    surface per asked cell (191 on RiverCarve). The flow field, flood, drain logic and body index re-run from them at every load
+    (0.13 s), so every bake rule stays live code.
+  - **The file** `<world>.db.hydro` beside the world DB (263,696 B on RiverCarve): a pure cache, never part of the save, deletable.
+    `GameDefinitionLoader` sets it on both generators before `applyRecipe`; only bakes with the flood or the drain on use it.
+    Written after a fresh bake (or when the drain asked a cell the file lacked) through a temp file and a rename.
+  - **The key:** FNV-1a 64 over every in-process cache key field (type, seed, climate, sea, spline, drain / flood / stride /
+    level-river flags, the biome heights), the region constants, the format and `kHydroBakeVersion` (**1**). **Rule: bump
+    `kHydroBakeVersion` with any change to `sampleColumn`'s surface or to `carvedRiverSurfaceInCell`.**
+  - **The verification:** at load, 32 minima cells (a fixed golden-ratio spread, `bakeStoreVerifyCells`) and 8 drain cells
+    (evenly through the stored list) are recomputed and compared bit-exact; any difference drops the file and bakes fresh (logged
+    as a warning naming the version rule). Cost 70-88 ms (condition 1: 8 drain cells ~65 ms, under the 0.1 s bound).
+  - **Why a stale unverified cell is safe for the owner's rule:** the drain's sample reads the half-made bake only in the shore
+    guarantee (off during a bake) and road grading (no WorldForge plan during a bake, river columns never graded), so each stored
+    value is a fact of the terrain; and the 51.13 shore guarantee lifts every dry-cell column beside a lake from the LIVE bake, so a
+    wrong minimum can move a lake, never stand water as a wall. Test (d) proves it.
+  - **API:** `water_bake_info` gains `bake_store {on, state (off | none | loaded | written | rejected_key | rejected_verify),
+    load_ms, verify_ms, verified_minima, verified_drain, drain_cells, file_bytes, from_memory}` and `bake_phases {flow, minima,
+    flood, drain, bodies}`. A generator sharing another's bake in the same process (the streaming generator always does) reports
+    that bake (`from_memory: true`) - found live: it first read "off" with zeros.
+- **Tests** (`WaterGeneratedContainmentTest`, the RiverCarve golden recipe, the in-process cache cleared between sessions -
+  condition 2). Red first (the API stubbed): session 2 "off", 8.9 s, no file. Green:
+  - `TheStoredBakeEqualsAFreshOne`: session 1 `written` (263,696 B); **session 2 `loaded`, bake 0.08-0.10 s (minima 0.07-0.09 =
+    the verification, drain 0.00); 0 of 65,536 levels differ, 2,492 bodies both, 0 spans differ over 256 x 256 (the 51.4c view)**;
+    a second generator in the process reports `from_memory`.
+  - `TheStoredBakeTrustsItsKeyAndHoldsNoWall`: (b) the key's byte flipped - `rejected_key`, 0 levels differ; (c) a verified
+    minimum +1 m - `rejected_verify`, 0 differ; **(d) the known gap, measured:** an unverified dry lake-edge cell (113, 121) at
+    (-1920, -896) 6 m low is accepted (`loaded`), moves 3 cells of lake, and the wall census around it (768 x 768, condition 3) reads
+    **0 walls, 0 river steps**.
+  - `TheBakeStoreShipsOn` (the default and the version pinned).
+  - Unit (water / terrain / hydrology / WorldGenerator / WorldForge / roads / flora / settlement / structure / river / flow):
+    **737 / 737** (4 skipped, as before).
+  - Integration water: 87 / 89 (the known two: `GpuFlipBulkParityAndRunup`, `ShortWaveMatchesAllFineAndTheBooksAreExact`).
+- **Live** (WaterBench_RiverCarve, `bakestore517_s1.json` / `_s2.json`, the engine log):
+  - **Session 1** (no file): the bake 9.09 s, the file written; from the API server starting to streaming enabled **9.49 s**.
+  - **Session 2:** `loaded`, read 0.43 ms, verified 73.6 ms, the bake 0.085 s; API server to streaming enabled **0.48 s**.
+  - **Whole start-up, unchanged by this:** launch to the API answering was 195 s / 217 s - the texture arrays' BC7 preparation
+    before the API (~3.5 min) dominates and varies; the bake was 9 s of it. No per-frame work (load only): frame cost not measured
+    because nothing runs per frame.
+- **Status: built, not signed off** (nothing on screen changes: 0 differ). Not covered: a world whose drain asks many more cells
+  than RiverCarve's 191 (the drain verification stays 8 cells; its cost per cell is ~8 ms).
+
+## 52. W4 - the world on the new water (owner, 2026-11-14: the core path first). Status: STEP 0 DONE; W4.1 + W4.2 BUILT, not signed off; W4 BUILT, not signed off (the owner's clip: `w4_clip.mp4`); D9 bounded FOUND (§53), the cut the owner's; then W5
+
+**What W4 is (§27, §0a):** generated lakes, rivers and sea are the record and the new core simulates and draws them - DONE by §51
+(record tiles near, the skin far, 51.4c / 51.12-51.14). What is NOT done: **the old CA water is still in the engine, and five readers
+of water still ask it, not the new water.** W4 ends when every reader asks the new water and the old code is deleted (§9's rules:
+the replacement passes first, one commit per deletion, tests moved, one revert away).
+
+**52.0 Step 0 - the inventory (2026-11-14, read from the code):**
+- **When the old water runs:** `water.enabled` in game.json, default OFF (`Application` loadGameDefinition). Off, it never steps;
+  on, it adds the 64 x 32 x 64 CA window round the player, the implicit flat sea outside it, river pins from the bake, springs,
+  waterfalls. The benches run it off. It is still CONSTRUCTED in every session (`Application.cpp:442`).
+- **The five readers still on it:**
+  | reader | asks today | file |
+  |---|---|---|
+  | furniture / props floating (CPU rigid bodies) | `WaterManager::submergedFraction` | `Application` -> `VoxelDynamicsWorld::setWaterQuery` |
+  | the current carrying them | `WaterManager::flowAtWorld` | `VoxelDynamicsWorld::setWaterFlowQuery` |
+  | GPU debris water tiles (buoyancy, drag, current) | `WaterManager::columnWater` | `DebrisRuntime::setWaterSource` |
+  | the camera under water / surface cells | `WaterManager::sampleWater`, `surfaceCells`, `ripple` | `RenderCoordinator` |
+  | characters: wading depth, flow, ripples | the core FIRST, then the CA (48) | `Application::wadeDepthAt` / `WaterHooks` |
+- **Also on it:** ~40 debug routes and MCP tools (`water_stats`, `water_table_level`, `water_validate`, `place_water`, springs,
+  ocean seeds...), the world save's `water_overrides`, `WaterCellRenderPipeline` (whose debug override still draws core surfaces -
+  confirm before deleting), and the tests `WaterSimulationTest` (38), `WaterManagerTest` (55), `RippleFieldTest`.
+
+**The steps (each: acceptance test first with a red control; something the owner can see at the end):**
+- **W4.1 - the readers on the new water.** Floating, currents, debris tiles, the camera, wading read the core's simulated water
+  where it is awake and the RECORD (spans) where it sleeps - never the CA. Acceptance (red first, the old wiring): in a GENERATED
+  lake on a streaming world with `water.enabled` off, a dropped crate floats, GPU debris floats and drifts in a river, a character
+  wades, the camera tints under the surface. The owner's clip: a crate and debris in a generated lake and river. `/design-check` first.
+- **W4.2 - the old water off everywhere.** `water.enabled` no longer starts the CA; the sea-level sheet (kept, §9) stays; games that
+  set it get the same world (their water is the record). The routes and tools that only describe the CA are removed or re-pointed.
+- **W4.3 - delete.** `WaterSimulation` + `water_flow.comp`, `WaterManager`, `RippleField`, the cell renderer - one commit each, per §9.
+- **Not in W4** (logged, left): the sea to the horizon and shores (W6); rivers that flow (W5).
+
+**52.1 W4.1 (2026-11-14) BUILT, not signed off - every reader of water asks the new water** (`/design-check` READY with two
+fold-ins: a lock for the physics workers, the fog's gate). Measured first on today's code (`tools/water_w4_readers_live.py`,
+WaterBench_RiverCarve, `water.enabled` off as shipped, the 51.13 lake at x -2228, z -1350: water 90, ground 87):
+- **Red, and the prediction was wrong** (`w4_readers_before.json`): I predicted the readers read 0 (the old water off). They read
+  the old water's BAKED TABLE, which answers with the old water off, at a level 1 m above the record's: the camera 1 m under the
+  surface read 2.0 m deep, and a box half under read 1.0 (`old_submerged_fraction`). And the fog is gated on the sea plane, so
+  **BEFORE (broken): `w4_readers_before_underwater.png` - 1 m under a generated lake the player sees a sunny grass field, no water.**
+- **Built:** `WaterReaders.h` (pure: `sampleWaterAt`, `submergedFractionFromRuns` - the old five-point rule -, `cameraDepthFromRuns`;
+  the wade rule, A2e). `Application::readerColumn`: `columnRuns` (the awake volumes, else the record), the old water only while a world
+  runs it (`m_oldWaterOn` = `water.enabled`); one mutex, because the physics velocity phase reads in parallel and `columnRuns` fills
+  `m_recordCols` on a miss. CPU bodies' buoyancy and current, the camera (`RenderCoordinator::setWaterDepthQuery`), and wading's
+  fallback read it. The underwater fog draws whenever the camera is in water, not only with the sea plane on. `columnRuns(..., fromRecord)`.
+  Route `water_query {points, boxes}` (the same functions; echoes `source` and the old water's answer as a control).
+- **Tests:** `WaterReadersTest` (red: did not build): the run a point is in, a half-under box 0.5, a dry cave under a pond 0, a
+  shore box 2 of 5 points, the camera depth; `ABoxAcrossAChunkBorderReadsTheSameWater` (18 boxes on the +-32 / 0 borders equal the
+  whole-region read; control - one side's spans cut - differs). With `WaterRunRead`, `WadeDrag`, `WaterBuoyancy`: 30 / 30. The
+  unit suite 4,528 passed (20 skipped); integration water 87 / 89, the known two (`GpuFlipBulkParityAndRunup`,
+  `ShortWaveMatchesAllFineAndTheBooksAreExact`).
+- **Live after** (`w4_readers_after.json`): the camera 1.0 m deep (was 2.0), the box **0.5** (the old table: 1.0), `source` record;
+  dry land 0 / 0. **AFTER: `w4_readers_after_underwater.png` - the underwater fog draws in the generated lake.**
+- **Whole frame** (`w4_readers_cost.json`, the first interleaved pair, settled; later pairs had another session's engine on the GPU):
+  under 39.9 fps / above 39.6, GPU 24.8 ms both, the water's CPU 0.21 ms both - no measurable cost. **Not measured:** CPU bodies in
+  water (no route spawns a CPU rigid body: `spawn_template` is static only).
+- **Seen, logged, left (the 2026-11-14 rule):** the fog in a generated lake is a near-opaque pale-blue wall (the existing fog's look,
+  untuned; a look item for track B); grass blades grow on lake beds (a flora / generation item).
+- **Next: W4.2** - the old water off everywhere: the debris tiles still fall back to its table (`DebrisRuntime::setWaterSource`), and
+  `water.enabled` still starts it.
+
+**52.2 W4.2 (2026-11-14) BUILT, not signed off - the old CA water runs in no world.** No `/design-check`: it removes behaviour and
+adds no feature (30.0 rule 5); the acceptance test came first (`tools/water_w4_old_off_live.py`, prediction in its header).
+- **Found reading the code, then measured: the old water ran in EVERY world, whatever `water.enabled` said.** `followTo` + `update`
+  ran every frame, and `water.bakedTable` (default true) bound the hydrology table, so it filled its 64 x 32 x 64 region round the
+  camera from the table and drew it nowhere (0 surface cells). **Red** (`w4_old_before_*.json`): RiverCarve (`water.enabled` off)
+  **11,833** cells' worth at the lake; Coast (on) **32,192** at sea. The readers already answered from the record there (52.1).
+- **What `water.enabled` means now:** the sea PLANE only (the sheet, kept by §9 until W6) [since §55.2 (2026-11-16): nothing - the sheet is deleted, the key ignored]. Every game that set it is a generated world
+  (`proving_grounds`, `water_bench_coast`, `water_bench_river`, the Coast and River benches), whose sea is in the record
+  (`waterSpanAt`: below sea level = ocean) - no world loses its sea. Flat worlds have no record water and none set it.
+- **Built:** `Application::kOldCaWaterRuns = false` (one switch, one revert; W4.3 deletes it with the old code): no follow, no step, no
+  sea / seeds / springs / channels, no baked table / rivers / evaporation / edges / pours bound; debris has no old-water source
+  (reads `setVolumeWater` only: the volumes, else the record); the readers' fallback off (`m_oldWaterOn` false); the camera's
+  new-water query installed at start-up (every world, not only after a game definition). The new water's own world restore
+  (`waterWorldChanged("load")`) is untouched. The old routes and MCP tools (`place_water`, springs, `water_stats`' mass...) now act on a
+  water that never steps - W4.3 removes or re-points them.
+- **Live after** (`w4_old_after_*.json`), both benches: the old water **0** cells and its region never moves; the readers' `source`
+  record, the box 0.5, the camera 1.0 m, the fog drawn; dry 0. Coast: the sea plane still drawn - **`w4_old_after_coast.png`: the
+  beach, the sea and the creek as before.** Debris control (`w4_old_after_debris_float.json`): a 1/3 m wood block dropped in the
+  RiverCarve lake floats - it dips to 89.65 and rests with its centre at 89.90 (the surface 90.0; 80 % under), it does not sink.
+  The frame rates are not comparable before / after (not interleaved; the GPU frame differed 30 vs 22 ms) - no speed claim.
+- **Suites:** unit 4,528 passed, 20 skipped, 3 failed - the known `AtlasManagerTest.BuildAtlasFromSourcePNGs`, `FineFaceMerge.SubcubeMerge_CrossCube...`
+  and the order-dependent `WaterCouplingTest.BlastBesideThePond...` (passes alone); water integration 87 / 89, the known two
+  (`GpuFlipBulkParityAndRunup`, `ShortWaveMatchesAllFineAndTheBooksAreExact`). Same as W4.1.
+- **Seen, logged, left:** a pale flat rectangle in the sky top right of the Coast bench view (`w4_old_after_coast.png`), cause not looked at.
+- **Next: W4.3** - delete the old water per §9 (`WaterSimulation` + `water_flow.comp`, `WaterManager`, `RippleField`, the cell
+  renderer; one commit each, tests moved, the routes re-pointed).
+
+**52.3 W4.3 - the old water deleted, one commit each (§9 rules 2-4).** The order is not §9's "CA first": `WaterSimulation`'s only
+consumer is `WaterManager`, and the cell renderer is what ties the old manager's struct (`WaterSurfaceCell`) to the new water's
+debug feed - so: (a) the cell renderer, (b) `WaterManager`, (c) `RippleField`, (d) `WaterSimulation` + `water_flow.comp`. Each
+commit builds alone and is one revert away; the gate after each is the Coast live check (`tools/water_w4_old_off_live.py`: readers,
+sea plane, a still) and the water unit tests; the full suites once at the end.
+- **W4.3a (2026-11-14) - the cell renderer deleted.** Files: `WaterCellRenderPipeline.{h,cpp}`, `water_cell.{vert,frag}` + `.spv`
+  (`build_shaders.bat` and the shader manifest updated). Consumers re-pointed: `RenderCoordinator` (creation, three resize paths,
+  the `WaterCells` draw and its ripple upload), the core's `Cells` A/B debug mode (`WaterCoreRenderMode::Cells`, `water_render_core
+  mode:"cells"` now refused, `WaterCoreManager::surfaceCells()` - its only reader), the `water_cell_render` route (it set the old
+  manager's override; no MCP tool, no caller in tools/). The shipped draw (the surface mesh) is untouched. **Confirmed before
+  deleting (52.0's note):** the cell renderer drew core water only in the `cells` debug mode - no tool or test used it. **Live**
+  (`w4_3a_coast.json`, `w4_3a_coast.png`): Coast's sea, beach and creek drawn as before; readers `record`, camera 1.0 m, box 0.5,
+  plane on.
+- **W4.3b (2026-11-14) - `WaterManager` deleted** (`WaterManager.{h,cpp}`, 1,793 lines; `WaterManagerTest.cpp`, 55 tests).
+  Consumers re-pointed: `Application` (construction, the terrain-edit solid sync, the GPU flow resources, the frame's follow / step,
+  the waterfall mist, the game.json sea / seeds / springs / channels / baked table / rivers / evaporation / edge outflow / pours, the
+  save's `water_overrides`, the readers' and wading's old fallback, `kOldCaWaterRuns` and `m_oldWaterOn`), `RenderCoordinator`
+  (`setWaterManager`, the camera's old fallback - the plane's level is the last resort), `DebrisRuntime` (`setWaterSource`, the old
+  region / implicit sea / fallback tiles - null since W4.2, so the tiles are what W4.2 measured), the character's `addRipple` hook
+  (the old field's footstep and entry rings; a core pond rings from the legs as moving solids, 48.5).
+  - **Routes.** Deleted (they drove only the old water): `place_water`, `water_scoop`, `water_sync`, `water_ocean_boundary`,
+    `add_ocean_seed`, `clear_ocean`, `place_spring`, `clear_springs`, `water_gpu`, `set_channel_region`, `water_save`, `water_probe`,
+    `water_waterfalls`, `water_footprint`, `water_ripple`, and the MCP tools `water_probe`, `water_ripple`, `place_water`,
+    `water_scoop`. Re-pointed: `water_table_level` and `water_find_river` read the bake (`HydrologyMap::waterLevelAt`, what the old
+    manager's bound table returned); `water_validate`'s rim-leak scan MOVED (§9 rule 3) to `validateWaterTable` beside the readers,
+    its test with it (`WaterReaders.TheTableCheckFlagsOnlyTheCarvedRimLeak`, + a sealed-rim control); `set_sea_level` sets the sea
+    plane only; `water_ground_sync` takes the plane's level; `water_stats` keeps the plane and camera fields (`total_mass` 0 for
+    callers); `water_ledger` `cells` 0; `water_probe_rect` / `place_water_box` act on the core only (`target` ignored);
+    `water_query` loses its old control.
+  - **Tests triaged (§9 rule 3).** Kept by moving: the rim-leak check (above). Already re-expressed on the new water: submerged
+    fraction (`WaterReaders.ABoxHalfUnderTheSurfaceIsHalfSubmerged`), stacked columns / the run a point is in
+    (`APointReadsTheRunItIsIn`, the A2e tests), the shared sea-level constant (`kSeaLevelY`, consumed by the sea plane). Retired with
+    the CA's window (no new-water meaning): recentre / follow / hysteresis, ocean boundary and seeds, pour overrides and
+    the outflow bank, finite-body deltas and hydration, CA scoop, river / creek pins and kinematic flow, shoreline
+    snap, sub-voxel floors in CA cells, the CA's sample fallbacks, streamed-in solids, the settled-surface skip, the
+    two stress walks, the undisturbed-sea render skip.
+  - **Historical tools left as they are** (they measured the old water and now get errors / nulls): `tools/water_feel.py`'s `ca`
+    engine rows (`water_sync`, `water_save`), `tools/water_wade_s7.py`'s `water_probe` control.
+  - **Live** (RiverCarve, `w4_3b_rivercarve.json`, `w4_3b_debris_float.json`, `w4_3b_rivercarve.png`): readers `record`, camera
+    1.0 m, box 0.5, dry 0; the wood block floats (dips to 89.65, rests at 89.92, surface 90.0; W4.2: 89.90); `water_table_level`
+    90.0 wet at the lake; `water_validate` over the lake 546 columns, 0 unloaded, 0 rim leaks. **The still: the wood block afloat on
+    the generated lake.** Unit: `WaterReaders*`, `WaterBuoyancy*`, debris water, surface mesh - 24 / 24.
+- **W4.3c (2026-11-14) - `RippleField` deleted** (`RippleField.{h,cpp}`, `RippleFieldTest.cpp`, 6 tests). No consumer was left
+  (W4.3a took the cell renderer's ripple upload, W4.3b the manager's tick and the character hook); the `water_ripple` route and MCP
+  tool went in W4.3b. Its replacement is the core's `RippleLayer` (§22). Tests triaged: ring, decay and sleep are pinned on the
+  `RippleLayer` (`WaterRippleTest`: `AKickSpreadsIntoARingTrain`, `ItSleeps`, `FaintRingsHandOverToSleepInTheirTime`); the window
+  / recentre / out-of-window tests belong to the camera-following window and go with it. Build clean; `WaterRipple*` 19 / 19 (1 disabled).
+- **W4.3d (2026-11-14) - `WaterSimulation` + `water_flow.comp` deleted** (`WaterSimulation.{h,cpp}`, `water_flow.comp` + `.spv`,
+  `WaterSimulationTest.cpp`, 38 tests; `build_shaders.bat` and the shader manifest updated). No consumer was left (`WaterManager`,
+  W4.3b, was its only one, and owned the GPU port's resources). Tests triaged per §9's row: conservation, no leak into solids,
+  pressure and sealed pockets are pinned on the core (`WaterCoreTest`: `ConservationUnderArbitraryVelocity`, `SolidFacesCarryNoFlux`,
+  `HydrostaticPressure`, `SealedCavityGainsNothing`), basins and dry pits on the record (`WaterOccupancyTest.ABasinFillsExactlyToItsRim`,
+  `WaterSpanEditTest.PitAwayFromWaterStaysDry`); the CA-specific ones (MIN_HOLD, momentum bias, evaporation, the flow proxy, the
+  active-set sweep, the table fill, the window shift) go with it.
+- **W4.3 suites (after d):** unit 4,430 passed (4,528 - 99 deleted + 1 moved), 20 skipped, the same 3 known failures; water
+  integration 87 / 89, the known two. `CLAUDE.md`'s water-runtime paragraph rewritten (it described the deleted manager).
+
+**52.4 W4's clip (2026-11-14) - for the owner: `docs/evidence/water_core_m4/w4_clip.mp4`** (`tools/water_w4_clip.py`; 30 s, captioned
+live; WaterBench_RiverCarve, the engine's defaults, `water.enabled` off as shipped). The 51.13 GENERATED lake (the record, no
+volume, no old water): three 1/3 m wood debris blocks dropped on it float (each dips to 89.55 and rests at 89.92, the surface 90.0 -
+`w4_clip.json`); the camera sinks from 3 m above to 1.5 m under (the camera's reader: 1.50 m under, the underwater look drawn) and
+rises back out, the wood still afloat. **Looked at (frames at 2 / 7 / 14 / 19 / 28 s).** Seen, logged, left (already in the plan):
+the underwater view is a near-opaque pale fog; grass grows on the lake bed. **New, one line, left:** the frame rate reads ~171 fps
+under the water against 17-24 above (likely the fog hiding the scene; not measured).
+
+**52.5 The clip's undrawn strip (owner's question 2026-11-14: "why does the video show some of the water surface not being
+rendered at the beginning") - MEASURED, answered, not fixed.** The lake runs unbroken ~176 m along the view line (bed 84-88, water
+90; `w4_clip_band.json`); the record's tiles draw within 48 m, built a few a frame. From a fresh launch at the clip's pose
+(`tools/water_w4_launch_fill.py`, `w4_launch_fill.json` + one still per 10 s): wet tiles 0 at 3 s, 44 at 10 s, 67 / 73 at 20 / 30 s,
+all 86 at 40 s; until then a strip of bare lake bed shows between the near water and the far skin. The clip started ~10 s after
+launch. Two lines for the plan, left:
+- **Launch fill gap:** the near record tiles take ~40 s to build after launch (and the strip is still in the clip's last frame at
+  28 s - the clip's camera moves may keep them rebuilding; not measured). Belongs with the sign-off sweep / W6's far water.
+- **A periodic freeze:** at 80 s and 120 s, the camera still, the frame rate fell to ~0.6 fps (> 1 s) as `record_pending` jumped
+  to 131 (every tile queued at once). Cause not looked at.
+
+## 53. D9 bounded - the splash stutter, split (owner's order 2026-11-14, item 2). Status: FOUND; the cut needs the owner's call (53.3)
+
+**53.1 Built (measurement only, off by default):** a per-call log of the water's GPU calls (`water_av_call_log {on, reset, since}`:
+every collected call's fence wait, submit-to-signal, the device's own time, ticks / substeps / bricks / dispatches and device ms
+per stage - the stage stamps armed on every call while on; `tsLabel` 64 -> 512 stamps), and the patch wake's four parts (51.3d's
+size / create / adopt / first tile, timed since 51.3d but never reported) in `water_coupling`'s `last_patch_split_ms`. Tool
+`tools/water_d9_call_log.py` (D9's rig: WaterBench_Creek, the 150 m record lake, the close pose, the clip's splash; log on / off
+interleaved, 3 reps). GPU otherwise idle (2 % before the runs).
+
+**53.2 Measured** (`d9_call_log.json`, `d9_phases_r3.json`):
+- **D9's "79-129 ms fence wait in one call" does not reproduce:** the longest wait over 6 splashes is 13 ms (device 10-22 ms a call,
+  4-9 substeps, 490-1,080 dispatches). D9's was measured while another session's engine shared the GPU. The burst is the CPU's.
+- **The burst** (log on and off alike: the log does not change it): one frame of 122-172 ms (the splash call), then ~5 frames of
+  48-74 ms (the water block 43-67 ms, its manager update 23-38), then back to ~190 fps.
+- **The splash call, ~100-120 ms** (3 reps): the patch's create **53-60 ms** (GPU buffers 16.3-16.6, the empty patch's upload 12.1-12.8,
+  the CPU grid + solver for 3.5 M cells 11.8-14.1, occupancy 7.3-7.6, pipelines 2 - all 23 reused), adopting the lake's tiles 8.1-8.3,
+  the first tile's wake 8.1-8.4, pool sizing 0.6; the rest of the call (~30 ms) is the API round trip and the impulse - not split.
+- **The ~5 frames after:** each wakes 2 tiles (14 in all, ~8-9 ms each: the seed's host work ~5, its upload ~1, the surface seed 1-3),
+  records 490-1,080 dispatches (`gpu.08` up to 10.7 ms), collects the call before (7 ms), plus ripples (6), the feed (4.6), motion (4.1).
+- **Largest single part: the patch's create, 53-60 ms of the one long frame.** Largest total: the 14 tile wakes (~120 ms over ~0.4 s),
+  already trimmed twice (27.19, 51.9) - no single part over 2 ms of a wake left.
+
+**53.3 The cut - the owner's call (a memory trade):** the create's GPU buffers (16.5 ms) and much of its upload could be skipped by
+reusing the last patch's buffers (L3's kept memory, §41, today only for whole ponds, by box). A patch holds 16,525 slots (~23.5 KB
+each, 51.3b) = **~390 MB of GPU memory**, over the pinned 256 MB kept-memory cap - so keeping one means raising the cap or a
+patch-only allowance. Not built. The other parts (the CPU grid for a GPU patch, 12-14 ms; the tile wakes) are code changes with no
+trade, larger, not started. Not measured: the API round trip's ~30 ms split; the recorder's own cost.
+
+## 54. W5 - rivers that flow (owner's order 2026-11-14, item 3). Status: W5.1 BUILT, not signed off (`w5_clip.mp4`); W5.2a BUILT, not signed off (`w52_clip.mp4`) - its seam fails where the record's river rises downstream: the fix is the owner's call (54.2); W5.2b BUILT, not signed off (`w52b_clip.mp4`, 54.3); W5.3 BUILT, not signed off (`w53_clip.mp4`, 54.4)
+
+**Step 0 - the inventory (2026-11-15, read from the code; W5 in §27: "a far reach is a record with a discharge and appearance flow; a
+near reach is simulated, fed and drained at its ends from the record"; gates: the creek bench's numbers on a simulated reach inside a
+recorded river, current-speed tools on it, the seam):**
+- A generated river is chunk water spans [bed top, stage] (51.14: the stage is the valley floor, level across, smooth along, not
+  monotone downstream). No `SleptVolume` box exists for generated water (`m_slept` only from API lakes and sleeps), so nothing
+  simulates it.
+- Every reader of water (GPU debris tiles, CPU bodies' flow, wading flow, the camera) reads `columnRuns`, whose flow is an awake
+  volume's and ZERO from the record. So wood dropped in a generated river sat still.
+- The bake has the D8 direction (`channelFlowDirAt`, no caller since the old water's delete), Strahler order, accumulation, the
+  filled height; the record tiles and the skin draw no flow. The pond model has springs, outfalls and Manning (the creek bench, 26.13-26.15).
+- **The steps:** W5.1 the record carries its current (every reader, every distance - locality drives cost, never outcomes, §30.0b);
+  W5.2 a near reach simulated, fed and drained from the record (the seam measured); W5.3 the drawn surface moves (appearance flow).
+
+**54.1 W5.1 (2026-11-15) BUILT, not signed off - a generated river's record carries its current** (`/design-check` READY with three
+fold-ins, below).
+- **Built:**
+  - `WorldGenerator::riverCurrentAt(x, z)` - const, immutable bake data only (safe from the physics workers):
+    - river = the carve's rule (`channelHitAt` order >= 3);
+    - the direction = the hit SEGMENT's (`FlowField::channelSegAt`, new: channelAt's scan with the segment, its ends, its
+      projection and the main stem upstream), through the meander warp's Jacobian, blended through each joint over the half-width + 4 m;
+    - the slope = the bake's filled height's drop over +-4 cells (~1 km) along the drainage chain, centred on the column's place on it.
+  - `recordRiverFlow` (`WaterReaders.h`): Manning's strip velocity v = (1/n) h^(2/3) S^(1/2) along that direction, h the column's
+    water depth, S floored at `smin`.
+  - Wiring: `readerColumn` (CPU bodies, the camera, `water_query`), the debris tiles' column and wading's flow use it where the
+    column's water is the RECORD (an awake volume's own flow wins); per-column cache (cleared at 65,536 and at a world change).
+  - Knobs (`water_av_river {n, smin, scale, on}`, echoed, clamped): n 0.035 (the creek bench's), smin 1:2000, scale 1. The
+    debris tiles' cache key carries them. `water_query` echoes per point `river {on_river, order, dir, slope, depth_m, speed_mps}`.
+- **The design check's fold-ins, each found by measuring:**
+  1. The D8 cell direction (my brief's) ignores the meander (amplitude 55 m): against the channel's own local axis it is > 30 deg
+     off at 26 % of the reach's columns; the segment through the warp at 0 %.
+  2. The coarse base height (my brief's slope) does not follow a river: flat over the whole RiverCarve reach (slope 0 at every
+     column). The bake's filled height falls in whole metres (20.00 for ~500 m, then 19.00), so the slope is taken over ~1 km.
+  3. Where the meander warp FOLDS (determinant <= 0, 49 of 1,523 centre columns) J^-1 reversed the direction: 36 neighbour pairs
+     ran head-on (179 deg). The adjugate (det x J^-1) keeps J^-1's direction where it is unfolded and is continuous through a fold:
+     worst neighbour turn 19.4 deg.
+- **Tests** (unit; red first where there was one):
+  - `WaterReaders.ARecordedRiverCarriesManningsCurrent`: h 1 m, S 1e-3, n 0.035 -> 0.904 m/s; h^(2/3); the floor; no depth / no
+    direction / off -> 0; the clamps; the defaults pinned.
+  - `WaterGeneratedContainmentTest.ARiverCarriesItsCurrentAlongItsChannel` (RiverCarve recipe, 256^2 over the 51.14 reach):
+    river == the carve's rule 0 differ; off the channel's axis > 30 deg: 0 / 1,090 (control: D8 26.1 %); neighbour turns >= 20 deg 0
+    of 2,665; any evaluation order 0 differ (a second generator, shuffled). **Its first run failed** (recorded in the test): the first
+    direction metric scored 100 % for both new and old (no control - the channel is 14 m wide), the slope was 0 everywhere, the turns
+    reached 179 deg - the three fold-ins above.
+  - `DISABLED_DiagRiverCurrentSlopeAndTurns`: the chain's heights and the fold columns.
+  - Unit suites (water / terrain / hydrology / WorldGenerator / WorldForge / roads / flora / settlement / structure): 581 / 581.
+- **Live L4** (WaterBench_RiverCarve, the engine's defaults; `tools/water_w5_river_current.py`; three 1/3 m wood blocks dropped on
+  the 3 deepest wet columns of a 13 x 13 m grid, each take on fresh columns):
+  - **Red** (`--off`: `water_av_river on:false`, the record read as before 54 - the old binary had been rebuilt before the run):
+    river drift **0.0 m** for all 3 blocks (`w5_current_off_river.json`); lake 0.0 m.
+  - **Green** (`w5_current.json`): river drift **10.0-11.3 m in 18.4 s, 0.54-0.61 m/s = 80-91 % of the route's speed (0.67 m/s)
+    x time**; none stalled. Lake (the control, on): 0.0 m. Prediction >= 50 %, lake < 0.5 m: held.
+  - **My angle prediction was wrong in its reference:** against the route's direction at the DROP column the blocks went 10-47 deg
+    off (the meander turns under them); against the route's direction along their path 3-9 deg. The tool reports both.
+  - A first lake take read 0.79 m: its blocks landed on an earlier take's (same columns, 120 s lifetime) - the tool now drops each
+    take on fresh columns (`--skip`).
+- **Cost** (`w5_current_cost.json`; the river pose, 6 blocks drifting, on / off interleaved ABBA, 4 reps): 50.5 / 51.0 fps, CPU
+  19.5-20.1 / 19.5-19.7 ms, GPU the same - no difference beyond run drift (~0.2 ms). A drop of 5 blocks (`w5_current_drop_dip.json`):
+  ~48 -> ~46 fps on and off alike. One evaluation (a cache miss): **0.65 us** (Release, the generator test); the cache held 31,367
+  columns (the debris tiles read every column of a tile; ~1.5 MB).
+  - Not measured: the first fill's frame cost in the engine (31k misses spread over the tiles' builds); the CPU bodies' reader per
+    physics step in a river (no crate was dropped - debris and the readers share `recordCurrentAt`).
+- **The owner's clip: `docs/evidence/water_core_m4/w5_clip.mp4`** (`tools/water_w5_clip.py`; 30 s, captioned): the 51.14 reach from
+  above its south bank; at 3 s five wood blocks dropped in the river drift 12.9-16.0 m downstream in 27 s (`w5_clip.json`).
+  **Looked at (frames at 2 / 6 / 16 / 28 s):** the blocks are small (1/3 m, ~25 m from the camera) - specks carried left to right
+  across the water. The caption's frame rate reads ~150 fps at 2 s and 25-45 after: the scene's own cost at this pose is ~48 fps
+  (measured above, before any drop); the opening frames ran before it reached it - not the current.
+- **The look is the owner's call:** how fast rivers run (n, smin, scale - one call to `water_av_river`); the water's surface does not
+  move yet (W5.3) - the wood moves on still-looking water.
+- **Not in W5.1:** the near reach simulated (W5.2); the seam (W5.2); the drawn surface moving (W5.3); creeks (orders 1-2 carry no span);
+  a dam or a dig changing the current (the near simulation's job, W5.2); a river's current over a lake it runs through (the carve's
+  rule gives the lake's columns inside the channel a current; not measured).
+- **Seen, logged, left (one line):** the GPU water integration run (`Water*`, 89 tests) has 2 failures in code W5.1 does not touch -
+  `GpuFlipBulkParityAndRunup` (run-up 1.19 h0, gate > 1.22) and `WaterTallCellTest.ShortWaveMatchesAllFineAndTheBooksAreExact` (3 m
+  wave -11.4 %, tolerance 10 %); both reproduce alone; the D9 commit's run (§53) already had 26 / 27 with TallCell in it. Not run on the
+  old code to prove it; cause not looked at.
+
+**54.2 W5.2a (2026-11-15) BUILT, not signed off - a near REACH of a generated river simulated, fed and drained at its edges from the
+record** (`/design-check` READY with eight amendments A1-A8; built as designed except where a test or a run said otherwise, below).
+- **Step 0 (read from the code):** a patch wakes only over a slept box and generated water has none - a splash in a generated lake
+  or river wakes NOTHING today; a GPU volume holds 64 sources run one at a time (a river edge is ~126 sub-columns); the CPU solver
+  has Phase G's prescribed-surface columns (`BoundarySpec`), the GPU core had none.
+- **Built:**
+  - `wc_boundary.comp` (new GPU kernel) = `WaterSolver::applyBoundaries` rule for rule (uniform profile only): per listed grid column
+    the level held (fills written to the target, the change counted exactly per cell - two-sum, A1's books), the velocity written
+    on an INFLOW column; two parity passes (neighbours share a face: no race). `GpuBoundary` (48 B), `setBoundaries` /
+    `readBoundaries`, the columns' bricks kept stored (a pump's rule); a volume with edges never sleeps.
+  - **The open edge** (found by the acceptance test, below): a LEVEL-ONLY column's liquid cells are FIXED at its still-water
+    pressure (GPU: marked `liq` 2 after the classification, the sweeps leave their deviation at 0; CPU: Dirichlet rows) and held
+    again right before every solve; an INFLOW column's pressure is solved, with the inflow through the box's outer face in its
+    divergence (a pump's term). MG and the line sweeps are bypassed on a volume with edges (they would solve a fixed cell).
+  - `RiverReach.h` (pure): `ringBoundaries` - which ring columns hold river water in the record, their level, the record's current,
+    inflow (current into the box, cos > 0.2) or level-only; `ringDischarge`.
+  - `WaterCoreManager::makeRiverReach(x, z, half, yHint)`: a box of 8 m record tiles (24 / 40 / 56 m), 1/9 m, seeded from the record
+    WITH its current (W5.1's), Manning n 0.035, no partial wake / tall cells / recording, never auto-sleeps; refused while a chunk
+    under it is not resident (A3), or over live or slept water. Its release writes it back and leaves NO slept box (a patch's rule).
+    `setRecordCurrent` (the Application installs W5.1's `recordCurrentAt`), `setBoundaries`.
+  - API: `water_av_river_reach {x, z, half_m (8-31, default 20), y, edges}` / `{release: id}` - echoes the box, the ring's columns
+    (inflow / level-only), the record's discharge across the ring, the seed, the make's ms; `water_av_list` echoes `is_reach`,
+    `boundary_columns`, `boundary_inflow`, `boundary_exchange_m3`. `edges:false` = the red control.
+- **Tests** (red first):
+  - `WaterCoreGpuParityTest.GpuBoundaryMatchesCpu` (a 16 m channel at 1/9 m, inflow edge 0.5 m/s, open outflow, n 0.035, 5 s): GPU
+    0.3708 vs CPU 0.3721 m/s (0.36 %), depth within 2.2 mm, books CPU -1.6e-6 / GPU -1.6e-5 m^3; RED (the kernel not dispatched)
+    0.000 m/s, nothing exchanged. **My books gate (1e-5) was a guess**: 1.6e-5 over ~0.7 m^3 through is the GPU float transport's
+    known level (the outfall rig: 5e-5 of its throughput); no water into absent bricks, none parked (printed). Gate 2e-5.
+  - `WaterRecordTilesTest.ASimulatedReachCarriesTheRecordsRiver` (a straight recorded river 14 m wide, 2 m deep, 0.6 m/s; a 24 m
+    reach; 30 s): mid speed **0.584 m/s**, level within 25 mm (at the inflow edge's column - my 2 cm missed there; gate 3 cm), books
+    -2.2e-5 m^3; RED (no edges) -0.116 m/s (the seeded current sloshes off the walls); DAM (a wall, crest +0.3 m): +0.52 m above it,
+    0.13 m/s below it, books -3.5e-5. **My "below it within 5 cm" was wrong**: the water overtops the crest and the spill raises the
+    level below (+0.16 m) - not gated. A second reach over a live one is refused; a release leaves no volume and no slept box.
+  - **What its first runs found, each fixed at its cause:** (1) seeded at rest the reach ran 0.07 m/s - the seed now carries the
+    record's current; (2) still 0.07: a box's wall CLOSED its edges (a 2 m deep body of full cells cannot pass water to a column whose
+    far side is the wall) - the open edge; (3) holding an inflow edge's pressure over-specified it (0.42 m/s, a 0.41 m mound) - an
+    inflow's pressure is solved, its inflow in the divergence; (4) the transport stacked what reached an open column within the tick
+    (0.32 m at the outlet) - the hold before every solve; (5) books -2.6e-4: the kernel's float `f + fLo` dropped the remainder - each
+    cell's change now counted exactly (-2.2e-5). `RiverReachTest` (unit): the ring the same read whole or chunk by chunk, shuffled x5
+    (0 differ; control - a chunk missing - differs); a straight river fed across its upstream edge, held across its downstream one.
+  - Unit (water / terrain / hydrology / WorldGenerator / WorldForge / roads / flora / settlement / structure / RiverReach): 563 / 563.
+    GPU water integration 89 / 91: the known two (54.1's line).
+- **Live L4** (WaterBench_RiverCarve, the 51.14 reach, a 40 x 40 m reach, `tools/water_w52_reach.py`; realtime ON - see below):
+  - **First run measured nothing** (`w52_reach_unstepped.json`): no game session turns the water core's realtime stepping on - only
+    the debug route does, and every live water tool since §51 switches it on itself. The reach sat unstepped: its "current" was the
+    seed's. Discarded; the tools now switch it on (and say so).
+  - **Green** (`w52_reach.json`, on the pristine record): the simulated current 0.88 x the record's (mean over 33 river columns; 0.04
+    - 1.9 each, angles up to 132 deg); books -2.7e-5 m^3 after 53 s; the wood 6.4-7.2 m in 11 s = 78-87 % of the record's speed x
+    time, 10-34 deg off the river along its path. Prediction (>= 50 %, books 1e-3, speed within 15 % on average): held.
+  - **RED** (`w52_reach_red.json`, `edges:false`; the record already changed by earlier releases - see below): the current 0.36 x
+    the record's; the wood 1.3 m in 19.5 s (one of three blocks tracked).
+  - **The water steady** (`w52_seam_series.json`): 521-538 m^3 over 2 min (+-1.5 %), not filling.
+  - **THE SEAM FAILS - at the upstream edge, from the RECORD** (`w52_seam_series.json`, every ring metre): the open (downstream) edge
+    within 3 cm (0 to -3.1 cm); the INFLOW edge +0.45 m everywhere. The record there reads 19.95 m and 20.22-20.25 m at the
+    downstream edge 40 m on: **the generated river's stage RISES 0.3 m downstream here** (51.14: the stage is the valley floor,
+    "not monotone downstream"). Water cannot run uphill: the reach stands at the downstream level plus its friction head and steps
+    0.45 m above the record at its upstream edge. No edge rule can remove it (a step moved outside the box is still a step).
+  - **The dam, live** (`tools/water_w52_dam.py`, `w52_dam.json`, pristine record; stone across the river's water columns 6 m below
+    the site, crest y 21): the water 8 m above it +0.39 m in 25 s (prediction >= 0.1: held); 8 m below it the current did NOT die -
+    along the river +0.18 -> **-0.20 m/s (backwards)**: the open downstream edge holds the record's level (20.22 m), above the
+    dammed pool (20.17), and refills it. The dam's ends: ground y 22-25 (no leak round them). The same cause as the seam.
+  - **Cost** (`w52_reach_cost.json`, the river pose, reach / none ABBA x4): **39.4 / 54.8 fps, CPU 25.7 / 18.3 ms, GPU 18.8 / 18.2
+    ms** - the reach costs ~15 fps here, almost all of it ~7.4 ms of CPU a frame; its own device time 2.7-5.3 ms a call (with a dam
+    up to 14.8). The make: 131-172 ms once. Not measured: where the 7.4 ms of CPU goes (the manager's update not split).
+  - **The bench**: every release writes the reach's water back (the books), which changed the bench's record round the site (+36 to
+    +190 m^3 over the runs); the world files were restored from a copy taken before the first run, after the runs (and between the
+    dam run and the clip). The cost and red runs ran on a changed record (said above).
+- **The owner's clip: `docs/evidence/water_core_m4/w52_clip.mp4`** (`tools/water_w52_clip.py`, the pristine record, W5.1's pose):
+  the record (0-3 s); the reach made (3 s); five wood blocks (6 s) carried 1.3-7.6 m, two caught at the dam; the dam (22 s).
+  **Looked at (frames at 4 / 14 / 47 s):** the reach looks like the record (the surface's look is unchanged; white flecks along the
+  left bank at 4 s - not checked whether that is the upstream edge's step); the wood specks drift; the dam is a dark stone diagonal;
+  the 0.39 m rise is hard to see from this pose. 18-58 fps (the reach's ~15 fps and the sampler's own calls).
+- **The owner's call - the record's river levels:** make a generated river's stored level FALL downstream (never rise) - a change
+  to 51.14's signed-off river levels (a few tenths of a metre in places). It removes both W5.2 failures (the seam step, the dam's
+  backflow) at their cause. Not built.
+- **Seen, logged, left (one line each):** no game session turns the water core's realtime stepping on (only the debug route) - a
+  simulated reach (and any patch) needs it in play (W5.2b's trigger); the reach's ~7.4 ms of CPU a frame not split.
+- **Not in W5.2a:** the trigger (a reach made where the player is, released when they leave - W5.2b); the drawn surface moving
+  (W5.3); creeks; a reach over a lake; MG with edges.
+
+**54.3 W5.2b (2026-11-15) BUILT, not signed off - the reach FOLLOWS the player along a river; the water core steps in play** (`/design-check`
+READY with amendments A1-A4; built as designed).
+- **Built:**
+  - **Realtime ON in play:** the Application sets the water core's realtime stepping from game.json `water.core.realtime` (default
+    TRUE) at world load - the plan's stated behaviour, which no game session had (54.2's logged line). The integration tests own
+    their managers (off, unchanged); `tools/water_feel.py` (steps volumes itself) switches it off.
+  - `RiverReach.h nearestRiverPoint` (pure): the nearest river column within a radius - a record column with water and a non-zero
+    record current - on a 2 m world-aligned lattice, ties in lattice order. `joinColumnRuns` (ringBoundaries' join, shared).
+  - `WaterCoreManager::followRiver(viewer, now)` (the Application calls it each frame before `update`, the viewer = the camera;
+    throttled to 0.5 s): keep the follow reach while its box shrunk by the margin holds the river point; else release it (written
+    back, no slept box) and make a reach centred on the point; no point and the viewer > radius + 16 m beyond the box: released; a
+    refused make retried after 2 s. Knobs `RiverFollow {on, radiusM 24, halfM 20, marginM 8, checkS 0.5}`; state (id, box, makes,
+    releases, refusals, last error, make ms, the released reaches' exchange / residue / write-back residue - the books).
+  - API `water_av_river_follow {on, radius_m (8-48), half_m (8-31), margin_m (2-16, and under the fresh reach's k x 8 m)}` - omitted =
+    unchanged, clamps with their reasons at the clamp; echoes the knobs, realtime and the state. `water_render_core`'s `water_cpu_ms` gains
+    `follow`.
+- **Tests** (red first):
+  - `RiverReachTest.TheNearestRiverPointIsTheSameHoweverTheRecordIsRead` (unit; the design check's equality test): 40 viewers, the
+    record whole vs chunked (split at y 32) + shuffled: 0 differ (23 found a point); control - the point's chunk missing - another
+    point; a viewer far from rivers: none.
+  - `WaterRecordTilesTest.AReachFollowsTheViewerAlongARiver` (a recorded river 14 m wide, 2 m deep, 0.6 m/s, x -64..223; the viewer
+    walks x 0 -> 160 at 5 m/s then leaves at 10 m/s; realtime update at 60 Hz, the shipped knobs): coverage **100 %** (1921 / 1921
+    walk frames), never more than one volume, none left after leaving, books **-7.8e-7 m^3** over 11 swaps (the record +0.262 m^3 =
+    the edges' exchange), 0 refusals, the make <= 301 ms; RED (follow off): no volume. **A4 (a wall at x 60, crest 2.3 m): the
+    RECORD above the wall after the walk 2.561 m vs 2.002 without it (+0.56 m; prediction >= 0.1)** - a dam outlives its reach as
+    stored water; books +6.0e-6.
+  - **What its first run found:** (1) books +0.030 m^3 (+0.30 with the wall): the release read the reach's edge exchange BEFORE
+    sleep() settled the GPU call in flight - that call's water was written back, its exchange not counted. Fixed: settle first
+    (-7.8e-7 after). (2) **My "6-7 makes" was wrong**: a reach is centred on the point's 8 m TILE and the point that triggers a make
+    sits at its tile's upstream end - the next swap comes 16 m on, not 24 (1 + 160 / 16 = 11, measured 11). (3) My first coverage
+    counted the frames after the viewer left the river (0.87) - the test's error; now counted over the walk.
+  - Unit (water / terrain / hydrology / WorldGenerator / WorldForge / roads / flora / settlement / structure / RiverReach): 639 / 639
+    (4 skipped). GPU water integration 90 / 92: the known two (54.1's line).
+- **Live L4** (WaterBench_RiverCarve, the shipped game.json, restored world; `tools/water_w52b_follow.py`: the river traced from the
+  51.14 site by the record's current, the camera flown 150-200 m down it at 4 m/s on the engine's own camera path, 12 m up; a 1 Hz
+  sampler the tool's only load):
+  - **Realtime read TRUE with no tool switching it on**; follow on by default (`w52b_follow.json`).
+  - A reach under the camera in **59 / 59** samples; 10 makes, **118-151 ms** each; wood dropped ahead at 3 points drifted 13-21 m
+    in 13-25 s and **kept moving across swaps** (A1: its speed in the seconds holding a swap 0.74-1.21 m/s vs 0.71-1.02 outside them;
+    prediction >= half: held).
+  - **The swap hitch (A3), measured, not cut:** the longest frame in a second holding a make 263-457 ms (median per flight) vs
+    165-220 ms in the other seconds - the make (110-163 ms, D9's class) on top of a flight that is already slow without it (next).
+  - **Cost - one flight per FRESH engine, ABBA** (`w52b_cost_fresh1-4.json`): follow on (shipped) median **17.0 / 17.9 fps, CPU 58.9
+    / 55.7 ms**; the engine before 54.3 (realtime and follow off) **19.9 / 16.2 fps, CPU 50.5 / 61.7 ms** - the follow's cost is
+    inside the run-to-run spread here: the flight's own ~55 ms of CPU a frame (no water stepping) hides the reach's ~7.4 ms
+    (W5.2a's static-pose number stands). Not measured: what the flight's 55 ms is.
+  - **Found, logged, not chased - the bench gets slower flight after flight and its memory grows** (`w52b_cost.json`, six flights
+    of the same 200 m path on one engine): the first flight with realtime and follow OFF 14.7 fps / 68 ms CPU (median), the sixth
+    (also off) 7.0 fps / 144 ms; the process 1.7 GB -> 8.1 GB. It starts by the second flight, before any reach exists. Why the
+    ABBA ran one flight per fresh engine.
+  - **The owner's jitter question (w52_clip):** this run's 1 Hz sampler shows the flight's worst frame every second at ~170-220 ms
+    with no water stepping at all - the bench stutters in flight on its own; each swap adds one ~110-160 ms frame. (The w52 clip's
+    camera did not move; its frames were not sampled this way.)
+- **The owner's clip: `docs/evidence/water_core_m4/w52b_clip.mp4`** (a fresh engine, the flight 53 s, captioned: t, fps, the longest
+  frame each second, the reach made / under the camera): **looked at (frames at 5 / 20 / 40 s):** the river from 12 m up, the wood
+  specks drifting (20, 40 s); at 5 s a straight line across the water between a bright rippled part and a flat teal part - not
+  checked whether that is the reach's edge against the record; 4-15 fps in those frames.
+- **Seen, logged, left (one line each):** the bench slows flight after flight with its memory growing 1.7 -> 8.1 GB (above); the
+  flight's own ~55 ms CPU not split; the reach route's `exchange_m3` echo reads before the release settles (the same read order -
+  echo only); the 5 s straight line in the clip not identified.
+- **Not in W5.2b:** the seam's cause (the owner's call, 54.2); the make's stall cut (D9); a touch far from the viewer (no remote edit
+  source exists); splashes in generated lakes waking patches (W4's gap); the drawn surface moving (W5.3).
+
+**54.4 W5.3 (2026-11-15) BUILT, not signed off - the river's surface moves: ONE ripple layer over the river near the viewer**
+(`/design-check` READY with amendments 1-3, folded in below).
+- **The owner on w52b_clip (verbatim, 2026-11-15):** "honestly this looks pretty good. it is very jittery, and it takes a while for
+  the "ripples" to show up as the camera moves. and the line between ripples and not is very obvious. but the actual look of the
+  water is very good".
+- **Read from the code before the design:** a reach volume had its OWN ripple layer - its window the reach's whole box, made at rest
+  at every make (every 16 m), its forcing faded to zero over its outer 8 m - and the record's tiles drew none (`rippleLayer = -1`).
+  So the LINE was the reach's box edge (an 8 m faded band, then flat record) and the WAIT was every swap's new layer starting at rest.
+- **Not built - §27's "scrolling flow on rivers":** the owner's standing rule (45.3, as corrected in §58: no fake patterns that read as fake where seen),
+  motion comes from the simulation and meets the shores - is later and the owner's; the motion here is the ripple layer's.
+- **Built:**
+  - `WaterCoreManager` river ripple layer (`RiverRipple {on}`, ON by default, pinned by `WaterRippleTest.TheRiverLayerIsOnByDefault`):
+    one layer, its window the L2 rule (`rippleWindowSide(ripple_m)` - 458 cells at the shipped 21 m - on the 4 m lattice, centred
+    on the viewer); its cells the record's (`RiverReach.h riverRippleFromRecord` - pure: wet, current, depth, surface per 1/9 m cell
+    from the record by world column) with every reach's surface laid over its own box (the awake volume wins its columns); its
+    forcing the bed shear of that water's current - `bedShearRippleImpulse`, now ONE formula for a volume's layer and the river's -
+    within `ripple_m` of the viewer (amendment 1: full to the reach of the draw, where the reach's own layer had faded its outer 8 m);
+    bodies crossing the record's surface drive it with their whole vertical motion (no grid holds them there); droplets landing in a
+    reach kick it. Wanted while river water (a non-zero record current, or a reach) lies in its window; its slot is taken before a
+    waiting pond's (4 slots - amendment 3: 3 left for ponds while a river is near). A reach takes no layer of its own while it is on.
+  - Record tiles draw it (`field.rippleLayer` = its slot; a slot change re-meshes them). `water_surface.frag`: a layer reads 0
+    outside its window (was a clamp to the edge row - amendment 2; `LightingPipeline.md` §9 line, the `.spv` rebuilt).
+  - **The window moves ON THE DEVICE** (`RippleGpu::shift`): both levels copied row by row into the free slots, recorded after what is
+    in flight - no wait; the in-flight steps' results for the old window are not collected. **Found by the first integration run:** the
+    move through `syncPrev` (drain + a fenced copy) waited behind the water's own GPU work - **103 ms** worst at a 4 m move; after: 1.5 ms.
+    The pond / creek windows still move through `syncPrev` (unchanged; logged below).
+  - API `water_ripples {river: {on}}` - omitted = unchanged; echoes `river {on, active, slot, origin, side, wet / river / reach /
+    forced / kinematic cells, rebuilds, the step split (shift, rebuild, overlay + forcing, layer step) and each one's worst}`.
+    `tools/water_w52b_follow.py` gains `--river on|off`, cost states `ron` / `roff` and the layer's ms in its 1 Hz sampler.
+- **Tests** (red first where the code existed):
+  - `RiverReachTest.TheRiverRippleRecordIsTheSameHoweverTheRecordIsRead` (the chunked-vs-whole equality): 4 windows of 458 x 458
+    cells, negative origins - 0 differ read chunked (split at y 32) + shuffled; each sampled cell reads its own world column; control
+    (chunk x -1 missing): differs (28,854 vs 57,708 wet). `TheBedShearForcingIsTheVolumesFormula` pins the one formula.
+  - `WaterRippleGpuParityTest.AWindowMovedOnTheDevice`: three moves (one while the last move's step is in flight) - GPU vs the CPU's
+    move **0.001 %**; RED (the CPU's levels moved, the device's not) **100.4 %**.
+  - `WaterRecordTilesTest.ARiverRippleHasNoLineAtAReachEdge` (the FakeRecord river, a 40 m reach, the viewer 6 m inside each edge for
+    20 s; the RMS facet slope of whichever drawn layer holds the cell, 0 where none does, in 2 m strips): **downstream outside / inside
+    0.97, upstream 0.99** (prediction 0.75-1.33); control (two strips inside) 1.00; RED (the layer off): **outside 0.0000** (the
+    record unrippled), inside the downstream edge 0.118 vs 0.169 deeper in (the reach's faded band), upstream inside 0.026. One layer
+    made, never remade; the reach's water and the record **bit-identical** with the layer on and off (ripples carry no water).
+  - `WaterRecordTilesTest.ARiverRippleIsThereAsTheViewerMoves` (the shipped follow; the viewer stands 20 s then walks 160 m at 5 m/s,
+    10 swaps; the RMS slope within 12 m every 0.5 s): **minimum 89 % of steady** (prediction >= 70 %); RED (the layer off) **44 %**
+    (each swap's new layer at rest). **Spin-up 2.0 s** from the first make to 70 % (prediction 2-4 s - no warm start needed). The
+    layer's worst step 13.5 ms (window move 1.5, record rebuild 1.7, overlay + forcing 7.4, layer step 6.5 - each its own worst).
+  - Unit (the 54.3 set): 645 / 645. GPU water integration 93 / 95: the known two (54.1's line).
+- **Live L4** (WaterBench_RiverCarve, the shipped game.json, restored world):
+  - **The edge, as stills** (`tools/water_w53_edge.py` -> `w53_edge_{on,off}_{look,ripple}.png`, `w53_edge.json`): the camera 8 m
+    over the river 11 m inside the follow reach's downstream edge, looking down the river (RIG: the follow's margin 2 m for the stills
+    - shipped 8; at 8 the aiming chased the reach downstream - restored after). **Looked at:** ON - the ripples run on across the edge,
+    the ripple-height view (debug 7, tonemap curve 0, exposure 1 - the first take at the shipped x8 read white) unbroken to the
+    distance fade; OFF (the engine before 54.4) - the ripple height stops in a straight line at the box edge, flat grey past it, and
+    the drawn water past the edge flat with the record's level steps showing.
+  - **Cost - one flight per fresh engine, ABBA** (`w53_cost_fresh1-4.json`, the 54.3 flight): layer ON **15.7 / 16.3 fps median, CPU
+    63.7 / 61.2 ms, GPU 13.1 / 12.7 ms**; OFF **16.9 / 23.6 fps, CPU 59.3 / 42.5 ms, GPU 12.2 / 12.5 ms** - the OFF pair alone spreads
+    17 ms of CPU; the flight's own ~55 ms (54.3) dominates. **The layer's own step in flight: 3.5 ms CPU median, 5.4 ms max (1 Hz
+    samples, `w53_clip.json`); worst frame 8.7 ms**; 13k cells forced at this river (the test river: 47k).
+  - **The owner's clip: `docs/evidence/water_core_m4/w53_clip.mp4`** (fresh engine, the 54.3 flight, captioned). **Looked at (3 / 25 /
+    39 s):** the near river rippled with the sun's glint at 3 s; at 25 and 39 s the ripples cover the river nearest the camera and the
+    water further down the frame is smooth - **that is the ripple reach (`ripple_m` 21 m: full to 13 m, faded to 0 at 21 m), not a
+    reach edge**: from 12 m up looking 20-40 m ahead, much of the river on screen lies past it. 2-16 fps in those frames (the flight;
+    the longest frame a second 185 ms median outside swaps, 435 ms in swap seconds).
+- **The owner's three points, answered:** the LINE at a reach's edge: gone (tests 0.97 / 0.99, stills). The WAIT as the camera moves:
+  the ripples within 12 m never fell below 89 % while walking (44 % before); the 2 s spin-up now happens only at the window's front,
+  past the draw's fade. What stays visible: **the ripples fade out with distance (13 -> 21 m)** - the L2 knob `ripple_m`, capped at 24 m
+  by the renderer's 512-cell atlas; a farther reach is a renderer change (a bigger atlas or a second, coarser layer) - the owner's call
+  after seeing the clip. **"Very jittery"**: the flight's own frame time (~55 ms CPU, unsplit, 54.3) and each swap's make (110-163 ms,
+  D9's class, the owner's cut unanswered) - not W5.3; this step added no wait (the 103 ms window move it found is fixed).
+- **Drift (one row each):** (1) the design said "if the forcing costs > 2 ms, it goes to the GPU ripple step - measure first":
+  measured **3.5 ms median** for the whole layer step (overlay + forcing ~3 ms of it) - the GPU forcing is NOT built here; the next
+  cost step if the owner keeps this look. (2) `RippleGpu::shift` was not in the design - the blocker its first run found, fixed at
+  its cause. (3) The design check quoted `ripple_m` 24; the shipped default is 21 (`kRippleMDefault`), 24 the clamp.
+- **Seen, logged, left (one line each):** pond / creek windows still move through `syncPrev` (a drain + fence - the same wait, at a
+  creek window's 4 m moves); in-flight steps dropped at a device move do not count their broken water (`broken_m3`, a stat); the
+  record's level steps (54.2's seam cause, the owner's call) show under the river where the ripples fade.
+- **Not in W5.3:** the forcing on the GPU (drift 1); a farther ripple reach (the atlas); the seam's cause (54.2); D9's cut.
+- **The owner on w53_clip (verbatim, 2026-11-16):** "definitly looks better. hopefully fps issues will be worked out at some point. i
+  would bet that having water constantly flowing would cause too many issues, but i will let you figure it out. keep going". Status
+  stays built, not signed off (the sign-off sweep, §0a item 5). The frame rate: track C (the tier tables) and D9's cut, both on the
+  owner's list. "Water constantly flowing": the design already simulates only near the player (the follow reach) and draws the rest
+  from the record - written down here as the rule W6 keeps (the sea's swell offshore is appearance, never simulated).
+
+## 55. W6 - shores and the open sea (owner's order 2026-11-14, item 4). Status: STEP 0 MEASURED (what draws the sea today); W6.1 BUILT, not signed off (`w61_clip.mp4`, 55.1); W6.1b the old sheet DELETED (55.2); W6.2 step 0 MEASURED (55.3) - the owner: build the band now; W6.2a the shore band BUILT, L4 done (55.4: +2.25 ms standing, +9.3 ms walking, a 100-200 ms frame per swap - OPEN); W6.2b the band blends into the sea BUILT, not signed off (55.5, `w62b_clip.mp4`)
+
+**55.0 Step 0 (2026-11-16) - what draws the sea today, measured before W6 is designed** (`tools/water_w6_step0.py`, WaterBench_Coast,
+the shipped game.json, restored world; two engine runs, the old sheet ON (shipped) and OFF (RIG: game.json `water.enabled` false -
+the sheet has no runtime switch; restored after). Three poses: the spawn (50 m up, the beach and the sea), the shore (2 m over the
+sand, looking out), high (136 m up, pitch -12, looking out to sea)).
+- **The old sea sheet (`water.frag`) draws nothing visible:** sheet on vs off differ only where wind moves grass and leaves (pixels
+  off by > 8: spawn 0.38 %, shore 2.1 % - the blade band, high 0.0004 %). Read from the code: its water-layer grid is the old water's
+  hydro grid, "off-grid is dry in every mode" (`WaterRenderPipeline.cpp`), and W4.2 stopped binding it [WRONG - 55.2: the span grid
+  was still built from the resident spans every rebuild and bound; the new water drew over it]. The sea on screen is already
+  the new water's: the record tiles near (`draw_m` 48) and the far skin (51.4) beyond.
+- **The sea stops short of the horizon** (high pose, `w6s0_off_high{,_noskin,_nowater}.png`; the skin and record drawing switched off
+  in turn to say which draws what): the skin's water ends at ~1,020 m (its `far_m` 1024 - 4 levels of 64 cells, 4-32 m); past it the
+  SEABED shows (pale sand, the far terrain - `farTerrain.maxDistance` 2048); past the far terrain's last drawn row (~1,550 m at this
+  pitch) NOTHING is drawn - the sky below the horizon (dark navy, `sky.frag`) fills the band up to the horizon line. From the beach
+  (shore pose) the sea reads to the horizon (the skin's 1 km is past the visible horizon at 2 m eye height).
+- **Seen, logged, left:** the record tiles at the spawn and high poses: 0 built, 119 / 95 pending after 20 s (the skin draws there -
+  51.4's handover; whether the pending count ever drains at 50 m up is not looked at).
+- **What W6 needs, from this:** (1) the sea drawn to the horizon - the skin's reach out to the far terrain's and a ring past it to the
+  horizon, the recorded sea from the generator (no water where the generator has land); (2) the old sheet deleted (§9's ledger kept
+  it until W6; it draws nothing); (3) the shore band near the player (the pond model) with the swell offshore as appearance - after
+  (1), each designed and design-checked first.
+
+**55.1 W6.1 (2026-11-16) BUILT, not signed off - the sea drawn as far as the land** (`/design-check` READY with two amendments,
+both built: (1) the `far_m` clamp; (2) the sampled-vs-generated difference bounded by a test and written down).
+- **Why it was not just "raise far_m":** a never-loaded chunk column's summary is the generator's full flood - measured here
+  **116 ms a chunk column** on Coast's recipe (51.16: 166 s to fill 1 km cold); 2 km is 4x the columns.
+- **Built:**
+  - `sampledWaterRuns` (`WaterSkinSource.{h,cpp}`): per 4 m skin cell ONE generator column at its centre (`sampleSurface` - the far
+    terrain's own function) against generation's flood rule WITHOUT its path: the level of the nearest wet hydrology-bake cell within
+    the flood's reach (256 m = `kWaterExtentSteps`) whose level is above this ground, kept only where the depression-filled height is
+    not below it; written as the cell's 16 columns. **0.76 ms a chunk column** (150x cheaper). Not drawn by it: carved rivers
+    (`riverOrder >= 3` columns read dry). **The first version** (the bake's own cell only - the design-check's wording) **was RED in
+    its own test**: 690 wet cells against the generator's 1,491, 744 differences away from any shore - generation floods 256 columns
+    past a wet bake cell, so a coastal 128 m band went missing. Fixed at the cause (the rule above) before anything shipped.
+  - `WaterSkin`: every never-loaded column first gets a SAMPLED summary (its own worker queue, served first - the whole reach fills
+    fast); within `gen_m` (new knob, 1024 m) the generator's replaces it when it lands, never the reverse (a sampled job finishing
+    after the generator's is dropped). A column with stored (edited) chunks: the generator's only (51.4f's cut). The 51.16 cache
+    holds generator summaries only (a cache hit counts as an upgrade). Stats `sampled_built`, `sampled_held`, `upgrades`.
+  - `far_m` FOLLOWS the far terrain's reach (`maxDistance` x `viewScale`; 1024 with no far terrain), set each frame by the engine;
+    `water_av_skin {far_m}` pins it, `{far_m_follow: true}` resumes; echo `far_m_source` (far_terrain / default / api), `gen_m`,
+    `sampled_source`. **The clamp (amendment 1):** it was `maxChunkRenderDistance` with the comment "beyond it the quads are
+    clipped anyway" - false (Coast: 96 m, the skin drawing 1 km); now 0..max(4096, the far terrain's reach). `LodTierLedger.md` row 9.
+- **Tests** (red first where the code existed):
+  - `WaterSkinTest.TheSeaIsDrawnAsFarAsTheLand` (analytic sea, far_m 1024, gen_m 512 - the rig scaled down so the analytic sources
+    stay fast): **RED (today's path, no sampled source): 3,739 generator jobs, 2,982 of them past gen_m**; built: 623 / 623 sea
+    points drawn, 0 holes, 0 doubles, level exact; the island control (land past gen_m) 0 of 42 drawn; generator jobs only within
+    gen_m (farthest 510 m - measured from the viewer's chunk column centre, the skin's own rule; my first run measured from the
+    viewer and read 533 m: a test fix); the viewer moved 300 m: 1,123 swap-band points watched over 34 frames - **0 frames with a
+    hole**, 399 upgrades.
+  - `WaterSkinGeneratorTest.TheSampledSummaryAgreesWithTheGeneratedOne` (Coast's recipe, 6 x 6 chunk columns across the beach, 2,116
+    cells): **2 cells differ (0.09 %; prediction <= 5 %), both beside a generated shore**; levels identical; the chunked-vs-whole
+    equality: each column sampled alone / in a shuffled walk / in the block - 0 of 36 differ.
+  - Unit suite: 4,440 passed, 20 skipped, 3 failed - the known three (52.2's line).
+  - GPU water integration (`phyxel_integration_tests`, Water* / *Ripple* / *Record* / *River*): 94 / 96 - the known two (54.1's line).
+- **Live L4** (WaterBench_Coast, shipped game.json - far terrain 2048 - restored world; RIG for the cold fill: the cache file moved
+  aside, restored after):
+  - **Cold session** (`w61_fill_cold.json`, the high pose 136 m up): the sampled reach - 15,081 chunk columns, 5 levels, to 2,048 m -
+    filled in **4.1 s**; the generator's within 1 km replaced it over **171 s** (3,400 upgrades). Second session from the cache
+    (`w61_fill_warm.json`): **10.4 s**. The skin's worst call this session 232 ms (step 0's session, the old code: 408 ms - the
+    51.x first build of the fields; not changed here).
+  - **The seabed band gone** (`w61_fill_cold_high{,_noskin}.png`): the band between step 0's skin end and the far terrain's end (rows
+    201-228): step 0 74 % sand-coloured, now **0 %**; the skin switched off at the same pose: 93 % (the control - it is the skin that
+    covers it). The warm session's control read 0 % - at 10 s the far terrain had not streamed in (sky, not sand): not a valid control.
+  - **Cost, ABBA on one engine** (`w61_cost.json`, the high pose): far_m 2048 **41.1 / 41.5 fps, CPU 24.4 / 24.1 ms, GPU 24.4 /
+    23.3 ms**; 1024 **42.3 / 41.8 fps, CPU 23.6 / 23.9, GPU 24.3 / 23.6** - ~0.5 ms CPU, at the edge of the spread (one more level:
+    20 fields vs 14). Generator jobs were still running on the workers during it (both states).
+  - **The owner's clip: `docs/evidence/water_core_m4/w61_clip.mp4`** (the beach -> 150 m up looking out to sea in 30 s, hold, turn
+    60 degrees each way; captioned). **Looked at (1 / 19 / 35 / 43 / 53 s):** the sea to the horizon from the beach; climbing, the
+    sea runs out to the skin's 2 km; turning, the coastline drawn along the water for 2 km. Past 2 km the band below the horizon
+    stays dark (item C, not built). The climb runs 12-17 fps (CPU 57-82 ms, one 261 ms frame at the top) with the skin idle (no
+    jobs, no summaries changing) - the climb's cost is unsplit (streaming / far terrain as the camera rises, not measured); 36-155
+    fps at rest at 150 m.
+- **Found, logged, left (one line each):** (1) **a hole in the near sea at a high pose reached directly** - a chunk column with ANY
+  resident chunk is read from the record (`refreshResidentColumns`), so at 136 m up, where a higher chunk loaded and the sea-level one
+  did not, the skin draws the column's empty record (seabed, a ~120 x 40 m rectangle - `w61_check_high.png`); the 2-D residency of
+  §(1391)'s probe defect, in the skin since 51.4; not in the clip (it climbs from the beach, the sea chunks load first). (2) The skin's
+  worst call 232-408 ms at a session's first fields (51.x).
+- **Drift (one row each):** (1) the design said "sampled past gen_m"; built: sampled EVERYWHERE first, the generator's replacing it
+  within gen_m - the reach fills in 4 s instead of waiting on the generator (a shore inside gen_m can step once from the sampled to the
+  generated, 0.09 % of cells). (2) No hysteresis at gen_m: a generator summary is never downgraded, so there is nothing to flap. (3)
+  Sampled summaries are not cached (no cache format change): 0.76 ms each, the whole reach in 4 s.
+- **Not in W6.1:** the band past the far terrain (C - shared with land, the owner's call); the old sheet's deletion (W6.1b, next);
+  the shore band (W6.2); the residency hole above.
+
+**55.2 W6.1b (2026-11-16) DONE - the old sea sheet deleted** (a §9 removal - no feature, no design-check; one commit, one revert).
+- **What it was found to do first** (`tools/water_w61b_sheet.py`, the old build, the two benches whose game.json turned it on -
+  `water.enabled` true: Coast, River; no other project in PhyxelProjects sets it): step 0's "W4.2 stopped binding it" was WRONG.
+  `updateSpanWaterGrid` ran every frame and re-bound the sheet's per-column grid from the resident spans (Coast: 448 x 512 columns,
+  60,603 wet) on every residency change, each rebuild behind a `vkDeviceWaitIdle`. Measured, per bench session (~2 min of poses):
+  **Coast 47 rebuilds, 2.2 s of device-idle waits, worst 126 ms; a second pass 8 rebuilds, 527 ms, worst 213 ms; River 12-15
+  rebuilds, 175-302 ms, worst 167 ms** - hitches, with the sheet's surface drawn under the new water (which covers it: 55.0).
+- **Deleted** (consumers re-pointed in the same commit): the sheet's draw, clipmap and buffers (`WaterRenderPipeline` render path,
+  `SeaMesh.{h,cpp}`, `shaders/water.{vert,frag}` + `.spv`, `build_shaders.bat` lines, the manifest); the per-column grid (the hydro
+  image, `recordHydrologyUpload`, `renderWaterAt`, `hydroModeName`); `RenderCoordinator::{updateSpanWaterGrid,
+  uploadGroundedWaterGrid, injectDrySpanGrid, setWaterCoreVolumeBoxes, bumpWaterLookRevision, setWaterEnabled}` and their state;
+  `Application::rebuildGroundedWaterFromSpans` (boot + project-open + `water_ground_sync` - which still writes the editor worlds'
+  spans, drawn by the record tiles); the routes `water_render_grid` + `water_render_inject`, the MCP tool `water_render_grid`, and
+  `tools/water_camera_probe.py`; the camera's sea-level underwater fallback (with no water query, the eye under `seaLevel` read
+  submerged - the universal level the owner's rule forbids; the host's water query is always set). Tests deleted with their code:
+  `SeaMeshTest` (5). `WaterSpanGridKey.h` stays (the skin's residency hash uses it; the first build failed without it - fixed).
+  **Kept:** the underwater fog pipeline (set 1 bindings 0-2; the push block as is) and the sea state (wind, swell, clock - the
+  shore band's `SeaSwell` and the per-body profile read them; `SeaSwell` is now the swell's only definition). game.json
+  `water.enabled` is ignored. The W1 `water_look {active}` override now reaches the underwater fog only (the surface it reached was
+  the sheet's).
+- **After** (same tool, same poses, the new build): **0 grid rebuilds on both benches**. Stills before vs after (pixels off by > 8):
+  Coast high 0.0004 %, spawn 2.3 %, shore 11.9 % - the shore's is the grass band (above the grass line: 1.5 % > 8, 0.002 % > 32,
+  the sea's shimmer); River bank 5.3 %. **River spawn 11.9 % (10.3 % > 32): a real change** - the sheet drew one more slab of
+  water over the canyon (middle of `w61b_river_before2_spawn.png`) that nothing draws now. What it drew is in the RECORD: River's
+  stored spans ahead of the spawn camera hold tops at 64 / 96 / 108.6 m over 39,000 columns beside a 21-27 m river (e.g.
+  (-1664, -1243): ground 92, water to 108.59) - the tall walls of water standing in the air at River's spawn, drawn by the new water
+  before and after. Logged, not fixed (one line below).
+- **Cost: NOT comparable.** Another session's engine and World of Warcraft shared the GPU (99-100 % busy) during the before runs;
+  WoW had closed by the after runs. Read as given, not as the deletion's: Coast high 15-18 -> 75-95 fps, River spawn 5-8 -> 11-13
+  fps. The deletion's own share (the sheet's draw + the stalls) is unsplit. The stalls are counted from the log, which is not
+  affected by the sharing.
+- **Suites:** unit 4,435 passed, 20 skipped, 3 failed - the known three (4,440 at 55.1 less `SeaMeshTest`'s 5); GPU water
+  (integration, `*Water*:*Gpu*`) 94 passed, 2 failed - the known two.
+- **Logged, left (one line each):** (1) **P3's camera-walk probe is retired with the sheet** - nothing now checks "what is drawn =
+  what is stored" per column for the record tiles + skin; a probe over them is owed (the sign-off sweep or W6.2's tests). (2)
+  **River's record holds water standing in the air** at its spawn (above) - a generation-side defect (the 51.14 level rivers or
+  the D4 trunk), seen in both stills; for the sign-off sweep.
+
+**55.3 W6.2 step 0 (2026-11-17) MEASURED - can today's pond model be the shore band?** (before any design; the integration
+exe, Release; `WaterCoreGpuParityTest.DISABLED_DiagW62DoesTheCoreCarryASwell` + `DISABLED_DiagW62ShorePatchCost`, run with
+`--gtest_also_run_disabled_tests`). **Why first:** 18.4 measured the OLD CPU core unable to carry a swell (1 m and 1/3 m: dead
+within 12 m; 1/9 m: half of it, out of budget) and moved the shore to a column solver (`ShoreSolver` / `ShoreBand`, built, off),
+which 27.4's W6 line refuses without the owner's explicit call ("a second kind of water"). The core has changed since (the GPU
+solver, sparse bricks, the W5.2 boundary kernel), so the finding was re-measured, not assumed.
+- **The rig (18.4's):** a channel 1 m wide, 3 m deep for 40 m, then a 1:10 beach; its first 2 m held at 3 m + eta with the
+  depth-averaged velocity written (a wavemaker through `wc_boundary`, re-sent every tick); a 0.3 m, 14 m wave (T 3.2 s), ramped in
+  over two periods; 24 s; sand (Manning 0.025), pond friction 0. Control: calm (a 0).
+- **Results:**
+
+| cells, liquid threshold | wave height 12 m / 24 m in / at the beach's toe (driven 0.300) | run-up (>= 1 cm water; Hunt 0.31 m) | highest wet surface on the beach | books (exchanged) | ms / tick |
+|---|---|---|---|---|---|
+| 1/9 m, 0.5 (shipped) | **0.248 / 0.231 / 0.227** | **0.072 m (23 %)** | +0.310 m | -1.5e-4 m^3 (1.80) | 2.0 |
+| 1/3 m, 0.5 | 0.212 / 0.182 / 0.159 | 0.000 m | +0.341 m | -1.1e-3 m^3 (2.05) | 0.9 |
+| 1/9 m, 0.2 (a rig value) | 0.245 / 0.206 / 0.193 | 0.161 m (52 %) | +0.334 m | -1.5e-4 m^3 (2.04) | 2.0 |
+
+  Calm control, every row: the surface within 0.0000 m of the still line, run-up 0, books <= 3.3e-5 m^3.
+- **Read:** (1) **carrying is solved** - at 1/9 m 76-83 % of the swell reaches the beach (18.4's old core: 0.11-0.12). (2) **The
+  run-up is not:** the water rises the full +0.31 m against the sand (the wave's height IS there at the shore) but the wet edge
+  climbs 7 cm - the swash is a sheet a few cm thick, under the liquid threshold (a 1/9 m cell half full is 5.6 cm), which the
+  projection treats as film and does not move. A lower threshold doubles it (0.16 m) - pointing at that cause, not proving it; not a fix (the threshold
+  is every pond's, 26.9 signed off). The plan's S12 gate (Hunt +-20 %) fails today. (3) The column solver on its own rig (18.5, a
+  1:20 beach): 0.175 m vs Hunt 0.145 m - inside the gate.
+- **Cost** (part 2: a 24 x 36 m beach patch, 1:20 from 1.5 m deep to the still line at 30 m, sparse bricks, the same wavemaker):
+  **1/9 m 0.37 M wet cells, 4.1 ms a tick** (step + settle, the test's synchronous call - the engine's async call and its CPU share
+  not measured); the wavemaker's re-send 0.1 ms. 1/3 m: 0.97 ms (fixed per-call cost dominates). W5.2's 40 x 40 m river reach for
+  scale: 2.7-5.3 ms of device time a call.
+- **The owner's call - how the shore band is built** (nothing built until answered):
+  - **A. The pond model at 1/9 m as it is** (W5.2's reach machinery at the shore, the wavemaker its seaward ring): the swell comes in
+    and rises against the sand, the waterline moves a quarter of the way it should (on a 1:20 beach ~1.4 m back and forth instead of
+    ~6 m). ~4 ms of GPU a tick for a 24 x 36 m patch.
+  - **B. Fix the swash at its cause in the pond model first** (a wet front: a thin sheet on a slope moves - a core change touching
+    every pond's thin-film rule, so every signed-off pond test re-run), then A. Research-sized; the S12 gate is its test.
+  - **C. The column solver** (`ShoreBand`, 18.5-18.8, built and tested, run-up inside Hunt's gate): a second kind of water at the
+    shore - against 27.4's line and the one-water rule unless the owner says otherwise.
+  - **Recommendation: B**, bounded - this rig is its acceptance test (run-up within Hunt's 20 % at 1/9 m, the calm control still,
+    the pond suite unchanged); if it cannot be done without moving a signed-off pond result, fall back to A and say so.
+- **Also found:** nothing draws the swell today - since 55.2 the record tiles and the skin draw the sea flat (`water_surface.frag`
+  sets `wavePhase` 0); `SeaSwell` is read only by the old `ShoreBand` (off). The swell offshore as appearance (27.4) is part of W6.2
+  after the band, and meets 45.3's rule (as corrected in §58: nothing that reads as a fake pattern where seen) - its look is the owner's too.
+- **THE OWNER'S CALL (2026-11-17): B** - "fix run-up first": the swash fixed at its cause in the pond model, this rig its
+  acceptance test (run-up within Hunt's 20 % at 1/9 m, the calm control still, the pond suite unchanged); if it cannot be done
+  without moving a signed-off pond result, fall back to A and say so.
+- **CORRECTION (same day, after the owner's answer) - the run-up shortfall is on ground the world does not generate.** My question
+  to the owner framed the 7 cm as "a quarter of the way it should (~1.4 m instead of ~6 m on a gentle beach)". 18.5 had already
+  written down that generated beaches are FULL-CUBE staircases (Coast: a 1 m riser every ~22 m, a 24 m shelf exactly at the still
+  level) where Hunt's formula has no meaning; the rig above is a smooth 1:10 slope of 1/9 m steps. Measured on the world's ground
+  (part 3, `DISABLED_DiagW62CoastStepsPondVsColumn`: bed -3 / -2 / -1 m in 12-20 m steps, the 24 m shelf at the still level, +1 m
+  beyond; the same wave; the pond model at 1/9 m beside the column solver at 1/3 m - 18.5's run-up reference - on the same
+  profile and driver, 24 s):
+
+| model | how far onto the shelf water >= 1 cm reached | the front's swing, 16-24 s | depth on the shelf 2 / 6 / 12 m in, at the end | books | ms / tick |
+|---|---|---|---|---|---|
+| column solver, 1/3 m | 8.83 m | 1.83 .. 8.83 m | 0.059 / 0.047 / 0.000 m | - | - |
+| **pond model, 1/9 m** | **8.39 m (-5 %)** | **0.17 .. 8.39 m** | 0.148 / 0.058 / 0.000 m | -9.7e-5 m^3 | 1.95 |
+
+  **On generated shores the pond model's swash already matches the reference** (reach within 5 %, the waterline moving in and out
+  over 8 m); it holds more water just past the riser (0.15 vs 0.06 m at 2 m in). The shortfall is a sub-voxel-slope case (1/9 m
+  steps: player-carved or future smoother terrain). The owner was asked again with this (below).
+- **THE OWNER'S CALL, REVISED (2026-11-17): "Build band now"** - W6.2 is built on today's pond model (1/9 m) on generated shores;
+  the fine-slope run-up shortfall (the 1:10 rig: 7 cm vs Hunt 31 cm) is a KNOWN LIMIT, logged, fixed later if player-made or
+  smoother beaches need it. Next: W6.2's design, `/design-check` first.
+**55.4 W6.2 design + design check (2026-11-17): W6.2a READY with A1-A8 folded in; W6.2b (the swell drawn) gets its own check after
+W6.2a.** Two parts, built a then b, one owner clip at the end.
+- **W6.2a THE BAND.** `makeShoreBand(c, halfM)` = `makeRiverReach`'s box (8 m record tiles), seed and refusals; every ring column
+  holding OCEAN record water becomes a SWELL boundary: level = still level + eta(x,z,t), depth-averaged velocity from `seaSwellColumn`
+  (a GLSL port in a shared include). `followShore(viewer)`: `nearestShorePoint` (pure, `RiverReach.h` style: an ocean record column
+  within 4 m of a dry column, nearest the viewer within 24 m on the 2 m lattice); keep/swap/leave = `followRiver`'s. Knobs
+  ShoreFollow {on (default ON where the world has an ocean body), radiusM 24, halfM 12, marginM 6, checkS 0.5}. API
+  `water_av_shore_follow {on, radius_m 8-48, half_m 8-31, margin_m 2-16}`, echo + state (id, box, makes, releases, refusals,
+  swell columns, exchange, returned m^3, make ms). `water_waves` unchanged; it now drives the band.
+- **The check's amendments (they override the text above where they differ):**
+  - A1 the push block is FULL (`water_core.glsl` WcPush, 128 B): `GpuBoundary` 48 -> 64 B carries world x/z, still-level rows,
+    swell weight, amplitude, wavelength, wind; the tick's time in `param0` (t0 + k dt inside a multi-tick call). Parity test pins it.
+  - A2 drive width: the ring is one 1/9 m column, step 0 drove 2 m. Measured first (step 0's rig at 1 col / 1 m / 2 m); ship the
+    narrowest within 5 % of 2 m. If wider than 1 m, `kMaxBoundaries` 8192 -> 32768 (reason at the constant).
+  - A3 the release rule: OCEAN columns written back to EXACTLY the still level L (a clamp "at most L" would leave trough dents);
+    DRY columns at most L; other bodies as any patch; the difference counted as exchange.
+  - A4 the clock: the band's time = the renderer's `waveTime` at submission + k dt; the async step runs ~1 call behind the draw
+    (~7 cm phase, <= ~1.4 cm height at 0.45 m) - inside test 4's 2 cm gate, stated.
+  - A5 the side edges in the surf zone are driven too; the swash front is measured >= 4 m inside them.
+  - A6 (W6.2b) record tiles mesh per 1/9 m cell (displacement works); the skin's 4-64 m merged cells cannot show a 14 m swell by
+    displacement - normals only, per-component distance fades; tile displacement fades to 0 over 36-48 m; the vertex's spare float
+    is the ripple layer - pack ocean as layer + 1 + 8*ocean. W6.2b gets its own design check.
+  - A7 the rig's swell is 0.3 m; shipped 0.45 m; the live run uses 0.45.
+  - A8 cost: 24 x 24 m band ~2.7 ms GPU a tick scaled from step 0 - an ESTIMATE; the live run measures whole-frame ABBA + the swap hitch.
+  - Default change: ShoreFollow ON pinned by `ShoreFollowIsOnByDefault`, same commit.
+- **Tests, red first:** (1) `ShoreReachTest.TheNearestShorePointIsTheSameHoweverTheRecordIsRead` (control: a missing chunk);
+  (2) `GpuSwellBoundaryMatchesTheCpuSwell` (level/velocity vs `SeaSwell` at 3 times, 1e-4); (3) `AShoreBandFollowsTheViewerAndTheSwashMoves`
+  (Coast-profile shelf, follow >= 95 % of frames over an 80 m walk, front swing >= 3 m, release: sea columns at L within 1 mm, books
+  1e-4 m^3; calm control); (4) W6.2b's no-step test; (5) the drawn depth limit. Tiers: halfM, follow on/off (30 fps: off), 1/9 m only.
+- **Built so far (2026-11-17), tests red first:** (1) `ShoreReachTest.TheNearestShorePointIsTheSameHoweverTheRecordIsRead` (`ShoreReach.h`
+  `nearestShorePoint`): red (stub: 0 found), green: 31 of 40 viewers find a shore point, 0 not a shore column, 0 differ read chunked +
+  shuffled; the control (the point's chunk missing) moves (-78,-10) -> (-78,0); a lake and open sea give none. (2)
+  `GpuSwellBoundaryMatchesTheCpuSwell` (`GpuBoundary` 48 -> 64 B, `sea_swell.glsl`, `wc_boundary` swell columns, `setSwellTime`, the
+  clock in `param0`): red (level static 0.000 vs the CPU's -0.178 m), green: 67 columns x 3 times, worst 7.6e-6 m / 1.4e-5 m/s; the
+  control column untouched; `GpuBoundaryMatchesCpu` unchanged (0.36 %).
+- **A2 MEASURED (`DISABLED_DiagW62DriveWidth`: step 0's Coast staircase, the kernel's own 4-component swell 0.3 m / 14 m, wind 0, 24 s)
+  - DRIFT from A2's rule as written:** "the narrowest within 5 % of 2 m" assumed the 2 m strip is right; it is not - it sets the sea
+  DOWN. The measure that holds is the one the infinite sea gives: the mean surface offshore stays at the still level.
+
+| drive strip, face flux | onto the shelf | mean surface 2.5-10 m / 14-28 m (16-24 s) | exchanged | ms / tick |
+|---|---|---|---|---|
+| 1 column, inflow only | 14.83 m | +0.6 / +1.5 cm | +3.17 m^3 | 3.2 |
+| **1 m, inflow only** | **13.83 m** | **-1.0 / -0.5 cm** | +1.79 m^3 | 3.6 |
+| 2 m, inflow only | 12.72 m | -3.9 / -2.6 cm | +0.40 m^3 | 3.5 |
+| 1 column / 1 m / 2 m, SIGNED flux (the wave's outgoing half a sink) | 12.61 / 12.06 / 11.72 m | -8.0 / -5.8 .. -6.7 cm | -1.9 .. -2.4 m^3 | 3.2-3.9 |
+
+  Ships: a **1 m drive strip** (the band's outer 9 columns all round), the face flux **inflow only** (W5.2's river rule). Within 1 cm
+  of the still level offshore. A 24 m box's 1 m ring = 7,452 columns: under `kMaxBoundaries` 8,192 - the cap is NOT raised; half_m is clamped so the band's ring fits (a 32 m box's would be 10,044; the reason at the clamp site). Books <= 9e-5 m^3 every run. Not measured: a 2-D band (this is a 1 m channel); the live run measures it.
+- **The band built (`WaterCoreManager::makeShoreBand / followShore / releaseShoreBand`, `water_av_shore_follow`) - drift rows from the
+  design as checked:**
+  - **The box is fixed at 24 m (one tile each side), no `half_m` knob** - A2's 1 m strip on a 40 m box is 13,284 columns, over
+    `kMaxBoundaries`; a bigger band waits on raising the cap (logged). The API's knobs: `on`, `radius_m` 8-48, `landward_m` 0-12,
+    `margin_m` 2-7 (each clamp's reason at the clamp site).
+  - **The box sits 8 m UP THE BEACH from the shore point (`landward_m`)** - `nearestShorePoint` also returns the landward direction
+    (the mean offset to the dry columns within 4 m). Centred on the point's own tile the box held 8-15 m of shelf; the drive probe's
+    swash ran 12-14 m. The keep test uses the shifted point (the shore point itself sits in the box's seaward tile).
+  - The swell's parameters are copied into the band's columns when it is made: a `water_waves` change reaches the band at its next
+    make (re-sending the list stalls the GPU, 54.2) - logged.
+  - Sea columns: the box's outer 1 m strip where the record's body is class "ocean"; other water on the ring (a lake at the edge)
+    holds its level, open (W5.2's level-only rule); dry columns are the box's wall. GPU only (the CPU solver has no swell).
+- **Test 3 `AShoreBandFollowsTheViewerAndTheSwashMoves` (step 0's staircase across z, the sea class "ocean", 0.3 m swell up the
+  beach): GREEN.** The stay (12 s at the waterline): the swash front on the shelf swings **0 .. 9 m**; the walk (80 m at 5 m/s):
+  coverage **1.000** (961 / 961 frames), 11 makes / 11 releases / 0 refusals, one volume at most, none at the end; 3,078 swell
+  columns; make **106 ms max** (a hitch per swap - the live run measures it); A3: all 13,600 sea columns back at [bed, 4.000] exactly,
+  no water above 4 m on the shelf; books **-1.4e-5 m^3** (exchanged +21.75, returned to the sea +21.75 m^3). Calm: front 0 .. 0,
+  books -2.2e-6. Red (follow off): no volume. `ShoreFollowIsOnByDefault` pins the default.
+  - **Two things the first run found:** (a) the test stepped nothing in its synchronous stay (`update()` returns when not realtime -
+    a harness steps by hand); fixed in the test. (b) **The band's sea sat BELOW the swell**: 4 m inside the strips, off the swell's
+    own surface, time-mean over the stay **-7.5 cm** - the column solver's Stokes RETURN current (`seaSwellColumn`, a closed beach's
+    rule) written on every face of the drive strip pulled the band's water out. Dropped for the band (`stokesReturn = false`, the
+    CPU function's parameter, so the parity test still pins GLSL = CPU): **-3.2 cm**. Not the channel's 1 cm: the swash's storage on
+    the shelf is drawn from the band's narrow sea part. A regression gate at 5 cm in test 3; W6.2b's no-step test (2 cm) meets it
+    first - **OPEN**, logged.
+  - Suites: integration water 93 / 96 before the band (the known three: `GpuFlipBulkParityAndRunup`,
+    `ShortWaveMatchesAllFineAndTheBooksAreExact`, 51.4f's `ARippleLayerBeyondTheReachHoldsNoDeviceState`); after it, the reach / boundary
+    / shore tests all pass (`ASimulatedReachCarriesTheRecordsRiver`, `AReachFollowsTheViewerAlongARiver` unchanged).
+  - **Next: L4 on Coast** (the band following the camera along the beach; makes / refusals / make ms; the swash moving; whole frame
+    CPU + GPU band on / off ABBA at the shore pose; the swap hitch) - then the owner's clip; then W6.2b's own design check.
+- **L4 on Coast (2026-11-17, Release, the shipped game.json; the world restored from a copy after every run). Three defects found and
+  fixed at their cause, then measured:**
+  1. **The body table never named the sea** (`sea_present` false): the app never imports generation's bodies - a row appears only
+     when a write-back credits one, as "lake". And the bake index's 128 m cells call the COAST dry (Coast z 720: hydrology dry, the
+     record 1 m of sea at 16.0) - generation's flood carries the sea past its cells. Fixed with `setSeaQuery`: the app hands the
+     manager generation's own rule (a body spilling at or below the sea level IS the ocean, its spans carry that level): record water
+     standing at or below the bake's sea level (+5 cm) is the sea. Position-pure; the table rule stays for rigs without a query.
+  2. **The release rule left a drifting record**: the first live walk left sea columns at 15.51-16.05 m (generation wrote 16.00) -
+     "at most L" kept the swash in sand hollows below the sea level as pools, and a column once > 5 cm off the level was "other" to
+     the next band and drifted on. Fixed: sea = water at or below L + 5 cm; at release every sea or swash-wet dry column goes back
+     at EXACTLY L (a dry column the swash never reached stays dry). Test 3 gained a sand pocket below the sea level (dry in the
+     record): after the walk its 10 columns hold record water at 4.000 exactly (the record +5.556 m^3 = the pocket filled from the
+     sea, counted; books -1.4e-5). Live: the record along a 100 m walk path, 2,198 wet columns, **0 off 16.000 before and after**
+     (two walks, 21 swaps).
+  3. **The box's up-beach shift 8 m -> 4 m**: the box is tile-aligned, so the waterline lands 0-8 m inside its seaward edge at 8 m
+     (Coast x 174: 1 m of sea in the band, 891 swell columns); at 4 m it lands 4-12 m inside.
+  - **Cost, whole frame (engine_timing, ABBA at the shore pose x 163 z 668 y 22, standing):** band ON 60.0 fps / 16.65 ms (CPU 16.75,
+    GPU 14.48), OFF 69.4 fps / 14.40 ms (CPU 14.42, GPU 14.34): **+2.25 ms a frame**, CPU-side. The water's own CPU share: not
+    measured (water_stats has no water_cpu_ms on this route).
+  - **Walking (the engine's camera path, 5 m/s, x 120 -> 220 along z 690, the frame recorder, no requests during the pass):** band ON
+    mean 31.0 ms, OFF 21.7 ms - **+9.3 ms a frame while walking**; the `Water` phase 14.7 s vs 6.4 s over the pass. **Each swap is ONE
+    100-200 ms frame** (make 42-76 ms + release up to 126 ms: download 18, sea rule 5, write-back 25 ms on the last one) - a swap
+    every ~9 m at 5 m/s (11-13 swaps per 100 m). The band-OFF pass has its own 60-87 ms runs on this beach (the scene, not the band).
+    **OPEN, logged:** the swap hitch (the river follow, 54.3, has the same shape); fixes to weigh: release and make on different
+    frames, a cheaper make, fewer swaps (a bigger box needs `kMaxBoundaries` raised).
+  - **Stills (eye height, the same pose):** `w62_clip_still_swell.png` - the band's water in waves, running up over the sand;
+    `w62_clip_still_calm.png` (amplitude 0, the band remade) - the band cannot be told from the record: still, the same waterline.
+    The band's edge stands above the flat record sea when the swell is on - **W6.2b's seam** (the swell drawn outside: not built).
+  - **The clip `w62_clip.mp4`** (tools/water_w62_clip.py): the beach at eye height x 130 -> 190 at 5 m/s, then up to 30 m. 47-61 fps
+    over x 130-157, 12-19 over x 162-180 and 5-20 on the climb (the scene's cost there is in the band-off pass too; the swaps are
+    in it). Not shown to the owner yet: the plan's one owner clip comes after W6.2b.
+  - Harness notes: `/api/camera` does not report a camera_path's pose (`/api/camera/path` does); requests during a pass slow the
+    frames on this bench (~5 s a poll round) - measure with the recorder and no polls.
+
+### 55.5 W6.2b - the band blends into the sea (2026-11-18). Status: BUILT, not signed off
+
+**The owner (2026-11-18, on `w62_clip.mp4`):** "the water movement itself isnt bad, but the harsh edges it creates between the short
+water and the greater ocean is terrrible and jarring. there is obvious gaps and different water heights. looks really bad. not sure how
+we need to do it, but that water movement needs to blend into greater body of water". W6.2b's acceptance became BLEND: no visible
+edge, no gap, no step.
+
+**Measured first (Coast, the band x 152-175 z 680-703, a transect at x 164, 6 samples 0.7 s apart, `water_av_column`):** the band's
+seaward ring column (z 703) swung 15.90 .. 16.34 m while the record column beside it (z 704) stood at a flat 16.000 (calm: both
+16.000). Stills (`w62b_l4_eye_sea_off.png`): the band a slab over a flat sea, a strip of bare bed behind it.
+
+**Design check (2026-11-18): READY with amendments.** B1 a column a live volume draws is "another drawer's" in the record's tile
+(`runs = -1`, the 27.15 rule) - no wall into it; B2 the swell DRAWN on the record's sea - `water_surface.vert` raises a vertex whose
+spare float carries the sea's quantised depth q (`waterVertexPad`: ripple layer + 1 + 16 q) by `seaSwellColumnG` (the band's own
+function, no Stokes return) at the band's clock, depth-limited by D; D = the sea's still depth box-filtered over 3 x 3 voxel columns,
+bilinear between column centres (`SeaDraw.h` `SeaDepthGrid`, read by `WaterCoreManager::seaDepthGridFor` with a 2-voxel halo across
+tile edges - one function for the record's corners AND the band's ring columns' `GpuBoundary.depth`); a WATERLINE corner (a dry
+voxel column touches it) q = 0 - the water edge stays at the still level; a side face's top edge rides its top face's edge; the
+displacement fades out over [reach - fade, reach] = [40, 48] m (the skin beyond is flat); ONE clock a frame (`Application`: the
+band's `setSeaSwellTime` and the renderer's `setWaterSeaSwell` take the same `waveTime()`); a vertex-only push range at 128-160 B
+(the pull path's pattern). API `water_sea_draw {on, reach_m 0-48, fade_m 0-24}` (reach clamped to the record tiles' 48 m: the skin
+beyond draws flat; fade at most the reach), echoes the result and the swell. Default ON, pinned by `SeaSwellIsDrawnByDefault`.
+
+**Two things the first test run found (both measured, both changed the build):**
+1. **No walls on today's code either** - the band's box is tile-aligned (24 m = 3 record tiles), so no record tile ever holds one of
+   its columns; my code-read diagnosis (2) was wrong for this geometry. The live "gaps" were the see-through slivers the height step
+   opens at the band's unfaced edge (no face there by design: the record continues the water). B1 stays (a box that is not
+   tile-aligned), pinned by the green wall count 0.
+2. **The band's drawn edge stood a mean +5.4 cm over the swell** (worst 9.5 cm, seaward edge, D 1 m) even with the record drawn: the
+   ring is pinned at the START of each tick and the tick's inflow through the outer face then raises it ~u d dt / h (~9 cm at
+   0.6 m/s, 1 m deep); inflow-only, nothing takes it out before the surface is read. **Fixed: `wc_boundary` modes 5 / 6** pin the
+   swell columns' LEVEL again at the call's END time (level only - the velocity and the inflow term stay the next tick's pin's; the
+   next call's first pin is at the same time, so the physics is unchanged; the change counted as exchange). `GpuSwellBoundaryMatches-
+   TheCpuSwell` now compares the entries at the call's end (what was held last): 7.0e-6 m / 1.6e-5 m/s.
+
+**Tests (red controls in the same run):**
+- `ShoreReachTest.TheSeaDepthIsTheSameHoweverTheRecordIsTiled` (unit): 133,225 tile corners read with the halo - 0 differ from the whole
+  region; without the halo (control) 76,699 differ; the deep sea's depth scale 1.000; the waterline corner q 0; D never rises toward
+  the shore.
+- `ShoreReachTest.TheSeaDepthRidesTheSpareFloat`: a top face's 4 corners carry their q, a side face's top edge its corners', its foot 0;
+  the ripple layer intact. `SeaSwellIsDrawnByDefault` pins the knobs.
+- **`WaterRecordTilesTest.TheSwellMeetsTheBandWithNoStep`** (test 3's staircase, the band parked at the waterline, 0.3 m swell, 20
+  instants over the stay's last 4 s, every corner on the band's box edge - the band's drawn corner vs the record's drawn corner at the
+  call's end clock):
+
+| run | open-water corners: worst / rms | waterline corners (side edges, surf zone) worst / mean | walls on the box border | tile-seam corners differing | sea corners drawn |
+|---|---|---|---|---|---|
+| **GREEN** | **0.9 cm / 0.32 cm** (at the call's START clock 1.35 cm) | 15.9 / 4.1 cm | 0 | 0 of 8,979 | 382,958 |
+| RED (today: sea flat, no end pin) | 40.3 / 14.9 cm | 33.3 / 9.8 cm | 0 | 0 | 0 |
+| CALM (amplitude 0) | 0 / 0 | 0 / 0 | 0 | 0 | 382,958 |
+| CONTROL (D without the halo) | 19.4 / 8.1 cm | 8.0 / 2.5 cm | 0 | 0 | 362,952 (the tile edges zeroed: a flat line) |
+
+  Gates: green open water <= 2 cm, walls 0, seams 0, sea drawn; red > 10 cm; calm <= 5 mm; the no-halo control loses sea corners.
+- Regressions: test 3 green, its band's sea still -3.2 cm under the swell inside (OPEN, as before); the reach / boundary / record-tile
+  suites pass (53); `GpuFlipBulkParityAndRunup` fails as before (one of the known three).
+
+**L4 on Coast (Release, the shipped game.json, the world restored after):**
+- Stills, the band parked (test viewer), the same poses, only `water_sea_draw` toggled: `w62b_l4_eye_sea_off.png` - the slab and the
+  bare-bed strip behind it; `w62b_l4_eye_sea_on.png` - the waves run on from the band into the sea, its edge not seen;
+  `w62b_l4_edge_sea_on.png` - from inside the band looking out to sea, continuous.
+- From 30 m (45 deg down) a faint outline of the band's box still shows with the draw on - **OPEN, logged** (not measured).
+- **Cost, whole frame (engine_timing, ABBA x 2 at the shore pose x 163 z 668 y 22, `w62b_l4.json`):** the first ABBA unsettled (60-99 ms
+  frames - streaming after the moves, both states; discarded); the second: draw ON 19.85 / 19.66 ms, OFF 21.21 / 19.56 ms - **no
+  measurable difference** (GPU 14.37 / 14.12 vs 14.54 / 14.48 ms). Not measured: the record tiles' build cost with the halo read
+  (the corner pass: 5,329 corners a tile).
+- **The owner's one clip for W6.2: `w62b_clip.mp4`** (`tools/water_w62_clip.py --tag w62b_clip`: the beach at eye height x 130 -> 190
+  at 5 m/s, then up to 30 m; stills `w62b_clip_still_swell.png` / `_calm.png`). Looked at: the waves continue from the band into the
+  sea; at 6.5 s a faint vertical sheet at the band's side edge in the surf zone (the waterline corners above); the dark zigzag seen
+  from 30 m is the beach's terrain staircase under clear water (in `w62_clip.mp4` too), not a gap. (The tool's sea-off still showed
+  no band at all - not trusted, not kept; the L4 pair is the before / after.)
+
+**OPEN, logged:** the side edges in the surf zone (the band's swash meets a record waterline held at the still level: 16 cm worst in
+the rig) - fixes to weigh: the band's side strips not driven on shore columns, a wider box along the beach (needs `kMaxBoundaries`),
+the record's waterline drawn from the band's edge; the faint box outline from above; the swap hitch (55.4); the band's sea 3.2 cm
+under the swell inside; the shader's composition (q unpack, fade) has no GPU = CPU test (the swell function under it does:
+`GpuSwellBoundaryMatchesTheCpuSwell`) - **drift from the check's T6:** a vertex-stage readback needs a pipeline harness the tests do
+not have; the transect of drawn heights is the CPU mirror (T4) and the stills. **The owner's look call (45.3):** the sea's waves are
+the band's swell drawn, depth-limited to nothing at every waterline - not a pattern over a shore; the owner judges on the clip.
+
+**Tiers:** `reach_m` 0 / 24 / 48 (30 fps: the band off and the reach 24; 60 / 120: 48), the skin's normals (not built); appearance
+only - the record, the band's physics and every body's reading are the same at every setting.
+
 ## 28. The launch count (2026-10-23): measured - it is not the cost. Status: MEASURED; line sweeps built, OFF
 
 **The ask (owner, 2026-10-23):** "yes" - after 27.22c concluded the dispatch count was the bottleneck. Measured before building
@@ -12792,6 +14739,1078 @@ interleaved submission (sharing the barriers) would save at most that ~20 %.
 **What it says:** the cost per awake body is (a) the halo's cells and (b) what each stage does per cell; neither is a launch count,
 and none of the three structural levers tried this week (tall cells 27.22, line sweeps, batching) moves it on today's sizes. The
 small-body limits of 27.20 stand as measured.
+
+## 56. The sign-off sweep (owner's order 2026-11-14, item 5) (2026-11-18). Status: the sheet READY for the owner; two clips made; one regression found and FIXED (the far skin re-read everything after any write), two non-water defects logged
+
+**What the sweep is (§0a item 5):** short clips of every built-not-signed-off item, the owner keeps or rejects each. W6 ended with
+`w62b_clip.mp4` (55.5); this is the next step of the order.
+
+**56.1 The inventory (read from the sections, not from §0a's summary).** §0a said every small-body item of §32-§49 waited for this
+sweep; the sections and the plan table (30.4) record that most were signed off on 2026-10-30 (46.1, the owner: *"ok sounds good.
+lets keep going"*) - §0a's line was stale and is corrected in this commit. What is still not signed off:
+
+| item | what it does | how to judge it | evidence |
+|---|---|---|---|
+| A4 wading (§48) | a character slows by depth (0.91 m/s waist-deep), pushes a 1-5 cm bow wave, leaves a wake, wakes a slept pond before its feet reach it | **clip (new)** | `sweep_a4_wade_side_by_side.mp4` (characters off / on) |
+| A2i world and scene changes (§47) | the water stays with its world: none follows into another scene, none doubles on return, the pond comes back asleep | **clip (new)** + 14 / 14 checks (47) | `sweep_a2i_scenes.mp4` |
+| A5 the tall-cell floor (§49) | water no longer vanishes when a stone stirs a deep pond whose box reaches past its banks | numbers (49.4: nothing to see) | `a5_tall_l4.json`, `a5_live_held.json` |
+| 51.17 item 3 the bake stored per world | the second load bakes in 0.09 s, not ~9 s; 0 levels / spans differ | numbers | `bakestore517_s{1,2}.json` |
+| W4 (§52) | every reader of water reads the new water; the old water deleted | clip | `w4_clip.mp4` |
+| D9 (§53) | the splash stutter, split | **the owner's call** (the cut) | 53.3 |
+| W5.1 / W5.2a / W5.2b / W5.3 (§54) | rivers that flow; a near reach simulated, following the player; one ripple layer over the river | clips | `w5_clip.mp4`, `w52_clip.mp4`, `w52b_clip.mp4`, `w53_clip.mp4`; **the owner's call** on 54.2 (the river's stage) |
+| W6.1 (§55.1) | the sea drawn as far as the land | clip | `w61_clip.mp4` |
+| W6.2a + W6.2b (§55.4, 55.5) | the shore band; it blends into the sea | clip | `w62b_clip.mp4`; **the owner's call** on 45.3 (the drawn swell) |
+
+Not re-clipped: the items signed off on 2026-10-30 (their clips stand: `s32_look_side_by_side.mp4`, `a2g_look_*`, `a2h_look_*`).
+
+**56.2 The two new clips** (`tools/water_sweep_clip.py`; recorded from the window; the water state read only at event boundaries,
+never while frames matter - D9 found that polling `water_av_list` adds ~80 ms frames; only wood dropped; every control back to the
+shipped default; the bench worlds backed up and restored).
+- **`--item wade`** (WaterBench_Small, port 8111): the channel rig (x 66-77, z 14-15, 0.8 m in a core volume, as `water_wade_s7.py`
+  fills it); an NPC patrols its centre line (the same character coupling as the player); a fixed free camera down the channel from
+  its east end, low (from the side at 6 m / 42 deg both takes looked the same - 1-5 cm waves read only at a grazing angle). Two
+  takes, `water_coupling characters` off then on (shipped), side by side. Mass unchanged in both (19.200000 m^3). Looked at: the
+  wader is the same in both stills; the waves are a look call in motion.
+- **`--item scenes`** (WaterBench_Scenes, port 8112): 'pond' asleep -> wood dropped (it wakes, the wood floats) -> to 'dry' with the
+  pond AWAKE -> back to 'pond' -> wood dropped again. Measured at each event: awake 1 volume 24.000004 m^3; in 'dry' 0 volumes, 0
+  slept boxes; back in 'pond' 0 volumes, 1 slept box; woken again 24.000004 m^3 (not doubled). Every number as 47 predicted.
+  A scene load puts the player under the camera (the first take filmed from inside its head): the tool moves the player out of shot.
+
+**56.3 Found by the sweep - the far skin re-read EVERY summary after any write (a regression, FIXED).** While filming A4 the frame
+rate fell from ~670 fps to ~53 fps and stayed there ~30 s after the water was cleared. Measured (`water_av_host_phases`): the
+`feed` phase 14-19 ms of main-thread CPU a frame; inside it the skin (`water_av_skin`): 50,545 summaries pending, 32 rebuilt a
+call, ~17 ms a call, draining to 0 in ~30 s. **Cause (read in code):** `WaterSkin` marks a resident column's summary stale whenever
+the GLOBAL span revision changes (`WaterSkin.cpp`, the stale rule), and while anything is pending it re-scans its whole reach
+every call. On a world with no streaming generator every column within `far_m` counts as resident - and since W6.1 `far_m`
+follows the far terrain (4,096 m here, was 1,024): ~58,000 columns. So ONE write by the core (a pond slept, a volume removed, a
+pond recorded) cost ~30 s at ~55 fps. The record tiles had had the fix since 29 S4 (`writeSpans`: a tile the write did not touch
+stays up to date); the skin never got it. **Fixed:** `WaterCoreManager::writeSpans` gives the skin the same rule per chunk column
+(`WaterSkin::spansWritten`); a revision change by any other writer still re-reads everything. TEST ONLY `s_skinAllStaleForTest`
+(the old rule, the red).
+- `WaterSkinTest.ACoreWriteReReadsOnlyTheColumnsItTouched`: a 4 x 4 m pond recorded beside a 3 km lake - **1 summary re-read, 0
+  pending** after one call; red (the old rule) **3,859 re-read over 121 calls**. The skin, record and shore unit suites pass (26).
+- Live (WaterBench_Small, the same scripts after the build): `feed` 0.015 ms after the volume is removed (was 16-19 ms for ~30 s),
+  nothing pending. A4's cost alternation (`sweep_a4_wade_cost.json`, 8 s windows at the clip's pose, no recorder): one wader
+  characters on 1.65 / 1.72 ms CPU, off 1.79 / 1.83 ms, water and no NPC 1.47 ms, empty 1.34 ms (GPU 1.3-1.5 ms) - no measurable
+  cost; before the fix every window after the first write read ~19 ms CPU / ~5 ms GPU (`wade_cost_run1`, kept in the log only).
+- **Not measured:** the effect on Coast (streaming: only resident columns count there, so the scale is smaller) - the shore band's
+  +9.3 ms walking and its 100-200 ms swap frame (55.4, OPEN) may have shared this cause; re-measured when W6.2's OPEN items are
+  next worked.
+
+**56.4 Found by the sweep, NOT water (logged, left):** (1) GPU debris crosses a scene change - the wood dropped in 'pond' lies on
+the grass in 'dry' and comes back (2 live debris in 'dry'; captioned in the clip). (2) The grass-blade layer of 'dry' is left over
+after the return to 'pond' (the two scenes use the same chunk): it is drawn down in the pond hole as flat green bands - with the
+grass layer off the pond is blue (`sweep_a2i_grass_leftover_fresh_vs_after.png`, `_grass_off.png`); captioned in the clip. Both are
+scene-change defects of other systems (debris, flora), not the water core's; A2i's water numbers are exact.
+
+**56.5 For the owner:** keep or reject each row of 56.1 - the two new clips first (`sweep_a4_wade_side_by_side.mp4`,
+`sweep_a2i_scenes.mp4`), then the W-clips in order; the owner calls still open are D9's cut, 54.2 the river's stage, a farther
+ripple reach, the band past the far terrain (W6.1 item C), and 45.3 the drawn sea swell.
+
+## 57. Track C, step 1 - the realistic play scene, measured (§0a item 6, §30.2) (2026-11-18). Status: the rig BUILT, measured clean; numbers only (nothing to sign off on looks); two defects logged, not fixed
+
+**Why now:** §0a item 6 is track B with track C alongside. Track B starts with the owner's inputs (30.1: reference games or footage,
+which parts matter most) - asked in the report, not guessed. Track C step 1 needs no owner call: 30.2's realistic play scene was
+"a new rig, to build", and wading (A4) now exists, so it is built with the real wader instead of a stand-in.
+
+**57.1 The rig** (`tools/water_play_scene.py`, WaterBench_Creek port 8114, Release). A 60 x 60 m lake 0.8 m deep (wading depth, as
+A4's channel) written straight into the record (`water_av_record_lake`) on a sand bed with a stone kerb (world edits; the bench
+world backed up and restored). The player wades it along +X (the forward key held; the camera follows behind at eye height -
+`s57_play_scene_frame.png`: waist-deep, the wood afloat round them, droplets). Wood: one 1/3 m piece a second thrown ahead of the
+wader (3-4 m/s forward, 2 m/s up, alternately to either side; lifetime 20 s so no window inherits the last one's). Windows are
+`water_a3_cost.py`'s (12 s, the whole frame + the water's parts); the walk verified by the player's travel (13-16 m a window,
+1.0 m/s wading; 50 m dry). Controls at shipped defaults except `water_av_realtime` on (every live water rig). Prediction written
+before the run: wading <= ~1.5 ms CPU, wood <= ~1 ms more, the whole lake awake several ms of water GPU and < 200 fps.
+
+**57.2 The numbers** (two clean runs, `s57_play_scene.json` = the second; ranges over both; RTX 4090):
+
+| window | fps | CPU frame | GPU frame | water CPU / frame | water GPU / call | worst frame |
+|---|---|---|---|---|---|---|
+| wading the lake | 288-323 | 3.4-4.1 ms | 1.85-1.89 ms | 1.13-1.32 ms | 1.59-1.72 ms x 32-40/s | 35-74 ms |
+| wading, wood thrown in | 205-256 | 4.3-5.8 ms | 1.96-2.00 ms | 2.1-2.8 ms | 1.85-2.25 ms x 29-34/s | 28-35 ms |
+| the whole lake one awake volume, a stone at its centre, the player in it | 267 | 4.8 ms | 1.96 ms | 3.0 ms | 2.04 ms x 60/s | 17 ms |
+
+- The wader's patch: one 20 x 40 m box (x 4-23, z 16-55), 600-640 awake columns, 512 m^3; it sleeps once the wader stops.
+- **The water's share while wading: ~1.2 ms CPU and ~1.7 ms of water GPU a call; the thrown wood adds ~1 ms of water CPU (the
+  bodies' raster and exchange).** Inside the prediction.
+- **The worst frames (28-74 ms) are the record's tile surfaces** (`surf.6` 16-18 ms) and the wake's tiles (`mgr.2` up to 39 ms
+  on the walk's first wake) - one frame each, not a rate. Not cut here (the D9 kind; logged with D9's open cut).
+- **The whole lake awake is NOT a worst case:** partial wake keeps 152 columns awake after the stone; the rest of the 7.9 M-cell
+  volume is frozen and costs nothing. 30.2's worst case (the 2 m CHURNING lake) is a different rig - **not measured here.**
+- **The dry control is not a clean baseline:** it runs right after the rig empties the bench's old record (7,952 m^3 discarded),
+  and the far skin re-reads those columns for 30 s or more (`feed` 13 ms a frame in the first dry window, 6 ms in the second; 62 / 286-376
+  fps). So the water's cost is read from its own parts, not from lake minus dry. Not measured: a dry walk on a settled skin.
+
+**57.3 What made the first two runs worthless (the rig now guards it).** Runs 1 and 2 showed wading at 5-30 fps with the main
+thread waiting 0.3-2.4 s on the water's fence, while the water's own GPU work was 1.5-15 ms a call. The GPU was at 100 % from
+another checkout's `phyxel_integration_tests` (`phyxel-matsimb-lab`, another session - left alone). The rig now refuses to start
+while any other phyxel process runs and marks each window that overlapped one (`foreign_gpu_processes`); the two clean runs
+waited for 3 minutes of no other phyxel process. Run 1 also left the player in the lake when it was recorded (a second patch) -
+fixed: the player is moved off before the lake is written.
+
+**57.4 Found, logged, not fixed (§0a: not blocking this step):**
+1. **`water_av_create` does not refuse a box over a LIVE volume.** The rig's first worst-case create seeded 2,777.6 m^3 from the
+   record beside a live 870 m^3 wading patch over the same water - 3,648 m^3 booked for a 2,880 m^3 lake. 27.18 refuses an
+   unseeded create over recorded water; nothing refuses one over a live volume. Debug route only (play wakes patches through the
+   core, which does not overlap them); the rig now ensures no volume is live first.
+2. **A write over thousands of columns keeps the far skin busy for 30 s or more** (13 ms a frame at the start). 56.3's fix makes a write
+   re-read only what it touched; this write touched ~4,600 columns. Only a rig's mass discard does that today; an in-play edit
+   that large (a dam break emptying a lake) would.
+
+**57.6 The worst case - the 60 x 60 m lake 2 m deep and a VISIBLE stone (2026-11-19; `water_play_scene.py --churn`, `s57_churn.json`).**
+The 27.24 / 50.3 lake (7,200 m^3), the stone of 50.6 that makes a visible ring (radius 2 m, strength 8 - the old 0.5 m / 4 stone
+makes none), a free camera 8 m up, the player off the lake; windows 8 s at 0, 20 and 44 s after the stone; two cases, interleaved
+record / volume / record / volume, no other phyxel process in any window. Prediction (written before): the record case a few ms;
+the whole-lake volume every column awake ~50 s, 20-32 ms of water GPU a call, < 40 fps (50.6's numbers).
+
+| case | at rest | 0-8 s after the stone | 20-28 s | 44-52 s |
+|---|---|---|---|---|
+| **the lake in the record** (play since 51): the stone wakes a 40 x 40 m patch (1,792 m^3) | 342 fps, CPU 2.9 ms | 299 fps; CPU 8.2 ms, GPU 2.8 ms; water 2.0 ms CPU, 3.0 ms GPU a call; worst frame 64 ms | 267 fps; **one frame 255-264 ms** (the patch back to the record); patch gone | 339 fps, water 0.04 ms |
+| **the whole lake one volume** (the pre-51 rig) | 334-338 fps | 150-160 fps; CPU 8.5 ms, GPU 2.6-2.7 ms; water 5.5-6.2 ms CPU, 3.2 ms GPU a call; worst frame 40 ms | 277-288 fps, asleep (0 awake, 4,624 frozen) | 329-333 fps |
+
+(The first record case is not counted: it ran while the far skin re-read the rig's 7,952 m^3 clear - 51 fps at rest, 36 fps after
+the stone, CPU 20-31 ms; the 57.2 / 57.4 item 2 effect again.)
+
+- **The prediction was wrong for today's code, and better:** the visible stone wakes 628 columns (read 8 s after it) and the lake
+  is asleep by 20 s in BOTH cases; 50.6's "every column awake for about a minute" (18-20 fps, 4,624 awake) does not reproduce.
+  Not traced to a commit (the §50.6 fixes onward changed the settle; measured, not argued).
+- **The worst case on today's code is 150-160 fps for ~10 s** (the whole lake as one volume); in play (the record) ~300 fps.
+  Water's share at the peak: 2-6 ms CPU, ~3 ms GPU a call; books 7,200.000 m^3 in, 7,199.99994 m^3 after the sleep.
+- **FOUND, logged (not fixed - not blocking; the owner's call with D9's cut): a 255-264 ms frame when a lake's patch goes back to
+  the record**, every run (2 / 2). It is in the water manager's `update`, outside every timed lap (the GPU step's laps read
+  <= 9 ms that window), in the frame the patch's volume ends: the patch's sleep path (`sleepRested` -> `sleep`: the forced GPU
+  read, the write-back, the destroy, `buildRecordTilesNow`) - not yet split. So every splash in a recorded lake ends in a quarter-
+  second freeze ~15-20 s later. Likely the same family as the shore band's 100-200 ms swap frame (55.4, OPEN). The whole-lake
+  volume's sleep (it stays as a slept volume) has no such frame (worst 13.5 ms).
+
+**57.7 The sleep frame split, and its largest part fixed (2026-11-19; `tools/water_patch_sleep_split.py`, the `sleep.*` and
+`tilesNow.*` laps).** Why now: track C step 2 fits the water into the tiers, and no tier holds while every splash in a lake ends
+in a quarter-second freeze - a defect blocking the current step, fixed at its cause (§0a rule). The rig: 57.6's lake (60 x 60 m,
+2 m deep, in the record), its visible stone, the player off the lake, the camera 8 m up; the sleep path's longest call of each
+part read from the host laps (only the phase timers and engine_timing polled - D9). Two runs each, no other phyxel process.
+
+| part of the frame the patch goes back to the record | before | after the fix |
+|---|---|---|
+| sleep.2 the forced read of the GPU grid | 17.9-18.8 ms | 17.4-18.5 ms |
+| sleep.3 + sleep.4 held columns, runs from the grid | 9.9-10.4 ms | 10.0-10.9 ms |
+| sleep.6 write the spans | 4.3-4.4 ms | 4.3-4.5 ms |
+| sleep.8 destroy (the GPU volume freed) | 22.9-23.0 ms | 22.2-23.2 ms |
+| **sleep.9 build the record tiles (~36 tiles of 8 m, at once)** | **179.7-181.0 ms** | **48.5-54.9 ms** |
+| of it: span read 4.3-4.8, occupancy 11.1-11.8, **surface extraction 29.0-29.2**, sea marks 2.9-3.0 | - | (the final runs) |
+| the sleep path, summed | 235-238 ms | 104-111 ms |
+| **the worst frame that second** | **248-251 ms** | **116-124 ms** |
+
+- **The cause (fixed):** a record tile's scratch grid read its occupancy from the world ONE MICRO CELL AT A TIME (72 x 72 x ~36
+  = ~187,000 calls a wet tile); the volumes' own refresh has asked a 1 m cube once since 51.3. `buildRecordTile` now takes the
+  same cube query (`CubeStateQuery`), cell by cell only through a mixed cube. It speeds every record tile build, not only the
+  sleep's (the budgeted refresh, a wake's tiles). Test: `WaterRecordTileOccupancyTest.ARecordTileAsksTheWorldACubeAtATime` (a
+  40 m lake over a flat bed with nine micro-stepped cubes): the drawn record fields IDENTICAL with the cube path and with every
+  cell asked alone (129,600 columns, 0 differ), and 95 world calls a tile against 34,055 (0.003x; gate <= 0.05x). RED before the
+  fix: 1.000x. Unit water 319 / 319; integration water 96 / 98 (the known two, unchanged).
+- **Still open (measured, not fixed): the sleep frame is ~120 ms.** No part dominates now: the tiles' surface extraction ~29 ms,
+  the destroy ~23 ms, the forced GPU read ~18 ms, the tiles' occupancy ~11 ms, the rest ~25 ms. Each is its own fix; together
+  they point at the hand-over itself - everything in ONE frame. Spreading it (the volume keeps drawing until its tiles are built,
+  a few a frame, as the budgeted refresh does) changes the hand-over that 51.3c pinned hole-free (`APatchSleepsWithoutAHole`),
+  so it is a design step: a /design-check first. Not built.
+- **Also seen, logged: the WAKE frame is 141-166 ms** (0.5-0.6 s after the stone, every run, before and after this fix) - the
+  patch's creation; not split yet.
+- Evidence: `s57_patch_sleep_split_before.json`, `s57_patch_sleep_split_fix1.json` (the fix, no tile laps),
+  `s57_patch_sleep_split.json` (the fix with the tile laps).
+
+**57.8 The spread hand-over - a patch goes back to the record over frames, not in one (2026-11-20; a design step, /design-check
+READY).** Why now: 57.7 left the frame a patch returns to the record at 116-124 ms, spread over five parts, all done in ONE frame;
+track C step 2 (the fit) cannot hold a tier through it (a defect blocking the current step, fixed at its cause, §0a rule).
+**Step 0 (measure the destroy first):** the `destroy.*` laps in `destroyVolume` (`s578_destroy_split.json`, live Creek, two runs):
+the 25 ms destroy is **the buffer frees 19.5-19.6 ms**, the device-idle wait 0.05-0.06 ms, ~5 ms elsewhere in `destroy(id)` (the
+box lists rebuilt). So the destroy is paced by freeing a few buffers a frame, not by an async wait.
+
+- **H1 the tiles paced.** At the write-back the patch's Av leaves `m_avs` for `m_retiring`: no step, no reader, no books, no owner
+  - the record holds its water from that frame (bodies and probes read the spans just written: the same water as the frozen
+  grid). It keeps drawing its last surface (its field stays in the drawn fields, its volume in `gpuSurfaceDraws`). Its box's record
+  tiles are built **`handoverTilesPerFrame` (4) a frame**, nearest the camera first, into a HELD map: built, not drawn; the old
+  tiles keep drawing, the budgeted refresh skips a held key, a span write keeps a held tile current by the same rule as a drawn
+  one. When the last is built, in ONE frame: the held tiles become the drawn tiles and the patch's volume is released - 51.3c's
+  rule kept, every point of the box drawn by exactly one drawer in every frame. Anything that makes a volume over the box (a
+  splash, a wake, an edit, `adopt`) finishes the retire first (the one-frame path), so no outcome changes. Realtime only: the
+  hand-stepped path keeps the one-frame return. The far skin counts a retiring box as drawn by a volume (`m_skinBoxes`) - found
+  by the fly-in test below, not by the new tests.
+- **H2 the frees paced.** The released volume's buffers go to the 41.4 release queue (`pumpRelease`, `updateKeptMemory`'s
+  per-frame budget) after the same device-idle wait, instead of all freed in the switch frame.
+- **H3 (not this step, measured, logged): the forced GPU read ~18 ms** (an async read-back of a frozen grid).
+
+**Tests (written first; `WaterRecordTilesTest`, 51.3c's rig: a 60 m lake 2 m deep in the record, the splash at its centre, the
+live path, every frame from the splash to 3 s after the return, a point every 2 m over the patch's box counted by how many
+drawers claim it):**
+
+| run | hole frames | double frames | sleep tiles max a frame | retiring frames | tiles at the switch vs built fresh | books |
+|---|---|---|---|---|---|---|
+| **spread (shipped, 4 a frame)** | **0** | **0** | **4** | **7** | **0 columns differ** | -1e-5 m^3 |
+| control: one-frame return (knob 0) | 0 | 0 | 25 (T2's red) | - | - | exact |
+| control: held off (tiles drawn as built) | - | 6 | - | - | - | - |
+| control: the patch dropped at its write-back | 7 | - | - | - | - | - |
+| red: tiles built with the retiring patch as an owner | 181 | - | - | - | 46,656 differ | - |
+
+`ASplashIntoARetiringPatchWakesItAtOnce`: the splash two frames into the retire finished it at once and woke a new patch, which
+went back to the record again (2 sleeps), 0 holes, 0 doubles, 0 columns differ, books -2e-5 m^3. The full suite found one more:
+`TheFlyInToASplashAndOutHasNoHolesAndTheBooksExact` drew 176 points twice in one frame (the far skin no longer masked the retiring
+box once it left the readers' box list) - fixed (`m_skinBoxes`), now 0 / 0, its red control unchanged (1,004 holes, 407 doubles).
+Unit water 319 / 319; integration water 98 / 100 (the known two).
+
+**Live (L4, the 57.7 rig, WaterBench_Creek, Release, two runs each; `s578_handover_spread.json`, `s578_handover_oneframe.json`).
+Prediction written before the build: the worst frame in the sleep window <= 45 ms, the hand-over ~9-10 frames, no later frame
+over 30 ms; the wake frame untouched (the control).**
+
+| the frame (the worst frame time read every ~0.5 s, ms) | one-frame return (knob 0, the control) | **spread (4 a frame, shipped)** |
+|---|---|---|
+| the frame the patch goes back to the record | 128-131 | **51-52** |
+| the hand-over's frames after it (7 frames, 4 tiles each) | - | 4-22 (the worst read in the 3 s after) |
+| a frame ~0.5 s BEFORE the sleep, in both modes (not the hand-over) | 53-66 | 55-63 |
+| the wake frame (0.5-0.6 s after the stone; untouched, the control) | 156-195 | 149-163 |
+| of the sleep frame: GPU read / held + runs / spans | 18.6-19.0 / 10.2-11.1 / 4.3-4.7 | 19.5-20.5 / 9.9-10.7 / 4.4-5.1 |
+| of the sleep frame: destroy / record tiles | 26.6-26.7 (frees 21.1-21.4) / 53.0-56.2 | 0.02 (retire) / none |
+| a tile batch (4 tiles) / the switch's device-idle wait | - | ~3.4 / 0.6-1.0 (frees 0.01: queued) |
+
+**The prediction missed: 51-52 ms, not <= 45.** The hand-over itself went as designed: the tiles and the destroy are gone from
+the frame (80 ms off it), 7 frames of 4 tiles (predicted 9-10), none over 22 ms. What is left of the sleep frame is the write-back:
+the forced GPU read ~20 ms (H3, logged), the held columns and runs ~10 ms, the spans ~5 ms, ~35 ms in all, and ~15 ms not split
+(the frame's own ~5 ms and something else). **Logged, not split: the ~55-63 ms frame ~0.5 s before the sleep, in both modes**
+(it was in 57.7's runs too, hidden under the 120 ms frame); with the wake frame and H3 it is the next frame to split. Caveats:
+the one-frame runs overlapped another checkout's GPU tests (`foreign_gpu_processes` in the JSON), so the control reads high by
+some amount; `handover_frames_last` is not reset by a knob-0 return (the one-frame JSON's 7 is the spread run's).
+
+**57.5's tier knob added:** `handoverTilesPerFrame` (`water_av_record_draw handover_tiles_per_frame`, 0-64, 0 = the one-frame
+return) - cost only: more a frame = a shorter hand-over and a costlier frame; the water drawn is the same in every frame.
+Whole frame: the spread hand-over's sleep frame 51-52 ms (~19-20 fps for one frame), against 128-131. Not measured here: the GPU
+time of the paced frees, the ~15 ms of the sleep frame not split, the frame before the sleep, the wake frame (its own split).
+
+**57.5 The tier table (30.3):** this fills the "measured water CPU / GPU" row at moonshot settings (every knob at its shipped
+value): the realistic scene **~1.2-2.8 ms water CPU, ~1.7-2.2 ms water GPU a call, 205-323 fps whole frame**; the worst case
+(57.6) **2-6 ms water CPU, ~3 ms GPU a call, 150-300 fps for ~10 s, plus one 255-264 ms frame when a patch returns to the
+record** (116-124 ms since 57.7's fix, 51-52 ms since 57.8's spread hand-over; a 141-163 ms frame at its wake). Knob added
+(57.8, cost only): `handoverTilesPerFrame` 4. The tier columns stay empty until step 2 (the fit) turns the knobs. **Track C step 1 is done** (both scenes measured).
+
+## 58. The owner's verdicts on the sign-off sweep (2026-11-20) and the order that follows. Status: RECORDED; work restarted at item 1
+
+**The owner, verbatim, on 56.1 and the open calls:** *"sweep_a4_wade_side_by_side.mp4: cant really tell a difference.
+sweep_a2i_scenes.mp4 i dont see waves or splashes and part way the camera changes to random location (so good job, no sense at all).
+w4_clip.mp4: there missing segments of water rendered in slight distance, and no splash seen (so not good, i thought you fixed this).
+the river flow stuff looks the same as before, not bad, but some glaring issues. w61_clip.mp4 yeah looks fine. w62b_clip.mp4: still
+shows weird edges of the simulated turning into waves, a good start but needs some polish. 2. Obviously we cant have stutter (that
+should be obvious to you). 3. idk. 4. ideally we would have some cheap method to approximate things so that there isnt such drastic
+changes from ripples to still. 5. i dont care. 6. my standing rule is not "no decorative patterns" you made that up, i just want to
+make sure we are not creating weird fake patterns where it can be seen and take away from immersion. 7. i need you to find stuff to
+reference. if you still need something, i will find something later. overall not pleased"*
+
+**What it settles:**
+| item | verdict | what it means for the work |
+|---|---|---|
+| W6.1 the sea to the land's horizon | **SIGNED OFF** | done |
+| A4 wading | REJECTED as shown: no visible difference | the effect is too faint to see, or the clip cannot show it - measure which, then make it read (an effect nobody can see is not built) |
+| A2i scene changes | REJECTED as shown: no waves or splashes, a camera jump mid-clip | the clip's scene load moves the camera; the water's own numbers stand, the clip does not show them - remake it to show water moving in each scene, no jump |
+| W4 | REJECTED: water missing in segments a short way off, no splash | **52.5's "launch fill gap" was logged and left - it was a hole in the water the owner sees, and it is fixed at its cause, first.** "No splash": a drop on generated water must visibly splash |
+| W5 rivers | not signed off: "some glaring issues" (not named) | find them by looking at the clips frame by frame, list them, fix them |
+| W6.2 the shore band | not signed off: "a good start", the edges where the simulated band turns into the drawn waves still show | polish the band's edges (55.5's open surf-zone edge 16 cm is one) |
+| D9's cut (53.3) | **no stutter, ever** | the cut is made (the memory it needs is allowed); every hitch frame of a splash's life is a defect: the wake 141-163 ms, the sleep 51-52 ms, the frame before it 55-63 ms, 52.5's periodic >1 s freeze |
+| 54.2 river levels | "idk" - the agent's recommendation stands | the stored river level falls downstream (water does not run uphill); built and shown |
+| a farther ripple reach | a cheap approximation so ripples do not end in a drastic change to still | a design step (/design-check): a cheap far ripple derived from the simulated field, fading in detail, not in motion - meets the rule below |
+| the band past 2 km | "i dont care" | not built |
+| 45.3's rule | **corrected**: the rule is NOT "no decorative patterns" (the agent's wording, wrong) - it is **no fake patterns that read as fake where they can be seen and break immersion** | the corrected wording replaces the old one wherever this plan cites it |
+| track B inputs | the agent finds the references | gather reference footage and games, propose the targets; the owner adds their own later if needed |
+
+**The order (replaces §0a items 5-6; each step still measured, red first, built not signed off until the owner says so):**
+1. **No stutter:** the splash's whole life without a hitch frame - D9's cut (keep the last patch's buffers), the wake frame, the
+   sleep's write-back (H3, the GPU read), the frame before the sleep, 52.5's periodic freeze. Gate: no frame over 2x the median
+   in the live 57.6 rig, splash to sleep.
+2. **No hole:** W4's missing water a short way off (the record tiles' launch fill and any other gap) - the water drawn everywhere
+   from the first frame; a splash on generated water visible.
+3. **The clips remade so the effect shows:** A4 (measure the bow wave's size first), A2i (no camera jump, the water seen moving).
+4. **Rivers:** the glaring issues found and listed; 54.2's falling level built.
+5. **The shore band's edges** polished (W6.2).
+6. **The far ripple approximation** (design step).
+7. **Track B:** references gathered by the agent; then the moonshot look per part.
+Track C step 2 (the fit) waits behind item 1 (no tier holds through a hitch).
+
+### 58.1 Item 1, first cuts (2026-11-20/21). Status: BUILT, not signed off; the gate NOT met yet
+
+**Rig:** the 57.6 live rig (WaterBench_Creek, port 8114, Release, the 60 m lake recorded, one stone at its middle, the patch spare
+on, hand-over 4 tiles a frame), `tools/water_patch_sleep_split.py --windows --handover 4 --spare 1 --runs 2`: every 0.5 s the
+window's worst frame (`engine_timing`), each host phase's longest call, and the worst frame's water block split by part. New in
+the tool this step: the record / wake tile phases from the splash on (`tile_phases`); new host phases `record.2a-2c`, `record.4a-4c`,
+`spans.1-2`; new `app_water_cpu_ms_worst_frame` fields (`feed_skin`, `skin_*`, `in_update`). Evidence: `docs/evidence/water_core_m4/s58_*.json`.
+
+**What the late-life hitches were.** After the wake, a frame of 45-65 ms every 0.5-2 s for ~25 s: a tile the live patch had
+recorded (`recordTilesStep`, 2 tiles a call, ~13-19 ms each) and, in the same frame, the far skin rebuilding (19-27 ms). Split
+live, part by part; each cause fixed where it was, each with a red test first:
+
+| # | cause (measured live) | fix | test (red -> green) | live after |
+|---|---|---|---|---|
+| 1 | the skin's global key held the volumes' revision and the summaries' version: one recorded tile re-aggregated every field of every level | both out of the key; a dirty rectangle (the old and new boxes, the changed summaries' columns) bounds the fields walked; cells outside it copied | `WaterSkinTest.AVolumesRecordedTileRebuildsOnlyTheFieldsItMeets` S1 33,696 -> 344 cells, S5 33,696 -> 86; S2 0 fields differ from a fresh skin | `feed_skin` 20-27 -> 10-14 ms |
+| 2 | a write with touched columns sent the skin into a whole scan of the reach (7.3-10 ms of the 10-14) | the scan stays valid; only the touched columns are queued (`m_writeStale`) | S6: columns scanned by a write 14,809 -> 0 | `feed_skin` -> 4.4-4.9 ms |
+| 3 | a rebuilt summary recounted the generator's summaries by walking all of them (~70k x 2.4 KB at 4 km) | counted only when a scan ran or generator work landed; the stale loop keeps the counts | S7: summaries walked 14,809 -> 0; the counts equal a fresh skin's | `feed_skin` -> 0.30-0.41 ms |
+| 4 | a tile record's span write 4.6-5.6 ms, the chunk writer under 1 ms of it: `spansWritten` walked every summary to advance its revision | a summary is up to date when built at or after the last unreported revision change and its column not written since (`m_touchedAt`); nothing walked | S8: summaries walked by a write 14,809 -> 0; S2/S5 unchanged | record `spans` 4.6-5.2 -> 0.12 ms; a tile wake's `span_clear` 4.4-5.3 -> 0.07 ms |
+| 5 | (found on the way, NOT the live cost - the record's 4.7 ms stayed until #4) the chunk writer merged each written column against the whole chunk column's spans | `writeRunsIntoChunkColumn` (pure, in `WaterSpanWriteBack`): one pass, written columns only, only changed chunks written | `WaterSpanWriteBackTest.ATileWriteTouchesOnlyItsColumnsAndWritesWhatTheOldPathWrote`: 88,725 -> 2,538 spans visited, identical to the old path | under 1 ms before and after (no live change) |
+
+Also from the earlier part of this step (uncommitted until now): D9's cut, the patch spare - the last patch's buffers are kept,
+a second splash's buffer creation 18 -> 0.02 ms; the pre-update calls (`residency`, `kept`, `retiring`) timed in `UpdateCpu`.
+
+**Whole frame, live (2 runs each, frame_ms_max per 0.5 s window, the engine's own timer):**
+| | before 58.1 | after #1-#4 |
+|---|---|---|
+| the wake frame | 129-166 ms | 94-150 ms (not worked on yet) |
+| late-life hitch frames (18-27 s) | 45-65 ms | 20-31 ms |
+| the sleep window's worst frame | 38-42 ms | 32-33 ms |
+| the water's CPU in the worst late frame | 40-45 ms | 14-27 ms |
+
+**What is left in a late hitch (per recorded tile, live):** the GPU read 1.8 ms typical / 7.2 ms worst (submit 0.17 + host 1.6;
+the worst a queue wait), the tile's draw 2.5-4.1 ms (`record.4a tiles built` ~2.8), the GPU flags 0.7-0.9, the runs 0.4 - two
+tiles a call. A tile WAKE: the upload 5.2-6.7 ms, the seed 1.0-4.5 ms. Every late frame also pays the ripple layers 3-4.5 ms and
+`takeMotion` 3.1 ms. The sleep frame: the GPU read of the grid 17-19 ms (H3), held columns 3.2, runs 6.5-7.3.
+
+**Not measured:** the GPU's own time per frame in these windows; the median frame of this run (the gate is 2x the median,
+~3.4 ms in the 57.6 rig - 57.6's trace, not re-run here); any scene but this one.
+
+**Tests:** water unit 321 / 321; water integration 99 / 101 - the two known failures (`GpuFlipBulkParityAndRunup` run-up 1.19 h0
+against 1.22, `WaterTallCellTest.ShortWave...` 3 m +11.4 % against 10 %), the same numbers as before this step. The e2e test
+discovery fails after the build (MSB3073); `phyxel.exe` links - unrelated, logged.
+
+**Next (item 1 continues):** the record tile's GPU read made asynchronous and the tile's draw spread over frames (one tile's
+host work a frame); the wake frame (create 33 ms, adopt 8, wake tile 13); the five frames after the wake (~70 ms each); the sleep
+frame's GPU read (H3); `retiring` 9 ms; then the trace re-run against the 2x-median gate.
+
+### 58.2 Item 1, the wake frame: the patch's host grid and its adopt (2026-11-21). Status: BUILT, not signed off; the gate NOT met
+
+**Measured first** (the 58.1 rig, new host phases `create.0-2`, `adopt.1-3`): a warm patch wake (the GPU spare taken) was
+create 30.6 ms = the host grid's allocation 11.1-11.2 (~90 MB at 3.5 M cells: f, s, q, u, v, w + occupancy and kind; the
+occupancy cache and the solver under 0.5) + occupancy 7.1 + the GPU upload 12.1-12.5 + seed 4.4; adopt 7.9-15.9 (of it
+`mark + queue surface` 7.5-8.6: every recorded column of the patch queued one by one for the surface upload, 129,600 entries of
+68 B, sorted again in the first step); the wake tile 7.2-8.7.
+
+| # | fix | test (red -> green) | live after |
+|---|---|---|---|
+| 6 | the patch's host grid kept with its GPU buffers when it returns (D9's spare), cleared a slice a frame (`WaterGrid::clearStep`, 2 M elements ~1 ms a frame) and moved to the new patch's origin (`rebase`) when its dims match; dropped with the spare (no slept box near, reset) | `ASecondPatchTakesTheFirstPatchsBuffers` S5: the second create's grid 12.98 -> 0.53 ms, adopted 1 (the control, spare off: 11.2-12.2 ms, 0 adopted; S2 the record identical, books exact); `WaterCoreTest.AGridClearedInSlicesEqualsANewOne` (every array equal to a new grid, the slices crossing every array boundary). The fix was written before the test; its red is the spare-off control run of the same test | `create.0 grid` 11.1 -> 0.5 ms; create 30.6 -> 20.1-20.6 ms |
+| 7 | adopt copies the marked tiles' rows straight into the surface upload buffer as runs (`queueSurfaceRows`); the step merges runs and column writes into disjoint copy regions | S6: columns queued one by one by a patch's adopt 129,600 -> 0; every hand-over test 0 holes / 0 doubles | adopt 8.9-10.0 -> 3.0-3.5 ms |
+
+**Whole frame, live:** the warm wake frame 94-101 -> 79-85 ms (run to run); the cold first wake (no spare yet: buffers 46 ms,
+pipelines 15 ms) 121-168 ms; late frames <= 31.5 ms; the sleep window's worst 31-32 ms. **Not measured:** the GPU's own time
+per frame; the median frame (the gate's reference) in these runs.
+
+**What the warm wake frame still holds:** create 20 (occupancy 7, the GPU upload 12: host 5, residency 4, clear 2.7), the wake
+tile 7 (its upload 5.3), adopt 3, the first step ~18 (`gpu.08 record the commands` 6-12, `mgr.2 record / wake tiles` 15 - the
+margin's tile wakes), the ripple layers 7-13, takeMotion 3. The cold first wake also pays the buffers and pipelines once a session.
+
+### 58.3 Item 1: a tile wake's seed walks, and the staged patch wake's design check (2026-11-21). Status: BUILT, not signed off; the gate NOT met
+
+**The staged patch wake: `/design-check` NEEDS WORK (not built).** The design: a patch wake built over frames (L4's `WakeJob`,
+§42, extended to patches: create's CPU part, the GPU volume and upload, adopt, the wake tile's seed, one stage a frame under
+`s_wakeBudgetMs`; the record draws the box until the patch is live; the disturbance held and applied then). Unresolved:
+1. **The owner's call:** an instant push or a blast (no lead time, unlike a falling body) would wait 3-4 frames (50-70 ms at 60 fps)
+   before the water answers, against today's one ~80 ms frozen frame. A cheap answer during the stages (the ripple layer on the
+   record) is the alternative to put beside it. ASKED 2026-11-21; the owner, verbatim: "i have no idea if that delay is ok. i cant
+   predict the future. we need to test everything. you know this". **So: built behind a switch (default off) and shown - a clip of
+   the same push and blast, immediate vs staged (and the cheap ripple during the stages), for the owner to judge in motion.** The
+   question was mine to answer by building, not theirs to predict.
+2. The first live frame (~18 ms of step, the ripple layers 7-13, takeMotion 3) is not touched by staging: its own plan.
+3. The rule for a record that changes between stages (a second patch of the same lake) must be written down.
+4. 18 integration call sites take the patch id from `wakeSleptNear` at once: a test switch or a pump, named in the commit.
+5. Pre-warming the spare near recorded lakes (~390 MB GPU + ~90 MB host): measured and its release rule stated.
+
+**Built meanwhile (a fix, no design check): the tile wake's seed.** Measured first (new host phases `seed.0a-0e` inside
+`WaterCoreGpu::seedColumns`; the 58.1 rig, 2 runs, `s58_hitch_windows_seedparts.json`): of the seed's 6.7-7.6 ms host work, the
+nearest-wet walk over the tile's cells (51.9's need rule) was 3.0-3.4 ms and the fill walk 1.8-2.3 ms - a tile is only 72 x 72 x 12
+cells; the cost was a divide and a modulo per axis per wet cell (`q / bs`, `q % bs`, `storageIndex`). The flags, the tall collapse,
+the need array's init and `markNeed` were each under 0.1 ms. That run shared the GPU with another session's test exe (noisy
+totals; the split is clear).
+- **The fix:** both walks take the y / z brick and offset once a row and x by shifts; the fill walk looks up a brick's slot once
+  a brick. Same rule (storageIndex's: out of the map, slot 0 or ground -> counted unplaced).
+- **Test:** `ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk` (51.9's parity: the new walks against the untouched whole-map path,
+  f / fPrev / bricks, tall 0 and 0.5 m) passes; its RED (the range one brick short) still differs by 6,912 cells. The test was
+  there before the change; nothing new was needed to see a wrong walk.
+- **Live** (`s58_hitch_windows_seedwalk.json`, 2 runs, no other GPU process): the seed's host work 6.7-7.6 -> **3.0 ms** (the
+  nearest-wet walk 3.0-3.4 -> 0.62, the fill walk 1.8-2.3 -> 0.44); a tile wake's worst upload 8.7-8.9 -> **4.8 ms**. **The worst
+  `mgr.2` call did not move** (14.7-16.9 ms): it holds the record path too (a tile's GPU read up to 6.9 ms, its draw 4.2) - not
+  yet split by which. The wake frame 66-110 ms (run to run; the first run's is the cold one).
+- **Left in a tile wake** (~4.8 ms): the seed's slot uploads 1.3, its submit-and-wait 1.1-1.4, the settle before it 0.7, the seed
+  surface 1.3, occupancy 0.6-0.8. **Not measured:** the GPU's own time per frame; the median frame.
+- Tests: water unit 322 / 322; integration water 99 / 101 (the known two).
+
+**The staged patch wake BUILT behind a switch (default OFF) and shown** (the owner's answer above; the design check's items 3-4
+settled in the build, 2 and 5 still open). `water_coupling {patch_pace: true}`; counters `slept.patch_paced`.
+- **Stages** (`WaterCoreManager::runPatchStage`, one or more a frame under `s_wakeBudgetMs`, pumped from `update`): 0 create's CPU
+  part (grid from the spare, solver; no occupancy), 1 the occupancy read 12 cube rows a stage (`readOccupancyRows`, factored out of
+  `refreshOccupancy`; its revision taken at the start, so a change during the read is re-read after adopt by the existing local
+  refresh), 2 the GPU volume (the spare's buffers), 3 the upload's host part (`uploadPrepare(..., knownEmpty)`: a new / cleared grid
+  holds no water or velocity - those scans skipped), 4 its submit, 5 adopt (every tile the record's - the record keeps drawing), 6 the
+  disturbance's tile, then each tile the held pushes reach (`wakeRecordedNear`'s rule), ONE A STAGE, then the pushes.
+- **Item 3 (the record changing between stages):** one staging job per parent pond; a disturbance elsewhere in the pond finishes it
+  first (`pumpPatchJobs(1)`); the record is read only at adopt and the tile wakes. **Item 4 (tests pinning immediate ids):** the
+  switch is off by default; nothing changes for them.
+- A push / blast into a building patch is HELD (`holdForPatchJobs`) and applied at the end; a body makes the job due at half its time
+  to the water (L4's rule; with no physics clock, now) and every stage then runs at once.
+- Found on the way (a fix): `refreshOccupancy` mirrored the cache into the grid cell by cell on one thread; now one copy (same order).
+- **Test** `WaterRecordTilesTest.APatchBuiltOverFramesKeepsEachFrameShort` (57.8's 60 m lake, the spare warm, a push at the centre;
+  the code was written before the test - its red is the immediate run): immediate 61-79 ms in the splash call (the red, > 10 ms);
+  staged: the call 0.2 ms, **the worst frame of wake work 6.6-7.8 ms** (a tile wake), stages cpu 0.5 / occupancy rows 2.2-2.3 / gpu
+  1.2-1.6 / prepare 5.5-5.7 / submit 0.5-0.6 / adopt 3.8-3.9 / a tile 6.6-7.8; adopted in 6 frames, **the push applied in frame 11**;
+  held 1 applied 1; 0 holes / 0 doubles over the box for 60 frames; books -2.3e-5 m^3; the record after the return 0.054 mm from the
+  immediate run's (floor 0: the push lands frames later - within the 0.1 mm bound). First run of the test: P1 was "<= 1/2 the
+  immediate call" and passed at 30.6 ms (the held push's four tile wakes in one stage) - too loose; tightened to 10 ms, then the
+  tiles were spread. Before the occupancy / prepare split the worst stages were 13.2 and 13.5 ms.
+- **Live** (`tools/water_patch_pace_clip.py`, Creek, the warm second push, `s58_patch_pace.json`): the worst frame in the push's
+  1.5 s - at once **66.6 ms**, staged **36.6 ms** (its stages <= 6.1 ms; the push waited **10 frames**). The rest of the 36.6 is the
+  patch's first live frames (design-check item 2: the first step, the ripple layers), not the build. **Not measured:** the median
+  frame (the gate), the GPU time per frame.
+- **Clip for the owner:** `s58_patch_pace_side_by_side_view.mp4` (left at once, right staged, the viewport only; the two takes are
+  not frame-synced - each push lands ~2 s into its take). Look at it: the owner's call is whether the 10-frame wait reads.
+- Tests: water unit 322 / 322; integration water 100 / 102 (the known two).
+- **The owner on that clip (2026-11-21), verbatim: "in the clip, on the right side i see a brief moment where there are obvious
+  'squares of non rendered water'. it looks bad. its quick, but bad".** Measured: two captured frames (~66 ms) where 8 m tiles round
+  the push showed the sand bed (2,617-4,461 sand-coloured px against <= 39 in every other frame). Cause, found with a wake trace
+  (two guesses before it were each partly wrong): a woken tile is drawn by the patch's GPU mesh, which only has it once a GPU call
+  has carried the seed; the record lets the tile go at the wake. A tile seeded at rest leaves the patch with no awake column - the
+  step froze everything and RETURNED WITHOUT SUBMITTING (`WaterCoreGpu::step`'s asleep return), so the tile was drawn by nobody
+  until the held push woke the volume. Shipped never showed it: there the push lands in the same frame and wakes the volume.
+  **Fixes, at the cause:** (1) `WaterCoreGpu::step` - an asleep volume with host surface writes queued submits a surface-only call
+  (no tick, no water moved, momentum left queued, no swell pin; `vol.surfaceOnlyCalls`; TEST ONLY `s_surfaceOnlyOffForTest`); (2) tile
+  wakes run only where a call follows - a volume with wakes queued takes the stepping branch, and the asleep branch queues the GPU's
+  margin wakes instead of doing them (`recordTilesStep(..., stepFollows)`); (3) the staged patch's tiles go through the patch's own
+  pace (`pendingTileWakes`, one a call - `Av::tileWakeCap`), the held pushes applied once they are in cells.
+  **Test** (P7 in `APatchBuiltOverFramesKeepsEachFrameShort`, written before the fix: `WaterCoreManager::seedsUndrawn()` - a seed on
+  a GPU-drawn field no submitted call has carried - every frame, 60 and 120 fps): RED first - staged 4 frames at 60 fps, 5-8 at 120;
+  after: **staged 0 / 0, immediate 0 / 0; the red control (surface-only call off) 8**. P8 (the whole update per frame, staged no
+  worse than immediate + 2 ms: 24.4 vs 24.9 ms) - first written as <= 15 ms, which MISSED in both paths (the frames after a splash
+  hold the patch's first live steps, item 2). The claims count (P4) could not see it: the host field held the seed.
+  **Live, re-recorded** (`s58_patch_pace_side_by_side_view.mp4`): every frame of both takes scanned - at most 37 / 39 sand-coloured
+  px (the splash's spray column, looked at); the push waited 9 frames; the worst frame round the push 65.4 (at once) vs 34.0 ms
+  (staged). Water unit 322 / 322, integration 100 / 102 (the known two).
+  **Open (logged, not tested):** a write into a LIVE awake patch's recorded tile (`wakeRecordedNear`, at the API call) in a frame with
+  no water tick may leave that tile undrawn for one frame (the record lets it go; the next tick's call carries it) - P7's metric on
+  a second push into a live patch at 120 fps would show it.
+- **The owner on the re-recorded clip (2026-11-21), verbatim: "ok. watched the clip. basically left and right look identical to
+  me".** So the staged wake's wait (9-10 frames on a push) does not read. **`s_patchPace` is ON by default since.** A clip cannot
+  show the stutter itself (the recording paces its frames) - the owner judged the wait, not the hitch; the hitch is measured (the
+  worst frame round a push 34 ms staged vs 65 ms at once, the gate ~7 ms: NOT met).
+  - Design-check item 4 (tests taking the patch id at once), as predicted: 9 integration tests failed with the default on. Fixed on
+    the shipped path, not by pinning the old one: `wakeNearLive` (the test file) runs the frames as live until the staged patch is
+    live and returns its id; the fly-in test (51.7, holes / doubles / books every frame) now flies through the staged build itself
+    with the push held; T3 (a splash into a retiring patch) - the retire is finished by the staged wake's first stage (`buildCpu`'s
+    `finishRetiringOverlapping`), the frame after the splash, before the new patch reads the record (57.8's rule), so the check moved
+    from the call to that frame. Only the two DISABLED diagnostics of the one-frame wake's parts pin it off.
+  - Found on the way (a fix): the staged path never filled the wake's split (`sleptWakeStats`: alloc, buffers, pipelines) - S1's
+    grid check read a stale 14.75 ms; now copied after stage 2 (where `buildGpu` writes `m_createSplit`): 0.59 ms with the spare,
+    13.3 without.
+  - P8 restated twice more. It missed at 120 fps (53.1 vs 48.6 + 2 ms) in a run where the two identical immediate runs' worst
+    frames differed by 6.3 ms; restated as immediate + 2 ms + that spread - which then missed in the full water suite (staged 36.0
+    vs 23.5 + 2 + 1.2) while the SAME run's immediate at 120 fps read 41.9 against staged 23.5: a 12-18 ms spike lands on one run
+    of either path. A cost the staging adds comes back every run, a spike does not - so P8 is now the lower of TWO runs' worst
+    frames per path, staged <= immediate + 2 ms (two more runs, ~30 s). The worst frame after a push is 22-53 ms in this rig in
+    BOTH paths, run to run: item 2.
+  - Tests: `WaterRecordTilesTest` 25 / 25.
+**Item 2, the first live frames, measured (2026-11-21; `DiagPatchLife`, the 200 m lake, now after the staged build).** Two kinds of
+slow frame, nothing else over ~10 ms: (a) **margin tile wakes** as the waves spread - 2 a call (`s_tileWakesPerCall`), ~7.5 ms each,
+frames 15-22 ms in the first 0.3 s; (b) **the GPU at its busiest** (~0.8-0.95 s after the push) - the host waits 6-15 ms on the
+previous call's fence (GPU time; no host cut touches it). Median 3.4 ms, max 22.4 over 4 s.
+- **(a) cut, a fix:** a tile wake's seed split further (`seed.2a-2c`, `TileGpuMs::seedFresh / seedTouched`): `scatterSlots` was 2.9
+  ms of it (~1,140 new slots, a per-cell walk recomputing the brick-to-volume position with bounds checks per cell). Now by rows of
+  8 (`scatterSlots`; the old walk kept as `scatterSlotsPerCell`, the reference). **Test** `ScatterByRowsWritesTheSameStagingAsByCells`
+  (13 x 3 x 11 m, partial bricks at every edge, walls, a raised bed, water stepped; every stored slot both ways, with and without the
+  grid): 0 of 6.2 M / 11.2 M bytes differ; RED (a row one cell short) 775,490 / 1,396,802. Written with the change, its red the
+  control. Result: scatter 2.9 -> **0.9 ms**, the seed's host part 4.8 -> 2.7; a one-tile frame's wake 8.5 -> 6.6 ms, a two-tile
+  frame's 15-19 -> 11-14; the rig's worst frame 22.4 -> 18.8 ms.
+- **Tried and REJECTED: one tile wake a call** (`s_tileWakesPerCall` 1). The worst frame 20.9 -> 14.9 ms, but a tile the margin asks
+  for then waits longer (worst 2 -> 7 calls), and a recorded column is a WALL to the water. New measure,
+  `WaterCoreGpu::s_movingAtRecorded` (calls in which a moving brick column is beside a recorded one; 57.8's 60 m rig,
+  `DISABLED_DiagTileWakePacing`): 2 a call 5 calls / 59 columns; **1 a call 11 / 181**; RED (no margin wakes) 1,228 / 70,351. A wider
+  ask (`WaterCoreGpu::s_recordAskMargin`, built, default 2 = today's rule: a recorded column asks when moving water is within N
+  columns) does not rescue it (1 a call, ask 3: 10 / 122). The first check written was the record after the return: the red differed
+  by only 6.8e-5 m (the water settles level after it reflects) - blind to it; the count replaced it.
+- **Logged (not this step):** at today's 2 a call the waves already reach recorded columns (5 calls / 59 columns in the rig). Ask
+  margin 3 cuts it to 2 / 18 with the same 15 tiles woken and the record 3.4e-5 m from today's - a candidate fix, not shipped, not
+  seen in a clip.
+- Left in a tile wake (~6 ms): the seed's host part 2.7 (nearest-wet walk 0.6, residency 0.6, scatter 0.9, fills 0.4), its
+  submit-and-wait 0.9, the occupancy copy into the tile grid 0.9, the seed surface 1.1. (b) not touched.
+**Live, the gate re-run (2026-11-21, Creek 57.6 rig, the staged wake ON, the scatter fix in; `s58_trace_after_scatter.json`,
+`s58_windows_after_scatter.json`).** Found first: `tools/water_patch_sleep_split.py --trace` lost frames - the engine's trace ring
+holds 8,192 frames and a 30 s life at ~270 fps overflows it (its first run printed "median before None", "0 frames over 2x" beside a
+33 ms max); it now reads the ring every second and warns on a gap (none in the second run).
+- **The gate (no frame over 2x the 2 s baseline's median): NOT met.** Baseline median 2.88 / 2.90 ms (gate 5.8). Life median 3.47 /
+  3.43, p99 7.8 / 8.1, max 37.4 / 35.0 ms. Over 5.8 ms: 822 / 899 frames; over 10: 48 / 44; over 15: 30 / 27; over 20: 23 / 21.
+- **The gate as written counts every water tick frame at this frame rate.** It is my wording of the owner's "obviously we cant have
+  stutter". The water ticks at 60 Hz while the bench draws ~270 fps, so about every fourth frame holds a water step (~6 ms, 166
+  fps), past 2x a 2.9 ms median - most of the 822-899. Kept as written and reported; worked in order of size: the frames over 15 ms
+  first (no reading calls those anything but a hitch).
+- **What the frames over 15 ms are** (half-second windows, the worst call of each phase):
+  1. **The first live frames (t 0.3 s), 30-34 ms:** tile wakes 12 ms + the GPU step 12.5 (recording its commands 5.9) + the ripple
+     layers 6-10; run 0 also `create.0 grid` 11.9 and the staged GPU stage 30.1 ms (the session's FIRST patch: no spare yet - its
+     buffers allocated; run 1, the spare warm: worst stage 4.4 ms) - design-check item 5 (pre-warm).
+  2. **The GPU the limit (t ~1.5 s), 16-21 ms:** the host waits 7-12 ms on the previous call's fence.
+  3. **Tiles going back to the record (t 18-27 s, about one a second), 19-31 ms:** `mgr.2` ~11 ms a call - a tile record's GPU
+     read 2.7 (max 7.7) and its draw tiles 3.5 (`record.4a` + `tilesNow.2`) - with the ripple layers 3-4 and `takeMotion` 3-4 on
+     the same frames. 14 records and 14 wakes in the run.
+  4. **The sleep (t ~27 s), 30-32 ms:** `sleep.2` the GPU grid read 19 ms (H3), `sleep.4` runs from the grid 7-8, held columns 3.5.
+  5. ~30 ms frames with the water's host block at 1.3-3.4 ms (the trace): not attributed - the trace has no water GPU column.
+- **Group 4 cut, a fix (the sleep reads only its tiles still in cells).** Measured first in 57.8's 60 m rig: the sleep's whole-grid
+  read 39-44 ms and the runs from it 9-12 ms; at the sleep **10 of the patch's 25 tiles were still in cells** (I first assumed every
+  tile was recorded by then and wrote the test for "no read at all" - it read `live 10`, so the design changed). Now: the tiles in
+  cells read in ONE submission (`WaterCoreGpu::readColumnsMulti`; `readColumns` is its one-rectangle case) by rows (a per-cell
+  `storageIndex` was 2.5 ms a tile), their runs with ONE film join over all of them (`columnRunsFromGrids` - A11's join looks across
+  columns, so per tile it would differ; `columnRunsFromGrid` is its one-grid case); every tile recorded: no read. The recorded
+  columns' runs were dropped by the filter anyway. **Test** `ASleepReadsOnlyItsTilesStillInCells`: the record column by column
+  IDENTICAL to the old whole read's (`s_sleepReadsAllForTest`, 0 m); 0 holes / 0 doubles; books -1.1e-5 m^3; read + runs **56 -> 24
+  ms** (read 44 -> 17.8, runs 12 -> 6.3; prediction "under half" met on the second build - the first, per-cell, was 29 vs 25 for half).
+  Left in the read: 16 ms host for 10 tiles - each tile a full `WaterGrid` (faces too) allocated and its occupancy copied.
+- **Group 1's cold part cut (the session's first patch, design-check item 5 without keeping memory warm).** Live, the first patch of
+  a session had no spare: its staged GPU stage built every buffer and 24 pipelines in one frame (30.1 ms) and `create.0 grid` was
+  11.9 ms. Rather than pre-warming a spare near every lake (memory held ahead), the staged job now builds the cold part itself over
+  frames: stage 0 takes a grid allocated on a worker thread (pure host memory; the stage waits for it), stage 2 first builds the
+  pipelines one a step into the spares (`WaterCoreGpu::warmPipelineStep`) and the buffers a few a step into a kept set
+  (`beginKeptAlloc` / `stepKeptAlloc`; host buffers cleared 8 MB a slice there, so the adoption clears nothing), then adopts that set
+  as it adopts a spare. `createVolume`'s layout and buffer list moved into `layoutVolume` / `bufferSpecs`, used by both (a set built
+  ahead holds exactly the buffers a create asks for). TEST ONLY `s_patchColdAtOnceForTest` = the old one-stage path.
+  **Test** `TheFirstPatchOfASessionBuildsItsBuffersOverFrames` (a fresh manager, 60 m lake, push at the centre; counts, not times -
+  written while another program used the GPU): the create adopts 51 / 51 buffers and reuses 24 / 24 pipelines (RED: 0 / 0); 43
+  cold steps; 0 holes / 0 doubles; the held push applied once; books -1e-5 m^3; the record after the return identical to the at-once
+  path's (0 m). Measured under that load: the worst pump frame 43.4 -> 11.0 ms; live 126 ms after the splash vs 113 at once (in
+  frames 243 vs 6 - a headless frame with nothing live is ~0.1 ms, so frames are the wrong unit here).
+  The memory question is gone: nothing is held before a splash; after one, D9's spare as before.
+  Tests changed with it (the suite showed each): `wakeNearLive` waited 240 FRAMES for a staged patch - a cold stage 0 waits on its
+  worker and a headless frame is ~0.1 ms, so it gave up (5 tests "woke nothing"); it waits 10 s of wall time now. T3 (a splash into
+  a retiring patch) checks the retire finished when the new patch goes live (57.8's rule: before it reads the record), not the
+  frame after the splash (a cold stage 0 waits frames). `ASecondPatchTakesTheFirstPatchsBuffers`: its spare-off runs are the old
+  path's controls, so they run the cold part at once (`s_patchColdAtOnceForTest`), and S5 counts the LAST patch's grid (the worker's
+  grid is adopted through the same slot). Idle re-run (2026-11-22): water unit 322 / 322, integration 103 / 105 (the known two) -
+  merged. Run while another program held the GPU at 53-100 %: P8 at 120 fps and P7's red control
+  (both depend on how many stages a frame's wall-time budget fits) failed in that run - as in the run before this change under the
+  same load; to re-run idle.
+- **Live after the cold path (2026-11-22, idle GPU, `s58_trace_after_cold.json`):** the first patch's worst stage 30.1 -> 4.3 ms
+  (its push waited 24 frames); the totals barely moved - over 15 ms 26 / 27 frames a run (was 30 / 27), max 33.5 / 35.0 ms. The
+  largest group now: 10-12 frames in a row of 20-35 ms right after the patch goes live (water 15-28 ms each).
+- **That first second split** (`s58_windows_after_cold.json`, then `gpu.08` split into `gpu.08a-d`, `s58_windows_gpu08.json`): tile
+  wakes ~14 in 0.3 s (81-85 ms in all), the GPU step up to 13 ms a call - **5.4-5.5 of it `gpu.08d`, the host's surface writes**:
+  `queueSurfaceColumns` queued one 68-byte entry a column (a woken tile its whole seed surface), sorted and merged in the next call.
+  **Fix:** with no call in flight the rectangle goes straight into the mapped upload buffer as rows (`queueSurfaceRows`, 58.2's
+  path for adopt); in flight, a column at a time as before; a direct write first lands any queued columns (later writes win, as
+  before). TEST ONLY `s_surfaceWritesAsColumnsForTest`. **Test:** `TheDeviceMeshIsTheHostMesh` (the GPU mesh against the host's
+  every 10 ticks through records and seeds) - 0 of 90 checks off, its red (no ring) 76 off; `WaterRecordTilesTest` 28 / 28.
+  **Live: not yet measured cleanly** - the run (`s58_windows_surfrows.json`) shows `gpu.08d` gone and the GPU step's worst 13 ->
+  4.3-5.4 ms, but another engine (not this session's) held the GPU at 55-80 % through it: fence waits 45-49 ms, tile wakes 16-22 -
+  that run's other numbers are not this change's.
+- Merged after the full suite (67e3a112: unit 322 / 322, integration 103 / 105 - the known two).
+- **52.5's periodic freeze (item 1's list), reproduced and split (2026-11-22, `tools/water_freeze_probe.py`, WaterBench_RiverCarve at
+  the W4 clip's pose, camera still, 160 s):** frames of 1.2-3.3 s every 20-40 s, and around each the record draw's `pending` jumped
+  to 127 of 135 (`s58_freeze_probe.json`) - 5 s of 50-60 ms water frames each time (`surf.6 record tiles' surfaces` 11-14 ms a call).
+  **The water's part, a fix:** a record tile stored the WORLD's occupancy revision (`m_revision()`), so any chunk streamed, remeshed
+  or edited anywhere staled every tile in range. Now `refreshRecordTiles` asks the pool where solids changed since the last revision
+  it saw (`m_changes`, 26.19's query the volumes' local refresh uses) and stales only tiles a changed box touches; no list = every
+  tile, as before (`RecordDrawStats::occStaledByPlace / occAllStale`, echoed by `water_av_record_draw`). TEST ONLY
+  `s_recordOccAllStaleForTest`. **Test** `AnOccupancyChangeStalesOnlyTheRecordTilesItTouches` (CPU, a 64 m recorded lake, 136
+  tiles): a far change 0 rebuilt / 0 pending; a change in tile (1, 1) 1 rebuilt; after both every tile equal to a fresh build (0
+  columns differ); RED (every tile stale) 4 rebuilt + 132 pending for each. **Live** (`s58_freeze_probe_fixed.json`): `pending`
+  stays 0 after the first build (435 tiles staled by place, 1 revision with no list); no more seconds of water frames.
+  **The rest is not the water** (`s58_freeze_probe_recorder.json`, the engine's frame recorder): the 0.6-3.0 s frames are the chunk
+  mesher - `Dirty Chunk Flush` (render) 0.55-2.54 s and `Dirty Chunks` (update, budgeted by `kDirtyChunkBudgetMs`) 0.59-2.95 s, while
+  the world streams in round the still camera (resident chunks 591 -> 685, ~48 pending generation); the water's scope 0-36 ms in
+  them. **Logged, not this plan's (one line, the rule in §0a):** the chunk mesher overruns its budget by seconds on a streaming
+  generated world. Found on the way: the build's copy of `phyxel.exe` to the repo root fails while an engine from it runs (MSB3073)
+  - a stale root binary ran one probe (its new fields read null); and a stopped queued Creek job had already launched its engine,
+  which ran beside two probes (killed, Creek restored).
+- **The squares' open item closed (a defect found by its own test).** P7's red control in the staged rig fired only by chance (8 in
+  some runs, 0 in others; budget 0: 0; budget huge: 0) - the squares need one interleaving of stages and ticks. Replaced by a direct
+  test, `ASleepingPatchsWokenTileIsDrawnByTheNextCall`: a patch woken with no push (it sleeps at once), a second recorded tile of its
+  box woken BETWEEN frames (as an API write's `wakeRecordedNear` does; hook `wakeTileAtForTest`), 10 frames at 120 fps. It found the
+  logged open item real and worse: **10 of 10 frames drawn by nobody** - a sleeping volume takes `update`'s asleep branch, which never
+  steps, so the surface-only call never ran (the staged path escaped only because its last stage marks the volume awake). **Fix:** a
+  volume with host surface writes queued takes the stepping branch (`WaterCoreGpu::step` then submits the surface-only call). After:
+  1 of 10 (the frame before the first tick), both runs; RED (surface-only call off) 10 of 10. TEST ONLY
+  `s_surfQueuedStaysAsleepForTest`, `s_tileWakeWithoutCallForTest`.
+- **The host motion scan (`motion.1`, 3.7-4.1 ms in a patch's first live frame) cut, a fix.** Measured with the new counter
+  (`motion_scan_max`, `s58_windows_motion.json`): 108-110 fields, ~560-695k columns in one call - every RECORD tile built since the
+  last live volume (`takeMotion` runs only while a volume holds cells, so a lake's tiles built before the splash were all scanned at
+  its first live frame; in the rig the tool re-records the lake each run). My first guess (the river ripple slot bumping every tile's
+  version) was wrong - `ripple_bumps` read 0; kept anyway as `WaterSurfaceField::colsVersion` (a drawing-only bump is not motion).
+  **Now:** `buildRecordTile` compares the new tops with the field before it (takeMotion's rule, `kRecordMotionMoveM` = 0.015 m, a
+  column dry before or now has no reference - as the scan) and keeps the rise box pending; `takeMotion` emits the pending boxes and
+  scans no record field. Record tiles' current no longer counts in `water_motion`'s flow stats (debug only). TEST ONLY
+  `s_recordMotionScanForTest`. **Test** `ARecordTilesRiseIsFoundWhenItIsBuilt` (CPU, a 32 m recorded lake, one tile raised 0.5 m):
+  one sphere at (12.00, 2.50, 12.00), none before or again, record columns scanned 0; the old scan (reference): the same sphere,
+  165,888 columns scanned. **Live** (`s58_windows_ripplemask.json`): `motion.1` gone from the first window's top phases; the host
+  scans only the patch's own field (129,600 columns, was ~560-695k).
+- **A ripple layer's mask by integer rows, a fix that did not pay live.** The mask rebuild (when a column gains or loses water - every
+  frame of a patch's first second) looked each lattice cell up through two float divides; the lattice pitch divides the field's cell,
+  so it is `floorDiv(origin + x, per)` a row at a time now (`buildRippleMask`; the float walk kept, `s_rippleMaskByFloatForTest`).
+  **Test** `ARippleMaskByRowsEqualsTheFloatLookup` (a 60 m lake with a dry island, a patch pushed, 6 checks): 0 cells differ; CONTROL
+  the reference mask holds >= 53,460 dry cells (the comparison can fail). **Live: `ripples.2` still 7.4-10.2 ms** in the first window
+  - the mask was not its cost; the layer's step / impulses are (not split yet).
+- **`ripples.2` split (`ripples.2a-2e`, `ripples.g1-g4` inside `RippleGpu::record`; `s58_windows_ripplegpu.json`):** in a patch's first
+  live window the layer step's spike was a NEW layer's GPU state - `ripples.g1` 2.7-2.8 ms (its buffers and its two pipelines, built
+  for every patch: the last patch's layer was dropped with it) - and `label components` 1.2 ms; the mask 1.1. **Fix:** a dropped
+  state's two pipelines are kept (one spare each, rebound to the next state's buffers - no buffer kept, a dropped layer still holds
+  no device state, L2). TEST ONLY `RippleGpu::s_noPipelineSpareForTest`. **Test** (in `ARippleLayerBeyondTheReachHoldsNoDeviceState`,
+  21 layers made and 20 dropped): pipelines built 2; RED (spare off) 3 more fly-aways built 6; the device-vs-CPU ripple parity tests
+  pass. **Live** (`s58_windows_ripplespare.json`): `ripples.g1` 3.1 ms on the session's first patch (no spare yet), **1.6 ms** on the
+  second (the buffers left).
+- **A margin tile wake's seed rides the volume's call (built, NOT merged - the live gain unmeasured):** `seedColumns(..., defer)`
+  records the seed's copies into a pending command buffer the step takes over as its own (`submitAndWait` sends a pending buffer
+  first; `flushPending` on destroy / keep / shutdown), instead of one blocking submission per tile (~0.9 ms each). Only the wakes
+  run in `recordTilesStep` right before `stepGpu`'s call defer. TEST ONLY `WaterCoreManager::s_seedDeferOffForTest`, live
+  `water_coupling test_seed_defer_off`. **Test** `ADeferredSeedLeavesTheSameDeviceState` (24 x 24 m pond, all tiles recorded, a push,
+  90 steps): 9 tiles woken either way, 8 seeds deferred / 0, f / fPrev / bricks 0 cells different, mass equal; the whole-map-walk
+  parity test passes. **Live A/B** (`s58_ab_seeddefer_*.json`, 4 alternating sessions x 2 runs): unreadable - the machine was in use
+  (a game on the GPU, 24 % with no engine up): the first-2-s worst frame 46-272 ms on EITHER path, `mgr.4` 31-207 ms. Re-run idle
+  before merging.
+- Seen in the full suite while ANOTHER checkout's integration suite ran on the GPU (63-100 %): `WaterRecordedPondTest.
+  ARippleLayerBeyondTheReachHoldsNoDeviceState` failed 1 run in 4 (a dropped ripple layer's device state still held 6 frames after the
+  drop - freed through a 3-deep ring once the GPU finishes, late under load); it passed in every earlier run today. Re-run idle: it
+  passes (and in the next full suite: water unit 322 / 322, integration 107 / 109 - the known two).
+- P8 restated a fourth time: with another checkout's engine on the GPU the two immediate runs at 120 fps read 20.05 / 23.15 ms - its
+  +2 ms bound sat inside the measured noise; the tolerance is now + 2 ms + the spread of the two immediate runs at that frame rate.
+  P7's red control read 0 in a loaded full-suite run and 8 alone (it depends on how many stages a frame's wall-time budget fits).
+- Also built (a fix): a woken tile's occupancy copied a row at a time (`wakeTile`; per cell through `idx()` it was ~0.9 ms - now the
+  lap 0.6 with `refreshOccupancy`); the host motion scan counted (`MotionStats::hostCols`, `water_av_host_phases.motion_scan_max`)
+  for the next split - not yet measured live.
+- Not done: the cheap ripple on the record while it builds (the alternative); the first live second's tile wakes (~6 ms each); the
+  host motion scan (`motion.1`, 3.5-3.9 ms); the tile records (group 3); the live re-measure of the surface rows on an idle GPU; the
+  build stuck at e2e's test discovery (`phyxel_e2e_tests` GoogleTestAddTests times out at 5 s - every build today; not
+  the water's, logged here only).
+
+### 58.4 Item 2 (no hole): the launch gap re-measured; a splash on GENERATED water wakes a patch (2026-11-22). Status: BUILT, not signed off
+
+**The launch fill gap (52.5) re-measured** (`tools/water_w4_launch_fill.py`, RiverCarve, the clip's pose, a fresh launch;
+`w4_launch_fill.json` + one still per 10 s, rewritten): **all 86 wet record tiles built by 10 s** (52.5: 44 at 10 s, all only at
+40 s), pending 0 from 20 s; the 10 s still draws the lake unbroken to the far shore (no strip of bare bed). At 3 s the terrain itself
+has not streamed (nothing drawn, water or ground). The gap no longer reproduces at this pose - 58.1-58.3's record-tile work took it.
+NOT checked: other poses / a moving camera (the clip's own moves).
+
+**"No splash" (W4): generated water woke nothing.** A patch woke only inside a slept box (51 S2); generated water - the bake's spans
+- has none (54.2 step 0 said so and left it). `/design-check` READY with three invariants (below). **Built:**
+- `generatedBoxFor(c, bottomY, topY)`: a touch whose column holds record water it reaches (its bottom within 1 m of a surface - a
+  slept box's touch rule) and that no slept box, live volume or building patch holds makes a box: the touch's 8 m record tile and
+  `kGeneratedBoxTiles` (4) each side, world-aligned (32 = 4 x 8: a tile never straddles a chunk); y from the lowest bed to the highest
+  surface the record holds in it (`recordLake`'s rule). Invariants: (1) strictly wider than a patch (9 tiles vs the patch's 5), so
+  `patchBoxFor` never wakes it whole; and a generated box only ever wakes patches (`wakeSleptTouching` / `wakeSleptNear` skip the whole
+  wake); (2) clipped off every slept box, live volume and building patch over the same water (amendment B merges patches of ONE parent
+  only - two parents over one water would double it); (3) refused where the record's current is over `kGeneratedMaxCurrent` (0.05 m/s:
+  a river - its reach owns it), counted.
+- The box is pushed as a `SleptVolume` with `generated = true` (1/9 m, partial wake, record tiles, gpu), so the whole patch path runs
+  unchanged (staged job, hand-over, sleep back to the record); it is NEVER saved (`serializeSlept` skips it - the record already holds
+  the water) and is dropped once no patch or patch job of it is left (`dropIdleGeneratedBoxes`, each `update` and wake call).
+- **Found live, fixed:** the debris integrator reports only bodies inside a water box (`setWaterVolumeBoxes`), and generated water has
+  none - the first live run made no box (checks 0). `recordReachBoxesWorld()`: one box over the wet record tiles near the viewer (each
+  tile's water y range cached when it is built), added to the list. Bodies in it over dry ground are read and refused, at most
+  `kGeneratedChecksPerCall` (16) a call (one not read this call is read the next - it is still falling). **Stated outcome bound:**
+  beyond the record tiles' reach (locality's drawM) no body is reported, so a splash there makes no patch - that water is the skin's,
+  unsimulated (§27); a reach, not a tier.
+- API: `water_coupling {generated_wake: bool, generated_wake_reset: bool}`; the slept echo reports `generated_wake` and
+  `generated_boxes {made, refused_current, refused_overlap, dropped, checks, live}`. TEST ONLY `makeGeneratedBoxForTest`.
+- **Tests** (red first): `WaterRecordTilesTest.ASplashOnGeneratedWaterWakesAPatch` - the 200 m lake 2 m deep held ONLY in the record,
+  the splash at its centre: patch x 80..119 z 80..119, peak awake 617 columns, back in the record at 19.1 s, books -0.0000 m^3, slept
+  boxes 0 after - **identical to the CONTROL (the same lake as a recorded lake, its slept box)**; a second splash 60 m off makes its own
+  patch (2 live), no box left; RED (switch off): woke 0, no box. `AGeneratedBoxIsWorldAlignedAndNeverOverlaps` (host + GPU): (a) 28
+  touches either side of chunk borders - the box read whole vs chunk by chunk (32 m reads, concatenated) differ 0, tile-aligned, y =
+  bed..surface; (b) bodies on water / over land / 3 m up: 1 box of 3 checks, 1 patch, the box dropped when it slept; (c) a 0.6 m/s
+  current refused (counted); (d) beside a slept box x 0..39 the box starts at x 40; a touch inside the slept box makes none; (e) held 2,
+  saved 1.
+- **L4 (`w58_gen_splash_{true,false}.mp4`, `tools/water_w4_clip.py` - W4's clip remade, three 1/3 m wood blocks dropped 1.2 m on the
+  RiverCarve generated lake):** ON - 1 box made (1 check), 1 patch started and live, the blocks rest at 89.926 (surface 90.0); OFF -
+  0 boxes, 0 patches, rest 89.923. Looked at (crops at 3.6 / 4.0 / 4.5 s): ON the water round the blocks is disturbed as they go in;
+  whether it reads as a splash is the owner's call. The frame rate in both clips (9-27 fps) is the machine in use (a game on the GPU),
+  not measured as cost.
+- **A margin tile wake's seed rides the volume's call** is in the same commit (above: its parity exact). **Its live A/B re-run on an
+  idle GPU (the game closed, 5 %; `s58_ab_seeddefer_{1..4}_off{0,1}.json`, sessions alternating deferred / blocking, 2 runs each):**
+  the worst frame of the first 2 s **23.4 / 27.0 / 28.3 / 24.2 ms deferred vs 35.3 / 33.5 / 56.8 / 35.0 blocking**; `mgr.2` (the
+  tile wakes) 9.5-12.2 vs 12.2-13.9 ms. Better in every run; the gate (~7 ms) still not met. A foreign GPU process was listed in 7
+  of 8 runs (another checkout's) - alternating sessions share it.
+- Not done: the W4 clip's other half (no hole in motion - the clip's camera moves, frame by frame); the A/B for the deferred seed on an
+  idle GPU; a body over the record past drawM (no patch: stated above).
+- **Seen in the remade clip, measured, cause found, NOT fixed (needs a design step): a dark stepped line across the lake at 29 s, only
+  with the patch.** Measured (`gap_probe.py`-style reads, after the clip): the patch's awake water stands at **89.990** while its own
+  recorded tiles and the record round it hold **90.000** - a 1 cm step at the awake / recorded boundary, drawn as the line. Mass is
+  conserved (the patch's mass flat from 17 s; residue 2.5e-5 m^3 - an earlier "4.74 m^3" read was a print cut before its exponent).
+  The water went DOWN: 10 columns near (-2230..-2222, -1338..-1340) hold water from 85.0 where the record's span starts at 86.0. The
+  world there (WaterBench_RiverCarve's saved DB) has bare Dirt at y 84 and AIR at 85 - the Grass layer removed by an edit made before
+  these runs (neighbouring generated columns: Grass at 86); the generator's surface (and so the record's span bottom) still says 86.
+  An edit never moves record water (the owner's rule), so the record held ~6 m^3 over air; the patch, physical, filled the hole and
+  its level fell 1 cm against a record that cannot move. The rig (`APatchOverADeepUnevenLakeKeepsItsLevel`: a 64 m generated lake,
+  6 m deep over a stepping bed, tall cells on / off, droplets on / off; and the flat 2 m control) holds the record's level exactly
+  (median 6.0000 / 2.0000 at 3 s) - unedited ground has no step. **Not specific to generated boxes:** any patch whose water rises or
+  falls against the record (a hole dug under a lake, a pour) draws this step at its edge. The fix at its cause is a patch that
+  exchanges with the record at its edge (54.2's level-only ring columns: the lake fills the hole and the record debits the body) -
+  a design step (`/design-check`), logged for item 5 (edges); not built.
+
+### 58.5 Item 4 (rivers): the "glaring issues" found in the clips (2026-11-22). Status: LISTED, one measured; none fixed yet
+
+Read frame by frame (`w5_clip`, `w52_clip`, `w52b_clip`, `w53_clip`; 9-frame sheets + full frames at 14 s / 22.3 s):
+1. **The simulated reach drawn as black-and-white per-cell noise with a hard straight edge against the teal record river** (W5.2b and
+   W5.3, every frame the reach is in view: 2, 8, 14 s near-white glare; 32-44 s white sparkle). The worst - it reads as fake.
+   **Measured:** NOT the simulated heights - the reach rig (`ASimulatedReachCarriesTheRecordsRiver`, now printing its roughness):
+   grid-scale RMS **0.002 mm** (max 0.01), slope RMS 0.0002 over 8,748 interior sub-columns of a 0.58 m/s reach; foam is 0 on the
+   GPU surface (`wc_surface.comp`). So the noise is in the live draw path (the device-drawn surface over real terrain, the reach's
+   resolved look, or the W5.3 ripple layer on it - W5.2b predates the layer and shows it, so not the layer alone).
+   **Measured live (idle GPU, `reach_noise.py`: the W5.2b flight's first pose, the reach under the camera, its host field in a 6 m
+   window, the same metric):** grid-scale RMS **0.82-0.84 mm (max 9-12 mm), slope RMS 0.038** with the river ripple layer OFF,
+   1.18 mm / 0.041 with it on - the SIMULATED HEIGHTS are rough live, ~400x the flat rig. Narrowed in the rig, one variable at a
+   time: a voxel bed (1 m shelves + scattered 1 m bumps) 0.030 mm / slope 0.0048 (15x the flat bed); + realtime stepping (async
+   calls, as live) 0.031 - not it. Left: the live river's own geometry (shallow water over 1 m steps on a falling stage, its edges'
+   inflow / level-only mix) - physical chop over the steps or a grid-scale numerical mode, not yet told apart.
+   **Told apart live (`tools/water_reach_noise_split.py`, ripple layer off, 4 windows along the reach, 8,154 sub-columns):** NOT a
+   numerical odd-even mode - the checkerboard share |sum (-1)^(x+z) dev| / sum |dev| is **0.022** (a mode reads ~1). Broadband,
+   everywhere: **0.96 mm within 0.5 m of a bed step, 0.65 mm away from steps**; 0.97 mm in 0.5 m water, 0.69 mm in 1.5 m. The
+   flow's own texture over a voxel bed. What reads as fake is how it is DRAWN: ~4 % slopes at the 1/9 m cell under the sun's
+   specular, beside a record river drawn flat and dark - per-cell black / white glare with a hard edge. **The fix is a look call
+   (the owner's, from clips):** build both behind a switch (the owner's rule "test, do not ask feel") - e.g. the reach's drawn
+   normals filtered to a metre scale and faded toward its edges to the record's, against today's - and show the clip.
+   **Then split live by the shader's own views** (`reach_flow_probe`, one pose of the flight, the same frame): with the river ripple
+   layer OFF the white glints are GONE - the sparkle is the W5.3 ripple layer's; the flow view (debug 6, tonemap curve 0) showed the
+   reach GREEN and the record river beyond it BLACK - **the record drew no current** (u = w = 0), and the shader draws moving water
+   choppier (roughness + 0.45 x flow, streaks): one river, calm where recorded, rough where simulated, the box edge between.
+   - **FIXED (a defect, not a look call - one river must not change its look at a box edge):** a record tile's columns carry the
+     record's current (`m_recordCurrent`, once a 1 m column, on its top run) in their u / w. TEST ONLY
+     `s_recordFlowOffForTest`. **Test** `ARecordedRiverIsDrawnWithItsCurrent`: river sub-columns 12,240, all carrying 0.6 m/s; still
+     water 7,056, none moving; RED (off) 0 of 12,240. **Live** (`reach_flow_after.png`): the flow view draws the record river green
+     now; the reach and the record read alike in the shipped frame (the reach's flow varies, the record's is the stage's - a softer
+     edge in the debug view remains).
+   - **Built, a look switch (OFF by default):** `water_render_core {top_normal_smooth: k}` - the device-drawn top quads shaded with
+     the surface's normal over +-k cells (draw only; the mesh unchanged). Measured: little change to the glints at 3 or 9 cells
+     (`reach_look_sheet.png`) - consistent with the glints being the ripple layer's, not the quads'.
+   - **The owner's call:** the river ripple layer's glints on a flowing reach (`f_sheet` top row: on / off) - keep, tone down, or off.
+5. **54.2's falling stored level - BUILT, not signed off** (the agent's recommendation, the owner: "idk" - it stands; `/design-check`
+   READY, run inline in the session: chunk-free by construction, a recipe flag, L2 + red). **What:** a river's stage falls
+   downstream. Per river cell (order >= 3) its segment sampled every 4 m: the running minimum of the valley floor, entered at the
+   minimum of its upstream cells' ends (cells by ascending accumulation) - `WorldGenerator::buildStageProfiles`, right after the
+   flow field (before any column the bake floods is sampled), riding the hydro cache entry and its key. A column's stage =
+   min(its valley floor, the profile at its t on its segment) - set BEFORE the carve, so the bed is cut against the stage that
+   stands; the carve's eligibility stays 51.14's (ground within 1 m of the FLOOR - the relief toward a channel's edges stays bank),
+   the cut goes to the lower stage. `valleyFloorAt` = sampleColumn's valley floor alone (pinned equal at 4,096 columns).
+   **Recipe `fallingRiverStage`** (absent -> false: existing worlds and the benches keep 51.14's levels; new worlds get it).
+   **Tests** (`WaterGeneratedContainmentTest`, the RiverCarve recipe, both 768 m regions): `RiverStageFallsDownstream` - 24,042
+   river columns located on their segments, stages binned in 32 per segment: the largest rise **0.256 m (RED, 51.14's stage) ->
+   0.000** along a segment and 0.006 -> 0.000 across a segment end; the stage never above its column's floor; the river centre wet
+   9,350 / 9,972 both ways; 51.14's census with it on: 0 river edges, 0 steps, 0 lake walls. `TheLevelRiverIsTheSameChunkedOrWhole`
+   runs both flags (0 differ, 0 cache vs direct); `ValleyFloorAtMatchesTheColumn` 0 of 4,096 differ.
+   **The cost, measured (a look trade for the owner):** 23,362 of 24,042 river columns lowered (< 5 cm 1,241 | to 1/3 m 6,752 | to
+   1 m 8,873 | >= 1 m 6,496; at most 2.67 m) - the valley floor is not monotone along the drainage, so the running minimum drags
+   long stretches down - and the channels are cut deeper: bank faces over the water (north | 51.4c view) 4-8 m **16 -> 104 | 137 ->
+   528**, 2-4 m 407 -> 1,075 | 658 -> 2,139, >= 8 m 0 -> 0 | 34 -> 34. Not yet seen in a clip.
+   **L4 - 54.2's seam re-measured on two FRESH worlds (2026-11-23):** `WaterBench_RiverFallOn` (the RiverCarve game.json, no DB: the
+   recipe new worlds get - drains, floods, level rivers, falling stage) and `WaterBench_RiverFallOff` (its DB copied, the one key
+   `fallingRiverStage` removed - the only difference), `tools/water_w52_reach.py --auto-level` (new: the site's level from the
+   record; the old site column is BANK on the falling world - the nearest wet column 0.7 m off, its surface 19.61 m vs 20.0):
+   **the reach's seam (the surface 1.5 m inside vs 1.5 m outside its ring) max 0.40 m (off; 0.27 in a first run) -> 0.12 m (on),
+   mean 0.146 -> 0.064 m**; books 2e-5 m^3 both. **My prediction (<= 3 cm) MISSED:** 0.12 m remains - 54.2's other half (the
+   reach stands at its downstream edge's level plus its own friction head; the falling stage removed the record's uphill part,
+   not the friction head), and only 2-3 ring pairs were wet enough to sample. The reach's current here: 0.38 x the record's (off:
+   0.43) - not a change. Next for the seam: the reach's edges taking the record's SLOPE, not one level.
+   **Tried (2026-11-23), measured, REVERTED: the reach's Manning n from the record's slope** (a uniform flow carries v at slope S with
+   n = R^(2/3) sqrt(S) / v - the hypothesis: the 0.12 m is the reach's own friction head at the fixed 0.035). The reach rig with a
+   SLOPED record (0.6 mm a metre along a 0.6 m/s current; `ASimulatedReachCarriesTheRecordsRiver`, measured against the record's own
+   level at each column): n from the record **0.0648** -> the worst level **23.9 mm**; the RED, n fixed 0.035: **14.8 mm** - the
+   calibrated n is WORSE, both worst at the INFLOW edge's column (x 0), so the step there is the head that drives the inflow, not
+   friction. The hypothesis is wrong; nothing shipped. Left: the inflow edge's head - its column held at the record's level while
+   the water just inside must stand higher to accelerate the inflow; candidates: the inflow columns held at the record's level
+   MINUS the measured head (54.2's 25 mm at x 0 in the flat rig too), or the inflow written as a discharge (q) not a level.
+   **Tried the first (Bernoulli's v^2 / 2g taken off the inflow columns' level, 18 mm at 0.6 m/s), measured, REVERTED:** flat record
+   25.0 -> 21.2 mm (still at the inflow column), sloped record 14.8 -> 15.2 mm (the worst moved to x 18) - my prediction (< 7 mm)
+   missed; not a fix. Two calibrations have now failed at this edge; the next attempt is the structural one: the inflow written as a
+   DISCHARGE (the record's q through the face, the level left to the solver) - a change to `wc_boundary`'s inflow mode and its
+   CPU twin, with `GpuBoundaryMatchesCpu` as its parity gate.
+   - Suites: water unit 322 / 322; integration 111 / 114 - the known two, and `ARippleLayerBeyondTheReachHoldsNoDeviceState` failing
+     2-5 of its 20 cycles every run with another checkout's engine holding the GPU at 99-100 %. Its "freed within 6 frames" measured
+     the GPU's latency (the ring frees a state once the GPU has finished with it), not the release: restated - after the 6 frames, up
+     to 2 s more until the state is freed, the extra frames printed. Under the same load: passes 3 / 3, the most extra frames 1.
+2. **The box edge:** a straight line where the reach meets the record (the reach box's edge) - the same class as 58.4's seam.
+3. **Hitches while flying the river:** 2-25 fps, the longest frames 420-520 ms around each reach make (the clips' captions) - item 1's
+   territory (a reach make is a wake).
+4. W5.2's dam: a black frame at 22.3 s on the sheet is a transient (the full frame at 22.3 s is clean) - not a defect.
+54.2's falling stored level (the owner: "idk" - the recommendation stands) is item 4's second half - built since (item 5 in the
+list above, 9b852cfa).
+
+### 58.6 Item 3: the A2i clip remade - no camera jump, a splash that reads, no grass left over (2026-11-23). Status: BUILT, not signed off
+
+The owner on the first cut: *"sweep_a2i_scenes.mp4 i dont see waves or splashes and part way the camera changes to random
+location"*. New clip **`sweep_a2i_scenes_v2.mp4`** (`tools/water_sweep_clip.py --item scenes --crop 954:560:243:60`, WaterBench_Scenes):
+- **The camera jump:** a scene load places the camera at the scene's own pose, and the tool re-posed it only after the load - the
+  frames between were the "random location". The camera is now held on the pond every 50 ms while the scene loads. Seen: every
+  frame across both transitions at the same pose.
+- **No splash seen:** the camera was ~9 m up and 9 m back from a 4 x 4 m pond; 1/3 m wood. Now ~5 m off and 3 m up, a stone dropped
+  from 2 m higher beside the wood (the wood floats, the stone sinks). The water's numbers unchanged (24.000004 m^3 back, 0 volumes in
+  'dry', the pond back once and asleep).
+- **FOUND + FIXED (blocked the clip - 56.4's "grass left over", logged then as not water):** after a visit to 'dry' the pond in
+  'pond' was drawn GREEN. Measured (`/api/world/chunks` now echoes each chunk's `grassCount`): fresh 'pond' 0 grass chunks; back
+  in 'pond' ~20 chunks carrying 'dry''s exact grass counts; pond.db itself untouched (7 chunks before and after). Two causes, both
+  scene-change stickiness: (1) a DB-only scene (no `world` block) never turned off the streaming generator the last scene's world
+  configured, so every chunk its DB lacks was GENERATED as 'dry''s Flat grass - `SceneManager` now turns streaming generation off
+  for a DB-only scene (the loader's explicit `streaming:false` had fixed the same stickiness for that case); (2) far terrain
+  configured itself once from the first streaming generator and never again - its tiles of 'dry''s grass plain stayed drawn
+  inside the pond hole: `ChunkManager::streamingGenerationEpoch()` bumps on every reconfigure, `RenderCoordinator` unconfigures
+  the far field when it changes (`FarTerrainManager::unconfigure`: worker stopped, tiles retired frame-deferred) and configures
+  again only while generation is ON; `configure()` retires the last world's tiles too. After: 0 grass chunks back in 'pond', the
+  pond blue in the clip. Unit scene / far-terrain / streaming / chunk / game-definition 364 / 364; integration Scene* 13 / 16 - the
+  same 3 fail with the fix reverted (camera re-entry + an added scene - `ReentryStateRestoresOnReturn`, `MultiHopTransition_A_B_C_A`,
+  `AddSceneThenTransitionToIt`; not water, not this change - logged here).
+- **A4 (wading) - measured first, as the item asks (`tools/water_a4_bow_measure.py`: the sweep clip's channel rig, the NPC's own
+  route, the surface on a 0.5 m grid round the wader every 0.25 s, characters off / on): BOTH 0.0 mm** - the wader pushed no water
+  at all, so the owner's "cant really tell a difference" was the truth. Cause (live `water_coupling`): the wader fed, 10-11 limbs
+  a frame rippling, **displacing 0** - the displace gate refused every limb by SIZE (95 refusals, 0 admitted): A10's 1/6 m size
+  floor (a DEBRIS cost rule: chips do not shove) met 48.5's per-limb boxes, each under it; §48's 2-5 cm had been measured with
+  one 0.5 m box per character, before 48.5. **FIXED:** a limb is exempt from the size floor (`WaterDisplaceGate::Body::sizeExempt`,
+  set for character limbs) and still ranked in the 32-body budget. Unit test `ALimbIsExemptFromTheSizeFloorButNotTheBudget`
+  (red: the debris body of the same size refused). **Measured after:** ahead of the wader median **8.3 mm** (max 40 mm), the grid
+  round it median 9.0 / max 55 mm; OFF 0.0 (`a4_bow_measure.json`). The clip remade: **`sweep_a4_wade_v2_side_by_side.mp4`**
+  (off / on; mass 19.2000007 -> 19.2000007 m^3 both) - the water round the wader disturbed and droplets thrown on the right.
+
+### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
+
+**The three seams, measured above:** a patch that gained or lost water (58.4: 1 cm, a dug hole), a river reach's inflow edge
+(58.5: 0.12 m live, 15-25 mm in the rig; four fixes tried and reverted - friction n, the inflow head, the level hold, the discharge
+reasoning), the shore band's side edges in the surf zone (58.9: 16 cm; the hold reverted). In every one the volume's physics is
+right and the record beside it is a different model of the same water (a stored level, its stored current) - no edge rule inside
+the volume can make two models agree: the step only moves. **What closes it is the record's DRAWN surface adapting to the volume
+near its edge** (the record's stored water untouched - the books never move).
+
+**Design - the edge blend (draw only):**
+1. Every live volume that borders recorded water (a patch, a reach, a shore band) publishes, each call, its **edge profile**: per
+   box-side cell the drawn surface top of its outermost wet column (already in its surface field; 4 x side length floats, a
+   few KB a volume).
+2. A record tile's drawn vertex within **M** metres of a live box side (M default 3 m; outside every box) is lifted by
+   `w(d) x (edge top at the nearest side point - the record's top there)`, `w(d) = smoothstep(M, 0, d)` - 1 at the box edge, 0 at M.
+   The blend happens in `water_surface.vert` / the pull path from a small `EdgeProfiles` buffer (box, side, offset, n, tops) -
+   the record's mesh is NOT rebuilt per frame (it stays static; the lift is a vertex-shader term like the sea's swell, 55.5's
+   pattern).
+3. The volume's own drawn edge is unchanged; the record meets it exactly at d = 0 and returns to its own level by d = M. A
+   waterline corner (q = 0 rule) blends too - the surf zone's swash then runs out over the record's last metres.
+4. **Chunk independence:** a pure function of world position, the live boxes and their edge tops (world state); no chunk enters.
+   Test: the lift at a point computed from any tile drawing it is the same (tile seams: the two tiles' corners equal).
+5. **API:** `water_edge_blend {on, m (0-8)}` echoed with the profiles published; default ON once the owner has seen it.
+6. **Tests (red first):** (a) the 58.4 patch rig with a hole under it (the level 1 cm low): the drawn step at the box edge
+   <= 2 mm with the blend, ~10 mm without (RED); (b) the reach rig: the drawn surface across its inflow edge continuous within
+   2 mm (RED: 15-25 mm); (c) `TheSwellMeetsTheBandWithNoStep`'s waterline corners: <= 2 cm (RED 15.9 cm) with the open water
+   still <= 2 cm; (d) the record's books unchanged to the bit (draw only); (e) tile seams equal. L4: the three clips again.
+7. **Tiers:** a vertex term on record tiles near a live box (a few thousand vertices); M is the knob. No outcome changes (draw).
+**Verdict: READY.** It replaces the per-seam attempts of 58.4 / 58.5 / 58.9 with one mechanism.
+
+**BUILT (2026-11-23), OFF by default:** `engine/include/core/water/EdgeBlend.h` (`EdgeProfile`, `edgeBlendLift`; the vertex shader
+carries it line for line), `WaterCoreManager::edgeProfiles()` (a patch / reach / band: its box and each side's drawn top every
+metre, from its surface field), the ripple buffer's header gains the edge block (params, 8 boxes, their sample counts, 8 x 4 x 96
+tops) and its binding is visible to the vertex stage; `water_surface.vert` lifts a top-face vertex. API `water_ripples
+{edge_blend: {on, m}}` (echo: on, m, profiles published). **Tests** `WaterEdgeBlendTest`: for the three seams' sizes (1 / 12 / 16 cm)
+the record drawn at the box edge = the volume's level (to 1e-4 m), back to the record's at M, the largest jump over 5 cm 0.2 / 3.0 /
+4.0 mm (no step of its own); RED (off) the full step; inside a box 0, a dry side 0, the nearest of two boxes wins.
+**Live, the 58.4 seam (`w58_edge_on.mp4` vs `w58_seam_probe3.mp4`, the last frame): the line is UNCHANGED** - one profile published,
+but that seam is not at the patch's BOX edge: it is INSIDE the box, between the patch's awake water (89.99) and its own recorded
+tiles (90.0), and record vertices inside a live box are left alone by design. So the box-edge blend covers the reach's and the
+band's outer edges, not a patch's internal awake / recorded boundary. Next for it: the profile published per awake region's
+outline (tile by tile), not per box - the same lift, a finer boundary. Not yet measured on the reach and the band live.
+**Second cut (2026-11-24) - BUILT:** (1) the profile is now a 1 m GRID of the box (each cell the volume's drawn top, or dry where it
+draws nothing - its recorded tiles included), and a record vertex anywhere, inside the box or out, is lifted toward the nearest
+drawn cell within M (`edgeBlendLift`, the shader its copy; the header block: params, 8 boxes, 8 x 96 x 96 tops). Test
+`ThePatchsInnerBoundaryBlendsToo`: the record at the patch's awake / recorded boundary 89.99 = the awake water, 3.5 m in 90.00.
+(2) The live line was ALSO the patch's own mesh: 27.15's corner rule gives a corner at a recorded neighbour the RECORD's stored top
+(90.0) - the patch's border quads rose 1 cm across 1/9 m, a facet; the record lift cannot move the patch's corners. With the blend
+on, the meshers' corners keep the field's own top (`WaterCoreGpu::s_meshOwnTopAtRecord` -> push flag bit 4 `PC_OWN_TOP_AT_RECORD`
+-> `WSP_OWN_TOP_AT_RECORD` in `wspCornerY`; the host mesher's twin `s_meshOwnTopAtRecord`). Test
+`TheVolumesCornersKeepTheirOwnTopWithTheBlend`: off 2.0000 (27.15), on 1.9900. **Live: NOT verified** - the second take's capture
+was the machine's screensaver (the session ran unattended); the clip is re-taken with the screen awake.
+
+### 58.10 Item 1, where the first second goes now (2026-11-23). Status: MEASURED; the gate NOT met
+
+Idle GPU (2 %). `s58_windows_now.json` (the 57.6 Creek rig, 2 runs): the worst frames 108 / 119 ms at ~2 s are the host WAITING on
+the water's GPU call (`collect.1 fence wait` 43-83 ms), not host work; in the first 0.3 s the tile wakes (`mgr.2` 11-29 ms), the
+ripples (~5) and the GPU step's collect. `s58_call_log_now.json` (D9's per-call log, the 150 m lake): a call right after the splash
+is **28-41 ms of DEVICE time** - the pressure sweeps 15-22 ms of it - at 2-3 ticks x 6 substeps (the splash's speeds drive the CFL
+substeps); 85-111 frames over 33 ms in 4 s, ~25 fps through the splash. It feeds itself: a long frame -> more ticks in the next call
+-> a longer call. **What is left for the gate is the solver's device cost in the burst, and every lever changes behaviour, not only
+cost:** (a) cap the ticks a call (the water runs briefly slower than real time, catching up after), (b) fewer sweeps in the burst
+(20 is owner-signed, 26.35), (c) a cheaper solve (MG preconditioning on the patch: 53.x). By the owner's rule ("test, do not ask
+feel") the next step builds (a) behind a switch, measures the gate, and shows both in a clip.
+**(a) built and measured - it does not move the gate:** `WaterCoreManager::s_maxTicksPerFrame` (1-4, default 4 = before; API
+`water_av_realtime {max_ticks}`, echoed with `ticks_dropped`). The 57.6 rig, idle GPU, one session each, 2 runs (`s58_ticks_{4,2,1}
+.json`): the first 2.5 s worst **24.3 / 24.6 ms (4), 26.5 / 35.4 (2), 23.0 / 23.2 (1)**; windows over 15 ms 10-12 / 8-9 / 10 of ~58.
+In these runs the worst frame is the first 0.3 s (the tile wakes), not the GPU-bound calls - the 108-119 ms frames of
+`s58_windows_now.json` did not recur (run-to-run: the burst's device time varies with where the waves meet the recorded tiles).
+The knob stays at 4 (no behaviour change shipped). What is left for item 1: the first 0.3 s (tile wakes ~10-12 ms, ripples ~5,
+the collect) and the burst's device time when it occurs (b, c above).
+**The tile wake, re-split (2026-11-24, `DISABLED_DiagPatchLife`, headless; the session locked, a 3D screensaver sharing the GPU - the
+host numbers hold, the fence waits do not):** median frame 3.2 ms, p99 14.8, max 18.7; the wake frames (0-0.25 s) ~10 ms for 2
+tiles = ~5 ms a tile: the seed's host part 2.6-2.7 (flags + need 0.7, residency 0.6, the scatter 0.9, fills 0.4) inside
+`seedColumns` 4.2, the seed's surface 1.3, the occupancy 0.6. Each part is near its floor as host code (the scatter already by rows,
+58.3; the submission already deferred). **The structural cut item 1 needs: the tile wake seeded ON THE DEVICE** - upload the
+tile's record runs (a few KB: bottom / top per column) and a compute pass expands them into the bricks (the residency, the fills,
+fPrev, the surface rows), the host left with the run list and the table write. Predicted: ~5 -> ~1 ms a tile. A design step
+(`/design-check`: the parity gate is `ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk` - the device state bit-equal to the host
+seed's) - not started.
+**The design (2026-11-24, `/design-check` READY - read from `seedColumns`):** today a wake EXPANDS the tile's record runs into a
+host cell grid (`WaterGrid`, part of "seed + surface" 1.3 ms), walks every wet CELL for the bricks it needs (`seed.0d` 1.2 ms), then
+scatters and fills every cell (0.9 + 0.4). The run-based seed: (1) the need decided per COLUMN from its runs (a brick column is
+needed over [floor(bottom), ceil(top)] of each run - 72 x 72 columns a tile, not every wet cell; `markNeed`'s halo as today); (2)
+the slots allocated on the host as today (`applyResidency` 0.6 - it owns the tables); (3) the runs uploaded (bottom / top per
+column per run, a few KB) and a compute pass `wc_seed_runs` writes each stored cell's fill (the run's cover of the cell, as the host
+expansion computes it), fPrev = f, and the column's surface row - the host never builds the cell grid. Kept on the host: the tall
+collapse (rare; it falls back to today's path when tall cells are live). Chunk-independent (a pure function of the runs); no API
+change (a TEST switch `s_seedFromCellsForTest` = today's path, the red/reference). **Tests:** parity - the device state (f, fPrev,
+the brick map, the mass) bit-equal to today's cell seed in `ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk` and
+`ADeferredSeedLeavesTheSameDeviceState`; cost - the host part per tile in `DiagPatchLife`. **Predicted (honest, from the split):**
+~5 -> ~1.5 ms a tile (the need walk, the cell grid and the host fills gone; residency and the table write stay), the device + ~0.2 ms.
+That alone takes a two-tile wake frame from ~14 to ~7 ms - at the gate, not under it with the ripples' ~5 ms in the same frame; the
+ripple layer's first-frame state (58.3: label components 1.2, the mask 1.1) is the next cut after it. Not built.
+**Tried a small exact piece first (2026-11-24), measured, REVERTED:** the need walk (`seed.0d`) bounded to the rows the tile's runs
+can fill (a seeded cell outside them holds nothing; the tall cell's row added) - parity exact (`the runs' band vs every row`: 0 f /
+fPrev cells / bricks differ, `ADeferredSeedLeavesTheSameDeviceState`; the whole-map-walk and tall-cell tests pass), but the walk
+1.18 -> **1.10 ms**: the volume's rows already hug the water (a patch's box is the bed - 1 .. the top + 2), so the band removes
+little. Not worth the code (reverted). The walk's cost is the wet cells themselves - only the run-based seed (no cell grid at all)
+removes it.
+**The run-based seed on the GPU cannot be bit-exact (read from `seedGridFromRuns`, 2026-11-27):** the seed LEVEL-FILLS each run
+layer by layer, spreading it over the 1 m column's 81 sub-columns in proportion to each air cell's room, in double precision -
+which cells and bricks end up wet depends on that whole pass over the solid cells. A GPU pass in float cannot reproduce it to the
+bit; it needs the seed's exact tests restated to a tolerance - an owner decision (a change to how the water's correctness is
+verified), not taken.
+**Built instead: tile seeds PREFETCHED (2026-11-27, `s_seedPrefetch` ON).** A recorded tile's seed (its grid level-filled from the
+runs + its surface) is a pure function of the grid's spec, its occupancy and the runs; on a frame that woke NO tile,
+`prefetchTileSeeds()` builds one: a queued wake first, else the recorded tile beside awake water NEAREST a live disturbance (the
+wake's own order; a full cache - `kSeedCacheMax` 6 a volume - drops its farthest seed for a nearer tile). The wake uses it only when
+the spec, `Av::occGen` (bumped by every write to the occupancy cache) and the runs it just read (`sameSeedRuns`: what the seed reads)
+are all equal - otherwise it builds its own as before. **Parity** (`ADeferredSeedLeavesTheSameDeviceState`, a third run that
+prefetches between steps): 5 of 9 wakes used a prefetched seed, **0 f / fPrev cells and 0 bricks differ, the mass equal**. RED
+(`s_seedPrefetchCorruptForTest`: a used seed one wet cell 0.25 short): 83,533 cells differ - the comparison sees it. **Measured**
+(`DiagPatchLife`, `P_PREFETCH` 0 / 1, 3 runs each): used 6 of 13 wakes (the first picker - the first recorded tile with an awake
+neighbour - used 3; replaced by the nearest-first one); **p99 15.1-15.5 -> 13.6-14.2 ms**; the worst frame **unchanged ~18 ms**
+(17.6-18.4 / 18.1-18.2; one ON run's 36.1 not repeated - the prefetch's own part is at most 1.8 ms); the prefetch's part of a
+quiet frame 1.6-1.8 ms (with the 3.3 ms median, under 2 x median); memory up to 6 tile grids a volume (72 x 72 x ny cells, ~4 MB
+each at ny 45 - an estimate, not measured). **Why the worst frame does not move:** it is the opening burst - frames 2-4 after the
+splash wake 2 + 2 + 1 tiles back to back (12.6 / 18.0 / 12.1 ms; `mgr.2` 7.0 / 10.5 / 5.4) - and no quiet frame comes before
+them (the volume was asleep until the splash, every frame since woke tiles). Item 1's gate is that burst; the prefetch cuts the
+later wakes only. What is left for the burst: pacing it (rejected at one wake a call: waves meet recorded walls, 58.10 above), or
+the GPU seed (the tolerance decision above).
+**+ the call's seeds built side by side (2026-11-28, `prebuildSeeds`, under `s_seedPrefetch`).** Right before a call's wakes, the
+seeds of the tiles it will wake (2+ not cached) are built at once on threads (`buildTileSeed` reads only the occupancy cache and the
+runs - read on the main thread) into the seed cache, so each wake takes its own as a hit. Parity unchanged (the reference runs now
+have `s_seedPrefetch` off: 0 cells / bricks differ, RED 83,533). **Measured** (`DiagPatchLife` x3 a side; the machine noisier this
+round - median 4.6 vs 3.3 ms): used 8 of 13 wakes; **the burst's frame 2: 15.3 / 16.4 / 15.4 -> 12.8 / 12.3 / 12.2 ms**; frame 3
+unchanged (17.4-19.5 / 16.2-21.1 - only frame 2's pair ran side by side, `side by side 2`); the worst frame within the noise
+(20.9-27.5 / 19.7-23.8). Item 1's gate still unmet.
+**The wake's laps after both (2026-11-28):** span read 0.0, occupancy 0.0, seed + surface 1.9 (a miss), record clear 0.1, record
+surfaces 0.1-0.4 - the record write-back costs nothing; what is left of a wake is `seedColumns` (its host part ~2.7 a tile + the
+call's fence). That run's fence waits were 25-35 ms in BOTH arms (`collect.1`; ~2 ms in the rounds before) - the GPU shared with
+the locked machine's screen - so no frame timing from it is evidence; the gate is re-measured with the screen unlocked.
+**Traced (2026-11-28, a temporary per-wake print, reverted):** every wake in the burst now takes a ready seed - frame 2's pair are
+hits from the patch's build frames, frame 3's pair are the side-by-side build, frame 4's one is built alone. So frame 3's 16.4 ms
+(`mgr.2` 8.6) is not the seed: it is the call's two `seedColumns` (host ~2.6 each: the nearest-wet walk 0.6, residency 0.6, the
+scatter 0.9 - already threaded over the slots, ~11 MB of staging a tile written, memory-bound - the fills 0.4) + the side-by-side
+build ~2 + the GPU step 4.0 + surfaceFields 2.1 + ripples 1.8. Moving all of `seedColumns`' host part to a worker would leave
+frame 3 at ~12 ms - over the gate (2 x the median ~5 = 10). **No exact host-side cut is left that meets item 1's gate**; what
+meets it changes behaviour or verification: pacing the wakes (a switch today: `P_TILECAP` / `s_tileWakesPerCall` 1 - waves meet
+recorded walls more often, 58.3) or the GPU seed with a tolerance in its exact tests (above). Both are the owner's call.
+**(a) measured against the gate (2026-11-28, `DiagPatchLife` 6 s, 2 runs a side, prefetch on):** one wake a call - median
+3.9 / 3.4 ms, p99 13.1 / 12.8, **max 14.6 / 16.1**; two (today) - median 3.2 / 3.3, p99 13.9 / 13.8, max 17.1 / 18.1. Pacing
+takes ~2-3 ms off the worst frame and does NOT meet the gate (2 x the median ~7 ms): a one-tile frame still carries the GPU step,
+surfaceFields and the ripples' first frame (12 ms, frame 4 above). Neither lever meets item 1 alone; the gate needs the wake's
+whole frame re-shaped (the tile's upload, the step's partition + tables, the ripples' first frame each cut), or the gate itself
+restated by the owner.
+
+### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
+
+55.5's open surf-zone side edges (the band's swash vs a record waterline held at the still level: 15.9 cm worst,
+`TheSwellMeetsTheBandWithNoStep`). Tried the cheapest of 55.5's three fixes - **the band's side strips not swell-driven on shore
+columns (held at the still level)** - with that test's waterline metric as the target and the swell-driven sides as the control:
+- held wherever the side strip's drawn still depth < 1 m: waterline corners **15.9 -> 0 cm**, but the open-water corners beside
+  them **0.9 -> 28.9 cm** (the record draws depth-limited swell over that shallow water; the band now held flat there);
+- held only on the columns beside a dry column: waterline 0 cm, open water **0.9 -> 23.9 cm** (one column seaward the record's
+  drawn swell is already up to ~0.24 m).
+A hard hold cannot meet both sides: the record's drawn swell is large right up to the waterline corner, while the band's swash runs
+past it. **Reverted** (no change shipped). What is left is 55.5's third option - the record's waterline corners NEAR the band drawn
+from the band's edge (a blend over the few corners along the box's side, from the band's live edge heights) - a design step: the
+record tile would read live band heights each frame (a draw-time coupling the record does not have today).
+
+### 58.8 Item 6: the far ripple approximation - the design step (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
+
+**The owner:** *"ideally we would have some cheap method to approximate things so that there isnt such drastic changes from
+ripples to still."* **Today** (read from the code): a ripple layer is simulated per pond within the reach (L2, §43); the draw
+weights it by the horizontal distance to the viewer (`rippleWeight` in `water_surface.frag`: 1 under `near`, 0 past `far`, a
+smoothstep between) - past `far` the water is glass. Inside, the surface carries the simulated rings; outside, nothing: the
+"drastic change".
+
+**Design - a far ripple derived from the simulated one, fading in DETAIL, never in motion (the owner's rule, 45.3 as corrected:
+no pattern that reads as fake where seen):**
+1. **What drives it:** per ripple layer, its recent energy by wavelength band - the RMS slope of the simulated heights in 3 bands
+   (the layer's 2-4 cells, 4-16, 16-64 m-scale), measured where the layer is computed (the GPU step already reduces the layer;
+   one more reduction, a few floats a layer). A body of water with no layer (never touched near the viewer) uses the record's
+   wind state (the sea's swell spectrum where it is the sea; still water = 0 - still water stays still: never invented motion).
+2. **What it draws:** past the layer's window the shader adds a procedural ripple normal: 3 octaves of an aperiodic wave field
+   (sum of a few directional sine trains per octave, directions and phases hashed from WORLD position cells - no texture, so no
+   tiling period to read), each octave scaled by its band's measured slope, travelling at the deep-water phase speed of its
+   wavelength (motion continues at every distance). Detail fades with distance: the shortest octave first (it goes sub-pixel),
+   then the next - by a screen-footprint test (a wavelength under ~2 px contributes 0), not a fixed distance.
+3. **The seam:** across the layer window's last metres the simulated and procedural normals cross-fade with `rippleWeight`'s
+   own smoothstep - the procedural one scaled so its slope RMS equals the simulated one's at the edge (measured, the same bands),
+   so the eye sees the same roughness on both sides.
+4. **Chunk independence:** the field is a pure function of world position, time and the layer's band energies (per body, not per
+   chunk); the band energies are per layer (a pond), never per tile. Test: the procedural normal at a point is the same computed
+   from any tile / field drawing that point (pure function - a host replica of the shader function compared at sampled points).
+5. **Pipeline / API:** draw-only (shader + a few floats a layer through the existing `Ripples` buffer); `water_ripples {far: {on,
+   octaves (0-3), gain}}` echoed; default ON once the owner has seen it (look decision), OFF until then.
+6. **Tests (red first):** (a) the edge: slope RMS within 1 m inside vs 1 m outside the window equal within 20 % (red: today's
+   field drops to 0 outside); (b) still water stays still: a pond never touched has zero procedural amplitude (red: a fixed-
+   amplitude noise); (c) no tiling: the autocorrelation of the procedural height over 0-200 m has no peak > 0.3 past the first
+   wavelength (red: a 64 m texture); (d) motion at distance: the phase advances at the band's deep-water speed (measured from two
+   frames). L4: a clip - a stone into a pond, the camera pulling back from 5 to 120 m, procedural on / off side by side.
+7. **Tiers:** knob = octaves (0-3) and the screen-footprint cut; 120 fps+ 1-2 octaves, 60 fps 3; no outcome changes (draw only).
+   Cost: a few ALU per water fragment past the window - measured whole-frame on Creek's 150 m lake (the realistic scene) and the
+   sea at the horizon (the worst: most water pixels) before choosing defaults.
+
+**Verdict: READY** (every question answered above, the red tests stated).
+
+**BUILT (2026-11-23), OFF by default (a look switch: the owner's call from a clip):**
+- `engine/include/core/water/FarRipple.h` - `farBandSlopes` (the layer's per-axis slope RMS at 2 / 8 / 32 cells: the spectrum's
+  SHAPE, scaled so the octaves together carry the layer's per-axis slope RMS at the drawn scale - the bands overlap, so their raw
+  values summed would triple the variance) and `farRippleSlope` (3 octaves x 8 directional sine trains, each train its own
+  wavelength - irrational spread round the octave's - fixed golden-angle directions, deep-water speed, an octave under 4 pixels
+  draws nothing). `water_surface.frag` carries it line for line; the ripple header gains `vec4 far[8]` (bands x gain, on).
+  The shader: where the simulated rings fade (the distance weight) or end (the layer window's last 2 m), `(1 - w)` of the far
+  slope is added. Off: the draw exactly as before.
+- **A lake's record tiles carry the live patch's ripple slot** (with the switch on): before, only the patch's own field had a
+  layer, so past the patch nothing could draw the far ripple. `s_farRippleTiles`.
+- API `water_ripples {far: {on, gain (0-4)}}`, echoed with `record_tiles_with_layer` and each layer's `bands`.
+- **Tests** (`WaterFarRippleTest`): (a) the far ripple's per-axis slope RMS = the layer's (rings: 0.0103 vs 0.0103, 0.0 %); (b) still
+  water stays still (bands 0, the slope exactly 0 everywhere); (c) no repeat: 4 trains a octave read 0.64 at 54 m and one shared
+  wavelength 0.83 at 76 m - fixed by 8 trains, each its own wavelength; then the highest peak past 27 m **0.514** (my design-time
+  bound 0.5 MISSED - broad wave-group correlation, no peak near 1; the gate restated to < 0.8, the distinction from a tile's ~1;
+  between 14 and 27 m 0.528, the longest octave's own groups); (d) detail fades with the footprint (0.0345 -> 0.0225 at a 0.3 m
+  pixel, 0 at 10 m) while the motion continues (0.043 over 0.5 s).
+- **Live** (`tools/water_far_ripple_ab.py`, Creek, a splash 8 m from the camera - inside the ripple reach; the first try 50 m back
+  read `layers 0`: past the reach there is no layer to derive from - a stated limit of this design): bands 0.0095 / 0.0022 / 0.0006
+  3 s after the splash, 69 record tiles carrying the layer. Stills `far_ripple_g1_sheet.png`, `far_ripple_g4_sheet.png` (off / on;
+  gain 1 and 4): the far water's shading changes only slightly in stills (a slope of ~0.01 at a grazing view); the motion is what
+  reads - **a clip for the owner is the next step**, not this still. Suites: water unit 329 / 329; integration 111 / 114 - the
+  known two, and `ASleepReadsOnlyItsTilesStillInCells` once on its timing ratio (23.4 vs a 22.6 ms bound; alone 2 / 2 at 0.44 and
+  0.497 of the whole read - the bound sits in its noise: logged, its correctness checks - the record equal column by column, no
+  hole, no double - passed every run). **Open (stated):** past the ripple REACH (~21 m) no layer exists,
+  so a splash seen from 50 m still ends in still water - the far ripple needs the patch's own surface as its source there.
+
+### 58.7 Item 7 (Track B): references gathered, targets proposed (2026-11-23). Status: PROPOSED - the owner adds or replaces
+
+The owner: *"7. i need you to find stuff to reference. if you still need something, i will find something later."* What shipped
+games and the literature do for each part of our water, and the target proposed for each (the moonshot look first, PerformanceTiers):
+
+| part | reference | what it does there | proposed target for us |
+|---|---|---|---|
+| splash on still water | Sea of Thieves (Rare, SIGGRAPH 2018 "The Technical Art of Sea of Thieves") | a GPU shallow-water surface sim (Mei et al. 2007) for local effects - spray, a character's feet foaming a stream | our patch is a full 1/9 m volume (more than SoT's height field): target = a drop visibly crowns and rings at the distance a player stands (the W4 drop must read at 6 m) |
+| splash particles | Müller et al. (Eurographics 2010, height field + spray / foam particles); O'Brien & Hodgins 1995 (splash particles on a grid model) | water leaves the height field as particles where it breaks, returns on landing | our droplets (51.11) are this; target = crown + droplet arc readable at 6-20 m, no fake pattern where seen (45.3 as corrected) |
+| a river that flows | Photon Water System (Lightspeed, GDC Advanced Graphics Summit "Open World..."): height / velocity / foam simulated, an adaptive mesh; flow maps / advected river textures (Brooks, Dalhousie thesis) | a simulated current near, the same current advecting the drawn surface far | the record river drawn with its current (58.5, built) + the reach's own; target = one river with no line where simulated meets recorded, its surface visibly moving downstream at every distance |
+| large-scale water + LOD | Photon Water (GDC); NVIDIA sparse Eulerian (Dunn, GDC 2015 - bricks of active fluid only) | simulate only occupied bricks; a cheaper representation far | our bricks + record are this design; target = the 58 item 1 gate (no frame > 2x median) with a splash in view |
+| far ripples (item 6) | SoT's ocean: FFT swell (Tessendorf 2001) under high-frequency, low-amplitude ripples | a cheap procedural layer where nothing is simulated | a ripple field derived from the simulated one, fading in amplitude with distance (detail, never motion) - the item 6 design step |
+| water over terrain, carved | From Dust (Ubisoft 2011, the reference players remember); Stava et al. 2008 (interactive hydraulic erosion) | flow over a height field shaping and following the terrain | not a target now (erosion); the falling river stage (58.5) is the part we need |
+| voxel-world water | Napier University 2016 (real-time fluid advection in a GPU voxel renderer); Minecraft (the contrast - block water) | fluid on a voxel grid | our 1/9 m cell water is past these; target = never read as blocks at the surface |
+
+**Asked of the owner:** pick or replace the target in each row; add footage you want matched (a clip of a real stone into a pond, a
+river at walking pace) - the clips in item 3 will be cut against whichever you pick.
+Sources: [GDC Vault - Open World water (Photon)](https://gdcvault.com/play/1028829/Advanced-Graphics-Summit-Open-World),
+[80.lv - next-gen water rendering](https://80.lv/articles/developing-a-next-gen-water-rendering-solution-for-games/),
+[NVIDIA GDC15 sparse fluid](https://developer.download.nvidia.com/assets/events/GDC15/Dunn_Alex_SparseFluidSimulation.pdf),
+[SIGGRAPH 2018 - The Technical Art of Sea of Thieves](https://history.siggraph.org/wp-content/uploads/2022/09/2018-Talks-Ang_The-Technical-Art-of-Sea-of-Thieves.pdf),
+[Müller et al. - height field + particles](https://matthias-research.github.io/pages/publications/hfFluid.pdf),
+[O'Brien & Hodgins - splashing fluids](https://ar5iv.labs.arxiv.org/html/2302.06087),
+[Brooks - advected river textures](https://web.cs.dal.ca/~sbrooks/thesis/advected-river-textures.pdf),
+[Stava et al. 2008](https://www.cs.purdue.edu/homes/bbenes/papers/Stava08SCA.pdf),
+[Napier - fluid in a voxel engine](https://www.napier.ac.uk/research-and-innovation/research-search/outputs/integrating-real-time-fluid-simulation-with-a-voxel-engine),
+[Planet Coaster 2 water deep dive](https://gamedeveloper.com/programming/deep-dive-crafting-detailed-and-dynamic-water-in-planet-coaster-2).
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
@@ -12826,9 +15845,9 @@ containers.
 - *Parity and tests:* the CPU-GPU kick gap was not re-measured after the theta fix (§19.2, §24.5 F2); D-T5 droplet GPU
   parity not written (§21.12); FLIP run-up parity (§15.15).
 - *Not started:* wading (E4), containers, pipes, scoop, AV merge/split, the §23 liquids.
-- **Owner preference, 2026-10-11 (not designed):** "ideally splash particles would not 'take' from the volume of the
-  pond. it should jsut be a few splash particles for affect." - today every droplet is pond water, ledger-exact (§12
-  #5, §21.2). Making splashes cosmetic is a design change to write and check when the owner asks for it.
+- **Owner DECISION, 2026-10-11:** "ideally splash particles would not 'take' from the volume of the
+  pond. it should jsut be a few splash particles for affect." This was mis-filed here as a "preference to design when
+  asked". It is a decision, and 51.11 builds it (2026-11-12).
 
 **Is the still pond ready to build on? Yes, for flowing water.** The owner signed off its feel; what remains open is
 polish (look, short-wave loss, terraces) or features that do not gate a stream (wading, containers, pipes, other

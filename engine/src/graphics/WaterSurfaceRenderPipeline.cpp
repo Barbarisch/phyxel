@@ -1,3 +1,4 @@
+#include "core/water/FarRipple.h"   // 58.8
 #include "graphics/DepthConvention.h"
 #include "graphics/WaterSurfaceRenderPipeline.h"
 #include "graphics/Camera.h"
@@ -25,6 +26,13 @@ struct WaterSurfacePush {
     glm::vec4 look1;   // G3: turbidity (< 0 unset), roughness (< 0 unset)
 };
 static_assert(sizeof(WaterSurfacePush) == 128, "push block must stay within the 128-byte guarantee");
+// §55.5 (W6.2b): water_surface.vert's own range after the shared 128 bytes - the sea's swell drawn on the record (as the pull
+// path's field block: a vertex-only range past 128, which this device already carries)
+struct WaterSurfaceSeaPush {
+    glm::vec4 sea0;   // amplitude (m), wavelength (m), wind (rad), the band's clock (s)
+    glm::vec4 sea1;   // reach (m), fade (m), on (1 / 0), -
+};
+static_assert(sizeof(WaterSurfaceSeaPush) == 32, "55.5: the sea block is 32 bytes at offset 128");
 // 29 S1: water_surface_pull.vert's block - the shared 128 bytes, then the vertex stage's own (the field's lattice)
 struct WaterSurfacePullPush {
     WaterSurfacePush base;
@@ -145,15 +153,18 @@ void WaterSurfaceRenderPipeline::createBuffers() {
 }
 
 void WaterSurfaceRenderPipeline::createDescriptorSetLayout(VkDescriptorSetLayout uboLayout) {
-    VkPushConstantRange pc{}; pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; pc.offset = 0; pc.size = sizeof(WaterSurfacePush);
+    std::array<VkPushConstantRange, 2> pcr{};
+    pcr[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; pcr[0].offset = 0; pcr[0].size = sizeof(WaterSurfacePush);
+    pcr[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; pcr[1].offset = sizeof(WaterSurfacePush); pcr[1].size = sizeof(WaterSurfaceSeaPush);   // 55.5
     std::array<VkDescriptorSetLayoutBinding, 3> binds{};
     binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     binds[1] = binds[0]; binds[1].binding = 1;
     binds[2] = binds[0]; binds[2].binding = 2; binds[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;   // 22: ripples
+    binds[2].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;   // 58.11: the vertex stage reads the edge blend's profiles
     VkDescriptorSetLayoutCreateInfo li{}; li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO; li.bindingCount = 3; li.pBindings = binds.data();
     if (vkCreateDescriptorSetLayout(m_device, &li, nullptr, &m_descriptorSetLayout) != VK_SUCCESS) throw std::runtime_error("water-surface descriptor set layout");
     std::array<VkDescriptorSetLayout, 2> sets = {uboLayout, m_descriptorSetLayout};
-    VkPipelineLayoutCreateInfo pli{}; pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO; pli.setLayoutCount = 2; pli.pSetLayouts = sets.data(); pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pc;
+    VkPipelineLayoutCreateInfo pli{}; pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO; pli.setLayoutCount = 2; pli.pSetLayouts = sets.data(); pli.pushConstantRangeCount = 2; pli.pPushConstantRanges = pcr.data();
     if (vkCreatePipelineLayout(m_device, &pli, nullptr, &m_pipelineLayout) != VK_SUCCESS) throw std::runtime_error("water-surface pipeline layout");
 }
 
@@ -225,6 +236,18 @@ void WaterSurfaceRenderPipeline::writeRipples(uint32_t slot) {
     std::memset(base, 0, kRippleHeaderBytes);
     std::memcpy(base, &m_rippleFade[0], 16);
     auto* geo = reinterpret_cast<float*>(base + 16); auto* meta = reinterpret_cast<int32_t*>(base + 16 + kRippleIndices * 16);
+    auto* far = reinterpret_cast<float*>(base + 16 + kRippleIndices * 32);   // 58.8: (the octaves' slopes x gain, on)
+    {   // 58.11: the edge blend's grids (edgeParams (M, count), ivec4 edgeBox[8] (lo x, lo z, nx, nz), edgeTops[8][96 x 96])
+        char* e = base + 16 + kRippleIndices * 48;
+        auto* params = reinterpret_cast<float*>(e); auto* box = reinterpret_cast<int32_t*>(e + 16); auto* tops = reinterpret_cast<float*>(e + 16 + 128);
+        const size_t nb = std::min(m_edgeProfiles.size(), static_cast<size_t>(Core::Water::kEdgeBoxes));
+        params[0] = m_edgeM; params[1] = static_cast<float>(nb);
+        for (size_t b = 0; b < nb; ++b) {
+            const auto& p = m_edgeProfiles[b];
+            box[b * 4 + 0] = p.lo.x; box[b * 4 + 1] = p.lo.y; box[b * 4 + 2] = p.nx; box[b * 4 + 3] = p.nz;
+            std::memcpy(tops + b * Core::Water::kEdgeGridMax * Core::Water::kEdgeGridMax, p.tops.data(), sizeof(float) * p.tops.size());
+        }
+    }
     auto* heights = reinterpret_cast<float*>(base + kRippleHeaderBytes);
     size_t used = 0;
     if (m_ripples)
@@ -237,6 +260,10 @@ void WaterSurfaceRenderPipeline::writeRipples(uint32_t slot) {
             geo[li * 4 + 0] = L->origin().x * Core::Water::RippleLayer::kPitch; geo[li * 4 + 1] = L->origin().y * Core::Water::RippleLayer::kPitch;
             geo[li * 4 + 2] = 1.0f / Core::Water::RippleLayer::kPitch;
             meta[li * 4 + 0] = static_cast<int32_t>(used); meta[li * 4 + 1] = L->nx(); meta[li * 4 + 2] = L->nz(); meta[li * 4 + 3] = m_rippleSmooth ? 1 : 0;
+            if (s_farRippleOn) {   // 58.8: the layer's roughness, its spectrum's shape (sampled every 8 cells: a cost bound)
+                const glm::vec3 S = Core::Water::farBandSlopes(L->heights(), L->nx(), L->nz(), Core::Water::RippleLayer::kPitch, 8) * s_farRippleGain;
+                far[li * 4 + 0] = S.x; far[li * 4 + 1] = S.y; far[li * 4 + 2] = S.z; far[li * 4 + 3] = 1.0f;
+            }
             used += n;
         }
 }
@@ -253,6 +280,13 @@ void WaterSurfaceRenderPipeline::pushLook(VkCommandBuffer commandBuffer, const C
     const Core::Water::WaterLookPacked& lk = look ? *look : neutral;
     pc.look0 = lk.look0; pc.look1 = lk.look1; pc.look1.z = guardOff; pc.look1.w = m_defaultClarity;
     vkCmdPushConstants(commandBuffer, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(WaterSurfacePush), &pc);
+}
+
+void WaterSurfaceRenderPipeline::pushSea(VkCommandBuffer cmd) {
+    WaterSurfaceSeaPush sp{};
+    sp.sea0 = glm::vec4(m_seaSwell.amplitude, m_seaSwell.wavelength, m_seaSwell.windRad, m_seaTime);
+    sp.sea1 = glm::vec4(m_seaDraw.reachM, m_seaDraw.fadeM, m_seaDraw.on ? 1.0f : 0.0f, 0.0f);
+    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, sizeof(WaterSurfacePush), sizeof(WaterSurfaceSeaPush), &sp);
 }
 
 void WaterSurfaceRenderPipeline::render(VkCommandBuffer commandBuffer, VkDescriptorSet uboSet, const Camera& camera,
@@ -275,6 +309,7 @@ void WaterSurfaceRenderPipeline::render(VkCommandBuffer commandBuffer, VkDescrip
     VkDescriptorSet sets[] = {uboSet, m_descriptorSet};
     const uint32_t dynOff = static_cast<uint32_t>(slot * m_rippleSlotBytes);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 2, sets, 1, &dynOff);
+    pushSea(commandBuffer);
     VkDeviceSize off = 0;
     vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_vertexBuffer[slot], &off);
     vkCmdBindIndexBuffer(commandBuffer, m_indexBuffer[slot], 0, VK_INDEX_TYPE_UINT32);
@@ -485,6 +520,7 @@ void WaterSurfaceRenderPipeline::renderTiles(VkCommandBuffer cmd, VkDescriptorSe
     VkDescriptorSet sets[] = {uboSet, m_descriptorSet};
     const uint32_t dynOff = static_cast<uint32_t>(slot * m_rippleSlotBytes);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 2, sets, 1, &dynOff);
+    pushSea(cmd);
     // the view's four side planes (row 3 +- rows 0 and 1 of viewProj) do not depend on the depth convention (reverse-Z); a tile
     // wholly outside one is not drawn. Near and far are not tested.
     const glm::mat4 vp = projectionMatrix * camera.getViewMatrix();
@@ -497,13 +533,15 @@ void WaterSurfaceRenderPipeline::renderTiles(VkCommandBuffer cmd, VkDescriptorSe
         }
         return true;
     };
+    // 55.5: a sea vertex rises or falls by at most the swell's total height (the sum of the four amplitudes, 2.5 a)
+    const float seaPad = m_seaDraw.on ? 2.5f * std::max(0.0f, m_seaSwell.amplitude) : 0.0f;
     VkDeviceSize off = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &m_vArena.buffer, &off);
     vkCmdBindIndexBuffer(cmd, m_iArena.buffer, 0, VK_INDEX_TYPE_UINT32);
     for (const auto& [key, t] : tiler.tiles()) {
         auto g = m_gpuTiles.find(key);
         if (g == m_gpuTiles.end() || g->second.indexCount == 0) continue;
-        if (m_cull && !visible(t.lo, t.hi)) { ++m_tileStats.culled; continue; }
+        if (m_cull && !visible(t.lo - glm::vec3(0.0f, seaPad, 0.0f), t.hi + glm::vec3(0.0f, seaPad, 0.0f))) { ++m_tileStats.culled; continue; }   // 55.5: + the drawn swell
         pushLook(cmd, camera, projectionMatrix, screenExtent, &t.look);
         vkCmdDrawIndexed(cmd, g->second.indexCount, 1, static_cast<uint32_t>(g->second.iOff / sizeof(uint32_t)),
                          static_cast<int32_t>(g->second.vOff / sizeof(Core::Water::WaterSurfaceVertex)), 0);
@@ -651,7 +689,7 @@ void WaterSurfaceRenderPipeline::renderGpuSurfaces(VkCommandBuffer cmd, VkDescri
         pc.base.screen = glm::vec4(static_cast<float>(screenExtent.width), static_cast<float>(screenExtent.height), static_cast<float>(m_debugMode), m_scatterLegacy ? 1.0f : 0.0f);
         pc.base.look0 = d.look.look0; pc.base.look1 = d.look.look1; pc.base.look1.z = m_horizonGuard ? 0.0f : 1.0f; pc.base.look1.w = m_defaultClarity;   // as pushLook
         pc.field = glm::ivec4(d.originX, d.originZ, d.nx, d.nz);
-        pc.field2 = glm::vec4(d.h, static_cast<float>(d.rippleLayer + 1), 0.0f, 0.0f);
+        pc.field2 = glm::vec4(d.h, static_cast<float>(d.rippleLayer + 1), static_cast<float>(std::clamp(s_topNormalSmoothCells, 0, kTopNormalSmoothMax)), 0.0f);   // 58.5
         vkCmdPushConstants(cmd, m_pullLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(WaterSurfacePush), &pc.base);
         vkCmdPushConstants(cmd, m_pullLayout, VK_SHADER_STAGE_VERTEX_BIT, sizeof(WaterSurfacePush), sizeof(WaterSurfacePullPush) - sizeof(WaterSurfacePush), &pc.field);
         vkCmdDraw(cmd, 6u * static_cast<uint32_t>(d.nx) * static_cast<uint32_t>(d.nz), 1, 0, 0);   // every column's first-run top

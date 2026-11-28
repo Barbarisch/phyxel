@@ -100,7 +100,6 @@
 #include "core/SceneManager.h"
 #include "core/GpuParticlePhysics.h"
 #include "core/DebrisRuntime.h"
-#include "core/WaterManager.h"
 #include "core/water/WaterCoreManager.h"
 #include "core/matsim/MatSimLab.h"
 #include "core/voxfound/WorldFluid.h"
@@ -120,6 +119,7 @@
 #include "core/voxfound/FractureLab.h"
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/water/WadeDrag.h"
+#include "core/water/WaterReaders.h"
 #include "core/water/ShoreBand.h"
 #include "scene/NPCEntity.h"
 #include "scene/Entity.h"
@@ -141,7 +141,9 @@
 
 namespace Phyxel {
 
-/// Editor mode â€” Edit for development workflow, Play for game testing.
+class WorldGenerator;   // 51.4 step 2
+
+/// Editor mode — Edit for development workflow, Play for game testing.
 enum class EditorMode {
     Edit,   // Free camera, full panel access, simulation can be paused
     Play    // Game-like behavior, simulation running (future)
@@ -303,7 +305,6 @@ private:
     // (shared with shipped games); gpuParticlePhysics is a non-owning alias (null = disabled).
     std::unique_ptr<DebrisRuntime> debrisRuntime;
     GpuParticlePhysics* gpuParticlePhysics = nullptr;
-    std::unique_ptr<Core::WaterManager> waterManager;                  // CPU water cellular-automaton sim (retires per WaterCore.md sec. 9)
     std::unique_ptr<Core::Water::WaterCoreManager> waterCore;          // WaterCore active volumes (Phase B; docs/WaterCore.md)
     std::unique_ptr<Core::MatSim::MatSimLab> matSimLab;                // MatSim lab box (docs/MaterialSimPlan.md), inert until create
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world lives in phyxel_core (VoxFoundWorld);
@@ -317,7 +318,6 @@ private:
     Core::Water::ShoreBandParams shoreParams;
     bool m_shoreOn = false;
     glm::vec2 m_shoreLastTry{0.0f};                                      // where the last siting was attempted (retry after half a radius)
-    std::vector<std::pair<glm::ivec3, glm::ivec3>> m_waterMaskBoxes;  // live volumes + the band: columns the span grid / sheet leave alone
     bool siteShoreBand(std::string* err);                               // (re)site the band at the camera from the voxels + stored spans
     // G4 (docs/WaterCore.md 18.8): the fine band - 1/3 m columns near the camera, nested in the 1 m band
     std::unique_ptr<Core::Water::ShoreBand> fineBand;
@@ -339,6 +339,14 @@ private:
     long m_jetFrames = 0;
     std::vector<const Core::Water::RippleLayer*> m_rippleLayers;   // 22: this frame's layers, fed to the renderer
     std::vector<Core::Water::GpuSurfaceDraw> m_gpuSurfaceDraws;    // 29 S1: this frame's device-drawn surfaces, fed to the renderer
+    std::vector<const Core::Water::WaterSurfaceField*> m_surfaceFieldsWithSkin;   // 51.4 S3: this frame's fields then the far skin's
+    bool m_skinGenCacheOn = true;   // 51.16: the cache setting the source was made with (a change remakes it)
+    bool m_skinFarMPinned = false;  // W6.1: water_av_skin set far_m - it no longer follows the far terrain's reach (far_m_follow resumes)
+    const char* m_skinFarMSource = "default";   // W6.1: where far_m came from: "far_terrain", "default" (1024, no far terrain) or "api"
+    const WorldGenerator* m_skinGenFrom = nullptr; long m_skinGenResets = -1;     // 51.4 step 2: the generator the skin's source copies
+    std::unordered_map<uint64_t, uint64_t> m_residentColumns;                      // 51.4: chunk column -> residency stamp
+    uint64_t m_residentColumnsSeen = 0; bool m_residentColumnsValid = false;
+    void refreshResidentColumns();
     // 20 (M2): debris displaces water WHILE IT MOVES (hysteresis kDisplaceOnSpeed / kDisplaceOffSpeed). Measured
     // 2026-10-10: with every wet piece displacing, ten floaters never settled (9-10 awake for 20 s; displacement
     // off: 1-3 by 7-10 s, the signed-off 19.6 feel) - a slow body and the water drive each other through the
@@ -370,9 +378,24 @@ private:
     nlohmann::json m_waterWorldLast;   // the last change, echoed by water_coupling.world
     nlohmann::json m_waterWorldLeft;   // the write-back of the world left, taken by the next change (null = none)
     bool m_waterWorldResetOffForTest = false;   // TEST ONLY (water_coupling test_world_reset_off): both no-ops - before 47 (the red)
-    // A4 (WaterCore 48): wading. The characters' water hooks read the core first (the run the feet are in), then the old CA water.
+    // A4 (WaterCore 48): wading. The characters' water hooks read the core (the run the feet are in).
     float wadeDepthAt(const glm::vec3& probe) const;        // m of water above probe.y - 0.05 (the feet)
     glm::vec3 wadeFlowAt(const glm::vec3& probe) const;     // m/s, the water's horizontal velocity there
+    // WaterCore 52 W4.1: the column every reader of water reads (CPU bodies, the camera, water_query): the new water - the awake
+    // volumes, else the record (the old CA water is deleted, 52 W4.3b). src (optional): "core" | "record" | "none".
+    bool readerColumn(int wx, int wz, Core::Water::WaterRunsAt& r, const char** src = nullptr) const;
+    mutable std::mutex m_waterReadMutex;   // the CPU-body readers run on the physics workers; see readerColumn
+    // WaterCore 54 (W5.1): a recorded river's current (the record holds none) - the generator's riverCurrentAt per column, cached
+    // (bounded: cleared at 65,536 columns and at a world change), and the knobs (water_av_river).
+    struct RiverCurrentCached { bool river = false; int order = 0; glm::vec2 dir{0.0f}; float slope = 0.0f; };
+    RiverCurrentCached riverCurrentColumn(int wx, int wz) const;
+    glm::vec2 recordCurrentAt(int wx, int wz, float top, float bottom) const;   // m/s (x, z); 0 off a river
+    mutable std::mutex m_riverCurrentMutex;
+    mutable std::unordered_map<int64_t, RiverCurrentCached> m_riverCurrentCache;
+    Core::Water::RiverKnobs m_riverKnobs;
+    std::function<float(const glm::vec3&, const glm::vec3&)> m_bodyWaterQuery;   // what VoxelDynamicsWorld::setWaterQuery was given
+    std::function<glm::vec3(const glm::vec3&)> m_bodyFlowQuery;                  // ... setWaterFlowQuery
+    std::function<float(const glm::vec3&)> m_cameraDepthQuery;                   // ... RenderCoordinator::setWaterDepthQuery
     std::vector<Scene::AnimatedVoxelCharacter*> waterCharacters() const;   // the player, entities, NPCs (deduplicated)
     bool m_waterCharactersOn = Core::Water::kWadeCharactersByDefault;   // water_coupling {characters}
     std::unordered_map<const Scene::AnimatedVoxelCharacter*, uint32_t> m_waterCharIds;   // never reused (the solid hold's id)
@@ -389,8 +412,11 @@ private:
     // 26.30 step 3: the water's CPU per frame, by part. A3: bodies = the wet-body loops (boxes, ripple bodies, the displacement
     // gate, the slept-pond wake), solids = setMovingSolids (rasterizing the displacing bodies), pressure = the M4 window asks,
     // exchange = the momentum handed back to the water
-    struct WaterCpuMs { double total = 0, update = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0; } m_waterCpu;
+    struct WaterCpuMs { double total = 0, update = 0, follow = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0;
+                        double feedSurf = 0, feedSkin = 0, feedRipples = 0, shore = 0;
+                        long skinSummaries = 0, skinCells = 0, skinFieldsWalked = 0; double skinScan = 0, skinRead = 0, skinBuild = 0, skinFields = 0; } m_waterCpu;   // 58 item 1: feed by part; the shore bands; the skin's work   // 58 item 1: feed by part; the shore bands
     WaterCpuMs m_waterCpuAtMax;   ///< 39.3 item 6: the parts of the frame whose water block was longest, since water_av_host_phases reset
+    Core::Water::WaterCoreManager::UpdateCpu m_waterUpdateAtMax;   ///< 58 item 1: that frame's update() split
     uint32_t m_refusedNoWindow = 0;   // 33 (A2g): displacing bodies NOT rasterized this frame because they hold no pressure window
     long m_waterWakes = 0;                 // E2 (19.6): wake requests sent to sleeping debris over moving water
     Core::Water::BedQuery shoreBedQuery();                              // the micro-occupancy bed both bands use
@@ -731,13 +757,6 @@ private:
     void onLauncherResult(const LauncherResult& result);
     void applyProjectSelection(const std::string& projectPath);
 
-    // Rebuild the grounded water render grid FROM CHUNK-RESIDENT SPANS (docs/Water.md Â§6 step 2,
-    // editor path). Chunks are the only source â€” the renderer draws what the world data holds, so
-    // saved water appears at boot with no command, and every writer (generation, ground_sync)
-    // renders through one derivation. No-op on baked/streaming worlds (their layer is the
-    // hydrology upload) and when no chunks are loaded. Returns the number of wet columns bound.
-    long rebuildGroundedWaterFromSpans();
-
     // Main menu bar
     void renderMainMenuBar();
     void renderStatusBar();
@@ -959,8 +978,14 @@ private:
         glm::vec3 camPos{0.0f};
         float camYaw = 0.0f;
         float dtMs = 0.0f;   // frame delta in ms - hitch spikes make orbits snap
+        // WaterCore D9 (the fps swings after a splash): where each frame's time went
+        float apiMs = 0.0f;          // the API drain at the top of this frame (commands run on the main thread)
+        float waterMs = 0.0f;        // the editor's water block this frame (m_waterCpu.total)
+        float waterUpdateMs = 0.0f;  // of which the manager's update (m_waterCpu.update)
+        float gpuMs = -1.0f;         // the GPU's whole command buffer, the last RESOLVED frame (a few frames behind)
     };
-    static constexpr size_t kFrameTraceLen = 240;
+    static constexpr size_t kFrameTraceLen = 8192;   // D9: ~20 s at 400 fps (was 240)
+    float m_frameApiMs = 0.0f;   // D9: this frame's API drain
     std::array<FrameTraceSample, kFrameTraceLen> m_frameTrace{};
     uint64_t m_frameTraceCounter = 0;
 

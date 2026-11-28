@@ -65,6 +65,9 @@ public:
     // Access the world database (for per-world recipe/metadata). May be null if the world
     // has no persistent storage configured.
     WorldStorage* getWorldStorage() const { return m_streamingManager.getWorldStorage(); }
+    /// WaterCore 51.4f (ChunkStreamingManager): the stored chunks in a box; one stored chunk's water spans as (x, z, bottomY, topY), world
+    std::vector<glm::ivec3> storedChunksInRegion(const glm::ivec3& lo, const glm::ivec3& hi) { return m_streamingManager.storedChunksInRegion(lo, hi); }
+    bool storedChunkWaterSpans(const glm::ivec3& c, std::vector<glm::vec4>& out) { return m_streamingManager.storedChunkWaterSpans(c, out); }
 
     // Vulkan device handles (kept for callers that initialize with them)
     VkDevice device = VK_NULL_HANDLE;
@@ -94,6 +97,7 @@ public:
     // The streaming world GENERATOR: terrain, hydrology, water spans for the switched world.
     std::unique_ptr<WorldGenerator> m_worldGenerator;
     bool m_streamingGenerationEnabled = false;
+    uint64_t m_streamingGenEpoch = 0;   // 58 item 3
 
     // Play bounds (G-169)
     Core::PlayBounds m_authoredPlayBounds;
@@ -149,6 +153,8 @@ public:
                                       WorldGenerator::GenerationType type = WorldGenerator::GenerationType::Perlin,
                                       uint32_t seed = 0);
     bool isStreamingGenerationEnabled() const { return m_streamingGenerationEnabled; }
+    /// 58 item 3: bumped by every configureStreamingGeneration - a consumer that snapshots the generator (far terrain) re-checks
+    uint64_t streamingGenerationEpoch() const { return m_streamingGenEpoch; }
 
     // --- Play bounds (G-169, core/PlayBounds.h) ---
     void setAuthoredPlayBounds(const Core::PlayBounds& b) { m_authoredPlayBounds = b; }

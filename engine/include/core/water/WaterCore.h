@@ -44,6 +44,11 @@ enum class CellKind : uint8_t { Empty = 0, Surface = 1, Liquid = 2 };
 class WaterGrid {
 public:
     explicit WaterGrid(const GridSpec& spec);
+    /// 58 item 1: a kept grid back to a new grid's state, a slice a call (`cursor` counts elements over all its arrays, from 0); true
+    /// when it is clear. Paced so the clearing never lands in one frame (allocating a patch's ~90 MB grid was 11 ms of its wake frame)
+    bool clearStep(size_t& cursor, size_t maxElems);
+    /// 58 item 1: a CLEARED grid re-used for a volume of the same dims and cell size elsewhere - only the origin moves
+    void rebase(const glm::ivec3& origin) { m_spec.origin = origin; }
 
     const GridSpec& spec() const { return m_spec; }
     int nx() const { return m_spec.dims.x; }
@@ -109,6 +114,8 @@ public:
     /// (x, z) in world voxel coords. Used by the resolution-invariance test and the debug feed.
     std::vector<std::pair<glm::ivec2, double>> massPerVoxelColumn() const;
 
+    const std::vector<Occ>& occData() const { return m_occ; }   ///< in idx() order (51.3d: linear copies)
+    std::vector<Occ>& occData() { return m_occ; }
     std::vector<float>& fData() { return m_f; }
     const std::vector<float>& fData() const { return m_f; }
     std::vector<float>& uData() { return m_u; }
@@ -214,6 +221,16 @@ struct BoundarySpec {
     float  wSurface = 0.0f;          ///< vertical orbital velocity at the surface (m/s); decays by sinh(k(y - bed)) / sinh(k d)
     float  k = 0.0f;                 ///< wavenumber of the dominant component (1/m); 0 = uniform profile
     double exchanged = 0.0;          ///< m^3 written into (+) or taken out of (-) the volume over its life
+    bool   freeVelocity = false;     ///< 54.2 (W5.2 A1): the LEVEL only - the velocity left to the solver (an outflow edge: a prescribed
+                                     ///< outflow would force the record's discharge out whatever arrives, and drain a pool behind a dam)
+                                     ///< A level-only column is also OPEN: its liquid cells are fixed at the still-water pressure.
+    float  inflowSpeed = 0.0f;       ///< 54.2: m/s INTO the volume through the column's outer face (the box wall) - the projection sees
+                                     ///< it in the column's divergence (a pump's term), or a walled-in inflow column could pass nothing on
+    // 55.4 (W6.2a): a SWELL column - the sea's still level (targetY) plus the swell at `worldXZ` each tick, with its depth-averaged
+    // velocity (SeaSwell's seaSwellColumn); the GPU kernel evaluates it (wc_boundary). GPU only: the CPU solver holds targetY.
+    float  swellAmp = 0.0f, swellLambda = 14.0f, swellWind = 0.0f;   ///< amplitude 0 = not a swell column
+    glm::vec2 worldXZ{0.0f, 0.0f};   ///< the column's centre (world m)
+    float  stillDepth = 0.0f;        ///< the record's still depth there (m)
 };
 
 struct StepReport {
@@ -379,6 +396,10 @@ struct WriteBackStats {
 /// voxel-aligned (every WaterCoreManager volume is).
 WriteBackStats columnRunsFromGrid(const WaterGrid& grid, const std::function<bool(int, int)>& held,
                                   std::vector<ColumnRuns>& out);
+/// 58.3: the same over several grids of one volume (disjoint voxel columns - e.g. its tiles still in cells): every grid's columns,
+/// then ONE film join (A11) over all of them, so the result equals one grid covering them all whose other columns are dry
+WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, const std::function<bool(int, int)>& held,
+                                   std::vector<ColumnRuns>& out);
 /// The inverse: set every cell of `grid` from the runs (replace, not add; columns absent from
 /// `runs` are cleared; runs are clipped to the grid's box). §27.8: each run is LEVEL-FILLED into the
 /// voxel column's AIR cells (grid.occ) from its bottom up - still water is level, so this is the shape
@@ -422,7 +443,7 @@ public:
     const std::vector<BoundarySpec>& boundaries() const { return m_boundaries; }
     std::vector<BoundarySpec>& boundariesMutable() { return m_boundaries; }
     /// Write every prescribed column's fills to its target (the CPU form of wc_boundary); returns the m^3 exchanged.
-    double applyBoundaries();
+    double applyBoundaries(bool openOnly = false);   ///< 54.2: openOnly = the level-only (open) columns alone (before each projection)
     void clearSources();
     const std::vector<SourceSpec>& sources() const { return m_sources; }
     std::vector<SourceSpec>& sourcesMutable() { return m_sources; }   ///< the GPU backend writes placedTotal/pending back (WaterCoreManager::stepGpu)

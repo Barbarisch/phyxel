@@ -255,7 +255,8 @@ struct Pxb2ConvertStats {
     std::vector<size_t> voxelsOut;   // 1/8 m voxels per blob palette index after the conversion (512 = 1 m^3)
 };
 bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<std::string>& names,
-                 Pxb2ConvertStats* stats = nullptr, std::string* err = nullptr);
+                 Pxb2ConvertStats* stats = nullptr, std::string* err = nullptr,
+                 std::vector<glm::vec4>* waterSpans = nullptr);   // merge: (localX, localZ, bottom, top) of the v2 section
 
 /// F3.4: a region of whole chunks from STORED PXB2 blobs (a saved world) through convertPxb2 instead of the generator.
 /// readBlob(chunk, out) returns false where the world has no row (that chunk is air). Every chunk of [lo-1, hi+1] is

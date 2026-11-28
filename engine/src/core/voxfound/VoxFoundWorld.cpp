@@ -859,7 +859,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 loadReport["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             }
             voxFoundPhysSwitch(on);   // F7.8: the physics occupancy follows the switch
-            if (!on && waterManager && !voxFoundWaterSyncStub) waterManager->syncSolidsFromChunks();   // F7.17: back to today
+            // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
             if (!on && chunkManager) chunkManager->clearVoxFoundPlayBounds();   // F8.3b
             if (!on && renderCoordinator && !voxFoundStreamSwapping) renderCoordinator->setVoxFoundGrass({});   // F7.29
             if (!on && chunkManager && !voxFoundStreamSwapping) {   // F7.18: today's chunks hold the spans again
@@ -977,7 +977,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 voxFoundWorldReads = std::make_unique<WorldReads>(
                     [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); }, voxFoundEdit.chunkCoords());
                 if (chunkManager && !voxFoundWorldSwitchStub) chunkManager->setVoxFoundReads(voxFoundWorldReads.get());
-                if (waterManager && !voxFoundWaterSyncStub) waterManager->syncSolidsFromChunks();   // F7.17: the region's solids
+                // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
                 if (chunkManager && !voxFoundBoundsStub) {   // F8.3b: the switched world's play bounds
                     const glm::ivec3 rlo = voxFoundEdit.chunkLo(), rhi = voxFoundEdit.chunkHi();
                     chunkManager->setVoxFoundPlayBounds(voxFoundStreamOn ? Core::PlayBounds{}
@@ -1523,11 +1523,8 @@ std::unique_ptr<IWorldEditor> makeRegionWorldEditor(VoxFoundWorld& app) { return
 // re-made.
 void VoxFoundWorld::voxFoundLodMark(const Core::VoxFound::RegionEdit::Stats& st) {
     // F7.17: every region edit reaches here with its box -- the water sim re-samples the cubes under it
-    if (waterManager && voxFoundWorldReads && !voxFoundWaterSyncStub && st.boxLo.x <= st.boxHi.x) {
-        auto fd = [](int v) { return v >= 0 ? v / 8 : -((-v + 7) / 8); };
-        waterManager->syncSolidsBox({fd(st.boxLo.x), fd(st.boxLo.y), fd(st.boxLo.z)},
-                                    {fd(st.boxHi.x), fd(st.boxHi.y), fd(st.boxHi.z)});
-    }
+    // (merge: the old CA water box sync went with WaterManager, deleted on main W4.3b; WaterCore reads solids
+    //  through its own query, routed to the switched world)
     voxFoundSpanEdit(st);   // F7.19: and the water spans (today's voxel-edit callback, which region edits never fire)
     if (voxFoundWorldReads && st.boxLo.x <= st.boxHi.x) {   // F7.30: and the grass of the chunks it touched
         for (size_t i : voxFoundEdit.chunksNear(st.boxLo, st.boxHi, 8)) voxFoundGrassDirty.insert(i);

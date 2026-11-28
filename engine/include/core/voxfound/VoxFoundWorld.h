@@ -93,7 +93,7 @@
 #include "core/SceneManager.h"
 #include "core/GpuParticlePhysics.h"
 #include "core/DebrisRuntime.h"
-#include "core/WaterManager.h"
+// (merge: core/WaterManager.h went with the old CA water, deleted on main W4.3b)
 #include "core/water/WaterCoreManager.h"
 #include "core/matsim/MatSimLab.h"
 #include "core/voxfound/WorldFluid.h"
@@ -140,7 +140,6 @@ public:
     Graphics::Camera* camera = nullptr;
     ChunkManager* chunkManager = nullptr;
     Physics::PhysicsWorld* physicsWorld = nullptr;
-    Core::WaterManager* waterManager = nullptr;
     Graphics::RenderCoordinator* renderCoordinator = nullptr;
     VoxelInteractionSystem* voxelInteractionSystem = nullptr;
     Core::PlacedObjectManager* placedObjectManager = nullptr;

@@ -1,4 +1,7 @@
 #include "core/WorldGenerator.h"
+#include <chrono>
+#include <atomic>
+#include <thread>
 #include "core/WorldForgePlan.h"
 #include "core/WorldRecipe.h"
 #include "core/MapCoarseSource.h"
@@ -9,6 +12,10 @@
 #include "core/WorldConstants.h"
 #include "utils/Logger.h"
 #include <algorithm>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
 #include <random>
 #include <cmath>
 #include <climits>
@@ -253,8 +260,8 @@ WorldGenerator::WorldGenerator(GenerationType type, uint32_t seed)
 // same (seed, type) many times in one process, and an in-session world reload reconstructs the
 // generator; memoize so they reuse one bake instead of re-running Priority-Flood each time. The
 // backings are immutable + const-read, so sharing the shared_ptrs across generators is safe (exactly
-// like the streaming worker's generator copy already does). NOT persisted across process restarts —
-// the bake is cheap enough that a fresh world-load re-bake is fine; world.db persistence is deferred.
+// like the streaming worker's generator copy already does). Across process restarts the bake's two expensive inputs (the cell
+// minima and the drain's carved surfaces) are stored per world since WaterCore.md 51.17 (setBakeStore, <world>.db.hydro).
 namespace {
 struct HydroBakeKey {
     int genType;
@@ -262,9 +269,19 @@ struct HydroBakeKey {
     float climateFreq;
     float seaLevel;   // the flood outlet is part of the bake's identity (same seed, different sea → different lakes)
     std::vector<Spline::Point> spline;
+    // 51.12 / 51.13: the drain reads the CARVED surface and the flood (floods on) the GENERATED surface, both shaped by the biomes'
+    // height tuning - so with either on, two configs that differ only in a biome's heightScale / heightOffset bake different
+    // lakes and must not share an entry.
+    bool drains = false;
+    bool floods = false;
+    int  minStride = 0;   // 51.13: the cell-minimum sample spacing (0 when floods is off)
+    bool levelRivers = false;   // 51.14: carves river beds below the stage - the drain's exit surface and the cell minima change
+    bool fallingStage = false;  // 58.5: the stage falls downstream - the beds (and the cell minima) change
+    std::vector<float> biomeHeight;   // (heightScale, heightOffset) per biome, in order; empty when the drain is off
     bool operator==(const HydroBakeKey& o) const {
         if (genType != o.genType || seed != o.seed || climateFreq != o.climateFreq ||
-            seaLevel != o.seaLevel) return false;
+            seaLevel != o.seaLevel || drains != o.drains || floods != o.floods || minStride != o.minStride || levelRivers != o.levelRivers || fallingStage != o.fallingStage ||
+            biomeHeight != o.biomeHeight) return false;
         if (spline.size() != o.spline.size()) return false;
         for (size_t i = 0; i < spline.size(); ++i)
             if (spline[i].x != o.spline[i].x || spline[i].y != o.spline[i].y) return false;
@@ -275,11 +292,115 @@ struct HydroBake {
     std::shared_ptr<HydrologyMap> hydro;
     std::shared_ptr<FlowField> flow;
     std::shared_ptr<WaterBodyIndex> bodies;   // tangible-water Phase A: body identity rides the bake
+    std::shared_ptr<const std::vector<std::vector<float>>> stage;   // 58.5: the falling stage profiles
+    // 51.17: how the bake was made, reported by every generator sharing it
+    WorldGenerator::BakeStoreStats store;
+    double seconds = 0.0;
+    double phase[5] = {0, 0, 0, 0, 0};
 };
 std::mutex g_hydroCacheMutex;
 std::vector<std::pair<HydroBakeKey, HydroBake>> g_hydroCache;  // small: a handful of distinct configs
 constexpr size_t kHydroCacheCap = 64;
+
+// ── 51.17: the bake's expensive inputs stored per world (see WorldGenerator.h, kHydroBakeVersion) ──────────────────────────────
+constexpr uint32_t kHydroStoreFormat = 1;
+struct Fnv64 {
+    uint64_t h = 1469598103934665603ull;
+    void bytes(const void* p, size_t n) {
+        const unsigned char* c = static_cast<const unsigned char*>(p);
+        for (size_t i = 0; i < n; ++i) { h ^= c[i]; h *= 1099511628211ull; }
+    }
+    template <typename T> void put(const T& v) { bytes(&v, sizeof(T)); }
+};
+uint64_t hydroStoreKey(const HydroBakeKey& k) {
+    Fnv64 f;
+    f.bytes("PXHB", 4);
+    f.put(kHydroStoreFormat); f.put(WorldGenerator::kHydroBakeVersion);
+    f.put(kHydroCells); f.put(kHydroCell); f.put(kHydroOrigin);
+    f.put(k.genType); f.put(k.seed); f.put(k.climateFreq); f.put(k.seaLevel);
+    f.put(static_cast<uint32_t>(k.spline.size()));
+    for (const auto& p : k.spline) { f.put(p.x); f.put(p.y); }
+    f.put(static_cast<uint8_t>(k.drains)); f.put(static_cast<uint8_t>(k.floods)); f.put(k.minStride);
+    f.put(static_cast<uint8_t>(k.levelRivers));
+    if (k.fallingStage) f.put(static_cast<uint8_t>(0x5A));   // 58.5 (absent when off: stores made before it keep their key)
+    f.put(static_cast<uint32_t>(k.biomeHeight.size()));
+    for (float v : k.biomeHeight) f.put(v);
+    return f.h;
+}
+// 1 = read (key matched), 0 = no file, 2 = another key, 3 = torn / malformed.
+int readHydroStore(const std::string& path, uint64_t key, std::vector<float>& minima, std::map<int, float>& drain, long& bytes) {
+    minima.clear(); drain.clear(); bytes = 0;
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return 0;
+    f.seekg(0, std::ios::end); bytes = static_cast<long>(f.tellg()); f.seekg(0);
+    char magic[4] = {}; uint32_t format = 0; uint64_t k = 0; int32_t n = 0;
+    f.read(magic, 4); f.read(reinterpret_cast<char*>(&format), 4); f.read(reinterpret_cast<char*>(&k), 8);
+    if (!f || std::memcmp(magic, "PXHB", 4) != 0 || format != kHydroStoreFormat) return 3;
+    if (k != key) return 2;
+    f.read(reinterpret_cast<char*>(&n), 4);
+    if (!f || (n != 0 && n != kHydroCells)) return 3;
+    minima.resize(static_cast<size_t>(n) * n);
+    if (n) f.read(reinterpret_cast<char*>(minima.data()), static_cast<std::streamsize>(minima.size() * sizeof(float)));
+    uint32_t count = 0;
+    f.read(reinterpret_cast<char*>(&count), 4);
+    if (!f || count > static_cast<uint32_t>(kHydroCells) * kHydroCells) { minima.clear(); return 3; }
+    for (uint32_t i = 0; i < count; ++i) {
+        int32_t cell = 0; float v = 0.0f;
+        f.read(reinterpret_cast<char*>(&cell), 4); f.read(reinterpret_cast<char*>(&v), 4);
+        if (!f) { minima.clear(); drain.clear(); return 3; }
+        drain[cell] = v;
+    }
+    return 1;
+}
+long writeHydroStore(const std::string& path, uint64_t key, const std::vector<float>& minima, const std::map<int, float>& drain) {
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return -1;
+        const uint32_t format = kHydroStoreFormat;
+        const int32_t n = minima.empty() ? 0 : kHydroCells;
+        f.write("PXHB", 4); f.write(reinterpret_cast<const char*>(&format), 4); f.write(reinterpret_cast<const char*>(&key), 8);
+        f.write(reinterpret_cast<const char*>(&n), 4);
+        if (n) f.write(reinterpret_cast<const char*>(minima.data()), static_cast<std::streamsize>(minima.size() * sizeof(float)));
+        const uint32_t count = static_cast<uint32_t>(drain.size());
+        f.write(reinterpret_cast<const char*>(&count), 4);
+        for (const auto& [cell, v] : drain) {
+            const int32_t c = cell;
+            f.write(reinterpret_cast<const char*>(&c), 4); f.write(reinterpret_cast<const char*>(&v), 4);
+        }
+        if (!f) return -1;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);   // replaces the old file
+    if (ec) { std::filesystem::remove(tmp, ec); return -1; }
+    return static_cast<long>(std::filesystem::file_size(path, ec));
+}
 }  // namespace
+
+bool WorldGenerator::s_bakeStoreOn = true;   // 51.17
+
+const char* WorldGenerator::bakeStoreStateName(int state) {
+    switch (state) {
+        case BsOff: return "off";
+        case BsNone: return "none";
+        case BsLoaded: return "loaded";
+        case BsWritten: return "written";
+        case BsRejectedKey: return "rejected_key";
+        case BsRejectedVerify: return "rejected_verify";
+    }
+    return "?";
+}
+
+std::vector<int> WorldGenerator::bakeStoreVerifyCells(int n) {
+    // A fixed spread: the golden-ratio walk over the grid, distinct cells.
+    std::vector<int> out;
+    const uint64_t total = static_cast<uint64_t>(n) * static_cast<uint64_t>(n);
+    for (uint64_t j = 1; out.size() < static_cast<size_t>(kBakeVerifyMinima) && j < total + 1; ++j) {
+        const int c = static_cast<int>((j * 2654435761ull) % total);
+        if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
+    }
+    return out;
+}
 
 void WorldGenerator::clearHydroBakeCache() {
     std::lock_guard<std::mutex> lock(g_hydroCacheMutex);
@@ -305,7 +426,7 @@ void WorldGenerator::rebuildCoarseModel() {
         m_coarse = std::make_shared<CoarseWorldModel>(makeMapCoarseSource(m_mapSource),
                                                       m_mapSource->blocksPerPixel);
         m_hydro.reset();
-        m_flow.reset();
+        m_flow.reset(); m_stageProfile.reset();   // 58.5
         m_waterBodies.reset();
         return;   // no hydrology → no worldforge plan (heightmap worlds are a logged gap)
     }
@@ -340,14 +461,25 @@ void WorldGenerator::rebuildCoarseModel() {
     // members null; sampleColumn's carve is guarded on m_flow).
     if (!isHeightBased() || generationType == GenerationType::Flat) {
         m_hydro.reset();
-        m_flow.reset();
+        m_flow.reset(); m_stageProfile.reset();   // 58.5
         m_waterBodies.reset();
         return;
     }
     // Cache lookup: the bake is fully determined by these inputs (region constants are compile-time).
     const float seaLvl = terrainParams.seaLevelY;
-    const HydroBakeKey key{static_cast<int>(generationType), seed, terrainParams.climateFrequency,
-                           seaLvl, m_continentalHeightSpline.points()};
+    HydroBakeKey key{static_cast<int>(generationType), seed, terrainParams.climateFrequency,
+                     seaLvl, m_continentalHeightSpline.points()};
+    key.drains = m_carveDrainsBasins;
+    key.floods = m_bakeFloodsTerrain;
+    key.minStride = m_bakeFloodsTerrain ? m_bakeMinStride : 0;
+    key.levelRivers = m_levelRivers;
+    key.fallingStage = m_levelRivers && m_fallingRiverStage;   // 58.5 (the stage exists only with level rivers)
+    m_shoreLip = false;     // 51.13: no sample taken while this bake is made may carry the shore guarantee
+    m_bakeSeconds = 0.0;
+    for (double& t : m_bakePhase) t = 0.0;
+    m_bakeStoreStats = BakeStoreStats{};
+    if (key.drains || key.floods || key.levelRivers)   // 51.14: the stage is base + the biome offset
+        for (const auto& b : m_biomes) { key.biomeHeight.push_back(b.heightScale); key.biomeHeight.push_back(b.heightOffset); }
     bool cacheHit = false;
     {
         std::lock_guard<std::mutex> lock(g_hydroCacheMutex);
@@ -356,7 +488,13 @@ void WorldGenerator::rebuildCoarseModel() {
                 m_hydro = e.second.hydro;
                 m_flow = e.second.flow;
                 m_waterBodies = e.second.bodies;
+                m_stageProfile = e.second.stage;   // 58.5
+                m_bakeStoreStats = e.second.store;   // 51.17: report the bake this generator shares
+                m_bakeStoreStats.fromMemory = true;
+                m_bakeSeconds = e.second.seconds;
+                for (int p = 0; p < 5; ++p) m_bakePhase[p] = e.second.phase[p];
                 cacheHit = true;
+                m_shoreLip = m_bakeFloodsTerrain;   // 51.13: the cached bake was made with the same flag
                 break;
             }
     }
@@ -382,13 +520,171 @@ void WorldGenerator::rebuildCoarseModel() {
     const int riverThresh = std::max(
         1, static_cast<int>(std::lround(FlowField::kDefaultRiverThresholdCells *
                                         (32.0 * 32.0) / (kHydroCell * kHydroCell))));
-    m_hydro = std::make_shared<HydrologyMap>(heightAt, kHydroOrigin, kHydroOrigin,
-                                             kHydroCells, kHydroCells, kHydroCell, seaLvl);
+    // The drainage network stays on the coarse height (its ridge/valley structure makes the trunk rivers; see above) and is
+    // built FIRST: the generated surface the lakes flood below (51.13) carries the valley and carve that need it.
+    const auto flowT0 = std::chrono::steady_clock::now();
     m_flow  = std::make_shared<FlowField>(heightAt, kHydroOrigin, kHydroOrigin,
                                           kHydroCells, kHydroCells, kHydroCell, seaLvl, riverThresh);
+    buildStageProfiles();   // 58.5: before any column is sampled for the bake (the stage shapes the carved beds it floods)
+    // 51.13: THE LAKES FLOOD THE TERRAIN THE GENERATOR MAKES. The coarse height above stood a median 16.9 m (max 35.8) above the
+    // generated column at the same point on RiverCarve (no biome blend, no valley, no carve), so the bake perched lakes on rims
+    // the terrain does not have - free-standing walls. With the recipe's flag on, a corner's height is the generated column's
+    // top face, the same ground waterSpansForBlock tests the water against. Captures `this`: used only in this scope (the map
+    // and the body index keep no copy). m_worldForge is null here (reset at the top), so no road grading enters the sample.
+    //
+    // STEP 2 (the guarantee): a cell's height is its MINIMUM generated top face, sampled every m_bakeMinStride m inside it. Flooded
+    // on minima, Priority-Flood leaves every dry 4-neighbour of a lake cell at a minimum >= the lake's level; the shore guarantee
+    // (sampleColumn) lifts any column of such a cell the sampling missed. Measured (51.13): 13.9 us a column, so the 256 x 256
+    // grid at 8 m is ~17 M samples - spread over worker threads, each with its own generator copy (sampleColumn is not
+    // thread-safe on one instance); every cell is written to its own slot, so the interleaving cannot change the grid.
+    const auto bakeT0 = std::chrono::steady_clock::now();
+    m_bakePhase[0] = std::chrono::duration<double>(bakeT0 - flowT0).count();
+    auto phaseT = bakeT0;
+    auto phaseMark = [&phaseT, this](int i) {
+        const auto now = std::chrono::steady_clock::now();
+        m_bakePhase[i] = std::chrono::duration<double>(now - phaseT).count();
+        phaseT = now;
+    };
+    std::vector<float> cellMin;
+    HydrologyMap::HeightFunc hydroHeight = heightAt;
+    // 51.17: the store. Read before anything is computed; both stored inputs are verified before either is used.
+    const bool useStore = s_bakeStoreOn && !m_bakeStorePath.empty() && (m_bakeFloodsTerrain || m_carveDrainsBasins);
+    const uint64_t storeKey = useStore ? hydroStoreKey(key) : 0;
+    std::vector<float> storedMin;
+    std::map<int, float> storedDrain;
+    bool storeLoaded = false;
+    auto cellMinimum = [stride = m_bakeMinStride](WorldGenerator& g, int i, int j) {
+        const int side = static_cast<int>(kHydroCell);
+        const int x0 = static_cast<int>(std::floor(kHydroOrigin + i * kHydroCell));
+        const int z0 = static_cast<int>(std::floor(kHydroOrigin + j * kHydroCell));
+        float m = 1e30f;
+        for (int dz = 0; dz < side; dz += stride)
+            for (int dx = 0; dx < side; dx += stride)
+                m = std::min(m, static_cast<float>(g.sampleColumn(x0 + dx, z0 + dz).surfaceY + 1));
+        return m;
+    };
+    if (useStore) {
+        m_bakeStoreStats.state = BsNone;
+        const auto t0 = std::chrono::steady_clock::now();
+        const int r = readHydroStore(m_bakeStorePath, storeKey, storedMin, storedDrain, m_bakeStoreStats.fileBytes);
+        m_bakeStoreStats.loadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const size_t nn = static_cast<size_t>(kHydroCells) * kHydroCells;
+        if (r == 2) m_bakeStoreStats.state = BsRejectedKey;
+        else if (r == 1 && (m_bakeFloodsTerrain ? storedMin.size() == nn : storedMin.empty())) {
+            // Verification (a change that forgot the version bump): recompute a fixed spread of each input, bit-exact.
+            const auto v0 = std::chrono::steady_clock::now();
+            bool same = true;
+            if (m_bakeFloodsTerrain) {
+                const std::vector<int> cells = bakeStoreVerifyCells(kHydroCells);
+                std::vector<float> fresh(cells.size(), 0.0f);
+                std::vector<std::thread> pool;
+                for (size_t c = 0; c < cells.size(); ++c)
+                    pool.emplace_back([&, c]() {
+                        WorldGenerator g(*this);
+                        fresh[c] = cellMinimum(g, cells[c] % kHydroCells, cells[c] / kHydroCells);
+                    });
+                for (auto& th : pool) th.join();
+                for (size_t c = 0; c < cells.size(); ++c) {
+                    if (fresh[c] != storedMin[static_cast<size_t>(cells[c])]) same = false;
+                    ++m_bakeStoreStats.verifiedMinima;
+                }
+            }
+            if (same && m_carveDrainsBasins && !storedDrain.empty()) {
+                std::vector<std::pair<int, float>> all(storedDrain.begin(), storedDrain.end());
+                const size_t k = std::min(all.size(), static_cast<size_t>(kBakeVerifyDrain));
+                for (size_t c = 0; c < k && same; ++c) {
+                    const auto& e = all[c * all.size() / k];
+                    if (carvedRiverSurfaceInCell(e.first) != e.second) same = false;
+                    ++m_bakeStoreStats.verifiedDrain;
+                }
+            }
+            m_bakeStoreStats.verifyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - v0).count();
+            if (same) { storeLoaded = true; m_bakeStoreStats.state = BsLoaded; }
+            else {
+                m_bakeStoreStats.state = BsRejectedVerify;
+                LOG_WARN("WorldGenerator", "[WORLD_GENERATOR] The stored bake (" + m_bakeStorePath + ") differs from the terrain at a "
+                         "verified cell - dropped and re-baked. A change to the terrain must bump WorldGenerator::kHydroBakeVersion.");
+            }
+        }
+        if (!storeLoaded) { storedMin.clear(); storedDrain.clear(); }
+    }
+    if (m_bakeFloodsTerrain && storeLoaded) {
+        cellMin = storedMin;
+        const int n = kHydroCells;
+        hydroHeight = [&cellMin, n](float x, float z) -> float {
+            const int i = std::clamp(static_cast<int>(std::floor((x - kHydroOrigin) / kHydroCell + 1e-3f)), 0, n - 1);
+            const int j = std::clamp(static_cast<int>(std::floor((z - kHydroOrigin) / kHydroCell + 1e-3f)), 0, n - 1);
+            return cellMin[static_cast<size_t>(j) * n + i];
+        };
+    } else if (m_bakeFloodsTerrain) {
+        const int n = kHydroCells;
+        cellMin.assign(static_cast<size_t>(n) * n, 0.0f);
+        const unsigned workers = std::max(1u, std::min(32u, std::thread::hardware_concurrency()));
+        std::vector<std::unique_ptr<WorldGenerator>> copies;
+        for (unsigned t = 0; t < workers; ++t) copies.push_back(std::make_unique<WorldGenerator>(*this));
+        std::atomic<int> nextRow{0};
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < workers; ++t)
+            pool.emplace_back([&, t]() {
+                WorldGenerator& g = *copies[t];
+                for (int j = nextRow++; j < n; j = nextRow++)
+                    for (int i = 0; i < n; ++i) cellMin[static_cast<size_t>(j) * n + i] = cellMinimum(g, i, j);
+            });
+        for (auto& th : pool) th.join();
+        // The map samples a cell at its corner, the body index at its centre: both land in the cell (floor), both read its minimum.
+        hydroHeight = [&cellMin, n](float x, float z) -> float {
+            const int i = std::clamp(static_cast<int>(std::floor((x - kHydroOrigin) / kHydroCell + 1e-3f)), 0, n - 1);
+            const int j = std::clamp(static_cast<int>(std::floor((z - kHydroOrigin) / kHydroCell + 1e-3f)), 0, n - 1);
+            return cellMin[static_cast<size_t>(j) * n + i];
+        };
+    }
+    phaseMark(1);
+    m_hydro = std::make_shared<HydrologyMap>(hydroHeight, kHydroOrigin, kHydroOrigin,
+                                             kHydroCells, kHydroCells, kHydroCell, seaLvl);
+    phaseMark(2);
+    // 51.12: the bake sees the carve - a carved channel drains the basin it crosses. Before the body index (it labels the
+    // levels) and before the cache (the entry is immutable once shared). m_worldForge is null here (reset above), so the
+    // columns sampled carry no road grading; river columns never read the bake (grading is riverOrder == 0 only).
+    // 51.17: the drain's carved surfaces, seeded from the store (verified above); a cell the file lacks is computed and added.
+    std::map<int, float> memo = storedDrain;   // a river cell beside several bodies is scanned once
+    const size_t storedDrainCells = memo.size();
+    if (m_carveDrainsBasins) {
+        m_hydro->drainCarvedBasins(*m_flow, hydroHeight, [this, &memo](int cell) {
+            auto it = memo.find(cell);
+            if (it != memo.end()) return it->second;
+            return memo[cell] = carvedRiverSurfaceInCell(cell);
+        });
+        clearColumnCache();   // the samples taken by the drain were made against the undrained bake
+        LOG_INFO_FMT("WorldGenerator", "[WORLD_GENERATOR] Carved channels drained " << m_hydro->basinsDrained()
+                     << " basins (" << m_hydro->basinsUnresolved() << " unresolved: no carved column in the exit cell)");
+    }
     // Body identity rides the bake (tangible-water Phase A). Built HERE because volumeEst needs
     // the flood's height function, which is not retained anywhere after this scope.
-    m_waterBodies = std::make_shared<WaterBodyIndex>(*m_hydro, heightAt);
+    phaseMark(3);
+    m_waterBodies = std::make_shared<WaterBodyIndex>(*m_hydro, hydroHeight);
+    phaseMark(4);
+    // 51.17: write the store after a fresh bake (none, another key, rejected) or when the drain asked a cell the file lacked.
+    if (useStore) {
+        m_bakeStoreStats.drainCells = static_cast<int>(memo.size());
+        if (!storeLoaded || memo.size() != storedDrainCells) {
+            const long bytes = writeHydroStore(m_bakeStorePath, storeKey, m_bakeFloodsTerrain ? cellMin : std::vector<float>{}, memo);
+            if (bytes < 0) LOG_WARN("WorldGenerator", "[WORLD_GENERATOR] Could not write the stored bake " + m_bakeStorePath);
+            else {
+                m_bakeStoreStats.fileBytes = bytes;
+                if (m_bakeStoreStats.state == BsNone) m_bakeStoreStats.state = BsWritten;
+            }
+        }
+        LOG_INFO_FMT("WorldGenerator", "[WORLD_GENERATOR] Stored bake " << bakeStoreStateName(m_bakeStoreStats.state) << ": load "
+                     << m_bakeStoreStats.loadMs << " ms, verify " << m_bakeStoreStats.verifyMs << " ms, " << m_bakeStoreStats.fileBytes
+                     << " bytes");
+    }
+    m_bakeSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - bakeT0).count();
+    if (m_bakeFloodsTerrain) {
+        m_shoreLip = true;     // the bake is in place: the terrain now holds every water it records
+        clearColumnCache();    // samples taken during the bake carry neither the new bake nor the guarantee
+        LOG_INFO_FMT("WorldGenerator", "[WORLD_GENERATOR] Lakes flood the cell minima (every " << m_bakeMinStride
+                     << " m): bake " << m_bakeSeconds << " s");
+    }
     LOG_INFO_FMT("WorldGenerator", "[WORLD_GENERATOR] Water bodies labeled: "
              << m_waterBodies->bodies().size() << " bodies");
     LOG_INFO_FMT("WorldGenerator", "[WORLD_GENERATOR] Hydrology baked: " << kHydroCells << "x" << kHydroCells
@@ -413,7 +709,9 @@ void WorldGenerator::rebuildCoarseModel() {
         for (const auto& e : g_hydroCache)
             if (e.first == key) present = true;  // someone else inserted it; ours is identical
         if (!present) {
-            g_hydroCache.push_back({key, {m_hydro, m_flow, m_waterBodies}});
+            HydroBake b{m_hydro, m_flow, m_waterBodies, m_stageProfile, m_bakeStoreStats, m_bakeSeconds, {}};
+            for (int p = 0; p < 5; ++p) b.phase[p] = m_bakePhase[p];
+            g_hydroCache.push_back({key, b});
             if (g_hydroCache.size() > kHydroCacheCap) g_hydroCache.erase(g_hydroCache.begin());
         }
     }
@@ -432,11 +730,19 @@ void WorldGenerator::bakeWorldForgePlan() {
     clearColumnCache();
 }
 
+float WorldGenerator::bakeHeightAt(float x, float z) const {
+    if (!m_coarse) return 0.0f;
+    const CoarseSample cs = m_coarse->sample(x, z);
+    return cs.baseHeight + reliefAt(generationType, seed, static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
+                                    cs.continentalness);
+}
+
 std::shared_ptr<const WorldForgePlan> WorldGenerator::previewWorldForge(
     const WorldForgeParams& params) {
     if (!m_hydro || !m_flow || !m_waterBodies || !m_coarse) return nullptr;
-    // The SAME full-surface height function the hydrology bake flooded (pure: immutable
-    // shared coarse model + seed/type by value — the worker-copy contract).
+    // The coarse full-surface height (base + relief) - the one the DRAINAGE network routes on. Since WaterCore.md 51.13 the
+    // lakes flood the generated surface instead when the recipe's bakeFloodsTerrain is on; the siting keeps this input
+    // (pure: immutable shared coarse model + seed/type by value — the worker-copy contract).
     auto heightAt = [coarse = m_coarse, s = seed, gt = generationType](float x, float z) -> float {
         const CoarseSample cs = coarse->sample(x, z);
         return cs.baseHeight + reliefAt(gt, s, static_cast<int>(std::floor(x)),
@@ -664,7 +970,7 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
     const int px = minX - kWaterBlockMargin, pz = minZ - kWaterBlockMargin;
     const size_t pn = static_cast<size_t>(pw) * static_cast<size_t>(pd);
 
-    std::vector<float> ground(pn), baked(pn), level(pn), filled(pn), rdepth(pn);
+    std::vector<float> ground(pn), baked(pn), level(pn), filled(pn), rdepth(pn), rstage(pn);
     std::vector<int>   surf(pn);
     std::vector<uint8_t> river(pn, 0);
 
@@ -704,6 +1010,7 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
                     surf[i]   = cs.surfaceY;  // x-major, z-minor
                     river[i]  = cs.riverOrder >= 3 ? 1 : 0;   // Phase D4: a carved channel column holds its river span
                     rdepth[i] = cs.channelDepth;
+                    rstage[i] = cs.riverStage;
                     filled[i] = m_hydro->filledAt(static_cast<float>(cx * 32 + lx) + 0.5f,
                                                   static_cast<float>(cz * 32 + lz) + 0.5f);
                     ground[i] = static_cast<float>(surf[i]) + 1.0f;   // top face of the solid voxel
@@ -726,6 +1033,7 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
             // (creek shelves at 2/3) need a float bottom in WaterSpan and stay a logged gap.
             if (river[src]) {
                 WaterSpan rs; rs.bottomY = surf[src] + 1; rs.topY = static_cast<float>(rs.bottomY) + rdepth[src];
+                if (m_levelRivers && rstage[src] > -1e29f) rs.topY = rstage[src];   // 51.14: the level stage
                 if (rs.depth() >= kMinSpanDepthFwd) { spans[dst] = rs; hasSpan[dst] = 1; }
                 continue;
             }
@@ -735,6 +1043,73 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
             // never whether the terrain holds it.
             if (buildOpenWaterSpan(surf[src], level[src], spans[dst])) hasSpan[dst] = 1;
         }
+}
+
+// 58.5: sampleColumn's valley floor (col.valleyFloor = the coarse base + the biomes' blended height offset), alone: the climate
+// warp, the climate fields and the Gaussian biome blend exactly as sampleColumn computes them (ValleyFloorAtMatchesTheColumn pins it)
+float WorldGenerator::valleyFloorAt(int wx, int wz) {
+    auto to01 = [](float n) { float v = (n + 1.0f) * 0.5f; return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
+    const float cf = terrainParams.climateFrequency;
+    const float warpAmp = 16.0f, warpF = cf * 2.0f;
+    const float swx = wx + perlinNoise3D(wx * warpF, 500.0f, wz * warpF, 2, 0.5f, 2.0f) * warpAmp;
+    const float swz = wz + perlinNoise3D(wx * warpF, 600.0f, wz * warpF, 2, 0.5f, 2.0f) * warpAmp;
+    const float temperature = expandContrast(to01(perlinNoise3D(swx * cf, 100.0f, swz * cf, 4, 0.5f, 2.0f)));
+    const float moisture = expandContrast(to01(perlinNoise3D(swx * cf, 200.0f, swz * cf, 4, 0.5f, 2.0f)));
+    const CoarseSample coarse = m_coarse->sample(static_cast<float>(wx), static_cast<float>(wz));
+    float totalW = 0.0f, blendOffset = 0.0f;
+    constexpr float kSigma2 = 2.0f * 0.15f * 0.15f;
+    for (const Biome& b : m_biomes) {
+        const float dt = temperature - (b.tempMin + b.tempMax) * 0.5f, dm = moisture - (b.moistMin + b.moistMax) * 0.5f;
+        const float dc = coarse.continentalness - (b.contMin + b.contMax) * 0.5f;
+        const float w = std::exp(-(dt * dt + dm * dm + dc * dc) / kSigma2);
+        totalW += w; blendOffset += w * b.heightOffset;
+    }
+    blendOffset = totalW > 0.0f ? blendOffset / totalW : 0.0f;
+    return coarse.baseHeight + blendOffset;
+}
+
+// 58.5 (54.2's call): A RIVER'S STAGE FALLS DOWNSTREAM. 51.14 set the stage to the column's valley floor - smooth, level across the
+// channel, but not monotone along it (RiverCarve: +0.3 m over 40 m downstream - a reach stood 0.45 m above the record at its upstream
+// edge and a dam's pool was refilled backwards from below). Per river cell (order >= 3), its segment (the cell's centre to its
+// downstream cell's) sampled every 4 m: the running minimum of the valley floor, entered at the minimum of the upstream cells' ends
+// (cells processed by ascending accumulation: every upstream cell first). A pure function of the bake - the same in any order and
+// for any chunk. A column's stage is then min(its valley floor, the profile at its t) - never above its own floor (the banks hold
+// it); the profile is sampled on the segment's straight line where the column sits on the meandered channel, so a column can sit a
+// little below the profile and a neighbour back on it (bounded and measured by RiverStageFallsDownstream).
+void WorldGenerator::buildStageProfiles() {
+    m_stageProfile.reset();
+    if (!m_levelRivers || !m_fallingRiverStage || !m_flow) return;
+    const FlowField& F = *m_flow;
+    const int n = F.cellsX() * F.cellsZ();
+    auto prof = std::make_shared<std::vector<std::vector<float>>>(static_cast<size_t>(n));
+    std::vector<int> cells;
+    for (int c = 0; c < n; ++c) if (F.orderOfCell(c) >= 3) cells.push_back(c);
+    std::stable_sort(cells.begin(), cells.end(), [&F](int a, int b) { return F.accumOfCell(a) < F.accumOfCell(b); });
+    std::vector<float> capIn(static_cast<size_t>(n), std::numeric_limits<float>::infinity());
+    for (int c : cells) {
+        const int d = F.downstreamOfCell(c);
+        const glm::vec2 a = F.cellCentre(c), b = (d != c && d >= 0) ? F.cellCentre(d) : a;
+        std::vector<float>& p = (*prof)[static_cast<size_t>(c)];
+        p.resize(kStageSamples + 1);
+        float run = capIn[static_cast<size_t>(c)];
+        for (int k = 0; k <= kStageSamples; ++k) {
+            const glm::vec2 q = a + (b - a) * (static_cast<float>(k) / kStageSamples);
+            run = std::min(run, valleyFloorAt(static_cast<int>(std::floor(q.x)), static_cast<int>(std::floor(q.y))));
+            p[static_cast<size_t>(k)] = run;
+        }
+        if (d != c && d >= 0 && F.orderOfCell(d) >= 3) capIn[static_cast<size_t>(d)] = std::min(capIn[static_cast<size_t>(d)], run);
+    }
+    m_stageProfile = prof;
+}
+
+float WorldGenerator::stageProfileAt(int cell, float t) const {
+    if (!m_stageProfile || cell < 0 || static_cast<size_t>(cell) >= m_stageProfile->size()) return std::numeric_limits<float>::quiet_NaN();
+    const auto& p = (*m_stageProfile)[static_cast<size_t>(cell)];
+    if (p.empty()) return std::numeric_limits<float>::quiet_NaN();
+    const float x = std::clamp(t, 0.0f, 1.0f) * kStageSamples;
+    const int i = std::min(static_cast<int>(x), kStageSamples - 1);
+    const float f = x - static_cast<float>(i);
+    return p[static_cast<size_t>(i)] + (p[static_cast<size_t>(i) + 1] - p[static_cast<size_t>(i)]) * f;
 }
 
 WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
@@ -819,6 +1194,7 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
         float mwx = static_cast<float>(wx), mwz = static_cast<float>(wz);
         float creekSwale = 0.0f;   // bounded creek dip (water-as-terrain-stage P2), voxels
         bool nearCreek = false;    // 25.22: within the swale - the only columns the carve's corner fill looks at
+        float nearRiverDist = 1e30f; int nearRiverOrder = 0;   // 51.14: the nearest order >= 3 channel (warped distance)
         if (m_flow) {
             const glm::vec2 m = meanderedChannelPos(static_cast<float>(wx), static_cast<float>(wz));
             mwx = m.x;
@@ -830,6 +1206,7 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
         if (m_flow) {
             const float maxValleyHalf = FlowField::channelHalfWidth(6) * kValleyWidthMul;  // widest order
             const FlowField::NearestChannel nc = m_flow->nearestChannel(mwx, mwz, maxValleyHalf);
+            nearRiverDist = nc.dist; nearRiverOrder = nc.order;   // 51.14: the bank guarantee's reach
             if (nc.order >= 3) {
                 const float valleyHalf = FlowField::channelHalfWidth(nc.order) * kValleyWidthMul;
                 relief *= smoothstep01(0.0f, valleyHalf, nc.dist);  // 0 at centreline → full at edge
@@ -852,6 +1229,7 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
             }
         }
         col.bedHeight = coarse.baseHeight + relief * blendScale + blendOffset - creekSwale;   // 25.22: the continuous height
+        col.valleyFloor = coarse.baseHeight + blendOffset;   // 51.14: the relief-free height (the valley floor at a centreline)
         col.surfaceY = static_cast<int>(std::floor(col.bedHeight));
 
         // P2 river carve: lower the smooth valley floor further where the network runs a channel
@@ -867,7 +1245,37 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                 // to a full-voxel trench here, which is exactly the wrong outcome for a sub-voxel
                 // creek. riverOrder is still recorded for every order: the water runtime and the
                 // flora gate both consume it (no trees standing in the creek line).
-                if (ch.order >= 3) { col.surfaceY -= static_cast<int>(std::lround(ch.depth)); col.bedHeight -= ch.depth; }
+                if (ch.order >= 3) {
+                    const int carved = col.surfaceY - static_cast<int>(std::lround(ch.depth));
+                    col.bedHeight -= ch.depth;
+                    col.surfaceY = carved;
+                    if (m_levelRivers) {
+                        // WaterCore.md 51.14 RIVERS HOLD LEVEL WATER. D4's span (bed + this carve depth, <= 1 m) draped a film over
+                        // ground that still carries the relief term inside the channel (2.8 m on average across one, RiverCarve),
+                        // so water stood over water in steps (10-14 thousand faces > 0.25 m a 768 m region). The water stands at
+                        // the relief-free height instead - the valley floor the valley shaping drives the ground to at a
+                        // centreline: level across the channel and smooth along it (neighbours differ by <= 0.02 m). The bed is cut
+                        // at least kMinRiverDepth below it (deeper at the centreline), never raised: depth in [m, m + 1).
+                        constexpr float kMinRiverDepth = 1.0f / 3.0f;   // the subcube step; a look default (the owner's call)
+                        float S = col.valleyFloor;
+                        if (m_fallingRiverStage && m_stageProfile) {   // 58.5: the stage falls downstream - never above the local floor;
+                            // set BEFORE the carve below (the bed is cut against the stage that stands, not the floor's)
+                            const FlowField::ChannelSeg sg = m_flow->channelSegAt(mwx, mwz);
+                            const float P = sg.hit ? stageProfileAt(sg.cell, sg.t) : std::numeric_limits<float>::quiet_NaN();
+                            if (!std::isnan(P) && P < S) S = P;
+                        }
+                        const float m = std::max(ch.depth, kMinRiverDepth);
+                        const int stageBed = static_cast<int>(std::floor(S - m)) - 1;   // bed top = floor(S - m) <= S - m
+                        // Cut only where the carved ground is within kMaxRiverCut of the stage. Higher ground (the relief term left
+                        // toward a wide channel's edges, up to ~10 m) stays as BANK above the water - cutting it to the stage made
+                        // 4-8+ m gorge walls along every river (51.14's first try: 2,812 bank faces >= 8 m in the view).
+                        constexpr float kMaxRiverCut = 1.0f;   // = the D4 carve depth (orders 3-5)
+                        // 58.5: eligibility against the FLOOR (51.14's rule: relief left toward the edges stays bank), the cut to the stage that stands
+                        if (static_cast<float>(carved + 1) <= col.valleyFloor + kMaxRiverCut) col.surfaceY = std::min(carved, stageBed);
+                        col.bedHeight = std::min(col.bedHeight, static_cast<float>(col.surfaceY + 1));
+                        col.riverStage = S;
+                    }
+                }
                 col.riverOrder = ch.order;
                 col.channelDepth = ch.depth;
                 // Creek BED RECESS (water-as-terrain-stage P2): the inner band of an order 1-2
@@ -890,6 +1298,47 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                     for (int dz = -1; dz <= 1 && !fill; dz += 2)
                         fill = inCreekBand(wx + sx, wz) && inCreekBand(wx, wz + dz) && !inCreekBand(wx + sx, wz + dz);
                 if (fill) { col.creekBed = true; if (col.riverOrder == 0) col.riverOrder = 1; }
+            }
+        }
+
+        // WaterCore.md 51.13 THE SHORE GUARANTEE: no wall of water. A column whose own bake cell is dry, beside a cell holding water
+        // at level L, never has its top below L - the cell minima the bake flooded put such a cell's sampled minimum at >= L, and
+        // this lifts whatever the sampling missed (51.13 measured <= 3 m at 8 m spacing). Carved river columns (order >= 3) keep
+        // their channel and their own span. Reads only the bake at this column's cell and its four neighbours: a pure function of
+        // world position, so a chunk and a whole region agree. Off while a bake is made (m_shoreLip) - the bake must see the
+        // terrain without it.
+        if (m_shoreLip && m_hydro && col.riverOrder < 3) {
+            const float fx = static_cast<float>(wx) + 0.5f, fz = static_cast<float>(wz) + 0.5f;
+            if (!m_hydro->hasWater(fx, fz)) {
+                const float cs = m_hydro->cellSize();
+                float L = HydrologyMap::NO_WATER;
+                L = std::max(L, m_hydro->waterLevelAt(fx + cs, fz));
+                L = std::max(L, m_hydro->waterLevelAt(fx - cs, fz));
+                L = std::max(L, m_hydro->waterLevelAt(fx, fz + cs));
+                L = std::max(L, m_hydro->waterLevelAt(fx, fz - cs));
+                // 51.14: a creek shelf's drawn top is below surfaceY + 1 (25.22's 1/3 m carve) - compare what is drawn, or a lake
+                // stands up to 1 m over the shelf at a creek mouth (11 faces in the 51.4c view, found when the census read it).
+                const float top = (col.creekBed && m_levelRivers) ? drawnTop(col) : static_cast<float>(col.surfaceY + 1);
+                if (L > HydrologyMap::NO_WATER * 0.5f && top < L) {
+                    const int lifted = std::max(col.surfaceY, static_cast<int>(std::ceil(L)) - 1);
+                    col.shoreLift = lifted - col.surfaceY;
+                    col.surfaceY = lifted;
+                    col.bedHeight = static_cast<float>(lifted) + 1.0f;
+                    col.creekBed = false;   // a lifted column is bank, not a creek's shelf
+                }
+            }
+            // 51.14: a creek SHELF beside or in a lake cell, drawn below a level its full voxel would hold, loses the shelf. The column
+            // flood reads whole-voxel tops (a span's bottom is a whole voxel), so the lake stops at surfaceY + 1 >= L and stood over
+            // the 1/3-2/3 m shelf as a wall (11 faces in the 51.4c view, inside the lake's own cell where the lift above never looks).
+            if (m_levelRivers && col.creekBed) {
+                const float cs = m_hydro->cellSize();
+                float L = m_hydro->waterLevelAt(fx, fz);
+                L = std::max(L, m_hydro->waterLevelAt(fx + cs, fz));
+                L = std::max(L, m_hydro->waterLevelAt(fx - cs, fz));
+                L = std::max(L, m_hydro->waterLevelAt(fx, fz + cs));
+                L = std::max(L, m_hydro->waterLevelAt(fx, fz - cs));
+                if (L > HydrologyMap::NO_WATER * 0.5f && drawnTop(col) < L && static_cast<float>(col.surfaceY + 1) >= L)
+                    col.creekBed = false;
             }
         }
 
@@ -977,6 +1426,25 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                 col.roadClass = rh.cls;
                 col.roadDist = rh.dist;
                 col.surfaceMat = WorldForgePlan::roadMaterial(rh.cls);
+            }
+        }
+
+        // WaterCore.md 51.14 THE RIVER BANK GUARANTEE: a column that is not a carved channel but lies within reach of one (its
+        // half-width + 3, warped distance) never has its top below its own valley floor - the stage of the river beside it, to
+        // within the floor's slope (<= 0.02 m between neighbours, measured). Relief is never negative, so ordinary banks already
+        // hold; this catches the terms that cut below the floor - a creek swale at a mouth, road grading. After the roads, which
+        // would otherwise cut it again. Pure: this column's own floor and channel distance.
+        if (m_levelRivers && col.riverOrder < 3 && nearRiverOrder >= 3 &&
+            nearRiverDist < FlowField::channelHalfWidth(nearRiverOrder) + 3.0f) {
+            const float top = (col.creekBed ? drawnTop(col) : static_cast<float>(col.surfaceY + 1));
+            if (top < col.valleyFloor) {
+                const int lifted = static_cast<int>(std::ceil(col.valleyFloor)) - 1;
+                if (lifted > col.surfaceY || col.creekBed) {
+                    col.shoreLift += std::max(0, lifted - col.surfaceY);
+                    col.surfaceY = std::max(col.surfaceY, lifted);
+                    col.bedHeight = static_cast<float>(col.surfaceY) + 1.0f;
+                    col.creekBed = false;   // a lifted column is bank, not a creek's shelf
+                }
             }
         }
     }
@@ -1104,6 +1572,67 @@ glm::vec2 WorldGenerator::channelFlowDirAt(float worldX, float worldZ) const {
     // Only claim a direction where there IS a channel (a spill on open ground must not read as a
     // river); direction itself is cell-granular, sampled at the warped position for consistency.
     return m_flow->channelAt(m.x, m.y).hit ? m_flow->flowDirAt(m.x, m.y) : glm::vec2(0.0f);
+}
+
+WorldGenerator::RiverCurrent WorldGenerator::riverCurrentAt(float worldX, float worldZ) const {
+    RiverCurrent rc;
+    if (!m_flow || !m_coarse) return rc;
+    const glm::vec2 m = meanderedChannelPos(worldX, worldZ);
+    const FlowField::ChannelSeg sg = m_flow->channelSegAt(m.x, m.y);
+    if (!sg.hit || sg.order < 3) return rc;   // the carve's rule: orders 1-2 shape no channel
+    rc.river = true; rc.order = sg.order; rc.cell = sg.cell; rc.t = sg.t;
+    if (sg.down == sg.cell) return rc;         // a sink: the river ends here (a lake), no current
+    const float L = m_flow->cellSize();
+    const glm::vec2 a(sg.ax, sg.az), b(sg.bx, sg.bz);
+    const glm::vec2 tS = glm::normalize(b - a);
+    // the next segment downstream (b -> its own target) and the main stem upstream (up -> a); absent = this segment's own
+    glm::vec2 tN = tS, tU = tS;
+    const int dd = m_flow->downstreamOfCell(sg.down);
+    if (dd != sg.down && dd >= 0) tN = glm::normalize(m_flow->cellCentre(dd) - b);
+    if (sg.up >= 0) tU = glm::normalize(a - m_flow->cellCentre(sg.up));
+    // slope (54, measured: the coarse base does not follow a river - flat over the RiverCarve reach - and the bake's filled height
+    // falls in whole metres, 20.00 for ~500 m then 19.00): the FILLED height's drop over a window of +-kSlopeCells cells along the
+    // drainage chain (the main stem up, the D8 targets down), the chain's height linear between cell centres and the window centred
+    // on the column's position (cell + t), so it is continuous along the river. Short chains (a source, a sink) shorten the window.
+    constexpr int kSlopeCells = 4;
+    float F[2 * kSlopeCells + 2]; int nUp = 0, nDown = 0;   // F[kSlopeCells] = this cell, F[kSlopeCells + 1] = its target
+    auto fill = [&](int c) { const glm::vec2 p = m_flow->cellCentre(c); return m_hydro ? m_hydro->filledAt(p.x, p.y) : 0.0f; };
+    F[kSlopeCells] = fill(sg.cell); F[kSlopeCells + 1] = fill(sg.down);
+    for (int c = sg.up; c >= 0 && nUp < kSlopeCells; c = m_flow->mainUpstreamOfCell(c)) F[kSlopeCells - ++nUp] = fill(c);
+    for (int c = sg.down, k = 0; k < kSlopeCells; ++k) {
+        const int n = m_flow->downstreamOfCell(c);
+        if (n == c || n < 0) break;
+        F[kSlopeCells + 2 + nDown++] = fill(n); c = n;
+    }
+    const float sLo = -static_cast<float>(nUp), sHi = 1.0f + static_cast<float>(nDown);   // the chain's extent, cells from this one
+    auto chainAt = [&](float s) {   // s: cells from this cell's centre along the chain
+        s = std::clamp(s, sLo, sHi);
+        const int i = std::min(static_cast<int>(std::floor(s)), static_cast<int>(sHi) - 1);
+        const float f = s - static_cast<float>(i);
+        return glm::mix(F[kSlopeCells + i], F[kSlopeCells + i + 1], f);
+    };
+    const float s0 = std::max(sLo, sg.t - kSlopeCells), s1 = std::min(sHi, sg.t + kSlopeCells);
+    rc.slope = s1 > s0 ? (chainAt(s0) - chainAt(s1)) / ((s1 - s0) * L) : 0.0f;
+    // direction: this segment's, blended toward the neighbour's within B of a joint (half and half AT the joint: continuous)
+    const float B = FlowField::channelHalfWidth(sg.order) + 4.0f;
+    const float ds = sg.t * L, de = (1.0f - sg.t) * L;
+    glm::vec2 tM = tS;
+    if (de < B) tM = glm::mix(tS, tN, 0.5f * (1.0f - de / B));
+    else if (ds < B) tM = glm::mix(tS, tU, 0.5f * (1.0f - ds / B));
+    if (glm::dot(tM, tM) < 1e-8f) tM = tS;     // opposite neighbours cancelled (a U-turn joint): keep the segment's own
+    // the meander warp maps world -> channel space; the channel's world tangent is J^-1 tM (J by central differences, 0.5 m)
+    const float e = 0.5f;
+    const glm::vec2 dx = (meanderedChannelPos(worldX + e, worldZ) - meanderedChannelPos(worldX - e, worldZ)) / (2.0f * e);
+    const glm::vec2 dz = (meanderedChannelPos(worldX, worldZ + e) - meanderedChannelPos(worldX, worldZ - e)) / (2.0f * e);
+    const float det = dx.x * dz.y - dz.x * dx.y;   // J = [dx dz] (columns)
+    rc.warpDet = det;
+    // the ADJUGATE (det x J^-1), not J^-1 (54, measured): where the warp FOLDS (det <= 0, 3 % of the reach's centre band) J^-1
+    // reverses the tangent and neighbours ran head-on (179 deg); the adjugate is J^-1's direction where det > 0 and continuous through
+    // the fold, keeping the downstream sense
+    const glm::vec2 w(dz.y * tM.x - dz.x * tM.y, -dx.y * tM.x + dx.x * tM.y);
+    const float len = glm::length(w);
+    rc.dir = len > 1e-6f ? w / len : glm::normalize(tM);
+    return rc;
 }
 
 std::string WorldGenerator::materialForColumn(int worldY, const ColumnSample& col) const {
@@ -1357,7 +1886,34 @@ WorldRecipe WorldGenerator::makeRecipe() const {
         r.heightSpline.push_back({p.x, p.y});
     r.worldforge = m_worldForgeParams;
     r.creekCarve = true;   // 25.22: new worlds carve creek beds to 1/3 m
+    r.carveDrainsBasins = true;   // 51.12: new worlds' carved channels drain the basins they cross
+    r.bakeFloodsTerrain = true;   // 51.13 step 2: new worlds' lakes flood the cell minima and the shore guarantee holds them
+    r.bakeMinStride = m_bakeMinStride;
+    r.levelRivers = true;   // 51.14: new worlds' rivers hold level water
+    r.fallingRiverStage = true;   // 58.5: new worlds' rivers fall downstream
     return r;
+}
+
+float WorldGenerator::carvedRiverSurfaceInCell(int cell) {
+    if (!m_flow) return HydrologyMap::NO_WATER;
+    const int cx = cell % m_flow->cellsX(), cz = cell / m_flow->cellsX();
+    const int x0 = static_cast<int>(std::floor(m_flow->originX() + cx * m_flow->cellSize()));
+    const int z0 = static_cast<int>(std::floor(m_flow->originZ() + cz * m_flow->cellSize()));
+    const int side = static_cast<int>(m_flow->cellSize());
+    float best = HydrologyMap::NO_WATER;
+    for (int z = z0; z < z0 + side; ++z)
+        for (int x = x0; x < x0 + side; ++x) {
+            // Cheap filter first (the carve's own query), then the column as generated: the span waterSpansForBlock gives it.
+            const glm::vec2 m = meanderedChannelPos(static_cast<float>(x), static_cast<float>(z));
+            const FlowField::ChannelHit ch = m_flow->channelAt(m.x, m.y);
+            if (!ch.hit || ch.order < 3) continue;
+            const ColumnSample cs = sampleColumn(x, z);
+            if (cs.riverOrder < 3) continue;
+            float top = static_cast<float>(cs.surfaceY + 1) + cs.channelDepth;
+            if (m_levelRivers && cs.riverStage > -1e29f) top = cs.riverStage;   // 51.14: the river stands at its stage
+            if (best <= HydrologyMap::NO_WATER * 0.5f || top < best) best = top;
+        }
+    return best;
 }
 
 bool WorldGenerator::inCreekBand(int wx, int wz) const {
@@ -1387,6 +1943,13 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
     if (recipe.seed != 0) seed = recipe.seed;
     m_worldForgeParams = recipe.worldforge;
     m_creekCarve = recipe.creekCarve;   // 25.22
+    m_carveDrainsBasins = recipe.carveDrainsBasins;   // 51.12: a bake input - the rebuild below re-bakes with it
+    m_bakeFloodsTerrain = recipe.bakeFloodsTerrain;   // 51.13: likewise
+    m_levelRivers = recipe.levelRivers;   // 51.14: terrain and a bake input - the rebuild below re-bakes with it
+    m_fallingRiverStage = recipe.fallingRiverStage;   // 58.5: likewise
+    // 51.13: clamped here - 0 would never advance the sampling loop, and above one cell (128 m) the "minimum" is the corner
+    // sample alone, step 1's failure (it moved the walls).
+    m_bakeMinStride = std::clamp(recipe.bakeMinStride, 1, 128);
     terrainParams.climateFrequency = recipe.climateFrequency;
     terrainParams.seaLevelY = recipe.seaLevelY;   // rebake below re-floods against this outlet
     // Override per-biome tuning by name; biome category fields (materials, climate) untouched.

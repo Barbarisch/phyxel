@@ -108,6 +108,7 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
         // level, so this surface meets the record's exactly at the seam (averaged, the two edges stood apart by half the difference
         // and a dark crease showed between them, live)
         float gSum = 0.0f; int gN = 0;
+        if (!s_meshOwnTopAtRecord)   // 58.11: with the edge blend the record meets this surface - its own top kept (wspCornerY's twin)
         for (int dz = -1; dz <= 0; ++dz) for (int dx = -1; dx <= 0; ++dx) {
             const int gx = x + cx + dx, gz = z + cz + dz;
             if (gx < 0 || gz < 0 || gx >= f.nx || gz >= f.nz) continue;
@@ -125,21 +126,30 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
         }
         return n ? sum / static_cast<float>(n) : ownTop;
     };
-    auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, float depth, float side, const glm::vec3& outward, float foam, const glm::vec2& flow) {
+    // §55.5 (W6.2b): the sea's quantised depth at each vertex (a top face's four corners; a side face's top edge - its foot stays put)
+    static constexpr uint32_t kNoSea[4] = {0u, 0u, 0u, 0u};
+    auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, float depth, float side, const glm::vec3& outward, float foam, const glm::vec2& flow,
+                    const uint32_t* sq = kNoSea) {
         glm::vec3 nrm = glm::cross(c - a, b - d);
         if (glm::dot(nrm, outward) < 0.0f) nrm = -nrm;   // the geometric normal, oriented out of the water
         const float len = glm::length(nrm);
         nrm = len > 1e-12f ? nrm / len : outward;
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
-        // 22 (22.8 F1): the spare float carries the ripple layer as index + 1 - 0 keeps meaning "none"
-        for (const glm::vec3& p : {a, b, c, d}) out.vertices.push_back({p, depth, nrm, side, foam, flow, static_cast<float>(f.rippleLayer + 1)});
+        // 22 (22.8 F1): the spare float carries the ripple layer as index + 1 - 0 keeps meaning "none"; §55.5: + 16 x the sea's q
+        const glm::vec3 ps[4] = {a, b, c, d};
+        for (int k = 0; k < 4; ++k) out.vertices.push_back({ps[k], depth, nrm, side, foam, flow, waterVertexPad(f.rippleLayer + 1, sq[k])});
         out.indices.insert(out.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
     for (int z = std::max(rz0, 0); z < std::min(rz1, f.nz); ++z)
         for (int x = std::max(rx0, 0); x < std::min(rx1, f.nx); ++x) {
             const SurfaceColumn& c = f.at(x, z);
             const int n = runCount(c);
-            const float x0 = ox + x * h, x1 = x0 + h, z0 = oz + z * h, z1 = z0 + h;
+            float x0 = ox + x * h, x1 = x0 + h, z0 = oz + z * h, z1 = z0 + h;
+            if (f.insetCols) {   // 51.4 S3: the skin's cell drawn over its wet extent only
+                float a, b;
+                skinInsetDecode(c.pad1, a, b); x1 = x0 + b * h; x0 += a * h;
+                skinInsetDecode(c.pad2, a, b); z1 = z0 + b * h; z0 += a * h;
+            }
             for (int r = 0; r < n; ++r) {
                 const float lo = c.bottom[r], hi = c.top[r] + h;   // a neighbour's run within one cell above still shares the surface
                 const float top = c.top[r];
@@ -148,17 +158,44 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
                 const float foam = (r == n - 1) ? c.foam : 0.0f;
                 const glm::vec2 flow = (r == n - 1) ? glm::vec2(c.u, c.w) : glm::vec2(0.0f);
                 // corners: (-x,-z) (+x,-z) (+x,+z) (-x,+z)
-                const float y00 = cornerY(x, z, 0, 0, lo, hi, top), y10 = cornerY(x, z, 1, 0, lo, hi, top);
-                const float y11 = cornerY(x, z, 1, 1, lo, hi, top), y01 = cornerY(x, z, 0, 1, lo, hi, top);
-                quad({x0, y00, z0}, {x0, y01, z1}, {x1, y11, z1}, {x1, y10, z0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow);
+                float y00 = cornerY(x, z, 0, 0, lo, hi, top), y10 = cornerY(x, z, 1, 0, lo, hi, top);
+                float y11 = cornerY(x, z, 1, 1, lo, hi, top), y01 = cornerY(x, z, 0, 1, lo, hi, top);
+                // 51.4 S3: a skin cell is FLAT at its own level - waters at different heights meet in a step. Averaged, a corner joins
+                // every neighbour whose run overlaps within one CELL height, and at 16-32 m cells a river 20 m below a lake was pulled
+                // up into a wall of water (live, WaterBench_RiverCarve)
+                if (f.insetCols && !g_skinCornersAveragedForTest) y00 = y10 = y11 = y01 = top;
+                const int subMask = (f.insetCols && !g_skinCornersAveragedForTest) ? static_cast<int>(c.top[1] + 0.5f) : 0;   // the 51.4c control: whole quads
+                if (subMask != 0) {
+                    // 51.6: the skin cell's wet sub-cells (a quarter of its side each), row by row, runs merged, clipped to the rectangle
+                    const float cx0 = ox + x * h, cz0 = oz + z * h, q = h * 0.25f;
+                    for (int j = 0; j < 4; ++j) for (int i = 0; i < 4;) {
+                        if (!((subMask >> (i + 4 * j)) & 1)) { ++i; continue; }
+                        int e = i;
+                        while (e + 1 < 4 && ((subMask >> (e + 1 + 4 * j)) & 1)) ++e;
+                        const float qx0 = std::max(x0, cx0 + i * q), qx1 = std::min(x1, cx0 + (e + 1) * q);
+                        const float qz0 = std::max(z0, cz0 + j * q), qz1 = std::min(z1, cz0 + (j + 1) * q);
+                        if (qx1 > qx0 && qz1 > qz0) {
+                            quad({qx0, top, qz0}, {qx0, top, qz1}, {qx1, top, qz1}, {qx1, top, qz0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow);
+                            ++out.topQuads;
+                        }
+                        i = e + 1;
+                    }
+                    continue;   // a skin cell has no lateral faces (its dry and masked neighbours: no wall)
+                }
+                // §55.5: the sea's depth at the corners - the TOP run only (the free surface); a lower run is never the sea's top
+                const bool topRun = r == n - 1;
+                const uint32_t q00 = topRun ? f.seaCorner(x, z) : 0u, q10 = topRun ? f.seaCorner(x + 1, z) : 0u;
+                const uint32_t q11 = topRun ? f.seaCorner(x + 1, z + 1) : 0u, q01 = topRun ? f.seaCorner(x, z + 1) : 0u;
+                const uint32_t qTop[4] = {q00, q01, q11, q10};
+                quad({x0, y00, z0}, {x0, y01, z1}, {x1, y11, z1}, {x1, y10, z0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow, qTop);
                 ++out.topQuads;
                 // lateral faces: -x, +x, -z, +z
-                struct Side { int dx, dz; glm::vec3 a, b; float ya, yb; };
+                struct Side { int dx, dz; glm::vec3 a, b; float ya, yb; uint32_t qa, qb; };
                 const Side sides[4] = {
-                    {-1, 0, {x0, 0, z0}, {x0, 0, z1}, y00, y01},
-                    {+1, 0, {x1, 0, z1}, {x1, 0, z0}, y11, y10},
-                    {0, -1, {x1, 0, z0}, {x0, 0, z0}, y10, y00},
-                    {0, +1, {x0, 0, z1}, {x1, 0, z1}, y01, y11},
+                    {-1, 0, {x0, 0, z0}, {x0, 0, z1}, y00, y01, q00, q01},
+                    {+1, 0, {x1, 0, z1}, {x1, 0, z0}, y11, y10, q11, q10},
+                    {0, -1, {x1, 0, z0}, {x0, 0, z0}, y10, y00, q10, q00},
+                    {0, +1, {x0, 0, z1}, {x1, 0, z1}, y01, y11, q01, q11},
                 };
                 for (const Side& s : sides) {
                     const SurfaceColumn* nb = col(x + s.dx, z + s.dz);
@@ -169,7 +206,8 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
                     if (std::max(s.ya, s.yb) - floorY < 1e-4f) continue;
                     glm::vec3 a = s.a, b = s.b; a.y = s.ya; b.y = s.yb;
                     glm::vec3 c2 = b, d = a; c2.y = floorY; d.y = floorY;
-                    quad(a, b, c2, d, depth, 1.0f, glm::vec3(static_cast<float>(s.dx), 0.0f, static_cast<float>(s.dz)), foam, flow);
+                    const uint32_t qSide[4] = {s.qa, s.qb, 0u, 0u};   // the face's top edge rides the top face's edge; its foot stays
+                    quad(a, b, c2, d, depth, 1.0f, glm::vec3(static_cast<float>(s.dx), 0.0f, static_cast<float>(s.dz)), foam, flow, qSide);
                     ++out.sideQuads;
                 }
             }
@@ -286,7 +324,7 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
             SurfaceTile& t = m_tiles[key];
             t.seen = true;
             const size_t w = static_cast<size_t>(sx1 - sx0);
-            const bool header = t.generation != 0 && t.origin == f.origin && t.nx == f.nx && t.nz == f.nz && t.h == f.h && t.rippleLayer == f.rippleLayer && sameLook(t.look, f.look)
+            const bool header = t.generation != 0 && t.insetCols == f.insetCols && t.origin == f.origin && t.nx == f.nx && t.nz == f.nz && t.h == f.h && t.rippleLayer == f.rippleLayer && sameLook(t.look, f.look)
                                 && t.rx0 == sx0 && t.rz0 == sz0 && t.rx1 == sx1 && t.rz1 == sz1 && t.input.size() == w * static_cast<size_t>(sz1 - sz0);
             bool same = header;
             for (int z = sz0; z < sz1 && same; ++z)
@@ -303,6 +341,7 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
                     const SurfaceColumn& a = t.input[static_cast<size_t>(z - sz0) * w + (x - sx0)];
                     const SurfaceColumn& b = f.at(x, z);
                     if (a.runs != b.runs) runs = true;
+                    if (a.pad1 != b.pad1 || a.pad2 != b.pad2) runs = true;   // 51.4: a skin cell's extent (never kept on a tolerance)
                     for (int r = 0; r < kSurfaceMaxRuns; ++r) dH = std::max(dH, std::max(std::abs(a.top[r] - b.top[r]), std::abs(a.bottom[r] - b.bottom[r])));
                     if (a.solidTopY != b.solidTopY) dH = std::max(dH, std::abs(a.solidTopY - b.solidTopY));
                     dF = std::max(dF, std::max(std::abs(a.u - b.u), std::abs(a.w - b.w)));
@@ -319,7 +358,7 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
                     ++m_stats.heightBins[dH < 1e-5f ? 0 : dH < 1e-4f ? 1 : dH < 1e-3f ? 2 : dH < 1e-2f ? 3 : 4];
                 }
             }
-            t.origin = f.origin; t.nx = f.nx; t.nz = f.nz; t.h = f.h; t.rippleLayer = f.rippleLayer; t.look = f.look;
+            t.origin = f.origin; t.nx = f.nx; t.nz = f.nz; t.h = f.h; t.rippleLayer = f.rippleLayer; t.look = f.look; t.insetCols = f.insetCols;
             t.rx0 = sx0; t.rz0 = sz0; t.rx1 = sx1; t.rz1 = sz1;
             ++t.generation;
             ++m_stats.rebuilt;

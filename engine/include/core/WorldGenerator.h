@@ -23,6 +23,7 @@ class HydrologyMap;
 class FlowField;
 struct MapCoarseData;
 class WorldForgePlan;
+namespace Core::Water { struct ColumnRuns; }
 
 /**
  * @brief World generation interface for procedural world creation
@@ -173,6 +174,11 @@ public:
                                       // clear — traversability is the invariant)
         int   bridgePierTopY = INT_MIN; // pier column: solid Stone fills (surfaceY, pierTopY]
                                       // from the carved bed up to under the deck (INT_MIN = none)
+        int   shoreLift   = 0;        // WaterCore.md 51.13: metres the shore guarantee raised this column (0 = none)
+        float valleyFloor = 16.0f;    // WaterCore.md 51.14: the height with NO relief term (base + biome offset) - where the
+                                      // valley shaping drives the ground at a river's centreline; smooth in world position
+        float riverStage  = -1e30f;   // WaterCore.md 51.14 (levelRivers): the carved river's water surface here (= valleyFloor),
+                                      // -1e30 where this is no carved channel column or the flag is off
     };
 
     // Load biome definitions from JSON (resources/biomes.json). Returns false (and keeps
@@ -198,6 +204,29 @@ public:
     /// WaterCore.md 25.22: is the 1/3 m creek-bed carve on (the recipe's flag)?
     bool creekCarve() const { return m_creekCarve; }
     void setCreekCarve(bool on) { m_creekCarve = on; }
+    bool carveDrainsBasins() const { return m_carveDrainsBasins; }
+    // 51.12: a bake input - changing it re-bakes the hydrology.
+    void setCarveDrainsBasins(bool on) { if (on != m_carveDrainsBasins) { m_carveDrainsBasins = on; rebuildCoarseModel(); } }
+    bool bakeFloodsTerrain() const { return m_bakeFloodsTerrain; }
+    // 51.13: a bake input - changing it re-bakes the hydrology.
+    void setBakeFloodsTerrain(bool on) { if (on != m_bakeFloodsTerrain) { m_bakeFloodsTerrain = on; rebuildCoarseModel(); } }
+    int bakeMinStride() const { return m_bakeMinStride; }
+    bool levelRivers() const { return m_levelRivers; }
+    // 51.14: changes terrain and therefore the bake (its cell minima) - re-bakes.
+    void setLevelRivers(bool on) { if (on != m_levelRivers) { m_levelRivers = on; clearColumnCache(); rebuildCoarseModel(); } }
+    // 58.5: a river's stage falls downstream (the recipe's fallingRiverStage) - terrain and a bake input, re-bakes
+    bool fallingRiverStage() const { return m_fallingRiverStage; }
+    void setFallingRiverStage(bool on) { if (on != m_fallingRiverStage) { m_fallingRiverStage = on; clearColumnCache(); rebuildCoarseModel(); } }
+    /// 58.5: the valley floor at a column - sampleColumn's col.valleyFloor without the relief, the carve or the cache (the stage profiles'
+    /// samples; ValleyFloorAtMatchesTheColumn pins the two equal)
+    float valleyFloorAt(int wx, int wz);
+    /// 58.5: the falling stage profile of river cell `cell` at t in [0, 1] along its segment (NaN = none: not a river cell / off)
+    float stageProfileAt(int cell, float t) const;
+    glm::vec2 meanderedChannelPosForTest(float wx, float wz) const { return meanderedChannelPos(wx, wz); }   ///< 58.5 TEST ONLY
+    // 51.13: the memoized chunk-column samples, for the chunked-vs-direct equality test of the shore guarantee.
+    std::shared_ptr<const std::vector<ColumnSample>> columnsForChunkForTest(const glm::ivec2& c) { return columnsForChunk(c); }
+    double bakeSeconds() const { return m_bakeSeconds; }
+    double bakePhaseSeconds(int i) const { return (i >= 0 && i < 5) ? m_bakePhase[i] : 0.0; }   // 51.17: see m_bakePhase
     /// The 1/3 m subcube layers the carve leaves in a creek column's surface voxel (0-2): floor(3 (bedHeight - surfaceY)).
     static int creekLayers(const ColumnSample& c);
     /// World Y of the top of the solids generateChunk DRAWS in this column - the carve (creek, flag on), the 2/3 shelf
@@ -270,6 +299,9 @@ public:
     // Bake a plan for arbitrary params WITHOUT storing it (the worldforge_plan preview
     // command). Requires a hydrology bake (returns null otherwise).
     std::shared_ptr<const WorldForgePlan> previewWorldForge(const WorldForgeParams& params);
+    // The height the hydrology bake floods at a world point (coarse base + relief) - read-only, for measuring the bake against
+    // the generated surface (WaterCore.md 51.13).
+    float bakeHeightAt(float x, float z) const;
 
     // ── Fine-scale ponds (tangible-water Phase B) ────────────────────────────────────────────
     // TRUE small ponds — sub-bake-cell depressions the 128 u/cell hydrology can never see —
@@ -303,12 +335,54 @@ public:
     // 2026-07-31). Empty hit / zero vector when no network is baked.
     FlowField::ChannelHit channelHitAt(float worldX, float worldZ) const;
     glm::vec2 channelFlowDirAt(float worldX, float worldZ) const;
+    // WaterCore.md 54 (W5.1): a carved river's current at a world column - a pure function of world position and the bake (const,
+    // immutable data only: safe from the physics workers). river = the column is on an order >= 3 channel (channelHitAt's rule).
+    // dir: the WORLD-space downstream tangent - the hit segment's direction through the meander warp's Jacobian (its adjugate:
+    // continuous through the warp's folds; the D8 cell direction ignores the warp, up to kMeanderAmp off), blended through each
+    // joint over the half-width + 4 m (the 4-connected segments meet at right angles). slope: the bake's FILLED height's drop over
+    // +-4 cells (~1 km) along the drainage chain, centred on the column's place on it (continuous; >= 0 by the fill, often 0 on a
+    // whole-metre plateau - the host floors it). At a sink (a river ending in a lake) dir = 0. warpDet / cell / t: diagnosis.
+    struct RiverCurrent { bool river = false; int order = 0; glm::vec2 dir{0.0f}; float slope = 0.0f; float warpDet = 1.0f; int cell = -1; float t = 0.0f; };
+    RiverCurrent riverCurrentAt(float worldX, float worldZ) const;
 
     // Testing/tooling hook: clear the process-wide hydrology-bake memoization cache so the NEXT
     // generator construction re-bakes independently instead of sharing a cached backing. Used to keep
     // bake determinism genuinely under test (otherwise two same-seed generators share one cached
     // object and a determinism comparison becomes a tautology).
     static void clearHydroBakeCache();
+
+    // WaterCore.md 51.17 - THE BAKE STORED PER WORLD (the owner's decision: paid once). A fresh bake with the flood or the drain on
+    // spends ~7 s on the cell minima and ~3 s on the drain's carved river surfaces (RiverCarve, 32 threads); both are pure samples of
+    // the generated terrain. The store keeps ONLY those two inputs in a file beside the world DB (<world>.db.hydro: a pure cache,
+    // never part of the save, deletable); the flow field, flood, drain logic and body index always re-run from them (~0.13 s).
+    // Key: every bake input + the region + kHydroBakeVersion + the format - another key ignores and rewrites the file. Verification
+    // (a change that forgot the bump): kBakeVerifyMinima / kBakeVerifyDrain stored cells are recomputed at load and compared
+    // bit-exact; any difference rejects the whole file. BUMP kHydroBakeVersion WITH ANY CHANGE TO sampleColumn's SURFACE OR TO
+    // carvedRiverSurfaceInCell. An unverified stale cell can move a lake, never stand water as a wall (the 51.13 shore guarantee
+    // reads the live bake) - pinned by TheStoredBakeTrustsItsKeyAndHoldsNoWall.
+    static constexpr uint32_t kHydroBakeVersion = 1;   // 1 = 51.14's terrain
+    static constexpr int kBakeVerifyMinima = 32;
+    static constexpr int kBakeVerifyDrain = 8;
+    static bool s_bakeStoreOn;   // default true (pinned by TheBakeStoreShipsOn)
+    enum BakeStoreState { BsOff = 0, BsNone, BsLoaded, BsWritten, BsRejectedKey, BsRejectedVerify };
+    static const char* bakeStoreStateName(int state);
+    struct BakeStoreStats {
+        int state = BsOff;          // BakeStoreState of the last bake on this generator
+        double loadMs = 0.0;        // reading the file
+        double verifyMs = 0.0;      // recomputing the verified cells
+        int verifiedMinima = 0, verifiedDrain = 0;
+        int drainCells = 0;         // the drain surfaces in the file after this bake
+        long fileBytes = 0;
+        // This generator shares a bake made by another one in this process (the in-memory cache); the fields above, the bake
+        // time and the phases are THAT bake's (the streaming generator always shares the up-front generator's).
+        bool fromMemory = false;
+    };
+    /// The file the next bake reads and writes ("" = none). Set BEFORE applyRecipe (which bakes).
+    void setBakeStore(const std::string& path) { m_bakeStorePath = path; }
+    const std::string& bakeStorePath() const { return m_bakeStorePath; }
+    const BakeStoreStats& bakeStoreStats() const { return m_bakeStoreStats; }
+    /// The minima cells a load verifies (a fixed spread over the n x n grid).
+    static std::vector<int> bakeStoreVerifyCells(int n);
 
     // A planned piece of flora: which template to stamp, the surface column it belongs to,
     // and the surface Y its trunk base sits on. The caller (which owns ObjectTemplateManager)
@@ -391,7 +465,27 @@ private:
     // process-wide — the bake is cheap and its identity depends on biome tuning the hydro
     // key can't see (see WorldForgePlan::bake).
     WorldForgeParams m_worldForgeParams;
-    bool m_creekCarve = false;   // 25.22: from the recipe (WorldRecipe::creekCarve)
+    bool m_creekCarve = false;
+    bool m_carveDrainsBasins = false;   // 51.12: from the recipe (WorldRecipe::carveDrainsBasins); a bake input
+    bool m_bakeFloodsTerrain = false;   // 51.13: from the recipe (WorldRecipe::bakeFloodsTerrain); a bake input
+    int  m_bakeMinStride = 8;           // 51.13: from the recipe (WorldRecipe::bakeMinStride); a bake input, 1..128
+    bool m_levelRivers = false;
+    bool m_fallingRiverStage = false;   // 58.5: from the recipe (WorldRecipe::fallingRiverStage); terrain AND a bake input
+    // 58.5: per flow cell, the falling stage along its segment (kStageSamples + 1 values, t = k / kStageSamples), empty for a
+    // non-river cell; built once a bake right after the flow field (rides the hydro cache entry), immutable after
+    std::shared_ptr<const std::vector<std::vector<float>>> m_stageProfile;
+    static constexpr int kStageSamples = 32;   // 4 m apart on a 128 m segment
+    void buildStageProfiles();         // 51.14: from the recipe (WorldRecipe::levelRivers); terrain AND a bake input
+    // 51.13: the SHORE GUARANTEE is live - set once a bake with bakeFloodsTerrain is in place, false while one is being made (the
+    // bake samples the terrain WITHOUT it; its worker copies are made while it is false).
+    bool m_shoreLip = false;
+    double m_bakeSeconds = 0.0;         // 51.13: the last fresh bake's wall time (0 on a cache hit)
+    // 51.17: a fresh bake's phases, wall seconds: the flow field, the cell minima, the flood, the drain, the body index (0 on a hit)
+    double m_bakePhase[5] = {0, 0, 0, 0, 0};
+    std::string m_bakeStorePath;            // 51.17
+    BakeStoreStats m_bakeStoreStats;        // 51.17
+    // 51.12: the carved river's water surface (min over the cell's order >= 3 columns), NO_WATER if none - the drain's exit.
+    float carvedRiverSurfaceInCell(int cell);   // 25.22: from the recipe (WorldRecipe::creekCarve)
     std::shared_ptr<const WorldForgePlan> m_worldForge;
     void bakeWorldForgePlan();
 
@@ -442,6 +536,8 @@ public:
     /// F7.18: the memoized column spans for Phyxel::waterSpansForChunk (core/WaterSpansForChunk.h).
     std::shared_ptr<const ChunkColumnSpans> waterColumnSpans(const glm::ivec2& c) { return waterSpansForChunkColumn(c); }
 private:
+    // WaterCore 51.4 S3 step 2: the far skin reads a never-loaded chunk column's water through this (WaterSkinSource.h)
+    friend void generatedWaterRuns(WorldGenerator& gen, const glm::ivec2& colChunk, std::vector<Core::Water::ColumnRuns>& out);
 
     void clearColumnCache() {
         m_columnCache.clear(); m_columnCacheOrder.clear();

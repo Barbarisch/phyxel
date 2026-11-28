@@ -24,24 +24,24 @@
   },
   "rest": {
    "label": "60 m at rest (the record only)",
-   "fps_mean": 340.7,
-   "fps_min": 308.4,
-   "cpu_frame_ms_mean": 2.944,
-   "cpu_frame_ms_max_sampled": 3.242,
-   "frame_ms_max": 3.663,
-   "gpu_frame_ms_median": 2.909,
-   "gpu_frame_ms_max": 3.362,
+   "fps_mean": 344.2,
+   "fps_min": 297.7,
+   "cpu_frame_ms_mean": 2.916,
+   "cpu_frame_ms_max_sampled": 3.359,
+   "frame_ms_max": 6.782,
+   "gpu_frame_ms_median": 2.858,
+   "gpu_frame_ms_max": 3.341,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 0.621,
+   "water_host_cpu_ms_per_frame": 0.61,
    "app_water_cpu_ms": {
     "bodies": 0.003,
     "exchange": 0.0,
-    "feed": 0.191,
+    "feed": 0.178,
     "motion": 0.0,
-    "pressure": 0.0,
-    "solids": 0.001,
-    "total": 0.43,
-    "update": 0.233
+    "pressure": 0.001,
+    "solids": 0.0,
+    "total": 0.413,
+    "update": 0.23
    },
    "water_gpu_ms_per_call": 0.0,
    "water_gpu_calls_per_s": 0.0,
@@ -55,7 +55,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 3921,
+    "tag": 12889,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -181,46 +181,46 @@
     "woken_empty": 0
    },
    "water_worst_frame_ms": {
-    "bodies": 0.0057,
-    "exchange": 0.0001,
-    "feed": 0.2242,
+    "bodies": 0.0157,
+    "exchange": 0.001,
+    "feed": 0.2205,
     "motion": 0.0,
-    "pressure": 0.001,
-    "solids": 0.0011,
-    "total": 0.6392,
-    "update": 0.4042
+    "pressure": 0.0039,
+    "solids": 0.0029,
+    "total": 1.2666,
+    "update": 1.0131
    },
    "phase_max_ms": {
-    "ripples.1 surfaceFields (= surf.*)": 0.405,
-    "surf.6 record tiles' surfaces": 0.389,
-    "ripples.2 masks + layers": 0.057,
+    "ripples.1 surfaceFields (= surf.*)": 0.993,
+    "surf.6 record tiles' surfaces": 0.973,
+    "ripples.2 masks + layers": 0.013,
     "surf.5 rest": 0.001
    }
   },
   "awake": {
    "label": "60 m 0-8 s after the splash",
-   "fps_mean": 246.1,
-   "fps_min": 1.0,
-   "cpu_frame_ms_mean": 28.876,
-   "cpu_frame_ms_max_sampled": 965.518,
-   "frame_ms_max": 179.455,
-   "gpu_frame_ms_median": 2.844,
-   "gpu_frame_ms_max": 3.291,
+   "fps_mean": 231.9,
+   "fps_min": 5.0,
+   "cpu_frame_ms_mean": 13.27,
+   "cpu_frame_ms_max_sampled": 198.539,
+   "frame_ms_max": 125.409,
+   "gpu_frame_ms_median": 2.947,
+   "gpu_frame_ms_max": 3.473,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 4.481,
+   "water_host_cpu_ms_per_frame": 4.801,
    "app_water_cpu_ms": {
-    "bodies": 0.004,
+    "bodies": 0.005,
     "exchange": 0.0,
-    "feed": 0.836,
-    "motion": 0.048,
+    "feed": 0.226,
+    "motion": 0.091,
     "pressure": 0.001,
     "solids": 0.001,
-    "total": 10.061,
-    "update": 9.168
+    "total": 9.155,
+    "update": 8.829
    },
-   "water_gpu_ms_per_call": 3.0968,
-   "water_gpu_calls_per_s": 48.7,
-   "push_windows_gpu_ms_per_call": 0.002,
+   "water_gpu_ms_per_call": 3.1273,
+   "water_gpu_calls_per_s": 47.0,
+   "push_windows_gpu_ms_per_call": 0.0021,
    "volumes": 1,
    "wet_bodies": 0,
    "pressure": {
@@ -230,7 +230,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 5533,
+    "tag": 14415,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -253,7 +253,7 @@
     "deferred_not_resident": 0,
     "kept": {
      "buffers_adopted": 0,
-     "buffers_allocated": 85,
+     "buffers_allocated": 87,
      "held_bytes": 0,
      "hits": 0,
      "kept": 0,
@@ -270,13 +270,13 @@
     },
     "last_error": "",
     "last_grow_split_ms": {
-     "alloc": 42.8369,
-     "bytes_after": 665470728,
-     "copy": 4.3785,
-     "free": 6.839,
+     "alloc": 78.7944,
+     "bytes_after": 628422504,
+     "copy": 4.6161,
+     "free": 9.7232,
      "grows": 1,
-     "rebind": 0.0456,
-     "tables": 0.3124
+     "rebind": 0.0444,
+     "tables": 0.4446
     },
     "last_slept_bytes": {
      "buffers": 0,
@@ -285,39 +285,39 @@
      "slots": 0
     },
     "last_upload_split_ms": {
-     "bricks": 26325,
-     "clear": 20.8188,
-     "host": 6.9414,
-     "residency": 84.8664,
+     "bricks": 0,
+     "clear": 3.9831,
+     "host": 13.5699,
+     "residency": 5.6425,
      "residency_split": {
-      "apply": 0.5799,
-      "ground": 8.7808,
-      "grow": 54.4615,
-      "need": 21.0442
+      "apply": 0.1448,
+      "ground": 0.9431,
+      "grow": 0.0314,
+      "need": 4.5232
      },
-     "scatter": 14.2461,
+     "scatter": 0.0001,
      "settle": 0.0001,
-     "submit": 23.6263,
-     "tables": 0.0199
+     "submit": 0.4918,
+     "tables": 0.0139
     },
     "last_wake_ms": 0.0,
     "last_wake_split_ms": {
-     "alloc": 0.0,
-     "cells": 0,
+     "alloc": 13.6626,
+     "cells": 3499200,
      "gpu_buffers": 0.0,
-     "gpu_create_upload": 0.0,
-     "gpu_create_volume": 0.0,
+     "gpu_create_upload": 72.3443,
+     "gpu_create_volume": 41.7683,
      "gpu_fill": 0.0,
-     "gpu_occ_copy": 0.0,
+     "gpu_occ_copy": 6.7089,
      "gpu_pipeline_count": 0,
      "gpu_pipelines": 0.0,
      "gpu_pipelines_reused": 0,
-     "gpu_upload": 0.0,
-     "occupancy": 0.0,
+     "gpu_upload": 23.8668,
+     "occupancy": 8.0384,
      "occupancy_threads": 8,
      "seed": 0.0,
      "seed_occupancy": 0.0,
-     "solids": 0.0,
+     "solids": 0.0001,
      "span_read": 0.0
     },
     "max_wake_ms": 0.0,
@@ -356,46 +356,46 @@
     "woken_empty": 0
    },
    "water_worst_frame_ms": {
-    "bodies": 0.0048,
-    "exchange": 0.0004,
-    "feed": 6.95,
-    "motion": 1.8416,
-    "pressure": 0.0015,
-    "solids": 0.0008,
-    "total": 199.6208,
-    "update": 190.8178
+    "bodies": 0.0085,
+    "exchange": 0.0003,
+    "feed": 0.2194,
+    "motion": 1.894,
+    "pressure": 0.0026,
+    "solids": 0.0014,
+    "total": 120.7253,
+    "update": 118.5943
    },
    "phase_max_ms": {
-    "mgr.1 upload (world changes)": 150.593,
-    "mgr.4 the GPU step (= gpu.* + collect.*)": 146.258,
-    "gpu.01 settle (collect the call before)": 141.903,
-    "collect.3 stats + record + sleep": 140.56,
-    "surf.6 record tiles' surfaces": 14.71,
-    "ripples.1 surfaceFields (= surf.*)": 14.082,
-    "gpu.06 compact": 12.775,
-    "gpu.07 partition + tables": 8.27
+    "mgr.2 record / wake tiles": 111.797,
+    "ripples.2 masks + layers": 35.039,
+    "mgr.4 the GPU step (= gpu.* + collect.*)": 29.139,
+    "gpu.01 settle (collect the call before)": 12.921,
+    "collect.1 fence wait": 11.694,
+    "gpu.08 record the commands": 11.503,
+    "gpu.04 residency: which bricks": 7.818,
+    "surf.1 read the GPU surface": 3.18
    }
   },
   "late": {
    "label": "60 m after",
-   "fps_mean": 343.3,
-   "fps_min": 318.3,
-   "cpu_frame_ms_mean": 2.919,
-   "cpu_frame_ms_max_sampled": 3.142,
-   "frame_ms_max": 3.57,
-   "gpu_frame_ms_median": 2.897,
-   "gpu_frame_ms_max": 3.387,
+   "fps_mean": 339.5,
+   "fps_min": 292.3,
+   "cpu_frame_ms_mean": 2.959,
+   "cpu_frame_ms_max_sampled": 3.422,
+   "frame_ms_max": 6.628,
+   "gpu_frame_ms_median": 2.882,
+   "gpu_frame_ms_max": 3.49,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 0.632,
+   "water_host_cpu_ms_per_frame": 0.604,
    "app_water_cpu_ms": {
     "bodies": 0.003,
     "exchange": 0.0,
-    "feed": 0.194,
+    "feed": 0.177,
     "motion": 0.0,
-    "pressure": 0.001,
-    "solids": 0.001,
-    "total": 0.435,
-    "update": 0.236
+    "pressure": 0.0,
+    "solids": 0.0,
+    "total": 0.402,
+    "update": 0.22
    },
    "water_gpu_ms_per_call": 0.0,
    "water_gpu_calls_per_s": 0.0,
@@ -409,7 +409,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 17118,
+    "tag": 25861,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -432,7 +432,7 @@
     "deferred_not_resident": 0,
     "kept": {
      "buffers_adopted": 0,
-     "buffers_allocated": 85,
+     "buffers_allocated": 88,
      "held_bytes": 0,
      "hits": 0,
      "kept": 0,
@@ -449,13 +449,13 @@
     },
     "last_error": "",
     "last_grow_split_ms": {
-     "alloc": 42.8369,
-     "bytes_after": 665470728,
-     "copy": 4.3785,
-     "free": 6.839,
+     "alloc": 78.7944,
+     "bytes_after": 628422504,
+     "copy": 4.6161,
+     "free": 9.7232,
      "grows": 1,
-     "rebind": 0.0456,
-     "tables": 0.3124
+     "rebind": 0.0444,
+     "tables": 0.4446
     },
     "last_slept_bytes": {
      "buffers": 0,
@@ -464,39 +464,39 @@
      "slots": 0
     },
     "last_upload_split_ms": {
-     "bricks": 26325,
-     "clear": 20.8188,
-     "host": 6.9414,
-     "residency": 84.8664,
+     "bricks": 0,
+     "clear": 3.9831,
+     "host": 13.5699,
+     "residency": 5.6425,
      "residency_split": {
-      "apply": 0.5799,
-      "ground": 8.7808,
-      "grow": 54.4615,
-      "need": 21.0442
+      "apply": 0.1448,
+      "ground": 0.9431,
+      "grow": 0.0314,
+      "need": 4.5232
      },
-     "scatter": 14.2461,
+     "scatter": 0.0001,
      "settle": 0.0001,
-     "submit": 23.6263,
-     "tables": 0.0199
+     "submit": 0.4918,
+     "tables": 0.0139
     },
     "last_wake_ms": 0.0,
     "last_wake_split_ms": {
-     "alloc": 0.0,
-     "cells": 0,
+     "alloc": 13.6626,
+     "cells": 3499200,
      "gpu_buffers": 0.0,
-     "gpu_create_upload": 0.0,
-     "gpu_create_volume": 0.0,
+     "gpu_create_upload": 72.3443,
+     "gpu_create_volume": 41.7683,
      "gpu_fill": 0.0,
-     "gpu_occ_copy": 0.0,
+     "gpu_occ_copy": 6.7089,
      "gpu_pipeline_count": 0,
      "gpu_pipelines": 0.0,
      "gpu_pipelines_reused": 0,
-     "gpu_upload": 0.0,
-     "occupancy": 0.0,
+     "gpu_upload": 23.8668,
+     "occupancy": 8.0384,
      "occupancy_threads": 8,
      "seed": 0.0,
      "seed_occupancy": 0.0,
-     "solids": 0.0,
+     "solids": 0.0001,
      "span_read": 0.0
     },
     "max_wake_ms": 0.0,
@@ -535,19 +535,19 @@
     "woken_empty": 0
    },
    "water_worst_frame_ms": {
-    "bodies": 0.0053,
-    "exchange": 0.0001,
-    "feed": 0.2031,
+    "bodies": 0.0327,
+    "exchange": 0.0008,
+    "feed": 0.2333,
     "motion": 0.0,
-    "pressure": 0.0008,
-    "solids": 0.0008,
-    "total": 0.5934,
-    "update": 0.381
+    "pressure": 0.0041,
+    "solids": 0.0025,
+    "total": 1.2521,
+    "update": 0.9656
    },
    "phase_max_ms": {
-    "ripples.1 surfaceFields (= surf.*)": 0.375,
-    "surf.6 record tiles' surfaces": 0.357,
-    "ripples.2 masks + layers": 0.025,
+    "ripples.1 surfaceFields (= surf.*)": 0.941,
+    "surf.6 record tiles' surfaces": 0.915,
+    "ripples.2 masks + layers": 0.012,
     "surf.5 rest": 0.001
    }
   },
@@ -575,7 +575,7 @@
     ]
    },
    {
-    "t": 9.6,
+    "t": 9.4,
     "volumes": 1,
     "awake": 628,
     "boxes": [
@@ -597,7 +597,7 @@
     ]
    },
    {
-    "t": 10.7,
+    "t": 10.5,
     "volumes": 1,
     "awake": 628,
     "boxes": [
@@ -619,9 +619,9 @@
     ]
    },
    {
-    "t": 11.8,
+    "t": 11.6,
     "volumes": 1,
-    "awake": 627,
+    "awake": 628,
     "boxes": [
      {
       "max": [
@@ -641,9 +641,9 @@
     ]
    },
    {
-    "t": 13.0,
+    "t": 12.7,
     "volumes": 1,
-    "awake": 607,
+    "awake": 622,
     "boxes": [
      {
       "max": [
@@ -663,9 +663,9 @@
     ]
    },
    {
-    "t": 14.1,
+    "t": 13.7,
     "volumes": 1,
-    "awake": 391,
+    "awake": 621,
     "boxes": [
      {
       "max": [
@@ -685,9 +685,9 @@
     ]
    },
    {
-    "t": 15.2,
+    "t": 14.8,
     "volumes": 1,
-    "awake": 25,
+    "awake": 512,
     "boxes": [
      {
       "max": [
@@ -707,9 +707,9 @@
     ]
    },
    {
-    "t": 16.4,
+    "t": 15.9,
     "volumes": 1,
-    "awake": 0,
+    "awake": 351,
     "boxes": [
      {
       "max": [
@@ -729,9 +729,9 @@
     ]
    },
    {
-    "t": 17.4,
+    "t": 16.9,
     "volumes": 1,
-    "awake": 0,
+    "awake": 139,
     "boxes": [
      {
       "max": [
@@ -751,9 +751,9 @@
     ]
    },
    {
-    "t": 18.4,
+    "t": 18.0,
     "volumes": 1,
-    "awake": 0,
+    "awake": 36,
     "boxes": [
      {
       "max": [
@@ -773,29 +773,7 @@
     ]
    },
    {
-    "t": 19.4,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 20.5,
+    "t": 19.1,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -817,7 +795,7 @@
     ]
    },
    {
-    "t": 21.5,
+    "t": 20.1,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -839,7 +817,7 @@
     ]
    },
    {
-    "t": 22.5,
+    "t": 21.1,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -861,7 +839,7 @@
     ]
    },
    {
-    "t": 23.5,
+    "t": 22.1,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -883,7 +861,7 @@
     ]
    },
    {
-    "t": 24.5,
+    "t": 23.1,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -905,7 +883,7 @@
     ]
    },
    {
-    "t": 25.6,
+    "t": 24.2,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -927,7 +905,7 @@
     ]
    },
    {
-    "t": 26.6,
+    "t": 25.2,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -949,7 +927,7 @@
     ]
    },
    {
-    "t": 27.6,
+    "t": 26.2,
     "volumes": 1,
     "awake": 0,
     "boxes": [
@@ -971,159 +949,91 @@
     ]
    },
    {
-    "t": 28.6,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 29.6,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 30.6,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 31.7,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 32.7,
-    "volumes": 1,
-    "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       55,
-       18,
-       55
-      ],
-      "min": [
-       16,
-       16,
-       16
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 33.7,
+    "t": 27.3,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 34.7,
+    "t": 28.3,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 35.7,
+    "t": 29.3,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 36.8,
+    "t": 30.3,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 37.8,
+    "t": 31.3,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 38.8,
+    "t": 32.4,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
     "patch": []
    },
    {
-    "t": 39.8,
+    "t": 33.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 34.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 35.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 36.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 37.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 38.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 39.4,
     "volumes": 0,
     "awake": 0,
     "boxes": [],
@@ -1157,24 +1067,24 @@
   },
   "rest": {
    "label": "150 m at rest (the record only)",
-   "fps_mean": 298.0,
-   "fps_min": 252.9,
-   "cpu_frame_ms_mean": 3.372,
-   "cpu_frame_ms_max_sampled": 3.954,
-   "frame_ms_max": 5.239,
-   "gpu_frame_ms_median": 3.314,
-   "gpu_frame_ms_max": 3.914,
+   "fps_mean": 347.5,
+   "fps_min": 131.0,
+   "cpu_frame_ms_mean": 2.983,
+   "cpu_frame_ms_max_sampled": 7.634,
+   "frame_ms_max": 9.436,
+   "gpu_frame_ms_median": 2.746,
+   "gpu_frame_ms_max": 3.212,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 0.633,
+   "water_host_cpu_ms_per_frame": 0.636,
    "app_water_cpu_ms": {
-    "bodies": 0.004,
+    "bodies": 0.003,
     "exchange": 0.0,
-    "feed": 0.18,
+    "feed": 0.181,
     "motion": 0.0,
     "pressure": 0.001,
     "solids": 0.001,
-    "total": 0.437,
-    "update": 0.249
+    "total": 0.44,
+    "update": 0.251
    },
    "water_gpu_ms_per_call": 0.0,
    "water_gpu_calls_per_s": 0.0,
@@ -1188,7 +1098,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 19175,
+    "tag": 28298,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -1211,7 +1121,7 @@
     "deferred_not_resident": 0,
     "kept": {
      "buffers_adopted": 0,
-     "buffers_allocated": 85,
+     "buffers_allocated": 88,
      "held_bytes": 0,
      "hits": 0,
      "kept": 0,
@@ -1228,13 +1138,13 @@
     },
     "last_error": "",
     "last_grow_split_ms": {
-     "alloc": 42.8369,
-     "bytes_after": 665470728,
-     "copy": 4.3785,
-     "free": 6.839,
+     "alloc": 78.7944,
+     "bytes_after": 628422504,
+     "copy": 4.6161,
+     "free": 9.7232,
      "grows": 1,
-     "rebind": 0.0456,
-     "tables": 0.3124
+     "rebind": 0.0444,
+     "tables": 0.4446
     },
     "last_slept_bytes": {
      "buffers": 0,
@@ -1243,39 +1153,39 @@
      "slots": 0
     },
     "last_upload_split_ms": {
-     "bricks": 26325,
-     "clear": 20.8188,
-     "host": 6.9414,
-     "residency": 84.8664,
+     "bricks": 0,
+     "clear": 3.9831,
+     "host": 13.5699,
+     "residency": 5.6425,
      "residency_split": {
-      "apply": 0.5799,
-      "ground": 8.7808,
-      "grow": 54.4615,
-      "need": 21.0442
+      "apply": 0.1448,
+      "ground": 0.9431,
+      "grow": 0.0314,
+      "need": 4.5232
      },
-     "scatter": 14.2461,
+     "scatter": 0.0001,
      "settle": 0.0001,
-     "submit": 23.6263,
-     "tables": 0.0199
+     "submit": 0.4918,
+     "tables": 0.0139
     },
     "last_wake_ms": 0.0,
     "last_wake_split_ms": {
-     "alloc": 0.0,
-     "cells": 0,
+     "alloc": 13.6626,
+     "cells": 3499200,
      "gpu_buffers": 0.0,
-     "gpu_create_upload": 0.0,
-     "gpu_create_volume": 0.0,
+     "gpu_create_upload": 72.3443,
+     "gpu_create_volume": 41.7683,
      "gpu_fill": 0.0,
-     "gpu_occ_copy": 0.0,
+     "gpu_occ_copy": 6.7089,
      "gpu_pipeline_count": 0,
      "gpu_pipelines": 0.0,
      "gpu_pipelines_reused": 0,
-     "gpu_upload": 0.0,
-     "occupancy": 0.0,
+     "gpu_upload": 23.8668,
+     "occupancy": 8.0384,
      "occupancy_threads": 8,
      "seed": 0.0,
      "seed_occupancy": 0.0,
-     "solids": 0.0,
+     "solids": 0.0001,
      "span_read": 0.0
     },
     "max_wake_ms": 0.0,
@@ -1314,46 +1224,46 @@
     "woken_empty": 0
    },
    "water_worst_frame_ms": {
-    "bodies": 0.0075,
-    "exchange": 0.0,
-    "feed": 0.2035,
+    "bodies": 0.013,
+    "exchange": 0.0002,
+    "feed": 0.181,
     "motion": 0.0,
-    "pressure": 0.001,
-    "solids": 0.001,
-    "total": 0.6537,
-    "update": 0.4369
+    "pressure": 0.0015,
+    "solids": 0.0022,
+    "total": 1.303,
+    "update": 1.0913
    },
    "phase_max_ms": {
-    "ripples.1 surfaceFields (= surf.*)": 0.426,
-    "surf.6 record tiles' surfaces": 0.406,
-    "surf.5 rest": 0.008,
-    "ripples.2 masks + layers": 0.004
+    "ripples.1 surfaceFields (= surf.*)": 1.068,
+    "surf.6 record tiles' surfaces": 1.046,
+    "ripples.2 masks + layers": 0.016,
+    "surf.5 rest": 0.001
    }
   },
   "awake": {
    "label": "150 m 0-8 s after the splash",
-   "fps_mean": 143.5,
-   "fps_min": 1.9,
-   "cpu_frame_ms_mean": 50.895,
-   "cpu_frame_ms_max_sampled": 517.384,
-   "frame_ms_max": 517.384,
-   "gpu_frame_ms_median": 3.404,
-   "gpu_frame_ms_max": 3.996,
+   "fps_mean": 182.4,
+   "fps_min": 6.8,
+   "cpu_frame_ms_mean": 12.755,
+   "cpu_frame_ms_max_sampled": 147.908,
+   "frame_ms_max": 141.205,
+   "gpu_frame_ms_median": 2.542,
+   "gpu_frame_ms_max": 3.332,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 10.984,
+   "water_host_cpu_ms_per_frame": 5.597,
    "app_water_cpu_ms": {
     "bodies": 0.006,
     "exchange": 0.0,
-    "feed": 9.547,
-    "motion": 1.019,
-    "pressure": 0.001,
+    "feed": 0.227,
+    "motion": 0.53,
+    "pressure": 0.002,
     "solids": 0.001,
-    "total": 45.867,
-    "update": 35.288
+    "total": 9.508,
+    "update": 8.738
    },
-   "water_gpu_ms_per_call": 3.0893,
-   "water_gpu_calls_per_s": 27.3,
-   "push_windows_gpu_ms_per_call": 0.002,
+   "water_gpu_ms_per_call": 2.9401,
+   "water_gpu_calls_per_s": 45.4,
+   "push_windows_gpu_ms_per_call": 0.0021,
    "volumes": 1,
    "wet_bodies": 0,
    "pressure": {
@@ -1363,7 +1273,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 20007,
+    "tag": 29517,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -1386,7 +1296,7 @@
     "deferred_not_resident": 0,
     "kept": {
      "buffers_adopted": 0,
-     "buffers_allocated": 170,
+     "buffers_allocated": 177,
      "held_bytes": 0,
      "hits": 0,
      "kept": 0,
@@ -1403,13 +1313,13 @@
     },
     "last_error": "",
     "last_grow_split_ms": {
-     "alloc": 125.5936,
-     "bytes_after": 665470728,
-     "copy": 5.3238,
-     "free": 6.7165,
+     "alloc": 46.0643,
+     "bytes_after": 596303544,
+     "copy": 4.4139,
+     "free": 9.2369,
      "grows": 2,
-     "rebind": 0.0424,
-     "tables": 0.3442
+     "rebind": 0.0373,
+     "tables": 0.3789
     },
     "last_slept_bytes": {
      "buffers": 0,
@@ -1418,35 +1328,35 @@
      "slots": 0
     },
     "last_upload_split_ms": {
-     "bricks": 26330,
-     "clear": 19.9294,
-     "host": 7.9003,
-     "residency": 168.5346,
+     "bricks": 0,
+     "clear": 3.511,
+     "host": 6.0205,
+     "residency": 4.8578,
      "residency_split": {
-      "apply": 0.5973,
-      "ground": 8.8599,
-      "grow": 138.0552,
-      "need": 21.0222
+      "apply": 0.1333,
+      "ground": 0.9139,
+      "grow": 0.0223,
+      "need": 3.7883
      },
-     "scatter": 16.0053,
+     "scatter": 0.0001,
      "settle": 0.0,
-     "submit": 23.7669,
-     "tables": 0.0202
+     "submit": 0.311,
+     "tables": 0.012
     },
     "last_wake_ms": 0.0,
     "last_wake_split_ms": {
-     "alloc": 0.0,
-     "cells": 0,
+     "alloc": 13.0344,
+     "cells": 3499200,
      "gpu_buffers": 0.0,
-     "gpu_create_upload": 0.0,
-     "gpu_create_volume": 0.0,
+     "gpu_create_upload": 39.6668,
+     "gpu_create_volume": 18.6193,
      "gpu_fill": 0.0,
-     "gpu_occ_copy": 0.0,
+     "gpu_occ_copy": 6.2728,
      "gpu_pipeline_count": 0,
      "gpu_pipelines": 0.0,
      "gpu_pipelines_reused": 0,
-     "gpu_upload": 0.0,
-     "occupancy": 0.0,
+     "gpu_upload": 14.7744,
+     "occupancy": 7.6008,
      "occupancy_threads": 8,
      "seed": 0.0,
      "seed_occupancy": 0.0,
@@ -1490,45 +1400,45 @@
    },
    "water_worst_frame_ms": {
     "bodies": 0.0071,
-    "exchange": 0.0006,
-    "feed": 23.4005,
-    "motion": 12.9429,
-    "pressure": 0.0012,
+    "exchange": 0.0001,
+    "feed": 0.3209,
+    "motion": 11.9484,
+    "pressure": 0.0022,
     "solids": 0.0007,
-    "total": 511.4724,
-    "update": 475.1139
+    "total": 134.8904,
+    "update": 122.6068
    },
    "phase_max_ms": {
-    "mgr.4 the GPU step (= gpu.* + collect.*)": 440.104,
-    "gpu.01 settle (collect the call before)": 433.595,
-    "collect.3 stats + record + sleep": 432.24,
-    "mgr.1 upload (world changes)": 236.243,
-    "surf.6 record tiles' surfaces": 31.922,
-    "ripples.1 surfaceFields (= surf.*)": 31.742,
-    "gpu.07 partition + tables": 17.353,
-    "motion.1 takeMotion scan": 13.069
+    "mgr.2 record / wake tiles": 78.461,
+    "ripples.2 masks + layers": 29.744,
+    "mgr.4 the GPU step (= gpu.* + collect.*)": 19.048,
+    "motion.1 takeMotion scan": 12.792,
+    "gpu.08 record the commands": 10.235,
+    "gpu.01 settle (collect the call before)": 7.903,
+    "collect.1 fence wait": 7.683,
+    "gpu.04 residency: which bricks": 5.842
    }
   },
   "late": {
    "label": "150 m after",
-   "fps_mean": 201.2,
-   "fps_min": 15.8,
-   "cpu_frame_ms_mean": 19.716,
-   "cpu_frame_ms_max_sampled": 63.206,
-   "frame_ms_max": 64.513,
-   "gpu_frame_ms_median": 3.338,
-   "gpu_frame_ms_max": 3.941,
+   "fps_mean": 350.5,
+   "fps_min": 275.9,
+   "cpu_frame_ms_mean": 2.876,
+   "cpu_frame_ms_max_sampled": 3.624,
+   "frame_ms_max": 7.399,
+   "gpu_frame_ms_median": 2.677,
+   "gpu_frame_ms_max": 3.24,
    "gpu_particles_ms_median": 0.0,
-   "water_host_cpu_ms_per_frame": 3.669,
+   "water_host_cpu_ms_per_frame": 0.636,
    "app_water_cpu_ms": {
-    "bodies": 0.004,
+    "bodies": 0.003,
     "exchange": 0.0,
-    "feed": 8.105,
+    "feed": 0.179,
     "motion": 0.0,
     "pressure": 0.001,
     "solids": 0.001,
-    "total": 15.936,
-    "update": 7.822
+    "total": 0.433,
+    "update": 0.247
    },
    "water_gpu_ms_per_call": 0.0,
    "water_gpu_calls_per_s": 0.0,
@@ -1542,7 +1452,7 @@
     "fallback_too_big": 0,
     "off_refused": false,
     "on": true,
-    "tag": 28122,
+    "tag": 41051,
     "targets": true,
     "test_refuse_windows": false,
     "ticks_fell_back": 0,
@@ -1565,7 +1475,7 @@
     "deferred_not_resident": 0,
     "kept": {
      "buffers_adopted": 0,
-     "buffers_allocated": 170,
+     "buffers_allocated": 178,
      "held_bytes": 0,
      "hits": 0,
      "kept": 0,
@@ -1582,13 +1492,13 @@
     },
     "last_error": "",
     "last_grow_split_ms": {
-     "alloc": 125.5936,
-     "bytes_after": 665470728,
-     "copy": 5.3238,
-     "free": 6.7165,
+     "alloc": 46.0643,
+     "bytes_after": 596303544,
+     "copy": 4.4139,
+     "free": 9.2369,
      "grows": 2,
-     "rebind": 0.0424,
-     "tables": 0.3442
+     "rebind": 0.0373,
+     "tables": 0.3789
     },
     "last_slept_bytes": {
      "buffers": 0,
@@ -1597,35 +1507,35 @@
      "slots": 0
     },
     "last_upload_split_ms": {
-     "bricks": 26330,
-     "clear": 19.9294,
-     "host": 7.9003,
-     "residency": 168.5346,
+     "bricks": 0,
+     "clear": 3.511,
+     "host": 6.0205,
+     "residency": 4.8578,
      "residency_split": {
-      "apply": 0.5973,
-      "ground": 8.8599,
-      "grow": 138.0552,
-      "need": 21.0222
+      "apply": 0.1333,
+      "ground": 0.9139,
+      "grow": 0.0223,
+      "need": 3.7883
      },
-     "scatter": 16.0053,
+     "scatter": 0.0001,
      "settle": 0.0,
-     "submit": 23.7669,
-     "tables": 0.0202
+     "submit": 0.311,
+     "tables": 0.012
     },
     "last_wake_ms": 0.0,
     "last_wake_split_ms": {
-     "alloc": 0.0,
-     "cells": 0,
+     "alloc": 13.0344,
+     "cells": 3499200,
      "gpu_buffers": 0.0,
-     "gpu_create_upload": 0.0,
-     "gpu_create_volume": 0.0,
+     "gpu_create_upload": 39.6668,
+     "gpu_create_volume": 18.6193,
      "gpu_fill": 0.0,
-     "gpu_occ_copy": 0.0,
+     "gpu_occ_copy": 6.2728,
      "gpu_pipeline_count": 0,
      "gpu_pipelines": 0.0,
      "gpu_pipelines_reused": 0,
-     "gpu_upload": 0.0,
-     "occupancy": 0.0,
+     "gpu_upload": 14.7744,
+     "occupancy": 7.6008,
      "occupancy_threads": 8,
      "seed": 0.0,
      "seed_occupancy": 0.0,
@@ -1668,25 +1578,25 @@
     "woken_empty": 0
    },
    "water_worst_frame_ms": {
-    "bodies": 0.0062,
-    "exchange": 0.0002,
-    "feed": 27.034,
+    "bodies": 0.0168,
+    "exchange": 0.0,
+    "feed": 0.213,
     "motion": 0.0,
-    "pressure": 0.0007,
-    "solids": 0.0009,
-    "total": 59.85,
-    "update": 32.8036
+    "pressure": 0.0022,
+    "solids": 0.0012,
+    "total": 1.1165,
+    "update": 0.8679
    },
    "phase_max_ms": {
-    "ripples.1 surfaceFields (= surf.*)": 32.795,
-    "surf.6 record tiles' surfaces": 32.778,
-    "ripples.2 masks + layers": 0.007,
+    "ripples.1 surfaceFields (= surf.*)": 0.842,
+    "surf.6 record tiles' surfaces": 0.821,
+    "ripples.2 masks + layers": 0.01,
     "surf.5 rest": 0.001
    }
   },
   "rows": [
    {
-    "t": 8.6,
+    "t": 8.3,
     "volumes": 1,
     "awake": 627,
     "boxes": [
@@ -1708,7 +1618,7 @@
     ]
    },
    {
-    "t": 9.8,
+    "t": 9.4,
     "volumes": 1,
     "awake": 627,
     "boxes": [
@@ -1730,7 +1640,7 @@
     ]
    },
    {
-    "t": 10.9,
+    "t": 10.5,
     "volumes": 1,
     "awake": 627,
     "boxes": [
@@ -1752,7 +1662,7 @@
     ]
    },
    {
-    "t": 12.0,
+    "t": 11.5,
     "volumes": 1,
     "awake": 627,
     "boxes": [
@@ -1774,9 +1684,9 @@
     ]
    },
    {
-    "t": 13.1,
+    "t": 12.6,
     "volumes": 1,
-    "awake": 627,
+    "awake": 625,
     "boxes": [
      {
       "max": [
@@ -1796,9 +1706,9 @@
     ]
    },
    {
-    "t": 14.2,
+    "t": 13.7,
     "volumes": 1,
-    "awake": 627,
+    "awake": 610,
     "boxes": [
      {
       "max": [
@@ -1818,9 +1728,9 @@
     ]
    },
    {
-    "t": 15.4,
+    "t": 14.7,
     "volumes": 1,
-    "awake": 615,
+    "awake": 514,
     "boxes": [
      {
       "max": [
@@ -1840,9 +1750,9 @@
     ]
    },
    {
-    "t": 16.5,
+    "t": 15.8,
     "volumes": 1,
-    "awake": 498,
+    "awake": 426,
     "boxes": [
      {
       "max": [
@@ -1862,9 +1772,9 @@
     ]
    },
    {
-    "t": 17.6,
+    "t": 16.9,
     "volumes": 1,
-    "awake": 512,
+    "awake": 234,
     "boxes": [
      {
       "max": [
@@ -1884,9 +1794,9 @@
     ]
    },
    {
-    "t": 18.7,
+    "t": 17.9,
     "volumes": 1,
-    "awake": 314,
+    "awake": 36,
     "boxes": [
      {
       "max": [
@@ -1906,9 +1816,31 @@
     ]
    },
    {
-    "t": 19.8,
+    "t": 19.0,
     "volumes": 1,
-    "awake": 396,
+    "awake": 0,
+    "boxes": [
+     {
+      "max": [
+       95,
+       18,
+       95
+      ],
+      "min": [
+       56,
+       16,
+       56
+      ]
+     }
+    ],
+    "patch": [
+     true
+    ]
+   },
+   {
+    "t": 20.0,
+    "volumes": 1,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -1930,7 +1862,7 @@
    {
     "t": 21.0,
     "volumes": 1,
-    "awake": 585,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -1950,9 +1882,9 @@
     ]
    },
    {
-    "t": 22.1,
+    "t": 22.0,
     "volumes": 1,
-    "awake": 626,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -1972,9 +1904,9 @@
     ]
    },
    {
-    "t": 23.2,
+    "t": 23.1,
     "volumes": 1,
-    "awake": 604,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -1994,9 +1926,9 @@
     ]
    },
    {
-    "t": 24.3,
+    "t": 24.1,
     "volumes": 1,
-    "awake": 342,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -2016,9 +1948,9 @@
     ]
    },
    {
-    "t": 25.5,
+    "t": 25.1,
     "volumes": 1,
-    "awake": 231,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -2038,9 +1970,9 @@
     ]
    },
    {
-    "t": 26.6,
+    "t": 26.1,
     "volumes": 1,
-    "awake": 174,
+    "awake": 0,
     "boxes": [
      {
       "max": [
@@ -2060,268 +1992,95 @@
     ]
    },
    {
-    "t": 27.7,
-    "volumes": 1,
-    "awake": 113,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "t": 27.1,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 28.8,
-    "volumes": 1,
-    "awake": 102,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "t": 28.2,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 29.9,
-    "volumes": 1,
-    "awake": 94,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "t": 29.2,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 31.0,
-    "volumes": 1,
-    "awake": 69,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "t": 30.2,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 31.2,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    },
    {
     "t": 32.2,
-    "volumes": 1,
-    "awake": 58,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    },
    {
     "t": 33.3,
-    "volumes": 1,
-    "awake": 53,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 34.4,
-    "volumes": 1,
-    "awake": 53,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 35.6,
-    "volumes": 1,
-    "awake": 25,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
-   },
-   {
-    "t": 36.7,
-    "volumes": 1,
+    "volumes": 0,
     "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 37.7,
-    "volumes": 1,
+    "t": 34.3,
+    "volumes": 0,
     "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 38.7,
-    "volumes": 1,
+    "t": 35.3,
+    "volumes": 0,
     "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "boxes": [],
+    "patch": []
    },
    {
-    "t": 39.7,
-    "volumes": 1,
+    "t": 36.3,
+    "volumes": 0,
     "awake": 0,
-    "boxes": [
-     {
-      "max": [
-       95,
-       18,
-       95
-      ],
-      "min": [
-       56,
-       16,
-       56
-      ]
-     }
-    ],
-    "patch": [
-     true
-    ]
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 37.3,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 38.3,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
+   },
+   {
+    "t": 39.4,
+    "volumes": 0,
+    "awake": 0,
+    "boxes": [],
+    "patch": []
    }
   ],
   "slept": null

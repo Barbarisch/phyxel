@@ -366,6 +366,9 @@ void SceneManager::executeLoad() {
             }
 
             // (Pre-baked chunks were loaded into today's Chunk store here; it went with D4.)
+            // WaterCore 58 item 3 (main): a DB-only scene generates nothing - a previous scene's streaming generation must
+            // not stay on (the pre-baked chunk loads that followed here went with D4; the switched world boots the DB).
+            if (!scene->definition.contains("world")) cm->configureStreamingGeneration(false);
             // Restore the new scene's placed-object records alongside its chunks.
             if (subsystems_->placedObjectManager) {
                 auto* ws = cm->m_streamingManager.getWorldStorage();

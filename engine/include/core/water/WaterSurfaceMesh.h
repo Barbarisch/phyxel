@@ -58,6 +58,21 @@ struct SurfaceColumn {
 };
 static_assert(sizeof(SurfaceColumn) == 64, "wc_surface.comp writes 16 floats per column");
 
+/// 51.4 S3: a cell's covered part along one axis, [a, b] in 0..1 of the cell, as one float (exact: integers below 2^24); 0 = all
+/// 51.4c TEST ONLY: the red control - skin cells' corners averaged like the pond surface's (walls of water between levels)
+inline bool g_skinCornersAveragedForTest = false;
+inline float skinInsetEncode(float a, float b) {
+    const int qa = static_cast<int>(a * 1000.0f + 0.5f), qb = static_cast<int>(b * 1000.0f + 0.5f);
+    return static_cast<float>(std::clamp(qa, 0, 1000) * 1024 + (1000 - std::clamp(qb, 0, 1000)));
+}
+inline void skinInsetDecode(float v, float& a, float& b) {
+    const int q = static_cast<int>(v + 0.5f);
+    a = static_cast<float>(q / 1024) / 1000.0f; b = static_cast<float>(1000 - q % 1024) / 1000.0f;
+}
+
+/// 58.11: the edge blend on - a mesher's corner at a recorded neighbour keeps the field's own top (water_surface_pull.glsl's twin)
+inline bool s_meshOwnTopAtRecord = false;
+
 struct WaterSurfaceField {
     glm::ivec3 origin{0};     ///< grid origin in cells (world = origin * h)
     int   nx = 0, nz = 0;
@@ -67,8 +82,17 @@ struct WaterSurfaceField {
     int rippleLayer = -1;              ///< 22: the ripple layer drawn on this field (an index the renderer's atlas uses); -1 = none
     int source = 0;                    ///< 26.30: who made it (a volume's id; 0 = unknown) - the tiler's key for its tiles
     uint64_t version = 0;              ///< 26.30: the producer's step counter; same source + version = same columns (0 = unknown: compared)
+    uint64_t colsVersion = 0;          ///< 58.3: the COLUMNS' own version where `version` also moves for drawing only (a record tile's ripple slot) - 0 = version
     bool gpuDrawn = false;             ///< 29 S1: the device draws this field (WaterCoreManager::gpuSurfaceDraws) - the host's tiler skips it
+    /// 51.4 S3: each column's pad1 / pad2 carry the part of the cell its top quad covers, in x and in z (skinInsetEncode): the far
+    /// skin's coarse cells drawn over their wet columns' extent only, so a straight shore stays on the shore at any cell size
+    bool insetCols = false;
+    /// §55.5 (W6.2b): the sea's quantised still depth at each CORNER ((nx + 1) x (nz + 1), index x + (nx + 1) z; SeaDraw.h
+    /// seaCornerQ) - the drawn swell's depth limit, packed into the vertex's spare float. Empty = no sea drawn (every field but the
+    /// record's tiles)
+    std::vector<uint8_t> seaQ;
     const SurfaceColumn& at(int x, int z) const { return cols[static_cast<size_t>(x) + static_cast<size_t>(nx) * z]; }
+    uint32_t seaCorner(int x, int z) const { return seaQ.empty() ? 0u : seaQ[static_cast<size_t>(x) + static_cast<size_t>(nx + 1) * z]; }
 };
 
 /// CPU extraction from the grid (runs of layers with f * h >= 1 mm; the top of a run is its highest
@@ -90,9 +114,11 @@ struct WaterSurfaceVertex {
     float     side;      ///< 0 = top face, 1 = lateral face
     float     foam;      ///< 0..1 whitewater (G2)
     glm::vec2 flow;      ///< surface velocity, x and z (m/s) (G2)
-    float     pad = 0.0f;
+    float     pad = 0.0f;    ///< the ripple layer + 1 (0..15) + 16 x the sea's quantised depth q (0..255; §55.5 W6.2b) - waterVertexPad
 };
 static_assert(sizeof(WaterSurfaceVertex) == 48, "water_surface.vert expects 48-byte vertices");
+/// §55.5: the spare float packed - exact in a float (< 2^24). The vertex shader unpacks both; the ripple index is < 8 (rip.geo[8])
+inline float waterVertexPad(int rippleLayerPlusOne, uint32_t seaQ) { return static_cast<float>((rippleLayerPlusOne & 15) + 16 * static_cast<int>(seaQ & 255u)); }
 
 /// G3: one draw per field, so each body's look reaches the shader in the push block.
 struct WaterSurfaceRange { uint32_t firstIndex = 0, indexCount = 0; WaterLookPacked look; };
@@ -126,7 +152,7 @@ struct SurfaceTile {
     glm::vec3 lo{0.0f}, hi{0.0f};          ///< world bounds of its vertices (empty mesh: lo > hi)
     uint64_t generation = 0;               ///< bumped on every rebuild - the renderer re-uploads when it changes
     // what it was built from
-    glm::ivec3 origin{0}; int nx = 0, nz = 0; float h = 0.0f; int rippleLayer = -1; WaterLookPacked look;
+    glm::ivec3 origin{0}; int nx = 0, nz = 0; float h = 0.0f; int rippleLayer = -1; WaterLookPacked look; bool insetCols = false;
     int rx0 = 0, rz0 = 0, rx1 = 0, rz1 = 0;   ///< the snapshot rect (its columns + the ring, clipped to the field)
     std::vector<SurfaceColumn> input;
     bool seen = false;
@@ -187,8 +213,8 @@ void appendFieldToMesh(const WaterSurfaceField& field, WaterSurfaceMesh& out);
 void appendDropletsToMesh(const std::vector<glm::vec4>& droplets, WaterSurfaceMesh& out);
 
 /// Phase F render mode of the simulated water (docs/WaterCore.md 17.2 key 4).
-enum class WaterCoreRenderMode : int { Off = 0, Cells = 1, Mesh = 2 };
+enum class WaterCoreRenderMode : int { Off = 0, Mesh = 2 };   // 52 W4.3a: Cells (1) deleted with the cell renderer
 constexpr WaterCoreRenderMode kWaterCoreRenderModeDefault = WaterCoreRenderMode::Mesh;
-inline const char* waterCoreRenderModeName(WaterCoreRenderMode m) { return m == WaterCoreRenderMode::Mesh ? "mesh" : (m == WaterCoreRenderMode::Cells ? "cells" : "off"); }
+inline const char* waterCoreRenderModeName(WaterCoreRenderMode m) { return m == WaterCoreRenderMode::Mesh ? "mesh" : "off"; }
 
 }  // namespace Phyxel::Core::Water
