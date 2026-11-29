@@ -29,3 +29,35 @@ RESULTS (written 2026-11-29 09:30; exe 09:26:05; lazylab_run31_*)
     switch) the structure proxies, and not the boxes; a scan of the ground there finds no voxel. WHAT I DO NOT
     KNOW: what draws it. Six engine runs of guessing have not found it; a read-only code survey is running instead
     of a seventh guess.
+  THE CODE SURVEY (read-only, file:line evidence; written 2026-11-29 09:36): the slab is most likely the FAR-CHUNK path
+    (RenderCoordinator::updateFarLodChunks / drawFarLodChunks, "C3.3"): it draws chunks that are NOT loaded, from the
+    coarse LOD levels each save writes into the database (chunk_lod_blobs) for chunks holding sub-voxel content -
+    on by default, not gated by any switch I tried. The lattice is its known "fattening" rule (a coarse cell is
+    solid if anything at all is in it) at a level chosen once, when first seen from far, and never refined.
+    Also from the survey: my backlog fix could not have fired (configureStreamingGeneration already clears the
+    backlog one line earlier - the hamlet's chunks were never loaded; my "loaded at start" reading was wrong);
+    structure proxies cannot build while their chunks are absent and are not drawn with the far terrain off; and
+    /api/world/scan sees full cubes in loaded chunks only (my "0 voxels" proved nothing).
+  RUN 32 (before it runs; no code change - the survey's own test): the saved world, nobody near, camera 300 u away.
+    a as shipped; b POST /api/debug/far_lod {"enabled": false}; c + proxies off + boxes from 0; d + boxes off.
+    PREDICTION: the slab vanishes in b - 80 % (the survey's confidence); c shows four plain blocks on the far
+    tile's ground and d does not - 70 % given b.
+  RUN 32 (written 2026-11-29 09:39; exe 09:26:05, no code change; the saved world, nobody near, camera (-1500,186,-1040) yaw 0
+    pitch -26; lazylab_run32_*): the far_lod route answered "far_chunks":42,"far_instances":5764 - the far-chunk path
+    WAS drawing 42 unloaded chunks.
+    b (far_lod off): THE LATTICE IS GONE. The survey was right; O71's cause is the far-chunk path (tier "C3.3").
+    c (far_lod off, proxies off, boxes drawn from 0; far_triangles 57676): a few small dark grey blocks stand in
+      the trees where the hamlet is.  d (boxes off; 53558): they are gone, the ground there is bare far-tile ground.
+    THIS IS THE FIRST PICTURE OF A MASSING BOX (frames c and d, read by eye; one pose, a debug override of the
+    distance, the far-chunk path switched off by hand). Both predictions held.
+  WHAT IT SHOWS ABOUT THE DESIGN - a conflict I did not know of when I designed M7-I4/I6: the engine ALREADY has a
+    tier that draws a saved, unloaded town from afar (the far-chunk path, out to 2000 u, 6144 in the editor), and it
+    is on by default. As shipped, a returned-to town is that tier's lattice from ~350 u outwards, and the massing
+    boxes stand inside it. The boxes only show with that tier off. Also seen in frame c: far-tile TREES stand on
+    the hamlet's ground around the boxes (the tree exclusion comes from placed objects that are loaded - not
+    checked which).
+  DECIDED BY MY RECOMMENDATION (D96; owner 2026-11-29 "go with your recommendations"): massing is NOT switched on
+    over the far-chunk tier, and the far-chunk tier is not switched off for towns, until the lattice itself is
+    dealt with - that is the far-chunk tier's known "fattening" defect (ContinuousLodPlan's ground, not
+    WorldForge's). Massing stays wired and drawn by distance as built; the plan's M7 "what you see from the ridge"
+    for a BUILT town is therefore NOT met today: what you see is a lattice.

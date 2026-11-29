@@ -54,8 +54,10 @@ poll hands `WorldForgeMassing::boxesFor(ledger)` (BUILT lots only, top = the bui
 buffers and `RenderCoordinator` draws it BY DISTANCE ONLY - when the tile's farthest corner is at least
 `massingFromDist` (1600 u = tier 7's band end; debug `{"massing_from": d}`, `{"massing": false}` on
 `/api/debug/far_terrain`) from the camera. No dither, no residency gate; a tile straddling 1600 u overlaps tier 7.
-L4 runs 21-25 show the hand-over and + 40 far triangles and NO picture of a box (the town's real chunks were
-loaded in every case - plan O71).
+L4 run 32 is the first frame of a box - and only with the FAR-CHUNK tier (C3.3, `updateFarLodChunks`, on by
+default) switched off: that tier already draws a saved, unloaded town from ~350 u outwards, as a LATTICE (its
+fattening rule), and the boxes stand inside it. The two tiers conflict over a built town; neither is right there
+today (plan O71 / D96).
 
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample
