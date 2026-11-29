@@ -2846,3 +2846,70 @@ WHAT I WOULD FIX FIRST
 4. O65: add a gated-site case (siteFloraGate on) to the pre-filter equality, and give the tile-level comparison a case with trees at step 8. Document the single-thread contract on `m_floraKeepAt`.
 5. Make the trees==mask check a set comparison of tree positions, and show it fail under a mutation. Fix the mangled comment at WorldGenerator.h:537-538.
 ==== end of the raw verdict. OVERALL FAIL on the strict standard; all six items PASS WITH CONDITIONS; no fabricated check. Responses: pm_chain724.txt (to be written). ====
+
+
+==== AUDIT 2026-11-28 (the seventh): c36a32ee, L4 runs 18 and 19, b2f4e89e, f284253a - solution-auditor, read-only, RAW VERDICT ====
+AUDIT, read-only (nothing built, run or edited). Verdicts: run 18 PASS WITH CONDITIONS; run 19 FAIL; S1 PASS WITH CONDITIONS; S2-S4 PASS WITH CONDITIONS, but the S4 "gated" claim is FAIL; massing geometry PASS WITH CONDITIONS; massing boxesFor PASS WITH CONDITIONS.
+
+| Item | Verdict | One line |
+|---|---|---|
+| Run 18 (arrival) | PASS WITH CONDITIONS | The self-start is real. The record misdescribes how the focus moves, the control proves less than stated, and the screenshot does not support the tree claim. |
+| Run 19 (two directions) | FAIL | The "direction" is not a direction at all. The id equality is near-tautological. The east-run narrative contradicts the saved output. Ten objects differ unstated. |
+| S1 neighbour arm | PASS WITH CONDITIONS | The test isolates the neighbour arm, and the committed guard is the real one. The red exists only as a quoted log. |
+| S2-S4 + corrections | PASS WITH CONDITIONS | S3 is real and the corrections are accurate. S2 lost a height assertion without saying so. S4 never shows the gate was exercised. |
+| Massing geometry | PASS WITH CONDITIONS | The area equalities can fail on a duplicate or missing quad, and the boundary logic is correct by my reading. Tile-edge-exact boxes, negative coordinates and winding are untested. |
+| Massing boxesFor | PASS WITH CONDITIONS | The containment test is one-directional and 80 % only. The storeys rule is untested. The "plot" mapping is correct for map layouts. |
+
+**Run 18**
+1. DEFECT (record, pm_chain723 line 49 and pm_chain726 line 14, 39): both say the anchor "walks there in steps, 64 u a frame". `worldforge_focus` (editor/src/Application.cpp:14986) calls `setStreamingFocusOverride` directly at the target, so the anchor TELEPORTS. Only the build job steps it (engine/src/core/WorldForgeBuildService.cpp:309, `StreamingFocus::stepToward`). The "arrival" is a teleport of the anchor onto the site, with the chunks then streamed around it.
+2. GAP (control): `started []` after 30 s shows only that the realizer had not started. It does not show non-residency, because the realizer's start test is the thing under test. A direct read of chunk residency (for example `get_terrain_height` with source "chunks") before the focus would show it. The 700 u distance against a 256 u load radius makes non-residency very likely. 5-7 s to stream a 3x3-chunk column set in Release is plausible. Nothing in the evidence rules out another system creating the chunks.
+3. NOTE (screenshot, lazylab_run18_hamlet_down.png): I opened it. It shows four buildings with fence lines on open ground, one long building and three crofts. That supports "four buildings, fenced". It cannot support "none standing on a building": it is one oblique frame, the foreground canopy hides ground, and a tree crown overlaps behind the north building.
+4. NOTE (map_source): the record admits it was not logged, and it is in neither status JSON. The ledger's stored `map` (lots, ways, `ground: "graded"`) is evidence that a generator map existed. Run 18's saved log carries the site-3 "no map" warning but no equivalent for site 0.
+5. The rest checks out: control, 6 s start, 34 s to built, gate 10/0, 4 rows, 54 distinct ids, and 3.2 to 5.8 GB are all in lazylab_run18_out.txt.
+
+**Run 19**
+6. DEFECT (premise): because the focus teleports, west and east differ only in where the player spawned, 700 u from the site. The chunk arrival order around the site is the same in both runs. The record's "it is the order chunks arrive in that differs" is unsupported. "Direction" was stated as "the side the anchor walks in from", but nothing walks.
+7. GAP (tautology): the ids derive from (plan hash, site, unit, ordinal). Identical plan hash plus a deterministic unit order makes identical ids nearly guaranteed. The test could only fail if an object were registered outside a unit, or if unit order depended on chunk arrival. With a teleported focus the arrival order is the same in both runs. The record names those two failure modes but not that the rig cannot exercise the second.
+8. Comparison soundness: the east db was NOT the west run's. lazylab_run19.sh line 23 runs `rm -f` on default.db, -wal and -shm before every engine start. game.json was rewritten at 18:52:09 and the db mtime is 18:54:19, matching the east BUILT line. I computed the sets myself: the uuid sets are equal, order included, and the shape sets are equal.
+9. GAP (unstated, found by me): 10 of the 54 records differ in the full-record comparison. The differences are runtime light ids: house_1 lights are 1/2/3 in the west run and 10868/10869/10870 in the east run. Run 19 compared only uuids and shapes, so this is not in the record. It means the east engine had allocated about 10,000 lights before the build. That fits the unexplained 2x memory (7.9 GB), and neither is investigated.
+10. DEFECT (narrative): pm_chain726 says the driver was killed at 18:53:59 and the author "had already stopped the engine". lazylab_run19_east_out.txt shows the script ran to END 18:54:30 and wrote status at 18:54:26.316. The objects fetch at 18:54:26.78 returned 0 bytes immediately (curl -m 30 did not wait), and memory read blank right after. The engine died or was killed between those two calls. The record's explanation ("main thread in the checkpoint, I think") does not fit a fast empty reply plus a missing process. The east objects come from a db the engine left behind. That is fine for the BUILT checkpoint, but the cause of the death is unreported.
+11. NOTE: the status files match except `bake_ms`, and the plan hash is the same. That is expected, since the plan is a pure function of the recipe.
+
+**S1**
+12. The test (tests/core/SettlementMapLiveSiteTest.cpp:5132-5189) requires that the column has no valid water level of its own and that exactly one of its 4 neighbours has one. It also requires a road class and river order of 0, and the neighbour wet at 18.5 or more and above ground.
+  - The committed `terraceKeepsWater` (engine/src/core/WorldGenerator.cpp:2168) is the real guarded loop over 5 levels, and the hook at :1800-1805 passes the 4 neighbours. No engine diff is pending.
+  - The red in r724 (4 of 4 cut to 221, refused 0) and green in r725 (4 of 4 held at 224) are in the saved outputs.
+  - NOTE: the red edit lives only in the log, and the only evidence of the edit is the pass/fail difference between the two runs.
+13. NOTE on O66: ground at 224 beside water at 224.88 is not just grid coarseness. `HydrologyMap::waterLevelAt` is piecewise-constant per 128 u cell, so the dry-cell column carries no level. But a column 0.88 under a neighbour's water is the definition of a rim leak. The runtime shoreline snap conforms the wet/dry contour and does not raise ground. A rim corrector exists, and whether it covers this column is unmeasured. Treat it as a plausible real leak until `water_validate` says otherwise.
+
+**S2-S4 and the corrections**
+14. DEFECT (S2, weakened without saying so; tests/graphics/FarTerrainMesherTest.cpp, RoadAndBridgeDrawn about line 506-516): the old code height-checked overhang quads against `b.deckY + 1`. The new code checks height only on quads that overlap a deck column, against `realDeck`, which is the last overlapped column's deckY. Overhang quads (7 and 2 at steps 2 and 4) now have no height assertion. A sloped deck is compared against one arbitrary column. The overlap classification itself is a real improvement.
+15. S3 is real. It compares position sets (removed == in-mask, 29/18/8), and the extra "none new" count is printed but not asserted.
+16. GAP / FAIL (S4, ThePreFilteredFloraPlanIsTheSamePlan): nothing asserts that the gate is exercised. The test never compares the gated plan against an ungated one inside the mask. The gated "tile" numbers (step 4: 61 trees, step 8: 0) are identical to the ungated version-2 world's. The record itself notes the step-8 pair is 0 == 0. Those tile numbers therefore come from a tile unrelated to the site, or the gate removed nothing there. The 1318 plants cannot be compared with the 1591 of a different seed and box. The test shows equality of two code paths on a gated generator. It does not show that the site bake changed anything.
+17. The five corrections are accurate by my check: 256 of 4096 is one sixteenth with stride 4 over 64 columns; 180.5 vs 200.3 is 11 %; the 200.3 figure is in pm_chain717. The pm_chain718 file cited does not exist in that directory (grep found no such file), so one citation points at nothing.
+
+**Massing geometry** (engine/src/graphics/FarTerrainMesher.cpp 391-425)
+18. Boundary logic is correct by my reading.
+  - Each side wall is drawn only in the one tile that contains it: `bx0 in [tx0, tx1)`, `bx1 in (tx0, tx1]`, with the same rule on z.
+  - A box side exactly on a tile edge is drawn by the tile that ends there, and the next tile has no overlap and `continue`s. Integer comparisons give the same result for negative coordinates.
+  - I recounted the quads independently: 5 + 8 + 12 = 25, matching the record, so no double or missing walls at the tested positions.
+  - The area equalities would fail on a duplicated wall or a missing top.
+  - GAP: the test boxes sit at positive coordinates, and none has a side exactly on a tile edge. Neither the exact-boundary case nor the negative case is exercised.
+19. GAP: the area test is blind to winding, normals and face id. `faceID` mapping (wallX 3/2, wallZ 1/0) matches the shared `QuadEmitter` by reading, but nothing asserts winding. The red was only the trivial "setter stores nothing" (0 quads), never a mutation such as a doubled wall.
+20. NOTE: `yBias = -0.5` shifts the boxes and the terrain alike. The ledger text says "at the box's true levels", which is true only before the bias; the test compensates for it. Ring > 1 adds an extra -0.01 per ring that the test does not cover.
+21. `massVertices` is read by no engine code (grep: only the mesher and the test), and `FarTerrainManager` does not upload it. The two new empty vectors change nothing in practice. The commit message and LodTierLedger.md say this, and it is true.
+
+**Massing boxesFor** (engine/include/core/WorldForgeMassing.h)
+22. The "plot" mapping is right for map layouts: SettlementBuildService.cpp:747 sets `plotIndex = l.id`, and the ledger row copies `q["plot"]` (WorldForgeLedger.h:45). The fallback to the queue index when "plot" is absent is only a guess for old ledgers. The `static_cast<int>(i)` branch at :877 is the non-map layout, which these entries skip.
+23. Floor rule: padY if hasSeat, else terraceY. Run 19 shows lot 0 with terrace_y 37 and house_1 bounding_min.y 38, which is top + 1, so it is consistent.
+24. GAP (the one-directional test, tests/core/SettlementMapLiveSiteTest.cpp:5223): the test passes if at least 80 % of the BOX lies in some structure's bbox. A box that is too small (for example 1x1) still passes. The coverage of the building is not measured. The commit message says "wholly over", and the printed values of 128/128 and 48/48 do support that. The assertion is weaker than the claim. The structure bbox is not the true footprint either: run 19 house_1 is 8 x 18 with margin against a 6 x 16 map footprint.
+25. GAP (stories): the settlement build sends `{"stories":[{"height":3}]}`, one story (SettlementBuildService.cpp:1459), unless autofill adds more. The boxesFor rule `top + max(1, l.stories) * 3` (:55) is therefore untested for any lot with stories above 1, which the test and the record admit. "The build's 3 for every storey" also ignores floor slabs. The rule is unmeasured, not wrong.
+26. NOTE: the `style.find("stone")` match is a design heuristic (stated). A stone style whose name lacks "stone" gets WoodPlanks.
+27. The O67 "half the height" is fair for the 6-high buildings (3 of 6). It is 3 of 8 for the 8-high ones, so "less than half" is more accurate for those.
+
+**What I would fix first**
+(a) Run 19: either make the focus actually walk (use `StreamingFocus::stepToward` in the route, or run the build-job path), or drop the "two directions" claim. At minimum record that the arrival order is identical. Also explain the east engine's death, and note that the light ids (1 vs 10868) differ.
+(b) S4: assert that the gated plan differs from the ungated one inside the mask, and run the tile comparison on a tile over the site.
+(c) Restore the height check on the S2 overhang quads.
+(d) Add a bidirectional coverage check to the massing test (box covers at least 90 % of the footprint), plus a mesher box with a side exactly on a tile edge and one at negative coordinates.
+==== end of the raw verdict. RUN 19 FAIL (the focus TELEPORTS - there was no direction); S4's gated claim FAIL; the rest pass with conditions. Corrections: pm_chain732.txt. ====
