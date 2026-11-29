@@ -1782,6 +1782,32 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 for (const auto& cell : cr.cells)
                     for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) fords.push_back({oX + cell.first + dx, oZ + cell.second + dz});
             }
+            // chain 812: and the gully near the ways, as the ways unit finds it (chains 572 / 573): a cell below the natural
+            // ground, joined through such cells (8-neighbour) to a cell the ford rule calls a fordable creek
+            if (in.naturalAt && in.fordAt) {
+                std::set<std::pair<int, int>> low, seen, taken;
+                std::vector<std::pair<int, int>> front;
+                for (const auto& rb : ribbons)
+                    for (size_t k2 = 0; k2 + 1 < rb.cells.size(); ++k2) {
+                        const int m = rb.widthCubes / 2 + 1;
+                        const int x0 = std::min(rb.cells[k2].x, rb.cells[k2 + 1].x) - m, x1 = std::max(rb.cells[k2].x, rb.cells[k2 + 1].x) + m;
+                        const int z0 = std::min(rb.cells[k2].y, rb.cells[k2 + 1].y) - m, z1 = std::max(rb.cells[k2].y, rb.cells[k2 + 1].y) + m;
+                        for (int wz = z0; wz <= z1; ++wz) for (int wx = x0; wx <= x1; ++wx) {
+                            if (!seen.insert({wx, wz}).second) continue;
+                            if (groundAt(wx - oX, wz - oZ) >= in.naturalAt(wx - oX, wz - oZ)) continue;
+                            low.insert({wx, wz});
+                            if (in.fordAt(wx - oX, wz - oZ) && taken.insert({wx, wz}).second) front.push_back({wx, wz});
+                        }
+                    }
+                while (!front.empty()) {
+                    const auto c = front.back(); front.pop_back();
+                    for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+                        const std::pair<int, int> n{c.first + dx, c.second + dz};
+                        if (low.count(n) && taken.insert(n).second) front.push_back(n);
+                    }
+                }
+                for (const auto& c : taken) fords.push_back({c.first, c.second});
+            }
             const PavingPlan benchPave = (plazas.empty() && fords.empty()) ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas, fords);
             std::map<std::pair<int, int>, int> lowest;
             for (const auto& c : benchPave.columns) {

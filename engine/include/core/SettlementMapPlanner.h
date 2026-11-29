@@ -55,6 +55,9 @@ struct SettlementMapInput {
     /// O70 / D98 (pm_chain809.txt): a creek or river CHANNEL's column (settlement-local) - left out of the terrace model,
     /// as the build's terrace unit leaves it. Null = no channel field (a static world).
     std::function<bool(int, int)> channelAt;
+    /// pm_chain812.txt: the NATURAL ground (no creek gully carved), settlement-local - the bench plan's second source of
+    /// ford cells (a cell below it near a way, joined to a fordable creek cell). Null = none.
+    std::function<int(int, int)> naturalAt;
     /// O38 (h) (pm_chain587.txt): LOCAL (x,z) -> how many CELLS of ramp a ford at that cell needs each side (D73: a
     /// ford is cut to grade; the build service gives the gully's depth over the ways' grade). Null or 0 = none. The
     /// market keeps off a ramp where another place is on offer.

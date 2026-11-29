@@ -607,6 +607,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     };
                     const float fordMax = mapGen->worldForge() ? mapGen->worldForge()->params().fordMaxDepthU : WorldForgeParams().fordMaxDepthU;
                     mi.channelAt = [mapGen, ox, oz](int x, int z) { return mapGen->sampleSurface(ox + x, oz + z).riverOrder > 0; };   // O70 / D98
+                    // pm_chain812 (set HERE, before the map is planned - chain 812 set it after and it never reached the planner)
+                    mi.naturalAt = [mapGen, ox, oz](int x, int z) { return static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))); };
                     mi.fordAt = [mapGen, ox, oz, fordMax](int x, int z) {
                         const int wx = ox + x, wz = oz + z;
                         const FlowField::ChannelHit ch = mapGen->channelHitAt(static_cast<float>(wx) + 0.5f, static_cast<float>(wz) + 0.5f);

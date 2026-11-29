@@ -1,0 +1,33 @@
+pm_chain812 - streets in generation (D90, behind worldforge.siteWayGate) on a site with fords: the bench planned with
+  the realizer's SECOND source of ford cells.
+Written 2026-11-29 14:37, before any edit. Headless.
+WHERE IT STOOD (chain 765): on the creek city the bench is planned with the map's recorded crossings only; 311 cells
+  still stand up to 3 cubes above what the realizer's paving needs, 363 cubes cut (894 ungated); its test
+  (DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube) is red.
+THE REALIZER'S SECOND SOURCE (chains 572 / 573): near the ways, a cell whose ground stands BELOW the natural ground
+  (the gully as emitted) and is joined through such cells to a cell the ford rule calls a fordable creek is a ford
+  cell too. The planner has every input but one - the natural ground - which the build service now hands it.
+THE CHANGE: the bench's paving plan (made only for the generator's bake) gets those cells, by the same flood.
+PREDICTION: the creek city's too-high cells fall from 311 to under 60 - 55 %; cubes cut under 100 - 50 %; 0 and the
+  test green - 20 %. The village and the town unchanged (they ford nothing) - 85 %.
+  The planner's "ground" here is its MODEL of the terraced ground, the realizer's is the live ground - where they
+  differ the flood differs; whatever remains is named, not excused.
+RESULTS
+  chain 812 (written 2026-11-29 14:43; exe ~14:35): the village and the town unchanged (0 cubes cut each, gate passed). THE CREEK
+    CITY UNCHANGED TOO: 311 cells, 363 cubes - to the digit. My change DID NOTHING: I handed the planner the natural
+    ground AFTER the map had already been planned (the assignment sat below the planning call), so the flood never
+    ran. A wiring mistake, found by the result being exactly the old one. Moved to before the planning call; re-run
+    as chain 813 with the same predictions.
+  chain 813 (written 2026-11-29 14:48; the natural ground handed over BEFORE the map is planned; exe ~14:43): the village and the
+    town unchanged (0 cubes each, gate passed - 2 ok). The creek city (the disabled test, by hand):
+    "cut cubes removed 305" (363 before; 894 ungated); "bench_above_the_need":304 cells (311 before),
+    "worst_bench_over_need":1 (3 before); after paving "OFF 0, ON 0"; built, 20 buildings, gate passed. Still RED.
+    MY PREDICTIONS: under 60 cells at 55 % - WRONG (304); cubes under 100 at 50 % - WRONG (305); green at 20 % - no.
+    WHAT DID CHANGE: the worst over-height fell from 3 cubes to 1 - the flood brought the deep cases down; what is
+    left is 304 cells each ONE cube too high (305 cubes over 304 cells).
+  READING, NOT SHOWN: a uniform one-cube excess looks like one systematic difference between the planner's ground and
+    the realizer's at these cells - my first suspect is the creek bed's shelf (the realizer reads the top CUBE of a
+    bed column, one below the generator's surface; the planner's model reads the surface), the same one-off as O51 -
+    but I have not split the 304 cells by whether they are bed columns. Left for the next run; the test stays
+    DISABLED and red.
+  chain 814 (the wider set on this code): 685 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.
