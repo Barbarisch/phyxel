@@ -44,3 +44,15 @@ RESULTS (written 2026-11-29 11:46)
     game's do not. Nothing is shown about lights or voxels in the standalone yet.
   The code repairs (lights callback, light restore, the voxel-sum command, the far-chunk budget) are built and
     UNTESTED in a game. The wider set has not been re-run on them (682 / 0 at chain 788, before).
+  HEADLESS, while the engine may not be run (written 2026-11-29 11:47, before the run): the host test gains the voxel sum - the
+    host-built hamlet against the directly built one on a second rig, the SAME sum expected; a box of air reads 0
+    cubes; one cube added to the second rig must MOVE the sum (the instrument's own check). PREDICTION: equal sums -
+    85 % (chain 734 already found one sum for this hamlet across arrival orders).
+  chain 790 VOID (a literal newline in a string again - my slip; nothing ran). chain 791 (exe 11:48:16): 1 ok -
+    "voxel sum over the site + 24: the host's rig 5a8116441089ff0a (cubes 527775, subcubes 14857, microcubes 282851,
+     chunks 64 present / 64 missing); the direct rig 5a8116441089ff0a; a box of air far above: cubes 0, chunks
+     missing 128". One cube added to the second rig moved its sum and its cube count by one (asserted).
+    So HEADLESS the host-built hamlet and the directly built one are the same to the voxel, by an instrument shown
+    to move. (64 of the box's 128 chunk slots are absent on both rigs - the rig holds a band, not y 0-255; equal on
+    both sides, asserted.) This is the rig, not a game: the packaged game's sums are still not taken.
+  chain 792 (the wider set on the code with the thirteenth audit's repairs): 682 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.

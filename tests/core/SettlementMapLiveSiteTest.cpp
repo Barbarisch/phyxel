@@ -5553,6 +5553,29 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
     for (const auto& o : rig2.placed.list()) ids2.insert(o.uuid);
     std::printf("[ M6-9a ] a realizer driven directly on a second rig: %zu ids; the same set %d\n", ids2.size(), ids2 == ids ? 1 : 0);
     EXPECT_EQ(ids2, ids) << "the host's town is not the direct lazy build's";
+    // the thirteenth audit (pm_chain789.txt): ids are name-derived - equal ids say nothing of the VOXELS. The same
+    // voxel sum the editor and a game answer over the API, over the site and its margin, on both rigs.
+    {
+        const glm::ivec3 mn(rig.site->pos.x - rig.site->width / 2 - 24, 0, rig.site->pos.y - rig.site->depth / 2 - 24);
+        const glm::ivec3 mx(rig.site->pos.x + rig.site->width / 2 + 24, 255, rig.site->pos.y + rig.site->depth / 2 + 24);
+        nlohmann::json viaCommand;
+        ASSERT_TRUE(host.handle("worldforge_voxel_sum", {{"min", {mn.x, mn.y, mn.z}}, {"max", {mx.x, mx.y, mx.z}}}, viaCommand));
+        const nlohmann::json direct = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn, mx);
+        nlohmann::json empty = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn + glm::ivec3(0, 4000, 0), mx + glm::ivec3(0, 4000, 0));
+        std::printf("[ M6-9a ] voxel sum over the site + 24: the host's rig %s (cubes %lld, subcubes %lld, microcubes %lld, chunks %d present / %d missing); the direct rig %s; a box of air far above: cubes %lld, chunks missing %d\n",
+                    viaCommand.value("sum", std::string("?")).c_str(), viaCommand.value("cubes", -1LL), viaCommand.value("subcubes", -1LL), viaCommand.value("microcubes", -1LL),
+                    viaCommand.value("chunks_present", -1), viaCommand.value("chunks_missing", -1), direct.value("sum", std::string("?")).c_str(),
+                    empty.value("cubes", -1LL), empty.value("chunks_missing", -1));
+        EXPECT_GT(viaCommand.value("microcubes", 0LL), 0LL) << "the sum sees no sub-voxel - it cannot see a building";
+        EXPECT_EQ(viaCommand.value("sum", std::string("a")), direct.value("sum", std::string("b"))) << "the host's town and the direct lazy build differ in their voxels";
+        EXPECT_EQ(viaCommand.value("chunks_missing", -1), direct.value("chunks_missing", -2));
+        EXPECT_EQ(empty.value("cubes", -1LL), 0LL);
+        // the instrument can tell two worlds apart: one cube added to the second rig moves the sum
+        rig2.cm.addCubeWithMaterial(glm::ivec3(rig.site->pos.x, rig.gen->sampleSurface(rig.site->pos.x, rig.site->pos.y).surfaceY + 40, rig.site->pos.y), "Stone");
+        const nlohmann::json moved = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn, mx);
+        EXPECT_NE(moved.value("sum", std::string()), direct.value("sum", std::string())) << "one added cube did not move the sum";
+        EXPECT_EQ(moved.value("cubes", 0LL), direct.value("cubes", 0LL) + 1);
+    }
     // focus: set and release through the command
     nlohmann::json f;
     ASSERT_TRUE(host.handle("worldforge_focus", {{"x", rig.site->pos.x}, {"z", rig.site->pos.y}}, f));
