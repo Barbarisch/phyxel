@@ -5429,13 +5429,17 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 // already benched - the ways unit removes no cube. RED while the recipe's switch is parsed and nothing consults it.
 // (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
 // disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
-static void waysOnGeneratedGround(const int siteId) {
+static void waysOnGeneratedGround(const int siteId, const bool creekCity = false) {
     struct Read { bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1, cubeAbove = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
-    const auto run = [siteId](bool gates) {
+    const auto run = [siteId, creekCity](bool gates) {
         Read r;
         LiveSiteRig rig;
         rig.recipeKey = gates ? "civ ground+way gates" : "";
         if (gates) rig.recipeFn = [] { WorldRecipe rr = civRecipe(20260816u); rr.worldforge.siteGroundGate = true; rr.worldforge.siteWayGate = true; return rr; };
+        if (creekCity) {   // pm_chain764.txt: the lab's creek city with settlement fords (TheCreekCityFordsItsCreek's world)
+            rig.recipeKey = gates ? "citylab-A fords ground+way gates" : "citylab-A fords"; rig.worldSeed = 7001u;
+            rig.recipeFn = [gates] { WorldRecipe rr = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f); rr.worldforge.settlementFords = true; rr.worldforge.siteGroundGate = gates; rr.worldforge.siteWayGate = gates; return rr; };
+        }
         if (!rig.setUp(siteId, 24)) { r.why = rig.why; return r; }
         WorldForgeBuildService::Host host;
         host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
@@ -5496,3 +5500,5 @@ static void waysOnGeneratedGround(const int siteId) {
 TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(1); }
 // the stress phase (pm_chain754.txt): the town - more ways, a market square, steeper parcels
 /* DISABLED (chain 757, pm_chain754.txt): fails on 15 cubes where a way crosses the world road (O57) */ TEST(SettlementMapLiveSiteTest, DISABLED_ATownBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0); }
+// pm_chain764.txt: another world, the largest tier, creeks and fords
+/* DISABLED (chain 764): red - the bench knows no ford (466 cells up to 3 cubes too high) */ TEST(SettlementMapLiveSiteTest, DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0, true); }

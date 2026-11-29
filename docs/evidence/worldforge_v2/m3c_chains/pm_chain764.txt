@@ -1,0 +1,30 @@
+pm_chain764 - M6-8c on ANOTHER WORLD at the largest tier: the lab's CREEK CITY (seed 7001, site 0, settlement fords on).
+Written 2026-11-28 22:27, before any edit. Release, headless, through the orchestrator; test-only (the same function, a world
+  parameter; assertions unchanged). The ninth audit: "one seed, no ford" - this is a second seed, a city, four creek
+  channels and fords.
+PREDICTION: I expect this to FAIL somewhere and want to know where. Built + gate passed with the gates on - 45 %
+  (the bench plan knows no ford cell; the realizer pins way columns in a ford to the bed; channel columns are not
+  benched). 0 cubes cut - 15 %. Nothing paved under ground (both reads) - 50 %. Whatever fails is a finding
+  against M6-8c, printed and named; no assertion is loosened.
+RESULTS (written 2026-11-28 22:30; exe ~22:30): FAILED - as expected, and it says where.
+  "site 0, gates OFF: ... built, 20 buildings, 357 objects, gate passed; ... 195898 paved columns ..., cut cubes removed 894"
+  "site 0, gates ON : ... built, 20 buildings, 357 objects, gate passed; ..., cut cubes removed 749"
+  why (ON): cells_still_cut 466, ALL "bench_above_the_need" (749 cubes, worst 3 cubes over); none unbenched, none on
+    a road or in a channel.
+  buried (plan-time): "OFF 1445, ON 2144" (ON: all "bench_above_the_surface", worst 9 micro).
+  AFTER paving, from the world: "OFF 0, ON 0".
+  MY PREDICTIONS: built + gate 45 % - yes. 0 cubes 15 % - no. nothing under ground 50 % - the after-build read is
+    0 / 0; the plan-time count is not.
+  READINGS
+   1 ON THIS WORLD THE BENCH BARELY HELPS (894 -> 749) and is WRONG in 466 cells: it stands up to 3 cubes ABOVE what
+     the realizer's paving needs. The bench is planned without the fords; the realizer pins a ford's way columns to
+     the creek bed and grades the approaches down to it. Where the bench is too high the paver cuts it back, so the
+     built city is still right (after-build 0, gate passed) - but generation has RAISED ground the build then
+     removes: with the way gate on, a far tile of this city would show streets standing proud at its fords. That is
+     a defect of M6-8c on any site with a ford.
+   2 MY CONTROL WAS FALSE HERE: "gates off, plan-time buried = 0 by construction" reads 1445 on the creek city. The
+     plan-time count is not a clean instrument on a site with fords or creek shelves (the ungated plan itself has
+     non-cut columns under the live top there, and the build is still right). The after-build read is the one that
+     holds (0 / 0); the plan-time count's assertion is only sound where OFF reads 0 (the village and the town).
+  STATE: the test is kept as DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube, assertions unchanged (stated here).
+    M6-8c is NOT usable on a site with fords until the bench is planned with them. Not audited.
