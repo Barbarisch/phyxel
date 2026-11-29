@@ -61,12 +61,29 @@ void ShadowMap::cleanup() {
         if (indirectMemory[f] != VK_NULL_HANDLE) { vkFreeMemory(vkDevice, indirectMemory[f], nullptr); indirectMemory[f] = VK_NULL_HANDLE; }
     }
     if (chunkDataPool != VK_NULL_HANDLE) { vkDestroyDescriptorPool(vkDevice, chunkDataPool, nullptr); chunkDataPool = VK_NULL_HANDLE; for (uint32_t f = 0; f < kFrames; ++f) chunkDataSet[f] = VK_NULL_HANDLE; }
+    if (voxFoundOriginPool != VK_NULL_HANDLE) { vkDestroyDescriptorPool(vkDevice, voxFoundOriginPool, nullptr); voxFoundOriginPool = VK_NULL_HANDLE; }
+    if (voxFoundBodyPool != VK_NULL_HANDLE) { vkDestroyDescriptorPool(vkDevice, voxFoundBodyPool, nullptr); voxFoundBodyPool = VK_NULL_HANDLE; }
+    voxFoundBodySetHandle = VK_NULL_HANDLE;
+    voxFoundBodyBound = VK_NULL_HANDLE;
+    voxFoundBodyGeneration = UINT64_MAX;
+    voxFoundOriginSetHandle = VK_NULL_HANDLE;
+    voxFoundOriginBound = VK_NULL_HANDLE;
     if (chunkDataLayout != VK_NULL_HANDLE) { vkDestroyDescriptorSetLayout(vkDevice, chunkDataLayout, nullptr); chunkDataLayout = VK_NULL_HANDLE; }
 
     if (pipeline != VK_NULL_HANDLE) {
         vkDestroyPipeline(vkDevice, pipeline, nullptr);
         pipeline = VK_NULL_HANDLE;
     }
+    if (voxFoundPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(vkDevice, voxFoundPipeline, nullptr);
+        voxFoundPipeline = VK_NULL_HANDLE;
+    }
+    voxFoundFailed = false;
+    if (voxFoundBodyPipeline != VK_NULL_HANDLE) { vkDestroyPipeline(vkDevice, voxFoundBodyPipeline, nullptr); voxFoundBodyPipeline = VK_NULL_HANDLE; }
+    voxFoundBodyFailed = false;
+    if (voxFoundLodPipeline != VK_NULL_HANDLE) { vkDestroyPipeline(vkDevice, voxFoundLodPipeline, nullptr); voxFoundLodPipeline = VK_NULL_HANDLE; }
+    if (voxFoundLodLayout != VK_NULL_HANDLE) { vkDestroyPipelineLayout(vkDevice, voxFoundLodLayout, nullptr); voxFoundLodLayout = VK_NULL_HANDLE; }
+    voxFoundLodFailed = false;
     if (pipelineLayout != VK_NULL_HANDLE) {
         vkDestroyPipelineLayout(vkDevice, pipelineLayout, nullptr);
         pipelineLayout = VK_NULL_HANDLE;
@@ -423,7 +440,8 @@ bool ShadowMap::createPipeline() {
     pushConstantRange.offset = 0;
     // C2.1: + a uint flag selecting the origin source. 0 = push-constant origin (legacy,
     // byte-identical); 1 = read origins[gl_DrawIDARB] from the SSBO (multidraw path).
-    pushConstantRange.size = sizeof(glm::mat4) + sizeof(glm::vec3) + 2 * sizeof(uint32_t);
+    // 84 B (light matrix, chunk offset, ssbo flag, draw base) + S5's 12 B pad + 32 B clear bits (voxfound_face_shadow.vert)
+    pushConstantRange.size = 128;
 
     // Pipeline Layout
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
@@ -461,6 +479,238 @@ bool ShadowMap::createPipeline() {
     vkDestroyShaderModule(device->getDevice(), fragShaderModule, nullptr);
 
     return true;
+}
+
+// docs/VoxelFoundationPlan.md F2.4 — the 1/8 m face preview's caster pipeline. Mirrors createPipeline() state
+// exactly (BACK cull, the same depth bias, static viewport, LESS) and reuses its layout; only the vertex shader and
+// the instance layout (binding 1: PackedFace, 8 B = two uints at locations 1-2) differ.
+VkPipeline ShadowMap::ensureVoxFoundPipeline() {
+    if (voxFoundPipeline != VK_NULL_HANDLE || voxFoundFailed) return voxFoundPipeline;
+    if (pipelineLayout == VK_NULL_HANDLE || renderPass == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    voxFoundPipeline = buildVoxFoundPipeline("voxfound_face_shadow.vert.spv", "shadow.frag.spv", pipelineLayout);
+    voxFoundFailed = voxFoundPipeline == VK_NULL_HANDLE;
+    return voxFoundPipeline;
+}
+
+VkPipeline ShadowMap::ensureVoxFoundLodPipeline() {
+    if (voxFoundLodPipeline != VK_NULL_HANDLE || voxFoundLodFailed) return voxFoundLodPipeline;
+    if (chunkDataLayout == VK_NULL_HANDLE || renderPass == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    if (voxFoundLodLayout == VK_NULL_HANDLE) {
+        VkPushConstantRange pc{};
+        pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        pc.offset = 0;
+        pc.size = sizeof(VoxFoundLodShadowPC);
+        VkPipelineLayoutCreateInfo li{};
+        li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        li.setLayoutCount = 1;
+        li.pSetLayouts = &chunkDataLayout;
+        li.pushConstantRangeCount = 1;
+        li.pPushConstantRanges = &pc;
+        if (vkCreatePipelineLayout(device->getDevice(), &li, nullptr, &voxFoundLodLayout) != VK_SUCCESS) {
+            LOG_ERROR("ShadowMap", "voxfound LOD caster pipeline: layout creation failed");
+            voxFoundLodLayout = VK_NULL_HANDLE;
+            voxFoundLodFailed = true;
+            return VK_NULL_HANDLE;
+        }
+    }
+    voxFoundLodPipeline = buildVoxFoundPipeline("voxfound_face_shadow_lod.vert.spv", "voxfound_face_shadow_lod.frag.spv",
+                                                voxFoundLodLayout);
+    voxFoundLodFailed = voxFoundLodPipeline == VK_NULL_HANDLE;
+    return voxFoundLodPipeline;
+}
+
+// F5.3: loose bodies cast like the preview's faces; the instance is BodyFace (PackedFace + body index, 12 B).
+VkPipeline ShadowMap::ensureVoxFoundBodyPipeline() {
+    if (voxFoundBodyPipeline != VK_NULL_HANDLE || voxFoundBodyFailed) return voxFoundBodyPipeline;
+    if (pipelineLayout == VK_NULL_HANDLE || renderPass == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    voxFoundBodyPipeline = buildVoxFoundPipeline("voxfound_body_shadow.vert.spv", "shadow.frag.spv", pipelineLayout, 12, 3);
+    voxFoundBodyFailed = voxFoundBodyPipeline == VK_NULL_HANDLE;
+    return voxFoundBodyPipeline;
+}
+
+VkDescriptorSet ShadowMap::voxFoundBodySet(VkBuffer buffer, VkDeviceSize bytes, uint64_t generation) {
+    if (buffer == VK_NULL_HANDLE || chunkDataLayout == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    VkDevice vkDevice = device->getDevice();
+    if (voxFoundBodyPool == VK_NULL_HANDLE) {
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+        VkDescriptorPoolCreateInfo pi{};
+        pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pi.maxSets = 1;
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes = &size;
+        if (vkCreateDescriptorPool(vkDevice, &pi, nullptr, &voxFoundBodyPool) != VK_SUCCESS) {
+            voxFoundBodyPool = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = voxFoundBodyPool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &chunkDataLayout;
+        if (vkAllocateDescriptorSets(vkDevice, &ai, &voxFoundBodySetHandle) != VK_SUCCESS) {
+            voxFoundBodySetHandle = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+    }
+    if (voxFoundBodyBound != buffer || voxFoundBodyGeneration != generation) {
+        if (voxFoundBodyBound != VK_NULL_HANDLE) vkDeviceWaitIdle(vkDevice);   // in-flight frames may use the set
+        VkDescriptorBufferInfo bi{buffer, 0, bytes};
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = voxFoundBodySetHandle;
+        w.dstBinding = 0;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        w.pBufferInfo = &bi;
+        vkUpdateDescriptorSets(vkDevice, 1, &w, 0, nullptr);
+        voxFoundBodyBound = buffer;
+        voxFoundBodyGeneration = generation;
+    }
+    return voxFoundBodySetHandle;
+}
+
+VkPipeline ShadowMap::buildVoxFoundPipeline(const char* vertSpv, const char* fragSpv, VkPipelineLayout layout,
+                                            uint32_t instanceStride, uint32_t instanceWords) {
+    auto fail = [&](const char* why) {
+        LOG_ERROR("ShadowMap", "voxfound caster pipeline ({}): {}", vertSpv, why);
+        return VK_NULL_HANDLE;
+    };
+    auto vertCode = Utils::readFile(Core::AssetManager::instance().resolveShader(vertSpv));
+    auto fragCode = Utils::readFile(Core::AssetManager::instance().resolveShader(fragSpv));
+    if (vertCode.empty() || fragCode.empty()) return fail("shader files missing (run build_shaders.bat)");
+    VkShaderModule vertMod = createShaderModule(device->getDevice(), vertCode);
+    VkShaderModule fragMod = createShaderModule(device->getDevice(), fragCode);
+    if (vertMod == VK_NULL_HANDLE || fragMod == VK_NULL_HANDLE) return fail("shader module creation failed");
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertMod;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragMod;
+    stages[1].pName = "main";
+
+    // Binding 0 = the shared corner-ID vertex buffer (as the chunk pipeline); binding 1 = PackedFace (8 B).
+    std::vector<VkVertexInputBindingDescription> bindings = {Vulkan::Vertex::getBindingDescription()};
+    std::vector<VkVertexInputAttributeDescription> attrs = Vulkan::Vertex::getAttributeDescriptions();
+    VkVertexInputBindingDescription inst{};
+    inst.binding = 1;
+    inst.stride = instanceStride;
+    inst.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    bindings.push_back(inst);
+    for (uint32_t i = 0; i < instanceWords; ++i) {
+        VkVertexInputAttributeDescription a{};
+        a.binding = 1;
+        a.location = 1 + i;
+        a.format = VK_FORMAT_R32_UINT;
+        a.offset = 4 * i;
+        attrs.push_back(a);
+    }
+    VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
+    vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInputInfo.vertexBindingDescriptionCount = uint32_t(bindings.size());
+    vertexInputInfo.pVertexBindingDescriptions = bindings.data();
+    vertexInputInfo.vertexAttributeDescriptionCount = uint32_t(attrs.size());
+    vertexInputInfo.pVertexAttributeDescriptions = attrs.data();
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkViewport viewport{0.0f, 0.0f, float(width), float(height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, {width, height}};
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.pViewports = &viewport;
+    viewportState.scissorCount = 1;
+    viewportState.pScissors = &scissor;
+
+    VkPipelineRasterizationStateCreateInfo rasterizer{};
+    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizer.lineWidth = 1.0f;
+    rasterizer.cullMode = VK_CULL_MODE_BACK_BIT;     // with the 36-index draw (M5)
+    rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterizer.depthBiasEnable = VK_TRUE;
+    rasterizer.depthBiasConstantFactor = 1.25f;
+    rasterizer.depthBiasSlopeFactor = 1.75f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_TRUE;
+    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+
+    VkPipelineColorBlendStateCreateInfo colorBlending{};
+    colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+
+    VkGraphicsPipelineCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    info.stageCount = 2;
+    info.pStages = stages;
+    info.pVertexInputState = &vertexInputInfo;
+    info.pInputAssemblyState = &inputAssembly;
+    info.pViewportState = &viewportState;
+    info.pRasterizationState = &rasterizer;
+    info.pMultisampleState = &multisampling;
+    info.pDepthStencilState = &depthStencil;
+    info.pColorBlendState = &colorBlending;
+    info.layout = layout;
+    info.renderPass = renderPass;
+    VkPipeline out = VK_NULL_HANDLE;
+    const VkResult r = vkCreateGraphicsPipelines(device->getDevice(), VK_NULL_HANDLE, 1, &info, nullptr, &out);
+    vkDestroyShaderModule(device->getDevice(), vertMod, nullptr);
+    vkDestroyShaderModule(device->getDevice(), fragMod, nullptr);
+    if (r != VK_SUCCESS) return fail("vkCreateGraphicsPipelines failed");
+    return out;
+}
+
+VkDescriptorSet ShadowMap::voxFoundOriginSet(VkBuffer buffer, VkDeviceSize bytes, uint64_t generation) {
+    if (buffer == VK_NULL_HANDLE || chunkDataLayout == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    VkDevice vkDevice = device->getDevice();
+    if (voxFoundOriginPool == VK_NULL_HANDLE) {
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+        VkDescriptorPoolCreateInfo pi{};
+        pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pi.maxSets = 1;
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes = &size;
+        if (vkCreateDescriptorPool(vkDevice, &pi, nullptr, &voxFoundOriginPool) != VK_SUCCESS) {
+            voxFoundOriginPool = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = voxFoundOriginPool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &chunkDataLayout;
+        if (vkAllocateDescriptorSets(vkDevice, &ai, &voxFoundOriginSetHandle) != VK_SUCCESS) {
+            voxFoundOriginSetHandle = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+    }
+    if (voxFoundOriginBound != buffer || voxFoundOriginGeneration != generation) {
+        if (voxFoundOriginBound != VK_NULL_HANDLE) vkDeviceWaitIdle(vkDevice);   // in-flight frames may use the set
+        VkDescriptorBufferInfo bi{buffer, 0, bytes};
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = voxFoundOriginSetHandle;
+        w.dstBinding = 0;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        w.pBufferInfo = &bi;
+        vkUpdateDescriptorSets(vkDevice, 1, &w, 0, nullptr);
+        voxFoundOriginBound = buffer;
+        voxFoundOriginGeneration = generation;
+    }
+    return voxFoundOriginSetHandle;
 }
 
 void ShadowMap::beginRenderPass(VkCommandBuffer commandBuffer) {

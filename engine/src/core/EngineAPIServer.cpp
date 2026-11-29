@@ -1395,6 +1395,13 @@ void EngineAPIServer::setupRoutes() {
     // Body: { "path": "<optional new .voxel path>" }
     // Returns: { "success": true, "file": "<path>" }
     // ====================================================================
+    // POST /api/asset-editor/save -- docs/VoxelFoundationPlan.md D3-core part 3: Ctrl+S (the switched world's cells as a
+    // `# grid: 8` template). Returns {success, path, cells, per_material, from, legacy_source, spawn}.
+    srv.Post("/api/asset-editor/save", [this](const httplib::Request& req, httplib::Response& res) {
+        json result = queueAndWait("asset_save", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
+
     srv.Post("/api/asset-editor/reload", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);
@@ -1466,7 +1473,9 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/structure/build", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = json::parse(req.body);
-            json result = queueAndWait("build_structure", params);
+            // F7.15: a furnished build (or one on the switched world) runs past the 5 s default; the response must
+            // not be lost while the build completes anyway
+            json result = queueAndWait("build_structure", params, 120000);
             res.set_content(result.dump(), "application/json");
         } catch (const json::exception& e) {
             json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
@@ -1616,6 +1625,53 @@ void EngineAPIServer::setupRoutes() {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);
             json result = queueAndWait("validate_world", params, 30000);   // heavy micro-scans
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    // ====================================================================
+    // POST /api/debug/micro_cells — what occupies individual MICRO cells (1/9 m, world micro
+    // coords = cube*9 + subcube*3 + microcube). Body: {"cells":[[x,y,z],...]} (<= 4096).
+    // Returns {"cells":[{"x","y","z","material"|null,"level":"cube|subcube|microcube|air"}]}.
+    // Read-only. scan_micro aggregates per CUBE, which cannot see a gap of a few micro
+    // (KI-5i: a piece standing 1-7 micro off a wall).
+    // ====================================================================
+    // POST /api/debug/voxfound_preview — docs/VoxelFoundationPlan.md F2.2: draw an engine-generated area
+    // at 1/8 m through the GPU face builder and voxel.frag. Body: see Application "voxfound_preview".
+    srv.Post("/api/debug/voxfound_preview", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("voxfound_preview", params, 120000);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    // POST /api/debug/voxfound_bodies -- docs/VoxelFoundationPlan.md F5.3: a lab rig broken, its loose pieces drawn
+    // with one transform each. Body: see editor/src/VoxFoundBodiesLab.cpp.
+    srv.Post("/api/debug/voxfound_bodies", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("voxfound_bodies", params, 120000);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    srv.Post("/api/debug/micro_cells", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("micro_cells", params, 30000);
             res.set_content(result.dump(), "application/json");
         } catch (const json::exception& e) {
             json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
@@ -4407,6 +4463,20 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(m_rpgHandler(action, body).dump(), "application/json");
     });
 
+    // POST /api/matsim/<action> — MatSim lab (docs/MaterialSimPlan.md §6a): create, fill_box, step,
+    // realtime, set_cell_size, resolidify, ledger, stats, view, clear, parity. Main-thread handlers
+    // registered as "matsim_<action>" (Application::registerMatSimCommands).
+    srv.Post(R"(/api/matsim/([a-z_]+))", [this](const httplib::Request& req, httplib::Response& res) {
+        json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+        if (body.is_discarded() || !body.is_object()) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON object"}}.dump(), "application/json");
+            return;
+        }
+        const std::string action = "matsim_" + std::string(req.matches[1]);
+        res.set_content(queueAndWait(action, body).dump(), "application/json");
+    });
+
     // POST /api/combat/attack — Perform an attack (via command queue)
     srv.Post("/api/combat/attack", [this](const httplib::Request& req, httplib::Response& res) {
         json body = json::parse(req.body, nullptr, false);
@@ -4921,14 +4991,6 @@ void EngineAPIServer::setupRoutes() {
     });
     srv.Get("/api/camera/path", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("camera_path", json::object()).dump(), "application/json");
-    });
-
-    // GET /api/debug/mesh_timing?reset=0|1 — chunk re-mesh cost by phase and by the chunk's
-    // microcube count (PerfProgram I7). reset=1 zeroes the counters after reading.
-    srv.Get("/api/debug/mesh_timing", [this](const httplib::Request& req, httplib::Response& res) {
-        json params = json::object();
-        if (req.has_param("reset")) params["reset"] = req.get_param_value("reset");
-        res.set_content(queueAndWait("get_mesh_timing", params).dump(), "application/json");
     });
 
     // GET /api/debug/frame_profile — Per-phase CPU frame profile tree (input/update/render)

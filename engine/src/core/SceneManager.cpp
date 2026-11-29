@@ -299,11 +299,12 @@ void SceneManager::executeLoad() {
             !scene->resolvedWorldPath.empty()) {
             auto* cm = subsystems_->chunkManager;
             if (callbacks_.beforeWorldSave) callbacks_.beforeWorldSave();
-            cm->saveDirtyChunks();
+            if (callbacks_.switchedWorldSave) callbacks_.switchedWorldSave();   // D3-scenes
             cm->cleanup();
             cm->disconnectWorldStorage();
             const bool opened = cm->initializeWorldStorage(scene->resolvedWorldPath);
             if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();
+            if (opened && callbacks_.switchedWorldLoad) callbacks_.switchedWorldLoad(scene->definition["world"]);   // D3-scenes
             if (opened) {
                 subsystems_->activeSceneIdForLoad = scene->id;   // G-171: for the slain ledger
                 auto result = GameDefinitionLoader::load(scene->definition, *subsystems_);
@@ -346,13 +347,12 @@ void SceneManager::executeLoad() {
     if (subsystems_->chunkManager) {
         auto* cm = subsystems_->chunkManager;
         if (callbacks_.beforeWorldSave) callbacks_.beforeWorldSave();   // WaterCore 47: live water into the chunks first
+        if (callbacks_.switchedWorldSave) callbacks_.switchedWorldSave();   // D3-scenes: the leaving region into its DB
         if (subsystems_->placedObjectManager) {
             auto* ws = cm->m_streamingManager.getWorldStorage();
             if (ws) subsystems_->placedObjectManager->saveToDb(ws->getDb());
         }
-        cm->saveDirtyChunks();
-
-        cm->cleanup();             // Clear all chunk data from memory
+        cm->cleanup();
         cm->disconnectWorldStorage();
         if (subsystems_->placedObjectManager) subsystems_->placedObjectManager->clear();
 
@@ -365,27 +365,18 @@ void SceneManager::executeLoad() {
                 return;
             }
 
-            // If the scene definition has no inline "world" generation,
-            // load pre-baked chunks from the database file.
-            if (!scene->definition.contains("world")) {
-                // WaterCore 58 item 3: a DB-only scene generates nothing. The streaming generator a previous scene's "world" configured
-                // stayed on (the loader only touches it when a world block is present), so every chunk this DB lacks was GENERATED
-                // with the last scene's terrain - WaterBench_Scenes' 'pond' after a visit to 'dry' (a Flat grass world) showed ~20 of
-                // 'dry''s grass chunks round the pond (the A2i clip's "green in the pond"; pond.db itself untouched: 7 chunks before
-                // and after). The loader's explicit streaming:false opt-out had already fixed the same stickiness for that case.
-                cm->configureStreamingGeneration(false);
-                cm->loadAllChunksFromDatabase();
-                cm->rebuildAllChunkFaces();
-                // Build collision + register occupancy grids for the loaded terrain,
-                // or characters fall through the world after a scene transition (same
-                // footgun the editor open_project path had).
-                cm->buildAllChunkPhysics();
-            }
+            // (Pre-baked chunks were loaded into today's Chunk store here; it went with D4.)
+            // WaterCore 58 item 3 (main): a DB-only scene generates nothing - a previous scene's streaming generation must
+            // not stay on (the pre-baked chunk loads that followed here went with D4; the switched world boots the DB).
+            if (!scene->definition.contains("world")) cm->configureStreamingGeneration(false);
             // Restore the new scene's placed-object records alongside its chunks.
             if (subsystems_->placedObjectManager) {
                 auto* ws = cm->m_streamingManager.getWorldStorage();
                 if (ws) subsystems_->placedObjectManager->loadFromDb(ws->getDb());
             }
+            if (callbacks_.switchedWorldLoad)   // D3-scenes: the arriving region (the scene's world, or its DB)
+                callbacks_.switchedWorldLoad(scene->definition.contains("world") ? scene->definition["world"]
+                                                                                 : nlohmann::json());
         }
         if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();   // WaterCore 47: the new world's records
     }

@@ -73,6 +73,7 @@
 #include "core/WorldClock.h"
 #include "core/CampaignJournal.h"
 #include "core/NPCManager.h"
+#include "scene/IWorldEditor.h"
 #include "core/InteractionManager.h"
 #include "core/InteractionProfileManager.h"
 #include "core/InteractionHandler.h"
@@ -100,6 +101,23 @@
 #include "core/GpuParticlePhysics.h"
 #include "core/DebrisRuntime.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/matsim/MatSimLab.h"
+#include "core/voxfound/WorldFluid.h"
+#include "core/voxfound/FaceBuilderGpu.h"
+#include "core/voxfound/LodBuilderGpu.h"
+#include "core/voxfound/Preview.h"
+#include "core/voxfound/RegionEdit.h"
+#include "core/voxfound/EditHistory.h"
+#include "physics/VoxelOccupancyGrid.h"
+#include "core/MicroCanvas.h"
+#include <set>
+#include "core/WorldGenerator.h"
+#include "core/voxfound/BodyDraw.h"       // F5.3 bodies lab
+#include "core/voxfound/BodySim.h"
+#include "core/voxfound/BodySimGpu.h"   // F5.5b: the GPU solver live in the bodies lab
+#include "core/voxfound/BodyRest.h"
+#include "core/voxfound/FractureLab.h"
+#include "core/voxfound/VoxFoundWorld.h"
 #include "core/water/WadeDrag.h"
 #include "core/water/WaterReaders.h"
 #include "core/water/ShoreBand.h"
@@ -175,7 +193,7 @@ public:
     /// Point the free camera at `target` from `pos`.
     /// The camera is yaw/pitch driven and the free-cam controller re-syncs it
     /// from the InputManager every frame, so setting position alone (or a
-    /// look-at vector) is silently reverted — this converts to yaw/pitch AND
+    /// look-at vector) is silently reverted â€” this converts to yaw/pitch AND
     /// pushes them into the InputManager, which is what makes the move stick.
     void focusCameraOn(const glm::vec3& pos, const glm::vec3& target);
 
@@ -185,7 +203,7 @@ public:
     bool stageBestiaryHall(const glm::vec3& origin, float groundY, bool groundFromTerrain);
 
     /// Draw a floating nameplate over every staged creature. Always-on, so a
-    /// creature is identifiable without selecting it first — selection is for
+    /// creature is identifiable without selecting it first â€” selection is for
     /// isolating one, not for finding out what it is.
     void renderBestiaryNameplates();
 
@@ -236,6 +254,7 @@ public:
     Core::EngineAPIServer* getAPIServer() const { return apiServer.get(); }
     Graphics::CameraManager* getCameraManager() const { return cameraManager; }
     Core::NPCManager* getNPCManager() const { return npcManager.get(); }
+    VoxFoundWorld* getVoxFoundWorld() const { return vfw.get(); }   // D3-core
     Core::InteractionManager* getInteractionManager() const { return interactionManager.get(); }
     UI::DialogueSystem* getDialogueSystem() const { return dialogueSystem.get(); }
     Core::DynamicFurnitureManager* getDynamicFurnitureManager() const { return dynamicFurnitureManager.get(); }
@@ -262,7 +281,7 @@ private:
     // Project directory (set via --project flag for dev workflow)
     std::string projectDir_;
 
-    // Convenience aliases — non-owning pointers into EngineRuntime's subsystems.
+    // Convenience aliases â€” non-owning pointers into EngineRuntime's subsystems.
     // These are set in initialize() after runtime->initialize() succeeds.
     // Using raw pointers keeps existing code unchanged (same -> syntax).
     UI::WindowManager* windowManager = nullptr;
@@ -287,6 +306,11 @@ private:
     std::unique_ptr<DebrisRuntime> debrisRuntime;
     GpuParticlePhysics* gpuParticlePhysics = nullptr;
     std::unique_ptr<Core::Water::WaterCoreManager> waterCore;          // WaterCore active volumes (Phase B; docs/WaterCore.md)
+    std::unique_ptr<Core::MatSim::MatSimLab> matSimLab;                // MatSim lab box (docs/MaterialSimPlan.md), inert until create
+    // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world lives in phyxel_core (VoxFoundWorld);
+    // the editor keeps its HTTP dispatch. Host pointers are re-bound every frame (vfwBind).
+    std::unique_ptr<VoxFoundWorld> vfw;
+    void vfwBind();
     void applyWaterSpanEdit(int x, int y, int z, bool solid);          // Phase D2: edits never create water (docs/WaterCore.md 16.3)
     long m_waterHeldEdits = 0;                                          // Phase D2: edits held because a run reaches into a non-resident chunk
     // Phase G (docs/WaterCore.md 18.5): the shoreline band - solved water along the shore around the camera
@@ -454,14 +478,14 @@ private:
     std::unique_ptr<Core::Inventory> inventory;
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
-    Core::GameSubsystems m_sceneSubsystems; // persistent — SceneManager keeps a pointer to it
+    Core::GameSubsystems m_sceneSubsystems; // persistent â€” SceneManager keeps a pointer to it
     std::unique_ptr<Core::SnapshotManager> snapshotManager;
     std::unique_ptr<Core::PlacedObjectManager> placedObjectManager;
 
     // Combat
     std::unique_ptr<Core::CombatSystem> combatSystem;
 
-    // Axe tree-chopping — accumulates chop progress per tree (keyed by trunk
+    // Axe tree-chopping â€” accumulates chop progress per tree (keyed by trunk
     // base) and fires onTreeFelled once. Changes no voxels; the destruction
     // session owns topple/fall + gatherable-log drops (see ChopManager.h).
     Core::ChopManager m_chopManager;
@@ -498,7 +522,7 @@ private:
     float m_combatCamDistance  = 8.0f;   // default pulled-back tactical distance
 
     // S6 click picking: resolve a world-space ray (from the cursor or an HTTP
-    // test) into a player turn intent — nearest enemy combatant hit = attack
+    // test) into a player turn intent â€” nearest enemy combatant hit = attack
     // (move toward it if out of reach), otherwise the ground point = move.
     PendingPlayerIntent resolveCombatPick(const glm::vec3& origin, const glm::vec3& dir) const;
     void setPendingPlayerIntent(const PendingPlayerIntent& intent);
@@ -521,7 +545,7 @@ private:
     std::unique_ptr<Core::KinematicAnimator>     kinematicAnimator;
     std::unique_ptr<Core::DoorManager> doorManager;
     std::unique_ptr<Core::DynamicFurnitureManager> dynamicFurnitureManager;
-    // Coherent world-collapse fragments (docs/DestructionSystemV2.md §5.G) — owns + ticks
+    // Coherent world-collapse fragments (docs/DestructionSystemV2.md Â§5.G) â€” owns + ticks
     // physicalize'd slabs from apply_damage's coherent path. Deps set lazily at first use.
     Core::CoherentFragmentManager coherentFragmentManager;
 
@@ -538,7 +562,7 @@ private:
     // Called from the player's melee hit-frame when an axe is equipped: find the
     // tree voxel the swing lands on, accumulate chop progress, spawn wood-chip
     // + sound feedback, and (via ChopManager) fire onTreeFelled when the tree is
-    // chopped through. Changes no voxels — see m_chopManager / ChopManager.h.
+    // chopped through. Changes no voxels â€” see m_chopManager / ChopManager.h.
     // Blade-contact chop: computes the held axe head's world position and bites
     // the wood it touches (kerf carve + feedback). Called EVERY FRAME during a
     // swing (contact decides the moment, not a clip fraction); returns true when
@@ -546,7 +570,7 @@ private:
     bool tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, float yaw);
     bool m_swingBiteDone = false;   // one bite per swing latch
 
-    // Held weapons for combat NPCs — same template + grip orientation as the
+    // Held weapons for combat NPCs â€” same template + grip orientation as the
     // player's held item, but driven per-NPC from CombatBehavior::getWeaponId().
     // What each NPC holds (combat weapon, else a carried item such as a torch), with its
     // effects - the engine class the shipped game uses too (Core::NpcHeldItems).
@@ -563,7 +587,7 @@ private:
     std::unique_ptr<UI::SpeechBubbleManager> speechBubbleManager;
     std::unique_ptr<UI::DialogueTree> m_apiDialogueTree; // Keeps API-started dialogue trees alive
 
-    // Entities — the unique_ptrs own the objects; the raw pointers below are
+    // Entities â€” the unique_ptrs own the objects; the raw pointers below are
     // non-owning observers. If you add a new raw pointer here, you MUST also
     // null it in resetEditorScene() BEFORE entities.clear(), otherwise the
     // main loop will dereference a dangling pointer after a File > Open switch.
@@ -578,7 +602,7 @@ private:
     // Shared input->character->camera driver for the animated character (same
     // path the standalone games use). The active rig is derived from CameraMode
     // (V toggle) unless gameplayRigOverride_ names one explicitly (set by the
-    // Camera panel or the set_camera MCP tool — e.g. "overhead"/"isometric");
+    // Camera panel or the set_camera MCP tool â€” e.g. "overhead"/"isometric");
     // pressing V clears the override. See docs/CameraControlSystem.md.
     Core::GameplayCameraController cameraCtl_;
     std::string gameplayRigOverride_;
@@ -645,7 +669,7 @@ private:
     bool showClickActions = false;
     void renderClickActions();
 
-    // Item Equipper panel — GUI equip/give/spawn for registered items
+    // Item Equipper panel â€” GUI equip/give/spawn for registered items
     bool showItemEquipper = true;
     // `POST /api/debug/editor_panels {"tool_panels": false}`: hides EVERY floating ImGui tool
     // panel over the viewport (customizer, tuner, spawner, click actions, spell caster, item
@@ -678,9 +702,9 @@ private:
     Utils::Frustum cameraFrustum;
     // Render distance configuration - two-tier system.
     //
-    // ⚠️ THIS IS THE ONE THAT ACTUALLY GOVERNS IN THE EDITOR. EngineConfig::maxChunkRenderDistance,
+    // âš ï¸ THIS IS THE ONE THAT ACTUALLY GOVERNS IN THE EDITOR. EngineConfig::maxChunkRenderDistance,
     // WorldInitializer::maxChunkRenderDistance and GameSettings::renderDistance all exist and none
-    // of them feed this path — Application owns its own copy and pushes it to RenderCoordinator at
+    // of them feed this path â€” Application owns its own copy and pushes it to RenderCoordinator at
     // startup (Application.cpp:349). Changing those three and expecting the editor to follow is a
     // trap; it cost a whole measurement session on 2026-08-01, where a 192-unit far plane clipped
     // every far-terrain tile past 192u and the resulting "far terrain draws almost nothing" reading
@@ -689,8 +713,8 @@ private:
     // maxChunkRenderDistance IS the projection far plane
     // (RenderCoordinator: getProjectionMatrix(aspect, 0.1f, maxChunkRenderDistance)), so it must
     // reach past the outermost far tier or that tier is invisible no matter how it is configured.
-    // It bounds only what ALREADY-RESIDENT chunks are culled to — residency is
-    // ChunkManager::loadDistance — so raising it does NOT add near-field chunk cost.
+    // It bounds only what ALREADY-RESIDENT chunks are culled to â€” residency is
+    // ChunkManager::loadDistance â€” so raising it does NOT add near-field chunk cost.
     // Measured at 4096 on LodTest (Release): far terrain 9 -> 57 tiles drawn, 17k -> 71.6k
     // triangles, terrain to the horizon, 319 FPS.
     float maxChunkRenderDistance = 4096.0f; // Frustum culling distance == projection far plane
@@ -716,6 +740,7 @@ private:
     // Domain command registrations (CommandRegistry-based, replacing if-chain branches one
     // domain at a time). Called once during init.
     void registerWaterCommands();
+    void registerMatSimCommands();       // matsim_*: the MatSim lab (docs/MaterialSimPlan.md)
     void registerSettlementCommands();   // build_settlement: compose a settlement (subdivide+populate+build each)
     void registerWorldForgeCommands();   // worldforge_*: world-scale plan preview/apply/status/map (docs/WorldForge.md)
     void registerDoorCommands();
@@ -735,7 +760,7 @@ private:
     Core::GameSubsystems buildGameSubsystems(); // Build subsystems struct for GameDefinitionLoader
     void initializeSceneManager();   // Wire SceneCallbacks and configure SceneManager
     // Keep the SceneManager's GameSubsystems pointers current (refreshed each frame
-    // before pumping transitions — systems can be recreated across project loads).
+    // before pumping transitions â€” systems can be recreated across project loads).
     void refreshSceneSubsystems();
     void renderScenePanel();         // Dockable ImGui panel for scene management
 
@@ -786,7 +811,9 @@ private:
     // ============================================================================
     bool m_assetEditorMode = false;
     std::string m_assetEditorFile;                          // Full path to the .voxel template being edited
-    glm::ivec3 m_assetTemplateOrigin{13, 16, 13};          // World position where the template is placed
+    glm::ivec3 m_assetTemplateOrigin{13, 16, 13};
+    nlohmann::json m_assetEditorLastSpawn;   // D3-core part 3
+    nlohmann::json saveAssetTemplateGrid8();          // World position where the template is placed
     std::string m_assetEditorMaterial{"Wood"};              // Currently selected placement material
     bool m_assetRefCharVisible = false;                     // Whether the humanoid reference char is spawned
     Scene::AnimatedVoxelCharacter* m_assetRefChar = nullptr;// Non-owning pointer into entities list
@@ -860,7 +887,7 @@ private:
         float contactFrame1     = 0.0f;  // normalized time (0-1) when first foot contacts step 1
         float contactFrame2     = 0.0f;  // normalized time (0-1) when second foot contacts step 2
         std::string clipType;            // "locomotion"|"jump"|"stair"|"combat"|"transition" (empty = auto)
-        // Foot planting IK — how far above a surface the foot can be before IK activates,
+        // Foot planting IK â€” how far above a surface the foot can be before IK activates,
         // and how much the pelvis can shift to help the legs reach the IK target.
         // Defaults match 1 microcube (0.111 = 1/9) for subtle correction on flat terrain.
         // Stair clips typically need larger values (e.g. 0.333 / 0.222).
@@ -913,7 +940,7 @@ private:
     Scene::AnimatedVoxelCharacter* m_ieChar = nullptr;     // Non-owning pointer into entities list
     int m_ieSelectedPoint = 0;                             // Currently selected interaction point index
     InteractionPreviewState m_iePreviewState = InteractionPreviewState::None;
-    bool m_ieAutoPreview = false;                          // True when auto-preview (sit→wait→stand)
+    bool m_ieAutoPreview = false;                          // True when auto-preview (sitâ†’waitâ†’stand)
     float m_ieAutoTimer = 0.0f;                            // Timer for auto-preview idle wait
     bool m_ieCtrlSPrev = false;                            // Edge-detect Ctrl+S
     glm::vec3 m_ieCharRestPos{17.0f, 16.0f, 13.0f};       // Stand position for character when not previewing
@@ -970,7 +997,7 @@ private:
     bool m_showBestiaryNameplates = true;
 
     // World Map panel (WorldForge minimap rendered in-engine): texture + the window it
-    // covers (for the hover→world-coordinate readout). Refresh-driven, never per frame.
+    // covers (for the hoverâ†’world-coordinate readout). Refresh-driven, never per frame.
     // Per-frame jitter trace (see the update-loop recorder + the "frame_trace" command).
     struct FrameTraceSample {
         uint64_t frame = 0;
@@ -996,7 +1023,7 @@ private:
     int m_worldMapZoom = 0;              // 0 = region, 1 = 4x on camera, 2 = 16x on camera
     float m_worldMapX0 = 0.0f, m_worldMapZ0 = 0.0f, m_worldMapSize = 1.0f;
     // Fill `img` (px*px RGB) with the biome/water/road/site map for the given world
-    // window — the SAME renderer the worldforge_minimap API serves. False + *err when the
+    // window â€” the SAME renderer the worldforge_minimap API serves. False + *err when the
     // world has no hydrology bake.
     bool renderWorldMapImage(int px, float cx, float cz, float radius,
                              std::vector<unsigned char>& img, std::string* err);

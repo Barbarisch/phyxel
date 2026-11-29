@@ -1,4 +1,5 @@
 #pragma once
+#include "core/voxfound/StorageLab.h"
 
 // Conditional SQLite include - disable if SQLite not available
 #ifdef HAVE_SQLITE3
@@ -16,9 +17,6 @@ typedef struct sqlite3_stmt sqlite3_stmt;
 namespace Phyxel {
 
 // Forward declarations
-class Chunk;
-class Cube;
-class Subcube;
 
 /**
  * @brief World storage interface using SQLite for efficient chunk persistence
@@ -40,12 +38,11 @@ public:
     bool close();
     
     // Chunk operations
-    bool saveChunk(const Chunk& chunk);
-    bool saveChunk(const Chunk& chunk, bool useTransaction);
-    bool loadChunk(const glm::ivec3& chunkCoord, Chunk& chunk);
+    // (saveChunk / loadChunk of today's Chunk objects went with D4; stored chunks are read as PXB2 blobs and
+    // converted by Core::VoxFound::convertPxb2.)
     /// The raw v2 blob of a chunk (a copy), so a caller can decode it off this thread
     /// (ChunkStreamingManager::loadChunksParallel). False when the chunk has no blob row
-    /// (absent, or legacy v1 rows only - use loadChunk for those).
+    /// (absent, or legacy v1 rows only).
     bool readChunkBlob(const glm::ivec3& chunkCoord, std::vector<uint8_t>& out);
     bool chunkExists(const glm::ivec3& chunkCoord);
     bool deleteChunk(const glm::ivec3& chunkCoord);
@@ -55,10 +52,6 @@ public:
     // it needs. This is what lets a distant region render WITHOUT its full-resolution chunk
     // becoming resident — the R^2 residency wall measured in
     // docs/evidence/lod_residency_wall_20260730.txt.
-    /// C3.2: build+persist the LOD pyramid as part of every chunk save. Default ON. Exposed as
-    /// a kill switch because it adds work to the save path, and a save regression must be
-    /// attributable to one flag rather than bisected.
-    static bool s_lodPyramidOnSave;
 
     bool saveLodBlob(const glm::ivec3& chunkCoord, int lod, const std::vector<uint8_t>& data);
     /// Returns false when there is no row for (chunkCoord, lod) — an absent level is a normal
@@ -76,13 +69,18 @@ public:
 
     /// Levels present for a chunk, ascending. Empty when nothing is persisted.
     std::vector<int> getLodLevels(const glm::ivec3& chunkCoord);
+
+    /// VoxelFoundationPlan F3.3: the new store's chunks (codec v3, 'PXF3'), table voxfound_chunk_blobs. Only chunks
+    /// that differ from the generator are written; a row wins over the generator when its region is built.
+    bool saveVoxFoundBlob(const glm::ivec3& chunkCoord, const std::vector<uint8_t>& data);
+    bool loadVoxFoundBlob(const glm::ivec3& chunkCoord, std::vector<uint8_t>& outData);
+    bool deleteVoxFoundBlob(const glm::ivec3& chunkCoord);
+    std::vector<glm::ivec3> getVoxFoundBlobCoords();
     
     // Individual cube operations
     bool deleteCube(const glm::ivec3& chunkCoord, const glm::ivec3& localPos);
     
     // Batch operations for performance
-    bool saveChunks(const std::vector<std::reference_wrapper<const Chunk>>& chunks);
-    bool saveDirtyChunks(const std::vector<std::reference_wrapper<Chunk>>& chunks);
     std::vector<glm::ivec3> getChunksInRegion(const glm::ivec3& minChunk, const glm::ivec3& maxChunk);
     std::vector<glm::ivec3> getAllChunkCoordinates();  // Get coordinates of all chunks in database
     
@@ -143,27 +141,24 @@ private:
     bool applyPragmas();
 
     // Storage v2 helpers
-    bool loadChunkFromBlob(const glm::ivec3& chunkCoord, Chunk& chunk, bool& found);
-    bool loadChunkFromLegacyRows(const glm::ivec3& chunkCoord, Chunk& chunk);
     bool deleteLegacyRows(const glm::ivec3& chunkCoord);
     /// One-time v1→v2 migration on open: every chunk that still has
     /// row-format data is re-encoded as a blob; the pre-migration DB is
     /// copied to "<db>.v1.bak" for binary-rollback safety.
     bool migrateLegacyChunks();
+public:
+    /// docs/VoxelFoundationPlan.md D3c-2: one v1 chunk's rows (no Chunk object), encoded by encodePxb2FromRows
+    /// (the migration's encoder; the legacy Chunk + ChunkBlobCodec::encode A/B went with D3c-5).
+    bool readLegacyRows(const glm::ivec3& chunkCoord, Core::VoxFound::V1ChunkRows& out);
+    std::vector<glm::ivec3> legacyChunkCoords();
+    static inline bool s_skipMigration = false;     // tests: open a v1 DB without migrating it (the A/B reads rows)
+private:
     
     // Transaction helpers
     bool beginTransaction();
     bool commitTransaction();
     bool rollbackTransaction();
     
-    // Conversion helpers
-    void saveCube(const Cube& cube, const glm::ivec3& chunkCoord, const glm::ivec3& localPos);
-    void saveSubcube(const Subcube& subcube, const glm::ivec3& chunkCoord, 
-                     const glm::ivec3& localPos, const glm::ivec3& subPos);
-    
-    bool loadCubesForChunk(const glm::ivec3& chunkCoord, Chunk& chunk);
-    bool loadSubcubesForChunk(const glm::ivec3& chunkCoord, Chunk& chunk);
-    bool loadMicrocubesForChunk(const glm::ivec3& chunkCoord, Chunk& chunk);
 };
 
 } // namespace Phyxel

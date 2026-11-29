@@ -1,0 +1,223 @@
+F6 predictions (docs/VoxelFoundationPlan.md section 9e). Each written before its code.
+
+---------------------------------------------------------------------------------------------------------------------
+F6.1 PREDICTION -- MatSim on the 1/8 m lattice (2026-11-21, before any code).
+CONTROL: MatSimCore today accepts 1, 3, 9 cells per metre only (fullUnits 186,624 / 6,912 / 256; occupancy read at
+1/9 m "micro" coordinates, solidCell k = 9 / cpm); its CPU tests (MatSimCoreTest, 39 incl. disabled diagnostics) and
+its GPU parity (MatSimGpuParityTest) pass on this branch -- re-run first, as the control.
+THE CHANGE: a lattice parameter, Config::lattice = 9 (default: the old lab, unchanged) or 8 (the world's). On 8: cells
+per metre 1, 2, 4, 8; FULL(1/8 m) = 256, (1/4) 2,048, (1/2) 16,384, (1 m) 131,072 -- nesting by 8, so a split is exact
+by halving; the occupancy function is read at 1/8 m world-voxel coordinates. An adapter makes that function from a
+VoxFound VoxelGrid (a voxel's material != 0 = solid; outside the grid = unknown). The remap code is already generic in
+the ratio. The GPU port takes FULL and the solid mask from the core, so it should need no change.
+  E0: the old lattice is untouched -- MatSimCoreTest and MatSimGpuParityTest green, unchanged.
+  E1: fullUnits on 8 as above; 3, 9 refused on 8, 2, 4, 8 refused on 9.
+  E2: the ledger exact every tick: a dam break of water / sand / snow / gravel at 1, 2, 4, 8 cells/m (3,000 ticks at 8,
+      10,000 otherwise), occupancy from a VoxelGrid.
+  E3: the remap 1 -> 2 -> 4 -> 8 -> 4 -> 2 -> 1 exact (the ledger, trapped contents included) on a VoxelGrid with a
+      pillar and a 1/8 m shelf; a split is bottom-up.
+  E4: two runs bit-identical; sleep = dense on a stepped room.
+  E5: watertight: a one-voxel-thick diagonal wall in a VoxelGrid holds water and sand at every size (0 units through).
+  E6: a sand pile stands at repose (34 deg) within the CPU test's own tolerance at 1/8.
+  E7: a U-tube's arms level at 1/2, 1/4 (and 1/8 within its tick budget), tolerance max(0.25 / cpm, 0.03) m as today.
+  E8: the GPU steps a 1/8 m box bit-equal to the CPU (the parity test's dam break and U-tube, on the 8 lattice).
+RED: a stub knob -- lattice 8 accepted but ignored (FULL and the occupancy stay on 9): E1 fails, E3's 1/2 refused.
+Not in F6.1: the fill channel in the world (F6.2), crumbs (F6.3), particles (F6.4), anything live (F6.5).
+
+F6.1 RESULTS (2026-11-21; the prediction above untouched). Release. Evidence voxfound_f6_headless.txt.
+  CONTROL (before any code): MatSim CPU 33 / 33 (6 diagnostics disabled), GPU parity 10 / 10.
+  RED as predicted: the stub (the lattice accepted, ignored) -- all 7 new tests fail.
+  E0 PASS: the old lattice untouched -- the 33 CPU tests and the 10 GPU parity tests pass unchanged.
+  E1 PASS: 1 / 2 / 4 / 8 cells/m = 131,072 / 16,384 / 2,048 / 256 units; 3 and 9 refused on 8, 2 on 9, lattice 7
+     refused; a box past the grid refused (unknown occupancy).
+  E2 PASS: the ledger exact every tick, water / sand / snow / gravel, at 1 / 2 / 4 / 8 cells/m (6.6 s).
+  E3 PASS: 1 -> 2 -> 4 -> 8 -> 4 -> 2 -> 1 exact (a pillar + a 1/8 m shelf; water); half a 1 m cell splits into the four
+     full lower 1/2 m children.
+  E4 PASS: two runs bit-identical, a different seed differs; dense = sleep every tick over 800 (1.33 M evaluations
+     skipped).
+  E5 PASS: a one-voxel diagonal wall: 0 units through at every size, water and sand (all 8 cases filled their near
+     side; first run printed nothing and ran 49 ms, so the counts were added and checked: 0.79-1.23 M units each).
+  E6 PASS: sand at 1/8 m rests at a median drop 0.676 (tan 34 deg = 0.675).
+  E7 PASS: the U-tube levels at 1/2, 1/4, 1/8 m within 5 mm (1.995-2.005 vs 2.000), at rest by tick 741 / 2,736 /
+     8,618.
+  E8 PASS: the GPU bit-equal to the CPU on the 8 lattice: the lab scene (dam, ledge, a one-voxel diagonal, a divider) at
+     1/2, 1/4 (1,500 ticks) and 1/8 m (900), and a U-tube at 1/2 (900) and 1/4 (3,000) -- cells, marks, head field,
+     stats, ledger. The GPU needed no change. (The other session's integration tests ran during the GPU run:
+     correctness only, no timing claimed.)
+CONCLUSION: MatSim runs on the world's 1/8 m lattice with occupancy from a VoxFound grid, every invariant held, CPU and
+GPU. Next F6.2: the fill channel in the world.
+
+---------------------------------------------------------------------------------------------------------------------
+F6.2 PREDICTION -- the fill channel in the world (2026-11-21, before any code). CPU reference only (the GPU and the
+store's codec follow when F6.5 wires it live; broad strokes).
+CONTROL: F6.1's MatSim on a VoxelGrid: a box the caller creates and owns; nothing in the world holds liquid.
+THE CHANGE:
+  - VoxelGrid gets an optional `fill` channel: one MatSim cell (material << 24 | units, FULL 256 at 1/8 m) per voxel,
+    allowed only where mat == 0 (a voxel is solid OR holds fill). Empty vector = no fluid anywhere.
+  - VoxFound::WorldFluid (the CPU reference): it owns no state the world doesn't. step(n): if the world holds fill, a
+    MatSim box (lattice 8, 8 cells/m) covers the fill's bounding box + a margin of 16 voxels (two 8^3 blocks), clamped
+    to the grid; it is stepped and written back into grid.fill after every call. Before each tick, fill within 4 voxels
+    of a box face that is not the grid's face grows the box (written back, re-created with the tick carried over and
+    every block awake). A world edit calls wallsChanged() (resolidify). MatSimCore gets setTick() for the carry-over.
+  W1: the world ledger (per-material sum of grid.fill) is exact after every step call -- a dam break that has to grow the
+      box several times, 2,000 ticks.
+  W2: invisible: the growing box equals ONE box over the whole grid, bit for bit (every voxel's fill, every 100 ticks),
+      on the dam break and on a sand + water scene with a wall. The comparator's red: a one-tick shift differs.
+  W3: the box did grow (>= 2 times on the dam break) -- otherwise W2 proved nothing.
+  W4: an edit: a wall broken mid-run (voxels set to air + wallsChanged()) lets the water through; equals the whole-grid
+      run given the same edit at the same tick.
+  W5: a settled world costs nothing: once quiet, step(100) evaluates 0 blocks.
+  W6: refusals, no partial state: fill in a solid voxel, fill units over FULL, an unknown material -> refused at attach.
+RISK, stated: the re-create may not be bit-equal (the sleep marks and the incremental head field restart from
+"everything awake"); sleep = dense and the incremental head = the full pass say it should be. If W2 fails there, the
+growth carries the marks over instead -- measured, not assumed.
+RED: a stub growth (the box never grows: the box face acts as a wall) -- W2 and W3 fail.
+
+F6.2 RESULTS (2026-11-21; the prediction above untouched). Release, CPU. Evidence voxfound_f6_headless.txt.
+  RED as predicted: the stub (the box never grows) -- the dam break differs from one box at tick 100 (voxel (0,2,14):
+     256 vs 255 units) and the broken wall at tick 400; the mixed scene stays equal WITHOUT growth (its fill never
+     reaches a box face: it tests the box's placement, not growth -- recorded, not counted for W3).
+  GREEN run 1 -- W2 MISSED, the stated risk: with growth, still different at tick 100. A diagnostic (pressure off on
+     both sides) was EQUAL through 4 grows: the head field is state carried across ticks, and a box re-made from the
+     cells restarts it. The fix the prediction named: the growth carries the route / max pointers (re-indexed by world
+     cell) and the head words (shifted if the floor moves) into the new box, every block awake (adoptSteppedFrom);
+     a growth never shrinks the box.
+  GREEN run 2:
+  W1 PASS: the world ledger exact after every step call (every 100 ticks), every scene.
+  W2 PASS: equal to one box over the whole grid, every voxel, every 100 ticks: the dam break (2,000 ticks), the mixed
+     scene (1,500), the broken wall (1,500); the comparator's red (one tick more) differs.
+  W3 PASS: the dam break's box grew 4 times (to the whole 64 x 24 x 24 grid); the broken wall's 3 times.
+  W4 PASS: the wall broken below 1 m at tick 300: 0 -> 4,962 wet voxels past it, equal to the one-box run.
+  W5 PASS: a flat pool quiet at tick 6; the next 100 ticks evaluated 0 blocks.
+  W6 PASS: fill in a solid voxel, over FULL, a non-fluid material, a wrong-sized channel refused at attach (nothing
+     attached); a solid / over-FULL / outside setFill refused.
+  Regression: 138 / 138 pass (17:50:59-18:04:52) (VoxFound CPU, MatSimLattice8, WorldFluid; VoxelGrid gained a member).
+  Known gap (owed): a box holding contents trapped under a newly built wall does not grow (grid.fill holds open voxels
+     only); stated in the code.
+CONCLUSION: liquid and powder live in the world's grid; the box around them is invisible (equal to one box over the
+world) once the pressure state is carried. Next F6.3: crumbs are powder.
+
+---------------------------------------------------------------------------------------------------------------------
+F6.3 PREDICTION -- crumbs are powder (2026-11-21, before any code). CPU reference.
+CONTROL: F5.1's extraction leaves crumbs as a list (world voxel, material) outside the world: counted, never simulated.
+THE CHANGE:
+  - MatSim's material table gets a rubble material per world material: id 64 + m for world material m (1..63), a
+    powder at 45 deg (gravel's grounded angle; the same for stone, brick, wood or glass rubble -- broad strokes, one
+    angle for all, stated). MatSim::rubbleOf(m) / worldMaterialOfRubble(id).
+  - VoxFound::crumbsToPowder(crumbs, wf): every crumb's voxel (air after the extraction) gets one full cell
+    (256 units) of its material's rubble, in one batch (WorldFluid::addFill: one box re-made, the tick carried over).
+    A crumb voxel that is not air is refused (no partial write).
+  P1: conservation per world material, exact: the wall + floor voxels before the break = solid voxels left + body voxels +
+      rubble units / 256 -- after the extraction and every 50 ticks (1,200 ticks), on a hand-built 8 x 6 m
+      wall (FractureLab materials) of stone and of brick, E/T 650 and 2800 each.
+  P2: the rubble comes to rest: quiet (nothing moved, no head change) within 1,200 ticks on every rig.
+  P3: the rubble falls: after rest, the rubble's mean height is below its starting mean height (it slid into piles),
+      and no rubble cell rests over an empty cell (MatSim's powder rule; checked on the world grid).
+  P4: identity: each rubble material maps back to its world material (the ledger reads per world material).
+  P5: the refusals: a crumb over a solid voxel, an unknown material (0 or > 63).
+RED: a stub crumbsToPowder (returns true, writes nothing) -- P1 fails (the rubble term is 0).
+Not here: the bodies' motion (F5; counted as voxels), anything live (F6.5).
+
+F6.3 RESULTS (2026-11-21; the prediction above untouched). Release, CPU. Evidence voxfound_f6_headless.txt.
+  RED as predicted: the stub (writes nothing) -- P1 fails right after the conversion; the refusals fail.
+  P1 PASS: per world material, wall + floor voxels x 256 = solid + body voxels x 256 + rubble units, exact after the
+     conversion, every 50 ticks and at the end, on four walls (stone / brick, E/T 650 / 2800).
+  P2 PASS: quiet at tick 121 / 280 / 129 / 221.
+  P3 PASS: the rubble's mean height 25.4 -> 3.0, 26.1 -> 3.8, 24.8 -> 3.1, 25.1 -> 3.8 voxels; 0 cells over air. Crumbs
+     440 / 1,423 / 434 / 1,497 -> rubble cells 578 / 1,676 / 566 / 1,776 (a sliding powder spreads over more cells).
+  P4 / P5 PASS: each rubble id maps back; a crumb over a solid voxel, material 0 or 70, a batch with one bad crumb (all
+     or nothing: nothing written), a voxel already holding fill -- refused.
+  Regression (the material table grew): MatSim CPU + WorldFluid + Rubble 69 / 69, MatSim GPU parity + particles GPU
+     19 / 19 (18:07-18:25).
+  Not measured here: the bodies' motion -- extraction removed their voxels, so crumbs resting on a body fell through
+     where it was (the bodies are F5's, counted in P1 as voxels).
+CONCLUSION: a broken wall's crumbs are rubble in the world: they slide into piles and every material is conserved
+from the wall through the bodies and the piles. Next F6.4: the particles write back.
+
+---------------------------------------------------------------------------------------------------------------------
+F6.4 PREDICTION -- the particles write back (2026-11-21, before any code). CPU reference.
+CONTROL: MatSim's hybrid (MaterialSimPlan 6i-6l: cell water that is about to move is woken into PBF particles, stepped,
+and settled back into cells) runs only inside the lab's own box (MatSimLab::hybridStep), at 1/3 and 1/9 m.
+THE CHANGE: WorldFluid::Params::hybrid -- each tick the lab's frame (wake, the particle step at 1/60 s, settle, the cell
+tick with stepCells) over the world box; ParticleConfig as the lab's defaults (settle 0.35 m/s, wake head 1 cell). The
+box also grows for particles within 4 voxels of an open face and its bounds include them; the world ledger counts the
+particles' units. Particles are positions in world cells, so a re-made box keeps them.
+  H1: the world ledger (grid + box + particles) exact after every tick -- a 1.5 x 1.5 x 1 m water column released in a
+      6 x 2 x 1 m channel, 1/8 m, 1,800 ticks (30 s).
+  H2: the hybrid ran: particles were woken (> 0) and settled (> 0); the box grew (>= 1); no particle outside the box at
+      any tick.
+  H3: everything writes back: 0 particles left by tick 1,800, every unit in grid.fill.
+  H4: at rest the water is level: per x column (z summed), the water depth differs by at most one voxel's worth
+      across the channel's open floor, and it sits at the volume level (1.5 x 1.5 / 6 = 0.375 m) within 1 voxel.
+RED: a stub hybrid (the flag set, the frame not run: the cells step alone) -- H2 fails (0 woken).
+RISK, stated: the hybrid was tuned at 1/3 and 1/9 m (settle speed, level test); at 1/8 m H3/H4 may miss -- recorded as
+numbers, not tuned here.
+
+F6.4 RESULTS (2026-11-21; the prediction above untouched). Release, CPU. Evidence voxfound_f6_headless.txt.
+  RED as predicted: the stub (the flag set, the frame not run) -- H2 fails: 0 woken, 0 settled (the cells alone level
+     the channel: 2.96-3.04 voxels).
+  H1 PASS: the world ledger (grid + box + particles) exact after every one of 1,800 ticks.
+  H2 PASS: 1,266 cells woken, 1,266 particles settled, peak 1,238 in flight; the box grew 2 times; 0 particle-ticks
+     outside the box.
+  H3 PASS: 0 particles left; the last one settled at tick 418 (7 s).
+  H4 PASS: every column 3.00 voxels deep (the volume level 3.00).
+  Regression: WorldFluid + Rubble + MatSimLattice8 16 / 16. CPU time: 25 s for the 30 s scene (the CPU reference; the
+     GPU particle path comes live).
+  The stated risk (tuned at 1/3 and 1/9 m) did not show on this scene.
+CONCLUSION: fast-moving water leaves the cells as particles and writes back into the world's voxels, conserved and
+level. Next F6.5: live.
+
+---------------------------------------------------------------------------------------------------------------------
+F6.5 PREDICTION -- live (2026-11-21, before any code). The bodies lab (POST /api/debug/voxfound_bodies, CharacterTestbed).
+CONTROL: the lab today keeps the crumbs as a count (crumbMat, in the ledger); nothing in its world holds fill.
+THE CHANGE (editor/src/VoxFoundBodiesLab.cpp): with the rig, {"rubble":bool} (default true): F6.3's crumbsToPowder into
+lab.world through a WorldFluid (F6.2, CPU reference, on the main thread), stepped at 60 Hz on the bodies' accumulator
+while running (<= 4 ticks a frame); {"pour":{"lo":[x,y,z],"size":[x,y,z],"material":"water"|"sand"}} (lab voxels; fills
+the empty open voxels of the box with full cells). Drawn by a display rule from world position only: a voxel holding
+at least half a cell shows as its material (rubble as its world material; water as Glass, a STAND-IN: the lab has no
+water material) -- written into the region preview with RegionEdit::applyCells for the voxels whose drawn material
+changed, after each step. The ledger: per material world + bodies + rubble units / 256 (exact by construction); water
+reported on its own. A bake (rest on) over fill calls wallsChanged (MatSim traps it, in the ledger). Not here: bodies
+and fill do not touch each other (the bodies see only solid voxels; rubble falls through where a body is) -- stated.
+  V1: the ledger exact at every rest call ({"ledger_every":true}) and in every status: stone_wall and brick_wall (each
+      at an energy that makes crumbs), running 20 s, rest on.
+  V2: drawn = the rule: every lab voxel's region material (RegionEdit::voxelAt) equals the world's solid or the
+      display rule -- 0 mismatches after the rubble rests and after a pour; {"verify":true} 0 differences (the
+      incremental chunks equal a full rebuild).
+  V3: the rubble rests (WorldFluid quiet) within 10 s of running; screenshots at one stated pose before the run and
+      after rest show the change (the pile in frame).
+  V4: 1 m^3 of water poured beside the wall pools and rests within 20 s; its units exact; a screenshot at the pose.
+  V5: cost on the small rigs: the fluid step + display edit on the main thread p95 <= 4 ms per frame while moving,
+      < 0.1 ms once quiet. STRESS: large_wall E/T 650 -- PREDICTED OVER (the CPU reference over a box of ~2.5 M cells:
+      tens of ms per tick while the rubble moves). Recorded as the scaling issue that brings the GPU WorldFluid; not
+      tuned here.
+RED: the display edit off (a stub: the fill steps but nothing is written to the preview) -- V2's check counts
+mismatches > 0 after the rubble moves.
+
+F6.5 RESULTS (2026-11-21; the prediction above untouched). Release editor, CharacterTestbed as it is; no other phyxel.exe,
+Wow.exe or other checkout's tests in any check. Evidence: voxfound_f65_live.jsonl, voxfound_f65_red.jsonl,
+voxfound_f65_stone_wall*_{0_before,1_rubble_rest,2_pour_rest}.png (tools/voxfound_f65_live.py). Every artifact: a
+hand-built FractureLab rig broken by F4.1 + F5.1, the bodies moved by BodySimGpu, the rubble and water by WorldFluid
+(the CPU reference); water is DRAWN AS GLASS (a stand-in).
+  RED as predicted: {"fluid_display":false} -- after the rubble rests 63 lab voxels are drawn wrong (the region verify,
+     0 mismatched chunks, cannot see it: it checks the faces against the store, not the store against the world).
+  V1 PASS: the ledger exact at every rest call: 1,233 (E/T 80) and 2,257 (E/T 250) checks, 0 bad; the stress 224, 0 bad
+     -- with 26 bodies baked into the world over the run (wallsChanged after each bake).
+  V2 PASS: 0 mismatched voxels (drawn = the rule) at rest and after the pour, both energies; verify 0 mismatched chunks
+     (the rig's region is ONE chunk: crossing chunks is not exercised here -- stated).
+  V3 PASS: the rubble quiet at fluid tick 67 (~3 s wall), both energies; E/T 250 at the downward pose shows the wall
+     face holed where the crumbs left and a stepped band of rubble along its base (E/T 80 at F5.3's pose: a few voxels
+     at the base, barely readable).
+  V4 MISSED: the poured 1 m^3 does not pool -- it spreads over the open 11 x 8 m floor to ~1 cm (the physics is right:
+     the floor is open; my "pools beside the wall" was wrong) and, under half a voxel deep, the display rule draws
+     none of it (no visible change in the screenshots); at rest only ~27 s after the pour (<= 20 predicted). Owed:
+     a contained pour (a basin), and drawing thin water (a film / the engine's water renderer).
+  V5 MISSED: the small rig while the rubble moves: median 2.0, p95 5.6-5.7 ms (<= 4); during the pour's spread median
+     7.8-8.2, p95 43-44, max 57-61 ms; ONCE QUIET median 4.1 ms per frame (< 0.1 predicted: the box is then the whole
+     200 k-voxel grid and every frame scans it for the display rule and ticks MatSim with nothing awake). STRESS
+     (large_wall E/T 650, 451 crumbs, a 112 x 126 x 38 box): median 25, p95 128, max 250 ms per frame; at rest at fluid
+     tick 326 but 9.3 s of wall time -- OVER, as predicted.
+CONCLUSION: the loop runs live -- a wall breaks, its crumbs become rubble in the world and pile at its base, water can
+be poured, every material conserved and drawn exactly by a rule of world position. The scaling issue that bites is the
+fluid's cost on the main thread (the CPU reference, a scan of the whole box per frame, ticking when quiet): that is the
+GPU WorldFluid + skipping quiet boxes, taken when F7 puts fluid in front of a player.

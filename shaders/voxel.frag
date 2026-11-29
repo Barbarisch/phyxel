@@ -70,6 +70,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // prefixes valid.
     vec4 windDebugA;
     vec4 windDebugB;
+    vec4 reflectClipPlane;   // S3: the reflection pass's mirror plane (camera-relative); (0,0,0,1) elsewhere
 } ubo;
 
 #include "occupancy.glsl"
@@ -243,6 +244,24 @@ void main() {
     // unaffected.
     if ((flags & 2u) != 0u) discard;
 
+    // VOXEL-FOUNDATION LOD (docs/VoxelFoundationPlan.md F2.14, §3.5a point 3). Only voxfound_face*.vert set bit 23
+    // (static faces' flags are 16 bits). The level is picked PER FRAGMENT from its distance -- a pure function of world
+    // position and the pixel, never of chunk -- and dithered over a half-level band with the 4x4 Bayer of tiers 5/8b;
+    // a quarter-level slack keeps two levels' slightly different surfaces from both discarding at one pixel (no holes
+    // where levels meet). CPU reference + tests: Mesher.h lodKeeps (kLodBand 0.5, kLodSlack 0.25).
+    if ((flags & (1u << 23u)) != 0u) {
+        const float lodC = float(flags >> 24u) / 8.0 - 16.0;
+        const int lodLevel = int((flags >> 16u) & 0xFu), lodMax = int((flags >> 20u) & 7u);
+        const float lodL = log2(max(length(inWorldPos), 1e-3)) + lodC;   // inWorldPos is camera-relative
+        const ivec2 bp = ivec2(gl_FragCoord.xy) & 3;
+        const int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        const float lodU = (float(bayer[bp.y * 4 + bp.x]) + 0.5) / 16.0;
+        const float lodD = 0.5 * (lodU - 0.5);
+        const int lodLo = clamp(int(floor(lodL - 0.25 + lodD)), 0, lodMax);
+        const int lodHi = clamp(int(floor(lodL + 0.25 + lodD)), 0, lodMax);
+        if (lodLevel < lodLo || lodLevel > lodHi) discard;
+    }
+
     // Sample albedo + normal/roughness for this face (handles the mixed-res class split).
     vec4 textureColor;
     vec3 nrmRaw;
@@ -253,7 +272,12 @@ void main() {
     // small magnitude, so the sum is camera-independent — rotations never re-roll.
     bool varied = ((flags >> 15u) & 1u) != 0u;
     vec3 worldPosAbs = phxWorldPosAbs(vChunkBaseAbs, inWorldPos, vChunkBaseRel);
-    sampleVoxelPBR(textureIndex, texCoord, varied, worldPosAbs, inNormal, textureColor, nrmRaw, rough);
+    // VoxelFoundationPlan F5.3: a loose BODY's face (bit 16 with the LOD bit 23 clear; voxfound_body.vert) carries its
+    // REST-frame world-face coordinates in texCoord, so the varied tile is picked where the voxel was when it broke
+    // off and moves with the piece (worldFaceUV of (u, 0, v) with an up normal returns (u, v) unchanged).
+    const bool bodyRestUV = varied && (flags & ((1u << 16u) | (1u << 23u))) == (1u << 16u);
+    sampleVoxelPBR(textureIndex, texCoord, varied, bodyRestUV ? vec3(texCoord.x, 0.0, texCoord.y) : worldPosAbs,
+                   bodyRestUV ? vec3(0.0, 1.0, 0.0) : inNormal, textureColor, nrmRaw, rough);
 
     // Per-layer material props (metallic, roughness scalar) from the atlas SSBO. Global index
     // = within-class layer, offset by count512 for the 1024 class. The authored roughness scalar
@@ -318,6 +342,8 @@ void main() {
 
     // Discard mirror fragments — handled in the mirror pass (the flag test is shared, see below)
     if (phxStaticFaceSkippedByFlags(flags)) discard;
+    // S3: the reflection pass keeps only the viewer's side of the mirror (a no-op elsewhere: the plane is (0,0,0,1))
+    if (dot(ubo.reflectClipPlane.xyz, inWorldPos) + ubo.reflectClipPlane.w < -0.01) discard;
 
     bool isEmissive = (flags & 1u) != 0u;
 

@@ -18,7 +18,6 @@
 
 namespace Phyxel {
 
-class Chunk;
 struct WorldRecipe;
 class HydrologyMap;
 class FlowField;
@@ -50,9 +49,6 @@ public:
     
     // Constructor
     explicit WorldGenerator(GenerationType type = GenerationType::Random, uint32_t seed = 0);
-    
-    // Generate chunk content
-    void generateChunk(Chunk& chunk, const glm::ivec3& chunkCoord);
     
     // Set custom generation function
     void setCustomGenerator(GenerationFunction func) { customGenerator = func; generationType = GenerationType::Custom; }
@@ -162,6 +158,9 @@ public:
                                       // threshold): the surface voxel is emitted as a 2/3 subcube
                                       // shelf so the creek rests in a 1/3-voxel recess
                                       // (water-as-terrain-stage P2)
+        bool  graded       = false;   // F7.20: road grading moved this column's surface (dry columns only)
+        float gradedHeight = 0.0f;    // F7.20: the graded CONTINUOUS ground ((gradeY + 0.5) w + bedHeight (1 - w)) -- the
+                                      // 1/8 m terrain's ground where graded; bedHeight (the water's bed) is left alone
         int   roadClass   = 0;        // WorldForge road here (1 track/2 road/3 highway; 0 = none) —
                                       // the riverOrder pattern: pure function of world position via
                                       // the baked plan; drives surface material + the flora gate
@@ -199,6 +198,9 @@ public:
     // Pure function of world (x,z) + seed/params, so it's seam-free and reusable by the
     // flora decoration pass (which lives outside WorldGenerator).
     ColumnSample sampleSurface(int worldX, int worldZ) { return sampleColumn(worldX, worldZ); }
+    /// The layer material at world metre worldY of a sampled column (same rule chunk generation uses).
+    /// Public for VoxelFoundationPlan's storage lab, which samples the terrain at 1/8 m.
+    std::string columnMaterialAt(int worldY, const ColumnSample& col) const { return materialForColumn(worldY, col); }
     /// WaterCore.md 25.22: is the 1/3 m creek-bed carve on (the recipe's flag)?
     bool creekCarve() const { return m_creekCarve; }
     void setCreekCarve(bool on) { m_creekCarve = on; }
@@ -530,6 +532,10 @@ private:
         std::vector<uint8_t>   has;
     };
     std::shared_ptr<const ChunkColumnSpans> waterSpansForChunkColumn(const glm::ivec2& colChunk);
+public:
+    /// F7.18: the memoized column spans for Phyxel::waterSpansForChunk (core/WaterSpansForChunk.h).
+    std::shared_ptr<const ChunkColumnSpans> waterColumnSpans(const glm::ivec2& c) { return waterSpansForChunkColumn(c); }
+private:
     // WaterCore 51.4 S3 step 2: the far skin reads a never-loaded chunk column's water through this (WaterSkinSource.h)
     friend void generatedWaterRuns(WorldGenerator& gen, const glm::ivec2& colChunk, std::vector<Core::Water::ColumnRuns>& out);
 

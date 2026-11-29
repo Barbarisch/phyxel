@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/voxfound/EmissiveLights.h"
 #include "core/Types.h"
 #include "core/LodService.h"
 #include "core/WorldConstants.h"
@@ -20,6 +21,10 @@
 #include "graphics/TreeLodRenderPipeline.h"
 #include "graphics/FarTerrainRenderPipeline.h"   // TileDraw (far-cascade caster cache)
 #include "graphics/VoxelLightOccupancyGpu.h"     // M1b: sub-voxel occupancy on the GPU
+#include "core/voxfound/Preview.h"           // F2.2 1/8 m face preview
+#include "core/voxfound/ClusterCullGpu.h"    // F2.11 GPU draw-building pass
+#include "core/voxfound/BodyDraw.h"          // F5.3 loose bodies, one transform each
+#include <array>
 #include <functional>
 #include <future>
 #include <memory>
@@ -34,6 +39,7 @@
 
 // Forward declarations
 namespace Phyxel {
+namespace Core::VoxFound { class BlockStore; }   // F7.3b
     namespace UI { 
         class WindowManager;
         class ImGuiRenderer;
@@ -101,6 +107,22 @@ public:
     /// Per-frame budget for the dirty-chunk mesh drain (ms; default 6). A host raises it
     /// while a loading screen hides the frame time (G-181) and restores it after.
     void setDirtyChunkBudgetMs(double ms) { m_dirtyChunkBudgetMs = ms; }
+    /// D4 follow-up (U3.2): the switched world's emissive lights (VoxFoundWorld::voxFoundEmissiveTick); reconciled
+    /// into LightManager by updateVfx on change.
+    void setVoxFoundEmissiveLights(std::vector<Core::VoxFound::EmissiveLight> l) { m_voxFoundEmissive = std::move(l); }
+    /// S12: a structure proxy's voxels by chunk, from wherever they live (VoxFoundWorld: resident store, the stream
+    /// cache / saved switched blob, the DB's stored chunk). false = stored nowhere yet (the structure waits).
+    using StructureChunkSource =
+        std::function<bool(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names)>;
+    void setStructureChunkSource(StructureChunkSource s) { m_structChunkSource = std::move(s); }
+    /// S3: the switched world's mirror plane (VoxFoundWorld's scan; has = any exposed Mirror face)
+    void setVoxFoundMirror(bool has, const glm::vec3& point, const glm::vec3& normal) {
+        m_vfMirror = has;
+        m_vfMirrorPoint = point;
+        m_vfMirrorNormal = normal;
+    }
+    const std::vector<Core::VoxFound::EmissiveLight>& voxFoundEmissiveLights() const { return m_voxFoundEmissive; }
+    size_t flamingBurning() const { return m_flamingBurning; }   // embers the fire VFX was last synced with
     double dirtyChunkBudgetMs() const { return m_dirtyChunkBudgetMs; }
 
     /// Capacity of the shared character instance buffer, in PARTS (not characters) —
@@ -210,6 +232,7 @@ public:
     /// {"structures": bool} on POST /api/debug/far_terrain. The far-trees knob turns off the
     /// whole tree-LOD pipeline, which also draws these proxies, so it cannot separate them.
     static bool s_structureLodEnabled;
+    static bool s_structureLodCasters;   // S14 A/B: the proxies' far-cascade casters
     /// Skip a proxy's MAIN-VIEW draw when the shader would discard every fragment of it (its
     /// real building is resident: minFade 0; and it is inside the fade start: smoothstep 0).
     /// Pixel-identical by construction; {"structures_skip_invisible": bool} for the A/B.
@@ -229,9 +252,7 @@ public:
     struct FarLodChunk {
         glm::ivec3 chunkCoord{0};
         glm::ivec3 worldOrigin{0};
-        // unique_ptr because ChunkRenderBuffer takes the device in its constructor and has
-        // no default ctor -- it cannot be a plain member of a default-constructed struct.
-        std::unique_ptr<ChunkRenderBuffer> buffer;
+        // (the ChunkRenderBuffer went with D4: no far chunk is ever built, the list stays empty)
         uint32_t instanceCount = 0;
         int level = 0;
     };
@@ -348,6 +369,21 @@ public:
     }
     bool lightOccupancyReady() const { return m_lightOccupancy && m_lightOccupancy->ready(); }
     size_t lightOccupancyLoadedChunks() const { return m_lightOccLoadedChunks; }
+    /// docs/VoxelFoundationPlan.md F7.3b (section 4.4): while set, the light occupancy is fed from the new store -- the
+    /// source's chunks (engine chunk coords), each chunk's BlockStore, and a per-chunk revision (bumped by every edit)
+    /// -- instead of chunkMap; today's chunks drop out of the pool as unloaded chunks do. nullptr = chunkMap (default).
+    /// Setting or clearing it re-offers every chunk. Not owned. `stub` (tests): set but ignored (the red).
+    struct VoxFoundOccupancySource {
+        std::function<std::vector<glm::ivec3>()> chunks;
+        std::function<const Core::VoxFound::BlockStore*(glm::ivec3)> storeOf;
+        std::function<uint32_t(glm::ivec3)> revisionOf;
+    };
+    void setVoxFoundOccupancy(const VoxFoundOccupancySource* src, bool stub = false) {
+        m_voxFoundOcc = src;
+        m_voxFoundOccStub = stub;
+        m_lightOccRevisions.clear();
+    }
+    bool voxFoundOccupancyActive() const { return m_voxFoundOcc && !m_voxFoundOccStub; }
     /// The position actually used to centre the box last frame — NOT re-read from the camera here,
     /// so "the box did not follow" and "the camera did not move" stay distinguishable.
     glm::vec3 lightOccupancyCentreSource() const { return m_lightOccCentreSource; }
@@ -396,6 +432,15 @@ public:
 
     // Occlusion culling (chunk visibility graph). Default ON (Phase 3).
     void setOcclusionCullingEnabled(bool e) { m_occlusionCullingEnabled = e; }
+    /// F2.8 A/B (docs/VoxelFoundationPlan.md): stop drawing today's world (chunk geometry, its grass and leaf cards,
+    /// and their shadow casters) so the 1/8 m preview of the same scene is measured alone, in the same session.
+    /// docs/VoxelFoundationPlan.md F7.29: the switched world's grass -- per region chunk (world origin) its grass
+    /// instances (tex bits 20-22 = the 1/8 m ground's sink below the cube top), drawn by today's grass pipeline in
+    /// the scene + near-shadow passes while today's world is hidden. Replacing waits for the device (switch-on only).
+    void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks);
+    size_t voxFoundGrassInstances() const { return m_vfGrassTotal; }
+    void setHideWorld(bool h) { m_hideWorld = h; }
+    bool hideWorld() const { return m_hideWorld; }
     bool isOcclusionCullingEnabled() const { return m_occlusionCullingEnabled; }
     int  getLastOcclusionCulled() const { return m_lastOcclusionCulled; }
     
@@ -409,6 +454,8 @@ public:
     struct RenderStats {
         bool   mirrorPassRan         = false;
         int    reflectionDrawCalls   = 0;
+        uint32_t voxFoundOitFaces    = 0;   // D4 follow-up: switched-world faces re-drawn in the OIT (glass) pass
+        uint32_t voxFoundOitBodyFaces = 0;  // S9b: loose-body faces re-drawn in the OIT pass (glass shards)
         int    mirrorGeomDrawCalls   = 0;
         int    visibleChunkCount     = 0;
         int    totalVisibleFaces     = 0;   // per-face instances across visible chunks (greedy-merged cubes count as 1)
@@ -603,6 +650,96 @@ public:
     void setWaterCoreDefaultClarity(float m) { if (waterSurfacePipeline) waterSurfacePipeline->setDefaultClarity(m); }
     float waterCoreDefaultClarity() const { return waterSurfacePipeline ? waterSurfacePipeline->defaultClarity() : 0.0f; }
     int  waterCoreDebugMode() const { return waterSurfacePipeline ? waterSurfacePipeline->debugMode() : 0; }
+    /// MatSim P1b raw-cell view (docs/MaterialSimPlan.md): exposed cell faces, drawn by the dynamic voxel pipeline. nullptr = off.
+    void setMatSimFaces(const std::vector<Phyxel::DynamicSubcubeInstanceData>* faces) { m_matSimFaces = faces; }
+    /// docs/VoxelFoundationPlan.md F2.2: the 1/8 m face preview (main view, receives shadows, casts none yet). nullptr = off.
+    void setVoxFoundPreview(const Core::VoxFound::Preview* p) { m_voxFoundPreview = p; }
+    /// docs/VoxelFoundationPlan.md F5.3: loose bodies, drawn with one transform each (main pass after the preview, and
+    /// cast into the mid + near cascades). Needs the preview's texture table (a preview must be set). nullptr = off.
+    void setVoxFoundBodies(const Core::VoxFound::BodyDrawList* b) { m_voxFoundBodies = b; }
+    struct VoxFoundBodyStats {
+        uint32_t bodies = 0, faces = 0, drawnFaces = 0, castFaces[2] = {0, 0};
+        uint32_t draws = 0, castDraws[2] = {0, 0};   // F5.5b: draws (runs of consecutive kept bodies), last frame
+        uint32_t keptMain = 0, keptCast[2] = {0, 0}; // F5.5b: bodies kept by the per-body cull
+        bool culled = false;          // F5.5b: the per-body cull ran this frame
+        double cullMs = 0.0;          // F5.5b CPU: the per-body cull + runs, main + both cascades, last frame
+        double poseMs = 0.0;          // CPU: poses made camera-relative + written, last frame
+        double faceUploadMs = 0.0;    // CPU: the last face upload (once per set of bodies)
+        uint64_t faceUploads = 0;
+    };
+    VoxFoundBodyStats voxFoundBodyStats() const { return m_voxFoundBodyStats; }
+    /// GPU-side face count drawn by the preview last frame (0 = off).
+    uint32_t voxFoundPreviewFacesDrawn() const { return m_voxFoundDrawn; }
+    uint32_t voxFoundPreviewSprigsDrawn() const { return m_voxFoundSprigsDrawn; }
+    /// F2.9 (§4.6 item 3, per-chunk part): the preview's chunk ranges go through today's LEVEL 1/2 test (inclusion
+    /// distance from the chunk centre, frustum vs the chunk's 32 m box) before the main-view draws. On by default;
+    /// off exists to measure it.
+    void setVoxFoundChunkCull(bool on) { m_voxFoundChunkCull = on; }
+    bool voxFoundChunkCull() const { return m_voxFoundChunkCull; }
+    /// Chunk ranges drawn / culled by the last main-view face draw.
+    uint32_t voxFoundRangesDrawn() const { return m_voxFoundRangesDrawn; }
+    uint32_t voxFoundRangesCulled() const { return m_voxFoundRangesCulled; }
+    /// F2.10 (§4.6 item 4): today's occlusion walk over the preview's chunks (connectivity from block solidity).
+    void setVoxFoundOcclusion(bool on) { m_voxFoundOcclusion = on; }
+    bool voxFoundOcclusion() const { return m_voxFoundOcclusion; }
+    uint32_t voxFoundRangesOccluded() const { return m_voxFoundRangesOccluded; }
+    /// F2.11: faces drawn by the GPU draw-building pass + one indirect multidraw (default on) vs per-chunk direct draws.
+    void setVoxFoundMdi(bool on) { m_voxFoundMdi = on; }
+    /// F2.17 (§4.6 item 10): the face pool -- the preview's faces in a DEVICE-LOCAL buffer filled by copies recorded at
+    /// the start of the frame; a pooled preview's one-step revisions copy only their dirty spans (faces + the main cull
+    /// table in place). false = today's host-visible buffer + whole re-uploads (the A/B).
+    void setVoxFoundFacePool(bool on) { m_voxFoundFacePool = on; }
+    bool voxFoundFacePool() const { return m_voxFoundFacePool; }
+    /// F2.18: T-junction handling in the main-view multidraw (voxfound_face_mdi.vert): 0 = today's vertex sums,
+    /// 1 = exact sums (a world point shared by two chunks is bit-identical), 2 = exact sums + every quad grown in its
+    /// own plane by tjPx screen pixels (covers a neighbour's T-vertex sliver).
+    void setVoxFoundTJunction(int level, float px) {
+        m_voxFoundTJunction = level < 0 ? 0 : (level > 2 ? 2 : level);
+        if (px > 0.0f) m_voxFoundTjPx = px;
+    }
+    int voxFoundTJunction() const { return m_voxFoundTJunction; }
+    float voxFoundTjPx() const { return m_voxFoundTjPx; }
+    /// The pushed word: 0 = today, < 0 = exact sums only, > 0 = exact sums + the margin in NDC units per y pixel.
+    float voxFoundTjWord() const;
+    struct VoxFoundPoolStats {
+        uint64_t partial = 0, full = 0;   // uploads so far
+        int lastKind = 0;                 // 0 none, 1 full, 2 partial (the last upload)
+        size_t lastFaceBytes = 0, lastClusterSlots = 0;
+        double lastMs = 0.0;              // CPU time recording it (staging fill + commands)
+        bool deviceLocal = false;
+    };
+    VoxFoundPoolStats voxFoundPoolStats() const { return m_voxFoundPoolStats; }
+    bool voxFoundMdi() const { return m_voxFoundMdi; }
+    /// F2.11: clusters and the faces their commands drew, read back from the most recently completed frame slot.
+    /// {clusters, commands that draw, faces drawn}; waits for the queue. F2.15f: compacted, the commands are the
+    /// appended (merged) ones.
+    std::array<uint32_t, 3> voxFoundCullStats();
+    /// F2.14: main-view faces drawn per pyramid level (direct path: last frame; indirect: last voxFoundCullStats()).
+    std::vector<uint32_t> voxFoundFacesByLevel() const { return m_voxFoundFacesByLevel; }
+    /// F2.16: the last whole re-upload of the preview's drawn lists (ms, CPU): faces, sprigs, cluster tables
+    std::array<double, 3> voxFoundUploadMs() const { return m_voxFoundUploadMs; }
+    float voxFoundFocalPx() const;   // focal length in pixels of this window (0.5 * height * proj[1][1])
+    int voxFoundLodCode() const;     // VoxFound::lodScaleCode(the preview's pixels per voxel, voxFoundFocalPx())
+    /// F2.4 shadow casters drawn by the last shadow passes: mid faces, near faces, mid sprigs.
+    std::array<uint32_t, 3> voxFoundShadowCasters() const {
+        return {m_voxFoundShadowFaces[0], m_voxFoundShadowFaces[1], m_voxFoundShadowSprigs};
+    }
+    /// F2.14 coarse casters: faces cast per level [mid, near][level 0-3] and each cascade's texel floor (last pass).
+    std::array<std::array<uint32_t, 8>, 2> voxFoundShadowFacesByLevel() const { return m_voxFoundShadowFacesByLevel; }
+    std::array<float, 2> voxFoundShadowFloor() const { return {m_voxFoundShadowFloor[0], m_voxFoundShadowFloor[1]}; }
+    /// F2.14c: chunks whose sprigs were skipped last frame (wholly past the sprig handoff level).
+    uint32_t voxFoundSprigChunksHandedOff() const { return m_voxFoundSprigChunksHandedOff; }
+    /// F2.12 (§4.6 item 6): today's per-chunk caster test (distance from the cascade's fitted centre + margin) plus the
+    /// light frustum, on the preview's chunks (faces mid + near, sprigs mid). Default on.
+    void setVoxFoundShadowCull(bool on) { m_voxFoundShadowCull = on; }
+    bool voxFoundShadowCull() const { return m_voxFoundShadowCull; }
+    /// F2.12: the faces cast through the cluster cull pass per cascade (light frustum per cluster) + one indirect
+    /// multidraw per cascade. Default OFF: measured +0.09..+0.36 ms whole frame at 3 of 5 gate poses (per-command cost).
+    void setVoxFoundShadowMdi(bool on) { m_voxFoundShadowMdi = on; }
+    bool voxFoundShadowMdi() const { return m_voxFoundShadowMdi; }
+    /// F2.12: per cascade (0 mid, 1 near): {chunk ranges kept by the caster test, clusters drawn, faces drawn} (the
+    /// cluster numbers read back from the most recently completed frame; waits for the queue).
+    std::array<uint32_t, 3> voxFoundShadowCullStats(int cascade);
 
     // Gerstner swell (WaterSystemV3 Phase 2) - the shore band's ocean ring reads it. Amplitude 0 = flat.
     void setWaves(float amplitude, float wavelength, float windDirectionRadians);
@@ -692,7 +829,7 @@ public:
     /// Draw the atmospheric sky + sun + moon. Called FIRST inside the scene pass, with depth test
     /// and write disabled, so it fills the frame and geometry draws over it. Sets its own viewport
     /// and scissor because it runs before the pass's main dynamic-state setup.
-    void drawSky(VkCommandBuffer cmd);
+    void drawSky(VkCommandBuffer cmd, const glm::mat4* viewOverride = nullptr);   // S7: the reflection pass passes its view
 
     // ---- Exposure + tone curve (live-tunable; POST /api/debug/tonemap) --------------------------
     // The atmosphere returns physical RADIANCE, so exposure is the unit conversion that makes it
@@ -790,6 +927,22 @@ public:
 
 private:
     double m_dirtyChunkBudgetMs = 6.0;   // see setDirtyChunkBudgetMs
+    std::vector<Core::VoxFound::EmissiveLight> m_voxFoundEmissive;   // D4 follow-up (U3.2)
+    bool m_vfMirror = false;                                           // S3
+    StructureChunkSource m_structChunkSource;                         // S12
+    glm::vec3 m_vfMirrorPoint{0.0f}, m_vfMirrorNormal{0.0f, 0.0f, 1.0f};
+    // D4 follow-up: the near field's DRAWN chunks are the switched world's (Preview chunks with faces) -- the far
+    // terrain coverage, the far-tree residency mask and the LOD tree hand-off read them (they read today's Chunks'
+    // instance counts until D4). Rebuilt when the preview's revision moves.
+    uint64_t m_vfDrawnRevision = ~0ull;
+    const void* m_vfDrawnPreview = nullptr;
+    std::unordered_set<uint64_t> m_vfDrawnChunks, m_vfDrawnColumns;
+    void refreshVoxFoundDrawn();
+public:
+    bool voxFoundChunkDrawn(const glm::ivec3& chunk);
+    bool voxFoundColumnDrawn(int cx, int cz);
+private:
+    size_t m_flamingBurning = 0;
     const std::vector<std::unique_ptr<Scene::Entity>>* entities = nullptr;
     Core::NPCManager* m_npcManager = nullptr;
 
@@ -1072,6 +1225,8 @@ private:
         }
     };
     std::unordered_map<glm::ivec3, uint32_t, LightOccOriginHash> m_lightOccRevisions;
+    const VoxFoundOccupancySource* m_voxFoundOcc = nullptr;   // F7.3b
+    bool m_voxFoundOccStub = false;
     size_t m_lightOccLoadedChunks = 0;   ///< chunks resident in ChunkManager last scan
     size_t m_lightOccOutOfBox = 0;       ///< loaded but outside the directory box -> NOT occluding
     size_t m_lightOccEditBacklog = 0;      ///< edited resident chunks still waiting for a repack
@@ -1163,8 +1318,14 @@ private:
     // air-connected chunks. Conservative — no false holes. PHYXEL_OCCLUSION=0
     // env var / POST /api/debug/occlusion disables for A/B.
     bool m_occlusionCullingEnabled = true;
+    VkBuffer m_vfGrassBuffer = VK_NULL_HANDLE;   // F7.29
+    VkDeviceMemory m_vfGrassMemory = VK_NULL_HANDLE;
+    struct VfGrassChunk { glm::ivec3 origin; uint32_t first = 0, count = 0; };
+    std::vector<VfGrassChunk> m_vfGrass;
+    size_t m_vfGrassTotal = 0;
+    bool m_hideWorld = false;   // F2.8 A/B switch, see setHideWorld
     int  m_lastOcclusionCulled = 0;   // chunks removed by occlusion last frame (debug stat)
-    void applyOcclusionCulling(const glm::vec3& cameraPos, const Utils::Frustum& cameraFrustum);
+    // (applyOcclusionCulling over today's Chunks went with D4.)
     // Scratch containers reused across applyOcclusionCulling() calls (cleared, not
     // reallocated, each frame — .clear() retains bucket/capacity). Avoids per-frame heap churn.
     std::unordered_map<int64_t, size_t> m_occCoordToIdx;
@@ -1423,6 +1584,130 @@ private:
     double m_waterCoreMeshMs = 0.0;
     Core::Water::WaterSurfaceTiler m_waterTiler;   // 26.30
     bool m_waterTilesOn = true;
+    const std::vector<Phyxel::DynamicSubcubeInstanceData>* m_matSimFaces = nullptr;   // MatSim P1b raw-cell view
+    VkBuffer       m_matSimBuffer = VK_NULL_HANDLE;                      // host-visible, sized for MatSimLab::kMaxFaces
+    VkDeviceMemory m_matSimMemory = VK_NULL_HANDLE;
+    void*          m_matSimMapped = nullptr;
+    void renderMatSimDebug();
+    const Core::VoxFound::Preview* m_voxFoundPreview = nullptr;   // F2.2 1/8 m face preview
+    // F5.3 loose bodies: faces (host-visible, grows; rewritten after a device wait when the set of bodies changes) and
+    // poses (host-visible, one slot of kBodyPoseSlot poses per frame in flight; written once per frame)
+    const Core::VoxFound::BodyDrawList* m_voxFoundBodies = nullptr;
+    VkBuffer       m_bodyFaceBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_bodyFaceMemory = VK_NULL_HANDLE;
+    void*          m_bodyFaceMapped = nullptr;
+    size_t         m_bodyFaceCapacity = 0;
+    uint64_t       m_bodyFaceRevision = UINT64_MAX;
+    // F5.5c: one face copy per frame in flight (as the poses), each with the revision it holds -- a bake no longer waits
+    // for the device before rewriting the faces (with a bake pass nearly every frame, that wait was most of the frame)
+    uint64_t       m_bodyFaceSlotRevision[8] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+                                                UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+    VkBuffer       m_bodyPoseBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_bodyPoseMemory = VK_NULL_HANDLE;
+    void*          m_bodyPoseMapped = nullptr;
+    size_t         m_bodyPoseSlot = 0;          // poses per frame slot (a multiple of 4: 256 B aligned)
+    uint64_t       m_bodyPoseGeneration = 0;    // bumps when the pose buffer is remade
+    bool           m_bodyFrameReady = false;    // this frame's poses are written
+    VoxFoundBodyStats m_voxFoundBodyStats;
+    // F5.5b per-body cull: this frame's camera-relative poses (a CPU copy; the mapped buffer is write-combined) and the
+    // runs of consecutive kept bodies' faces drawn by the main pass
+    struct BodyRun { uint32_t first = 0, count = 0; };
+    std::vector<Core::VoxFound::BodyPose> m_bodyRel;
+    std::vector<BodyRun> m_bodyMainRuns, m_bodyCastRuns;
+    bool m_bodyCullOk = false;
+    uint32_t bodyRuns(const glm::vec4 planes[6], std::vector<BodyRun>& runs, uint32_t* faces) const;
+    void prepareVoxFoundBodies();               // before the shadow pass
+    void renderVoxFoundBodies();                // main pass, after the preview
+    void castVoxFoundBodies(VkCommandBuffer cmd, ShadowMap& map, const glm::mat4& lightSpaceMatrix, int slot);
+    void releaseVoxFoundBodies();
+    VkBuffer       m_voxFoundBuffer = VK_NULL_HANDLE;              // host-visible, grows to fit
+    VkDeviceMemory m_voxFoundMemory = VK_NULL_HANDLE;
+    void*          m_voxFoundMapped = nullptr;
+    size_t         m_voxFoundCapacity = 0;                         // faces
+    // F2.18: T-junction handling (setVoxFoundTJunction)
+    int            m_voxFoundTJunction = 2;   // default on (F2.18: 532 -> 1 crack px, whole frame neutral)
+    float          m_voxFoundTjPx = 1.0f / 16.0f;
+    // F2.17: the face pool (setVoxFoundFacePool)
+    bool           m_voxFoundFacePool = true;
+    bool           m_voxFoundFacesDevice = false;   // m_voxFoundBuffer is device-local (filled by copies)
+    uint64_t       m_voxFoundPoolLayoutId = 0;
+    bool           m_voxFoundOriginStale = false;   // the per-command origin table missed a partial update
+    struct PoolStage {
+        VkBuffer buf = VK_NULL_HANDLE;
+        VkDeviceMemory mem = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+        VkDeviceSize bytes = 0;
+    };
+    std::vector<PoolStage> m_voxFoundPoolStage;   // one per frame slot
+    VoxFoundPoolStats m_voxFoundPoolStats;
+    void recordVoxFoundPoolUpdate(VkCommandBuffer cmd);
+    bool voxFoundPoolStage(size_t slot, VkDeviceSize bytes);
+    void releaseVoxFoundPoolStage();
+    uint64_t       m_voxFoundRevision = UINT64_MAX;
+    std::array<double, 3> m_voxFoundUploadMs{0.0, 0.0, 0.0};   // F2.16
+    uint32_t       m_voxFoundDrawn = 0;
+    bool           m_voxFoundChunkCull = true;
+    bool           m_voxFoundOcclusion = true;                       // F2.10 (§4.6 item 4), today's default is on
+    // F2.11 (§4.6 item 5 + item 3 per block): GPU draw-building pass + one indirect multidraw for the faces.
+    bool           m_voxFoundMdi = true;
+    std::unique_ptr<Core::VoxFound::ClusterCullGpu> m_voxFoundCull;
+    bool           m_voxFoundCullFailed = false;
+    uint64_t       m_voxFoundCullRevision = UINT64_MAX;
+    VkBuffer       m_voxFoundOriginBuffer = VK_NULL_HANDLE;          // per command: its chunk origin (ivec4 metres)
+    VkDeviceMemory m_voxFoundOriginMemory = VK_NULL_HANDLE;
+    // F2.14f: with the leaf-mass look on, the cull table is ordered solid clusters first, leaf mass last; the leaf
+    // mass is a second multidraw (its own pipeline) reading its own origin table.
+    std::vector<Core::VoxFound::PreviewCluster> m_voxFoundCullOrder;
+    uint32_t       m_voxFoundMdiSolid = 0;
+    VkBuffer       m_voxFoundOriginLeafBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_voxFoundOriginLeafMemory = VK_NULL_HANDLE;
+    bool           m_voxFoundCompactRecorded = false;   // F2.15f: this frame's cull pass appended (compacted)
+    bool           m_voxFoundCullRecorded = false;                   // this frame's cull pass was recorded
+    void recordVoxFoundCull(VkCommandBuffer cmd);
+    void releaseVoxFoundCull();
+    uint32_t       m_voxFoundRangesDrawn = 0, m_voxFoundRangesCulled = 0;
+    std::vector<uint32_t> m_voxFoundFacesByLevel;                    // F2.14
+    mutable uint32_t m_voxFoundRangesOccluded = 0;
+    /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
+    std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;
+    void renderVoxFoundPreview();
+    void releaseVoxFoundBuffer();
+    VkBuffer       m_voxFoundTexBuffer = VK_NULL_HANDLE;           // F2.5 face texture table, fixed size, made once
+    VkDeviceMemory m_voxFoundTexMemory = VK_NULL_HANDLE;           // (never reallocated: its descriptor is written
+    void*          m_voxFoundTexMapped = nullptr;                  //  once, so a recycled handle can't alias)
+    uint64_t       m_voxFoundTexRevision = UINT64_MAX;
+    void releaseVoxFoundTexBuffer();
+    VkBuffer       m_voxFoundSprigBuffer = VK_NULL_HANDLE;         // F2.3 leaf sprigs
+    VkDeviceMemory m_voxFoundSprigMemory = VK_NULL_HANDLE;
+    void*          m_voxFoundSprigMapped = nullptr;
+    size_t         m_voxFoundSprigCapacity = 0;
+    uint64_t       m_voxFoundSprigRevision = UINT64_MAX;
+    uint32_t       m_voxFoundSprigsDrawn = 0;
+    uint32_t       m_voxFoundShadowFaces[2] = {0, 0};              // F2.4 casters drawn: [mid, near]
+    std::array<std::array<uint32_t, 8>, 2> m_voxFoundShadowFacesByLevel{};   // F2.14 coarse casters
+    float          m_voxFoundShadowFloor[2] = {0.0f, 0.0f};        // F2.14 lodTexelFloor per cascade
+    uint32_t       m_voxFoundSprigChunksHandedOff = 0;             // F2.14c
+    uint32_t       m_voxFoundShadowSprigs = 0;
+    // F2.12 (§4.6 item 6): shadow-caster culling
+    bool           m_voxFoundShadowCull = true;
+    bool           m_voxFoundShadowMdi = false;   // measured slower (F2.12): selectable, off
+    glm::vec3      m_voxFoundToLight{0.0f, 1.0f, 0.0f};   // F2.15b: unit vector towards the shadow-casting light
+    std::unique_ptr<Core::VoxFound::ClusterCullGpu> m_voxFoundShadowCullGpu;   // slots: frame * 2 + cascade
+    bool           m_voxFoundShadowCullFailed = false;
+    uint64_t       m_voxFoundShadowCullRevision = UINT64_MAX;
+    VkBuffer       m_voxFoundShadowOriginBuffer = VK_NULL_HANDLE;   // per command: chunk origin - anchor (vec4 m)
+    VkDeviceMemory m_voxFoundShadowOriginMemory = VK_NULL_HANDLE;
+    VkDeviceSize   m_voxFoundShadowOriginBytes = 0;
+    bool           m_voxFoundShadowCullRecorded[2] = {false, false};
+    uint32_t       m_voxFoundShadowRanges[2] = {0, 0};
+    std::vector<Core::VoxFound::PreviewChunk> voxFoundCasterRanges(const glm::mat4& lightSpaceMatrix,
+                                                                    const glm::vec3& cullCenter, float reach,
+                                                                    float pad) const;
+    void recordVoxFoundShadowCull(VkCommandBuffer cmd, int cascade, const glm::mat4& lightSpaceMatrix,
+                                  const glm::vec3& cullCenter, float reach);
+    void releaseVoxFoundShadowCull();
+    void renderVoxFoundSprigs();
+    void releaseVoxFoundSprigBuffer();
     float m_seaLevel = Core::kSeaLevelY; // shared default (WorldConstants.h)
 
     // Per-cell water surface rendering (the CPU sim's actual field).

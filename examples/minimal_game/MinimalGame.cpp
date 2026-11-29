@@ -1,5 +1,6 @@
 #include "MinimalGame.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/VoxFoundWorld.h"
 #include "core/GameSettings.h"
 #include "graphics/Camera.h"
 #include "graphics/CameraManager.h"
@@ -34,26 +35,6 @@ static std::unique_ptr<Phyxel::Graphics::RenderCoordinator> renderCoordinator;
 bool MinimalGame::onInitialize(Phyxel::Core::EngineRuntime& engine) {
     LOG_INFO("MinimalGame", "Initializing minimal example game...");
 
-    auto* chunkMgr = engine.getChunkManager();
-
-    // Build a 32x1x32 stone platform at Y=15
-    for (int x = 0; x < 32; ++x) {
-        for (int z = 0; z < 32; ++z) {
-            chunkMgr->addCube(glm::ivec3(x, 15, z));
-        }
-    }
-
-    // Build a few pillars
-    for (int y = 16; y < 22; ++y) {
-        chunkMgr->addCube(glm::ivec3(0,  y, 0));
-        chunkMgr->addCube(glm::ivec3(31, y, 0));
-        chunkMgr->addCube(glm::ivec3(0,  y, 31));
-        chunkMgr->addCube(glm::ivec3(31, y, 31));
-    }
-
-    chunkMgr->rebuildAllChunkFaces();
-    LOG_INFO("MinimalGame", "Built 32x32 platform with 4 pillars");
-
     // Position camera above the platform looking down
     auto* cam = engine.getCamera();
     cam->setPosition(glm::vec3(16.0f, 30.0f, 16.0f));
@@ -83,6 +64,26 @@ bool MinimalGame::onInitialize(Phyxel::Core::EngineRuntime& engine) {
     // GPU debris (DebrisInteractionPlan Phase 5): the engine's shared DebrisRuntime - breaks and
     // blasts (debris().applyDamage) make physical debris. Off: Config{false} / --disable-gpu-debris.
     initDebris(engine, renderCoordinator.get());
+
+    // The world (docs/VoxelFoundationPlan.md step 7: the switched 1/8 m world is the only world; the Chunk store and
+    // ChunkManager::addCube went with D4). main() created it with voxFoundPreInit; voxFoundTick binds it. A 32 x 32 m
+    // platform whose top is at 16 m (the old Y=15 cube row's top) -- the same stage the asset editor stands on -- and
+    // four 6 m pillars at its corners, placed through the switched world's edit API.
+    voxFoundTick(engine, renderCoordinator.get(), 0.0f);
+    if (auto* vfw = voxFoundWorld()) {
+        const nlohmann::json stage = vfw->buildEditorStage();
+        int pillars = 0;
+        for (const glm::ivec2 c : {glm::ivec2(0, 0), glm::ivec2(31, 0), glm::ivec2(0, 31), glm::ivec2(31, 31)}) {
+            nlohmann::json r;
+            vfw->voxFoundApiEdit("fill_region", {{"x1", c.x}, {"y1", 16}, {"z1", c.y}, {"x2", c.x}, {"y2", 21}, {"z2", c.y},
+                                                 {"material", "Stone"}}, r);
+            pillars += r.value("success", false) ? 1 : 0;
+        }
+        LOG_INFO("MinimalGame", "Built 32x32 platform (" + std::string(stage.value("success", false) ? "ok" : "FAILED") +
+                                    ") with " + std::to_string(pillars) + "/4 pillars");
+    } else {
+        LOG_ERROR("MinimalGame", "no switched world (main() must call GameShell::voxFoundPreInit before initialize)");
+    }
 
     // Populate inventory with some starter items
     inventory_.addItem("Stone", 32);
@@ -157,6 +158,8 @@ void MinimalGame::onUpdate(Phyxel::Core::EngineRuntime& engine, float dt) {
     // API mutations are queued onto the game thread; drain them even while a
     // menu is open so an automated run can press Start.
     if (testApiRunning()) pumpTestApi();
+
+    voxFoundTick(engine, renderCoordinator.get(), dt);   // the switched world's per-frame work (streaming, LOD, bodies)
 
     if (!Phyxel::UI::isGameRunning(screen_.getState())) return;
 
@@ -272,7 +275,7 @@ void MinimalGame::onRender(Phyxel::Core::EngineRuntime& engine) {
                 [this]() { screen_.goBack(); },
                 [this]() { settings_.saveToFile("settings.json"); },
                 [this](const std::string& provider, const std::string& model, const std::string& apiKey) {
-                    // AI settings changed — update LLM config if service exists
+                    // AI settings changed â€” update LLM config if service exists
                     (void)provider; (void)model; (void)apiKey;
                 }
             });
@@ -312,19 +315,19 @@ Phyxel::Graphics::RenderCoordinator* MinimalGame::apiRenderCoordinator() {
 // ============================================================================
 
 void MinimalGame::onSceneUnload(Phyxel::Core::EngineRuntime& /*engine*/, const std::string& sceneId) {
-    LOG_INFO("MinimalGame", "Scene '{}' unloading — save any game-specific per-scene state here", sceneId);
+    LOG_INFO("MinimalGame", "Scene '{}' unloading â€” save any game-specific per-scene state here", sceneId);
 }
 
 void MinimalGame::onSceneLoad(Phyxel::Core::EngineRuntime& /*engine*/, const std::string& sceneId) {
-    LOG_INFO("MinimalGame", "Scene '{}' loading — set up scene-specific game logic here", sceneId);
+    LOG_INFO("MinimalGame", "Scene '{}' loading â€” set up scene-specific game logic here", sceneId);
 }
 
 void MinimalGame::onSceneReady(Phyxel::Core::EngineRuntime& /*engine*/, const std::string& sceneId) {
-    LOG_INFO("MinimalGame", "Scene '{}' ready — start gameplay timers, ambient effects, etc.", sceneId);
+    LOG_INFO("MinimalGame", "Scene '{}' ready â€” start gameplay timers, ambient effects, etc.", sceneId);
 }
 
 void MinimalGame::onMenuSceneLoaded(Phyxel::Core::EngineRuntime& /*engine*/, const std::string& sceneId) {
-    LOG_INFO("MinimalGame", "Menu scene '{}' loaded — GameMenuRenderer is now active", sceneId);
+    LOG_INFO("MinimalGame", "Menu scene '{}' loaded â€” GameMenuRenderer is now active", sceneId);
 }
 
 void MinimalGame::applySettings(Phyxel::Core::EngineRuntime& engine) {
