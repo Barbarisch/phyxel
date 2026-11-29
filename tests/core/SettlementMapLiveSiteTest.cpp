@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <iterator>
 #include "core/Uuid.h"
+#include "core/WorldForgeMassing.h"
 #include <cstdlib>
 #include "core/HydrologyMap.h"
 #include "core/WorldStorage.h"
@@ -5185,4 +5186,58 @@ TEST(TerraceGuardTest, TheHookRefusesACutBesideWaterWhereTheColumnHasNoLevelOfIt
     }
     std::printf("[ S1 ] directions with a case: %d of 4; refused %d\n", foundN, refused);
     ASSERT_GT(foundN, 0) << "no dry column without a level of its own stands beside this lake's water - the neighbour arm has no case on this world";
+}
+
+// M7-I4b (docs/evidence/worldforge_v2/m3c_chains/pm_chain729.txt): the far massing boxes are the ledger's realized lots,
+// and each lies over the structure the build registered there. RED while boxesFor returns nothing.
+TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    WorldForgeBuildService::Host host;
+    host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+    host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+    auto store = std::make_shared<std::string>();
+    deps.loadLedger = [store] { return *store; }; deps.saveLedger = [store](const std::string& s) { *store = s; };
+    deps.maxResidencyPolls = 200;
+    MainThreadJobs jobs; nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, deps, {3}, immediate);
+    for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+    const WorldForgeLedger ledger = WorldForgeLedger::fromJson(*store);
+    int buildings = 0;
+    for (const auto& e : ledger.sites) if (e.id == 3 && e.status == "built") buildings = e.buildings;
+    ASSERT_GT(buildings, 0) << "the site was not built - the test has nothing to read";
+    // the structures the build registered: an independent reading of where the buildings stand
+    std::vector<PlacedObject> structures;
+    for (const auto& o : rig.placed.list()) if (o.category == "structure") structures.push_back(o);
+    const Core::WorldForgeMassing::Result res = Core::WorldForgeMassing::boxesFor(ledger);
+    int overAStructure = 0, floorOff = 0; std::string roofs;
+    for (const auto& b : res.boxes) {
+        const int area = (b.max.x - b.min.x + 1) * (b.max.z - b.min.z + 1);
+        int best = 0; const PlacedObject* at = nullptr;
+        for (const auto& o : structures) {
+            const int ox = std::min(b.max.x, o.boundingMax.x) - std::max(b.min.x, o.boundingMin.x) + 1, oz = std::min(b.max.z, o.boundingMax.z) - std::max(b.min.z, o.boundingMin.z) + 1;
+            const int ov = (ox > 0 && oz > 0) ? ox * oz : 0;
+            if (ov > best) { best = ov; at = &o; }
+        }
+        if (at && best * 5 >= area * 4) ++overAStructure;
+        if (!at || std::abs(b.min.y - at->boundingMin.y) > 1) ++floorOff;
+        if (at) roofs += " " + std::to_string(at->boundingMax.y - b.max.y);
+        std::printf("[ M7-I4b ]   lot %d: box (%d,%d,%d)..(%d,%d,%d) %s; over a structure by %d of %d cells%s%s\n", b.lot, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, b.material.c_str(), best, area,
+                    at ? "; that structure's box y " : "", at ? (std::to_string(at->boundingMin.y) + ".." + std::to_string(at->boundingMax.y)).c_str() : "");
+    }
+    // a ledger with one lot refused, and an empty one
+    WorldForgeLedger tampered = ledger; int refusedLot = -1;
+    for (auto& e : tampered.sites) if (e.id == 3 && e.lots.is_array() && !e.lots.empty()) { e.lots[0]["status"] = "refused"; refusedLot = e.lots[0].value("lot", -1); }
+    const auto fewer = Core::WorldForgeMassing::boxesFor(tampered);
+    bool refusedHasBox = false; for (const auto& b : fewer.boxes) if (b.lot == refusedLot) refusedHasBox = true;
+    const auto none = Core::WorldForgeMassing::boxesFor(WorldForgeLedger{});
+    std::printf("[ M7-I4b ] hamlet 3: %d buildings, %zu structures registered; %zu boxes (%d lots without a floor level), over a structure %d, floor more than a cube off %d; the structures' tops above the boxes' tops by:%s; one lot refused: %zu boxes (a box for it: %d); an empty ledger: %zu\n",
+                buildings, structures.size(), res.boxes.size(), res.lotsWithoutAFloor, overAStructure, floorOff, roofs.c_str(), fewer.boxes.size(), refusedHasBox ? 1 : 0, none.boxes.size());
+    EXPECT_EQ(static_cast<int>(res.boxes.size()), buildings) << res.boxes.size() << " boxes for " << buildings << " buildings";
+    EXPECT_EQ(overAStructure, static_cast<int>(res.boxes.size())) << "a box does not lie over a registered structure";
+    EXPECT_EQ(floorOff, 0) << "a box's floor is more than a cube from its structure's lowest cube";
+    EXPECT_EQ(fewer.boxes.size() + 1, res.boxes.size()) << "a refused lot kept its box";
+    EXPECT_FALSE(refusedHasBox);
+    EXPECT_EQ(none.boxes.size(), 0u);
 }

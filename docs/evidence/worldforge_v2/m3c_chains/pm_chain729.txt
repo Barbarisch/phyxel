@@ -1,0 +1,45 @@
+pm_chain729 - M7-I4b: WHICH buildings get a far massing box - the lots the LEDGER marks realized (D92 b), from the
+site's stored map; a box's size from the map's footprint and storeys.
+Written 2026-11-28 19:01, before any edit. Release, the live rig (hamlet 3 built through the orchestrator), headless.
+AUTHORITY: D92 and D93 are PROPOSED. I proceed on my recommendation for D92 - (b), only lots the ledger marks
+  realized: the one answer that cannot draw a building that is not there - on the owner's standing "go with your
+  recommendations". For D93 I DEPART from my own recommendation and say so: I recommended "the typology's declared
+  storey height, refused where it is not declared". No shipped typology declares one (M5f-3b added the field,
+  nothing uses it), so that rule would give NO box to any building. What the build actually does is build every
+  settlement storey 3 cubes high (a literal in SettlementBuildService). So: height = storeys x (the typology's
+  declared height where there is one, else the BUILD'S 3, now a named constant the build and this share).
+  3 is the build's own number - NOT GROUNDED, and labelled so. Roofs are not modelled: the box stops at the eaves.
+THE RULE (core, header-only: WorldForgeMassing::boxesFor(ledger)): for every site the ledger calls built, every lot
+  of its stored map whose ledger row says "realized": a box over the lot's footprint (world cubes), from the floor
+  (the pad's top + 1 where the lot has a seat, else the terrace's top + 1; a lot with neither gets NO box and is
+  counted) up storeys x storey cubes; material by style (a style whose name holds "stone" -> StoneBricks, else
+  WoodPlanks - DESIGN, two materials, labelled). A refused lot, a refused site, a site not yet built: no box.
+  Nothing calls it in the engine yet (the far manager does not upload the massing section - M7-I4's limit).
+THE TEST (SettlementMapLiveSiteTest.MassingBoxesAreTheBuiltLotsOfTheLedger): hamlet 3 built through the orchestrator;
+  the boxes from its ledger against the STRUCTURES the build registered (their own bounding boxes - an independent
+  reading of where the buildings stand).
+    asserted: one box per building (6); every box's footprint lies over a registered structure (at least 80 % of
+      the box's area inside one structure's bounding rect) and its floor is within one cube of that structure's
+      lowest cube; a ledger with one lot's row turned to "refused" gives one box fewer and none over that lot; an
+      empty ledger gives none.
+    reported, not asserted: how far each box's top is below its structure's top (the roof it does not model).
+PREDICTIONS
+  chain 729 (boxesFor returns nothing): RED - "0 boxes for 6 buildings".
+  chain 730: 6 boxes, each over its structure; the tampered ledger 5. 65 % - the footprint in the map against the
+    structure's registered bounding box (which includes eaves, steps or a chimney) is what I have not compared
+    before; the floor rule (pad or terrace + 1) likewise.
+RESULTS
+  chain 729 (RED; boxesFor returns nothing; exe 19:01:32): as predicted - "hamlet 3: 6 buildings, 6 structures registered; 0 boxes ...".
+  chain 730 (the helper; exe 19:02:40): 1 ok - "hamlet 3: 6 buildings, 6 structures registered; 6 boxes (0 lots without a
+    floor level), over a structure 6, floor more than a cube off 0; ...; one lot refused: 5 boxes (a box for it: 0);
+    an empty ledger: 0". Every box lies over its structure by ALL its cells (128 of 128, 48 of 48 ..., 96 of 96) and
+    starts at the structure's lowest cube (y 54 in all six). As predicted.
+  REPORTED, and it matters: "the structures' tops above the boxes' tops by: 3 5 5 5 5 3". A box is 3 cubes high (one
+    storey at the build's 3); the building it stands for is 6 or 8 high with its roof. The massing is HALF the
+    height of what is there - at a distance a town would read as a row of low slabs. The roof is not in the map
+    (no roof form, no pitch) - D93's "flat top at the eaves" costs this much. Opened as O67.
+  WHAT THIS IS: one hamlet's six crofts and hall houses, all one storey; the structures' registered bounding boxes
+    as the independent reading. The wider test sets were NOT re-run (a new header that only this test includes).
+  NOT DONE: nothing in the engine calls boxesFor or sets the mesher's boxes; a two-storey building; a seatless lot
+    (0 here); a town's stone buildings; D92 / D93 proceeded on, not ruled - and D93 not as I had recommended it.
+    Not audited.
