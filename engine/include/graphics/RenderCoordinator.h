@@ -1307,6 +1307,9 @@ public:
     /// LOOK A/B can sweep it back-to-back (PerfProgram 17.2 step 3): POST /api/debug/far_terrain
     /// {"structure_ladder": [d0..d4]}. Default unchanged, see kStructureLevelDistDefault.
     static constexpr float kStructureLevelDistDefault[5] = {360.0f, 500.0f, 700.0f, 900.0f, 1200.0f};
+    /// M7-I6 (pm_chain771.txt): a far tile draws its building-massing section when its farthest corner is at least
+    /// this far from the camera. 1600 = the placed-structure proxies' band end. Debug-settable for A/B captures.
+    float massingFromDist = 1600.0f;
     static float s_structureLevelDist[5];
 
     /// Pure residency-gate probe for a structure proxy — decides whether the REAL chunks own

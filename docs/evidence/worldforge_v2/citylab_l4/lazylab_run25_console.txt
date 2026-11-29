@@ -1,0 +1,13 @@
+database (kept): 4546560 bytes 2026-11-29_08:53:52
+START 2026-11-29 08:59:38 exe 2026-11-29_08:59:37 commit a7e950a3
+ledger: [(0, 'built', 4)]
+[08:59:51.855] [INFO] [FarTerrain] Massing boxes set (4); far tiles queued for rebuild
+pose (-1500,186,-1040) yaw 0 pitch -26 - 300 u west of the hamlet, the player still 700 u away
+player: None
+shot 1_as_shipped: far_triangles 57556
+proxies off, boxes from 0: {"enabled":true,"per_instance_levels":true,"proxy_mesh_merge":false,"resident_tiles":236,"
+shot 2_proxies_off_boxes_near: far_triangles 57676
+boxes off: {"enabled":true,"per_instance_levels":true,"proxy_mesh_merge":false,"resident_tiles":0,"st
+shot 3_proxies_off_boxes_off: far_triangles 53558
+--- stopping the engine
+END 2026-11-29 09:01:58

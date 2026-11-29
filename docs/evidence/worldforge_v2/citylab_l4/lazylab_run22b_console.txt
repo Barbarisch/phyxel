@@ -1,0 +1,41 @@
+player spawned west at x -1900
+START 2026-11-29 08:41:22 exe 2026-11-29_08:41:21 commit a7e950a3
+params echo (BEFORE the build): siteFloraGate True siteGroundGate True | planHash 9055894318058997290
+  site 0 hamlet at -1200 -1040 40 x 32 surfaceY 36.5
+  site 1 village at -1240 216 80 x 48 surfaceY 22.8
+  site 2 town at -1096 664 140 x 60 surfaceY 18.0
+  site 3 village at -1160 -248 80 x 48 surfaceY 27.7
+  site 4 hamlet at -1272 -632 40 x 32 surfaceY 32.0
+--- site 0 at (-1200, -1040); engine memory 3,346,908 K
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+CONTROL after 30 s with the focus at the player (700 u away): {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+focus on the site (streams ground toward it; not a build command): {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1200,"z":-1040}
+  STARTED BY ITSELF after 25 s of the focus: {"above_u":64,"active_site":0,"below_u":24,"enabled":true,"holds":1,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[0],"success":true}
+  t+25 s: active 0 started 1 outcomes 0 holds 1 (a -9 = the poll got no answer: the main thread was in a unit); memory 2,413,824 K
+--- after 53 s: started after '25' s; max holds seen 1; memory 3,324,828 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+LEDGER: site 0 status built buildings 4 lot rows 4 realized 4 stages {'closure': 'done', 'ground': 'done', 'lots': 'done'} error 
+[08:41:27.010] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)
+[08:41:47.232] [WARN] [WorldGenerator] site map: site 3 has no map from the generator ({"buildable_fraction":0.9007812738418579,"dropped_lots":0,"error":"no buildable, connectable lot for the tier's minimum (3 of 6 seated)","map_sampler":"generato) - NO flora 
+[08:42:55.547] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[08:42:55.662] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 58 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left 
+[08:42:55.719] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:42:55.749] [INFO] [Settlement] terrace: parcel graded (cut 9, fill 17)
+[08:42:55.807] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:42:55.812] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:43:22.952] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[08:43:23.973] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[08:43:23.992] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
+objects: 54 registered; uuids distinct 54
+--- M7-I6: release the focus (the anchor returns to the player, 700 u from the site), camera 1750 u west of the hamlet looking east
+{"focused":false,"holder":"","released":true,"success":true}
+camera: {"activeSlot":"","front":{"x":0.9612616896629333,"y":-0.27563735842704773,"z":0.0},"pitch":-16.0,"position":{"x":-2950.0,"y":536.0,"z":-1040.0},"slots":[{"followEntityId":"","name":"default","pitch":-30.0,"position":{"x":45.0,"y":55.0,"z":45.0},"yaw":-135.0}],
+stats WITH boxes: {'far_tiles_drawn': 65, 'far_tiles_resident': 206, 'far_tree_card_annuli': [0, 0, 0, 0, 0, 0, 0, 1, 5, 5, 5, 5, 6, 26, 32, 32, 34, 37, 45, 43, 39, 40, 40, 53, 56, 52, 49, 71, 105, 107, 125, 127, 127, 127, 127, 121, 121, 121, 121, 116], 'far_tree_mesh_annuli': [0, 0, 4, 12, 12, 22, 55, 86, 177, 178, 191, 180, 163, 158, 121, 122, 120, 118, 151, 148, 140, 134, 134, 179, 192, 178, 172, 155, 114, 73, 23, 20, 20, 20, 17, 1, 0, 0, 0, 0], 'far_trees': 6090, 'far_triangles': 74738}
+[08:43:23.976] [INFO] [FarTerrain] Massing boxes set (4); far tiles queued for rebuild
+shot WITH boxes: pose (-2950,536,-1040) yaw 0 pitch -16
+massing off: {"enabled":true,"per_instance_levels":true,"proxy_mesh_merge":false,"resident_tiles":0,"structure_ladder":[360.0,500.0,700.0,900.0,1200.0],"structures":true,"structures_skip_invisible":true,"success":
+stats WITHOUT boxes: {'far_tiles_drawn': 52, 'far_tiles_resident': 194, 'far_tree_card_annuli': [0, 0, 0, 0, 0, 0, 0, 1, 5, 5, 5, 5, 6, 26, 32, 32, 34, 37, 43, 36, 31, 26, 26, 25, 21, 21, 21, 45, 88, 100, 124, 127, 127, 127, 127, 121, 121, 121, 121, 116], 'far_tree_mesh_annuli': [0, 0, 4, 12, 12, 22, 55, 86, 177, 178, 162, 122, 105, 128, 121, 122, 120, 118, 146, 128, 114, 89, 89, 82, 69, 69, 69, 57, 52, 52, 22, 20, 20, 20, 17, 1, 0, 0, 0, 0], 'far_trees': 4919, 'far_triangles': 62340}
+shot WITHOUT boxes (the control, same pose)
+shot WITHOUT boxes, a second frame 15 s later (the noise floor)
+--- stopping the engine; memory at the end 2,790,868 K
+END 2026-11-29 08:45:43

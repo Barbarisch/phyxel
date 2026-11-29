@@ -81,6 +81,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/WorldForgeBuildService.h"
 #include "core/SettlementMap.h"
 #include "core/WorldForgeLedger.h"
+#include "core/WorldForgeMassing.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldRecipe.h"
 #include "core/HydrologyMap.h"
@@ -3948,6 +3949,23 @@ void Application::update(float deltaTime) {
                 return std::tie(a.x, a.y, a.z, a.w) < std::tie(b.x, b.y, b.z, b.w);
             });
             ft->setTreeExclusions(std::move(rects));
+            // M7-I6 (pm_chain771.txt; repaired at chain 772): the far tiles' building massing - the ledger's built lots,
+            // re-handed when the LEDGER TEXT changes (run 21: keyed on the structure count it never saw the finished row).
+            {
+                static std::string lastLedger = "";
+                std::string ledgerText;
+                if (Phyxel::WorldStorage* storage = chunkManager ? chunkManager->getWorldStorage() : nullptr)
+                    if (storage->hasMeta("worldforge_ledger")) ledgerText = storage->getMeta("worldforge_ledger");
+                if (ledgerText != lastLedger) {
+                    lastLedger = ledgerText;
+                    std::vector<Phyxel::Graphics::FarMassBox> boxes;
+                    if (!ledgerText.empty()) {
+                        const auto res = Phyxel::Core::WorldForgeMassing::boxesFor(Phyxel::WorldForgeLedger::fromJson(ledgerText));
+                        for (const auto& b : res.boxes) { Phyxel::Graphics::FarMassBox fb; fb.min = b.min; fb.max = b.max; boxes.push_back(fb); }
+                    }
+                    ft->setMassingBoxes(std::move(boxes));
+                }
+            }
 
             // Structure LOD targets (WRv2 §8): same poll feeds the per-structure mesh tier
             // so distant settlements degrade like trees instead of vanishing.
@@ -9331,6 +9349,10 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         }
         if (cmd.params.contains("enabled")) ft->params().enabled = cmd.params.value("enabled", false);
         if (cmd.params.contains("maxDistance")) ft->params().maxDistance = cmd.params.value("maxDistance", 2048.0f);
+        // M7-I6 A/B (pm_chain771.txt): {"massing": false} drops the far tiles' building-massing boxes (they return when the
+        // count of placed structures next changes) - the control for a same-pose capture.
+        if (cmd.params.contains("massing") && !cmd.params.value("massing", true)) ft->setMassingBoxes({});
+        if (cmd.params.contains("massing_from") && renderCoordinator) renderCoordinator->massingFromDist = cmd.params.value("massing_from", 1600.0f);
         // A/B attribution: far TREES (mesh + card tiers) without touching the terrain tiles.
         if (cmd.params.contains("trees") && renderCoordinator)
             renderCoordinator->setFarTreesEnabled(cmd.params.value("trees", true));

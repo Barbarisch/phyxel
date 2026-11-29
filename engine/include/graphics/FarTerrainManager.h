@@ -110,6 +110,9 @@ public:
         /// instances to fade in until the worker rebuilt the tile, exactly the "trees
         /// fade out and nothing is there" gap (user-reported 2026-08-02).
         bool terrainHidden = false;
+        /// M7-I6 (pm_chain771.txt): the tile's building-massing section (its own buffers; indexCount 0 = none).
+        /// The renderer draws it by DISTANCE only (beyond the placed-structure proxies' cull).
+        FarTerrainRenderPipeline::TileDraw massDraw;
     };
 
     /// Returns true when EVERY 32x32 world column in [minXZ, maxXZ] (world units,
@@ -159,6 +162,9 @@ public:
     /// buildings (user-reported 2026-08-02). Retires all resident tiles so existing tree
     /// buffers rebuild against the new zones (rare event: world load / structure build).
     void setTreeExclusions(std::vector<glm::vec4> rects);
+    /// M7-I6: the building-massing boxes far tiles draw (WorldForgeMassing::boxesFor(ledger)). No-op when unchanged;
+    /// a change retires every resident tile (as the exclusion zones do).
+    void setMassingBoxes(std::vector<FarMassBox> boxes);
 
     const std::vector<TileDraw>& tileDraws() const { return m_draws; }
     size_t residentTiles() const { return m_tiles.size(); }
@@ -178,6 +184,11 @@ private:
         float          treeMaxHeight = 0.0f;
         std::vector<TreeSpeciesRange> treeRanges;      ///< per-species runs into treeBuffer
         uint32_t       indexCount   = 0;
+        VkBuffer       massVertexBuffer = VK_NULL_HANDLE;   ///< M7-I6: the massing section
+        VkDeviceMemory massVertexMemory = VK_NULL_HANDLE;
+        VkBuffer       massIndexBuffer  = VK_NULL_HANDLE;
+        VkDeviceMemory massIndexMemory  = VK_NULL_HANDLE;
+        uint32_t       massIndexCount   = 0;
         glm::vec2      origin{0.0f};
         glm::vec3      aabbMin{0.0f};
         glm::vec3      aabbMax{0.0f};
@@ -234,6 +245,7 @@ private:
     std::unordered_set<FarTileKey, FarTileKeyHash> m_keep;     // wanted + hysteresis margin
     std::unordered_set<FarTileKey, FarTileKeyHash> m_pending;  // requested, not yet resident
     std::unordered_set<FarTileKey, FarTileKeyHash> m_terrainHidden; // resident, trees-only
+    std::vector<FarMassBox> m_massBoxes;        // M7-I6
     std::vector<glm::vec4> m_treeExclusions;   // structure footprints (world XZ rects)
     std::vector<std::pair<int, GpuTile>> m_graveyard;          // frames-left, retired buffers
     std::vector<TileDraw> m_draws;

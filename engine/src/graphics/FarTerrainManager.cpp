@@ -46,6 +46,7 @@ void FarTerrainManager::configure(const WorldGenerator& generator) {
     m_mesher = std::make_unique<FarTerrainMesher>(std::move(gen), std::move(resolver));
 
     m_mesher->setTreeExclusions(m_treeExclusions);   // zones wired before configure() apply
+    m_mesher->setMassingBoxes(m_massBoxes);
 
     m_hasRefreshed = false;  // force a wanted-set refresh on the next update()
     if (m_params.threaded) {
@@ -53,6 +54,26 @@ void FarTerrainManager::configure(const WorldGenerator& generator) {
         m_worker = std::thread([this] { workerLoop(); });
     }
     LOG_INFO("FarTerrain", "Configured far-terrain mesher (threaded={})", m_params.threaded);
+}
+
+void FarTerrainManager::setMassingBoxes(std::vector<FarMassBox> boxes) {
+    // M7-I6 (pm_chain771.txt). No-op when unchanged (polled).
+    bool same = boxes.size() == m_massBoxes.size();
+    for (size_t i = 0; same && i < boxes.size(); ++i)
+        same = boxes[i].min == m_massBoxes[i].min && boxes[i].max == m_massBoxes[i].max && boxes[i].material == m_massBoxes[i].material;
+    if (same) return;
+    m_massBoxes = std::move(boxes);
+    if (m_mesher) m_mesher->setMassingBoxes(m_massBoxes);
+    for (auto& [key, tile] : m_tiles) retireTile(tile);
+    m_tiles.clear();
+    m_pending.clear();
+    {
+        std::lock_guard<std::mutex> lock(m_requestMutex);
+        m_requests.clear();
+    }
+    rebuildDrawList();
+    m_hasRefreshed = false;
+    LOG_INFO("FarTerrain", "Massing boxes set ({}); far tiles queued for rebuild", m_massBoxes.size());
 }
 
 void FarTerrainManager::setTreeExclusions(std::vector<glm::vec4> rects) {
@@ -455,6 +476,18 @@ bool FarTerrainManager::uploadTile(const FarTileKey& key, const FarTileMesh& mes
         return false;
     }
 
+    // M7-I6: the massing section, its own buffers. A failed upload degrades to a tile without boxes.
+    if (!mesh.massIndices.empty() && !mesh.massVertices.empty()) {
+        if (createHostBuffer(mesh.massVertices.size() * sizeof(FarVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                             mesh.massVertices.data(), tile.massVertexBuffer, tile.massVertexMemory) &&
+            createHostBuffer(mesh.massIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                             mesh.massIndices.data(), tile.massIndexBuffer, tile.massIndexMemory)) {
+            tile.massIndexCount = uint32_t(mesh.massIndices.size());
+        } else {
+            LOG_WARN("FarTerrain", "Massing buffers failed for tile ({},{}) - drawn without boxes", key.x, key.z);
+        }
+    }
+
     // Far-tree impostor instances (optional — empty beyond impostor range / treeless tiles).
     // A failed tree upload degrades to a treeless tile rather than dropping the terrain.
     if (!mesh.trees.empty()) {
@@ -485,6 +518,10 @@ void FarTerrainManager::destroyTile(GpuTile& tile) {
     if (tile.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, tile.vertexMemory, nullptr);
     if (tile.indexBuffer  != VK_NULL_HANDLE) vkDestroyBuffer(m_device, tile.indexBuffer, nullptr);
     if (tile.indexMemory  != VK_NULL_HANDLE) vkFreeMemory(m_device, tile.indexMemory, nullptr);
+    if (tile.massVertexBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, tile.massVertexBuffer, nullptr);
+    if (tile.massVertexMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, tile.massVertexMemory, nullptr);
+    if (tile.massIndexBuffer  != VK_NULL_HANDLE) vkDestroyBuffer(m_device, tile.massIndexBuffer, nullptr);
+    if (tile.massIndexMemory  != VK_NULL_HANDLE) vkFreeMemory(m_device, tile.massIndexMemory, nullptr);
     if (tile.treeBuffer   != VK_NULL_HANDLE) vkDestroyBuffer(m_device, tile.treeBuffer, nullptr);
     if (tile.treeMemory   != VK_NULL_HANDLE) vkFreeMemory(m_device, tile.treeMemory, nullptr);
     tile = GpuTile{};
@@ -512,6 +549,14 @@ void FarTerrainManager::rebuildDrawList() {
         d.treeMaxHeight     = tile.treeMaxHeight;
         d.treeRanges        = tile.treeRanges;
         d.terrainHidden     = m_terrainHidden.count(key) > 0;
+        if (tile.massIndexCount > 0) {   // M7-I6
+            d.massDraw = d.draw;
+            d.massDraw.vertexBuffer = tile.massVertexBuffer;
+            d.massDraw.indexBuffer  = tile.massIndexBuffer;
+            d.massDraw.indexCount   = tile.massIndexCount;
+        } else {
+            d.massDraw.indexCount = 0;
+        }
         m_draws.push_back(d);
     }
 }

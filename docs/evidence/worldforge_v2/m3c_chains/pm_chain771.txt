@@ -1,0 +1,122 @@
+pm_chain771 - M7-I6 (first half): the massing boxes REACH THE ENGINE - uploaded per far tile, drawn beyond the
+  placed-structure proxies' cull distance, fed from the ledger.
+Written 2026-11-29 08:26, before any edit.
+ALSO RECORDED HERE (O68, by reading the code, NOT measured): a light's id is LightManager's running counter
+  (nextId_++), and RenderCoordinator re-registers EVERY emissive-voxel light whenever the streamed set of them
+  changes (remove all, add all). So ids climb with streaming churn; "8426 against 552" says the eastern approach saw
+  more re-registrations, not that eight thousand lights are held. My earlier "one engine held ten thousand lights"
+  read ids as a count - probably wrong. What remains true: the id stored in a structure's metadata is a runtime
+  handle and differs between runs; the held light count is unmeasured.
+DESIGN (short)
+  1 voxel look: boxes on whole-cube planes at the built extent (chains 727-737); nothing new.
+  2 chunks invisible: the boxes come from the ledger (world state) and the tile from world position; WHEN a box is
+    drawn is by distance only (below), never by which chunks are loaded.
+  3 pipeline: render tier 4; reads the ledger the build wrote. No generation change.
+  4 API: none new. (worldforge status already returns the ledger.)
+  5 the hand-off, V1 (DESIGN, to be looked at in the engine): tier 7 (placed-structure proxies) draws a built
+    structure out to its cull distance, 1600 u (LodTierLedger row 7 - GROUNDED on that existing number). A tile's
+    massing section is drawn when the tile's farthest corner is at or beyond 1600 u from the camera; nearer, tier 7
+    or the real building stands there. A tile straddling 1600 u draws both for part of its width (boxes and
+    proxies overlap there) - said, not solved; no dither.
+WHAT IS BUILT: FarTerrainManager::setMassingBoxes (no-op when unchanged; retires tiles like the exclusion zones),
+  own GPU buffers per tile for the section, a second draw in the far-terrain pass; the editor's 1 s poll hands
+  boxesFor(ledger) when the placed-structure set changes.
+HEADLESS TEST: none possible for the GPU path; the mesher's section is already pinned (MassingBoxesAreDrawnWhole
+  AcrossTiles). The wider set must stay green.
+L4 (run 21, after the build): the lab hamlet built, the camera placed 2000 u away looking at it. PREDICTION written
+  before the run: four dark blocks visible where the hamlet stands - 55 % (risks: the tile at that range may not
+  be resident / the far field's reach in this project; the boxes' material; the down-bias hiding low boxes behind
+  terrain). CONTROL: the same pose with an empty box list (before the build) shows none.
+RESULTS (written 2026-11-29 08:35)
+  headless (chain 771; exe 08:27:18): the far-terrain and LOD suites + the massing test 170 ok / 0 failed.
+  L4 RUN 21 (exe 08:30:30; lazylab_run21_*): THE BOXES WERE NEVER DRAWN - my wiring did not hand any over.
+    The engine log has no "Massing boxes set" line. I triggered the hand-over on a change in the COUNT of placed
+    structures; the structures are registered while the site builds (08:32:38-54) and the ledger row is written
+    when it finishes (08:32:58) - so at every trigger the ledger was still empty, and nothing triggered after.
+    The far-triangle count is the same with and without ('far_triangles': 77484 twice): consistent with no boxes.
+    AND THE CAPTURE WAS USELESS: the pose (-2950, 156, -1040) is inside or against high ground (the image is
+    stripes of terrain layers); the "31979 pixels differ" is noise between two frames 40 s apart, not boxes.
+    My 55 % was for the wrong reasons; the answer is "not drawn" (hand-over bug) and "could not have been seen".
+    The hamlet itself built as before (4 of 4, gate 10 / 0); memory ended at 4.9 GB with the focus released.
+  REPAIR (chain 772): the hand-over reads the ledger each 1 s poll and re-hands the boxes when the LEDGER TEXT
+    changes; the camera goes high (500 above the site's ground, pitched down at the site) and the comparison is the
+    far-triangle count first (it must differ by the boxes' triangles), then the pixel difference in a window around
+    the site's projected position, with a SECOND without-boxes frame as the noise floor.
+  RUN 22 VOID: my repair did not compile (a stray brace) and the script ran the OLD executable (08:30:30) - nothing new was tested; 'far_triangles' 74698 twice. The noise floor it measured is still useful: two no-box frames 15 s apart differ in 125 pixels of the 200 x 200 window (6172 over the frame). Re-run as 22b with the build checked first.
+  RUN 22b (written 2026-11-29 08:46; exe 08:41:21, the repaired hand-over; lazylab_run22b_*):
+    the log: "Massing boxes set (4); far tiles queued for rebuild" at the moment the site finished, then "(0)" at my
+    switch. far_triangles 74738 with the boxes (74698 in run 22 without any: + 40 = 4 boxes x 10 triangles).
+    So the boxes ARE uploaded and submitted. BUT THE PICTURE DOES NOT SHOW THEM AS A CHANGE: a grey block stands at
+    the hamlet in BOTH frames (with and without). Something else is already drawing the hamlet 1820 u from the
+    camera - I assumed the placed-structure proxies stop at 1600 u; either they do not here, or the real chunks
+    are still loaded. And my "without" frame was taken while the far field was still rebuilding (62340 triangles
+    against 74738), so the 2893 differing pixels in the window are trees popping, not boxes.
+    NOT SHOWN, then: that a box is visible, or what it looks like. The 1600 u hand-off rests on an assumption the
+    picture contradicts.
+  RUN 23 (before it runs): the same pose; three frames - (1) as shipped, (2) the structure proxies switched off
+    (the far-terrain debug route's "structures": false), (3) the boxes switched off too, each taken only after the
+    far-triangle count has stopped changing; the debug route's whole answer printed; and whether a chunk is still
+    loaded at the site. PREDICTION: frame 2 still shows blocks (the boxes) and frame 3 shows bare ground - 60 %;
+    if frame 3 still shows the grey block the real chunks are loaded and the whole view is of the real hamlet.
+  RUN 23 (written 2026-11-29 08:51; exe 08:41:21; lazylab_run23_*): frames taken only once far_triangles stopped changing.
+    1 as shipped (74738) vs 2 proxies off (74738): 1 pixel differs in the window - the proxies were drawing nothing there.
+    2 vs 3 boxes off (62340): 165 pixels in the window, against a floor of 4 (3 vs 4) - but the 8x crops show the
+      SAME grey-and-green block in frame 2 and frame 3; what changed is trees at the window's lower edge.
+    MY 60 % WAS WRONG: frame 3, with proxies AND boxes off, still shows the block. Measured from the crop it is about
+      69 pixels wide = roughly 165 u at this range - five chunks. READING: the hamlet's REAL CHUNKS are still loaded
+      (the focus was released and the player stands 700 u away, but the built chunks had not been evicted), so every
+      frame of runs 21-23 has been a view of the real hamlet's chunks from far off. The boxes are in the draw list
+      (+ 40 triangles) and stand inside the real buildings; nothing in these frames can show them.
+    (the "chunk at the site" probe returned nothing - a wrong route; and the far field settles at 62340 triangles
+     after a retire against 74698 before one - not explained.)
+  RUN 24 (before it runs): the case massing is FOR - a built town whose chunks are NOT loaded. Phase A builds the
+    hamlet and saves the world; the engine is stopped. Phase B starts again on that database with the player 700 u
+    away and never goes near: the ledger is read at start, the boxes handed over, the same far pose and the same
+    three frames. PREDICTION: phase B logs "Massing boxes set (4)"; frame 2 (proxies off) shows four blocks where
+    the hamlet is and frame 3 shows bare ground - 55 %. Frame 1 against 2 tells whether the proxies also draw there.
+  RUN 24 (written 2026-11-29 08:57; exe 08:41:21; lazylab_run24_*): build, save ("mode":"dirty","success":true), stop; start again on
+    the saved database. After the restart: ledger [(0, 'built', 4)]; "Massing boxes set (4)" 30 s after start - the
+    hand-over from a SAVED ledger happens. far_triangles 103984 with the boxes, 62340 once they are switched off and
+    the field has rebuilt (a difference far larger than 40 - the rebuilt field is a different set of tiles; not
+    explained).
+    THE PICTURE: frames 2 (proxies off, boxes on) and 3 (boxes off) show the SAME block at the hamlet again - with no
+    chunk of it loaded this time. So my run-23 reading ("the real chunks") was WRONG TOO: the block is in the FAR
+    TILES themselves (the gated site's bare, terraced ground, I think - not checked). MY 55 % WAS WRONG: no frame
+    shows four blocks appear or vanish. At this range a 9-cube building is about 4 pixels; the capture cannot tell
+    a box from the ground it stands on. Three engine runs have not shown a box. What IS shown: they are handed
+    over (twice, from a live build and from a saved ledger) and submitted (+ 40 triangles in run 22b).
+  RUN 25 (before it runs): get close while the chunks stay unloaded. A debug override of the hand-off distance
+    ({"massing_from": 0} on the far-terrain debug route; the shipped value stays 1600) lets the boxes draw near; on
+    the saved world, the player 700 u away, a free camera 300 u from the hamlet: frame 1 as shipped, frame 2 proxies
+    off + boxes from 0, frame 3 boxes off. At 300 u a 9-cube box is ~30 pixels. PREDICTION: frame 2 shows four
+    stone blocks on the far tile's ground, frame 3 does not - 65 %; if frame 2 shows none, the section is being
+    drawn somewhere else or under the ground and that is a defect of the wiring.
+  RUN 25 (written 2026-11-29 09:02; exe 08:59:37, the saved world, camera 300 u from the hamlet, player 700 u away; lazylab_run25_*):
+    far_triangles 57556 as shipped -> 57676 with boxes drawn from 0 (+ 120) -> 53558 with them off.
+    THE PICTURE (three frames, read by eye): all three are the same, and NONE shows a house or a box. Where the
+    hamlet stands there is a rectangle of ground about five chunks wide covered in a REGULAR LATTICE of small grey
+    and green blocks. It is there as shipped, with the proxies off, and with the boxes off.
+    MY 65 % WAS WRONG. And this is worse than "the boxes do not show": from 300 u, on a saved world not yet
+    revisited, THE BUILT HAMLET IS NOT DRAWN AT ALL - no proxy, no box, no building - and its site is drawn as a
+    lattice. Whether the lattice is the generator's own ground on a gated site as a far tile samples it, or
+    something the save left behind, I do not know. That is a DEFECT IN FRONT OF M7 and it is the next thing to find
+    (O71). Nothing about massing is shown by these runs beyond: handed over, uploaded, counted in the triangles.
+  PROBE 26 (written 2026-11-29 09:14; the saved world, the engine's generated-column route along two lines through the site): the
+    generator's surface is flat there (37, a few 35-36 dips) - NO lattice in the generated ground. My guess "the
+    gated site's terraced ground" was wrong as well.
+  RUN 27 (the RETURN visit: the saved world, the focus put on the hamlet, run 20's top-down pose;
+    lazylab_run27_return_hamlet_down.png): the hamlet is THERE and whole - the same four buildings, fences and
+    paths as run 20's picture; 54 objects, 6 structure lights and 4 locations restored; residents listed. So a
+    lazily built hamlet survives save, stop and start. (One frame, by eye, against run 20's; no voxel comparison.)
+    The log at start: "Loaded 25 chunks from database" - the saved world's 25 chunks (5 x 5 = 160 u, the size of
+    the lattice) are loaded at START wherever the player stands.
+  READING OF THE LATTICE (from the size match; not proven): it is those 25 real chunks, loaded at start and drawn
+    from a distance in some reduced form that looks like a lattice of blocks - not the far tiles, not the proxies,
+    not the boxes. It is what a returned-to town looks like from 300-1800 u today. O71.
+  WHERE M7-I6 STANDS, plainly: the boxes are handed over from a live build and from a saved ledger, uploaded, and
+    counted in the far triangles (+ 40 at range, + 120 with the debug override). NO PICTURE SHOWS ONE, because in
+    every case tried the town's real chunks were loaded and drawn there. The case the boxes are for - a built town
+    whose chunks are NOT loaded - did not occur in any run: the engine loads every saved chunk at start. Whether
+    that case exists at all in a streamed world (it should, once the save holds more than fits) is the question
+    to settle before more massing work.
+  chain 773 (the far-terrain and LOD suites + the massing test on the code as committed): 170 ok, 0 failed. The wider set not re-run (681 / 0 at chain 768, before the massing wiring). Not audited.

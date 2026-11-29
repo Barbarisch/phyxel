@@ -1848,6 +1848,17 @@ void RenderCoordinator::renderFarTerrain() {
             draws.push_back(t.draw);
             lastFrameStats.farTriangles += int(t.draw.indexCount / 3);
         }
+        // M7-I6 (pm_chain771.txt): building massing - by DISTANCE only: where the tile's farthest corner lies at or
+        // beyond the placed-structure proxies' cull (tier 7, 1600 u). Nearer, the proxy or the building stands there.
+        if (t.massDraw.indexCount > 0) {
+            const glm::vec2 cxz(cameraPos.x, cameraPos.z);
+            const glm::vec2 fp((std::abs(cxz.x - t.aabbMin.x) > std::abs(cxz.x - t.aabbMax.x)) ? t.aabbMin.x : t.aabbMax.x,
+                               (std::abs(cxz.y - t.aabbMin.z) > std::abs(cxz.y - t.aabbMax.z)) ? t.aabbMin.z : t.aabbMax.z);
+            if (glm::length(fp - cxz) >= massingFromDist) {
+                draws.push_back(t.massDraw);
+                lastFrameStats.farTriangles += int(t.massDraw.indexCount / 3);
+            }
+        }
         if (t.treeCount == 0 || t.treeBuffer == VK_NULL_HANDLE) continue;
         lastFrameStats.farTrees += int(t.treeCount);
 
