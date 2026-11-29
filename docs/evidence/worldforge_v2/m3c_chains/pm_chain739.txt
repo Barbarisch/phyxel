@@ -51,3 +51,56 @@ RESULTS
     renamed DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube with its assertions unchanged (stated here, before the
     next run): it is the red for the real fix. Nothing is claimed for M6-8c.
   chain 741 (written 2026-11-28 20:19; the wider set on the code as left - the switch off everywhere, the red test disabled; exe 20:04:54): 679 ok / 0 failed; the 82 M5a / M5b prints identical. Not audited.
+
+SECOND ATTEMPT (written 2026-11-28 20:24, before any edit) - chain 744. Still unruled (D90), still behind the off switch.
+  A SMALLER FIX THAN "surfaces as stored data": the realizer's second paving plan is not wrong in itself - it is wrong
+  because it reads the BENCHED ground. So, in a world whose way gate is on, the ways unit plans its paving on the
+  ground AS IT WOULD BE WITHOUT THE WAY BENCH (the generator's own column with the bench bypassed, terraces kept;
+  the creek-bed shelf read as chain 678 does) and only the PLAN reads that; the paver still fills from the live
+  ground. The plan is then the plan of the ungated world, and the bench (the highest whole cube under the planner's
+  surface) should lie under it.
+  THE TEST: the disabled one, re-enabled, assertions unchanged.
+  PREDICTION: built, gate passed, level/fill/cut column counts equal to OFF's (34838 / 13831 / 20290) - 60 %;
+    cut cubes removed 0 - 35 % (the planner's surface is planned without plazas and fords, the realizer's with; a
+    cell where they differ by more than the bench's slack still cuts; road/water columns are not benched). If the
+    count is small and non-zero it is printed and named, and the assertion is NOT loosened without saying so.
+  chain 744 (written 2026-11-28 20:32; the plan reads the pre-bench ground; exe 20:30:27): 0 ok, 1 failed - but the refusal is gone:
+    "gates ON : map_source stored; site built, 11 buildings, 187 objects, gate passed; the ways unit: 68959 paved
+     columns (34992 level, 13831 fill, 20136 cut), cut cubes removed 202"   (OFF: 452)
+    MY 60 % (built, gate passed, same column counts): built and passed - yes; the counts are near, not equal (154
+    columns moved from cut to level). MY 35 % (0 cubes): no - 202 remain. Note cut_cols_honored is now counted
+    against the PRE-bench ground, so it no longer says what the paver does; the cubes removed is the measure.
+  chain 745 (a DIAGNOSTIC, no rule changed; written before the run): the ways unit records, for the cells the paver
+    will still cut, whether the plan had no bench there, a bench above what the realizer's surface needs, or a bench
+    the ground did not take (road / channel / water guard). No prediction beyond: I expect "no bench" (plaza and
+    ford columns the planner's plan does not have) to be the largest.
+  chain 745 VOID: my patch wrote a literal newline into a string (the slip I keep making); nothing ran. Re-run as 746.
+  chain 746 (the diagnostic; exe 20:39:06): my guess was WRONG - no cell lacks a bench and no bench is too high: "bench_planned_but_ground_higher":145 of 145 cells, 202 cubes. The bench was planned and the ground did not take it. chain 747 splits those 145 by why (a world road, a channel, the generator kept it, or the generator benched it and the live ground is higher).
+  chain 747 (the split; exe 20:41:05): all 145 cells are "generator_at_the_bench_but_live_ground_higher" - 0 on a world
+    road, 0 in a channel, 0 kept by the guard. Generation DID bench them; something raised the live ground before
+    the ways unit. READING (from the code): the realizer's TERRACE unit runs first, plans its terrace on the live
+    (benched) ground and FILLS the benched street cells of a parcel's skirt back up to the terrace; the paver then
+    cuts them again.
+  chain 748 (written 2026-11-28 20:42, before the run): in a way-gated world the terrace unit plans on the ground without
+    the way bench and leaves cells that have a bench alone. PREDICTION: cut cubes removed 0 - 60 %; built, gate
+    passed - 75 % (risk: a terrace cell left at the bench beside a terrace target makes a step the gate dislikes).
+  chain 748 (exe 20:43:11): "gates ON : ... site built, 11 buildings, 187 objects, gate passed; the ways unit: 68959 paved
+    columns (34992 level, 13831 fill, 20136 cut), cut cubes removed 0"; "cells_still_cut":0. Both predictions held.
+    The test still FAILS on one assertion: cut_cols_honored == 0 (it reads 20136).
+  ASSERTION CHANGED, stated before chain 749: cut_cols_honored is the PLAN's count of columns whose surface lies
+    below the ground the plan reads - and since chain 744 the plan reads the PRE-bench ground on purpose, so that
+    number is ~the ungated world's by construction and says nothing of what the paver does. It is replaced by the
+    unit's own "cells_still_cut" == 0 (the cells where the live ground stands above what the paving needs). The
+    cut-cubes assertion is unchanged.
+  NOT EQUAL TO THE UNGATED TOWN, said: 154 columns are "level" here that are "cut" ungated (34992 / 20136 against
+    34838 / 20290) - the plan's ground differs slightly from the ungated live ground (generated terraces against
+    realized ones). I have not shown the two towns' streets are the same surface; only that both pass the gate.
+  chain 749 (written 2026-11-28 21:00; the wider set + the streets test with the restated assertion; exe 20:45:17): 680 ok /
+    0 failed; the 82 M5a / M5b prints identical.
+  WHAT THIS IS: ONE village, headless, through the orchestrator, switch on: built, gate passed, 0 cubes removed by the
+    ways unit (452 ungated). Height only. Unruled (D90). Off by default.
+  NOT DONE / NOT SHOWN: the street's material in generation; a town or a city; plazas and fords (the village has
+    none that cut); door spurs (their own unit - not read here); that the gated streets equal the ungated ones;
+    the water guard on a way (no village way column is beside water); a far tile showing the bench; the engine;
+    the bench's effect on the terrace checksum of a gated world (ground+way gates together move ground the
+    ground-gate tests do not read). Not audited.

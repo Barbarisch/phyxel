@@ -1275,7 +1275,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const int px0 = ox + pr.x, pz0 = oz + pr.z, pw = pr.w, pd = pr.d;
                     // M5b-2 (closes O21 d): THE terrace rule - Core::planParcelTerrace, the function the planner
                     // calls for its own ground (the median over the parcel, the skirt ramping one cube a cell)
-                    const Core::ParcelTerrace tplan = Core::planParcelTerrace(Core::Rect{px0, pz0, pw, pd}, SK, terrainTopAt);
+                    // M6-8c (pm_chain739.txt, chain 748): where generation benched the ways, the terrace is planned on the
+                    // ground WITHOUT that bench (the same grade as the ungated world) and leaves the ways' cells alone -
+                    // else it fills a benched street back up to the terrace and the paver cuts it out again
+                    WorldGenerator* wayGen = chunkManager->getStreamingGenerator();
+                    if (wayGen && !wayGen->wayGateOn()) wayGen = nullptr;
+                    const std::function<int(int, int)> terracePlanTop = wayGen ? std::function<int(int, int)>([wayGen](int x, int z) { return wayGen->topCubeBeforeWaysAt(x, z); })
+                                                                              : std::function<int(int, int)>(terrainTopAt);
+                    const Core::ParcelTerrace tplan = Core::planParcelTerrace(Core::Rect{px0, pz0, pw, pd}, SK, terracePlanTop);
                     if (!tplan.ok) return;
                     std::vector<glm::ivec3> tcut;
                     Core::StructureResult tfill;
@@ -1290,6 +1297,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                             // including a tree on the parcel — is cleared by the cut loop.
                             const int cur = groundTopAt(x, z);
                             if (target == cur) continue;
+                            if (wayGen && wayGen->wayBenchAt(x, z) != INT_MIN) continue;   // the way's cell: generation's bench stands
                             for (int y = target + 1; y <= cur; ++y) tcut.push_back(glm::ivec3(x, y, z));
                             for (int y = cur + 1; y < target; ++y) addT(x, y, z, terraceFill.c_str());   // M0: biome subsurface
                             tcut.push_back(glm::ivec3(x, target, z));   // resurface graded top
@@ -1714,7 +1722,38 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 for (const auto& c : taken) fordCells->push_back({c.first, c.second});
                 pathsJson["low_cells_near_the_ways"] = low.size();
             }
-            Core::PavingPlan pave = Core::planWayPaving(mapRibbons, groundMicro, abox, tierStreetMat, mapPlazas, *fordCells);
+            // M6-8c (pm_chain739.txt, second attempt): in a world whose generation benched the ways, the PLAN reads the
+            // ground as it would be without that bench (else it plans a different street on the benched ground)
+            std::function<int(int, int)> planGround = groundMicro;
+            if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn())
+                planGround = [wg, fl9](int mx, int mz) { return (wg->topCubeBeforeWaysAt(fl9(mx), fl9(mz)) + 1) * 9; };
+            Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
+            nlohmann::json benchDiag;
+            if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn()) {
+                // diagnostic (pm_chain739.txt, chain 745): of the cells the paver will still cut, why
+                std::map<std::pair<int, int>, int> minS;
+                for (const auto& c : pave.columns) if (c.cut) { auto it = minS.find({fl9(c.x), fl9(c.z)}); if (it == minS.end()) minS.emplace(std::make_pair(fl9(c.x), fl9(c.z)), c.surface); else it->second = std::min(it->second, c.surface); }
+                long onRoad = 0, inChannel = 0, genAtBench = 0, genAbove = 0; long cells = 0, noBench = 0, benchTooHigh = 0, benchNotApplied = 0, cubesNoBench = 0, cubesTooHigh = 0, cubesNotApplied = 0; int worstOver = 0;
+                for (const auto& kv : minS) {
+                    const int need = kv.second / 9 - 1, top = groundTopAt(kv.first.first, kv.first.second);
+                    if (top <= need) continue;
+                    ++cells;
+                    const int b = wg->wayBenchAt(kv.first.first, kv.first.second);
+                    if (b == INT_MIN) { ++noBench; cubesNoBench += top - need; }
+                    else if (b > need) { ++benchTooHigh; cubesTooHigh += top - need; worstOver = std::max(worstOver, b - need); }
+                    else {
+                        ++benchNotApplied; cubesNotApplied += top - need;
+                        const auto col = wg->sampleSurface(kv.first.first, kv.first.second);
+                        if (col.roadClass > 0) ++onRoad; else if (col.riverOrder > 0) ++inChannel;
+                        else if (col.surfaceY <= b) ++genAtBench;   // generation DID bench it; the live ground is higher than the generator's
+                        else ++genAbove;                            // generation kept it (the water guard, or wet)
+                    }
+                }
+                benchDiag = {{"cells_still_cut", cells}, {"no_bench_planned", noBench}, {"cubes_no_bench", cubesNoBench}, {"bench_above_the_need", benchTooHigh}, {"cubes_bench_above", cubesTooHigh},
+                             {"worst_bench_over_need", worstOver}, {"bench_planned_but_ground_higher", benchNotApplied}, {"cubes_bench_not_applied", cubesNotApplied},
+                             {"of_those_on_a_world_road", onRoad}, {"in_a_channel", inChannel}, {"generator_at_the_bench_but_live_ground_higher", genAtBench}, {"generator_kept_it_higher", genAbove}};
+                LOG_INFO("Settlement", "way bench diagnostic: " + benchDiag.dump());
+            }
             pathsJson["way_legs_cut_to_grade"] = pave.waysLegsCutToGrade;
             pathsJson["ways_deepest_cut_micro"] = pave.waysDeepestCutMicro;
             LOG_INFO_FMT("Settlement", "ways: graded at 4 micro a cell - " << pave.waysLegsCutToGrade << " leg(s) cut to grade at an end, " << pave.waysLegsFailed
@@ -1773,7 +1812,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                          {"paved_columns", static_cast<long>(pave.columns.size())},
                          {"paved_microcubes", ap.placedMicros},
                          {"level_cols", pave.levelCols}, {"fill_cols", pave.fillCols},
-                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes},
+                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag},
                          {"grass_converted", ap.grassConverted}, {"cut_side_columns_restored", ap.cutSideRestored}, {"side_columns_restored_over_the_ground", ap.sideOverGround},
                          {"material", tierStreetMat}, {"stamp_ms", static_cast<long>(ap.stampMs)}};
             if (writtenAbove.is_object())

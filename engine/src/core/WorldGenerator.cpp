@@ -2164,7 +2164,18 @@ std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* grad
     return out;
 }
 
+static thread_local int t_noWayBench = 0;
+int WorldGenerator::topCubeBeforeWaysAt(int wx, int wz) {
+    ++t_noWayBench;
+    const ColumnSample col = sampleColumn(wx, wz);
+    --t_noWayBench;
+    return col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0);
+}
+int WorldGenerator::wayBenchAt(int wx, int wz) { int y = 0; return siteWayAt(wx, wz, y) ? y : INT_MIN; }
+bool WorldGenerator::wayGateOn() const { return m_worldForge && m_worldForge->params().siteWayGate; }
+
 bool WorldGenerator::siteWayAt(int wx, int wz, int& benchY) {
+    if (t_noWayBench > 0) return false;
     if (t_inSiteBake > 0 || !m_worldForge || !m_worldForge->params().siteWayGate) return false;
     if (BasinRimCorrector::inCorrection()) return false;   // as the terraces: water levels are read on the ground before the site's shaping
     static constexpr int kReach = 8;   // bakedSite's skirt

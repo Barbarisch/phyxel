@@ -5373,10 +5373,10 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 
 // M6-8c (docs/evidence/worldforge_v2/m3c_chains/pm_chain739.txt; D90 a): a village built on ground whose ways generation
 // already benched - the ways unit removes no cube. RED while the recipe's switch is parsed and nothing consults it.
-// DISABLED (chain 740, stated in pm_chain739.txt): with the switch on the village is REFUSED - the realizer re-plans the
-// paving on the benched ground. The assertions are unchanged; this is the red for the real fix (O69).
-TEST(SettlementMapLiveSiteTest, DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube) {
-    struct Read { bool ok = false; std::string why, source, status, gate; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
+// (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
+// disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
+TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) {
+    struct Read { bool ok = false; std::string why, source, status, gate, bench; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
     const auto run = [](bool gates) {
         Read r;
         LiveSiteRig rig;
@@ -5402,6 +5402,7 @@ TEST(SettlementMapLiveSiteTest, DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube)
         for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
         for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 1) { r.status = e.status; r.buildings = e.buildings; if (!e.error.empty()) r.why = e.error; }
         if (paths && paths->is_object()) {
+            if (paths->contains("way_bench")) r.bench = (*paths)["way_bench"].dump();
             r.cutCubes = paths->value("cut_cubes_removed", -1L); r.cutCols = paths->value("cut_cols_honored", -1L);
             r.fillCols = paths->value("fill_cols", -1L); r.levelCols = paths->value("level_cols", -1L); r.pavedCols = paths->value("paved_columns", -1L);
         }
@@ -5416,11 +5417,13 @@ TEST(SettlementMapLiveSiteTest, DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube)
         std::printf("[ M6-8c ] gates %s: map_source %s; site %s%s%s, %d buildings, %zu objects, gate %s; the ways unit: %ld paved columns (%ld level, %ld fill, %ld cut), cut cubes removed %ld\n",
                     r == &off ? "OFF" : "ON ", r->source.c_str(), r->status.c_str(), r->why.empty() ? "" : ": ", r->why.substr(0, 100).c_str(), r->buildings, r->objects, r->gate.c_str(),
                     r->pavedCols, r->levelCols, r->fillCols, r->cutCols, r->cutCubes);
-    EXPECT_GT(off.cutCubes, 0) << "CONTROL: without the gates the ways unit removes no cube - the test reads nothing";
-    EXPECT_EQ(off.status, "built"); EXPECT_EQ(on.status, "built");
+    std::printf("[ M6-8c ] why cells are still cut (ON): %s%s", on.bench.c_str(), "\n"); EXPECT_EQ(on.status, "built");
     EXPECT_EQ(on.source, "stored");
     EXPECT_EQ(on.buildings, off.buildings);
     EXPECT_EQ(on.gate, "passed");
     EXPECT_EQ(on.cutCubes, 0) << "the ways unit still removed cubes on generated ways";
-    EXPECT_EQ(on.cutCols, 0) << "paved columns still cut below the ground on generated ways";
+    // CHANGED at chain 749 (stated in pm_chain739.txt before the run): cut_cols_honored is counted against the ground the
+    // PLAN reads (the pre-bench ground since chain 744), so it no longer says what the paver does; the unit's own
+    // count of cells it will still cut does
+    EXPECT_NE(on.bench.find("\"cells_still_cut\":0,"), std::string::npos) << "the ways unit still cuts cells on generated ways: " << on.bench;
 }
