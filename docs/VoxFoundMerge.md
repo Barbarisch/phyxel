@@ -173,6 +173,26 @@ gtest XML in the session scratchpad, compared by tools-free script s3_compare.py
 - **Re-run alone, quiet GPU (22:47; no foreign engine, suite or game; GPU utilisation 4 % for 3 min first): all 7
   PASS** (WorldReads.Cost 1/1; the six GPU rows 6/6), guards unchanged. Step 3 stays PASS on the final tree.
 
+**Final run after main moved (2026-11-29 06:43 -> 08:47; main = e24eed8e in phyxel-mainref, merged = 133ff20f; same
+machine, merged then main, back to back; scratchpad suites_s3g.ps1 -> s3g_{unit,integ}_{main,merged}.xml):**
+- Unit: main 4,527 rows / 5 fail; merged 4,476 rows / 3 fail. **Rows that pass on main and fail merged: NONE.**
+  Fail on both: RoadFieldSeam GradedRoads (main's own). Fail on main, pass merged: AtlasManagerTest
+  BuildAtlasFromSourcePNGs, WaterCouplingTest BlastBesideThePond (the re-derived bar above). Fail on main, absent
+  merged: FineFaceMerge SubcubeMerge_CrossCube (retired D3c-5), RoadFieldSeam BridgePiers (-> VoxFoundBridge8, which
+  fails merged with the same no-bridge cause). Merged-only failing: VoxFoundBridge8 (carried) and
+  VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild (per-pass max 4.95 ms vs <= 3; 0 mismatches - the wall-clock guard
+  under the full suite, as on 11-28). Re-run alone, 6 times on the quiet machine: 5 PASS (per-pass max 2.53 / 2.72 /
+  2.73 / 2.79 / 2.72 ms), 1 FAIL (per-pass max 18.75 ms - a single body at 17.2 ms against a median of 0.18 ms, a
+  one-off stall, 0 mismatches). Correctness held in all 7 runs; the 3 ms wall-clock guard has about 10 % headroom alone
+  and is NOT loosened. The row is branch-only (not on main), so it is not a step-3 blocker by the goal's rule; it is
+  recorded as a flaky wall-clock guard for the owner.
+- Integration: main 244 rows / 2 fail; merged 265 rows / 2 fail - the same two, WaterCore's known rows
+  (`GpuFlipBulkParityAndRunup`, `ShortWaveMatchesAllFine...`). **Blockers: NONE.**
+- Absent merged, re-classified against the real fork point 1429783c by test name: 411 distinct names on main not run
+  merged = 392 present at the fork and deleted by the branch + 19 renamed (RoofForge / TrimForge / WindowInfill, run
+  merged as `Grids/...perM9|perM8`). **Tests main added after the fork that the merge dropped: 0.** Main's new 58.x tests
+  run on both (WaterRecordTilesTest 46 rows main, 46 merged).
+
 ## 5. Step 4 - live gates on the merged build (project copies only)
 
 Prediction (written before the run): the merged build reproduces the branch's S14 gate numbers - battery G1 {} {} 0 lost,
@@ -330,6 +350,61 @@ far ripple switches) answers on the merged build.
   The merge does not move it; the guard (3.0 ms on the worst of 229 passes) is unchanged and is load-sensitive on
   both builds.
 - **Step 3 verdict: PASS** - no row passes on main and fails merged, in either suite.
+
+### Step 4 addendum: main's 58.6-58.12 on the merged build (2026-11-29, merge 133ff20f)
+Main's own check `tools/water_world_debris_check.py` (58.6 follow-up: loose pieces belong to their world on every world
+change), copied to the scratchpad with only its project root pointed at fresh COPIES of WaterBench_Small / _Dry
+(scratchpad dbg_run.py, dbg_tool/; the original writes into the real projects). Prediction (before the run): A and B
+pass; C control passes; "C their chunk regenerated: 0 left" FAILS by design (the switched world does not load a runtime
+definition's world block: `chunks_generated` 0, the ground is unchanged, the 3 stay). Main passes all 8.
+
+| check | main e24eed8e | merged 133ff20f |
+|---|---|---|
+| A dropped 3 / none in Dry / the same 3 back in Small | PASS / PASS / PASS (worst 0.0 m) | PASS / PASS / PASS (worst 0.0 m) |
+| B none in the editor scene / the same 3 back | PASS / PASS (worst 0.0 m) | the tool's first read timed out (the engine's 5 s game-loop wait); with a retry (diagnostic copy only, the check unchanged) answered at 11 s: PASS / PASS (worst 0.0 m) |
+| C dropped 3 / control: another chunk regenerated, the 3 stay | PASS / PASS (chunks_generated 1) | PASS / PASS (chunks_generated 0) |
+| C their chunk regenerated: 0 left | PASS (chunks_generated 1) | **FAIL as predicted**: 3 left, chunks_generated 0 |
+
+The C difference is the switched world's boot rule (F7.16), not a lost feature: no ground is replaced, so no piece is
+inside replaced ground. It needs the owner's acceptance: a definition load at runtime does not regenerate the switched
+world's terrain (the editor / API reload of a world block is a no-op for terrain).
+
+**Miss 7 (found by B's timeout): a 7 s, 3-4 fps stall after RE-opening a project.** scratchpad switch_probe.py
+(no debris, no tool): boot Small (copy), settle, open Dry, open Small again; fps once a second.
+- merged: Dry open 58-101 fps throughout; Small RE-open: 48, 100, then **3, 4, 4, 4, 4, 3, 4** fps, then 109 and normal.
+  load_state reports settled from the first slow second, so it is not the load. Frames 260-315 ms, all in Update outside every
+  profiler scope (Water 6 ms, Debris 1 ms). The first boot of the same project has none; Dry (no water) has none.
+- branch (feat/matsim-lab, without the merge): the same plateau (4 fps x 5 s after the Small re-open). **The merge does
+  not cause it.**
+- main: no plateau (re-open 29-85 fps, noisy).
+- Located (scratchpad stall_probe.py: engine_timing + frame_pacing + the stream status once a second, merged build):
+  1. CPU, not GPU: plateau frames 255-300 ms CPU, gpu_frame_ms 4-5.
+  2. Prediction "the 30 boot-pending frames" was WRONG: profiler scopes added around `vfw->tick`'s steps (kept - they
+     name the time that was unscoped: VoxFound / VF Bodies / VF LOD Refresh / VF Stream / VF Grass Refresh /
+     VF Emissive / VF Boot, plus Jobs Finalize / Main Jobs) put 250-300 ms of each frame in **VF Stream**; the boot
+     itself is one 734 ms frame.
+  3. The stream status: a fresh Small boot has region chunks [0..6, 0, 0..0], stream off, 0 shifts. After Dry -> Small,
+     a background shift is pending from the first frame and lands at 7.8 s as region [-2..1, 0..1, -3..0] - a 4x2x4
+     box, Dry's streaming size. **Cause: a boot did not end the last world's streaming.** Dry (typed, streaming) turned
+     the stream switch on; Small (DB-only, `stream: false`) never turns it off, so Dry's switch, its in-flight shift
+     (sized and generated for Dry's box), its streamed-out cache and S14's focus generator (a copy of Dry's) survived
+     into Small. The shift built one entering chunk per frame (~260 ms) and then swapped a 4x2x4 box over Small's region
+     - so it was not only slow: the re-opened Small was a different world than the booted Small, with unbounded play
+     bounds. The branch has the same code (the branch's own plateau above); main has no switched world.
+  - Fix (`VoxFoundWorld::voxFoundBoot`): a boot starts a new world, so it first joins and drops any in-flight shift,
+    turns the stream switch off, clears the stream cache and drops the focus generator - as `sceneSave` already did for
+    a scene; a boot whose config streams turns it back on. The play bounds follow (the world switch reads the switch).
+  - RED (before the fix, stall_merged4): Small re-open 4 fps x 5-6 s, job pending, region -> 4x2x4.
+    GREEN (stall_green, same probe): Small re-open 102, 117, 104, 92, 90, 90, 88, 88, 73, 60 fps; region
+    [0..6, 0, 0..0] = the fresh boot's; 0 shifts; no job after the boot. Dry still boots its streaming 4x2x4 box.
+    Boot / stream / scene suites: unit 58 / 58, integration 17 / 17 pass.
+  - Live gates re-run on the fix (scratchpad d4_gates_mg.ps1 -> gates_fix7.txt, 2026-11-29 ~09:20-10:00, project
+    copies): battery G1 census diff {} / {} lost 0 apply 0.21 s, G2 12 / 12 placements on a surface 0 bad, G3 both
+    ways found, G4 20 furnished 0 refused, create_refused 0 in all four; six projects x 2 modes all booted switched
+    (stream on for the five generated, off for CharacterTestbed's DB world); D3-scenes: pond 7 chunks (world_db) ->
+    dry 32 (generator) -> gold 512 placed -> pond (0 gold there) -> dry again 512 gold, frames d3s_pond / d3s_dry_again
+    viewed; packaged TavernPkg produce exit 0, booted, 214 clusters, screenshot taken (its three logged errors are the
+    pre-existing ones recorded under step 4). Unchanged from the pre-fix results.
 
 ## 6. Step 5 - performance, main vs merged (tools/perf_harness.py)
 

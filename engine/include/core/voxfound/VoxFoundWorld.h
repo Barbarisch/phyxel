@@ -139,6 +139,7 @@ public:
     Vulkan::VulkanDevice* vulkanDevice = nullptr;
     Graphics::Camera* camera = nullptr;
     ChunkManager* chunkManager = nullptr;
+    PerformanceProfiler* profiler = nullptr;   // merge miss 7: tick's sub-steps are scoped (null = not timed)
     Physics::PhysicsWorld* physicsWorld = nullptr;
     Graphics::RenderCoordinator* renderCoordinator = nullptr;
     VoxelInteractionSystem* voxelInteractionSystem = nullptr;

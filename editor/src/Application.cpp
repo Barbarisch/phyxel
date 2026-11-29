@@ -3892,6 +3892,7 @@ void Application::vfwBind() {
     vfw->placedObjectManager = placedObjectManager.get();
     vfw->npcManager = npcManager.get();
     vfw->itemPropManager = itemPropManager.get();
+    vfw->profiler = performanceProfiler;
     if (!vfw->applyWaterSpanEdit) vfw->applyWaterSpanEdit = [this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); };
     if (!vfw->processAPICommands) vfw->processAPICommands = [this] { processAPICommands(); };
 }
@@ -3905,16 +3906,16 @@ void Application::update(float deltaTime) {
 
     // Process completed background jobs (finalize on main thread)
     if (jobSystem) {
-        jobSystem->processCompletedJobs();
+        PROFILE_SCOPE(*performanceProfiler, "Jobs Finalize"); jobSystem->processCompletedJobs();
     }
     // [no-frozen-engine] run ONE sliced main-thread work unit per frame: heavy builds
     // progress between rendered frames instead of freezing the loop for their whole span.
     if (mainThreadJobs) {
-        mainThreadJobs->tick(1);
+        PROFILE_SCOPE(*performanceProfiler, "Main Jobs"); mainThreadJobs->tick(1);
     }
 
     vfwBind();   // D3-core: the host pointers (subsystems may be recreated by a project switch)
-    vfw->tick(deltaTime);   // D3-core: boot / stream / LOD / grass / bodies (VoxFoundWorld::tick, shared with GameShell)
+    { PROFILE_SCOPE(*performanceProfiler, "VoxFound"); vfw->tick(deltaTime); }   // D3-core: boot / stream / LOD / grass / bodies (VoxFoundWorld::tick, shared with GameShell)
 
     // Skip simulation when paused (API commands and jobs still process)
     if (gamePaused) return;

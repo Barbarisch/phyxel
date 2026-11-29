@@ -2088,6 +2088,18 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
 // the camera (the world's type / seed / flora; flora_window open, which streaming needs), switch on, stream.
 void VoxFoundWorld::voxFoundBoot() {
     const auto t0 = std::chrono::steady_clock::now();
+    // Merge miss 7 (docs/VoxFoundMerge.md): a boot starts a NEW world, so the last world's streaming goes first, as
+    // sceneSave does for a scene. A project opened after a streaming one (WaterBench_Dry -> WaterBench_Small) kept the
+    // stream switch on and its in-flight shift: the shift then built one chunk of the OLD world's box per frame
+    // (~260 ms each, 7 s at 3-4 fps) and swapped it over the new region. A boot whose config streams turns it back on.
+    if (voxFoundStreamJob) {
+        if (voxFoundStreamJob->worker.joinable()) voxFoundStreamJob->worker.join();
+        voxFoundStreamJob.reset();
+    }
+    voxFoundStreamOn = false;
+    voxFoundStreamCache.clear();   // the last world's streamed-out chunks
+    voxFoundFocusGen.reset();      // S14's focus surface sampler is a copy of the LAST world's generator
+    voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
     const nlohmann::json& w = voxFoundBootConfig;
     const nlohmann::json& v = w["voxfound"];
     std::vector<int> size = v.value("size", std::vector<int>{4, 2, 4});
@@ -4082,9 +4094,9 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
 // docs/VoxelFoundationPlan.md step 7 D3-core: the per-frame work, moved from Application::update so every host (the
 // editor, GameShell) runs the same boot / stream / LOD / grass / bodies sequence.
 void VoxFoundWorld::tick(float dt) {
-    stepVoxFoundBodies(dt);   // F5.3 bodies lab (its own run switch; inert without a rig)
-    if (!voxFoundLodDirty.empty()) voxFoundLodRefresh(1);   // F7.6d: one dirty chunk's coarse levels per frame
-    voxFoundStreamTick();                                   // F7.9b: the switched world follows the camera
+    { ScopedTimer t(profiler, "VF Bodies"); stepVoxFoundBodies(dt); }   // F5.3 bodies lab (its own run switch; inert without a rig)
+    if (!voxFoundLodDirty.empty()) { ScopedTimer t(profiler, "VF LOD Refresh"); voxFoundLodRefresh(1); }   // F7.6d: one dirty chunk's coarse levels per frame
+    { ScopedTimer t(profiler, "VF Stream"); voxFoundStreamTick(); }   // F7.9b: the switched world follows the camera
     if (voxFoundBootPending && voxFoundBootConfig.contains("voxfound") &&
         (voxFoundBootConfig["voxfound"].value("source", std::string()) == "today" ||
          voxFoundBootConfig["voxfound"].value("source", std::string()) == "world_db") && chunkManager) {
@@ -4097,13 +4109,14 @@ void VoxFoundWorld::tick(float dt) {
             voxFoundBootFrames = 0;
         s_lastResident = resident;
     }
-    voxFoundGrassRefreshTick();   // F7.30
-    voxFoundEmissiveTick();       // D4 follow-up: glow voxels are lights (U3.2)
+    { ScopedTimer t(profiler, "VF Grass Refresh"); voxFoundGrassRefreshTick(); }   // F7.30
+    { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }   // D4 follow-up: glow voxels are lights (U3.2)
     // S10 (tests only): PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES delays the boot -- a slow cold start, on demand (the D4
     // packaging smoke failure: the API answered before the boot drew anything)
     static const int kBootDelay = [] { const char* e = std::getenv("PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES"); return e ? std::max(0, std::atoi(e)) : 0; }();
     if (voxFoundBootPending && ++voxFoundBootFrames > 30 + kBootDelay) {  // F7.16: the boot mode, once the first frames ran
         voxFoundBootPending = false;
+        ScopedTimer bootT(profiler, "VF Boot");
         try {   // F7.27: a boot that fails is REPORTED, never fatal (TavernTest: a null world field killed the app)
             voxFoundBoot();
         } catch (const std::exception& e) {
