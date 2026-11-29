@@ -1,0 +1,21 @@
+pm_chain742 - H1 (the fourth audit): does any test fail when the rim-correction skip is taken out of siteTerraceAt?
+Written 2026-11-28 20:19, before any edit. Release, headless. A MUTATION run: the line
+  "if (BasinRimCorrector::inCorrection()) return false;" in WorldGenerator::siteTerraceAt is commented out, the water
+  tests run, and the line is put back (chain 743 shows the tests green again on the restored source).
+TESTS RUN: GeneratedTerracesNeverCutBelowWater (it counts columns whose water level differs between the gated and
+  ungated world: "levelDiffers"), ATerraceAtAWaterRimNeverBreachesIt, WhereTheGullysDepthDiffers, TerraceGuardTest.*,
+  GenerationEmitsASitesTerraces.
+PREDICTION: I do not know; 50 %. If the corrector reads ground the terraces moved, water levels near a site shift
+  and levelDiffers > 0 (then the skip HAS a red and H1 closes). If every test stays green, the skip is not shown to
+  be needed by any test on these worlds, and H1 stays open with that said - no assertion is changed either way.
+RESULTS (written 2026-11-28 20:23)
+  chain 742 (the MUTATION: the skip commented out of siteTerraceAt; exe 20:19:56): 7 ok / 0 failed. "target columns
+    whose water level differs between the gate-ON and the gate-OFF world 0"; the sea and perched-lake arms unchanged.
+  chain 743 (the line put back - git shows WorldGenerator.cpp unmodified; exe 20:21:43): 7 ok / 0 failed.
+  READING: NO TEST FAILS WITHOUT THE SKIP. On the civ world and the two water worlds the tests read, taking the
+    rim-correction skip out of the terrace hook changes nothing they measure. So either the corrector never reads
+    ground a terrace moved on these worlds (their terraces that move stand beside no wet column: "of them beside a
+    wet column 0"), or the skip is unnecessary. I cannot tell which from this. H1 STAYS OPEN, now with a
+    measurement: the skip is UNDEMONSTRATED - it is kept as a precaution, not as a tested rule. A world where a
+    moved terrace column stands inside a basin's corrected rim is the case a red would need; none of the three
+    worlds has one. No assertion changed; no source changed. Not audited.
