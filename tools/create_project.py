@@ -262,6 +262,9 @@ def create_project(
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> weaponTemplates_;  // loads the weapon .voxel models on demand")
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> templates_;        // the whole template library (game.json templates, transition markers)")
     extra_members.append("    std::unique_ptr<Phyxel::Core::PlacedObjectManager> placedObjects_;  // placed-object registry the loader places into")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::ItemPropManager> itemProps_;  // M6-9c: item props (declared after the managers it uses)")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::WorldForgeRuntimeHost> worldForgeHost_;  // M6-9: lazy settlement realization (job queue + realizer + world records)")
+    extra_includes.append('#include "core/WorldForgeRuntimeHost.h"')
     extra_members.append("    std::unique_ptr<Phyxel::Core::ItemEffectSystem> itemEffects_;  // item flames/lights (a torch in a hand) - the editor has had this since items P2")
     extra_members.append("    std::unique_ptr<Phyxel::Core::NpcHeldItems> npcHeldItems_;     // what each NPC holds: weapon, else a carried torch (engine class shared with the editor)")
     extra_includes.append('#include "ai/ActionSystem.h"')
@@ -1149,6 +1152,25 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 engine.getChunkManager(), templates_.get(), nullptr);
             kinematicVoxelManager_ = std::make_unique<Phyxel::Core::KinematicVoxelManager>();
             kinematicVoxelManager_->setPhysicsWorld(engine.getPhysicsWorld());
+            // M6-9c: item props (tableware, firewood) as the editor registers them - without this manager a settlement
+            // build registers no item and every later object id shifts (L4 run 39). Items rest where placed: the
+            // manager's per-frame update is not called here.
+            itemProps_ = std::make_unique<Phyxel::Core::ItemPropManager>();
+            itemProps_->setDependencies(placedObjects_.get(), templates_.get(), kinematicVoxelManager_.get(), engine.getChunkManager());
+            if (engine.getPhysicsWorld()) itemProps_->setDynamicsWorld(engine.getPhysicsWorld()->getVoxelWorld());
+            // M6-9: the lazy-realization host. It restores what a saved world holds (placed objects, locations - a
+            // standalone restored NOTHING of a saved world before this, plan O46) and is ticked by the runtime.
+            {{
+                Phyxel::Core::WorldForgeRuntimeHost::Parts wfParts;
+                wfParts.chunkManager = engine.getChunkManager();
+                wfParts.templates = templates_.get();
+                wfParts.placedObjects = placedObjects_.get();
+                wfParts.locations = engine.getLocationRegistry();
+                wfParts.extras.itemProps = itemProps_.get();
+                worldForgeHost_ = std::make_unique<Phyxel::Core::WorldForgeRuntimeHost>(std::move(wfParts));
+                if (worldForgeHost_->loadWorldRecords()) itemProps_->rebuildFromPlacedObjects();
+                engine.setWorldForgeHost(worldForgeHost_.get());
+            }}
             // NOTE: the render hookup CANNOT happen here — renderCoordinator_ is
             // not constructed until later in this function. Doing it here left
             // `if (renderCoordinator_)` false, the call never ran, and weapons
@@ -2181,6 +2203,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 subsystems.commandStructure = &command_;  // game.json "squad"/"rank" load here
                 subsystems.templateManager = templates_.get();
                 subsystems.placedObjectManager = placedObjects_.get();
+                subsystems.locationRegistry = engine.getLocationRegistry();   // M6-9: settlement builds register their locations
 
                 // Wire up entity spawner so the loader can create the player
                 subsystems.entitySpawner = [this](const std::string& type,
@@ -2540,12 +2563,24 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // A pre-baked package already has resident chunks; skip generation
             // in that case. A fresh package has an empty DB and must retain the
             // world section or it boots into an invisible empty world forever.
-            if (subsystems.chunkManager && !subsystems.chunkManager->chunks.empty())
+            // M6-9d (L4 run 41): NOT for a streaming world - erasing "world" there erased the streaming set-up, and a
+            // game restarted on its own save neither streamed nor could realize a settlement. The editor loads the
+            // world block on every start; a streaming game does the same.
+            const bool streamingWorld = gameDef.contains("world") && gameDef["world"].is_object() &&
+                                        gameDef["world"].value("streaming", false);
+            if (!streamingWorld && subsystems.chunkManager && !subsystems.chunkManager->chunks.empty())
                 gameDef.erase("world");
                     auto result = Phyxel::Core::GameDefinitionLoader::load(gameDef, subsystems);
                     if (result.success) {{
                         LOG_INFO("{class_name}", "Loaded game: {{}} chunks, {{}} NPCs",
                                  result.chunksGenerated, result.npcsSpawned);
+                        // M6-9: game.json top-level "worldforge": {{"lazy": true}} switches lazy realization on at start
+                        // (the editor's opt-in is POST /api/worldforge/lazy; a shipped game has no caller)
+                        if (worldForgeHost_ && gameDef.contains("worldforge") && gameDef["worldforge"].is_object() &&
+                            gameDef["worldforge"].value("lazy", false)) {{
+                            const auto lz = worldForgeHost_->setLazy({{{{"enabled", true}}}});
+                            LOG_INFO("{class_name}", "worldforge lazy realization: {{}}", lz.dump());
+                        }}
                     }} else {{
                         LOG_ERROR("{class_name}", "Failed to load game: {{}}", result.error);
                         return false;
@@ -4907,6 +4942,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (engine_ && engine_->getWindowManager())
                 engine_->getWindowManager()->setCursorVisible(true);
             stopTestApi();  // stop the test API before tearing down subsystems it references
+            // M6-9: the realizer first (a job mid-site is cancelled and undone), then what the world holds is saved
+            if (worldForgeHost_) {{
+                worldForgeHost_->resetLazy();
+                worldForgeHost_->saveWorldRecords();
+                if (engine_) engine_->setWorldForgeHost(nullptr);
+                worldForgeHost_.reset();
+            }}
+            itemProps_.reset();
             savePlayerProfile();  // quit-save: profile -> active scene's world DB
             settings_.saveToFile("settings.json");
             npcHeldItems_.reset();   // before the renderer (its lights) and the kinematic manager (its meshes)

@@ -1,4 +1,5 @@
 #include "core/GameApiService.h"
+#include "core/WorldForgeRuntimeHost.h"
 #include "core/PerfApi.h"
 #include "ui/DialogueSystem.h"
 
@@ -1275,6 +1276,15 @@ void GameApiService::registerCommands() {
         r = {{"found", result.found}, {"waypoints", wps}, {"nodesExpanded", result.nodesExpanded},
              {"legacy", true}, {"backed_by", "navgraph"}};
     });
+
+    // M6-9 (pm_chain785.txt): the lazy-realization host's commands - the editor's shapes, so one script reads both
+    for (const char* action : {"worldforge_lazy", "worldforge_focus", "worldforge_status", "list_placed_objects"}) {
+        reg.on(action, [this, name = std::string(action)](const APICommand& cmd, json& r) {
+            auto* host = runtime ? runtime->getWorldForgeHost() : nullptr;
+            if (!host) { r = {{"error", "this game hosts no worldforge realizer"}}; return; }
+            if (!host->handle(name, cmd.params, r)) r = {{"error", "unknown action: " + name}};
+        });
+    }
 
     reg.on("project_info", [this](const APICommand&, json& r) {
         // A standalone has no source-project dir; report the game identity so a

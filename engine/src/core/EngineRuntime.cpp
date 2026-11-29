@@ -11,6 +11,7 @@
 #include "core/WorldGenerator.h"
 #include "ai/TTSService.h"
 #include "core/LocationRegistry.h"
+#include "core/WorldForgeRuntimeHost.h"
 #include "core/SceneManager.h"
 #include "ui/WindowManager.h"
 #include "ui/ImGuiRenderer.h"
@@ -347,6 +348,8 @@ float EngineRuntime::beginFrame() {
         if ((frameCount_ & 1u) == 0u) chunkManager_->updateChunkStreaming();
         else                          chunkManager_->pumpChunkLanding();
     }
+    // M6-9: the game's lazy-realization host - its job queue, then the realizer (after the streaming pump, as the editor)
+    if (worldForgeHost_) worldForgeHost_->tick();
 
 
     return dt;

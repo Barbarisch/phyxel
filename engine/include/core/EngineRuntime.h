@@ -28,6 +28,7 @@ namespace Phyxel {
     class ChunkManager;
     class PerformanceProfiler;
     namespace Core { class LocationRegistry; }
+    namespace Core { class WorldForgeRuntimeHost; }
     namespace Core { class PerfCapture; }
 }
 
@@ -132,6 +133,10 @@ public:
     // docs/PerfProgram2026-09.md section 16. Standalone games drive it from endFrame().
     Core::PerfCapture*          getPerfCapture()            const;
     Core::LocationRegistry*     getLocationRegistry()       const;
+    /// M6-9 (pm_chain785.txt): the game's lazy-realization host (NOT owned - the game owns it beside the managers it
+    /// uses). Ticked once per frame in beginFrame while set; set to null before the game destroys it.
+    void setWorldForgeHost(Core::WorldForgeRuntimeHost* host) { worldForgeHost_ = host; }
+    Core::WorldForgeRuntimeHost* getWorldForgeHost() const { return worldForgeHost_; }
     Core::SceneManager*         getSceneManager()           const;
     UI::GameMenuRenderer*       getGameMenuRenderer()       const;
 
@@ -203,6 +208,7 @@ private:
 
     // Locations
     std::unique_ptr<Core::LocationRegistry>  locationRegistry_;
+    Core::WorldForgeRuntimeHost*             worldForgeHost_ = nullptr;   // not owned
 
     // Scene management
     std::unique_ptr<Core::SceneManager>      sceneManager_;

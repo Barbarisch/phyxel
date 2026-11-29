@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# L4 run 40 (pm_chain785.txt): the STANDALONE game realizes the hamlet lazily; compared with the editor's run 20.
+set -u
+PORT=8713; API="http://localhost:$PORT"; ROOT="C:/Users/bpete/Documents/GitHub/phyxel"
+GAME="C:/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/LazyLabGame/build/Release"
+EV="$ROOT/docs/evidence/worldforge_v2/citylab_l4"; LOG="$TEMP/lazylabgame_run40.log"
+tasklist | grep -qiE "phyxel.exe|LazyLabGame.exe" && { echo "an engine or the game is already running"; exit 1; }
+stop_game() { powershell.exe -NoProfile -Command "Get-Process LazyLabGame -ErrorAction SilentlyContinue | Stop-Process -Force" >/dev/null 2>&1; }
+lazy() { curl -s -m 10 -X POST "$API/api/worldforge/lazy" -H 'Content-Type: application/json' -d "$1" 2>/dev/null; }
+mem() { tasklist //FI "IMAGENAME eq LazyLabGame.exe" | grep LazyLabGame | awk '{print $5" K"}' | head -1; }
+cd "$GAME" || exit 1
+ls worlds 2>/dev/null | tr '\n' ' '; rm -f worlds/default.db worlds/default.db-wal worlds/default.db-shm 2>/dev/null; echo "(database removed)"
+echo "START $(date '+%F %T') exe $(ls -l --time-style=+%F_%T LazyLabGame.exe | awk '{print $6}') commit $(git -C "$ROOT" log -1 --format=%h) + uncommitted wiring"
+./LazyLabGame.exe --test $PORT > "$LOG" 2>&1 &
+for i in $(seq 1 80); do curl -s -m 3 "$API/api/status" >/dev/null 2>&1 && break; sleep 3; done
+sleep 40
+curl -s -m 30 "$API/api/worldforge/status" > "$EV/lazylabgame_run40_status0.json"
+python -I -c "
+import json,sys
+d=json.load(open(sys.argv[1])); print('plan_hash', d.get('plan_hash'), '| params', {k:v for k,v in d.get('params',{}).items() if 'site' in k.lower() and 'Gate' in k})
+for s in d.get('site_list',[])[:1]: print('  site', s['id'], s.get('tier'), 'at', s['x'], s['z'])
+" "$EV/lazylabgame_run40_status0.json" | tr -d '\r'
+SX=-1200; SZ=-1040
+echo "lazy ON: $(lazy '{"enabled":true}' | head -c 200)"
+sleep 20; echo "CONTROL after 20 s at the spawn (330 u away): $(lazy '{}' | head -c 160)"
+X=-1530
+while :; do
+  X=$(( X + 30 )); [ "$X" -gt "$SX" ] && X=$SX
+  F=$(curl -s -m 30 -X POST "$API/api/worldforge/focus" -H 'Content-Type: application/json' -d "{\"x\":$X,\"z\":$SZ}" | head -c 120)
+  L=$(lazy '{}' | head -c 200)
+  echo "  step x=$X ($(( SX - X )) u from the centre): $(echo "$F" | grep -o '"focused":[a-z]*') lazy $(echo "$L" | grep -o '"started":\[[^]]*\]') memory $(mem)"
+  [ "$X" = "$SX" ] && break
+  sleep 4
+done
+for i in $(seq 1 90); do
+  L=$(lazy '{}'); echo "$L" | grep -q '"outcomes":\[{' && break
+  tasklist | grep -qi LazyLabGame.exe || { echo "THE GAME DIED"; break; }
+  sleep 4
+done
+echo "lazy status: $(lazy '{}' | head -c 500)"
+curl -s -m 30 "$API/api/worldforge/status" > "$EV/lazylabgame_run40_status.json"
+curl -s -m 30 "$API/api/placed_objects" > "$EV/lazylabgame_run40_objects.json"
+sed 's/\x1b\[[0-9;]*m//g' "$LOG" | grep -aE "lazy:|walkability gate: [0-9]|REFUSED|BUILT|terrace: parcel|\[ERROR\]" | grep -v ScriptingSystem | tail -14 | cut -c1-230
+P=$(curl -s -m 30 "$API/api/screenshot" | python -I -c "import json,sys;print(json.load(sys.stdin).get('path',''))" 2>/dev/null | tr -d '\r'); echo "screenshot route: '${P}'"
+[ -n "$P" ] && { cp "$GAME/$P" "$EV/lazylabgame_run40_game.png" 2>/dev/null || cp "$P" "$EV/lazylabgame_run40_game.png" 2>/dev/null; }
+echo "memory at the end $(mem)"; stop_game; echo "END $(date '+%F %T')"

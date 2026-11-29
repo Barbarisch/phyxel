@@ -82,6 +82,11 @@ REQUIRED_RESOURCES = [
     "resources/ui/settings_screen.json",
     "resources/ui/mainmenu_screen.json",
     "resources/ui/loading_screen.json",
+    # M6-9 (pm_chain785.txt): what a settlement build reads - a packaged game that realizes a town needs them
+    "resources/settlement_program.json",
+    "resources/room_program.json",
+    "resources/structure_styles.json",
+    "resources/object_dimensions.json",
 ]
 
 # Small data registries loaded by the feature-complete generated GameShell.
@@ -89,6 +94,7 @@ REQUIRED_RESOURCES = [
 # happens to exercise the feature; agents can add spells/classes/AI content
 # without changing native code or the packaging recipe.
 REQUIRED_RESOURCE_DIRS = [
+    "resources/room_programs",   # M6-9: settlement builds
     "resources/ai",
     "resources/behaviors",
     "resources/body_plans",

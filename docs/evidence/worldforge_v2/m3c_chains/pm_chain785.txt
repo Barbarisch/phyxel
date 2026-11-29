@@ -28,3 +28,79 @@ RESULTS (written 2026-11-29 10:50; chain 785, exe 10:49:27): 1 ok.
   "a realizer driven directly on a second rig: 77 ids; the same set 1"
   The prediction held at the first build. NOT TESTED: loadWorldRecords / saveWorldRecords and the ledger in status
   (the rig has no database - as I feared); the locations path; the extras (lights, npcs). Not audited.
+
+M6-9b (written 2026-11-29 11:05) - the host wired into the runtime, the test API, the scaffold and the packager; a standalone
+  game built from the lab project (tools/produce_game.py LazyLabGame; scaffold, configure, build, package OK).
+  headless after the wiring (chain 787): the host test + the build-flow suite 13 ok / 0 failed.
+  TWO THINGS THE PRODUCTION TOOL TRIPPED ON (neither is the realizer's): (1) a first configure in the fresh game
+  folder failed - pybind11 found a different Python (C:/Users/bpete/.local/bin/python3) and stopped with "Python
+  config failure"; the second run of the tool configured (I do not know what differed; my hand configure with the
+  interpreter named ALSO failed, on a FetchContent step); (2) its SMOKE stage FAILED: "no visible chunks were
+  rendered" at 50 s - the streaming world had not shown a chunk yet when it looked.
+  RUN 38 (the game's exe from its build folder, --test 8713, 45 s after the API answered): 123 visible chunks,
+  136,911 faces; /api/worldforge/status -> applied, plan_hash 9055894318058997290 (the editor's run 20 hash on
+  this world), the gates' params echoed; /api/worldforge/lazy -> {"enabled":false,"success":true};
+  /api/placed_objects -> {"count":0,"objects":[]}. THE FOUR COMMANDS ANSWER. (I did not capture the "unknown
+  action" answer of a game built BEFORE the wiring - there is no such build to run; the red for this is the
+  survey's reading of the code, not a run.)
+  RUN 39 (before it runs): the same game, a fresh database, lazy switched on over the test API, the streaming
+  focus stepped 30 u every 4 s from the spawn 330 u west to the hamlet (run 20's western approach); then the
+  placed-object list against the EDITOR's from run 20 (lazylab_run20_west_objects.json).
+  PREDICTION: the realizer starts by itself and builds 4 of 4 - 65 %; the same ids for structures and furniture as
+  the editor - 60 %; the full 54 ids - 40 % (the standalone has no item-prop manager and no light callback; the
+  planning pass warned the lists may differ there).
+  RUN 39 (written 2026-11-29 11:09; the standalone game's exe 11:02:04, a fresh database; lazylabgame_run39_*): THE STANDALONE
+    REALIZES THE HAMLET BY ITSELF - lazy on over its test API, the focus stepped in from 330 u west; the realizer
+    started with the focus 60 u from the centre; "site 0 (hamlet) BUILT: 4 buildings"; "walkability gate: 10
+    walkable, 0 blocked over 10 routes"; memory ended at 5.4 GB.
+    AGAINST THE EDITOR (run 20 west): editor 54 objects, standalone 42; all 42 ids are among the editor's; 12 only
+    in the editor (11 items: bottles, tankards, a goblet, a plate; 1 bench). AND 21 OF THE 42 SHARED IDS NAME
+    DIFFERENT THINGS (the editor's "item_firewood_1" id is the standalone's "table_wood_2"): an id is its place in
+    the order of registration, the standalone registers no item props (it has no item-prop manager), so every id
+    after the first missing item belongs to a different object. PARITY IS NOT MET. My predictions: built 4 of 4 -
+    yes; the same ids for structures and furniture - NO (I expected the item props to be the only difference; the
+    shift spoils the furniture's ids too); the full 54 - no.
+    This also shows something about the ids themselves: they are stable only while the SAME set of things is
+    registered in the same order - a host without one manager shifts every later id.
+  M6-9c (before the run): the scaffolded game gets an item-prop manager (the editor's construction: placed objects,
+    templates, the kinematic manager, the chunk manager, the dynamics world) and hands it to the host. Its per-frame
+    update is NOT called (items at rest only) - said. PREDICTION for run 40: 54 objects, the same 54 ids naming the
+    same things as the editor's - 65 %.
+  RUN 40 (written 2026-11-29 11:14; the regenerated game with an item-prop manager, exe 11:10:11, a fresh database; the same
+    stepped approach; lazylabgame_run40_*): built 4 of 4, gate 10 / 0, memory 5.2 GB at the end.
+    AGAINST THE EDITOR (run 20 west): "editor 54 | standalone 54 | ids in both 54 | only editor 0 | only standalone
+    0"; "shared ids with a differing field: {}" over category, template, position, rotation, both bounds and the
+    parent; 4 structures, 24 templates, 26 items in each. The prediction held. (The production tool's smoke stage
+    passed this time.) NOT COMPARED: metadata (light ids differ between any two runs - O68), and the VOXELS.
+  RUN 41 (the same game started AGAIN on that saved world, nobody near; no lazy): /api/placed_objects -> 54, the same
+    54 ids, no differing field: a standalone now RESTORES a saved world's placed objects (O46's first part).
+    BUT IT FOUND A WORSE THING: "/api/worldforge/lazy -> no streaming generator - worldforge needs world.streaming".
+    Started on a world that already has chunks, the scaffolded game ERASES the "world" block of its definition
+    ("a pre-baked package already has resident chunks; skip generation") - and with it the streaming set-up. A
+    streaming game restarted on its own save does not stream, and no settlement can be realized in it. This is the
+    scaffold's, older than my work, and it BLOCKS a packaged game that is played twice.
+  M6-9d (before the run): the scaffold keeps the "world" block when the world is a streaming one (as the editor
+    does on every load). PREDICTION for run 42 (restart on the saved world): lazy answers, the ledger shows site 0
+    built with 4 lots, 54 objects, and the world streams (visible chunks > 0 around the player) - 65 %; risk: the
+    loader regenerating the static range over saved chunks.
+  RUN 42 (written 2026-11-29 11:18; the game regenerated with the world block kept for a streaming world, exe 11:15:10, started on
+    the SAVED world of run 40; the console is this entry - I ran it inline and kept no file):
+      render stats 45 s in: "visible_chunk_count":124, "total_visible_faces":196211 - the world STREAMS on a restart.
+      /api/worldforge/lazy -> {"enabled":false,"success":true} (it answered "no streaming generator" in run 41).
+      /api/worldforge/status -> plan_hash 9055894318058997290, ledger [(0, 'built', 4)].
+      /api/placed_objects -> 54, the same 54 ids as run 40, no differing field.
+      then the focus put ON the hamlet and lazy switched ON for 60 s: "outcomes":[] "started":[] and the object list
+      unchanged (54, no differing field) - a site the ledger says is built is NOT built again.
+    The prediction held. The game's log: "Stream-in boot: 25 chunk(s) loaded near anchor (0 empty), 720 deferred to
+    background" then "streaming terrain ENABLED" and "Loaded game: 0 chunks".
+    THE SCREENSHOT IS NOT OF THE TOWN: the game sits on its intro card ("Continue") - lazylabgame_run42_return.png
+    shows that card. No picture of the standalone's hamlet exists yet.
+  WHERE M6-9 STANDS: a STANDALONE GAME (built by the production tool from the lab project; run from its build
+    folder, which holds every resource) realizes a hamlet lazily on a stepped approach, with the same 54 objects as
+    the editor; restores them on a restart; streams again; and does not rebuild a built site.
+  NOT SHOWN / NOT DONE: the PACKAGED folder (LazyLabGame_dist) was never launched - whether it holds everything a
+    settlement build reads is NOT tested (I added four files and one folder to the packager's list by reading);
+    residents (0 in every run - this lab has none); structure LIGHTS in the standalone (no light callback is
+    wired; the editor restores 6); the item props' per-frame update; a second direction; frame times during the
+    build; a picture; the game.json "worldforge": {"lazy": true} start switch (written, never exercised);
+    the wider test set on the wired engine (chain 787 ran 13 tests). Not audited.
