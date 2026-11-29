@@ -4872,7 +4872,7 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
             const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
             if (on->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) != wl) ++levelDiffers;   // the fourth audit (G3): the two worlds' water levels
             if (pre.roadClass > 0) ++onRoad;   // the tenth audit: no longer skipped - O57 terraces a world road's columns, so the water checks below read them
-            if (pre.riverOrder > 0) { ++inChannel; continue; }
+            if (pre.riverOrder > 0) ++inChannel;   // O70 / D97: no longer skipped - a dry channel column is terraced now, so the water checks below read it
             if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
             if (post != pre.surfaceY) ++moved;
             bool bad = false, besideWetAndMoved = false;
@@ -5584,4 +5584,42 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
     EXPECT_TRUE(f.value("released", false)) << f.dump();
     ASSERT_TRUE(host.handle("worldforge_lazy", {{"enabled", false}}, r));
     EXPECT_FALSE(r.value("enabled", true));
+}
+
+// O70 (docs/evidence/worldforge_v2/m3c_chains/pm_chain793.txt): the lab hamlet (L4 runs 18-45) - one parcel's terrace is
+// still cut and filled by the build on a ground-gated world. Where do the generator's targets and the chunks differ?
+TEST(SettlementMapLiveSiteTest, TheLabHamletsTerracesAreEmittedByGeneration) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] {
+        WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
+        r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
+        return r;
+    };
+    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+    const WorldForgePlan* plan = rig.gen->worldForge();
+    ASSERT_NE(plan, nullptr);
+    std::printf("[ O70 ] the lab world on the rig: plan hash %llu (the engine's: 9055894318058997290); site %d %s at (%d, %d)\n",
+                static_cast<unsigned long long>(plan->planHash()), rig.site->id, rig.site->tier.c_str(), rig.site->pos.x, rig.site->pos.y);
+    const int oy = static_cast<int>(rig.site->surfaceY);
+    int n = 0, off = 0, above = 0, below = 0, onRoad = 0, inChannel = 0, wet = 0, shelf = 0, none = 0, shown = 0;
+    int minX = INT_MAX, maxX = INT_MIN, minZ = INT_MAX, maxZ = INT_MIN;
+    for (const auto& tg : rig.gen->siteTerraceTargets(rig.site->id)) {
+        ++n;
+        const int top = settlementTopScan(&rig.cm, oy, tg.x, tg.z, /*floraBlind=*/true);
+        if (top == tg.y) continue;
+        ++off; (top > tg.y ? above : below)++;
+        minX = std::min(minX, tg.x); maxX = std::max(maxX, tg.x); minZ = std::min(minZ, tg.z); maxZ = std::max(maxZ, tg.z);
+        const auto col = rig.gen->sampleSurface(tg.x, tg.z);
+        const float wl = rig.gen->waterLevelAt(static_cast<float>(tg.x), static_cast<float>(tg.z));
+        const bool isWet = wl > static_cast<float>(col.surfaceY);
+        const char* why = col.roadClass > 0 ? "a world road" : col.riverOrder > 0 ? "a channel" : (col.creekBed || col.bedShelf) ? "the creek bed's shelf" : isWet ? "under water" : "none of those";
+        if (col.roadClass > 0) ++onRoad; else if (col.riverOrder > 0) ++inChannel; else if (col.creekBed || col.bedShelf) ++shelf; else if (isWet) ++wet; else ++none;
+        if (shown++ < 12) std::printf("[ O70 ]   (%d,%d): the chunk's top %d, the target %d, the generator's sample %d, water level %.1f - %s\n",
+                                      tg.x, tg.z, top, tg.y, col.surfaceY, wl, why);
+    }
+    std::printf("[ O70 ] %d target columns; the chunks' top off the target at %d (%d above, %d below) in x %d..%d, z %d..%d: on a world road %d, in a channel %d, the creek bed's shelf %d, under water %d, none of those %d\n",
+                n, off, above, below, off ? minX : 0, off ? maxX : 0, off ? minZ : 0, off ? maxZ : 0, onRoad, inChannel, shelf, wet, none);
+    EXPECT_EQ(plan->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    EXPECT_EQ(off, 0) << "generation did not emit these terrace columns - the build cuts and fills them";
 }

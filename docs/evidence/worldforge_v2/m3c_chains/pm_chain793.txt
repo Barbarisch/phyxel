@@ -1,0 +1,45 @@
+pm_chain793 - O70: the one parcel of the lab hamlet whose terrace is still cut and filled on a ground-gated world.
+Written 2026-11-29 12:06, before any edit. Headless (no engine may be run since the harness kill). Release, the live rig on the
+  LAB world's recipe (the CityLab sheet, seed 7001, a hamlet pinned at -1200,-1040, fords and both gates on - the
+  game.json of L4 runs 18-45), checked by its plan hash against the engine's (9055894318058997290).
+SEEN IN THE ENGINE (runs 18, 20-24, 39-43, editor and game alike): "terrace: parcel graded (cut 9, fill 17)" on one of
+  four parcels; the other three "(cut 0, fill 0)".
+THE TEST (SettlementMapLiveSiteTest.TheLabHamletsTerracesAreEmittedByGeneration): before any build, every terrace
+  target of the generator against the chunks' top, the columns that differ printed with what stands there (a road,
+  a channel, water, the creek-bed shelf, none of those) and their offset; asserted: none differ.
+PREDICTION: RED - about 26 columns off on one parcel (9 above their target, 17 below). Why: I do not know. Guesses,
+  in the order I would bet: (1) the water guard or the "wet before the terrace" rule keeps those columns as
+  generated (a creek runs through this site - fords are on) - 45 %; (2) the creek's bed shelf (O51) - 25 %;
+  (3) something else - 30 %.
+  chain 793 VOID: my test named a field the column sample does not have; nothing ran. Re-run as 794.
+RESULTS
+  chain 794 (written 2026-11-29 12:07; exe 12:07:02; the lab world on the rig - its plan hash is the engine's, 9055894318058997290):
+    RED - "1327 target columns; the chunks' top off the target at 9 (0 above, 9 below) in x -1207..-1202,
+    z -1044..-1031: on a world road 0, in a channel 9, ..." - each 1-3 cubes under its target, water level NONE.
+    MY BETS: (1) the water guard - no; (2) the bed shelf - no; it was (3): a DRY CREEK CHANNEL runs through one
+    parcel's terrace. Generation leaves a channel's columns as generated; the build's terrace unit fills the gully
+    to the terrace (9 columns: "cut 9" is their re-surfaced tops, "fill 17" the cubes under them). So the build
+    fills a dry channel inside a parcel and generation does not. (9 columns, not the ~26 I guessed.)
+  DECIDED BY MY RECOMMENDATION (D97; the owner 2026-11-29: "answer the questions yourself, go with your
+    recommendations"; a decision the owner has not seen put): as with a world road (O57), INSIDE A PARCEL'S
+    TERRACE THE SITE WINS OVER A DRY CHANNEL - generation emits the terrace there, the column stops being a channel
+    (no bed shelf, no channel material). A channel column with water standing at it or at a neighbour is untouched
+    (the same guard). This makes generation say what every build already does; it does NOT settle whether a
+    terrace SHOULD fill a creek (the other option - the build leaves channels alone - changes built towns and their
+    walkability, and is not taken).
+  chain 795 (before the run): the terrace hook admits a dry channel column. PREDICTION: the lab hamlet 0 off - 75 %;
+    the civ world's gate tests unchanged in what they assert - 70 % (their "in a channel 42" columns are now
+    terraced where dry: the moved-column counts will rise; any assertion that pinned them is restated here first).
+  chain 795 (written 2026-11-29 12:14; exe 12:08:13): 13 ok / 0 failed; no assertion needed restating.
+    the lab hamlet: "1327 target columns; the chunks' top off the target at 0".
+    the civ world's six sites: "terrace target columns 19339 (+ 0 ... left as generated); off their target with the
+    gate ON 0" (it was 19297 + 42 in a channel).
+    Both predictions held. BUT the water test still SKIPPED the 42 channel columns before its water checks - the
+    same hole the tenth audit found for road columns. Removed before chain 796 (stated here): those columns now go
+    through "cut below its own water level" and "below a wet neighbour's". PREDICTION: 0 and 0 - 80 % (they are
+    dry by the rule that admits them; a wet neighbour is what the guard is for).
+  chain 796 (the wider set with the channel skip removed and the lab test in it): 683 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines.
+    "[ M6-8 audit ] order OFF-first: 19339 target columns - on a road 363, in a channel 42, under water BEFORE the terrace 0; of the rest 3909 moved; cut below their own water level 0, below a wet neighbour's 0; post-level checksum df25186b4850c3cc"
+  NOT SHOWN: the engine (the lab hamlet's log line should now read cut 0, fill 0 on all four parcels - not run:
+    no engine since the harness kill); a parcel over a WET channel; what the creek looks like where a terrace ends
+    it. Not audited.

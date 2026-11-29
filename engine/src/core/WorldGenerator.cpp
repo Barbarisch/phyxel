@@ -1791,7 +1791,11 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
     // a carved channel or under standing water keeps its generated level - the road, the channel and the water line win.
     {
         int terraceY = 0;
-        if (/* O57 (pm_chain767.txt): the site wins over a world road */ col.riverOrder == 0 && siteTerraceAt(wx, wz, terraceY) &&
+        // O70 / D97 (pm_chain793.txt): and over a DRY channel - a creek gully with no water standing at the column is
+        // filled by every build's terrace unit; generation says the same (a wet one is left alone, and the guard below
+        // still looks at the neighbours)
+        const bool dryChannel = col.riverOrder > 0 && !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > HydrologyMap::NO_WATER * 0.5f);
+        if (/* O57 (pm_chain767.txt): the site wins over a world road */ (col.riverOrder == 0 || dryChannel) && siteTerraceAt(wx, wz, terraceY) &&
             !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY))) {
             // the fourth audit of M6 (pm_chain708.txt, G1): never below a water level standing at the column or at one
             // of its 4 neighbours - the rim of a lake is not cut by a terrace, whatever the planner asked
@@ -1802,7 +1806,10 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                                          waterLevelAt(static_cast<float>(wx), static_cast<float>(wz + 1)), waterLevelAt(static_cast<float>(wx), static_cast<float>(wz - 1))};
                 keep = terraceKeepsWater(terraceY, levels);
             }
-            if (keep) col.surfaceY = terraceY;
+            if (keep) {
+                col.surfaceY = terraceY;
+                if (dryChannel) { col.riverOrder = 0; col.creekBed = false; col.bedShelf = false; }   // no longer a channel: ordinary ground at the terrace
+            }
         }
         // M6-8c (pm_chain739.txt; D90 a, PROPOSED): a planned way's cube-level bench - after the terraces, as the
         // realizer does (a way across a terrace's skirt wins); the same exclusions and the same water guard
