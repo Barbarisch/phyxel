@@ -1,0 +1,16 @@
+pm_chain834 - the creek city's channel cells BY POSITION (owed since the seventeenth audit). Written 2026-11-29 18:29, before the run. Test-only.
+  The creek-city pin's gated build also reads its terrace record: the planner's left-out cells (from generation's
+  bake) and the cells the build's terrace unit left alone. Asserted: both sets non-empty; every cell of the build's
+  is among the planner's. Counts so far: planner 282 (a log count, with repeats), build 31.
+  PREDICTION: the build's set is inside the planner's - 70 % (a city has many parcels and skirts; the two sides feed
+  the terrace model different ground, the seventeenth audit's point).
+  If it fails the test FAILS and the cells are printed; I do not weaken it without saying so here first.
+RESULT (written 2026-11-29 18:32; exe 18:29:54; m5b_stp_r834.txt): 1 ok, 0 failed -
+  "channel cells on the city: the planner left out 224 distinct, the build left alone 26; of the build's, NOT among
+  the planner's: 0". The prediction (inside, 70 %) held. The gated creek city: every channel cell its terrace unit
+  leaves alone is one the planner's model leaves out, by position.
+  NOTES: 224 distinct against the log's 282 (repeats across parcels, as on the hamlet); the build's 26 here against
+  the "31" of chain 819 - that 31 was read from the full run's log and I have not established which build of the
+  city it belongs to (the ungated one also runs there). Not reconciled.
+  ONE direction, gated build only. The 198 planner-only cells are not checked for change on the city.
+  Only this test was run (a test-only change since chain 831's full run). Not audited.

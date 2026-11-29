@@ -5435,7 +5435,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 // (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
 // disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
 static void waysOnGeneratedGround(const int siteId, const bool creekCity = false, const long allowedCut = 0) {
-    struct Read { bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1, cubeAbove = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
+    struct Read { std::string terrace; bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1, cubeAbove = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
     const auto run = [siteId, creekCity](bool gates) {
         Read r;
         LiveSiteRig rig;
@@ -5453,10 +5453,10 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
         auto ledger = std::make_shared<std::string>();
         deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };
         deps.maxResidencyPolls = 200;
-        std::shared_ptr<nlohmann::json> paths, walk;
+        std::shared_ptr<nlohmann::json> paths, walk, terr;
         deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
             SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
-            paths = p.paths; walk = p.walkability;
+            paths = p.paths; walk = p.walkability; terr = p.terrace;
             r.source = p.settlement.is_object() ? p.settlement.value("map_source", std::string("?")) : std::string("?");
             return p;
         };
@@ -5466,6 +5466,7 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
         for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == siteId) { r.status = e.status; r.buildings = e.buildings; if (!e.error.empty()) r.why = e.error; }
         if (paths && paths->is_object()) {
             if (paths->contains("way_bench")) r.bench = (*paths)["way_bench"].dump();
+            if (terr && terr->is_object()) r.terrace = terr->dump();
             r.buried = paths->value("non_cut_columns_with_ground_above_their_surface", -1L);
             if (paths->contains("buried_why")) r.buriedWhy = (*paths)["buried_why"].dump();
             r.cubeAbove = paths->value("cube_above_the_paving_after", -1L);
@@ -5513,6 +5514,19 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
         EXPECT_EQ(notApplied, cells) << "a cell is still cut for another reason than the ground not taking its bench";
         EXPECT_EQ(cubesNotApplied, on.cutCubes) << "the diagnostic's cubes and the paver's count disagree";
         EXPECT_EQ(b.value("of_those_on_a_world_road", -1L), 0);
+        {   // pm_chain834.txt: the planner's and the build's channel cells BY POSITION on the city
+            const nlohmann::json t = nlohmann::json::parse(on.terrace, nullptr, false);
+            ASSERT_TRUE(t.is_object()) << "no terrace record from the gated build";
+            std::set<std::pair<int, int>> plannerCells, buildCells;
+            for (const auto& c : t.value("planner_channel_cells", nlohmann::json::array())) plannerCells.insert({c[0].get<int>(), c[1].get<int>()});
+            for (const auto& c : t.value("channel_cells_left_list", nlohmann::json::array())) buildCells.insert({c[0].get<int>(), c[1].get<int>()});
+            int outside = 0;
+            for (const auto& c : buildCells) if (!plannerCells.count(c)) { if (outside++ < 8) std::printf("[ M6-8c ]   the build left (%d,%d) alone and the planner did NOT leave it out\n", c.first, c.second); }
+            std::printf("[ M6-8c ] channel cells on the city: the planner left out %zu distinct, the build left alone %zu; of the build's, NOT among the planner's: %d\n", plannerCells.size(), buildCells.size(), outside);
+            EXPECT_GT(plannerCells.size(), 0u) << "CONTROL: the planner's list is empty";
+            EXPECT_GT(buildCells.size(), 0u) << "CONTROL: the build left no channel cell alone";
+            EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
+        }
         return;
     }
     // CHANGED at chain 749 (stated in pm_chain739.txt before the run): cut_cols_honored is counted against the ground the
