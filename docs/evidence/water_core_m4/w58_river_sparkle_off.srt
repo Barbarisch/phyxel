@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:08,000
+RIVER SPARKLE OFF - the river layer drawn at 0 (its rings simulated, not drawn)
+near-white water pixels 0.00 %, drawn ripple slope 0.00272 | 5-18 fps

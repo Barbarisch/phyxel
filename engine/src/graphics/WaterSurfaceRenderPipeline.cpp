@@ -259,6 +259,7 @@ void WaterSurfaceRenderPipeline::writeRipples(uint32_t slot) {
             std::memcpy(heights + used, L->heights().data(), n * sizeof(float));
             geo[li * 4 + 0] = L->origin().x * Core::Water::RippleLayer::kPitch; geo[li * 4 + 1] = L->origin().y * Core::Water::RippleLayer::kPitch;
             geo[li * 4 + 2] = 1.0f / Core::Water::RippleLayer::kPitch;
+            geo[li * 4 + 3] = (L == s_riverLayer) ? std::clamp(s_riverRippleDrawGain, 0.0f, 1.0f) : 1.0f;   // the drawn gain (river sparkle switch)
             meta[li * 4 + 0] = static_cast<int32_t>(used); meta[li * 4 + 1] = L->nx(); meta[li * 4 + 2] = L->nz(); meta[li * 4 + 3] = m_rippleSmooth ? 1 : 0;
             if (s_farRippleOn) {   // 58.8: the layer's roughness, its spectrum's shape (sampled every 8 cells: a cost bound)
                 const glm::vec3 S = Core::Water::farBandSlopes(L->heights(), L->nx(), L->nz(), Core::Water::RippleLayer::kPitch, 8) * s_farRippleGain;

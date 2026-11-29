@@ -1,0 +1,220 @@
+{
+ "bench": "WaterBench_Scenes",
+ "camera": {
+  "x": 102.0,
+  "y": 20.5,
+  "z": 19.0,
+  "yaw": -90.0,
+  "pitch": -32.0
+ },
+ "drops": [
+  [
+   101.2,
+   13.2
+  ],
+  [
+   102.8,
+   14.0
+  ]
+ ],
+ "cues": [
+  [
+   0.0,
+   "scene 'pond': a 4 x 4 m pond, asleep (drawn from the record)"
+  ],
+  [
+   3.07,
+   "wood and a stone dropped - the pond wakes, splashes, the wood floats, the stone sinks"
+  ],
+  [
+   9.12,
+   "scene change to 'dry' with the pond AWAKE (1 live volume)"
+  ],
+  [
+   10.93,
+   "scene 'dry' (same place, no water): 0 live volumes - no water followed\nloose pieces here: 0 (58.6: the pond's pieces stay with the pond)"
+  ],
+  [
+   15.93,
+   "scene change back to 'pond'"
+  ],
+  [
+   20.72,
+   "back in 'pond': the pond is there once, asleep (0 live volumes, 1 slept box), nothing of 'dry' in it; its 3 pieces back where they were left"
+  ],
+  [
+   24.76,
+   "wood and a stone dropped again - it wakes and splashes as before"
+  ]
+ ],
+ "events": {
+  "start": {
+   "volumes": 0,
+   "mass": 0.0,
+   "slept_boxes": [
+    [
+     99,
+     14,
+     11,
+     104,
+     19,
+     16
+    ]
+   ],
+   "debris": 0,
+   "world_last": {
+    "bodies_dropped": 0,
+    "bodies_restored": 2,
+    "debris_tiles_dropped": 16,
+    "error": "",
+    "kept_released": 0,
+    "reason": "scene",
+    "record_tiles_dropped": 141,
+    "reset_ms": 0.0417,
+    "restored": true,
+    "slept_dropped": 0,
+    "slept_restored": 1,
+    "slept_skipped": 0,
+    "volumes_dropped": 0,
+    "wakes_cancelled": 0,
+    "written_back": {
+     "error": "",
+     "failed": 0,
+     "held_lost_m3": 0.0,
+     "stored_m3": 0.0,
+     "unwritten_columns": 0,
+     "volumes": 0
+    }
+   }
+  },
+  "pond_awake": {
+   "volumes": 1,
+   "mass": 24.000003583068406,
+   "slept_boxes": [],
+   "debris": 3,
+   "world_last": {
+    "bodies_dropped": 0,
+    "bodies_restored": 2,
+    "debris_tiles_dropped": 16,
+    "error": "",
+    "kept_released": 0,
+    "reason": "scene",
+    "record_tiles_dropped": 141,
+    "reset_ms": 0.0417,
+    "restored": true,
+    "slept_dropped": 0,
+    "slept_restored": 1,
+    "slept_skipped": 0,
+    "volumes_dropped": 0,
+    "wakes_cancelled": 0,
+    "written_back": {
+     "error": "",
+     "failed": 0,
+     "held_lost_m3": 0.0,
+     "stored_m3": 0.0,
+     "unwritten_columns": 0,
+     "volumes": 0
+    }
+   }
+  },
+  "dry": {
+   "volumes": 0,
+   "mass": 0.0,
+   "slept_boxes": [],
+   "debris": 0,
+   "world_last": {
+    "bodies_dropped": 2,
+    "bodies_restored": 0,
+    "debris_tiles_dropped": 1024,
+    "error": "",
+    "kept_released": 1,
+    "reason": "scene",
+    "record_tiles_dropped": 140,
+    "reset_ms": 29.253,
+    "restored": true,
+    "slept_dropped": 1,
+    "slept_restored": 0,
+    "slept_skipped": 0,
+    "volumes_dropped": 0,
+    "wakes_cancelled": 0,
+    "written_back": {
+     "error": "",
+     "failed": 0,
+     "held_lost_m3": 0.0,
+     "stored_m3": 24.0000057220459,
+     "unwritten_columns": 0,
+     "volumes": 1
+    }
+   }
+  },
+  "pond_back": {
+   "volumes": 0,
+   "mass": 0.0,
+   "slept_boxes": [
+    [
+     99,
+     14,
+     11,
+     104,
+     19,
+     16
+    ]
+   ],
+   "debris": 3,
+   "world_last": {
+    "bodies_dropped": 0,
+    "bodies_restored": 2,
+    "debris_tiles_dropped": 1024,
+    "error": "",
+    "kept_released": 0,
+    "reason": "scene",
+    "record_tiles_dropped": 140,
+    "reset_ms": 14.4515,
+    "restored": true,
+    "slept_dropped": 0,
+    "slept_restored": 1,
+    "slept_skipped": 0,
+    "volumes_dropped": 0,
+    "wakes_cancelled": 0,
+    "written_back": {
+     "error": "",
+     "failed": 0,
+     "held_lost_m3": 0.0,
+     "stored_m3": 0.0,
+     "unwritten_columns": 0,
+     "volumes": 0
+    }
+   }
+  },
+  "end": {
+   "volumes": 1,
+   "mass": 24.00000548267804,
+   "slept_boxes": [],
+   "debris": 6,
+   "world_last": {
+    "bodies_dropped": 0,
+    "bodies_restored": 2,
+    "debris_tiles_dropped": 1024,
+    "error": "",
+    "kept_released": 0,
+    "reason": "scene",
+    "record_tiles_dropped": 140,
+    "reset_ms": 14.4515,
+    "restored": true,
+    "slept_dropped": 0,
+    "slept_restored": 1,
+    "slept_skipped": 0,
+    "volumes_dropped": 0,
+    "wakes_cancelled": 0,
+    "written_back": {
+     "error": "",
+     "failed": 0,
+     "held_lost_m3": 0.0,
+     "stored_m3": 0.0,
+     "unwritten_columns": 0,
+     "volumes": 0
+    }
+   }
+  }
+ }
+}

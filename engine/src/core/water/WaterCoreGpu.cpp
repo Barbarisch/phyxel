@@ -1255,7 +1255,68 @@ void WaterCoreGpu::setColumnsRecorded(Volume& vol, const std::vector<std::pair<g
 // same breath, so the water is in exactly one place at every moment (deferred, it was in neither for a call - the books missed
 // 192 m^3 for three tiles). The seeded columns are QUIET (still water at rest): they freeze unless the moving water's margin
 // reaches them - a seed counted as motion woke its neighbours, which woke theirs (one push woke all 8 tiles).
-void WaterCoreGpu::seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer) {
+void WaterCoreGpu::seedNeedWalk(const Volume& vol, const WaterGrid& cells, SeedNeed& out, int redSkipBx) {
+    out = SeedNeed{};
+    const glm::ivec3 n = vol.spec.dims, off = cells.spec().origin - vol.spec.origin;
+    const glm::ivec3 cLo = glm::max(off, glm::ivec3(0)), cHi = glm::min(off + glm::ivec3(cells.nx(), cells.ny(), cells.nz()) - 1, n - 1);
+    out.off = off; out.vo = vol.o; out.dims = n; out.by = vol.by;
+    if (!(cLo.x <= cHi.x && cLo.y <= cHi.y && cLo.z <= cHi.z)) return;
+    const glm::ivec3 bLo3 = (cLo + vol.o) / vol.bs(), bHi3 = (cHi + vol.o) / vol.bs(), bn3 = bHi3 - bLo3 + 1;
+    out.bLo3 = bLo3; out.bn3 = bn3;
+    std::vector<int>& rec = out.rec;
+    rec.assign(static_cast<size_t>(bn3.x) * bn3.y * bn3.z * 7, -1);
+    // 58.10: seedColumns' tall collapse (27.22 TC4) read, not applied: a column with Hc > 1 holds its water [T-Hc+1, T] summed into T
+    // (the same sum, the same order) and nothing below. The heights used are kept: the walk stands only while they are the volume's.
+    const bool tall = (vol.tallActive || vol.tallPending == 1) && vol.tallH.size() == vol.dColumns && vol.tallY >= 0 && !s_seedSkipsTallCollapseForTest;
+    const int T = vol.tallY - off.y;
+    std::vector<float> tallSum;
+    if (tall) {
+        out.tall = true; out.tallY = vol.tallY;
+        out.tallH.assign(static_cast<size_t>(cells.nx()) * cells.nz(), 0);
+        tallSum.assign(out.tallH.size(), 0.0f);
+        for (int z = 0; z < cells.nz(); ++z) for (int x = 0; x < cells.nx(); ++x) {
+            const int vx = x + off.x, vz = z + off.z;
+            if (vx < 0 || vz < 0 || vx >= n.x || vz >= n.z || T < 0 || T >= cells.ny()) continue;
+            const int Hc = vol.tallH[static_cast<size_t>(vx) + static_cast<size_t>(n.x) * vz];
+            const size_t ci = static_cast<size_t>(x) + static_cast<size_t>(cells.nx()) * z;
+            out.tallH[ci] = Hc;
+            if (Hc <= 1) continue;
+            float sum = 0.0f;
+            for (int y = std::max(0, T - Hc + 1); y <= T; ++y) sum += cells.f(x, y, z);
+            tallSum[ci] = sum;
+        }
+    }
+    auto fAt = [&](int x, int y, int z) -> float {
+        if (tall) {
+            const size_t ci = static_cast<size_t>(x) + static_cast<size_t>(cells.nx()) * z;
+            const int Hc = out.tallH[ci];
+            if (Hc > 1 && y >= std::max(0, T - Hc + 1) && y <= T) return y == T ? tallSum[ci] : 0.0f;
+        }
+        return cells.f(x, y, z);
+    };
+    // 58.3: the y / z brick and offset once a row, x by shifts (the cells are inside the volume: q >= 0) - a divide and a
+    // modulo per axis per wet cell was 3.0-3.4 ms of a live wake
+    for (int z = cLo.z - off.z; z <= cHi.z - off.z; ++z) for (int y = cLo.y - off.y; y <= cHi.y - off.y; ++y) {
+        const int qy = off.y + y + vol.o.y, qz = off.z + z + vol.o.z;
+        const int byr = qy / vol.by - bLo3.y, ly = qy % vol.by, bzr = (qz >> 3) - bLo3.z, lz = qz & 7;
+        const size_t rowBase = static_cast<size_t>(bn3.x) * (byr + static_cast<size_t>(bn3.y) * bzr);
+        const int dy0 = ly, dy1 = vol.by - 1 - ly, dz0 = lz, dz1 = 7 - lz;
+        for (int x = cLo.x - off.x; x <= cHi.x - off.x; ++x) {
+            if (fAt(x, y, z) == 0.0f) continue;
+            const int qx = off.x + x + vol.o.x;
+            if ((qx >> 3) == redSkipBx) continue;
+            const int lx = qx & 7;
+            int* r = &rec[(static_cast<size_t>((qx >> 3) - bLo3.x) + rowBase) * 7];
+            if (r[0] < 0) { r[0] = 1; for (int k = 1; k < 7; ++k) r[k] = 7; }
+            r[1] = std::min(r[1], lx); r[2] = std::min(r[2], 7 - lx);
+            r[3] = std::min(r[3], dy0); r[4] = std::min(r[4], dy1);
+            r[5] = std::min(r[5], dz0); r[6] = std::min(r[6], dz1);
+        }
+    }
+    out.valid = true;
+}
+
+void WaterCoreGpu::seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer, const SeedNeed* pre) {
     const size_t nc = static_cast<size_t>(vol.bn.x) * vol.bn.z;
     if (!vol.bricked || vol.colRecorded.size() != nc) return;
     const auto tq0 = std::chrono::steady_clock::now();
@@ -1274,7 +1335,8 @@ void WaterCoreGpu::seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& b
     vol.anyRecorded = std::find(vol.colRecorded.begin(), vol.colRecorded.end(), 1) != vol.colRecorded.end();
     sLap("seed.0a flags");
     // 27.22 TC4: with tall cells, a seeded column's water under the floor goes into its tall cell (the bricks there read the ground)
-    if ((vol.tallActive || vol.tallPending == 1) && vol.tallH.size() == vol.dColumns && vol.tallY >= 0 && !s_seedSkipsTallCollapseForTest) {
+    const bool tallApplies = (vol.tallActive || vol.tallPending == 1) && vol.tallH.size() == vol.dColumns && vol.tallY >= 0 && !s_seedSkipsTallCollapseForTest;   // seedNeedWalk's rule too
+    if (tallApplies) {
         const glm::ivec3 nn = vol.spec.dims, o2 = cells.spec().origin - vol.spec.origin;
         const int T = vol.tallY - o2.y;
         for (int z = 0; z < cells.nz(); ++z) for (int x = 0; x < cells.nx(); ++x) {
@@ -1300,28 +1362,24 @@ void WaterCoreGpu::seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& b
         // one tile was 1.4 ms of a wake, 51.8); markNeed still reaches out over the whole map, and only raises need, so order is free
         const glm::ivec3 cLo = glm::max(off, glm::ivec3(0)), cHi = glm::min(off + glm::ivec3(cells.nx(), cells.ny(), cells.nz()) - 1, n - 1);
         if (cLo.x <= cHi.x && cLo.y <= cHi.y && cLo.z <= cHi.z) {
-            const glm::ivec3 bLo3 = (cLo + vol.o) / vol.bs(), bHi3 = (cHi + vol.o) / vol.bs(), bn3 = bHi3 - bLo3 + 1;
-            if (s_seedNarrowShortForTest) redSkipBx = bHi3.x;
-            std::vector<int> rec(static_cast<size_t>(bn3.x) * bn3.y * bn3.z * 7, -1);
-            // 58.3: the y / z brick and offset once a row, x by shifts (the cells are inside the volume: q >= 0) - a divide and a
-            // modulo per axis per wet cell was 3.0-3.4 ms of a live wake
-            for (int z = cLo.z - off.z; z <= cHi.z - off.z; ++z) for (int y = cLo.y - off.y; y <= cHi.y - off.y; ++y) {
-                const int qy = off.y + y + vol.o.y, qz = off.z + z + vol.o.z;
-                const int byr = qy / vol.by - bLo3.y, ly = qy % vol.by, bzr = (qz >> 3) - bLo3.z, lz = qz & 7;
-                const size_t rowBase = static_cast<size_t>(bn3.x) * (byr + static_cast<size_t>(bn3.y) * bzr);
-                const int dy0 = ly, dy1 = vol.by - 1 - ly, dz0 = lz, dz1 = 7 - lz;
-                for (int x = cLo.x - off.x; x <= cHi.x - off.x; ++x) {
-                    if (cells.f(x, y, z) == 0.0f) continue;
-                    const int qx = off.x + x + vol.o.x;
-                    if ((qx >> 3) == redSkipBx) continue;
-                    const int lx = qx & 7;
-                    int* r = &rec[(static_cast<size_t>((qx >> 3) - bLo3.x) + rowBase) * 7];
-                    if (r[0] < 0) { r[0] = 1; for (int k = 1; k < 7; ++k) r[k] = 7; }
-                    r[1] = std::min(r[1], lx); r[2] = std::min(r[2], 7 - lx);
-                    r[3] = std::min(r[3], dy0); r[4] = std::min(r[4], dy1);
-                    r[5] = std::min(r[5], dz0); r[6] = std::min(r[6], dz1);
+            if (s_seedNarrowShortForTest) redSkipBx = ((cHi + vol.o) / vol.bs()).x;
+            // 58.10: the walk built ahead with the seed (off the frame) when its geometry is this volume's now; else walked here
+            SeedNeed own;
+            bool usePre = pre && pre->valid && !s_seedNeedPrebuiltOffForTest && redSkipBx < 0 && pre->off == off && pre->vo == vol.o
+                          && pre->dims == n && pre->by == vol.by && pre->bLo3 == (cLo + vol.o) / vol.bs() && pre->tall == tallApplies;
+            if (usePre && tallApplies) {   // walked with the tall heights the collapse above used, column by column
+                usePre = pre->tallY == vol.tallY && pre->tallH.size() == static_cast<size_t>(cells.nx()) * cells.nz();
+                for (int z = 0; z < cells.nz() && usePre; ++z) for (int x = 0; x < cells.nx() && usePre; ++x) {
+                    const int vx = x + off.x, vz = z + off.z;
+                    const int T = vol.tallY - off.y;
+                    const int now = (vx < 0 || vz < 0 || vx >= n.x || vz >= n.z || T < 0 || T >= cells.ny()) ? 0 : vol.tallH[static_cast<size_t>(vx) + static_cast<size_t>(n.x) * vz];
+                    usePre = pre->tallH[static_cast<size_t>(x) + static_cast<size_t>(cells.nx()) * z] == now;
                 }
             }
+            if (!usePre) { seedNeedWalk(vol, cells, own, redSkipBx); ++s_seedNeedStats.walked; } else ++s_seedNeedStats.used;
+            const SeedNeed& sn = usePre ? *pre : own;
+            const glm::ivec3 bLo3 = sn.bLo3, bn3 = sn.bn3;
+            const std::vector<int>& rec = sn.rec;
             sLap("seed.0d nearest-wet walk");
             for (int bz = 0; bz < bn3.z; ++bz) for (int by = 0; by < bn3.y; ++by) for (int bx = 0; bx < bn3.x; ++bx) {
                 const int* r = &rec[(static_cast<size_t>(bx) + static_cast<size_t>(bn3.x) * (by + static_cast<size_t>(bn3.y) * bz)) * 7];

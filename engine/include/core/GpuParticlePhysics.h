@@ -2,6 +2,7 @@
 
 #include "core/Types.h"
 #include "core/DebrisSettleAnalyzer.h"
+#include "core/DebrisSceneRecord.h"
 #include "vulkan/ComputePipeline.h"
 #include "solver_shared.h"   // shaders/: constants + push-constant layouts shared with GLSL (1b)
 #include <vulkan/vulkan.h>
@@ -304,6 +305,14 @@ public:
 
     /** Immediately mark all active particles as dead and reset tracking state. */
     void despawnAll();
+
+    /** WaterCore 58.6 (loose pieces belong to their scene): every live body as it is now - the device idled, the particle buffer
+     *  read back, spawns not yet uploaded included; the CPU slot list decides which are alive and their remaining lifetime.
+     *  False = no device (nothing read). */
+    bool snapshotBodies(std::vector<Core::DebrisBodyRecord>& out);
+    /** Put bodies back exactly as recorded (pose, motion, spin, flags, slice, light, lifetime). Returns how many were queued
+     *  (fewer only when the pool is full - counted, the rest dropped with a warning). */
+    uint32_t restoreBodies(const std::vector<Core::DebrisBodyRecord>& bodies);
 
     // ---- Debug timing stats (ring buffer) ----
     struct FrameTimingEntry {

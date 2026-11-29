@@ -99,6 +99,22 @@ compile fixes, each from main's new code calling an API D4 deleted.
 8. `tests/core/WaterSpanWriteBackTest.cpp`: `Chunk::WaterSpanLocal` -> the free type.
 9. Main gained fb3bd833 (WaterCore 58.10, WaterCoreGpu + a WaterRecordTiles test, no Chunk contact) after the tag; the
    rehearsal merges it on top, and the tag moves to it before any real merge.
+10. Main moved again before the verdict: 8 commits fb3bd833..e24eed8e (WaterCore 58.6 / 58.10 / 58.12: a multi-scene
+   game's water steps, loose debris stays with its world on every world change, edge blend / far ripple / river
+   sparkle, a player-less scene re-entered gets its camera back). Merged on top of the rehearsal (2026-11-29):
+   - conflict `SceneManager.cpp` x2: both sides had fixed the same two cases (a runtime-added scene with no definition;
+     the camera restored on re-entering a player-less scene) -> main's code taken (its tests are written to it);
+   - conflict `Application.cpp` scene callbacks: the branch's switched-world scene save/load kept AND main's
+     `debrisSceneLeaving()` / `debrisSceneEntered()` added to the same callbacks;
+   - conflict `Application.cpp` world-water block: main moved it into `applyWorldWater()` (called by single- and
+     multi-scene loads); the branch had not changed the block (encoding only) -> main's call taken;
+   - PORT `debrisPendingTick` (restored pieces wait for their ground): main asked its Chunk store
+     (`getChunkAtCoord`, deleted in D4 - it would not compile) -> the switched world's resident chunk set
+     (`chunkManager->voxFoundReads()->hasChunk`, what `VoxFoundWorld::cubeResident` asks);
+   - NOT ported, by reading: `debrisAfterDefinitionLoad` removes pieces in chunks a definition load REGENERATED. On the
+     switched world a definition's world block is not loaded (GameDefinitionLoader, F7.16: the project boots
+     switched), so nothing is regenerated, `chunks_generated` is 0 and the pieces stay on unchanged ground. Measured
+     live below (main's own check, leg C).
 
 ## 4. Step 3 - suites, main vs merged (same machine, back to back, Release)
 

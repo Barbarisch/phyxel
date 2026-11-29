@@ -2113,7 +2113,8 @@ void EngineAPIServer::setupRoutes() {
     // POST /api/debug/gpu_physics {"frozen":bool, "step":N} — hold the debris solver / advance
     //      exactly N ticks (exact-time captures; lifetimes do not drain while frozen).
     for (const char* action : {"settle_probe", "spawn_gpu_lattice", "gpu_physics", "gpu_kinematic_box",
-                               "debris_events", "debris_gather"}) {   // the last two: DebrisInteractionPlan 6b
+                               "debris_events", "debris_gather",   // these two: DebrisInteractionPlan 6b
+                               "gpu_bodies"}) {   // WaterCore 58.6: every live GPU body (pose, material) - read at an idle device
         const std::string route = std::string("/api/debug/") + action;
         const std::string act = action;
         srv.Post(route.c_str(), [this, act](const httplib::Request& req, httplib::Response& res) {
@@ -2270,7 +2271,8 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_av_record_lake", waterEndpoint("water_av_record_lake"));   // 51 S2: a lake straight into the record (spans + one slept box)
     srv.Post("/api/debug/water_av_skin", waterEndpoint("water_av_skin"));   // 51.4 S3: the far skin (coarse fields beyond draw_m)
     srv.Post("/api/debug/water_av_record_tiles", waterEndpoint("water_av_record_tiles")); // §27 W1b: frozen tiles sleep into / wake from the record      // §27 W1: where a volume's water is (air / ground / unknown)
-    srv.Post("/api/debug/water_surface_dump",   waterEndpoint("water_surface_dump"));   // the surface field per sub-column over a rect (measurement)
+    srv.Post("/api/debug/water_surface_dump",   waterEndpoint("water_surface_dump"));
+    srv.Post("/api/debug/water_edge_probe",     waterEndpoint("water_edge_probe"));     // 58.11: the water as drawn (volume / record + sea + edge lift) at points   // the surface field per sub-column over a rect (measurement)
     srv.Post("/api/debug/water_jet_scan",      waterEndpoint("water_jet_scan"));       // 21.7 S1: per-frame detached-run recorder
     srv.Post("/api/debug/water_droplets",       waterEndpoint("water_droplets"));       // 21: droplet crown state + ledger
     srv.Post("/api/debug/water_ripples",        waterEndpoint("water_ripples"));        // 22: ripple layer state

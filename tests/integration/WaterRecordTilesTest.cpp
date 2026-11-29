@@ -789,12 +789,13 @@ TEST_F(WaterRecordTilesTest, ATileWakeSeedsTheSameDeviceStateAsTheWholeMapWalk) 
 // deferred run deferred seeds (counted within the run), the blocking run none.
 TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    struct State { std::vector<float> f, fPrev; std::vector<int> map; double mass = 0; long woken = 0, deferred = 0, hits = 0, built = 0, moves = 0, regions = 0; bool ok = false; };
+    struct State { std::vector<float> f, fPrev; std::vector<int> map; double mass = 0; long woken = 0, deferred = 0, hits = 0, built = 0, moves = 0, regions = 0, needUsed = 0; bool ok = false; };
     auto run = [&](bool blocking, bool prefetch = false, bool perBrick = false) {
         State s;
         WaterCoreManager::s_seedDeferOffForTest = blocking;
         WaterCoreGpu::s_partitionPerBrickForTest = perBrick;   // 58.10: the partition's moves one region a brick (the reference)
         const WaterCoreGpu::PartitionRegions pr0 = WaterCoreGpu::s_partitionRegions;
+        const long nu0 = WaterCoreGpu::s_seedNeedStats.used;
         struct Restore { ~Restore() { WaterCoreManager::s_seedDeferOffForTest = false; WaterCoreManager::s_seedPrefetch = true; WaterCoreGpu::s_partitionPerBrickForTest = false; } } restore;
         WaterCoreManager::s_seedPrefetch = prefetch;   // 58.10: off = every seed built at its wake (the reference)
         const WaterCoreManager::SeedPrefetchStats ps0 = WaterCoreManager::s_seedPrefetchStats;
@@ -821,6 +822,7 @@ TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
         s.built = WaterCoreManager::s_seedPrefetchStats.built - ps0.built + WaterCoreManager::s_seedPrefetchStats.parallelBuilt - ps0.parallelBuilt;
         const AvRecord* r = mgr.find(id);
         s.woken = r ? r->tilesWoken : -1;
+        s.needUsed = WaterCoreGpu::s_seedNeedStats.used - nu0;
         s.moves = WaterCoreGpu::s_partitionRegions.moves - pr0.moves; s.regions = WaterCoreGpu::s_partitionRegions.regions - pr0.regions;
         s.ok = mgr.deviceStateForTest(id, s.f, s.fPrev, s.map);
         s.mass = mgr.totalMass();
@@ -860,8 +862,10 @@ TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
         ASSERT_EQ(pre.f.size(), def.f.size()); ASSERT_EQ(pre.map.size(), def.map.size());
         for (size_t i = 0; i < def.f.size(); ++i) { pf += def.f[i] != pre.f[i]; pp += def.fPrev[i] != pre.fPrev[i]; }
         for (size_t i = 0; i < def.map.size(); ++i) pb += (def.map[i] != 0) != (pre.map[i] != 0);
-        std::printf("  prefetched seeds: built %ld, used %ld, tiles woken %ld | vs built at the wake: f %ld, fPrev %ld cells, bricks %ld; mass %.6f vs %.6f\n",
-                    pre.built, pre.hits, pre.woken, pf, pp, pb, pre.mass, def.mass);
+        std::printf("  prefetched seeds: built %ld, used %ld (their need walks used %ld), tiles woken %ld | vs built at the wake: f %ld, fPrev %ld cells, bricks %ld; mass %.6f vs %.6f\n",
+                    pre.built, pre.hits, pre.needUsed, pre.woken, pf, pp, pb, pre.mass, def.mass);
+        EXPECT_GT(pre.needUsed, 0) << "CONTROL: no seed's need walk built ahead was used";
+        EXPECT_EQ(def.needUsed, 0);
         EXPECT_GT(pre.hits, 0) << "CONTROL: no wake used a prefetched seed - the comparison is of one path with itself";
         EXPECT_EQ(pre.woken, def.woken);
         EXPECT_EQ(pf, 0); EXPECT_EQ(pp, 0); EXPECT_EQ(pb, 0);
@@ -877,6 +881,75 @@ TEST_F(WaterRecordTilesTest, ADeferredSeedLeavesTheSameDeviceState) {
         EXPECT_GT(bad.hits, 0);
         EXPECT_TRUE(rf > 0 || bad.mass != def.mass) << "the red is invisible to the comparison";
     }
+}
+
+// 58.10 - a seed's need walk built ahead (with the seed, off the frame) leaves the SAME device state as the walk at the wake. Found
+// building it: on a recorded POND the walk's bricks are still resident from before the pond recorded, so a wrong walk is invisible
+// (ADeferredSeedLeavesTheSameDeviceState's red read 0); on a lake that is only the RECORD (a slept box, no resident bricks - the
+// splash's patch allocates ~1,100 new slots a tile) the walk decides which bricks exist. A 100 m lake in the record, a splash at the
+// centre, the patch's burst stepped at a fixed 1/60 s (not realtime: the same calls each run); the device's f, fPrev and brick map
+// after 150 frames, the prebuilt walk against s_seedNeedPrebuiltOffForTest. Prediction: 0 differences. CONTROLS: the reference run
+// twice (0 - deterministic), the prebuilt run used walks built ahead (> 0). RED: s_seedNeedCorruptForTest (the walk marks no brick:
+// the seed's water finds no brick on the record-only lake) must differ. Over-marking (more halo) is NOT seen: the next residency frees it.
+TEST_F(WaterRecordTilesTest, APrebuiltNeedWalkLeavesTheSameDeviceState) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    struct State { std::vector<float> f, fPrev; std::vector<int> map; double mass = 0; long used = 0, woken = 0; bool ok = false; };
+    auto run = [&](bool prebuiltOff, bool corrupt) {
+        State s;
+        WaterCoreGpu::s_seedNeedPrebuiltOffForTest = prebuiltOff;
+        WaterCoreManager::s_seedNeedCorruptForTest = corrupt;
+        struct Restore { ~Restore() { WaterCoreGpu::s_seedNeedPrebuiltOffForTest = false; WaterCoreManager::s_seedNeedCorruptForTest = false; } } restore;
+        const long u0 = WaterCoreGpu::s_seedNeedStats.used, w0 = WaterCoreManager::s_tilePhases.wakeN;
+        auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+        WaterCoreManager mgr(state);
+        mgr.setCubeStateQuery([](const glm::ivec3& c) { return c.y < 0 ? 1 : 0; });
+        std::string err;
+        if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return s; }
+        mgr.setDroplets(false);
+        mgr.setRealtime(false);
+        FakeRecord record; record.install(mgr);
+        const int W = 100;
+        for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) { ColumnRun r; r.bottomY = 0.0f; r.topY = 2.0f; r.mass = 2.0; record.cols[{x, z}].push_back(r); }
+        nlohmann::json box = {{"lo", {0, 0, 0}}, {"hi", {W - 1, 2, W - 1}}, {"cellSize", 1.0f / 9.0f}, {"transport", "eulerian"}, {"backend", "gpu"},
+                              {"sweeps", 0}, {"partialWake", true}, {"recordTiles", false}, {"tallBandM", WaterCoreManager::s_tallBandDefault}};
+        if (!mgr.loadSlept(nlohmann::json{{"v", 1}, {"boxes", nlohmann::json::array({box})}}.dump())) { ADD_FAILURE() << "loadSlept"; return s; }
+        const glm::vec3 c(50.0f, 1.9f, 50.0f);
+        mgr.setViewPoint(c + glm::vec3(0.0f, 6.0f, -10.0f));
+        for (int k = 0; k < 30; ++k) mgr.update(1.0f / 60.0f);
+        const std::vector<int> ids = wakeNearLive(mgr, c, 2.0f, false);
+        if (ids.empty()) { ADD_FAILURE() << "the splash woke nothing"; return s; }
+        mgr.addImpulse(c, 2.0f, 8.0f, glm::vec3(0.0f, -1.0f, 0.0f));
+        AvRecord rec;
+        for (int k = 0; k < 150; ++k) { mgr.step(ids.front(), 1, 1.0f / 60.0f, &rec); mgr.prefetchTileSeeds(); }   // fixed steps; quiet-call prefetch as update() does
+        s.used = WaterCoreGpu::s_seedNeedStats.used - u0;
+        s.woken = WaterCoreManager::s_tilePhases.wakeN - w0;
+        s.ok = mgr.deviceStateForTest(ids.front(), s.f, s.fPrev, s.map);
+        s.mass = mgr.totalMass();
+        return s;
+    };
+    auto diff = [](const State& a, const State& b, long& cf, long& cp, long& bk) {
+        cf = cp = bk = 0;
+        if (a.f.size() != b.f.size() || a.map.size() != b.map.size()) { cf = cp = bk = -1; return; }
+        for (size_t i = 0; i < a.f.size(); ++i) { cf += a.f[i] != b.f[i]; cp += a.fPrev[i] != b.fPrev[i]; }
+        for (size_t i = 0; i < a.map.size(); ++i) bk += (a.map[i] != 0) != (b.map[i] != 0);
+    };
+    const State refA = run(true, false), refB = run(true, false), pre = run(false, false), red = run(false, true);
+    ASSERT_TRUE(refA.ok && refB.ok && pre.ok && red.ok);
+    long cf, cp, bk;
+    diff(refA, refB, cf, cp, bk);
+    std::printf("  tiles woken %ld | CONTROL reference vs itself: f %ld, fPrev %ld cells, bricks %ld\n", refA.woken, cf, cp, bk);
+    ASSERT_EQ(cf + cp + bk, 0) << "the run is not deterministic - the parity cannot be read";
+    EXPECT_EQ(refA.used, 0);
+    diff(refA, pre, cf, cp, bk);
+    std::printf("  prebuilt walks used %ld of %ld wakes | vs the walk at the wake: f %ld, fPrev %ld cells, bricks %ld; mass %.6f vs %.6f\n",
+                pre.used, pre.woken, cf, cp, bk, pre.mass, refA.mass);
+    EXPECT_GT(pre.used, 0) << "CONTROL: no walk built ahead was used - the comparison is of one path with itself";
+    EXPECT_EQ(cf, 0); EXPECT_EQ(cp, 0); EXPECT_EQ(bk, 0);
+    EXPECT_EQ(pre.mass, refA.mass);
+    diff(refA, red, cf, cp, bk);
+    std::printf("  RED (the walk marks no brick): f %ld, fPrev %ld cells, bricks %ld differ; mass %.6f vs %.6f\n", cf, cp, bk, red.mass, refA.mass);
+    EXPECT_GT(red.used, 0);
+    EXPECT_TRUE(cf + cp + bk > 0 || red.mass != refA.mass) << "the red is invisible to the comparison";
 }
 
 // RemovingAVolumeNeverLosesWater (27.25, red first): a 32 x 16 m pond with recording - at rest every tile records, a push wakes the
@@ -1653,7 +1726,7 @@ TEST_F(WaterRecordTilesTest, DISABLED_DiagPatchLife) {
             std::printf("      last seed: settle %.1f host %.1f (flags+need %.1f residency %.1f fresh %.1f fills %.1f tables %.1f) submit+wait %.1f | %d new slots, %d written\n",
                         G.seedSettle, G.seedHost, G.seedPart[0], G.seedPart[1], G.seedPart[2], G.seedPart[3], G.seedPart[4], G.seedSubmit, G.seedFresh, G.seedTouched);
             std::printf("      this frame's seed / wake parts (summed):");
-            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos || key.find("gpu.07") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
+            for (const auto& [key, v] : WaterHostProfile::ms) if (key.find("seed") != std::string::npos || key.find("wake") != std::string::npos || key.find("tile") != std::string::npos || key.find("gpu.07") != std::string::npos || key.find("surf.") != std::string::npos || key.find("ripples.") != std::string::npos) std::printf(" %s %.2f;", key.c_str(), v);
             std::printf("\n");
         }
     }

@@ -59,8 +59,8 @@ step is fixed at its cause and logged (§30.5); anything else found on the way i
   holes (51.7c). Generated worlds: lakes in their basins with no wall of water, rivers level in their channels (51.12-51.14);
   splash droplets cosmetic (51.11).
 
-**Built, not signed off:** of the small-body items of §32-§49 only wading (A4, §48), scene changes (A2i, §47) and the tall-cell
-floor (A5, §49) - the rest were signed off on 2026-10-30 (46.1; this line said otherwise until §56.1). The bake stored per world
+**Built, not signed off:** of the small-body items of §32-§49 only the tall-cell floor (A5, §49) - wading (A4, §48) and scene
+changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2026-10-30 (46.1; this line said otherwise until §56.1). The bake stored per world
 (51.17 item 3). All in the sign-off sweep's sheet (§56.1).
 
 **The order of work (owner, 2026-11-14; replaces §30.0's 2026-11-01 order):**
@@ -15021,6 +15021,8 @@ reference. if you still need something, i will find something later. overall not
 1. **No stutter:** the splash's whole life without a hitch frame - D9's cut (keep the last patch's buffers), the wake frame, the
    sleep's write-back (H3, the GPU read), the frame before the sleep, 52.5's periodic freeze. Gate: no frame over 2x the median
    in the live 57.6 rig, splash to sleep.
+   **Owner, 2026-11-28: "for 1. lets keep it where it is at. seems fine for the time being."** Item 1 PARKED at 58.10's state (the
+   burst's worst frame 14.3-14.7 ms in clean runs, under 16.7 ms; the 2x-median gate not met). No more cuts unless the owner reopens it.
 2. **No hole:** W4's missing water a short way off (the record tiles' launch fill and any other gap) - the water drawn everywhere
    from the first frame; a splash on generated water visible.
 3. **The clips remade so the effect shows:** A4 (measure the bow wave's size first), A2i (no camera jump, the water seen moving).
@@ -15557,6 +15559,173 @@ location"*. New clip **`sweep_a2i_scenes_v2.mp4`** (`tools/water_sweep_clip.py -
   round it median 9.0 / max 55 mm; OFF 0.0 (`a4_bow_measure.json`). The clip remade: **`sweep_a4_wade_v2_side_by_side.mp4`**
   (off / on; mass 19.2000007 -> 19.2000007 m^3 both) - the water round the wader disturbed and droplets thrown on the right.
 
+**The owner's verdicts (2026-11-28):**
+- **A4 SIGNED OFF:** *"the first one on the right looks good. charcters effecting water looks good."*
+- **A2i REJECTED:** *"on the second video, things dont look right. first i dont see ripples or a splash. as far as wood floating
+  and stone sinking, sure, that looks like about right in terms of boyancy, but when the next pieces of wood drop on next, the
+  floating wood barely move and the secondwood pices sit on top of the floating wood and dont look right at all."* Seen in the
+  clip's frames (2.8-6 s, 22.8-29 s): (1) no crown, ring or droplet reads at the clip's view (~5 m off, 3 m up) - the drop's
+  surface change is lost in the pond's shading; (2) the first round's wood is still afloat when the tool drops the second round
+  at the SAME two points, so each new block lands dead centre on a floater and stays perched on it, a 2-block tower; the floater
+  under it neither sinks deeper nor tips (two wood cubes at 0.7 density weigh more than one cube's full buoyancy - the pair should
+  ride low and topple). The rig's choice of the same drop points exposed it; the physics should never look like that anywhere.
+  The owner, on the first reading (a small splash): *"we have tons of other splash videos that look good. i dont see any splash
+  whatsover in that video. i think something is wrong ... i dont care about overlapping floating wood, i am just saying the physics
+  of it looks wrong"*.
+
+**FOUND + FIXED (2026-11-28): the water never stepped in a multi-scene game.** Live on the Scenes bench after the clip's drop:
+`water_av_list.realtime` **false**, droplets born **0**, the pressure push `ticks_pushed` **0** - the pond woke and stood still; the
+wood floated on a frozen surface by the table law alone. Cause: the per-world water settings (54.3's `water.core.realtime`, the
+sea level, the CPU bodies' water / current readers, the camera's underwater query) were applied only on the single-world
+`game.json` path; a multi-scene game's load returned before them, and a scene load never applied them. The same drop with
+`water_av_realtime {on}` by hand: the water stepped, 49 columns awake, the pressure pushed the bodies. **Fix:**
+`Application::applyWorldWater(def, from)` - the one block, called by the single-world load and by every world scene's
+`onSceneReady` with that scene's own definition (no `water` block = the defaults, realtime on); echoed as
+`water_coupling.world_water {from, realtime, sea_level, body_queries, water_block}`. **Red / green, live (L4):** before, after
+the start scene's load `realtime false` (above); after, `{from: scene, realtime: true, body_queries: true}` at boot and again after
+'pond' -> 'dry' -> 'pond'. The clip's drop now: droplets born 9-11 (pond asleep or awake alike), mass 24.000004 -> 24.000007 m^3.
+(One earlier run read 829 droplets: realtime switched on by hand on a pond woken while frozen - a backlog released at once, not
+a splash; not a number to compare.) **Clip `sweep_a2i_scenes_v3.mp4`** (same tool, same rig): rings round each wood piece, the
+wood ducking under and bobbing back, a few droplets - none of which the v2 frames show at the same moment. The splash is SMALL:
+three 1/3 m pieces from 1.5-3.5 m; the good splash clips drop a 1 m stone or from 3.5 m. Not judged by the agent - the owner's.
+Not done: a test pinning the scene path (the editor host has no unit seam; the echo is what a live check reads). **The floater
+stack on v3** (23.2-27 s): the new pieces strike the floaters, both tumble and roll off, separate and bob, droplets thrown - the
+v2 "perched" look was frozen water. **Seen on v3, OPEN (next goal):** back in 'pond' after the 'dry' visit, while the pond is
+asleep, (a) the water is drawn with a HOLE over the sunk stone (the floor shows through a ~1/3 m square), and (b) the first
+round's wood seems to ride high on the asleep pond - both before the second drop wakes it; neither measured yet.
+
+**The owner on v3 (2026-11-28):** *"video looks way better. but i see a serious issue. the first 3 voxels get dropped, but then
+when scene switch happens, they are there in the otehr scene, which is wrong. then when it goes back to the pond, the 3 are there
+again, but in a wrong place in the case of the stone and it "blocks water rendering" at teh spot."* Asked whether loose pieces stay
+with their scene or are removed: *"obviusly loose pieces are part of a specific scene. they should just get carried over, that is
+crazy. they should stay part of their scene"* - a DECISION. **Cause:** a scene change cleared entities and NPCs; nothing cleared
+the GPU debris (56.4 had logged it as "not water"). The pieces fell onto 'dry''s flat floor; back in 'pond' they lay at that
+floor's height - the stone at the pond's surface. The two v3 oddities above (the hole, the wood riding high) were this.
+**FIXED - loose pieces belong to their scene:** `GpuParticlePhysics::snapshotBodies` (the device idled, the particle buffer read
+back, spawns not yet uploaded included, the CPU slot list the truth for which are alive and their lifetime) and `restoreBodies`
+(each body queued exactly: pose, motion, spin, flags, slice, light, lifetime; material by NAME). The record:
+`core/DebrisSceneRecord.h` (`world_meta debris_bodies`, JSON, every float exact). `Application::debrisSceneLeaving` (the scene's
+`beforeWorldSave`, after the water's write-back): snapshot -> the leaving world's meta -> `despawnAll`. `debrisSceneEntered`
+(`onWorldStorageChanged`): any stray removed, the entered world's record restored and emptied (it comes back once). Echo
+`water_coupling.debris_scene {left, entered}`; debug `gpu_bodies` (every live body's pose / material - the same snapshot).
+**Tests:** unit `DebrisSceneRecord.*` (3): every field bit-exact over 3 bodies; no record = no bodies; a damaged record (one
+body's material wrong, a future version, truncated, not JSON) restores NOTHING. **Live (L4, `tools/water_scene_debris_check.py`,
+`scene_debris_check.json`):** 3 pieces dropped and settled in 'pond' -> 'dry' **0** pieces (RED before: 3, `sweep_a2i_scenes_v3.json`)
+-> back in 'pond' **3**, each within **6.6 mm** of its pose before leaving (the gate 1 cm; RED before: at 'dry''s floor height).
+**Clip `sweep_a2i_scenes_v4.mp4`:** 'dry' shows its grass only; back in 'pond' no hole and no stone at the surface (it lies on
+the pond floor where it sank), the wood floating as it was. `tools/debris_settle_bench.py` (the GpuParticlePhysics gate, DebrisLab,
+`debris_settle/w58_6_scene_debris`): 5 SETTLES, 3 FAILS - the SAME three (drop_pile, blast, box_through_pile) as the `a2e` / `a2g`
+runs before this change; the change adds no per-frame code. **Not done (logged):** the other world changes (a project switch, a
+game definition load, the editor scene) still carry live debris across - out of this fix's scope (the bench tools' harness paths
+use them); and pieces do not persist across an ENGINE restart except in a scene left before closing.
+
+**The owner on v4 (2026-11-28): *"video looks really good"* - A2i SIGNED OFF** (`sweep_a2i_scenes_v4.mp4`: the water steps in both
+scenes, the pieces stay with their scene).
+
+### 58.12 The goal of 2026-11-28: the edge blend, far ripple and river sparkle clips; loose pieces on every world change. Status: BUILT, not signed off
+
+The owner's goal: the remaining sign-off clips (items 2 + 5 the edge blend, 6 the far ripple, 4 the river sparkle), each with its
+numbers, and the 58.6 open item (pieces carried by the other world changes). The screen kept awake for every take (a
+`SetThreadExecutionState` loop; every clip checked frame by frame - no screensaver). **Frame rates in every caption are NOT cost
+evidence:** the machine was shared all session (another checkout's engine on the GPU - `phyxel-mainref` port 8168, later a
+`WaterBench_Small` engine not started here - and a game client open). Whole-frame cost of what changed was not measured (all of it is
+draw-only or a per-call host loop over one box: below).
+
+**1. Loose pieces belong to their world on EVERY world change (the 58.6 open item).** `debrisSceneLeaving` / `debrisSceneEntered`
+(58.6) now run on a project switch (`applyProjectSelection`: leave before the chunks drop, enter after the new storage), the editor
+scene (`resetEditorScene`: the pieces saved into the world being left - before, `despawnAll` deleted them) and a definition load
+(`debrisAfterDefinitionLoad`, BOTH load paths - the project's game.json and the API's `load_game_definition`, a separate copy of the
+code: the pieces inside chunks the load GENERATED are removed - their terrain was replaced; every other piece stays, the same world).
+A leave writes only when there are pieces (a second leave of the same world never wipes its record). **Found on the way, fixed:**
+restored at once on a project switch, the wood fell 36 cm into a pond basin whose water was not loaded yet, then bobbed and drifted
+14-26 cm (the first green run) - a project streams its chunks in over the next frames (a scene loads its world first). Restored
+pieces now wait (`m_debrisPending`, `debrisPendingTick` each frame) until their chunk and the one under it are loaded and the record
+tiles have nothing pending, held 0.3 s (after 30 s they go in regardless, logged); a world left while some still wait saves them with
+it; a regenerated chunk drops its waiting pieces too. Echo `water_coupling.debris_scene {reason, left {still_waiting}, entered
+{waiting, waited_s}}`. TEST ONLY `water_coupling {test_debris_world_off}` (the red) and `{test_open_file, test_open_project}` (the
+File menu's own deferred opens - the editor scene has no other seam).
+**Live check (L4) `tools/water_world_debris_check.py`** (WaterBench_Small + WaterBench_Dry; the debris solver held still from the
+"before" read to the read-back - the floating wood drifts a few cm/s, and the drift is not what is checked):
+| leg | RED (`world_debris_check_red.json`) | GREEN (`world_debris_check.json`) |
+|---|---|---|
+| A project switch: pieces in Dry | **3** (carried) | **0** |
+| A back in Small | 3 (they rode along) | 3, worst move **0.0 mm** (waited 1.95 s) |
+| B editor scene, then back | **0 back** (deleted) | 3, **0.0 mm** (waited 2.05 s) |
+| C a load regenerating ANOTHER chunk (control) | 3 stay | 3 stay, 0.0 mm |
+| C a load regenerating THEIR chunk | **3 left** | **0** |
+Unfrozen, after the wait fix: A 3.96 mm, B 0.0. `tools/water_scene_debris_check.py` re-run on the scene path (it waits for the
+restore now; `scene_debris_check_v2.json`): 3 back, **0.0 mm** after a 0.65 s wait (frozen; unfrozen runs 9.5-13 mm - the wood's drift between the reads).
+Not run: `debris_settle_bench.py` - no `GpuParticlePhysics` / solver change in this goal (the restore uses 58.6's `restoreBodies`).
+**Seen once, NOT reproduced (logged):** one crash re-entering 'pond' (an access violation calling through a freed object in a function
+that takes three 0-31 local coordinates; 70 ms after the scene loaded, before any held piece was restored); five scene round trips
+since, no crash. The Release build has no PDB: cause not found. **Logged, not changed:** the API's `load_game_definition` path does not
+call `waterWorldChanged` / `applyWorldWater` (the game.json path does); a `--project` boot does not restore a world's recorded pieces
+(only a project opened by a switch does).
+
+**2. The edge blend (items 2 + 5), live, measured and clipped** (`tools/water_edge_blend_clips.py`; new debug route
+`water_edge_probe {points}` - the water as drawn at each point from the vertex stage's own rules on the host: a volume's top, else
+the record's + the sea's drawn swell + the edge lift). The step = |drawn one sample inside - one sample outside| (1/9 m apart) at
+every place a line crosses from a live volume to the record. **Found + FIXED first (the reach's inflow edge, the first live read):
+the blend made the step WORSE - 25-29 mm OFF -> 90-102 mm ON.** The reach's water falls ~10 cm across its first metre inside the
+inflow edge (54.2 / 58.5's inflow head), and a profile cell was the whole metre's MEAN - 10 cm under the reach's own edge column, so
+the record was pulled there. Now (`edgeProfileFromField`, EdgeBlend.h) a BORDER cell carries only its outward-facing sub-columns (the
+water the record meets); inner cells keep the mean (the patch's inner boundary, 58.11's second cut). Unit
+`WaterEdgeBlend.AnInflowEdgeMeetsTheVolumesOutermostColumn`: the record 1/9 m outside **0.0 mm** from the edge, **44.2 mm** with the
+metre's mean (RED); 5 / 5 edge-blend tests. TEST ONLY `water_ripples {edge_blend: {test_mean_at_border}}` - every run below also
+measures it ("old rule"):
+| seam (clip) | crossings | OFF max / median | ON max / median | ON, old rule max |
+|---|---|---|---|---|
+| patch edge - RiverCarve, 3 wood blocks beside the dug hole (`w58_edge_patch_side_by_side.mp4`) | 14 | 9.5 / 0.0 mm | 1.45 / 0.0 mm | 2.3 mm |
+| river reach INFLOW - RiverFallOn (`w58_edge_reach_side_by_side.mp4`) | 2 | 36.1 mm | **0.9 mm** | 153.4 mm |
+| shore band SIDE edges - Coast, 8 reads over 4 s (`w58_edge_band_side_by_side.mp4`) | 96 | 45.7 / 11.4 mm | **18.3 / 1.7 mm** | 113.5 mm |
+Earlier takes of the same tool (same switches): reach inflow 29.0 -> 0.17 (old rule 239), 31.1 -> 0.13 (64.9); band 66.6 / 7.9 ->
+15.4 / 1.65; the patch (first build, old rule) 19.2 -> 3.9 mm. The reach's lines catch the river only where it crosses the box (2-3
+crossings a run): a narrow river. The band's worst ON (18 mm) are waterline crossings in the surf zone, swash moving between reads.
+**Steps the blend does not touch, measured in the same runs, logged:** jumps INSIDE the record beyond the edge - 35-68 mm on the
+river (the record's stage between columns), 110-162 mm on the sea (its drawn swell against waterline corners) - the same OFF and ON.
+**The patch clip's dark stepped line is NOT an edge (it shows OFF and ON):** a radial read across it (`w58_edge_patch_inner_step.json`)
+- a **33.9 mm step INSIDE the patch** ~20 m from the camera, both sides drawn by the patch (81 columns awake, 810 frozen by the
+partial wake); its box edge against the record 1 m further: 0.0 mm. The awake water, filling the dug hole, fell; the frozen columns
+hold the level they froze at. Unchanged with the ripples off. **This corrects 58.4's reading** (it measured the awake water against
+"its own recorded tiles"; the line is the awake / FROZEN boundary of one volume). The fix is in the partial wake (frozen columns beside
+a level difference) - a design step, logged, not built.
+
+**3. Far ripple (item 6) - the clip** (`tools/water_far_ripple_ab.py --clip`, `w58_far_ripple_side_by_side.mp4`, Creek, a splash 8 m
+from the camera inside the ripple reach, OFF then ON from one fresh engine): the layer's slope by wave size (0.45 / 1.8 / 7.1 m) at
+4 s - OFF 0.0039 / 0.0009 / 0.0002 (not drawn past the fade), ON 0.0060 / 0.0015 / 0.0005 (drawn past it). Seen: past ~13-21 m the
+water goes to glass OFF; ON the fine moving texture continues to the far shore. Not a number: a frame-difference "far motion" read
+(rows 30-55 %) held the splash itself at this pose (OFF 10.0, ON 8.4 in the first take) - kept in the json only. A first take was
+spoiled (an editor panel open, the camera off its pose - state left by the run before in the same engine); re-taken from a fresh
+engine. **Seen, logged:** a black band across the horizon in both takes (not this switch; not investigated).
+
+**4. River sparkle (item 4) - built and clipped.** A look switch, draw only: `water_ripples {river: {gain (0-1)}}` - the river
+ripple layer's DRAWN slope and height scaled (`WaterSurfaceRenderPipeline::s_riverRippleDrawGain`, the layer's `geo.w`; 1 = as
+simulated, the default; the layer, its forcing and the bodies untouched); echoed under `river.gain`. **Found:** the layer switched
+OFF does not take the sparkle away - the reach then gets a pond ripple layer of its own (the look before W5.3; slot 0 held by the
+reach's volume) and glints again; so OFF in the clip is gain 0. `tools/water_river_sparkle_clip.py` (RiverCarve, W5.2b's first pose,
+`w58_river_sparkle_side_by_side.mp4`, three takes FULL / TONED 0.35 / OFF):
+| take | near-white water pixels (mean of 5 stills) | drawn ripple slope (debug 9, mean over the water) |
+|---|---|---|
+| full (gain 1) | 0.21 % | 0.322 |
+| toned down (0.35) | 0.00 % | 0.269 |
+| off (gain 0) | 0.00 % | 0.003 |
+(The slope view saturates at 0.5, so the toned value is not 0.35 x the full one.) The keep / tone / off call is the owner's.
+
+**Suites (after the last build, no bench engine of this session running):** unit `*Water*:*Ripple*:*Debris*:*EdgeBlend*` **376 / 376**;
+integration `*Water*:*Scene*` 126 passed, 5 failed - the same five as before this goal (58.6: `GpuFlipBulkParityAndRunup`,
+`ShortWaveMatchesAllFineAndTheBooksAreExact`, and the three Scene re-entry tests that fail with 58.6's fix reverted).
+**The three Scene tests FIXED (SceneManager, the same goal - the goal asks for the suites to pass):** (1) `ReentryStateRestoresOnReturn`
+/ `MultiHopTransition_A_B_C_A` - G-170 moved the re-entry restore onto the PLAYER (spawned where they left); a scene with no player
+then came back at its definition's camera although its unload had recorded the CAMERA's position. Now, when the load spawned no
+player, the camera is put back where it was (a scene with a player is unchanged - the live scene check re-run on WaterBench_Scenes:
+3 pieces back at 0.0 mm). (2) `AddSceneThenTransitionToIt` - a scene added at runtime with no definition failed to load ("Game definition
+must be a JSON object"); a null definition now loads as an empty one (its world DB is all it has). Scene integration **16 / 16**, unit
+`*Scene*` 40 / 40. **Final run after this build:** unit `*Water*:*Ripple*:*Debris*:*EdgeBlend*:*Scene*` **412 / 412**; integration
+`*Water*:*Scene*` **129 passed, 2 failed** (the known two below). **Left failing, NOT this goal's (the plan's known two, every gate since 32.1):** `GpuFlipBulkParityAndRunup` (the GPU
+particle run-up 1.194 h0 against > 1.22 - the OPEN parity row of the CPU / GPU parity table early in this plan) and
+`ShortWaveMatchesAllFineAndTheBooksAreExact` (the tall-cell ring height 11.4 % off all-fine against 10 %). Both are solver behaviour;
+their thresholds are not loosened.
+
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 
 **The three seams, measured above:** a patch that gained or lost water (58.4: 1 cm, a dug hole), a river reach's inflow edge
@@ -15712,6 +15881,31 @@ regions vs 10,521; f / fPrev / the brick map 0 differ, the mass equal (CONTROL: 
 (`DiagPatchLife` x2): the partition 2.1-3.0 -> **0.7-1.6 ms** (one 3.0 in frame 2 of one run); frames 2-4 11.8-13.9 / 15.0-16.1 /
 11.0-11.1 ms (before 12.3-12.6 / 16.4-17.2 / 11.5-13.4). The free slots are fragmented, so the runs are short (~2 bricks). Gate
 not met.
+**The seed's need walk built ahead (2026-11-28, exact):** `seedColumns`' nearest-wet walk (`seed.0d`, ~0.6 ms a tile) is now
+`WaterCoreGpu::seedNeedWalk` - a pure function of the seed's cells and the volume's brick geometry - run with the seed in
+`buildTileSeed` (the side-by-side build and the quiet-frame prefetch, so off the wake frame) and carried in the seed cache
+(`Av::SeedCache::need`). It reads seedColumns' tall collapse (27.22 TC4) without applying it (a column with Hc > 1 holds its
+[T-Hc+1, T] sum at T, the same sum in the same order) and keeps the heights it used; `seedColumns` uses it only when the offset,
+the brick origin, dims, `by`, the brick range and every column's tall height are still the volume's - else it walks as before.
+TEST ONLY `s_seedNeedPrebuiltOffForTest` (the reference), `s_seedNeedCorruptForTest` (the red). **Found building the test:** on a
+recorded POND a wrong walk is invisible - the bricks are still resident from before the pond recorded (the red read 0 in
+`ADeferredSeedLeavesTheSameDeviceState`); over-marking (more halo) is invisible anywhere - the next residency frees it. **Test**
+`APrebuiltNeedWalkLeavesTheSameDeviceState` (a 100 m lake only in the record, a splash, 150 fixed steps): reference vs itself 0;
+prebuilt walks used 7 of 15 wakes, **f / fPrev / bricks 0 differ, mass equal**; RED (the walk marks no brick) 275,445 f cells
+differ. `ADeferredSeedLeavesTheSameDeviceState` also checks its prefetch run used its walks (5 of 5). **Measured**
+(`DiagPatchLife` x2): `seed.0d` 0.00 in the burst's hit frames; frame 2 **under 10 (not printed) / 10.3**, frame 3 **14.3 / 14.7**, frame 4 11.4 / 11.6 ms
+(its one tile built at the wake, walked there: 0.66). Gate not met.
+**The ripple mask's column lookup once a call (2026-11-28, exact):** `buildRippleMask` (rebuilt whenever a column gains or loses
+water - every wake frame) did two floor-divides a layer cell; the field column of each layer x is now computed once per call (it
+does not depend on z) and each row reads the wet row directly. `ARippleMaskByRowsEqualsTheFloatLookup` 0 cells differ (6 checks).
+`ripples.2 masks + layers` in the burst 1.7-1.8 -> 1.3-1.6 ms; that run's whole frames are NOT evidence - the owner was using the
+machine (GPU 25 %, median 10 ms, fence waits 13-16 ms).
+**surfaceFields in the burst, split (2026-11-28, `DiagPatchLife` now prints `surf.*` / `ripples.*` on wake frames; host parts only -
+the machine in use):** ~1.9-2.0 ms = the GPU surface read 0.9-1.2 (every dry column reset, the wet ones scattered) + `surf.4 mark
+recorded columns` 0.7 (a full read after a seed re-marks EVERY recorded tile's columns "the record's" with the record's drawn top) +
+seed patches 0.04-0.3. The next cut, not taken: the full read skipping recorded brick columns and the marks kept from the last read -
+it needs its own invalidation (a tile recorded, woken, or its record tile rebuilt) and a wrong mark is a visible seam (item 2's
+class of defect); at most ~1 ms. Left for a clean measurement.
 
 ### 58.9 Item 5 (the shore band's edges): one fix tried, measured, REVERTED (2026-11-23). Status: OPEN
 

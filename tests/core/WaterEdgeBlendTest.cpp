@@ -83,3 +83,29 @@ TEST(WaterEdgeBlend, TheVolumesCornersKeepTheirOwnTopWithTheBlend) {
     EXPECT_NEAR(off, 2.0f, 1e-4f) << "RED: off takes the record's level";
     EXPECT_NEAR(on, 1.99f, 1e-4f) << "the corner did not keep the field's own top";
 }
+
+// §58 goal (2026-11-28, measured live on a river reach's INFLOW edge): the reach's water falls ~10 cm across its first metre inside the
+// edge, so the whole-metre mean of a border cell sat ~10 cm under the volume's own edge column and the blend pulled the record there -
+// a step of its own (25-29 mm OFF -> 90-102 mm ON). A border cell takes its outward-facing sub-columns: the record drawn just outside
+// meets the volume's outermost column. RED: the old rule (borderEdgeOnly false) - the step is the metre's fall.
+TEST(WaterEdgeBlend, AnInflowEdgeMeetsTheVolumesOutermostColumn) {
+    const float h = 1.0f / 9.0f, fall = 0.10f, level = 2.0f;   // the volume's top falls 0.1 m a metre from its zmin side (its inflow)
+    WaterSurfaceField f; f.h = h; f.origin = glm::ivec3(0); f.nx = 27; f.nz = 27; f.cols.resize(27 * 27);
+    for (int z = 0; z < 27; ++z) for (int x = 0; x < 27; ++x) {
+        auto& c = f.cols[static_cast<size_t>(x + 27 * z)]; c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = level - fall * (z + 0.5f) * h;
+    }
+    const glm::ivec3 lo(0, 0, 0), hi(2, 2, 2);   // a 3 x 3 m box
+    const float edgeTop = level - fall * 0.5f * h;   // the outermost row's top (the volume's drawn edge)
+    auto drawnJustOutside = [&](bool edgeOnly) {   // the record (its level 2.0) drawn 1/9 m outside the inflow side, at the box's middle
+        const EdgeProfile p = edgeProfileFromField(f, lo, hi, edgeOnly);
+        return level + edgeBlendLift(glm::vec3(1.5f, level, -h), {p}, 3.0f);
+    };
+    const float now = drawnJustOutside(true), before = drawnJustOutside(false);
+    std::printf("[ inflow  ] the volume's edge %.4f | the record drawn 1/9 m outside: %.4f now (step %.1f mm), %.4f with the metre's mean (%.1f mm)\n",
+                edgeTop, now, std::fabs(now - edgeTop) * 1e3f, before, std::fabs(before - edgeTop) * 1e3f);
+    EXPECT_LT(std::fabs(now - edgeTop), 0.002f);
+    EXPECT_GT(std::fabs(before - edgeTop), 0.03f);   // the red: ~44 mm
+    // an inner cell keeps the metre's mean (the patch's inner boundary, ThePatchsInnerBoundaryBlendsToo)
+    const EdgeProfile p = edgeProfileFromField(f, lo, hi, true);
+    EXPECT_NEAR(p.tops[static_cast<size_t>(1 + 3 * 1)], level - fall * 1.5f, 1e-4f);
+}

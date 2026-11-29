@@ -354,6 +354,24 @@ void registerDebrisCommands(Core::CommandRegistry& reg, std::function<DebrisApiC
 
     // Phase 6b: what the GPU reported (sleep / wake / impact) and what the runtime made of it.
     // {"recent": N} also returns the last N events (newest last, N <= 512).
+    // WaterCore 58.6: every live GPU body as the solver holds it (the snapshot a scene change saves) - waits for the device, a
+    // debug read only. {"max": N (default 256)}.
+    reg.on("gpu_bodies", [context](const Core::APICommand& cmd, json& r) {
+        const DebrisApiContext c = context();
+        if (!c.debris || !c.debris->gpu()) { r = {{"error", "GPU debris not available"}}; return; }
+        std::vector<Core::DebrisBodyRecord> bodies;
+        if (!c.debris->gpu()->snapshotBodies(bodies)) { r = {{"error", "snapshot failed (no device)"}}; return; }
+        const size_t mx = static_cast<size_t>(std::clamp(cmd.params.value("max", 256), 0, 4096));
+        json list = json::array();
+        for (size_t k = 0; k < bodies.size() && k < mx; ++k) {
+            const auto& b = bodies[k];
+            list.push_back({{"pos", {b.position.x, b.position.y, b.position.z}}, {"material", b.material},
+                            {"scale", {b.scale.x, b.scale.y, b.scale.z}}, {"rot", {b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w}},
+                            {"life", b.lifetime}});
+        }
+        r = {{"success", true}, {"count", bodies.size()}, {"bodies", list}};
+    });
+
     reg.on("debris_events", [context](const Core::APICommand& cmd, json& r) {
         const DebrisApiContext c = context();
         if (!c.debris || !c.debris->gpu()) { r = {{"error", "GPU debris not available"}}; return; }

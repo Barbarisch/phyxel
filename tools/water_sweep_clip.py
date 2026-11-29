@@ -182,13 +182,14 @@ def item_scenes(api, ff, a):
     scene_go(api, "dry"); time.sleep(1.0)
     ev["dry"] = water_state(api)
     cues.append((at(), f"scene 'dry' (same place, no water): {ev['dry']['volumes']} live volumes - no water followed\n"
-                       f"GPU debris live here: {ev['dry']['debris']} (the wood - debris crossing a scene is NOT the water's: logged)"))
+                       f"loose pieces here: {ev['dry']['debris']} (58.6: the pond's pieces stay with the pond)"))
     time.sleep(5.0)
     cues.append((at(), "scene change back to 'pond'"))
     scene_go(api, "pond"); time.sleep(1.0)
     ev["pond_back"] = water_state(api)
     cues.append((at(), f"back in 'pond': the pond is there once, asleep ({ev['pond_back']['volumes']} live volumes, "
-                       f"{len(ev['pond_back']['slept_boxes'] or [])} slept box) - and nothing of 'dry' left in it (58 item 3 fix)"))
+                       f"{len(ev['pond_back']['slept_boxes'] or [])} slept box), nothing of 'dry' in it; its {ev['pond_back']['debris']} "
+                       f"pieces back where they were left"))
     time.sleep(4.0)
     drop(api, 19.5); cues.append((at(), "wood and a stone dropped again - it wakes and splashes as before"))
     while rec.poll() is None: time.sleep(0.2)

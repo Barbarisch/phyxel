@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:08,000
+RIVER SPARKLE FULL - the river ripple layer's sparkle as shipped (gain 1)
+near-white water pixels 0.21 %, drawn ripple slope 0.32225 | 4-47 fps

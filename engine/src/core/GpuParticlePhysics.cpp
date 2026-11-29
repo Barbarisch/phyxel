@@ -1798,6 +1798,68 @@ void GpuParticlePhysics::despawnAll() {
     if (m_positionLogging) stopPositionLog();
 }
 
+// WaterCore 58.6: a scene's loose pieces leave with it and come back with it. Read at an idle device (a scene change, a debug
+// query) - never per frame.
+bool GpuParticlePhysics::snapshotBodies(std::vector<Core::DebrisBodyRecord>& out) {
+    out.clear();
+    if (!m_initialized || !m_vkdev || m_particleBuffer == VK_NULL_HANDLE) return false;
+    const uint32_t n = std::min<uint32_t>(m_highWaterSlot, static_cast<uint32_t>(m_slots.size()));
+    std::vector<GpuParticle> dev(n);
+    if (n > 0) {
+        vkDeviceWaitIdle(m_device);
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(n) * sizeof(GpuParticle);
+        VkBuffer st = VK_NULL_HANDLE; VkDeviceMemory sm = VK_NULL_HANDLE; void* mp = nullptr;
+        if (!createHostBuffer(bytes, st, sm, mp, "body snapshot readback")) return false;
+        VkCommandBuffer cmd = m_vkdev->beginSingleTimeCommands();
+        const VkBufferCopy r{0, 0, bytes};
+        vkCmdCopyBuffer(cmd, m_particleBuffer, st, 1, &r);
+        m_vkdev->endSingleTimeCommands(cmd);
+        std::memcpy(dev.data(), mp, static_cast<size_t>(bytes));
+        vkUnmapMemory(m_device, sm); vkDestroyBuffer(m_device, st, nullptr); vkFreeMemory(m_device, sm, nullptr);
+    }
+    // a spawn queued since the last recorded frame is not on the device yet - its queued state is the body
+    for (const auto& pc : m_pendingSpawns) if (pc.slotIndex < n) dev[pc.slotIndex] = pc.data;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (!m_slots[i].active) continue;   // the CPU list is the truth (a retired slot can keep a stale ACTIVE flag)
+        const GpuParticle& g = dev[i];
+        Core::DebrisBodyRecord b;
+        b.position = g.position; b.prevPosition = g.prevPosition; b.rotation = g.rotation; b.angularVel = g.angularVel;
+        b.scale = g.scale; b.flags = g.flags | DebrisShared::PARTICLE_ACTIVE;
+        b.material = materialNameOf(g.materialIndex & DebrisShared::MATERIAL_MASK);
+        b.slice = (g.materialIndex >> DebrisShared::SLICE_SHIFT) & DebrisShared::SLICE_MASK;
+        b.color = g.color; b.lifetime = m_slots[i].lifetimeRemaining; b.maxLifetime = g.maxLifetime;
+        out.push_back(std::move(b));
+    }
+    return true;
+}
+
+uint32_t GpuParticlePhysics::restoreBodies(const std::vector<Core::DebrisBodyRecord>& bodies) {
+    uint32_t queued = 0;
+    for (const auto& b : bodies) {
+        if (m_freeSlots.empty()) {
+            LOG_WARN("GpuParticlePhysics", "restoreBodies: pool full, {} of {} bodies dropped", bodies.size() - queued, bodies.size());
+            break;
+        }
+        std::pop_heap(m_freeSlots.begin(), m_freeSlots.end(), std::greater<uint32_t>());
+        const uint32_t slot = m_freeSlots.back();
+        m_freeSlots.pop_back();
+        m_slots[slot].lifetimeRemaining = b.lifetime;
+        m_slots[slot].active = true;
+        ++m_slotSerial[slot];
+        ++m_activeCount;
+        if (slot + 1 > m_highWaterSlot) m_highWaterSlot = slot + 1;
+        GpuParticle gp{};
+        gp.position = b.position; gp.prevPosition = b.prevPosition; gp.rotation = b.rotation; gp.angularVel = b.angularVel;
+        gp.scale = b.scale; gp.flags = b.flags | DebrisShared::PARTICLE_ACTIVE;
+        gp.materialIndex = (materialNameToIndex(b.material) & DebrisShared::MATERIAL_MASK)
+                         | ((b.slice & DebrisShared::SLICE_MASK) << DebrisShared::SLICE_SHIFT);
+        gp.color = b.color; gp.lifetime = b.lifetime; gp.maxLifetime = b.maxLifetime;
+        m_pendingSpawns.push_back({slot, gp});
+        ++queued;
+    }
+    return queued;
+}
+
 // ============================================================
 // Character collider
 // ============================================================
