@@ -154,6 +154,8 @@ gtest XML in the session scratchpad, compared by tools-free script s3_compare.py
   suite on G:\Github\phyxel plus a game on the same GPU, with GPU utilisation 83 % with neither of my processes running.
   The guards are not loosened. These six plus WorldReads.Cost are re-run alone on a quiet GPU before the verdict, and
   any that still fail is a blocker.
+- **Re-run alone, quiet GPU (22:47; no foreign engine, suite or game; GPU utilisation 4 % for 3 min first): all 7
+  PASS** (WorldReads.Cost 1/1; the six GPU rows 6/6), guards unchanged. Step 3 stays PASS on the final tree.
 
 ## 5. Step 4 - live gates on the merged build (project copies only)
 
@@ -328,6 +330,79 @@ water (plus fb3bd833's GPU step). Relative to MAIN the foundation itself changes
 1/9 m chunk mesher); the branch's own record is "the world that worked still works" (perf gate memory), not equal
 numbers. Expected: scenes within the noise floor or faster merged; any scene slower than the floor is named with its
 cause, and needs the owner's acceptance before a GO.
+
+### Step 5 RESULTS (2026-11-28 22:49 -> 11-29 03:22; quiet machine)
+Every launch waited for, and found, no foreign engine, suite or game (0 pauses; 0 samples flagged contaminated). The
+earlier attempt at 20:10 was discarded because another session's engine was on the GPU. Raw rows are in
+docs/evidence/voxmerge_perf_{aa,ab0}_<scene>.jsonl (ab0 = this pre-fix A/B). GPU frame, median of 8 launches each, ms:
+
+| scene | A/A noise (paired median, 95 % CI) | main | merged | merged - main (95 % CI) | verdict |
+|---|---|---|---|---|---|
+| CharacterTestbed | +0.010 [-0.165, +0.073] | 6.118 | 8.541 | **+2.409 [+2.336, +2.444]** | SLOWER than the floor |
+| TavernTest | -0.091 [-0.188, -0.022] | 3.779 | 9.132 | **+5.342 [+5.207, +5.416]** | SLOWER than the floor |
+| VillageChat | -0.067 [-0.156, +0.009] | 20.239 | 10.707 | -9.556 [-9.602, -9.485] | faster |
+| Emberwake | +0.021 [-0.094, +0.138] | 12.412 | 9.832 | -2.621 [-2.725, -2.563] | faster |
+| WorldForgeTest | +0.042 [-0.016, +0.205] | 16.741 | 9.968 | -6.764 [-6.834, -6.711] | faster |
+| WaterBench_Coast | +0.018 [-0.144, +0.138] | 14.754 | 11.277 | -3.502 [-3.549, -3.308] | faster |
+
+The prediction is WRONG for two scenes. Tier terms (docs/PerformanceTiers.md, 120 fps = 8.33 ms): CharacterTestbed
+goes from 163 to 117 fps, and TavernTest from 265 to 110 fps. Both fall from above the 120 fps line to just below it.
+The other four rise, and VillageChat and WorldForgeTest cross upward past the 60 fps line (from 49 / 60 to 93 / 100).
+Where the time goes (per-scope medians, scratchpad perf_passes.py):
+- CharacterTestbed +2.42: Scene Pass/Grass +2.45 (1.38 -> 3.83), Shadow Mid +0.49, VoxFound Preview +0.40, against
+  Static Geometry -0.41 and GI -0.33.
+- TavernTest +5.35: GI Probes +3.47 (1.40 -> 4.87), Shadow +1.14 (the VoxFound shadow casters, near + mid +0.57),
+  VoxFound Sprigs +0.95, Grass +0.42, VoxFound Preview +0.27, against Foliage -0.50, Static Geometry -0.21 and
+  Sky -0.18.
+- The four faster scenes: main's Shadow Mid (VillageChat 9.2 ms, Emberwake 4.9 ms) and Foliage are mostly gone.
+  The switched world's GI rises in every one of these scenes (+1.5 ms each).
+
+Same-pose frames (scratchpad recheck/perfpose_sheet_{a,b}.png, recheck3.py; the harness poses, both builds):
+CharacterTestbed, VillageChat, Emberwake, WorldForgeTest and WaterBench_Coast show the same content on both builds.
+**TavernTest does not.** Main draws only its DB's 4 stored chunks (a bare 2 x 2 chunk island in a void). Merged boots
+"generator + DB overlay" (step 6 table): the switched world generates the game.json world, which is flat with flora on
+by default (main's loader has the same default), as a 4 x 2 x 4-chunk region around the camera. It then overlays the
+4 stored chunks. So merged draws more ground plus its trees, and TavernTest's +5.3 ms is largely more world drawn,
+not the same world drawn slower. That is a behaviour of the branch's F7.16 boot (a generator world streams around
+the camera), not of the merge.
+
+**Miss 6 (found by this step): the switched world's grass.** Both parts are on the branch since F7.29 (06553414);
+the merge does not touch them.
+- (a) View pass, no frustum cull. Main's chunk grass rode on the frustum-culled static-geometry list. The switched
+  world's grass list (RenderCoordinator renderGrass, `if (m_hideWorld)`) is culled by distance only, so every grass
+  chunk within the radius is drawn, including the ones behind the camera. That plausibly explains CharacterTestbed's
+  +2.45 ms Grass on an identical frame.
+- (b) Shadow pass, dead code. F2.8 (d10a896b) wrapped the near-cascade grass caster block in `!m_hideWorld` (an A/B
+  hiding today's world). F7.29 then added the switched world's casters INSIDE that block, under `if (m_hideWorld)`,
+  so they never run. The switched world's grass casts no shadow, while main's grass does.
+- Prediction before the fix: (a) a pure cull helper; a unit test showing a grass chunk behind the camera is dropped
+  goes red on today's rule (distance only), then green. Live, CharacterTestbed's Grass pass falls from 3.83 ms to
+  main's range (about 1.4 ms) and the frame is unchanged; the blades out of view were never visible. (b) Live
+  `POST /api/debug/shadow` shadow_grass_chunks is 0 before and > 0 after on CharacterTestbed. The near shadow cost
+  stays small: main's whole Shadow Near on CharacterTestbed, grass casters included, is 0.030 ms, and merged's today
+  is 0.028 ms.
+- Is the merge the cause? Branch vs merged, same harness, 8 pairs ABBA (docs/evidence/voxmerge_perf_bm_*.jsonl): TavernTest
+  merged - branch = -0.182 ms [-0.283, -0.156]; CharacterTestbed -0.165 ms [-0.181, -0.124]. The merged build is
+  slightly FASTER than the branch on both. Both losses come from the branch's foundation, not the merge. (My unit-test
+  compile overlapped TavernTest pair 2; its values match the other pairs.)
+- RESULT (6a + 6b): new engine/include/graphics/VoxFoundGrassCull.h, voxFoundGrassChunkInView (distance + camera
+  frustum on the chunk box raised by the 2 m blade reach), used by renderGrass; the `!m_hideWorld` guard is dropped
+  from the near grass caster block. Unit VoxFoundGrassCull 6 tests: with the helper on today's rule (distance only),
+  exactly ChunkBehindTheCameraIsNotDrawn failed and the control passed (red). With the frustum test, 6/6 pass
+  (green). Live, CharacterTestbed copy at the harness pose (scratchpad live_grass.py, one launch each):
+
+  | | branch (unfixed) | merged (fixed) | main (A/B median) |
+  |---|---|---|---|
+  | Scene Pass/Grass ms | 3.868 | 1.273 | 1.377 |
+  | shadow_grass_chunks | 0 | 17 | (casts) |
+  | Shadow Near ms | 0.028 | 0.032 | 0.030 |
+  | GPU frame ms | 8.684 | 6.486 | 6.118 |
+  | grass instances | 63,359 | 63,359 | |
+
+  Frames (scratchpad recheck/grass_fix_sheet.png: main | branch | fixed, the 3D view): same field, same tree shadow.
+  Pixel diff on the view (>24/255): fixed vs unfixed 2.3-3.4 %, within the control (two unfixed launches, 3.8 %);
+  the blades move in the wind. The blades culled were out of view, as predicted. The A/B is re-run for all six
+  scenes on the fixed build (below).
 
 ## 7. Step 6 - saves
 

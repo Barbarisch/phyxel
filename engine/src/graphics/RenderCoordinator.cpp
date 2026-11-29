@@ -51,6 +51,7 @@
 #include "core/Cube.h"
 #include "utils/CoordinateUtils.h"
 #include "utils/Frustum.h"
+#include "graphics/VoxFoundGrassCull.h"
 #include "graphics/KinematicCulling.h"
 #include "utils/Logger.h"
 #include "utils/GpuProfiler.h"
@@ -1286,18 +1287,24 @@ void RenderCoordinator::renderGrass() {
                                                    screenSpaceLodScale()) + 27.8f;
     const float radiusSq = radius * radius;
 
+    (void)radiusSq;
     std::vector<GrassRenderPipeline::ChunkDraw> draws;
     draws.reserve(visibleChunkIndices.size());
-    if (m_hideWorld)   // F7.29: the switched world's grass (its own buffer, per-chunk offsets)
+    if (m_hideWorld) {   // F7.29: the switched world's grass (its own buffer, per-chunk offsets)
+        // Merge miss 6a: distance AND the camera frustum, as main's chunk grass (which rode on the frustum-culled
+        // static-geometry list) -- distance alone drew every grass chunk behind the camera.
+        Utils::Frustum frustum;
+        const glm::mat4 view = glm::lookAt(cameraPos, cameraPos + camera->getFront(), camera->getUp());
+        frustum.extractFromMatrix(cachedProjectionMatrix * view, Utils::Frustum::ClipConvention::ReverseZeroToOne);
         for (const auto& g : m_vfGrass) {
-            const glm::vec3 center = glm::vec3(g.origin) + glm::vec3(16.0f);
-            const float distSq = glm::dot(center - cameraPos, center - cameraPos);
-            if (distSq > radiusSq) continue;
+            float centerDist = 0.0f;
+            if (!voxFoundGrassChunkInView(glm::vec3(g.origin), cameraPos, radius, &frustum, &centerDist)) continue;
             constexpr float kChunkHalfDiagonal = 27.71f;
             draws.push_back({m_vfGrassBuffer, g.count, glm::vec3(g.origin),
                              VkDeviceSize(g.first) * sizeof(GrassInstanceData),
-                             std::max(0.0f, std::sqrt(distSq) - kChunkHalfDiagonal)});
+                             std::max(0.0f, centerDist - kChunkHalfDiagonal)});
         }
+    }
     if (draws.empty()) return;
 
     grassPipeline->render(vulkanDevice->getCommandBuffer(currentFrame),
@@ -3769,7 +3776,9 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // grass radius as the visible pass (a blade culled from view must not cast either) and
     // driven by the SAME per-chunk density LOD, so shadows track the blades exactly.
     // -------------------------------------------------------------------------
-    if (!m_hideWorld && cascade == kCascadeNear && grassPipeline && grassPipeline->params().enabled && chunkManager) {
+    // Merge miss 6b: no `!m_hideWorld` here. F2.8 added it to keep a hidden today's world from casting; F7.29 then put
+    // the switched world's casters inside this block under `if (m_hideWorld)`, so they never ran (no grass shadow).
+    if (cascade == kCascadeNear && grassPipeline && grassPipeline->params().enabled && chunkManager) {
         // NEAR cascade ONLY (docs/NearShadowCascade.md): a blade's 0.080 u shadow proxy is
         // 0.71 of a mid-map texel — sub-texel casters rasterize sporadically and the result
         // was a random scatter of blobs changing 40.1% of the view (strictly worse than
