@@ -27,8 +27,8 @@ WaterCore section 58 work, 2026-11-23 .. 28). Branch diff vs merge-base: 1,327 f
 
 ## 2. Rollback
 
-- Tag `pre-voxfound-merge` = main's head before the merge: `42ba8dfb` (pushed; main is now 52a3db4d). If main moves before the merge,
-  the tag is moved to the new head and this line updated.
+- Tag `pre-voxfound-merge` = main's head before the merge: `52a3db4d` (moved there from 42ba8dfb on 2026-11-29, the
+  head main had when the merge was made; pushed).
 - Undo after a merge, without rewriting history (preferred):
   `git checkout main && git pull && git revert -m 1 <merge-commit> && git push origin main`
   (restores main's tree as of its first parent; the branch stays intact for a later re-merge, which then needs
@@ -600,3 +600,6 @@ DenseForestPerf flora object (fixed); 2 DB-only projects not booted (fixed); 3 s
 merged; no main feature is lost without a recorded cause. Without that acceptance it is NO-GO, and main is not touched.
 On GO: move the tag to main's head (52a3db4d unless main moves again, in which case merge and recheck first), bring the
 rehearsal commits onto feat/matsim-lab and push it, merge into main with `--no-ff`, push, and keep the tag.
+
+**Owner decision (2026-11-29): items 1-7 accepted - GO.** Tag moved to 52a3db4d and pushed; feat/matsim-lab
+fast-forwarded to the rehearsal and pushed; main merged with `--no-ff` (the merge commit is the rollback's `<merge-commit>`).
