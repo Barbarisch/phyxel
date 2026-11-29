@@ -554,7 +554,13 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 mi.heightAt = [mapGen, ox, oz](int x, int z) { return static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))); };
                 // M5b-1a (chain 161): the ground AS EMITTED for the terraces and the ways' grading - an arriving road's
                 // earthwork is in the chunks and not in naturalGroundAt
-                mi.gradeHeightAt = [mapGen, ox, oz](int x, int z) { return mapGen->sampleSurface(ox + x, oz + z).surfaceY; };
+                // pm_chain820 (chain 822): the top CUBE as the chunks hold it - on a creek bed / shelf column that is one
+                // under the generator's surface (O51). The planner graded its ways from the surface there and the
+                // realizer from the cube: every ramp out of a ford stood one cube apart.
+                mi.gradeHeightAt = [mapGen, ox, oz](int x, int z) {
+                    const auto col = mapGen->sampleSurface(ox + x, oz + z);
+                    return col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0);
+                };
                 // M5d-1b (chain 253): the world's road, for the wall's gates - the plan's own index, not the full column
                 if (const WorldForgePlan* wfp = mapGen->worldForge()) {
                     // the audit of M5d-1b: segments dropped at the raster's cap are invisible to roadAt - a road among
@@ -1715,6 +1721,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // rule calls a fordable creek.
                 std::set<std::pair<int, int>> low, seen, taken;
                 std::vector<std::pair<int, int>> front;
+                WorldGenerator* floodGen = chunkManager->getStreamingGenerator();
+                if (floodGen && !floodGen->wayGateOn()) floodGen = nullptr;
                 for (const auto& rb : mapRibbons)
                     for (size_t k = 0; k + 1 < rb.cells.size(); ++k) {
                         const int m = rb.widthCubes / 2 + 1;
@@ -1722,7 +1730,15 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         const int z0 = std::min(rb.cells[k].y, rb.cells[k + 1].y) - m, z1 = std::max(rb.cells[k].y, rb.cells[k + 1].y) + m;
                         for (int wz = z0; wz <= z1; ++wz) for (int wx = x0; wx <= x1; ++wx) {
                             if (!seen.insert({wx, wz}).second) continue;
-                            if (groundTopAt(wx, wz) >= (*gullyNatural)(wx, wz)) continue;
+                            // pm_chain820: on a way-gated world the live ground under a way is generation's BENCH - not a
+                            // gully. Where generation benched the column, the flood reads the ground without the bench.
+                            int liveTop = groundTopAt(wx, wz);
+                            if (floodGen) {
+                                const int before = floodGen->topCubeBeforeWaysAt(wx, wz);
+                                const auto nowCol = floodGen->sampleSurface(wx, wz);
+                                if (nowCol.surfaceY - ((nowCol.creekBed || nowCol.bedShelf) ? 1 : 0) != before) liveTop = before;
+                            }
+                            if (liveTop >= (*gullyNatural)(wx, wz)) continue;
                             low.insert({wx, wz});
                             if ((*gullyCreek)(wx, wz) && taken.insert({wx, wz}).second) front.push_back({wx, wz});
                         }
@@ -1789,6 +1805,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // diagnostic (pm_chain739.txt, chain 745): of the cells the paver will still cut, why
                 std::map<std::pair<int, int>, int> minS;
                 for (const auto& c : pave.columns) if (c.cut && !inLotFoot(c)) { auto it = minS.find({fl9(c.x), fl9(c.z)}); if (it == minS.end()) minS.emplace(std::make_pair(fl9(c.x), fl9(c.z)), c.surface); else it->second = std::min(it->second, c.surface); }
+                long tooHighOnABed = 0, tooHighInAChannel = 0, tooHighElsewhere = 0, tooHighInAFord = 0;
+                std::set<std::pair<int, int>> fordSetDiag;
+                for (const auto& fcell : *fordCells) fordSetDiag.insert({fcell.x, fcell.y});
                 long onRoad = 0, inChannel = 0, genAtBench = 0, genAbove = 0; long cells = 0, noBench = 0, benchTooHigh = 0, benchNotApplied = 0, cubesNoBench = 0, cubesTooHigh = 0, cubesNotApplied = 0; int worstOver = 0;
                 for (const auto& kv : minS) {
                     const int need = kv.second / 9 - 1, top = groundTopAt(kv.first.first, kv.first.second);
@@ -1796,7 +1815,15 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     ++cells;
                     const int b = wg->wayBenchAt(kv.first.first, kv.first.second);
                     if (b == INT_MIN) { ++noBench; cubesNoBench += top - need; }
-                    else if (b > need) { ++benchTooHigh; cubesTooHigh += top - need; worstOver = std::max(worstOver, b - need); }
+                    else if (b > need) {
+                        ++benchTooHigh; cubesTooHigh += top - need; worstOver = std::max(worstOver, b - need);
+                        // pm_chain820: what stands at a cell whose bench is too high
+                        const auto col = wg->sampleSurface(kv.first.first, kv.first.second);
+                        if (col.creekBed || col.bedShelf) ++tooHighOnABed;
+                        else if (col.riverOrder > 0) ++tooHighInAChannel;
+                        else ++tooHighElsewhere;
+                        if (fordSetDiag.count({kv.first.first, kv.first.second})) ++tooHighInAFord;
+                    }
                     else {
                         ++benchNotApplied; cubesNotApplied += top - need;
                         const auto col = wg->sampleSurface(kv.first.first, kv.first.second);
@@ -1807,6 +1834,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 }
                 benchDiag = {{"cells_still_cut", cells}, {"no_bench_planned", noBench}, {"cubes_no_bench", cubesNoBench}, {"bench_above_the_need", benchTooHigh}, {"cubes_bench_above", cubesTooHigh},
                              {"worst_bench_over_need", worstOver}, {"bench_planned_but_ground_higher", benchNotApplied}, {"cubes_bench_not_applied", cubesNotApplied},
+                             {"too_high_on_a_creek_bed_column", tooHighOnABed}, {"too_high_in_a_channel_not_bed", tooHighInAChannel}, {"too_high_elsewhere", tooHighElsewhere}, {"too_high_in_a_ford_cell", tooHighInAFord},
                              {"of_those_on_a_world_road", onRoad}, {"in_a_channel", inChannel}, {"generator_at_the_bench_but_live_ground_higher", genAtBench}, {"generator_kept_it_higher", genAbove}};
                 LOG_INFO("Settlement", "way bench diagnostic: " + benchDiag.dump());
             }

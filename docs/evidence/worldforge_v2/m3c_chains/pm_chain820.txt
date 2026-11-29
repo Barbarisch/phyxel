@@ -1,0 +1,56 @@
+pm_chain820 - the creek city's 304 cells where the way bench is one cube too high (D90, behind its off switch): WHAT are they?
+Written 2026-11-29 16:08, before the run. Headless; a DIAGNOSTIC, no rule changed.
+The ways unit splits the too-high cells by what the generator says stands there (a creek bed / shelf column, another
+  channel column, neither) and by whether the cell is one of the unit's ford cells.
+MY BET (chain 813's reading): mostly creek-bed columns - 60 %. If they are NOT bed columns the shelf is not the
+  cause and I say so.
+RESULTS
+  chain 820 (written 2026-11-29 16:12; exe 16:08:39; the creek city by hand): of the 304 too-high cells -
+    "too_high_on_a_creek_bed_column":0, "too_high_in_a_channel_not_bed":25, "too_high_elsewhere":279;
+    "too_high_in_a_ford_cell":233.
+  MY BET WAS WRONG: none is a creek-bed column - the shelf is not the cause. 233 of the 304 are cells the REALIZER
+    calls ford cells, and 279 are not channel columns at all.
+  READING (code, to be tested by the next run): the realizer's gully flood asks "is the live ground below the
+    natural ground?" - and on a way-gated world the live ground under a way IS below it, because generation benched
+    it. So the realizer takes the BENCH for gully, calls those cells ford cells, pins the paving down to "the
+    ground there" - and then has to cut. The bench is not too high; the realizer's flood misreads it. The same
+    mistake as chain 744's (the plan reading the benched ground), in the one place I did not fix.
+  chain 821 (before the run): the realizer's flood reads the ground WITHOUT the way bench where generation benched
+    the column (as its paving plan already does). PREDICTION: the creek city's too-high cells fall from 304 to
+    under 40 - 60 %; cut cubes under 50 - 55 %; 0 and the test green - 25 %.
+  chain 821 (written 2026-11-29 16:17; the realizer's flood reads the ground without the bench; exe ~16:20): THE SAME 304 cells and
+    305 cubes. The number of them that are ford cells fell (233 -> 135) - the flood did change - but the cut did
+    not: MY READING WAS WRONG AGAIN; the ford pinning is not what makes these cells one cube too high. (The change
+    is kept: the flood should not read a bench as gully; it is not what this test needed.)
+  WHAT THE NUMBERS DO SAY: with the gates on the realizer's plan is the ungated plan to the column (157191 level /
+    1951 fill / 37133 cut in both) - so the realizer is not the side that moved. The BENCH plan (the planner's, made
+    in generation's bake) is one cube higher than the realizer's plan in 304 cells near the creek.
+  THIRD READING (code): the planner grades its ways on "the ground as emitted" = the generator's surfaceY; the
+    realizer grades on the live top CUBE. On a creek-bed column those differ by one (the bed's top cube is one under
+    the surface - O51's shelf). None of the 304 cells IS a bed column, but a way crossing the bed is graded FROM it:
+    the planner's ramp starts one cube higher and stays one cube higher for the length of the ramp - the cells
+    beside the bed. That would give exactly "one cube, uniformly, next to the creek".
+  chain 822 (before the run): the planner's graded ground reads the top cube on a bed / shelf column (surface - 1),
+    as the chunks hold it. THIS CHANGES THE PLANNER FOR EVERY SITE WITH A CREEK, gates or no gates (its model of
+    the ground there) - so the full live set is run and every printed map compared.
+    PREDICTION: the creek city's gated build cuts under 30 cubes - 50 %; the creek city's maps change - 80 %; no
+    town newly refused - 65 %.
+  chain 822 (written 2026-11-29 16:22; the planner grades from the top cube on a bed column; exe ~16:35; the creek city by hand):
+    "gates ON : ... built, 20 buildings, 357 objects, gate passed; ... cut cubes removed 26" (305 before; 894 ungated);
+    "bench_above_the_need":0 (304 before); what is left: "bench_planned_but_ground_higher":25, all 25 "in_a_channel".
+    THE THIRD READING HELD: the one-cube excess was the planner grading its ways from the generator's surface on a
+    creek-bed column where the chunks' top cube is one lower. My prediction (under 30 cubes at 50 %) held.
+  THE REMAINDER, named: 25 cells / 26 cubes IN THE CHANNEL - where a way fords the creek, the build cuts the ford's
+    ramp into the channel's own columns, and generation leaves a channel's columns as generated (the same rule as
+    D98 for terraces). Whether generation should emit a ford's cut in a channel is NOT decided here; the test's
+    "0 cubes" assertion therefore stays red and the test stays DISABLED - on those 26 cubes only.
+  THIS CHANGE REACHES EVERY SITE WITH A CREEK (the planner's model of the ground on bed columns) - the full set is
+    run next with every printed map compared (chain 823).
+  chain 823 (written 2026-11-29 16:51; EVERYTHING in one run on this code - the unit set and the whole live set; m5b_stp_r823.txt):
+    729 ok / 0 failed; the 82 M5a / M5b prints identical. Against chain 816's full run: the gate lines identical;
+    NONE of the 28 printed maps changed.
+    MY 80 % ("the creek city's maps change") WAS WRONG. The planner's graded ground on bed columns moved the way
+    BENCH (a table generation reads, never printed in a map) and no door, approach, terrace or way number a map
+    carries. So for these rigs the change is felt only with the way gate on. I have no print of the bench table
+    before and after to show that directly - the evidence for it is the creek city's cut cubes (305 -> 26).
+  NOT COVERED: the engine; a site whose printed map does depend on a bed column's level.
