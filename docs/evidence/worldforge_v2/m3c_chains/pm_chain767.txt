@@ -1,0 +1,23 @@
+pm_chain767 - O57 decided (2026-11-29, by my recommendation on the owner's "go with your recommendations"):
+  INSIDE A SETTLEMENT THE SITE'S GROUND WINS over a world road's grade.
+Written 2026-11-29 07:48, before any edit. Release, headless.
+THE CHANGE: the terrace hook and the way-bench hook in WorldGenerator::sampleColumn drop their "not a world road
+  column" exclusion (channel, wet and the water guard stay). Only worlds with a gate on are touched.
+WHAT MOVES, said before the run: on a ground-gated world the columns of a world road inside a parcel's terrace now
+  take the terrace level (the village: 6 columns). Tests that COUNT road columns as "left as generated" will read
+  differently; any assertion that pinned that is restated here before a second run, not silently.
+RED: the town's streets test (DISABLED_ATown...: 15 cubes in 12 road cells) and the village terrace test's
+  remainder ("on a road 6").
+PREDICTIONS: the town: cut cubes 0, test green - 65 % (then re-enabled). The village terraces: nothing off its
+  target, cut + fill 0 - 70 %. The water tests unchanged - 80 %. The road's own tests (RoadFieldSeamTest, far road)
+  unchanged - they run on worlds without gates.
+RESULTS (written 2026-11-29 07:54; exe 07:48:15): the gate tests 11 ok / 0 failed; no assertion needed restating.
+  village terraces: "before the build: 3941 target columns, the chunks' top off the target at 0 (on a road 0, ...)" (was 6 on a road).
+  the town (the disabled test by hand, m5b_stp_r767_town.txt): "cut cubes removed 0" (was 15; 719 ungated),
+    "cells_still_cut":0, after paving "OFF 0, ON 0"; built, 24 buildings, gate passed -> the test PASSES and is re-enabled.
+  All three predictions held. NOTE: the 6-site line still prints "+ 405 on a road, in a channel or under water, left
+    as generated" - that label is the TEST's own classification of excluded columns and is now stale for the road
+    part (road columns are no longer left as generated); the count is not asserted. Left as is, said here.
+  NOT SHOWN: a world road's walkability where it enters a terraced parcel (the road field's own tests run on
+    ungated worlds); the engine. Not audited.
+  chain 768 (the wider set, the town test now in it): 681 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.

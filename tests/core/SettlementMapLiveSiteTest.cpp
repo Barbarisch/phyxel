@@ -5499,6 +5499,6 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
 }
 TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(1); }
 // the stress phase (pm_chain754.txt): the town - more ways, a market square, steeper parcels
-/* DISABLED (chain 757, pm_chain754.txt): fails on 15 cubes where a way crosses the world road (O57) */ TEST(SettlementMapLiveSiteTest, DISABLED_ATownBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0); }
+/* re-enabled at chain 767 (O57 decided: the site wins) */ TEST(SettlementMapLiveSiteTest, ATownBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0); }
 // pm_chain764.txt: another world, the largest tier, creeks and fords
 /* DISABLED (chain 764): red - the bench knows no ford (466 cells up to 3 cubes too high) */ TEST(SettlementMapLiveSiteTest, DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0, true); }

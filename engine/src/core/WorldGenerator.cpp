@@ -1791,7 +1791,7 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
     // a carved channel or under standing water keeps its generated level - the road, the channel and the water line win.
     {
         int terraceY = 0;
-        if (col.roadClass == 0 && col.riverOrder == 0 && siteTerraceAt(wx, wz, terraceY) &&
+        if (/* O57 (pm_chain767.txt): the site wins over a world road */ col.riverOrder == 0 && siteTerraceAt(wx, wz, terraceY) &&
             !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY))) {
             // the fourth audit of M6 (pm_chain708.txt, G1): never below a water level standing at the column or at one
             // of its 4 neighbours - the rim of a lake is not cut by a terrace, whatever the planner asked
@@ -1807,7 +1807,7 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
         // M6-8c (pm_chain739.txt; D90 a, PROPOSED): a planned way's cube-level bench - after the terraces, as the
         // realizer does (a way across a terrace's skirt wins); the same exclusions and the same water guard
         int benchY = 0;
-        if (col.roadClass == 0 && col.riverOrder == 0 && siteWayAt(wx, wz, benchY) &&
+        if (/* O57 */ col.riverOrder == 0 && siteWayAt(wx, wz, benchY) &&
             !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY))) {
             bool keep = true;
             if (m_hydro) {
