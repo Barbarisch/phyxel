@@ -119,6 +119,8 @@ public:
         /// nodes, ways, lots, areas, settlement-local cubes + origin), for every program tier (D41); null on
         /// the legacy non-program path. The ledger stores it per site, out of the plan hash.
         nlohmann::json map;
+        /// M6-8c: the ways' cube-level bench of a PLANNED map (world x, the cube's y, world z) - empty for a stored map
+        std::vector<glm::ivec3> wayGrade;
         nlohmann::json queuedBuilds;   ///< array: one entry per building to be built
         std::string jobLabel;          ///< human label for the caller's job/progress system
         std::vector<WorkUnit> units;   ///< run IN ORDER (site prep precedes buildings)

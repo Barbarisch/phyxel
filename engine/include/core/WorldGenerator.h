@@ -534,6 +534,7 @@ private:
     std::shared_ptr<struct SiteFloraMasks> m_siteFloraMasks;
     bool siteFloraGated(int wx, int wz);
     bool siteTerraceAt(int wx, int wz, int& targetY);   ///< M6-8b-1: the terrace level generation emits at this column
+    bool siteWayAt(int wx, int wz, int& benchY);        ///< M6-8c: the way's cube-level bench at this column
     std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest
     /// O65: set for the span of ONE planFlora(..., keepAt) call on THIS object and cleared after it. A generator object
     /// is used by one thread at a time (each streaming / far worker owns its copy): two threads calling planFlora on

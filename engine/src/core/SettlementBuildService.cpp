@@ -662,6 +662,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 res.map = siteMap.toJson();   // the partial map stays on record (L4 run 2: a planner refusal left none)
                 return res;
             }
+            for (const auto& wc : siteMap.wayGrade) res.wayGrade.push_back({ox + wc.x, wc.y, oz + wc.z});   // M6-8c
             if (mapOnly) { res.map = siteMap.toJson(); return res; }   // M6-8-0: the map and nothing else
             if (mapGen && mapGen->hydrology() && mi.waterAt)
                 for (const auto& cr : siteMap.crossings) {

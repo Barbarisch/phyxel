@@ -1,0 +1,53 @@
+pm_chain739 - M6-8c (D90, option a): GENERATION emits the cube-level BENCH of a planned settlement's ways (opt-in).
+Written 2026-11-28 19:47, before any edit. Release, headless: the generator and the live rig (the village, site 1).
+AUTHORITY: D90 is PROPOSED and I had written "not proceeded on; the owner's before any code". I proceed now on my own
+  recommendation (a) because the owner's standing line is "go with your recommendations" and the goal directs me not
+  to wait; it is behind its OWN recipe switch, off by default and absent from the JSON when off, so no world, hash
+  or record moves, and (b) or (c) remain open to the owner by leaving the switch off. Said plainly: not ruled.
+  HEIGHT ONLY in this increment: the way's surface MATERIAL is not emitted (the column keeps its biome surface until
+  the build paves it) - half of what (a) says.
+DESIGN CHECK (short)
+  1 voxel aesthetic: cubes only - under each paved cell the highest whole cube that lies below the way's paving
+    surface in that cell. The paving itself (micro rows, 4 micro a cell of grade) stays the build's. A far tile then
+    shows the street's bench, not its surface.
+  2 chunk independence: a function of world position and the site's map (planned from the generator's fields; the
+    planner already computes the ways' paving surface there). Same bypass during the bake as the terraces.
+  3 pipeline: terrain stage, in sampleColumn after the terraces (the realizer's order: terraces, then ways - where a
+    way crosses a terrace's skirt the way wins). Same exclusions and the same water guard as the terraces. The
+    realizer's ways unit should then remove NO cube (its own record: cut_cubes_removed).
+  4 API: recipe worldforge.siteWayGate (bool), echoed by /api/worldforge/status params when on.
+  5 test: below. L2 on the generator, L3-headless through a build.
+NUMBERS: none new (the bench is derived from the planner's own paving surface).
+THE TESTS
+  SettlementMapLiveSiteTest.AVillageBuiltOnGeneratedWaysCutsNoCube - the village through the orchestrator on a world
+    with the ground AND way gates on, against the same world with both off: the ways unit's own record -
+    cut_cubes_removed and cut_cols_honored.
+    asserted: OFF (control) cut_cubes_removed > 0; ON == 0 and cut_cols_honored == 0; built, gate passed, the same
+      number of buildings and objects.
+  (the terrace checksum on the baseline world and every existing gate test must not move: the new switch is off there.)
+PREDICTIONS
+  chain 739 (the switch parsed, nothing consults it): RED - ON cut_cubes_removed equals OFF's (both > 0).
+  chain 740: ON 0 cubes removed - 55 %. What could leave a remainder: road / channel / water columns left as generated
+    (the village's 6 road columns), the ford cells, a way cell that is also a terrace target, and the cube rule
+    being one off against the realizer's cut. Whatever remains is printed and named before any assertion is changed.
+RESULTS
+  chain 739 (RED; the switch parsed, nothing consults it; exe ~19:53): as predicted - gates OFF and ON alike: "the ways unit: 68959 paved columns (34838 level, 13831 fill, 20290 cut), cut cubes removed 452"; built, 11 buildings, 187 objects, gate passed in both.
+  chain 740 (written 2026-11-28 20:04; the bench in the planner, the bake and the ground hook; exe 20:01:36): 0 ok, 1 FAILED.
+    MY 55 % WAS WRONG, and worse than a remainder:
+    "gates ON : map_source stored; site refused: unwalkable: 4 of 37 routes blocked (street->door, door->room, a
+     wall's gates, the road out ...), 0 buildings ...; the ways unit: 68959 paved columns (50136 level, 6487 fill,
+     12336 cut), cut cubes removed 344"   (OFF: 34838 level, 13831 fill, 20290 cut, 452 cubes; built, gate passed)
+  READING (from the numbers and the code, NOT yet shown by a test): the realizer does not pave to the surface the
+    generator benched for. Its ways unit PLANS THE PAVING AGAIN from the ground it finds (planWayPaving on the live
+    ground). On benched ground that plan is a different one - "level" columns rose 34838 -> 50136: the streets now
+    follow the bench, up to a cube and 8 micro below where the map's doors and terraces expect them - and the
+    walkability gate refuses the village. The terraces did not have this problem because a terrace's target is a
+    stored level the realizer reads back; a way's surface is stored nowhere.
+  SO: emitting a way's bench in generation is NOT a ground-only change. It needs the way's paving surface to be DATA
+    the realizer paves to (the map's, or the generator's table handed over like the map), not a second plan. That
+    is a design change to the ways unit and the map, and it is D90's real cost - larger than I told the owner.
+  STATE LEFT: the code stays behind worldforge.siteWayGate, OFF by default and absent from the JSON; with it ON a
+    village is REFUSED (honestly, by the gate) - the switch is NOT usable and the plan says so (O69). The test is
+    renamed DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube with its assertions unchanged (stated here, before the
+    next run): it is the red for the real fix. Nothing is claimed for M6-8c.
+  chain 741 (written 2026-11-28 20:19; the wider set on the code as left - the switch off everywhere, the red test disabled; exe 20:04:54): 679 ok / 0 failed; the 82 M5a / M5b prints identical. Not audited.

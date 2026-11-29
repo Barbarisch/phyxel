@@ -154,6 +154,11 @@ struct SettlementMap {
     float bakeMs = 0.0f;       ///< the planner's wall time (diagnostic, never hashed)
     std::string refusal;       ///< non-empty = the planner refused the site, with the reason
     std::string gridNote;      ///< M5f-3a: non-empty = streets of a grid that could not run straight (steep ground or water), and how many
+    /// M6-8c (pm_chain739.txt): the ways' cube-level BENCH - under each paved cell (settlement-local x, z) the highest
+    /// whole cube (world y) below the way's paving surface there. TRANSIENT: filled by the planner, never written to
+    /// JSON (a map read back from JSON has none) - for generation, which plans the map itself.
+    struct WayCell { int x = 0, y = 0, z = 0; };
+    std::vector<WayCell> wayGrade;
     std::string fordNote;      ///< O38 (e): non-empty = fordable creek cells were not forded because a ford's ramp does not fit there
     std::string marketNote;    ///< M5e-1: non-empty = the tier asks for a market and the map carries none, or moved it - why
     int marketLane = 0;        ///< M5e-1 (D67 PROPOSED): the through lane a way keeps clear across the market (cubes; the tier's lane width); 0 = the way's full width

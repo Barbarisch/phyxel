@@ -5370,3 +5370,57 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         EXPECT_EQ(res[o].sum, res[0].sum) << names[o] << ": the WORLD differs from the first order's - the town depends on the order its chunks arrived in";
     }
 }
+
+// M6-8c (docs/evidence/worldforge_v2/m3c_chains/pm_chain739.txt; D90 a): a village built on ground whose ways generation
+// already benched - the ways unit removes no cube. RED while the recipe's switch is parsed and nothing consults it.
+// DISABLED (chain 740, stated in pm_chain739.txt): with the switch on the village is REFUSED - the realizer re-plans the
+// paving on the benched ground. The assertions are unchanged; this is the red for the real fix (O69).
+TEST(SettlementMapLiveSiteTest, DISABLED_AVillageBuiltOnGeneratedWaysCutsNoCube) {
+    struct Read { bool ok = false; std::string why, source, status, gate; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
+    const auto run = [](bool gates) {
+        Read r;
+        LiveSiteRig rig;
+        rig.recipeKey = gates ? "civ ground+way gates" : "";
+        if (gates) rig.recipeFn = [] { WorldRecipe rr = civRecipe(20260816u); rr.worldforge.siteGroundGate = true; rr.worldforge.siteWayGate = true; return rr; };
+        if (!rig.setUp(1, 24)) { r.why = rig.why; return r; }
+        WorldForgeBuildService::Host host;
+        host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+        host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+        auto ledger = std::make_shared<std::string>();
+        deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };
+        deps.maxResidencyPolls = 200;
+        std::shared_ptr<nlohmann::json> paths, walk;
+        deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
+            SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+            paths = p.paths; walk = p.walkability;
+            r.source = p.settlement.is_object() ? p.settlement.value("map_source", std::string("?")) : std::string("?");
+            return p;
+        };
+        MainThreadJobs jobs; nlohmann::json immediate;
+        const auto id = WorldForgeBuildService::start(jobs, deps, {1}, immediate);
+        for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+        for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 1) { r.status = e.status; r.buildings = e.buildings; if (!e.error.empty()) r.why = e.error; }
+        if (paths && paths->is_object()) {
+            r.cutCubes = paths->value("cut_cubes_removed", -1L); r.cutCols = paths->value("cut_cols_honored", -1L);
+            r.fillCols = paths->value("fill_cols", -1L); r.levelCols = paths->value("level_cols", -1L); r.pavedCols = paths->value("paved_columns", -1L);
+        }
+        if (walk && walk->is_object()) r.gate = SettlementBuildService::gateOutcome(*walk, false).value("gate", std::string("?"));
+        r.objects = rig.placed.list().size();
+        r.ok = true;
+        return r;
+    };
+    const Read off = run(false), on = run(true);
+    ASSERT_TRUE(off.ok) << off.why; ASSERT_TRUE(on.ok) << on.why;
+    for (const Read* r : {&off, &on})
+        std::printf("[ M6-8c ] gates %s: map_source %s; site %s%s%s, %d buildings, %zu objects, gate %s; the ways unit: %ld paved columns (%ld level, %ld fill, %ld cut), cut cubes removed %ld\n",
+                    r == &off ? "OFF" : "ON ", r->source.c_str(), r->status.c_str(), r->why.empty() ? "" : ": ", r->why.substr(0, 100).c_str(), r->buildings, r->objects, r->gate.c_str(),
+                    r->pavedCols, r->levelCols, r->fillCols, r->cutCols, r->cutCubes);
+    EXPECT_GT(off.cutCubes, 0) << "CONTROL: without the gates the ways unit removes no cube - the test reads nothing";
+    EXPECT_EQ(off.status, "built"); EXPECT_EQ(on.status, "built");
+    EXPECT_EQ(on.source, "stored");
+    EXPECT_EQ(on.buildings, off.buildings);
+    EXPECT_EQ(on.gate, "passed");
+    EXPECT_EQ(on.cutCubes, 0) << "the ways unit still removed cubes on generated ways";
+    EXPECT_EQ(on.cutCols, 0) << "paved columns still cut below the ground on generated ways";
+}

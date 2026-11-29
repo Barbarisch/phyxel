@@ -320,7 +320,7 @@ WorldForgeBuildService::Deps WorldForgeBuildService::hostDeps(const Host& host) 
     WorldGenerator* gen = host.generator;
     d.plan = gen->worldForgeShared();
     d.worldSeed = gen->getSeed();
-    if (d.plan && (d.plan->params().siteFloraGate || d.plan->params().siteGroundGate))   // M6-8b-0 / -2: a world generated around its sites builds them from the generator's maps
+    if (d.plan && (d.plan->params().siteFloraGate || d.plan->params().siteGroundGate || d.plan->params().siteWayGate))   // M6-8b-0 / -2: a world generated around its sites builds them from the generator's maps
         d.siteMap = [gen](int siteId) { return gen->siteMapJson(siteId); };
     // Residency driver: WALK the streaming anchor toward the site (at most StreamingFocus::kMaxStepPerFrame per
     // poll) instead of teleporting it - an instant far anchor jump is the recorded streaming fragility. The load

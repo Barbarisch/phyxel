@@ -1763,6 +1763,21 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 if (cx >= l.footprint.x && cx < l.footprint.x1() && cz >= l.footprint.z && cz < l.footprint.z1()) { inFoot = true; break; }
             if (!inFoot) surf.emplace(key(c.x, c.z), c.surface);
         }
+        {   // M6-8c (pm_chain739.txt): the bench - per paved cell, the highest whole cube below its lowest paving surface
+            // ((y + 1) * 9 <= the lowest surface micro row of the cell: the paver then cuts no cube there)
+            std::map<std::pair<int, int>, int> lowest;
+            for (const auto& c : pave.columns) {
+                const int cx = fl9(c.x) - oX, cz = fl9(c.z) - oZ;
+                bool inFoot = false;
+                for (const auto& l : map.lots)
+                    if (cx >= l.footprint.x && cx < l.footprint.x1() && cz >= l.footprint.z && cz < l.footprint.z1()) { inFoot = true; break; }
+                if (inFoot) continue;
+                auto it = lowest.find({cx, cz});
+                if (it == lowest.end()) lowest.emplace(std::make_pair(cx, cz), c.surface); else it->second = std::min(it->second, c.surface);
+            }
+            map.wayGrade.clear();
+            for (const auto& kv : lowest) map.wayGrade.push_back({kv.first.first, fl9(kv.second) - 1, kv.first.second});
+        }
         for (auto& l : map.lots) {
             if (!l.hasDoor) continue;
             const glm::ivec2 wall(oX + l.doorX, oZ + l.doorZ), n(l.doorNX, l.doorNZ);

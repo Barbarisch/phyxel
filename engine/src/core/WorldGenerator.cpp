@@ -1804,6 +1804,20 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
             }
             if (keep) col.surfaceY = terraceY;
         }
+        // M6-8c (pm_chain739.txt; D90 a, PROPOSED): a planned way's cube-level bench - after the terraces, as the
+        // realizer does (a way across a terrace's skirt wins); the same exclusions and the same water guard
+        int benchY = 0;
+        if (col.roadClass == 0 && col.riverOrder == 0 && siteWayAt(wx, wz, benchY) &&
+            !(m_hydro && waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)) > static_cast<float>(col.surfaceY))) {
+            bool keep = true;
+            if (m_hydro) {
+                const float levels[5] = {waterLevelAt(static_cast<float>(wx), static_cast<float>(wz)),
+                                         waterLevelAt(static_cast<float>(wx + 1), static_cast<float>(wz)), waterLevelAt(static_cast<float>(wx - 1), static_cast<float>(wz)),
+                                         waterLevelAt(static_cast<float>(wx), static_cast<float>(wz + 1)), waterLevelAt(static_cast<float>(wx), static_cast<float>(wz - 1))};
+                keep = terraceKeepsWater(benchY, levels);
+            }
+            if (keep) col.surfaceY = benchY;
+        }
     }
     // M4a / D28: beyond the hydrology box the continent corridor is stamped at macro fidelity —
     // material + drape only (no grade, no crossings; those are the box's); inside the box the box
@@ -2034,6 +2048,7 @@ struct SiteFloraMasks {
     struct Mask {
         std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; nlohmann::json mapJson;
         std::vector<int> terrace;        ///< M6-8b-1: the terrace target (top cube y) per cell of the same extent; INT_MIN = none
+        std::vector<int> way;            ///< M6-8c: the way's bench (top cube y) per cell of the same extent; INT_MIN = none
         int gradeDisagreements = 0;      ///< lots whose grade here is not the map's terrace_y
     };
     std::mutex mutex;
@@ -2073,6 +2088,13 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
             return;
         }
         mk->mapJson = planned.map;
+        {   // M6-8c (pm_chain739.txt): the ways' bench, from the planner's own paving surface
+            mk->way.assign(static_cast<size_t>(w) * d, INT_MIN);
+            for (const auto& wc : planned.wayGrade) {
+                const int lx = wc.x - x0, lz = wc.z - z0;
+                if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->way[static_cast<size_t>(lz) * w + lx] = wc.y;
+            }
+        }
         const Core::SettlementMap map = Core::SettlementMap::fromJson(planned.map);
         mk->x0 = x0; mk->z0 = z0; mk->w = w; mk->d = d;
         mk->cells.assign(static_cast<size_t>(w) * d, 0);
@@ -2140,6 +2162,22 @@ std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* grad
             if (mk->terrace[i] != INT_MIN) out.push_back({mk->x0 + static_cast<int>(i % mk->w), mk->terrace[i], mk->z0 + static_cast<int>(i / mk->w)});
     }
     return out;
+}
+
+bool WorldGenerator::siteWayAt(int wx, int wz, int& benchY) {
+    if (t_inSiteBake > 0 || !m_worldForge || !m_worldForge->params().siteWayGate) return false;
+    if (BasinRimCorrector::inCorrection()) return false;   // as the terraces: water levels are read on the ground before the site's shaping
+    static constexpr int kReach = 8;   // bakedSite's skirt
+    for (const auto& site : m_worldForge->sites()) {
+        const int x0 = site.pos.x - site.width / 2 - kReach, z0 = site.pos.y - site.depth / 2 - kReach;
+        const int w = site.width + 2 * kReach + 1, d = site.depth + 2 * kReach + 1;
+        if (wx < x0 || wz < z0 || wx >= x0 + w || wz >= z0 + d) continue;
+        const SiteFloraMasks::Mask* mk = bakedSite(this, m_siteFloraMasks, *m_worldForge, site);
+        if (mk->way.empty()) continue;
+        const int t = mk->way[static_cast<size_t>(wz - mk->z0) * mk->w + (wx - mk->x0)];
+        if (t != INT_MIN) { benchY = t; return true; }
+    }
+    return false;
 }
 
 bool WorldGenerator::siteTerraceAt(int wx, int wz, int& targetY) {
