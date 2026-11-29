@@ -3333,6 +3333,15 @@ int RenderCoordinator::updateFarLodChunks() {
     const glm::vec3 camPos = camera->getPosition();
     const glm::ivec3 camChunk = glm::ivec3(glm::floor(camPos / 32.0f));
 
+    // pm_chain776.txt: the level this tier may pick is capped like every other distance LOD (s_lodMaxLevel exists
+    // because of the fattening defect), and an entry coarser than its distance now asks for is rebuilt (refine only).
+    const auto farView = Core::LodService::makeView(
+        vulkanDevice ? static_cast<float>(vulkanDevice->getSwapChainExtent().height) : 900.0f,
+        camera->getFovYDegrees());
+    const int farLevelCap = std::max(1, std::min(s_lodMaxLevel, Core::LodPyramidService::kMaxLevel));
+    const auto farLevelFor = [&](float dist) {
+        return std::max(1, Core::LodService::levelForDistance(1.0f, dist, s_lodTargetPixels, farView, farLevelCap));
+    };
     // Evict every frame: a chunk that has just become RESIDENT must stop being drawn here
     // immediately, or it double-draws against itself.
     m_farLod.erase(std::remove_if(m_farLod.begin(), m_farLod.end(),
@@ -3340,7 +3349,9 @@ int RenderCoordinator::updateFarLodChunks() {
             if (!f) return true;
             if (chunkManager->getChunkAtCoord(f->chunkCoord) != nullptr) return true;
             const glm::vec3 c = glm::vec3(f->worldOrigin) + glm::vec3(16.0f);
-            return glm::length(c - camPos) > chunkInclusionDistance;
+            const float d = glm::length(c - camPos);
+            if (d > chunkInclusionDistance) return true;
+            return f->level > farLevelFor(d);   // came closer: rebuild finer (never coarsened on retreat)
         }), m_farLod.end());
 
     // Drive from the chunks that ACTUALLY have persisted geometry instead of probing a volume.
@@ -3379,8 +3390,7 @@ int RenderCoordinator::updateFarLodChunks() {
         const glm::vec3 centre = glm::vec3(coord * 32) + glm::vec3(16.0f);
         const float dist = glm::length(centre - camPos);
         if (dist > chunkInclusionDistance) continue;
-        const int level = std::max(1, Core::LodService::levelForDistance(
-            1.0f, dist, s_lodTargetPixels, view, Core::LodPyramidService::kMaxLevel));
+        const int level = farLevelFor(dist);
 
         // Memory first: an entry stashed at eviction is at least as fresh as the DB row (the
         // dirty-save runs before the eviction callback), and it costs no SQLite round-trip.

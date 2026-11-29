@@ -61,3 +61,4 @@ RESULTS (written 2026-11-29 09:30; exe 09:26:05; lazylab_run31_*)
     dealt with - that is the far-chunk tier's known "fattening" defect (ContinuousLodPlan's ground, not
     WorldForge's). Massing stays wired and drawn by distance as built; the plan's M7 "what you see from the ridge"
     for a BUILT town is therefore NOT met today: what you see is a lattice.
+  chain 775 (the wider set on HEAD 3280d01c, after the massing wiring and today's test repairs): 681 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines.

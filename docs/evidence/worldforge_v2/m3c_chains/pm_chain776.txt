@@ -1,0 +1,28 @@
+pm_chain776 - the far-chunk tier (C3.3): two defects the lattice exposed. (chain 775 first: the wider set on HEAD
+  3280d01c - 681 ok / 0 failed, the 82 unit prints identical.)
+Written 2026-11-29 10:00, before any edit.
+WHAT IS CHANGED (RenderCoordinator::updateFarLodChunks only):
+  1 the level it picks is capped at s_lodMaxLevel (3) - the cap the code's own comment says exists BECAUSE of the
+    fattening defect ("Level 5 turns one microcube into a whole-chunk slab"); the far path used the ladder's 5.
+  2 an entry built at a coarser level than the camera's distance now asks for is dropped and rebuilt (REFINE only:
+    an entry is never coarsened on retreat - that is a cost question, not a look one, and avoids a flicker at a
+    boundary). Until now the level was chosen once, when first seen, and kept.
+WHAT THIS DOES NOT DO: cure the lattice. Any coarse level still makes a whole cell of every fence post and flower
+  (the occupancy rule). That is ContinuousLodPlan's "appearance tier" - not this plan's. A town seen from afar
+  stays wrong after this; it should be FINER wrong.
+RED (run 32 frame a, as shipped, 300 u): cells several cubes wide.
+PREDICTION for run 33 (the saved world, nobody near; as shipped): at 300 u the lattice's cells are visibly smaller
+  than in run 32 a (level 1, 2-cube cells) - 70 %; the far_lod route reports the same 42 chunks. At 1750 u it looks
+  as before - 60 %.
+RESULTS (written 2026-11-29 10:04; exe 10:01:21; lazylab_run33_*; the saved world, nobody near, as shipped)
+  1750 u: "far_chunks":42,"far_instances":5832.   300 u, arrived from 1750 u: "far_chunks":42,"far_instances":21296.
+  The entries WERE rebuilt finer on approach (the instance count rose 3.7 x for the same 42 chunks) - before this
+  change the level stayed where it was first chosen. Frame b against run 32's frame a, by eye: the cells are
+  smaller - thin posts and small blocks where there were blocks several cubes wide. The prediction held.
+  IT IS STILL A LATTICE: no house can be made out; a field of posts stands where the hamlet is. As said before the
+  run, this does not cure it. The frame's FPS readout is 8 (12-25 in the earlier frames at this pose; one readout,
+  not a measurement - but 21 thousand more instances at 300 u is a cost, and it is not measured).
+  NOT DONE: a frame-time measurement; the erase-in-flight of a rebuilt entry's buffer (the survey's side finding -
+  the path already did this when a chunk became resident; it now also does it on refinement); a unit test (the
+  path needs a device; none exists for it). Not audited.
+  chain 777 (the far-terrain and LOD suites on this code): 169 ok, 0 failed.

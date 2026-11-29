@@ -59,6 +59,14 @@ default) switched off: that tier already draws a saved, unloaded town from ~350 
 fattening rule), and the boxes stand inside it. The two tiers conflict over a built town; neither is right there
 today (plan O71 / D96).
 
+**Far-chunk tier (C3.3, `RenderCoordinator::updateFarLodChunks`) - changed 2026-11-29
+(`docs/evidence/worldforge_v2/m3c_chains/pm_chain776.txt`):** the level it picks is now capped at `s_lodMaxLevel`
+(it used the ladder's 5, past the cap that exists because of the fattening defect), and an entry coarser than its
+distance now asks for is dropped and rebuilt (REFINE only; never coarsened on retreat). Before, the level was
+chosen once when the chunk was first seen. L4 run 33: 42 chunks, 5,832 instances at 1750 u -> 21,296 at 300 u.
+The lattice is finer and still a lattice; the cost of the finer entries is not measured; a rebuilt entry's buffer
+is freed at once (as it already was when a chunk became resident).
+
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample
 `sampleSurface`, which stamps road material, and the mesher's private generator copy

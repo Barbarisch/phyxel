@@ -1,0 +1,7 @@
+START 2026-11-29 10:01:22 exe 2026-11-29_10:01:21
+1750 u: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":42,"far_instances":5832,"far_lod":true,"success":true}
+shot a_1750u_as_shipped
+300 u (after coming from 1750 u): {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":42,"far_instances":21296,"far_lod":true,"success":true}
+shot b_300u_as_shipped
+memory 4,649,704 K
+END 10:04:03
