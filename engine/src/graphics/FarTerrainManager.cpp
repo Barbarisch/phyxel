@@ -58,22 +58,37 @@ void FarTerrainManager::configure(const WorldGenerator& generator) {
 
 void FarTerrainManager::setMassingBoxes(std::vector<FarMassBox> boxes) {
     // M7-I6 (pm_chain771.txt). No-op when unchanged (polled).
+    const auto sameBox = [](const FarMassBox& a, const FarMassBox& b) { return a.min == b.min && a.max == b.max && a.material == b.material; };
     bool same = boxes.size() == m_massBoxes.size();
-    for (size_t i = 0; same && i < boxes.size(); ++i)
-        same = boxes[i].min == m_massBoxes[i].min && boxes[i].max == m_massBoxes[i].max && boxes[i].material == m_massBoxes[i].material;
+    for (size_t i = 0; same && i < boxes.size(); ++i) same = sameBox(boxes[i], m_massBoxes[i]);
     if (same) return;
+    // O64 (pm_chain780.txt): only the tiles a CHANGED box touches are rebuilt - the boxes in one list and not the other
+    std::vector<FarMassBox> changed;
+    const auto notIn = [&](const FarMassBox& b, const std::vector<FarMassBox>& list) {
+        for (const auto& o : list) if (sameBox(b, o)) return false;
+        return true;
+    };
+    for (const auto& b : m_massBoxes) if (notIn(b, boxes)) changed.push_back(b);
+    for (const auto& b : boxes) if (notIn(b, m_massBoxes)) changed.push_back(b);
     m_massBoxes = std::move(boxes);
     if (m_mesher) m_mesher->setMassingBoxes(m_massBoxes);
-    for (auto& [key, tile] : m_tiles) retireTile(tile);
-    m_tiles.clear();
-    m_pending.clear();
-    {
-        std::lock_guard<std::mutex> lock(m_requestMutex);
-        m_requests.clear();
-    }
+    const auto touches = [&](const FarTileKey& key) {
+        if (key.ring < 1 || key.ring > int(m_params.ringSteps.size())) return true;   // unknown ring: rebuild, to be safe
+        const int ts = FarTerrainMesher::kColumns * std::max(1, m_params.ringSteps[size_t(key.ring - 1)]);
+        const int x0 = key.x * ts, z0 = key.z * ts, x1 = x0 + ts, z1 = z0 + ts;
+        for (const auto& b : changed)
+            if (b.min.x < x1 && b.max.x + 1 > x0 && b.min.z < z1 && b.max.z + 1 > z0) return true;
+        return false;
+    };
+    // chain 781: NOT retired - a retired tile that was only being kept (not wanted) never came back (run 35). A
+    // touched tile stays resident and drawn until its rebuilt mesh lands (drainResults swaps it).
+    size_t retired = 0, discarded = 0;
+    for (const auto& kv : m_tiles) if (touches(kv.first)) { m_massRebuild.insert(kv.first); ++retired; }
+    for (const auto& key : m_pending) if (touches(key)) { m_massDiscard.insert(key); ++discarded; }
     rebuildDrawList();
-    m_hasRefreshed = false;
-    LOG_INFO("FarTerrain", "Massing boxes set ({}); far tiles queued for rebuild", m_massBoxes.size());
+    m_hasRefreshed = false;   // the next update() asks again for the wanted tiles now missing
+    LOG_INFO("FarTerrain", "Massing boxes set ({}); {} changed, {} far tile(s) to rebuild in place, {} in flight to be discarded",
+             m_massBoxes.size(), changed.size(), retired, discarded);
 }
 
 void FarTerrainManager::setTreeExclusions(std::vector<glm::vec4> rects) {
@@ -219,11 +234,18 @@ void FarTerrainManager::refreshWantedSet(const glm::vec3& cameraPos) {
                     }
                 }
                 m_wanted.insert(key);
-                if (!m_tiles.count(key)) missing.push_back({key, ring.step, d});
+                if (!m_tiles.count(key) || m_massRebuild.count(key)) missing.push_back({key, ring.step, d});
             }
         }
     }
 
+    // O64 (chain 781): resident tiles awaiting an in-place rebuild are asked for even when no longer wanted
+    for (const auto& key : m_massRebuild) {
+        if (!m_tiles.count(key) || key.ring < 1 || key.ring > int(m_params.ringSteps.size())) continue;
+        bool queued = false;
+        for (const auto& r : missing) if (r.key == key) { queued = true; break; }
+        if (!queued) missing.push_back({key, std::max(1, m_params.ringSteps[size_t(key.ring - 1)]), 0.0f});
+    }
     // Rebuild the request queue nearest-first; drop superseded requests wholesale.
     std::sort(missing.begin(), missing.end(),
               [](const TileRequest& a, const TileRequest& b) { return a.dist < b.dist; });
@@ -288,8 +310,16 @@ void FarTerrainManager::drainResults() {
         const int ts = std::max(1, mesh.tileSize);
         FarTileKey key{mesh.ring, mesh.originXZ.x / ts, mesh.originXZ.y / ts};
         m_pending.erase(key);
-        if (!m_wanted.count(key)) continue;          // superseded while meshing
-        if (m_tiles.count(key)) continue;            // already resident
+        if (m_massDiscard.erase(key)) { m_hasRefreshed = false; continue; }   // O64: meshed with the old boxes
+        const bool massRebuild = m_massRebuild.erase(key) > 0;   // O64: an in-place rebuild lands
+        if (!massRebuild && !m_wanted.count(key)) continue;          // superseded while meshing
+        if (m_tiles.count(key)) {
+            if (!massRebuild) continue;              // already resident
+            if (mesh.vertices.empty()) continue;     // keep the old tile
+            auto old = m_tiles.find(key);
+            retireTile(old->second);
+            m_tiles.erase(old);
+        }
         if (mesh.vertices.empty()) continue;
         // Evaluate terrainHidden AT LANDING. Without this, a tile landing over already-
         // resident chunks entered the draw list VISIBLE until the next wanted-set refresh

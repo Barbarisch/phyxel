@@ -1,0 +1,39 @@
+pm_chain780 - O64: a change of massing boxes rebuilds only the far tiles it touches.
+Written 2026-11-29 10:27, before any edit.
+RED (already on record, the same engine state each time): run 25 / 32 - with the boxes drawn from 0, far_triangles
+  57676; boxes switched off -> 53558 (-4118 where the boxes themselves are 120); run 22b 74738 -> 62340, 65 -> 52
+  tiles. Switching four boxes off rebuilt the whole far field and it came back smaller.
+THE CHANGE (FarTerrainManager::setMassingBoxes): the boxes that differ between the old list and the new are found;
+  only resident tiles whose XZ rect one of them touches are retired; tiles being built that one touches are marked
+  and thrown away when they land (they were meshed with the old boxes) and asked for again. Nothing else is touched.
+  (setTreeExclusions keeps its retire-everything; why the field comes back smaller after THAT is still not found.)
+L4 run 35 (the saved world, the 300 u pose, boxes drawn from 0, proxies off): far_triangles and tiles drawn before
+  and after {"massing": false}.
+PREDICTION: after = before - 120 exactly, and the log says a handful of tiles were retired, not 200 - 75 %.
+RESULTS
+  RUN 35 (written 2026-11-29 10:31; exe ~10:27): MY PREDICTION WAS WRONG.
+    BEFORE (boxes on):  far_triangles 57676 far_tiles_drawn 51 far_tiles_resident 236
+    AFTER  (boxes off): far_triangles 56522 far_tiles_drawn 47 far_tiles_resident 235
+    log: "Massing boxes set (0); 4 changed, 3 far tile(s) retired for rebuild, 0 in flight to be discarded"
+    Only 3 tiles were retired (not 236) - that part holds, and the loss is 1154 triangles where it was 4118. But it
+    is not 120: ONE of the three retired tiles never came back (235 resident; 4 fewer draws = 3 box sections + 1
+    terrain tile). READING: a tile that was resident only because it was being KEPT (not in the wanted set) is not
+    asked for again once retired - the same thing, in small, as the whole field coming back smaller. A retired
+    tile leaves a hole until something else covers it.
+  REPAIR (chain 781, before the run): no tile is retired for a box change. A touched tile stays resident and drawn
+    with its old section until its rebuilt mesh lands, then it is swapped; touched tiles are asked for again
+    whether or not they are in the wanted set.
+    PREDICTION: after = before - 120 exactly; resident 236 before and after - 70 %.
+  RUN 36 (written 2026-11-29 10:34; exe 10:31:53, the in-place rebuild; the same world, pose and switches as run 35; lazylab_run36_console.txt):
+    BEFORE (boxes on):  far_triangles 57676 far_tiles_drawn 51 far_tiles_resident 236
+    AFTER  (boxes off): far_triangles 57556 far_tiles_drawn 48 far_tiles_resident 236
+    log: "Massing boxes set (0); 4 changed, 3 far tile(s) to rebuild in place, 0 in flight to be discarded"
+    Exactly -120 triangles (the boxes' own), the resident count unchanged, 3 fewer draws (the three box sections).
+    The prediction held. Three runs in a row on one state: all tiles retired -4118 (run 32), touched tiles retired
+    -1154 with a tile lost (run 35), touched tiles rebuilt in place -120 (run 36).
+  NOT SHOWN: a box change while tiles are in flight (the "discard" arm read 0 in every run - that code has never
+    run); a change during a multi-site build; the boxes turning ON over resident tiles (the first line shows 0
+    tiles touched at start, the field not yet built); no unit test (the manager needs a device). The tree
+    exclusions' retire-everything is unchanged and its smaller-field-after is still unexplained (my reading: kept
+    tiles are not re-requested - consistent with run 35's lost tile, not proven for that path). Not audited.
+  chain 782 (the far-terrain and LOD suites + the massing test on this code): 170 ok, 0 failed.

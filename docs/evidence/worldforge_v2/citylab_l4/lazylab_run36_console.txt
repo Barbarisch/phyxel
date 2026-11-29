@@ -1,0 +1,12 @@
+START 2026-11-29 10:31:54 exe 2026-11-29_10:31:53
+far_lod off (so the boxes can be seen): {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0
+proxies off, boxes from 0: resident_tiles 236
+BEFORE (boxes on):  far_triangles 57676 far_tiles_drawn 51 far_tiles_resident 236
+shot a_boxes_on
+massing off: resident_tiles 236
+AFTER  (boxes off): far_triangles 57556 far_tiles_drawn 48 far_tiles_resident 236
+shot b_boxes_off
+[10:32:07.097] [INFO] [FarTerrain] Massing boxes set (4); 4 changed, 0 far tile(s) to rebuild in place, 0 in flight to be discarded
+[10:33:37.867] [INFO] [FarTerrain] Massing boxes set (0); 4 changed, 3 far tile(s) to rebuild in place, 0 in flight to be discarded
+memory 5,608,112 K
+END 10:33:56

@@ -243,6 +243,8 @@ private:
     std::unordered_map<FarTileKey, GpuTile, FarTileKeyHash> m_tiles;
     std::unordered_set<FarTileKey, FarTileKeyHash> m_wanted;   // current wanted set
     std::unordered_set<FarTileKey, FarTileKeyHash> m_keep;     // wanted + hysteresis margin
+    std::unordered_set<FarTileKey, FarTileKeyHash> m_massRebuild;   // O64: resident tiles to rebuild IN PLACE (drawn until the new mesh lands)
+    std::unordered_set<FarTileKey, FarTileKeyHash> m_massDiscard;   // O64: in-flight tiles meshed with the old boxes - dropped at landing
     std::unordered_set<FarTileKey, FarTileKeyHash> m_pending;  // requested, not yet resident
     std::unordered_set<FarTileKey, FarTileKeyHash> m_terrainHidden; // resident, trees-only
     std::vector<FarMassBox> m_massBoxes;        // M7-I6

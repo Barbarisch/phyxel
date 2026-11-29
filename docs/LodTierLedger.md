@@ -71,6 +71,9 @@ the finer one is built, the replaced entry is destroyed 4 frames later, a finer 
 asked for again. Measured at one pose (L4 run 34b, 42 chunks / 21,296 instances, n = 12 per arm): GPU frame
 34.53 ms with the tier on, 34.54 off, 35.06 on again - no cost seen there. The massing section also goes into the
 far SHADOW pass (it shares the far tiles' draw list).
+A change of the box list rebuilds only the tiles a changed box touches, in place (`setMassingBoxes`, `m_massRebuild`;
+`pm_chain780.txt`, L4 run 36: -120 triangles for four boxes off, 236 tiles resident before and after).
+`setTreeExclusions` still retires every tile.
 
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample
