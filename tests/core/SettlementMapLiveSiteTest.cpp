@@ -4747,7 +4747,7 @@ TEST(SettlementMapLiveSiteTest, GenerationEmitsASitesTerraces) {
         for (const auto& t : targets) {
             const auto colOn = on.sampleSurface(t.x, t.z);
             const bool wet = on.waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) > static_cast<float>(colOn.surfaceY);
-            if (colOn.roadClass > 0 || colOn.riverOrder > 0 || wet) { ++a.excluded; continue; }
+            if (/* the tenth audit: road columns are terraced now (O57) and counted */ colOn.riverOrder > 0 || wet) { ++a.excluded; continue; }
             ++a.targets;
             if (colOn.surfaceY != t.y) ++a.offTarget;
             if (off.sampleSurface(t.x, t.z).surfaceY != t.y) ++b.offTarget;
@@ -4870,7 +4870,7 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
             checksum = (checksum ^ static_cast<uint64_t>(static_cast<int64_t>(post) + 100003LL * t.x + 7919LL * t.z)) * 1099511628211ULL;
             const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
             if (on->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) != wl) ++levelDiffers;   // the fourth audit (G3): the two worlds' water levels
-            if (pre.roadClass > 0) { ++onRoad; continue; }
+            if (pre.roadClass > 0) ++onRoad;   // the tenth audit: no longer skipped - O57 terraces a world road's columns, so the water checks below read them
             if (pre.riverOrder > 0) { ++inChannel; continue; }
             if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
             if (post != pre.surfaceY) ++moved;
@@ -5391,8 +5391,10 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         r.ok = true;
         return r;
     };
+    decltype(Result::sum) hardSum{};
     {   // the ninth audit (pm_chain760.txt)
         const Result s3 = run(3), s4 = run(4);
+        hardSum = s3.sum;
         ASSERT_TRUE(s3.ok) << s3.why; ASSERT_TRUE(s4.ok) << s4.why;
         std::printf("[ ORDER ] surface rows first, the build finished before the rest arrived: started at chunk %d of %d with %d box chunks missing; outcome %s; the build changed %d chunks, %d not there at the start; chunks it CREATED where one later arrived %d; owned minus mapped %ld; %zu objects; voxel sum %016llx\n",
                     s3.startedAt, s3.total, s3.missingInBoxAtStart, s3.status.c_str(), s3.changedChunks, s3.writtenWhileMissing, s3.createdByTheBuild, s3.orphans, s3.ids.size(), static_cast<unsigned long long>(s3.sum));
@@ -5410,6 +5412,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         std::printf("[ ORDER ] %s: the realizer started at chunk %d of %d with %d chunks of its box still missing; the build changed %d chunks, %d of them NOT there when it started; outcome %s; %zu objects; voxel sum %016llx (cubes %lld, subcubes %lld, microcubes %lld)\n",
                     names[o], res[o].startedAt, res[o].total, res[o].missingInBoxAtStart, res[o].changedChunks, res[o].writtenWhileMissing, res[o].status.c_str(), res[o].ids.size(), static_cast<unsigned long long>(res[o].sum), res[o].cubes, res[o].subs, res[o].micros);
     }
+    EXPECT_EQ(hardSum, res[0].sum) << "the tenth audit: the hard arm (48 of 64 chunks absent while it built) is not the same world";
     for (int o = 0; o < 3; ++o) {
         EXPECT_EQ(res[o].status, "built") << names[o];
         // CHANGED after chain 734 (stated in pm_chain734.txt before the next run): "no chunk of the box missing at the start"

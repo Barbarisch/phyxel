@@ -2962,3 +2962,14 @@ VERDICT: FAIL
 4. Misstatements: 6ec1728a's "diagnostic-only" (see above). Raw r750-r759 match the numbers quoted.
 Most important defect: the arrival-order repair is the claim most likely to be silently green - never shown red, and able to fire only on 1-2 chunks.
 ==== end of the ninth audit ====
+
+==== TENTH AUDIT (solution-auditor, read-only; commits 2a9d602f..249ba789; chains 760-769 and L4 run 20) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+Most important defect: the run 20 claim "the same 54 object ids and records in both; the light ids did not differ this time" is FALSE. The uuid sets are identical (54 and 54). 10 of the 54 records differ, all in light ids - west: house_1 lights 552/553/554, house_2 556, house_3 808, house_4 1061 and the six matching wall_lantern records; east: 8426/8427/8428, 8430, 8432, 9908. Everything else (positions, template, category, rotation) is equal. The east engine allocated about 8,000 more lights before the build. That is the run 19 anomaly and it recurred. The false statement is in pm_chain769.txt, the O68 UPDATE in the plan, and the 249ba789 commit message.
+1. pm_chain760 arrival-order arms: PASS with a gap - the raw output matches, the code runs the build to its end before other chunks arrive; "same voxel sum" is never ASSERTED for the hard arm (seen by eye); the instrument plants its cube through the chunk manager, not the build's writers (it does not show the silent-skip writers are caught); its assertion is an OR.
+2. pm_chain761: the massing mutation PASS (real red then green). "cube_above_the_paving_after": FAIL as an independent measurement - the read sits entirely inside the band the paver just cleared; 0 by construction whenever the paver ran; never shown non-zero. "No street under ground" from it is the paver's own postcondition.
+3. pm_chain764/765: numbers PASS; documentation FAIL - the plan's O69 row still carries chain 764's figures (466 cells, 894 -> 749) after chain 765 (311, 363).
+4. pm_chain767 (O57): FAIL on coverage, the town re-enable PASS. Gates-off early-outs PASS. Two guards no longer cover the columns the commit changed: GeneratedTerracesNeverCutBelowWater skips roadClass > 0 before every water check (363 of 19,339 target columns - the ones the hook now terraces); the M6-8b-1 test still excludes roadClass > 0 from offTarget (405). World road continuity where it enters a terraced parcel unmeasured (admitted).
+5. pm_chain769 (run 20): FAIL (above). A real stepped approach, separate engines, fresh databases: PASS. Peak memory figures are end-of-run samples. Ids are name-derived - identical uuids prove deterministic naming only; NO independent measure that the built world is the same (no voxel hash, no pixel diff). Run 18's log does have the same "cut 9, fill 17".
+6. Other misstatements: O69 stale; the "AFTER paving 0/0" claim cites a read that cannot fail.
+==== end of the tenth audit ====

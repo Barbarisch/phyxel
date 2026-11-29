@@ -1,0 +1,27 @@
+pm_chain770 - CORRECTIONS after the tenth audit (FAIL), and the test repairs it asked for.
+Written 2026-11-29 08:21, before any edit.
+A FALSE STATEMENT OF MINE, withdrawn: I wrote (pm_chain769.txt, the plan's O68 update, commit 249ba789, and to the
+  owner) that run 20's two engines gave "the same 54 object ids and records" and that the light ids did not differ.
+  MY COMPARISON READ ONLY category, template and position. Re-run on the whole record: the 54 ids are the same, and
+  10 OF THE 54 RECORDS DIFFER, in their metadata's light ids (west 552.. / east 8426..) - exactly run 19's anomaly.
+  The east engine had handed out about eight thousand more light ids before the build. O68 is NOT done: what
+  allocates those lights on the eastern approach is unknown, and the east run's higher memory goes with it.
+  ALSO TRUE AND NOT SAID: object ids are derived from names, so equal ids show the naming is deterministic - not
+  that the built voxels are the same. Run 20 has NO measure of the built world being the same in A and B.
+ALSO WITHDRAWN: "after paving, no paved column has ground standing over it" as EVIDENCE. The read looks only at the
+  band the paver has just cleared; it is the paver's own postcondition and cannot read non-zero unless the clear
+  fails. It stays in the code as that postcondition; it shows nothing about a buried street.
+THE REPAIRS (test-only), with predictions:
+  1 the arrival-order hard arm's voxel sum is ASSERTED equal to the west-to-east order's. PREDICTION: holds (seen).
+  2 GeneratedTerracesNeverCutBelowWater no longer skips world-road columns before its water checks (O57 terraces
+    them now). PREDICTION: 0 cut below water - 75 %; if not, the water guard has a real hole on road columns.
+  3 the six-site terrace test (M6-8b-1) no longer excludes road columns from "off target". PREDICTION: off target 0
+    with the gate on - 70 %.
+RESULTS (written 2026-11-29 08:24; exe 08:22:07): 3 ok / 0 failed; all three predictions held.
+  1 the hard arm's voxel sum equals the west-to-east order's - now asserted.
+  2 with the road columns no longer skipped: "19339 target columns - on a road 363, in a channel 42 ...; of the rest
+    3909 moved (was 3809); cut below their own water level 0, below a wet neighbour's 0".
+  3 "terrace target columns 19297 (+ 42 ... left as generated); off their target with the gate ON 0" (was 18934 + 405).
+  The wider set was not re-run (test-only changes; 681 / 0 at chain 768). Not audited.
+  STILL OPEN from the tenth audit: O68 (the eight thousand lights), a voxel measure of run 20's two worlds, the
+    world road's step where it enters a terraced parcel, the instrument arm going through the build's own writers.
