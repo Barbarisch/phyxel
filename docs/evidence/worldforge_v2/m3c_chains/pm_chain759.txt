@@ -1,0 +1,14 @@
+pm_chain759 - the diagnostic that disagreed with the paver (chain 757: 79 "no bench" cells / 102 cubes the paver's 15 did not hold).
+Written 2026-11-28 21:56, before the run. Release, headless. A diagnostic fix only.
+FOUND BY READING: the ways unit DROPS every paved column inside a lot's footprint before it paves ("M5b-1 chain 114");
+  my two diagnostics ran before that drop and counted them. The planner's bench skips footprint cells too (rightly).
+  The diagnostics now skip them with the unit's own predicate.
+PREDICTION (the town, run with the disabled test switched on by hand): no_bench_planned 0, cells_still_cut 12 (the
+  world-road cells), cubes 15 = the paver's count - 75 %. If no_bench is still not 0 my reading is wrong again.
+RESULTS (written 2026-11-28 22:00; exe 21:57:08)
+  village (chain 759): 1 ok. Town (the disabled test run by hand, m5b_stp_r759_town.txt in the scratchpad): as predicted -
+    "cells_still_cut":12, "no_bench_planned":0, "cubes_bench_not_applied":15, "of_those_on_a_world_road":12; the paver
+    "cut cubes removed 15"; buried "OFF 0, ON 0". The diagnostic and the paver now agree: the WHOLE remainder on the
+    town is the 12 cells where a way crosses the world road (O57). The square is benched (no cell without one).
+  The town test still fails on those 15 cubes and stays DISABLED. The wider set was NOT re-run for this
+    diagnostic-only change (680 / 0 at chain 758 on the code before it). Not audited.

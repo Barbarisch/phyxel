@@ -1745,13 +1745,20 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
             // the eighth audit (C): paved columns the plan does NOT flag as cut whose LIVE ground stands above their surface
             long buriedNonCut = 0;
+            // chain 759: both diagnostics skip columns inside a lot's footprint - the unit drops those before it paves
+            // (below), so counting them reported cells the paver never touches (79 cells on the town)
+            const auto inLotFoot = [&mapFoot, fl9](const Core::PavedColumn& c) {
+                const int cbx = fl9(c.x), cbz = fl9(c.z);
+                for (const auto& f : mapFoot) if (cbx >= f.x && cbx <= f.x + f.z - 1 && cbz >= f.y && cbz <= f.y + f.w - 1) return true;
+                return false;
+            };
             nlohmann::json buriedWhy;
             {
                 WorldGenerator* bg = chunkManager->getStreamingGenerator();
                 long onRoad = 0, noBench = 0, benchTooHigh = 0, liveAboveBench = 0, other = 0; int worst = 0;
                 for (const auto& c : pave.columns) {
                     const int top = groundTopAt(fl9(c.x), fl9(c.z));
-                    if (c.cut || (top + 1) * 9 <= c.surface) continue;
+                    if (c.cut || (top + 1) * 9 <= c.surface || inLotFoot(c)) continue;
                     ++buriedNonCut; worst = std::max(worst, (top + 1) * 9 - c.surface);
                     if (!bg || !bg->wayGateOn()) { ++other; continue; }
                     const int b = bg->wayBenchAt(fl9(c.x), fl9(c.z));
@@ -1767,7 +1774,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn()) {
                 // diagnostic (pm_chain739.txt, chain 745): of the cells the paver will still cut, why
                 std::map<std::pair<int, int>, int> minS;
-                for (const auto& c : pave.columns) if (c.cut) { auto it = minS.find({fl9(c.x), fl9(c.z)}); if (it == minS.end()) minS.emplace(std::make_pair(fl9(c.x), fl9(c.z)), c.surface); else it->second = std::min(it->second, c.surface); }
+                for (const auto& c : pave.columns) if (c.cut && !inLotFoot(c)) { auto it = minS.find({fl9(c.x), fl9(c.z)}); if (it == minS.end()) minS.emplace(std::make_pair(fl9(c.x), fl9(c.z)), c.surface); else it->second = std::min(it->second, c.surface); }
                 long onRoad = 0, inChannel = 0, genAtBench = 0, genAbove = 0; long cells = 0, noBench = 0, benchTooHigh = 0, benchNotApplied = 0, cubesNoBench = 0, cubesTooHigh = 0, cubesNotApplied = 0; int worstOver = 0;
                 for (const auto& kv : minS) {
                     const int need = kv.second / 9 - 1, top = groundTopAt(kv.first.first, kv.first.second);
