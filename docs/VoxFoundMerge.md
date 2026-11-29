@@ -404,6 +404,37 @@ the merge does not touch them.
   the blades move in the wind. The blades culled were out of view, as predicted. The A/B is re-run for all six
   scenes on the fixed build (below).
 
+### Step 5 RESULTS on the fixed build (2026-11-29 04:12 -> 06:11; merged = 2fedbc4f)
+Same method, same poses, same A/A floor, 8 pairs ABBA per scene. Every launch found no foreign engine, suite or game
+(0 rows flagged contaminated); nothing else of mine ran during it. Raw rows: docs/evidence/voxmerge_perf_ab_<scene>.jsonl.
+Prediction (before the run): CharacterTestbed falls inside the floor (the live check gave 6.49 vs 6.12 ms on one
+launch); TavernTest keeps most of its +5.3 ms (its grass was not the cause); the four faster scenes stay faster.
+
+| scene | A/A noise | main | merged | merged - main (95 % CI) | fps main -> merged | verdict |
+|---|---|---|---|---|---|---|
+| CharacterTestbed | +0.010 [-0.165, +0.073] | 6.133 | 6.085 | -0.041 [-0.154, +0.261] | 163 -> 164 | **within the floor** |
+| TavernTest | -0.091 [-0.188, -0.022] | 3.893 | 8.703 | **+4.823 [+4.700, +4.943]** | 257 -> 115 | SLOWER: content differs (below) |
+| VillageChat | -0.067 [-0.156, +0.009] | 20.302 | 10.156 | -10.126 [-10.351, -10.046] | 49 -> 98 | faster |
+| Emberwake | +0.021 [-0.094, +0.138] | 12.338 | 9.043 | -3.255 [-3.420, -3.095] | 81 -> 111 | faster |
+| WorldForgeTest | +0.042 [-0.016, +0.205] | 16.720 | 9.045 | -7.685 [-7.800, -7.580] | 60 -> 111 | faster |
+| WaterBench_Coast | +0.018 [-0.144, +0.138] | 14.749 | 10.504 | -4.262 [-4.362, -4.127] | 68 -> 95 | faster |
+
+The prediction held. Per scope (perf_passes.py): CharacterTestbed's Grass is now 1.204 ms vs main's 1.369 ms, and its
+remaining differences cancel (Shadow Mid +0.49, VoxFound Preview +0.40 against Static Geometry -0.41, GI -0.33).
+TavernTest's +4.81 ms is GI Probes +3.49 (1.43 -> 4.92), Shadow +1.14 (Shadow Mid +0.88, VoxFound casters near +
+mid +0.57) and VoxFound Sprigs +0.95, against Foliage -0.51 and Static Geometry -0.21. Its grass does not appear: the
+fix took nothing from it. Every faster scene loses most of main's Shadow Mid (VillageChat -8.6, WorldForgeTest -8.5,
+WaterBench_Coast -6.8, Emberwake -4.7 ms); the switched world's GI costs +1.5 ms in each.
+
+**The one remaining loss above the floor is TavernTest, +4.82 ms (257 -> 115 fps, just under the 120 fps line).** The
+recorded reason: the scene is not the same scene. Main draws only the DB's 4 stored chunks in a void. Merged boots
+"generator + DB overlay" and draws the game.json's flat flora world around the camera, plus the 4 stored chunks
+(contact sheet recheck/perfpose_sheet_a.png). The cost is more world drawn (more GI-traced occupancy, more shadow
+casters, its sprigs). This is the branch's F7.16 boot rule, not the merge (branch vs merged -0.182 ms). It needs the
+owner's acceptance; otherwise the fix is a boot rule that shows only the stored chunks when a DB exists, which would
+change what the other "generator + DB overlay" projects boot (VillageChat and WorldForgeTest, step 6 table). **Step 5: PASS on five of six scenes; TavernTest is conditional on that
+acceptance.**
+
 ## 7. Step 6 - saves
 
 Claim (unchanged): a world made by main opens in the merged build (PXB2 chunks are read by convertPxb2; V1 rows
