@@ -2193,8 +2193,6 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_av_source",      waterEndpoint("water_av_source"));
     srv.Post("/api/debug/water_av_impulse",     waterEndpoint("water_av_impulse"));
     srv.Post("/api/debug/water_av_realtime",    waterEndpoint("water_av_realtime"));
-    srv.Post("/api/debug/water_av_particles",   waterEndpoint("water_av_particles"));   // Phase B2
-    srv.Post("/api/debug/water_av_settle",      waterEndpoint("water_av_settle"));      // Phase B2
     srv.Post("/api/debug/water_av_sleep",       waterEndpoint("water_av_sleep"));       // Phase D: write-back + free
     srv.Post("/api/debug/water_av_wake",        waterEndpoint("water_av_wake"));        // Phase D: flood over spans -> volume
     srv.Post("/api/debug/water_body_table",     waterEndpoint("water_body_table"));     // Phase D: Tier A records

@@ -4275,7 +4275,6 @@ void Application::update(float deltaTime) {
             if (auto ch = waterCore->takeRecordChanged(); !ch.empty() && debrisRuntime) debrisRuntime->invalidateWaterTiles(ch);
             const auto wtFeed = WClock::now();
             if (renderCoordinator) {
-                renderCoordinator->setWaterCoreParticles(waterCore->totalCells() ? &waterCore->particleDrawList() : nullptr);   // Phase B2 debug draw
                 {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (§27 W1a), so asked
                     // for even with no volume live
                     auto tf = WClock::now();   // 58 item 1: feed by part
@@ -13965,7 +13964,7 @@ void Application::registerWaterCommands() {
     auto noCore = [](nlohmann::json& r) { r = {{"error", "WaterCore not available"}}; };
     auto avJson = [](const Core::Water::AvRecord& a) {
         return nlohmann::json{{"id", a.id}, {"box", {{"min", {a.minVoxel.x, a.minVoxel.y, a.minVoxel.z}}, {"max", {a.maxVoxel.x, a.maxVoxel.y, a.maxVoxel.z}}}},
-                              {"cellSize", a.cellSize}, {"transport", a.transport}, {"backend", a.backend}, {"rbgs_residual", a.rbgsResidual}, {"gpu_sweeps", a.gpuSweeps}, {"gpu_ms_last_call", a.gpuMs}, {"gpu_device_ms", a.gpuDeviceMs}, {"partial_wake", a.partialWake}, {"tall_band_m", a.tallBandM}, {"tall_active", a.tallActive}, {"tall_floor_y", a.tallFloorY}, {"tall_rest_y", a.tallRestY}, {"tall_columns", a.tallColumns}, {"tall_regrids", a.tallRegrids}, {"tall_expand_held", a.tallExpandHeld}, {"tall_reason", a.tallReason}, {"tall_offs", a.tallOffs}, {"writes_in_place", a.writesInPlace}, {"writes_round_trip", a.writesRoundTrip}, {"tall_last_off", a.tallLastOff}, {"record_tiles", a.recordTiles}, {"recorded_m3", a.recordedM3}, {"recorded_tiles", a.recordedTiles}, {"tiles_recorded", a.tilesRecorded}, {"tiles_woken", a.tilesWoken}, {"tiles_woken_by_write", a.tilesWokenByWrite}, {"tiles_held_by_neighbours", a.tilesHeldByNeighbours}, {"gpu_wake_all", a.gpuWakeAll}, {"record_spread_mm_max", a.recordSpreadMmMax}, {"record_jump_mm_max", a.recordJumpMmMax}, {"last_record_ms", a.lastRecordMs}, {"last_wake_ms", a.lastWakeMs}, {"seed_unplaced_m3", a.seedUnplacedM3}, {"awake_columns", a.awakeColumns}, {"frozen_columns", a.frozenColumns}, {"moving_columns", a.movingColumns}, {"settling_columns", a.settlingColumns}, {"is_patch", a.isPatch}, {"patch_of", {a.patchParentLo.x, a.patchParentLo.z, a.patchParentHi.x, a.patchParentHi.z}}, {"step_slots", a.stepSlots}, {"partition_moves", a.partitionMoves}, {"carry_body_m3", a.carryBodyM3}, {"carry_rate_m3", a.carryRateM3}, {"carry_flow_m3", a.carryFlowM3}, {"carry_parked_m3", a.carryParkedM3}, {"gpu_host_ms", a.gpuHostMs}, {"gpu_wait_ms", a.gpuWaitMs}, {"gpu_ticks", a.gpuTicks}, {"gpu_async", a.gpuAsync}, {"gpu_bricks", a.gpuBricks}, {"gpu_dispatches", a.gpuDispatches}, {"gpu_pool_grows", a.gpuPoolGrows}, {"gpu_reduce_slots", a.gpuReduceSlots}, {"gpu_reduce_cached", a.gpuReduceCached}, {"gpu_barriers", a.gpuBarriers}, {"gpu_brick_capacity", a.gpuBrickCapacity}, {"gpu_brick_height", a.gpuBrickHeight}, {"gpu_ground_bricks", a.gpuGroundBricks}, {"gpu_upload_ms", a.gpuUploadMs}, {"gpu_uploads", a.gpuUploads}, {"occ_refresh_ms", a.occRefreshMs}, {"occ_full_refreshes", a.occFullRefreshes}, {"occ_local_refreshes", a.occLocalRefreshes}, {"occ_cells_resampled", a.occCellsResampled}, {"occ_cells_changed", a.occCellsChanged}, {"gpu_patch_ms", a.gpuPatchMs}, {"gpu_patches", a.gpuPatches}, {"particles", a.particles}, {"cells", a.cells}, {"asleep", a.asleep},
+                              {"cellSize", a.cellSize}, {"transport", a.transport}, {"backend", a.backend}, {"rbgs_residual", a.rbgsResidual}, {"gpu_sweeps", a.gpuSweeps}, {"gpu_ms_last_call", a.gpuMs}, {"gpu_device_ms", a.gpuDeviceMs}, {"partial_wake", a.partialWake}, {"tall_band_m", a.tallBandM}, {"tall_active", a.tallActive}, {"tall_floor_y", a.tallFloorY}, {"tall_rest_y", a.tallRestY}, {"tall_columns", a.tallColumns}, {"tall_regrids", a.tallRegrids}, {"tall_expand_held", a.tallExpandHeld}, {"tall_reason", a.tallReason}, {"tall_offs", a.tallOffs}, {"writes_in_place", a.writesInPlace}, {"writes_round_trip", a.writesRoundTrip}, {"tall_last_off", a.tallLastOff}, {"record_tiles", a.recordTiles}, {"recorded_m3", a.recordedM3}, {"recorded_tiles", a.recordedTiles}, {"tiles_recorded", a.tilesRecorded}, {"tiles_woken", a.tilesWoken}, {"tiles_woken_by_write", a.tilesWokenByWrite}, {"tiles_held_by_neighbours", a.tilesHeldByNeighbours}, {"gpu_wake_all", a.gpuWakeAll}, {"record_spread_mm_max", a.recordSpreadMmMax}, {"record_jump_mm_max", a.recordJumpMmMax}, {"last_record_ms", a.lastRecordMs}, {"last_wake_ms", a.lastWakeMs}, {"seed_unplaced_m3", a.seedUnplacedM3}, {"awake_columns", a.awakeColumns}, {"frozen_columns", a.frozenColumns}, {"moving_columns", a.movingColumns}, {"settling_columns", a.settlingColumns}, {"is_patch", a.isPatch}, {"patch_of", {a.patchParentLo.x, a.patchParentLo.z, a.patchParentHi.x, a.patchParentHi.z}}, {"step_slots", a.stepSlots}, {"partition_moves", a.partitionMoves}, {"carry_body_m3", a.carryBodyM3}, {"carry_rate_m3", a.carryRateM3}, {"carry_flow_m3", a.carryFlowM3}, {"carry_parked_m3", a.carryParkedM3}, {"gpu_host_ms", a.gpuHostMs}, {"gpu_wait_ms", a.gpuWaitMs}, {"gpu_ticks", a.gpuTicks}, {"gpu_async", a.gpuAsync}, {"gpu_bricks", a.gpuBricks}, {"gpu_dispatches", a.gpuDispatches}, {"gpu_pool_grows", a.gpuPoolGrows}, {"gpu_reduce_slots", a.gpuReduceSlots}, {"gpu_reduce_cached", a.gpuReduceCached}, {"gpu_barriers", a.gpuBarriers}, {"gpu_brick_capacity", a.gpuBrickCapacity}, {"gpu_brick_height", a.gpuBrickHeight}, {"gpu_ground_bricks", a.gpuGroundBricks}, {"gpu_upload_ms", a.gpuUploadMs}, {"gpu_uploads", a.gpuUploads}, {"occ_refresh_ms", a.occRefreshMs}, {"occ_full_refreshes", a.occFullRefreshes}, {"occ_local_refreshes", a.occLocalRefreshes}, {"occ_cells_resampled", a.occCellsResampled}, {"occ_cells_changed", a.occCellsChanged}, {"gpu_patch_ms", a.gpuPatchMs}, {"gpu_patches", a.gpuPatches}, {"cells", a.cells}, {"asleep", a.asleep},
                               {"mass", a.mass}, {"kinetic_energy", a.kineticEnergy}, {"quiet_ticks", a.quietTicks},
                               {"last", {{"substeps", a.lastSubsteps}, {"pcg_iterations", a.lastPcgIterations}, {"pcg_residual", a.lastPcgResidual}, {"source_unplaced", a.sourceUnplaced}}}, {"residue_dropped_m3", a.residueDropped},
                               {"source_placed_m3", a.sourcePlaced}, {"source_count", a.sourceCount}, {"source_in_m3", a.sourceIn}, {"outfall_out_m3", a.outfallOut}, {"outfalls", a.outfalls}, {"manning_n", a.manningN}, {"is_reach", a.isReach}, {"boundary_columns", a.boundaryColumns}, {"boundary_inflow", a.boundaryInflow}, {"boundary_exchange_m3", a.boundaryExchange}, {"auto_sleep", a.autoSleep}, {"seeded_mass", a.seededMass}, {"surface_age_ms", a.surfaceAgeMs}};
@@ -14396,8 +14395,12 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("quiet_scale")) Core::Water::WaterCoreGpu::s_columnQuietScale = std::clamp(cmd.params.value("quiet_scale", Core::Water::WaterCoreGpu::kColumnQuietScaleDefault), 0.1f, 1000.0f);
         // rest_ticks (27.14): ticks quiet before a column freezes; 0 = the volume's restTicks; clamped [0, 100000]
         if (cmd.params.contains("rest_ticks")) Core::Water::WaterCoreGpu::s_columnRestTicks = std::clamp(cmd.params.value("rest_ticks", 0), 0, 100000);
+        // level_wake_mm (58.15): a frozen column beside settled awake water this many mm away in level wakes; 0 = off (the old wall);
+        // clamped [0, 50] - below ~1 mm a column's level read (its top unit's fill) is noise
+        if (cmd.params.contains("level_wake_mm")) Core::Water::WaterCoreGpu::s_levelWakeMm = std::clamp(cmd.params.value("level_wake_mm", 2.0f), 0.0f, 50.0f);
         r = {{"default", Core::Water::WaterCoreManager::s_partialWakeDefault}, {"surface", Core::Water::WaterCoreGpu::s_partialSurface},
-             {"quiet_scale", Core::Water::WaterCoreGpu::s_columnQuietScale}, {"rest_ticks", Core::Water::WaterCoreGpu::s_columnRestTicks}};
+             {"quiet_scale", Core::Water::WaterCoreGpu::s_columnQuietScale}, {"rest_ticks", Core::Water::WaterCoreGpu::s_columnRestTicks},
+             {"level_wake_mm", Core::Water::WaterCoreGpu::s_levelWakeMm}};
         if (cmd.params.contains("id")) r["applied"] = waterCore->setPartialWake(cmd.params.value("id", 0), cmd.params.value("on", true));
     });
     // 26.31 measurement: {on, reset} the GPU's per-stage timestamps; replies ms per call by stage (single-tick, single-substep calls)
@@ -14456,25 +14459,6 @@ void Application::registerWaterCommands() {
         Core::Water::AvRecord rec;
         if (!waterCore->step(cmd.params.value("id", 0), ticks, dt, &rec)) { r = {{"error", "no such volume"}}; return; }
         r = {{"success", true}, {"ticks", ticks}, {"dt", dt}, {"sim_time_advanced", ticks * dt}, {"volume", avJson(rec)}};
-    });
-    // Phase B2: {id, max?} -> a deterministic sample of particles [x, y, z, vx, vy, vz] (m, m/s);
-    // `max` is clamped to 4096 so a typo cannot stall the game loop (same reason as the probe rect cap)
-    reg.on("water_av_particles", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterCore) return noCore(r);
-        const int max = std::clamp(cmd.params.value("max", 256), 1, 4096);
-        const auto ps = waterCore->particleSample(cmd.params.value("id", 0), max);
-        nlohmann::json arr = nlohmann::json::array();
-        for (const auto& p : ps) arr.push_back({p[0], p[1], p[2], p[3], p[4], p[5]});
-        r = {{"particles", arr}, {"count", ps.size()}, {"format", "[x, y, z, vx, vy, vz] world metres, m/s"}};
-    });
-    // Phase B2: force the rest conversion; echoes the volume so the caller can assert transport == "eulerian"
-    reg.on("water_av_settle", [this, noCore, avJson](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterCore) return noCore(r);
-        const int id = cmd.params.value("id", 0);
-        const double before = waterCore->totalMass();
-        if (!waterCore->settle(id)) { r = {{"error", "no such volume, or it is not a particle volume"}}; return; }
-        for (const auto& a : waterCore->list()) if (a.id == id) { r = {{"success", true}, {"mass_before", before}, {"mass_after", waterCore->totalMass()}, {"volume", avJson(a)}}; return; }
-        r = {{"error", "volume vanished"}};
     });
     reg.on("water_av_probe", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
@@ -14962,6 +14946,18 @@ void Application::registerWaterCommands() {
                       {"bands", [&] { nlohmann::json a = nlohmann::json::array();   // 58.8: each layer's octave slopes (as the draw writes them)
                           for (const auto* L : waterCore->rippleLayers()) { if (!L) continue; const glm::vec3 S = Core::Water::farBandSlopes(L->heights(), L->nx(), L->nz(), Core::Water::RippleLayer::kPitch, 8);
                               a.push_back({S.x, S.y, S.z}); }
+                          return a; }()},
+                      {"layers", [&] { nlohmann::json a = nlohmann::json::array();   // 58.16: per layer - the river's? its window, its own drawn slope (per-axis RMS, 1 cell)
+                          for (const auto* L : waterCore->rippleLayers()) {
+                              if (!L) { a.push_back(nullptr); continue; }
+                              double sum = 0.0; long n = 0; const auto& h = L->heights();
+                              for (int z = 1; z < L->nz() - 1; z += 4) for (int x = 1; x < L->nx() - 1; x += 4) {
+                                  const double dx = (h[static_cast<size_t>(x + 1 + L->nx() * z)] - h[static_cast<size_t>(x - 1 + L->nx() * z)]) / (2.0 * Core::Water::RippleLayer::kPitch);
+                                  const double dz = (h[static_cast<size_t>(x + L->nx() * (z + 1))] - h[static_cast<size_t>(x + L->nx() * (z - 1))]) / (2.0 * Core::Water::RippleLayer::kPitch);
+                                  sum += 0.5 * (dx * dx + dz * dz); ++n; }
+                              a.push_back({{"river", L == waterCore->riverRippleLayer()}, {"origin_m", {L->origin().x * Core::Water::RippleLayer::kPitch, L->origin().y * Core::Water::RippleLayer::kPitch}},
+                                           {"size_m", {L->nx() * Core::Water::RippleLayer::kPitch, L->nz() * Core::Water::RippleLayer::kPitch}},
+                                           {"slope_rms_axis", n ? std::sqrt(sum / n) : 0.0}}); }
                           return a; }()}}},   // 58.8
              {"slots_held", s.slotsHeld}, {"slots", Core::Water::WaterCoreManager::kRippleMaxLayers}, {"waiting", s.waiting},
              {"made", s.made}, {"dropped", s.dropped}, {"gpu_states", s.gpuStates}, {"window_side", s.windowSide},
@@ -15224,7 +15220,7 @@ void Application::registerWaterCommands() {
                                        {"ticks_no_window", gp ? gp->wetStats().pressNoWindow : 0u}}; }()},
              {"moving_solids", {{"volumes", sf.volumes}, {"bodies", sf.bodies}, {"cells", sf.rasterCells}, {"body_volume_m3", sf.bodyVolume},
                                 {"fresh_cells", sf.freshCells}, {"wake_cells", sf.wakeCells}, {"cpu_rate_cells", sf.rateCells}, {"cpu_rate_m3s", sf.rate},
-                                {"clamped", sf.clamped}, {"flip_refused", sf.flipRefused}, {"refused_no_window", m_refusedNoWindow},
+                                {"clamped", sf.clamped}, {"refused_no_window", m_refusedNoWindow},
                                 {"wet_bodies", gp ? gp->wetBodies().size() : 0}, {"boxes", gp ? gp->wetStats().boxes : 0u},
                                 {"boxes_dropped", gp ? gp->wetStats().boxesDropped : 0u}, {"records_total", gp ? gp->wetStats().recordsTotal : 0ull},
                                 {"records_dropped", gp ? gp->wetStats().recordsDropped : 0ull}}},

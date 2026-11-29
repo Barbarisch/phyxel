@@ -1,0 +1,151 @@
+1
+00:00:01,590 --> 00:00:01,860
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.15 ms
+
+2
+00:00:01,860 --> 00:00:02,160
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.90 ms
+
+3
+00:00:02,160 --> 00:00:02,450
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.35 ms
+
+4
+00:00:02,450 --> 00:00:02,760
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.48 ms
+
+5
+00:00:02,760 --> 00:00:03,040
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.70 ms
+
+6
+00:00:03,040 --> 00:00:03,320
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.11 ms
+
+7
+00:00:03,320 --> 00:00:03,600
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.88 ms
+
+8
+00:00:03,600 --> 00:00:03,930
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 2.27 ms
+
+9
+00:00:03,930 --> 00:00:04,230
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.74 ms
+
+10
+00:00:04,230 --> 00:00:04,510
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.02 ms
+
+11
+00:00:04,510 --> 00:00:04,780
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.02 ms
+
+12
+00:00:04,780 --> 00:00:05,100
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.66 ms
+
+13
+00:00:05,100 --> 00:00:05,360
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.32 ms
+
+14
+00:00:05,360 --> 00:00:05,650
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.66 ms
+
+15
+00:00:05,650 --> 00:00:05,930
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 2.34 ms
+
+16
+00:00:05,930 --> 00:00:06,250
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.44 ms
+
+17
+00:00:06,250 --> 00:00:06,530
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.19 ms
+
+18
+00:00:06,530 --> 00:00:06,790
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.81 ms
+
+19
+00:00:06,790 --> 00:00:07,080
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.36 ms
+
+20
+00:00:07,080 --> 00:00:07,410
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.59 ms
+
+21
+00:00:07,410 --> 00:00:07,690
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.53 ms
+
+22
+00:00:07,690 --> 00:00:07,980
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.25 ms
+
+23
+00:00:07,980 --> 00:00:08,270
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 2.63 ms
+
+24
+00:00:08,270 --> 00:00:08,560
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.62 ms
+
+25
+00:00:08,560 --> 00:00:08,820
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.45 ms
+
+26
+00:00:08,820 --> 00:00:09,110
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 2.65 ms
+
+27
+00:00:09,110 --> 00:00:09,380
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.96 ms
+
+28
+00:00:09,380 --> 00:00:09,680
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.83 ms
+
+29
+00:00:09,680 --> 00:00:09,970
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.69 ms
+
+30
+00:00:09,970 --> 00:00:10,250
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 5.28 ms
+
+31
+00:00:10,250 --> 00:00:10,510
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 3.70 ms
+
+32
+00:00:10,510 --> 00:00:10,820
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 4.03 ms
+
+33
+00:00:10,820 --> 00:00:11,080
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 1.63 ms
+
+34
+00:00:11,080 --> 00:00:11,340
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 1.55 ms
+
+35
+00:00:11,340 --> 00:00:11,600
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 0.94 ms
+
+36
+00:00:11,600 --> 00:00:11,890
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 1.13 ms
+
+37
+00:00:11,890 --> 00:00:12,170
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 1.33 ms
+
+38
+00:00:12,170 --> 00:00:12,420
+TALL CELLS, band 1.10 m (floor 0.78 m above the bed)  |  solver 0.00 ms

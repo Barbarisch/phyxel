@@ -55,7 +55,7 @@ struct AvRecord {
     int id = 0;
     glm::ivec3 minVoxel{0}, maxVoxel{0};   ///< world voxel box, inclusive
     float cellSize = 1.0f;
-    std::string transport;                 ///< the solver's CURRENT transport (a FLIP volume reads "eulerian" after its rest conversion)
+    std::string transport;                 ///< the solver's CURRENT transport ("eulerian"; WaterCore.md 58.13 removed "flip")
     std::string backend = "cpu";          ///< Phase C: "cpu" (the reference) or "gpu" (WaterCoreGpu, parity-gated)
     float rbgsResidual = 0.0f;             ///< GPU backend: max |A p - b| after the last substep's sweeps (0 on the CPU)
     int   gpuSweeps = 0;
@@ -114,7 +114,6 @@ struct AvRecord {
     double gpuPatchMs = 0.0;               ///< 26.19: the last in-place GPU occupancy patch, ms (0 = none needed)
     int gpuPatches = 0;                    ///< 26.19: in-place patches since the volume was made
     double surfaceAgeMs = -1.0;            ///< Phase F: age of the surface field the renderer last read (ms since the step that produced it; -1 = never)
-    size_t particles = 0;                  ///< Phase B2: FLIP particles alive (0 for fills)
     size_t cells = 0;
     bool asleep = false;
     double mass = 0.0;                     ///< m^3
@@ -381,8 +380,11 @@ public:
     /// (0 or [4/9, 8] m). The floor follows (WaterCoreManager::updateTall). False = no such volume.
     bool setTallBand(int id, float metres);
     /// 27.22: the engine default for new volumes (m; 0 = off). 0.5 m: the owner's call 2026-10-23 on tall_look_grid.mp4 ("visually the
-    /// water looks the same across all of it" ... "yes turn it on at 0.5 m").
-    static inline float s_tallBandDefault = 0.5f;
+    /// water looks the same across all of it" ... "yes turn it on at 0.5 m"). 58.14 (2026-11-29): 1.1 m - at 0.5 m the floor sat inside
+    /// the reach of a stone's 2-4 m waves (one sideways speed under the floor flattened them: the 3 m ring 28 % low in a 2 m pond against
+    /// converged all-fine); at 1.1 m within 5 % in 2 / 3 / 4 m ponds (WaterTallCellTest.ShortWaveMatchesAllFine...); live +0.2-0.3 ms a
+    /// call against 0.5 m (tall_l4_band58.json), still -5 % (2 m) / -32 % (3 m) against off.
+    static inline float s_tallBandDefault = 1.1f;
     /// 27.23 W1d.2 TEST ONLY: impulses and blasts take the old whole-volume round trip (download, CPU rule, upload) - the comparison run
     static inline bool s_writesRoundTripForTest = false;
     /// 27.22f: the shallowest median tall layer (cells) worth making - below it the volume stays all fine (measured: a 3-cell layer
@@ -508,14 +510,6 @@ public:
     bool addSource(int id, const glm::vec3& world, float rate, std::string* err, bool outfall = false);
     bool setBedManning(int id, float n);   ///< 26.13: Manning n at the bed (0 = pond friction); CPU and GPU   ///< 26.13: outfall = take what arrives (rate unused)
     bool clearSources(int id);   ///< stop every source on the volume (the pump is switched off)
-    /// Phase B2: a deterministic sample of up to `max` particles as (x, y, z, vx, vy, vz) in world
-    /// metres and m/s (every k-th of the sorted list); empty for a fill volume.
-    std::vector<std::array<float, 6>> particleSample(int id, int max) const;
-    /// Phase B2: force the rest conversion (particles -> fills); returns false for a fill volume.
-    bool settle(int id);
-    /// Phase B2 debug draw: every particle of every particle volume as (x, y, z, cell size) in world
-    /// metres, in the deterministic list order (subsampled by the renderer when over its cap).
-    const std::vector<glm::vec4>& particleDrawList();
     bool addImpulse(const glm::vec3& world, float radius, float deltaSpeed, const glm::vec3& dir);
     /// Phase E1: a blast's radial kick into every volume its reach touches (both backends).
     struct KickReport { int volumes = 0; long faces = 0; long clamped = 0; };
@@ -529,9 +523,8 @@ public:
     /// docs/WaterCore.md 20 (M2): the bodies taking up room this frame (world space; T = the frame). Each volume
     /// gets the bodies inside its box; a CPU volume runs WaterSolver::setMovingSolids, a GPU volume the host half
     /// (updateSolidFields) + WaterCoreGpu::setSolids (the device computes the rates from its own fill). A volume
-    /// keeps being fed while its fields or wake are non-zero, so a body leaving clears them. FLIP volumes refuse
-    /// (their particles need their own displacement rule - counted, 20.5).
-    struct SolidsFeed { int volumes = 0; long bodies = 0, rasterCells = 0, freshCells = 0, rateCells = 0, clamped = 0, wakeCells = 0, flipRefused = 0; double bodyVolume = 0.0, rate = 0.0; };
+    /// keeps being fed while its fields or wake are non-zero, so a body leaving clears them.
+    struct SolidsFeed { int volumes = 0; long bodies = 0, rasterCells = 0, freshCells = 0, rateCells = 0, clamped = 0, wakeCells = 0; double bodyVolume = 0.0, rate = 0.0; };
     SolidsFeed setMovingSolids(const std::vector<MovingSolid>& bodies, float frameSeconds);
     /// 31 (M4, docs/WaterCore.md 31.2 / 31.6): a wet body asking for a pressure window - its predicted centre, half extents (any
     /// rotation fits the bounding sphere), speed, and its debris solver slot.
@@ -1488,7 +1481,6 @@ private:
     UpdateCpu m_updateCpu;
     std::vector<std::vector<float>> m_motionPrevTops;
     std::vector<float> m_motionTestRef;   // 29 S2: motionParityForTest's host references   // E2: per field, the held reference top per column (NaN = dry)
-    std::vector<glm::vec4> m_particleDraw;
 };
 
 } // namespace Water

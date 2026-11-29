@@ -53,6 +53,7 @@ int WaterCoreManager::create(const glm::ivec3& minVoxel, const glm::ivec3& maxVo
 std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec3& minVoxel, const glm::ivec3& maxVoxel, float cellSize,
                                                                  const std::string& transport, std::string* err, const std::string& backend, int gpuSweeps,
                                                                  int brickHeight, int groundBricks, bool eraseSlept) {
+    if (transport == "flip") { if (err) *err = "transport 'flip' was removed (WaterCore.md 58.13): the particle mode was unused; use 'eulerian'"; return nullptr; }
     float h = 1.0f;
     if (!snapCellSize(cellSize, &h)) { if (err) *err = "cellSize must be 1, 1/3, 1/9, 1/27 or 1/81 (a cell that does not divide a microcube would sit half inside a wall)"; return nullptr; }
     const int per = static_cast<int>(std::lround(1.0f / h));
@@ -63,21 +64,17 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     finishRetiringOverlapping(lo, hi);   // 57.8: a wake reads the record tiles over its box (adoptRecordedTiles) - they must be live
     const glm::ivec3 dims = (hi - lo + glm::ivec3(1)) * per;
     const size_t cells = static_cast<size_t>(dims.x) * dims.y * dims.z;
-    if (transport != "eulerian" && transport != "flip") { if (err) *err = "transport must be 'eulerian' or 'flip'"; return nullptr; }
+    if (transport != "eulerian") { if (err) *err = "transport must be 'eulerian'"; return nullptr; }
     std::string be = backend;
-    if (be.empty() || be == "auto") be = (gpuReady() && transport == "eulerian") ? "gpu" : "cpu";   // the default: fills on the device once their parity rows passed (15.13-15.15); particles stay on the CPU until the splash row closes
+    if (be.empty() || be == "auto") be = gpuReady() ? "gpu" : "cpu";   // the default: fills on the device once their parity rows passed (15.13-15.15)
     if (be != "cpu" && be != "gpu") { if (err) *err = "backend must be 'cpu', 'gpu' or 'auto'"; return nullptr; }
     // 27.23 W1d: a GPU fill volume's device memory follows its water (W1d.1) and its writes go in place (W1d.2) - its cap is the CPU
-    // mirror's (~50 B a cell of the box: ~800 MB at 16 M cells, until W1d.3 removes it); the CPU reference and FLIP keep theirs
-    const bool gpuFill = be == "gpu" && transport == "eulerian";
+    // mirror's (~50 B a cell of the box: ~800 MB at 16 M cells, until W1d.3 removes it); the CPU reference keeps its own
+    const bool gpuFill = be == "gpu";
     const size_t cap = gpuFill ? kMaxCellsPerGpuVolume : kMaxCellsPerVolume;
     if (cells > cap) { if (err) *err = "volume would be " + std::to_string(cells) + " cells; the " + std::string(gpuFill ? "GPU volume (its CPU mirror)" : "CPU reference") + " caps at " + std::to_string(cap); return nullptr; }
     if (be == "gpu" && !gpuReady()) { if (err) *err = "no GPU backend: WaterCoreGpu was not initialised (no device, or a kernel failed to load) - the CPU reference is the fallback, say so"; return nullptr; }
 
-    if (transport == "flip" && cells * static_cast<size_t>(FlipTransport::kParticlesPerCell) > FlipTransport::kMaxParticlesPerVolume) {
-        if (err) *err = "a FLIP volume of " + std::to_string(cells) + " cells could hold " + std::to_string(cells * FlipTransport::kParticlesPerCell) + " particles; the CPU reference caps at " + std::to_string(FlipTransport::kMaxParticlesPerVolume);
-        return nullptr;
-    }
     using PClock = std::chrono::steady_clock;   // A2f: the parts' times (m_createSplit; a wake copies them)
     const auto pc0 = PClock::now();
     auto av = std::make_unique<Av>();
@@ -108,7 +105,6 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
     caLap("create.2 solver");
     av->solver->setPondFriction(m_pondFriction);   // 24.7: the session's setting, not just the default
     av->solver->setVolumeCorrection(m_vcTime, m_vcBand);   // 26.21: likewise
-    if (transport == "flip") av->solver->setTransport(std::make_unique<FlipTransport>());   // empty until water is placed
     av->occDirty = true;
     av->backend = be;
     // SOR needs O(N) sweeps for a Poisson problem N cells across: 1.5 x the longest grid dimension
@@ -133,7 +129,6 @@ std::unique_ptr<WaterCoreManager::Av> WaterCoreManager::buildCpu(const glm::ivec
 bool WaterCoreManager::buildGpu(Av& avr, std::string* err) {
     using PClock = std::chrono::steady_clock;
     Av* av = &avr;
-    const std::string& transport = av->transport;
     const int brickHeight = av->brickHeightReq, groundBricks = av->groundBricksReq;
     const auto pc3 = PClock::now();
     if (av->backend == "gpu") {
@@ -141,20 +136,20 @@ bool WaterCoreManager::buildGpu(Av& avr, std::string* err) {
         // in the grid's idx() order, one copy (cell by cell it was 6 ms on a patch's 3.5 M cells)
         std::copy(av->occCache.begin(), av->occCache.end(), av->grid->occData().begin());
         // 26.12 P2b: a fill volume is SPARSE - it stores and steps only the bricks holding water and their halo (26.6), bit-identical
-        // to keeping every brick (WaterBrickTest); the particle transport stays dense (26.6 point 7)
+        // to keeping every brick (WaterBrickTest)
         const auto pg0 = PClock::now();
-        BrickOptions bo{transport != "flip", 0, false, brickHeight, groundBricks};   // 26.17: the brick height (refused with the reason unless 2 / 4 / 8)
+        BrickOptions bo{true, 0, false, brickHeight, groundBricks};   // 26.17: the brick height (refused with the reason unless 2 / 4 / 8)
         bo.adoptKept = m_adoptForCreate; bo.initialSlots = m_slotsForCreate;   // L3 (41): a wake on kept memory (0 = none)
-        av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, transport == "flip", 0, bo);
+        av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, bo);
         if (!av->gpuVol && m_patchSpare) { releasePatchSpare(); m_gpu->pumpRelease(-1.0); ++m_keptMem.releasedOom;   // 58: the spare first
-            av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, transport == "flip", 0, bo); }
+            av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, bo); }
         if (!av->gpuVol && !m_kept.empty()) {   // 41.4 item 7: out of device memory - give every kept set back and try once more
             m_keptMem.releasedOom += static_cast<long>(m_kept.size());
             for (const KeptEntry& k : m_kept) m_gpu->releaseKept(k.handle);
             m_kept.clear();
             m_gpu->pumpRelease(-1.0);
             bo.adoptKept = 0; bo.initialSlots = 0;
-            av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, transport == "flip", 0, bo);
+            av->gpuVol = m_gpu->createVolume(av->grid->spec(), err, bo);
         }
         if (!av->gpuVol) return false;   // the refusal carries the byte count
         const auto pg1 = PClock::now();
@@ -278,7 +273,6 @@ void WaterCoreManager::refreshBoxes() {
 AvRecord WaterCoreManager::record(const Av& av) const {
     AvRecord r;
     r.id = av.id; r.minVoxel = av.minVoxel; r.maxVoxel = av.maxVoxel; r.cellSize = av.h; r.transport = av.solver->transport().name();
-    r.particles = av.solver->transport().particleCount();
     r.backend = av.backend; r.rbgsResidual = av.gpuLast.rbgsResidualMax; r.gpuSweeps = av.backend == "gpu" ? av.gpuSweeps : 0; r.gpuMs = av.gpuLast.gpuMs; r.gpuDeviceMs = av.gpuLast.deviceMs; r.partialWake = av.gpuVol && av.gpuVol->partialWake; r.tallBandM = av.tallBand; r.tallActive = av.gpuVol && av.gpuVol->tallActive; r.tallColumns = av.gpuVol ? av.gpuVol->tallColumns : 0; r.tallRegrids = av.gpuVol ? av.gpuVol->tallRegrids : 0; r.tallExpandHeld = av.gpuVol ? av.gpuVol->tallExpandHeld : 0; r.tallReason = av.tallReason; r.tallOffs = av.tallOffs; r.writesInPlace = av.writesInPlace; r.writesRoundTrip = av.writesRoundTrip; r.tallLastOff = av.tallLastOff; r.tallRestY = std::isnan(av.tallRestY) ? 0.0f : av.tallRestY; r.tallFloorY = (av.gpuVol && av.gpuVol->tallY >= 0) ? (static_cast<float>(av.grid->spec().origin.y + av.gpuVol->tallY) + 1.0f) * av.h : 0.0f; r.recordTiles = av.recordTiles; r.recordedM3 = av.recordedM3; r.recordedTiles = static_cast<int>(av.recordedTileList.size()); r.tilesRecorded = av.tilesRecorded; r.tilesWoken = av.tilesWoken; r.tilesWokenByWrite = av.tilesWokenByWrite; r.tilesHeldByNeighbours = av.tilesHeldByNeighbours; r.gpuWakeAll = av.gpuVol ? av.gpuVol->wakeAllCount : 0; r.recordSpreadMmMax = av.recordSpreadMmMax; r.recordJumpMmMax = av.recordJumpMmMax; r.lastRecordMs = av.lastRecordMs; r.lastWakeMs = av.lastWakeMs; r.seedUnplacedM3 = av.gpuVol ? av.gpuVol->seedUnplacedM3 : 0.0; r.awakeColumns = av.gpuLast.awakeColumns; r.frozenColumns = av.gpuLast.frozenColumns; r.movingColumns = av.gpuLast.movingColumns; r.settlingColumns = av.gpuLast.settlingColumns; r.isPatch = av.isPatch; r.patchParentLo = av.patchParentLo; r.patchParentHi = av.patchParentHi; r.stepSlots = av.gpuLast.stepSlots; r.partitionMoves = av.gpuLast.partitionMoves; r.carryBodyM3 = av.carryBodyM3; r.carryRateM3 = av.carryRateM3; r.carryFlowM3 = av.carryFlowM3; r.carryParkedM3 = av.carryParkedM3; r.gpuHostMs = av.gpuLast.hostResidencyMs; r.gpuWaitMs = av.gpuLast.submitWaitMs; r.gpuTicks = av.gpuLast.ticks; r.gpuAsync = av.gpuVol && av.gpuVol->async; r.gpuBricks = av.gpuLast.bricks; r.gpuDispatches = av.gpuVol ? av.gpuVol->lastDispatches : 0; r.gpuPoolGrows = av.gpuVol ? av.gpuVol->poolGrows : 0; r.gpuReduceSlots = av.gpuLast.reduceSlots; r.gpuReduceCached = av.gpuLast.reduceCached; r.gpuBarriers = av.gpuVol ? av.gpuVol->lastBarriers : 0; r.gpuBrickCapacity = av.gpuLast.capacity; r.gpuBrickHeight = av.gpuVol ? av.gpuVol->by : 0; r.gpuGroundBricks = av.gpuLast.groundBricks; r.gpuUploadMs = av.gpuUploadMs; r.gpuUploads = av.gpuUploads; r.occRefreshMs = av.occRefreshMs;
     r.occFullRefreshes = av.occFullRefreshes; r.occLocalRefreshes = av.occLocalRefreshes; r.occCellsResampled = av.occCellsResampled;
     r.occCellsChanged = av.occCellsChanged; r.gpuPatchMs = av.gpuPatchMs; r.gpuPatches = av.gpuPatches;
@@ -289,7 +283,7 @@ AvRecord WaterCoreManager::record(const Av& av) const {
     // sit BEFORE the GPU override and overwrote it, so S1 on the GPU read asleep=false for ever with
     // quiet_ticks at 30 and no substeps (2026-10-08)
     r.asleep = av.backend == "gpu" ? av.gpuLast.asleep : av.solver->asleep();
-    r.mass = av.solver->transport().ownsMass() ? av.solver->transport().ownedMass() : ((av.backend == "gpu" && av.gpuStale) ? av.gpuLast.totalMass : av.grid->totalMass());
+    r.mass = (av.backend == "gpu" && av.gpuStale) ? av.gpuLast.totalMass : av.grid->totalMass();
     r.kineticEnergy = av.grid->kineticEnergy(); r.lastSubsteps = av.last.substeps; r.lastPcgIterations = av.last.pcgIterations;
     r.lastPcgResidual = av.last.pcgResidual; r.quietTicks = av.last.quietTicks; r.sourceUnplaced = av.last.sourceUnplaced; r.residueDropped = av.residueDropped;
     for (const auto& src : av.solver->sources()) {
@@ -889,60 +883,12 @@ long WaterCoreManager::placeBox(const glm::ivec3& minVoxel, const glm::ivec3& ma
             av->grid->f(cx, cy, cz) = std::clamp(std::clamp(fill, 0.0f, 1.0f) * static_cast<float>(av->per) - static_cast<float>(j), 0.0f, 1.0f);
             ++set;
         }
-        // Phase B2: a particle volume is re-seeded from the fills it now shows (its own p2g field
-        // plus the box just written) - mass-exact, positions re-jittered; placement is not motion
-        if (av->solver->transport().ownsMass()) av->solver->transport().seed(*av->grid);
         av->solver->wake();
         av->gpuDirty = true; av->gpuLast.asleep = false;
         if (av->gpuVol) { av->gpuVol->asleep = false; av->gpuVol->quietTicks = 0; av->gpuVol->quietRef = 0.0; }
     }
     if (outsideCells) *outsideCells = outside;
     return set;
-}
-
-std::vector<std::array<float, 6>> WaterCoreManager::particleSample(int id, int max) const {
-    std::vector<std::array<float, 6>> out;
-    for (const auto& av : m_avs) {
-        if (av->id != id || !av->solver->transport().ownsMass()) continue;
-        const auto* flip = dynamic_cast<const FlipTransport*>(&av->solver->transport());
-        if (!flip) break;
-        const auto& ps = flip->particles();
-        const size_t stride = std::max<size_t>(1, ps.size() / static_cast<size_t>(std::max(1, max)));
-        const glm::vec3 origin = glm::vec3(av->grid->spec().origin);
-        for (size_t i = 0; i < ps.size() && out.size() < static_cast<size_t>(max); i += stride) {
-            const glm::vec3 w = (origin + ps[i].pos) * av->h;
-            out.push_back({w.x, w.y, w.z, ps[i].vel.x, ps[i].vel.y, ps[i].vel.z});
-        }
-        break;
-    }
-    return out;
-}
-
-const std::vector<glm::vec4>& WaterCoreManager::particleDrawList() {
-    m_particleDraw.clear();
-    for (const auto& av : m_avs) {
-        if (!av->solver->transport().ownsMass()) continue;
-        const auto* flip = dynamic_cast<const FlipTransport*>(&av->solver->transport());
-        if (!flip) continue;
-        const glm::vec3 origin = glm::vec3(av->grid->spec().origin);
-        for (const FlipParticle& p : flip->particles()) {
-            const glm::vec3 w = (origin + p.pos) * av->h;
-            m_particleDraw.emplace_back(w.x, w.y, w.z, av->h);
-        }
-    }
-    return m_particleDraw;
-}
-
-bool WaterCoreManager::settle(int id) {
-    for (auto& av : m_avs) {
-        if (av->id != id) continue;
-        if (!av->solver->transport().ownsMass()) return false;
-        av->solver->transport().settle(*av->grid);
-        av->solver->setTransport(std::make_unique<EulerianTransport>());
-        av->solver->wake();
-        return true;
-    }
-    return false;
 }
 
 bool WaterCoreManager::initGpu(VkDevice device, VkPhysicalDevice physical, VkQueue queue, uint32_t queueFamily, const std::string& shaderDir, std::string* err) {
@@ -1021,10 +967,6 @@ void WaterCoreManager::syncFromGpu(Av& av, bool rateLimited) {
     m_gpu->download(*av.gpuVol, *av.grid);
     if (av.gpuVol->sourceCount > 0) pullSourceTotals(av);   // 26.16: the grid is the newest call's (download settled it) - so are the totals
     if (av.gpuVol->boundaryCount > 0) pullBoundaryTotals(av);   // 54.2: so are the exchanges
-    if (av.solver->transport().ownsMass()) {
-        auto* flip = dynamic_cast<FlipTransport*>(&av.solver->transport());
-        if (flip) { std::vector<FlipParticle> ps; m_gpu->readParticles(*av.gpuVol, ps); flip->setParticles(std::move(ps)); }
-    }
     av.gpuStale = false; av.gpuLastDownloadSec = now;
 }
 
@@ -1101,7 +1043,7 @@ void WaterCoreManager::updateTall(Av& av) {
         av.tallReason = why;
     };
     if (av.tallBand <= 0.0f) { off("off"); return; }
-    if (!vol.bricked || !vol.sparse || vol.particles || av.solver->transport().ownsMass()) { off("not a sparse fill volume"); return; }
+    if (!vol.bricked || !vol.sparse) { off("not a sparse fill volume"); return; }
     if (!EulerianTransport::s_allFacesAtOnce) { off("needs the all-faces transport (26.5)"); return; }
     const WaterSurfaceField& fld = av.field;
     auto wetTops = [&](std::vector<float>& tops) {
@@ -1202,11 +1144,6 @@ void WaterCoreManager::stepGpu(Av& av, int ticks, float dt) {
         syncFromGpu(av); m_gpu->upload(*av.gpuVol, *av.grid);
         av.uploadedAtStep = av.stepCount;   // 39.10: the call below is the first after this upload
         av.gpuUploadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tUp).count(); ++av.gpuUploads;
-        if (av.solver->transport().ownsMass()) {
-            const auto* flip = dynamic_cast<const FlipTransport*>(&av.solver->transport());
-            std::string perr;
-            if (flip && !m_gpu->setParticles(*av.gpuVol, flip->particles(), &perr)) { /* over capacity: the volume keeps its last state; the record's particles tells */ }
-        }
         av.gpuDirty = false;
     }
     // §27 W1c: the tile life cycle runs HERE - before the call, where the call in flight is collected anyway (the step's own first
@@ -1227,13 +1164,6 @@ void WaterCoreManager::stepGpu(Av& av, int ticks, float dt) {
     av.gpuStale = true;
     av.gpuLast = st;
     av.carryBodyM3 += st.carryBodyM3; av.carryRateM3 += st.carryRateM3; av.carryFlowM3 += st.carryFlowM3; av.carryParkedM3 += st.carryParkedM3;
-    if (st.asleep && av.solver->transport().ownsMass()) {   // §15.9 rest conversion on the GPU backend
-        syncFromGpu(av);
-        av.solver->transport().settle(*av.grid);
-        av.solver->setTransport(std::make_unique<EulerianTransport>());
-        av.gpuVol->particles = false; av.gpuVol->particleCount = 0;
-        m_gpu->upload(*av.gpuVol, *av.grid);
-    }
     if (av.gpuVol->boundaryCount > 0) pullBoundaryTotals(av);   // 54.2: the exchanges, as the sources' totals
     if (av.gpuVol->sourceCount > 0) {   // the ledger: placedTotal/pending back into the solver's list
         pullSourceTotals(av);
@@ -1662,9 +1592,7 @@ bool WaterCoreManager::addSource(int id, const glm::vec3& world, float rate, std
         if (av->id != id) continue;
         const glm::ivec3 c = av->grid->worldToCell(world);
         if (!av->grid->inBounds(c.x, c.y, c.z)) { if (err) *err = "source position is outside the volume"; return false; }
-        if (outfall && av->solver->transport().ownsMass()) { if (err) *err = "an outfall on a particle volume is not built (26.13)"; return false; }
         if (outfall) av->solver->addOutfall(c); else av->solver->addSource(c, rate);
-        if (av->backend == "gpu" && av->solver->transport().ownsMass()) { if (err) *err = "sources on a GPU particle volume are not built yet (particles emit on the CPU transport only)"; return false; }
         if (av->backend == "gpu") return pushSourcesToGpu(*av, err);
         return true;
     }
@@ -1696,7 +1624,6 @@ WaterCoreManager::SolidsFeed WaterCoreManager::setMovingSolids(const std::vector
         for (const MovingSolid& b : bodies)
             if (glm::all(glm::greaterThanEqual(b.centre + b.halfExtents, lo)) && glm::all(glm::lessThanEqual(b.centre - b.halfExtents, hi))) mine.push_back(b);
         if (mine.empty() && !av.hadSolids) continue;
-        if (av.solver->transport().ownsMass()) { out.flipRefused += static_cast<long>(mine.size()); continue; }
         auto hs = WaterHostProfile::Clock::now();   // 44.1: displacement's CPU by part
         for (const MovingSolid& b : mine) wakeRecordedNear(av, b.centre, glm::length(b.halfExtents));   // §27 W1b: it displaces cells, not the record
         WaterHostProfile::lap("solids.1 wake the record near", hs);
@@ -2045,7 +1972,7 @@ void WaterCoreManager::dueFromBodies(WakeJob& j, const std::vector<MovingSolid>&
 bool WaterCoreManager::startWakeJob(size_t i, const std::vector<MovingSolid>& bodies, const std::vector<MovingSolid>* inBoxes) {
     const SleptVolume& sv = m_slept[i];
     const std::string be = sv.backend.empty() || sv.backend == "auto" ? ((gpuReady() && (sv.transport.empty() || sv.transport == "eulerian")) ? "gpu" : "cpu") : sv.backend;
-    if (m_physTickS <= 0.0 || be != "gpu" || sv.transport == "flip" || !m_spanReader) return false;   // not paceable: today's path
+    if (m_physTickS <= 0.0 || be != "gpu" || !m_spanReader) return false;   // not paceable: today's path
     WakeJob j; j.lo = sv.lo; j.hi = sv.hi; j.sv = sv; j.startTick = m_physTicks; j.dueTick = ~0ull; j.contactTick = ~0ull;
     {   // the highest recorded water in the box: a body that can reach it can reach the water (conservative)
         std::vector<ColumnRuns> runs;
@@ -2274,7 +2201,7 @@ bool WaterCoreManager::runPatchStage(PatchJob& j) {
                 return true;
             }
             if (!j.coldKept) {
-                BrickOptions bo{j.av->transport != "flip", 0, false, j.av->brickHeightReq, j.av->groundBricksReq};
+                BrickOptions bo{true, 0, false, j.av->brickHeightReq, j.av->groundBricksReq};
                 bo.initialSlots = j.slots;
                 j.coldKept = m_gpu->beginKeptAlloc(j.av->grid->spec(), bo, &err);
                 if (!j.coldKept) return refuse();
@@ -2679,7 +2606,7 @@ WaterCoreManager::WorldReset WaterCoreManager::resetWorld() {
         if (destroy(id)) ++out.volumes;
     }
     m_pool.clear();
-    m_dropletDraw.clear(); m_particleDraw.clear();
+    m_dropletDraw.clear();
     if (m_gpu) for (const KeptEntry& k : m_kept) m_gpu->releaseKept(k.handle);
     releasePatchSpare(); m_gridSpare.reset(); m_gridSpareClear = false;   // 58 item 1
     out.kept = static_cast<int>(m_kept.size());
@@ -4043,7 +3970,7 @@ std::vector<std::pair<glm::vec3, float>> WaterCoreManager::takeMotion(float move
 }
 
 void WaterCoreManager::collectBirths(Av& av, float dt) {
-    if (!m_dstats.on || av.transport != "eulerian" || av.solver->transport().ownsMass()) return;
+    if (!m_dstats.on || av.transport != "eulerian") return;
     std::vector<DropletBirth> births;
     if (av.backend == "gpu") {
         std::vector<float> rec;
@@ -4185,7 +4112,7 @@ void WaterCoreManager::assignRippleSlots() {
         return WaterLocality::horizontalDistanceToBox(m_view, glm::vec2(av.minVoxel.x, av.minVoxel.z), glm::vec2(av.maxVoxel.x + 1, av.maxVoxel.z + 1));
     };
     // 54.4: a reach takes no layer of its own while the river layer covers it
-    auto eligible = [this](const Av& av) { return av.transport == "eulerian" && !av.solver->transport().ownsMass() && !(av.isReach && riverCoversReaches()); };
+    auto eligible = [this](const Av& av) { return av.transport == "eulerian" && !(av.isReach && riverCoversReaches()); };
     // drop: a layer made under the other rule; with the reach on, a pond beyond r + kRippleDropM, or a window whose side r changed
     for (auto& up : m_avs) {
         Av& av = *up;
@@ -4428,7 +4355,7 @@ void WaterCoreManager::stepRipples(float dt) {
     const float d = RippleLayer::kPitch;
     for (auto& up : m_avs) {
         Av& av = *up;
-        if (av.transport != "eulerian" || av.solver->transport().ownsMass()) continue;
+        if (av.transport != "eulerian") continue;
         if (av.rippleSlot < 0) continue;
         // 26.13: a WINDOW over the volume (the regions' rule - one code path); a pond that fits is the whole box,
         // exactly the layer it had (the 512-cell refusal is gone: a 100 m creek volume gets a window instead of nothing)

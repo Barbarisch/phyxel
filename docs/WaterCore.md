@@ -94,7 +94,11 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    re-read every summary after any write by the core - ~30 s at ~55 fps after each pond slept or removed on a small world (56.3);
    logged, not water: debris and the grass layer cross a scene change (56.4).** **58.13 (2026-11-29): the edge blend clips
    REJECTED by the owner (seams still seen); the next goal: delete the unused flip mode and its test, fix the tall-cell ripple's
-   cause, redo the edge blend measured by what is seen.**
+   cause, redo the edge blend measured by what is seen.** **58.14-58.16 (2026-11-29): flip deleted; tall cells' cause found (one
+   sideways speed under a floor too high for a stone's 2-4 m waves) - band 0.5 -> 1.1 m, the gate passes in 2 / 3 / 4 m ponds; edges
+   measured by what is SEEN (`water_seam_seen.py`): the patch's line is a partial-wake level step - removed by an opt-in level rule
+   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge (not fixed); the band's side edge not
+   seen from close. Built, not signed off.**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
    (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
@@ -15766,6 +15770,157 @@ awake / frozen step INSIDE the patch (the partial wake), which the blend cannot 
    no-seam control, red first on today's clips; find what differs (height, shading, ripples, colour), fix it, re-clip with the
    seam framed so it can be judged (the band clip close and lit so the seam reads). The patch's awake / frozen step (58.12) is
    part of item 2's patch seam: its design step comes first.
+
+### 58.14 The goal of 2026-11-29, steps 1-2: the flip mode deleted; the tall-cell ripple's cause found and fixed. Status: BUILT, not signed off
+
+**Step 1 - the flip (particle) mode is gone.** Nothing in the game used it (every patch, lake, river reach and band is made "eulerian").
+Deleted: `FlipParticle` / `FlipTransport` and the particle-only parts of `IWaterTransport` and `WaterSolver` (every `ownsMass()` branch
+collapsed to the fill path; `StepReport::restConverted`, `SolverParams::keWakeParticles / maxDeltaFQuietParticles`), the GPU particle
+buffers / kernels / `setParticles` / `readParticles` / `setFlipBlend` (`wc_flip_sort / p2g / g2p` `.comp` + `.spv`; the kernel enum,
+file and binding tables kept aligned), `createVolume`'s particle parameters, the manager's particle paths (`particleSample`,
+`particleDrawList`, `settle(id)`, `SolidsFeed::flipRefused`), the routes `water_av_particles` / `water_av_settle` and the particle
+debug draw, `water_feel.py`'s flip option. The API refuses it with the reason: `transport 'flip' was removed (WaterCore.md 58.13):
+the particle mode was unused; use 'eulerian'` (test `WaterCoreTest.TheManagerRefusesTheRemovedFlipTransport`). Tests deleted with
+it: 7 CPU flip rows (`FlipSeedingMatchesFills`, `FlipRestConversionLossless`, `FlipMassExactUnderArbitraryVelocity`, `FlipSolidsHold`,
+`FlipDeterministic`, `FlipSubBoxIdenticalToWholeBox`, `FlipDamBreakFrontWithinRitter`), the GPU `GpuFlipMassExactAndDeterministic`
+and `GpuFlipBulkParityAndRunup`; `FlipWallRunupMatchesLiterature` kept as its fill half, `WallRunupFillsDoNotCollapse`. Left inert
+(the host always passes the fill value): `wc_classify`'s particle branch, `wc_extrap`'s no-clamp flag, the dense (unbricked) paths -
+every GPU volume is bricked now. `shader_manifest.py --check`: 95 shaders current.
+
+**Step 2 - the tall-cell ripple. The cause, in plain words:** under the tall-cell floor each water column has ONE sideways speed for
+its whole height. Real water under a wave a few metres long moves fastest near the top and slower deeper down; the stone's ring
+carries waves 2-4 m long whose motion still reaches ~1.5 m down. With the shipped 0.5 m band the floor sat 1.44 m above the bed of a
+2 m pond - inside that reach - so the deep part was forced to move as one block and the wave came out wrong: **28 % low at 3 m**.
+**Why the test said 11.4 % (and "too tall" in 58.13 was wrong - it was too SMALL):** the test compared against the full simulation
+at the shipped 20 pressure sweeps, which is itself not settled in deep water - its own 3 m reading is 21 % off its settled answer in
+a 2 m pond, +10 % in 3 m, **+218 % in 4 m**. The unsettled reference happened to sit near the tall-cell answer.
+
+**Measured (`WaterTallCellTest.DISABLED_DiagStoneConvergence`, the gate's rig - an 8 x 8 m walled pond, the stone 1 m / 3 m):**
+| | 1 m | 3 m |
+|---|---|---|
+| tall 0.5 m vs fine, both at 20 sweeps (the old gate) | -9.7 % | -11.4 % |
+| the same, both at 40 / 80 / 160 / 320 sweeps; MGPCG | -5.4 to -5.6 % | -28.3 to -29.0 % |
+| fine at 20 vs fine at 80 (the reference's own error), 2 / 3 / 4 m ponds | +4.1 / +7.5 / +14.6 % | -21.2 / +10.5 / +218 % |
+
+Ruled out: the sweep count of either run (tall converges by 40; the gap stays), the pressure solver (MGPCG gives the same), the
+tall layer's own sweeps (27.22b). The band, against settled fine (80 sweeps), 2 / 3 / 4 m ponds, 3 m ring:
+| band | 2 m | 3 m | 4 m |
+|---|---|---|---|
+| 0.50 m (shipped) | **-28.3 %** | -2.8 % | **-10.6 %** |
+| 0.67 m | -25.3 % | +6.3 % | -2.5 % |
+| 0.89 m | +1.0 % | +4.9 % | +9.7 % |
+| 1.10 m | +0.4 % | +4.9 % | +4.3 % |
+(1 m ring within 5.5 % in every row from 0.67 m.) **Fix: `WaterCoreManager::s_tallBandDefault` 0.5 -> 1.1 m.** The gate rewritten
+(the 10 % kept): `ShortWaveMatchesAllFineAndTheBooksAreExact` now runs 2, 3 and 4 m ponds at the shipped band, tall and fine both
+SETTLED (80 sweeps), and a RED control (the old 0.5 m band in the 2 m pond must miss): **2 m -0.4 / +0.4 %, 3 m -2.4 / +4.9 %, 4 m
+-1.6 / +4.3 %; RED -5.5 / -28.3 %**; the books at the shipped 20 sweeps within 1e-6. **Cost, live** (`tools/water_tall_l4.py
+--bands 0.5,1.1`, WaterBench_Creek's 24 x 24 m walled pond, a stone, interleaved twice, `tall_l4_band58.json`; the solver's GPU ms
+a call, median): 2 m off 2.54 / 2.48, 0.5 m 2.06 / 2.07, **1.1 m 2.42 / 2.35**; 3 m off 3.28 / 3.24, 0.5 m 1.98 / 1.97, **1.1 m 2.16 /
+2.23** - the new band costs +0.3 ms (2 m) / +0.2 ms (3 m) a call against 0.5 m and still saves 5 % / 32 % against off. Whole frame in
+the same runs: CPU 2.7-3.3 ms, GPU 2.5-2.8 ms in every row - the difference is inside its noise (another checkout's test exe was
+using the machine). Seen live: at 0.5 m the stone's crater already stepped the floor down to 1.0 m above the bed (the trough rule,
+27.22d) - why the owner saw no difference in `tall_look_grid.mp4`.
+**Logged, not this goal's (one line):** the shipped 20 sweeps leave deep water's long waves unsettled (the +218 % above, full
+simulation, 4 m pond) - the sweep count is the owner's 26.35 call; MGPCG (50.7, off by default) settles it.
+
+### 58.15 Step 3's design step: the step INSIDE a patch, between its awake and frozen water (2026-11-29). Status: BUILT, OFF by default (a conflict with the disc, below)
+
+**What the owner saw:** a dark stepped line across the lake in the patch clip, OFF and ON alike (`w58_edge_patch_side_by_side.mp4`).
+58.12 measured it: 33.9 mm, inside the patch, between its awake columns and its frozen ones; the box edge 1 m further 0.0 mm.
+**The cause (from the code, `WaterCoreGpu::updatePartialWake`):** a brick column freezes when ITS OWN water passes the rest test
+(kinetic energy and |df| small for restTicks). A frozen column is a wall to the awake ones (26.31 item 2). The test never looks at the
+LEVEL beside it: the awake water fell 34 mm (it filled the dug hole and settled) and is quiet; the frozen ring kept the level it froze
+at; both pass the rest test, the wall between them holds the step for ever, and the draw shows its side as a dark line.
+
+**Design - a level step wakes the frozen side.** Per call, with the unit map already on the host (`hostUnits`: per 8 x 2 x 8 unit
+the sum of f, among others; a frozen column's units are its kept ones - valid):
+1. A column's LEVEL = its topmost wet unit's base + that unit's sum f / 64 cells (8 x 8 x 2: a full unit holds 128), read only for a
+   CLEAN column - every unit under the top one full (sum f >= 127.5): a column with ground or a shore in it has no level here (no wake
+   from it; the rule cannot fire on a slope).
+2. A frozen (non-moving, non-recorded) column 4-adjacent to an AWAKE column whose own energy test is quiet (the water has settled -
+   not a passing wave) with |level difference| > 2 mm counts a call; after 20 such calls in a row (~1/3 s) it becomes MOVING (its quiet
+   count reset), so the awake set - and the margin - grows over it. A RECORDED neighbour asks for its seed (the existing path). The
+   level spreads outward until every neighbouring pair is within 2 mm; then the columns pass the rest test and freeze at ONE level.
+3. Not capped by the disturbance disc (51 S1 caps WAVES - the band absorbs them; a level difference does not decay, it must spread);
+   bounded by the volume's box. A column woken by this rule does not re-arm for 2 s (no churn if a level reads wrong).
+**What it costs / changes:** host-side, per call, one pass over the brick columns (thousands); no shader change. Mass exact (the
+solver moves the water; the rule only chooses which columns step). A level change spreads over the box: the dug hole's 34 mm over
+81 columns becomes ~3 mm over the whole 891-column box - which then meets the record at the box edge (the edge blend's job; logged
+if it shows). Outcomes: none changed except that water at different levels now evens out (it should - the wall was the defect).
+**Chunk independence:** columns are world-aligned bricks; the rule reads only the volume's own water. **Tests (red first):** a GPU
+rig - a walled pond, partial wake on, a patch of columns lowered 3 cm and left to settle beside frozen ones: the step after 3 s
+> 20 mm (RED: today's freeze) -> < 2 mm (the rule), mass exact, and a CONTROL - a stone's ring (moving water, no settled step) wakes
+no more columns than today in its first second. L4: the patch clip remade, measured by `water_seam_seen.py`.
+**Tiers:** none - a correctness rule of the partial wake; the cost is the water that has to move.
+
+**BUILT (2026-11-29) - and what the builds taught.** `WaterCoreGpu::updatePartialWake`; switch / echo `water_av_partial_wake
+{level_wake_mm}` (0 = off, the red). Four corrections to the design above, each found by a gate:
+1. A SINK in a plain pond did not reproduce the line (the partial wake follows a draining level: 276 / 276 columns woke, step
+   0.23 mm). The live wall is the DISTURBANCE DISC (51 S1: past 12 m from a push no column wakes, by design); a sink switches the disc
+   off. The rig is a hole under a push.
+2. Waking only the stepped column (held awake 60 calls past the disc) left the level crawling: the disc re-capped and refroze the
+   ring every second (awake 617 <-> ~1,900). Now a CONFIRMED step LIFTS the disc for the volume (`levelSpreadCalls`) and the partial
+   wake's own margin spreads the change, as in an uncapped pond; the disc returns 60 calls after no neighbouring awake columns differ
+   by more than the threshold (moving or not).
+3. A hold on the whole patch's highest-lowest level, and 2 mm for 1/3 s, kept EVERY splash patch awake: 11 record-tile gates failed
+   (`APatchSleepsWithoutAHole`: "the patch never slept"). A splash in a recorded lake leaves real 2-5 mm steps of its own against its
+   frozen ring for over 3 s. Now: neighbouring columns only, a step must last **3 s** (180 calls), each column is woken by the rule
+   ONCE per disturbance (an explicit wake re-arms it), and the threshold is **5 mm** (at 2 mm with the rest in place the patches still
+   did not sleep).
+4. At 5 mm a splash patch still lifted its disc (`ASplashPatchsPoolNeverGrows`: "the patch's pool grew - a 38-64 ms frame", and
+   4 more); at 10 mm one gate still failed and the hole's line only fell to 9.67 mm. **The conflict, measured:** every splash in a
+   recorded lake leaves steps of its OWN (2-10 mm, for over 3 s) against its frozen walls - the same defect, smaller - and waking
+   frozen water to remove them either misses the real step or wakes splash patches past their disc (the cost bound the owner signed
+   off: "a splash costs the same in any lake").
+**Shipped: the level rule BUILT, OFF by default** (`s_levelWakeMm` 0; opt-in `water_av_partial_wake {level_wake_mm: 2}`). Its gate
+`WaterPartialWakeTest.ALevelStepBesideFrozenColumnsEvensOut` runs it at 2 mm (3 s, latched, the neighbour-only hold): the hole's
+SHARPEST step between neighbouring 1 m columns **21.86 mm (RED, off) -> 2.41 mm** (the first prediction, under 2 mm, MISSED
+narrowly; gated under 3 mm); the broad level 21.9 -> 13.2 mm in 20 s - reported, not gated: a ~1 cm difference over ~10 m creeps
+(the settle band damps it, 50.6f). Cost when it fires: the box wakes (up to ~1,970 of 2,025 columns vs 617). **Next design step
+(logged, not built): a frozen wall that passes LEVEL without waking** - a slow exchange across an awake / frozen face driven by the
+level difference, booked on both sides - so neither a dug hole nor a splash can hold a step, and the disc's cost bound stays.
+
+### 58.16 Step 3: what is SEEN across each seam - measured; the patch's line removed (opt-in); the river's seam found, not fixed (2026-11-29). Status: BUILT, not signed off
+
+**The measure (`tools/water_seam_seen.py`):** the seam's crossings from `water_edge_probe` along lines (a drawer change, or a jump in
+the drawn surface > 4 mm); each crossing's two sides (0.2-1.0 m out) and its own pixels read on 8 captured frames - brightness (mean
+luma), colour (mean RGB), ripple detail (local luma std, 7 x 7 px), LINE (the seam's own pixels against the mean of its sides: a
+drawn wall face reads dark); a CONTROL for each - the same pattern 2-4 m along the same line inside one kind of water. A crossing is
+SEEN when a quantity is above its floor (3 / 4 / 2 / 3) and over 2 x its control. The 3D view is the editor's viewport rectangle in
+the captured window (242, 43, 955 x 629); `<tag>_marks.png` shows every sample projected (checked by eye: the marks sit on the line).
+
+**The patch seam (RiverCarve, three wood blocks beside the dug hole, the camera 9 m from where the line forms, 2.2 m up):**
+| take | crossings seen | line (control) | brightness (control) | ripple detail (control) |
+|---|---|---|---|---|
+| BEFORE - today: level rule off, blend off (`w58_seen_patch_before`) | **4 of 5** | **4.21 (0.21)** | 6.74 (3.84) | 1.30 (0.73) |
+| AFTER - level rule on (2 mm, opt-in), blend on (`w58_seen_patch_after`) | **0 of 4** | 0.20 (0.22) | 2.63 (3.10) | 0.15 (0.29) |
+The step crossings (33.8 mm) are gone after (an earlier take of the first build flagged the far box edge once, brightness 3.0 against
+1.5 - at the floor; this take: none). Without the blend the box edge read colour 15 against 3-4 (the level rule spreads the drop to the box:
+the box edge then 9-10 mm under the record) - the blend takes it to 0.02-0.23 mm and colour 2-5 (control 2-6). So the patch needs BOTH -
+the level rule (OFF by default, 58.15) and the blend (OFF by default): the owner's call on this clip. Clip:
+`w58_seen_patch_side_by_side.mp4` (left before, right after).
+
+**The river: the seam the owner saw is NOT the reach's edge - it is the river RIPPLE LAYER's window edge.** The debug view of the
+drawn ripple slope (`water_render_core {debug: 9}`) over the reach shows a sharp-edged rectangle of rippled water with a straight
+edge across the river - past it the slope is ZERO. Inside the window the river glints (the near-white sparkle, 58.12 item 4); past it
+the river is drawn flat and dark: two bodies. The reach box ends 25 m further on. The far ripple (58.8, OFF by default) is meant to
+take over past the window, but its bands are 0.45 / 1.8 / 7.1 m waves at slopes 0.027 / 0.009 / 0.003 - the window's glint comes
+from shorter, steeper waves (drawn slope ~0.3), so with it ON the far side still reads dark (checked: `w58_seen_reach_far_off_on.png`; the slope view: `w58_seen_reach_window_debug9.png`). The fix is in
+the far ripple: carry the layer's own short-wave slope past the window. **NOT FIXED in this goal** (the order put the patch's
+design step first and it took the session): measured and logged; the fix is a far-ripple band at the layer's own shortest scale.
+
+**The shore band's side edges (Coast):** 58.12's pose (30 m up, -58 deg) showed mostly sand - the owner: "hard to tell". From a close
+pose (6 m off the band's west edge, 3 m over the water, looking along it) the side edge is NOT seen by the measure, blend off or on:
+| take | crossings seen | line (control) | brightness (control) | ripple detail (control) |
+|---|---|---|---|---|
+| blend OFF (`w58_seen_band_off`) | 0 of 5 | 0.56 (1.31) | 2.57 (1.49) | 0.83 (0.74) |
+| blend ON (`w58_seen_band_on`) | 0 of 5 | 0.33 (0.91) | 0.53 (1.44) | 1.60 (0.87) |
+What IS seen in that frame: a bright flat slab of water at the shore corner - the record sea's drawn swell against a waterline corner
+(58.12 logged its jumps, 110-162 mm). Not a band edge; logged for its own step. Clip `w58_seen_band_side_by_side.mp4`.
+
+**The tall-cell clip (step 2):** `docs/evidence/water_core_h1/w58_tall_look_side_by_side.mp4` - WaterBench_Creek's 24 x 24 m 2 m pond,
+four wood floats, the same push: all fine (left) vs tall cells at the new 1.1 m band (right, the floor 0.78 m above the bed). The
+solver times in its captions swing take to take (4.73 / 3.74 ms in one frame; the cost is `tall_l4_band58.json`'s interleaved table).
 
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 

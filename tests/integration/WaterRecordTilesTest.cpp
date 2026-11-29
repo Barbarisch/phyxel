@@ -911,7 +911,8 @@ TEST_F(WaterRecordTilesTest, APrebuiltNeedWalkLeavesTheSameDeviceState) {
         const int W = 100;
         for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) { ColumnRun r; r.bottomY = 0.0f; r.topY = 2.0f; r.mass = 2.0; record.cols[{x, z}].push_back(r); }
         nlohmann::json box = {{"lo", {0, 0, 0}}, {"hi", {W - 1, 2, W - 1}}, {"cellSize", 1.0f / 9.0f}, {"transport", "eulerian"}, {"backend", "gpu"},
-                              {"sweeps", 0}, {"partialWake", true}, {"recordTiles", false}, {"tallBandM", WaterCoreManager::s_tallBandDefault}};
+                              {"sweeps", 0}, {"partialWake", true}, {"recordTiles", false}, {"tallBandM", 0.5f}};   // 58.14: the 0.5 m band - at the 1.1 m default the
+        // walk's marks never reach the device state in this 2 m rig (even all of them corrupted: 0 differ) - the red would be blind
         if (!mgr.loadSlept(nlohmann::json{{"v", 1}, {"boxes", nlohmann::json::array({box})}}.dump())) { ADD_FAILURE() << "loadSlept"; return s; }
         const glm::vec3 c(50.0f, 1.9f, 50.0f);
         mgr.setViewPoint(c + glm::vec3(0.0f, 6.0f, -10.0f));
@@ -3694,3 +3695,4 @@ TEST_F(WaterRecordTilesTest, ARiverRippleIsThereAsTheViewerMoves) {
     EXPECT_GE(g.makes, 10);
     EXPECT_LT(red.minWalk, 0.7 * red.steady) << "the red: a reach's own layer starts at rest at every swap";
 }
+

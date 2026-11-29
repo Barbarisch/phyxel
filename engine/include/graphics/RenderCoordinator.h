@@ -603,9 +603,6 @@ public:
     void setWaterCoreDefaultClarity(float m) { if (waterSurfacePipeline) waterSurfacePipeline->setDefaultClarity(m); }
     float waterCoreDefaultClarity() const { return waterSurfacePipeline ? waterSurfacePipeline->defaultClarity() : 0.0f; }
     int  waterCoreDebugMode() const { return waterSurfacePipeline ? waterSurfacePipeline->debugMode() : 0; }
-    /// Phase B2 debug draw: FLIP particles as water-shaded cubes of their cell size through the dynamic
-    /// voxel pipeline (docs/WaterCore.md §15.9). Null or empty = nothing drawn.
-    void setWaterCoreParticles(const std::vector<glm::vec4>* particles) { m_waterCoreParticles = particles; }
 
     // Gerstner swell (WaterSystemV3 Phase 2) - the shore band's ocean ring reads it. Amplitude 0 = flat.
     void setWaves(float amplitude, float wavelength, float windDirectionRadians);
@@ -1426,12 +1423,6 @@ private:
     double m_waterCoreMeshMs = 0.0;
     Core::Water::WaterSurfaceTiler m_waterTiler;   // 26.30
     bool m_waterTilesOn = true;
-    const std::vector<glm::vec4>* m_waterCoreParticles = nullptr;        // WaterCore Phase B2 debug draw (x, y, z, size)
-    VkBuffer       m_flipDebugBuffer = VK_NULL_HANDLE;                   // CPU-fed DynamicSubcubeInstanceData, 6 faces per particle
-    VkDeviceMemory m_flipDebugMemory = VK_NULL_HANDLE;
-    void*          m_flipDebugMapped = nullptr;
-    static constexpr uint32_t kFlipDebugMaxParticles = 32768;            // 12.6 MB of faces; the draw subsamples above it
-    void renderFlipParticlesDebug();
     float m_seaLevel = Core::kSeaLevelY; // shared default (WorldConstants.h)
 
     // Per-cell water surface rendering (the CPU sim's actual field).

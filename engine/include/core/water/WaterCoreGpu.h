@@ -234,12 +234,7 @@ public:
         Buffer pg;                       ///< 50.6d: per cell, this substep's still-water guess (scratch); the sweeps solve p - pg
         Buffer fLo;                      ///< 26.10: per cell, the part of the transport's fill change the float store could not hold
         Buffer valA, valB, knownA, knownB, first, keep, dropped, part, part2, out;
-        // Phase B2 on the GPU: the particle transport (FlipTransport mirrored on the device)
-        bool particles = false;          ///< this volume's mass is carried by particles
-        size_t particleCount = 0, particleCapacity = 0;
-        bool haveOldGrid = false;        ///< a p2g base exists (else the first g2p is PIC)
-        Buffer posA, velA, posB, velB, pcount, pstart, pcursor;
-        VkDeviceSize offParticles = 0;   ///< staging region for pos+vel (capacity x 32 B)
+        VkDeviceSize stagingEnd = 0;     ///< the staging buffer's size (the end of the bricks region)
         Buffer sources;                  ///< GpuSource array (device-local; kMaxSources)
         Buffer momentum;                 ///< 26.26: HOST-VISIBLE, 2 vec4 per record (pos rel. to the origin, radius | momentum, max speed)
         std::vector<float> pendingMomentum;   ///< 26.26: records queued since the last call (8 floats each), applied at its start
@@ -281,6 +276,9 @@ public:
         bool unitsFresh = false;         ///< hostUnits holds a call not yet counted
         int unitsTicks = 0;              ///<   its ticks
         std::vector<int> colQuiet;       ///< QUIET UNITS (1/600 s, 27.26) each column has passed the freeze test in a row
+        std::vector<int> colStepCalls, colLevelCool;   ///< 58.15: calls in a row a frozen column sat beside settled water at another level; its re-arm countdown
+        long levelWakes = 0;                            ///< 58.15: columns the level rule has woken (echoed)
+        int levelSpreadCalls = 0;                       ///< 58.15: > 0 while a level step spreads - the disturbance disc does not cap the wake
         float unitsDt = 1.0f / 60.0f;    ///< 27.26: the collected call's tick (s)
         double quietRef = 0.0;           ///< 27.26: the volume's quiet time in 1/60 s ticks (quietTicks = its integer part)
         std::vector<char> colFrozen, colWake;   ///< frozen now; a wake asked for since the last call
@@ -409,7 +407,7 @@ public:
         struct Motion { bool fresh = false; int riseCols = 0, flowCols = 0; float maxRise = 0.0f, maxFlow = 0.0f; int x0 = 0, x1 = -1, z0 = 0, z1 = -1; float y0 = 0.0f, y1 = 0.0f; } motion;
     };
     enum Kernel : int { FillAdvect = 0, VelAdvectU, VelAdvectV, VelAdvectW, FaceOpsU, FaceOpsV, FaceOpsW,
-                        ColumnOps, Classify, Rbgs, ExtrapU, ExtrapV, ExtrapW, Reduce, Sources, Surface, Bricks, FlipSort, FlipP2g, FlipG2p, Momentum, Tall, RbgsLine, SurfaceMesh, BodyPressure, Mg, Boundary, KernelCount };   // 54.2: + Boundary (prescribed-surface columns)   // 50.7: + Mg (MGPCG)   // 31: + BodyPressure   // 28: + RbgsLine (zebra line sweeps)   // 27.22: + Tall (collapse / expand)   // 29 S1: + SurfaceMesh
+                        ColumnOps, Classify, Rbgs, ExtrapU, ExtrapV, ExtrapW, Reduce, Sources, Surface, Bricks, Momentum, Tall, RbgsLine, SurfaceMesh, BodyPressure, Mg, Boundary, KernelCount };   // 54.2: + Boundary (prescribed-surface columns)   // 50.7: + Mg (MGPCG)   // 31: + BodyPressure   // 28: + RbgsLine (zebra line sweeps)   // 27.22: + Tall (collapse / expand)   // 29 S1: + SurfaceMesh
     static constexpr size_t kMaxMapEntries = 4u << 20;   ///< 26.6: brick-map cap (16 MB) - a larger box is refused (world scale is P5)
     static constexpr int kMaxSources = 64;
     static constexpr int kMaxMomentum = 256;   ///< 26.26: momentum records a call can take (more are counted as dropped)
@@ -568,6 +566,12 @@ public:
     /// Default 3: the owner's call on pw_look5 (2026-10-19, "multiplier 3 looks fine").
     static constexpr float kColumnQuietScaleDefault = 10.0f;   // owner 2026-10-23: x10 (was x3, 26.34) - a stone's lake records ~10 s after its waves (27.24)
     static inline float s_columnQuietScale = kColumnQuietScaleDefault;
+    /// 58.15: a level step wakes the frozen side - a frozen column beside SETTLED awake water whose level differs by more than this (mm)
+    /// for s_levelWakeCalls calls in a row becomes moving; 0 = off (the red: the step held for ever). Re-arms after s_levelWakeCooldown.
+    static inline float s_levelWakeMm = 0.0f;   ///< 58.16: OFF by default - every splash in a recorded lake leaves 2-10 mm steps of its own at its frozen walls for > 3 s; waking them lifted splash patches past their disc (pools grew, 5 record-tile gates). Opt-in (2 mm: the hole's line 21.9 -> 2.4 mm); the next design step is a wall that passes level without waking
+    static inline int   s_levelWakeCalls = 180;   ///< 58.16: 3 s - a passing wave's level lasts well under that
+    static inline int   s_levelWakeCooldown = 1 << 30;   ///< 58.16: once per column per disturbance (an explicit wake re-arms it)
+    static inline int   s_levelWakeHold = 60;   ///< 58.15: calls the disc stays lifted after the last level step was seen
     /// 27.14 measurement: ticks a column must stay quiet before it freezes (0 = the volume's restTicks, 30 = 0.5 s). A pond-wide
     /// slosh (46 m, 1 m deep: ~30 s period) is still at its turn for longer than 0.5 s. water_av_partial_wake {rest_ticks}.
     static inline int s_columnRestTicks = 0;
@@ -757,10 +761,8 @@ public:
     KeptStats keptStats() const;
     /// L3 (41) TEST (the red control of the equality test): an adopted device buffer keeps its last life's contents (no zero fill)
     static inline bool s_keptSkipsClearForTest = false;
-    /// Allocation only (no upload): refuses with the byte count when the device cannot hold it. A particle volume is
-    /// dense-laid (the FLIP kernels index the grid directly); every other volume is bricked (26.6).
-    Volume* createVolume(const GridSpec& spec, std::string* err, bool particles = false, size_t particleCapacity = 0,
-                         const BrickOptions& bricks = BrickOptions{});
+    /// Allocation only (no upload): refuses with the byte count when the device cannot hold it. Every volume is bricked (26.6).
+    Volume* createVolume(const GridSpec& spec, std::string* err, const BrickOptions& bricks = BrickOptions{});
     /// paced (57.8): the buffers are queued for pumpRelease's per-frame budget instead of freed now (after the same device-idle wait,
     /// so no frame in flight still reads them) - 57.8 step 0 measured the frees at 19.5 ms of a 25 ms destroy, the idle wait 0.06 ms
     void destroyVolume(Volume* vol, bool paced = false);
@@ -868,16 +870,12 @@ public:
     uint64_t surfaceCallId(const Volume& vol) const { return vol.surfCallId; }
     uint64_t callsSubmitted(const Volume& vol) const { return vol.callsSubmitted; }
     /// 21 (droplets): births on/off for the next steps.
-    void setDroplets(Volume& vol, bool on) { vol.dropletsOn = on && !vol.particles; }
+    void setDroplets(Volume& vol, bool on) { vol.dropletsOn = on; }
     /// 21: the last step's birth records (columns x 8 floats, see wc_column_ops mode 4): a memcpy of the staging copy.
     bool readBirths(Volume& vol, std::vector<float>& out) const;
     /// 26.30 step 3: the same births as the packed list (8 floats a column WITH births, its dense column index in slot 7 as
     /// uint bits) - readBirths spreads them over every column (2.3 MB zeroed and scanned a step on a 32 x 28 m pond, 0.44 ms).
     bool readBirthRecords(Volume& vol, std::vector<float>& out) const;
-    /// Phase B2: replace the volume's particles (fenced) and rebuild the grid's f and faces from them.
-    bool setParticles(Volume& vol, const std::vector<FlipParticle>& ps, std::string* err);
-    void readParticles(Volume& vol, std::vector<FlipParticle>& out) const;     ///< the sorted list (fenced)
-    void setFlipBlend(float b) { m_flipBlend = b; }
     void download(Volume& vol, WaterGrid& g) const;                            ///< f, u, v, w -> grid (fenced)
     /// 54.2 TEST: the sum of every cell's fill remainder (fLo, fill units) - the water the float store could not hold, which
     /// download() leaves out. The books of a long run on the GPU = the downloaded fills + this (x h^3).
@@ -909,7 +907,7 @@ private:
     void dispatch(VkCommandBuffer cmd, Vulkan::ComputePipeline& pipe, const WcPush& push, size_t threads, uint32_t local = 64) const;
     void copy(VkCommandBuffer cmd, const Buffer& from, const Buffer& to, VkDeviceSize bytes, VkDeviceSize srcOff = 0, VkDeviceSize dstOff = 0) const;
     void recordSubstep(VkCommandBuffer cmd, Volume& vol, WcPush push, const SolverParams& params, int sweeps, bool quietBefore);
-    void recordExtrapolate(VkCommandBuffer cmd, Volume& vol, WcPush push, bool particles);
+    void recordExtrapolate(VkCommandBuffer cmd, Volume& vol, WcPush push);
     void stamp(VkCommandBuffer cmd, Volume& vol, int label) const;   ///< 26.11 test hook (no-op unless the volume's pool is armed)
     void recordReductions(VkCommandBuffer cmd, Volume& vol, WcPush push);
     VkCommandBuffer beginCommands() const;
@@ -960,8 +958,6 @@ private:
     VkCommandPool    m_pool = VK_NULL_HANDLE;
     VkFence          m_fence = VK_NULL_HANDLE;
     std::string      m_shaderDir;
-    float            m_flipBlend = 0.95f;
-    void recordParticleTransport(VkCommandBuffer cmd, Volume& vol, WcPush push);
     float            m_omega = 1.85f;   // measured: residual 0.14 at 40 sweeps on the 10 m column (1.6 at 1.7, 8.2 at 1.0); see GpuRbgsConvergenceScan
     std::vector<Volume*> m_volumes;
     CreateSplit m_lastCreateSplit;   // 39
@@ -975,7 +971,7 @@ private:
     struct PendingKept { KeptSet set; std::vector<std::pair<VkDeviceSize, bool>> todo; };
     std::map<int, PendingKept> m_keptPending;   // 58.3: kept sets being built ahead (beginKeptAlloc)
     struct BufSpec { Buffer* buf; VkDeviceSize bytes; bool host; };
-    bool layoutVolume(Volume* vol, const GridSpec& spec, bool particles, size_t particleCapacity, const BrickOptions& opts, std::string* err) const;
+    bool layoutVolume(Volume* vol, const GridSpec& spec, const BrickOptions& opts, std::string* err) const;
     std::vector<BufSpec> bufferSpecs(Volume* vol) const;
     int m_nextKept = 1;
     std::vector<Buffer> m_releaseQueue;    // L3 (41): released kept buffers, freed by pumpRelease

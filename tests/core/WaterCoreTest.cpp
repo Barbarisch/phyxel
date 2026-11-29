@@ -4,6 +4,7 @@
 // on it and pass on the real tick. Predictions are stated in each test before the run.
 #include <gtest/gtest.h>
 #include "core/water/WaterCore.h"
+#include "core/water/WaterCoreManager.h"
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -435,170 +436,15 @@ TEST(WaterCoreTest, WallCrestReflects) {
     EXPECT_GE(wallPeak, still + 0.8 * frontDepthAtArrival) << "no reflected crest at the wall";
 }
 
-// ═══════════════════════════════════════════════════════════ Phase B2: FlipTransport ═════════
-// docs/WaterCore.md §15.9 red tests 1-7. Written against the red stub (particles do not move):
-// 1, 2, 3, 6, 7 are accounting/determinism and pass on the stub by construction; 4 and 5 are the
-// physics and FAIL on the stub by measurement (no front, no run-up).
-
-static WaterSolver& useFlip(WaterSolver& s, float blend = 0.95f) {
-    s.setTransport(std::make_unique<FlipTransport>(blend));
-    s.transport().seed(s.grid());
-    return s;
-}
-static const FlipTransport& flipOf(WaterSolver& s) { return static_cast<const FlipTransport&>(s.transport()); }
-
-// 3. Seeding reproduces every column's mass (partial cells included).
-TEST(WaterCoreTest, FlipSeedingMatchesFills) {
-    Tank t(6, 5, 4);
-    t.grid.fillBox({0, 0, 0}, {5, 1, 3}, 1.0f);
-    for (int x = 0; x < 6; ++x) for (int z = 0; z < 4; ++z) t.grid.f(x, 2, z) = 0.1f * (x + 1) + 0.05f * z;   // 0.1 .. 0.75
-    std::vector<double> before;
-    for (int z = 0; z < 4; ++z) for (int x = 0; x < 6; ++x) before.push_back(t.grid.columnMass(x, z));
-    const double total = t.grid.totalMass();
-    WaterSolver s(t.grid, t.query(), numerics());
-    useFlip(s);
-    EXPECT_NEAR(flipOf(s).ownedMass(), total, 1e-6) << "particles carry exactly the seeded mass";
-    size_t i = 0;
-    for (int z = 0; z < 4; ++z) for (int x = 0; x < 6; ++x) EXPECT_NEAR(t.grid.columnMass(x, z), before[i++], 1e-6) << "column " << x << "," << z;
-}
-
-// 2. particles -> fills -> particles round trip is lossless, and still water stays still after it.
-TEST(WaterCoreTest, FlipRestConversionLossless) {
-    Tank t(8, 6, 3);
-    t.grid.fillBox({0, 0, 0}, {7, 2, 2}, 1.0f);
-    t.grid.fillBox({0, 3, 0}, {7, 3, 2}, 0.4f);   // a FLAT partial top layer (a lump would spread, correctly)
-    std::vector<double> ref;
-    for (int z = 0; z < 3; ++z) for (int x = 0; x < 8; ++x) ref.push_back(t.grid.columnMass(x, z));
-    WaterSolver s(t.grid, t.query(), numerics());
-    useFlip(s);
-    s.transport().settle(t.grid);
-    EXPECT_EQ(flipOf(s).particleCount(), 0u);
-    size_t i = 0;
-    for (int z = 0; z < 3; ++z) for (int x = 0; x < 8; ++x) EXPECT_NEAR(t.grid.columnMass(x, z), ref[i++], 1e-9) << "column " << x << "," << z;
-    useFlip(s);
-    s.transport().settle(t.grid);
-    i = 0;
-    for (int z = 0; z < 3; ++z) for (int x = 0; x < 8; ++x) EXPECT_NEAR(t.grid.columnMass(x, z), ref[i++], 1e-9) << "second round trip, column " << x << "," << z;
-    s.setTransport(std::make_unique<EulerianTransport>());
-    runTicks(s, 120);
-    EXPECT_LT(maxSpeedOnGrid(t.grid), 1e-6f) << "the handed-back pool is still";
-}
-
-// 1. Mass exact under arbitrary velocity: no particle created, lost, or inside a solid.
-TEST(WaterCoreTest, FlipMassExactUnderArbitraryVelocity) {
-    Tank t(12, 10, 6);
-    t.extra = [](const glm::ivec3& c) { return (c.x == 5 && c.y < 6 && c.z >= 2 && c.z <= 3) ? Occ::Solid : Occ::Air; };   // a pillar
-    t.grid.fillBox({0, 0, 0}, {11, 4, 5}, 1.0f);
-    WaterSolver s(t.grid, t.query(), numerics());
-    useFlip(s);
-    const double m0 = flipOf(s).ownedMass();
-    const size_t n0 = flipOf(s).particleCount();
-    std::mt19937 rng(7);
-    std::uniform_real_distribution<float> U(-3.0f, 3.0f);
-    for (int tick = 0; tick < 1000; ++tick) {
-        for (float& v : t.grid.uData()) v = U(rng);
-        for (float& v : t.grid.vData()) v = U(rng);
-        for (float& v : t.grid.wData()) v = U(rng);
-        s.step(kDt);
-    }
-    EXPECT_EQ(flipOf(s).particleCount(), n0);
-    EXPECT_NEAR(flipOf(s).ownedMass(), m0, 1e-6);
-    for (const FlipParticle& p : flipOf(s).particles()) {
-        const glm::ivec3 c = glm::ivec3(glm::floor(p.pos));
-        ASSERT_TRUE(t.grid.inBounds(c.x, c.y, c.z)) << "particle " << p.id << " left the grid";
-        EXPECT_EQ(t.grid.occ(c.x, c.y, c.z), Occ::Air) << "particle " << p.id << " inside a solid";
-    }
-}
-
-// 6. Solid and hold faces: nothing crosses into the pillar or a held (Unknown) column.
-TEST(WaterCoreTest, FlipSolidsHold) {
-    Tank t(10, 8, 3);
-    t.extra = [](const glm::ivec3& c) { return (c.x >= 7) ? Occ::Unknown : Occ::Air; };   // the east third is unknown ground
-    t.grid.fillBox({0, 0, 0}, {5, 3, 2}, 1.0f);
-    WaterSolver s(t.grid, t.query(), numerics());
-    useFlip(s);
-    const double m0 = flipOf(s).ownedMass();
-    runTicks(s, 180);
-    for (const FlipParticle& p : flipOf(s).particles()) EXPECT_LT(p.pos.x, 7.0f) << "particle " << p.id << " entered held ground";
-    EXPECT_NEAR(flipOf(s).ownedMass(), m0, 1e-6);
-    double held = 0.0; for (int z = 0; z < 3; ++z) for (int y = 0; y < 8; ++y) for (int x = 7; x < 10; ++x) held += t.grid.f(x, y, z);
-    EXPECT_EQ(held, 0.0);
-}
-
-// 7. Determinism and chunk independence: two runs identical; a 2-cell and a 10-cell margin identical.
-TEST(WaterCoreTest, FlipDeterministic) {
-    auto run = [] {
-        Tank t(16, 8, 4);
-        t.grid.fillBox({0, 0, 0}, {5, 4, 3}, 1.0f);
-        WaterSolver s(t.grid, t.query(), numerics());
-        useFlip(s);
-        runTicks(s, 120);
-        std::vector<float> out;
-        for (const FlipParticle& p : flipOf(s).particles()) { out.push_back(p.pos.x); out.push_back(p.pos.y); out.push_back(p.pos.z); out.push_back(p.vel.x); out.push_back(p.vel.y); out.push_back(p.vel.z); }
-        return out;
-    };
-    const auto a = run(), b = run();
-    ASSERT_EQ(a.size(), b.size());
-    for (size_t i = 0; i < a.size(); ++i) ASSERT_EQ(a[i], b[i]) << "component " << i;
-}
-TEST(WaterCoreTest, FlipSubBoxIdenticalToWholeBox) {
-    auto run = [](int margin) {
-        const int nx = 20 + 2 * margin, ny = 8 + margin, nz = 6 + 2 * margin;
-        Tank t(nx, ny, nz);
-        t.grid = WaterGrid(GridSpec{glm::ivec3(-margin, 0, -margin), glm::ivec3(nx, ny, nz), 1.0f});   // the room sits at the same WORLD cells in both boxes
-        t.extra = [margin, nx, ny, nz](const glm::ivec3& c) {
-            const bool inRoom = c.x >= margin && c.x < nx - margin && c.z >= margin && c.z < nz - margin && c.y < ny - margin;
-            return inRoom ? Occ::Air : Occ::Solid; };
-        t.grid.fillBox({margin, 0, margin}, {margin + 5, 2, nz - margin - 1}, 1.0f);
-        WaterSolver s(t.grid, t.query(), numerics());
-        useFlip(s);
-        runTicks(s, 90);
-        // the answer that must not depend on the box is the WATER: particle count, mass, and the
-        // mass per column. Individual particle positions are chaotic (a 1e-7 difference in the
-        // pressure solve's residual flips a quiet-cell gate and two particles swap within 1.5 s),
-        // so they are not the comparison - the columns are, at a hundredth of a cell of water.
-        std::vector<double> cols;
-        for (int z = margin; z < nz - margin; ++z) for (int x = margin; x < nx - margin; ++x) cols.push_back(t.grid.columnMass(x, z));
-        return std::make_tuple(flipOf(s).particleCount(), flipOf(s).ownedMass(), cols);
-    };
-    const auto a = run(2), b = run(10);
-    EXPECT_EQ(std::get<0>(a), std::get<0>(b));
-    EXPECT_NEAR(std::get<1>(a), std::get<1>(b), 1e-6);
-    const auto& ca = std::get<2>(a); const auto& cb = std::get<2>(b);
-    ASSERT_EQ(ca.size(), cb.size());
-    double worst = 0.0;
-    for (size_t i = 0; i < ca.size(); ++i) worst = std::max(worst, std::abs(ca[i] - cb[i]));
-    EXPECT_LT(worst, 1e-2) << "largest column-mass difference between the 2-cell and 10-cell boxes";
-    std::printf("  FLIP sub-box vs whole-box: largest column-mass difference %.2e m^3\n", worst);
-}
-
-// 4. The dam-break front on FLIP at 1 and 1/3, same 85 % gate as the fill transport.
-TEST(WaterCoreTest, FlipDamBreakFrontWithinRitter) {
-    for (float h : {1.0f, 1.0f / 3.0f}) {
-        const int per = static_cast<int>(std::lround(1.0f / h));
-        Tank t(60 * per, 6 * per, 3 * per, h);
-        t.grid.fillBox({0, 0, 0}, {10 * per - 1, 3 * per - 1, 3 * per - 1}, 1.0f);
-        WaterSolver s(t.grid, t.query(), numerics());
-        useFlip(s);
-        runTicks(s, static_cast<int>(2.0 / kDt));
-        const double dth = 0.5 * h;
-        const double vth = ritterFrontSpeed(3.0) - 3.0 * std::sqrt(kG * dth);
-        const double expected = 10.0 + 0.85 * vth * 2.0;
-        const double front = (frontX(t.grid, per, dth * h * h) + 1) * h;
-        EXPECT_GE(front, expected) << "FLIP front at h = " << h << " slower than 85 % of Ritter at the " << dth << " m contour";
-        EXPECT_NEAR(flipOf(s).ownedMass(), 90.0, 1e-3);
-    }
-}
-
-// 5. THE deciding gate (§15.9): wall run-up on the 20 m channel. Literature 2.1-2.3 h0 (Fluids 2022,
-// 7(8), 258); gate 2.2 h0 - 25 % = 1.65 h0. The fill transport, as the control in the same test,
-// reads about 1.22 h0 at 1/3 m (measured 2026-10-08) and must stay below the FLIP value.
-static double wallRunup(float h, bool flip) {
+// Wall run-up on the 20 m channel at 1/3 m (literature 2.1-2.3 h0, Fluids 2022, 7(8), 258). Until 58.13 this was the FLIP
+// gate with the fill transport as its control; the FLIP transport is removed and the fill half stays. The fills number is
+// CHAOTIC at this resolution (1.89, 2.51 and 2.56 h0 from sub-percent differences in the first tick's damping - the climbing
+// sheet's tip is a thin-film quantity), so it is recorded, not gated tightly: only a collapse (below 1 h0) fails.
+static double wallRunup(float h) {
     const int per = static_cast<int>(std::lround(1.0f / h));
     Tank t(20 * per, 9 * per, per, h);
     t.grid.fillBox({0, 0, 0}, {10 * per - 1, 3 * per - 1, per - 1}, 1.0f);
     WaterSolver s(t.grid, t.query(), numerics());
-    if (flip) useFlip(s);
     double peak = 0.0;
     for (int k = 0; k < 4 * 60; ++k) {
         s.step(kDt);
@@ -608,21 +454,11 @@ static double wallRunup(float h, bool flip) {
     }
     return peak / 3.0;   // in h0
 }
-TEST(WaterCoreTest, FlipWallRunupMatchesLiterature) {
-    const double control = wallRunup(1.0f / 3.0f, false);
-    const double flip = wallRunup(1.0f / 3.0f, true);
-    std::printf("  wall run-up at 1/3 m: fills %.2f h0, FLIP %.2f h0 (literature 2.1-2.3)\n", control, flip);
-    EXPECT_GE(flip, 1.65) << "FLIP run-up below 2.2 h0 - 25 %";
-    // (no fills-vs-FLIP ordering is asserted: the fills number is CHAOTIC at this resolution -
-    // 1.89, 2.51 and 2.56 h0 from sub-percent differences in the first tick's damping - the
-    // climbing sheet's tip is a thin-film quantity. FLIP reads 2.15 in every one of those runs.)
-    // The control read 1.22 h0 until the continuous ghost-fluid theta (defect #28, Phase D,
-    // 2026-10-08): the old theta jumped by 0.4 cells on a trace of water above a partial cell and
-    // stalled the climbing sheet. It now reads ~1.89 h0 - inside the band FLIP was adopted for.
-    // Recorded, not gated: the number is printed above and in the WaterCore.md 16.9 ledger.
-    EXPECT_GE(control, 1.0) << "the fill control collapsed";
+TEST(WaterCoreTest, WallRunupFillsDoNotCollapse) {
+    const double control = wallRunup(1.0f / 3.0f);
+    std::printf("  wall run-up at 1/3 m: fills %.2f h0 (literature 2.1-2.3)\n", control);
+    EXPECT_GE(control, 1.0) << "the fill run-up collapsed";
     RecordProperty("runup_fills_h0", control);
-    RecordProperty("runup_flip_h0", flip);
 }
 
 // 26.13 P3a: an OUTFALL takes whatever arrives. A 4 m channel at 1/9 m (36 x 6 x 3 cells, everything outside solid): a pump
@@ -651,4 +487,21 @@ TEST(WaterCoreTest, AnOutfallTakesWhatArrives) {
     EXPECT_GT(out40, 0.0) << "the outfall took nothing";
     EXPECT_NEAR(out40 - out30, in40 - in30, 0.02 * (in40 - in30)) << "steady flow: the outfall takes what arrives";
     EXPECT_NEAR(stored, in40 - out40, 1e-6) << "the ledger";
+}
+
+// WaterCore.md 58.13: the FLIP particle transport is removed (nothing used it). A request for it is REFUSED with the reason -
+// never a silent fallback to fills - and nothing is created; "eulerian" still makes a volume. (Before 58.13, "flip" created a particle volume.)
+TEST(WaterCoreTest, TheManagerRefusesTheRemovedFlipTransport) {
+    WaterCoreManager m([](const glm::ivec3& v) -> int { return v.y < 0 ? 1 : 0; });
+    std::string err;
+    EXPECT_EQ(m.create({0, 0, 0}, {3, 3, 3}, 1.0f / 3.0f, "flip", &err, "cpu"), 0) << "a flip volume was created";
+    EXPECT_NE(err.find("transport 'flip' was removed"), std::string::npos) << err;
+    EXPECT_NE(err.find("eulerian"), std::string::npos) << "the refusal names what to use instead: " << err;
+    EXPECT_TRUE(m.list().empty());
+    EXPECT_EQ(m.totalCells(), 0u);
+    err.clear();
+    const int id = m.create({0, 0, 0}, {3, 3, 3}, 1.0f / 3.0f, "eulerian", &err, "cpu");
+    EXPECT_NE(id, 0) << err;
+    ASSERT_EQ(m.list().size(), 1u);
+    EXPECT_EQ(m.list()[0].transport, "eulerian");
 }

@@ -34,8 +34,11 @@ def main():
     ap.add_argument("--crop", default="954:560:243:60")
     ap.add_argument("--still", action="store_true")
     ap.add_argument("--tag", default="tall_look")
+    ap.add_argument("--takes", default="", help="58.14: name=band,... e.g. fine=0,tall_110=1.1 (2 takes = side by side)")
     a = ap.parse_args()
     ff = shutil.which("ffmpeg")
+    global TAKES
+    if a.takes: TAKES = [(t.split("=")[0], float(t.split("=")[1])) for t in a.takes.split(",")]
     api = Api(a.url); api.wait_status(300)
     p = [float(v) for v in a.pose.split(",")]; pose = {"x": p[0], "y": p[1], "z": p[2], "yaw": p[3], "pitch": p[4]}
     sx, sz = X0 + 6.0, Z0 + L - 6.0
@@ -52,8 +55,13 @@ def main():
     def pond(band):
         for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
         box = {"x1": X0, "y1": 16, "z1": Z0, "x2": X0 + L - 1, "y2": 16 + DEPTH, "z2": Z0 + L - 1}
-        vid = api.debug("water_av_create", {**box, "cellSize": H, "backend": "gpu", "auto_sleep": False, "tall_band_m": band})["volume"]["id"]
-        for k in range(DEPTH): api.debug("place_water_box", {"target": "core", **box, "y1": 16 + k, "y2": 16 + k, "mass": 1.0})
+        r = api.debug("water_av_create", {**box, "cellSize": H, "backend": "gpu", "auto_sleep": False, "tall_band_m": band})
+        seeded = 0
+        if "recorded_m3" in r:   # 58.14: the bench world records a pond in this box now - take it in, top up to DEPTH
+            r = api.debug("water_av_create", {**box, "cellSize": H, "backend": "gpu", "auto_sleep": False, "tall_band_m": band, "seed": "spans"})
+            seeded = int(round(r.get("seeded_mass", 0.0) / (L * L)))
+        vid = r["volume"]["id"]
+        for k in range(seeded, DEPTH): api.debug("place_water_box", {"target": "core", **box, "y1": 16 + k, "y2": 16 + k, "mass": 1.0})
         camera_set(api, pose)
         t0 = time.time()
         while band > 0 and time.time() - t0 < 40 and not next(x for x in api.debug("water_av_list")["volumes"] if x["id"] == vid).get("tall_active"): time.sleep(0.5)
@@ -100,10 +108,10 @@ def main():
     for k, (name, _) in enumerate(TAKES):
         ins += ["-i", f"{a.tag}_{name}.mp4"]
         fc += f"[{k}:v]crop={a.crop},scale=960:-2,subtitles={a.tag}_{name}.srt:force_style='{style}'[v{k}];"
-    fc += "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[v]"
-    subprocess.run([ff, "-y", "-loglevel", "error", *ins, "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", f"{a.tag}_grid.mp4"],
+    fc += "[v0][v1]hstack=inputs=2[v]" if len(TAKES) == 2 else "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[v]"
+    subprocess.run([ff, "-y", "-loglevel", "error", *ins, "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", f"{a.tag}_grid.mp4" if len(TAKES) != 2 else f"{a.tag}_side_by_side.mp4"],
                    check=True, cwd=str(EV))
-    print("wrote", EV / f"{a.tag}_grid.mp4")
+    print("wrote", EV / (f"{a.tag}_grid.mp4" if len(TAKES) != 2 else f"{a.tag}_side_by_side.mp4"))
 
 
 if __name__ == "__main__":

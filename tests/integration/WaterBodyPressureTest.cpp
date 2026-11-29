@@ -232,6 +232,7 @@ PondRun walledPond(VkDevice d, VkPhysicalDevice pd, VkQueue q, uint32_t qf, int 
     const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, damBreak ? 2 : 3, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
     if (!id) { ADD_FAILURE() << err; return out; }
     mgr.setAutoSleep(id, false);
+    mgr.setTallBand(id, 0.5f);   // 58.14: the rig needs the stone's trough to reach the floor (the regrid path); the 1.1 m default's floor is below it
     mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(damBreak ? 2 : 3, 1, 7), 1.0f, nullptr);
     for (int k = 0; k < ticks; ++k) {
         if (k == 30 && !damBreak) mgr.addImpulse(glm::vec3(2.0f, 1.9f, 4.0f), 1.0f / 3.0f, 4.0f, glm::vec3(0.0f, -1.0f, 0.0f));

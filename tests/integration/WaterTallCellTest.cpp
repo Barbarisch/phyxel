@@ -68,7 +68,7 @@ protected:
     WaterCoreGpu::Volume* make(const WaterGrid& g) {
         std::string err;
         BrickOptions o; o.sparse = true; o.height = 2; o.ground = 1;
-        WaterCoreGpu::Volume* v = gpu.createVolume(g.spec(), &err, false, 0, o);
+        WaterCoreGpu::Volume* v = gpu.createVolume(g.spec(), &err, o);
         EXPECT_NE(v, nullptr) << err;
         if (v) gpu.upload(*v, g);
         return v;
@@ -206,56 +206,142 @@ TEST_F(WaterTallCellTest, LongWaveMatchesAllFine) {
     }
 }
 
-// ShortWaveMatchesAllFine + TheBooksAreExact: a stone-sized downward push at the centre of an 8 x 8 m, 2 m deep pond; the surface at
-// 1 m and 3 m from the centre over 4 s - the largest |eta| within 10 % of all fine; the reduction's mass every call within 1e-6 of
-// the start (and the all-fine run's own drift reported beside it).
-TEST_F(WaterTallCellTest, ShortWaveMatchesAllFineAndTheBooksAreExact) {
+// DIAG (58.14): the stone gate's rig, fine and tall, at band sweeps 20 / 40 / 80 / 160 / 320 and with MGPCG - is the 20-sweep
+// "all fine" oracle itself converged? Prints the max |eta| at 1 m and 3 m, the call it peaks at, and eta(t) at 3 m every 8 calls.
+TEST_F(WaterTallCellTest, DISABLED_DiagStoneConvergence) {
     if (!isVulkanAvailable()) GTEST_SKIP();
     const glm::ivec3 dims(72, 24, 72);
-    struct Run { double eta1 = 0, eta3 = 0, drift = 0, ms = 0; };
-    auto run = [&](bool tallOn, float band = 0.5f) {
+    float band = 0.5f;
+    auto run = [&](bool tallOn, int sweeps, int solver, std::vector<double>* trace) {
+        const int keepSolver = WaterCoreGpu::s_pressureSolver;
+        WaterCoreGpu::s_pressureSolver = solver;
         WaterGrid g = pond(glm::ivec3(0), dims, 18.0f);
         WaterCoreGpu::Volume* v = make(g);
+        double e1 = 0, e3 = 0; int k3 = -1;
+        if (v) {
+            if (tallOn) tall(*v, g, tallLayer(18.0f, band));
+            gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);
+            gpu.queueMomentum(*v, glm::vec3(4.0f, 2.0f - 0.1f, 4.0f), 1.0f / 3.0f, glm::vec3(0.0f, -4.0f * 0.037f, 0.0f));
+            WaterGrid out(g.spec());
+            for (int k = 0; k < 240; ++k) {
+                gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);
+                if (k % 4 == 0) {
+                    gpu.download(*v, out);
+                    const double a1 = std::abs(columnDepth(out, 45, 36) - 2.0), a3s = columnDepth(out, 63, 36) - 2.0;
+                    e1 = std::max(e1, a1);
+                    if (std::abs(a3s) > e3) { e3 = std::abs(a3s); k3 = k; }
+                    if (trace && k % 8 == 0) trace->push_back(a3s * 1000.0);
+                }
+            }
+            gpu.destroyVolume(v);
+        }
+        WaterCoreGpu::s_pressureSolver = keepSolver;
+        std::printf("    %s sweeps %3d solver %d: |eta| 1 m %.3f mm, 3 m %.3f mm (peak at call %d)\n", tallOn ? "TALL" : "fine", sweeps, solver, e1 * 1000, e3 * 1000, k3);
+        return std::make_pair(e1, e3);
+    };
+    if (std::getenv("TALL_DIAG_BANDS")) {   // the band series, ponds 2 / 3 / 4 m deep, against fine at 80 sweeps (converged) and at 20 (shipped)
+        for (float depth : {18.0f, 27.0f, 36.0f}) {
+            const glm::ivec3 dd(72, static_cast<int>(depth) + 6, 72);
+            auto runD = [&](bool tallOn, int sweeps, float bb) {
+                WaterGrid g = pond(glm::ivec3(0), dd, depth);
+                WaterCoreGpu::Volume* v = make(g);
+                double e1 = 0, e3 = 0; double ms = 0;
+                if (!v) return std::make_tuple(e1, e3, ms);
+                if (tallOn) tall(*v, g, tallLayer(depth, bb));
+                gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);
+                gpu.queueMomentum(*v, glm::vec3(4.0f, depth * kH - 0.1f, 4.0f), 1.0f / 3.0f, glm::vec3(0.0f, -4.0f * 0.037f, 0.0f));
+                WaterGrid out(g.spec());
+                for (int k = 0; k < 240; ++k) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);
+                    ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    if (k % 4 == 0) {
+                        gpu.download(*v, out);
+                        e1 = std::max(e1, std::abs(columnDepth(out, 45, 36) - depth * kH));
+                        e3 = std::max(e3, std::abs(columnDepth(out, 63, 36) - depth * kH));
+                    }
+                }
+                gpu.destroyVolume(v);
+                return std::make_tuple(e1, e3, ms / 240.0);
+            };
+            const auto f80 = runD(false, 80, 0.0f), f20 = runD(false, 20, 0.0f);
+            std::printf("  pond %.2f m: fine80 |eta| 1 m %.3f mm 3 m %.3f mm; fine20 1 m %.3f 3 m %.3f (fine20 vs fine80 %+.1f / %+.1f %%), fine20 %.3f ms/call\n", depth * kH,
+                        std::get<0>(f80) * 1000, std::get<1>(f80) * 1000, std::get<0>(f20) * 1000, std::get<1>(f20) * 1000,
+                        100.0 * (std::get<0>(f20) / std::get<0>(f80) - 1.0), 100.0 * (std::get<1>(f20) / std::get<1>(f80) - 1.0), std::get<2>(f20));
+            for (float bb : {0.5f, 0.67f, 0.89f, 1.0f, 1.1f}) {
+                const int T = tallLayer(depth, bb);
+                if (T < 2) continue;
+                const auto t80 = runD(true, 80, bb), t20 = runD(true, 20, bb);
+                std::printf("    band %.2f m (floor %.2f m above the bed): tall80 vs fine80 1 m %+.1f %% 3 m %+.1f %% | tall20 vs fine20 1 m %+.1f %% 3 m %+.1f %% | tall20 vs fine80 1 m %+.1f %% 3 m %+.1f %% | tall20 %.3f ms/call\n",
+                            bb, (T + 1) * kH,
+                            100.0 * (std::get<0>(t80) / std::get<0>(f80) - 1.0), 100.0 * (std::get<1>(t80) / std::get<1>(f80) - 1.0),
+                            100.0 * (std::get<0>(t20) / std::get<0>(f20) - 1.0), 100.0 * (std::get<1>(t20) / std::get<1>(f20) - 1.0),
+                            100.0 * (std::get<0>(t20) / std::get<0>(f80) - 1.0), 100.0 * (std::get<1>(t20) / std::get<1>(f80) - 1.0), std::get<2>(t20));
+            }
+        }
+        return;
+    }
+    for (int sw : {20, 40, 80, 160, 320}) {
+        const auto f = run(false, sw, 0, nullptr), t = run(true, sw, 0, nullptr);
+        std::printf("  sweeps %3d: tall vs fine 1 m %+.1f %%, 3 m %+.1f %%\n", sw, 100.0 * (t.first / f.first - 1.0), 100.0 * (t.second / f.second - 1.0));
+    }
+    {
+        const auto f = run(false, 20, 1, nullptr), t = run(true, 20, 1, nullptr);
+        std::printf("  MGPCG: tall vs fine 1 m %+.1f %%, 3 m %+.1f %%\n", 100.0 * (t.first / f.first - 1.0), 100.0 * (t.second / f.second - 1.0));
+    }
+    std::vector<double> tf20, tt20, tf320, tt320;
+    run(false, 20, 0, &tf20); run(true, 20, 0, &tt20); run(false, 320, 0, &tf320); run(true, 320, 0, &tt320);
+    std::printf("  eta(t) at 3 m, mm, every 8 calls (fine20 / tall20 / fine320 / tall320):\n");
+    for (size_t i = 0; i < tf20.size(); ++i) std::printf("    call %3zu: %+.3f %+.3f %+.3f %+.3f\n", i * 8, tf20[i], tt20[i], i < tf320.size() ? tf320[i] : 0.0, i < tt320.size() ? tt320[i] : 0.0);
+}
+
+// ShortWaveMatchesAllFine + TheBooksAreExact (58.14): a stone-sized downward push at the centre of an 8 x 8 m pond 2, 3 and 4 m deep;
+// the surface 1 m and 3 m from the centre over 4 s - the largest |eta| with tall cells at the SHIPPED band within 10 % of all fine.
+// Both run CONVERGED (80 sweeps): at the shipped 20 the all-fine run is itself 21 % (2 m) to 218 % (4 m) off its own converged answer at
+// 3 m (58.14) - an unsettled oracle, which is how the old 2 m-only gate read 11.4 % while the tall-cell error was 28 %. RED control:
+// the old 0.5 m band in the 2 m pond misses by more than 10 % (its floor 1.44 m up flattens the stone's 2-4 m waves). The books: the
+// reduction's mass every call within 1e-6 of the start, at the shipped 20 sweeps.
+TEST_F(WaterTallCellTest, ShortWaveMatchesAllFineAndTheBooksAreExact) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    constexpr int kConverged = 80;
+    struct Run { double eta1 = 0, eta3 = 0, drift = 0; };
+    auto run = [&](float depth, bool tallOn, float band, int sweeps) {
+        const glm::ivec3 dims(72, static_cast<int>(depth) + 6, 72);
+        WaterGrid g = pond(glm::ivec3(0), dims, depth);
+        WaterCoreGpu::Volume* v = make(g);
         Run r; if (!v) return r;
-        if (tallOn) tall(*v, g, tallLayer(18.0f, band));
-        gpu.step(*v, prm, kDt, 1, kSweeps); gpu.settle(*v);   // the collapse call
+        if (tallOn) tall(*v, g, tallLayer(depth, band));
+        gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);   // the collapse call
         const double m0 = gridMass(g);
-        const glm::vec3 c(4.0f, 2.0f - 0.1f, 4.0f);
-        gpu.queueMomentum(*v, c, 1.0f / 3.0f, glm::vec3(0.0f, -4.0f * 0.037f, 0.0f));   // ~ the ladder's stone (strength 4 over a 1/3 m sphere)
+        gpu.queueMomentum(*v, glm::vec3(4.0f, depth * kH - 0.1f, 4.0f), 1.0f / 3.0f, glm::vec3(0.0f, -4.0f * 0.037f, 0.0f));   // ~ the ladder's stone
         WaterGrid out(g.spec());
-        double ms = 0; int calls = 0;
         for (int k = 0; k < 240; ++k) {
-            const auto t0 = std::chrono::steady_clock::now();
-            const GpuStepStats st = gpu.step(*v, prm, kDt, 1, kSweeps); gpu.settle(*v);
-            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ++calls;
+            const GpuStepStats st = gpu.step(*v, prm, kDt, 1, sweeps); gpu.settle(*v);
             r.drift = std::max(r.drift, std::abs(st.totalMass - m0) / m0);
             if (k % 4 == 0) {
                 gpu.download(*v, out);
-                r.eta1 = std::max(r.eta1, std::abs(columnDepth(out, 45, 36) - 2.0));
-                r.eta3 = std::max(r.eta3, std::abs(columnDepth(out, 63, 36) - 2.0));
+                r.eta1 = std::max(r.eta1, std::abs(columnDepth(out, 45, 36) - depth * kH));
+                r.eta3 = std::max(r.eta3, std::abs(columnDepth(out, 63, 36) - depth * kH));
             }
         }
-        r.ms = ms / calls;
         gpu.destroyVolume(v);
         return r;
     };
-    const Run fine = run(false);
-    const int shipped = WaterCoreGpu::s_tallSweeps;
-    for (int sw : {0, 5, 20}) for (float band : {0.44f, 0.67f, 0.89f}) {
-        WaterCoreGpu::s_tallSweeps = sw;
-        const Run r = run(true, band);
-        std::printf("    band %.2f m (floor at %.2f m), tall sweeps %2d: |eta| 1 m %+.1f %%, 3 m %+.1f %%, ms/call %.3f (fine %.3f)\n", band,
-                    (tallLayer(18.0f, band) + 1) * kH, sw, 100.0 * (r.eta1 / fine.eta1 - 1.0), 100.0 * (r.eta3 / fine.eta3 - 1.0), r.ms, fine.ms);
+    const float band = WaterCoreManager::s_tallBandDefault;
+    for (float depth : {18.0f, 27.0f, 36.0f}) {
+        const Run fine = run(depth, false, 0.0f, kConverged), tl = run(depth, true, band, kConverged), shipped = run(depth, true, band, kSweeps);
+        std::printf("  stone in a %.0f m pond, band %.2f m (floor %.2f m above the bed): max |eta| at 1 m fine %.3f mm tall %.3f mm (%+.1f %%), at 3 m fine %.3f mm tall %.3f mm (%+.1f %%); "
+                    "tall at the shipped %d sweeps: mass drift %.2e\n", depth * kH, band, (tallLayer(depth, band) + 1) * kH,
+                    fine.eta1 * 1000, tl.eta1 * 1000, 100.0 * (tl.eta1 / fine.eta1 - 1.0), fine.eta3 * 1000, tl.eta3 * 1000, 100.0 * (tl.eta3 / fine.eta3 - 1.0), kSweeps, shipped.drift);
+        ASSERT_GT(fine.eta1, 1e-4);
+        EXPECT_NEAR(tl.eta1 / fine.eta1, 1.0, 0.10) << depth * kH << " m pond, 1 m";
+        EXPECT_NEAR(tl.eta3 / fine.eta3, 1.0, 0.10) << depth * kH << " m pond, 3 m";
+        EXPECT_LT(tl.drift, 1e-6);
+        EXPECT_LT(shipped.drift, 1e-6);
     }
-    WaterCoreGpu::s_tallSweeps = shipped;
-    const Run tl = run(true);
-    std::printf("  stone in a 2 m pond: max |eta| at 1 m fine %.2f mm tall %.2f mm (%+.1f %%), at 3 m fine %.2f mm tall %.2f mm (%+.1f %%); mass drift fine %.2e tall %.2e; ms/call fine %.3f tall %.3f\n",
-                fine.eta1 * 1000, tl.eta1 * 1000, 100.0 * (tl.eta1 / fine.eta1 - 1.0), fine.eta3 * 1000, tl.eta3 * 1000, 100.0 * (tl.eta3 / fine.eta3 - 1.0),
-                fine.drift, tl.drift, fine.ms, tl.ms);
-    ASSERT_GT(fine.eta1, 1e-4);
-    EXPECT_NEAR(tl.eta1 / fine.eta1, 1.0, 0.10);
-    EXPECT_NEAR(tl.eta3 / fine.eta3, 1.0, 0.10);
-    EXPECT_LT(tl.drift, 1e-6);
+    const Run fine2 = run(18.0f, false, 0.0f, kConverged), old = run(18.0f, true, 0.5f, kConverged);
+    std::printf("  RED control, the old 0.5 m band in the 2 m pond: 1 m %+.1f %%, 3 m %+.1f %%\n", 100.0 * (old.eta1 / fine2.eta1 - 1.0), 100.0 * (old.eta3 / fine2.eta3 - 1.0));
+    EXPECT_GT(std::abs(old.eta3 / fine2.eta3 - 1.0), 0.10) << "the red control: the old band must miss - else the gate measures nothing";
 }
 
 // TallCellsAcrossChunkSeam (the chunk-independence shape): the same tall pond at x 0 and translated by exactly one chunk (288 cells =

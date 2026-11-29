@@ -1,0 +1,261 @@
+{
+ "seam": "patch",
+ "what": "a patch woken by 3 wood blocks on the generated lake, its level 1 cm under the record (58.4)",
+ "camera": {
+  "x": -2229.0,
+  "y": 92.19999694824219,
+  "z": -1339.5,
+  "yaw": 180.0,
+  "pitch": -12.0
+ },
+ "info": {
+  "patch_box": {
+   "max": [
+    -2209,
+    90,
+    -1321
+   ],
+   "min": [
+    -2248,
+    85,
+    -1360
+   ]
+  },
+  "level": 90.0,
+  "waited_for_step_s": 3.4,
+  "step_seen_mm": 10.39
+ },
+ "blend": {
+  "m": 3.0,
+  "on": true,
+  "profiles": 1,
+  "test_mean_at_border": false
+ },
+ "frames": 8,
+ "crossings": [
+  {
+   "line": "x@z-1347.0",
+   "kind": "drawer",
+   "at": [
+    -2248.11,
+    -1347.0
+   ],
+   "drawn_step_mm": 0.24,
+   "sides": [
+    {
+     "brightness": 129.8554015159607,
+     "colour": [
+      110.90103149414062,
+      134.31423950195312,
+      141.5
+     ],
+     "detail": 1.8951471615582705
+    },
+    {
+     "brightness": 127.89214050769806,
+     "colour": [
+      108.33333587646484,
+      132.42535400390625,
+      140.57986450195312
+     ],
+     "detail": 1.9838332403451204
+    }
+   ],
+   "seam": {
+    "brightness": 1.9632610082626343,
+    "colour": 3.3177701162873197,
+    "detail": 0.08868607878684998,
+    "line": 0.27569717168807983
+   },
+   "control": {
+    "brightness": 2.972022771835327,
+    "colour": 5.018612313111383,
+    "detail": 0.21155481599271297,
+    "line": 0.0054444074630737305
+   },
+   "control_at": [
+    -2246.11,
+    -1347.0
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "x@z-1340.0",
+   "kind": "drawer",
+   "at": [
+    -2248.11,
+    -1340.0
+   ],
+   "drawn_step_mm": 0.08,
+   "sides": [
+    {
+     "brightness": 121.42201828956604,
+     "colour": [
+      101.00695037841797,
+      126.07291412353516,
+      135.46527099609375
+     ],
+     "detail": 1.8138403603807092
+    },
+    {
+     "brightness": 118.79653239250183,
+     "colour": [
+      97.70660400390625,
+      123.52951049804688,
+      134.01388549804688
+     ],
+     "detail": 1.6629075510427356
+    }
+   ],
+   "seam": {
+    "brightness": 2.625485897064209,
+    "colour": 4.412222575736672,
+    "detail": 0.1509328093379736,
+    "line": 0.13797950744628906
+   },
+   "control": {
+    "brightness": 3.1046494245529175,
+    "colour": 5.297391838137977,
+    "detail": 0.14038067124783993,
+    "line": 0.22029489278793335
+   },
+   "control_at": [
+    -2246.11,
+    -1340.0
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "x@z-1334.0",
+   "kind": "drawer",
+   "at": [
+    -2248.11,
+    -1334.0
+   ],
+   "drawn_step_mm": 0.16,
+   "sides": [
+    {
+     "brightness": 118.73356354236603,
+     "colour": [
+      99.09722137451172,
+      123.28992462158203,
+      131.42013549804688
+     ],
+     "detail": 2.135319408029318
+    },
+    {
+     "brightness": 115.35707485675812,
+     "colour": [
+      94.6892318725586,
+      120.05903625488281,
+      129.63888549804688
+     ],
+     "detail": 2.141965977847576
+    }
+   ],
+   "seam": {
+    "brightness": 3.37648868560791,
+    "colour": 5.748205167693765,
+    "detail": 0.0066465698182582855,
+    "line": 0.19659650325775146
+   },
+   "control": {
+    "brightness": 2.348977565765381,
+    "colour": 4.02465703873535,
+    "detail": 0.29107232112437487,
+    "line": 0.04298996925354004
+   },
+   "control_at": [
+    -2246.11,
+    -1334.0
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "x@z-1339.5",
+   "kind": "drawer",
+   "at": [
+    -2248.11,
+    -1339.5
+   ],
+   "drawn_step_mm": 0.04,
+   "sides": [
+    {
+     "brightness": 120.91662096977234,
+     "colour": [
+      100.48959350585938,
+      125.56597137451172,
+      135.0104217529297
+     ],
+     "detail": 1.9267696179449558
+    },
+    {
+     "brightness": 118.45595598220825,
+     "colour": [
+      97.27430725097656,
+      123.21354675292969,
+      133.69964599609375
+     ],
+     "detail": 1.5186628438532352
+    }
+   ],
+   "seam": {
+    "brightness": 2.460664987564087,
+    "colour": 4.19405536274529,
+    "detail": 0.4081067740917206,
+    "line": 0.0706557035446167
+   },
+   "control": {
+    "brightness": 3.2780826091766357,
+    "colour": 5.56923148589703,
+    "detail": 0.30238112807273865,
+    "line": 0.37518930435180664
+   },
+   "control_at": [
+    -2246.11,
+    -1339.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  }
+ ],
+ "summary": {
+  "crossings": 4,
+  "seen": 0,
+  "seam_brightness_median": 2.63,
+  "seam_colour_median": 4.41,
+  "seam_detail_median": 0.15,
+  "seam_line_median": 0.2,
+  "control_brightness_median": 3.1,
+  "control_colour_median": 5.3,
+  "control_detail_median": 0.29,
+  "control_line_median": 0.22,
+  "by_kind": {
+   "drawer": 4,
+   "step": 0
+  }
+ }
+}
