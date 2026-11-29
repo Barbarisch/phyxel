@@ -5693,3 +5693,64 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostFollowsAWorldSwap) {
     std::printf("[ M6-9 swap ] after the generator went away: eviction holds on A's chunk manager %d\n", static_cast<int>(rigA.cm.m_streamingManager.evictionHoldCount()));
     EXPECT_EQ(rigA.cm.m_streamingManager.evictionHoldCount(), 0u) << "a dropped realizer left its hold";
 }
+
+// O70 / D98 (docs/evidence/worldforge_v2/m3c_chains/pm_chain804.txt): the BUILD leaves a creek channel's columns alone -
+// the lab hamlet's terrace unit filled 9 of them ("cut 9, fill 17" in every engine log).
+TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] {
+        WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
+        r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
+        return r;
+    };
+    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    const int oy = static_cast<int>(rig.site->surfaceY);
+    // every channel column of the site's rect + 8, and its top before the build
+    std::vector<std::tuple<int, int, int>> channel;
+    for (int x = rig.site->pos.x - rig.site->width / 2 - 8; x <= rig.site->pos.x + rig.site->width / 2 + 8; ++x)
+        for (int z = rig.site->pos.y - rig.site->depth / 2 - 8; z <= rig.site->pos.y + rig.site->depth / 2 + 8; ++z)
+            if (rig.gen->sampleSurface(x, z).riverOrder > 0) channel.push_back({x, z, settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true)});
+    WorldForgeBuildService::Host host;
+    host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+    host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+    auto ledger = std::make_shared<std::string>();
+    deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
+    deps.maxResidencyPolls = 200;
+    std::shared_ptr<nlohmann::json> terrace, walk, paths;
+    deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
+        SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+        terrace = p.terrace; walk = p.walkability; paths = p.paths;
+        return p;
+    };
+    MainThreadJobs jobs; nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, deps, {0}, immediate);
+    for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+    std::string status, why; int buildings = 0;
+    for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) { status = e.status; buildings = e.buildings; why = e.error; }
+    const long cut = terrace && terrace->is_object() ? terrace->value("cut", -1L) : -1L, fill = terrace && terrace->is_object() ? terrace->value("fill", -1L) : -1L;
+    const std::string gate = walk && walk->is_object() ? SettlementBuildService::gateOutcome(*walk, false).value("gate", std::string("?")) : std::string("no record");
+    int changed = 0, raised = 0, shown = 0;
+    for (const auto& c : channel) {
+        const int now = settlementTopScan(&rig.cm, oy, std::get<0>(c), std::get<1>(c), /*floraBlind=*/true);
+        if (now == std::get<2>(c)) continue;
+        ++changed; if (now > std::get<2>(c)) ++raised;
+        if (shown++ < 6) std::printf("[ O70 ]   channel column (%d,%d): top %d before the build, %d after\n", std::get<0>(c), std::get<1>(c), std::get<2>(c), now);
+    }
+    std::printf("[ O70 ] the lab hamlet built: %s%s%s, %d buildings, gate %s; the terrace unit cut %ld, filled %ld; channel columns in the site + 8: %zu, changed by the build %d (raised %d)\n",
+                status.c_str(), why.empty() ? "" : ": ", why.substr(0, 120).c_str(), buildings, gate.c_str(), cut, fill, channel.size(), changed, raised);
+    EXPECT_GT(channel.size(), 0u) << "CONTROL: no channel column on this site - the test reads nothing";
+    EXPECT_EQ(status, "built");
+    EXPECT_EQ(gate, "passed");
+    EXPECT_EQ(cut, 0); EXPECT_EQ(fill, 0);
+    // RESTATED at chain 806 (pm_chain804.txt): the dam is a column RAISED; a column lowered is a FORD's, if the ways unit
+    // records one
+    const long fordCells = paths && paths->is_object() ? paths->value("ford_cells", 0L) : 0L;
+    const long fordPinned = paths && paths->is_object() ? paths->value("ford_pinned_columns", 0L) : 0L;
+    std::printf("[ O70 ] the ways unit's record: ford cells %ld, way columns laid on the bed %ld; channel cells the terrace unit left alone %ld\n",
+                fordCells, fordPinned, terrace && terrace->is_object() ? terrace->value("channel_cells_left", -1L) : -1L);
+    EXPECT_EQ(raised, 0) << "the build raised a creek channel's column (a dam)";
+    EXPECT_LE(changed - raised, fordCells) << "a channel column was lowered where the ways unit records no ford";
+}

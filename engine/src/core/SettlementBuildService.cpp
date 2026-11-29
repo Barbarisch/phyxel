@@ -1287,6 +1287,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (!tplan.ok) return;
                     std::vector<glm::ivec3> tcut;
                     Core::StructureResult tfill;
+                    WorldGenerator* channelGen = chunkManager->getStreamingGenerator();
+                    long channelCellsLeft = 0;
                     auto addT = [&](int x, int y, int z, const char* mat) {
                         Core::VoxelPlacement vp; vp.position = glm::ivec3(x, y, z);
                         vp.material = mat; vp.level = Core::VoxelLevel::Cube;
@@ -1299,6 +1301,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                             const int cur = groundTopAt(x, z);
                             if (target == cur) continue;
                             if (wayGen && wayGen->wayBenchAt(x, z) != INT_MIN) continue;   // the way's cell: generation's bench stands
+                            // O70 / D98 (pm_chain804.txt): a creek or river CHANNEL's column is not terraced - filling it
+                            // dams the creek (WorldForge shapes ground, it does not touch water)
+                            if (channelGen && channelGen->sampleSurface(x, z).riverOrder > 0) { ++channelCellsLeft; continue; }
                             for (int y = target + 1; y <= cur; ++y) tcut.push_back(glm::ivec3(x, y, z));
                             for (int y = cur + 1; y < target; ++y) addT(x, y, z, terraceFill.c_str());   // M0: biome subsurface
                             tcut.push_back(glm::ivec3(x, target, z));   // resurface graded top
@@ -1311,6 +1316,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (terraceP) {   // M5b-2
                         (*terraceP)["cut"] = terraceP->value("cut", 0L) + static_cast<long>(tcut.size());
                         (*terraceP)["fill"] = terraceP->value("fill", 0L) + static_cast<long>(tfill.voxels.size());
+                        (*terraceP)["channel_cells_left"] = terraceP->value("channel_cells_left", 0L) + channelCellsLeft;   // O70 / D98
                     }
                 }});
             }

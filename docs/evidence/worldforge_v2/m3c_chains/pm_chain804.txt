@@ -1,0 +1,52 @@
+pm_chain804 - O70 decided the other way: the BUILD leaves a creek channel's columns alone.
+Written 2026-11-29 13:13, before any edit. Headless (no engine run since the harness kill).
+DECIDED BY MY RECOMMENDATION (D98; the owner 2026-11-29: "answer the questions yourself, go with your
+  recommendations"; a decision the owner has not seen put): a parcel's terrace does NOT fill or cut a column the
+  generator calls a channel (riverOrder > 0). Why this way: the owner's standing rule is that WorldForge makes
+  water-fixture SHAPES and never touches the water ("worldforge-shapes-not-water"); M0 made water unbuildable; and
+  the fourteenth audit showed what filling a channel does (it dams the creek). D97 tried to make generation copy
+  the build; this makes the build agree with generation.
+  THE COST, to be measured not assumed: a gully is left open across the yard's skirt - the walkability gate decides
+  whether the town still passes; if a town is refused because of it, that is recorded as the price, not hidden.
+THE CHANGE: SettlementBuildService's terrace unit skips a cell whose generated column is a channel.
+THE TEST (SettlementMapLiveSiteTest.TheLabHamletsBuildLeavesItsCreekChannel): the lab hamlet (the world of L4 runs
+  18-45, plan hash checked) built through the orchestrator; the build's own terrace record (cut / fill); the
+  channel columns' tops before and after the build; the gate.
+  asserted: built; gate passed; terrace cut 0 and fill 0; no channel column's top changed.
+RED (today's code): cut 9, fill 17; 9 channel columns raised. PREDICTION: red as said - 85 %.
+AFTER: cut 0 / fill 0, nothing changed - 75 %; the gate still passes - 65 % (the gully lies in a yard's skirt; a
+  door approach or a way could cross it).
+ALSO RUN AFTER: the wider set (every other town on every world: do any now refuse?).
+RESULTS
+  chain 804 (RED, today's code; exe 13:14:17): "the lab hamlet built: built, 4 buildings, gate passed; the terrace unit
+    cut 4, filled 8; channel columns in the site + 8: 46, changed by the build 4 (raised 4)" - e.g. (-1202,-1044)
+    top 34 before the build, 37 after. Red as predicted. NOT THE ENGINE'S NUMBERS: the engine logs cut 9, fill 17
+    and chain 794 found 9 columns off their target; this rig build raises 4. I do not know why they differ (the
+    engine's terrace unit sums over four parcels and re-surfaces tops; the rig's count here is of channel columns
+    only) - said, not explained.
+  chain 805 (the terrace unit skips a channel's columns; exe 13:15:05): "built, 4 buildings, gate passed; the terrace
+    unit cut 0, filled 0; ... changed by the build 1 (raised 0)" - the test still FAILS on one column:
+    (-1204,-1041) top 35 before, 34 after: LOWERED by one, by something that is not the terrace unit.
+    Predictions: cut 0 / fill 0 - yes; the gate still passes - yes; "nothing changed" - no (1).
+  MY GUESS, to be checked not assumed: a way FORDS the creek there (the world has settlement fords on) and the ways
+    unit lays its columns on the bed - a ford is a shape WorldForge is meant to make. chain 806 reads the ways
+    unit's own record (ford_cells, ford_pinned_columns) beside it.
+  ASSERTION RESTATED before chain 806: the dam is a channel column RAISED - asserted 0. A column LOWERED is asserted
+    only where the ways unit records a ford (changed - raised <= ford cells); if the record shows no ford the test
+    fails and the lowered column is a finding.
+  chain 806 (written 2026-11-29 13:16; exe 13:15:56): 1 ok - "built, 4 buildings, gate passed; the terrace unit cut 0, filled 0;
+    ... changed by the build 1 (raised 0)"; "the ways unit's record: ford cells 25, way columns laid on the bed 234;
+    channel cells the terrace unit left alone 4".
+    No channel column is raised (no dam); the terrace unit leaves 4 channel cells alone and does no other work on
+    this gated world; the town still passes its gate. The one lowered column is CONSISTENT with a ford (25 ford
+    cells recorded) - by count, not by position: I have not shown that (-1204,-1041) is one of the 25.
+  chain 807 (written 2026-11-29 13:32; the wider set + the creek city's ford test, on the terrace change): 685 ok / 0 failed; the 82 M5a / M5b prints (the civ world's town builds among them) identical - no town in that set is changed or refused by it.
+  chain 808 (written 2026-11-29 13:58; the FULL live set - SettlementMapLiveSiteTest.* and StructureRealizerTest.*, every test town,
+    village and city on every world; exe 13:15:56; lv808.txt in the scratchpad): 73 passed / 0 failed (8 disabled).
+    Every gate line of the last full run (chain 680: 14 builds - 12 "passed", 2 "blocked" in tests that expect a
+    refusal) appears again with the SAME walkable / blocked / doors / fixtures counts; the lines differ only by a
+    timing suffix added since. No town's gate outcome moved; none is newly refused by the open gully.
+  WHAT THIS IS: headless builds on the rig. NOT SHOWN: the engine (the lab hamlet's log line should read cut 0 on
+    all four parcels); what the yard LOOKS like with the gully left open; residents crossing it; a site where the
+    channel runs under a building's own footprint (the planner keeps lots off water; not checked here); the one
+    lowered column's identity as a ford cell. Not audited.
