@@ -1,0 +1,43 @@
+player spawned east at x -870
+START 2026-11-29 08:15:18 exe 2026-11-29_08:12:19 commit b618180a
+params echo (BEFORE the build): siteFloraGate True siteGroundGate True | planHash 9055894318058997290
+  site 0 hamlet at -1200 -1040 40 x 32 surfaceY 36.5
+  site 1 village at -1240 216 80 x 48 surfaceY 22.8
+  site 2 town at -1096 664 140 x 60 surfaceY 18.0
+  site 3 village at -1160 -248 80 x 48 surfaceY 27.7
+  site 4 hamlet at -1272 -632 40 x 32 surfaceY 32.0
+--- site 0 at (-1200, -1040); engine memory 5,209,212 K
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+CONTROL after 30 s with the focus at the player (700 u away): {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+WALK from x=-870 toward the site at x=-1200 in steps of -30 u every 4 s (the streaming focus moved a step at a time - no jump onto the site)
+  step x=-900 (300 u from the centre): focus "focused":true lazy "started":[] memory 5,201,652 K
+  step x=-930 (270 u from the centre): focus "focused":true lazy "started":[] memory 5,359,976 K
+  step x=-960 (240 u from the centre): focus "focused":true lazy "started":[] memory 5,561,364 K
+  step x=-990 (210 u from the centre): focus "focused":true lazy "started":[] memory 5,812,536 K
+  step x=-1020 (180 u from the centre): focus "focused":true lazy "started":[0] memory 5,998,764 K
+  step x=-1050 (150 u from the centre): focus "focused":true lazy "started":[0] memory 6,155,336 K
+  step x=-1080 (120 u from the centre): focus "focused":true lazy "started":[0] memory 9,832,380 K
+  step x=-1110 (90 u from the centre): focus "focused":true lazy  memory 9,986,032 K
+  step x=-1140 (60 u from the centre): focus "focused":true lazy  memory 10,201,532 K
+  step x=-1170 (30 u from the centre): focus "focused":true lazy  memory 10,224,488 K
+  step x=-1200 (0 u from the centre): focus "focused":true lazy  memory 10,212,912 K
+  STARTED BY ITSELF after 1 s of the focus: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[
+--- after 1 s: started after '1' s; max holds seen 0; memory 10,205,136 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+LEDGER: site 0 status built buildings 4 lot rows 4 realized 4 stages {'closure': 'done', 'ground': 'done', 'lots': 'done'} error 
+[08:15:23.184] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)
+[08:15:31.642] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=0000022DC9045BC0) — characters will fall through all terrain. Check chunk grid registration on this load path.
+[08:15:41.769] [WARN] [WorldGenerator] site map: site 3 has no map from the generator ({"buildable_fraction":0.9007812738418579,"dropped_lots":0,"error":"no buildable, connectable lot for the tier's minimum (3 of 6 seated)","map_sampler":"generato) - NO flora 
+[08:16:44.148] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[08:16:44.270] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 58 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left 
+[08:16:44.499] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:16:44.532] [INFO] [Settlement] terrace: parcel graded (cut 9, fill 17)
+[08:16:44.639] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:16:44.661] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[08:17:04.193] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[08:17:11.948] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[08:17:12.054] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
+objects: 54 registered; uuids distinct 54
+shot: pose (-1200,81,-1006) yaw -90 pitch -50 -> lazylab_run20_east_hamlet_down.png
+--- stopping the engine; memory at the end 10,286,096 K
+END 2026-11-29 08:17:44

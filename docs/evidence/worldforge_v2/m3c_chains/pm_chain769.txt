@@ -1,0 +1,33 @@
+pm_chain769 - L4 RUN 20: a WALKED approach to the hamlet from two sides (O68; M6's two-direction check in the engine).
+Written 2026-11-29 08:11, before any launch. Release editor exe (rebuilt first - it predates today's commits), the LazyLab
+  scratch project (seed 7001, the gated world of runs 18/19), a fresh database each run, ONE engine at a time.
+AUTHORITY: the owner 2026-11-29 - "go with your recommendations ... we need to finish this stuff"; my recommendation
+  was one small run at a time. The harness killed run 19's second launch at 7.9 GB; this run starts 330 u out (not
+  700) to stream less ground, and prints memory at every step. If the harness kills it I do not relaunch blind.
+WHAT IS DIFFERENT FROM RUN 19 (which the seventh audit failed: focus TELEPORTS, no direction was tested): the
+  streaming focus is moved 30 u at a time, every 4 s, from 330 u west (run A) and from 330 u east (run B) to the
+  site's centre. Lazy realization on; no build command.
+READ: when the realizer starts (how far from the centre), the outcome, the ledger rows, the registered objects' ids;
+  A against B: the same id set?
+PREDICTIONS: both start before the focus reaches the centre and build 4 of 4 with the gate passed - 70 %. The same
+  STRUCTURE / furniture ids in A and B - 75 %; light ids differ again (O68: 10 of 54 in run 19) - 60 %. Peak memory
+  under 7 GB - 60 %.
+RESULTS (written 2026-11-29 08:18; exe 2026-11-29 08:12:19, commit b618180a; produced by the engine's LAZY REALIZER -
+  no build command; the consoles, the script and both object lists are in citylab_l4/lazylab_run20_*)
+  A, from the WEST (330 u out, 30 u steps): the realizer started with the focus 90 u from the centre; "site 0 (hamlet)
+    BUILT: 4 buildings"; ledger 4 rows realized; "walkability gate: 10 walkable, 0 blocked over 10 routes"; 54 objects.
+  B, from the EAST: started with the focus 180 u from the centre; BUILT 4; ledger 4 realized; gate 10 / 0; 54 objects.
+  A against B: "west 54 east 54 ids in both 54 only west 0 only east 0"; "same id, different record 0". The two
+    top-down screenshots (same pose -1200, 81, -1006, yaw -90, pitch -50) show the same four buildings, and the same
+    structure id under the cursor (house_4, uuid bfff2b6e-...).
+  PREDICTIONS: both start early and build 4 of 4 - yes. Same structure / furniture ids - yes. Light ids differ - NO,
+    all 54 are the same this time (run 19's 10 differing ids did not recur; I do not know why they differed then).
+    Peak memory under 7 GB - WRONG: 9.6 GB (west), 10.3 GB (east); it jumps ~3.7 GB during the build. Not killed.
+  NOT THE SAME IN A AND B, said: the focus distance at which the realizer started (90 u from the west, 180 u from the
+    east). The site's box is not symmetric about where streaming reaches first; the outcome was the same.
+  ALSO SEEN: "terrace: parcel graded (cut 9, fill 17)" on one parcel in both runs - on a ground-gated world the
+    terrace unit should have nothing to do. Run 18's log has the same line, so it is not today's O57 change; it is
+    an open defect of the ground gate on this hamlet (O70).
+  WHAT THIS IS: one hamlet, two engines, a stepped focus (not a character walking; the player stays at spawn).
+  NOT SHOWN: a village or town; the build while the camera looks at it (frame times); a return visit from the saved
+    database; the 30-unit step is my choice. Not audited.
