@@ -27,7 +27,7 @@ WaterCore section 58 work, 2026-11-23 .. 28). Branch diff vs merge-base: 1,327 f
 
 ## 2. Rollback
 
-- Tag `pre-voxfound-merge` = main's head before the merge: `42ba8dfb` (pushed). If main moves before the merge,
+- Tag `pre-voxfound-merge` = main's head before the merge: `42ba8dfb` (pushed; main is now 52a3db4d). If main moves before the merge,
   the tag is moved to the new head and this line updated.
 - Undo after a merge, without rewriting history (preferred):
   `git checkout main && git pull && git revert -m 1 <merge-commit> && git push origin main`
@@ -564,3 +564,39 @@ through the API, then save_world, then a fresh engine on the saved copy.
 merged-saved world opened in MAIN shows main's world without the merged edits (they are in the table main does not
 read) -- consistent with the claim made: backward compatibility of merged saves into main is NOT claimed, and main does
 not lose or corrupt anything (its own rows are untouched). Step 6: PASS.
+
+## 8. Step 7 - merge-readiness verdict (2026-11-29; rehearsal head 98d45017 = branch + main 52a3db4d)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| 1 Inventory, MatSim, rollback | PASS | section 1 (MatSim rides along, owner); section 2 (tag `pre-voxfound-merge` at 42ba8dfb, moved to main's head before the merge) |
+| 2 Rehearsal | PASS | sections 3, 3a, 3b: 13 + 3 + 0 conflicts resolved on the switched world; every Chunk-store reader in main's 136 commits ported (3b items 1-10) or not ported with a measured reason (`debrisAfterDefinitionLoad`); no main feature deleted except the old CA water main deleted itself |
+| 3 Suites | PASS | section 4: no row passes on main and fails merged (unit 4,476 / integration 265, final run on 133ff20f vs main e24eed8e); integration fails only WaterCore's two known rows on both; 0 tests main added were dropped |
+| 4 Live gates | PASS, with two items for acceptance | section 5: G1-G4, six projects, D3-scenes, package + smoke, every project under PhyxelProjects booted switched (create_refused 0, frames); water: pond fills, blast moves it, lake wakes, record survives a scene switch; main's 58.6 debris check 7/8 (leg C by design); re-run after miss 7's fix |
+| 5 Performance | PASS on 5 of 6 scenes; TavernTest for acceptance | section 6: A/A floor first, ABBA 8 pairs; four scenes 3-10 ms faster, CharacterTestbed within the floor, TavernTest +4.82 ms (more world drawn) |
+| 6 Saves | PASS | section 7: 5/5 main-made worlds open, edit, save, reopen exactly; what migrates listed; merged-to-main compatibility not claimed |
+
+**Misses found and how each ended** (all are branch behaviour the merge exposed; none was caused by main's commits):
+DenseForestPerf flora object (fixed); 2 DB-only projects not booted (fixed); 3 stored water missing from the record
+(fixed); 4 blasts never reached the water (fixed); 5 blast strength (calibrated to main, p = 2.25; gaps below);
+6 the switched world's grass culling and shadow (fixed); 7 the re-open stall / old world swapped in (fixed, e988e22d).
+
+**Not met as main measures it - the owner's acceptance needed before a GO:**
+1. Blast extent across energies: one exponent matches main at energy 400 only (200: main 4 m^3 vs ~0.08; 800: main
+   8 m^3 vs ~140). Bounding the fracture by main's crater radius is design work.
+2. Graze damage stages: main shows stage changes on a graze (12 in E1); the switched world draws none.
+3. `WaterCouplingTest.BlastBesideThePond` passes merged because the branch re-derived its bar 0.27 -> 0.22 (S13,
+   as WaterCore.md prescribes for that row); main fails it at 0.221.
+4. `VoxFoundBridge8` fails merged (main's own bridge row fails with the same cause: its hydrology leaves seed 424242
+   with no bridge).
+5. TavernTest +4.82 ms (257 -> 115 fps): the switched boot draws the definition's generated world around the stored
+   chunks, main draws the 4 chunks in a void.
+6. A runtime definition load does not regenerate the switched world's terrain (main's 58.6 leg C: pieces stay on
+   unchanged ground).
+7. `VoxFoundBodyRest.F55cRegionEdit` (branch-only) is a wall-clock guard with ~10 % headroom alone; it failed 1 of 6
+   alone runs on a single 17 ms stall, and under the full suite. Not loosened.
+
+**Verdict: GO, conditional on the owner accepting items 1-7.** Every gate passes; nothing passes on main and fails
+merged; no main feature is lost without a recorded cause. Without that acceptance it is NO-GO, and main is not touched.
+On GO: move the tag to main's head (52a3db4d unless main moves again, in which case merge and recheck first), bring the
+rehearsal commits onto feat/matsim-lab and push it, merge into main with `--no-ff`, push, and keep the tag.
