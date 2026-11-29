@@ -5261,6 +5261,29 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     std::printf("[ O67 ] ledger rows realized %d, carrying bounds %d; boxes whose top is not their structure's top %d of %zu\n", rowsRealized, rowsWithBounds, topsOff, res.boxes.size());
     EXPECT_EQ(rowsWithBounds, rowsRealized) << "a realized lot's row has no built extent";
     EXPECT_EQ(topsOff, 0) << "a massing box is not as tall as the building it stands for";
+    // the eighth audit (B): the check above reads the registered box twice. Against the WORLD: the highest cube standing in each box's footprint
+    std::string cubeTops; int boxBelowCubes = 0, boxFarAbove = 0;
+    for (const auto& b : res.boxes) {
+        int highest = INT_MIN;
+        for (int x = b.min.x; x <= b.max.x; ++x) for (int z = b.min.z; z <= b.max.z; ++z)
+            for (int y = b.max.y + 12; y >= b.min.y && y > highest; --y) {
+                // restated at chain 752 (pm_chain750.txt): ANY voxel in the cell - four of six buildings hold no full cube
+                const glm::ivec3 wp(x, y, z);
+                Chunk* ch = rig.cm.getChunkAtFast(wp);
+                if (!ch) continue;
+                const glm::ivec3 lp = wp - ch->getWorldOrigin();
+                bool any = ch->getCubeAt(lp) != nullptr;
+                if (!any) for (const Subcube* sc : ch->getSubcubesAt(lp)) if (sc) { any = true; break; }
+                for (int a = 0; a < 3 && !any; ++a) for (int bb = 0; bb < 3 && !any; ++bb) for (int c = 0; c < 3 && !any; ++c)
+                    for (const Microcube* mc : ch->getMicrocubesAt(lp, glm::ivec3(a, bb, c))) if (mc) { any = true; break; }
+                if (any) { highest = y; break; }
+            }
+        cubeTops += " " + std::to_string(highest == INT_MIN ? -999 : b.max.y - highest);
+        if (highest == INT_MIN || b.max.y < highest) ++boxBelowCubes; else if (b.max.y - highest > 1) ++boxFarAbove;
+    }
+    std::printf("[ O67 ] each box's top above the highest occupied CELL (any voxel) in its footprint (read from the chunks):%s\n", cubeTops.c_str());
+    EXPECT_EQ(boxBelowCubes, 0) << "a massing box is lower than cubes standing in its footprint";
+    EXPECT_EQ(boxFarAbove, 0) << "a massing box stands more than 1 above anything built in its footprint";
     EXPECT_EQ(fewer.boxes.size() + 1, res.boxes.size()) << "a refused lot kept its box";
     EXPECT_FALSE(refusedHasBox);
     EXPECT_EQ(none.boxes.size(), 0u);
@@ -5269,7 +5292,7 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
 // docs/evidence/worldforge_v2/m3c_chains/pm_chain734.txt: a site's chunks handed to the world one at a time, in
 // three orders, with the lazy realizer running throughout - do all orders give one town?
 TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
-    struct Result { bool ok = false; std::string why, status; int startedAt = -1, total = 0, missingInBoxAtStart = -1, writtenWhileMissing = -1, changedChunks = 0; std::vector<std::string> ids, shapes; uint64_t sum = 0; long long cubes = 0, subs = 0, micros = 0; };
+    struct Result { bool ok = false; std::string why, status; int startedAt = -1, total = 0, missingInBoxAtStart = -1, writtenWhileMissing = -1, changedChunks = 0, createdByTheBuild = 0; long orphans = 0; std::vector<std::string> ids, shapes; uint64_t sum = 0; long long cubes = 0, subs = 0, micros = 0; };
     const auto run = [](int order) {   // 0 = west to east, 1 = east to west, 2 = west to east with each column top-down
         Result r;
         LiveSiteRig rig;
@@ -5305,6 +5328,8 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         for (size_t k = 0; k < held.size(); ++k) {
             Chunk* raw = held[k].get();
             const glm::ivec3 o = raw->getWorldOrigin();
+            // the eighth audit (A): a write into an absent chunk CREATES one - is a chunk already standing where this one arrives?
+            if (rig.cm.chunkMap.count(glm::ivec3(floorDiv32(o.x), floorDiv32(o.y), floorDiv32(o.z)))) ++r.createdByTheBuild;
             rig.cm.chunkMap[glm::ivec3(floorDiv32(o.x), floorDiv32(o.y), floorDiv32(o.z))] = raw;
             rig.cm.chunks.push_back(std::move(held[k]));
             for (int u = 0; u < 30; ++u) lazy.update();
@@ -5321,6 +5346,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
             if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
             if (i > 3000 && st["started"].empty()) break;   // never started
         }
+        r.orphans = static_cast<long>(rig.cm.chunks.size()) - static_cast<long>(rig.cm.chunkMap.size());
         // the property itself (pm_chain734.txt, after the first run): did the build CHANGE a chunk that was not there when it started?
         r.writtenWhileMissing = 0;
         for (const auto& kv : rig.cm.chunkMap)
@@ -5365,6 +5391,9 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         // asks more than the streaming pump can ever hold (it keeps one chunk row above and below a column's surface
         // band); the property is that the build never CHANGES a chunk that was not there when it started
         EXPECT_EQ(res[o].writtenWhileMissing, 0) << names[o] << ": the build changed a chunk that was missing when the realizer started";
+        std::printf("[ ORDER ] %s: chunks the build CREATED where a held chunk later arrived %d; chunks owned minus chunks mapped %ld\n", names[o], res[o].createdByTheBuild, res[o].orphans);
+        EXPECT_EQ(res[o].createdByTheBuild, 0) << names[o] << ": the build wrote into a chunk that was not there (the chunk manager created it)";
+        EXPECT_EQ(res[o].orphans, 0) << names[o] << ": a chunk is owned but not mapped";
         EXPECT_TRUE(res[o].ids == res[0].ids) << names[o] << ": the object ids differ from the first order's";
         EXPECT_TRUE(res[o].shapes == res[0].shapes) << names[o] << ": the objects differ from the first order's";
         EXPECT_EQ(res[o].sum, res[0].sum) << names[o] << ": the WORLD differs from the first order's - the town depends on the order its chunks arrived in";
@@ -5376,7 +5405,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 // (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
 // disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
 TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) {
-    struct Read { bool ok = false; std::string why, source, status, gate, bench; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
+    struct Read { bool ok = false; std::string why, source, status, gate, bench; long buried = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
     const auto run = [](bool gates) {
         Read r;
         LiveSiteRig rig;
@@ -5403,6 +5432,7 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) {
         for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 1) { r.status = e.status; r.buildings = e.buildings; if (!e.error.empty()) r.why = e.error; }
         if (paths && paths->is_object()) {
             if (paths->contains("way_bench")) r.bench = (*paths)["way_bench"].dump();
+            r.buried = paths->value("non_cut_columns_with_ground_above_their_surface", -1L);
             r.cutCubes = paths->value("cut_cubes_removed", -1L); r.cutCols = paths->value("cut_cols_honored", -1L);
             r.fillCols = paths->value("fill_cols", -1L); r.levelCols = paths->value("level_cols", -1L); r.pavedCols = paths->value("paved_columns", -1L);
         }
@@ -5417,7 +5447,13 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) {
         std::printf("[ M6-8c ] gates %s: map_source %s; site %s%s%s, %d buildings, %zu objects, gate %s; the ways unit: %ld paved columns (%ld level, %ld fill, %ld cut), cut cubes removed %ld\n",
                     r == &off ? "OFF" : "ON ", r->source.c_str(), r->status.c_str(), r->why.empty() ? "" : ": ", r->why.substr(0, 100).c_str(), r->buildings, r->objects, r->gate.c_str(),
                     r->pavedCols, r->levelCols, r->fillCols, r->cutCols, r->cutCubes);
-    std::printf("[ M6-8c ] why cells are still cut (ON): %s%s", on.bench.c_str(), "\n"); EXPECT_EQ(on.status, "built");
+    std::printf("[ M6-8c ] why cells are still cut (ON): %s%s", on.bench.c_str(), "\n");
+    std::printf("[ M6-8c ] paved columns NOT flagged cut whose live ground stands above their paving surface: OFF %ld, ON %ld\n", off.buried, on.buried);
+    EXPECT_EQ(off.buried, 0) << "CONTROL: the ungated plan reads the live ground - no non-cut column can be buried";
+    EXPECT_EQ(on.buried, 0) << "the eighth audit (C): streets buried under ground the plan did not see";
+    // restored (pm_chain750.txt): these two were swallowed by a string fix at chain 746 and absent in chains 746-749
+    EXPECT_GT(off.cutCubes, 0) << "CONTROL: without the gates the ways unit removes no cube - the test reads nothing";
+    EXPECT_EQ(off.status, "built"); EXPECT_EQ(on.status, "built");
     EXPECT_EQ(on.source, "stored");
     EXPECT_EQ(on.buildings, off.buildings);
     EXPECT_EQ(on.gate, "passed");

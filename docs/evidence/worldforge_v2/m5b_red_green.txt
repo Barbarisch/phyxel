@@ -2913,3 +2913,43 @@ AUDIT, read-only (nothing built, run or edited). Verdicts: run 18 PASS WITH COND
 (c) Restore the height check on the S2 overhang quads.
 (d) Add a bidirectional coverage check to the massing test (box covers at least 90 % of the footprint), plus a mesher box with a side exactly on a tile edge and one at negative coordinates.
 ==== end of the raw verdict. RUN 19 FAIL (the focus TELEPORTS - there was no direction); S4's gated claim FAIL; the rest pass with conditions. Corrections: pm_chain732.txt. ====
+
+==== EIGHTH AUDIT (solution-auditor, read-only; commits 79da1731..be7d5923; chains 734-749) - RAW VERDICT, pasted ====
+AUDIT, commits 79da1731..be7d5923. I read the code, the records and the raw outputs. I did not run the engine or the tests.
+
+Overall: FAIL. The headline numbers match the raw outputs and no commit message misquotes a raw result. Several of the claims are proxy-only, circular or redundant, as set out below.
+
+A. TwoArrivalOrdersGiveOneTown: PARTIAL (headline REAL, "0 of them missing" measure blind)
+- r734 and r735 print what the record quotes. In r735 all three orders give "the build changed 16 chunks, 0 of them NOT there when it started" and the same voxel sum 6a953702bb6a7188. r734 shows the red, FAILED on the original assertion.
+- The assertion change was stated first (pm_chain734.txt "ASSERTION CHANGED, stated before chain 735"). A fair restatement, not a loosening to get green.
+- The "writtenWhileMissing" measure: the test counts a dirty chunk in rig.cm.chunkMap that was absent from presentAtStart. In the engine, ChunkManager::addCube / addCubeWithMaterial call ensureChunkAt, which creates an empty chunk instead of dropping the write (ChunkManager.cpp:819-837). I did not trace which write path the forge uses.
+- Why it can read 0 even if a write hit an absent chunk: the test then re-inserts the held chunk with chunkMap[...] = raw, which overwrites the freshly created, dirty chunk. The created chunk stays orphaned in cm.chunks and the dirty scan, which only walks chunkMap, never sees it. The voxel sum also only walks chunkMap. So "0 of them NOT there" cannot detect that failure mode.
+- What does support "identical town": the sum is identical across orders whose missing chunks differ, and equals chain 650's direct-build sum. That is real evidence. The writtenWhileMissing figure adds none.
+- Missing: count writes at the ChunkManager entry point, or assert rig.cm.chunks.size() == chunkMap.size() with no orphaned creates. The test cannot fail on the failure mode it names.
+
+B. O67 ledger "bounds" and the box top: REAL red, proxy and circular green
+- Red: r736 "carrying bounds 0 ... 6 of 6", tops "3 5 5 5 5 3". Green: r737 and r749 6 of 6, "0 0 0 0 0 0".
+- Circular: bounds is the registered PlacedObject bounding box, picked by best footprint-overlap; the test computes topsOff from the same PlacedObject bounds by the same rule. One number read twice; it can only fail if the plumbing breaks. It never measures voxels; a stale or oversized registered box would pass. The commit and record say "nothing is measured from voxels", so honestly labelled. PROXY-ONLY.
+- Missing: compare the box top with the highest non-air cube in the structure's footprint column range, read from chunks.
+
+C. M6-8c streets in generation: PARTIAL, the 0 is honest, the evidence is weaker than worded
+- Matches the outputs: r749 OFF 452, ON 0; ON built, 11 buildings, 187 objects, gate passed; 680 passed; r747 "generator_at_the_bench_but_live_ground_higher":145.
+- Why the 0 is honest: the apply code cuts y = c.surface/9 .. groundTopAt on the LIVE ground where the plan's c.cut is set; with generation already at fl9(surface)-1 the live top is below surface/9, so the loop is empty. A real move of the cut from the realizer into generation, not a measurement that stopped working.
+- Restated assertion: stated before chain 749; no dishonesty. It adds nothing independent - it duplicates EXPECT_EQ(cutCubes,0).
+- Blind spot: the diagnostic never examines columns with c.cut == false. A column the plan treats as fill or level whose live ground stands above the paving surface is not cut and not reported; the street would be buried there. The only protection is the walkability gate on one village. 154 columns moved between level and cut.
+- Terrace skip: skipped cells are left at generation's bench height, only repaired by the paver filling up to its surface. Nothing measures a hole or step there beyond the gate on one village.
+- Switch OFF unchanged: not demonstrated by a new check (aggregate 679/680 and 82 prints; I did not diff the prints myself). Extra planner compute unmeasured.
+- Thread safety: thread_local flags correct for that use; no cache seen in sampleColumn; mask bake's once_flag under contention not verified; the test is single-threaded.
+- Scope: one village, headless; ford, plaza, door-spur, water-guard not exercised; honestly labelled.
+- Missing: after the build, scan every paved column's live ground - no cube top above the paved surface, no unfilled gap between bench and paving; compare the surface with the ungated build's column by column; a village with a ford or plaza.
+
+D. Mutation run on the rim-correction skip: REAL, fair reading
+- r742 (mutated) 7 passed; r743 (restored) 7 passed. "Undemonstrated, kept as a precaution" is honest. The source is restored (git diff HEAD -- engine empty).
+- Weakness: the mutation touched only siteTerraceAt, not the new siteWayAt copy of the same skip. That copy has no test either.
+
+Misstatements versus raw outputs: none found.
+
+Most important single defect: in A, the "0 written while missing" measure cannot detect a write into an absent chunk (ensureChunkAt creates the chunk and the test's re-insert overwrites it in chunkMap). The green rests only on the voxel-sum equality, and the claim as worded overstates what is measured. In C, the replacement assertion is redundant with the cut-cube count, and nothing checks the columns the plan does not flag as cut.
+
+VERDICT: FAIL
+==== end of the eighth audit ====

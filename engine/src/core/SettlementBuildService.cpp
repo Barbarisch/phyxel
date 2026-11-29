@@ -1728,6 +1728,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn())
                 planGround = [wg, fl9](int mx, int mz) { return (wg->topCubeBeforeWaysAt(fl9(mx), fl9(mz)) + 1) * 9; };
             Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
+            // the eighth audit (C): paved columns the plan does NOT flag as cut whose LIVE ground stands above their surface
+            long buriedNonCut = 0;
+            for (const auto& c : pave.columns) if (!c.cut && (groundTopAt(fl9(c.x), fl9(c.z)) + 1) * 9 > c.surface) ++buriedNonCut;
             nlohmann::json benchDiag;
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn()) {
                 // diagnostic (pm_chain739.txt, chain 745): of the cells the paver will still cut, why
@@ -1812,7 +1815,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                          {"paved_columns", static_cast<long>(pave.columns.size())},
                          {"paved_microcubes", ap.placedMicros},
                          {"level_cols", pave.levelCols}, {"fill_cols", pave.fillCols},
-                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag},
+                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag}, {"non_cut_columns_with_ground_above_their_surface", buriedNonCut},
                          {"grass_converted", ap.grassConverted}, {"cut_side_columns_restored", ap.cutSideRestored}, {"side_columns_restored_over_the_ground", ap.sideOverGround},
                          {"material", tierStreetMat}, {"stamp_ms", static_cast<long>(ap.stampMs)}};
             if (writtenAbove.is_object())

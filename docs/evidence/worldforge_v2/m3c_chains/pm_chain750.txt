@@ -1,0 +1,44 @@
+pm_chain750 - the eighth audit (FAIL; raw verdict in m5b_red_green.txt): repairs to the tests' blind spots.
+Written 2026-11-28 21:04, before any edit. Release, headless. Test and diagnostic changes only; no rule changes.
+THE AUDIT IS RIGHT ON ALL THREE:
+  A  my "0 chunks written while missing" could not see a write into an absent chunk: the chunk manager CREATES the
+     chunk, and my rig then overwrote it in the map when the held chunk arrived. The claim as I worded it overstated
+     the measure; only the voxel-sum equality stood behind "one town".
+     REPAIR: when a held chunk arrives, is there ALREADY a chunk at its place (one the build created)? counted and
+     asserted 0; and chunks owned == chunks mapped at the end.
+     PREDICTION: I do not know. 60 % it is 0 (the forge refuses a placement into a chunk that is not there).
+  B  the box-top check read one number twice (the registered box against itself).
+     REPAIR: each box's top against the highest CUBE actually standing in its footprint, read from the chunks.
+     PREDICTION: not equal everywhere - a roof's upper courses are subcubes, which a cube read does not see; I
+     expect the box top 0-2 above the highest full cube. Printed first; asserted: the box top is not BELOW the
+     highest cube and not more than 2 above it (2 is my guess at the ridge's sub-cube courses - if it is wrong the
+     number is printed and the bound restated in this file before another run).
+  C  nothing looked at paved columns the plan does not flag as cut: a street buried under ground the plan thinks
+     is level would pass. And my replacement assertion only duplicated the cube count.
+     REPAIR: the ways unit counts, before it paves, the NON-cut columns whose live ground stands above their paving
+     surface ("buried"), with the gates off (control: 0 by construction - the plan reads that same ground) and on.
+     PREDICTION: OFF 0; ON not 0 - 50 %: the plan reads the pre-bench ground and the live ground differs from it
+     where the bench RAISED a column (a fill column benched up to just under the surface cannot exceed it; but a
+     level column next to a terrace cell I now skip can). If ON is not 0 that is a DEFECT of chain 748, said so.
+  D  (the way hook's copy of the rim skip has no test either - noted in the plan, nothing run.)
+  chain 750 VOID: my patch stopped on a missing anchor and saved nothing; the old binary ran (3 ok means nothing).
+  FOUND WHILE LOOKING, AND IT IS MINE: the string fix I made at chain 746 swallowed two assertions of
+    AVillageBuiltOnGeneratedWaysCutsNoCube - the CONTROL "gates off removes > 0 cubes" and "gates off: built". They
+    were ABSENT in chains 746-749, unstated; chain 749's green ran without its control (the printed line still
+    showed OFF built, 452 cubes - so the control would have passed, but it was not asserted). Restored now. This is
+    the second time a patch of mine has dropped an assertion silently (the far deck's height check was the first).
+  chain 751 (written 2026-11-28 21:10; the repairs + the restored assertions; exe 21:08:11): 2 ok, 1 failed.
+    A: "chunks the build CREATED where a held chunk later arrived 0; chunks owned minus chunks mapped 0" in all three
+       orders. My 60 % held: the build did not write into an absent chunk. The measure can now fail on that.
+    C: "paved columns NOT flagged cut whose live ground stands above their paving surface: OFF 0, ON 0". My 50 %
+       "ON not 0" was wrong, the good way: no buried column on this village. The restored control passes
+       (OFF built, 452 > 0).
+    B: FAILED, and the failure is my INSTRUMENT: "each box's top above the highest CUBE ...: 2 -999 -999 -999 -999 2" -
+       four of the six buildings have NO full cube at all in their footprint above the floor (their walls and roofs
+       are sub-voxels). A cube read cannot see them. Two read 2 (inside my bound).
+  RESTATED before chain 752: the read becomes the highest cell holding ANY voxel (cube, subcube or microcube) in the
+    footprint; a cell holding any piece counts as its whole cube row, so the bound becomes: the box top is not below
+    the highest occupied cell and at most 1 above it. PREDICTION: 0 for all six - 65 % (the registered box is the
+    structure's own extent; an eave inside the lot footprint but a chimney? one could stand above).
+  chain 752 (exe 21:10:52): "each box's top above the highest occupied CELL (any voxel) in its footprint (read from the chunks): 0 0 0 0 0 0" - 1 ok. The box top is the top of what stands there, read from the world, on all six. (No red for THIS check against the old storeys rule was run; chain 736's 3 5 5 5 5 3 is the earlier state by the registered boxes.)
+  chain 753 (written 2026-11-28 21:26; the wider set on the repaired tests): 680 ok, 0 failed; the 82 M5a / M5b prints identical. The repairs are not themselves audited.
