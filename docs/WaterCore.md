@@ -92,7 +92,9 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    with the agent's references.)** **The sign-off sweep:** short clips of every built-not-signed-off item, the owner keeps or rejects each. **§56: the sheet READY
    (56.1); the two missing clips made (`sweep_a4_wade_side_by_side.mp4`, `sweep_a2i_scenes.mp4`); found and FIXED: the far skin
    re-read every summary after any write by the core - ~30 s at ~55 fps after each pond slept or removed on a small world (56.3);
-   logged, not water: debris and the grass layer cross a scene change (56.4).**
+   logged, not water: debris and the grass layer cross a scene change (56.4).** **58.13 (2026-11-29): the edge blend clips
+   REJECTED by the owner (seams still seen); the next goal: delete the unused flip mode and its test, fix the tall-cell ripple's
+   cause, redo the edge blend measured by what is seen.**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
    (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
@@ -15725,6 +15727,45 @@ must be a JSON object"); a null definition now loads as an empty one (its world 
 particle run-up 1.194 h0 against > 1.22 - the OPEN parity row of the CPU / GPU parity table early in this plan) and
 `ShortWaveMatchesAllFineAndTheBooksAreExact` (the tall-cell ring height 11.4 % off all-fine against 10 %). Both are solver behaviour;
 their thresholds are not loosened.
+
+### 58.13 The owner's verdicts on 58.12, the two failing tests read at last, and the next goal's plan (2026-11-29). Status: PLANNED
+
+**The owner on the edge blend clips (REJECTED):** *"as far as the edge blending videos, it looks bad. in the first video i see clear
+edges in both side by side. as far as the river one, they look like two separate bodies of water since they dont blend at all. the
+ocean one is just hard to tel in general. so not sure what you think is going on."* No verdict yet on the far ripple or the river
+sparkle clips (58.12 items 3-4) - still built, not signed off.
+
+**What went wrong (the agent's reading, to be checked, not assumed):** 58.12 measured only the drawn surface HEIGHT one sample each
+side of the seam. A seam can match to 1 mm in height and still read as two bodies of water: the two sides can differ in shading,
+normal / ripple detail, colour, brightness or foam, and on the river the two surfaces may meet without joining. The mm numbers said
+"fixed" while the clips showed the seam - the metric was never checked against what the clip shows. Rule from here: **an edge is
+measured by what is SEEN** - pixel colour / brightness / ripple-detail differences across the seam, against a control strip of the
+same water with no seam - and the height read stays only as a second number. The patch clip's line is in part 58.12's 33.9 mm
+awake / frozen step INSIDE the patch (the partial wake), which the blend cannot touch.
+
+**The two failing tests - what they are for (read 2026-11-29; every gate since 32.1 called them "the known two" without reading them):**
+- `WaterCoreGpuParityTest.GpuFlipBulkParityAndRunup`: a dam break down a 20 m channel at 1/3 m; it checks that the EXPERIMENTAL
+  particle mode ("flip" transport, tried 2026-10-08 for higher splash run-up) climbs the far wall higher than the default grid mode
+  (> 1.22 x the start depth; reads 1.19). **Nothing in the game uses the flip mode:** every patch, lake, river reach and band is
+  made with `transport = "eulerian"` (`WaterCoreManager.cpp:2232`, `:2461`); only the October `water_feel` runs used flip. The test
+  guards a dead mode. **Plan: delete the test and the flip mode** (`FlipTransport`, its GPU kernels, the `transport` param's
+  "flip" value, its other tests) - the API refuses "flip" with the reason; `debris_settle_bench` is not touched (no
+  `GpuParticlePhysics` change).
+- `WaterTallCellTest.ShortWaveMatchesAllFineAndTheBooksAreExact`: tall cells (deep water below ~0.5 m under the surface kept as
+  one tall cell a column - ON by default in deep water, 27.22g) must make the same ripple as the full simulation: a stone in an
+  8 x 8 m, 2 m pond, the largest ripple at 1 m and 3 m within 10 %, water amount exact. At 3 m the tall-cell ripple is **11.4 %
+  too tall**; mass exact. 27.22b tried other bands and sweep counts (none fixed it); the CAUSE was never looked at (14104: "cause
+  not looked at"). **Plan: keep the test and its 10 %; find the cause and fix it** (a solver change in deep water: the A5 tall-cell
+  clip remade, fine vs tall, for the owner).
+
+**The next goal's order:**
+1. Delete the flip mode and its test.
+2. The tall-cell ripple: the cause measured first (where the 3 m ring gains height: the tall layer's pressure / side-face rows vs
+   all fine, step by step), then the fix; the test passes at 10 %; the tall-cell clip remade.
+3. The edge blend, again, from what the owner saw: a pixel measure across each seam (patch / reach inflow / band side) with a
+   no-seam control, red first on today's clips; find what differs (height, shading, ripples, colour), fix it, re-clip with the
+   seam framed so it can be judged (the band clip close and lit so the seam reads). The patch's awake / frozen step (58.12) is
+   part of item 2's patch seam: its design step comes first.
 
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 
