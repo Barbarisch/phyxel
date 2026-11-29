@@ -8,7 +8,10 @@ shows the CA cannot carry pressure at physical speed (routing never converges); 
 own particle fluid (PBF), levels the U-tube at physical speed and period at 1/3 and 1/9 m. 2026-11-05: §6g
 experiment E2, the hybrid (resting cells, moving particles, whole-body wake/settle) works at 1/3 m. 2026-11-05:
 §6h the particle step runs on the GPU (1/9 m at 7-12 ms a frame) and E2 works at 1/9 m too. §6i: E2 runs
-live in the lab rig (L4) at 1/3 and 1/9 m.** Supersedes the same-day `LiquidCaLab.md`
+live in the lab rig (L4) at 1/3 and 1/9 m. 2026-11-29: REASSESSED after the 1/8 m voxel foundation merged into main
+(b751a1af): the goal is now "the world is the material grid", every world voxel a Noita cell; §0c is the current
+direction and phase order (W0-W6) and supersedes §1's scope, §3a's cell sizes and §6's order where they differ.**
+Supersedes the same-day `LiquidCaLab.md`
 note, folded in here and deleted. Context: [`NoitaGapAnalysis.md`](NoitaGapAnalysis.md) (why: N1–N4,
 Tiers 2–3) and [`WaterCore.md`](WaterCore.md) (the water system this must live beside: §4.2 method
 choice, §30.0b locality, §51 levels).
@@ -51,11 +54,152 @@ grounded constants and an analytic check.
 | real | **Speeds are physical and do not depend on cell size** | — | **The biggest realism gap.** Matter moves at most one cell per tick, so a fixed 60 Hz tick caps flow at h × 60 m/s, from 60 m/s at 1 m down to 6.7 m/s at 1/9 m. Measured: the dam-break front runs 46.7 / 4.5 / 0.81 m/s by cell size, and U-tube levelling takes 2.6 / 18.5 / 81 s (§6d). It also breaks R2: cell size can't be a tier while it changes outcomes. **→ P1d (new, owner decision): ticks per second ∝ cells per metre, the CFL condition every grid fluid solver obeys, so the cap is the same in m/s at every size, then measure what is left. Fast matter as P3 particles is Noita's answer for momentum and stays.** |
 | real | Hydrostatics | — | built, §6d |
 
+## 0c. Reassessment: every voxel is a Noita cell (owner, 2026-11-29)
+
+*"i still want to think about the noita style engine features. every voxel is a particle and behaves like pixels in
+noita. what do you think. lets reassess"*, then *"update the plan accordingly"*.
+
+### What the owner's goal means
+
+Noita's pixels are not particles. Each pixel is a **cell of material** in one grid, and any cell is *allowed* to
+move. In practice almost none move in a given frame. Noita gets its look from three things:
+
+1. **One grid is the world.** Rock, sand, water, gas and fire are all cells in the same store, each with a material
+   and its rules.
+2. **Cells change state.** A cell rests, flows by local rules, gets flung as a free particle and lands back as a
+   cell, or (connected solids) breaks loose as a rigid body made of cells.
+3. **Only disturbed regions update.** Anything at rest costs nothing.
+
+So the goal, restated for this plan: **every world voxel is a material cell that can move; the world is the
+simulation's grid; only disturbed regions run.** "Every voxel is a particle", taken literally (every voxel a
+simulated particle every frame), is ruled out by the numbers below. The particle is a *state* a cell passes through
+when it moves fast, as in Noita.
+
+### Why the literal version fails in 3D (recorded numbers, not estimates)
+
+| Quantity | Value | Source |
+|---|---|---|
+| Voxels in a 64 m cube at 1/8 m | 512³ ≈ 134 M | arithmetic |
+| One 32 m chunk at 1/8 m | 16.7 M voxels | `VoxelFoundationPlan.md` §3.5a |
+| MatSim cell rule on the GPU | 1.49 M awake cells in 0.03-0.11 ms | `VoxelFoundationPlan.md` §5 |
+| MatSim particles on the GPU | 257 k particles at 1/9 m ≈ 270 ms a tick (solver ~125 ms) | §6l |
+| GPU debris solver | sized for ~10 k bodies | `DynamicVoxelPhysics.md` |
+| WorldFluid (CPU reference) live | 4.1 ms a frame quiet; 25-250 ms on the large wall (536 k cells) | `VoxelFoundationPlan.md` §9e F6.5 |
+
+What these say:
+- **Cells are cheap; particles are not.** Cell rules on awake cells cost about four orders of magnitude less per
+  cell than the particle step. So the design must keep matter as cells wherever it can, and make particles brief.
+- **Particle-for-every-voxel is out** by at least four orders of magnitude even for one chunk.
+- **Correction to the estimate given in conversation on 2026-11-29** ("1-5 M active cells affordable, re-meshing the
+  wall"): the recorded cell-rule cost suggests the cell budget is far higher than that. The real limits are
+  (a) the particle count, (b) turning changed voxels into faces and drawing them every frame, and (c) the CPU mirror
+  read-back for physics, navigation and AI. None of (b) or (c) is measured under continuous change. W0 measures them.
+
+### Where things stand (what the merge already gave us)
+
+| Noita piece | Phyxel equivalent | State on main (b751a1af) |
+|---|---|---|
+| The pixel grid | the switched 1/8 m world (`VoxFoundWorld`): one store, a material per voxel, uniform blocks collapsed | **live**, merged 2026-11-29 |
+| Falling-sand / liquid rules | MatSim's cell rules on the 1/8 m lattice (cells of 1, 1/2, 1/4, 1/8 m; F6.1) | built; CPU and GPU bit-equal on VoxFound grids |
+| Liquid and powder *in* the world | `VoxelGrid::fill` + `WorldFluid` (F6.2) | **CPU reference, bodies lab only.** Not on the streamed world; no GPU path; not saved by the codec |
+| Flung pixels | the hybrid: cells → particles → cells (E2; F6.4 write-back) | CPU reference in WorldFluid; GPU particle step exists in the old lab (§6h) |
+| Pixel rigid bodies | fracture (F4) and bodies (F5): GPU body solver, rest and bake-in | built |
+| Crumbs that pile | crumbs → rubble powder (F6.3) | CPU reference, lab |
+| Fire | flaming voxels, emissive lights (F7 D4 follow-ups) | built for burning voxels; no heat spreading, no reactions |
+| Dig the ground and it falls | P4b: disturbed terrain becomes matter | **not built** |
+| Changed pixels redraw | changed blocks re-faced (CPU meshers + GPU builder) and drawn | built for edits; unmeasured under continuous change |
+
+So the grid and the rules exist. **What's missing is the join:** the rules running on the live streamed world, on
+the GPU, everywhere something is disturbed, with matter written, drawn, saved and fed to physics.
+
+### What "realistic" changes
+
+Noita's rules don't carry pressure at physical speed; §6e showed ours don't either. So:
+- cell rules for powders, gases, fire and liquid **at rest or flowing slowly**;
+- particles where matter moves fast or pressure matters (the E2 hybrid);
+- per-material properties grounded (repose angles done; density, viscosity, ignition and boiling points to come).
+
+That split is the realistic upgrade of Noita and stays.
+
+### The phase order from here (W0-W6)
+
+Each phase gets a written prediction, a red test, an exit test and a kill test. Broad strokes first
+(`broad-strokes-first`): a scaling problem is taken when it bites, with the gap recorded.
+
+- **W0, the scaling probe (measure first; it decides the radius and the tiers).**
+  - On the 1/8 m world in Release, a test world built by the engine's generator, its settings stated.
+  - Disturb N cells at once: N = 0.1, 1, 4, 16 M.
+  - Measure, separately and as a whole frame:
+    - the cell-rule step;
+    - re-facing the changed blocks;
+    - drawing;
+    - the CPU mirror read-back.
+  - Repeat with particles: N = 1 k, 10 k, 100 k.
+  - Use the ABBA perf harness with ≥ 8 pairs, the A/A noise floor measured first.
+  - Output: cells, particles and changed blocks per ms. From those comes the largest disturbed volume each tier
+    (30 / 60 / 120 fps) affords.
+  - **Kill / redirect:** if re-facing or read-back costs more than the tier share at 0.1 M changing cells, the next
+    phase is a cheaper drawing path for changing matter (`MatterRepresentationReview.md`: draw cells in place),
+    before W1.
+- **W1, MatSim steps the live world on the GPU.**
+  - `WorldFluid` moves from a lab box to the streamed world: awake blocks of resident chunks, on the GPU, woken by the
+    world's own edits (break, place, blast, pour).
+  - Exit tests:
+    - the ledger is exact across the whole resident region;
+    - a chunked-vs-whole-region equality test (chunks invisible, R4);
+    - a quiet world costs ~0;
+    - a dam break and a sand pour behave the same as the lab's CPU reference (bit-equal).
+- **W2, the world is material (old P4b).**
+  - Disturbed terrain becomes matter: undercut sand and gravel slump, a blast crater's rim slides.
+  - Matter at rest bakes back into ordinary voxels.
+  - Rubble from every break becomes powder (F6.3, now live).
+  - Exit tests:
+    - an undercut bank slumps to its grounded repose angle;
+    - a re-baked pile collides and saves as world;
+    - the ledger is exact from world to matter and back.
+- **W3, the hybrid live.**
+  - Particles for fast matter (pours, splashes, blasts) on the GPU, written back into world voxels.
+  - The particle budget is a tier knob.
+  - Exit tests:
+    - a pour arcs and pools;
+    - a blast throws matter that lands as cells;
+    - the ledger counts in-flight matter;
+    - the particle cap is never silently exceeded (refuse or merge, and report it).
+- **W4, persistence and streaming.**
+  - Fill is saved in the codec; matter keeps its state when its chunk unloads and reloads.
+  - The rule "deferred, never skipped" (§3 F2) holds at the streaming edge.
+  - Exit tests:
+    - unload and reload mid-flow gives the same end state as never unloading;
+    - the camera never changes an outcome (R3 camera walk).
+- **W5, materials (old P4).**
+  - Density layering (oil on water), viscosity (lava, mud), wet sand, debris displacing matter.
+  - Grounded constants only.
+- **W6, heat, fire and reactions (old P8).**
+  - Heat spreads between cells; materials ignite, burn, melt, boil and react.
+  - The reaction table is data.
+  - Mass is conserved through every reaction.
+  - This is Noita's defining feature, and the last because it needs every layer below it.
+
+**Unchanged by this reassessment:**
+- **R1-R8** stand.
+- **Water bodies** (lakes, rivers, sea) stay WaterCore's; the marriage design (P7) stays the way the two meet.
+- **The grounded-wave rule** (§4) stands.
+- **Superseded:**
+  - the cell sizes 1, 1/3, 1/9 m (§3a) are now 1, 1/2, 1/4, 1/8 m (F6.1). Numbers above measured at 1/9 m are
+    re-measured at 1/8 m when a phase relies on them;
+  - "a separate lab box" (§1, §7) gives way to "the world";
+  - §6's P2-P8 order gives way to W0-W6. P2 (the look) and P6 (waves) fold into W1/W3 and W5 where the matter they
+    draw becomes live.
+
 ---
 
 ## 1. Goal, scope, and the rules it inherits
 
-**Goal.** A **material simulation (MatSim)**: voxels with a *phase* that move by local rules on the
+**Goal (restated 2026-11-29, §0c):** every world voxel is a material cell that can move; the world is MatSim's grid;
+only disturbed regions run. The original statement follows; where it says "a separate box" or 1/3 and 1/9 m, §0c
+supersedes it.
+
+**Goal (as first written).** A **material simulation (MatSim)**: voxels with a *phase* that move by local rules on the
 GPU, in Noita's model. Fast cells leave the grid as ballistic particles and re-enter when they land.
 Liquids, powders, gases and (later) fire share one grid, so they interact. It has to scale from a
 spilled bucket to world-sized play, with quality concentrated around the camera.
@@ -317,6 +461,9 @@ marriage puts MatSim *inside* WaterCore's patches (a cheaper form-1 solver), *be
 and materials only), or neither. Numbers first, owner decides.
 
 ## 6. Phases (each: design-check → red test → build → stress → auditor → owner sees it in motion)
+
+> **2026-11-29:** the order below is historical. The current order is §0c's W0-W6 (P4b → W2, P4 → W5, P8 → W6;
+> P2 and P6 fold in where their matter goes live). The P1 records below remain the evidence base.
 
 | Phase | What | Gate / evidence |
 |---|---|---|
@@ -2041,6 +2188,12 @@ Revisit only if P0-P2 data asks for them.
 
 ## 7. Working alongside the other sessions
 
+> **2026-11-29:** the separate-worktree arrangement below is historical. `feat/matsim-lab` merged into main
+> (b751a1af; rollback tag `pre-voxfound-merge`), so W-phase work touches the live world and its shared files
+> (`VoxFoundWorld`, the store's codec, the face builder) by design. What still stands: one heavy job at a time on
+> the laptop; an engine on its own port; stop only this session's engines; WaterCore's files stay proposals through
+> the owner.
+
 - **Code lives in a separate git worktree and branch** (`feat/matsim-lab`, off `main`), with its
   own build directory. It doesn't touch WorldForge or water files. New files only, plus a
   registration hook for the `/api/matsim/*` routes.
@@ -2068,6 +2221,12 @@ Revisit only if P0-P2 data asks for them.
   far regions until visited) is the owner's call, with numbers.
 - **Two water-like systems drifting apart in look.** Prevented by sharing `water_common.glsl` and
   the layout, and by designing the wave layer jointly (seam d).
+
+## 9b. Decided (owner, 2026-11-29)
+- Reassess around "every voxel behaves like a Noita pixel" and update the plan (§0c).
+- Recorded reading of that goal (§0c): every world voxel is a material cell that can move; particles are the
+  fast-moving state, not every voxel's state; only disturbed regions run.
+- Next: W0, the scaling probe, before any W1 code.
 
 ## 9a. Decided (owner, 2026-11-03)
 - §8's recommendations accepted:
