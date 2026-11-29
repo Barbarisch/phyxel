@@ -69,7 +69,9 @@ is freed at once (as it already was when a chunk became resident).
 REPAIRED the same day (`pm_chain778.txt`, after an audit): refinement is ATOMIC - the coarser entry stays drawn until
 the finer one is built, the replaced entry is destroyed 4 frames later, a finer level that will not load is not
 asked for again. Measured at one pose (L4 run 34b, 42 chunks / 21,296 instances, n = 12 per arm): GPU frame
-34.53 ms with the tier on, 34.54 off, 35.06 on again - no cost seen there. The massing section also goes into the
+34.53 ms with the tier on, 34.54 off, 35.06 on again - WITHDRAWN as "no cost" (`pm_chain783.txt`): the measure was
+never shown able to see the tier (no positive control; a GPU-bound 34 ms frame; fps hitches the GPU time does not
+show). The tier's cost at that instance count is NOT established. The massing section also goes into the
 far SHADOW pass (it shares the far tiles' draw list).
 A change of the box list rebuilds only the tiles a changed box touches, in place (`setMassingBoxes`, `m_massRebuild`;
 `pm_chain780.txt`, L4 run 36: -120 triangles for four boxes off, 236 tiles resident before and after).

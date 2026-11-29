@@ -240,17 +240,24 @@ void FarTerrainManager::refreshWantedSet(const glm::vec3& cameraPos) {
     }
 
     // O64 (chain 781): resident tiles awaiting an in-place rebuild are asked for even when no longer wanted
+    for (auto it = m_massRebuild.begin(); it != m_massRebuild.end();) {   // pm_chain783: a mark for a tile no longer resident is dropped
+        if (!m_tiles.count(*it)) it = m_massRebuild.erase(it); else ++it;
+    }
     for (const auto& key : m_massRebuild) {
-        if (!m_tiles.count(key) || key.ring < 1 || key.ring > int(m_params.ringSteps.size())) continue;
+        if (key.ring < 1 || key.ring > int(m_params.ringSteps.size())) continue;
         bool queued = false;
         for (const auto& r : missing) if (r.key == key) { queued = true; break; }
-        if (!queued) missing.push_back({key, std::max(1, m_params.ringSteps[size_t(key.ring - 1)]), 0.0f});
+        // asked for LAST (a large distance): a kept tile's rebuild must not go ahead of tiles the view is waiting for
+        if (!queued) missing.push_back({key, std::max(1, m_params.ringSteps[size_t(key.ring - 1)]), 1.0e9f});
     }
     // Rebuild the request queue nearest-first; drop superseded requests wholesale.
     std::sort(missing.begin(), missing.end(),
               [](const TileRequest& a, const TileRequest& b) { return a.dist < b.dist; });
     m_pending.clear();
     for (const auto& r : missing) m_pending.insert(r.key);
+    for (auto it = m_massDiscard.begin(); it != m_massDiscard.end();) {   // pm_chain783: a mark for a key no longer being built is dropped
+        if (!m_pending.count(*it)) it = m_massDiscard.erase(it); else ++it;
+    }
     {
         std::lock_guard<std::mutex> lock(m_requestMutex);
         m_requests.assign(missing.begin(), missing.end());

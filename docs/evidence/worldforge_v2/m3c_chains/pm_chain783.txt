@@ -1,0 +1,20 @@
+pm_chain783 - the twelfth audit (FAIL; in m5b_red_green.txt): repairs.
+Written 2026-11-29 10:38, before any edit.
+WITHDRAWN: "no cost seen" for the far-chunk tier. Run 34b's medians are what they are (34.53 / 34.54 / 35.06 ms,
+  n = 12) but the measure was never shown able to SEE the tier: the count I logged beside it was draw calls (43 in
+  every row, on and off - I mislabelled it far_triangles), the frame is GPU-bound at ~34 ms, and gpu_frame_ms does
+  not move in the samples where fps fell to 0.6-3. THE TIER'S COST AT 21,296 INSTANCES IS NOT ESTABLISHED. And my
+  "hitches in the first 24 s after arriving" was wrong: sampling began about a minute after arriving.
+REPAIRS (code; none of these has a failing run behind it - they are the audit's code findings, fixed by reading):
+  - far-chunk: replaced entries are counted down and destroyed even when the tier is off or there is no storage;
+    "this finer level would not load" is forgotten at every rescan (a transient failure no longer blocks for good).
+  - far tiles: a rebuild mark for a tile no longer resident is dropped; a discard mark for a key no longer being
+    built is dropped at refresh; kept-not-wanted tiles awaiting an in-place rebuild are asked for LAST, not first.
+  (left: an empty rebuilt mesh keeps the old tile - a tile that had geometry coming back empty would be a mesher
+   fault of its own.)
+CHECK: run 36 repeated on the new binary must read the same (57676 -> 57556, 236 / 236) - that only shows nothing
+  broke; the far-terrain and LOD suites.
+RESULTS (written 2026-11-29 10:41)
+  RUN 37 (run 36 again on the repaired binary; lazylab_run37_console.txt): BEFORE (boxes on):  far_triangles 57676 far_tiles_drawn 51 far_tiles_resident 236 / AFTER  (boxes off): far_triangles 57556 far_tiles_drawn 48 far_tiles_resident 236
+  the far-terrain and LOD suites + the massing test: chain 783 did not run (the chain script refused - the engine of run 37 was still closing); chain 784: 170 ok, 0 failed.
+  This shows the repairs broke nothing on that one state. None of the repaired paths was exercised. Not audited.

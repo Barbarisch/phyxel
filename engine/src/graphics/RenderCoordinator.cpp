@@ -3319,6 +3319,11 @@ size_t RenderCoordinator::farLodInstanceCount() const {
 }
 
 int RenderCoordinator::updateFarLodChunks() {
+    // pm_chain778 / 783: entries replaced by a finer build are destroyed a few frames later - counted down FIRST, so
+    // they also go when the tier is off or there is no storage
+    for (auto& r : m_farLodRetired) --r.first;
+    m_farLodRetired.erase(std::remove_if(m_farLodRetired.begin(), m_farLodRetired.end(),
+        [](const std::pair<int, std::unique_ptr<FarLodChunk>>& r) { return r.first <= 0; }), m_farLodRetired.end());
     if (!s_farLodChunks || !chunkManager || !camera) { m_farLod.clear(); return 0; }
     Phyxel::WorldStorage* storage = chunkManager->getWorldStorage();
     // Two sources: the persisted pyramid (storage, may be null on storage-less worlds) and the
@@ -3352,10 +3357,7 @@ int RenderCoordinator::updateFarLodChunks() {
             const float d = glm::length(c - camPos);
             return d > chunkInclusionDistance;
         }), m_farLod.end());
-    // pm_chain778.txt: entries replaced by a finer build are destroyed a few frames later
-    for (auto& r : m_farLodRetired) --r.first;
-    m_farLodRetired.erase(std::remove_if(m_farLodRetired.begin(), m_farLodRetired.end(),
-        [](const std::pair<int, std::unique_ptr<FarLodChunk>>& r) { return r.first <= 0; }), m_farLodRetired.end());
+
 
     // Drive from the chunks that ACTUALLY have persisted geometry instead of probing a volume.
     // The old version scanned a (2*reach+1)^3 box of speculative coordinates; with reach derived
@@ -3371,6 +3373,7 @@ int RenderCoordinator::updateFarLodChunks() {
         (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision)) {
         m_farLodLastScanChunk = camChunk;
         m_farLodCacheRevision = evictedCache.revision();
+        for (auto& f : m_farLod) if (f) f->noFinerThan = 0;   // pm_chain783: a failed finer level is tried again at each rescan
         m_farLodCandidates = storage ? storage->getChunksWithLodBlobs()
                                      : std::vector<glm::ivec3>{};
         // Duplicates with the storage set are harmless: the build loop's already-built check
