@@ -62,6 +62,7 @@
 #include "core/TraversalProbe.h"
 #include "core/WorldForgeBuildService.h"
 #include "core/WorldForgeRuntimeHost.h"
+#include "core/StructureGenerator.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
@@ -5575,6 +5576,27 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
         const nlohmann::json moved = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn, mx);
         EXPECT_NE(moved.value("sum", std::string()), direct.value("sum", std::string())) << "one added cube did not move the sum";
         EXPECT_EQ(moved.value("cubes", 0LL), direct.value("cubes", 0LL) + 1);
+        // the fourteenth audit: the sub-voxel classes are most of a building - each must move the sum too
+        {
+            const glm::ivec3 at(rig.site->pos.x, rig.gen->sampleSurface(rig.site->pos.x, rig.site->pos.y).surfaceY + 44, rig.site->pos.y);
+            Core::StructureResult one;
+            Core::VoxelPlacement sc; sc.level = Core::VoxelLevel::Subcube; sc.position = at; sc.subcubePos = glm::ivec3(1, 1, 1); sc.material = "Stone";
+            one.voxels.push_back(sc);
+            Core::StructureGenerator::place(&rig2.cm, one);
+            const nlohmann::json withSub = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn, mx);
+            Core::StructureResult two;
+            Core::VoxelPlacement mc; mc.level = Core::VoxelLevel::Microcube; mc.position = at + glm::ivec3(0, 2, 0); mc.subcubePos = glm::ivec3(0, 0, 0); mc.microcubePos = glm::ivec3(2, 1, 0); mc.material = "Stone";
+            two.voxels.push_back(mc);
+            Core::StructureGenerator::place(&rig2.cm, two);
+            const nlohmann::json withMicro = WorldForgeRuntimeHost::voxelSum(rig2.cm, mn, mx);
+            std::printf("[ M6-9a ] the instrument: + a subcube -> subcubes %lld (was %lld), sum moved %d; + a microcube -> microcubes %lld (was %lld), sum moved %d\n",
+                        withSub.value("subcubes", -1LL), moved.value("subcubes", -1LL), withSub.value("sum", std::string()) != moved.value("sum", std::string()) ? 1 : 0,
+                        withMicro.value("microcubes", -1LL), withSub.value("microcubes", -1LL), withMicro.value("sum", std::string()) != withSub.value("sum", std::string()) ? 1 : 0);
+            EXPECT_EQ(withSub.value("subcubes", 0LL), moved.value("subcubes", 0LL) + 1);
+            EXPECT_NE(withSub.value("sum", std::string()), moved.value("sum", std::string()));
+            EXPECT_EQ(withMicro.value("microcubes", 0LL), withSub.value("microcubes", 0LL) + 1);
+            EXPECT_NE(withMicro.value("sum", std::string()), withSub.value("sum", std::string()));
+        }
     }
     // focus: set and release through the command
     nlohmann::json f;
@@ -5588,7 +5610,10 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
 
 // O70 (docs/evidence/worldforge_v2/m3c_chains/pm_chain793.txt): the lab hamlet (L4 runs 18-45) - one parcel's terrace is
 // still cut and filled by the build on a ground-gated world. Where do the generator's targets and the chunks differ?
-TEST(SettlementMapLiveSiteTest, TheLabHamletsTerracesAreEmittedByGeneration) {
+// DISABLED at chain 801 (pm_chain801.txt): RED on 9 dry-looking creek-channel columns. The change that turned it green
+// (D97) was WRONG - it would dam a flowing creek - and is taken out. What this test shows is that the BUILD fills a
+// creek channel under a parcel; generation is right to leave it. Open (O70).
+TEST(SettlementMapLiveSiteTest, DISABLED_TheLabHamletsTerracesAreEmittedByGeneration) {
     LiveSiteRig rig;
     rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
     rig.recipeFn = [] {
@@ -5663,4 +5688,8 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostFollowsAWorldSwap) {
     host.tick();
     host.handle("worldforge_lazy", nlohmann::json::object(), st);
     EXPECT_FALSE(host.lazyOn()) << "no generator and a realizer still held";
+    // the assertion planned at chain 797 and never written (the fourteenth audit): the dropped realizer - mid-build,
+    // its generator "gone" - left NO hold on the chunk manager
+    std::printf("[ M6-9 swap ] after the generator went away: eviction holds on A's chunk manager %d\n", static_cast<int>(rigA.cm.m_streamingManager.evictionHoldCount()));
+    EXPECT_EQ(rigA.cm.m_streamingManager.evictionHoldCount(), 0u) << "a dropped realizer left its hold";
 }

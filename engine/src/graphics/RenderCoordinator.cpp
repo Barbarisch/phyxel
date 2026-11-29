@@ -3371,9 +3371,11 @@ int RenderCoordinator::updateFarLodChunks() {
     // the same stationary blind spot FarTerrainManager's maxDistance change has.
     if (camChunk != m_farLodLastScanChunk || m_farLodScanIncomplete ||
         (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision)) {
+        // pm_chain801: a finer level that would not load is tried again only when the camera has entered ANOTHER chunk -
+        // not on an incomplete scan or a cache change (that retried the same failing reads every frame)
+        if (camChunk != m_farLodLastScanChunk) for (auto& f : m_farLod) if (f) f->noFinerThan = 0;
         m_farLodLastScanChunk = camChunk;
         m_farLodCacheRevision = evictedCache.revision();
-        for (auto& f : m_farLod) if (f) f->noFinerThan = 0;   // pm_chain783: a failed finer level is tried again at each rescan
         m_farLodCandidates = storage ? storage->getChunksWithLodBlobs()
                                      : std::vector<glm::ivec3>{};
         // Duplicates with the storage set are harmless: the build loop's already-built check
@@ -3406,10 +3408,9 @@ int RenderCoordinator::updateFarLodChunks() {
         if (!(useEvictedCache && evictedCache.facesForLevel(coord, level, faces)) &&
             !(storage && Core::LodPyramidService::facesFromStorage(*storage, coord, level, faces))) {
             if (existing) existing->noFinerThan = level;
-            ++built;   // pm_chain789: a failed load spends the frame's budget too (no unbudgeted database reads)
-            continue;
+            continue;   // (chain 789 counted this as built - it made the scan "incomplete" every frame; undone at chain 801)
         }
-        if (faces.empty()) { if (existing) existing->noFinerThan = level; ++built; continue; }
+        if (faces.empty()) { if (existing) existing->noFinerThan = level; continue; }
 
         auto entry = std::make_unique<FarLodChunk>();
         entry->chunkCoord = coord;

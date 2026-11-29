@@ -1343,19 +1343,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             // NPCs get the world clock and the light manager (the editor wires both; the shell
             // never did, so every schedule read noon and isNight=false in a shipped game).
+            // pm_chain789 / 801: a saved world's structure lights (lamps, hearths) - memory-only in the renderer, restored
+            // here whether or not the game has NPCs
+            if (placedObjects_ && renderCoordinator_) {{
+                const auto lr = Phyxel::Core::StructureBuildService::restoreLights(*placedObjects_,
+                    [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {{
+                        return renderCoordinator_->getLightManager().addPointLight(
+                            Phyxel::Graphics::LightSource::Fixture, p, c, intensity, radius);
+                    }});
+                LOG_INFO("{class_name}", "Structure lights restored from world.db: {{}} (refused {{}}, malformed {{}})",
+                         lr.restored, lr.refused, lr.malformed);
+            }}
             if (npcManager_) {{
                 npcManager_->setDayNightCycle(&renderCoordinator_->getDayNightCycle());
                 npcManager_->setLightManager(&renderCoordinator_->getLightManager());
-                // pm_chain789: a saved world's structure lights (lamps, hearths) - memory-only in the renderer, restored here
-                if (placedObjects_) {{
-                    const auto lr = Phyxel::Core::StructureBuildService::restoreLights(*placedObjects_,
-                        [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {{
-                            return renderCoordinator_->getLightManager().addPointLight(
-                                Phyxel::Graphics::LightSource::Fixture, p, c, intensity, radius);
-                        }});
-                    LOG_INFO("{class_name}", "Structure lights restored from world.db: {{}} (refused {{}}, malformed {{}})",
-                             lr.restored, lr.refused, lr.malformed);
-                }}
             }}
 {hud_setup}
 

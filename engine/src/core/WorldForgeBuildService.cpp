@@ -506,7 +506,8 @@ WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
         bool built = false;
         {
             const WorldForgeBuildService::Deps deps = buildDeps();
-            for (const auto& e : WorldForgeLedger::fromJson(deps.loadLedger()).sites) if (e.id == m_activeSite && e.status == "built") built = true;
+            if (deps.loadLedger)   // none when the generator is gone (generatorGone): the site counts as not built
+                for (const auto& e : WorldForgeLedger::fromJson(deps.loadLedger()).sites) if (e.id == m_activeSite && e.status == "built") built = true;
         }
         if (!built && (state == "running" || state == "cancelled")) {   // an unfinished site leaves nothing behind (D88 a)
             if (state == "running") m_deps.jobs->cancel(m_activeJob);

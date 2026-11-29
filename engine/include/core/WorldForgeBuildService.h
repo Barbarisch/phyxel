@@ -136,6 +136,10 @@ public:
     /// the audit of M6 (pm_chain675.txt): a realizer destroyed while its job runs cancels the job, undoes the site as
     /// a refusal does and releases its hold - the hold never outlives it
     ~WorldForgeLazyRealizer();
+    /// pm_chain801 (the fourteenth audit): the world's generator has been replaced - forget the pointer BEFORE this
+    /// realizer is destroyed, so its destructor does not read the ledger through a generator that may be freed (a site
+    /// mid-build is then undone as not built).
+    void generatorGone() { m_deps.host.generator = nullptr; }
     WorldForgeLazyRealizer(const WorldForgeLazyRealizer&) = delete;
     WorldForgeLazyRealizer& operator=(const WorldForgeLazyRealizer&) = delete;
     void update();

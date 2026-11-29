@@ -1,0 +1,43 @@
+pm_chain801 - the fourteenth audit (FAIL; in m5b_red_green.txt): a change taken OUT, a regression undone, repairs.
+(chain 800 first: the wider set on HEAD 48c00639 - 684 ok, 0 failed.)
+Written 2026-11-29 12:53, before any edit. Headless.
+1 D97 IS WRONG AND IS TAKEN OUT. I called a channel column "dry" when waterLevelAt gave none - but that query knows
+  LAKES AND SEAS only; a flowing creek or river is placed by the water runtime from the column's riverOrder. So my
+  hook terraced EVERY channel column in a parcel and cleared its riverOrder: the channel disappears from what the
+  water runtime reads, and a creek that runs on both sides of the parcel is dammed. My water check could not see
+  it (it only looks where a water level exists). The terrace hook goes back to "not a channel" (O57's road part
+  stays). The lab test goes back to RED on its 9 columns and is DISABLED with that said; D97 is struck in the plan.
+  WHAT O70 REALLY IS, restated: the BUILD's terrace unit fills a creek channel's columns under a parcel in every
+  town that has one (the engine's "cut 9, fill 17") - generation was right to leave them. Whether the build should
+  stop is the open question (it changes built towns and the yard's walkability); nothing is decided or built.
+2 THE FAR-CHUNK BUDGET CHANGE (chain 789) WAS A REGRESSION and is undone: a failed load no longer counts as built
+  (it made the scan "incomplete", so the tier rescanned every frame, forgot which levels would not load, and read
+  them from the database again every frame). Instead: the "would not load" memory is cleared only when the camera
+  enters another chunk - not on an incomplete scan, not on a cache change.
+3 THE WORLD SWAP: the old realizer's destructor read the ledger through the OLD generator while a site was
+  mid-build - dangling in a real scene change. Now the host tells the realizer its generator is gone before it
+  drops it (the destructor then treats the site as not built and undoes it without touching the generator).
+  The "no hold left" assertion I planned and never wrote: written now - the host's swap path is made to drop the
+  realizer WITHOUT making a new one when asked (a test seam), and the chunk manager's hold count read then.
+4 THE VOXEL SUM, said plainly: it covers full cubes, static subcubes and static microcubes of LOADED chunks. It does
+  not see item props, kinematic or dynamic voxels, unbaked templates or water. Its self-check now also removes ONE
+  MICROCUBE-bearing cell's content... (not possible through the public API without a build; instead the test adds
+  a subcube and a microcube through the chunk manager and requires the sum to move each time).
+  RUN 44's SUMS have no raw file: the console file shows them blank (the script was killed before those lines);
+  the values in pm_chain789.txt were read by me from a hand-run command's output. They cannot be re-derived.
+5 lights: the restore no longer sits inside the NPC-manager branch.
+PREDICTIONS: the lab test red at 9 again (disabled); the swap test green with holds 0 after a drop - 75 %; the
+  instrument moves for a subcube and a microcube - 85 %; the wider set unchanged - 80 %.
+  chain 801 VOID: the test used the placement types without their header; nothing ran. Re-run as 802.
+RESULTS (written 2026-11-29 12:57)
+  chain 802 (exe 12:55:12): 16 ok / 0 failed (both host tests, the two terrace / water tests, the build-flow suite).
+    D97 out: "terrace target columns 19297 (+ 42 on a road, in a channel or under water, left as generated)" - the 42
+      channel columns are left as generated again.
+    the instrument: "+ a subcube -> subcubes 14858 (was 14857), sum moved 1; + a microcube -> microcubes 282852 (was
+      282851), sum moved 1".
+    the swap: "after the generator went away: eviction holds on A's chunk manager 0" (the dropped realizer was
+      mid-build and its generator "gone").
+    The predictions held. NOT SHOWN: the dangling case itself (the test's old generator is still alive - the change
+    removes the read; nothing can show a freed pointer headless without a sanitizer); the far-chunk retry rule (no
+    test reaches a failing load); the lights move in the scaffold (no game built since).
+  chain 803 (the wider set on this code; the lab test disabled): 683 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.

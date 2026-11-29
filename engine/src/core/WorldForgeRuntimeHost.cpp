@@ -94,6 +94,7 @@ void WorldForgeRuntimeHost::tick() {
     if (m_lazy && generator() != m_lazyGenerator) {
         const nlohmann::json again = m_lazyParams;
         LOG_INFO("WorldForgeHost", "the world's generator changed - the lazy realizer is rebuilt on it");
+        m_lazy->generatorGone();   // its old generator may already be freed - the destructor must not read through it
         m_lazy.reset(); m_lazyGenerator = nullptr;
         if (generator()) setLazy(again.is_object() ? again : nlohmann::json{{"enabled", true}});
     }

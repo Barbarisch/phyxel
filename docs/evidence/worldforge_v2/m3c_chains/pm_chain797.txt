@@ -25,3 +25,4 @@ RESULTS
     1 before the swap and 2 one tick after it. The red for THIS assertion is the code before chain 798 (it made no
     second realizer) - not re-run as a separate red; the first red above stands for the behaviour.
   chain 799 (exe exe 2026-11-29_12:35:15): 14 ok, 0 failed - the swap test, the host test and the build-flow suite. One tick after the generator changes the host has made a second realizer on the new one; with no generator lazy is off. NOT SHOWN: a real scene change in a game (SceneManager's cleanup while a job is mid-site); the wider set not re-run (683 / 0 at chain 796, before this). Not audited.
+  chain 800 (the wider set on HEAD 48c00639, the world-swap change and both host tests in it): 684 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines.
