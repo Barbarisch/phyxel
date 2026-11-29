@@ -1,0 +1,30 @@
+pm_chain785 - M6-9a: the realizer's HOST as a core class a standalone game can own (headless first).
+Written 2026-11-29 10:48, before any edit. A read-only planning pass came first (its findings are below; none re-verified
+  by me beyond the snippets I read).
+WHAT THE SURVEY FOUND
+  - the standalone game shell hosts no job queue and no realizer; the scaffolded game class owns a template manager
+    and a placed-object manager of its own (tools/create_project.py).
+  - the HTTP routes already exist in the shared API server (worldforge lazy / focus / status, placed_objects); in a
+    standalone they answer "unknown action" - four command handlers are missing.
+  - O46 TRACED: a standalone started on a saved world restores NOTHING of it - placed objects are loaded only
+    inside a scene transition, the saved locations are never read, structure lights are never restored, shutdown
+    saves chunks only.
+  - the packager does not ship the settlement data files or all templates.
+THIS INCREMENT (a): Core::WorldForgeRuntimeHost - owns the job queue and the lazy realizer; switches lazy on and off
+  as the editor's handler does; ticks; answers the four commands with the editor's shapes; loads and saves the
+  world's placed objects and locations. No window, no device.
+THE TEST (SettlementMapLiveSiteTest.ARuntimeHostRealizesASiteWithoutAnEditor): the live rig's hamlet, only the
+  host: lazy on by the COMMAND, ticked until an outcome; asserted - outcome built, the command's object list is the
+  same 77 objects with the same ids as the direct lazy build's (chain 734's sum is not re-read here), status says
+  applied with the ledger's site built, no hold left, and after saveWorldRecords a second placed-object manager
+  loading the same database holds the same ids.
+RED: the class does not exist - the test does not compile. That is a weak red and I say so; the engine red is the
+  packaged game answering "unknown action" (not yet run).
+PREDICTION: green at the first or second build - 70 % (the rig's storage may not be a real database; then the
+  save / load arm is dropped and said).
+RESULTS (written 2026-11-29 10:50; chain 785, exe 10:49:27): 1 ok.
+  "the host alone: outcome built; the command lists 77 objects (77 distinct ids); status applied 1, plan_hash
+   8612466224093850392, ledger ABSENT (the rig has no world storage); holds 0"
+  "a realizer driven directly on a second rig: 77 ids; the same set 1"
+  The prediction held at the first build. NOT TESTED: loadWorldRecords / saveWorldRecords and the ledger in status
+  (the rig has no database - as I feared); the locations path; the extras (lights, npcs). Not audited.

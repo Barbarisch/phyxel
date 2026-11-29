@@ -61,6 +61,7 @@
 #include "core/SettlementWalkability.h"
 #include "core/TraversalProbe.h"
 #include "core/WorldForgeBuildService.h"
+#include "core/WorldForgeRuntimeHost.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
@@ -5505,3 +5506,59 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) { waysOn
 /* re-enabled at chain 767 (O57 decided: the site wins) */ TEST(SettlementMapLiveSiteTest, ATownBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0); }
 // pm_chain764.txt: another world, the largest tier, creeks and fords
 /* DISABLED (chain 764): red - the bench knows no ford (466 cells up to 3 cubes too high) */ TEST(SettlementMapLiveSiteTest, DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0, true); }
+
+// M6-9a (docs/evidence/worldforge_v2/m3c_chains/pm_chain785.txt): the realizer's HOST as a standalone game would own it -
+// lazy switched on by the test-API COMMAND, ticked; no editor, no orchestrator call of the test's own.
+TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
+    LiveSiteRig rig;
+    ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+    WorldForgeRuntimeHost::Parts parts;
+    parts.chunkManager = &rig.cm; parts.templates = &rig.templates; parts.placedObjects = &rig.placed;
+    parts.generator = [&rig] { return rig.gen; };
+    WorldForgeRuntimeHost host(std::move(parts));
+    nlohmann::json r;
+    EXPECT_FALSE(host.handle("not_mine", nlohmann::json::object(), r));
+    ASSERT_TRUE(host.handle("worldforge_lazy", {{"enabled", true}}, r));
+    EXPECT_TRUE(r.value("enabled", false)) << r.dump();
+    nlohmann::json st;
+    for (int i = 0; i < 400000; ++i) {
+        host.tick();
+        if ((i % 64) != 0) continue;
+        host.handle("worldforge_lazy", nlohmann::json::object(), st);
+        if (st.value("active_site", -1) < 0 && st.contains("outcomes") && !st["outcomes"].empty()) break;
+    }
+    ASSERT_TRUE(st.contains("outcomes") && !st["outcomes"].empty()) << "the host never realized the site: " << st.dump().substr(0, 300);
+    const std::string outcome = st["outcomes"][0].value("status", std::string("?"));
+    nlohmann::json objs, status;
+    ASSERT_TRUE(host.handle("list_placed_objects", nlohmann::json::object(), objs));
+    ASSERT_TRUE(host.handle("worldforge_status", nlohmann::json::object(), status));
+    std::set<std::string> ids;
+    for (const auto& o : objs.value("objects", nlohmann::json::array())) ids.insert(o.value("uuid", std::string()));
+    std::printf("[ M6-9a ] the host alone: outcome %s; the command lists %d objects (%zu distinct ids); status applied %d, plan_hash %s, ledger %s; holds %d\n",
+                outcome.c_str(), objs.value("count", -1), ids.size(), status.value("applied", false) ? 1 : 0, status.value("plan_hash", std::string("?")).c_str(),
+                status.contains("ledger") ? "present" : "ABSENT (the rig has no world storage)", st.value("holds", -1));
+    EXPECT_EQ(outcome, "built");
+    EXPECT_EQ(objs.value("count", -1), static_cast<int>(rig.placed.list().size()));
+    EXPECT_GT(objs.value("count", 0), 0);
+    EXPECT_EQ(ids.size(), static_cast<size_t>(objs.value("count", 0))) << "ids repeat";
+    EXPECT_TRUE(status.value("applied", false));
+    EXPECT_EQ(st.value("holds", -1), 0);
+    // the same ids as a realizer driven directly (the name-derived ids: one site, one plan)
+    LiveSiteRig rig2;
+    ASSERT_TRUE(rig2.setUp(3, 24)) << rig2.why;
+    MainThreadJobs jobs2; auto ledger2 = std::make_shared<std::string>();
+    WorldForgeLazyRealizer lazy2(lazyDepsFor(rig2, jobs2, ledger2));
+    for (int i = 0; i < 400000; ++i) { lazy2.update(); jobs2.tick(1); const auto s2 = lazy2.status(); if (s2.value("active_site", -1) < 0 && !s2["outcomes"].empty()) break; }
+    std::set<std::string> ids2;
+    for (const auto& o : rig2.placed.list()) ids2.insert(o.uuid);
+    std::printf("[ M6-9a ] a realizer driven directly on a second rig: %zu ids; the same set %d\n", ids2.size(), ids2 == ids ? 1 : 0);
+    EXPECT_EQ(ids2, ids) << "the host's town is not the direct lazy build's";
+    // focus: set and release through the command
+    nlohmann::json f;
+    ASSERT_TRUE(host.handle("worldforge_focus", {{"x", rig.site->pos.x}, {"z", rig.site->pos.y}}, f));
+    EXPECT_TRUE(f.value("focused", false)) << f.dump();
+    ASSERT_TRUE(host.handle("worldforge_focus", nlohmann::json::object(), f));
+    EXPECT_TRUE(f.value("released", false)) << f.dump();
+    ASSERT_TRUE(host.handle("worldforge_lazy", {{"enabled", false}}, r));
+    EXPECT_FALSE(r.value("enabled", true));
+}
