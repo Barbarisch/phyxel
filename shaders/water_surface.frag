@@ -185,6 +185,7 @@ void main() {
             rs = rippleSample(rl, fragWorldPos.xz) * w;
             rs.xy += (1.0 - w) * farRippleSlope(fragWorldPos.xz, pc.camPosTime.w, rip.far[rl].xyz, max(fw.x, fw.y));
         }
+        rs *= rip.geo[rl].w;   // the layer's drawn gain: 1 for every layer except the river's under its look switch (water_ripples {river: {gain}})
         if (n.y > 0.0) n = normalize(n + vec3(-rs.x, 0.0, -rs.y));
     }
     if (dbg == 7) { outColor = vec4(vec3(clamp(0.5 + rs.z * 25.0, 0.0, 1.0)), 1.0); return; }   // 22 tap: ripple height, +-2 cm = black / white (after L2's fade)

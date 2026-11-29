@@ -1,0 +1,10 @@
+{
+ "what": "WaterCore 58.11 (2026-11-28): the dark stepped line in w58_edge_patch_side_by_side.mp4 (seen with the blend OFF and ON) - a radial line from the camera (-2219, 93, -1339.5) toward -x, sampled every 1/9 m with water_edge_probe (blend off), read right after the clip while the patch was awake. The printed reading (the patch slept before a second read).",
+ "ripples_off_check": "the line unchanged with water_ripples {enabled:false} - not the ripple layer",
+ "jumps": [
+  {"d_from_camera_m": 20.22, "from": 89.96614, "to": 90.0, "jump_mm": 33.9, "volume_ids": [1, 1], "note": "INSIDE the patch: both sides drawn by the patch (volume 1)"},
+  {"d_from_camera_m": 21.11, "from": 90.0, "to": 90.0, "jump_mm": 0.0, "volume_ids": [1, 0], "note": "the patch's box edge against the record: no step"}
+ ],
+ "patch": {"id": 1, "box": {"min": [-2248, 85, -1360], "max": [-2209, 90, -1321]}, "partial_wake": true, "awake_columns": 81, "frozen_columns": 810, "moving_columns": 16, "recorded_tiles": 14},
+ "reading": "the patch's awake water (filling the dug hole, 58.4) stands 34 mm under its own frozen columns, which hold the level they froze at (90.0); the line is the awake / frozen boundary inside one volume - not a volume / record edge, so the edge blend does not reach it"
+}

@@ -3003,6 +3003,8 @@ void Application::applyProjectSelection(const std::string& projectPath) {
         // B1: GPU is idle → free any deferred (already-replaced) chunk buffers now.
         Graphics::flushDeferredBufferReclaim();
 
+        // 58.6 follow-up: the last world's loose pieces saved into it (its storage still attached) and out of the solver
+        if (!m_debrisWorldOffForTest) debrisSceneLeaving("project");
         // Drop all currently loaded chunks (clears the chunks + chunkMap vectors)
         chunkManager->cleanup();
 
@@ -3013,6 +3015,7 @@ void Application::applyProjectSelection(const std::string& projectPath) {
         // A2i (WaterCore 47): the last project's water goes with its chunks (not saved - its dirty chunks were just dropped too);
         // this project's records are restored. autoLoadGameDefinition does it again after a successful load (harmless)
         waterWorldChanged("project", true);
+        if (!m_debrisWorldOffForTest) debrisSceneEntered("project");   // 58.6 follow-up: this project's own pieces back (left here by an earlier switch)
 
         // Load whatever the project's DB already has near the camera now (may be
         // empty for new projects); distant chunks stream in over the next frames
@@ -3602,28 +3605,34 @@ void Application::applyWorldWater(const nlohmann::json& def, const char* from) {
                         {"water_block", def.contains("water")}};
 }
 
-// 58.6: the leaving scene's loose pieces go into its world (before its save) and out of the live solver - the next scene starts
+// 58.6: the leaving world's loose pieces go into its world (before its save) and out of the live solver - the next world starts
 // with none of them. Before, every piece crossed into the next scene and lay on its ground; back in the first scene it came back
-// at that ground's height (a stone at the pond's surface, the water not drawn there).
-void Application::debrisSceneLeaving() {
-    m_debrisSceneLast = {{"left", nullptr}, {"entered", nullptr}};
+// at that ground's height (a stone at the pond's surface, the water not drawn there). Every world change calls it (a scene, a
+// project switch, the editor scene); only a non-empty leave writes, so a second leave of the same world never wipes the record.
+void Application::debrisSceneLeaving(const char* reason) {
+    m_debrisSceneLast = {{"reason", reason}, {"left", nullptr}, {"entered", nullptr}};
     GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
     if (!gpu || !gpu->isInitialized()) return;
     std::vector<Core::DebrisBodyRecord> bodies;
     const bool read = gpu->snapshotBodies(bodies);
-    bool saved = false;
-    if (read && ws && ws->getDb()) saved = ws->setMeta(Core::kDebrisMetaKey, bodies.empty() ? std::string() : Core::serializeDebrisBodies(bodies));
+    const size_t waiting = m_debrisPending.size();   // restored here but still waiting for their ground: this world's too
+    bodies.insert(bodies.end(), m_debrisPending.begin(), m_debrisPending.end());
+    m_debrisPending.clear(); m_debrisReadySince.clear();
+    bool saved = bodies.empty();   // nothing to keep = nothing lost
+    if (read && !bodies.empty() && ws && ws->getDb()) saved = ws->setMeta(Core::kDebrisMetaKey, Core::serializeDebrisBodies(bodies));
     gpu->despawnAll();
-    m_debrisSceneLast["left"] = {{"bodies", bodies.size()}, {"read", read}, {"saved", saved}};
+    m_debrisSceneLast["left"] = {{"bodies", bodies.size()}, {"still_waiting", waiting}, {"read", read}, {"saved", saved}};
     if (!bodies.empty() || !saved)
-        LOG_INFO("Application", "scene leaving: {} loose piece(s) {} with the world, removed from the solver", bodies.size(), saved ? "saved" : "NOT saved");
+        LOG_INFO("Application", "world leaving ({}): {} loose piece(s) {} with the world, removed from the solver", reason, bodies.size(), saved ? "saved" : "NOT saved");
 }
 
-// 58.6: the entered scene's own pieces back, exactly as they were left; the record emptied so it is never restored twice
-void Application::debrisSceneEntered() {
+// 58.6: the entered world's own pieces back, exactly as they were left; the record emptied so it is never restored twice
+void Application::debrisSceneEntered(const char* reason) {
     GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!m_debrisSceneLast.is_object()) m_debrisSceneLast = {{"left", nullptr}, {"entered", nullptr}};
+    m_debrisSceneLast["reason"] = reason;
     if (!gpu || !gpu->isInitialized()) return;
     const uint32_t stray = gpu->getActiveParticleCount();
     if (stray > 0) gpu->despawnAll();   // nothing live belongs to the world just attached (a leave that could not save)
@@ -3633,12 +3642,91 @@ void Application::debrisSceneEntered() {
     if (ws && ws->getDb()) {
         if (!Core::parseDebrisBodies(ws->getMeta(Core::kDebrisMetaKey), bodies, &err))
             LOG_WARN("Application", "world_meta {} not restored: {}", Core::kDebrisMetaKey, err);
-        restored = gpu->restoreBodies(bodies);
         if (!bodies.empty()) ws->setMeta(Core::kDebrisMetaKey, std::string());
     }
-    m_debrisSceneLast["entered"] = {{"recorded", bodies.size()}, {"restored", restored}, {"strays_removed", stray}, {"error", err}};
+    m_debrisPending = bodies; m_debrisReadySince.assign(bodies.size(), -1.0);
+    m_debrisPendingSince = glfwGetTime();
+    debrisPendingTick();
+    restored = static_cast<uint32_t>(bodies.size() - m_debrisPending.size());
+    m_debrisSceneLast["entered"] = {{"recorded", bodies.size()}, {"restored", restored}, {"waiting", m_debrisPending.size()},
+                                    {"strays_removed", stray}, {"error", err}};
     if (!bodies.empty() || stray)
-        LOG_INFO("Application", "scene entered: {} of {} loose piece(s) restored, {} stray(s) removed", restored, bodies.size(), stray);
+        LOG_INFO("Application", "world entered ({}): {} of {} loose piece(s) restored, {} stray(s) removed", reason, restored, bodies.size(), stray);
+}
+
+void Application::debrisAfterDefinitionLoad(const nlohmann::json& def, int chunksGenerated) {
+    // 58.6 follow-up: chunks the load generated replaced their terrain - the loose pieces in them go; the rest is the same world
+    if (chunksGenerated <= 0 || m_debrisWorldOffForTest) return;
+    std::vector<glm::ivec3> regen;
+    const nlohmann::json wd = def.contains("world") && def["world"].is_object() ? def["world"] : nlohmann::json::object();
+    if (wd.contains("from") && wd.contains("to") && wd["from"].is_object() && wd["to"].is_object()) {
+        const int fx = wd["from"].value("x", 0), fy = wd["from"].value("y", 0), fz = wd["from"].value("z", 0);
+        const int tx = wd["to"].value("x", 0), ty = wd["to"].value("y", 0), tz = wd["to"].value("z", 0);
+        for (int cx = std::min(fx, tx); cx <= std::max(fx, tx); ++cx)
+            for (int cy = std::min(fy, ty); cy <= std::max(fy, ty); ++cy)
+                for (int cz = std::min(fz, tz); cz <= std::max(fz, tz); ++cz) regen.emplace_back(cx, cy, cz);
+    } else regen.emplace_back(0, 0, 0);   // the loader's own default region (GameDefinitionLoader: one chunk at 0,0,0)
+    debrisRegeneratedChunks(regen);
+}
+
+void Application::debrisPendingTick() {
+    if (m_debrisPending.empty()) return;
+    GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
+    if (!gpu || !gpu->isInitialized() || !chunkManager) return;
+    const double now = glfwGetTime();
+    const bool late = now - m_debrisPendingSince > kDebrisPendingMaxS;
+    const bool waterReady = !waterCore || waterCore->recordDrawStats().pending == 0;
+    auto chunkOf = [](const glm::vec3& p) { return glm::ivec3(static_cast<int>(std::floor(p.x / 32.0f)), static_cast<int>(std::floor(p.y / 32.0f)),
+                                                              static_cast<int>(std::floor(p.z / 32.0f))); };
+    std::vector<Core::DebrisBodyRecord> go, wait;
+    std::vector<double> waitSince;
+    for (size_t i = 0; i < m_debrisPending.size(); ++i) {
+        const auto& b = m_debrisPending[i];
+        const bool ground = chunkManager->getChunkAtCoord(chunkOf(b.position)) != nullptr &&
+                            chunkManager->getChunkAtCoord(chunkOf(b.position - glm::vec3(0.0f, 1.0f, 0.0f))) != nullptr;
+        double since = m_debrisReadySince[i];
+        if (ground && waterReady) { if (since < 0.0) since = now; } else since = -1.0;
+        if (late || (since >= 0.0 && now - since >= kDebrisReadyHoldS)) go.push_back(b);
+        else { wait.push_back(b); waitSince.push_back(since); }
+    }
+    if (!go.empty()) {
+        const uint32_t n = gpu->restoreBodies(go);
+        if (late) LOG_WARN("Application", "{} loose piece(s) restored after {:.0f} s without their ground / water ready", go.size(), kDebrisPendingMaxS);
+        if (m_debrisSceneLast.is_object() && m_debrisSceneLast["entered"].is_object()) {
+            auto& e = m_debrisSceneLast["entered"];
+            e["restored"] = e.value("restored", 0u) + n;
+            e["waiting"] = wait.size();
+            e["waited_s"] = now - m_debrisPendingSince;
+            if (late) e["restored_late"] = go.size();
+        }
+    }
+    m_debrisPending.swap(wait); m_debrisReadySince.swap(waitSince);
+}
+
+uint32_t Application::debrisRegeneratedChunks(const std::vector<glm::ivec3>& chunkCoords) {
+    GpuParticlePhysics* gpu = debrisRuntime ? debrisRuntime->gpu() : nullptr;
+    if (!gpu || !gpu->isInitialized() || chunkCoords.empty()) return 0;
+    auto inRegen = [&](const glm::vec3& p) {
+        const glm::ivec3 cc(static_cast<int>(std::floor(p.x / 32.0f)), static_cast<int>(std::floor(p.y / 32.0f)), static_cast<int>(std::floor(p.z / 32.0f)));
+        return std::find(chunkCoords.begin(), chunkCoords.end(), cc) != chunkCoords.end();
+    };
+    uint32_t waitingRemoved = 0;
+    for (size_t i = m_debrisPending.size(); i-- > 0;)
+        if (inRegen(m_debrisPending[i].position)) { m_debrisPending.erase(m_debrisPending.begin() + i); m_debrisReadySince.erase(m_debrisReadySince.begin() + i); ++waitingRemoved; }
+    if (gpu->getActiveParticleCount() == 0) return waitingRemoved;
+    std::vector<Core::DebrisBodyRecord> bodies, kept;
+    if (!gpu->snapshotBodies(bodies)) return waitingRemoved;
+    for (const auto& bd : bodies) {
+        const glm::ivec3 cc(static_cast<int>(std::floor(bd.position.x / 32.0f)), static_cast<int>(std::floor(bd.position.y / 32.0f)),
+                            static_cast<int>(std::floor(bd.position.z / 32.0f)));
+        if (std::find(chunkCoords.begin(), chunkCoords.end(), cc) == chunkCoords.end()) kept.push_back(bd);
+    }
+    const uint32_t removed = static_cast<uint32_t>(bodies.size() - kept.size());
+    if (removed > 0) { gpu->despawnAll(); gpu->restoreBodies(kept); }   // the kept ones re-queued exactly (pose, motion, lifetime)
+    m_debrisSceneLast = {{"reason", "load"}, {"left", nullptr}, {"entered", nullptr},
+                         {"regenerated", {{"chunks", chunkCoords.size()}, {"bodies", bodies.size()}, {"removed", removed}}}};
+    if (removed > 0) LOG_INFO("Application", "definition load regenerated {} chunk(s): {} of {} loose piece(s) in them removed", chunkCoords.size(), removed, bodies.size());
+    return removed;
 }
 
 // A2i (WaterCore 47): the world is leaving and is saved next (a scene transition) - its live water goes into its record first, or
@@ -4150,6 +4238,7 @@ void Application::update(float deltaTime) {
               waterCore->followShore(waterCore->viewPoint(), glfwGetTime());
               m_waterCpu.follow = wms(t); }
             { const auto t = WClock::now(); waterCore->update(std::min(deltaTime, 0.05f)); m_waterCpu.update = wms(t); }
+            debrisPendingTick();   // 58.6 follow-up: restored pieces go in once their ground and water are there
             // W6.1 (§55.1): the skin's reach follows the far terrain's (maxDistance x its view scale - FarTerrainManager's own reach),
             // so the water is drawn as far as the land is; 1024 with no far terrain. water_av_skin far_m pins it (far_m_follow resumes)
             if (!m_skinFarMPinned) {
@@ -4208,6 +4297,7 @@ void Application::update(float deltaTime) {
                 }
                 renderCoordinator->setWaterCoreDroplets(&waterCore->dropletDrawList());   // 21: the droplet crown
                 { const auto tr = WClock::now(); m_rippleLayers = waterCore->rippleLayers(); m_waterCpu.feedRipples = wms(tr); }   // 22
+                Graphics::WaterSurfaceRenderPipeline::s_riverLayer = waterCore->riverRippleLayer();   // the river sparkle's drawn gain (58 item 4)
                 renderCoordinator->setWaterCoreRipples(&m_rippleLayers, waterCore->rippleStats().smooth);
                 renderCoordinator->setWaterCoreRippleFade(waterCore->rippleFade());   // L2 (43.2): the ripples' fade by distance
                 renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
@@ -7218,6 +7308,8 @@ void Application::autoLoadGameDefinition() {
             // Phase D / 35 (A2c) / A2i (47): the water core's records - the last world's volumes, boxes and rows dropped, this
             // world's restored (an absent key = none, never the last world's)
             waterWorldChanged("load", true);
+
+            debrisAfterDefinitionLoad(gameDef, result.chunksGenerated);   // 58.6 follow-up
 
             // Build navigation grid for NPC pathfinding
             if (npcManager) {
@@ -14700,6 +14792,61 @@ void Application::registerWaterCommands() {
         }
         r = {{"success", true}, {"fields", fields}};
     });
+    // 58.11 measurement (the edge blend's live step): {points: [[x, z], ...] (at most 4096)} - at each point the water as DRAWN this
+    // frame, from the same inputs and rules the vertex stage uses: `volume` = the top a live volume's field draws there (its column's
+    // highest run; null = none); `record` = the record tile's stored top; `sea` = the sea's drawn swell (SeaDraw.h seaDrawnOffset at
+    // the column's four corners, averaged - the quad's centre); `lift` = the edge blend (EdgeBlend.h edgeBlendLift, at the column
+    // centre, 0 when the blend is off); `drawn` = volume where a volume draws, else record + sea + lift. Host twins only, no read-back.
+    reg.on("water_edge_probe", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        using M = Core::Water::WaterCoreManager;
+        const auto profiles = waterCore->edgeProfiles();
+        const float bm = M::s_edgeBlendOn ? M::s_edgeBlendM : 0.0f;
+        const auto sw = waterCore->seaSwell();
+        const Core::Water::SeaDrawParams sd = renderCoordinator ? renderCoordinator->waterSeaDraw() : Core::Water::SeaDrawParams{};
+        const float t = static_cast<float>(waterCore->seaSwellTime());
+        const glm::vec3 cam = camera ? camera->getPosition() : glm::vec3(0.0f);
+        const auto& fields = waterCore->surfaceFields();
+        nlohmann::json out = nlohmann::json::array();
+        if (cmd.params.contains("points") && cmd.params["points"].is_array())
+            for (const auto& pt : cmd.params["points"]) {
+                if (!pt.is_array() || pt.size() < 2 || out.size() >= 4096) continue;
+                const float x = pt[0].get<float>(), z = pt[1].get<float>();
+                nlohmann::json vol = nullptr, rec = nullptr; float sea = 0.0f; int volId = 0;
+                for (const auto* f : fields) {
+                    if (!f || f->nx <= 0 || f->cols.empty()) continue;
+                    const int cx = static_cast<int>(std::floor(x / f->h)) - f->origin.x, cz = static_cast<int>(std::floor(z / f->h)) - f->origin.z;
+                    if (cx < 0 || cz < 0 || cx >= f->nx || cz >= f->nz) continue;
+                    const auto& c = f->at(cx, cz);
+                    const int n = std::min(static_cast<int>(c.runs + 0.5f), Core::Water::kSurfaceMaxRuns);
+                    if (n <= 0) continue;
+                    const float top = c.top[n - 1];
+                    if ((f->source & M::kRecordDrawSourceBit) != 0) {
+                        if (rec.is_null() || top > rec.get<float>()) {
+                            rec = top;
+                            float acc = 0.0f;
+                            for (int k = 0; k < 4; ++k) {
+                                const int ox = k & 1, oz = k >> 1;
+                                const float vx = static_cast<float>(f->origin.x + cx + ox) * f->h, vz = static_cast<float>(f->origin.z + cz + oz) * f->h;
+                                const float fade = Core::Water::seaDrawFade(glm::length(glm::vec2(vx - cam.x, vz - cam.z)), sd);
+                                acc += Core::Water::seaDrawnOffset(sw, vx, vz, t, f->seaCorner(cx + ox, cz + oz), fade);
+                            }
+                            sea = 0.25f * acc;
+                        }
+                    } else if (f->source > 0 && (vol.is_null() || top > vol.get<float>())) { vol = top; volId = f->source; }
+                }
+                nlohmann::json row = {{"x", x}, {"z", z}, {"volume", vol}, {"volume_id", volId}, {"record", rec}, {"sea", sea}};
+                float lift = 0.0f;
+                if (!rec.is_null()) lift = Core::Water::edgeBlendLift(glm::vec3(x, rec.get<float>() + sea, z), profiles, bm);
+                row["lift"] = lift;
+                if (!vol.is_null()) row["drawn"] = vol;
+                else if (!rec.is_null()) row["drawn"] = rec.get<float>() + sea + lift;
+                else row["drawn"] = nullptr;
+                out.push_back(row);
+            }
+        r = {{"success", true}, {"edge_blend", {{"on", M::s_edgeBlendOn}, {"m", M::s_edgeBlendM}, {"profiles", profiles.size()}}},
+             {"sea", {{"amplitude", sw.amplitude}, {"wavelength", sw.wavelength}, {"t", t}, {"draw_on", sd.on}}}, {"points", out}};
+    });
     reg.on("water_av_watch", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("points")) {
             m_watchPoints.clear(); m_watchRows.clear();
@@ -14745,12 +14892,18 @@ void Application::registerWaterCommands() {
             using M = Core::Water::WaterCoreManager;
             M::s_edgeBlendOn = cmd.params["edge_blend"].value("on", M::s_edgeBlendOn);
             if (cmd.params["edge_blend"].contains("m")) M::s_edgeBlendM = std::clamp(cmd.params["edge_blend"].value("m", 3.0f), 0.0f, 8.0f);
+            if (cmd.params["edge_blend"].contains("test_mean_at_border"))   // TEST ONLY: a border cell = its whole-metre mean (the rule before, the red)
+                M::s_edgeMeanAtBorderForTest = cmd.params["edge_blend"].value("test_mean_at_border", false);
             Core::Water::WaterCoreGpu::s_meshOwnTopAtRecord = M::s_edgeBlendOn; Core::Water::s_meshOwnTopAtRecord = M::s_edgeBlendOn;   // the meshers' corners follow
         }
         if (cmd.params.contains("river") && cmd.params["river"].is_object()) {
             auto rv = waterCore->riverRipple();
             rv.on = cmd.params["river"].value("on", rv.on);
             waterCore->setRiverRipple(rv);
+            // 58 item 4 LOOK switch: {river: {gain (0-1)}} the river layer's DRAWN slope scaled (the sparkle toned down); 1 = as
+            // simulated (default). Clamped to 0..1: a tone-down, never a boost.
+            if (cmd.params["river"].contains("gain"))
+                Graphics::WaterSurfaceRenderPipeline::s_riverRippleDrawGain = std::clamp(cmd.params["river"].value("gain", 1.0f), 0.0f, 1.0f);
         }
         // 25.26 RC: the flow forcing's constant C_f (impulse per area per step = C_f rho u*^2 dt xi); 0 = off. Clamped to 20: past
         // it the ripples of a 0.5 m/s creek exceed the breaking limit everywhere (all forcing, no water)
@@ -14802,7 +14955,8 @@ void Application::registerWaterCommands() {
         r = {{"enabled", s.on}, {"smooth", s.smooth}, {"layers", s.layers}, {"awake", s.awake}, {"cells", s.cells}, {"refused", s.refused},
              // L2 (43.3 item 5): slots held of kRippleMaxLayers, ponds within reach waiting for one, layers made / dropped (session),
              // the ripple GPU's device states held, the window side in force, the draw's fade (near, far; far < 0 = none)
-             {"edge_blend", {{"on", Core::Water::WaterCoreManager::s_edgeBlendOn}, {"m", Core::Water::WaterCoreManager::s_edgeBlendM}, {"profiles", waterCore->edgeProfiles().size()}}},   // 58.11
+             {"edge_blend", {{"on", Core::Water::WaterCoreManager::s_edgeBlendOn}, {"m", Core::Water::WaterCoreManager::s_edgeBlendM}, {"profiles", waterCore->edgeProfiles().size()},
+                             {"test_mean_at_border", Core::Water::WaterCoreManager::s_edgeMeanAtBorderForTest}}},   // 58.11
              {"far", {{"on", Graphics::WaterSurfaceRenderPipeline::s_farRippleOn}, {"gain", Graphics::WaterSurfaceRenderPipeline::s_farRippleGain},
                       {"record_tiles_with_layer", waterCore->recordTilesWithRippleLayer()},
                       {"bands", [&] { nlohmann::json a = nlohmann::json::array();   // 58.8: each layer's octave slopes (as the draw writes them)
@@ -14827,7 +14981,7 @@ void Application::registerWaterCommands() {
                        {"length_m", waterCore->rippleWind().lengthM}, {"evolve_s", waterCore->rippleWind().evolveS}}},
              {"pitch_m", Core::Water::RippleLayer::kPitch},
              {"river", [&] { const auto& rs = waterCore->riverRippleStats();
-                 return nlohmann::json{{"on", waterCore->riverRipple().on}, {"active", rs.active}, {"slot", rs.slot}, {"origin", {rs.origin.x, rs.origin.y}},
+                 return nlohmann::json{{"on", waterCore->riverRipple().on}, {"gain", Graphics::WaterSurfaceRenderPipeline::s_riverRippleDrawGain}, {"active", rs.active}, {"slot", rs.slot}, {"origin", {rs.origin.x, rs.origin.y}},
                                        {"side", rs.side}, {"wet_cells", rs.wetCells}, {"river_cells", rs.riverCells}, {"reach_cells", rs.reachCells},
                                        {"forced_cells", rs.forcedCells}, {"kinematic_cells", rs.kinematicCells}, {"rebuilds", rs.rebuilds},
                                        {"rebuild_ms", rs.rebuildMs}, {"shift_ms", rs.shiftMs}, {"overlay_ms", rs.overlayMs}, {"step_ms", rs.stepMs},
@@ -14905,6 +15059,11 @@ void Application::registerWaterCommands() {
         // displacing pump, which launches floaters (31.1).
         const bool pressureRefused = cmd.params.contains("pressure_force") && !cmd.params.value("pressure_force", true);
         m_pressureForceOn = true;
+        // 58.6 follow-up TEST: {test_debris_world_off} the other world changes as before (the red); {test_open_file: path} /
+        // {test_open_project: path} queue the File menu's own deferred opens (the editor scene and back) - the menu has no other seam
+        if (cmd.params.contains("test_debris_world_off")) m_debrisWorldOffForTest = cmd.params.value("test_debris_world_off", false);
+        if (cmd.params.contains("test_open_file")) m_pendingOpenFile = cmd.params.value("test_open_file", std::string());
+        if (cmd.params.contains("test_open_project")) m_pendingOpenProject = cmd.params.value("test_open_project", std::string());
         if (cmd.params.contains("test_world_reset_off")) m_waterWorldResetOffForTest = cmd.params.value("test_world_reset_off", false);   // 47 TEST: the red
         if (cmd.params.contains("characters")) m_waterCharactersOn = cmd.params.value("characters", Core::Water::kWadeCharactersByDefault);   // A4 (48.2)
         if (cmd.params.contains("displace")) m_displaceOn = cmd.params.value("displace", true);   // 31 TEST: bodies recorded but not rasterized
@@ -14974,7 +15133,7 @@ void Application::registerWaterCommands() {
              {"displace", m_displaceOn}, {"test_solid_upload_sync", Core::Water::WaterCoreGpu::s_solidUploadSyncForTest},
              {"world", {{"resets", waterCore ? waterCore->worldResets() : 0L}, {"last", m_waterWorldLast}, {"test_reset_off", m_waterWorldResetOffForTest}}},   // A2i (47)
              {"world_water", m_worldWaterLast},   // 58.6: the last world's water settings applied (from game.json or a scene)
-             {"debris_scene", m_debrisSceneLast},   // 58.6: the last scene change's loose pieces (saved + removed, restored)
+             {"debris_scene", m_debrisSceneLast}, {"test_debris_world_off", m_debrisWorldOffForTest},   // 58.6: the last world change's loose pieces (saved + removed, restored)
              {"characters", [&] {   // A4 (WaterCore 48.2): characters in the water core, and what each wader read
                  nlohmann::json wading = nlohmann::json::array();
                  for (auto* ch : waterCharacters()) {
@@ -20498,6 +20657,7 @@ void Application::processAPICommands() {
         renderCoordinator->getDayNightCycle().applySettings(loadResult.dayNight);
 
                 response = loadResult.toJson();
+                if (loadResult.success) debrisAfterDefinitionLoad(cmd.params, loadResult.chunksGenerated);   // 58.6 follow-up
 
                 // Render distance + far-terrain LOD from the world block (parity with
                 // the project-open path).
@@ -21763,7 +21923,8 @@ void Application::resetEditorScene() {
     if (doorManager)             doorManager->clear();
     if (kinematicVoxelManager)   kinematicVoxelManager->clear();
 
-    // ---- Kill GPU particles ----
+    // ---- GPU particles: saved into the world being left (58.6 follow-up: they belong to it), then removed ----
+    if (!m_debrisWorldOffForTest) debrisSceneLeaving("editor_scene");
     if (gpuParticlePhysics) gpuParticlePhysics->despawnAll();
 
     // ---- Clear placed objects ----

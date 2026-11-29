@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:11,000
+FAR RIPPLE ON - a splash 8 m from the camera, inside the ripple reach; past ~13-21 m the rings hand over to the far ripple (motion carried on)
+the layer's slope by wave size 0.45 / 1.8 / 7.1 m: 0.0060 / 0.0015 / 0.0005 - drawn past the window | 20-394 fps

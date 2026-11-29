@@ -31,6 +31,16 @@ def scene(api, sid):
     camera_set(api, POND_CAM)
 
 
+def wait_restored(api, max_s=40.0):
+    """a world's own pieces go back into the solver once their ground and water are loaded (58.6 follow-up: debris_scene.entered.waiting)"""
+    t0 = time.time()
+    while time.time() - t0 < max_s:
+        e = ((api.debug("water_coupling").get("debris_scene") or {}).get("entered") or {})
+        if not e.get("waiting"): return e
+        time.sleep(0.25)
+    return e
+
+
 def bodies(api):
     r = api.debug("gpu_bodies")
     if not r.get("success"): raise SystemExit(f"gpu_bodies: {r}")
@@ -50,13 +60,18 @@ def main():
         api.debug("spawn_gpu_particle", {"x": x, "y": 19.5, "z": z, "material": "Wood", "scale": 1 / 3, "lifetime": 600.0, "spin": 0.0})
     api.debug("spawn_gpu_particle", {"x": 102.0, "y": 21.5, "z": 13.6, "material": "Stone", "scale": 1 / 3, "lifetime": 600.0, "spin": 0.0})
     time.sleep(8.0)
+    # the debris solver held still from here to the read-back: the floating wood drifts a few cm/s, so without it "where it was left"
+    # would include the drift between this read and the leave, and after the restore (the fix is the record, not the drift)
+    api.debug("gpu_physics", {"frozen": True})
     before = bodies(api)
     scene(api, "dry"); time.sleep(2.0)
     in_dry = bodies(api)
     left = (api.debug("water_coupling").get("debris_scene") or {})
     time.sleep(3.0)
     scene(api, "pond")
+    wait_restored(api)
     back = bodies(api)
+    api.debug("gpu_physics", {"frozen": False})
     entered = (api.debug("water_coupling").get("debris_scene") or {})
     checks = {"dropped": len(before) == 3, "none_in_dry": len(in_dry) == 0, "all_back": len(back) == len(before)}
     worst = 0.0

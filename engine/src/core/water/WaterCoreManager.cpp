@@ -1779,21 +1779,7 @@ std::vector<EdgeProfile> WaterCoreManager::edgeProfiles() const {
         if (!(av->isPatch || av->isReach || av->isShoreBand) || out.size() >= static_cast<size_t>(kEdgeBoxes)) continue;
         const WaterSurfaceField& f = av->field;
         if (f.nx <= 0 || f.nz <= 0 || f.cols.size() != static_cast<size_t>(f.nx) * f.nz) continue;
-        const int per = std::max(1, static_cast<int>(std::lround(1.0f / f.h)));
-        EdgeProfile p;
-        p.lo = glm::ivec2(av->minVoxel.x, av->minVoxel.z);
-        p.nx = std::min(av->maxVoxel.x - av->minVoxel.x + 1, kEdgeGridMax); p.nz = std::min(av->maxVoxel.z - av->minVoxel.z + 1, kEdgeGridMax);
-        p.tops.assign(static_cast<size_t>(p.nx) * p.nz, kEdgeDry);
-        for (int mz = 0; mz < p.nz; ++mz) for (int mx = 0; mx < p.nx; ++mx) {
-            double sum = 0.0; int wet = 0;
-            for (int kz = 0; kz < per; ++kz) for (int kx = 0; kx < per; ++kx) {
-                const int fx = (p.lo.x + mx) * per + kx - f.origin.x, fz = (p.lo.y + mz) * per + kz - f.origin.z;
-                if (fx < 0 || fz < 0 || fx >= f.nx || fz >= f.nz) continue;
-                const auto& c = f.at(fx, fz); const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
-                if (n > 0) { sum += c.top[n - 1]; ++wet; }
-            }
-            if (wet) p.tops[static_cast<size_t>(mx + p.nx * mz)] = static_cast<float>(sum / wet);
-        }
+        EdgeProfile p = edgeProfileFromField(f, av->minVoxel, av->maxVoxel, !s_edgeMeanAtBorderForTest);
         out.push_back(std::move(p));
     }
     return out;

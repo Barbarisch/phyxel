@@ -331,6 +331,7 @@ public:
     void setSeaSwell(const SeaSwellParams& p) { m_seaSwell = p; }
     const SeaSwellParams& seaSwell() const { return m_seaSwell; }
     void setSeaSwellTime(double t) { m_seaSwellTime = t; m_seaSwellTimeSet = true; }
+    double seaSwellTime() const { return m_seaSwellTime; }   ///< 58.11 probe: the clock the band and the drawn sea share
     /// 55.4 (L4 found): WHICH water is the sea - `at` gives the sea's level for a world column (false: no sea there); record water
     /// whose top is within 5 cm of it is the sea (the app: generation's rule - water at the bake's sea level is the ocean). The body
     /// table only learns generation bodies when a write-back credits them (as "lake"), so on a live world it never named the sea.
@@ -836,6 +837,8 @@ public:
     /// the record's drawn surface within s_edgeBlendM of their boxes is lifted toward them (draw only). A look switch: OFF by default.
     static inline bool s_edgeBlendOn = false;
     static inline float s_edgeBlendM = 3.0f;
+    /// TEST ONLY (§58 goal, 2026-11-28): a border cell's top = its whole-metre mean (the rule before; the inflow edge's 90-102 mm)
+    static inline bool s_edgeMeanAtBorderForTest = false;
     std::vector<EdgeProfile> edgeProfiles() const;
     /// 58.8: the far ripple's fields - a lake's record tiles carry its live patch's ripple slot (set with water_ripples {far: {on}})
     static inline bool s_farRippleTiles = false;

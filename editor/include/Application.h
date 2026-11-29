@@ -357,12 +357,30 @@ private:
     void applyWorldWater(const nlohmann::json& def, const char* from);
     // 58.6 (the owner: "loose pieces are part of a specific scene"): a scene's GPU debris saved into its world (world_meta
     // debris_bodies) and removed when the scene is left; put back exactly when it is entered (and the record emptied - once).
-    void debrisSceneLeaving();
-    void debrisSceneEntered();
-    nlohmann::json m_debrisSceneLast;   // echoed by gpu_bodies.scene
+    // 58.6 follow-up (§58 goal item 5): the same rule on EVERY world change - a project switch, the editor scene (File > Open) and a
+    // definition load - not only a scene's. `reason` is echoed. Leaving writes a record only when there are pieces (an empty leave never
+    // wipes a world's record).
+    void debrisSceneLeaving(const char* reason = "scene");
+    void debrisSceneEntered(const char* reason = "scene");
+    // A definition load that REGENERATED chunks (world.regenerate, or a region the DB did not hold): the live pieces inside those chunks
+    // belonged to the terrain just replaced and are removed; every other piece stays (the same world). Returns the count removed.
+    uint32_t debrisRegeneratedChunks(const std::vector<glm::ivec3>& chunkCoords);
+    // both definition-load paths (the project's game.json and the API's load_game_definition): the region the loader generated, if any
+    void debrisAfterDefinitionLoad(const nlohmann::json& def, int chunksGenerated);
+    nlohmann::json m_debrisSceneLast;   // echoed by water_coupling.debris_scene
+    // A world's restored pieces wait here until their ground and water are there (a project switch streams its chunks in over the
+    // next frames: restored at once, the wood fell 36 cm into a basin whose water was not loaded yet, then bobbed and drifted 14-26
+    // cm). Each goes into the solver, exactly as recorded, once its chunk (and the one under it) is loaded, the record tiles have
+    // nothing pending, and both have held for kDebrisReadyHoldS; after kDebrisPendingMaxS it goes in regardless (logged).
+    std::vector<Core::DebrisBodyRecord> m_debrisPending;
+    std::vector<double> m_debrisReadySince;   // parallel: when the piece's ground first read ready (< 0 = not yet)
+    double m_debrisPendingSince = 0.0;
+    void debrisPendingTick();
+    static constexpr double kDebrisReadyHoldS = 0.3, kDebrisPendingMaxS = 30.0;
     nlohmann::json m_worldWaterLast;   // the last apply, echoed by water_coupling.world_water
     nlohmann::json m_waterWorldLast;   // the last change, echoed by water_coupling.world
     nlohmann::json m_waterWorldLeft;   // the write-back of the world left, taken by the next change (null = none)
+    bool m_debrisWorldOffForTest = false;   // TEST ONLY (water_coupling test_debris_world_off): project / editor-scene / load as before (the red)
     bool m_waterWorldResetOffForTest = false;   // TEST ONLY (water_coupling test_world_reset_off): both no-ops - before 47 (the red)
     // A4 (WaterCore 48): wading. The characters' water hooks read the core (the run the feet are in).
     float wadeDepthAt(const glm::vec3& probe) const;        // m of water above probe.y - 0.05 (the feet)

@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:11,000
+FAR RIPPLE OFF (today) - a splash 8 m from the camera, inside the ripple reach; past ~13-21 m the rings fade to still water
+the layer's slope by wave size 0.45 / 1.8 / 7.1 m: 0.0039 / 0.0009 / 0.0002 - not drawn past it | 12-53 fps
