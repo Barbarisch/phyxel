@@ -1,0 +1,62 @@
+pm_chain734 - TWO ARRIVAL ORDERS, ONE TOWN? - headless: a site's chunks handed to the world one at a time, from the
+west and from the east, with the lazy realizer running throughout.
+Written 2026-11-28 19:22, before any edit. Release, the live rig (hamlet 3). A MEASUREMENT first (test-only).
+WHY: the M6 contract's check ("visited from two directions: identical objects") is NOT DONE - run 19 tested no
+  direction (the focus route teleports the anchor; O68), and I am not launching the engine again unasked. The
+  property itself can be asked without the engine: what differs between two approaches is the ORDER in which a
+  site's chunks become resident, and whether the realizer starts - and builds - while some are still missing.
+  O52 says it might: the residency test asks only the SURFACE chunk of each sampled column, while a build writes
+  above and below it (roofs, foundations).
+THE TEST (SettlementMapLiveSiteTest.TwoArrivalOrdersGiveOneTown): hamlet 3's chunks are generated as usual, then all
+  taken out of the world and handed back ONE AT A TIME - the realizer updated (30 calls, its look interval) and the
+  job queue ticked after each - in three orders: columns west to east; columns east to west; and west to east with
+  each column handed TOP-DOWN (the sky before the ground). Chunks keep arriving while the build runs, as they
+  would behind a moving player.
+    read per order: at which chunk the realizer started (of how many), how many chunks were still missing then, the
+      outcome, the objects (ids and shapes), and the world's voxel sum (the measure of M6-4b) at the end.
+    asserted: all three orders end "built" with the same object ids, the same shapes and the same voxel sum as each
+      other; and none starts while a chunk of its held box is missing.
+PREDICTIONS (I do not know; said before running)
+  - the realizer starts with chunks of its box still missing in at least one order: 60 % (O52's surface-only test;
+    top-down hands the sky first, so the surface arrives late there and bottom-up early).
+  - if it does: the worlds differ or a lot is refused for unmaterialized ground - 50 %. THAT would be a defect (the
+    town depends on the order its chunks arrived in - "chunks must not be visible"), and it becomes the red for
+    making the residency test ask the whole box.
+  - if every order starts only when its box is whole: the three worlds are identical (the build is deterministic).
+RESULTS
+  chain 734 (the measurement, today's code; exe ~19:23): 0 ok, 1 failed.
+    "west to east: the realizer started at chunk 62 of 64 with 2 chunks of its box still missing; outcome built; 77 objects; voxel sum 6a953702bb6a7188 (cubes 884913, subcubes 14857, microcubes 282851)"
+    "east to west: ... started at chunk 62 of 64 with 2 chunks ... missing; built; 77 objects; 6a953702bb6a7188"
+    "west to east, each column top-down: ... started at chunk 63 of 64 with 1 chunks ... missing; built; 77 objects; 6a953702bb6a7188"
+  READING: (1) in all three orders the town is THE SAME - the same 77 objects and ids, and the same voxel sum as
+    chain 650's direct build (6a953702bb6a7188). The order the chunks arrive in does not change this hamlet.
+    (2) my 60 %: yes - the realizer STARTS with chunks of its box still missing (2, 2, 1), in every order. O52 is
+    real on the rig. Here the missing chunks arrived before anything needed them (or nothing touches them); the
+    result was not harmed. That it CAN start so is the finding.
+  WHAT I READ IN THE STREAMING CODE AFTERWARDS (ChunkStreamingManager::loadChunksAroundPosition): the pump holds, per
+    column, the chunk rows from one below the column's lowest surface row to one above its highest (and two each
+    way around the anchor). The realizer's box asks surface - 24 to surface + 64: where a column's surface is near
+    the top of its row, + 64 reaches a SECOND row above - which the pump never loads there. So "the whole box
+    resident" can be unsatisfiable in the engine, and my assertion "no chunk of the box missing at the start" asks
+    for more than the engine can hold. (It also means a tall chimney over such a column is written into a chunk
+    the pump does not hold - the forge's own "not materialized" refusal is what stands between that and a hole;
+    not measured in the engine.)
+  ASSERTION CHANGED, stated before chain 735: the property asserted becomes "the build never CHANGES a chunk that was
+    not there when the realizer started" (read from the chunks' changed-flags, cleaned beforehand), with the count
+    of box chunks missing at the start still printed. PREDICTION on today's code: I do not know - if it is 0 in all
+    three orders the surface-only test is enough for THIS hamlet and O52 stays a risk with a detector; if not, it
+    is the red for a per-column rule (the rows the build needs, within what the pump holds).
+  chain 735 (the restated assertion, today's code; exe 19:25:34): 1 ok. In all three orders "the build changed 16
+    chunks, 0 of them NOT there when it started"; started at chunk 62 / 62 / 63 of 64 with 2 / 2 / 1 box chunks
+    still missing; built; 77 objects; the one voxel sum 6a953702bb6a7188.
+  READING: on this hamlet the chunks missing when the realizer starts are chunks the build never changes; the
+    surface-only residency test did not let the build write into absent ground, in any of the three orders, and the
+    town is the same town. NO ENGINE CODE IS CHANGED: there is no red, and the rule I had in mind (ask each column's
+    rows) would have been a guess.
+  WHAT THIS IS: one hamlet (one-storey buildings on gentle ground), chunks handed one at a time on a rig, three
+    orders. It is the headless form of "two directions": the ORDER of arrival, and a build running while chunks
+    still arrive.
+  WHAT IT IS NOT: the engine's streaming (which holds one chunk row above and below a column's surface - a tall
+    building over a column whose surface is at the top of its row would reach a row the pump does not load; no
+    such case here); a town or a city; flown or walked in the engine (O68 stays open for that).
+  O52 stays open as a RISK WITH A DETECTOR (this test), not as a defect seen. Not audited.

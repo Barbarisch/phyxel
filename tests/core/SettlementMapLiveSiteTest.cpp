@@ -5251,3 +5251,108 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     EXPECT_FALSE(refusedHasBox);
     EXPECT_EQ(none.boxes.size(), 0u);
 }
+
+// docs/evidence/worldforge_v2/m3c_chains/pm_chain734.txt: a site's chunks handed to the world one at a time, in
+// three orders, with the lazy realizer running throughout - do all orders give one town?
+TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
+    struct Result { bool ok = false; std::string why, status; int startedAt = -1, total = 0, missingInBoxAtStart = -1, writtenWhileMissing = -1, changedChunks = 0; std::vector<std::string> ids, shapes; uint64_t sum = 0; long long cubes = 0, subs = 0, micros = 0; };
+    const auto run = [](int order) {   // 0 = west to east, 1 = east to west, 2 = west to east with each column top-down
+        Result r;
+        LiveSiteRig rig;
+        if (!rig.setUp(3, 24)) { r.why = rig.why; return r; }
+        // take every chunk out of the world, then hand them back one at a time
+        markAllClean(rig);   // the streamed world's condition; "changed" below then means changed by the build
+        std::set<std::tuple<int, int, int>> presentAtStart;
+        std::vector<std::unique_ptr<Chunk>> held = std::move(rig.cm.chunks);
+        rig.cm.chunks.clear(); rig.cm.chunkMap.clear();
+        std::sort(held.begin(), held.end(), [order](const std::unique_ptr<Chunk>& a, const std::unique_ptr<Chunk>& b) {
+            const glm::ivec3 p = a->getWorldOrigin(), q = b->getWorldOrigin();
+            if (p.x != q.x) return order == 1 ? p.x > q.x : p.x < q.x;
+            if (p.z != q.z) return p.z < q.z;
+            return order == 2 ? p.y > q.y : p.y < q.y;
+        });
+        r.total = static_cast<int>(held.size());
+        MainThreadJobs jobs;
+        auto ledger = std::make_shared<std::string>();
+        WorldForgeLazyRealizer::Deps d = lazyDepsFor(rig, jobs, ledger);
+        WorldForgeLazyRealizer lazy(d);
+        const auto missingInBox = [&](size_t handed) {
+            // the realizer's own box for this site: how many of the not-yet-handed chunks touch it
+            glm::ivec3 mn, mx;
+            if (!WorldForgeLazyRealizer::siteResident(rig.cm, *rig.gen, *rig.site, d, &mn, &mx)) return -1;
+            int n = 0;
+            for (size_t k = handed; k < held.size(); ++k) {
+                if (!held[k]) continue;
+                const glm::ivec3 o = held[k]->getWorldOrigin();
+                if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) ++n;
+            }
+            return n;
+        };
+        for (size_t k = 0; k < held.size(); ++k) {
+            Chunk* raw = held[k].get();
+            const glm::ivec3 o = raw->getWorldOrigin();
+            rig.cm.chunkMap[glm::ivec3(floorDiv32(o.x), floorDiv32(o.y), floorDiv32(o.z))] = raw;
+            rig.cm.chunks.push_back(std::move(held[k]));
+            for (int u = 0; u < 30; ++u) lazy.update();
+            jobs.tick(1);
+            if (r.startedAt < 0 && !lazy.status()["started"].empty()) {
+                r.startedAt = static_cast<int>(k) + 1; r.missingInBoxAtStart = missingInBox(k + 1);
+                for (const auto& kv : rig.cm.chunkMap) presentAtStart.insert({kv.first.x, kv.first.y, kv.first.z});
+            }
+        }
+        for (int i = 0; i < 200000; ++i) {
+            lazy.update(); jobs.tick(1);
+            const nlohmann::json st = lazy.status();
+            if (r.startedAt < 0 && !st["started"].empty()) { r.startedAt = r.total; r.missingInBoxAtStart = 0; for (const auto& kv : rig.cm.chunkMap) presentAtStart.insert({kv.first.x, kv.first.y, kv.first.z}); }
+            if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
+            if (i > 3000 && st["started"].empty()) break;   // never started
+        }
+        // the property itself (pm_chain734.txt, after the first run): did the build CHANGE a chunk that was not there when it started?
+        r.writtenWhileMissing = 0;
+        for (const auto& kv : rig.cm.chunkMap)
+            if (kv.second && kv.second->getIsDirty()) { ++r.changedChunks; if (!presentAtStart.count({kv.first.x, kv.first.y, kv.first.z})) ++r.writtenWhileMissing; }
+        const nlohmann::json out = lazy.status()["outcomes"];
+        r.status = out.empty() ? std::string("never started") : out[0].value("status", std::string("?")) + (out[0].value("error", std::string()).empty() ? "" : ": " + out[0].value("error", std::string()).substr(0, 90));
+        for (const auto& o : rig.placed.list()) {
+            r.ids.push_back(o.uuid);
+            r.shapes.push_back(o.templateName + "|" + o.category + "|" + std::to_string(o.position.x) + "," + std::to_string(o.position.y) + "," + std::to_string(o.position.z) + "|" + std::to_string(o.rotation));
+        }
+        std::sort(r.ids.begin(), r.ids.end()); std::sort(r.shapes.begin(), r.shapes.end());
+        const auto mix = [](uint64_t h) { h ^= h >> 30; h *= 0xbf58476d1ce4e5b9ULL; h ^= h >> 27; h *= 0x94d049bb133111ebULL; h ^= h >> 31; return h; };
+        const auto strH = [](const std::string& s2) { uint64_t h = 0xcbf29ce484222325ULL; for (unsigned char c : s2) { h ^= c; h *= 0x100000001b3ULL; } return h; };
+        const auto vox = [&](int kind, const glm::ivec3& cube, const glm::ivec3& sub, const glm::ivec3& mic, const std::string& mat) {
+            uint64_t h = mix(static_cast<uint64_t>(kind) + 0x9e3779b97f4a7c15ULL);
+            for (const int v : {cube.x, cube.y, cube.z, sub.x, sub.y, sub.z, mic.x, mic.y, mic.z}) h = mix(h ^ static_cast<uint64_t>(static_cast<int64_t>(v)));
+            return mix(h ^ strH(mat));
+        };
+        for (auto& kv : rig.cm.chunkMap) {
+            if (!kv.second) continue;
+            const Chunk& c = *kv.second;
+            const glm::ivec3 o = c.getWorldOrigin();
+            for (int x = 0; x < 32; ++x) for (int y = 0; y < 32; ++y) for (int z = 0; z < 32; ++z)
+                if (const Cube* cb = c.getCubeAt(glm::ivec3(x, y, z))) { r.sum += vox(0, o + glm::ivec3(x, y, z), {0, 0, 0}, {0, 0, 0}, cb->getMaterialName()); ++r.cubes; }
+            for (const auto& sp : c.getStaticSubcubes()) if (sp) { r.sum += vox(1, sp->getPosition(), sp->getLocalPosition(), {0, 0, 0}, sp->getMaterialName()); ++r.subs; }
+            for (const auto& mp : c.getStaticMicrocubes()) if (mp) { r.sum += vox(2, mp->getParentCubePosition(), mp->getSubcubeLocalPosition(), mp->getMicrocubeLocalPosition(), mp->getMaterialName()); ++r.micros; }
+        }
+        r.ok = true;
+        return r;
+    };
+    const char* names[3] = {"west to east", "east to west", "west to east, each column top-down"};
+    Result res[3];
+    for (int o = 0; o < 3; ++o) {
+        res[o] = run(o);
+        ASSERT_TRUE(res[o].ok) << res[o].why;
+        std::printf("[ ORDER ] %s: the realizer started at chunk %d of %d with %d chunks of its box still missing; the build changed %d chunks, %d of them NOT there when it started; outcome %s; %zu objects; voxel sum %016llx (cubes %lld, subcubes %lld, microcubes %lld)\n",
+                    names[o], res[o].startedAt, res[o].total, res[o].missingInBoxAtStart, res[o].changedChunks, res[o].writtenWhileMissing, res[o].status.c_str(), res[o].ids.size(), static_cast<unsigned long long>(res[o].sum), res[o].cubes, res[o].subs, res[o].micros);
+    }
+    for (int o = 0; o < 3; ++o) {
+        EXPECT_EQ(res[o].status, "built") << names[o];
+        // CHANGED after chain 734 (stated in pm_chain734.txt before the next run): "no chunk of the box missing at the start"
+        // asks more than the streaming pump can ever hold (it keeps one chunk row above and below a column's surface
+        // band); the property is that the build never CHANGES a chunk that was not there when it started
+        EXPECT_EQ(res[o].writtenWhileMissing, 0) << names[o] << ": the build changed a chunk that was missing when the realizer started";
+        EXPECT_TRUE(res[o].ids == res[0].ids) << names[o] << ": the object ids differ from the first order's";
+        EXPECT_TRUE(res[o].shapes == res[0].shapes) << names[o] << ": the objects differ from the first order's";
+        EXPECT_EQ(res[o].sum, res[0].sum) << names[o] << ": the WORLD differs from the first order's - the town depends on the order its chunks arrived in";
+    }
+}
