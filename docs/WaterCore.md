@@ -97,7 +97,7 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    cause, redo the edge blend measured by what is seen.** **58.14-58.16 (2026-11-29): flip deleted; tall cells' cause found (one
    sideways speed under a floor too high for a stone's 2-4 m waves) - band 0.5 -> 1.1 m, the gate passes in 2 / 3 / 4 m ponds; edges
    measured by what is SEEN (`water_seam_seen.py`): the patch's line is a partial-wake level step - removed by an opt-in level rule
-   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge (not fixed); the band's side edge not
+   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge - the far ripple now carries the river's own roughness past it (far ripple still OFF by default); the band's side edge not
    seen from close. Built, not signed off.**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
@@ -15880,7 +15880,7 @@ narrowly; gated under 3 mm); the broad level 21.9 -> 13.2 mm in 20 s - reported,
 (logged, not built): a frozen wall that passes LEVEL without waking** - a slow exchange across an awake / frozen face driven by the
 level difference, booked on both sides - so neither a dug hole nor a splash can hold a step, and the disc's cost bound stays.
 
-### 58.16 Step 3: what is SEEN across each seam - measured; the patch's line removed (opt-in); the river's seam found, not fixed (2026-11-29). Status: BUILT, not signed off
+### 58.16 Step 3: what is SEEN across each seam - measured; the patch's line removed (opt-in); the river's seam found and fixed (far ripple from the water) (2026-11-29). Status: BUILT, not signed off
 
 **The measure (`tools/water_seam_seen.py`):** the seam's crossings from `water_edge_probe` along lines (a drawer change, or a jump in
 the drawn surface > 4 mm); each crossing's two sides (0.2-1.0 m out) and its own pixels read on 8 captured frames - brightness (mean
@@ -15906,8 +15906,24 @@ edge across the river - past it the slope is ZERO. Inside the window the river g
 the river is drawn flat and dark: two bodies. The reach box ends 25 m further on. The far ripple (58.8, OFF by default) is meant to
 take over past the window, but its bands are 0.45 / 1.8 / 7.1 m waves at slopes 0.027 / 0.009 / 0.003 - the window's glint comes
 from shorter, steeper waves (drawn slope ~0.3), so with it ON the far side still reads dark (checked: `w58_seen_reach_far_off_on.png`; the slope view: `w58_seen_reach_window_debug9.png`). The fix is in
-the far ripple: carry the layer's own short-wave slope past the window. **NOT FIXED in this goal** (the order put the patch's
-design step first and it took the session): measured and logged; the fix is a far-ripple band at the layer's own shortest scale.
+the far ripple: carry the river's own roughness past the window. **FIXED (2026-11-29, measured first):** the river's layer is a
+51 m square of which only ~10 % is river (21,698 wet cells of ~210,000 - the rest dry land, height 0); the far ripple's bands were
+the WHOLE window's slope RMS, dry cells included - ~sqrt(0.1) = a third of the water's. Past the window the river drew three times
+calmer than inside it. Now `farBandSlopes` (FarRipple.h) reads the WATER only (a sample whose centre and four neighbours all read 0
+is dry). Unit `WaterFarRipple.AMostlyDryLayerCarriesItsWatersRoughness` (a strip of rings a tenth of the layer wide): the far
+ripple's per-axis slope RMS **-3.3 %** of the strip's own; RED (the old rule, `g_farBandsWholeWindowForTest`) **31.3 %** of it.
+Note: the visible end of the glint sits a few metres INSIDE the window's edge - where the ripples' distance fade ends; the far ripple
+takes over at both (its weight is 1 - fade x window).
+**Live (`water_seam_seen.py --window-edge`: lines across the window's boundary where the river crosses it, inside 3-2 m against
+outside 0.5-1.5 m; control 7-6 m against 5-4 m inside; 58.12's top-down reach pose, RiverFallOn):**
+| take | crossings seen | brightness (control) | ripple detail (control) |
+|---|---|---|---|
+| BEFORE - today: far ripple OFF (`w58_seen_river_before`) | **6 of 6** | 16.9 (1.5) - 11 x | 3.7 (0.34) - 11 x |
+| AFTER - far ripple ON, bands from the water (`w58_seen_river_after`) | 4 of 6 | 11.8 (6.2) - 1.9 x | 8.4 (4.9) - 1.7 x |
+Seen in the clip (`w58_seen_river_side_by_side.mp4`): before, the glint stops part-way up the river and the rest is flat and dark;
+after, the moving texture carries up the whole river. The measure still flags 4 of 6 by the 2 x rule - point-like sparkle makes any
+two strips differ (the control rose to 6.2 with it). The far ripple stays OFF by default - 58.8's rule: ON once the owner has seen
+it; this clip is that look.
 
 **The shore band's side edges (Coast):** 58.12's pose (30 m up, -58 deg) showed mostly sand - the owner: "hard to tell". From a close
 pose (6 m off the band's west edge, 3 m over the water, looking along it) the side edge is NOT seen by the measure, blend off or on:

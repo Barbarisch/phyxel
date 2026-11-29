@@ -110,3 +110,29 @@ TEST(WaterFarRipple, DetailFadesWithTheFootprintNotTheMotion) {
     EXPECT_GT(moved, 0.0f) << "the far ripple froze";
     EXPECT_EQ(gone, 0.0f);
 }
+
+// 58.16: a RIVER's layer is mostly dry land (the live river layer: 51 m square, ~10 % of its cells river). The far ripple must carry
+// the WATER's roughness, not the window's average: the same rings in one strip a tenth of the layer wide, the rest dry (0) - the far
+// ripple's per-axis slope RMS within 10 % of the strip's own. RED (the whole-window average): ~sqrt(0.1) = 32 % of it - past the
+// window edge the river drew three times calmer than inside it (the owner: "two separate bodies of water").
+TEST(WaterFarRipple, AMostlyDryLayerCarriesItsWatersRoughness) {
+    const int n = 288, w = n / 10;
+    std::vector<float> h = rings(n, 0.01f);
+    for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) if (x < n / 2 - w / 2 || x >= n / 2 + w / 2) h[static_cast<size_t>(x + n * z)] = 0.0f;
+    double s = 0.0; long c = 0;
+    for (int z = 1; z < n - 1; z += 2) for (int x = n / 2 - w / 2 + 1; x < n / 2 + w / 2 - 1; x += 2) {
+        const double dx = (h[static_cast<size_t>(x + 1 + n * z)] - h[static_cast<size_t>(x - 1 + n * z)]) / (2.0 * kPitch);
+        const double dz = (h[static_cast<size_t>(x + n * (z + 1))] - h[static_cast<size_t>(x + n * (z - 1))]) / (2.0 * kPitch);
+        s += 0.5 * (dx * dx + dz * dz); ++c;
+    }
+    const float water = static_cast<float>(std::sqrt(s / c));
+    const glm::vec3 S = farBandSlopes(h, n, n, kPitch, 2);
+    const float far = perAxisRms(S, 0.0f, 0.001f, 60.0f, 0.037f);
+    g_farBandsWholeWindowForTest = true;
+    const float red = perAxisRms(farBandSlopes(h, n, n, kPitch, 2), 0.0f, 0.001f, 60.0f, 0.037f);
+    g_farBandsWholeWindowForTest = false;
+    std::printf("  RED (the whole window's average): the far ripple's %.4f (%.1f %% of the water's)\n", red, 100.0 * red / water);
+    EXPECT_LT(red / water, 0.6f) << "RED: the old rule must dilute - else the test measures nothing";
+    std::printf("  a strip of water in a dry layer: the water's per-axis slope RMS %.4f, the far ripple's %.4f (%.1f %%)\n", water, far, 100.0 * (far / water - 1.0));
+    EXPECT_NEAR(far / water, 1.0f, 0.10f);
+}

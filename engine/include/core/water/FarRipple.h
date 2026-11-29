@@ -25,15 +25,21 @@ constexpr float kFarPhase[kFarTrains] = {0.0f, 2.1f, 4.4f, 1.3f, 5.7f, 3.2f, 0.9
 /// (autocorrelation 0.64 there, WaterFarRippleTest); a train's slope share a k is unchanged, so the octave's roughness is too
 constexpr float kFarSpread[kFarTrains] = {0.7745967f, 0.8366600f, 0.9055385f, 0.9746794f, 1.0488088f, 1.1180340f, 1.2041595f, 1.2884099f};   // sqrt(0.6, 0.7, ...)
 constexpr float kFarPixelsPerWave = 4.0f;                          ///< an octave whose wavelength is under this many pixels draws nothing
+/// 58.16 TEST ONLY: the bands over the whole window, dry cells included (the old rule - the red)
+inline bool g_farBandsWholeWindowForTest = false;
 
 /// The octaves' slopes for a layer's heights (row-major nx x nz, pitch 1/9 m), sampled every `stride` cells (cost bound). The bands
 /// (the per-axis RMS central-difference slope at each spacing) give the SHAPE of the spectrum; they overlap (a smooth field reads
 /// alike at every spacing), so they are scaled so the octaves together carry exactly the layer's per-axis slope RMS at the drawn
 /// scale (spacing 1: the shader's own cell slope) - the roughness the eye sees on both sides of the edge. A still layer: 0.
 inline glm::vec3 farBandSlopes(const std::vector<float>& h, int nx, int nz, float pitch, int stride = 4) {
+    // 58.16: over the WATER only - a sample whose centre and four neighbours all read exactly 0 is dry (a river's layer is ~90 % dry
+    // land: the window's average drew the river past the window edge three times calmer than inside it - "two separate bodies")
+    auto at = [&](int x, int z) { return h[static_cast<size_t>(x + nx * z)]; };
     auto rms = [&](int s) {
         double sum = 0.0; long n = 0;
         for (int z = s; z < nz - s; z += stride) for (int x = s; x < nx - s; x += stride) {
+            if (!g_farBandsWholeWindowForTest && at(x, z) == 0.0f && at(x + s, z) == 0.0f && at(x - s, z) == 0.0f && at(x, z + s) == 0.0f && at(x, z - s) == 0.0f) continue;
             const double dx = (h[static_cast<size_t>(x + s + nx * z)] - h[static_cast<size_t>(x - s + nx * z)]) / (2.0 * s * pitch);
             const double dz = (h[static_cast<size_t>(x + nx * (z + s))] - h[static_cast<size_t>(x + nx * (z - s))]) / (2.0 * s * pitch);
             sum += 0.5 * (dx * dx + dz * dz); ++n;   // per axis

@@ -110,6 +110,8 @@ def main():
     ap.add_argument("--level-wake-mm", type=float, help="water_av_partial_wake level_wake_mm before the setup (0 = the rule off)")
     ap.add_argument("--reach-back", type=float, default=6.0); ap.add_argument("--reach-up", type=float, default=24.0)
     ap.add_argument("--reach-pitch", type=float, default=-62.0)
+    ap.add_argument("--window-edge", action="store_true", help="reach only: the seam is the river RIPPLE LAYER's window edge (58.16)")
+    ap.add_argument("--far", choices=["on", "off", "keep"], default="keep", help="water_ripples far ripple before measuring")
     ap.add_argument("--viewport", default="242,43,955,629", help="the scene's rectangle in the captured window: x,y,w,h")
     a = ap.parse_args()
     VIEW[:] = [int(v) for v in a.viewport.split(",")]
@@ -136,8 +138,32 @@ def main():
             d = info["dir"]; at = inflow[len(inflow) // 2]
             cam = {"x": at[0] - d[0] * a.reach_back, "y": info["level"] + a.reach_up, "z": at[1] - d[1] * a.reach_back, "yaw": cam["yaw"], "pitch": a.reach_pitch}
             res_pose = {"inflow_at": at}
+    if a.far != "keep": print("far ripple:", api.debug("water_ripples", {"far": {"on": a.far == "on"}, "shape": False}).get("far", {}).get("on"))
     camera_set(api, cam); time.sleep(1.5)
     cam = {**cam, **{k: v for k, v in camera_get(api).items() if v is not None}}
+    edge_at = {}
+    if a.window_edge:   # lines along the river across the river layer's window edge; the crossing is where each leaves the window
+        time.sleep(3.0)   # the window follows the viewer: let it settle at this pose
+        lay = [L for L in api.debug("water_ripples", {"shape": False})["far"]["layers"] if L and L.get("river")]
+        if not lay: raise SystemExit("no river ripple layer")
+        (ox, oz), (sx, sz) = lay[0]["origin_m"], lay[0]["size_m"]
+        H = 1.0 / 9.0
+        # where the river crosses the window's boundary: each side sampled every 0.5 m; wet points (drawn water) in front of the camera
+        sides = [((ox, oz), (1, 0), (0, -1), sx), ((ox, oz + sz), (1, 0), (0, 1), sx), ((ox, oz), (0, 1), (-1, 0), sz), ((ox + sx, oz), (0, 1), (1, 0), sz)]
+        fwd = (math.cos(math.radians(cam["yaw"])), math.sin(math.radians(cam["yaw"])))
+        cands = []
+        for (bx, bz), (tx, tz), (nx_, nz_), L in sides:
+            pts = [[bx + tx * u, bz + tz * u] for u in [k * 0.5 for k in range(int(L / 0.5) + 1)]]
+            for q, r in zip(pts, ebc.probe(api, pts)):
+                if r.get("drawn") is None: continue
+                ahead = (q[0] - cam["x"]) * fwd[0] + (q[1] - cam["z"]) * fwd[1]
+                if ahead > 5.0: cands.append((ahead, q, (nx_, nz_)))
+        cands.sort(key=lambda c: c[0])
+        lines = {}
+        for ahead, q, (nx_, nz_) in cands[:6]:   # the nearest wet crossings ahead: inward 8 m, outward 4 m along the side's normal
+            pts = [[q[0] + nx_ * k * H, q[1] + nz_ * k * H] for k in range(-72, 37)]
+            name = f"window@{q[0]:.1f},{q[1]:.1f}"; lines[name] = pts; edge_at[name] = 72
+        res_window = {"origin_m": [ox, oz], "size_m": [sx, sz]}
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="seam_"))
     frames, rowsets = [], []
     for k in range(a.frames):   # the frame and the probe as close together as the API allows (the surface moves)
@@ -150,13 +176,17 @@ def main():
     rows0 = rowsets[0]
     marks = []
     for name, rows in rows0.items():
-        cr = find_crossings(rows, j)
+        cr = [(edge_at[name], "window")] if a.window_edge else find_crossings(rows, j)
         cidx = [c[0] for c in cr]
         for i, kind in cr:
             A = list(range(i - 9, i - 1)); B = list(range(i + 3, i + 11))   # ~0.2-1.0 m each side
+            if kind == "window":   # inside past the 2 m fade ramp (3-2 m in) against just outside (0.5-1.5 m out)
+                A = list(range(i - 27, i - 18)); B = list(range(i + 4, i + 13))
             # the control: the nearest 18-sample window 2-4 m along the line with no crossing in or near it
             ctrl = None
-            for off in (18, 27, 36, -18, -27, -36):
+            if kind == "window":   # both inside: 7-6 m in against 5-4 m in (an 18-sample window split 8 | 10)
+                ctrl = list(range(i - 63, i - 45)) if i - 63 >= 0 else None
+            for off in ((18, 27, 36, -18, -27, -36) if kind != "window" else ()):
                 s0 = i + off - 9 if off > 0 else i + off - 9
                 win = list(range(s0, s0 + 18))
                 if win[0] < 0 or win[-1] >= len(rows): continue
@@ -166,7 +196,7 @@ def main():
             pa, pb = pts_of(rows, A), pts_of(rows, B)
             if len(pa) < 4 or len(pb) < 4: continue
             sa, sb = read_side(frames, cam, pa), read_side(frames, cam, pb)
-            sc = read_side(frames, cam, pts_of(rows, range(i - 1, i + 3)))
+            sc = read_side(frames, cam, pts_of(rows, range(i - 1, i + 3) if kind != "window" else range(i - 18, i + 1)))
             if not sa or not sb or not sc: continue
             entry = {"line": name, "kind": kind, "at": [round(rows[i]["x"], 2), round(rows[i]["z"], 2)],
                      "drawn_step_mm": round(abs(rows[i + 1]["drawn"] - rows[i]["drawn"]) * 1000.0, 2),
@@ -189,7 +219,7 @@ def main():
         return round(v[len(v) // 2], 2) if v else None
     res["summary"] = {"crossings": len(cs), "seen": sum(c["seen_any"] for c in cs),
                       **{f"seam_{q}_median": med(q, "seam") for q in FLOORS}, **{f"control_{q}_median": med(q, "control") for q in FLOORS},
-                      "by_kind": {k: sum(1 for c in cs if c["kind"] == k) for k in ("drawer", "step")}}
+                      "by_kind": {k: sum(1 for c in cs if c["kind"] == k) for k in ("drawer", "step", "window")}}
     img = Image.fromarray(frames[0].astype(np.uint8)); dr = ImageDraw.Draw(img); h, w = frames[0].shape[:2]
     col = {"r": (255, 40, 40), "b": (40, 120, 255), "g": (40, 255, 40)}
     for c, pts in marks:

@@ -1,0 +1,409 @@
+{
+ "seam": "reach",
+ "what": "a simulated reach of the river, the record's river flowing in (58.5)",
+ "camera": {
+  "x": -1738.6741943359375,
+  "y": 43.612770080566406,
+  "z": -1068.4210205078125,
+  "yaw": 45.916839599609375,
+  "pitch": -62.0
+ },
+ "info": {
+  "follow_before": {
+   "check_s": 0.5,
+   "exchanged_m3": 0.0,
+   "half_m": 20.0,
+   "last_error": "a chunk under the box is not resident (the record would read dry there): not made",
+   "last_make_ms": 127.8528,
+   "makes": 1,
+   "margin_m": 8.0,
+   "max": [
+    -1689,
+    22,
+    -1017
+   ],
+   "max_make_ms": 127.8528,
+   "min": [
+    -1728,
+    17,
+    -1056
+   ],
+   "on": true,
+   "point": [
+    -1712,
+    -1034
+   ],
+   "point_found": true,
+   "radius_m": 24.0,
+   "reach_id": 2,
+   "realtime": true,
+   "refusals": 1,
+   "releases": 0,
+   "residue_m3": 0.0,
+   "success": true,
+   "thin_dropped_m3": 0.0
+  },
+  "reach": {
+   "id": 3,
+   "min": [
+    -1752,
+    17,
+    -1064
+   ],
+   "max": [
+    -1713,
+    23,
+    -1025
+   ],
+   "inflow_columns": 45,
+   "level_only_columns": 215
+  },
+  "site": [
+   -1729.5,
+   -1040.5
+  ],
+  "level": 19.61277198791504,
+  "dir": [
+   0.6957016816271254,
+   0.718330822240832
+  ]
+ },
+ "blend": {
+  "m": 3.0,
+  "on": false,
+  "profiles": 0,
+  "test_mean_at_border": false
+ },
+ "frames": 8,
+ "crossings": [
+  {
+   "line": "window@-1735.7,-1043.0",
+   "kind": "window",
+   "at": [
+    -1735.72,
+    -1043.0
+   ],
+   "drawn_step_mm": 25.1,
+   "sides": [
+    {
+     "brightness": 43.46591377258301,
+     "colour": [
+      39.37654495239258,
+      47.03858184814453,
+      20.11728286743164
+     ],
+     "detail": 10.398775657018026
+    },
+    {
+     "brightness": 60.34966840744019,
+     "colour": [
+      58.27778244018555,
+      64.03610229492188,
+      29.933334350585938
+     ],
+     "detail": 9.444692385196685
+    }
+   ],
+   "seam": {
+    "brightness": 16.883754634857183,
+    "colour": 27.249354976375127,
+    "detail": 0.9540832718213412,
+    "line": 2.2502296623430738
+   },
+   "control": {
+    "brightness": 5.1420996487140656,
+    "colour": 11.874436630799858,
+    "detail": 13.037416316568851,
+    "line": 7.093433395028114
+   },
+   "control_at": [
+    -1735.72,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": true
+  },
+  {
+   "line": "window@-1735.2,-1043.0",
+   "kind": "window",
+   "at": [
+    -1735.22,
+    -1043.0
+   ],
+   "drawn_step_mm": 4.57,
+   "sides": [
+    {
+     "brightness": 47.45801920360989,
+     "colour": [
+      46.20524978637695,
+      49.8966064453125,
+      26.990741729736328
+     ],
+     "detail": 8.535365806685554
+    },
+    {
+     "brightness": 33.504082918167114,
+     "colour": [
+      30.87103271484375,
+      36.08928680419922,
+      15.648809432983398
+     ],
+     "detail": 16.240065268107823
+    }
+   ],
+   "seam": {
+    "brightness": 13.953936285442772,
+    "colour": 23.54611893907147,
+    "detail": 7.704699461422269,
+    "line": 4.502750379300252
+   },
+   "control": {
+    "brightness": 3.0186608284711838,
+    "colour": 4.985043992008697,
+    "detail": 0.3383838105946779,
+    "line": 0.6600100174546242
+   },
+   "control_at": [
+    -1735.22,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": true,
+    "line": true
+   },
+   "seen_any": true
+  },
+  {
+   "line": "window@-1734.7,-1043.0",
+   "kind": "window",
+   "at": [
+    -1734.72,
+    -1043.0
+   ],
+   "drawn_step_mm": 7.77,
+   "sides": [
+    {
+     "brightness": 42.906183613671196,
+     "colour": [
+      42.55710220336914,
+      44.800926208496094,
+      25.16512680053711
+     ],
+     "detail": 12.411241557863024
+    },
+    {
+     "brightness": 47.021351125505234,
+     "colour": [
+      43.246910095214844,
+      50.524688720703125,
+      23.432098388671875
+     ],
+     "detail": 10.256501422988045
+    }
+   ],
+   "seam": {
+    "brightness": 4.115167511834038,
+    "colour": 6.020023230863091,
+    "detail": 2.154740134874979,
+    "line": 2.6970148379342547
+   },
+   "control": {
+    "brightness": 0.8315140157938004,
+    "colour": 1.3900813235727791,
+    "detail": 0.2957513853907585,
+    "line": 1.4627818241715431
+   },
+   "control_at": [
+    -1734.72,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": true,
+    "line": false
+   },
+   "seen_any": true
+  },
+  {
+   "line": "window@-1734.2,-1043.0",
+   "kind": "window",
+   "at": [
+    -1734.22,
+    -1043.0
+   ],
+   "drawn_step_mm": 5.26,
+   "sides": [
+    {
+     "brightness": 27.869383785459732,
+     "colour": [
+      8.612654685974121,
+      33.75617218017578,
+      26.259258270263672
+     ],
+     "detail": 10.610609448618359
+    },
+    {
+     "brightness": 43.86449752913581,
+     "colour": [
+      40.165122985839844,
+      47.257720947265625,
+      21.145061492919922
+     ],
+     "detail": 12.537863943311903
+    }
+   ],
+   "seam": {
+    "brightness": 15.995113743676079,
+    "colour": 34.698776399197854,
+    "detail": 1.9272544946935444,
+    "line": 3.2310440958591897
+   },
+   "control": {
+    "brightness": 0.30277886986732483,
+    "colour": 0.645833456390341,
+    "detail": 0.1507678348571062,
+    "line": 0.39986570179462433
+   },
+   "control_at": [
+    -1734.22,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": false,
+    "line": true
+   },
+   "seen_any": true
+  },
+  {
+   "line": "window@-1733.7,-1043.0",
+   "kind": "window",
+   "at": [
+    -1733.72,
+    -1043.0
+   ],
+   "drawn_step_mm": 6.19,
+   "sides": [
+    {
+     "brightness": 19.369703663720024,
+     "colour": [
+      2.787036895751953,
+      24.11111068725586,
+      21.23147964477539
+     ],
+     "detail": 2.739999479717679
+    },
+    {
+     "brightness": 49.15809631347656,
+     "colour": [
+      48.035491943359375,
+      51.64969253540039,
+      27.782405853271484
+     ],
+     "detail": 6.4285792046123085
+    }
+   ],
+   "seam": {
+    "brightness": 29.78839264975654,
+    "colour": 53.37331551057575,
+    "detail": 3.6885797248946295,
+    "line": 2.7694421595300156
+   },
+   "control": {
+    "brightness": 0.28590743243694305,
+    "colour": 0.40575186653261863,
+    "detail": 0.39405107125639915,
+    "line": 1.2694301381707191
+   },
+   "control_at": [
+    -1733.72,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": true,
+    "line": false
+   },
+   "seen_any": true
+  },
+  {
+   "line": "window@-1733.2,-1043.0",
+   "kind": "window",
+   "at": [
+    -1733.22,
+    -1043.0
+   ],
+   "drawn_step_mm": 3.67,
+   "sides": [
+    {
+     "brightness": 18.410259657435944,
+     "colour": [
+      1.9567900896072388,
+      23.240741729736328,
+      19.009260177612305
+     ],
+     "detail": 2.017191638549169
+    },
+    {
+     "brightness": 40.01261462105646,
+     "colour": [
+      34.5555534362793,
+      43.624996185302734,
+      20.297840118408203
+     ],
+     "detail": 10.760386592812008
+    }
+   ],
+   "seam": {
+    "brightness": 21.602354963620513,
+    "colour": 38.46891783902206,
+    "detail": 8.743194954262838,
+    "line": 1.0374388991043553
+   },
+   "control": {
+    "brightness": 1.5281206667423248,
+    "colour": 2.3648255387242707,
+    "detail": 0.0030228067189455032,
+    "line": 0.6480206102132797
+   },
+   "control_at": [
+    -1733.22,
+    -1049.0
+   ],
+   "seen": {
+    "brightness": true,
+    "colour": true,
+    "detail": true,
+    "line": false
+   },
+   "seen_any": true
+  }
+ ],
+ "summary": {
+  "crossings": 6,
+  "seen": 6,
+  "seam_brightness_median": 16.88,
+  "seam_colour_median": 34.7,
+  "seam_detail_median": 3.69,
+  "seam_line_median": 2.77,
+  "control_brightness_median": 1.53,
+  "control_colour_median": 2.36,
+  "control_detail_median": 0.34,
+  "control_line_median": 1.27,
+  "by_kind": {
+   "drawer": 0,
+   "step": 0,
+   "window": 6
+  }
+ }
+}
