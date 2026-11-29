@@ -15714,6 +15714,17 @@ reach's volume) and glints again; so OFF in the clip is gain 0. `tools/water_riv
 **Suites (after the last build, no bench engine of this session running):** unit `*Water*:*Ripple*:*Debris*:*EdgeBlend*` **376 / 376**;
 integration `*Water*:*Scene*` 126 passed, 5 failed - the same five as before this goal (58.6: `GpuFlipBulkParityAndRunup`,
 `ShortWaveMatchesAllFineAndTheBooksAreExact`, and the three Scene re-entry tests that fail with 58.6's fix reverted).
+**The three Scene tests FIXED (SceneManager, the same goal - the goal asks for the suites to pass):** (1) `ReentryStateRestoresOnReturn`
+/ `MultiHopTransition_A_B_C_A` - G-170 moved the re-entry restore onto the PLAYER (spawned where they left); a scene with no player
+then came back at its definition's camera although its unload had recorded the CAMERA's position. Now, when the load spawned no
+player, the camera is put back where it was (a scene with a player is unchanged - the live scene check re-run on WaterBench_Scenes:
+3 pieces back at 0.0 mm). (2) `AddSceneThenTransitionToIt` - a scene added at runtime with no definition failed to load ("Game definition
+must be a JSON object"); a null definition now loads as an empty one (its world DB is all it has). Scene integration **16 / 16**, unit
+`*Scene*` 40 / 40. **Final run after this build:** unit `*Water*:*Ripple*:*Debris*:*EdgeBlend*:*Scene*` **412 / 412**; integration
+`*Water*:*Scene*` **129 passed, 2 failed** (the known two below). **Left failing, NOT this goal's (the plan's known two, every gate since 32.1):** `GpuFlipBulkParityAndRunup` (the GPU
+particle run-up 1.194 h0 against > 1.22 - the OPEN parity row of the CPU / GPU parity table early in this plan) and
+`ShortWaveMatchesAllFineAndTheBooksAreExact` (the tall-cell ring height 11.4 % off all-fine against 10 %). Both are solver behaviour;
+their thresholds are not loosened.
 
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 

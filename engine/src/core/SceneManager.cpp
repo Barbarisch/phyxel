@@ -392,6 +392,7 @@ void SceneManager::executeLoad() {
 
     // 2. Build the definition to load. Merge playerDefaults if scene doesn't specify player.
     json defToLoad = scene->definition;
+    if (defToLoad.is_null()) defToLoad = json::object();   // a scene added at runtime with no definition: its world DB is all it has
     if (!defToLoad.contains("player") && !manifest_.playerDefaults.is_null()) {
         defToLoad["player"] = manifest_.playerDefaults;
     }
@@ -416,6 +417,10 @@ void SceneManager::executeLoad() {
         const auto& rs = reIt->second;
         LOG_INFO("SceneManager", "Re-entered '{}': player spawned where they left ({}, {}, {})",
                  targetSceneId_, rs.lastPlayerX, rs.lastPlayerY, rs.lastPlayerZ);
+        // no player was spawned (a scene with none, or no spawner): what was saved on leaving was the CAMERA's position - put it back
+        // (G-170 moved the restore to the player; a player-less scene then came back at its definition's camera)
+        if (!result.playerSpawned && subsystems_->camera)
+            subsystems_->camera->setPosition(glm::vec3(rs.lastPlayerX, rs.lastPlayerY, rs.lastPlayerZ));
     }
 
     // 5. Rebuild navigation grid
