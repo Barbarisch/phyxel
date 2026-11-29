@@ -511,7 +511,10 @@ TEST(FarTerrainMesherTest, RoadAndBridgeDrawn) {
                         const int dy = gen.sampleSurface(wx, wz).bridgeDeckY;
                         if (dy != INT_MIN) { realDeck = dy; ++deckCols; }
                     }
-                if (deckCols == 0) ++overhang;   // overlaps NO deck column of the generator: the widening alone
+                if (deckCols == 0) {   // overlaps NO deck column of the generator: the widening alone - still at the span's own deck height
+                    ++overhang;        // (the seventh audit: this assertion was dropped unstated in chain 724; restored)
+                    if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - (std::round(b.deckY) + 1.0f)) > 1e-3f) ++offHeight;
+                }
                 else { ++overlapping; if (std::abs(q.v[0].y + FarTerrainMesher::kBelowSurfaceBias - float(realDeck + 1)) > 1e-3f) ++offHeight; }
             }
         }
@@ -785,8 +788,24 @@ TEST(FarTerrainMesherTest, ThePreFilteredFloraPlanIsTheSamePlan) {
         EXPECT_GT(want.size(), 0u);
         EXPECT_TRUE(want == got) << "the pre-filtered plan is not the plan filtered afterwards";
         // a far tile's trees, thinned before and after
+        const WorldForgePlan* wplan = w.gen->worldForge();
+        const bool gated = wplan && !wplan->sites().empty() && wplan->params().siteFloraGate;
+        if (gated) {   // the seventh audit (S4): the gate must be SEEN to act on the tile compared - the step-2 tile over site 0 against an ungated twin
+            const int tileSize2 = FarTerrainMesher::kColumns * 2;
+            FarTileKey sk; sk.ring = 0; sk.x = static_cast<int>(std::floor(float(wplan->sites()[0].pos.x) / tileSize2)); sk.z = static_cast<int>(std::floor(float(wplan->sites()[0].pos.y) / tileSize2));
+            auto twin = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 20260816u);
+            { WorldRecipe r; r.version = 2; r.type = "Perlin"; r.seed = 20260816u; r.worldforge.enabled = true; r.worldforge.civ = true; r.worldforge.siteCount = 8; r.worldforge.regionRadius = 2048; r.worldforge.minSpacing = 400; twin->applyRecipe(r); }
+            FarTerrainMesher gm(std::make_unique<WorldGenerator>(*w.gen), fakeResolver), um(std::move(twin), fakeResolver);
+            const size_t gatedTrees = gm.buildTile(sk, 2).trees.size(), ungatedTrees = um.buildTile(sk, 2).trees.size();
+            std::printf("[ O65 ] %s: the step-2 tile over site 0 - %zu trees with the gate, %zu without it\n", w.name, gatedTrees, ungatedTrees);
+            EXPECT_LT(gatedTrees, ungatedTrees) << "the gate removed no tree on the tile over the site - this arm exercises nothing";
+        }
         for (const int step : {4, 8}) {
             FarTileKey key; key.ring = 0; key.x = 3; key.z = -2;
+            if (gated) {   // the tile over the site, not an unrelated one
+                const int ts = FarTerrainMesher::kColumns * step;
+                key.x = static_cast<int>(std::floor(float(wplan->sites()[0].pos.x) / ts)); key.z = static_cast<int>(std::floor(float(wplan->sites()[0].pos.y) / ts));
+            }
             FarTerrainMesher before(std::make_unique<WorldGenerator>(*w.gen), fakeResolver), after(std::make_unique<WorldGenerator>(*w.gen), fakeResolver);
             after.setFloraPreFilter(false);
             const FarTileMesh a = before.buildTile(key, step), b = after.buildTile(key, step);
@@ -808,15 +827,18 @@ TEST(FarTerrainMesherTest, MassingBoxesAreDrawnWholeAcrossTiles) {
     for (const int step : {2, 8}) {
         const int tileSize = FarTerrainMesher::kColumns * step;
         // inside tile (0,0); across the x edge between tiles (0,0) and (1,0); across the corner of four tiles
-        std::vector<FarMassBox> boxes(3);
+        std::vector<FarMassBox> boxes(5);
         boxes[0].min = {20, 40, 30};                       boxes[0].max = {31, 46, 37};
         boxes[1].min = {tileSize - 5, 50, 60};             boxes[1].max = {tileSize + 6, 58, 67};
         boxes[2].min = {tileSize - 4, 30, tileSize - 3};   boxes[2].max = {tileSize + 3, 35, tileSize + 6};
         boxes[1].material = "Bricks";
-        std::vector<float> topArea(3, 0.0f), wallArea(3, 0.0f);
+        // the seventh audit: a box whose +X side lies EXACTLY on a tile edge, and one at NEGATIVE coordinates across x = 0 and z = 0
+        boxes[3].min = {tileSize - 10, 20, 100};           boxes[3].max = {tileSize - 1, 25, 107};
+        boxes[4].min = {-6, 30, -5};                       boxes[4].max = {5, 36, 4};
+        std::vector<float> topArea(5, 0.0f), wallArea(5, 0.0f);
         int quads = 0, outside = 0, terrainDiffers = 0, emptyWithoutBoxes = 0;
-        for (int kz = 0; kz <= 1; ++kz)
-            for (int kx = 0; kx <= 1; ++kx) {
+        for (int kz = -1; kz <= 1; ++kz)
+            for (int kx = -1; kx <= 1; ++kx) {
                 FarTileKey key; key.ring = 0; key.x = kx; key.z = kz;
                 FarTerrainMesher with(makeGen(), fakeResolver), without(makeGen(), fakeResolver);
                 with.setMassingBoxes(boxes);
@@ -833,7 +855,7 @@ TEST(FarTerrainMesherTest, MassingBoxesAreDrawnWholeAcrossTiles) {
                     const bool isTop = farVertexFaceID(a.massVertices[q * 4].packed) == 4u;
                     // which box: the one whose world extent holds the quad (x, z world = tile origin + local)
                     int owner = -1;
-                    for (int bi = 0; bi < 3; ++bi) {
+                    for (int bi = 0; bi < 5; ++bi) {
                         const FarMassBox& bx = boxes[bi];
                         const float wx0 = kx * tileSize + lo.x, wx1 = kx * tileSize + hi.x, wz0 = kz * tileSize + lo.z, wz1 = kz * tileSize + hi.z;
                         if (wx0 >= bx.min.x - 1e-3f && wx1 <= bx.max.x + 1 + 1e-3f && wz0 >= bx.min.z - 1e-3f && wz1 <= bx.max.z + 1 + 1e-3f &&
@@ -843,7 +865,7 @@ TEST(FarTerrainMesherTest, MassingBoxesAreDrawnWholeAcrossTiles) {
                     (isTop ? topArea : wallArea)[owner] += area;
                 }
             }
-        for (int bi = 0; bi < 3; ++bi) {
+        for (int bi = 0; bi < 5; ++bi) {
             const glm::ivec3 size = boxes[bi].max - boxes[bi].min + glm::ivec3(1);
             const float wantTop = float(size.x * size.z), wantWall = float(2 * (size.x + size.z) * size.y);
             std::printf("[ M7-I4 ] step %d, box %d (%d x %d x %d): top area %.1f (the footprint %.1f), wall area %.1f (the perimeter x the height %.1f)\n",
@@ -851,7 +873,7 @@ TEST(FarTerrainMesherTest, MassingBoxesAreDrawnWholeAcrossTiles) {
             EXPECT_FLOAT_EQ(topArea[bi], wantTop) << "step " << step << " box " << bi;
             EXPECT_FLOAT_EQ(wallArea[bi], wantWall) << "step " << step << " box " << bi;
         }
-        std::printf("[ M7-I4 ] step %d: %d massing quads for 3 boxes over 4 tiles; quads outside every box %d; tiles whose TERRAIN differs with boxes set %d; tiles with massing when no box is set %d\n",
+        std::printf("[ M7-I4 ] step %d: %d massing quads for 5 boxes over 9 tiles; quads outside every box %d; tiles whose TERRAIN differs with boxes set %d; tiles with massing when no box is set %d\n",
                     step, quads, outside, terrainDiffers, emptyWithoutBoxes);
         EXPECT_GT(quads, 0) << "0 massing quads for 3 boxes";
         EXPECT_EQ(outside, 0);

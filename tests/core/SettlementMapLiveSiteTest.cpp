@@ -5211,7 +5211,7 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     std::vector<PlacedObject> structures;
     for (const auto& o : rig.placed.list()) if (o.category == "structure") structures.push_back(o);
     const Core::WorldForgeMassing::Result res = Core::WorldForgeMassing::boxesFor(ledger);
-    int overAStructure = 0, floorOff = 0; std::string roofs;
+    int overAStructure = 0, floorOff = 0, coversTooLittle = 0; std::string roofs, coverage;
     for (const auto& b : res.boxes) {
         const int area = (b.max.x - b.min.x + 1) * (b.max.z - b.min.z + 1);
         int best = 0; const PlacedObject* at = nullptr;
@@ -5221,6 +5221,14 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
             if (ov > best) { best = ov; at = &o; }
         }
         if (at && best * 5 >= area * 4) ++overAStructure;
+        // the seventh audit: the OTHER way - the box must cover the structure too (a 1 x 1 box would pass the line above).
+        // Half the structure's registered rect is asked: that rect includes the eaves and steps around the map's footprint
+        // (observed here 48 of 80 and 128 of 180 cells - the threshold is a rig reading, labelled DESIGN)
+        if (at) {
+            const int sArea = (at->boundingMax.x - at->boundingMin.x + 1) * (at->boundingMax.z - at->boundingMin.z + 1);
+            coverage += " " + std::to_string(best) + "/" + std::to_string(sArea);
+            if (best * 2 < sArea) ++coversTooLittle;
+        }
         if (!at || std::abs(b.min.y - at->boundingMin.y) > 1) ++floorOff;
         if (at) roofs += " " + std::to_string(at->boundingMax.y - b.max.y);
         std::printf("[ M7-I4b ]   lot %d: box (%d,%d,%d)..(%d,%d,%d) %s; over a structure by %d of %d cells%s%s\n", b.lot, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, b.material.c_str(), best, area,
@@ -5237,6 +5245,8 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     EXPECT_EQ(static_cast<int>(res.boxes.size()), buildings) << res.boxes.size() << " boxes for " << buildings << " buildings";
     EXPECT_EQ(overAStructure, static_cast<int>(res.boxes.size())) << "a box does not lie over a registered structure";
     EXPECT_EQ(floorOff, 0) << "a box's floor is more than a cube from its structure's lowest cube";
+    std::printf("[ M7-I4b ] the boxes cover their structures' registered rects by (cells of cells):%s\n", coverage.c_str());
+    EXPECT_EQ(coversTooLittle, 0) << "a box covers less than half of the structure it stands for";
     EXPECT_EQ(fewer.boxes.size() + 1, res.boxes.size()) << "a refused lot kept its box";
     EXPECT_FALSE(refusedHasBox);
     EXPECT_EQ(none.boxes.size(), 0u);

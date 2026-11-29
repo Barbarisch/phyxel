@@ -36,3 +36,22 @@ WHAT STANDS: run 18 - a site not started in 30 s starts by itself seconds after 
 TO DO (chain 733, after the running test set ends): restore the overhang height assertion (7); make S4's tile lie
   over the site and assert the gate removed something there (8); a massing box with a side exactly on a tile edge
   and one at negative coordinates, and the coverage read both ways.
+
+RESULTS
+  chain 731 (the wider set on the massing commits; exe 19:02:40; the unit set + every M6 and M7 test + the LOD suites now named in the filter): 678 ok / 0 failed; the 82 M5a / M5b prints identical.
+  chain 733 = the three test repairs named above (7), (8), (9) and the boxes' coverage read both ways; no engine code.
+  chain 733 (written 2026-11-28 19:21; the test repairs; exe 19:20:11; the four tests touched): 4 ok / 0 failed.
+    (7) the overhang quads' height assertion is BACK: "quads off the REAL deck's height 0" at all four steps with
+        7 / 2 / 0 / 0 overhang quads checked against the span's own deck height again.
+    (8) the gated arm now reads the tile OVER site 0 and shows the gate acting: "the step-2 tile over site 0 - 8 trees
+        with the gate, 20 without it"; the plan thinned before the samples == thinned after on that tile: 16 trees
+        at step 4, 236 at step 8 (no longer 0 == 0).
+    (9) a box with a side exactly on a tile edge: top 80.0 = 80.0, walls 216.0 = 216.0; a box at negative coordinates
+        across x = 0 and z = 0: 120.0 = 120.0, 308.0 = 308.0; "42 massing quads for 5 boxes over 9 tiles", at steps
+        2 and 8.
+        the boxes against their structures the other way: "cover their structures' registered rects by 128/180
+        48/80 48/64 48/80 48/64 96/144" - 60 to 75 % (the registered rect holds eaves and steps); none under half.
+  NOT RE-RUN: the wider set (678 / 0 at chain 731 stands for the engine code, which this chain does not touch).
+  STILL OPEN from the seventh audit: the "two directions" check (O68) - not done; run 18's control does not show the
+    ground was absent; the lake's low rim (O66); winding and normals of the massing quads are not asserted; the
+    storeys rule of the boxes is untested above one storey. THESE REPAIRS ARE NOT AUDITED.
