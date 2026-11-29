@@ -1,0 +1,46 @@
+pm_chain789 - the thirteenth audit (FAIL, narrow; in m5b_red_green.txt): repairs. (chain 788 first: the wider set on
+  HEAD c264a691 - 682 ok / 0 failed, the 82 unit prints identical.)
+Written 2026-11-29 11:39, before any edit.
+CONCEDED:
+  - "the editor's 54 objects, no differing field" (my commit subject, and to the owner) left out the metadata: the
+    SAME 10 records differ in every standalone run - the 4 houses carry no "lights" and the 6 wall lanterns no
+    "light". A STANDALONE CREATES NO STRUCTURE LIGHT. A real difference, not id noise.
+  - equal ids and fields show the same plan and the same order of registration; they say nothing of the VOXELS.
+    Nothing measured the built world in the standalone.
+  - every "screenshot" of the game is its intro card. "Walked" was the focus moved by the test API.
+  - not tested: a multi-scene game (the realizer is never reset on a world swap - a stale generator and a hold);
+    a game with its own structures / NPCs restarted (double placement); the item props' look; the start switch.
+  (Not reconciled: the auditor counts run 39 as 28 shared ids; the committed file gives me 42 shared, 12 only in
+   the editor, re-run today. Either way the ids shifted.)
+REPAIRS
+  1 LIGHTS: the scaffolded game gives the host the light callback (the renderer's light manager, as the editor) and
+    restores a saved world's structure lights once the renderer exists.
+  2 A VOXEL MEASURE: a new command, POST /api/worldforge/voxel_sum {min:[x,y,z], max:[x,y,z]} -> an order-free sum
+    over every cube, subcube and microcube whose cube lies in the box (position, sub-position, material), with the
+    counts and how many chunk slots of the box are loaded - the SAME code in the editor and in a game (the host).
+  3 the far-chunk tier: failed loads count against the per-frame budget.
+  4 a picture: the intro card clicked through the test API before the screenshot.
+RUNS (before they run): 44 = the editor, 45 = the packaged game; each on a fresh database: the stepped western
+  approach, then the voxel sum over the realizer's own hold box (-1244,11,-1080 .. -1156,101,-1000), the full
+  object records, a picture.
+PREDICTIONS: the full records equal except light ids (which differ between any two runs) - the 10 light records
+  PRESENT in the game: 70 %. THE VOXEL SUMS EQUAL: 55 % (trees stand in the box - if the game's flora or anything
+  else differs by one voxel the sum shows it; I do not know that they are equal - this is the first time anything
+  asks).
+RESULTS (written 2026-11-29 11:46)
+  builds: the editor (11:43:01), the regenerated and re-packaged game (11:42:12) - no errors.
+  RUN 44 (the EDITOR, the stepped western approach, a fresh database): THE HARNESS KILLED MY DRIVER SCRIPT for low
+    memory at the step 30 u from the centre, with the engine at 8.7 GB and the build under way (the third such kill
+    this session; the harness says it is not a fault of the command and that I must not start it again unasked).
+    The engine went on by itself; I finished the run BY HAND on that same engine and stopped it:
+      lazy: "outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}]; 54 objects (lazylab_run44_editor_objects.json)
+      VOXEL SUM over the hold box (-1244,11,-1080 .. -1156,101,-1000): sum 3559ee969c11fa3f; cubes 190841, subcubes
+        70166, microcubes 278691; chunks present 36, missing 0.
+      VOXEL SUM over the houses' block (-1222,36,-1062 .. -1180,52,-1018): sum f9ef744d5c235f1c; cubes 3762, subcubes
+        17484, microcubes 177792; chunks present 9, missing 0.
+      memory 9.6 GB at the end. (The script's tail - ledger print, picture - did not run.)
+  RUN 45 (the packaged game) WAS NOT STARTED - it was the second half of the killed command, and I have not
+    launched it. So the comparison this record set out to make is HALF DONE: the editor's voxel sums exist; the
+    game's do not. Nothing is shown about lights or voxels in the standalone yet.
+  The code repairs (lights callback, light restore, the voxel-sum command, the far-chunk budget) are built and
+    UNTESTED in a game. The wider set has not been re-run on them (682 / 0 at chain 788, before).

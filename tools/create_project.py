@@ -265,6 +265,7 @@ def create_project(
     extra_members.append("    std::unique_ptr<Phyxel::Core::ItemPropManager> itemProps_;  // M6-9c: item props (declared after the managers it uses)")
     extra_members.append("    std::unique_ptr<Phyxel::Core::WorldForgeRuntimeHost> worldForgeHost_;  // M6-9: lazy settlement realization (job queue + realizer + world records)")
     extra_includes.append('#include "core/WorldForgeRuntimeHost.h"')
+    extra_includes.append('#include "core/StructureBuildService.h"')
     extra_members.append("    std::unique_ptr<Phyxel::Core::ItemEffectSystem> itemEffects_;  // item flames/lights (a torch in a hand) - the editor has had this since items P2")
     extra_members.append("    std::unique_ptr<Phyxel::Core::NpcHeldItems> npcHeldItems_;     // what each NPC holds: weapon, else a carried torch (engine class shared with the editor)")
     extra_includes.append('#include "ai/ActionSystem.h"')
@@ -1167,6 +1168,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 wfParts.placedObjects = placedObjects_.get();
                 wfParts.locations = engine.getLocationRegistry();
                 wfParts.extras.itemProps = itemProps_.get();
+                // pm_chain789: structure lights, as the editor (the renderer is created later - asked at call time)
+                wfParts.extras.addPointLight = [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {{
+                    return renderCoordinator_ ? renderCoordinator_->getLightManager().addPointLight(
+                                                    Phyxel::Graphics::LightSource::Fixture, p, c, intensity, radius) : -1;
+                }};
                 worldForgeHost_ = std::make_unique<Phyxel::Core::WorldForgeRuntimeHost>(std::move(wfParts));
                 if (worldForgeHost_->loadWorldRecords()) itemProps_->rebuildFromPlacedObjects();
                 engine.setWorldForgeHost(worldForgeHost_.get());
@@ -1340,6 +1346,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (npcManager_) {{
                 npcManager_->setDayNightCycle(&renderCoordinator_->getDayNightCycle());
                 npcManager_->setLightManager(&renderCoordinator_->getLightManager());
+                // pm_chain789: a saved world's structure lights (lamps, hearths) - memory-only in the renderer, restored here
+                if (placedObjects_) {{
+                    const auto lr = Phyxel::Core::StructureBuildService::restoreLights(*placedObjects_,
+                        [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {{
+                            return renderCoordinator_->getLightManager().addPointLight(
+                                Phyxel::Graphics::LightSource::Fixture, p, c, intensity, radius);
+                        }});
+                    LOG_INFO("{class_name}", "Structure lights restored from world.db: {{}} (refused {{}}, malformed {{}})",
+                             lr.restored, lr.refused, lr.malformed);
+                }}
             }}
 {hud_setup}
 

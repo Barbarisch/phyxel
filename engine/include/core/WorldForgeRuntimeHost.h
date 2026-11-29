@@ -8,6 +8,7 @@
 #include <string>
 
 #include <nlohmann/json.hpp>
+#include <glm/glm.hpp>
 
 #include "core/MainThreadJobs.h"
 #include "core/SettlementBuildService.h"
@@ -53,6 +54,11 @@ public:
     bool handle(const std::string& action, const nlohmann::json& params, nlohmann::json& r);
 
     MainThreadJobs& jobs() { return m_jobs; }
+
+    /// pm_chain789.txt: an order-free sum over every cube, subcube and microcube whose CUBE lies in [min, max] (world
+    /// cubes, inclusive) - position, sub-position, material - with the counts and how much of the box is loaded. The
+    /// same code answers in the editor and in a game, so two builds of one site can be compared by their VOXELS.
+    static nlohmann::json voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx);
 
 private:
     WorldGenerator* generator() const;

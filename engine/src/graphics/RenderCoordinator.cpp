@@ -3406,9 +3406,10 @@ int RenderCoordinator::updateFarLodChunks() {
         if (!(useEvictedCache && evictedCache.facesForLevel(coord, level, faces)) &&
             !(storage && Core::LodPyramidService::facesFromStorage(*storage, coord, level, faces))) {
             if (existing) existing->noFinerThan = level;
+            ++built;   // pm_chain789: a failed load spends the frame's budget too (no unbudgeted database reads)
             continue;
         }
-        if (faces.empty()) { if (existing) existing->noFinerThan = level; continue; }
+        if (faces.empty()) { if (existing) existing->noFinerThan = level; ++built; continue; }
 
         auto entry = std::make_unique<FarLodChunk>();
         entry->chunkCoord = coord;

@@ -1569,6 +1569,17 @@ void EngineAPIServer::setupRoutes() {
             res.set_content(err.dump(), "application/json");
         }
     });
+    // pm_chain789.txt: POST /api/worldforge/voxel_sum {"min":[x,y,z],"max":[x,y,z]} - an order-free sum of the voxels in a box
+    srv.Post("/api/worldforge/voxel_sum", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("worldforge_voxel_sum", params, 60000);
+            res.set_content(result.dump(), "application/json");
+        } catch (const std::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", e.what()}}.dump(), "application/json");
+        }
+    });
     srv.Get("/api/worldforge/status", [this](const httplib::Request&, httplib::Response& res) {
         json result = queueAndWait("worldforge_status", json::object());
         res.set_content(result.dump(), "application/json");

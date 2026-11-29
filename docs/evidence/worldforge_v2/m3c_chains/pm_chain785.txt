@@ -127,3 +127,4 @@ M6-9b (written 2026-11-29 11:05) - the host wired into the runtime, the test API
     no residents (0 in every run, editor and game). The plan's "visited from two directions" for the packaged
     build - one direction only. Frame times during the build - not read. No picture of the packaged game's town.
     Structure lights are not created in a standalone. The start switch in game.json is unexercised. Not audited.
+  chain 788 (the wider set on HEAD c264a691 - the engine with the runtime host wired, the renderer changes and today's test repairs; the host test added): 682 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines.

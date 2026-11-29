@@ -82,6 +82,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/SettlementMap.h"
 #include "core/WorldForgeLedger.h"
 #include "core/WorldForgeMassing.h"
+#include "core/WorldForgeRuntimeHost.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldRecipe.h"
 #include "core/HydrologyMap.h"
@@ -14870,6 +14871,17 @@ void Application::registerWorldForgeCommands() {
             r["note"] = "force apply on a world with saved chunks: recipe persisted; reload "
                         "the project so streamed chunks pick up the plan";
         }
+    });
+
+    // pm_chain789.txt: the same voxel sum a standalone game answers (Core::WorldForgeRuntimeHost::voxelSum)
+    reg.on("worldforge_voxel_sum", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        const auto v3 = [&](const char* k, glm::ivec3& out) {
+            if (!cmd.params.contains(k) || !cmd.params[k].is_array() || cmd.params[k].size() != 3) return false;
+            out = glm::ivec3(cmd.params[k][0].get<int>(), cmd.params[k][1].get<int>(), cmd.params[k][2].get<int>()); return true;
+        };
+        glm::ivec3 mn, mx;
+        if (!chunkManager || !v3("min", mn) || !v3("max", mx)) { r = {{"error", "min and max are [x, y, z]"}}; return; }
+        r = Core::WorldForgeRuntimeHost::voxelSum(*chunkManager, mn, mx);
     });
 
     reg.on("worldforge_status", [this, streamingGen, noGen](const Core::APICommand&,
