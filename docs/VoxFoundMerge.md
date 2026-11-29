@@ -142,6 +142,19 @@ gtest XML in the session scratchpad, compared by tools-free script s3_compare.py
   in 7 swings, ledger exact); blasts / collapse run the bodies rig (F4.1 fracture, F5 extraction, F8.1-F8.2 1,000 edits
   + 100 breaks exact per material). These are successors with their own suites, not ports of the retired rows.
 
+**Re-run on the final tree (c12cc2b5 + the step-4 fixes, 2026-11-28 evening; compared against the same main XML):**
+- Unit: merged 4,466 rows, 4,402 pass / 3 fail / 61 skip. Blockers: NONE. Failures are the same rows as the earlier
+  merged run: RoadFieldSeam GradedRoads (fails on main), VoxFoundBridge8 (same cause as main's bridge row), and
+  WorldReads.Cost (wall-clock). The 15 new merge tests (BootConfig 5, StoredSpans 4, BlastListener 2, BlastEnergy 4)
+  are merged-only passing rows.
+- Integration: merged 264 rows, 214 pass / 8 fail / 42 skip. Blockers: NONE. Fail on both: WaterCore's known two.
+  Six merged-only failing rows, all wall-clock GPU cost guards inside the VoxFoundBodySimGpu suites: F55b, F55m, F55a,
+  F55a2, F55a3 and F55a4. Their correctness assertions in the same runs pass (for example D1 "0 of 10250 samples
+  differ"). The earlier merged run (pre-step-4) passed all six. This run overlapped another session's own integration
+  suite on G:\Github\phyxel plus a game on the same GPU, with GPU utilisation 83 % with neither of my processes running.
+  The guards are not loosened. These six plus WorldReads.Cost are re-run alone on a quiet GPU before the verdict, and
+  any that still fail is a blocker.
+
 ## 5. Step 4 - live gates on the merged build (project copies only)
 
 Prediction (written before the run): the merged build reproduces the branch's S14 gate numbers - battery G1 {} {} 0 lost,
@@ -325,3 +338,32 @@ Prediction: for each copied user DB (TavernTest, VillageChat, Emberwake, WorldFo
 switched, a placed 1 m Gold block and a removal survive save + reopen exactly; the DB's tables before and after are
 listed (what is added / rewritten); stored water spans, the hydrology bake row (main 51.17), the recipe and placed
 objects survive. Main's build on the merged-saved copy: observed and reported, not asserted.
+
+### Step 6 RESULTS (scratchpad save_mg.py, save_mg_<project>.json, water_keep.py; fresh copies, merged then main)
+WaterBench_Creek was swapped for WaterBench_Small (a stored 24 m^3 pond): the owner's other session had Creek open
+(a copy of a live DB is torn); the other session was not touched. Edit = a 1 m Gold cube at surface + 1 and a 1 m dig,
+through the API, then save_world, then a fresh engine on the saved copy.
+
+| Project (DB made by main) | merged: boot | edit census | reopen in merged | main on its control copy | main on the merged-saved copy |
+|---|---|---|---|---|---|
+| TavernTest | generator + DB overlay | Gold +512, Grass -512 | Gold there, dig empty -- census = edit census ({} diff) | no Gold (control) | no Gold, dig cube back (edits not visible to main) |
+| VillageChat (v1 rows DB) | generator + DB overlay | Gold +512, Default -512 | exact ({} diff) | no Gold | no Gold, dig back; the world (migrated rows) still loads |
+| Emberwake | generator | Gold +512, Grass -256 | exact | no Gold | no Gold, dig back |
+| WorldForgeTest | generator + DB overlay | Gold +512, Grass -438 | exact | no Gold | no Gold, dig back |
+| WaterBench_Small (stored pond) | world_db (7 PXB2 chunks) | Gold +512, Stone -512 | exact | no Gold | no Gold, dig back |
+
+**What migrates / what the merged save writes** (sqlite tables, rows before -> after the merged save):
+- Every project: `voxfound_chunk_blobs` (new table, magic 'PXF3') gains one row per edited chunk (1-10) -- the
+  switched world's edits live ONLY here; `world_meta` gains the switched world's keys (`voxfound_spans`,
+  `voxfound_structures`) plus main's water / location keys (`water_bodies`, `water_slept`, `locations`; VillageChat also
+  `recipe`, first persisted); `placed_objects` writes its registry row (`[]` where empty).
+- main's `chunk_blobs` (PXB2) are NOT rewritten: WaterBench_Small 7 -> 7, same magic, byte for byte.
+- VillageChat was a v1 world (69,637 `cubes` + 15 `subcubes` rows): the merged build's v1 migration rewrote them as 4
+  PXB2 `chunk_blobs` (cubes / subcubes rows -> 0) and kept the original as `worlds/default.db.v1.bak`. Main's build
+  reads the migrated world (its terrain loads; main has the same v1 -> PXB2 path).
+- Stored water: the pond's 24.000004 m^3 is in the record after the merged save, reopened in the merged build AND in
+  main's build (water_keep.py) -- the spans stay in main's PXB2 blobs; edited spans go to `voxfound_spans`.
+**Claims, as measured:** a main-made world opens, edits, saves and reopens exactly in the merged build (5/5). A
+merged-saved world opened in MAIN shows main's world without the merged edits (they are in the table main does not
+read) -- consistent with the claim made: backward compatibility of merged saves into main is NOT claimed, and main does
+not lose or corrupt anything (its own rows are untouched). Step 6: PASS.
