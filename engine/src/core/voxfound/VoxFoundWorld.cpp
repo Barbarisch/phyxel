@@ -5,6 +5,7 @@
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/BootConfig.h"
+#include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
@@ -774,6 +775,11 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             response = {{"save_stub", voxFoundSaveStub}};
             return;
         }
+        if (cmd.params.contains("blast_exponent")) {   // merge miss 5: the E/T curve's exponent (calibration knob)
+            voxFoundBlastExponent = cmd.params["blast_exponent"].get<float>();
+            response = {{"blast_exponent", voxFoundBlastExponent}};
+            return;
+        }
         if (cmd.params.contains("damage_stub")) {   // F7.5 (tests): the next switch-on sets the override but it is ignored
             voxFoundDamageStub = cmd.params["damage_stub"].get<bool>();
             response = {{"damage_stub", voxFoundDamageStub}};
@@ -968,8 +974,20 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 renderCoordinator->setVoxFoundOccupancy(&voxFoundOccSource, voxFoundOccStub);
                 DamageSystem::setDestructionOverride(   // F7.5: blasts / spells / chops break the switched world
                     [this](const glm::vec3& c, float radius, float energy, const glm::vec3& dir, DamageResult& res) {
+                        // docs/VoxFoundMerge.md step 4, miss 5: an engine blast carries ABSOLUTE energy (main: a voxel
+                        // breaks above its toughness); the lab works in E/T. F7.5 passed the energy as E/T (a blast of
+                        // 62 by Stone at 110 cut 983 voxels where main cut none). Nothing solid in reach: nothing breaks.
+                        const Core::VoxFound::BlastRatio ratio = Core::VoxFound::blastEnergyRatio(
+                            c, radius, energy, Core::VoxFound::kVoxelsPerM,
+                            [this](const glm::ivec3& v) {
+                                const uint8_t m = voxFoundEdit.voxelAt(v);
+                                return m && m < voxFoundPalette.size() ? voxFoundPalette[m] : std::string();
+                            },
+                            [](const std::string& m) { return DamageSystem::responseFor(m).toughness; },
+                            voxFoundBlastExponent);
+                        if (ratio.material.empty()) return true;   // res stays empty: nothing broken
                         nlohmann::json rep;
-                        if (!voxFoundWorldBreak(c, radius, energy, dir, &rep)) return false;
+                        if (!voxFoundWorldBreak(c, radius, ratio.eOverT, dir, &rep)) return false;
                         res.voxelsBroken = int(voxFoundBodiesLab.worldRemoved);
                         res.debrisSpawned = rep.value("bodies", 0);
                         return true;
@@ -2187,9 +2205,18 @@ void VoxFoundWorld::voxFoundSpansFill() {
             }
         }
     }
+    // docs/VoxFoundMerge.md step 4, miss 3: as main's load -- a chunk the DB STORES (a PXB2 blob in chunk_blobs)
+    // carries that blob's spans (an empty list included); an unstored chunk gets the generator's. Edited entries are
+    // never refilled (fillVoxFoundSpans keeps them).
+    auto* ws = chunkManager->m_streamingManager.getWorldStorage();
+    std::vector<uint8_t> blob;
     for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
         const glm::ivec3 cc = voxFoundEdit.chunk(i).chunk;
-        chunkManager->fillVoxFoundSpans(cc, g ? Phyxel::waterSpansForChunk(*g, cc) : ChunkManager::WaterSpanList{});
+        blob.clear();
+        const bool stored = ws && ws->getDb() && ws->readChunkBlob(cc, blob) && !blob.empty();
+        chunkManager->fillVoxFoundSpans(cc, Core::VoxFound::regionChunkSpans(stored ? &blob : nullptr, [&] {
+            return g ? Phyxel::waterSpansForChunk(*g, cc) : ChunkManager::WaterSpanList{};
+        }));
     }
     chunkManager->retainVoxFoundSpans(voxFoundEdit.chunkLo(), voxFoundEdit.chunkHi());
     chunkManager->bumpWaterSpanRevision();
@@ -3264,6 +3291,8 @@ bool VoxFoundWorld::voxFoundWorldBreak(const glm::vec3& centre, float radius, fl
     }
     const glm::ivec3 hw(glm::floor(centre * float(Core::VoxFound::kVoxelsPerM)));
     const int side = std::clamp(int(std::ceil(std::max(8.0f, 4.0f * radius) * Core::VoxFound::kVoxelsPerM)), 16, 256);
+    // `energy` is the LAB's E/T here (felling's release passes 0.02); an engine blast is mapped by the DamageSystem
+    // override (docs/VoxFoundMerge.md step 4, miss 5)
     nlohmann::json body = {{"rig", "world"}, {"hit_world", {hw.x, hw.y, hw.z}}, {"window", {side, side, side}},
                            {"energy", energy}, {"run", true}, {"ledger_every", true}};
     if (glm::length(dir) > 0.0f) body["dir"] = {dir.x, dir.y, dir.z};

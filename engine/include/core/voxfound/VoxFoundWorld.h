@@ -183,6 +183,10 @@ public:
     std::map<std::tuple<int, int, int>, uint32_t> voxFoundOccRevision;
     bool voxFoundOccStub = false;
     bool voxFoundDamageStub = false;                                    // F7.5 (tests): the destruction override ignored
+    // merge miss 5: lab E/T = (energy / toughness)^p. 2.25 = fitted to main at the default blast (energy 400 r 2 on soil:
+    // main 8 m^3, switched 9.4 m^3 mean of 4 spots); below toughness stays below 1 (main's threshold) for any p.
+    // Not matched across energies (200: 4 vs ~0.1 m^3; 800: 8 vs ~140 m^3) -- docs/VoxFoundMerge.md miss 5.
+    float voxFoundBlastExponent = 2.25f;
     bool voxFoundSaveStub = false;                                      // F7.6a (tests): save_world skips the region
     Core::VoxFound::EditHistory voxFoundHistory;                        // F7.6b: undo / redo of switched-world edits
     bool voxFoundUndoStub = false;                                      // F7.6b (tests): /api/undo ignores the history

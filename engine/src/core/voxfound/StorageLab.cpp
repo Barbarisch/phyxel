@@ -1167,6 +1167,70 @@ std::vector<uint8_t> encodePxb2FromRows(const V1ChunkRows& rows, Pxb2Counts* cou
     return b;
 }
 
+bool pxb2WaterSpans(const uint8_t* data, size_t size, Phyxel::WaterSpanList& out, std::string* err) {
+    out.clear();
+    auto fail = [&](const char* why) {
+        if (err) *err = std::string("PXB2 water reader: ") + why;
+        out.clear();
+        return false;
+    };
+    if (!data) return fail("no data");
+    Reader r{data, size};
+    if (r.u32() != 0x32425850u || !r.ok) return fail("not a PXB2 blob");
+    const uint32_t version = r.u8(), flags = r.u8();
+    if (!r.ok || version < 1 || version > 2) return fail("unknown version");
+    const size_t idxBytes = (flags & 1u) ? 2 : 1;
+    const uint32_t nPal = r.u16();
+    r.u32();   // cube count
+    const uint32_t subCount = r.u32(), microCount = r.u32();
+    if (!r.ok || nPal == 0) return fail("truncated header");
+    for (uint32_t k = 0; k < nPal; ++k) {   // palette: skipped
+        const uint32_t len = r.u8();
+        if (!r.need(len)) return fail("truncated palette");
+        r.at += len;
+    }
+    const uint32_t runs = r.u32();   // cube runs: (u16 len, idx), skipped
+    if (!r.ok || !r.need(size_t(runs) * (2 + idxBytes))) return fail("truncated cube section");
+    r.at += size_t(runs) * (2 + idxBytes);
+    auto skipVoxels = [&](uint32_t count, size_t fixedBytes) {   // fixed bytes, then u8 state (+3 tint when bit 7)
+        for (uint32_t k = 0; k < count; ++k) {
+            if (!r.need(fixedBytes)) return false;
+            r.at += fixedBytes;
+            const uint32_t f = r.u8();
+            if (!r.ok) return false;
+            if (f & 0x80u) {
+                if (!r.need(3)) return false;
+                r.at += 3;
+            }
+        }
+        return true;
+    };
+    if (!skipVoxels(subCount, 3 + idxBytes)) return fail("truncated subcubes");      // u16 cube, u8 sub, idx
+    if (!skipVoxels(microCount, 4 + idxBytes)) return fail("truncated microcubes");  // u16 cube, u8 sub, u8 micro, idx
+    if (version < 2) return r.at == size ? true : fail("trailing bytes");             // v1: no water section
+    const uint32_t spans = r.u32();
+    if (!r.ok || spans > 32u * 32u * 8u || !r.need(size_t(spans) * 10)) return fail("bad water section");
+    out.reserve(spans);
+    for (uint32_t k = 0; k < spans; ++k) {   // u8 localX, u8 localZ, f32 bottom, f32 top (ChunkBlobCodec.h)
+        const uint8_t* q = r.p + r.at + size_t(k) * 10;
+        Phyxel::WaterSpanLocal s;
+        s.x = q[0];
+        s.z = q[1];
+        std::memcpy(&s.bottom, q + 2, 4);
+        std::memcpy(&s.top, q + 6, 4);
+        out.push_back(s);
+    }
+    r.at += size_t(spans) * 10;
+    return r.at == size ? true : fail("trailing bytes");
+}
+
+Phyxel::WaterSpanList regionChunkSpans(const std::vector<uint8_t>* storedBlob,
+                                       const std::function<Phyxel::WaterSpanList()>& generated) {
+    Phyxel::WaterSpanList spans;
+    if (storedBlob && !storedBlob->empty() && pxb2WaterSpans(storedBlob->data(), storedBlob->size(), spans)) return spans;
+    return generated ? generated() : Phyxel::WaterSpanList{};
+}
+
 bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<std::string>& names,
                  Pxb2ConvertStats* stats, std::string* err, std::vector<glm::vec4>* waterSpans) {
     auto fail = [&](const std::string& why) {

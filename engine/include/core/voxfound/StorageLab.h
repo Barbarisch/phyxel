@@ -24,6 +24,7 @@
 
 #include <glm/glm.hpp>
 
+#include "core/WaterSpanLocal.h"
 #include "core/voxfound/Mesher.h"
 #include "core/voxfound/VoxelGrid.h"
 
@@ -257,6 +258,13 @@ struct Pxb2ConvertStats {
 bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<std::string>& names,
                  Pxb2ConvertStats* stats = nullptr, std::string* err = nullptr,
                  std::vector<glm::vec4>* waterSpans = nullptr);   // merge: (localX, localZ, bottom, top) of the v2 section
+/// Merge (docs/VoxFoundMerge.md step 4, miss 3): the v2 water section of a PXB2 blob only -- the voxel sections are
+/// skipped, not converted. True for a valid PXB2 blob (a v1 blob or an empty section: an empty list); false otherwise.
+bool pxb2WaterSpans(const uint8_t* data, size_t size, Phyxel::WaterSpanList& out, std::string* err = nullptr);
+/// The spans a switched-region chunk starts with, as main's load gives them: a chunk the DB STORES (a PXB2 blob)
+/// carries the blob's spans -- an empty list included (it was stored dry); an unstored chunk gets the generator's.
+Phyxel::WaterSpanList regionChunkSpans(const std::vector<uint8_t>* storedBlob,
+                                       const std::function<Phyxel::WaterSpanList()>& generated);
 
 /// F3.4: a region of whole chunks from STORED PXB2 blobs (a saved world) through convertPxb2 instead of the generator.
 /// readBlob(chunk, out) returns false where the world has no row (that chunk is air). Every chunk of [lo-1, hi+1] is

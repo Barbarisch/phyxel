@@ -158,12 +158,14 @@ DamageResult DamageSystem::applyDamage(const glm::vec3& center, float radius, fl
                                        const glm::vec3& radii) {
     DamageResult res;
     if (!m_cm || energy <= 0.0f) return res;
-    if (destructionOverrideActive() && g_destructionOverride(center, radius, energy, direction, res))
-        return res;   // F7.5: the switched world broke (fracture + bodies); today's carving does not run
-    if (g_blastListener && m_pushExisting) {   // WaterCore E1: the water feels every blast
+    // WaterCore E1: the water feels every blast -- FIRST, whichever world then breaks (docs/VoxFoundMerge.md step 4,
+    // miss 4: below the switched override it never ran on the switched world)
+    if (g_blastListener && m_pushExisting) {
         const float rEff = std::max(radius, std::max(radii.x, std::max(radii.y, radii.z)));
         g_blastListener(center, rEff, energy);
     }
+    if (destructionOverrideActive() && g_destructionOverride(center, radius, energy, direction, res))
+        return res;   // F7.5: the switched world broke (fracture + bodies); today's carving does not run
 
     // Ellipsoid radii (§15.6 B): any positive component activates a shaped blast; otherwise
     // fall back to a sphere of scalar `radius`. Distance is normalized by R per axis below, so

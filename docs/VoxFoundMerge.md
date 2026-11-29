@@ -207,6 +207,92 @@ far ripple switches) answers on the merged build.
   Result: no folder that works on main fails merged. Not counted as failures: the start / menu scenes of the two
   multi-scene projects (no world on either build), and DenseForestPerf's boot pose (its own spawn is under its terrain;
   main never reaches it because main's loader throws).
+- **Water A/B, first run (scratchpad water_ab.txt), main's own tools on fresh copies, main then merged:**
+  - dam_pond: REFUSED on both builds before any water ("the pond is not built (run --build)": the user's
+    WaterBench_Creek was never carved for 25.36). The bench needs `--build` on the copy; a re-run follows.
+  - e1_blast: main's own tool FAILS on main ("the box holds 24.000004 m^3 of recorded water: seed:"spans" takes it" --
+    the tool predates main's 58 seeding rule). Merged did NOT refuse, because merged found no recorded water there.
+  - record_lake (the lake wakes): both PASS the same way -- 7,200 m^3 into the record, splash wakes it, peak awake 628,
+    back in the record at 25.9 s (main) / 26.9 s (merged).
+  - world_switch: main 12/12; **merged FAILS at check 0: "the record holds the pond: 0.0"** (main 24.000004).
+- **Miss 3 (blocker): water a main-made DB stores is not in the merged record.** Cause: on a switched boot the span
+  store is filled from the generator (`waterSpansForChunk`) and the switched world's own `voxfound_spans` only
+  (`voxFoundSpansFill`); main's stored water -- the v2 water section of each PXB2 chunk blob in `chunk_blobs` -- is
+  never read, so WaterBench_Small's and WaterBench_Scenes' ponds (and any user's poured / settled water) vanish. On
+  main a stored chunk carries its spans (the Chunk loaded them) and only an unstored chunk gets generated spans.
+  Fix (the same rule): for a region chunk not yet in the store, a PXB2 blob in `chunk_blobs` = that blob's spans (an
+  empty list included: the stored chunk was dry); no blob = the generator's spans; edited spans (`voxfound_spans`)
+  still win over both. Read by a span-only PXB2 reader (no voxel conversion). Prediction: a unit test of the per-chunk
+  rule is RED today (a blob holding 2 spans gives the generator's) and GREEN after; live, world_switch on merged goes
+  12/12 with the record holding 24.000004 m^3 as main; e1 on merged then refuses the unseeded create exactly as main
+  does (24.000004 m^3 recorded) -- i.e. merged reproduces main's behaviour, including main's stale tool.
+- **Water A/B v2 (after the miss-3 fix; scratchpad water_ab2.txt):** world_switch merged **12/12** (the record holds
+  24.000004 m^3, as main); e1_orig refuses identically on both (24.000004 m^3 recorded -- main's tool is stale against
+  main's own 58 rule); record_lake identical (7,200 m^3, peak awake 628). e1 re-run through a scratch variant of main's
+  tool that seeds the stored pond (`seed:"spans"`, no poured boxes; scratchpad e1_seeded.py): **main: the blast moves
+  the pond** (near surface 16.50 -> 16.24 m at 0.4 s, far 16.74, KE peak 2.0 J, settles); **merged: nothing moves**
+  (KE ~1e-9, asleep at 0.4 s, water_coupling last_blast.blasts_total 0) and the blast BROKE 983 voxels / 14 debris
+  where main broke 0. dam_pond `--build --run`: main's tool crashes on BOTH builds after the build step
+  (`KeyError: 'volume'`) -- stale against main.
+- **Miss 4 (blocker): blasts never reach the water on the switched world.** Cause: `DamageSystem::applyDamage` returns
+  from the switched world's destruction override (F7.5, `a376dd5f`) BEFORE the WaterCore E1 blast listener -- a branch
+  defect since F7.5 (the listener predates it on both sides). Fix: the listener runs first (the water feels every
+  blast, whichever world breaks). Prediction: a unit test with an override installed is RED today (listener called 0
+  times) and GREEN after (1 call, centre / radius / energy passed through); live, e1_seeded on merged then shows the
+  pond moving (near surface drops below 16.4, KE > 0.5 J). The 983 broken voxels are a separate question (miss 5,
+  below), not changed by this fix.
+- **Miss 5 (blocker by the goal's rule -- a main feature lost): on the switched world a blast below toughness cuts
+  stone.** Census on fresh WaterBench_Small copies (scratchpad blast_census.py / .json), the E1 blast (106,17,13.5) r 4
+  e 62, every 1 m cell within 6 m Stone (toughness 110): main 0 broken / 120 grazed / 12 stage changes (the plan's own
+  F4 control row: "a hit below toughness: nothing cut, damage channel rises"); merged 983 voxels cut out of 11 Stone
+  cells, 0 grazed. Cause: F7.5's "stated unit mapping" -- `voxFoundWorldBreak` hands DamageSystem's ABSOLUTE energy to
+  the fracture lab as E/T (energy over toughness), so every switched-world blast is ~toughness times stronger than on
+  main (62 -> E/T 62 instead of 0.56). Fix: E/T = the event's energy / the toughness (DamageSystem::responseFor) of the
+  solid voxel nearest the centre within min(radius, 2 m); nothing solid in reach -> nothing breaks
+  (`core/voxfound/BlastEnergy.h`, VoxFoundBlastEnergyTest red 3/3 on the stub keeping F7.5's mapping, green 3/3).
+  Prediction (written with the red test, before any live run): E1 on merged cuts 0 voxels (E/T 0.56, the lab's control
+  regime) and moves the pond; the branch's own F7.5 crater gate (energy 400 on Perlin soil, E/T now 400 / soil
+  toughness ~ 10) still makes bodies > 0 but a smaller crater than its record (318 bodies / 68,758 voxels). **This
+  changes how hard every switched-world blast hits -- the owner's to accept.**
+- **Miss 4 GREEN live** (water_ab2.txt, e1_seeded, fresh copies; frames scratchpad e1s/e1s_{main,merged}/, sheet
+  e1s/e1s_sheet.png): merged's kick = main's (blasts_total 1, 3.003 m/s at the centre, reach 6 m, 1 volume); near
+  surface min 16.230 m merged / 16.254 main, KE peak 1.98 / 1.93 J, slosh in phase, mass 24.0000 both; 0 voxels broken
+  on both. Unit: DamageBlastListener 2/2 (red 1 -> green), DamageSystem* + WaterCoupling* 23/23.
+- **A pond fills (dam_pond 25.36)**: main's tool is stale on main too (unseeded create refused over the creek's
+  recorded water; `KeyError: 'volume'`), so a scratch variant seeds the record (scratchpad dam_seeded.py, otherwise
+  main's tool; outputs dam_seeded/<tree>/dam_pond_pondwater.json). Same copy, both builds: pond filled 18.38 s main /
+  18.25 s merged; dam overtopped 2.20 / 2.16 s after placement; inflow after the break 2.69 / 2.42 Q; the ledger flat
+  across the dam's place and removal on both; GPU median 3.85 / 2.73 ms. The seeded volume held 708 m^3 main / 768
+  merged: on a fresh copy both record exactly 708 m^3 (708 spans, every 16 m slab equal -- the miss-3 fix); after the
+  bench's `--build` carve the total water is UNCHANGED on both (708 spans, total depth 1,416) but on merged the stored
+  water drops into the carved pond (min top 18 -> 17, WaterCore D2's conserving shift-down through F7.19's region-edit
+  span pass), so more of it sits in the meter's y 14-16 box; on main the carve leaves it at 18 over the pit. Measured,
+  conserved, explained -- not a ledger break (scratchpad creek_build.py / .json).
+- **Water gate (step 4) as measured:** pond fills (both), blast moves it (both, after miss 4), the lake wakes (both,
+  record_lake identical), the record survives a scene switch (12/12 both, after miss 3).
+- **Miss 5 measured after the ratio fix** (blast2.py / blast3.py, fresh copies, removed volume by 1 m census):
+  | Blast | main | merged, F7.5 mapping (as the branch ships) | merged, ratio fix |
+  |---|---|---|---|
+  | E1: e 62 r 4 by Stone (toughness 110) | 0 m^3, 120 grazed | 983 voxels (~1.9 m^3) cut | 0 m^3 |
+  | e 400 r 2 on soil (VoxFoundGate, Grass 54 / Dirt 45) | 8 m^3 (8 cubes, 88 debris) | F7.5's record: 68,758 voxels (~134 m^3), 318 bodies | 0 m^3 |
+  The ratio fix restores main's threshold (below toughness: nothing) but undershoots above it: the lab's response
+  curve is its own (a stone wall loosens nothing below E/T ~10 and 744 voxels at E/T 80), main's carving removes 8 m^3
+  at E/T 7.4. Neither mapping reproduces main; a calibration curve is a design choice -- put to the owner.
+- **Miss 5 resolution (owner deferred the choice: "how am I supposed to know which is better?" -- I took "calibrate to
+  main", since "the world that worked still works" makes main's blasts the reference):** lab E/T = (energy /
+  toughness)^p, applied in the DamageSystem override only (felling's release keeps calling the world break in lab units).
+  p fitted on VoxFoundGate copies, energy 400 r 2 at 4 soil spots (scratchpad blast_fit.py, blast_fit_400_*.json):
+  broken voxels (1/8 m) per spot -- p 1.5: 14 / 1.75: 323 / 2.0: 2,426 / 2.25: 2,913-7,122 (mean 4,790 = 9.4 m^3) /
+  2.3: mean 5,855 / 2.35: 9,534 / 2.55: 17,343; main 8 m^3 (8 cubes) at every spot. **Shipped p = 2.25** (the default,
+  verified with no knob: the same 5,617 / 3,507 / 7,122 / 2,913). Live after the fix: E1 by Stone 0 broken (main 0);
+  felling (the branch's own d4g gate on a TavernTest copy) unchanged -- severed in 7 contact swings, crown 53,877 voxels
+  released as one body through a 13 m window, exactly the branch's S4 record.
+  **Recorded gaps, for the owner's acceptance:** (a) one exponent cannot match main across energies -- main is bounded
+  by the blast radius, the lab's extent grows with E/T: energy 200: main 4 m^3 vs ~0.08 m^3; 800: main 8 m^3 vs ~140
+  m^3 (blast_fit_200.json / blast_fit_800.json); bounding the fracture by main's crater radius is a design task, not a
+  merge port. (b) Main's visible damage stages on a graze (E1: 120 grazed, 12 stage changes) have no switched-world
+  counterpart (0 / 0) -- the lab's damage channel is not drawn as main's stages. Unit: VoxFoundBlastEnergy 4/4 (red 3
+  -> green).
 - The two merged-only rows re-run alone: `WorldReads.Cost` OK. `F55c` failed once alone (worst pass 3.39 ms vs <= 3.0;
   median 0.90, 0 mismatches), so an A/B was run, alternating builds (branch, merged, merged, branch), quiet machine:
   all four PASS; per-pass median 0.87-0.91 ms both, worst pass 2.56-2.68 ms both (random rotations), 0 mismatches.
