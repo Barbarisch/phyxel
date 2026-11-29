@@ -5302,8 +5302,13 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         std::set<std::tuple<int, int, int>> presentAtStart;
         std::vector<std::unique_ptr<Chunk>> held = std::move(rig.cm.chunks);
         rig.cm.chunks.clear(); rig.cm.chunkMap.clear();
-        std::sort(held.begin(), held.end(), [order](const std::unique_ptr<Chunk>& a, const std::unique_ptr<Chunk>& b) {
+        std::sort(held.begin(), held.end(), [order, &rig](const std::unique_ptr<Chunk>& a, const std::unique_ptr<Chunk>& b) {
             const glm::ivec3 p = a->getWorldOrigin(), q = b->getWorldOrigin();
+            if (order >= 3) {   // the ninth audit (pm_chain760.txt): the chunks nearest their column's surface row first
+                const auto away = [&rig](const glm::ivec3& o) { return std::abs(floorDiv32(o.y) - floorDiv32(rig.gen->sampleSurface(o.x + 16, o.z + 16).surfaceY)); };
+                const int da = away(p), db = away(q);
+                if (da != db) return da < db;
+            }
             if (p.x != q.x) return order == 1 ? p.x > q.x : p.x < q.x;
             if (p.z != q.z) return p.z < q.z;
             return order == 2 ? p.y > q.y : p.y < q.y;
@@ -5337,6 +5342,15 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
             if (r.startedAt < 0 && !lazy.status()["started"].empty()) {
                 r.startedAt = static_cast<int>(k) + 1; r.missingInBoxAtStart = missingInBox(k + 1);
                 for (const auto& kv : rig.cm.chunkMap) presentAtStart.insert({kv.first.x, kv.first.y, kv.first.z});
+                if (order >= 3) {
+                    if (order == 4 && k + 1 < held.size() && held[k + 1])   // the instrument's red: one cube into a chunk that has not arrived
+                        rig.cm.addCubeWithMaterial(held[k + 1]->getWorldOrigin() + glm::ivec3(1, 1, 1), "Stone");
+                    for (int i2 = 0; i2 < 200000; ++i2) {   // the build runs to its end before another chunk arrives
+                        lazy.update(); jobs.tick(1);
+                        const nlohmann::json st2 = lazy.status();
+                        if (st2.value("active_site", -1) < 0 && !st2["outcomes"].empty()) break;
+                    }
+                }
             }
         }
         for (int i = 0; i < 200000; ++i) {
@@ -5377,6 +5391,17 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
         r.ok = true;
         return r;
     };
+    {   // the ninth audit (pm_chain760.txt)
+        const Result s3 = run(3), s4 = run(4);
+        ASSERT_TRUE(s3.ok) << s3.why; ASSERT_TRUE(s4.ok) << s4.why;
+        std::printf("[ ORDER ] surface rows first, the build finished before the rest arrived: started at chunk %d of %d with %d box chunks missing; outcome %s; the build changed %d chunks, %d not there at the start; chunks it CREATED where one later arrived %d; owned minus mapped %ld; %zu objects; voxel sum %016llx\n",
+                    s3.startedAt, s3.total, s3.missingInBoxAtStart, s3.status.c_str(), s3.changedChunks, s3.writtenWhileMissing, s3.createdByTheBuild, s3.orphans, s3.ids.size(), static_cast<unsigned long long>(s3.sum));
+        std::printf("[ ORDER ] the same with ONE cube placed by the test into a chunk not yet arrived (the instrument's red): created %d; owned minus mapped %ld\n", s4.createdByTheBuild, s4.orphans);
+        EXPECT_TRUE(s4.createdByTheBuild > s3.createdByTheBuild || s4.orphans > s3.orphans) << "the counters do not see a write into an absent chunk";
+        EXPECT_EQ(s3.createdByTheBuild, 0) << "the build wrote into chunks that had not arrived (O52)";
+        EXPECT_EQ(s3.orphans, 0);
+        EXPECT_EQ(s3.writtenWhileMissing, 0);
+    }
     const char* names[3] = {"west to east", "east to west", "west to east, each column top-down"};
     Result res[3];
     for (int o = 0; o < 3; ++o) {

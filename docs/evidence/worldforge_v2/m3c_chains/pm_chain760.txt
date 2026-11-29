@@ -1,0 +1,33 @@
+pm_chain760 - the ninth audit (FAIL; in m5b_red_green.txt): the arrival-order test made to bite.
+Written 2026-11-28 22:04, before any edit. Release, headless, test-only.
+THE AUDIT IS RIGHT: my three orders start the realizer at chunk 62-63 of 64, so they differ almost only BEFORE the
+  build, and my new counters were never shown red. And my reasoning "the forge refuses a placement into an absent
+  chunk" was wrong: StructureGenerator::place calls ensureChunkAt - it CREATES the chunk.
+  Also conceded: commit 6ec1728a was not "diagnostic-only" (it narrowed what the asserted buried count counts, to
+  the columns the paver keeps); and "only when generation asks" overstated - every site bake asks, gate or no gate.
+TWO NEW ARMS
+  arm 3 "surface rows first, the build runs to its end before anything else arrives": the chunks nearest each
+    column's surface row are handed first; as soon as the realizer starts, the build is run to completion; only then
+    do the remaining chunks arrive. This is the engine's real condition pushed to its extreme (O52).
+    asserted: created == 0, orphans == 0, written-while-missing == 0.
+    PREDICTION: I do not know. If the build reaches above or below the rows present, ensureChunkAt creates empty
+    chunks and created > 0 - a REAL DEFECT (the held chunk's terrain then replaces what the build wrote there, or
+    the reverse in the engine). 50 %.
+  arm 4 the INSTRUMENT'S RED: arm 3, and the test itself places one cube through the chunk manager into a chunk
+    that has not arrived. asserted: created > 0 or orphans > 0 (if this is 0 the counters are blind and say so).
+    PREDICTION: fires - 90 %.
+RESULTS (written 2026-11-28 22:06; exe 22:04:49): 1 ok.
+  arm 3: "surface rows first, the build finished before the rest arrived: started at chunk 16 of 64 with 48 box chunks
+    missing; outcome built; the build changed 8 chunks, 0 not there at the start; chunks it CREATED where one later
+    arrived 0; owned minus mapped 0; 77 objects; voxel sum 6a953702bb6a7188"
+  arm 4 (the instrument's red): "created 1; owned minus mapped 1" - the counters DO see a write into an absent chunk.
+  READING: with THREE QUARTERS of its box absent and the build run to its end before anything else arrives, this
+    hamlet is the same town to the voxel (the same sum as every other order and as the direct build) and the build
+    created no chunk. The surface-only residency test is enough for this hamlet - now shown where it could have
+    failed, with an instrument shown to fire.
+  NOT EXPLAINED, said: here the build "changed" 8 chunks; in the full-arrival orders it changed 16. The voxel content
+    is identical, so the other 8 are chunks marked changed without a change of content in the earlier orders, or
+    writes that are skipped when the chunk is absent and change nothing when it is present (the audit named the
+    silent-skip writers). I have not found which. It does not alter the world here; on another site it could.
+  LIMITS: one hamlet of low buildings on gentle ground; a rig, not the engine's pump. A tall building, a deep
+    foundation or a steep site is where a write would reach a row that is absent - not built here. Not audited.
