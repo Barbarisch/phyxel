@@ -1,0 +1,23 @@
+pm_chain832 - the nineteenth audit (FAIL; in m5b_red_green.txt). Written 2026-11-29 18:23, before the run. Test-only.
+CONCEDED: the pin's equalities could pass at 0 == 0; "notApplied == cells" adds nothing once "inChannel == cells"
+  holds (the diagnostic counts channel cells only inside that branch); the lab hamlet's reverse check could skip a
+  cell unseen and exempted ford cells uncounted; no control that there is a planner-only cell at all.
+REPAIRS: a control that cells are still cut (> 0); the reverse check prints and asserts that every planner-only cell
+  was read before the build and that none is a ford cell (so none is exempt), and that there is at least one.
+PREDICTION: both tests still pass; read 10 of 10, ford 0 - 75 % (a planner-only cell being a ford cell is the risk).
+NOT REPAIRED: the bound 26 is observed; "a ford's own cut" is shown as channel only; no isolating test of the flood
+  change; no per-cell levels; the creek city's channel sets by position.
+RESULTS
+  chain 832 (written 2026-11-29 18:26; m5b_stp_r832.txt): the creek city's pin 1 ok (with the control that cells are cut).
+    THE LAB HAMLET FAILED on my new assertion: "of those 10: read before and after 10 ..., ford cells among them
+    (exempt) 2". MY PREDICTION (ford 0, 75 %) WAS WRONG: 2 of the 10 planner-only cells are recorded ford cells.
+    So chain 830's "the build changed none of the 10" was measured on 8; 2 were exempt and unseen - the audit's
+    point exactly.
+  THE ASSERTION IS CHANGED BEFORE THE NEXT RUN, and said here: "no planner-only cell is a ford cell" is not a
+    property the design owes (a way may ford the creek inside a parcel's skirt, and a ford's cut is the ways
+    unit's). It becomes: every NON-ford planner-only cell is read and unchanged; the ford ones are counted,
+    their changed count PRINTED, and none of them is RAISED (a dam). Chain 833.
+  chain 833 (m5b_stp_r833.txt; the two tests only - the change since chain 831's full run is in this one test file): 2 ok, 0 failed
+    [ O70 ] cells the planner left out and the build did not reach: 10; of them changed by the build (fords apart): 0
+    [ O70 ] of those 10: read before and after 10 (the rest had no reading before the build), ford cells among them 2 (changed by the ways unit 1, raised 0)
+  Not audited.

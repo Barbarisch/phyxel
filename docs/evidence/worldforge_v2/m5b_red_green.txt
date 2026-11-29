@@ -3059,3 +3059,14 @@ VERDICT: FAIL
 5. Unrepaired: the flood change still has no isolating enabled test; per-cell door / approach / way levels NOT DONE (said); the ford label on the 26 cubes still assumed.
 Most important defect: the pin named "...CutsOnlyInItsChannel" never asserts "only in its channel"; its bound is tuned to the observed value; its own red was never run.
 ==== end of the eighteenth audit ====
+
+==== NINETEENTH AUDIT (solution-auditor, read-only; commit c71bb5ce; chains 827-831) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. The pin asserts its name: PARTLY - FAIL on strength, not on falsity. The four assertions exist; in_a_channel is a real measurement (riverOrder > 0 at the cell) but counted only inside the bench-not-applied branch, so in_a_channel <= bench_planned_but_ground_higher <= cells always and the second equality adds nothing; the red's "in a channel 0" is the branch order, not a channel measurement (the record notes it). The equalities are VACUOUS at 0 == 0: no cells > 0 guard. The bound 26 is still the observed value (conceded).
+2. Red and green raw files match the record (r829: 305, FAILED; r830: 26 / 25 / 25, passed). No RED marker in the commit. "One line apart" rests on the record (not verifiable from the commit). PASS with that caveat.
+3. The lab hamlet's reverse check: FAIL on rigor - a cell with no "before" is skipped and the skipped count is never printed (all 10 could be skipped and 0 == 0 pass); ford cells are exempt and uncounted; no plannerOnly > 0 control.
+4. terraceChannelCells is NOT dead - the commit is right and the eighteenth audit was wrong (WorldGenerator.cpp copies it into the bake; siteTerraceChannelCells returns it; the build's record consumes it). PASS.
+5. r831: 731 ran, 730 passed, 1 skipped, 10 disabled - matches. PASS.
+6. "The name's claim is now asserted and holds" overstates (redundant equality, unguarded 0 == 0); "a ford's own cut" still shown as channel, not as ford; the flood change's isolating test and the per-cell levels admitted NOT DONE.
+Most important defect: the new assertions can pass vacuously at 0 == 0, and "only in its channel" rests on one counter.
+==== end of the nineteenth audit ====

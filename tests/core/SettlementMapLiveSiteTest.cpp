@@ -5508,6 +5508,7 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
         const long cubesNotApplied = b.value("cubes_bench_not_applied", -4L);
         std::printf("[ M6-8c ] the cut that is left: %ld cells, of them in a channel %ld, with a bench the ground did not take %ld; cubes in those %ld; the paver's own count %ld\n",
                     cells, inChannel, notApplied, cubesNotApplied, on.cutCubes);
+        EXPECT_GT(cells, 0L) << "CONTROL (the nineteenth audit): nothing is still cut - the equalities below would read 0 == 0; if a ford's cut is now emitted in generation, this pin is to be replaced by the 0-cube test";
         EXPECT_EQ(inChannel, cells) << "a cell is still cut that is NOT in a channel";
         EXPECT_EQ(notApplied, cells) << "a cell is still cut for another reason than the ground not taking its bench";
         EXPECT_EQ(cubesNotApplied, on.cutCubes) << "the diagnostic's cubes and the paver's count disagree";
@@ -5798,17 +5799,25 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
         // the eighteenth audit: the OTHER direction - a cell the planner left out and the build never reached: did the build
         // change it? (fords apart)
-        int plannerOnly = 0, plannerOnlyChanged = 0;
+        int plannerOnly = 0, plannerOnlyChanged = 0, plannerOnlyRead = 0, plannerOnlyFord = 0, plannerOnlyFordChanged = 0, plannerOnlyFordRaised = 0;
         for (const auto& c : plannerCells) {
             if (buildCells.count(c)) continue;
             ++plannerOnly;
             int before = INT_MIN;
             for (const auto& ch : channel) if (std::get<0>(ch) == c.first && std::get<1>(ch) == c.second) before = std::get<2>(ch);
             if (before == INT_MIN) continue;   // outside the site + 8 scan
+            ++plannerOnlyRead;
             const int now = settlementTopScan(&rig.cm, oy, c.first, c.second, /*floraBlind=*/true);
+            if (fordSet.count(c)) { ++plannerOnlyFord; if (now != before) ++plannerOnlyFordChanged; if (now > before) ++plannerOnlyFordRaised; }
             if (now != before && !fordSet.count(c)) { ++plannerOnlyChanged; std::printf("[ O70 ]   planner-only cell (%d,%d): top %d before, %d after\n", c.first, c.second, before, now); }
         }
         std::printf("[ O70 ] cells the planner left out and the build did not reach: %d; of them changed by the build (fords apart): %d\n", plannerOnly, plannerOnlyChanged);
+        std::printf("[ O70 ] of those %d: read before and after %d (the rest had no reading before the build), ford cells among them %d (changed by the ways unit %d, raised %d)\n", plannerOnly, plannerOnlyRead, plannerOnlyFord, plannerOnlyFordChanged, plannerOnlyFordRaised);
+        EXPECT_GT(plannerOnly, 0) << "CONTROL: no cell is the planner's alone - the check reads nothing";
+        EXPECT_EQ(plannerOnlyRead, plannerOnly) << "a planner-only cell had no reading before the build - it was not checked";
+        // RESTATED at chain 833 (pm_chain832.txt): a ford may lie in a parcel's skirt - its cut is the ways unit's; never a rise
+        EXPECT_GT(plannerOnlyRead - plannerOnlyFord, 0) << "CONTROL: every planner-only cell is a ford cell - the unchanged check reads nothing";
+        EXPECT_EQ(plannerOnlyFordRaised, 0) << "a ford cell in the planner's left-out set was RAISED (a dam)";
         EXPECT_EQ(plannerOnlyChanged, 0) << "the build changed a channel cell the planner's model leaves as it is";
     }
 }
