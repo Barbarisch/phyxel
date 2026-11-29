@@ -5501,7 +5501,19 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
     EXPECT_LE(on.cutCubes, allowedCut) << "the ways unit still removed cubes on generated ways";
     EXPECT_NE(on.bench.find("\"bench_above_the_need\":0,"), std::string::npos) << "a bench stands above what the paving needs: " << on.bench;
     EXPECT_NE(on.bench.find("\"no_bench_planned\":0,"), std::string::npos) << "a cut cell has no bench planned: " << on.bench;
-    if (allowedCut > 0) return;   // a site with fords: the cut left is in the channel under a ford (pm_chain824.txt)
+    if (allowedCut > 0) {   // a site with fords (pm_chain824.txt; the eighteenth audit: what the name says is ASSERTED here)
+        nlohmann::json b = nlohmann::json::parse(on.bench, nullptr, false);
+        ASSERT_TRUE(b.is_object()) << "the ways unit's bench record is not readable: " << on.bench;
+        const long cells = b.value("cells_still_cut", -1L), inChannel = b.value("in_a_channel", -2L), notApplied = b.value("bench_planned_but_ground_higher", -3L);
+        const long cubesNotApplied = b.value("cubes_bench_not_applied", -4L);
+        std::printf("[ M6-8c ] the cut that is left: %ld cells, of them in a channel %ld, with a bench the ground did not take %ld; cubes in those %ld; the paver's own count %ld\n",
+                    cells, inChannel, notApplied, cubesNotApplied, on.cutCubes);
+        EXPECT_EQ(inChannel, cells) << "a cell is still cut that is NOT in a channel";
+        EXPECT_EQ(notApplied, cells) << "a cell is still cut for another reason than the ground not taking its bench";
+        EXPECT_EQ(cubesNotApplied, on.cutCubes) << "the diagnostic's cubes and the paver's count disagree";
+        EXPECT_EQ(b.value("of_those_on_a_world_road", -1L), 0);
+        return;
+    }
     // CHANGED at chain 749 (stated in pm_chain739.txt before the run): cut_cols_honored is counted against the ground the
     // PLAN reads (the pre-bench ground since chain 744), so it no longer says what the paver does; the unit's own
     // count of cells it will still cut does
@@ -5784,5 +5796,19 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         std::printf("[ O70 ] channel cells: the planner left out %zu, the build left alone %zu; of the build's, NOT among the planner's: %d\n", plannerCells.size(), buildCells.size(), outside);
         EXPECT_GT(buildCells.size(), 0u) << "CONTROL: the build left no channel cell alone - nothing to compare";
         EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
+        // the eighteenth audit: the OTHER direction - a cell the planner left out and the build never reached: did the build
+        // change it? (fords apart)
+        int plannerOnly = 0, plannerOnlyChanged = 0;
+        for (const auto& c : plannerCells) {
+            if (buildCells.count(c)) continue;
+            ++plannerOnly;
+            int before = INT_MIN;
+            for (const auto& ch : channel) if (std::get<0>(ch) == c.first && std::get<1>(ch) == c.second) before = std::get<2>(ch);
+            if (before == INT_MIN) continue;   // outside the site + 8 scan
+            const int now = settlementTopScan(&rig.cm, oy, c.first, c.second, /*floraBlind=*/true);
+            if (now != before && !fordSet.count(c)) { ++plannerOnlyChanged; std::printf("[ O70 ]   planner-only cell (%d,%d): top %d before, %d after\n", c.first, c.second, before, now); }
+        }
+        std::printf("[ O70 ] cells the planner left out and the build did not reach: %d; of them changed by the build (fords apart): %d\n", plannerOnly, plannerOnlyChanged);
+        EXPECT_EQ(plannerOnlyChanged, 0) << "the build changed a channel cell the planner's model leaves as it is";
     }
 }

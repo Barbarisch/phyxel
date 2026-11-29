@@ -121,7 +121,8 @@ public:
         nlohmann::json map;
         /// M6-8c: the ways' cube-level bench of a PLANNED map (world x, the cube's y, world z) - empty for a stored map
         std::vector<glm::ivec3> wayGrade;
-        /// pm_chain824: the channel cells a PLANNED map left out of its terrace model (world x, z) - empty for a stored map
+        /// pm_chain824: the channel cells a PLANNED map left out of its terrace model (world x, z); read by generation's
+        /// bake (WorldGenerator's site mask), which answers them per site - NOT dead (the eighteenth audit misread it)
         std::vector<glm::ivec2> terraceChannelCells;
         nlohmann::json queuedBuilds;   ///< array: one entry per building to be built
         std::string jobLabel;          ///< human label for the caller's job/progress system

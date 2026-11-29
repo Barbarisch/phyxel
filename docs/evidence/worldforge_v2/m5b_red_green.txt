@@ -3049,3 +3049,13 @@ VERDICT: FAIL
 6. Overstatements: "all 28 printed maps unchanged" as support for a ground change; "no door, approach or way level was taken from a channel cell" (unmeasured); the O70 row still says the planner carries the rule "since 809".
 Most important defect: the behaviour change in 45792ee8 has no enabled test; the effect lives only in a hand-run DISABLED test; the unchanged-maps evidence cannot see the quantity that moved.
 ==== end of the seventeenth audit ====
+
+==== EIGHTEENTH AUDIT (solution-auditor, read-only; commit 147eb246; chains 824-826) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. The enabled pin ACreekCityBuiltOnGeneratedWaysCutsOnlyInItsChannel: PARTIAL - real but weaker than its name. It asserts: no cube above the paving (both), the control, built / stored / same buildings / gate passed, cutCubes <= 26, and two string finds (bench_above_the_need 0, no_bench_planned 0 - not vacuous: an empty string or a reordered key FAILS). Skipped: the buried pair (stated), and everything after the early return incl. cells_still_cut == 0. The red is real in effect (r821_city: 305 and 304) but came from the DISABLED test - the pin itself was never run red. "ONLY IN ITS CHANNEL" IS NOT ASSERTED: the JSON shows in_a_channel 25 and cells_still_cut 25, the test never compares them, nor cubes_bench_not_applied == 26. 26 is the observed value, a tuned bound. A name the assertions do not measure.
+2. The lab hamlet's by-position check: PARTIAL. The site lookup uses the generator's own formula (consistent for odd widths) but depends on callers passing the generator's rect origin (unasserted); one-directional (build inside planner), one hamlet; "the 10 extra planner cells are already at their target" is ASSUMED; the 17 vs 14 explanation is plausible, unasserted.
+3. Raw results match (r824, r825; r826: 731 ran, 730 passed, 1 skipped, 10 disabled). The commit message's "730 ran not 729" is wrong: 731 ran.
+4. Production: low risk - the lists are records; the bake stores the vector under its once-flag; Plan::terraceChannelCells is populated and unused (dead).
+5. Unrepaired: the flood change still has no isolating enabled test; per-cell door / approach / way levels NOT DONE (said); the ford label on the 26 cubes still assumed.
+Most important defect: the pin named "...CutsOnlyInItsChannel" never asserts "only in its channel"; its bound is tuned to the observed value; its own red was never run.
+==== end of the eighteenth audit ====

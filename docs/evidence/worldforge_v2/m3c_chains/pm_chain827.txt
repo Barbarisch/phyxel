@@ -1,0 +1,32 @@
+pm_chain827 - the eighteenth audit (FAIL; in m5b_red_green.txt). Written 2026-11-29 17:43, before any run. Headless.
+CONCEDED: the creek-city pin's name said "only in its channel" and no assertion measured it; its bound (26) is the
+  observed value, not a derivation; the pin itself was never run red; "730 ran" was wrong - 731 ran, 730 passed,
+  1 skipped, 10 disabled; "the planner's 10 extra cells are already at their target" was assumed.
+NOT CONCEDED: the audit calls Plan::terraceChannelCells dead. It is read by generation's bake
+  (WorldGenerator.cpp, "mk->terraceChannelCells = planned.terraceChannelCells"). I removed it on the audit's word,
+  found the use, and put it back before any build (said here so the slip is on record).
+REPAIRS
+  1 the pin now ASSERTS its name: cells still cut == cells in a channel == cells whose bench the ground did not take;
+    the diagnostic's cubes == the paver's count; none on a world road. The bound 26 stays as a ceiling and is
+    labelled observed.
+  2 THE PIN'S OWN RED (chain 827): the one line (the planner's "- 1" on a bed column) taken out, the pin run.
+    PREDICTION: it fails with 305 cubes and bench_above_the_need 304 - 90 %. Then the line is put back (chain 828).
+  3 the lab hamlet: the cells the planner left out and the build never reached - did the build change them (fords
+    apart)? PREDICTION: none changed - 85 %.
+STILL NOT DONE: an isolating test of the realizer's flood change; per-cell door / approach / way levels before and
+  after; the creek city's channel sets by position; "a ford's own cut" for the 26 cubes (channel shown, ford not).
+  chains 827 / 828 as first launched: VOID - a literal newline in three C++ strings of mine (the old slip); both builds failed, nothing ran. Re-run as 829 (red) / 830 (green).
+RESULTS (written 2026-11-29 17:50)
+  chain 829, THE PIN'S OWN RED (the planner's "- 1" on a bed column taken out; exe 17:45:27; m5b_stp_r829.txt): 0 ok, 1 FAILED -
+    "cut cubes removed 305"; "(on.cutCubes) <= (allowedCut), actual: 305 vs 26"; bench_above_the_need not 0;
+    "the cut that is left: 304 cells, of them in a channel 0, with a bench the ground did not take 0".
+    Prediction (305, 90 %) held. NOTE: "in a channel 0" on the red is the diagnostic's key counting channel cells
+    only among cells whose bench the ground did not take; chain 820's split put 25 of the 304 in a channel.
+  chain 830, GREEN (the line back; exe 17:47:49; m5b_stp_r830.txt): 2 ok, 0 failed -
+    "the cut that is left: 25 cells, of them in a channel 25, with a bench the ground did not take 25; cubes in
+    those 26; the paver's own count 26" - the name's claim is now asserted and holds;
+    the lab hamlet: "the planner left out 14, the build left alone 4; ... NOT among the planner's: 0";
+    "cells the planner left out and the build did not reach: 10; of them changed by the build (fords apart): 0".
+    Prediction (none changed, 85 %) held. This shows the build did not CHANGE those 10; it does not show why it
+    never reached them ("already at their target" stays my reading).
+  chain 831 (EVERYTHING in one run; m5b_stp_r831.txt), gtest's own summary: [  PASSED  ] 730 tests.;[  SKIPPED ] 1 test, listed below:;  YOU HAVE 10 DISABLED TESTS; the 82 M5a / M5b prints differ in 0 lines with millisecond figures stripped (those prints carry no heights). Not audited.
