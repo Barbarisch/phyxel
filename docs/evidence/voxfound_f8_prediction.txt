@@ -1,0 +1,191 @@
+F8 -- scale and stress on the switched world (docs/VoxelFoundationPlan.md section 9: "a whole town, 100 simultaneous
+breaks, 1,000 edit/break cycles, crossing chunk borders | invariants hold at every step"). Project VoxFoundBoot (the
+F7.16 boot mode; its own world.db).
+
+F8.1 PREDICTION -- 1,000 edit / break cycles across chunk borders (2026-11-22, before any code: only a driver script).
+CONTROL: F3.5 proved 1,000 edits exact on a static region preview (no switch: no physics overrides, water sync, light
+occupancy, reads routing, undo, save of the switched world). Nothing has run 1,000 edits through the SWITCHED world's
+whole fan-out.
+THE RUN (the engine as is): 1,000 edits on the booted switched world through the routed paths -- brushes of 1 / 2 / 4
+/ 8 voxels, break and place (Stone / Dirt / Bricks / Glass), 40 % of them straddling a chunk border (x or z within 8
+voxels of a 256-voxel boundary), plus a blast (DamageSystem) every 100 edits. Every edit: the response's voxels_changed
+equals the voxels it really changed (the store read back over its box: a before / after diff). Every 25: "verify"
+(a full face rebuild equal to the incremental one). Every 100: reads_check (512 routed reads = the region), a 400-point
+physics probe (overlapsTerrain = the region), a light-occupancy revision bump seen for each touched chunk.
+At the end: 20 undos restore the store 20 edits back (hashes); save_world, relaunch, the boot loads it back (hashes).
+  S1: 0 mismatches at every check (counts, verify, reads, physics), all 1,000 steps.
+  S2: undo and save / reload exact (hashes equal).
+  S3: no edit over 5 ms median (F3.5: <= 0.42 ms at the region; the switched fan-out adds physics, water, occupancy,
+      LOD marks); the p99 and the max reported.
+RED: none needed for an invariant run -- the checks are the red (a defect makes them non-zero); the run is preceded by
+a deliberately corrupted check (a voxels_changed claim off by one, fed to the checker) to show the checker can fail.
+
+F8.1 RESULTS (2026-11-22; the prediction above untouched). Release; VoxFoundBoot booted switched (F7.16). Evidence:
+voxfound_f81_live.jsonl, voxfound_f81_state.json; tools/voxfound_f81_live.py. Every artifact: WorldGenerator Perlin s7
++ flora; edits through the preview edit API (the routed brush path), blasts through DamageSystem.
+  Checker red: a voxels_changed claim off by one is flagged (the checker can fail).
+  S1 PASS: 1,000 edits (419 straddling a chunk border, sizes 1/2/4/8, break / place of four materials, 832 recorded
+     for undo), 9 blasts with their pieces baked back: 0 count mismatches (every edit's claimed change = the store
+     read back), 0 of 40 full-rebuild verifies mismatched (faces, sprigs, connectivity), 0 of 5,120 routed reads,
+     0 of 4,000 physics probes, 0 blast-window voxels off the lab grid. NOT recorded by the driver: how many voxels
+     each blast broke (F7.16's probe blast broke 0 on canopy) -- the blast-window check may be weak; stated.
+  S2 PASS: 20 undos -> 32 / 32 chunks = the store before the 20th-last recorded edit; save_world (28 chunks),
+     relaunch, the boot loads it -> 32 / 32 equal.
+  S3 PASS: an edit's rebuild + assemble median 0.119 ms, p99 0.402, max 0.698 (<= 5 predicted); the HTTP round trip
+     median 13.9 ms (the frame the request waits for).
+
+F8.2 PREDICTION -- 100 breaks in quick succession (2026-11-22; a census endpoint is added first -- a measuring tool,
+no behaviour change -- then the control).
+READ IN THE CODE BEFORE ANY RUN: every switched-world blast starts the bodies lab's "world" rig afresh
+(handleVoxFoundBodies: lab.sim.reset()), dropping the previous blast's bodies WITHOUT baking them -- and those voxels
+left the region at the break. So breaks faster than the rest policy bakes should lose matter.
+TOOL: voxfound_preview {"census":true} -> every material's voxel count over the region's stores.
+  R1 (one blast, then a forced bake): the census per material equal before / after (the chain conserves).
+  R2 (100 blasts back to back over the region, 0.2 s apart, then a forced bake): predicted to FAIL on the current code
+     (matter lost with every reset rig) -- the CONTROL; THE FIX: a new world rig first bakes the previous rig's bodies
+     into the region (forced, budget 0); then R2 = 0 voxels lost per material.
+  R3: the 100 blasts' apply_damage calls each <= 0.5 s; the whole run reported.
+F8.2 ADDENDUM (before the second fix): green run 1 (the pre-bake added) still lost 3,599,451 voxels: the pre-bake
+considered every body and baked NONE -- the rest policy never bakes awake / recently moved bodies (kept_awake 400 at
+0.3 s after a blast), even through bake_now. Second change: RestParams::includeAwake ({"awake":true}), used by the
+pre-bake: a rig about to be replaced bakes every body where it is.
+
+F8.2 RESULTS (2026-11-22; the prediction and its addendum untouched). Release; VoxFoundBoot booted switched. Evidence:
+voxfound_f82_live.jsonl; tools/voxfound_f82_live.py; tests/core/VoxFoundBodyRestTest.cpp (F82IncludeAwake...).
+Every artifact: WorldGenerator Perlin s7 + flora; blasts through DamageSystem (the F7.5 world rig).
+  CONTROL (the census tool only): R2 -- 100 blasts 0.2 s apart broke 3,673,267 voxels and the region LOST 3,599,377
+     (98 %: every reset rig dropped its unbaked bodies); R3 -- apply max 4.6 s, 31 calls over 0.5 s.
+  GREEN run 1 (the pre-bake, kept and labelled): R3 fixed, R2 unchanged -- the pre-bake baked 0 (awake bodies never
+     eligible). Run 2 (includeAwake) is the record:
+  R2 MISSED exact, fixed in the large: 4,441,490 voxels broken, 24,412 lost (0.55 %), all of it the per-blast residual
+     R1 shows on its own: one blast + a forced bake loses 271 voxels (Dirt 82, Grass 189) with every body baked
+     (313 / 313).
+  R1 MISSED (found, not fixed -- time-boxed): the residual is the CRUMBS. They become rubble units in the lab's world;
+     the region holds rubble only through F6.5's display rule (a cell at >= half fill is drawn as a full voxel, below as
+     nothing); nothing writes rubble back as whole voxels when a rig ends. The region's store is binary per voxel, so
+     partial rubble cannot be kept there. F7.5's W1 measured the LAB's ledger, never the region's census -- it could not
+     see this. Lever: on a rig's end, settle each material's rubble units into whole voxels (floor(units / 256), the
+     most-filled cells first), conserving to under one voxel per material per blast; or a fill channel in the store.
+  R3 PASS: the 100 apply_damage calls median 0.29 s, max 0.40 s, 0 over 0.5 s.
+  Unit: VoxFoundBodyRest.F82IncludeAwakeMakesEveryBodyEligible + the R2 policy test: 2 / 2.
+
+F8.2 ADDENDUM 2 (before run 3, after the results above): the crumb residual is now fixed too -- voxFoundSettleRubble
+puts a world rig's rubble into the region as WHOLE voxels (per world material, units / 256 in the fullest rubble
+cells, the rest of its cells air), run when a rig is replaced (with the pre-bake) and on request
+({"settle_rubble":true}, which the driver calls after its final bake). Predicted: R1 and R2 lose 0 voxels per material.
+
+F8.2 RESULTS, RUN 7 (2026-11-22; supersedes the "R1 MISSED" above, which is kept). The settle took four more runs,
+each a defect of mine found by the census (kept, labelled in voxfound_f82_live.jsonl): run 3 read only grid.fill (the
+rubble lives in the fluid's box and in flight: 13 cells found); run 4 took the targets from the fluid's exact ledger
+(remainder 0) but stacked owed voxels up one column to the window's top (202 unplaced); run 5 flooded around the
+candidates through open cells (80 unplaced: enclosed pockets); run 6 seeded an empty flood at the surface (unchanged);
+run 7 floods through solids too, filling only open cells.
+  R1 PASS: one blast (63,251 voxels broken, 313 bodies all baked, 281 rubble voxels settled): the region's census
+     equal before / after in EVERY material.
+  R2 PASS: 100 blasts 0.2 s apart (4,446,487 voxels broken): the census equal in every material (0 lost; 98 % lost by
+     the control). The rapid-break chain: each new world rig stops the previous, bakes all its bodies (includeAwake)
+     and settles its rubble into whole voxels (voxFoundSettleRubble: the fluid's exact ledger, fullest cells first,
+     then the nearest open cells).
+  R3 PASS: apply_damage median 0.35 s, max 0.45 s, 0 over 0.5 s.
+
+F8.3 PREDICTION -- a whole town on the switched world (2026-11-22, before the run; no code: a driver).
+CONTROL: F7.12 built a 2 x 2 village (4 houses) on the switched world; its control is F7.12's (today's chunks).
+THE RUN: VoxFoundBoot booted switched; POST /api/settlement/build {"position":(8136, 28, 172), "width":104,
+"depth":84, "cols":4, "rows":3} -- the engine's SettlementBuildService (up to 12 houses over the 4 x 4-chunk region,
+several straddling chunk borders), async.
+  T1: every house the plan queues lands on the new store: placements = the plan's buildings minus its honest lot
+      failures (reported), each with 0 read-back mismatches and 0 clipped.
+  T2: a character dropped in each house rests on its floor (within 1/8 m of a region surface).
+  T3: today's world untouched (sampled cubes over the town, switch off, before / after equal).
+  T4: the job's time and its worst frame (the STUTTER lines) reported (no prediction: first measurement at this size).
+
+F8.3 RESULTS (2026-11-22; the prediction above untouched). Release; VoxFoundBoot booted switched (its world.db carries
+the earlier tests' saved edits: F7.16's hall house, F8.1's 1,000 edits, F8.2's blasts). Evidence: voxfound_f83_live.jsonl,
+voxfound_f83_town_top.png (from 130 m, straight down); tools/voxfound_f83_live.py. Every artifact: the ENGINE's
+SettlementBuildService (4 x 3 plots, 104 x 84 m) + StructureForge's 1/8 m shells; WorldGenerator Perlin s7 + flora.
+  T1 PASS: the plan's 12 houses all placed on the new store (12 placements, all success, 0 read-back mismatches, 0
+     clipped; no lot failures logged); several straddle chunk borders (the region is 4 x 4 chunks).
+  T3 PASS: today's world untouched (0 of 504 sampled cubes).
+  T4 (measured): the job 12.7 s; the worst frame 3.5 s (16 stutter frames: each house's paint is one frame).
+  T2 MISSED, 6 / 12: 6 drops rest exactly on a region surface (their floors); 3 rest 0.4-0.9 m off the floor on a region
+     surface 0.1-0.9 m away (interior partitions / hearths of the shell, by the numbers -- not checked visually); 3
+     (houses 4, 5, 11) rest 6-9 m BELOW their recorded floors (33.9 / 34.8 / 32.0 m) with no region solid within 3 m
+     under the character. Likely cause, NOT verified: those lots overlap the project's earlier saved buildings -- on the
+     switched world the footprint stage no longer removes overlapping structures (the F7.15 guard keeps today's placed
+     objects), so a new house seats on the highest non-vegetation voxel, an older roof. Owed: overlap handling for
+     the switched world (remove / refuse a lot over existing region structures) and a T2 re-run on a clean world.
+CONCLUSION F8: 1,000 edits / breaks across chunk borders exact at every check (F8.1); 100 rapid breaks conserve every
+material exactly after two defects were fixed (F8.2); a 12-house town lands exact and leaves today's world untouched,
+with standability failing where lots overlap earlier buildings (F8.3, owed).
+
+F8.3 ADDENDUM (the T2 diagnosis -- the "likely cause" above was WRONG): a re-build of the same town with each house's
+solid runs read at its centre (scratchpad f83_diag.py): house 4's runs are its roof (top 41), an inner run (36), its
+floor slab (33) -- then AIR down to the ground (23): the house floats ~10 m above the ground. Same for houses 5 / 9 /
+11. Cause: F7.11's sink seats the floor on the HIGHEST non-vegetation voxel under the footprint; on a slope one high
+column lifts the whole house (the old pipeline levels a pad to the MEDIAN top: StructureGenerator::planPadLevel).
+THE FIX (then T2 re-run): seat at the median ground top under the footprint; fill each footprint column with Dirt from
+its ground up to the shell's lowest cell (a foundation); the cut above the floor stays. Predicted: T2 >= 11 / 12 on a
+surface (the drops at the room centres; a fixture-like shell feature may still catch one).
+
+F8.3 RE-RUN RESULTS (after the addendum's fix; runs kept in voxfound_f83_live.jsonl):
+  run 2 (median seat + Dirt foundation): no house floats (floors 21.0-23.75 m) -- but 214 read-back mismatches: the
+     foundation Dirt and the tree clears wrote the same cells (duplicates). Fixed: one decision per cell, the first wins
+     (the shell, then the foundation, then the clears).
+  run 3 (the record): T1 PASS 12 / 12 placements, 0 mismatches, 0 clipped; T3 PASS 0 / 504; T4 job 14.2 s, worst frame
+     3.6 s. T2 MISSED 4 / 12, and the probe is now the finding: the 4 row-0 drops rest exactly on their floors; the 8
+     drops in rows 1-2 report the row-0 floors' heights because the characters are DISPLACED right after spawn -- a
+     probe spawned at house 7's centre (z 213.24, the spawn response's position) stood at z 191.75 within 0.02 s of the
+     first read, just outside the row-0 house's wall, ~21 m away, and stayed there (12 reads over 3 s). Not walking (no
+     motion after), not the spawn gate (the response reported no relocation), not phantom solids (the physics world =
+     the region at 10 heights over the floor: 10 / 10). Cause NOT found (time-boxed); owed: trace the character's first
+     frames on the switched world (the controller's kinematic resolve / any old-world read in its first update).
+
+F8.3b PREDICTION -- the post-spawn displacement (2026-11-22, the cause found by reading the code, before the change).
+CAUSE: the characters' play bounds (G-169, ChunkManager::effectivePlayBounds) are TODAY's world's: VoxFoundBoot's
+static world spans chunks z 2..5, its edge z = 192, and a character's whole body is held inside -- z clamped to
+192 - 0.25 (half width) = 191.75, exactly where every probe in rows 1-2 stood. The switched region spans z 160..287.
+THE CHANGE: while switched, the play bounds are the switched world's -- none while it streams (as a streaming world),
+else the region's box; authored bounds still win. Set at every switch-on (a shift's included), cleared at switch-off.
+  P1: T2 re-run: >= 11 / 12 drops rest within 1/8 m of a region surface (a shell feature may catch one); the drops stay
+      at their spawn x / z (within 0.5 m).
+  P2: switch off -> the bounds are today's again (playBoundsSource).
+
+F8.3b RESULTS (2026-11-22; the prediction above untouched). Release; VoxFoundBoot; the F8.3 driver. CONTROL = F8.3's
+run 3 (probes in rows 1-2 clamped to z 191.75).
+  P1 PASS: 12 / 12 drops rest exactly on their floors (rest = the region surface below, to the 1/8 m voxel), drift 0.0 m
+     for all 12; play bounds "switched world (region box)" (the driver turns streaming off for the build). T1 again
+     12 / 12 exact, T3 0 / 504 of today's cubes changed; job 15.4 s, worst frame 3.7 s.
+  P2 PASS: switch off -> the bounds source "region (world.from/to)" (today's).
+F8.3 is now PASS on T1-T3 (12 houses exact, standable, today's world untouched); T4 measured.
+
+F8.4 PREDICTION -- overlapping structures on the switched world (owed by F8.3; 2026-11-22, before any code).
+CONTROL: on the switched world a structure built over an existing one is not removed (the old pipeline's footprint
+stage removes overlapping PLACED objects -- today's; F7.15 keeps it off the switched world): the two stack / interleave.
+Re-run first: hall house A at (8150, 28, 200), then hall house B at (8154, 28, 203) (overlapping A by ~12 m x 4 m):
+A's roof voxels outside B's box survive (the region's solid runs at a column inside A but outside B show A's roof).
+THE CHANGE: the editor's switched-world structure registry (box + floor + id per voxFoundPlaceCanvas success; saved in
+world_meta "voxfound_structures" by save_world, loaded at switch-on): a new structure first clears every registered
+structure whose footprint overlaps its own (air over that structure's box above its foundation's bottom), then seats.
+  O1: after B, at a column inside A's footprint but outside B's, nothing of A remains above the ground (no solid run
+      above the terrain top + 1 m).
+  O2: the registry holds 1 structure (B); a drop in B rests on B's floor.
+  O3: save_world, relaunch (boot): the registry comes back (1 entry, B's box).
+RED: overlap_stub (the clear skipped) -> the control.
+
+F8.4 RESULTS (2026-11-22; the prediction above untouched). Release; VoxFoundBoot. Evidence: voxfound_f84_live.jsonl;
+tools/voxfound_f84_live.py. Every artifact: StructureForge's hall houses (1/8 m shells), WorldGenerator Perlin s7 + flora.
+  CONTROL (the F8.3b editor) / RED (overlap_stub): at (8151.5, 201.5) -- inside A, outside B -- a solid run at 28.5 m
+     (A's roof) stands over the 23.25 m ground after B.
+  O1 PASS: B cleared A first (100,506 voxels from A's floor up); the column holds only the ground (23.25).
+  O2 PASS: the registry holds 1 structure (B, id 2); a drop in B rests on its floor (23.25 = 23.25).
+  O3 PASS: save_world, relaunch, the boot loads the registry back (1 structure, B's box).
+  Stated: a cleared structure's slab / foundation below its floor surface stays (the clear runs from the floor up).
+
+F8.2 UNIT TEST (owed by F8.2; 2026-11-22). The settle's decisions moved into core/voxfound/SettleRubble.h
+(settleIntoWholeVoxels); the editor's voxFoundSettleRubble now calls it (the test pins the shipped code, not a copy).
+VoxFoundSettleRubble: ExactCountsFullestFirstNeverOverSolids, EnclosedPocketDoesNotStrandWhatIsOwed.
+  RED: a mutation restoring the earlier open-only flood (a defect F8.2 hit live) -> both tests fail (flooded 0 of 9; a
+       candidate buried in solids strands its material).
+  GREEN: 2 / 2 (+ VoxFoundBodyRest 10 / 10). Live re-run on the refactored editor (tools/voxfound_f82_live.py green,
+       voxfound_f82_live.jsonl): R1 census diff {}, R2 100 blasts census diff {} lost 0 unplaced 0, R3 max 0.446 s --
+       identical to the F8.2 record.

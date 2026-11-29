@@ -205,6 +205,7 @@ echo Compiling transparent voxel fragment shader...
 
 echo Compiling mirror voxel fragment shader...
 %GLSLANG% -V -I. shaders\mirror_voxel.frag -o shaders\mirror_voxel.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\mirror_voxel_vf.frag -o shaders\mirror_voxel_vf.frag.spv || goto :shader_error
 
     echo Compiling sky shaders ^(atmosphere^)...
     %GLSLANG% -V -I. shaders\sky.vert -o shaders\sky.vert.spv || goto :shader_error
@@ -269,6 +270,29 @@ echo Compiling WaterCore GPU kernel wc_surface_mesh (29 S1: the surface mesh on 
 %GLSLANG% -V -Ishaders shaders\wc_surface_mesh.comp -o shaders\wc_surface_mesh.comp.spv || goto :shader_error
 echo Compiling WaterCore GPU kernel wc_body_pressure (31 M4: pressure windows for the debris)...
 %GLSLANG% -V -Ishaders shaders\wc_body_pressure.comp -o shaders\wc_body_pressure.comp.spv || goto :shader_error
+echo Compiling MatSim GPU kernels (docs/MaterialSimPlan.md P1b/6d: block rules + sleep mask + pressure head field)...
+%GLSLANG% -V -Ishaders shaders\matsim_block.comp -o shaders\matsim_block.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\matsim_dilate.comp -o shaders\matsim_dilate.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\matsim_pressure.comp -o shaders\matsim_pressure.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\matsim_pbf.comp -o shaders\matsim_pbf.comp.spv || goto :shader_error
+echo Compiling voxel-foundation face builder (docs/VoxelFoundationPlan.md F2.1)...
+%GLSLANG% -V -Ishaders shaders\voxfound_faces.comp -o shaders\voxfound_faces.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_cull.comp -o shaders\voxfound_cull.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_lod.comp -o shaders\voxfound_lod.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_fracture.comp -o shaders\voxfound_fracture.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_bodies.comp -o shaders\voxfound_bodies.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_bodies_fused.comp -o shaders\voxfound_bodies_fused.comp.spv || goto :shader_error
+%GLSLANG% -V -Ishaders shaders\voxfound_bodies_primal.comp -o shaders\voxfound_bodies_primal.comp.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_face.vert -o shaders\voxfound_face.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_face_mdi.vert -o shaders\voxfound_face_mdi.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_foliage.vert -o shaders\voxfound_foliage.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_face_shadow.vert -o shaders\voxfound_face_shadow.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_face_shadow_lod.vert -o shaders\voxfound_face_shadow_lod.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_face_shadow_lod.frag -o shaders\voxfound_face_shadow_lod.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_leafmass.frag -o shaders\voxfound_leafmass.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_foliage_shadow.vert -o shaders\voxfound_foliage_shadow.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_body.vert -o shaders\voxfound_body.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_body_shadow.vert -o shaders\voxfound_body_shadow.vert.spv || goto :shader_error
 echo Compiling water surface mesh shaders...
 %GLSLANG% -V -I. shaders\water_surface.vert -o shaders\water_surface.vert.spv || goto :shader_error
 %GLSLANG% -V -Ishaders shaders\water_surface_pull.vert -o shaders\water_surface_pull.vert.spv || goto :shader_error

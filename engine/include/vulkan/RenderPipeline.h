@@ -46,6 +46,39 @@ public:
     // depth compare and colour write mask.
     //   prepass : voxel_depth.frag, depth write ON, scene compare, colour writes OFF
     //   shading : voxel.frag,       depth write OFF, or-equal compare, colour writes ON
+    // docs/VoxelFoundationPlan.md F2.2 — the 1/8 m face preview: the static pipeline's state and
+    // voxel.frag, with shaders/voxfound_face.vert reading the 8-byte PackedFace record
+    // as the instance (F2.5) and its own layout (set 0 shared + set 1 texture table). Built on first use; false (and logged) when the .spv is missing.
+    bool ensureVoxFoundPipeline(const std::string& vertSpvPath);
+    VkPipeline getVoxFoundPipeline() const { return voxFoundPipeline; }
+    // F2.5: the preview draws the 8 B PackedFace with no texture word; its texture comes from a material/face
+    // table at set 1 (Preview.h faceTex). Bind set 0 with getGraphicsLayout() as usual (compatible), then this.
+    /// F2.11: binding 1 of set 1 = the per-indirect-draw chunk origin table read by voxfound_face_mdi.vert (null = the
+    /// table buffer is bound there as a placeholder; the direct-draw shader never reads it).
+    /// F2.15f: the sets come from a small cache keyed by (table, origins, originsOffset), so the per-frame-slot origin
+    /// tables of the compacted multidraw each keep their own set; a set is rewritten (after vkDeviceWaitIdle, as a
+    /// frame in flight may still use it) only on a miss, i.e. after a region rebuild. `leafSet` is kept for callers
+    /// and no longer matters (the leaf mass's origins are a different key).
+    void bindVoxFoundFaceTex(VkCommandBuffer cmd, VkBuffer table, VkBuffer drawOrigins = VK_NULL_HANDLE,
+                             bool leafSet = false, VkDeviceSize originsOffset = 0);
+    /// F2.16: forget every cached set-1 write. The cache keys on VkBuffer HANDLES, and a buffer destroyed and made
+    /// again can come back with the same handle value: a hit would then bind a set whose descriptors still hold the
+    /// freed memory (a GPU read of freed memory = VK_ERROR_DEVICE_LOST, seen on preview revision changes). Call it
+    /// whenever a buffer those sets point at is destroyed, with no frame in flight using them.
+    void forgetVoxFoundSets();
+    /// F2.11: the same pipeline state with shaders/voxfound_face_mdi.vert (chunk origin per indirect draw).
+    bool ensureVoxFoundMdiPipeline(const std::string& vertSpvPath);
+    VkPipeline getVoxFoundMdiPipeline() const { return voxFoundMdiPipeline; }
+    /// docs/VoxelFoundationPlan.md F5.3: loose bodies (shaders/voxfound_body.vert, BodyFace instances of 12 B), the
+    /// preview's layout + state; set 1 binding 1 = the body pose buffer (bindVoxFoundFaceTex with it as the origins).
+    bool ensureVoxFoundBodyPipeline(const std::string& vertSpvPath);
+    VkPipeline getVoxFoundBodyPipeline() const { return voxFoundBodyPipeline; }
+    /// F2.14f: the coarse leaf mass, drawn with voxfound_leafmass.frag (shaded as leaf cards) through the same two
+    /// vertex shaders and state. Its multidraw reads its own origin table: bindVoxFoundFaceTex(..., leafSet = true)
+    /// binds a second set-1 descriptor set, so the two multidraws of one frame never rewrite a set in use.
+    bool ensureVoxFoundLeafPipelines(const std::string& fragSpvPath);
+    VkPipeline getVoxFoundLeafPipeline() const { return voxFoundLeafPipeline; }
+    VkPipeline getVoxFoundLeafMdiPipeline() const { return voxFoundLeafMdiPipeline; }
     bool hasDepthPrepass() const { return depthPrepassPipeline != VK_NULL_HANDLE && graphicsPipelineAfterPrepass != VK_NULL_HANDLE; }
     void bindDepthPrepassPipeline(VkCommandBuffer commandBuffer);
     void bindGraphicsPipelineAfterPrepass(VkCommandBuffer commandBuffer);
@@ -67,6 +100,21 @@ public:
     VkPipeline getDebugGraphicsPipeline() const { return debugGraphicsPipeline; }
     VkPipeline getDebugLinePipeline() const { return debugLinePipeline; }
     VkPipeline getOITPipeline() const { return oitPipeline; }
+    /// D4 follow-up (glass on the switched world): the OIT pass over the voxfound face records -- createOITPipeline's
+    /// state (blend, read-only depth, no cull) with voxfound_face.vert's instance input and layout. Rebuilt lazily after
+    /// every createOITPipeline (its render pass).
+    bool ensureVoxFoundOitPipeline();
+    VkPipeline getVoxFoundOitPipeline() const { return voxFoundOitPipeline; }
+    bool ensureVoxFoundBodyOitPipeline();   // S9b: glass shards (loose bodies) in the OIT pass
+    VkPipeline getVoxFoundBodyOitPipeline() const { return voxFoundBodyOitPipeline; }
+    /// D4 follow-up S3 (mirrors on the switched world): the REFLECTION pass over the voxfound faces
+    /// (voxfound_face.vert + voxel.frag, back-culled: the reflected view flips winding) and the MIRROR surface pass
+    /// (voxfound_face.vert + mirror_voxel_vf.frag, the reflection sampler at set 2 -- set 1 is the face table),
+    /// against the scene render pass createMirrorPipeline last saw (rebuilt lazily after it).
+    bool ensureVoxFoundMirrorPipelines();
+    VkPipeline getVoxFoundReflectionPipeline() const { return voxFoundReflectionPipeline; }
+    VkPipeline getVoxFoundMirrorPipeline() const { return voxFoundMirrorPipeline; }
+    VkPipelineLayout getVoxFoundMirrorLayout() const { return voxFoundMirrorLayout; }
     VkPipeline getMirrorPipeline() const { return mirrorPipeline; }
     VkPipeline getReflectionScenePipeline() const { return reflectionScenePipeline; }
     VkPipelineLayout getMirrorPipelineLayout() const { return mirrorPipelineLayout; }
@@ -116,6 +164,14 @@ private:
     VkPipeline debugLinePipeline = VK_NULL_HANDLE;      // Debug line/raycast visualization pipeline
     VkPipeline oitPipeline = VK_NULL_HANDLE;            // Weighted Blended OIT transparent pass
     VkShaderModule oitFragShaderModule = VK_NULL_HANDLE;
+    VkPipeline voxFoundOitPipeline = VK_NULL_HANDLE;   // D4 follow-up (glass)
+    VkPipeline voxFoundBodyOitPipeline = VK_NULL_HANDLE;   // S9b (glass shards)
+    VkRenderPass m_oitRenderPass = VK_NULL_HANDLE;      // the pass the OIT pipelines were last built against
+    VkPipeline voxFoundReflectionPipeline = VK_NULL_HANDLE;   // S3
+    VkPipeline voxFoundMirrorPipeline = VK_NULL_HANDLE;       // S3
+    VkPipelineLayout voxFoundMirrorLayout = VK_NULL_HANDLE;   // S3: set 0 + face table + reflection sampler
+    VkShaderModule voxFoundMirrorFragModule = VK_NULL_HANDLE;
+    VkRenderPass m_mirrorRenderPass = VK_NULL_HANDLE;
     VkPipeline mirrorPipeline = VK_NULL_HANDLE;          // Reflective mirror surface pass
     VkPipeline reflectionScenePipeline = VK_NULL_HANDLE; // Scene rendered from reflected camera
     VkPipelineLayout mirrorPipelineLayout = VK_NULL_HANDLE; // Layout with set 0 + set 1 (reflection)
@@ -150,8 +206,34 @@ private:
     // One definition of the static voxel pipeline state (vertex input, cull FRONT + CCW, 1 sample,
     // dynamic viewport/scissor, pipelineLayout, renderPass) shared by the static pipeline and both
     // P-DP variants, so they cannot drift. Requires pipelineLayout and vertShaderModule to exist.
+    // vertModule / instBinding / instAttrs override the static vertex shader and InstanceData layout
+    // (the voxel-foundation preview pipeline); everything else stays the static pipeline's state.
     bool buildStaticPipeline(VkShaderModule fragModule, VkBool32 depthWrite, VkCompareOp depthCompare,
-                             VkColorComponentFlags colorWriteMask, VkPipeline& out, const char* what);
+                             VkColorComponentFlags colorWriteMask, VkPipeline& out, const char* what,
+                             VkShaderModule vertModule = VK_NULL_HANDLE,
+                             const VkVertexInputBindingDescription* instBinding = nullptr,
+                             const std::vector<VkVertexInputAttributeDescription>* instAttrs = nullptr,
+                             VkPipelineLayout layout = VK_NULL_HANDLE);   // null = pipelineLayout
+    VkShaderModule voxFoundVertModule = VK_NULL_HANDLE;
+    VkPipeline voxFoundPipeline = VK_NULL_HANDLE;
+    VkDescriptorSetLayout voxFoundSetLayout = VK_NULL_HANDLE;   // set 1: face texture table
+    VkPipelineLayout voxFoundLayout = VK_NULL_HANDLE;           // set 0 (shared) + set 1, static push range
+    VkDescriptorPool voxFoundPool = VK_NULL_HANDLE;
+    struct VoxFoundSet {                                        // F2.15f: the set-1 cache (see bindVoxFoundFaceTex)
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        VkBuffer table = VK_NULL_HANDLE, origins = VK_NULL_HANDLE;
+        VkDeviceSize offset = 0;
+        uint64_t used = 0;
+    };
+    static constexpr uint32_t kVoxFoundSets = 16;
+    VoxFoundSet voxFoundSets[kVoxFoundSets];
+    uint64_t voxFoundSetTick = 0;
+    VkShaderModule voxFoundMdiVertModule = VK_NULL_HANDLE;      // F2.11
+    VkPipeline voxFoundMdiPipeline = VK_NULL_HANDLE;
+    VkShaderModule voxFoundBodyVertModule = VK_NULL_HANDLE;     // F5.3
+    VkPipeline voxFoundBodyPipeline = VK_NULL_HANDLE;
+    VkShaderModule voxFoundLeafFragModule = VK_NULL_HANDLE;     // F2.14f
+    VkPipeline voxFoundLeafPipeline = VK_NULL_HANDLE, voxFoundLeafMdiPipeline = VK_NULL_HANDLE;
     void createDepthPrepassPipelines();   // best effort: leaves them null (feature unavailable) on failure
     void destroyDepthPrepassPipelines();
     bool createDescriptorSetLayout();

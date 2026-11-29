@@ -57,14 +57,262 @@ bool RenderPipeline::createGraphicsPipeline() {
     return true;
 }
 
+bool RenderPipeline::ensureVoxFoundPipeline(const std::string& vertSpvPath) {
+    if (voxFoundPipeline != VK_NULL_HANDLE) return true;
+    if (pipelineLayout == VK_NULL_HANDLE || fragShaderModule == VK_NULL_HANDLE) return false;
+    VkDevice device = vulkanDevice.getDevice();
+    // Set 1 = the material/face texture table (one storage buffer, vertex stage). Set 0 and the push-constant
+    // range are the static pipeline's, so this layout stays compatible with it for set 0 and push constants:
+    // the shared set 0 is bound once with getGraphicsLayout() and only set 1 is bound with this layout.
+    if (voxFoundSetLayout == VK_NULL_HANDLE) {
+        VkDescriptorSetLayoutBinding b[2]{};
+        for (uint32_t i = 0; i < 2; ++i) {   // 0 = face texture table, 1 = F2.11 per-draw chunk origins
+            b[i].binding = i;
+            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            b[i].descriptorCount = 1;
+            b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        }
+        VkDescriptorSetLayoutCreateInfo li{};
+        li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        li.bindingCount = 2;
+        li.pBindings = b;
+        if (vkCreateDescriptorSetLayout(device, &li, nullptr, &voxFoundSetLayout) != VK_SUCCESS) {
+            LOG_ERROR("RenderPipeline", "voxfound preview: set-1 layout creation failed");
+            return false;
+        }
+    }
+    if (voxFoundLayout == VK_NULL_HANDLE) {
+        const VkDescriptorSetLayout sets[2] = {vulkanDevice.getDescriptorSetLayout(), voxFoundSetLayout};
+        const VkPushConstantRange pcr = VulkanDevice::getPushConstantRange();
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 2;
+        pli.pSetLayouts = sets;
+        pli.pushConstantRangeCount = 1;
+        pli.pPushConstantRanges = &pcr;
+        if (vkCreatePipelineLayout(device, &pli, nullptr, &voxFoundLayout) != VK_SUCCESS) {
+            LOG_ERROR("RenderPipeline", "voxfound preview: pipeline layout creation failed");
+            return false;
+        }
+    }
+    if (voxFoundPool == VK_NULL_HANDLE) {
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * kVoxFoundSets};
+        VkDescriptorPoolCreateInfo pi{};
+        pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pi.maxSets = kVoxFoundSets;   // F2.15f: the set cache
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes = &ps;
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &voxFoundSetLayout;
+        bool ok = vkCreateDescriptorPool(device, &pi, nullptr, &voxFoundPool) == VK_SUCCESS;
+        ai.descriptorPool = voxFoundPool;
+        for (auto& e : voxFoundSets) {
+            e = VoxFoundSet{};
+            ok = ok && vkAllocateDescriptorSets(device, &ai, &e.set) == VK_SUCCESS;
+        }
+        if (!ok) {
+            LOG_ERROR("RenderPipeline", "voxfound preview: descriptor set allocation failed");
+            return false;
+        }
+    }
+    if (voxFoundVertModule == VK_NULL_HANDLE) {
+        auto code = Utils::readFile(vertSpvPath);
+        if (code.empty()) {
+            LOG_WARN("RenderPipeline", "voxfound preview: cannot read " + vertSpvPath);
+            return false;
+        }
+        voxFoundVertModule = createShaderModule(code);
+    }
+    // Instance (binding 1): uint a, uint b — the 8 B PackedFace record, nothing else (F2.5).
+    VkVertexInputBindingDescription bind{};
+    bind.binding = 1;
+    bind.stride = 8;
+    bind.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputAttributeDescription> attrs(2);
+    for (uint32_t i = 0; i < 2; ++i) {
+        attrs[i].binding = 1;
+        attrs[i].location = 1 + i;
+        attrs[i].format = VK_FORMAT_R32_UINT;
+        attrs[i].offset = 4 * i;
+    }
+    return buildStaticPipeline(fragShaderModule, VK_TRUE, Graphics::DepthConvention::sceneDepthCompareOp(),
+                               VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                                   VK_COLOR_COMPONENT_A_BIT,
+                               voxFoundPipeline, "voxfound preview", voxFoundVertModule, &bind, &attrs,
+                               voxFoundLayout);
+}
+
+bool RenderPipeline::ensureVoxFoundMdiPipeline(const std::string& vertSpvPath) {
+    if (voxFoundMdiPipeline != VK_NULL_HANDLE) return true;
+    if (!ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return false;   // the layout + set 1
+    if (voxFoundMdiVertModule == VK_NULL_HANDLE) {
+        auto code = Utils::readFile(vertSpvPath);
+        if (code.empty()) {
+            LOG_WARN("RenderPipeline", "voxfound preview: cannot read " + vertSpvPath);
+            return false;
+        }
+        voxFoundMdiVertModule = createShaderModule(code);
+    }
+    VkVertexInputBindingDescription bind{};
+    bind.binding = 1;
+    bind.stride = 8;
+    bind.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputAttributeDescription> attrs(2);
+    for (uint32_t i = 0; i < 2; ++i) {
+        attrs[i].binding = 1;
+        attrs[i].location = 1 + i;
+        attrs[i].format = VK_FORMAT_R32_UINT;
+        attrs[i].offset = 4 * i;
+    }
+    return buildStaticPipeline(fragShaderModule, VK_TRUE, Graphics::DepthConvention::sceneDepthCompareOp(),
+                               VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                                   VK_COLOR_COMPONENT_A_BIT,
+                               voxFoundMdiPipeline, "voxfound preview (indirect)", voxFoundMdiVertModule, &bind,
+                               &attrs, voxFoundLayout);
+}
+
+// docs/VoxelFoundationPlan.md F5.3: loose bodies, one transform each (voxfound_body.vert). The preview's layout (set 1 =
+// face texture table + the pose buffer at binding 1) and state; the instance is BodyFace = PackedFace + body index.
+bool RenderPipeline::ensureVoxFoundBodyPipeline(const std::string& vertSpvPath) {
+    if (voxFoundBodyPipeline != VK_NULL_HANDLE) return true;
+    if (!ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return false;   // the layout + set 1
+    if (voxFoundBodyVertModule == VK_NULL_HANDLE) {
+        auto code = Utils::readFile(vertSpvPath);
+        if (code.empty()) {
+            LOG_WARN("RenderPipeline", "voxfound bodies: cannot read " + vertSpvPath);
+            return false;
+        }
+        voxFoundBodyVertModule = createShaderModule(code);
+    }
+    VkVertexInputBindingDescription bind{};
+    bind.binding = 1;
+    bind.stride = 12;
+    bind.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputAttributeDescription> attrs(3);
+    for (uint32_t i = 0; i < 3; ++i) {
+        attrs[i].binding = 1;
+        attrs[i].location = 1 + i;
+        attrs[i].format = VK_FORMAT_R32_UINT;
+        attrs[i].offset = 4 * i;
+    }
+    return buildStaticPipeline(fragShaderModule, VK_TRUE, Graphics::DepthConvention::sceneDepthCompareOp(),
+                               VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                                   VK_COLOR_COMPONENT_A_BIT,
+                               voxFoundBodyPipeline, "voxfound bodies", voxFoundBodyVertModule, &bind, &attrs,
+                               voxFoundLayout);
+}
+
+bool RenderPipeline::ensureVoxFoundLeafPipelines(const std::string& fragSpvPath) {
+    if (voxFoundLeafPipeline != VK_NULL_HANDLE && voxFoundLeafMdiPipeline != VK_NULL_HANDLE) return true;
+    if (!ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return false;
+    if (voxFoundLeafFragModule == VK_NULL_HANDLE) {
+        auto code = Utils::readFile(fragSpvPath);
+        if (code.empty()) {
+            LOG_WARN("RenderPipeline", "voxfound leaf mass: cannot read " + fragSpvPath);
+            return false;
+        }
+        voxFoundLeafFragModule = createShaderModule(code);
+    }
+    VkVertexInputBindingDescription bind{};
+    bind.binding = 1;
+    bind.stride = 8;
+    bind.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputAttributeDescription> attrs(2);
+    for (uint32_t i = 0; i < 2; ++i) {
+        attrs[i].binding = 1;
+        attrs[i].location = 1 + i;
+        attrs[i].format = VK_FORMAT_R32_UINT;
+        attrs[i].offset = 4 * i;
+    }
+    const VkColorComponentFlags rgba =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (voxFoundLeafPipeline == VK_NULL_HANDLE &&
+        !buildStaticPipeline(voxFoundLeafFragModule, VK_TRUE, Graphics::DepthConvention::sceneDepthCompareOp(), rgba,
+                             voxFoundLeafPipeline, "voxfound leaf mass", voxFoundVertModule, &bind, &attrs,
+                             voxFoundLayout))
+        return false;
+    if (voxFoundLeafMdiPipeline == VK_NULL_HANDLE) {
+        if (!ensureVoxFoundMdiPipeline("shaders/voxfound_face_mdi.vert.spv")) return false;
+        if (!buildStaticPipeline(voxFoundLeafFragModule, VK_TRUE, Graphics::DepthConvention::sceneDepthCompareOp(),
+                                 rgba, voxFoundLeafMdiPipeline, "voxfound leaf mass (indirect)", voxFoundMdiVertModule,
+                                 &bind, &attrs, voxFoundLayout))
+            return false;
+    }
+    return true;
+}
+
+void RenderPipeline::bindVoxFoundFaceTex(VkCommandBuffer cmd, VkBuffer table, VkBuffer drawOrigins, bool leafSet,
+                                         VkDeviceSize originsOffset) {
+    (void)leafSet;   // F2.15f: the cache keys on the buffers
+    if (voxFoundSets[0].set == VK_NULL_HANDLE || table == VK_NULL_HANDLE) return;
+    const VkBuffer origins = drawOrigins != VK_NULL_HANDLE ? drawOrigins : table;   // placeholder for direct draws
+    if (drawOrigins == VK_NULL_HANDLE) originsOffset = 0;
+    VoxFoundSet* hit = nullptr;
+    for (auto& e : voxFoundSets)
+        if (e.table == table && e.origins == origins && e.offset == originsOffset) hit = &e;
+    if (!hit) {
+        // a miss: an unwritten set, else the least recently used one. A frame in flight may still read a written set,
+        // so wait first (only after a region rebuild or a first use)
+        for (auto& e : voxFoundSets)
+            if (e.table == VK_NULL_HANDLE) {
+                hit = &e;
+                break;
+            }
+        if (!hit) {
+            hit = &voxFoundSets[0];
+            for (auto& e : voxFoundSets)
+                if (e.used < hit->used) hit = &e;
+        }
+        if (hit->table != VK_NULL_HANDLE) vkDeviceWaitIdle(vulkanDevice.getDevice());
+        const VkDescriptorSet set = hit->set;
+        VkDescriptorBufferInfo bi[2] = {{table, 0, VK_WHOLE_SIZE}, {origins, originsOffset, VK_WHOLE_SIZE}};
+        VkWriteDescriptorSet w[2]{};
+        for (uint32_t i = 0; i < 2; ++i) {
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[i].dstSet = set;
+            w[i].dstBinding = i;
+            w[i].descriptorCount = 1;
+            w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            w[i].pBufferInfo = &bi[i];
+        }
+        vkUpdateDescriptorSets(vulkanDevice.getDevice(), 2, w, 0, nullptr);
+        hit->table = table;
+        hit->origins = origins;
+        hit->offset = originsOffset;
+    }
+    hit->used = ++voxFoundSetTick;
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxFoundLayout, 1, 1, &hit->set, 0, nullptr);
+}
+
+void RenderPipeline::forgetVoxFoundSets() {
+    for (auto& e : voxFoundSets) {
+        e.table = VK_NULL_HANDLE;
+        e.origins = VK_NULL_HANDLE;
+        e.offset = 0;
+        e.used = 0;
+    }
+}
+
 bool RenderPipeline::buildStaticPipeline(VkShaderModule fragModule, VkBool32 depthWrite,
                                          VkCompareOp depthCompare, VkColorComponentFlags colorWriteMask,
-                                         VkPipeline& out, const char* what) {
+                                         VkPipeline& out, const char* what, VkShaderModule vertModule,
+                                         const VkVertexInputBindingDescription* instBinding,
+                                         const std::vector<VkVertexInputAttributeDescription>* instAttrs,
+                                         VkPipelineLayout layout) {
     // Vertex input - use both vertex and instance data
     auto vertexBindingDescription = Vertex::getBindingDescription();
     auto vertexAttributeDescriptions = Vertex::getAttributeDescriptions();
-    auto instanceBindingDescription = InstanceData::getBindingDescription();
-    auto instanceAttributeDescriptions = InstanceData::getAttributeDescriptions();
+    auto instanceBindingDescription = instBinding ? *instBinding : InstanceData::getBindingDescription();
+    std::vector<VkVertexInputAttributeDescription> instanceAttributeDescriptions;
+    if (instAttrs) {
+        instanceAttributeDescriptions = *instAttrs;
+    } else {
+        const auto a = InstanceData::getAttributeDescriptions();
+        instanceAttributeDescriptions.assign(a.begin(), a.end());
+    }
+    const VkShaderModule vert = vertModule != VK_NULL_HANDLE ? vertModule : vertShaderModule;
 
     std::vector<VkVertexInputBindingDescription> bindingDescriptions = {
         vertexBindingDescription,
@@ -146,11 +394,11 @@ bool RenderPipeline::buildStaticPipeline(VkShaderModule fragModule, VkBool32 dep
     // Shader stages (assuming shaders are already loaded)
     std::vector<VkPipelineShaderStageCreateInfo> shaderStages;
 
-    if (vertShaderModule != VK_NULL_HANDLE) {
+    if (vert != VK_NULL_HANDLE) {
         VkPipelineShaderStageCreateInfo vertShaderStageInfo{};
         vertShaderStageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         vertShaderStageInfo.stage = VK_SHADER_STAGE_VERTEX_BIT;
-        vertShaderStageInfo.module = vertShaderModule;
+        vertShaderStageInfo.module = vert;
         vertShaderStageInfo.pName = "main";
         shaderStages.push_back(vertShaderStageInfo);
     }
@@ -177,7 +425,7 @@ bool RenderPipeline::buildStaticPipeline(VkShaderModule fragModule, VkBool32 dep
     pipelineInfo.pDepthStencilState = &depthStencil;
     pipelineInfo.pColorBlendState = &colorBlending;
     pipelineInfo.pDynamicState = &dynamicState;
-    pipelineInfo.layout = pipelineLayout;
+    pipelineInfo.layout = layout != VK_NULL_HANDLE ? layout : pipelineLayout;
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
 
@@ -846,6 +1094,52 @@ void RenderPipeline::cleanup() {
         graphicsPipeline = VK_NULL_HANDLE;
     }
     destroyDepthPrepassPipelines();   // P-DP variants + voxel_depth.frag module
+    if (voxFoundPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, voxFoundPipeline, nullptr);
+        voxFoundPipeline = VK_NULL_HANDLE;
+    }
+    if (voxFoundVertModule != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, voxFoundVertModule, nullptr);
+        voxFoundVertModule = VK_NULL_HANDLE;
+    }
+    if (voxFoundMdiPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, voxFoundMdiPipeline, nullptr);
+        voxFoundMdiPipeline = VK_NULL_HANDLE;
+    }
+    for (VkPipeline* p : {&voxFoundLeafPipeline, &voxFoundLeafMdiPipeline})   // F2.14f
+        if (*p != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, *p, nullptr);
+            *p = VK_NULL_HANDLE;
+        }
+    if (voxFoundLeafFragModule != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, voxFoundLeafFragModule, nullptr);
+        voxFoundLeafFragModule = VK_NULL_HANDLE;
+    }
+    if (voxFoundMdiVertModule != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, voxFoundMdiVertModule, nullptr);
+        voxFoundMdiVertModule = VK_NULL_HANDLE;
+    }
+    if (voxFoundBodyPipeline != VK_NULL_HANDLE) {   // F5.3
+        vkDestroyPipeline(device, voxFoundBodyPipeline, nullptr);
+        voxFoundBodyPipeline = VK_NULL_HANDLE;
+    }
+    if (voxFoundBodyVertModule != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, voxFoundBodyVertModule, nullptr);
+        voxFoundBodyVertModule = VK_NULL_HANDLE;
+    }
+    if (voxFoundLayout != VK_NULL_HANDLE) {
+        vkDestroyPipelineLayout(device, voxFoundLayout, nullptr);
+        voxFoundLayout = VK_NULL_HANDLE;
+    }
+    if (voxFoundPool != VK_NULL_HANDLE) {   // frees voxFoundSet with it
+        vkDestroyDescriptorPool(device, voxFoundPool, nullptr);
+        voxFoundPool = VK_NULL_HANDLE;
+        for (auto& e : voxFoundSets) e = VoxFoundSet{};
+    }
+    if (voxFoundSetLayout != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(device, voxFoundSetLayout, nullptr);
+        voxFoundSetLayout = VK_NULL_HANDLE;
+    }
 
     if (debugGraphicsPipeline != VK_NULL_HANDLE) {
         vkDestroyPipeline(device, debugGraphicsPipeline, nullptr);
@@ -860,6 +1154,27 @@ void RenderPipeline::cleanup() {
     if (oitPipeline != VK_NULL_HANDLE) {
         vkDestroyPipeline(device, oitPipeline, nullptr);
         oitPipeline = VK_NULL_HANDLE;
+    }
+    if (voxFoundOitPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, voxFoundOitPipeline, nullptr);
+        voxFoundOitPipeline = VK_NULL_HANDLE;
+    }
+    if (voxFoundBodyOitPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, voxFoundBodyOitPipeline, nullptr);
+        voxFoundBodyOitPipeline = VK_NULL_HANDLE;
+    }
+    for (VkPipeline* pp : {&voxFoundReflectionPipeline, &voxFoundMirrorPipeline})   // S3
+        if (*pp != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, *pp, nullptr);
+            *pp = VK_NULL_HANDLE;
+        }
+    if (voxFoundMirrorLayout != VK_NULL_HANDLE) {
+        vkDestroyPipelineLayout(device, voxFoundMirrorLayout, nullptr);
+        voxFoundMirrorLayout = VK_NULL_HANDLE;
+    }
+    if (voxFoundMirrorFragModule != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, voxFoundMirrorFragModule, nullptr);
+        voxFoundMirrorFragModule = VK_NULL_HANDLE;
     }
 
     if (oitFragShaderModule != VK_NULL_HANDLE) {
@@ -1125,6 +1440,15 @@ void RenderPipeline::bindOITPipeline(VkCommandBuffer commandBuffer) {
 
 bool RenderPipeline::createOITPipeline(VkRenderPass oitRenderPass) {
     VkDevice device = vulkanDevice.getDevice();
+    m_oitRenderPass = oitRenderPass;
+    if (voxFoundOitPipeline != VK_NULL_HANDLE) {   // rebuilt against the new pass on its next use
+        vkDestroyPipeline(device, voxFoundOitPipeline, nullptr);
+        voxFoundOitPipeline = VK_NULL_HANDLE;
+    }
+    if (voxFoundBodyOitPipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, voxFoundBodyOitPipeline, nullptr);
+        voxFoundBodyOitPipeline = VK_NULL_HANDLE;
+    }
 
     // Load transparent_voxel.frag shader
     auto fragCode = Utils::readFile("shaders/transparent_voxel.frag.spv");
@@ -1254,6 +1578,229 @@ bool RenderPipeline::createOITPipeline(VkRenderPass oitRenderPass) {
         return false;
     }
     LOG_INFO("RenderPipeline", "OIT transparent pipeline created");
+    return true;
+}
+
+bool RenderPipeline::ensureVoxFoundOitPipeline() {
+    if (voxFoundOitPipeline != VK_NULL_HANDLE) return true;
+    if (m_oitRenderPass == VK_NULL_HANDLE || oitFragShaderModule == VK_NULL_HANDLE) return false;
+    if (!ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return false;   // the layout, set 1, the vert module
+    VkDevice device = vulkanDevice.getDevice();
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = voxFoundVertModule;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = oitFragShaderModule;
+    stages[1].pName = "main";
+    // the voxfound input: the cube vertex buffer (binding 0) + the 8 B PackedFace (binding 1), as ensureVoxFoundPipeline
+    const auto vb = Vertex::getBindingDescription();
+    const auto va = Vertex::getAttributeDescriptions();
+    VkVertexInputBindingDescription fb{};
+    fb.binding = 1;
+    fb.stride = 8;
+    fb.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputBindingDescription> binds = {vb, fb};
+    std::vector<VkVertexInputAttributeDescription> attrs(va.begin(), va.end());
+    for (uint32_t i = 0; i < 2; ++i) {
+        VkVertexInputAttributeDescription a{};
+        a.binding = 1;
+        a.location = 1 + i;
+        a.format = VK_FORMAT_R32_UINT;
+        a.offset = 4 * i;
+        attrs.push_back(a);
+    }
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = uint32_t(binds.size());
+    vi.pVertexBindingDescriptions = binds.data();
+    vi.vertexAttributeDescriptionCount = uint32_t(attrs.size());
+    vi.pVertexAttributeDescriptions = attrs.data();
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1;
+    vps.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{};   // the OIT pass's: no cull (both sides), as createOITPipeline
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.lineWidth = 1.0f;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_FALSE;
+    ds.depthCompareOp = Graphics::DepthConvention::sceneDepthCompareOpEqual();
+    VkPipelineColorBlendAttachmentState accum{};
+    accum.blendEnable = VK_TRUE;
+    accum.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.colorBlendOp = VK_BLEND_OP_ADD;
+    accum.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.alphaBlendOp = VK_BLEND_OP_ADD;
+    accum.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                           VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState reveal{};
+    reveal.blendEnable = VK_TRUE;
+    reveal.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
+    reveal.colorBlendOp = VK_BLEND_OP_ADD;
+    reveal.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    reveal.alphaBlendOp = VK_BLEND_OP_ADD;
+    reveal.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+    std::array<VkPipelineColorBlendAttachmentState, 2> atts = {accum, reveal};
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 2;
+    cb.pAttachments = atts.data();
+    std::vector<VkDynamicState> dynStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = uint32_t(dynStates.size());
+    dyn.pDynamicStates = dynStates.data();
+    VkGraphicsPipelineCreateInfo gpi{};
+    gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpi.stageCount = 2;
+    gpi.pStages = stages;
+    gpi.pVertexInputState = &vi;
+    gpi.pInputAssemblyState = &ia;
+    gpi.pViewportState = &vps;
+    gpi.pRasterizationState = &rs;
+    gpi.pMultisampleState = &ms;
+    gpi.pDepthStencilState = &ds;
+    gpi.pColorBlendState = &cb;
+    gpi.pDynamicState = &dyn;
+    gpi.layout = voxFoundLayout;
+    gpi.renderPass = m_oitRenderPass;
+    gpi.subpass = 0;
+    if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gpi, nullptr, &voxFoundOitPipeline) != VK_SUCCESS) {
+        voxFoundOitPipeline = VK_NULL_HANDLE;
+        LOG_ERROR("RenderPipeline", "voxfound OIT pipeline creation failed");
+        return false;
+    }
+    LOG_INFO("RenderPipeline", "voxfound OIT (glass) pipeline created");
+    return true;
+}
+
+// S9b: glass shards -- loose bodies of a transparent material through the OIT pass (a clone of the face one).
+bool RenderPipeline::ensureVoxFoundBodyOitPipeline() {
+    if (voxFoundBodyOitPipeline != VK_NULL_HANDLE) return true;
+    if (m_oitRenderPass == VK_NULL_HANDLE || oitFragShaderModule == VK_NULL_HANDLE) return false;
+    if (!ensureVoxFoundBodyPipeline("shaders/voxfound_body.vert.spv")) return false;   // layout, set 1, the body vert
+    VkDevice device = vulkanDevice.getDevice();
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = voxFoundBodyVertModule;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = oitFragShaderModule;
+    stages[1].pName = "main";
+    // the voxfound input: the cube vertex buffer (binding 0) + the 8 B PackedFace (binding 1), as ensureVoxFoundPipeline
+    const auto vb = Vertex::getBindingDescription();
+    const auto va = Vertex::getAttributeDescriptions();
+    VkVertexInputBindingDescription fb{};
+    fb.binding = 1;
+    fb.stride = 12;   // BodyFace: PackedFace + body index
+    fb.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputBindingDescription> binds = {vb, fb};
+    std::vector<VkVertexInputAttributeDescription> attrs(va.begin(), va.end());
+    for (uint32_t i = 0; i < 3; ++i) {
+        VkVertexInputAttributeDescription a{};
+        a.binding = 1;
+        a.location = 1 + i;
+        a.format = VK_FORMAT_R32_UINT;
+        a.offset = 4 * i;
+        attrs.push_back(a);
+    }
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = uint32_t(binds.size());
+    vi.pVertexBindingDescriptions = binds.data();
+    vi.vertexAttributeDescriptionCount = uint32_t(attrs.size());
+    vi.pVertexAttributeDescriptions = attrs.data();
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1;
+    vps.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{};   // the OIT pass's: no cull (both sides), as createOITPipeline
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.lineWidth = 1.0f;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_FALSE;
+    ds.depthCompareOp = Graphics::DepthConvention::sceneDepthCompareOpEqual();
+    VkPipelineColorBlendAttachmentState accum{};
+    accum.blendEnable = VK_TRUE;
+    accum.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.colorBlendOp = VK_BLEND_OP_ADD;
+    accum.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.alphaBlendOp = VK_BLEND_OP_ADD;
+    accum.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                           VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState reveal{};
+    reveal.blendEnable = VK_TRUE;
+    reveal.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
+    reveal.colorBlendOp = VK_BLEND_OP_ADD;
+    reveal.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    reveal.alphaBlendOp = VK_BLEND_OP_ADD;
+    reveal.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+    std::array<VkPipelineColorBlendAttachmentState, 2> atts = {accum, reveal};
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 2;
+    cb.pAttachments = atts.data();
+    std::vector<VkDynamicState> dynStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = uint32_t(dynStates.size());
+    dyn.pDynamicStates = dynStates.data();
+    VkGraphicsPipelineCreateInfo gpi{};
+    gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpi.stageCount = 2;
+    gpi.pStages = stages;
+    gpi.pVertexInputState = &vi;
+    gpi.pInputAssemblyState = &ia;
+    gpi.pViewportState = &vps;
+    gpi.pRasterizationState = &rs;
+    gpi.pMultisampleState = &ms;
+    gpi.pDepthStencilState = &ds;
+    gpi.pColorBlendState = &cb;
+    gpi.pDynamicState = &dyn;
+    gpi.layout = voxFoundLayout;
+    gpi.renderPass = m_oitRenderPass;
+    gpi.subpass = 0;
+    if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gpi, nullptr, &voxFoundBodyOitPipeline) != VK_SUCCESS) {
+        voxFoundBodyOitPipeline = VK_NULL_HANDLE;
+        LOG_ERROR("RenderPipeline", "voxfound body OIT pipeline creation failed");
+        return false;
+    }
+    LOG_INFO("RenderPipeline", "voxfound body OIT (glass shards) pipeline created");
     return true;
 }
 
@@ -1788,7 +2335,145 @@ bool RenderPipeline::createSkyPipeline(VkRenderPass sceneRenderPass) {
     return true;
 }
 
+namespace {
+// S3: an opaque voxfound pass (the 8 B PackedFace instance, depth test + write, no blend) for any frag / layout / pass.
+VkPipeline buildVoxFoundOpaque(VkDevice device, VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout,
+                               VkRenderPass rp, VkCullModeFlags cull) {
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+    const auto vb = Vertex::getBindingDescription();
+    const auto va = Vertex::getAttributeDescriptions();
+    VkVertexInputBindingDescription fb{};
+    fb.binding = 1;
+    fb.stride = 8;
+    fb.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::vector<VkVertexInputBindingDescription> binds = {vb, fb};
+    std::vector<VkVertexInputAttributeDescription> attrs(va.begin(), va.end());
+    for (uint32_t i = 0; i < 2; ++i) {
+        VkVertexInputAttributeDescription a{};
+        a.binding = 1;
+        a.location = 1 + i;
+        a.format = VK_FORMAT_R32_UINT;
+        a.offset = 4 * i;
+        attrs.push_back(a);
+    }
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = uint32_t(binds.size());
+    vi.pVertexBindingDescriptions = binds.data();
+    vi.vertexAttributeDescriptionCount = uint32_t(attrs.size());
+    vi.pVertexAttributeDescriptions = attrs.data();
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1;
+    vps.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.lineWidth = 1.0f;
+    rs.cullMode = cull;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_TRUE;
+    ds.depthCompareOp = Graphics::DepthConvention::sceneDepthCompareOp();
+    VkPipelineColorBlendAttachmentState att{};
+    att.blendEnable = VK_FALSE;
+    att.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                         VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &att;
+    std::vector<VkDynamicState> dynStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = uint32_t(dynStates.size());
+    dyn.pDynamicStates = dynStates.data();
+    VkGraphicsPipelineCreateInfo gpi{};
+    gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpi.stageCount = 2;
+    gpi.pStages = stages;
+    gpi.pVertexInputState = &vi;
+    gpi.pInputAssemblyState = &ia;
+    gpi.pViewportState = &vps;
+    gpi.pRasterizationState = &rs;
+    gpi.pMultisampleState = &ms;
+    gpi.pDepthStencilState = &ds;
+    gpi.pColorBlendState = &cb;
+    gpi.pDynamicState = &dyn;
+    gpi.layout = layout;
+    gpi.renderPass = rp;
+    gpi.subpass = 0;
+    VkPipeline out = VK_NULL_HANDLE;
+    if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gpi, nullptr, &out) != VK_SUCCESS) return VK_NULL_HANDLE;
+    return out;
+}
+}  // namespace
+
+bool RenderPipeline::ensureVoxFoundMirrorPipelines() {
+    if (voxFoundReflectionPipeline != VK_NULL_HANDLE && voxFoundMirrorPipeline != VK_NULL_HANDLE) return true;
+    if (m_mirrorRenderPass == VK_NULL_HANDLE || mirrorReflectionDescSetLayout == VK_NULL_HANDLE) return false;
+    if (!ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return false;   // layout, set 1, the vert module
+    VkDevice device = vulkanDevice.getDevice();
+    if (voxFoundMirrorFragModule == VK_NULL_HANDLE) {
+        auto code = Utils::readFile("shaders/mirror_voxel_vf.frag.spv");
+        if (code.empty()) {
+            LOG_WARN("RenderPipeline", "voxfound mirror: cannot read shaders/mirror_voxel_vf.frag.spv");
+            return false;
+        }
+        voxFoundMirrorFragModule = createShaderModule(code);
+    }
+    if (voxFoundMirrorLayout == VK_NULL_HANDLE) {
+        const VkDescriptorSetLayout sets[3] = {vulkanDevice.getDescriptorSetLayout(), voxFoundSetLayout,
+                                               mirrorReflectionDescSetLayout};
+        const VkPushConstantRange pcr = VulkanDevice::getPushConstantRange();
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 3;
+        pli.pSetLayouts = sets;
+        pli.pushConstantRangeCount = 1;
+        pli.pPushConstantRanges = &pcr;
+        if (vkCreatePipelineLayout(device, &pli, nullptr, &voxFoundMirrorLayout) != VK_SUCCESS) {
+            LOG_ERROR("RenderPipeline", "voxfound mirror: pipeline layout creation failed");
+            return false;
+        }
+    }
+    if (voxFoundReflectionPipeline == VK_NULL_HANDLE)
+        voxFoundReflectionPipeline = buildVoxFoundOpaque(device, voxFoundVertModule, fragShaderModule, voxFoundLayout,
+                                                         m_mirrorRenderPass, VK_CULL_MODE_NONE);   // the 6-index quad has ONE winding and the reflected view (det -1) flips it: culling either side drops faces in one quad mode (S3)
+    if (voxFoundMirrorPipeline == VK_NULL_HANDLE)
+        voxFoundMirrorPipeline = buildVoxFoundOpaque(device, voxFoundVertModule, voxFoundMirrorFragModule,
+                                                     voxFoundMirrorLayout, m_mirrorRenderPass, VK_CULL_MODE_FRONT_BIT);
+    if (voxFoundReflectionPipeline == VK_NULL_HANDLE || voxFoundMirrorPipeline == VK_NULL_HANDLE) {
+        LOG_ERROR("RenderPipeline", "voxfound mirror: pipeline creation failed");
+        return false;
+    }
+    LOG_INFO("RenderPipeline", "voxfound reflection + mirror pipelines created");
+    return true;
+}
+
 bool RenderPipeline::createMirrorPipeline(VkRenderPass sceneRenderPass) {
+    m_mirrorRenderPass = sceneRenderPass;   // S3: the voxfound mirror pipelines follow the pass
+    for (VkPipeline* pp : {&voxFoundReflectionPipeline, &voxFoundMirrorPipeline})
+        if (*pp != VK_NULL_HANDLE) {
+            vkDestroyPipeline(vulkanDevice.getDevice(), *pp, nullptr);
+            *pp = VK_NULL_HANDLE;
+        }
     VkDevice device = vulkanDevice.getDevice();
 
     // Load mirror_voxel.frag

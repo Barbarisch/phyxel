@@ -8,7 +8,6 @@
 #include "core/ObjectTemplateManager.h"
 #include "core/VoxelTemplate.h"
 #include "physics/Material.h"
-#include "core/Chunk.h"
 #include "core/HealthComponent.h"
 #include "scene/Entity.h"
 #include "scene/NPCEntity.h"
@@ -815,18 +814,7 @@ void PropertiesPanel::renderVoxelSection() {
             ImGui::Text("Face: %s", faceName(loc.hitFace));
         }
 
-        if (loc.chunk) {
-            if (loc.isMicrocube) {
-                const Microcube* micro = loc.chunk->getMicrocubeAt(loc.localPos, loc.subcubePos, loc.microcubePos);
-                if (micro) ImGui::Text("Material: %s", micro->getMaterialName().c_str());
-            } else if (loc.isSubcube) {
-                const Subcube* sub = loc.chunk->getSubcubeAt(loc.localPos, loc.subcubePos);
-                if (sub) ImGui::Text("Material: %s", sub->getMaterialName().c_str());
-            } else {
-                const Cube* cube = loc.chunk->getCubeAt(loc.localPos);
-                if (cube) ImGui::Text("Material: %s", cube->getMaterialName().c_str());
-            }
-        }
+        // (The material line read today's Chunk cube; the Chunk store went with D4.)
 
         ImGui::Text("Hit: %.2f, %.2f, %.2f", loc.hitPoint.x, loc.hitPoint.y, loc.hitPoint.z);
 

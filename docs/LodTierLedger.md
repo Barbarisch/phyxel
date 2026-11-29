@@ -34,6 +34,23 @@ non-render distance systems (streaming residency, sim LOD) listed below the line
 | 9 | Water: record tiles + far skin (WaterCore 51.4 S3) | `WaterCoreManager::refreshRecordTiles` (8 m tiles, the pond surface) + `WaterSkin` (`skinFields()`) | record tiles (1/9 m surface) to `s_locality.drawM`; skin: clipmap levels of cells 4 (or 8) x 2^k m, N=64 per side, as many as reach `far_m` | drawM 48 m; skin far_m = the far terrain's reach (maxDistance x viewScale; 1024 m with no far terrain - W6.1, WaterCore 55.1), gen_m 1024 m | record/volume->skin: exact complement (51.7: the skin masks the sub-cells a live volume DRAWS - not its recorded tiles; 51.5: the skin masks the record tiles that DRAW - built ones; a pending tile stays the skin's - no overlap, no hole in motion; corners meet the record's level); skin level->level: the shore by 4 x 4 sub-cells (51.6) - a step swaps a cell/4 shore for a cell/2 one: ~1,000 px over a 35 s flight, worst frame 64 px (fade hook not built; the owner judges) | skin summaries per chunk column: span revision (a write by the core re-reads only the chunk columns it touched - the record tiles' 29 S4 rule, WaterCore 56.3; any other writer: all), residency stamp (32.4), a budget per call nearest first; a never-loaded column SAMPLED first (one generator column per 4 m cell against the bake, 55.1), the generator's flood replacing it within gen_m (never the reverse); fields only when view/summaries/volumes moved | record tiles ON; **skin ON, SIGNED OFF** (owner 2026-11-11: on by default, the sub-cell shore, no fade for the level steps - WaterCore 51.7c) |
 | 9b | Water: the sea's swell DRAWN on the record tiles (WaterCore 55.5, W6.2b) | `water_surface.vert` (`seaDrawnOffsetG`), `SeaDraw.h`, `WaterCoreManager::seaDepthGridFor` | 1 (vertical displacement of the record's 1/9 m sea vertices; the skin beyond is flat) | `water_sea_draw` reach_m 48 (clamped to the record tiles' drawM), fade_m 8 | smooth fade to 0 over [reach - fade, reach] by horizontal distance (a world distance; never a chunk count) | none: a pure function of world position, the record (D, read with a 2-voxel halo across tile edges) and the clock | ON (`SeaSwellIsDrawnByDefault`), not signed off |
 
+**Voxel-foundation block pyramid (2026-11-13, `docs/VoxelFoundationPlan.md` F2.13) — NOT a tier yet.** The 1/8 m
+store's LOD pyramid (`VoxFound::LodGrid`, levels 1/8 → 1 m, half-solid rule, surface material, chunk-independent) is
+built for the debug region preview only (`voxfound_preview {"lod_levels":3}` builds, `{"lod_draw":k}` draws one level
+for the whole region). F2.14 added selection by size on screen with a dithered cross-fade, preview only
+(`{"lod_auto":true,"lod_px":P}`, default OFF): per fragment, L = log2(d) + log2(8P/f), Bayer band 1/2 level, keep-slack
+1/4 level (both levels draw where they meet; gates 0 holes / 0 fattening); level 1 starts at f/(4P) (272 m at P=1,
+34 m at P=8, f = 1086 px). Coarse face casters (F2.14b, `{"lod_casters":true}`, default OFF) run the same test one
+level behind the main view (kLodCasterLag = 1) floored at the cascade texel; they save 1.2-2.4 ms only from above at
+P=8 and cost elsewhere. Occlusion uses level 0. Sprig → coarse leaf mass handoff (F2.14c, build
+`lod_sprig_level`, default OFF): sprigs dither out by the same test through foliage.frag's vFade; no holes, but the
+mass (the leaf card texture on solid faces, like tier 2's) looks wrong, and it saves ≤ 0.7 ms. Levels 2/4/8/16 m
+(F2.14d, `{"lod_levels":7}`, runtime cap `{"lod_max":n}`) come from a region pyramid built from each chunk's exact
+1 m level; outside the region is air (the residency edge, where the half-solid silhouette shifts ≤ P/2 px); 32 m and
+above need a flags re-layout. No grass on the preview. Still not a tier and it
+touches none of the 8 tiers above; it gets a row when it ships ON with coarse casters (candidate knob P=4 / P=8),
+meant to replace tier 2 (§3.5a point 3).
+
 **No far tier exists for:** kinematic voxel LOD (water: see row 9 - the skin ships ON)
 (8d is cull-only — no face coarsening at distance), GPU debris, VFX.
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the

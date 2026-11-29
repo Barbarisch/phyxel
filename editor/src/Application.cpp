@@ -12,6 +12,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include <unistd.h>
 #endif
 #include "Application.h"
+#include "core/voxfound/WorldReads.h"
+#include "core/voxfound/OccupancyFromStore.h"
+#include "core/NavGraph.h"
 #include "core/PerfCapture.h"
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
 #include "core/water/WaterSpanEdit.h"        // Phase D2: edits never create water
@@ -21,13 +24,11 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include <cmath>
 #include <cstdlib>
 #include "graphics/FarTerrainManager.h"
-#include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md §7)
+#include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
 #include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
-#include "graphics/ChunkUpdatePerf.h"   // B0 chunk-update sub-cost timers (docs/ChunkUpdateHitchPlan.md)
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/ChunkUpdateHitchPlan.md)
-#include "graphics/ChunkArenaSystem.h"       // Phase 4.3 region arenas (docs/RegionArenaPlan.md)
 #include "core/MaterialRegistry.h"
 #include "core/PerfApi.h"
 #include "core/TraversalProbe.h"
@@ -83,8 +84,6 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.
 #include "ai/LLMClient.h"
 #include "ai/TTSService.h"  // TTSVoiceHint + setVoiceHintResolver (personality-driven voice)
 #include "core/WorldStorage.h"
-#include "core/Chunk.h"
-#include "core/LodChunkMesh.h"
 #include "core/WorldGenerator.h"
 #include "core/WorldForgeBuildService.h"
 #include "core/WorldForgeLedger.h"
@@ -101,6 +100,8 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.
 #include "core/EngineConfig.h"
 #include "core/CrashHandler.h"
 #include "core/AssetManager.h"
+#include "core/voxfound/StorageLab.h"
+#include <array>
 #include "core/GameDefinitionLoader.h"
 #include "core/CharacterVisualResolver.h"  // race/preset -> animFile+appearance (single spawn path)
 #include "core/MonsterDefinition.h"        // stat blocks for spawn_encounter
@@ -108,6 +109,8 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.
 #include "core/StructureGenerator.h"
 #include "core/StructureBuildService.h"
 #include "core/SettlementBuildService.h"
+#include "core/WaterSpansForChunk.h"   // F7.18
+#include "core/ChunkBlobCodec.h"   // F7.27
 #include "core/SpawnGate.h"                 // player spawn gate: never create a character inside geometry  // build_settlement: the settlement pipeline (engine-side)
 #include "core/StructureRealizer.h"   // Structure Generation v2 (BuildingProgram -> subcube shell)
 #include "core/RoomLayout.h"          // generate_room_layout (#05): auto-fill interiors
@@ -179,6 +182,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.
 #endif
 
 namespace Phyxel {
+void linkPythonBindings();   // scripting/Bindings.cpp
 
 /**
  * Application Constructor
@@ -208,6 +212,7 @@ Application::~Application() {
  * Application handles game-specific setup afterwards.
  */
 bool Application::initialize(const std::string& gameDefinitionPath) {
+    if (!vfw) vfw = std::make_unique<VoxFoundWorld>();   // D3-core: the switched world (phyxel_core)
     Core::CrashHandler::install("crashes");   // symbolized stack + minidump on an unhandled crash
     // STEP 0: LOAD ENGINE CONFIGURATION
     if (!Core::EngineConfig::loadFromFile("engine.json", engineConfig)) {
@@ -242,6 +247,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         }
 
         LOG_INFO("Application", "Project mode: worlds={}, game={}", engineConfig.worldsDir, engineConfig.gameDefinitionFile);
+        vfw->preInit((projPath / "game.json").string());   // F7.16 / D2: the boot mode + today's-world switch
     }
 
     // Enable editor multi-viewport (pop-out OS windows for docked panels)
@@ -359,6 +365,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     });
 
     // Create ScriptingSystem (initialized later, but created here for dependency injection)
+    linkPythonBindings();   // keeps scripting/Bindings.cpp (the `phyxel` module) in the link -- see there
     scriptingSystem = std::make_unique<ScriptingSystem>(this);
 
     // STEP 6: CREATE RenderCoordinator (DEPENDS ON INITIALIZED PIPELINES)
@@ -386,7 +393,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     renderCoordinator->setEntities(&entities);
     if (Core::PerfCapture* pc = runtime->getPerfCapture()) pc->setRenderCoordinator(renderCoordinator.get());
     // WRv2 M2: give the instanced far-tree mesh tier its template source (templates loaded
-    // in STEP 4.5 above). Captured raw pointer outlives the render coordinator — both are
+    // in STEP 4.5 above). Captured raw pointer outlives the render coordinator â€” both are
     // application-lifetime.
     renderCoordinator->setTreeTemplateProvider(
         [tm = objectTemplateManager.get()](const std::string& name) {
@@ -398,7 +405,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     LOG_INFO("Application", "RenderCoordinator initialized successfully!");
 
-    // STEP 6b: INITIALIZE GPU PARTICLE PHYSICS — all debris lives here. Without it breaks,
+    // STEP 6b: INITIALIZE GPU PARTICLE PHYSICS â€” all debris lives here. Without it breaks,
     // blasts and derez make NO debris, so a missing solver must be LOUD: one ERROR, a reason
     // echoed by /api/debug/gpu_physics, and every refused piece counted
     // (DamageSystem::refusedDebrisTotal). PHYXEL_DISABLE_GPU_DEBRIS=1 / --disable-gpu-debris
@@ -455,12 +462,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // the chunk column, merges the volume's runs in world space, clips back, marks dirty, bumps the
     // span revision. Columns whose vertical chunks are not all resident are refused whole (counted),
     // never half-written.
-    // §27 W1a: the record's revision - a record tile drawn near the camera is rebuilt when the stored water changes
+    // Â§27 W1a: the record's revision - a record tile drawn near the camera is rebuilt when the stored water changes
     waterCore->setSpanRevisionQuery([this]() -> uint64_t { return chunkManager ? chunkManager->waterSpanRevision() : 0; });
     // 32.4 (A2b): the record cache follows residency - the whole set's hash every frame (cheap), one chunk column's on a change
     // (chunk y -4..31 = the record read's world y -128..1023; each chunk's coordinate AND object, a reload into a new object counts)
     waterCore->setRecordResidency(
-        [this]() -> uint64_t { return chunkManager ? Core::residentSetHash(chunkManager->chunkMap.begin(), chunkManager->chunkMap.end()) : 0; },
+        // The resident set was today's Chunk map (empty on the switched world: hash 0); the Chunk store went with D4.
+        [this]() -> uint64_t { return 0; },
         [this](int cx, int cz) -> uint64_t {
             // 51.4: one map lookup (the per-column stamps, rebuilt once a frame before the water's update when the resident set
             // moved) - the far skin asks thousands of columns a scan; 36 chunk lookups each, or the set's hash each, cost milliseconds
@@ -496,33 +504,28 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             for (const auto& c : runs) { if (c.held) continue; perChunkCol[{floorDiv32(c.x), floorDiv32(c.z)}].push_back(&c); }
             for (auto& [cc, cols] : perChunkCol) {
                 const int cx = cc.first, cz = cc.second;
-                std::map<int, Chunk*> resident;
+                // F7.18: through ChunkManager::waterSpansAt (today's chunks, or the switched world's store)
+                std::map<int, const std::vector<WaterSpanLocal>*> have;
                 bool allResident = true;
                 for (int cy = cyLo; cy <= cyHi; ++cy) {
-                    Chunk* ch = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz));
-                    if (!ch) { allResident = false; break; }
-                    resident[cy] = ch;
+                    const auto* l = chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz));
+                    if (!l) { allResident = false; break; }
+                    have[cy] = l;
                 }
                 if (!allResident) { unw += static_cast<long>(cols.size()); continue; }
-                // every vertical chunk that holds part of these columns' spans takes part in the assembly
-                std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
-                for (auto& [cy, ch] : resident) have[cy] = &ch->getWaterSpans();
                 // chunks above/below the box range that are resident contribute their spans too (kept untouched)
                 for (int cy = cyLo - 4; cy <= cyHi + 4; ++cy) {
                     if (have.count(cy)) continue;
-                    if (Chunk* ch = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz))) have[cy] = &ch->getWaterSpans();
+                    if (const auto* l = chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz))) have[cy] = l;
                 }
                 // 58 item 1: the written columns only, and only the chunks whose list changed (WaterSpanWriteBackTest pins it against
                 // the path before: the whole chunk column assembled, merged per written column and re-clipped - 4.7-5.6 ms a tile)
-                std::map<int, std::vector<Chunk::WaterSpanLocal>> clips;
+                std::map<int, std::vector<WaterSpanLocal>> clips;
                 writeRunsIntoChunkColumn(have, cx, cz, cols, yLo, yHi, clips);
-                for (auto& [cy, list] : clips) {
-                    Chunk* ch = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz));
-                    if (!ch) continue;
-                    ch->setWaterSpans(std::move(list));
-                    ch->setDirty(true);
-                    ++touched;
-                }
+                // merge port: main wrote into the Chunk (setWaterSpans + setDirty); the switched world's span store marks the
+                // chunk edited, which is what persists it (voxFoundEditedSpans -> the world save)
+                for (auto& [cy, list] : clips)
+                    if (chunkManager->setWaterSpansAt(glm::ivec3(cx, cy, cz), std::move(list))) ++touched;
             }
             chunkManager->bumpWaterSpanRevision();
             if (unwritten) *unwritten = unw;
@@ -537,9 +540,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             std::vector<WorldSpan> all;
             for (int cz = floorDiv32(minVoxel.z); cz <= floorDiv32(maxVoxel.z); ++cz)
                 for (int cx = floorDiv32(minVoxel.x); cx <= floorDiv32(maxVoxel.x); ++cx) {
-                    std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
+                    std::map<int, const std::vector<WaterSpanLocal>*> have;
                     for (int cy = floorDiv32(minVoxel.y) - 1; cy <= floorDiv32(maxVoxel.y) + 1; ++cy)
-                        if (const Chunk* ch = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz))) have[cy] = &ch->getWaterSpans();
+                        if (const auto* l = chunkManager->waterSpansAt(glm::ivec3(cx, cy, cz))) have[cy] = l;
                     for (const auto& w : assembleColumnSpans(have, cx, cz))
                         if (w.x >= minVoxel.x && w.x <= maxVoxel.x && w.z >= minVoxel.z && w.z <= maxVoxel.z) all.push_back(w);
                 }
@@ -627,6 +630,30 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         else
             LOG_WARN("WaterCore", "GPU backend unavailable: {} (volumes with backend:\"gpu\" will be refused)", gerr);
     }
+    // MatSim lab (docs/MaterialSimPlan.md Â§6a, P1b): solids from the same three-state micro occupancy
+    // query as the water core (Unknown = solid, counted; create refuses an unknown box). Inert until
+    // /api/matsim/create; never writes WaterCore state.
+    matSimLab = std::make_unique<Core::MatSim::MatSimLab>([this](int mx, int my, int mz) -> Core::MatSim::Occ {
+        const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
+        if (!occ) return Core::MatSim::Occ::Unknown;
+        return static_cast<Core::MatSim::Occ>(occ->stateAtMicro(glm::ivec3(mx, my, mz)));
+    });
+    if (vulkanDevice) {
+        std::string gerr;
+        const std::string spv = Core::AssetManager::instance().resolveShader("matsim_block.comp.spv");
+        const std::string shaderDir = std::filesystem::path(spv).parent_path().string();
+        if (matSimLab->initGpu(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(), vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), shaderDir, &gerr))
+            LOG_INFO("MatSim", "GPU backend ready (kernels from {})", shaderDir);
+        else
+            LOG_WARN("MatSim", "GPU backend unavailable: {} (boxes step on the CPU reference)", gerr);
+    }
+    // Keep the water sim's solid mask in sync with terrain edits so water flows into
+    // newly-removed voxels (break / spell / blast) without a manual water_sync.
+    chunkManager->setVoxelOccupancyCallback([this](int x, int y, int z, bool solid) {
+        (void)x; (void)y; (void)z; (void)solid;   // merge: the old CA water mask went with WaterManager (main W4.3b)
+        // 26.19: the water core is NOT marked dirty here - it reads the occupancy pool, and the pool's change list tells it
+        // which cells changed once the pool holds the edit (marking here re-read the whole box, before the pool had it)
+    });
     // Phase D2 (docs/WaterCore.md 16.3): edits never create water - the stored spans follow rule 3.
     chunkManager->setVoxelEditCallback([this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); });
     // GPU debris floats / drags / drifts in the new water (setVolumeWater below: the volumes, else the record).
@@ -649,10 +676,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     inputController->initializeBindings();
 
     // STEP 8: INITIALIZE SCRIPTING SYSTEM
-    // Skip in specialized editor modes — Python startup scripts are game-specific and
+    // Skip in specialized editor modes â€” Python startup scripts are game-specific and
     // would hang or error when no game world is loaded (asset/anim/interaction editors).
     if (!m_assetEditorMode && !m_animEditorMode && !m_interactionEditorMode) {
         LOG_INFO("Application", "Initializing scripting system...");
+        // S8: startup.py's demo (a spider the camera follows + world_gen) is opt-in: with no project the launcher
+        // shows, and the demo's spider followed into whichever project was picked. PHYXEL_STARTUP_DEMO=1 runs it.
+        const char* demoEnv = std::getenv("PHYXEL_STARTUP_DEMO");
+        scriptingSystem->setProjectMode(!(demoEnv && std::string(demoEnv) == "1"));
         scriptingSystem->init();
         LOG_INFO("Application", "Scripting system initialized successfully");
     } else {
@@ -660,7 +691,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     }
 
     // STEP 9: INITIALIZE AI SYSTEM
-    // Skip in specialized editor modes — Goose server not needed.
+    // Skip in specialized editor modes â€” Goose server not needed.
     if (!m_assetEditorMode && !m_animEditorMode && !m_interactionEditorMode) {
         aiSystem = std::make_unique<AI::AISystem>();
         {
@@ -711,6 +742,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Register CommandRegistry-based API handlers (incrementally replacing the processAPICommands
     // if-chain). Handlers read subsystems (waterCore, …) lazily at dispatch, so order is free.
     registerWaterCommands();
+    registerMatSimCommands();
     registerSettlementCommands();
     registerWorldForgeCommands();
     registerDoorCommands();
@@ -773,7 +805,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         if (triggerSystem) triggerSystem->onEvent("objective_complete", {{"id", id}});
     };
 
-    // Wire D&D combat AI (pointers are stable — members outlive all systems).
+    // Wire D&D combat AI (pointers are stable â€” members outlive all systems).
     // The CombatDirector owns the InitiativeTracker; the AI + HUD read it through
     // the director so there is one source of truth for combat state. The AI runs
     // enemy turns through TurnActor, driving each enemy's live character via a
@@ -794,7 +826,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     };
     m_combatAI.setBodyProvider(bodyProvider);
 
-    // Player turn controller (S5) — drives the player's turn through the same
+    // Player turn controller (S5) â€” drives the player's turn through the same
     // TurnActor + body adapter as the enemy AI, but from player intents.
     m_playerTurn.setCombatDirector(&m_combatDirector);
     m_playerTurn.setEntityRegistry(entityRegistry.get());
@@ -823,7 +855,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_apiServerStartTime = std::chrono::steady_clock::now();
 
     // Wire up read-only handlers (called directly on HTTP thread  --  must be thread-safe)
-    // Engine status — used by external lifecycle controllers (interaction_pipeline).
+    // Engine status â€” used by external lifecycle controllers (interaction_pipeline).
     apiServer->setEngineStatusHandler([this]() -> nlohmann::json {
         nlohmann::json s;
         s["running"] = true;
@@ -866,15 +898,25 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     apiServer->setCameraHandler([this]() -> nlohmann::json {
         nlohmann::json cam;
+        // position / yaw / pitch are the RENDER camera's (what the frame is drawn from). They used to be the input
+        // manager's, which drives the render camera only in Free mode: a pose read-back could then "verify" a pose
+        // the picture was not taken from (docs/VoxelFoundationPlan.md F2.8). The input values stay as input_*.
         if (inputManager) {
             auto pos = inputManager->getCameraPosition();
-            cam["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
-            cam["yaw"] = inputManager->getYaw();
-            cam["pitch"] = inputManager->getPitch();
+            cam["input_position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
+            cam["input_yaw"] = inputManager->getYaw();
+            cam["input_pitch"] = inputManager->getPitch();
         }
         if (camera) {
-            auto front = camera->getFront();
+            const auto pos = camera->getPosition();
+            cam["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
+            cam["yaw"] = camera->getYaw();
+            cam["pitch"] = camera->getPitch();
+            const auto front = camera->getFront();
             cam["front"] = {{"x", front.x}, {"y", front.y}, {"z", front.z}};
+            const auto m = camera->getMode();
+            cam["mode"] = m == Graphics::CameraMode::Free ? "free"
+                          : m == Graphics::CameraMode::FirstPerson ? "first_person" : "third_person";
         }
         if (cameraManager) {
             cam["activeSlot"] = cameraManager->getActiveSlotName();
@@ -917,8 +959,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Per-voxel damage, as numbers. Same argument as the baked-light query below: until now
     // `apply_damage` returned counts of EVENTS (broken/grazed) and never the resulting STATE,
     // so "is this voxel damaged, and how close to breaking?" could only be answered by
-    // photographing a surface and guessing (docs/VoxelDamageVisualization.md §6).
+    // photographing a surface and guessing (docs/VoxelDamageVisualization.md Â§6).
     apiServer->setVoxelQueryHandler([this](int x, int y, int z) -> nlohmann::json {
+        if (vfw->voxFoundWorldReads && !vfw->voxFoundApiStub && !vfw->voxFoundEdit.empty()) return vfw->voxFoundQuery(x, y, z);   // F7.6c
         nlohmann::json result;
         result["position"] = {{"x", x}, {"y", y}, {"z", z}};
         if (!chunkManager) {
@@ -927,9 +970,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         }
 
         const glm::ivec3 wp(x, y, z);
-        auto* cube = chunkManager->getCubeAt(wp);
+        {   // today's Chunk cube (with its accumulated damage) went with D4: there is never a full cube here
 
-        if (!cube) {
             // No full cube here. Either a SUBDIVIDED cell (subcubes/microcubes -- which is
             // every generated building wall) or genuinely air. getCubeAt returns null for
             // both, so hasVoxelAt separates them. NOTE: `exists` previously reported a solid
@@ -949,72 +991,23 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             return result;
         }
 
-        result["exists"] = true;
-        result["damage_tracked"] = true;
-
-        const std::string& material = cube->getMaterialName();
-        result["material"] = material;   // needed to interpret the values below
-
-        // responseFor is static -- it reads only MaterialRegistry, never world state.
-        const float toughness = Phyxel::DamageSystem::responseFor(material).toughness;
-        const float energy    = cube->getAccumulatedDamage();
-
-        // Units named at the field, and the DENOMINATOR echoed, so a caller can reproduce
-        // damage01 and catch a normalization change without reading engine source.
-        result["damage_energy"] = energy;            // apply_damage `energy` units
-        result["toughness"]     = toughness;         // same units; energy needed to break
-        result["damage01"]      = (toughness > 0.0f) // fraction of break toughness, [0,1]
-                                    ? std::min(1.0f, std::max(0.0f, energy / toughness))
-                                    : 0.0f;
-        // The stage the SHADER actually receives, not a re-derivation: a test asserting only
-        // on damage01 could pass while the rendered surface showed something else. Resolved
-        // through the SAME entry point the mesher uses, so the two cannot disagree.
-        // Since P1 (3.2) this is normalized by the material's own toughness, so damage_stage
-        // and damage01 now move together for every material -- a caller can check
-        // damage_stage ~= round(damage01 * stageMax) and catch a normalization regression.
-        // 0..damage_stages_max: pristine plus each visible stage. This is the SEMANTIC stage.
-        // `damage_stage_bits` is the same thing spread across the 4-bit instance field that
-        // voxel.frag actually samples -- both are echoed so a caller can assert on the stage it
-        // reasons about AND on the value the shader receives, without having to know the packing.
-        //
-        // BOTH report the RUNTIME stage count, not the compiled default. damage_stage already
-        // resolved it (displayStage defaults to the runtime value); reporting the constexpr
-        // beside it would mean that during a P4 A/B at 3 stages this said "stage 2 of 7" -- the
-        // numerator measured on one scale and the denominator on another, which is worse than
-        // either alone because it looks self-consistent.
-        result["damage_stage"]      = static_cast<int>(
-            Phyxel::DamageSystem::displayStage(material, energy));
-        result["damage_stages_max"] = Phyxel::Core::damageStagesVisible();
-        result["damage_stage_bits"] = static_cast<int>(
-            Phyxel::DamageSystem::displayStageBits(material, energy));
-        return result;
     });
 
     // Baked per-cell light, as numbers. The stored light field is the engine's largest
-    // unobservable: it decides whether a room is dark, gates the sun, and is cube-resolution —
+    // unobservable: it decides whether a room is dark, gates the sun, and is cube-resolution â€”
     // and until now the only way to look at it was to photograph a surface and guess.
     apiServer->setBakedLightQueryHandler([this](int x, int y, int z) -> nlohmann::json {
         nlohmann::json r;
         r["position"] = {{"x", x}, {"y", y}, {"z", z}};
         if (!chunkManager) { r["error"] = "no chunk manager"; return r; }
-        const auto bl = chunkManager->sampleBakedLight(glm::ivec3(x, y, z));
-        r["sky"] = bl.sky;                       // 0-15, open-sky exposure
-        r["block"] = {{"r", bl.r}, {"g", bl.g}, {"b", bl.b}};   // 0-15 per channel
-        auto* cube = chunkManager->getCubeAt(glm::ivec3(x, y, z));
-        r["solid_cube"] = (cube != nullptr);     // so an air/solid mix-up is visible, not guessed
+        // Today's Chunk baked light went with D4; with no Chunk resident the answer was open sky, no block light,
+        // no cube and no opacity mask -- which is what this still answers.
+        r["sky"] = 15;                           // 0-15, open-sky exposure
+        r["block"] = {{"r", 0}, {"g", 0}, {"b", 0}};   // 0-15 per channel
+        r["solid_cube"] = false;
         // The opacity mask that DECIDED the sky value above: which axes this cell blocks.
         // Without it, "this cell passed light" leaves you guessing whether the geometry or the
         // flood is at fault.
-        if (const auto* ch = chunkManager->getChunkAtCoord(
-                Utils::CoordinateUtils::worldToChunkCoord(glm::ivec3(x, y, z)))) {
-            uint8_t mask = 0;
-            if (ch->lightOpaqueAt(Utils::CoordinateUtils::worldToLocalCoord(glm::ivec3(x, y, z)),
-                                  mask)) {
-                r["opaque_mask"] = mask;
-                r["blocks"] = {{"x", (mask & 1u) != 0}, {"y", (mask & 2u) != 0},
-                               {"z", (mask & 4u) != 0}};
-            }
-        }
         return r;
     });
 
@@ -1061,15 +1054,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     apiServer->setChunkInfoHandler([this]() -> nlohmann::json {
         if (!chunkManager) return nlohmann::json{{"error", "ChunkManager not available"}};
-        size_t chunkCount = chunkManager->chunks.size();
-        auto stats = chunkManager->getPerformanceStats();
+        // Today's Chunk store went with D4: no chunk, every count 0.
         return nlohmann::json{
-            {"chunkCount", chunkCount},
+            {"chunkCount", 0},
             {"stats", {
-                {"totalVertices", stats.totalVertices},
-                {"totalVisibleFaces", stats.totalVisibleFaces},
-                {"totalHiddenFaces", stats.totalHiddenFaces},
-                {"fullyOccludedCubes", stats.fullyOccludedCubes}
+                {"totalVertices", 0},
+                {"totalVisibleFaces", 0},
+                {"totalHiddenFaces", 0},
+                {"fullyOccludedCubes", 0}
             }}
         };
     });
@@ -1088,21 +1080,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
         nlohmann::json voxels = nlohmann::json::array();
         int count = 0;
-        for (int ix = minX; ix <= maxX; ++ix) {
-            for (int iy = minY; iy <= maxY; ++iy) {
-                for (int iz = minZ; iz <= maxZ; ++iz) {
-                    auto* cube = chunkManager->getCubeAt(glm::ivec3(ix, iy, iz));
-                    if (cube) {
-                        voxels.push_back({
-                            {"x", ix}, {"y", iy}, {"z", iz},
-                            {"material", cube->getMaterialName()},
-                            {"visible", cube->isVisible()}
-                        });
-                        ++count;
-                    }
-                }
-            }
-        }
+        (void)count;   // today's Chunk cubes were listed here (none since D4)
         return nlohmann::json{
             {"count", count},
             {"volume", volume},
@@ -1115,68 +1093,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Subcube query: returns all subcubes at a parent cube world position
     apiServer->setSubcubeQueryHandler([this](int x, int y, int z) -> nlohmann::json {
         if (!chunkManager) return nlohmann::json{{"error", "ChunkManager not available"}};
-        glm::ivec3 worldPos(x, y, z);
-        auto* chunk = chunkManager->getChunkAt(worldPos);
-        if (!chunk) {
-            return nlohmann::json{{"position", {{"x", x}, {"y", y}, {"z", z}}}, {"subcubes", nlohmann::json::array()}, {"microcubes", nlohmann::json::array()}, {"subcube_count", 0}, {"microcube_count", 0}, {"has_full_cube", false}};
-        }
-        glm::ivec3 localPos = ChunkManager::worldToLocalCoord(worldPos);
-        auto* cube = chunk->getCubeAt(localPos);
-        auto subcubes = chunk->getSubcubesAt(localPos);
-        nlohmann::json subArr = nlohmann::json::array();
-        nlohmann::json microArr = nlohmann::json::array();
-        for (auto* sub : subcubes) {
-            if (!sub) continue;
-            auto lp = sub->getLocalPosition();
-            float scale = sub->getScale();
-            float worldMinX = static_cast<float>(x) + lp.x * scale;
-            float worldMinY = static_cast<float>(y) + lp.y * scale;
-            float worldMinZ = static_cast<float>(z) + lp.z * scale;
-            subArr.push_back({
-                {"local", {{"sx", lp.x}, {"sy", lp.y}, {"sz", lp.z}}},
-                {"world_min", {{"x", worldMinX}, {"y", worldMinY}, {"z", worldMinZ}}},
-                {"world_max", {{"x", worldMinX + scale}, {"y", worldMinY + scale}, {"z", worldMinZ + scale}}},
-                {"scale", scale},
-                {"material", sub->getMaterialName()},
-                {"type", "subcube"},
-                {"visible", sub->isVisible()}
-            });
-        }
-        // Enumerate microcubes: iterate all 27 subcube slots
-        for (int sx = 0; sx < 3; ++sx) {
-            for (int sy = 0; sy < 3; ++sy) {
-                for (int sz = 0; sz < 3; ++sz) {
-                    auto micros = chunk->getMicrocubesAt(localPos, glm::ivec3(sx, sy, sz));
-                    for (auto* mic : micros) {
-                        if (!mic) continue;
-                        auto mp = mic->getMicrocubeLocalPosition();
-                        float microScale = mic->getScale(); // 1/9
-                        float subScale = 1.0f / 3.0f;
-                        float wmx = static_cast<float>(x) + sx * subScale + mp.x * microScale;
-                        float wmy = static_cast<float>(y) + sy * subScale + mp.y * microScale;
-                        float wmz = static_cast<float>(z) + sz * subScale + mp.z * microScale;
-                        microArr.push_back({
-                            {"subcube_local", {{"sx", sx}, {"sy", sy}, {"sz", sz}}},
-                            {"micro_local", {{"mx", mp.x}, {"my", mp.y}, {"mz", mp.z}}},
-                            {"world_min", {{"x", wmx}, {"y", wmy}, {"z", wmz}}},
-                            {"world_max", {{"x", wmx + microScale}, {"y", wmy + microScale}, {"z", wmz + microScale}}},
-                            {"scale", microScale},
-                            {"material", mic->getMaterialName()},
-                            {"type", "microcube"},
-                            {"visible", mic->isVisible()}
-                        });
-                    }
-                }
-            }
-        }
-        return nlohmann::json{
-            {"position", {{"x", x}, {"y", y}, {"z", z}}},
-            {"has_full_cube", cube != nullptr},
-            {"subcube_count", subArr.size()},
-            {"microcube_count", microArr.size()},
-            {"subcubes", subArr},
-            {"microcubes", microArr}
-        };
+        // Today's Chunk went with D4: the answer is always the empty one.
+        return nlohmann::json{{"position", {{"x", x}, {"y", y}, {"z", z}}}, {"subcubes", nlohmann::json::array()}, {"microcubes", nlohmann::json::array()}, {"subcube_count", 0}, {"microcube_count", 0}, {"has_full_cube", false}};
     });
 
     // Detailed region scan: full cubes + subcubes in a region
@@ -1197,74 +1115,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         nlohmann::json microcubesList = nlohmann::json::array();
         int cubeCount = 0, subcubeCount = 0, microcubeCount = 0;
 
-        for (int ix = minX; ix <= maxX; ++ix) {
-            for (int iy = minY; iy <= maxY; ++iy) {
-                for (int iz = minZ; iz <= maxZ; ++iz) {
-                    glm::ivec3 worldPos(ix, iy, iz);
-                    auto* chunk = chunkManager->getChunkAt(worldPos);
-                    if (!chunk) continue;
-                    glm::ivec3 localPos = ChunkManager::worldToLocalCoord(worldPos);
-
-                    auto* cube = chunk->getCubeAt(localPos);
-                    if (cube) {
-                        cubes.push_back({
-                            {"x", ix}, {"y", iy}, {"z", iz},
-                            {"material", cube->getMaterialName()},
-                            {"type", "cube"}
-                        });
-                        ++cubeCount;
-                    }
-
-                    auto subs = chunk->getSubcubesAt(localPos);
-                    for (auto* sub : subs) {
-                        if (!sub) continue;
-                        auto lp = sub->getLocalPosition();
-                        float scale = sub->getScale();
-                        float wmx = static_cast<float>(ix) + lp.x * scale;
-                        float wmy = static_cast<float>(iy) + lp.y * scale;
-                        float wmz = static_cast<float>(iz) + lp.z * scale;
-                        subcubesList.push_back({
-                            {"parent", {{"x", ix}, {"y", iy}, {"z", iz}}},
-                            {"local", {{"sx", lp.x}, {"sy", lp.y}, {"sz", lp.z}}},
-                            {"world_min", {{"x", wmx}, {"y", wmy}, {"z", wmz}}},
-                            {"world_max", {{"x", wmx + scale}, {"y", wmy + scale}, {"z", wmz + scale}}},
-                            {"scale", scale},
-                            {"material", sub->getMaterialName()},
-                            {"type", "subcube"}
-                        });
-                        ++subcubeCount;
-                    }
-                    // Enumerate microcubes at all 27 subcube slots
-                    for (int msx = 0; msx < 3; ++msx) {
-                        for (int msy = 0; msy < 3; ++msy) {
-                            for (int msz = 0; msz < 3; ++msz) {
-                                auto micros = chunk->getMicrocubesAt(localPos, glm::ivec3(msx, msy, msz));
-                                for (auto* mic : micros) {
-                                    if (!mic) continue;
-                                    auto mp = mic->getMicrocubeLocalPosition();
-                                    float microScale = mic->getScale();
-                                    float subScale = 1.0f / 3.0f;
-                                    float mwx = static_cast<float>(ix) + msx * subScale + mp.x * microScale;
-                                    float mwy = static_cast<float>(iy) + msy * subScale + mp.y * microScale;
-                                    float mwz = static_cast<float>(iz) + msz * subScale + mp.z * microScale;
-                                    microcubesList.push_back({
-                                        {"parent", {{"x", ix}, {"y", iy}, {"z", iz}}},
-                                        {"subcube_local", {{"sx", msx}, {"sy", msy}, {"sz", msz}}},
-                                        {"micro_local", {{"mx", mp.x}, {"my", mp.y}, {"mz", mp.z}}},
-                                        {"world_min", {{"x", mwx}, {"y", mwy}, {"z", mwz}}},
-                                        {"world_max", {{"x", mwx + microScale}, {"y", mwy + microScale}, {"z", mwz + microScale}}},
-                                        {"scale", microScale},
-                                        {"material", mic->getMaterialName()},
-                                        {"type", "microcube"}
-                                    });
-                                    ++microcubeCount;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // (today's Chunk cubes were listed here; none since D4)
         return nlohmann::json{
             {"cube_count", cubeCount},
             {"subcube_count", subcubeCount},
@@ -1814,7 +1665,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         nlohmann::json result;
         nlohmann::json sounds = nlohmann::json::array();
         // List available sound files from the configured sounds dir (project-
-        // overridable via EngineConfig.soundsSubdir — not a hardcoded path).
+        // overridable via EngineConfig.soundsSubdir â€” not a hardcoded path).
         // Recursive: the library organizes into subfolders (ambience/, sfx/...),
         // and names are reported relative so they round-trip into play_sound.
         std::string soundDir = Core::AssetManager::instance().soundsDir();
@@ -2025,7 +1876,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         itemPropManager->setDynamicsWorld(physicsWorld->getVoxelWorld());
 
     // Item effects: declarative particles/lights on items (torch flame,
-    // conditional enchant auras) — drive both world props and the held item.
+    // conditional enchant auras) â€” drive both world props and the held item.
     itemEffectSystem = std::make_unique<Core::ItemEffectSystem>();
     if (renderCoordinator) {
         itemEffectSystem->setVfxSystem(renderCoordinator->getVfxSystem());
@@ -2183,7 +2034,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         return false;
     });
     // Combat audio (impacts/grunts/screams from applyDamage; swings/cries in
-    // CombatBehavior via getSoundRegistry) — engine-level, so it works
+    // CombatBehavior via getSoundRegistry) â€” engine-level, so it works
     // identically here and in standalone games.
     combatSystem->setSoundRegistry(runtime ? runtime->getSoundRegistry() : nullptr);
     // Real-time combat NPCs (CombatBehavior) deal damage through this system.
@@ -2196,7 +2047,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // now SHARES Application::playerHealth (see createAnimatedCharacter), so
     // damage to the player already flows into the HUD/respawn store and fires
     // its death->respawn callback. No separate decrement here (that was the old
-    // dual-store bug — see docs/TurnBasedCombat.md S2).
+    // dual-store bug â€” see docs/TurnBasedCombat.md S2).
     combatSystem->setOnDamage([this](const Core::DamageEvent& ev) {
         if (!entityRegistry) return;
         Scene::Entity* tgt = entityRegistry->getEntity(ev.targetId);
@@ -2350,7 +2201,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
             // Respawn runtime-spawned entities (Phase 2b) with their persisted uuids, via the
             // same factory spawn_entity uses. createAnimatedCharacter rebinds `animatedCharacter`
-            // (it's the player factory), so save/restore it — the authored player is set up
+            // (it's the player factory), so save/restore it â€” the authored player is set up
             // separately from game.json and must not be hijacked by a restored ad-hoc entity.
             if (entityRegistry) {
                 // createAnimatedCharacter is the player factory: it rebinds animatedCharacter and
@@ -2421,7 +2272,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         dialogueSystem->startConversation(npc, tree);
     });
 
-    // Wire seat callback: player presses E near a seat â†’ animated character sits
+    // Wire seat callback: player presses E near a seat Ã¢â€ â€™ animated character sits
     interactionManager->setSeatCallback([this](const std::string& objectId,
                                                const std::string& pointId,
                                                const glm::vec3& seatAnchorPos,
@@ -2437,7 +2288,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                                  sitBlendDuration, seatHeightOffset);
     });
 
-    // Wire door callback: player presses E near a door handle â†’ toggle door
+    // Wire door callback: player presses E near a door handle Ã¢â€ â€™ toggle door
     interactionManager->setDoorCallback([this](const std::string& objectId,
                                                const std::string& /*pointId*/) {
         if (doorManager) doorManager->toggle(objectId);
@@ -2517,7 +2368,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_textureEditor = std::make_unique<Editor::TextureEditorPanel>();
     m_textureEditor->setVulkanDevice(vulkanDevice);
 
-    // Bestiary Hall — the roster load is allowed to fail quietly here (the
+    // Bestiary Hall â€” the roster load is allowed to fail quietly here (the
     // panel surfaces the reason on open); a missing roster must never stop the
     // editor from starting.
     m_bestiaryHall.loadRoster("resources/monsters/visuals/bestiary_hall.json");
@@ -2643,7 +2494,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             };
 
             cb.onSceneReady = [this](const std::string& /*sceneId*/) {
-                // onSceneReady fires for EVERY scene type — including menu scenes,
+                // onSceneReady fires for EVERY scene type â€” including menu scenes,
                 // immediately after onMenuSceneLoaded showed the preview. Only hide
                 // the menu when a WORLD scene becomes ready, or menus flash for a
                 // single frame and vanish.
@@ -2666,10 +2517,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // are saved, then the next scene's records restored (nothing of the last scene's water stays)
             cb.beforeWorldSave = [this]() { waterWorldLeaving(); debrisSceneLeaving(); };
             cb.onWorldStorageChanged = [this]() { waterWorldChanged("scene", true); debrisSceneEntered(); };
+            if (vfw && vfw->voxFoundMultiScene) {   // D3-scenes: the switched world across scenes
+                cb.switchedWorldSave = [this]() { vfwBind(); vfw->sceneSave(); };
+                cb.switchedWorldLoad = [this](const nlohmann::json& w) { vfwBind(); vfw->sceneLoad(w); };
+            }
 
-            // Unload cleanup. The SceneManager only INVOKES these callbacks — if the
+            // Unload cleanup. The SceneManager only INVOKES these callbacks â€” if the
             // host doesn't provide them, nothing clears on transition and player
-            // characters/NPCs accumulate across scenes (observed 2→6→7 animated
+            // characters/NPCs accumulate across scenes (observed 2â†’6â†’7 animated
             // entities in the World Outliner).
             cb.clearEntities = [this]() {
                 if (entityRegistry) entityRegistry->clear();
@@ -2732,14 +2587,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     };
 
     m_worldOutliner->onDeleteChunk = [this](const glm::ivec3& chunkCoord) {
-        if (!chunkManager) return;
-        chunkManager->clearChunk(chunkCoord);
+        (void)chunkCoord;   // today's Chunk store went with D4 (the outliner lists no chunk to delete)
     };
 
     m_worldOutliner->onSpawnTemplate = [this](const std::string& name, const glm::ivec3& pos,
                                                int rotation) -> std::string {
         if (!placedObjectManager) return "";
-        // Records persist WITH the chunks on save_world — never eagerly (ghost-record rule).
+        // Records persist WITH the chunks on save_world â€” never eagerly (ghost-record rule).
         return placedObjectManager->placeTemplate(name, pos, rotation, "");
     };
 
@@ -2906,14 +2760,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 // rebuilt only when the resident set's hash moved - O(resident chunks) then, one lookup per ask
 void Application::refreshResidentColumns() {
     if (!chunkManager) { m_residentColumns.clear(); m_residentColumnsSeen = 0; return; }
-    const uint64_t h = Core::residentSetHash(chunkManager->chunkMap.begin(), chunkManager->chunkMap.end());
+    // merge port: the resident set is the switched world's span store (a chunk's water list is filled when the region
+    // holds it and dropped when it leaves; main iterated today's chunkMap, deleted in D4). The object term is the list's
+    // address, as main's was the Chunk's: a chunk that leaves and comes back re-stamps its column.
+    const auto& store = chunkManager->voxFoundSpanStore();
+    const uint64_t h = Core::residentSetHash(store.begin(), store.end());
     if (h == m_residentColumnsSeen && m_residentColumnsValid) return;
     m_residentColumnsSeen = h; m_residentColumnsValid = true;
     m_residentColumns.clear();
-    for (const auto& [cc, c] : chunkManager->chunkMap) {
-        if (!c || cc.y < -4 || cc.y > 31) continue;
+    for (const auto& [cc, list] : store) {
+        if (cc.y < -4 || cc.y > 31) continue;
         m_residentColumns[(static_cast<uint64_t>(static_cast<uint32_t>(cc.x)) << 32) | static_cast<uint32_t>(cc.z)] +=
-            Core::chunkCoordHash64(cc) ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(c));
+            Core::chunkCoordHash64(cc) ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&list));
     }
 }
 
@@ -2982,9 +2840,10 @@ void Application::applyProjectSelection(const std::string& projectPath) {
 
     // Set game definition file if present
     auto gameJsonPath = projPath / "game.json";
-    if (fs::exists(gameJsonPath)) {
-        engineConfig.gameDefinitionFile = gameJsonPath.string();
-    }
+    if (fs::exists(gameJsonPath)) engineConfig.gameDefinitionFile = gameJsonPath.string();
+    // F7.16 / D2: the boot mode + the today-world switch (launcher-opened too). Called with no game.json as well, as
+    // the --project path does: a DB-only project boots switched from its DB (docs/VoxFoundMerge.md step 4, miss 2)
+    vfw->preInit(gameJsonPath.string());
 
     // Update runtime config
     runtime->getConfigMutable().projectDir = projectPath;
@@ -3000,7 +2859,7 @@ void Application::applyProjectSelection(const std::string& projectPath) {
     if (chunkManager && vulkanDevice) {
         // Wait for any in-flight GPU work to finish before destroying chunk buffers
         vkDeviceWaitIdle(vulkanDevice->getDevice());
-        // B1: GPU is idle → free any deferred (already-replaced) chunk buffers now.
+        // B1: GPU is idle â†’ free any deferred (already-replaced) chunk buffers now.
         Graphics::flushDeferredBufferReclaim();
 
         // 58.6 follow-up: the last world's loose pieces saved into it (its storage still attached) and out of the solver
@@ -3021,17 +2880,8 @@ void Application::applyProjectSelection(const std::string& projectPath) {
         // empty for new projects); distant chunks stream in over the next frames
         // (docs/LargeWorldScalePlan.md Phase 2) instead of blocking project open.
         glm::vec3 bootAnchor = camera ? camera->getPosition() : glm::vec3(50.0f);
-        auto loaded = chunkManager->loadChunksNearAndDeferRest(bootAnchor);
-        if (!loaded.empty()) {
-            chunkManager->rebuildAllChunkFaces();
-            chunkManager->initializeAllChunkVoxelMaps();
-            // Build collision + register occupancy grids for the loaded terrain.
-            // Without this, DB-loaded chunks render but have no registered collision,
-            // so characters fall through the world. (Runtime/WorldInitializer path
-            // already does this; the editor project-open path previously skipped it.)
-            chunkManager->buildAllChunkPhysics();
-            LOG_INFO("Application", "Loaded {} chunk(s) from project world database", loaded.size());
-        } else {
+        (void)bootAnchor;   // loading today's DB chunks near the camera went with D4 (the Chunk store)
+        {
             LOG_INFO("Application", "Project world database is empty  --  world will be built from game.json");
         }
     }
@@ -3327,7 +3177,7 @@ void Application::run() {
         }
 
         // [no-frozen-engine] ACTIVE JOBS overlay: whenever sliced main-thread work (settlement/
-        // structure builds) or background jobs are running, show a progress bar — the user must
+        // structure builds) or background jobs are running, show a progress bar â€” the user must
         // never wonder whether the engine is frozen or working. Always on while jobs are active
         // (not gated behind F1).
         if ((mainThreadJobs && mainThreadJobs->anyActive()) ||
@@ -3401,12 +3251,12 @@ void Application::run() {
         }
 
         // Menu scenes now render via the UISystem ("menu:*" screens loaded by
-        // UI::loadMenuInto on onMenuSceneLoaded) — drawn in the scene pass, no ImGui.
+        // UI::loadMenuInto on onMenuSceneLoaded) â€” drawn in the scene pass, no ImGui.
 
         // Dialogue is now fully data-driven on the UISystem (no ImGui): standard
         // trees use the hud_dialogue panel; AI conversations use the hud_ai_dialogue
         // panel (history + UITextInput, wired by UI::setupAIDialogue). Input is driven
-        // by getUISystem()->handleInput above. (docs/HudSystem.md §11a.)
+        // by getUISystem()->handleInput above. (docs/HudSystem.md Â§11a.)
 
         // Render Speech Bubbles & Interaction Prompt
         if (speechBubbleManager || interactionManager) {
@@ -3454,7 +3304,7 @@ void Application::run() {
         }
 
         // Combat HUD is now data-driven on the UISystem (round banner, turn label,
-        // action bar, hit-chance, initiative list, End Turn) — see docs/HudSystem.md §10.
+        // action bar, hit-chance, initiative list, End Turn) â€” see docs/HudSystem.md Â§10.
         // The old ImGui renderCombatHUD stopgap has been removed.
 
         // Render Death overlay
@@ -3467,7 +3317,7 @@ void Application::run() {
         // Render Objective HUD (top-right corner)
         UI::renderObjectiveHUD(&objectiveTracker);
 
-        // Render timer-trigger countdowns (top-center) — triggers authored with
+        // Render timer-trigger countdowns (top-center) â€” triggers authored with
         // "hud": true (e.g. "escape in 60s") show their remaining time.
         if (triggerSystem) {
             UI::renderCountdownHud(triggerSystem->getActiveCountdowns());
@@ -3497,8 +3347,6 @@ void Application::run() {
         // B1: advance the deferred buffer-reclaim tick and free any old chunk buffers now past
         // MAX_FRAMES_IN_FLIGHT (safe: the frame that may reference them was submitted in render()).
         Graphics::tickDeferredBufferReclaim();
-        // Phase 4.3: arena span-retire clock (same frames-in-flight contract; no-op when off).
-        Graphics::ChunkArenaSystem::instance().tick();
 
         // End frame profiling
         performanceProfiler->endFrame();
@@ -3682,8 +3530,11 @@ void Application::debrisPendingTick() {
     std::vector<double> waitSince;
     for (size_t i = 0; i < m_debrisPending.size(); ++i) {
         const auto& b = m_debrisPending[i];
-        const bool ground = chunkManager->getChunkAtCoord(chunkOf(b.position)) != nullptr &&
-                            chunkManager->getChunkAtCoord(chunkOf(b.position - glm::vec3(0.0f, 1.0f, 0.0f))) != nullptr;
+        // Merge port (docs/VoxFoundMerge.md 3b item 10): main asked its Chunk store (getChunkAtCoord); the switched world's
+        // resident chunk set is its reads (VoxFoundWorld::cubeResident asks the same).
+        const auto* reads = chunkManager->voxFoundReads();
+        const bool ground = reads && reads->hasChunk(chunkOf(b.position)) &&
+                            reads->hasChunk(chunkOf(b.position - glm::vec3(0.0f, 1.0f, 0.0f)));
         double since = m_debrisReadySince[i];
         if (ground && waterReady) { if (since < 0.0) since = now; } else since = -1.0;
         if (late || (since >= 0.0 && now - since >= kDebrisReadyHoldS)) go.push_back(b);
@@ -3923,6 +3774,12 @@ void Application::cleanup() {
     
     // Reset game-specific subsystems before engine cleanup
     if (runtime && runtime->getPerfCapture()) runtime->getPerfCapture()->setRenderCoordinator(nullptr);
+    if (renderCoordinator) renderCoordinator->setMatSimFaces(nullptr);
+    matSimLab.reset();   // its GPU buffers and pipelines go while the device still exists
+    if (renderCoordinator) renderCoordinator->setVoxFoundPreview(nullptr);
+    vfw->voxFoundBuilder.reset();   // F2.2: same reason
+    vfw->voxFoundLodBuilder.reset();   // F2.14e: same reason
+    vfw->voxFoundBodiesLab.gpu.reset();   // F5.5b: same reason (waits for a step in flight)
     renderCoordinator.reset();
     voxelInteractionSystem.reset();
     raycastVisualizer.reset();
@@ -3939,8 +3796,6 @@ void Application::cleanup() {
     if (vulkanDevice) {
         vkDeviceWaitIdle(vulkanDevice->getDevice());
         Graphics::flushDeferredBufferReclaim();
-        // Phase 4.3: release all arena blocks while the device is still alive.
-        Graphics::ChunkArenaSystem::instance().shutdown();
     }
 
     // Clear NPC / story / dialogue subsystems
@@ -3991,7 +3846,7 @@ void Application::setTitle(const std::string& title) {
 }
 
 void Application::refreshSceneSubsystems() {
-    // Raw subsystem pointers can change across project loads — refresh every frame
+    // Raw subsystem pointers can change across project loads â€” refresh every frame
     // before the SceneManager pump so scene transitions always see live systems.
     m_sceneSubsystems.chunkManager        = chunkManager;
     m_sceneSubsystems.npcManager          = npcManager.get();
@@ -4006,7 +3861,7 @@ void Application::refreshSceneSubsystems() {
     m_sceneSubsystems.storyEngine         = storyEngine.get();
     m_sceneSubsystems.characterAgent      = m_characterAgent.get();
 
-    // The [this]-capturing callbacks are stable — set them once.
+    // The [this]-capturing callbacks are stable â€” set them once.
     if (!m_sceneSubsystems.entitySpawner) {
         m_sceneSubsystems.entitySpawner = [this](const std::string& type, const glm::vec3& pos,
                                                  const std::string& animFile) -> Scene::Entity* {
@@ -4024,6 +3879,24 @@ void Application::refreshSceneSubsystems() {
     }
 }
 
+// docs/VoxelFoundationPlan.md step 7 D3-core: the switched world's host pointers (same names as Application's).
+void Application::vfwBind() {
+    if (!vfw) return;
+    vfw->runtime = runtime.get();
+    vfw->vulkanDevice = vulkanDevice;
+    vfw->camera = camera;
+    vfw->chunkManager = chunkManager;
+    vfw->physicsWorld = physicsWorld;
+    vfw->renderCoordinator = renderCoordinator.get();
+    vfw->voxelInteractionSystem = voxelInteractionSystem.get();
+    vfw->placedObjectManager = placedObjectManager.get();
+    vfw->npcManager = npcManager.get();
+    vfw->itemPropManager = itemPropManager.get();
+    vfw->profiler = performanceProfiler;
+    if (!vfw->applyWaterSpanEdit) vfw->applyWaterSpanEdit = [this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); };
+    if (!vfw->processAPICommands) vfw->processAPICommands = [this] { processAPICommands(); };
+}
+
 void Application::update(float deltaTime) {
     PROFILE_SCOPE(*performanceProfiler, "Update");
     this->deltaTime = deltaTime;
@@ -4033,13 +3906,16 @@ void Application::update(float deltaTime) {
 
     // Process completed background jobs (finalize on main thread)
     if (jobSystem) {
-        jobSystem->processCompletedJobs();
+        PROFILE_SCOPE(*performanceProfiler, "Jobs Finalize"); jobSystem->processCompletedJobs();
     }
     // [no-frozen-engine] run ONE sliced main-thread work unit per frame: heavy builds
     // progress between rendered frames instead of freezing the loop for their whole span.
     if (mainThreadJobs) {
-        mainThreadJobs->tick(1);
+        PROFILE_SCOPE(*performanceProfiler, "Main Jobs"); mainThreadJobs->tick(1);
     }
+
+    vfwBind();   // D3-core: the host pointers (subsystems may be recreated by a project switch)
+    { PROFILE_SCOPE(*performanceProfiler, "VoxFound"); vfw->tick(deltaTime); }   // D3-core: boot / stream / LOD / grass / bodies (VoxFoundWorld::tick, shared with GameShell)
 
     // Skip simulation when paused (API commands and jobs still process)
     if (gamePaused) return;
@@ -4276,7 +4152,7 @@ void Application::update(float deltaTime) {
             const auto wtFeed = WClock::now();
             if (renderCoordinator) {
                 renderCoordinator->setWaterCoreParticles(waterCore->totalCells() ? &waterCore->particleDrawList() : nullptr);   // Phase B2 debug draw
-                {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (§27 W1a), so asked
+                {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (Â§27 W1a), so asked
                     // for even with no volume live
                     auto tf = WClock::now();   // 58 item 1: feed by part
                     const auto& sf = waterCore->surfaceFields();
@@ -4432,7 +4308,7 @@ void Application::update(float deltaTime) {
 
     // Far-tree exclusion zones: placed-structure footprints where the deterministic flora
     // plan must not grow far trees (the near chunks were EDITED by the structure build, so
-    // the plan's trees exist only in the plan — rendered as-is they poke through buildings
+    // the plan's trees exist only in the plan â€” rendered as-is they poke through buildings
     // at LOD range; user-reported over the PG village). Polled on a 1s cadence; the far
     // manager no-ops when the rect set is unchanged, so steady state costs one comparison.
     m_farTreeExclusionPoll += deltaTime;
@@ -4440,10 +4316,10 @@ void Application::update(float deltaTime) {
         m_farTreeExclusionPoll = 0.0f;
         if (auto* ft = renderCoordinator->getFarTerrainManager()) {
             // One padded rect per structure CLUSTER, not per structure: a settlement edits
-            // far more ground than its buildings' AABBs — yards, fences, streets, the
-            // plaza — and the pristine flora plan claims trees on all of it (user repro:
-            // a LOD tree fading in over a house's backyard, gone once the real — edited,
-            // treeless — chunks stream in). Structures whose padded rects touch merge
+            // far more ground than its buildings' AABBs â€” yards, fences, streets, the
+            // plaza â€” and the pristine flora plan claims trees on all of it (user repro:
+            // a LOD tree fading in over a house's backyard, gone once the real â€” edited,
+            // treeless â€” chunks stream in). Structures whose padded rects touch merge
             // until stable, so a village becomes one exclusion blob covering the gaps
             // between houses, while an isolated shed only claims its own small margin.
             constexpr float kPad = 20.0f;   // yard/street reach beyond a structure's AABB
@@ -4476,7 +4352,7 @@ void Application::update(float deltaTime) {
             });
             ft->setTreeExclusions(std::move(rects));
 
-            // Structure LOD targets (WRv2 §8): same poll feeds the per-structure mesh tier
+            // Structure LOD targets (WRv2 Â§8): same poll feeds the per-structure mesh tier
             // so distant settlements degrade like trees instead of vanishing.
             std::vector<std::tuple<std::string, glm::ivec3, glm::ivec3>> targets;
             for (const auto& [id, obj] : placedObjectManager->getAllObjects()) {
@@ -4503,7 +4379,7 @@ void Application::update(float deltaTime) {
     }
 
     // Settlement residents as a streaming population (ResidentSpawner): spawn where a
-    // location's ground is resident, despawn on evict, respawn identically on return —
+    // location's ground is resident, despawn on evict, respawn identically on return â€”
     // driven by the PERSISTED LocationRegistry, so reloaded worlds keep their townsfolk.
     // Works in any world with locations (streaming or fixed).
     if (npcManager && chunkManager && locationRegistry) {
@@ -4574,7 +4450,7 @@ void Application::update(float deltaTime) {
     updateNpcHeldItems();   // and the combat NPCs' held weapons
 
     // Axe-chop CONTACT detection: while a swing plays, test the blade's actual
-    // position against the world EVERY frame — the bite happens the moment the
+    // position against the world EVERY frame â€” the bite happens the moment the
     // blade truly enters wood, not at a tuned clip fraction (the mocap swing's
     // hit frame has the blade beside the character, ~1 m short of the arc's
     // deepest point). One bite per swing.
@@ -4586,7 +4462,7 @@ void Application::update(float deltaTime) {
         } else if (!m_swingBiteDone &&
                    animatedCharacter->getAnimationProgress() > 0.28f) {
             // Strike phase only: during the windup the blade is raised (and when
-            // standing flush it can overlap wood at rest) — contact only counts
+            // standing flush it can overlap wood at rest) â€” contact only counts
             // once the swing is actually travelling.
             if (const auto* def = Core::ItemRegistry::instance().getItem(m_heldItemId)) {
                 if (def->toolType == Core::ToolType::Axe &&
@@ -4660,7 +4536,7 @@ void Application::update(float deltaTime) {
         }
     }
 
-    // Unpaused gameplay clock — backs {{playtime}} in menu-scene labels
+    // Unpaused gameplay clock â€” backs {{playtime}} in menu-scene labels
     // (speedrun time on a credits screen, etc.).
     if (!gamePaused) m_playtimeSeconds += deltaTime;
 
@@ -4749,7 +4625,7 @@ void Application::update(float deltaTime) {
     }
 
     // Per-frame jitter trace (diagnostic, cheap): ring buffer of the character + camera
-    // positions at FRAME rate — API polling is ~10 Hz and rounds, which hid a per-frame
+    // positions at FRAME rate â€” API polling is ~10 Hz and rounds, which hid a per-frame
     // oscillation during the third-person jitter hunt. Dumped by the "frame_trace"
     // command; whichever series oscillates per frame names the culprit.
     {
@@ -4822,7 +4698,7 @@ void Application::update(float deltaTime) {
                     // frame; the inputs set here apply on next frame's entity
                     // update. The rig follows the camera mode (V toggle) unless
                     // gameplayRigOverride_ names one (Camera panel / set_camera
-                    // MCP — e.g. overhead/isometric). Same path the standalones use.
+                    // MCP â€” e.g. overhead/isometric). Same path the standalones use.
                     const std::string wantRig = !gameplayRigOverride_.empty()
                         ? gameplayRigOverride_
                         : (camera->getMode() == Graphics::CameraMode::FirstPerson
@@ -5002,35 +4878,33 @@ void Application::update(float deltaTime) {
         // Slow-frame triage timers (streamed worlds hitch in this block; the profiler
         // doesn't cover it). Warn per stage above 100ms so the culprit is attributable.
         auto tChunk0 = std::chrono::steady_clock::now();
-        { PROFILE_SCOPE(*performanceProfiler, "Dirty Chunks"); chunkManager->updateDirtyChunks(kDirtyChunkBudgetMs); }
+        (void)kDirtyChunkBudgetMs;   // the dirty-Chunk flush went with D4
         auto tChunk1 = std::chrono::steady_clock::now();
         // Player position anchors chunk streaming (see ChunkManager::streamingAnchor)
         if (camera) chunkManager->setPlayerPosition(camera->getPosition());
-        // Phase 1b — stream chunks in/out around the player when streaming terrain is
+        // Phase 1b â€” stream chunks in/out around the player when streaming terrain is
         // enabled (opt-in via the game.json world "streaming" flag). Throttled because
         // generation + face finalize is heavy; the per-update cap bounds it further.
-        if (chunkManager->isStreamingGenerationEnabled()) {
+        if (chunkManager->isStreamingGenerationEnabled() && !(vfw->voxFoundTodayStreamOff && vfw->voxFoundWorldReads)) {
+            // F7.18: with today_stream_off, today's chunks are not streamed while switched (the step-7 gate).
             // Frame-pacing phase (PerfProgram I11). Alternates by design: the full update on every
             // 2nd frame, landings only on the others -- the hitch report judges by frame parity.
             PROFILE_SCOPE(*performanceProfiler, "Streaming Pump");
             static int s_streamTick = 0;
             // View-cone load priority: what the camera looks at streams first, refreshed
             // every frame so panning dynamically reprioritizes the worker queue.
-            if (camera) chunkManager->setStreamingViewDirection(camera->getFront());
+            // (today's Chunk streaming -- view-cone priority, the pump and its landings -- went with D4)
             // Pump every 2nd frame (was 6th): with the deeper worker queue + higher landing
             // cap (large-world throughput pass), the pump interval was the remaining inflow
             // bottleneck. Still >= frames-in-flight, preserving the frame-deferred-deletion
             // safety contract in unloadDistantChunks.
-            // Off frames drain LANDINGS only (no unload — its frame-deferred-deletion
+            // Off frames drain LANDINGS only (no unload â€” its frame-deferred-deletion
             // cadence contract is untouched): doubles finished-chunk inflow on refills.
-            if (++s_streamTick >= 2) { s_streamTick = 0; chunkManager->updateChunkStreaming(); }
-            else chunkManager->pumpChunkLanding();
+            if (++s_streamTick >= 2) s_streamTick = 0;
         }
         // Stream-in boot (Phase 2): land deferred DB chunks in the background.
         // No-op once the boot backlog has drained.
-        if (chunkManager->hasDeferredDbLoads() && camera) {
-            chunkManager->pumpDeferredDbLoads(camera->getPosition());
-        }
+        // (today's deferred DB chunk loads went with D4: hasDeferredDbLoads() is always false)
         auto tChunk2 = std::chrono::steady_clock::now();
         // (The CPU debris update that ran here was deleted with the CPU debris path,
         //  DebrisInteractionPlan 1d; dynMs below stays as the slot it used to time.)
@@ -5065,9 +4939,9 @@ void Application::update(float deltaTime) {
         debrisRuntime->feedKinematicObjects(kinematicVoxelManager.get(), deltaTime,
                                             camera ? camera->getPosition() : glm::vec3(0.0f));
 
-    // Run physics in fixed timesteps — CAPPED per frame. Uncapped, a slow
-    // frame demanded proportionally more physics next frame (60fps→1 step,
-    // 15fps→4, 4fps→15 — the FPS→substeps spiral). Beyond the cap the debt is
+    // Run physics in fixed timesteps â€” CAPPED per frame. Uncapped, a slow
+    // frame demanded proportionally more physics next frame (60fpsâ†’1 step,
+    // 15fpsâ†’4, 4fpsâ†’15 â€” the FPSâ†’substeps spiral). Beyond the cap the debt is
     // DROPPED: simulation time dilates briefly instead of the frame collapsing.
     static const int MAX_PHYSICS_STEPS_PER_FRAME = 3;
     int physicsSteps = 0;
@@ -5105,11 +4979,11 @@ void Application::update(float deltaTime) {
     // NOTE: Frustum culling is now handled in renderStaticGeometry()
 
     // Sync the camera POSITION to InputManager for other systems (audio listener, scripts).
-    // ⚠️ Never write yaw/pitch back here: the input yaw is the MOUSE-LOOK ACCUMULATOR, and
-    // this block runs late in the frame — any mouse deltas that arrived after the camera
+    // âš ï¸ Never write yaw/pitch back here: the input yaw is the MOUSE-LOOK ACCUMULATOR, and
+    // this block runs late in the frame â€” any mouse deltas that arrived after the camera
     // took its yaw were ERASED by the write-back, reverting the view by exactly those
     // counts. Measured live (frame trace, third-person orbit): backward yaw kicks of
-    // 1-4 degrees — all multiples of the 0.3° mouse quantum — punctuating a steady drag,
+    // 1-4 degrees â€” all multiples of the 0.3Â° mouse quantum â€” punctuating a steady drag,
     // i.e. the long-standing "character jitters in third person, never in Free cam" (Free
     // skipped this block, which is why it was immune). Yaw/pitch sync on MODE SWITCHES
     // (toggleCameraMode) is the correct, race-free place and already exists.
@@ -5127,20 +5001,20 @@ void Application::update(float deltaTime) {
         glm::vec3 velocity = (deltaTime > 0.0f) ? (cameraPos - lastCameraPos) / deltaTime : glm::vec3(0.0f);
         audioSystem->update(cameraPos, cameraFront, cameraUp, velocity);
         // Biome soundscape (the editor runs its own loop, not
-        // EngineRuntime::endFrame — standalone games get this there).
+        // EngineRuntime::endFrame â€” standalone games get this there).
         if (auto* amb = runtime ? runtime->getAmbienceDirector() : nullptr)
             amb->update(deltaTime, cameraPos);
     }
     lastCameraPos = cameraPos;
 
     glm::mat4 view = camera->getViewMatrix();
-    // MUST go through Camera::getProjectionMatrix — it owns the REVERSE-Z convention
+    // MUST go through Camera::getProjectionMatrix â€” it owns the REVERSE-Z convention
     // (graphics/DepthConvention.h). This used to hand-roll `glm::perspective` + a Y-flip, which is
     // a SECOND definition of the projection: it silently stayed forward-Z while every scene
     // pipeline moved to a GREATER depth test, and it also re-hardcoded the 45-degree FOV that
     // Camera::kFovYDegrees exists to be the single source of for the LOD metric. The matrix feeds
     // updateCameraFrustum(), so a stale convention here mis-assigns the near/far frustum planes.
-    // Same class of duplication as the four render-distance settings — do not reintroduce it.
+    // Same class of duplication as the four render-distance settings â€” do not reintroduce it.
     glm::mat4 proj = camera->getProjectionMatrix(
         static_cast<float>(windowManager->getWidth()) / static_cast<float>(windowManager->getHeight()),
         0.1f,
@@ -5218,7 +5092,7 @@ void Application::update(float deltaTime) {
         if (m_ieChar && m_iePreviewState != InteractionPreviewState::None) {
             switch (m_iePreviewState) {
                 case InteractionPreviewState::SittingDown:
-                    // Wait for sit-down to finish â†’ auto-transitions to SittingIdle
+                    // Wait for sit-down to finish Ã¢â€ â€™ auto-transitions to SittingIdle
                     if (m_ieChar->isSitting() &&
                         m_ieChar->getAnimationState() == Scene::AnimatedCharacterState::SittingIdle) {
                         m_iePreviewState = m_ieAutoPreview
@@ -5253,7 +5127,7 @@ void Application::update(float deltaTime) {
 
 void Application::render() {
     // HUD data bindings are applied inside RenderCoordinator::render() (engine-side,
-    // shared by the editor and standalone) — see RenderCoordinator + docs/HudSystem.md.
+    // shared by the editor and standalone) â€” see RenderCoordinator + docs/HudSystem.md.
     renderCoordinator->render();
 }
 
@@ -5272,7 +5146,7 @@ void Application::handleInput() {
     }
 
     // Animated-character movement, turn, jump, attack, crouch, and camera framing
-    // are handled by cameraCtl_ (TankScheme) in the update loop's Camera Sync —
+    // are handled by cameraCtl_ (TankScheme) in the update loop's Camera Sync â€”
     // the same shared path the standalone games use. Here we keep only the
     // editor-only animation preview cycling (N/B), and only outside Free camera /
     // anim-editor mode.
@@ -5545,7 +5419,7 @@ void Application::renderTemplateSpawner() {
             std::string objId = placedObjectManager->placeTemplate(name, pos, spawnerRotation);
             LOG_INFO_FMT("TemplateSpawner", "Placed '" << name << "' as '" << objId << "' at ("
                          << pos.x << "," << pos.y << "," << pos.z << ") rot=" << spawnerRotation);
-            // Record persists WITH the chunks on save_world — never eagerly (ghost-record rule).
+            // Record persists WITH the chunks on save_world â€” never eagerly (ghost-record rule).
         } else {
             objectTemplateManager->spawnTemplate(name, glm::vec3(pos), true, spawnerRotation);
             LOG_INFO_FMT("TemplateSpawner", "Spawned '" << name << "' (untracked) at ("
@@ -5635,7 +5509,7 @@ void Application::updatePendingSpellHits(float dt) {
             // apply_damage handler uses.
             if (physicsWorld && physicsWorld->getVoxelWorld() && kinematicVoxelManager) {
                 coherentFragmentManager.setDeps(physicsWorld->getVoxelWorld(), kinematicVoxelManager.get());
-                dmg.setFragmentManager(&coherentFragmentManager);
+                // (DamageSystem::setFragmentManager -- the coherent collapse over today\'s Chunks -- went with D4)
             }
             dmg.applyDamage(it->center, it->radius, it->energy, "force",
                             glm::vec3(0.0f), Phyxel::DamageSystem::NO_SUPPORT,
@@ -5672,15 +5546,15 @@ void Application::renderSpellCaster() {
     }
 
     ImGui::SliderFloat("Power", &m_spellPower, 50.0f, 2000.0f, "%.0f");
-    ImGui::SetItemTooltip("Blast energy at impact — higher destroys more voxels.");
+    ImGui::SetItemTooltip("Blast energy at impact â€” higher destroys more voxels.");
     ImGui::SliderFloat("Radius", &m_spellRadius, 1.0f, 10.0f, "%.1f");
     ImGui::SetItemTooltip("Blast radius in voxels.");
 
     ImGui::Separator();
     if (m_spellModeEnabled)
-        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Spell mode ON — left-click to cast.");
+        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Spell mode ON â€” left-click to cast.");
     else
-        ImGui::TextDisabled("Spell mode OFF — left-click attacks. Enable to cast at the cursor.");
+        ImGui::TextDisabled("Spell mode OFF â€” left-click attacks. Enable to cast at the cursor.");
 
     ImGui::End();
 }
@@ -5751,7 +5625,7 @@ void Application::renderItemEquipper() {
 
             ImGui::TableNextColumn();
             ImGui::PushID(id.c_str());
-            // Equip: put the item in the SELECTED hotbar slot — updateHeldItem
+            // Equip: put the item in the SELECTED hotbar slot â€” updateHeldItem
             // then shows it in the character's hand next frame.
             if (ImGui::SmallButton("Equip") && inventory) {
                 Core::ItemStack stack;
@@ -6267,7 +6141,7 @@ void Application::renderBestiaryNameplates() {
     const std::string& sel = m_bestiaryHall.selected();
 
     // FOREGROUND, not background: the background list draws BEHIND ImGui
-    // windows, and the viewport is one — plates rendered there are invisible.
+    // windows, and the viewport is one â€” plates rendered there are invisible.
     // Clipped to the viewport so labels never spill over the docked panels.
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     dl->PushClipRect(ImVec2(vx, vy), ImVec2(vx + sw, vy + sh), true);
@@ -6303,7 +6177,7 @@ void Application::renderBestiaryNameplates() {
 
     // Nearest first, so when plates collide the creature in front keeps its
     // name. A hall this dense otherwise turns into a wall of overlapping text
-    // that labels nothing — an unreadable label is worse than none, because it
+    // that labels nothing â€” an unreadable label is worse than none, because it
     // also hides the creature behind it.
     std::sort(plates.begin(), plates.end(),
               [](const Plate& a, const Plate& b) { return a.dist < b.dist; });
@@ -6318,7 +6192,7 @@ void Application::renderBestiaryNameplates() {
 
     for (const auto& p : plates) {
         const bool isSel = (p.e->id == sel);
-        // The selection always gets its name, even in a crowd — that is the
+        // The selection always gets its name, even in a crowd â€” that is the
         // whole point of selecting it.
         if (!isSel && overlaps(p.tl, p.br)) {
             // Leave a tick so a suppressed creature still reads as "labelled,
@@ -6362,7 +6236,7 @@ void Application::focusCameraOn(const glm::vec3& pos, const glm::vec3& target) {
     camera->setPosition(pos);
     camera->setYaw(yaw);
     camera->setPitch(pitch);
-    // In Free mode the INPUT MANAGER owns the camera pose — the sync block
+    // In Free mode the INPUT MANAGER owns the camera pose â€” the sync block
     // copies position AND yaw/pitch from it every frame. Writing only to the
     // Camera looks like it worked for one frame and is then silently reverted,
     // so the authoritative source has to be set too.
@@ -6393,7 +6267,7 @@ bool Application::stageBestiaryHall(const glm::vec3& origin, float groundY,
         const float atOrigin = surfaceAt(origin.x, origin.z);
         if (!std::isnan(atOrigin)) floorY = atOrigin;
         else LOG_WARN("Application",
-                      "bestiary hall: no ground under the origin — using y={}", floorY);
+                      "bestiary hall: no ground under the origin â€” using y={}", floorY);
         // Fall back to the hall floor wherever a column has no ground at all,
         // so a creature over a hole stands at hall level instead of vanishing
         // to NaN and taking its nameplate with it.
@@ -6416,7 +6290,7 @@ bool Application::stageBestiaryHall(const glm::vec3& origin, float groundY,
 
 void Application::toggleCameraMode() {
     if (camera) {
-        // V returns to the mode-derived rigs — drop any panel/MCP rig override
+        // V returns to the mode-derived rigs â€” drop any panel/MCP rig override
         // (overhead/isometric) so the toggle behaves predictably.
         gameplayRigOverride_.clear();
         Graphics::CameraMode currentMode = camera->getMode();
@@ -6548,7 +6422,7 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
     }
     // Wading feel (small-scale water plan Phase 4.3): depth-scaled slowdown, footstep rings on
     // the ripple field, and an entry splash copying the waterfall-mist burst pattern (splash-
-    // tuned: faster, heavier, shorter — a crown, not fog). All null-safe against a dry world.
+    // tuned: faster, heavier, shorter â€” a crown, not fog). All null-safe against a dry world.
     {
         Scene::AnimatedVoxelCharacter::WaterHooks hooks;
         hooks.depthAt = [this](const glm::vec3& p) -> float { return wadeDepthAt(p); };   // 48: the core first
@@ -6608,7 +6482,7 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         p.attackerForward = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
         p.damage = damage;
         p.reach = m_heldItemId.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
-        p.coneAngleDeg = 150.0f;  // origin is already at the hand — be lenient on angle
+        p.coneAngleDeg = 150.0f;  // origin is already at the hand â€” be lenient on angle
 
         auto events = combatSystem->performAttack(p, *entityRegistry);
         for (const auto& ev : events) {
@@ -6619,13 +6493,13 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
     });
 
     // Axe felling is GEOMETRIC now: each swing carves a visible kerf and the tree
-    // releases when the cut severs the trunk (tryAxeChopOnHitFrame → carveChopKerf).
-    // ChopManager's energy-meter path is bypassed — no handler registered.
+    // releases when the cut severs the trunk (tryAxeChopOnHitFrame â†’ carveChopKerf).
+    // ChopManager's energy-meter path is bypassed â€” no handler registered.
 
     // A freshly-spawned character should be immediately controllable. The
     // gameplay control scheme (movement + LMB melee attack) is only sampled
     // when the camera is NOT in Free mode (see the update loop's Camera Sync),
-    // so drop out of Free into ThirdPerson — otherwise clicking does nothing.
+    // so drop out of Free into ThirdPerson â€” otherwise clicking does nothing.
     currentControlTarget = ControlTarget::AnimatedCharacter;
     if (camera && camera->getMode() == Graphics::CameraMode::Free) {
         camera->setMode(Graphics::CameraMode::ThirdPerson);
@@ -6648,7 +6522,7 @@ void Application::updateCombatCamera(float dt) {
     if (!camera || !inputManager) return;
 
     // Frame the active combatant (player on their turn, the acting enemy on
-    // theirs) so the camera auto-pans on turn change — the BG3 feel.
+    // theirs) so the camera auto-pans on turn change â€” the BG3 feel.
     const std::string activeId = m_combatDirector.currentEntityId();
     Scene::Entity* e = entityRegistry ? entityRegistry->getEntity(activeId) : nullptr;
     Scene::AnimatedVoxelCharacter* ch = nullptr;
@@ -6946,7 +6820,7 @@ void Application::interactWithNPC() {
 // ============================================================================
 
 // world.renderDistance (camera far plane / chunk cull distance) and
-// world.farTerrain {enabled, maxDistance} from game.json — so a world boots
+// world.farTerrain {enabled, maxDistance} from game.json â€” so a world boots
 // with its vistas on instead of needing /api/debug re-enables every launch.
 // Shared by the project-open and MCP load_game_definition paths.
 void Application::applyFarTerrainConfig(const nlohmann::json& gameDef) {
@@ -6978,7 +6852,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     auto* uiSystem = renderCoordinator->getUISystem();
     if (!uiSystem) return;
 
-    // Data providers — single source of truth is the live playerHealth. Cheap; safe to
+    // Data providers â€” single source of truth is the live playerHealth. Cheap; safe to
     // re-register on each load. Widgets reference these via their "bind" key. The shared
     // context lives on the RenderCoordinator; the render loop applies it each frame.
     auto& hud = renderCoordinator->hudData();
@@ -6993,7 +6867,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     });
 
     // Combat providers (turn-based; the data behind the combat HUD modules being
-    // re-homed off the editor ImGui renderCombatHUD — see docs/HudSystem.md §10).
+    // re-homed off the editor ImGui renderCombatHUD â€” see docs/HudSystem.md Â§10).
     // `combat.inCombat` / `combat.playerTurnActive` gate visibility via visibleWhen.
     hud.setFloat("combat.inCombat",         [this]{ return m_combatDirector.inCombat() ? 1.0f : 0.0f; });
     hud.setFloat("combat.playerTurnActive", [this]{ return m_playerTurn.isPlayerTurnActive() ? 1.0f : 0.0f; });
@@ -7027,7 +6901,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     });
     // Turn-order list (Repeater module). One record per combatant: a formatted
     // "label" (active marker + name + initiative + HP) plus raw fields for richer
-    // item templates later (hpFrac, active, …).
+    // item templates later (hpFrac, active, â€¦).
     hud.setList("combat.turn_order", [this]() {
         std::vector<UI::HudRecord> rows;
         const auto& tracker = m_combatDirector.initiative();
@@ -7057,7 +6931,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         return rows;
     });
 
-    // Objectives module (second Repeater customer — proves the list binding
+    // Objectives module (second Repeater customer â€” proves the list binding
     // generalizes beyond combat). One record per visible, non-failed objective;
     // completed ones get a [x] marker. `objectives.any` gates the panel's visibility.
     hud.setFloat("objectives.any", [this] {
@@ -7105,7 +6979,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         return rows;
     });
 
-    // Dialogue box (standard dialogue trees). AI conversations stay on ImGui — they
+    // Dialogue box (standard dialogue trees). AI conversations stay on ImGui â€” they
     // need scrollable history + a text-input widget the UISystem doesn't have yet.
     hud.setFloat("dialogue.active", [this] {
         return (dialogueSystem && dialogueSystem->isActive() && !dialogueSystem->isAIConversation()) ? 1.0f : 0.0f;
@@ -7175,7 +7049,7 @@ void Application::autoLoadGameDefinition() {
         nlohmann::json gameDef = nlohmann::json::parse(f);
 
         // Multi-scene games (a "scenes" array) must route through SceneManager so
-        // the manifest registers and the start scene loads — otherwise the
+        // the manifest registers and the start scene loads â€” otherwise the
         // single-scene GameDefinitionLoader runs, list_scenes stays empty, and
         // menu scenes never appear. Mirrors the MCP load_game_definition path.
         if (Core::GameDefinitionLoader::isMultiScene(gameDef)) {
@@ -7195,7 +7069,7 @@ void Application::autoLoadGameDefinition() {
             std::string startId = manifest.startScene;
             if (startId.empty()) startId = manifest.scenes.front().id;
             // Multi-scene games still need the combat ruleset + game HUD that the
-            // single-scene path below sets up — this branch used to return early
+            // single-scene path below sets up â€” this branch used to return early
             // without them, so multi-scene projects showed no HUD/objectives/combat
             // in the editor (feedback 2026-06-18). Do it BEFORE transitioning so the
             // HUD screens already exist when a menu start-scene's loadMenuInto hides them.
@@ -7231,20 +7105,17 @@ void Application::autoLoadGameDefinition() {
                      Core::combatModeToString(m_combatDirector.mode()));
         }
 
-        // Game HUD (data-driven, non-ImGui — see docs/HudSystem.md). Top-level so the
+        // Game HUD (data-driven, non-ImGui â€” see docs/HudSystem.md). Top-level so the
         // "world" erase below doesn't drop it.
         setupGameHud(gameDef);
 
         // If chunks were already loaded from the database (pre-baked world), skip world
-        // GENERATION from the definition — it would overwrite the pre-existing terrain and
+        // GENERATION from the definition â€” it would overwrite the pre-existing terrain and
         // is very slow. World CONFIG (recipe, streaming generation, radii) must still be
         // applied, so pass the skip flag through instead of erasing the world block
         // (erasing it silently disabled streaming generation on every project relaunch).
         const bool worldAlreadyInDb =
-            gameDef.contains("world") && chunkManager && !chunkManager->chunks.empty();
-        if (worldAlreadyInDb) {
-            LOG_INFO("Application", "Skipping world generation - {} chunks already loaded from database", chunkManager->chunks.size());
-        }
+            false;   // "today's chunks already loaded from the DB" -- the Chunk store went with D4
 
         Core::GameSubsystems subsystems;
         subsystems.skipTerrainGeneration = worldAlreadyInDb;
@@ -7328,7 +7199,7 @@ void Application::autoLoadGameDefinition() {
                 if (animatedCharacter) {
                     currentControlTarget = ControlTarget::AnimatedCharacter;
                     camera->setDistanceFromTarget(4.0f);
-                    LOG_INFO("Application", "Player spawned (AnimatedCharacter) — camera stays Free, press V to follow");
+                    LOG_INFO("Application", "Player spawned (AnimatedCharacter) â€” camera stays Free, press V to follow");
                 }
             }
         } else {
@@ -7964,58 +7835,7 @@ static std::vector<Core::VoxelEntry> captureRegionAllLevels(
     const glm::ivec3& maxCorner)
 {
     std::vector<Core::VoxelEntry> voxels;
-    for (int ix = minCorner.x; ix <= maxCorner.x; ++ix) {
-        for (int iy = minCorner.y; iy <= maxCorner.y; ++iy) {
-            for (int iz = minCorner.z; iz <= maxCorner.z; ++iz) {
-                glm::ivec3 worldPos(ix, iy, iz);
-                auto* chunk = chunkManager->getChunkAt(worldPos);
-                if (!chunk) continue;
-                glm::ivec3 localPos = ChunkManager::worldToLocalCoord(worldPos);
-                glm::ivec3 relOffset(ix - minCorner.x, iy - minCorner.y, iz - minCorner.z);
-
-                // Cubes
-                auto* cube = chunk->getCubeAt(localPos);
-                if (cube && cube->isVisible()) {
-                    Core::VoxelEntry entry;
-                    entry.offset = relOffset;
-                    entry.material = cube->getMaterialName();
-                    entry.level = Core::SnapshotVoxelLevel::Cube;
-                    voxels.push_back(entry);
-                }
-
-                // Subcubes
-                auto subs = chunk->getSubcubesAt(localPos);
-                for (auto* sub : subs) {
-                    if (!sub) continue;
-                    Core::VoxelEntry entry;
-                    entry.offset = relOffset;
-                    entry.material = sub->getMaterialName();
-                    entry.level = Core::SnapshotVoxelLevel::Subcube;
-                    entry.subcubePos = glm::ivec3(sub->getLocalPosition());
-                    voxels.push_back(entry);
-                }
-
-                // Microcubes (iterate all 27 subcube slots)
-                for (int msx = 0; msx < 3; ++msx) {
-                    for (int msy = 0; msy < 3; ++msy) {
-                        for (int msz = 0; msz < 3; ++msz) {
-                            auto micros = chunk->getMicrocubesAt(localPos, glm::ivec3(msx, msy, msz));
-                            for (auto* mic : micros) {
-                                if (!mic) continue;
-                                Core::VoxelEntry entry;
-                                entry.offset = relOffset;
-                                entry.material = mic->getMaterialName();
-                                entry.level = Core::SnapshotVoxelLevel::Microcube;
-                                entry.subcubePos = glm::ivec3(msx, msy, msz);
-                                entry.microcubePos = glm::ivec3(mic->getMicrocubeLocalPosition());
-                                voxels.push_back(entry);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    (void)chunkManager; (void)minCorner; (void)maxCorner;   // today's Chunk cubes (none since D4)
     return voxels;
 }
 
@@ -8032,13 +7852,12 @@ static std::pair<int, int> placeVoxelEntries(
         bool ok = false;
         switch (v.level) {
             case Core::SnapshotVoxelLevel::Cube:
-                ok = chunkManager->m_voxelModificationSystem.addCubeWithMaterial(worldPos, v.material);
+                ok = false;   // today's Chunk store went with D4 (it refused creation while switched)
+                (void)worldPos;
                 break;
             case Core::SnapshotVoxelLevel::Subcube:
-                ok = chunkManager->m_voxelModificationSystem.addSubcubeWithMaterial(worldPos, v.subcubePos, v.material);
-                break;
             case Core::SnapshotVoxelLevel::Microcube:
-                ok = chunkManager->m_voxelModificationSystem.addMicrocubeWithMaterial(worldPos, v.subcubePos, v.microcubePos, v.material);
+                ok = false;   // a Chunk has no 1/9 m store since D3c-5
                 break;
         }
         if (ok) ++placed; else ++failed;
@@ -8265,7 +8084,7 @@ static bool handleNavGridQueryCommand(
         return true;
 
     } else if (cmd.action == "navgraph_path") {
-        // The 3D NavGraph query — what ScheduledBehavior/StoryDrivenBehavior NPCs
+        // The 3D NavGraph query â€” what ScheduledBehavior/StoryDrivenBehavior NPCs
         // ACTUALLY route with (the 2.5D navgrid_path above is a different, more
         // conservative structure). Same agent profile + smoothing as the movers.
         if (!npcManager || !npcManager->getNavGraph()) {
@@ -8348,7 +8167,7 @@ static bool handleNavGridQueryCommand(
             nlohmann::json surfaces = nlohmann::json::array();
             for (const auto& s : graph->columnSurfaces(x, z)) {
                 surfaces.push_back({{"floorY", s.floorY}, {"feetMicro", s.floorTopMicro},
-                                    {"feetY", s.floorTopMicro / 9.0f},
+                                    {"feetY", s.floorTopMicro / float(npcManager->getNavGraph()->cellsPerM())},   // F7.22
                                     {"headroomMicro", s.headroomMicro},
                                     {"edge", {s.edge[0], s.edge[1], s.edge[2], s.edge[3]}},
                                     {"slack", {s.slack[0], s.slack[1], s.slack[2], s.slack[3]}},
@@ -8410,85 +8229,15 @@ static bool handleSubcubeMicrocubeCommand(
     ChunkManager* chunkManager,
     Core::NPCManager* npcManager)
 {
-    if (cmd.action == "remove_subcube") {
-        int x = cmd.params.value("x", 0), y = cmd.params.value("y", 0), z = cmd.params.value("z", 0);
-        int sx = cmd.params.value("sx", 0), sy = cmd.params.value("sy", 0), sz = cmd.params.value("sz", 0);
-        if (!chunkManager) { response = {{"error", "ChunkManager not available"}}; return true; }
-        bool ok = chunkManager->m_voxelModificationSystem.removeSubcube(
-            glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz));
-        response = {{"success", ok}, {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                    {"subcube", {{"sx", sx}, {"sy", sy}, {"sz", sz}}}};
-        if (ok && npcManager) npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-        return true;
-    }
-    if (cmd.action == "place_microcube") {
-        int x = cmd.params.value("x", 0), y = cmd.params.value("y", 0), z = cmd.params.value("z", 0);
-        int sx = cmd.params.value("sx", 0), sy = cmd.params.value("sy", 0), sz = cmd.params.value("sz", 0);
-        int mx = cmd.params.value("mx", 0), my = cmd.params.value("my", 0), mz = cmd.params.value("mz", 0);
-        if (!chunkManager) { response = {{"error", "ChunkManager not available"}}; return true; }
-        std::string material = cmd.params.value("material", "Default");
-        bool ok = chunkManager->m_voxelModificationSystem.addMicrocubeWithMaterial(
-            glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), glm::ivec3(mx, my, mz), material);
-        response = {{"success", ok}, {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                    {"subcube", {{"sx", sx}, {"sy", sy}, {"sz", sz}}},
-                    {"microcube", {{"mx", mx}, {"my", my}, {"mz", mz}}}};
-        if (ok && npcManager) npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-        return true;
-    }
-    if (cmd.action == "remove_microcube") {
-        int x = cmd.params.value("x", 0), y = cmd.params.value("y", 0), z = cmd.params.value("z", 0);
-        int sx = cmd.params.value("sx", 0), sy = cmd.params.value("sy", 0), sz = cmd.params.value("sz", 0);
-        int mx = cmd.params.value("mx", 0), my = cmd.params.value("my", 0), mz = cmd.params.value("mz", 0);
-        if (!chunkManager) { response = {{"error", "ChunkManager not available"}}; return true; }
-        bool ok = chunkManager->m_voxelModificationSystem.removeMicrocube(
-            glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), glm::ivec3(mx, my, mz));
-        response = {{"success", ok}, {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                    {"subcube", {{"sx", sx}, {"sy", sy}, {"sz", sz}}},
-                    {"microcube", {{"mx", mx}, {"my", my}, {"mz", mz}}}};
-        if (ok && npcManager) npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-        return true;
-    }
-    if (cmd.action == "place_subcubes_batch") {
-        if (!chunkManager) { response = {{"error", "ChunkManager not available"}}; return true; }
-        if (!cmd.params.contains("subcubes") || !cmd.params["subcubes"].is_array()) {
-            response = {{"error", "Missing 'subcubes' array"}}; return true;
-        }
-        auto& items = cmd.params["subcubes"];
-        int placed = 0, failed = 0;
-        glm::ivec3 bmin(INT_MAX), bmax(INT_MIN);
-        for (auto& item : items) {
-            int x = item.value("x", 0), y = item.value("y", 0), z = item.value("z", 0);
-            int sx = item.value("sx", 0), sy = item.value("sy", 0), sz = item.value("sz", 0);
-            std::string mat = item.value("material", "Default");
-            bool ok = chunkManager->m_voxelModificationSystem.addSubcubeWithMaterial(
-                glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), mat);
-            if (ok) { ++placed; bmin = glm::min(bmin, glm::ivec3(x,y,z)); bmax = glm::max(bmax, glm::ivec3(x,y,z)); }
-            else ++failed;
-        }
-        if (npcManager && placed > 0) npcManager->onRegionChanged(bmin, bmax);
-        response = {{"success", true}, {"placed", placed}, {"failed", failed}, {"total", items.size()}};
-        return true;
-    }
-    if (cmd.action == "place_microcubes_batch") {
-        if (!chunkManager) { response = {{"error", "ChunkManager not available"}}; return true; }
-        if (!cmd.params.contains("microcubes") || !cmd.params["microcubes"].is_array()) {
-            response = {{"error", "Missing 'microcubes' array"}}; return true;
-        }
-        auto& items = cmd.params["microcubes"];
-        int placed = 0, failed = 0;
-        glm::ivec3 bmin(INT_MAX), bmax(INT_MIN);
-        for (auto& item : items) {
-            int x = item.value("x", 0), y = item.value("y", 0), z = item.value("z", 0);
-            int sx = item.value("sx", 0), sy = item.value("sy", 0), sz = item.value("sz", 0);
-            int mx = item.value("mx", 0), my = item.value("my", 0), mz = item.value("mz", 0);
-            std::string mat = item.value("material", "Default");
-            bool ok = chunkManager->m_voxelModificationSystem.addMicrocubeWithMaterial(
-                glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), glm::ivec3(mx, my, mz), mat);
-            if (ok) { ++placed; bmin = glm::min(bmin, glm::ivec3(x,y,z)); bmax = glm::max(bmax, glm::ivec3(x,y,z)); }
-            else ++failed;
-        }
-        if (npcManager && placed > 0) npcManager->onRegionChanged(bmin, bmax);
-        response = {{"success", true}, {"placed", placed}, {"failed", failed}, {"total", items.size()}};
+    // docs/VoxelFoundationPlan.md step 7 D3c-4: today's 1/9 m sub-voxel addressing was removed with its store. The
+    // switched world edits 1/8 m voxels: place_voxel / remove_voxel / fill_region with "units":"voxel".
+    (void)chunkManager;
+    (void)npcManager;
+    if (cmd.action == "remove_subcube" || cmd.action == "place_microcube" || cmd.action == "remove_microcube" ||
+        cmd.action == "place_subcubes_batch" || cmd.action == "place_microcubes_batch") {
+        response = {{"success", false}, {"world", "voxfound"},
+                    {"error", cmd.action + ": the 1/9 m subcube / microcube store was removed (docs/VoxelFoundationPlan.md "
+                                           "step 7) -- edit 1/8 m voxels with place_voxel / fill_region and \"units\":\"voxel\""}};
         return true;
     }
     return false; // not handled
@@ -8500,7 +8249,8 @@ static bool handlePlacedObjectCommand(
     nlohmann::json& response,
     Core::PlacedObjectManager* placedObjectManager,
     ChunkManager* chunkManager,
-    Core::SnapshotManager* snapshotManager)
+    Core::SnapshotManager* snapshotManager,
+    const VoxFoundWorld* vfw)   // D4 follow-up: the probes read the switched world
 {
     if (cmd.action == "list_placed_objects") {
         if (!placedObjectManager) {
@@ -8539,31 +8289,18 @@ static bool handlePlacedObjectCommand(
                 b.max = o.boundingMax;
                 boxes.push_back(b);
             }
-            // Material lookup at a world CUBE coordinate (empty string if no cube there).
-            Core::MaterialAt matAt = [cm = chunkManager](int x, int y, int z) -> std::string {
-                if (!cm) return std::string();
-                auto* c = cm->getCubeAt(glm::ivec3(x, y, z));
-                return c ? c->getMaterialName() : std::string();
+            // Material lookup at a world CUBE coordinate (empty string if no FULL cube there). Since D4 these probes
+            // read the switched world (a cube = its 8^3 block of 1/8 m voxels; VoxFoundWorld::cubeContent).
+            Core::MaterialAt matAt = [vfw](int x, int y, int z) -> std::string {
+                if (!vfw) return std::string();
+                const auto c = vfw->cubeContent(glm::ivec3(x, y, z));
+                return c.solid == 512 ? c.majority : std::string();
             };
-            // Micro-aware predicate: does world cube (x,y,z) contain `mat` at cube/subcube/microcube
-            // level? (Chimney/wall Stone are sub/microcubes, invisible to the full-cube lookup.)
-            Core::CubeHasMaterial hasMat = [cm = chunkManager](int x, int y, int z,
-                                                               const std::string& mat) -> bool {
-                if (!cm) return false;
-                glm::ivec3 wc(x, y, z);
-                if (auto* c = cm->getCubeAt(wc)) if (c->getMaterialName() == mat) return true;
-                Chunk* chunk = cm->getChunkAt(wc);
-                if (!chunk) return false;
-                auto fdiv = [](int a, int b) { int q = a / b; if ((a % b) != 0 && ((a < 0) != (b < 0))) --q; return q; };
-                const glm::ivec3 lc(x - fdiv(x, 32) * 32, y - fdiv(y, 32) * 32, z - fdiv(z, 32) * 32);
-                for (int sx = 0; sx < 3; ++sx) for (int sy = 0; sy < 3; ++sy) for (int sz = 0; sz < 3; ++sz) {
-                    glm::ivec3 sp(sx, sy, sz);
-                    if (auto* sc = chunk->getSubcubeAt(lc, sp)) if (sc->getMaterialName() == mat) return true;
-                    for (int mx = 0; mx < 3; ++mx) for (int my = 0; my < 3; ++my) for (int mz = 0; mz < 3; ++mz)
-                        if (auto* mc = chunk->getMicrocubeAt(lc, sp, glm::ivec3(mx, my, mz)))
-                            if (mc->getMaterialName() == mat) return true;
-                }
-                return false;
+            // Fine-aware predicate: does world cube (x,y,z) contain `mat` in any of its voxels? (Chimney / wall
+            // Stone are partial blocks, invisible to the full-cube lookup.)
+            Core::CubeHasMaterial hasMat = [vfw](int x, int y, int z, const std::string& mat) -> bool {
+                if (!vfw) return false;
+                return vfw->cubeContent(glm::ivec3(x, y, z)).byMaterial.count(mat) > 0;
             };
             std::vector<Core::PlacedBox> fireplaces;
             for (const auto& b : boxes)
@@ -8575,37 +8312,21 @@ static bool handlePlacedObjectCommand(
             rep.merge(Core::RealizedWorldValidator::checkChimneyOverHearth(fireplaces, hasMat));
             rep.merge(Core::RealizedWorldValidator::checkPathUnderFootprint(structs, hasMat));
             // Terrain surface height at a column (highest solid full cube; terrain is full cubes).
-            Core::SurfaceHeight surfaceH = [cm = chunkManager](int x, int z) -> int {
-                if (!cm) return INT_MIN;
-                for (int y = 80; y >= -16; --y)
-                    if (cm->getCubeAt(glm::ivec3(x, y, z))) return y;
-                return INT_MIN;
-            };
+            Core::SurfaceHeight surfaceH = [vfw](int x, int z) -> int { return vfw ? vfw->surfaceCubeY(x, z) : INT_MIN; };
             rep.merge(Core::RealizedWorldValidator::checkYardFlatness(structs, surfaceH));
             rep.merge(Core::RealizedWorldValidator::checkFloorFlush(structs, surfaceH));
 
-            // Fence posts: count Log micro/subcubes in a world cube (fences are Log micros).
-            auto logCount = [cm = chunkManager](int x, int y, int z) -> int {
-                if (!cm) return 0;
-                if (auto* c = cm->getCubeAt(glm::ivec3(x, y, z)))
-                    if (c->getMaterialName() == "Log") return 27;
-                Chunk* chunk = cm->getChunkAt(glm::ivec3(x, y, z));
-                if (!chunk) return 0;
-                auto fdiv = [](int a, int b) { int q = a / b; if ((a % b) != 0 && ((a < 0) != (b < 0))) --q; return q; };
-                const glm::ivec3 lc(x - fdiv(x, 32) * 32, y - fdiv(y, 32) * 32, z - fdiv(z, 32) * 32);
-                int n = 0;
-                for (int sx = 0; sx < 3; ++sx) for (int sy = 0; sy < 3; ++sy) for (int sz = 0; sz < 3; ++sz) {
-                    glm::ivec3 sp(sx, sy, sz);
-                    if (auto* sc = chunk->getSubcubeAt(lc, sp)) if (sc->getMaterialName() == "Log") ++n;
-                    for (int mx = 0; mx < 3; ++mx) for (int my = 0; my < 3; ++my) for (int mz = 0; mz < 3; ++mz)
-                        if (auto* mc = chunk->getMicrocubeAt(lc, sp, glm::ivec3(mx, my, mz)))
-                            if (mc->getMaterialName() == "Log") ++n;
-                }
-                return n;
+            // Fence posts: Log in a world cube, in 1/9 m micro units as the >= 10 threshold was set (fences were Log
+            // micros): Log voxels x 729 / 512 (the same volume at 1/8 m).
+            auto logCount = [vfw](int x, int y, int z) -> int {
+                if (!vfw) return 0;
+                const auto c = vfw->cubeContent(glm::ivec3(x, y, z));
+                const auto it = c.byMaterial.find("Log");
+                return it == c.byMaterial.end() ? 0 : static_cast<int>((it->second * 729 + 256) / 512);
             };
             std::vector<Core::FencePost> fencePosts;
             const int FR = 5;   // parcel fences sit up to ~4-5 cubes outside the footprint
-            // A fence NEVER runs inside a building — it rings the yard on the plot edge. So Log micros
+            // A fence NEVER runs inside a building â€” it rings the yard on the plot edge. So Log micros
             // found INSIDE a structure footprint are furniture (e.g. a fireplace's Log fire-bed), not a
             // fence post; counting them mis-identifies a fence post and then false-flags fence_along_cliff
             // against the building's OWN wall (the real (7,-2) case: fireplace_1's 11 Log micros inside
@@ -8635,7 +8356,7 @@ static bool handlePlacedObjectCommand(
 
             // Chest facing: a chest should back onto its nearest wall. Ask the building's
             // ANATOMY first: v2 structures persist their AssemblyPlan (metadata.assembly_plan)
-            // and featureAt classifies the cell structurally — no material sniffing, so it
+            // and featureAt classifies the cell structurally â€” no material sniffing, so it
             // keeps working whatever the style palette names. Structures without a plan
             // (v1 composites, hand-built) fall back to the material heuristic.
             std::vector<std::pair<glm::ivec3, Core::AssemblyPlan>> planStructs;  // origin -> plan
@@ -8691,9 +8412,41 @@ static bool handlePlacedObjectCommand(
         }
         return true;
 
+    } else if (cmd.action == "micro_cells") {
+        // Per-MICRO-cell occupancy (see /api/debug/micro_cells). A full cube occupies all 729 of its
+        // micro cells, a subcube its 27, a microcube its own.
+        if (!chunkManager) {
+            response = {{"error", "ChunkManager not available"}};
+        } else if (!cmd.params.contains("cells") || !cmd.params["cells"].is_array()) {
+            response = {{"error", "Missing 'cells' array of [x,y,z] micro coords"}};
+        } else {
+            auto fdiv = [](int a, int b) { int q = a / b; if ((a % b) != 0 && ((a < 0) != (b < 0))) --q; return q; };
+            nlohmann::json out = nlohmann::json::array();
+            int n = 0;
+            for (const auto& c : cmd.params["cells"]) {
+                if (++n > 4096) break;
+                if (!c.is_array() || c.size() < 3) continue;
+                const int mx = c[0].get<int>(), my = c[1].get<int>(), mz = c[2].get<int>();
+                const glm::ivec3 wc(fdiv(mx, 9), fdiv(my, 9), fdiv(mz, 9));
+                const glm::ivec3 r(mx - wc.x * 9, my - wc.y * 9, mz - wc.z * 9);   // 0..8 in the cube
+                const glm::ivec3 sp(r.x / 3, r.y / 3, r.z / 3), mp(r.x % 3, r.y % 3, r.z % 3);
+                nlohmann::json cell = {{"x", mx}, {"y", my}, {"z", mz}, {"material", nullptr}, {"level", "air"}};
+                (void)sp; (void)mp; (void)wc;
+                if (vfw) {   // the switched world: the 1/8 m voxel under the micro cell's centre (occupiedMicro's rule)
+                    auto fd8 = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
+                    auto v8 = [&](int m) { return fd8(m * 8 + 4) ; };   // floor((m + 0.5) * 8 / 9)
+                    const std::string mat = vfw->voxelMaterial(glm::ivec3(v8(mx), v8(my), v8(mz)));
+                    if (!mat.empty()) { cell["material"] = mat; cell["level"] = "voxel"; }
+                }
+                out.push_back(cell);
+            }
+            response = {{"cells", out}, {"count", out.size()}};
+        }
+        return true;
+
     } else if (cmd.action == "scan_region_micro") {
         // Micro-resolution scan: unlike scan_region (full cubes only), this reports the distinct
-        // materials present at cube/subcube/microcube level per world cube — so structure walls,
+        // materials present at cube/subcube/microcube level per world cube â€” so structure walls,
         // roofs, chimneys, and paths (all sub/microcubes) are visible. Region is in CUBE coords.
         if (!chunkManager) {
             response = {{"error", "ChunkManager not available"}};
@@ -8708,28 +8461,14 @@ static bool handlePlacedObjectCommand(
             for (int x = lox; x <= hix && budget > 0; ++x)
             for (int y = loy; y <= hiy && budget > 0; ++y)
             for (int z = loz; z <= hiz && budget > 0; ++z) {
-                glm::ivec3 wc(x, y, z);
-                Chunk* chunk = chunkManager->getChunkAt(wc);
-                if (!chunk) continue;
-                // Chunk-local cube position (0..31) via floor-division (world coords can be negative).
-                auto fdiv = [](int a, int b) { int q = a / b; if ((a % b) != 0 && ((a < 0) != (b < 0))) --q; return q; };
-                const glm::ivec3 lc(x - fdiv(x, 32) * 32, y - fdiv(y, 32) * 32, z - fdiv(z, 32) * 32);
-                std::map<std::string, int> matc;   // material -> occupied sub/microcube count
-                if (auto* c = chunkManager->getCubeAt(wc)) matc[c->getMaterialName()] += 27;  // a full cube
-                for (int sx = 0; sx < 3; ++sx) for (int sy = 0; sy < 3; ++sy) for (int sz = 0; sz < 3; ++sz) {
-                    glm::ivec3 sp(sx, sy, sz);
-                    if (auto* sc = chunk->getSubcubeAt(lc, sp)) matc[sc->getMaterialName()] += 1;
-                    for (int mx = 0; mx < 3; ++mx) for (int my = 0; my < 3; ++my) for (int mz = 0; mz < 3; ++mz)
-                        if (auto* mc = chunk->getMicrocubeAt(lc, sp, glm::ivec3(mx, my, mz)))
-                            matc[mc->getMaterialName()] += 1;
-                }
-                if (!matc.empty()) {
-                    std::vector<std::string> keys;
-                    for (const auto& kv : matc) keys.push_back(kv.first);
-                    cells.push_back({{"x", x}, {"y", y}, {"z", z},
-                                     {"materials", keys}, {"counts", matc}});
-                    --budget;
-                }
+                if (!vfw) continue;   // the switched world's cube content (since D4; counts are 1/8 m voxels of 512)
+                const auto cc = vfw->cubeContent(glm::ivec3(x, y, z));
+                if (cc.byMaterial.empty()) continue;
+                std::vector<std::string> keys;
+                for (const auto& kv : cc.byMaterial) keys.push_back(kv.first);
+                cells.push_back({{"x", x}, {"y", y}, {"z", z}, {"materials", keys}, {"counts", cc.byMaterial},
+                                 {"units", "voxel"}});
+                --budget;
             }
             response = {{"cells", cells}, {"count", cells.size()}};
         }
@@ -8777,7 +8516,7 @@ static bool handlePlacedObjectCommand(
     } else if (cmd.action == "validate_placed_objects") {
         // GHOST detection: a structure record whose bounding box holds ZERO voxels is a
         // leftover from the old eager-record-save bug (record persisted, voxels never
-        // saved). Only STRUCTURE records are validated — kinematic objects (item props,
+        // saved). Only STRUCTURE records are validated â€” kinematic objects (item props,
         // doors) legitimately own their geometry outside the chunks. Records whose
         // chunks aren't resident are reported "unverifiable", never treated as ghosts
         // (streaming worlds load chunks lazily). {"repair": true} removes the ghosts.
@@ -8792,51 +8531,43 @@ static bool handlePlacedObjectCommand(
             for (const auto& o : placedObjectManager->list()) {
                 if (o.category != "structure") continue;
                 ++checked;
-                auto fdiv32 = [](int a) { return a >= 0 ? a / 32 : (a - 31) / 32; };
-                bool resident = true;
-                for (int cx = fdiv32(o.boundingMin.x); cx <= fdiv32(o.boundingMax.x) && resident; ++cx)
-                    for (int cy = fdiv32(o.boundingMin.y); cy <= fdiv32(o.boundingMax.y) && resident; ++cy)
-                        for (int cz = fdiv32(o.boundingMin.z); cz <= fdiv32(o.boundingMax.z) && resident; ++cz)
-                            if (!chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz)))
-                                resident = false;
+                // Residency: the switched world's region holds every chunk of the box (VoxFoundWorld::cubeResident).
+                bool resident = static_cast<bool>(vfw);
+                auto fd32 = [](int a) { return a >= 0 ? a / 32 : -((-a + 31) / 32); };
+                for (int cx = fd32(o.boundingMin.x); cx <= fd32(o.boundingMax.x) && resident; ++cx)
+                    for (int cy = fd32(o.boundingMin.y); cy <= fd32(o.boundingMax.y) && resident; ++cy)
+                        for (int cz = fd32(o.boundingMin.z); cz <= fd32(o.boundingMax.z) && resident; ++cz)
+                            if (!vfw->cubeResident(glm::ivec3(cx * 32, cy * 32, cz * 32))) resident = false;
                 if (!resident) { unverifiable.push_back(o.id); continue; }
                 bool isGhost;
-                if (o.metadata.contains("assembly_plan") &&
-                    o.metadata["assembly_plan"].contains("origin") &&
+                if (o.metadata.contains("assembly_plan") && o.metadata["assembly_plan"].contains("origin") &&
                     o.metadata["assembly_plan"].contains("plan")) {
-                    // v2 structure: probe where the ANATOMY says walls must be — precise,
-                    // immune to unrelated content (trees/terrain) inside the bbox.
+                    // v2 structure: probe where the ANATOMY says exterior walls must be (any voxel there).
                     const auto& m = o.metadata["assembly_plan"];
-                    const glm::ivec3 org(m["origin"][0].get<int>(), m["origin"][1].get<int>(),
-                                         m["origin"][2].get<int>());
+                    const glm::ivec3 org(m["origin"][0].get<int>(), m["origin"][1].get<int>(), m["origin"][2].get<int>());
                     const Core::AssemblyPlan plan = Core::AssemblyPlan::fromJson(m["plan"]);
                     int wallCells = 0, wallHits = 0;
                     for (const auto& w : plan.walls) {
                         if (w.type != "exterior") continue;
-                        const glm::ivec3 cell = org + glm::ivec3(w.x0, w.baseY, w.z0);
                         ++wallCells;
-                        if (chunkManager->hasVoxelAt(cell)) ++wallHits;
+                        if (vfw->cubeContent(org + glm::ivec3(w.x0, w.baseY, w.z0)).solid > 0) ++wallHits;
                     }
                     isGhost = (wallCells > 0 && wallHits == 0);
                 } else {
-                    // Legacy record (no plan): count NON-FLORA voxels in the bbox. A lone
-                    // tree trunk / canopy overlapping the box must not read as a building
-                    // (house_1 false-negative: 19 hero-oak Log voxels in a 567-cell bbox).
-                    auto isFlora = [](const std::string& mat) {
-                        return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0;
-                    };
+                    // Legacy record (no plan): NON-FLORA evidence in the box (a tree overlapping it is not a building).
+                    auto isFlora = [](const std::string& mat) { return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0; };
                     int evidence = 0;
                     for (int x = o.boundingMin.x; x <= o.boundingMax.x && evidence < 8; ++x)
                         for (int y = o.boundingMin.y; y <= o.boundingMax.y && evidence < 8; ++y)
-                            for (int z = o.boundingMin.z; z <= o.boundingMax.z && evidence < 8; ++z)
-                                if (const auto* c = chunkManager->getCubeAt(glm::ivec3(x, y, z)))
-                                    if (!isFlora(c->getMaterialName())) ++evidence;
+                            for (int z = o.boundingMin.z; z <= o.boundingMax.z && evidence < 8; ++z) {
+                                const auto cc = vfw->cubeContent(glm::ivec3(x, y, z));
+                                if (cc.solid && !isFlora(cc.majority)) ++evidence;
+                            }
                     isGhost = (evidence < 8);
                 }
                 if (isGhost) {
                     ghosts.push_back({{"id", o.id}, {"template", o.templateName},
-                                      {"position", {{"x", o.position.x}, {"y", o.position.y},
-                                                    {"z", o.position.z}}}});
+                                      {"position", {{"x", o.position.x}, {"y", o.position.y}, {"z", o.position.z}}}});
                     if (repair) toRemove.push_back(o.id);
                 }
             }
@@ -9012,10 +8743,10 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 
     if (action == "light_occupancy") {
         // M1b gate instrument. Two things, both as numbers:
-        //   1. pool health — resident chunks, mixed cells, words used, chunks DROPPED for space.
+        //   1. pool health â€” resident chunks, mixed cells, words used, chunks DROPPED for space.
         //      An empty pool means the physics grids were never built, which would otherwise show
         //      up only as "lighting sees no walls" and be blamed on the tracer.
-        //   2. agreement — for a given cell, what the GPU pool says at each of the 729 micro
+        //   2. agreement â€” for a given cell, what the GPU pool says at each of the 729 micro
         //      positions vs what Chunk::getOccupancyGrid() says. Disagreement anywhere is the
         //      M1 gate failing, and partially-filled cells are the case that matters.
         if (!renderCoordinator) { response = {{"error", "no render coordinator"}}; return true; }
@@ -9114,26 +8845,16 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             json partialCells = json::array();   // so a camera can be AIMED at a partial cell
             int minFill = 730, maxFill = -1;
             for (const auto& wp : cells) {
-                Chunk* ch = chunkManager
-                          ? chunkManager->getChunkAtCoord(ChunkManager::worldToChunkCoord(wp))
-                          : nullptr;
-                if (!ch) continue;
-                const glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-                const auto& grid = ch->getOccupancyGrid();
+                // The CPU side is the switched world's store since D4 (ChunkManager::occupiedMicro: the 1/8 m voxel
+                // under each 1/9 m micro cell's centre -- the sampling the light occupancy is fed with).
+                if (!chunkManager || !vfw || !vfw->cubeResident(wp)) continue;
                 int cpu = 0, gpu = 0, bad = 0;
                 for (int my = 0; my < 9; ++my)
                 for (int mx = 0; mx < 9; ++mx)
                 for (int mz = 0; mz < 9; ++mz) {
-                    const glm::ivec3 sp(mx / 3, my / 3, mz / 3), mp(mx % 3, my % 3, mz % 3);
-                    bool c = false;
-                    if (grid.isCubeFilled(lp)) {
-                        if (!grid.isSubdivided(lp)) c = true;
-                        else if (grid.isSubcubeFilled(lp, sp))
-                            c = !grid.isSubcubeSubdivided(lp, sp) ||
-                                 grid.isMicrocubeFilled(lp, sp, mp);
-                    }
-                    const bool g = renderCoordinator->lightOccupancySolidAt(
-                        {wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz});
+                    const glm::ivec3 m(wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz);
+                    const bool c = chunkManager->occupiedMicro(m);
+                    const bool g = renderCoordinator->lightOccupancySolidAt(m);
                     if (c) ++cpu;
                     if (g) ++gpu;
                     if (c != g) ++bad;
@@ -9145,14 +8866,12 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 else if (cpu == 0) ++empty;
                 else {
                     ++partial;
-                    if (partialCells.size() < 12)
-                        partialCells.push_back({{"world", {wp.x, wp.y, wp.z}}, {"fill", cpu}});
+                    if (partialCells.size() < 12) partialCells.push_back({{"world", {wp.x, wp.y, wp.z}}, {"fill", cpu}});
                 }
                 if (bad > 0) {
                     ++disagreeing;
                     if (failures.size() < 5)
-                        failures.push_back({{"world", {wp.x, wp.y, wp.z}},
-                                            {"cpu", cpu}, {"gpu", gpu}, {"bad", bad}});
+                        failures.push_back({{"world", {wp.x, wp.y, wp.z}}, {"cpu", cpu}, {"gpu", gpu}, {"bad", bad}});
                 }
             }
             response["mixed_audit"] = {
@@ -9174,145 +8893,54 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         if (cmd.params.contains("x") && cmd.params.contains("y") && cmd.params.contains("z")) {
             const glm::ivec3 wp(cmd.params.value("x", 0), cmd.params.value("y", 0),
                                 cmd.params.value("z", 0));
-            Chunk* ch = chunkManager
-                      ? chunkManager->getChunkAtCoord(ChunkManager::worldToChunkCoord(wp))
-                      : nullptr;
-            if (!ch) { response["cell_error"] = "no chunk at cell"; return true; }
-            const glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-            const auto& grid = ch->getOccupancyGrid();
-
-            int gpuSolid = 0, cpuSolid = 0, disagree = 0;
-            glm::ivec3 firstBad(-1);
+            // The CPU side is the switched world's store since D4 (ChunkManager::occupiedMicro).
+            if (!chunkManager || !vfw || !vfw->cubeResident(wp)) { response["cell_error"] = "cell not resident"; return true; }
+            int cpu = 0, gpu = 0, bad = 0;
+            json mismatches = json::array();
             for (int my = 0; my < 9; ++my)
             for (int mx = 0; mx < 9; ++mx)
             for (int mz = 0; mz < 9; ++mz) {
-                // CPU answer, walking the grid the same way buildLightOccupancy does.
-                const glm::ivec3 sp(mx / 3, my / 3, mz / 3);
-                const glm::ivec3 mp(mx % 3, my % 3, mz % 3);
-                bool cpu = false;
-                if (grid.isCubeFilled(lp)) {
-                    if (!grid.isSubdivided(lp))                    cpu = true;
-                    else if (grid.isSubcubeFilled(lp, sp))
-                        cpu = !grid.isSubcubeSubdivided(lp, sp) ||
-                               grid.isMicrocubeFilled(lp, sp, mp);
-                }
-                const glm::ivec3 worldMicro(wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz);
-                const bool gpu = renderCoordinator->lightOccupancySolidAt(worldMicro);
-                if (cpu) ++cpuSolid;
-                if (gpu) ++gpuSolid;
-                if (cpu != gpu) { if (disagree == 0) firstBad = {mx, my, mz}; ++disagree; }
+                const glm::ivec3 m(wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz);
+                const bool c = chunkManager->occupiedMicro(m), g = renderCoordinator->lightOccupancySolidAt(m);
+                cpu += c; gpu += g;
+                if (c != g) { ++bad; if (mismatches.size() < 16) mismatches.push_back({mx, my, mz, c, g}); }
             }
-            response["cell"] = {
-                {"world",          {wp.x, wp.y, wp.z}},
-                {"cpu_micro_solid", cpuSolid},          // out of 729
-                {"gpu_micro_solid", gpuSolid},
-                {"disagreements",   disagree},
-                {"agrees",          disagree == 0},
-                // "partial" is the case M1 exists for: a cell that is neither empty nor full,
-                // e.g. a 3-micro floor slab (243) or a 2-micro wall.
-                {"partial",         cpuSolid > 0 && cpuSolid < 729},
-            };
-            if (disagree > 0)
-                response["cell"]["first_disagreement_micro"] = {firstBad.x, firstBad.y, firstBad.z};
+            response["cell"] = {{"world", {wp.x, wp.y, wp.z}}, {"cpu", cpu}, {"gpu", gpu}, {"bad", bad},
+                                {"mismatches", mismatches}};
+            return true;
         }
         return true;
     }
 
     if (action == "occupancy_cell") {
         // P1 audit instrument (SubcubeCollisionPlan): one cell's occupancy-grid
-        // masks side by side with the chunk's actual content — a mask-vs-content
+        // masks side by side with the chunk's actual content â€” a mask-vs-content
         // diff instead of a theory about what the character collides with.
         const glm::ivec3 wp(cmd.params.value("x", 0), cmd.params.value("y", 0),
                             cmd.params.value("z", 0));
-        Chunk* ch = chunkManager
-                  ? chunkManager->getChunkAtCoord(ChunkManager::worldToChunkCoord(wp))
-                  : nullptr;
-        if (!ch) { response = {{"error", "no chunk at cell"}}; return true; }
-        const glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-        const auto& grid = ch->getOccupancyGrid();
-
-        json g;
-        g["cube_filled"] = grid.isCubeFilled(lp);
-        g["subdivided"]  = grid.isSubdivided(lp);
-        json gs = json::array(), gsd = json::array(), gm = json::array();
-        for (int sx = 0; sx < 3; ++sx)
-        for (int sy = 0; sy < 3; ++sy)
-        for (int sz = 0; sz < 3; ++sz) {
-            const glm::ivec3 sp(sx, sy, sz);
-            if (grid.isSubcubeFilled(lp, sp))     gs.push_back({sx, sy, sz});
-            if (grid.isSubcubeSubdivided(lp, sp)) gsd.push_back({sx, sy, sz});
-            int mc = 0;
-            for (int mx = 0; mx < 3; ++mx)
-            for (int my = 0; my < 3; ++my)
-            for (int mz = 0; mz < 3; ++mz)
-                if (grid.isMicrocubeFilled(lp, sp, {mx, my, mz})) ++mc;
-            if (mc) gm.push_back({{"slot", {sx, sy, sz}}, {"filled", mc}});
-        }
-        g["subcubes_filled"] = gs;
-        g["subcubes_subdivided"] = gsd;
-        g["micro_slots"] = gm;
-
-        json c;
-        if (auto* cube = ch->getCubeAtFast(lp)) {
-            c["cube"] = true;
-            c["cube_material"] = cube->getMaterialName();
-        } else {
-            c["cube"] = false;
-        }
-        json cs = json::array(), cm = json::array();
-        for (Subcube* sc : ch->getStaticSubcubesAt(lp))
-            if (sc) cs.push_back({sc->getLocalPosition().x, sc->getLocalPosition().y,
-                                  sc->getLocalPosition().z});
-        for (int sx = 0; sx < 3; ++sx)
-        for (int sy = 0; sy < 3; ++sy)
-        for (int sz = 0; sz < 3; ++sz) {
-            const size_t n = ch->getMicrocubesAt(lp, {sx, sy, sz}).size();
-            if (n) cm.push_back({{"slot", {sx, sy, sz}}, {"count", n}});
-        }
-        c["subcubes"] = cs;
-        c["micro_slots"] = cm;
-
-        response = {{"cell", {wp.x, wp.y, wp.z}}, {"grid", g}, {"content", c}};
+        // Since D4 the content is the switched world's (the Chunk occupancy grid went with the Chunk store): the
+        // cube's 1/8 m voxels by material, and its 729 micro cells as the occupancy reads them (occupiedMicro).
+        if (!vfw || !chunkManager || !vfw->cubeResident(wp)) { response = {{"error", "cell not resident"}}; return true; }
+        const auto cc = vfw->cubeContent(wp);
+        int micro = 0;
+        for (int i = 0; i < 729; ++i)
+            micro += chunkManager->occupiedMicro(glm::ivec3(wp.x * 9 + i / 81, wp.y * 9 + (i / 9) % 9, wp.z * 9 + i % 9));
+        response = {{"cell", {wp.x, wp.y, wp.z}},
+                    {"content", {{"solid_voxels", cc.solid}, {"of", 512}, {"materials", cc.byMaterial},
+                                 {"cube", cc.solid == 512}, {"cube_material", cc.solid == 512 ? cc.majority : std::string()}}},
+                    {"grid", {{"micro_filled", micro}, {"of", 729}}}};
         return true;
-
     } else if (action == "break_voxel") {
-        // DebrisInteractionPlan 1d test hook: the B-key break at a given cell, no cursor hover.
-        // {x,y,z, level: cube|subcube|microcube, sub:[sx,sy,sz], micro:[mx,my,mz]}. Echoes what
-        // the break did: removed?, GPU pieces queued, pieces refused (no GPU solver).
-        if (!chunkManager || !voxelInteractionSystem) { response = {{"error", "no world"}}; return true; }
-        const glm::ivec3 wp(cmd.params.value("x", 0), cmd.params.value("y", 0), cmd.params.value("z", 0));
-        const std::string level = cmd.params.value("level", std::string("cube"));
-        auto vec3Param = [&](const char* k) {
-            const auto& a = cmd.params.value(k, json::array({0, 0, 0}));
-            return glm::ivec3(a.at(0).get<int>(), a.at(1).get<int>(), a.at(2).get<int>());
-        };
-        Chunk* ch = chunkManager->getChunkAtCoord(ChunkManager::worldToChunkCoord(wp));
-        if (!ch) { response = {{"error", "no chunk at cell"}}; return true; }
-        const glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-        const auto queuedBefore = gpuParticlePhysics ? gpuParticlePhysics->getActiveParticleCount() : 0u;
-        const uint64_t refusedBefore = Phyxel::DamageSystem::refusedDebrisTotal();
-        auto& m = voxelInteractionSystem->manipulator();
-        bool removed = false;
-        if (level == "cube") {
-            removed = m.breakCube(CubeLocation(ch, lp, wp), glm::vec3(0.0f), false);
-        } else if (level == "subcube") {
-            removed = m.breakSubcube(CubeLocation(ch, lp, wp, vec3Param("sub")), false);
-        } else if (level == "microcube") {
-            removed = m.breakMicrocube(CubeLocation(ch, lp, wp, vec3Param("sub"), vec3Param("micro")), false);
-        } else {
-            response = {{"error", "level must be cube, subcube or microcube"}};
-            return true;
-        }
-        const auto queuedAfter = gpuParticlePhysics ? gpuParticlePhysics->getActiveParticleCount() : 0u;
-        response = {{"removed", removed}, {"level", level}, {"cell", {wp.x, wp.y, wp.z}},
-                    {"gpu_pieces", queuedAfter - queuedBefore},   // queueSpawn counts immediately
-                    {"refused", Phyxel::DamageSystem::refusedDebrisTotal() - refusedBefore}};
+        // D3c-4: the 1/9 m test-hook break (a today-store CubeLocation) was removed with its store; the switched
+        // world breaks through the destruction override (F7.5 / F8.2: voxfound_preview {"world_break": ...}).
+        response = {{"success", false}, {"world", "voxfound"},
+                    {"error", "break_voxel: the 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7)"}};
         return true;
 
     } else if (action == "debug_body_boxes") {
         // Dump every rigid body's collision boxes in WORLD space (the same
         // conservative per-box AABB the character queries use) plus each
-        // kinematic render object's transform — the instrument for diagnosing
+        // kinematic render object's transform â€” the instrument for diagnosing
         // physics-vs-render divergence on fallen trees (invisible platforms).
         json bodies = json::array();
         if (physicsWorld && physicsWorld->getVoxelWorld()) {
@@ -9347,9 +8975,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         return true;
 
     } else if (action == "physics_broadphase_stats") {
-        // §15.5: last-substep terrain-broadphase cost — the instrument for confirming that a
+        // Â§15.5: last-substep terrain-broadphase cost â€” the instrument for confirming that a
         // falling coherent fragment's CPU cost scales with WORLD SIZE (gridCount), not the object.
-        // queryAABBCalls = Σ awakeBoxes × gridCount. Poll while a tree is falling.
+        // queryAABBCalls = Î£ awakeBoxes Ã— gridCount. Poll while a tree is falling.
         if (physicsWorld && physicsWorld->getVoxelWorld()) {
             auto* vw = physicsWorld->getVoxelWorld();
             const auto& s = vw->lastBroadphaseStats();
@@ -9431,7 +9059,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         if (!renderCoordinator) {
             response = {{"error", "RenderCoordinator not available"}};
         } else {
-            // Only change state when "enabled" is present — an empty body is a
+            // Only change state when "enabled" is present â€” an empty body is a
             // state QUERY, not "turn it off" (occlusion defaults ON, Phase 3).
             if (cmd.params.contains("enabled"))
                 renderCoordinator->setOcclusionCullingEnabled(cmd.params.value("enabled", true));
@@ -9445,7 +9073,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 
     } else if (action == "set_character_budget") {
         // Runtime character render budget (docs/CharacterPipelineScaling.md). capacity is a
-        // SOFT cap in parts, clamped to the physical buffer — lowering it reproduces the
+        // SOFT cap in parts, clamped to the physical buffer â€” lowering it reproduces the
         // pre-fix silent-drop behaviour without a rebuild.
         if (!renderCoordinator) {
             response = {{"error", "RenderCoordinator not available"}};
@@ -9502,12 +9130,12 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 cmd.params.value("pushStrength",    -1.0f),    // character-interaction bend (0 = off)
                 cmd.params.value("bladeWidth",      -1.0f));   // width multiplier (1.0 = authored)
 
-            // ── MEADOW HEIGHT FIELD + EDGE TAPER ──────────────────────────────────────────
+            // â”€â”€ MEADOW HEIGHT FIELD + EDGE TAPER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             // The plain-scale look knobs. Sentinel is -1 = leave unchanged, matching the block
             // above; these are all legitimately positive, so a negative can never be a real value.
             // meadowScale is the one that decides how large a "plain" reads as (world units).
             // edgeTaperFloor is allowed to be 0 (a bald edge), so it is gated on presence, not
-            // on sign — a 0 passed through a `>= 0` test would be indistinguishable from "unset"
+            // on sign â€” a 0 passed through a `>= 0` test would be indistinguishable from "unset"
             // under the -1 convention only if the convention were `> 0`. Keep them explicit.
             renderCoordinator->setGrassMeadowParams(
                 cmd.params.value("meadowScale",        -1.0f),
@@ -9519,7 +9147,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 cmd.params.contains("edgeTaperFloor")
                     ? cmd.params["edgeTaperFloor"].get<float>() : -1.0f,
                 cmd.params.value("edgeTaperCurve",     -1.0f));
-            // Shadow CASTING toggle — the A/B control for "do blades actually cast?".
+            // Shadow CASTING toggle â€” the A/B control for "do blades actually cast?".
             if (cmd.params.contains("castShadows"))
                 Graphics::GrassRenderPipeline::s_castShadows =
                     cmd.params["castShadows"].get<bool>();
@@ -9563,17 +9191,10 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 cmd.params.value("windStrength",   -1.0f),
                 cmd.params.value("cardsPerVoxel",  -1),
                 cmd.params.value("radius",         -1.0f));
-            // Canopy thinning: a MESH-time knob, so changing it must re-bake chunk meshes.
-            if (cmd.params.contains("density")) {
-                Graphics::ChunkRenderManager::setFoliageDensity(
-                    std::clamp(cmd.params["density"].get<float>(), 0.05f, 1.0f));
-                if (chunkManager) {
-                    for (const auto& ch : chunkManager->chunks)
-                        if (ch) chunkManager->markChunkForRemesh(ch.get());
-                }
-            }
+            // "density" (canopy thinning) was a knob of today's Chunk mesher, which D4 deleted; it is ignored, and the
+            // Chunk card census (foliage_instances / foliage_distinct_sprigs) went with the Chunk store.
             response = {{"success", true}, {"foliage_enabled", renderCoordinator->isFoliageEnabled()},
-                        {"density", Graphics::ChunkRenderManager::getFoliageDensity()}};
+                        {"foliage_instances", 0}, {"foliage_distinct_sprigs", 0}};
         }
         return true;
 
@@ -9587,22 +9208,22 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             if (cmd.params.contains("dirDegrees")) ws.dirDegrees = cmd.params.value("dirDegrees", ws.dirDegrees);
             if (cmd.params.contains("speed"))      ws.speed      = std::max(0.0f, cmd.params.value("speed", ws.speed));
             if (cmd.params.contains("gustiness"))  ws.gustiness  = std::clamp(cmd.params.value("gustiness", ws.gustiness), 0.0f, 1.0f);
-            // ── GUST-FRONT SHAPE ──────────────────────────────────────────────────────────
+            // â”€â”€ GUST-FRONT SHAPE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             // aniso is how many times longer a front is CROSSWIND than along-wind. 1 = the old
             // isotropic field (scrolled blobs, which never read as wind crossing a field).
             // gustScale/gustSpeed are normally DERIVED from speed+gustiness every update, so an
-            // override here is sticky only until the next derivation — it is a probe knob for
+            // override here is sticky only until the next derivation â€” it is a probe knob for
             // tuning against tools/wind_field_probe.py, not a setting.
             if (cmd.params.contains("aniso"))
                 renderCoordinator->windState().aniso =
                     std::max(1.0f, cmd.params.value("aniso", 5.0f));
-            // Local blade quiver in Hz — distinct from gustSpeed (front travel). Persists: it is
+            // Local blade quiver in Hz â€” distinct from gustSpeed (front travel). Persists: it is
             // not re-derived from speed/gustiness.
             if (cmd.params.contains("flutterFreq"))
                 renderCoordinator->windState().flutterFreq =
                     std::max(0.0f, cmd.params.value("flutterFreq", 0.6f));
             // These go into SETTINGS, not State: State is re-derived from speed+gustiness every
-            // update(), so a value written there survives exactly one frame — long enough to look
+            // update(), so a value written there survives exactly one frame â€” long enough to look
             // like it worked. Negative clears the override and returns to the derived value.
             if (cmd.params.contains("gustScale"))
                 ws.gustScaleOverride = cmd.params.value("gustScale", -1.0f);
@@ -9617,7 +9238,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                                    {"flutterFreq", st.flutterFreq},
                                    // scroll is the field's POSITION. Report it so "is the wind
                                    // actually moving?" is answerable from the API instead of by
-                                   // watching pixels — asking that question without this field
+                                   // watching pixels â€” asking that question without this field
                                    // produced a confident wrong answer on 2026-08-05.
                                    {"scrollX", st.scroll.x}, {"scrollZ", st.scroll.y}}}};
         }
@@ -9625,7 +9246,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 
     } else if (action == "set_render_distance") {
         // Set the camera far plane / chunk render distance. NOTE: the runtime default is
-        // small (~96) — far chunks are frustum-culled until this is raised.
+        // small (~96) â€” far chunks are frustum-culled until this is raised.
         float d = cmd.params.value("distance", 1000.0f);
         maxChunkRenderDistance = d;
         chunkInclusionDistance = d * 1.5f;
@@ -9688,6 +9309,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         // A/B attribution: structure LOD proxies alone (the trees knob also removes them).
         if (cmd.params.contains("structures"))
             Graphics::RenderCoordinator::s_structureLodEnabled = cmd.params.value("structures", true);
+        if (cmd.params.contains("structure_casters"))   // S14 A/B: the proxies' far-cascade casters
+            Graphics::RenderCoordinator::s_structureLodCasters = cmd.params.value("structure_casters", true);
         if (cmd.params.contains("structures_skip_invisible"))
             Graphics::RenderCoordinator::s_structureLodSkipInvisible =
                 cmd.params.value("structures_skip_invisible", true);
@@ -9742,8 +9365,6 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             response = {{"error", "RenderCoordinator not available"}};
         } else {
             const auto& s = renderCoordinator->getLastFrameStats();
-            // T0: per-chunk mesh (rebuildAllFaces) cost — the op we're moving off-thread.
-            const auto mt = Graphics::ChunkRenderManager::getMeshTimingStats();
             // WRv2 M2 deadzone metric: tree instances per 50u annulus, per tier.
             nlohmann::json meshAnnuli = nlohmann::json::array();
             nlohmann::json cardAnnuli = nlohmann::json::array();
@@ -9754,6 +9375,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             response = {
                 {"mirror_pass_ran",          s.mirrorPassRan},
                 {"reflection_draw_calls",    s.reflectionDrawCalls},
+                {"voxfound_oit_faces",       s.voxFoundOitFaces},
+                {"voxfound_oit_body_faces",  s.voxFoundOitBodyFaces},
                 {"mirror_geom_draw_calls",   s.mirrorGeomDrawCalls},
                 {"visible_chunk_count",      s.visibleChunkCount},
                 {"total_visible_faces",      s.totalVisibleFaces},
@@ -9793,33 +9416,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 {"far_tiles_resident",       s.farTilesResident},
                 {"far_tiles_drawn",          s.farTilesDrawn},
                 {"far_triangles",            s.farTriangles},
-                {"mesh_timing", {
-                    {"count",   mt.count},
-                    {"last_ms", mt.lastMs},
-                    {"max_ms",  mt.maxMs},
-                    {"avg_ms",  mt.avgMs}
-                }},
-                // B0: distinct chunk-update sub-costs, to localize the ~40ms hitch (mesh vs buffer).
-                {"chunk_update_timing", [](){
-                    using Phyxel::Graphics::getChunkPerf;
-                    using Phyxel::Graphics::ChunkPerfPhase;
-                    auto j = [](Phyxel::Graphics::ChunkPerfStat s){
-                        return nlohmann::json{{"count",s.count},{"last_ms",s.lastMs},{"max_ms",s.maxMs},{"avg_ms",s.avgMs}}; };
-                    return nlohmann::json{
-                        {"buffer_create",  j(getChunkPerf(ChunkPerfPhase::BufferCreate))},
-                        {"buffer_realloc", j(getChunkPerf(ChunkPerfPhase::BufferRealloc))},
-                        {"buffer_upload",  j(getChunkPerf(ChunkPerfPhase::BufferUpload))},
-                        {"dirty_update_total", j(getChunkPerf(ChunkPerfPhase::DirtyUpdateTotal))},
-                        {"load_physics_body", j(getChunkPerf(ChunkPerfPhase::LoadPhysicsBody))},
-                        {"load_occupancy",    j(getChunkPerf(ChunkPerfPhase::LoadOccupancy))},
-                        {"load_faces",        j(getChunkPerf(ChunkPerfPhase::LoadFaces))},
-                        {"load_upload",       j(getChunkPerf(ChunkPerfPhase::LoadUpload))},
-                        {"load_voxel_maps",   j(getChunkPerf(ChunkPerfPhase::LoadVoxelMaps))},
-                        {"load_chunk_init",   j(getChunkPerf(ChunkPerfPhase::LoadChunkInit))},
-                        {"load_db_decode",    j(getChunkPerf(ChunkPerfPhase::LoadDbDecode))},
-                        {"load_gpu_alloc",    j(getChunkPerf(ChunkPerfPhase::LoadGpuAlloc))}
-                    };
-                }()},
+                // (mesh_timing / chunk_update_timing timed today's Chunk mesher and buffers; gone with D4)
                 {"mirror_plane", {{"x", s.mirrorPlaneX}, {"y", s.mirrorPlaneY}, {"z", s.mirrorPlaneZ}}},
                 {"mirror_normal", {{"x", s.mirrorNormalX}, {"y", s.mirrorNormalY}, {"z", s.mirrorNormalZ}}},
                 {"reflected_cam", {{"x", s.reflCamX}, {"y", s.reflCamY}, {"z", s.reflCamZ}}}
@@ -9829,8 +9426,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 
     } else if (action == "reset_mesh_timing") {
         // T0/B0: zero the mesh-cost + chunk-update accumulators so a measurement window starts clean.
-        Graphics::ChunkRenderManager::resetMeshTimingStats();
-        Graphics::resetChunkPerf();
+        // (today's Chunk mesher and its timers went with D4: nothing to reset)
         response = {{"success", true}};
         return true;
 
@@ -9883,6 +9479,11 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         response = {{"success", true}, {"visible", m_assetRefCharVisible}};
         return true;
 
+    } else if (action == "asset_save") {   // D3-core part 3 (tests): Ctrl+S through the API
+        if (!m_assetEditorMode) { response = {{"error", "Not in asset editor mode"}}; return true; }
+        response = saveAssetTemplateGrid8();
+        response["spawn"] = m_assetEditorLastSpawn;
+        return true;
     } else if (action == "reload_asset") {
         if (!m_assetEditorMode) {
             response = {{"error", "Not in asset editor mode"}};
@@ -9902,14 +9503,14 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 // Interaction compatibility helpers (Phase 2.3 gate).
 //
 // These helpers let `sit_character` (and the read-only `can_interact` query)
-// refuse a (character, asset) pairing when geometry says it won't work — e.g.,
+// refuse a (character, asset) pairing when geometry says it won't work â€” e.g.,
 // a giant whose hips don't fit on a child's chair. They mirror the rules in
 // `tools/interaction_pipeline/interaction_kinds/sit.py` so offline analysis
 // and the runtime gate agree.
 //
 // We deliberately keep the C++ side dependency-light: the pipeline owns
 // generating sidecar `<template>.metrics.json` files; the engine just reads
-// them. If a sidecar is missing the gate degrades to "no checks possible" —
+// them. If a sidecar is missing the gate degrades to "no checks possible" â€”
 // it does not block interaction.
 // ============================================================================
 namespace {
@@ -9954,7 +9555,7 @@ static nlohmann::json loadAssetMetricsSidecar(const std::string& templateName) {
             std::ifstream in(p);
             return nlohmann::json::parse(in);
         } catch (...) {
-            // Treat parse failures as "no sidecar" — better to allow than to wrongly block.
+            // Treat parse failures as "no sidecar" â€” better to allow than to wrongly block.
             return nullptr;
         }
     }
@@ -9990,7 +9591,7 @@ static bool runSitCompatChecks(const CharScalarMetrics& c,
     return Phyxel::Scene::SeatFit::refused(found);
 }
 
-/// Enumerate free, FITTING seats for a character near `origin` — the same
+/// Enumerate free, FITTING seats for a character near `origin` â€” the same
 /// runSitCompatChecks gate is run per candidate, so a seat in this list is
 /// one the character is guaranteed to be allowed to sit on. Seats without
 /// metrics features are excluded (deny-on-missing: an uncharacterized seat
@@ -10031,7 +9632,7 @@ static nlohmann::json collectFittingSeats(Core::PlacedObjectManager& pom,
 
 } // anonymous namespace
 
-// Held item — keeps the player's hand in sync with the selected hotbar slot.
+// Held item â€” keeps the player's hand in sync with the selected hotbar slot.
 // The held visual is a kinematic voxel group (same rendering as world item
 // props) whose transform follows an invisible grip-bone attachment each frame.
 // ============================================================================
@@ -10123,7 +9724,7 @@ void Application::updateHeldItem() {
         cms.blockHoldFrac   = ms.blockHoldFrac;
         animatedCharacter->setMoveset(std::move(cms));
         // A3: the held item also sets the composition factors (grip class + load band), DERIVED
-        // from the D&D weapon data — the carry layers and lean/cadence modifiers key on them.
+        // from the D&D weapon data â€” the carry layers and lean/cadence modifiers key on them.
         // The player has no off-hand slot yet, so 1h_shield is NPC-only for now.
         const auto gf = melee.resolveGripFactors(heldDef, nullptr);
         auto factors = animatedCharacter->compositionFactors();
@@ -10146,7 +9747,7 @@ void Application::updateHeldItem() {
             t = glm::rotate(t, glm::radians(h.gripEulerDeg.z), glm::vec3(0, 0, 1));
             t = glm::scale(t, glm::vec3(h.scale));
             kinematicVoxelManager->setTransform(m_heldKinId, t);
-            // A3: two-handed carry — pin the off-hand to the item's second grip (template frame
+            // A3: two-handed carry â€” pin the off-hand to the item's second grip (template frame
             // point through the same transform the voxels use). One frame behind the main hand.
             const std::string& grip = animatedCharacter->compositionFactors().grip;
             if (h.hasSecondGrip && (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
@@ -10154,7 +9755,7 @@ void Application::updateHeldItem() {
             else
                 animatedCharacter->clearOffHandTarget();
         } else {
-            // Anchor vanished (character rebuilt/derezzed) — drop the visual;
+            // Anchor vanished (character rebuilt/derezzed) â€” drop the visual;
             // it re-creates next frame on the live character.
             teardown();
         }
@@ -10162,7 +9763,7 @@ void Application::updateHeldItem() {
 }
 
 // ============================================================================
-// Axe tree-chopping — fired from the player's melee hit frame when an axe is
+// Axe tree-chopping â€” fired from the player's melee hit frame when an axe is
 // equipped. Finds the tree voxel the swing lands on, accumulates chop progress
 // (ChopManager, keyed by trunk base), and gives wood-chip + sound feedback.
 // Changes NO voxels: the destruction session owns topple/fall + log drops and
@@ -10176,11 +9777,11 @@ bool Application::tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, floa
         return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
     };
 
-    // The bite point is the AXE HEAD's actual world position at the hit frame —
+    // The bite point is the AXE HEAD's actual world position at the hit frame â€”
     // the held axe is a live kinematic object riding the hand bone, so the blade
     // position is exact. No probe ray, no reach constant, no row fallbacks: if
     // the blade is in wood, bite THERE; if it isn't, the swing whiffs. (The old
-    // hand-forward ray registered bites the blade never visually touched — rows
+    // hand-forward ray registered bites the blade never visually touched â€” rows
     // above/below the arc, and wood beyond the rendered axe.)
     const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
     if (m_heldKinId.empty() || !kinematicVoxelManager) return false;
@@ -10202,137 +9803,37 @@ bool Application::tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, floa
     }
 
     // Probe the cell under the blade plus its immediate neighborhood (the head
-    // is ~a third of a cell wide), nearest first. Blade contact radius 0.3 m —
+    // is ~a third of a cell wide), nearest first. Blade contact radius 0.3 m â€”
     // TIGHT on purpose: the blade must actually reach the wood. (At 0.6 the
     // windup arc registered "contact" half a meter short of the trunk at ankle
     // height, and the kerf's blade-hugging bite window then sat entirely in
-    // air — the live micros-carved=0 whiff pattern. Detection runs every strike
+    // air â€” the live micros-carved=0 whiff pattern. Detection runs every strike
     // frame, so a near-miss frame just retries as the blade sweeps in.)
-    bool hit = false;
-    std::string hitMat;
-    glm::ivec3 hitPos(0);
-    glm::vec3 hitContact = axeHead;
-    {
-        struct Cand { glm::ivec3 wp; float d; glm::vec3 cl; std::string mat; };
-        std::vector<Cand> cands;
-        const glm::ivec3 base(static_cast<int>(std::floor(axeHead.x)),
-                              static_cast<int>(std::floor(axeHead.y)),
-                              static_cast<int>(std::floor(axeHead.z)));
-        for (int dx = -1; dx <= 1; ++dx)
-        for (int dy = -1; dy <= 1; ++dy)
-        for (int dz = -1; dz <= 1; ++dz) {
-            const glm::ivec3 wp = base + glm::ivec3(dx, dy, dz);
-            // Clamp the blade point to the cell's WOOD content (a flare/notch
-            // cell's wood can start well inside the cell — a cell-box clamp
-            // left the bite window mostly in air). Leaf cubes keep the cell box
-            // (leaf contact is feedback-only).
-            glm::vec3 cl(0.0f);
-            std::string mat;
-            if (const auto* cube = chunkManager->getCubeAt(wp)) {
-                if (!isFlora(cube->getMaterialName())) continue;
-                mat = cube->getMaterialName();
-                const glm::vec3 lo(wp), hi(wp.x + 1, wp.y + 1, wp.z + 1);
-                cl = glm::clamp(axeHead, lo, hi);
-            } else if (!Phyxel::DamageSystem::closestWoodPointInCell(
-                           chunkManager, wp, axeHead, cl, &mat)) {
-                continue;
-            }
-            const float d = glm::distance(axeHead, cl);
-            if (d <= 0.3f) cands.push_back({wp, d, cl, mat});
-        }
-        std::sort(cands.begin(), cands.end(),
-                  [](const Cand& a, const Cand& b) { return a.d < b.d; });
-        if (!cands.empty()) {
-            hit = true;
-            hitMat = cands.front().mat;
-            hitPos = cands.front().wp;
-            hitContact = cands.front().cl;   // blade's nearest point ON the wood
-        }
-    }
-    if (!hit) return false;   // no contact this frame — the swing continues
-
-    const glm::vec3 hitCenter = glm::vec3(hitPos) + glm::vec3(0.5f);
-
-    // Wood-chip burst + chop sound at the bite point (both optional/guarded).
-    // Played ONLY when the contact actually does something — a puff+thunk on a
-    // swing that removed nothing reads as a broken bite (live user report).
-    auto playImpactFx = [&](bool trunk) {
-        if (renderCoordinator) {
-            if (auto* vfx = renderCoordinator->getVfxSystem()) {
-                VfxBurstParams chips;
-                chips.count      = 14;
-                chips.speed      = 3.0f;  chips.speedVar = 1.5f;
-                chips.upBias     = 0.35f;
-                chips.gravity    = -9.0f; chips.drag     = 1.5f;
-                chips.lifetime   = 0.5f;  chips.lifetimeVar = 0.2f;
-                chips.size       = 0.07f; chips.sizeVar  = 0.03f;
-                chips.intensity  = 0.05f; // wood is not emissive
-                chips.color      = trunk ? glm::vec3(0.45f, 0.30f, 0.16f)  // bark
-                                         : glm::vec3(0.25f, 0.45f, 0.15f); // leaf
-                chips.shape      = VfxShape::Cone;
-                chips.direction  = -fwd;  // spray back toward the chopper
-                chips.coneAngleDeg = 55.0f;
-                chips.posJitter  = glm::vec3(0.15f);
-                vfx->spawnBurst(hitCenter, chips);
-            }
-        }
-        // Impact audio at the contact point: a solid wood THUNK for trunk
-        // bites, the soft whoosh for leaf swipes — catalog events (with
-        // per-play pitch/volume jitter so repeated chops don't machine-gun),
-        // direct-file fallback if the registry isn't up.
-        if (auto* sndReg = runtime ? runtime->getSoundRegistry() : nullptr)
-            sndReg->playEvent(trunk ? "chop.impact.trunk" : "chop.impact.leaves", hitCenter);
-        else if (audioSystem)
-            audioSystem->playSound3D(trunk ? "resources/sounds/axe_chop.wav"
-                                           : "resources/sounds/whoosh.wav",
-                                     hitCenter, Core::AudioChannel::SFX, 0.9f);
-    };
-
-    // Only the trunk (Log*) is chopped; leaves give feedback only (but still
-    // consume the swing's contact so the blade doesn't re-trigger every frame).
-    if (!isTrunk(hitMat)) { playImpactFx(false); return true; }
-
-    // FRACTURE, not blast (§5.E): each swing bites a microcube-resolution kerf
-    // one notch deeper at the hit height (carveChopKerf is stateless — it carves
-    // from the current notch frontier). The visible notch IS the progress bar;
-    // the support pass inside the carve releases the tree as ONE coherent hinged
-    // body on the swing that cuts through.
+    // Since D4 the bite is the switched world's (VoxFoundWorld::voxFoundChop: contact within 0.3 m of the blade,
+    // a blade-sized kerf in the 1/8 m Log voxels from the notch frontier, the crown released as a body when the
+    // cut severs the trunk). Today's carveChopKerf went with the Chunk store.
+    (void)isTrunk; (void)isFlora;
+    if (!vfw) return false;
     const float chopPower = heldDef->damage > 0.0f ? heldDef->damage : 4.0f;
-    const float kDepthPerChopPoint = 0.06f;   // axe damage 6 → ~0.36 m bite per swing
-
-    Phyxel::DamageSystem dmg(chunkManager, gpuParticlePhysics);
-    if (physicsWorld && physicsWorld->getVoxelWorld() && kinematicVoxelManager) {
-        coherentFragmentManager.setDeps(physicsWorld->getVoxelWorld(), kinematicVoxelManager.get());
-        dmg.setFragmentManager(&coherentFragmentManager);
+    const float kDepthPerChopPoint = 0.06f;   // axe damage 6 -> ~0.36 m bite per swing
+    const nlohmann::json ch = vfw->voxFoundChop(axeHead, fwd, chopPower * kDepthPerChopPoint);
+    if (!ch.value("contact", false)) return false;   // no contact this frame -- the swing continues
+    const bool trunk = !ch.value("leaf", false);
+    const glm::vec3 hitCenter = axeHead;
+    if (renderCoordinator) {
+        if (auto* vfx = renderCoordinator->getVfxSystem()) {
+            VfxBurstParams chips;
+            chips.count = 14; chips.speed = 3.0f; chips.speedVar = 1.5f; chips.upBias = 0.35f;
+            chips.gravity = -9.0f; chips.drag = 1.5f; chips.lifetime = 0.5f; chips.lifetimeVar = 0.2f;
+            chips.size = 0.07f; chips.sizeVar = 0.03f; chips.intensity = 0.05f;
+            chips.color = trunk ? glm::vec3(0.45f, 0.30f, 0.16f) : glm::vec3(0.25f, 0.45f, 0.15f);
+            chips.shape = VfxShape::Cone; chips.direction = -fwd; chips.coneAngleDeg = 55.0f; chips.posJitter = glm::vec3(0.15f);
+            vfx->spawnBurst(hitCenter, chips);
+        }
     }
-    const auto kerf = dmg.carveChopKerf(hitPos, fwd, chopPower * kDepthPerChopPoint,
-                                        /*coherentFragments=*/true, hitContact);
-    LOG_INFO("Chop", "Axe kerf at ({},{},{}) remaining-depth={} micros-carved={}{}"
-             " | contact=({},{},{}) contactD={} window=[{},{}] nearD={} pocket={}/{}",
-             hitPos.x, hitPos.y, hitPos.z, kerf.fullDepth, kerf.microsRemoved,
-             kerf.severed ? " -> TREE FELLED" : "",
-             hitContact.x, hitContact.y, hitContact.z, kerf.contactD,
-             kerf.dLo, kerf.dHi, kerf.nearD, kerf.pocketChipped, kerf.pocketFound);
-    // A carve that removed nothing must NOT consume the swing: return false so
-    // detection retries next frame as the blade sweeps deeper (the live "puff,
-    // then every swing does nothing" pattern was one whiffed early-contact frame
-    // latching the whole swing).
-    if (!kerf.carved && !kerf.severed) return false;
-    playImpactFx(true);
-    // The bite landed: cut the swing's follow-through — the blade stopped in the
-    // wood (per design feedback: contact may stop the animation, the registered
-    // hit is what matters). Also makes repeated chopping snappier.
-    LOG_INFO("Chop", "bite registered at contact ({},{},{}) -> stopping swing",
-             hitContact.x, hitContact.y, hitContact.z);
-    animatedCharacter->setAnimationState(Scene::AnimatedCharacterState::Idle);
-    if (kerf.severed) {
-        if (gameEventLog) gameEventLog->emit("tree_felled", {
-            {"x", hitPos.x}, {"y", hitPos.y}, {"z", hitPos.z}, {"material", hitMat}});
-    } else if (kerf.carved && gameEventLog) {
-        gameEventLog->emit("tree_chop", {
-            {"x", hitPos.x}, {"y", hitPos.y}, {"z", hitPos.z},
-            {"remaining_depth", kerf.fullDepth}});
-    }
+    if (auto* sndReg = runtime ? runtime->getSoundRegistry() : nullptr)
+        sndReg->playEvent(trunk ? "chop.impact.trunk" : "chop.impact.leaves", hitCenter);
+    LOG_INFO("Chop", "Axe bite " + ch.dump());
     return true;
 }
 
@@ -10404,19 +9905,19 @@ void Application::dropHeldItem() {
     const auto* def = Core::ItemRegistry::instance().getItem(itemId);
     if (!def || !def->holdable || def->templateFile.empty()) return;
 
-    // Visual front is +Z at yaw 0 (see anim conventions) — drop ahead of the body.
+    // Visual front is +Z at yaw 0 (see anim conventions) â€” drop ahead of the body.
     float yaw = animatedCharacter->getYaw();
     glm::vec3 front(std::sin(yaw), 0.0f, std::cos(yaw));
     glm::vec3 dropPos = animatedCharacter->getPosition() + front * 1.2f + glm::vec3(0, 0.5f, 0);
 
     // Carry the instance identity out with the item. BUT in creative mode the drop does NOT consume
-    // the source stack (consumeSelected no-ops) — so it's a COPY, and reusing the same uuid would put
+    // the source stack (consumeSelected no-ops) â€” so it's a COPY, and reusing the same uuid would put
     // two items with one identity in the world. Give a creative copy its own fresh uuid; a real
     // (consuming) drop moves the same uuid.
     std::string dropUuid = stack->instanceUuid;
     if (inventory->isCreativeMode() && !dropUuid.empty()) dropUuid = Core::Uuid::generate();
 
-    // Toss the item forward — it's a rigid body now, so give it an arc and let
+    // Toss the item forward â€” it's a rigid body now, so give it an arc and let
     // physics find the resting spot (snapToGround off: gravity does that).
     const glm::vec3 tossVel = front * 2.5f + glm::vec3(0.0f, 1.8f, 0.0f);
     std::string propId = itemPropManager->spawnProp(itemId, dropPos,
@@ -10479,7 +9980,7 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
     }
 
     // UI/menu test hooks: load/unload a GameMenuRenderer-schema menu layout directly
-    // into the UISystem (bypasses scene transitions — for verifying menu rendering).
+    // into the UISystem (bypasses scene transitions â€” for verifying menu rendering).
     if (cmd.action == "ui_load_menu") {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
@@ -10536,7 +10037,7 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
                 + glm::vec3(std::sin(yaw) * 1.5f, 0.5f, std::cos(yaw) * 1.5f);
         }
         float yawDeg = cmd.params.value("yaw", 0.0f);
-        // A non-stackable spawned item is a distinct instance — mint a uuid (or honor a supplied one)
+        // A non-stackable spawned item is a distinct instance â€” mint a uuid (or honor a supplied one)
         // so it carries stable identity into pickup.
         std::string instanceUuid = cmd.params.value("instance_uuid", "");
         if (instanceUuid.empty()) {
@@ -10569,6 +10070,9 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
                         {"dynamic", prop && prop->dynamic}};
             if (!instanceUuid.empty()) response["instance_uuid"] = instanceUuid;
             if (obj) response["position"] = {{"x", obj->position.x}, {"y", obj->position.y}, {"z", obj->position.z}};
+            // F7.25: the placed object's position is an integer cube; the prop's resting base is its render pose's
+            // lowest point (the COM pose + the render AABB's bottom)
+            if (prop) response["base_y"] = prop->lastTransform[3].y + prop->localLo.y;
         }
         return true;
     }
@@ -10647,7 +10151,7 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
         else if (dir == "back")    d = -front;
         else if (dir == "right")   d =  right;
         else if (dir == "left")    d = -right;
-        animatedCharacter->dodge(d);  // zero (unknown dir) → backstep
+        animatedCharacter->dodge(d);  // zero (unknown dir) â†’ backstep
         response = {{"success", true}, {"direction", dir},
                     {"state", animatedCharacter->stateToString(
                                   animatedCharacter->getAnimationState())}};
@@ -10725,7 +10229,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         return true;
     }
 
-    // ---- A1 live MotionOracle (docs/AnimationSystemV3Plan.md §4 A1) ----
+    // ---- A1 live MotionOracle (docs/AnimationSystemV3Plan.md Â§4 A1) ----
     if (action == "animation_record") {
         std::string id = cmd.params.value("id", "");
         int frames = cmd.params.value("frames", 120);
@@ -10760,7 +10264,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         if (frames.size() < 3) {
             response = {{"success", true}, {"id", id}, {"valid", false},
                         {"frames_sampled", static_cast<int>(frames.size())},
-                        {"reason", stillRecording ? "still recording — call again later" : "nothing recorded; call animation_record first"}};
+                        {"reason", stillRecording ? "still recording â€” call again later" : "nothing recorded; call animation_record first"}};
             return true;
         }
         // Options: feet + legs by name (same rule as anim_lint), ground from the character's own
@@ -10790,7 +10294,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         const float skateRatio = m.stanceBodySpeed / std::max(meanCapsuleSpeed, 0.1f);
         // Window length in frame time. The stance band assumes the window spans whole stride
         // cycles; under ~1.5 s it reads touch-down/lift-off as stance and the skate figure is
-        // meaningless (measured 2026-09-29: 0.33 s → 80 %, 3.2 s → 4.6 % on the same patrol).
+        // meaningless (measured 2026-09-29: 0.33 s â†’ 80 %, 3.2 s â†’ 4.6 % on the same patrol).
         float windowSeconds = 0.0f;
         for (const auto& f : frames) windowSeconds += (f.dt > 0.0f && std::isfinite(f.dt)) ? f.dt : dt;
         const float kMinWindowSeconds = 1.5f;
@@ -10946,7 +10450,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
     }
 
     if (action == "get_animation_grounding" || action == "set_foot_ik") {
-        // A5. set_foot_ik: {id, enabled?, max_corr_u?, probe_half_width_u?, body_range_u?} — omitted
+        // A5. set_foot_ik: {id, enabled?, max_corr_u?, probe_half_width_u?, body_range_u?} â€” omitted
         // (or negative) = unchanged; clamps live in AnimatedVoxelCharacter::setGroundingKnobs with
         // the prevented failure written there. Both return the same grounding block.
         std::string id = cmd.params.value("id", "");
@@ -11147,7 +10651,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         }
 
         // ---- Compatibility gate (seat-fit policy: accuracy over coverage) ---
-        // Fit failures are HARD refusals — a character never sits where it
+        // Fit failures are HARD refusals â€” a character never sits where it
         // doesn't fit. A seat with no metrics sidecar cannot PROVE fit, so it
         // is refused too (deny-on-missing; characterize the template with
         // tools/characterize_asset.py). The only bypasses are `force=true`
@@ -11182,7 +10686,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
 
             if (missingMetrics) {
                 if (blocking) {
-                    refuse("Seat has no metrics sidecar — cannot verify fit; run "
+                    refuse("Seat has no metrics sidecar â€” cannot verify fit; run "
                            "tools/characterize_asset.py " + obj->templateName);
                     return true;
                 }
@@ -11196,7 +10700,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                 if (hasError && !blocking) compatOverridden = true;
 
                 // Tall-seat mount (EXPERIMENTAL, default OFF): swapping
-                // stand_to_sit for hop_onto_seat is QUARANTINED — the sitAt
+                // stand_to_sit for hop_onto_seat is QUARANTINED â€” the sitAt
                 // anchor math samples its Hips reference from "stand_to_sit"
                 // by name, so a mapped hop clip renders the body inside the
                 // seat (observed live 2026-07-22), and Box Jump ends in a
@@ -11253,13 +10757,13 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
 
         character->sitAt(pt->worldPos, pt->facingYaw, sitDown, sitIdle, sitStandUp, blendDur, heightOff);
         json seatAffordancesEcho = json::object();
-        // A4: the seat's affordances (v2 sidecar) in WORLD space — backrest lean and armrest
+        // A4: the seat's affordances (v2 sidecar) in WORLD space â€” backrest lean and armrest
         // hand-rest points (inner edge, top, mid-depth) through the object's placement.
         {
             const nlohmann::json seatJson = findSeatFeaturesInSidecar(loadAssetMetricsSidecar(obj->templateName), pointId);
             const auto seat = Phyxel::Scene::SeatFit::SeatFeatures::fromJson(seatJson.is_object() ? seatJson : nlohmann::json::object());
             // The same origin + Y-rotation the interaction points use (PlacedObjectManager
-            // rotateLocalOffset: 90° maps (x, z) → (z, -x)).
+            // rotateLocalOffset: 90Â° maps (x, z) â†’ (z, -x)).
             const glm::vec3 objOrigin = obj->placedAtMicro ? glm::vec3(obj->microAnchor) / 9.0f : glm::vec3(obj->position);
             auto rotOff = [](const glm::vec3& v, int deg) -> glm::vec3 {
                 switch (((deg % 360) + 360) % 360) {
@@ -11332,7 +10836,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         nlohmann::json sidecar = loadAssetMetricsSidecar(obj->templateName);
         if (!sidecar.is_object() && kind == "sit") {
             // Deny-on-missing for seats (seat-fit policy: accuracy over
-            // coverage) — an uncharacterized seat cannot prove fit. Matches
+            // coverage) â€” an uncharacterized seat cannot prove fit. Matches
             // the sit_character gate. Non-seat kinds keep allow-on-missing.
             response = {
                 {"success", true}, {"can_interact", !requireCompatibility},
@@ -11347,7 +10851,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         if (kind == "sit") {
             nlohmann::json seatFeatures = findSeatFeaturesInSidecar(sidecar, pointId);
             if (!seatFeatures.is_object() || seatFeatures.empty()) {
-                // Point isn't a seat, or a seat with no measured features —
+                // Point isn't a seat, or a seat with no measured features â€”
                 // either way fit cannot be verified (deny-on-missing).
                 response = {
                     {"success", false}, {"can_interact", false},
@@ -11359,7 +10863,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             hasError = runSitCompatChecks(m, seatFeatures, compatIssues);
         } else {
             // Other kinds (door_open, pickup, container_open) have no runtime
-            // rules yet — allow with an empty issue list.
+            // rules yet â€” allow with an empty issue list.
         }
         response = {
             {"success", true},
@@ -11407,7 +10911,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
     }
 
     if (action == "find_fitting_seat") {
-        // "Find me a seat that fits" — enumerate free seat points near the
+        // "Find me a seat that fits" â€” enumerate free seat points near the
         // character (or an explicit position), run the same fit gate per
         // candidate, return nearest-first. A seat in this list is one
         // sit_character is guaranteed to allow. Building block for NPC seat
@@ -11443,11 +10947,11 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         return true;
     }
 
-    // Phase D — pivot-hinge kind (doors / gates / trapdoors / chest lids).
+    // Phase D â€” pivot-hinge kind (doors / gates / trapdoors / chest lids).
     // Engine-side skeleton: drives the KinematicAnimator for the part the
     // PlacedObject owns. The character clip is intentionally absent until
     // the Mixamo reach asset lands; the object opens while the character
-    // stands still, which is enough to validate the C0b → C pipeline.
+    // stands still, which is enough to validate the C0b â†’ C pipeline.
     //
     // Body: {
     //   "object_id":  "<placed_id>",
@@ -11507,7 +11011,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         kinematicAnimator->setTargetAngle(partId, angleRad, speedRad);
 
         // Optional: play a character reach clip in parallel. We don't sync to
-        // a specific frame yet — Phase D ships with parallel playback; sync
+        // a specific frame yet â€” Phase D ships with parallel playback; sync
         // points land with later iteration.
         bool clipPlayed = false;
         std::string clipError;
@@ -11539,7 +11043,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         return true;
     }
 
-    // Phase H — drawer / sliding-door translation. Mirrors try_pivot but
+    // Phase H â€” drawer / sliding-door translation. Mirrors try_pivot but
     // calls KinematicAnimator::setTargetOffset.
     //   "object_id":   "drawer_test_1",
     //   "part_index":  0,
@@ -11635,7 +11139,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         // Phase M4: pull a kinematic part toward the character by total_offset_m
         // (along the part's slideDirLocal axis), playing the pull clip on the
         // character. Coupled animation: the same time parameter drives both
-        // the part offset and the clip — we simply set the target offset and
+        // the part offset and the clip â€” we simply set the target offset and
         // start the clip; the animator's lerp matches the clip duration if
         // speed_mps is set to total_offset_m / clip_duration_s.
         // Body: { "object_id", "part_index"?, "total_offset_m", "speed_mps"?,
@@ -11706,7 +11210,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
 
     if (action == "try_climb_up") {
         // Phase M5: begin a ledge mantle. Uses the character's last contact
-        // probe — requires contact.climb.kind == "ledge_up". The mantle is a
+        // probe â€” requires contact.climb.kind == "ledge_up". The mantle is a
         // timeline-driven Y/XZ override (no physics).
         // Body: { "character_id"?, "duration"?: float, "clip"?: "climb_ladder_start",
         //         "start"?: [x,y,z], "end"?: [x,y,z]   // override: bypass contact check }
@@ -12085,7 +11589,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         if (characterId.empty()) {
             interactionProfileManager->setProfile(archetype, tmplName, pointId, profile);
         } else {
-            // Override path — the base profile must already exist so resolveProfile
+            // Override path â€” the base profile must already exist so resolveProfile
             // has something to fall back to for un-tuned characters.
             if (!interactionProfileManager->getProfile(archetype, tmplName, pointId)) {
                 response = {{"error", "Cannot write per-character override: base profile does not exist for "
@@ -12171,7 +11675,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         return true;
     }
 
-    // engine_shutdown — orderly exit requested by external lifecycle controllers
+    // engine_shutdown â€” orderly exit requested by external lifecycle controllers
     // (interaction_pipeline). Signals the main loop to break; the OS process
     // exits cleanly via the normal shutdown path. The caller is expected to
     // verify by polling process death.
@@ -12180,16 +11684,16 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             glfwSetWindowShouldClose(windowManager->getHandle(), GLFW_TRUE);
             response = {{"success", true}, {"shutting_down", true}};
         } else {
-            response = {{"error", "No window manager — cannot signal shutdown"}};
+            response = {{"error", "No window manager â€” cannot signal shutdown"}};
         }
         return true;
     }
 
-    // ie_telemetry — rich per-frame state used by the interaction pipeline to
+    // ie_telemetry â€” rich per-frame state used by the interaction pipeline to
     // detect engine bugs (snap/slide between clips, feet desync, initial
     // teleport) AND to score profile offsets. Params:
-    //   clip            (optional) — sample bones at this clip
-    //   t               (optional, default 0.5) — normalized time [0,1]
+    //   clip            (optional) â€” sample bones at this clip
+    //   t               (optional, default 0.5) â€” normalized time [0,1]
     //   include_bones   (optional, default true)
     if (action == "ie_telemetry") {
         if (!m_interactionEditorMode || !m_ieChar) {
@@ -12411,7 +11915,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             response = {{"error", "Template not loaded: " + stemName}}; return true;
         }
 
-        // Severity by bone name — trunk bones are errors; extremities are warnings
+        // Severity by bone name â€” trunk bones are errors; extremities are warnings
         auto boneSeverity = [](const std::string& name) -> const char* {
             static const char* critKw[] = {"Hips","Spine","Neck","Head","UpLeg","Leg"};
             for (const auto* kw : critKw)
@@ -12419,7 +11923,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             return "warning";
         };
 
-        // Get seat anchor world Y for this interaction point — voxels whose top face
+        // Get seat anchor world Y for this interaction point â€” voxels whose top face
         // sits at this height are the seating surface; bone contact there is expected.
         float seatTopWorldY = -1.0e6f;
         if (placedObjectManager) {
@@ -12481,7 +11985,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                 float px = std::min(bMx.x, vox.mx.x) - std::max(bMn.x, vox.mn.x);
                 float py = std::min(bMx.y, vox.mx.y) - std::max(bMn.y, vox.mn.y);
                 float pz = std::min(bMx.z, vox.mx.z) - std::max(bMn.z, vox.mn.z);
-                // Seat-surface contact is expected — downgrade to "contact"
+                // Seat-surface contact is expected â€” downgrade to "contact"
                 const char* sev = vox.isSeat ? "contact" : boneSeverity(bone.boneName);
                 if (strcmp(sev, "error") == 0) hasError = true;
                 violations.push_back({
@@ -12604,7 +12108,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             for (int i = 0; i <= numSamples; ++i) {
                 float t = (float)i / numSamples;
                 auto bones = m_ieChar->sampleBoneAABBsAtTime(cs.name, t, cs.footPos);
-                if (bones.empty()) break;  // clip not found — skip remaining
+                if (bones.empty()) break;  // clip not found â€” skip remaining
                 ++totalSamples;
 
                 for (const auto& bone : bones) {
@@ -12777,7 +12281,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
 
         // Pause and seek to the correct clip at the requested time.
         // seekToClip sets currentClipIndex AND force-evaluates bones immediately,
-        // so the very next render shows the correct pose — not just the Idle clip.
+        // so the very next render shows the correct pose â€” not just the Idle clip.
         m_ieChar->setAnimationPaused(true);
         m_ieChar->seekToClip(clipIdx, normalizedTime);
 
@@ -13111,16 +12615,16 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         return true;
     }
 
-    // Fire a trigger on demand — lets an agent test win/lose wiring WITHOUT
+    // Fire a trigger on demand â€” lets an agent test win/lose wiring WITHOUT
     // playing to the condition (game-production win_condition/lose_condition L3).
     //   { "id": "win" }                          -> run THAT trigger's `then`
     //       actions immediately through the host executor (synchronous, so the
-    //       effects — scene transition / objective complete / story var — are
+    //       effects â€” scene transition / objective complete / story var â€” are
     //       observable in the very next state query).
     //   { "event": "player_jumped", "data": {} } -> replay the real when->then
     //       path: feed the event; matching triggers fire, actions drain next frame.
     // NOTE: show_victory/show_credits are standalone-shell-only; in the editor
-    // host they no-op (see the ActionExecutor) — use transition_scene to a menu
+    // host they no-op (see the ActionExecutor) â€” use transition_scene to a menu
     // scene for an editor-observable terminal, or inspect `executed` below.
     if (action == "fire_trigger") {
         if (!triggerSystem) { response = {{"error", "TriggerSystem not available"}}; return true; }
@@ -13180,7 +12684,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             }
         }
         // Visible NON-HUD screens = real menus (pause/inventory/main). HUD overlays
-        // (name prefix "hud_") are always-on gameplay widgets, NOT menus — excluding
+        // (name prefix "hud_") are always-on gameplay widgets, NOT menus â€” excluding
         // them keeps normal play reading as "playing" rather than "menu_overlay".
         nlohmann::json menus = nlohmann::json::array();
         bool anyMenu = false;
@@ -13207,7 +12711,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
     if (action == "spawn_for_test") {
         // Rebuild the currently-loaded character (IE mode: m_ieChar; project mode:
         // animatedCharacter) with the morphology in `appearance`. Used by the
-        // pipeline to fan out the (character × asset) matrix without authoring
+        // pipeline to fan out the (character Ã— asset) matrix without authoring
         // a separate .anim per morphology.
         //
         // Body: { "appearance": { ... CharacterAppearance JSON ... },
@@ -13238,7 +12742,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             return true;
         }
 
-        // Rebuild in place — the rig + clips are re-scaled, no new entity needed.
+        // Rebuild in place â€” the rig + clips are re-scaled, no new entity needed.
         // (`setAppearance` updates colors/morphology fields; `rebuildWithAppearance`
         // re-applies skeleton proportions and re-builds bodies.)
         ch->setAppearance(appearance);
@@ -13268,6 +12772,34 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
     return false; // not an animation command
 }
 
+// answers with an error instead of reaching the legacy dispatch.
+void Application::registerMatSimCommands() {
+    m_commandRegistry.on("voxfound_bodies", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // F5.3
+        try {
+            vfw->handleVoxFoundBodies(cmd, r);
+        } catch (const std::exception& e) {
+            r = {{"error", std::string("voxfound_bodies: ") + e.what()}};
+        }
+    });
+    m_commandRegistry.on("voxfound_preview", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        try {
+            vfw->handleVoxFoundPreview(cmd, r);
+        } catch (const std::exception& e) {
+            r = {{"error", std::string("voxfound_preview: ") + e.what()}};
+        }
+    });
+    for (const std::string& a : Core::MatSim::MatSimLab::actions()) {
+        m_commandRegistry.on("matsim_" + a, [this, a](const Core::APICommand& cmd, nlohmann::json& r) {
+            if (!matSimLab) { r = {{"error", "MatSim lab not available"}}; return; }
+            try {
+                matSimLab->handle(a, cmd.params, r);
+            } catch (const nlohmann::json::exception& e) {
+                r = {{"error", std::string("bad field type: ") + e.what()}};
+            }
+        });
+    }
+}
+
 // ============================================================================
 // Water debug commands — first domain migrated off the processAPICommands
 // if-chain onto the CommandRegistry. Handlers run on the game-loop thread; the dispatcher owns
@@ -13288,7 +12820,7 @@ void Application::registerWaterCommands() {
     // Defect this replaces, seen live 2026-08-04 in WaterBasinTest: with no bake the shader's
     // flat-sea fallback drew an infinite sheet at y=6 across the void and THROUGH solid rock
     // (camera inside the landmass at (-63,12,9) saw open sea with waves and foam).
-    // ⚑Refused on baked worlds: their water layer is the hydrology upload; two writers to one
+    // âš‘Refused on baked worlds: their water layer is the hydrology upload; two writers to one
     // binding would fight across world loads.
     reg.on("water_ground_sync", [this](const Core::APICommand&, nlohmann::json& r) {
         if (!chunkManager || !renderCoordinator) { r = {{"error", "engine not ready"}}; return; }
@@ -13297,11 +12829,12 @@ void Application::registerWaterCommands() {
             r = {{"error", "this world has a hydrology bake; its water layer comes from the bake"}};
             return;
         }
-        if (chunkManager->chunkMap.empty()) { r = {{"error", "no chunks loaded"}}; return; }
+        // merge port: the loaded chunks are the switched world's span store (main read today's chunkMap, deleted in D4)
+        if (chunkManager->voxFoundSpanStore().empty()) { r = {{"error", "no chunks loaded"}}; return; }
 
         // World-space bounds of the loaded chunks.
         glm::ivec3 lo(INT_MAX), hi(INT_MIN);
-        for (const auto& [cc, chunk] : chunkManager->chunkMap) {
+        for (const auto& [cc, list] : chunkManager->voxFoundSpanStore()) {
             lo = glm::min(lo, cc); hi = glm::max(hi, cc);
         }
         const int minX = lo.x * 32, maxX = hi.x * 32 + 31;
@@ -13320,7 +12853,7 @@ void Application::registerWaterCommands() {
         // water (docs/Water.md §2 layer 1): un-baked worlds have no generation-time span pass, so
         // the scan persists its result into the chunks (and from there into the world DB via the
         // normal blob save). The scan never feeds the renderer: the water core draws what the chunks hold.
-        std::unordered_map<glm::ivec3, std::vector<Chunk::WaterSpanLocal>, ChunkCoordHash> chunkSpans;
+        std::unordered_map<glm::ivec3, std::vector<WaterSpanLocal>, ChunkCoordHash> chunkSpans;
         auto floorDiv32 = [](int a) { return (a >= 0) ? (a / 32) : -(((-a) + 31) / 32); };
         long wet = 0, solidCols = 0;
         for (int z = 0; z < d; ++z)
@@ -13355,24 +12888,27 @@ void Application::registerWaterCommands() {
         // Write-through: every loaded chunk in the scan gets the truth — including chunks whose
         // spans just became EMPTY (a drained basin must not keep stale water in its blob).
         long spanChunks = 0, spansStored = 0;
-        for (auto& [cc, chunk] : chunkManager->chunkMap) {
-            if (!chunk) continue;
+        std::vector<glm::ivec3> held;
+        for (const auto& [cc, list] : chunkManager->voxFoundSpanStore()) held.push_back(cc);
+        for (const glm::ivec3& cc : held) {
             auto it = chunkSpans.find(cc);
-            // Phase D: a runtime span write must survive a dirty-only save (setWaterSpans itself does
-            // not mark the chunk - generation's chunks are saved whole).
-            if (it == chunkSpans.end()) { if (!chunk->getWaterSpans().empty()) { chunk->clearWaterSpans(); chunk->setDirty(true); } continue; }
+            // merge port: setWaterSpansAt marks the chunk edited, which is what the save persists (main: setDirty)
+            if (it == chunkSpans.end()) {
+                const auto* cur = chunkManager->waterSpansAt(cc);
+                if (cur && !cur->empty()) chunkManager->setWaterSpansAt(cc, {});
+                continue;
+            }
             // The scan runs z-outer, so per-chunk vectors arrive out of (x,z) order — sort to the
             // storage contract rather than weakening the contract.
             std::sort(it->second.begin(), it->second.end(),
-                      [](const Chunk::WaterSpanLocal& a, const Chunk::WaterSpanLocal& b) {
+                      [](const WaterSpanLocal& a, const WaterSpanLocal& b) {
                           const uint32_t ka = (uint32_t(a.x) << 8) | a.z;
                           const uint32_t kb = (uint32_t(b.x) << 8) | b.z;
                           return ka != kb ? ka < kb : a.bottom < b.bottom;
                       });
             spansStored += static_cast<long>(it->second.size());
             ++spanChunks;
-            chunk->setWaterSpans(std::move(it->second));
-            chunk->setDirty(true);
+            chunkManager->setWaterSpansAt(cc, std::move(it->second));
         }
         chunkManager->bumpWaterSpanRevision();
 
@@ -13383,8 +12919,8 @@ void Application::registerWaterCommands() {
              {"mode", "spans written to the chunks (drawn by the water core's record tiles)"}};
     });
 
-    // ── water_spans_stored — read back the CHUNK-RESIDENT spans (docs/Water.md §2 layer 1) ───
-    // Deliberately reads only what chunks HOLD, never the generator or the scan that wrote them —
+    // â”€â”€ water_spans_stored â€” read back the CHUNK-RESIDENT spans (docs/Water.md Â§2 layer 1) â”€â”€â”€
+    // Deliberately reads only what chunks HOLD, never the generator or the scan that wrote them â€”
     // this is the independent check that water survived into world data (and, after save/reload,
     // through the blob codec). Optional {x1,z1,x2,z2} world-rect filter.
     reg.on("water_spans_stored", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -13413,15 +12949,13 @@ void Application::registerWaterCommands() {
         // column is present, which the 2-D list cannot express (Coast probe, 2026-10-08).
         nlohmann::json residentChunks = nlohmann::json::array();
         std::set<std::pair<int, int>> seenCols;
-        for (auto& [cc, chunk] : chunkManager->chunkMap) {
-            if (!chunk) continue;
+        chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& ws) {   // F7.18
             if (hasRect && (cc.x * 32 > hx || cc.x * 32 + 31 < lx ||
-                            cc.z * 32 > hz || cc.z * 32 + 31 < lz)) continue;
+                            cc.z * 32 > hz || cc.z * 32 + 31 < lz)) return;
             ++chunksLoaded;
             if (seenCols.insert({cc.x, cc.z}).second) residentCols.push_back({cc.x, cc.z});
             residentChunks.push_back({cc.x, cc.y, cc.z});
-            const auto& ws = chunk->getWaterSpans();
-            if (ws.empty()) continue;
+            if (ws.empty()) return;
             ++chunksWithSpans;
             for (const auto& s : ws) {
                 const int wx = cc.x * 32 + s.x, wz = cc.z * 32 + s.z;
@@ -13436,8 +12970,9 @@ void Application::registerWaterCommands() {
                     else truncated = true;
                 }
             }
-        }
+        });
         r = {{"chunks_loaded", chunksLoaded}, {"chunks_with_spans", chunksWithSpans},
+             {"holder", chunkManager->voxFoundSpansOn() ? "switched-world store" : "today's chunks"},
              {"spans", spanCount}, {"total_depth", sumDepth},
              {"min_top", spanCount ? minTop : 0.0f}, {"max_top", spanCount ? maxTop : 0.0f},
              {"resident_chunk_columns", residentCols}, {"resident_chunks", residentChunks},
@@ -13453,14 +12988,14 @@ void Application::registerWaterCommands() {
         r = {{"success", true}, {"sea_level", renderCoordinator->getSeaLevel()}};
     });
     // Gerstner swell on the sea sheet (WaterSystemV3 Phase 2). Setting amplitude 0 flattens the
-    // sheet back to the pre-Phase-2 plane — the A/B control for before/after captures.
+    // sheet back to the pre-Phase-2 plane â€” the A/B control for before/after captures.
     reg.on("water_waves", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
         const glm::vec3 cur = renderCoordinator->waveSettings();
         renderCoordinator->setWaves(cmd.params.value("amplitude", cur.x),
                                     cmd.params.value("wavelength", cur.y),
                                     cmd.params.value("wind", cur.z));
-        // v4 W3: wind SPEED (m/s) is a separate axis from the swell constants — it drives
+        // v4 W3: wind SPEED (m/s) is a separate axis from the swell constants â€” it drives
         // fetch-limited wave energy per body and Cox-Munk ripple roughness. 6.7 = Beaufort 4.
         if (cmd.params.contains("speed"))
             renderCoordinator->setWindSpeed(cmd.params.value("speed", 6.7f));
@@ -13476,15 +13011,15 @@ void Application::registerWaterCommands() {
     // pixel change. It re-uploads the REAL hydrology texture the shipped path uses, so it cannot
     // pass while that path is broken. {"active": false} restores derivation.
     //
-    // Needs a hydrology bake — a flat-sea world has no water bodies and therefore no profiles.
+    // Needs a hydrology bake â€” a flat-sea world has no water bodies and therefore no profiles.
     // `hydrology_bound` reports whether this world can show anything at all.
-    // ── water_span_scan (docs/Water.md §5.2) ──────────────────────────────────────
+    // â”€â”€ water_span_scan (docs/Water.md Â§5.2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Quantifies the gap between what the COARSE BAKE floods and what the TERRAIN actually holds,
     // over a world rect. Both answers come from the same bake; only the span query also consults
     // the real per-column surface height.
     //
     // `bake_wet_terrain_dry` is THE number: columns the current renderer draws water on that have
-    // no water in them — the floating-water defect, counted. It is the acceptance metric for
+    // no water in them â€” the floating-water defect, counted. It is the acceptance metric for
     // rendering from occupancy (target: the renderer stops drawing those columns).
     reg.on("water_span_scan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
@@ -13495,7 +13030,7 @@ void Application::registerWaterCommands() {
         const int lx = std::min(x1, x2), lz = std::min(z1, z2);
         const int w = std::max(x1, x2) - lx + 1, d = std::max(z1, z2) - lz + 1;
 
-        // BATCH PATH — the one generation uses. Timed, because affordability is the whole point of
+        // BATCH PATH â€” the one generation uses. Timed, because affordability is the whole point of
         // it existing: the per-column form measured 3.4 ms/column, i.e. ~3.5 s per 32x32 chunk.
         const auto t0 = std::chrono::steady_clock::now();
         std::vector<Phyxel::WaterSpan> spans; std::vector<uint8_t> hasSpan;
@@ -13536,14 +13071,14 @@ void Application::registerWaterCommands() {
              {"worst_overhang_at", {{"x", worstX}, {"z", worstZ}}},
              {"batch_ms", elapsedMs},
              {"us_per_column", columns ? (elapsedMs * 1000.0 / columns) : 0.0},
-             // What resolving one 32x32 chunk would cost at this rate — the number that decides
+             // What resolving one 32x32 chunk would cost at this rate â€” the number that decides
              // whether generation can afford to do this at all.
              {"projected_ms_per_chunk", columns ? (elapsedMs * 1024.0 / columns) : 0.0}};
 
         // EQUIVALENCE CHECK, on request: the batch pass may only be trusted if it returns what the
         // per-column query returns. Sampled (it is 3.4 ms a column) but on the REAL world rather
-        // than a unit-test fixture, because the failure mode being guarded against — a body whose
-        // seed sits outside the sampled margin — cannot be produced by a small fixture.
+        // than a unit-test fixture, because the failure mode being guarded against â€” a body whose
+        // seed sits outside the sampled margin â€” cannot be produced by a small fixture.
         const int verify = cmd.params.value("verify", 0);
         if (verify > 0 && columns > 0) {
             const long stride = std::max(1L, columns / verify);
@@ -13576,7 +13111,7 @@ void Application::registerWaterCommands() {
     });
     reg.on("water_look", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
-        // ── G3 (docs/WaterCore.md 18.7): a BODY's look - {body | at:[x,z], clarity, tint:[r,g,b], turbidity,
+        // â”€â”€ G3 (docs/WaterCore.md 18.7): a BODY's look - {body | at:[x,z], clarity, tint:[r,g,b], turbidity,
         //    roughness, clear}. A knob given as null unsets it; `clear` unsets all. Stored on the body record
         //    (persisted by save_world), echoed back with what was clamped. Without body/at the route keeps
         //    its W1 positive-control behaviour below, unchanged.
@@ -13593,15 +13128,14 @@ void Application::registerWaterCommands() {
                 std::unordered_map<long long, float> tops;
                 auto key = [](int x, int z) { return (static_cast<long long>(x) << 32) ^ static_cast<long long>(static_cast<unsigned int>(z)); };
                 int rx0 = INT_MAX, rz0 = INT_MAX, rx1 = INT_MIN, rz1 = INT_MIN;
-                if (chunkManager) for (const auto& [cc, ch] : chunkManager->chunkMap) {
-                    if (!ch) continue;
+                if (chunkManager) chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& spans) {   // F7.18
                     rx0 = std::min(rx0, cc.x * 32); rz0 = std::min(rz0, cc.z * 32); rx1 = std::max(rx1, cc.x * 32 + 31); rz1 = std::max(rz1, cc.z * 32 + 31);
-                    for (const auto& sp : ch->getWaterSpans()) {
+                    for (const auto& sp : spans) {
                         const float t = static_cast<float>(cc.y) * 32.0f + sp.top;
                         auto it = tops.find(key(cc.x * 32 + sp.x, cc.z * 32 + sp.z));
                         if (it == tops.end()) tops[key(cc.x * 32 + sp.x, cc.z * 32 + sp.z)] = t; else it->second = std::max(it->second, t);
                     }
-                }
+                });
                 const auto seed = tops.find(key(ax, az));
                 id = waterCore->bodyAt(ax, az, seed == tops.end() ? std::numeric_limits<float>::quiet_NaN() : seed->second);
                 if (id == WaterBodyTable::kNoBody) {
@@ -13690,9 +13224,9 @@ void Application::registerWaterCommands() {
              // result read as "the feature is broken".
              {"hydrology_bound", g && g->hydrology() != nullptr}};
 
-        // ── DERIVED-PROFILE PROBE (v4 W3) ────────────────────────────────────────────────────
+        // â”€â”€ DERIVED-PROFILE PROBE (v4 W3) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         // Reports what deriveWaterProfile ACTUALLY produces at a world column, using the live
-        // wind — the CPU half of the pipe, observable without inferring it from pixels. Added
+        // wind â€” the CPU half of the pipe, observable without inferring it from pixels. Added
         // because a W3 L4 showed wind changes not reaching the screen and pixel evidence alone
         // could not say whether the derivation or the upload was at fault.
         const Phyxel::HydrologyMap* hyd = g ? g->hydrology() : nullptr;
@@ -13731,11 +13265,11 @@ void Application::registerWaterCommands() {
         const WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (const FlowField* f = g ? g->riverNetwork() : nullptr) {
             r["river_order"]   = f->orderAt(wx, wz);
-            // The MEANDERED line — must agree with the runtime ribbon binding (channelHitAt).
+            // The MEANDERED line â€” must agree with the runtime ribbon binding (channelHitAt).
             r["river_channel"] = g->channelHitAt(wx, wz).hit;
         }
     });
-    // FIND A RIVER. Rivers are a baked, procedural network — nobody knows where they are, so
+    // FIND A RIVER. Rivers are a baked, procedural network â€” nobody knows where they are, so
     // without this the only way to look at one is to guess coordinates and fly around. That is
     // exactly why the river work had never actually been LOOKED at: the default testbed has
     // streaming off, so it has no hydrology bake and therefore no rivers at all, and nothing
@@ -13808,7 +13342,7 @@ void Application::registerWaterCommands() {
             const int side = static_cast<int>(ring / step);
             for (int i = -side; i <= side; ++i) {
                 for (int j = -side; j <= side; ++j) {
-                    // Perimeter of this ring only — the interior was covered by earlier rings.
+                    // Perimeter of this ring only â€” the interior was covered by earlier rings.
                     if (side != 0 && std::abs(i) != side && std::abs(j) != side) continue;
                     const float wx = cx + static_cast<float>(i) * step;
                     const float wz = cz + static_cast<float>(j) * step;
@@ -13889,26 +13423,25 @@ void Application::registerWaterCommands() {
         }
     });
 
-    // ── Near-field probes (docs/Water.md small-scale Phase 0.4) ──────────────
+    // â”€â”€ Near-field probes (docs/Water.md small-scale Phase 0.4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Everything a shallow-water / creek / entity-coupling change needs to assert at L2 without
     // screenshots: per-cell sim state, waterfall lips, a rect confinement scan, and the bake's
     // sea-level configuration.
 
-    // Full per-cell sim state at one world cell — mass, floor, solid, channel tag, source pin, flow.
-    // ── WaterCore Phase A harness routes (docs/WaterCore.md §14.4/§14.5) ─────────────────────
+    // Full per-cell sim state at one world cell â€” mass, floor, solid, channel tag, source pin, flow.
+    // â”€â”€ WaterCore Phase A harness routes (docs/WaterCore.md Â§14.4/Â§14.5) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // These read TODAY's water (the CA + chunk spans) so the scenario harness can record the
     // current engine's behaviour as the red baseline. They keep their names when WaterCore lands.
 
-    // water_ledger: Σ mass by representation. `drift` is reported by the harness against a
+    // water_ledger: Î£ mass by representation. `drift` is reported by the harness against a
     // baseline it captures itself (the engine has no notion of "initial" yet).
     reg.on("water_ledger", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         (void)cmd;
         double spans = 0.0; long spanCount = 0;
         if (chunkManager) {
-            for (auto& [cc, chunk] : chunkManager->chunkMap) {
-                if (!chunk) continue;
-                for (const auto& s : chunk->getWaterSpans()) { spans += s.top - s.bottom; ++spanCount; }
-            }
+            chunkManager->forEachWaterSpans([&](const glm::ivec3&, const ChunkManager::WaterSpanList& l) {   // F7.18
+                for (const auto& s : l) { spans += s.top - s.bottom; ++spanCount; }
+            });
         }
         const double cells = 0.0;   // 52 W4.3b: the old CA water is deleted (the key kept for callers)
         const double coreCells = waterCore ? waterCore->totalMass() : 0.0;
@@ -13923,7 +13456,7 @@ void Application::registerWaterCommands() {
     });
 
     // water_probe_rect {x1,z1,x2,z2, y1?, y2?}: per column the surface (highest cell with mass >
-    // 0.05 plus its fill) and the column mass, in ONE call — the harness samples a dam-break front
+    // 0.05 plus its fill) and the column mass, in ONE call â€” the harness samples a dam-break front
     // at ~10 Hz over HTTP, which per-cell probes cannot do. Columns outside the sim region read
     // null. Capped at 4096 columns so a typo cannot stall the game loop.
     reg.on("water_probe_rect", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -13961,7 +13494,7 @@ void Application::registerWaterCommands() {
         }
     });
 
-    // ── WaterCore Phase B active-volume routes (docs/WaterCore.md §15.4) ───────────────────────
+    // â”€â”€ WaterCore Phase B active-volume routes (docs/WaterCore.md Â§15.4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     auto noCore = [](nlohmann::json& r) { r = {{"error", "WaterCore not available"}}; };
     auto avJson = [](const Core::Water::AvRecord& a) {
         return nlohmann::json{{"id", a.id}, {"box", {{"min", {a.minVoxel.x, a.minVoxel.y, a.minVoxel.z}}, {"max", {a.maxVoxel.x, a.maxVoxel.y, a.maxVoxel.z}}}},
@@ -14023,7 +13556,7 @@ void Application::registerWaterCommands() {
         } else if (seed != "none") { waterCore->destroy(id); r = {{"error", "seed must be 'none' or 'spans'"}}; return; }
         r = {{"success", true}, {"volume", avJson(*waterCore->find(id))}, {"seeded_mass", seeded}};
     });
-    // §27 W1b: {default?, after_s?, id?, on?} frozen 8 m tiles sleep into the record and wake from it. after_s clamped 0.25-600 (below
+    // Â§27 W1b: {default?, after_s?, id?, on?} frozen 8 m tiles sleep into the record and wake from it. after_s clamped 0.25-600 (below
     // 0.25 s a tile would record between two ticks of a wave too small to freeze it; above 600 s it never would). Echoes the state.
     reg.on("water_av_record_tiles", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         using M = Core::Water::WaterCoreManager;
@@ -14065,7 +13598,7 @@ void Application::registerWaterCommands() {
         }
         if (cmd.params.contains("id")) r["applied"] = waterCore->setRecordTiles(cmd.params.value("id", 0), cmd.params.value("on", true));
     });
-    // §27 W1a: {on?, radius?} recorded water near the camera drawn with the pond surface; radius in m, clamped 0-256 (above 256
+    // Â§27 W1a: {on?, radius?} recorded water near the camera drawn with the pond surface; radius in m, clamped 0-256 (above 256
     // the tiles near the camera would be rebuilt over ~1,000 tiles; the far record is W2's). Echoes the settings and the stats.
     // 27.28: the water's CPU per frame by phase - {reset: true} starts a new window; returns frames and, per phase, ms a frame and
     // calls a frame (mean over the window). Phases nest by name: mgr.4 = gpu.* + collect.*; ripples.1 = surf.*
@@ -14157,7 +13690,7 @@ void Application::registerWaterCommands() {
                           {"hits", gc.hits}, {"misses", gc.misses}, {"bypassed_stored", gc.bypassedStored}, {"written", gc.written},
                           {"verified", gc.verified}, {"load_ms", gc.loadMs}, {"file_bytes", gc.fileBytes}};
     });
-    // §27 W1 step 0: {id} where the volume's water is - m^3 in air / inside ground / in unknown occupancy / above full cells
+    // Â§27 W1 step 0: {id} where the volume's water is - m^3 in air / inside ground / in unknown occupancy / above full cells
     reg.on("water_av_census", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
         Core::Water::WaterCoreManager::Census c;
@@ -14166,7 +13699,7 @@ void Application::registerWaterCommands() {
              {"over_full_m3", c.overFullM3}, {"record_m3", c.recordM3}, {"sentinel_max_fuvw", {c.sentinel.x, c.sentinel.y, c.sentinel.z, c.sentinel.w}}, {"wet_cells", c.wetCells}, {"in_solid_cells", c.inSolidCells},
              {"in_unknown_cells", c.inUnknownCells}, {"over_full_cells", c.overFullCells}};
     });
-    // §40 (L1): the viewer distances every water system reads. Omitted or negative = unchanged (the /api/debug convention).
+    // Â§40 (L1): the viewer distances every water system reads. Omitted or negative = unchanged (the /api/debug convention).
     //   draw_m               recorded water is drawn within this horizontal distance (m), 0..256 (the record cache's reach)
     //   ripple_window_cells  a creek's ripple window side (1/9 m lattice cells), 9..512 (one voxel; the renderer's atlas side).
     //                        Applies to windows made after the change (a live window keeps its size)
@@ -14261,8 +13794,10 @@ void Application::registerWaterCommands() {
         auto columnRuns = [&](int x, int z, std::vector<std::pair<float, float>>& out) {
             out.clear();
             const int cx = floorDiv32(x), cz = floorDiv32(z);
-            std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
-            for (const auto& [cc, ch] : chunkManager->chunkMap) if (ch && cc.x == cx && cc.z == cz) have[cc.y] = &ch->getWaterSpans();
+            std::map<int, const std::vector<WaterSpanLocal>*> have;
+            chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& l) {   // F7.18
+                if (cc.x == cx && cc.z == cz) have[cc.y] = &l;
+            });
             for (const auto& w : assembleColumnSpans(have, cx, cz)) if (w.x == x && w.z == z) out.push_back({w.bottomY, w.topY});
         };
         std::vector<std::pair<float, float>> seedRuns;
@@ -15330,7 +14865,7 @@ void Application::registerWaterCommands() {
         r = {{"realtime", waterCore->realtime()}, {"max_ticks", Core::Water::WaterCoreManager::s_maxTicksPerFrame}, {"ticks_dropped", waterCore->ticksDropped()}};
     });
 
-    // The bake's sea-level configuration + the §2e closed-basin detector, queryable at runtime.
+    // The bake's sea-level configuration + the Â§2e closed-basin detector, queryable at runtime.
     reg.on("water_bake_info", [this](const Core::APICommand&, nlohmann::json& r) {
         WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (!g) {
@@ -15397,11 +14932,11 @@ void Application::registerWaterCommands() {
                 for (int z = b.bboxMin.y; z <= b.bboxMax.y; ++z) for (int x = b.bboxMin.x; x <= b.bboxMax.x; ++x) {
                     if (idx && idx->bodyIdAt(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f) >= 0) continue;
                     bool any = false;
-                    for (const auto& [cc, ch] : chunkManager->chunkMap) {
-                        if (!ch || cc.x != floorDiv32(x) || cc.z != floorDiv32(z)) continue;
+                    chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& l) {   // F7.18
+                        if (cc.x != floorDiv32(x) || cc.z != floorDiv32(z)) return;
                         any = true;
-                        for (const auto& s : ch->getWaterSpans()) if (cc.x * 32 + s.x == x && cc.z * 32 + s.z == z) spanSum += s.top - s.bottom;
-                    }
+                        for (const auto& s : l) if (cc.x * 32 + s.x == x && cc.z * 32 + s.z == z) spanSum += s.top - s.bottom;
+                    });
                     if (any) ++cols; else ++missing;
                 }
                 row["span_sum"] = spanSum; row["diff"] = spanSum - b.mass; row["columns_checked"] = cols; row["columns_not_resident"] = missing;
@@ -15485,7 +15020,7 @@ void Application::registerWaterCommands() {
 
 }
 
-// build_settlement — thin glue over Core::SettlementBuildService. The composition itself
+// build_settlement â€” thin glue over Core::SettlementBuildService. The composition itself
 // (grounding gate, program/tier resolution, layout, site prep, buildings, residents) now
 // lives in the ENGINE (engine/src/core/SettlementBuildService.cpp) so it is headless-
 // testable and reachable from a shipped game; the editor's only remaining job is to drive
@@ -15501,7 +15036,7 @@ void Application::registerSettlementCommands() {
         deps.templates     = objectTemplateManager ? &*objectTemplateManager : nullptr;
         deps.locations     = locationRegistry ? &*locationRegistry : nullptr;
         deps.npcs          = npcManager ? &*npcManager : nullptr;
-        // M3c: without this every settlement interior loses its item props — tableware AND
+        // M3c: without this every settlement interior loses its item props â€” tableware AND
         // the painted trade-sign items (all signs fell back to the blank board).
         deps.itemProps     = itemPropManager ? &*itemPropManager : nullptr;
         // The scene's transition regions (a cellar hatch) stay furniture-free.
@@ -15519,6 +15054,10 @@ void Application::registerSettlementCommands() {
                            .addPointLight(Graphics::LightSource::Fixture, p, c, intensity, radius);
             };
 
+        if (vfw->voxFoundWorldReads && !vfw->voxFoundStructStub)   // F7.12: each house's 1/8 m shell into the switched world
+            deps.canvasSink = [this](const Core::MicroCanvas& c, int floorTop, int ox, int oz) {
+                return vfw->voxFoundPlaceCanvas(c, floorTop, ox, oz);
+            };
         auto plan = Core::SettlementBuildService::plan(cmd.params, deps);
         if (!plan.ok()) { r = plan.error; return; }
 
@@ -15540,7 +15079,8 @@ void Application::registerSettlementCommands() {
             mainThreadJobs->seal(jobId);
             r = {{"success", true}, {"job_id", jobId}, {"async", true},
                  {"settlement", plan.settlement}, {"program", plan.program},
-                 {"queued_builds", plan.queuedBuilds}};
+                 {"queued_builds", plan.queuedBuilds},
+                 {"new_store", static_cast<bool>(deps.canvasSink)}};   // F7.12: houses go to the switched world
         } else {
             for (auto& u : plan.units)
                 if (u.run) u.run();
@@ -15555,7 +15095,7 @@ void Application::registerSettlementCommands() {
     });
 }
 
-// worldforge_* — world-scale planning commands (docs/WorldForge.md M0). The plan itself is
+// worldforge_* â€” world-scale planning commands (docs/WorldForge.md M0). The plan itself is
 // engine-side (WorldForgePlan, baked by the streaming WorldGenerator); the editor exposes
 // preview/apply/status/map. All commands require a streaming world (hydrology + the plan
 // live on the streaming generator).
@@ -15569,8 +15109,8 @@ void Application::registerWorldForgeCommands() {
         r = {{"error", "worldforge requires a streaming world (game.json world.streaming: true)"}};
     };
 
-    // Pure preview: bake a plan for the given params (or report the applied one) — NO world
-    // mutation, no recipe write. Empty params → the currently applied plan.
+    // Pure preview: bake a plan for the given params (or report the applied one) â€” NO world
+    // mutation, no recipe write. Empty params â†’ the currently applied plan.
     reg.on("worldforge_plan", [this, streamingGen, noGen](const Core::APICommand& cmd,
                                                           nlohmann::json& r) {
         Phyxel::WorldGenerator* g = streamingGen();
@@ -15591,7 +15131,7 @@ void Application::registerWorldForgeCommands() {
         auto plan = g->previewWorldForge(Phyxel::WorldForgeParams::fromJson(pj));
         if (!plan) {
             r = {{"error", "no hydrology bake on this world (heightmap/Flat worlds have no "
-                           "worldforge plan — logged gap)"}};
+                           "worldforge plan â€” logged gap)"}};
             return;
         }
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -15600,14 +15140,14 @@ void Application::registerWorldForgeCommands() {
              {"plan_hash", std::to_string(plan->planHash())}, {"bake_ms", ms}};
     });
 
-    // Persist params into the world recipe (world.db world_meta) and — when the world has
-    // NO saved chunks — apply LIVE: stop the gen workers (fresh generator snapshots are
+    // Persist params into the world recipe (world.db world_meta) and â€” when the world has
+    // NO saved chunks â€” apply LIVE: stop the gen workers (fresh generator snapshots are
     // re-taken from the live generator on the next pump), evict every resident chunk
     // through the deferred-deletion teardown, drop the stale derived caches, refresh the
     // far-terrain mesher's private generator copy, and let the pump re-stream the world
     // under the new plan. No restart. Falls back to restart_required only for the force
     // path on a world with saved chunks (re-streaming those would destroy built
-    // settlements / player edits — the seam warning stands).
+    // settlements / player edits â€” the seam warning stands).
     reg.on("worldforge_apply", [this, streamingGen, noGen](const Core::APICommand& cmd,
                                                            nlohmann::json& r) {
         Phyxel::WorldGenerator* g = streamingGen();
@@ -15635,7 +15175,7 @@ void Application::registerWorldForgeCommands() {
         if (live) {
             // Live-path guards, BEFORE any state is written:
             // - an in-flight main-thread job (worldforge_build) holds a raw pointer to
-            //   the CURRENT plan for its whole lifetime — re-baking under it is a
+            //   the CURRENT plan for its whole lifetime â€” re-baking under it is a
             //   use-after-free;
             // - a draining boot DB backlog would be lost by the worker stop (those
             //   chunks would never load).
@@ -15666,17 +15206,17 @@ void Application::registerWorldForgeCommands() {
              {"sites", plan ? static_cast<int>(plan->sites().size()) : 0},
              {"roads", plan ? static_cast<int>(plan->roads().size()) : 0}};
         if (live) {
-            const size_t evictedChunks = chunkManager->restreamWorldLive();
+            const size_t evictedChunks = 0;   // today's Chunk re-stream went with D4 (no chunk to evict)
             if (renderCoordinator) {
                 if (auto* ft = renderCoordinator->getFarTerrainManager()) {
-                    // The far mesher samples through its own private generator copy —
+                    // The far mesher samples through its own private generator copy â€”
                     // refresh it or the far field keeps drawing the OLD plan's roads.
                     if (ft->isConfigured()) {
                         ft->configure(*g);
                         // configure() refreshes the WANTED set but keeps resident tiles:
                         // their meshes still carry the OLD plan's graded road terraces,
                         // which poke up through the re-streamed terrain (user-reported
-                        // "low LOD stuff clipping into the world"). Drop them all — the
+                        // "low LOD stuff clipping into the world"). Drop them all â€” the
                         // worker rebuilds against the new plan. Wait-idle first: tile
                         // buffers may still be referenced by an in-flight frame.
                         if (vulkanDevice) vkDeviceWaitIdle(vulkanDevice->getDevice());
@@ -15714,8 +15254,8 @@ void Application::registerWorldForgeCommands() {
     });
 
     // Realize the applied plan's settlements (docs/WorldForge.md M2): an async self-chaining
-    // MainThreadJobs job — per site: streaming-focus residency → SettlementBuildService (the
-    // site's DERIVED seed) → ledger checkpoint. Refusals are recorded outcomes. Poll via
+    // MainThreadJobs job â€” per site: streaming-focus residency â†’ SettlementBuildService (the
+    // site's DERIVED seed) â†’ ledger checkpoint. Refusals are recorded outcomes. Poll via
     // /api/jobs. {"sites": [ids]} restricts; {"residency_timeout_s": N} bounds each site's wait.
     reg.on("worldforge_build", [this, streamingGen, noGen](const Core::APICommand& cmd,
                                                            nlohmann::json& r) {
@@ -15751,7 +15291,7 @@ void Application::registerWorldForgeCommands() {
         d.plan = plan;
         d.worldSeed = g->getSeed();
         // Residency driver: WALK the streaming anchor toward the site (64 u per call, one
-        // call per residency poll) instead of teleporting it — an instant far anchor jump
+        // call per residency poll) instead of teleporting it â€” an instant far anchor jump
         // is the recorded "spawn-swap never finished booting" streaming fragility (it
         // wedged the gen pipeline on the first live run: generation_pending froze at 48).
         // Restore player residency + the load radii when the job finishes.
@@ -15785,7 +15325,8 @@ void Application::registerWorldForgeCommands() {
             if (!gen) return false;
             auto resident = [&](int wx, int wz) {
                 const int sy = gen->sampleSurface(wx, wz).surfaceY;
-                return chunkManager->getChunkAtFast(glm::ivec3(wx, sy, wz)) != nullptr;
+                // the switched world's residency: its region holds the surface chunk (today's Chunk map until D4)
+                return vfw && vfw->cubeResident(glm::ivec3(wx, sy, wz));
             };
             const int hw = site.width / 2, hd = site.depth / 2;
             return resident(site.pos.x, site.pos.y) &&
@@ -15808,7 +15349,9 @@ void Application::registerWorldForgeCommands() {
         // leave ghost voxels without assembly_plan records on reload; locations are what
         // make the site's residents respawnable).
         d.checkpointWorld = [this] {
-            chunkManager->saveAllChunks();
+            // The switched world's edited chunks into the DB (today's Chunk save until D4) -- F3.3's save, the world
+            // stays up -- so a checkpoint's voxels and records land together.
+            if (vfw) { nlohmann::json saved; vfw->handleVoxFoundSave(saved); }
             saveWaterMeta();   // 35: the water's records ride every chunk save
             if (auto* ws = chunkManager->m_streamingManager.getWorldStorage()) {
                 if (placedObjectManager) placedObjectManager->saveToDb(ws->getDb());
@@ -15897,7 +15440,7 @@ void Application::registerWorldForgeCommands() {
 
     // ASCII map of the plan over the hydrology region: '~' standing water, 'r' order>=3
     // river, '=' road, T/V/H town/village/hamlet sites, '.' land. ASCII ONLY (the JSON
-    // pipe mojibakes non-ASCII — recorded gotcha).
+    // pipe mojibakes non-ASCII â€” recorded gotcha).
     reg.on("worldforge_map", [this, streamingGen, noGen](const Core::APICommand& cmd,
                                                          nlohmann::json& r) {
         Phyxel::WorldGenerator* g = streamingGen();
@@ -15920,7 +15463,7 @@ void Application::registerWorldForgeCommands() {
                 if (hydro->hasWater(x, z)) c = '~';
                 else if (flow->orderAt(x, z) >= 3) c = 'r';
                 // A road is a few cubes wide; at coarse map steps the sample point almost
-                // never lands ON it — mark the char cell if the centerline passes through it.
+                // never lands ON it â€” mark the char cell if the centerline passes through it.
                 else if (plan->roadAt(x, z).dist <= step * hydro->cellSize() * 0.5f) c = '=';
                 line.push_back(c);
             }
@@ -15937,9 +15480,9 @@ void Application::registerWorldForgeCommands() {
              {"cell_units", hydro->cellSize() * step}, {"lines", lines}};
     });
 
-    // worldforge_minimap: a real IMAGE of the world — biome-colored terrain with hillshade,
+    // worldforge_minimap: a real IMAGE of the world â€” biome-colored terrain with hillshade,
     // depth-shaded water, rivers, roads (graded corridors included), bridge decks, and site
-    // markers — rendered PURE from the generator (sampleSurface per pixel), so it shows the
+    // markers â€” rendered PURE from the generator (sampleSurface per pixel), so it shows the
     // whole planned world including never-visited terrain, chunk residency irrelevant.
     // Writes a PNG (stb) and returns the absolute path. {px, x, z, radius, filename} all
     // optional; the default window is the full hydrology bake region.
@@ -15952,7 +15495,7 @@ void Application::registerWorldForgeCommands() {
             r = {{"error", "no hydrology bake (streaming height-based world required)"}};
             return;
         }
-        const Phyxel::WorldForgePlan* plan = g->worldForge();   // optional — map works planless
+        const Phyxel::WorldForgePlan* plan = g->worldForge();   // optional â€” map works planless
 
         const int px = std::clamp(cmd.params.value("px", 256), 64, 1024);
         const float regionW = hydro->cellsX() * hydro->cellSize();
@@ -15994,7 +15537,7 @@ void Application::registerWorldForgeCommands() {
 // The world-map renderer shared by the worldforge_minimap API and the in-engine World
 // Map panel: biome-colored terrain + NW hillshade + depth-shaded water + roads
 // (centerline-marked at coarse zooms) + bridge decks + site markers + camera cross,
-// sampled PURE from the generator — chunk residency irrelevant.
+// sampled PURE from the generator â€” chunk residency irrelevant.
 bool Application::renderWorldMapImage(int px, float cx, float cz, float radius,
                                       std::vector<unsigned char>& img, std::string* err) {
     Phyxel::WorldGenerator* g = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
@@ -16052,7 +15595,7 @@ bool Application::renderWorldMapImage(int px, float cx, float cz, float radius,
             } else if (col.roadClass == 1) {
                 c = {139, 105, 60};                      // track (Dirt)
             } else if (plan && stepU > 4.0f) {
-                // Coarse zoom: a 5 u road is sub-pixel — mark the pixel when the
+                // Coarse zoom: a 5 u road is sub-pixel â€” mark the pixel when the
                 // centerline passes through it (the ASCII map's trick), or the road
                 // network vanishes from exactly the view meant to show it.
                 const auto rhit = plan->roadAt(wx, wz);
@@ -16065,7 +15608,7 @@ bool Application::renderWorldMapImage(int px, float cx, float cz, float radius,
             img[i * 3 + 2] = static_cast<unsigned char>(c.b);
         }
     }
-    // Hillshade (land only): light from the NW — brighten slopes facing it, darken away.
+    // Hillshade (land only): light from the NW â€” brighten slopes facing it, darken away.
     for (int pz = 0; pz < px - 1; ++pz)
         for (int pxx = 0; pxx < px - 1; ++pxx) {
             const size_t i = static_cast<size_t>(pz) * px + pxx;
@@ -16159,7 +15702,7 @@ void Application::refreshWorldMapTexture() {
 void Application::renderWorldMapPanel() {
     if (!m_showWorldMapPanel) return;
     ImGui::SetNextWindowSize(ImVec2(420, 480), ImGuiCond_FirstUseEver);
-    // NoScrollbar: the map image is sized to FIT the window below — letting a scrollbar
+    // NoScrollbar: the map image is sized to FIT the window below â€” letting a scrollbar
     // appear shrinks the content width, which shrinks the image, which removes the
     // scrollbar, which grows the image again: a per-frame size oscillation (the "super
     // jittery window" bug, reported live).
@@ -16171,7 +15714,7 @@ void Application::renderWorldMapPanel() {
         if (ImGui::Combo("##worldmap_zoom", &m_worldMapZoom, kZooms, 3)) refresh = true;
         ImGui::SameLine();
         if (ImGui::Button("Refresh")) refresh = true;
-        // First open renders once. A FAILED render must not retry every frame — the
+        // First open renders once. A FAILED render must not retry every frame â€” the
         // renderer samples the whole window and waits for the GPU, so a per-frame retry
         // is a slideshow; m_worldMapTried gates it to explicit refreshes.
         if (!m_worldMapTex && !m_worldMapTried) refresh = true;
@@ -16217,8 +15760,10 @@ void Application::applyWaterSpanEdit(int x, int y, int z, bool solid) {
     if (waterCore->volumeOwns(x, y, z)) return;
     auto floorDiv32 = [](int a) { return (a >= 0) ? (a / 32) : -(((-a) + 31) / 32); };
     const int cx = floorDiv32(x), cz = floorDiv32(z);
-    std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
-    for (const auto& [cc, ch] : chunkManager->chunkMap) if (ch && cc.x == cx && cc.z == cz) have[cc.y] = &ch->getWaterSpans();
+    std::map<int, const std::vector<WaterSpanLocal>*> have;
+    chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& l) {   // F7.18
+        if (cc.x == cx && cc.z == cz) have[cc.y] = &l;
+    });
     if (have.empty()) return;
     std::vector<WorldSpan> spans = assembleColumnSpans(have, cx, cz);
     bool any = false;
@@ -16229,14 +15774,11 @@ void Application::applyWaterSpanEdit(int x, int y, int z, bool solid) {
     if (!r.changed) return;
     int cyMin = INT_MAX, cyMax = INT_MIN;
     for (const auto& [cy, l] : have) { cyMin = std::min(cyMin, cy); cyMax = std::max(cyMax, cy); }
-    std::map<int, std::vector<Chunk::WaterSpanLocal>> clips;
+    std::map<int, std::vector<WaterSpanLocal>> clips;
     clipSpansToChunks(spans, cx, cz, cyMin, cyMax, clips);
     for (auto& [cy, list] : clips) {
         if (!have.count(cy)) continue;
-        Chunk* ch = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz));
-        if (!ch) continue;
-        ch->setWaterSpans(std::move(list));
-        ch->setDirty(true);
+        chunkManager->setWaterSpansAt(glm::ivec3(cx, cy, cz), std::move(list));   // F7.18
     }
     chunkManager->bumpWaterSpanRevision();
     if (r.displaced > 0.0) waterCore->displaceAt(x, z, r.displaced);
@@ -16460,18 +16002,12 @@ void Application::registerSnapshotCommands() {
                     glm::ivec3 wp(ix, iy, iz);
                     chunkBatches[ChunkManager::worldToChunkCoord(wp)].push_back(ChunkManager::worldToLocalCoord(wp));
                 }
-        for (auto& [cc, positions] : chunkBatches) {
-            Chunk* chunk = chunkManager->getChunkAtCoord(cc);
-            if (!chunk) continue;
-            cleared += chunk->removeCubesBatch(positions);
-            for (const auto& p : positions)
-                if (chunk->clearSubdivisionAt(p)) ++cleared;
-            for (const auto& p : positions) applyWaterSpanEdit(cc.x * 32 + p.x, cc.y * 32 + p.y, cc.z * 32 + p.z, false);   // Phase D2: a bulk clear is an edit per cell
-        }
+        // (today's Chunk cells were cleared here; the Chunk store went with D4 -- no chunk, nothing cleared)
         return cleared;
     };
 
     reg.on("create_snapshot", [this, needName, noCMSnap](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (vfw->voxFoundApiRegion("create_snapshot", cmd.params, r)) return;   // F7.24: the switched world's box
         if (!chunkManager || !snapshotManager) return noCMSnap(r);
         std::string name = cmd.params.value("name", "");
         if (name.empty()) return needName(r);
@@ -16504,6 +16040,7 @@ void Application::registerSnapshotCommands() {
     });
 
     reg.on("restore_snapshot", [this, needName, noCMSnap, clearRegion](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (vfw->voxFoundApiRegion("restore_snapshot", cmd.params, r)) return;   // F7.24
         if (!chunkManager || !snapshotManager) return noCMSnap(r);
         std::string name = cmd.params.value("name", "");
         if (name.empty()) return needName(r);
@@ -16524,6 +16061,7 @@ void Application::registerSnapshotCommands() {
     });
 
     reg.on("undo", [this, noCMSnap, clearRegion](const Core::APICommand&, nlohmann::json& r) {
+        if (vfw->voxFoundUndoRedo(true, r)) return;   // F7.6b: the switched world's history first
         if (!chunkManager || !snapshotManager) return noCMSnap(r);
         if (!snapshotManager->canUndo()) { r = {{"error", "Nothing to undo"}, {"undo_depth", 0}}; return; }
         Core::RegionSnapshot before = snapshotManager->popUndo();
@@ -16541,6 +16079,7 @@ void Application::registerSnapshotCommands() {
     });
 
     reg.on("redo", [this, noCMSnap, clearRegion](const Core::APICommand&, nlohmann::json& r) {
+        if (vfw->voxFoundUndoRedo(false, r)) return;   // F7.6b
         if (!chunkManager || !snapshotManager) return noCMSnap(r);
         if (!snapshotManager->canRedo()) { r = {{"error", "Nothing to redo"}, {"redo_depth", 0}}; return; }
         Core::RegionSnapshot redoSnap = snapshotManager->popRedo();
@@ -16570,7 +16109,9 @@ void Application::registerSnapshotCommands() {
                                {"voxel_count", e.voxelCount}});
             return arr;
         };
-        r = {{"can_undo", snapshotManager->canUndo()}, {"can_redo", snapshotManager->canRedo()},
+        r = {{"voxfound", {{"undo_depth", vfw->voxFoundHistory.undoDepth()}, {"redo_depth", vfw->voxFoundHistory.redoDepth()},
+                           {"switched", vfw->voxFoundWorldReads != nullptr}}},   // F7.6b
+             {"can_undo", snapshotManager->canUndo()}, {"can_redo", snapshotManager->canRedo()},
              {"undo_depth", snapshotManager->undoDepth()}, {"redo_depth", snapshotManager->redoDepth()},
              {"undo_stack", toArr(undoEntries)}, {"redo_stack", toArr(redoEntries)}};
     });
@@ -16678,32 +16219,21 @@ void Application::registerEffectsCommands() {
         r = {{"success", ok}, {"id", id}};
     });
 
-    // FLOOD BYPASS — disable the Minecraft-style per-cell flood and see what survives.
+    // FLOOD BYPASS â€” disable the Minecraft-style per-cell flood and see what survives.
     // mask bit1 = skylight forced uniform 15, bit2 = block light forced 0. Re-bakes on change.
     // Exists so "which system owns this artifact" is answered by switching a system OFF rather
     // than by reasoning about screenshots.
-    reg.on("set_flood_bypass", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("mask"))
-            Graphics::ChunkRenderManager::setFloodBypass(
-                std::clamp(cmd.params["mask"].get<int>(), 0, 3));
-        if (chunkManager) chunkManager->rebuildAllChunkLighting();
-        r = {{"success", true}, {"mask", Graphics::ChunkRenderManager::getFloodBypass()},
-             {"note", "bit1=uniform skylight, bit2=no block light"}};
+    reg.on("set_flood_bypass", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "flood bypass: went with D4 (it was read only by today's Chunk mesher)"}};
     });
 
-    reg.on("set_smooth_lighting", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("enabled"))
-            Graphics::ChunkRenderManager::setSmoothLighting(cmd.params["enabled"].get<bool>());
-        if (cmd.params.contains("tolerance"))
-            Graphics::ChunkRenderManager::setMergeTolerance(cmd.params["tolerance"].get<int>());
-        if (chunkManager) chunkManager->rebuildAllChunkLighting();
-        r = {{"success", true}, {"smooth", Graphics::ChunkRenderManager::getSmoothLighting()},
-             {"tolerance", Graphics::ChunkRenderManager::getMergeTolerance()}};
+    reg.on("set_smooth_lighting", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "smooth lighting / merge tolerance: went with D4 (it was read only by today's Chunk mesher)"}};
     });
 
     // Exposure + tone curve. Live because the atmosphere returns physical RADIANCE, so exposure is a
     // unit conversion that has to be CALIBRATED against measurements (tools/lighting_stats.py) rather
-    // than guessed — and calibrating against a rebuild cycle would be unbearable.
+    // than guessed â€” and calibrating against a rebuild cycle would be unbearable.
     // curve 0 = none (raw linear, the pre-tonemap look, for A/B); 1 = AgX.
     reg.on("set_gi", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!renderCoordinator) { r = {{"success", false}, {"error", "no render coordinator"}}; return; }
@@ -16780,54 +16310,16 @@ void Application::registerEffectsCommands() {
         r["enabled"] = renderCoordinator->getSkyEnabled();
     });
 
-    // docs/GlassTransparency.md §7 — covered unit faces of one chunk (see the route comment in
+    // docs/GlassTransparency.md Â§7 â€” covered unit faces of one chunk (see the route comment in
     // EngineAPIServer.cpp). Units: microcube-sized squares; a full cube face = 81.
     reg.on("chunk_faces", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!chunkManager) { r = {{"error", "no chunk manager"}}; return; }
         const glm::ivec3 cc(cmd.params.value("cx", 0), cmd.params.value("cy", 0), cmd.params.value("cz", 0));
-        Chunk* c = chunkManager->getChunkAtCoord(cc);
-        if (!c) { r = {{"error", "chunk not loaded"}, {"chunk", {cc.x, cc.y, cc.z}}}; return; }
-        const bool boxed = cmd.params.contains("x1") && cmd.params.contains("x2") &&
-                           cmd.params.contains("y1") && cmd.params.contains("y2") &&
-                           cmd.params.contains("z1") && cmd.params.contains("z2");
-        const glm::ivec3 lo = boxed ? glm::ivec3(std::min(cmd.params["x1"].get<int>(), cmd.params["x2"].get<int>()),
-                                                 std::min(cmd.params["y1"].get<int>(), cmd.params["y2"].get<int>()),
-                                                 std::min(cmd.params["z1"].get<int>(), cmd.params["z2"].get<int>()))
-                                    : glm::ivec3(0);
-        const glm::ivec3 hi = boxed ? glm::ivec3(std::max(cmd.params["x1"].get<int>(), cmd.params["x2"].get<int>()),
-                                                 std::max(cmd.params["y1"].get<int>(), cmd.params["y2"].get<int>()),
-                                                 std::max(cmd.params["z1"].get<int>(), cmd.params["z2"].get<int>()))
-                                    : glm::ivec3(0);
-        const glm::ivec3 originMicro = c->getWorldOrigin() * 9;
-        int64_t byDir[2][6] = {};   // [opaque, transparent][faceID]
-        int64_t total = 0;
-        for (const auto& u : Graphics::expandCoveredUnitFaces(c->getFaces())) {
-            if (boxed) {
-                const glm::ivec3 w = originMicro + glm::ivec3(u.x, u.y, u.z);
-                const glm::ivec3 cell(static_cast<int>(std::floor(w.x / 9.0)),
-                                      static_cast<int>(std::floor(w.y / 9.0)),
-                                      static_cast<int>(std::floor(w.z / 9.0)));
-                if (cell.x < lo.x || cell.x > hi.x || cell.y < lo.y || cell.y > hi.y ||
-                    cell.z < lo.z || cell.z > hi.z) continue;
-            }
-            ++byDir[u.transparent ? 1 : 0][u.faceID];
-            ++total;
-        }
-        auto dirs = [&](int cls) {
-            return nlohmann::json{{"+Z", byDir[cls][0]}, {"-Z", byDir[cls][1]}, {"+X", byDir[cls][2]},
-                                  {"-X", byDir[cls][3]}, {"+Y", byDir[cls][4]}, {"-Y", byDir[cls][5]}};
-        };
-        r = {{"chunk", {cc.x, cc.y, cc.z}},
-             {"rebuilds", c->rebuildCount()},
-             {"quads", static_cast<int64_t>(c->getFaces().size())},
-             {"covered_unit_faces", total},
-             {"covered_cube_faces", static_cast<double>(total) / 81.0},
-             {"opaque", dirs(0)},
-             {"transparent", dirs(1)}};
-        if (boxed) r["box"] = {{"min", {lo.x, lo.y, lo.z}}, {"max", {hi.x, hi.y, hi.z}}};
+        // Today's Chunk faces went with D4: no chunk is ever loaded.
+        r = {{"error", "chunk not loaded"}, {"chunk", {cc.x, cc.y, cc.z}}};
     });
 
-    // Fine (sub/microcube) greedy-merge toggle — live A/B for docs/BinaryGreedyMeshingPlan.md.
+    // Fine (sub/microcube) greedy-merge toggle â€” live A/B for docs/BinaryGreedyMeshingPlan.md.
     // Re-meshes all chunks so the change takes effect immediately (same as smooth_lighting).
     // P-DP static depth prepass A/B (docs/PerfProgram2026-09.md).
     // City benchmark tooling (docs/PerfProgram2026-09.md section 16).
@@ -16896,49 +16388,28 @@ void Application::registerEffectsCommands() {
 
     // L1 duplicate-emitter merge A/B (docs/PerfProgram2026-09.md). The re-mesh rebuilds each chunk's
     // emissive list; the light count updates on the next updateVfx reconcile.
-    reg.on("set_emitter_merge", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("enabled")) {
-            if (!cmd.params["enabled"].is_boolean()) {
-                r = {{"success", false}, {"error", "'enabled' must be a boolean"}};
-                return;
-            }
-            Graphics::ChunkRenderManager::s_mergeEmitters = cmd.params["enabled"].get<bool>();
-            if (chunkManager) chunkManager->rebuildAllChunkLighting();
-        }
-        r = {{"success", true}, {"emitter_merge", Graphics::ChunkRenderManager::s_mergeEmitters},
-             {"note", "light count updates on the next frame's emissive reconcile; read /api/debug/light_stats"}};
+    reg.on("set_emitter_merge", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "emitter merge: went with D4 (it was read only by today's Chunk mesher)"}};
     });
 
-    reg.on("set_fine_merge", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("enabled"))
-            Graphics::ChunkRenderManager::setFineGreedyMerge(cmd.params["enabled"].get<bool>());
-        if (chunkManager) chunkManager->rebuildAllChunkLighting();
-        r = {{"success", true}, {"fine_merge", Graphics::ChunkRenderManager::getFineGreedyMerge()}};
+    reg.on("set_fine_merge", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "fine greedy merge: went with D4 (it was read only by today's Chunk mesher)"}};
     });
 
-    // B1 deferred buffer-free toggle — live A/B for docs/ChunkUpdateHitchPlan.md. OFF = the old
+    // B1 deferred buffer-free toggle â€” live A/B for docs/ChunkUpdateHitchPlan.md. OFF = the old
     // inline free (the in-flight use-after-free + realloc stall). Affects future reallocs only.
-    reg.on("set_defer_buffer_free", [](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("enabled"))
-            Graphics::ChunkRenderBuffer::s_deferBufferFree = cmd.params["enabled"].get<bool>();
-        r = {{"success", true}, {"defer_buffer_free", Graphics::ChunkRenderBuffer::s_deferBufferFree}};
+    reg.on("set_defer_buffer_free", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "deferred chunk buffer free (ChunkRenderBuffer): went with D4 (it governed only today's Chunk buffers)"}};
     });
 
-    // Phase 4.3 region-arena toggle — live A/B for docs/RegionArenaPlan.md (A2 gate).
+    // Phase 4.3 region-arena toggle â€” live A/B for docs/RegionArenaPlan.md (A2 gate).
     // Affects future buffer CREATES only: reload the world after toggling so every chunk
     // recreates its buffers in the selected mode (mixed mode is safe but not a clean A/B).
-    reg.on("set_region_arenas", [](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (cmd.params.contains("enabled"))
-            Graphics::ChunkRenderBuffer::s_regionArenas = cmd.params["enabled"].get<bool>();
-        auto& arena = Graphics::ChunkArenaSystem::instance();
-        r = {{"success", true},
-             {"region_arenas", Graphics::ChunkRenderBuffer::s_regionArenas},
-             {"arena_blocks", arena.initialized() ? arena.allocator()->liveBlocks() : 0},
-             {"arena_spans", arena.initialized() ? arena.allocator()->liveSpans() : 0},
-             {"arena_bytes_used", arena.initialized() ? arena.allocator()->bytesUsed() : 0}};
+    reg.on("set_region_arenas", [](const Core::APICommand&, nlohmann::json& r) {
+        r = {{"success", false}, {"error", "region arenas (ChunkRenderBuffer / ChunkArenaSystem): went with D4 (it governed only today's Chunk buffers)"}};
     });
 
-    // D1 6-index quad-draw toggle — live A/B for docs/RenderDensityPlan.md. ON = draw each chunk
+    // D1 6-index quad-draw toggle â€” live A/B for docs/RenderDensityPlan.md. ON = draw each chunk
     // face as one 6-index quad instead of the 36-index cube (6x fewer primitives, esp. shadow pass).
     reg.on("set_quad_draw", [](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("enabled"))
@@ -16946,7 +16417,7 @@ void Application::registerEffectsCommands() {
         r = {{"success", true}, {"quad_draw", Vulkan::VulkanDevice::s_quadDraw}};
     });
 
-    // D0/D1 pipeline-statistics gate — ON to read overdraw/primitive counts (adds GPU-sync overhead;
+    // D0/D1 pipeline-statistics gate â€” ON to read overdraw/primitive counts (adds GPU-sync overhead;
     // keep OFF during perf A/B). docs/RenderDensityPlan.md.
     reg.on("set_pipeline_stats", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         r = Core::PerfApi::setPipelineStats(renderCoordinator ? renderCoordinator->getGpuProfiler() : nullptr,
@@ -16956,9 +16427,6 @@ void Application::registerEffectsCommands() {
     // I7: CPU render-path scopes + mesh phase timing.
     reg.on("get_cpu_timing", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         r = Core::PerfApi::cpuTiming(renderCoordinator.get(), cmd.params);
-    });
-    reg.on("get_mesh_timing", [](const Core::APICommand& cmd, nlohmann::json& r) {
-        r = Core::PerfApi::meshTiming(cmd.params);
     });
 
     // I5: voxel tier census; I6: per-tier draw masks.
@@ -16980,8 +16448,8 @@ void Application::registerEffectsCommands() {
                                      cmd.params);
     });
 
-    // D1c shadow light-frustum cull toggle — live A/B for docs/RenderDensityPlan.md. ON culls the
-    // shadow pass to the fitted ortho shadow volume (138→fewer chunks). Default ON (loss-free).
+    // D1c shadow light-frustum cull toggle â€” live A/B for docs/RenderDensityPlan.md. ON culls the
+    // shadow pass to the fitted ortho shadow volume (138â†’fewer chunks). Default ON (loss-free).
     reg.on("set_shadow_cull", [](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("enabled"))
             Graphics::RenderCoordinator::s_shadowFrustumCull = cmd.params["enabled"].get<bool>();
@@ -16995,11 +16463,11 @@ void Application::registerEffectsCommands() {
     // C2.1 GPU-driven shadow submission (one multidraw per arena buffer). DEFAULT OFF; this is
     // the live A/B for docs/ContinuousLodPlan.md C2.1. Reports the resulting draw counts so the
     // collapse (~131 chunk draws -> a handful of multidraws) is directly observable.
-    // C4 (docs/ContinuousLodPlan.md) — THE CUT, live. Rebuild every resident chunk's mesh at a
+    // C4 (docs/ContinuousLodPlan.md) â€” THE CUT, live. Rebuild every resident chunk's mesh at a
     // chosen LOD level. level 0 restores the normal fine mesh (which includes sub/microcubes and
     // greedy merging, so it is NOT LodChunkMesh::buildForLevel(0)); level >= 1 swaps in coarse
     // LOD-cell faces that the vertex shaders expand to 2^level-cube quads.
-    // C5 — DISTANCE-DRIVEN LOD (docs/ContinuousLodPlan.md). Body:
+    // C5 â€” DISTANCE-DRIVEN LOD (docs/ContinuousLodPlan.md). Body:
     //   { "enabled": bool, "target_pixels": float, "budget": int }
     // This is the join between C1's screen-space metric and C4's cut: each chunk is meshed at the
     // level where its cells stop earning their pixels. Also reports the live level distribution,
@@ -17013,13 +16481,7 @@ void Application::registerEffectsCommands() {
             Graphics::RenderCoordinator::s_lodRebuildBudgetPerFrame = cmd.params["budget"].get<int>();
         std::map<int, int> hist;
         size_t faces = 0;
-        if (chunkManager) {
-            for (const auto& c : chunkManager->chunks) {
-                if (!c) continue;
-                hist[c->getLodLevel()]++;
-                faces += c->getFaces().size();
-            }
-        }
+        // (today's Chunk LOD histogram went with D4: no chunk, empty)
         nlohmann::json levels = nlohmann::json::object();
         for (const auto& kv : hist) levels[std::to_string(kv.first)] = kv.second;
         r = {{"success", true},
@@ -17037,26 +16499,23 @@ void Application::registerEffectsCommands() {
         if (cmd.params.contains("budget"))
             Graphics::RenderCoordinator::s_farLodBudgetPerFrame =
                 std::max(1, cmd.params["budget"].get<int>());
-        // Quarantined default-off (floating coarse-tree cells) — opt-in for look-fix iteration.
-        if (cmd.params.contains("eviction_cache"))
-            Core::EvictedLodCache::s_evictionFeedEnabled =
-                cmd.params["eviction_cache"].get<bool>();
+        // Quarantined default-off (floating coarse-tree cells) â€” opt-in for look-fix iteration.
+        // (eviction_cache: the EvictedLodCache over today's Chunks went with D4; the param is ignored)
         r = {{"success", true},
              {"far_lod", Graphics::RenderCoordinator::s_farLodChunks},
-             {"eviction_cache", Core::EvictedLodCache::s_evictionFeedEnabled},
+             {"eviction_cache", false},
              {"budget", Graphics::RenderCoordinator::s_farLodBudgetPerFrame}};
         if (renderCoordinator) {
             r["far_chunks"] = renderCoordinator->farLodChunkCount();
             r["far_instances"] = renderCoordinator->farLodInstanceCount();
         }
-        if (chunkManager) {
-            // World-look A1/A2: the in-memory evicted-LOD source feeding the far tier.
-            r["evicted_cache_chunks"] = chunkManager->getEvictedLodCache().chunkCount();
-            r["evicted_cache_bytes"] = chunkManager->getEvictedLodCache().totalBytes();
+        if (chunkManager) {   // (the evicted-LOD cache over today's Chunks went with D4)
+            r["evicted_cache_chunks"] = 0;
+            r["evicted_cache_bytes"] = 0;
         }
     });
 
-    // Tree-LOD harness support: the deterministic flora plan near a coordinate — the SAME
+    // Tree-LOD harness support: the deterministic flora plan near a coordinate â€” the SAME
     // planFlora both near stamping and the far tiers consume, so a harness can aim its
     // camera ladder at a real tree instead of guessing from screenshots.
     reg.on("flora_plan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -17075,8 +16534,8 @@ void Application::registerEffectsCommands() {
         r = {{"success", true}, {"count", plan.size()}, {"trees", trees}};
     });
 
-    // Shadow draw distance A/B knob (WRv2 §7d): reach vs texel density vs draw count.
-    // DAMAGE STAGE COUNT (docs/VoxelDamageVisualization.md §2). Lets 3 / 7 / 15 be
+    // Shadow draw distance A/B knob (WRv2 Â§7d): reach vs texel density vs draw count.
+    // DAMAGE STAGE COUNT (docs/VoxelDamageVisualization.md Â§2). Lets 3 / 7 / 15 be
     // compared in ONE session against ONE scene; three separate builds cannot hold the scene
     // fixed, and the legibility half of the A/B needs the same frame.
     reg.on("set_damage_stages", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -17091,13 +16550,7 @@ void Application::registerEffectsCommands() {
             // The count is baked into the merge key AND the instance word, so a change is only
             // visible after every loaded chunk is re-meshed. Without this the knob appears to
             // do nothing until something else happens to dirty a chunk.
-            if (chunkManager) {
-                for (size_t i = 0; i < chunkManager->chunks.size(); ++i) {
-                    chunkManager->markChunkForRemesh(chunkManager->chunks[i].get());
-                    ++remeshed;
-                }
-                chunkManager->updateDirtyChunks();
-            }
+            // (today's Chunks were re-meshed here; none since D4)
         }
         // Echo what was APPLIED (not what was asked) plus the rebuild count, so a caller can
         // assert the knob took effect rather than trusting a stale binary.
@@ -17128,15 +16581,15 @@ void Application::registerEffectsCommands() {
         if (cmd.params.contains("far_cadence"))
             Graphics::RenderCoordinator::s_farShadowCadence =
                 std::clamp(cmd.params["far_cadence"].get<int>(), 1, 60);
-        // M5: 6-index quad in the shadow chunk draws (A/B — pixel-derive, don't guess).
+        // M5: 6-index quad in the shadow chunk draws (A/B â€” pixel-derive, don't guess).
         if (cmd.params.contains("quad"))
             Graphics::RenderCoordinator::s_shadowQuadDraw = cmd.params["quad"].get<bool>();
         // DEBUG VIEW SELECTOR (the field is named debugShadowMode for historical reasons; it now
         // selects among several albedo-stripped views):
         //   0 = off
-        //   1 = shadow-only — white = lit, black = shadowed. The standard way to judge thin
+        //   1 = shadow-only â€” white = lit, black = shadowed. The standard way to judge thin
         //       casters, since a grass blade's shadow is a hairline that texture detail hides.
-        //   2 = GRASS WIND — each blade coloured by how far the wind is pushing it right now
+        //   2 = GRASS WIND â€” each blade coloured by how far the wind is pushing it right now
         //       (near-black upright, blue slight, green moderate, yellow/red at the lean cap), so
         //       a passing gust reads as a coloured band crossing the field. Added because
         //       "is the wind actually moving?" was costing whole rounds to answer by eye.
@@ -17146,31 +16599,31 @@ void Application::registerEffectsCommands() {
         //   flood is ONE value per CUBE cell; forward point/spot lights do no occlusion test at
         //   all. Which of them produced a given artifact was being decided by eye, and that cost
         //   days on an interior-light bug. These views answer it by isolating one system:
-        //   3 = SKY ACCESS  — baked per-cell skylight, greyscale, albedo stripped
-        //   4 = BLOCK LIGHT — baked per-cell coloured light from emissive voxels, albedo stripped
-        //   5 = FORWARD     — point + spot only (the unoccluded ones)
-        //   6 = DIRECT      — sun + moon, shadow-mapped
-        //   7 = SKY FILL    — hemispheric ambient term
-        // ⚑This used to collapse every non-zero value to 1 (`!= 0 ? 1 : 0`), so mode 2 silently
-        //  selected the shadow view — the request appeared to work and showed the wrong thing.
-        //   19 = CRACK FIELD — the raw fracture field, greyscale, albedo/lighting/wear all
+        //   3 = SKY ACCESS  â€” baked per-cell skylight, greyscale, albedo stripped
+        //   4 = BLOCK LIGHT â€” baked per-cell coloured light from emissive voxels, albedo stripped
+        //   5 = FORWARD     â€” point + spot only (the unoccluded ones)
+        //   6 = DIRECT      â€” sun + moon, shadow-mapped
+        //   7 = SKY FILL    â€” hemispheric ambient term
+        // âš‘This used to collapse every non-zero value to 1 (`!= 0 ? 1 : 0`), so mode 2 silently
+        //  selected the shadow view â€” the request appeared to work and showed the wrong thing.
+        //   19 = CRACK FIELD â€” the raw fracture field, greyscale, albedo/lighting/wear all
         //        stripped (black = intact, white = open crack). Shown at FULL strength on every
         //        voxel including pristine ones, so the PATTERN can be judged independently of
         //        damage state. Exists because the field is not measurable through a shaded
         //        frame: six pixel statistics failed to detect a chunk-seeded crack, since a
         //        pattern restart does not change brightness and the stone albedo swamps
-        //        structure (docs/VoxelDamageVisualization.md §6).
-        //   10 = WIND FIELD MAP — terrain painted by the gust field itself (white calm -> red ->
+        //        structure (docs/VoxelDamageVisualization.md Â§6).
+        //   10 = WIND FIELD MAP â€” terrain painted by the gust field itself (white calm -> red ->
         //       black at peak; grass blades hide so the map is unobstructed). The per-pixel
         //       ground view of the field's SHAPE: mode 2's per-blade colouring could never show
         //       whether a front is a straight line or a wave (blades are noisy and sub-pixel at
-        //       distance) — that gap cost a whole afternoon of wrong wind diagnoses on 2026-09-03.
+        //       distance) â€” that gap cost a whole afternoon of wrong wind diagnoses on 2026-09-03.
         //       (Was mode 3 pre-merge; the lighting arc's per-system views own 3-9.)
         //  Raising the clamp is REQUIRED when adding a mode; a clamp left at the old max makes a
         //  new mode silently select the last one, which is the same failure wearing a new hat.
         if (cmd.params.contains("mode") && vulkanDevice)
-            // ⚠️ RAISE THIS UPPER BOUND WHENEVER A MODE IS ADDED. Forgetting silently clamps the
-            // new mode to the previous one, so the view "works" while showing the wrong system —
+            // âš ï¸ RAISE THIS UPPER BOUND WHENEVER A MODE IS ADDED. Forgetting silently clamps the
+            // new mode to the previous one, so the view "works" while showing the wrong system â€”
             // that has already cost a debugging session once. 8 = occupancy hit, 9 = cell fill
             // class, 10 = wind field map, 11-18 = G-18 perf probes, 19 = crack field.
             // (It cost one again on 2026-09-22: mode 11 was added to the shader and this bound
@@ -17196,7 +16649,7 @@ void Application::registerEffectsCommands() {
             r["shadow_instances_drawn"] = fs.shadowInstancesDrawn;
             r["shadow_grass_chunks"] = fs.shadowGrassChunks;
             r["shadow_foliage_chunks"] = fs.shadowFoliageChunks;
-            // World size of one shadow texel — drives the grass blade width clamp.
+            // World size of one shadow texel â€” drives the grass blade width clamp.
             r["shadow_texel_world"] = renderCoordinator->getShadowTexelWorld();
         }
     });
@@ -17204,22 +16657,8 @@ void Application::registerEffectsCommands() {
     reg.on("set_lod_level", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!chunkManager) { r = {{"error", "ChunkManager not available"}}; return; }
         const int level = cmd.params.value("level", 0);
-        Core::SquashConfig cfg;   // default: OrWithOpeningMask + SurfaceAreaMajority
+        // Re-meshed today's Chunks at the chosen LOD level (LodChunkMesh); both went with D4: nothing is touched.
         size_t chunksTouched = 0, facesBefore = 0, facesAfter = 0;
-        for (const auto& chunk : chunkManager->chunks) {
-            if (!chunk) continue;
-            facesBefore += chunk->getFaces().size();
-            if (level <= 0) {
-                chunk->rebuildFaces();
-            } else {
-                std::vector<Phyxel::InstanceData> faces;
-                Core::LodChunkMesh::buildForLevel(*chunk, level, cfg, faces);
-                chunk->setLodFaces(std::move(faces), level);
-            }
-            chunk->updateVulkanBuffer();
-            facesAfter += chunk->getFaces().size();
-            ++chunksTouched;
-        }
         r = {{"success", true}, {"level", level}, {"chunks", chunksTouched},
              {"faces_before", facesBefore}, {"faces_after", facesAfter}};
     });
@@ -17266,9 +16705,7 @@ void Application::registerEffectsCommands() {
         if (chunkManager) {
             out["residency"] = {{"load_distance", chunkManager->loadDistance},
                                 {"unload_distance", chunkManager->unloadDistance}};
-            std::map<int, int> byLevel;
-            for (const auto& c : chunkManager->chunks)
-                if (c) ++byLevel[c->getLodLevel()];
+            std::map<int, int> byLevel;   // today's Chunks by LOD level (none since D4)
             nlohmann::json lv = nlohmann::json::object();
             for (const auto& [l, n] : byLevel) lv[std::to_string(l)] = n;
             out["chunk_lod"] = {
@@ -17311,7 +16748,7 @@ void Application::registerEffectsCommands() {
             for (float d : Graphics::RenderCoordinator::s_structureLevelDist)
                 structLadder.push_back(d);
             nlohmann::json structures = nlohmann::json::array();
-            // THE stale-proxy red detector: a proxy DRAWN essentially solid (minFade ≈ 1)
+            // THE stale-proxy red detector: a proxy DRAWN essentially solid (minFade â‰ˆ 1)
             // inside the fade band, where resident chunks should own the view. Nonzero here
             // at close range = the "low poly building stays" bug.
             int solidInBand = 0;
@@ -17362,7 +16799,7 @@ void Application::registerEffectsCommands() {
     // Loading observability (user ask 2026-08-06: "know when we are ready and fully loaded
     // vs currently loading"): every loading pipeline's queue depth + ONE overall verdict.
     // `settled` means every queue that converges on its own is empty. Structure proxies in
-    // state 0 (awaiting chunk residency) are reported but do NOT block settling — a distant
+    // state 0 (awaiting chunk residency) are reported but do NOT block settling â€” a distant
     // structure legitimately waits forever; state 1 (chain building) does block.
     reg.on("load_state", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         (void)cmd;
@@ -17370,24 +16807,10 @@ void Application::registerEffectsCommands() {
         size_t genPending = 0, dirty = 0, idle = 0, unmeshed = 0, resident = 0, ghosts = 0;
         if (chunkManager) {
             genPending = chunkManager->streamingManagerRO().pendingGenerationCount();
-            dirty = chunkManager->dirtyTracker().getDirtyCount();
-            idle = chunkManager->dirtyTracker().getIdleCount();
-            for (const auto& c : chunkManager->chunks) {
-                if (!c) continue;
-                ++resident;
-                if (c->getNumInstances() == 0) ++unmeshed;   // air OR not-yet-meshed
-                // GHOST detector: a vector entry whose coord maps to a DIFFERENT object
-                // renders forever but is unreachable by every voxel query (the
-                // "terraces poking out of the meadow" / lingering-Outliner bug). Must
-                // always read 0 — the one-object-per-coord guard in
-                // generateOrLoadChunk enforces it at the source.
-                const glm::ivec3 cc =
-                    Utils::CoordinateUtils::worldToChunkCoord(c->getWorldOrigin());
-                if (chunkManager->getChunkAtCoord(cc) != c.get()) ++ghosts;
-            }
+            // (today's dirty-Chunk tracker and resident Chunks went with D4: every count reads 0)
         }
         out["chunks"] = {{"resident", resident},
-                         {"chunk_map", chunkManager ? chunkManager->chunkMap.size() : 0},
+                         {"chunk_map", 0},
                          {"ghosts", ghosts},
                          {"generation_pending", genPending},
                          {"remesh_pending", dirty},
@@ -17473,10 +16896,8 @@ void Application::registerEffectsCommands() {
             out["shadow_reach"] = dist < th.shadowDistance;
         }
         if (chunkManager) {
-            const auto* c = chunkManager->getChunkAtFast(glm::ivec3(glm::floor(p)));
-            out["resident_chunk"] = {{"exists", c != nullptr},
-                                     {"meshed", c && c->getNumInstances() > 0},
-                                     {"lod_level", c ? c->getLodLevel() : -1}};
+            // today's Chunk at the point (the Chunk store went with D4: never one)
+            out["resident_chunk"] = {{"exists", false}, {"meshed", false}, {"lod_level", -1}};
         }
         r = out;
     });
@@ -17673,7 +17094,7 @@ void Application::registerCameraCommands() {
         r["path_stopped"] = pathStopped;
     });
 
-    // Synthetic input injection — drive WASD/jump/attack into the running game so
+    // Synthetic input injection â€” drive WASD/jump/attack into the running game so
     // an agent (the game-production tracker) can confirm player controllability
     // without a human keyboard. Body:
     //   { "keys": ["W","Space"], "mouse": ["LEFT"], "hold": 0.5 }   // hold seconds
@@ -17800,7 +17221,7 @@ void Application::registerEnvAudioCommands() {
         if (!audioSystem) return noAudio(r);
         std::string file = cmd.params.value("file", "");
         if (file.empty()) { r = {{"error", "Missing 'file' field"}}; return; }
-        // resolveSound, not a hardcoded "resources/sounds/" prefix — a game
+        // resolveSound, not a hardcoded "resources/sounds/" prefix â€” a game
         // project's own sounds dir (EngineConfig.soundsSubdir) works too, and
         // subfolder-organized libraries (ambience/, sfx/break/) resolve.
         std::string path = Core::AssetManager::instance().resolveSound(file);
@@ -17825,7 +17246,7 @@ void Application::registerEnvAudioCommands() {
         r = {{"success", true}, {"channel", channelStr}, {"volume", volume}};
     });
 
-    // GET /api/audio/state — same probe GameApiService serves in standalone
+    // GET /api/audio/state â€” same probe GameApiService serves in standalone
     // builds: listener pose read back from miniaudio + pool counts.
     reg.on("get_audio_state", [this, noAudio](const Core::APICommand&, nlohmann::json& r) {
         if (!audioSystem) return noAudio(r);
@@ -17894,6 +17315,7 @@ void Application::registerProfilingCommands() {
 }
 
 void Application::processAPICommands() {
+    vfwBind();   // D3-core: commands may reach the switched world before the first update
 
     std::vector<Core::APICommand> commands;
     apiCommandQueue->drainCommands(commands);
@@ -17976,7 +17398,7 @@ void Application::processAPICommands() {
                         };
                     }
 
-                    // Fires the VFX (and optional voxel destruction) — either at the
+                    // Fires the VFX (and optional voxel destruction) â€” either at the
                     // animation's release frame or immediately on fallback.
                     bool destroy = cmd.params.value("destroy", false) || cmd.params.contains("damage");
                     float energy = cmd.params.value("damage", 350.0f * mods.power);
@@ -17991,7 +17413,7 @@ void Application::processAPICommands() {
                             // spell-hits path). Lazy fragment-manager wiring.
                             if (physicsWorld && physicsWorld->getVoxelWorld() && kinematicVoxelManager) {
                                 coherentFragmentManager.setDeps(physicsWorld->getVoxelWorld(), kinematicVoxelManager.get());
-                                dmg.setFragmentManager(&coherentFragmentManager);
+                                // (DamageSystem::setFragmentManager -- the coherent collapse over today\'s Chunks -- went with D4)
                             }
                             dmg.applyDamage(tgt, radius, energy, "force", glm::normalize(tgt - caster),
                                             Phyxel::DamageSystem::NO_SUPPORT,
@@ -18215,7 +17637,7 @@ void Application::processAPICommands() {
                 // Placement sanity: never bury a spawn inside solid voxels. If the
                 // requested cell is solid, ground it to the first air cell above the
                 // column and report the correction (see SpawnGrounding.h /
-                // EngineRobustnessAudit §0). Intentional airborne spawns are untouched.
+                // EngineRobustnessAudit Â§0). Intentional airborne spawns are untouched.
                 std::string spawnWarning;
                 float requestedY = y;
                 if (chunkManager) {
@@ -18244,7 +17666,7 @@ void Application::processAPICommands() {
                     entityType = "animated";
                     if (!spawned) {
                         // The spawn gate refused (position inside static geometry with no
-                        // clear cell). Say so — a silent no-op is the failure mode we are
+                        // clear cell). Say so â€” a silent no-op is the failure mode we are
                         // removing, not a acceptable outcome.
                         response = {{"error", "spawn refused: the requested position is inside "
                                               "static geometry and no clear position was found"},
@@ -18306,7 +17728,7 @@ void Application::processAPICommands() {
                     response = {{"error", "Entity ID required"}};
                 } else {
                     auto* entity = entityRegistry->getEntity(id);
-                    // "player" must move the LIVE control character — the registry
+                    // "player" must move the LIVE control character â€” the registry
                     // entry can point at a stale duplicate (pre-fix scene leaks),
                     // silently desyncing get_player_state / region triggers from
                     // where move_entity put "the player".
@@ -18358,147 +17780,26 @@ void Application::processAPICommands() {
                     }
                 }
 
+            } else if ((cmd.action == "place_voxel" || cmd.action == "remove_voxel" || cmd.action == "place_subcube" ||
+                        cmd.action == "fill_region" || cmd.action == "clear_region") &&
+                       vfw->voxFoundApiEdit(cmd.action, cmd.params, response)) {
+                // docs/VoxelFoundationPlan.md F7.6c: routed to the switched world (response set)
+            } else if ((cmd.action == "place_voxels_batch" || cmd.action == "copy_region" || cmd.action == "paste_region" ||
+                        cmd.action == "move_region") &&
+                       vfw->voxFoundApiRegion(cmd.action, cmd.params, response)) {
+                // F7.24: routed to the switched world (response set)
             } else if (cmd.action == "place_voxel") {
-                int x = cmd.params.value("x", 0);
-                int y = cmd.params.value("y", 0);
-                int z = cmd.params.value("z", 0);
-                if (chunkManager) {
-                    std::string material = cmd.params.value("material", "");
-                    bool ok = false;
-                    if (!material.empty()) {
-                        ok = chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                            glm::ivec3(x, y, z), material);
-                    } else {
-                        ok = chunkManager->addCube(glm::ivec3(x, y, z));
-                    }
-                    response = {{"success", ok}, {"position", {{"x", x}, {"y", y}, {"z", z}}}};
-                    if (ok && gameEventLog) {
-                        gameEventLog->emit("voxel_placed", {
-                            {"x", x}, {"y", y}, {"z", z},
-                            {"material", material.empty() ? "Default" : material}
-                        });
-                    }
-                    if (ok && npcManager) {
-                        npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-                    }
-                } else {
-                    response = {{"error", "ChunkManager not available"}};
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("place_voxel: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "place_subcube") {
-                int x = cmd.params.value("x", 0);
-                int y = cmd.params.value("y", 0);
-                int z = cmd.params.value("z", 0);
-                int sx = cmd.params.value("sx", 0);
-                int sy = cmd.params.value("sy", 0);
-                int sz = cmd.params.value("sz", 0);
-                if (chunkManager) {
-                    std::string material = cmd.params.value("material", "Default");
-                    LOG_DEBUG("API", "place_subcube: world({},{},{}) sub({},{},{}) mat={}",
-                              x, y, z, sx, sy, sz, material);
-                    bool ok = chunkManager->m_voxelModificationSystem.addSubcubeWithMaterial(
-                        glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), material);
-                    LOG_DEBUG("API", "place_subcube result: {}", ok ? "true" : "false");
-                    response = {{"success", ok},
-                                {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                                {"subcube", {{"sx", sx}, {"sy", sy}, {"sz", sz}}}};
-                    if (ok && npcManager) {
-                        npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-                    }
-                } else {
-                    LOG_ERROR("API", "place_subcube: ChunkManager not available!");
-                    response = {{"error", "ChunkManager not available"}};
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("place_subcube: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "fill_region") {
-                // Fill a 3D box with voxels  --  batched per-chunk for performance
-                if (!chunkManager) {
-                    response = {{"error", "ChunkManager not available"}};
-                } else {
-                    int x1 = cmd.params.value("x1", 0);
-                    int y1 = cmd.params.value("y1", 0);
-                    int z1 = cmd.params.value("z1", 0);
-                    int x2 = cmd.params.value("x2", 0);
-                    int y2 = cmd.params.value("y2", 0);
-                    int z2 = cmd.params.value("z2", 0);
-                    std::string material = cmd.params.value("material", "");
-                    bool hollow = cmd.params.value("hollow", false);
-                    // replace=true overwrites occupied voxels (default: fills only
-                    // land in empty air and occupied positions count as failed).
-                    bool replace = cmd.params.value("replace", false);
-
-                    // Normalize coordinates
-                    int minX = std::min(x1, x2), maxX = std::max(x1, x2);
-                    int minY = std::min(y1, y2), maxY = std::max(y1, y2);
-                    int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
-
-                    // Safety limit: max 100k voxels per call
-                    int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-                    if (volume > 100000) {
-                        response = {{"error", "Region too large"},
-                                    {"volume", volume}, {"max_volume", 100000}};
-                    } else {
-                        // Auto-snapshot for undo
-                        pushUndoSnapshot(chunkManager, snapshotManager.get(),
-                                         glm::ivec3(minX, minY, minZ), glm::ivec3(maxX, maxY, maxZ),
-                                         "fill_region");
-                        int placed = 0, failed = 0;
-
-                        // Group positions by chunk for batch placement
-                        std::unordered_map<glm::ivec3, std::vector<glm::ivec3>, ChunkCoordHash> chunkBatches;
-                        for (int ix = minX; ix <= maxX; ++ix) {
-                            for (int iy = minY; iy <= maxY; ++iy) {
-                                for (int iz = minZ; iz <= maxZ; ++iz) {
-                                    if (hollow &&
-                                        ix > minX && ix < maxX &&
-                                        iy > minY && iy < maxY &&
-                                        iz > minZ && iz < maxZ) {
-                                        continue;
-                                    }
-                                    glm::ivec3 worldPos(ix, iy, iz);
-                                    if (replace && chunkManager->hasVoxelAt(worldPos)) {
-                                        chunkManager->removeCubeFast(worldPos);  // defers re-mesh
-                                    }
-                                    glm::ivec3 cc = ChunkManager::worldToChunkCoord(worldPos);
-                                    glm::ivec3 lp = ChunkManager::worldToLocalCoord(worldPos);
-                                    chunkBatches[cc].push_back(lp);
-                                }
-                            }
-                        }
-
-                        for (auto& [cc, positions] : chunkBatches) {
-                            // Ensure chunk exists
-                            if (!chunkManager->getChunkAtCoord(cc)) {
-                                glm::ivec3 origin = cc * 32;
-                                chunkManager->createChunk(origin, false);
-                            }
-                            Chunk* chunk = chunkManager->getChunkAtCoord(cc);
-                            if (!chunk) { failed += static_cast<int>(positions.size()); continue; }
-                            int batchPlaced = chunk->addCubesBatch(positions, material);
-                            placed += batchPlaced;
-                            failed += static_cast<int>(positions.size()) - batchPlaced;
-                        }
-                        response = {{"success", true}, {"placed", placed}, {"failed", failed},
-                                    {"volume", volume}, {"hollow", hollow},
-                                    {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                    {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}};
-                        if (placed > 0 && gameEventLog) {
-                            gameEventLog->emit("region_filled", {
-                                {"placed", placed}, {"failed", failed}, {"volume", volume},
-                                {"material", material.empty() ? "Default" : material},
-                                {"hollow", hollow},
-                                {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}
-                            });
-                        }
-                        if (placed > 0 && npcManager) {
-                            // Only the filled columns: a whole-world rebuild here froze the frame ~1 s
-                            // per call (measured, WaterCore.md 26.19). Every other edit path does this.
-                            npcManager->onRegionChanged(glm::ivec3(minX, minY, minZ), glm::ivec3(maxX, maxY, maxZ));
-                        }
-                    }
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("fill_region: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "list_materials") {
                 auto& reg = Phyxel::Core::MaterialRegistry::instance();
                 const auto& materials = reg.getAllMaterials();
@@ -18526,176 +17827,37 @@ void Application::processAPICommands() {
                 if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
                 } else {
-                    size_t chunkCount = chunkManager->chunks.size();
-                    auto stats = chunkManager->getPerformanceStats();
-
-                    // Collect chunk positions and bounds
-                    nlohmann::json chunkArr = nlohmann::json::array();
-                    for (const auto& chunk : chunkManager->chunks) {
-                        if (!chunk) continue;
-                        auto pos = chunk->getWorldOrigin();
-                        auto cubeCount = chunk->getCubeCount();
-                        // Sub/micro counts let a persistence check locate WHICH chunk
-                        // changed across a save/reload (PerfProgram 2026-09 §16.1).
-                        chunkArr.push_back({
-                            {"position", {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}}},
-                            {"cubeCount", cubeCount},
-                            {"subcubeCount", chunk->getStaticSubcubeCount()},
-                            {"microcubeCount", chunk->getStaticMicrocubeCount()},
-                            {"grassCount", chunk->getGrassCount()}   // 58 item 3: the A2i clip's grass left over after a scene change
-                        });
-                    }
-
+                    // Today's Chunk store went with D4: no chunk, every count 0.
                     response = {
-                        {"chunkCount", chunkCount},
-                        {"chunks", chunkArr},
+                        {"chunkCount", 0},
+                        {"chunks", nlohmann::json::array()},
                         {"stats", {
-                            {"totalVertices", stats.totalVertices},
-                            {"totalVisibleFaces", stats.totalVisibleFaces},
-                            {"totalHiddenFaces", stats.totalHiddenFaces},
-                            {"fullyOccludedCubes", stats.fullyOccludedCubes}
+                            {"totalVertices", 0},
+                            {"totalVisibleFaces", 0},
+                            {"totalHiddenFaces", 0},
+                            {"fullyOccludedCubes", 0}
                         }}
                     };
                 }
 
             } else if (cmd.action == "clear_region") {
-                // Clear (remove) all voxels in a 3D box  --  batched per-chunk for performance
-                if (!chunkManager) {
-                    response = {{"error", "ChunkManager not available"}};
-                } else {
-                    int x1 = cmd.params.value("x1", 0);
-                    int y1 = cmd.params.value("y1", 0);
-                    int z1 = cmd.params.value("z1", 0);
-                    int x2 = cmd.params.value("x2", 0);
-                    int y2 = cmd.params.value("y2", 0);
-                    int z2 = cmd.params.value("z2", 0);
-
-                    int minX = std::min(x1, x2), maxX = std::max(x1, x2);
-                    int minY = std::min(y1, y2), maxY = std::max(y1, y2);
-                    int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
-
-                    int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-                    if (volume > 100000) {
-                        response = {{"error", "Region too large"},
-                                    {"volume", volume}, {"max_volume", 100000}};
-                    } else {
-                        // Stage times, echoed in the response: this runs on the main thread, so its
-                        // cost is a frame hitch (WaterCore.md 26.19: a one-voxel dig froze ~1.1 s).
-                        using StageClock = std::chrono::steady_clock;
-                        const auto tStage0 = StageClock::now();
-                        auto stageMs = [](StageClock::time_point a, StageClock::time_point b) {
-                            return std::chrono::duration<double, std::milli>(b - a).count();
-                        };
-                        // Auto-snapshot for undo
-                        pushUndoSnapshot(chunkManager, snapshotManager.get(),
-                                         glm::ivec3(minX, minY, minZ), glm::ivec3(maxX, maxY, maxZ),
-                                         "clear_region");
-                        const auto tStage1 = StageClock::now();
-                        int removed = 0, skipped = 0;
-
-                        // Group positions by chunk for batch removal
-                        std::unordered_map<glm::ivec3, std::vector<glm::ivec3>, ChunkCoordHash> chunkBatches;
-                        for (int ix = minX; ix <= maxX; ++ix) {
-                            for (int iy = minY; iy <= maxY; ++iy) {
-                                for (int iz = minZ; iz <= maxZ; ++iz) {
-                                    glm::ivec3 worldPos(ix, iy, iz);
-                                    glm::ivec3 cc = ChunkManager::worldToChunkCoord(worldPos);
-                                    glm::ivec3 lp = ChunkManager::worldToLocalCoord(worldPos);
-                                    chunkBatches[cc].push_back(lp);
-                                }
-                            }
-                        }
-
-                        for (auto& [cc, positions] : chunkBatches) {
-                            Chunk* chunk = chunkManager->getChunkAtCoord(cc);
-                            if (!chunk) { skipped += static_cast<int>(positions.size()); continue; }
-
-                            // If clearing all 32k positions, use fast path
-                            if (positions.size() >= 32 * 32 * 32) {
-                                // Count existing cubes before clearing
-                                int existing = 0;
-                                for (const auto& p : positions) {
-                                    if (chunk->getCubeAt(p)) ++existing;
-                                }
-                                chunk->clearAll();
-                                removed += existing;
-                                skipped += static_cast<int>(positions.size()) - existing;
-                            } else {
-                                int batchRemoved = chunk->removeCubesBatch(positions);
-                                removed += batchRemoved;
-                                // Also clear subcubes/microcubes at each position
-                                int subRemoved = 0;
-                                for (const auto& p : positions) {
-                                    if (chunk->clearSubdivisionAt(p)) ++subRemoved;
-                                }
-                                removed += subRemoved;
-                                skipped += static_cast<int>(positions.size()) - batchRemoved - subRemoved;
-                            }
-                        }
-                        const auto tStage2 = StageClock::now();
-                        response = {{"success", true}, {"removed", removed}, {"skipped", skipped},
-                                    {"volume", volume},
-                                    {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                    {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}};
-                        if (removed > 0 && gameEventLog) {
-                            gameEventLog->emit("region_cleared", {
-                                {"removed", removed}, {"skipped", skipped}, {"volume", volume},
-                                {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}
-                            });
-                        }
-                        const auto tStage3 = StageClock::now();
-                        if (removed > 0 && npcManager) {
-                            // Only the cleared columns: a whole-world rebuild here was 1,051 ms of a
-                            // 1,051 ms one-voxel clear (measured, WaterCore.md 26.19).
-                            npcManager->onRegionChanged(glm::ivec3(minX, minY, minZ), glm::ivec3(maxX, maxY, maxZ));
-                        }
-                        const auto tStage4 = StageClock::now();
-                        response["timing_ms"] = {{"undo_snapshot", stageMs(tStage0, tStage1)},
-                                                 {"remove", stageMs(tStage1, tStage2)},
-                                                 {"event", stageMs(tStage2, tStage3)},
-                                                 {"nav_rebuild", stageMs(tStage3, tStage4)},
-                                                 {"total", stageMs(tStage0, tStage4)}};
-                    }
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("clear_region: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "clear_chunk") {
-                // Instantly clear all voxels in a chunk (bulk operation)
-                if (!chunkManager) {
-                    response = {{"error", "ChunkManager not available"}};
-                } else {
-                    int cx = cmd.params.value("x", 0);
-                    int cy = cmd.params.value("y", 0);
-                    int cz = cmd.params.value("z", 0);
-                    glm::ivec3 cc(cx, cy, cz);
-                    bool ok = chunkManager->clearChunk(cc);
-                    if (ok) {
-                        response = {{"success", true}, {"chunk", {{"x", cx}, {"y", cy}, {"z", cz}}}};
-                        if (gameEventLog) {
-                            gameEventLog->emit("chunk_cleared", {{"chunk", {{"x", cx}, {"y", cy}, {"z", cz}}}});
-                        }
-                    } else {
-                        response = {{"error", "Chunk not found"}, {"chunk", {{"x", cx}, {"y", cy}, {"z", cz}}}};
-                    }
-                }
-
+                // D3c-3: the switched world -- a clear_region over the chunk's 32 m box (today's chunk store was removed)
+                const int cx = cmd.params.value("x", 0), cy = cmd.params.value("y", 0), cz = cmd.params.value("z", 0);
+                const nlohmann::json cp = {{"x1", cx * 32}, {"y1", cy * 32}, {"z1", cz * 32},
+                                           {"x2", cx * 32 + 31}, {"y2", cy * 32 + 31}, {"z2", cz * 32 + 31}};
+                if (!vfw->voxFoundApiEdit("clear_region", cp, response))
+                    response = {{"success", false}, {"world", "voxfound"},
+                                {"error", "clear_chunk: the switched world is not up (no region)"}};
             } else if (cmd.action == "rebuild_physics") {
                 // Force rebuild physics collision for all or specific chunks
                 if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
                 } else {
-                    int rebuilt = 0;
-                    if (cmd.params.contains("chunk")) {
-                        int cx = cmd.params["chunk"].value("x", 0);
-                        int cy = cmd.params["chunk"].value("y", 0);
-                        int cz = cmd.params["chunk"].value("z", 0);
-                        Chunk* chunk = chunkManager->getChunkAtCoord(glm::ivec3(cx, cy, cz));
-                        if (chunk) { chunk->forcePhysicsRebuild(); rebuilt = 1; }
-                    } else {
-                        for (auto& chunk : chunkManager->chunks) {
-                            if (chunk) { chunk->forcePhysicsRebuild(); ++rebuilt; }
-                        }
-                    }
+                    int rebuilt = 0;   // today's Chunk collision rebuild went with D4 (no chunk: 0 rebuilt)
                     response = {{"success", true}, {"chunks_rebuilt", rebuilt}};
                 }
 
@@ -18836,13 +17998,23 @@ void Application::processAPICommands() {
                 } else {
                     bool saveAll = cmd.params.value("all", false);
                     bool ok = false;
-                    if (saveAll) {
-                        ok = chunkManager->saveAllChunks();
-                    } else {
-                        ok = chunkManager->saveDirtyChunks();
+                    {   // today's Chunk save went with D4: with no chunk it answered "storage is open"
+                        auto* ws = chunkManager->getWorldStorage();
+                        ok = saveAll ? ws != nullptr : (ws != nullptr && ws->getDb() != nullptr);
                     }
+                    // D3c-1: a switched world has no today chunks (the save count is 0) -- success is the region's save
+                    if (vfw->voxFoundWorldReads) ok = true;
                     response = {{"success", ok},
                                 {"mode", saveAll ? "all" : "dirty"}};
+                    // docs/VoxelFoundationPlan.md F7.6a: the switched world's edited region chunks (codec v3, F3.3)
+                    if (vfw->voxFoundWorldReads && !vfw->voxFoundSaveStub) {
+                        nlohmann::json vr;
+                        const auto t0 = std::chrono::steady_clock::now();
+                        vfw->handleVoxFoundSave(vr);
+                        vr["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                        response["voxfound"] = vr;
+                        if (vr.contains("error")) ok = false, response["success"] = false;
+                    }
                     if (ok) {
                         // Also persist placed objects
                         if (placedObjectManager) {
@@ -19071,7 +18243,7 @@ void Application::processAPICommands() {
                                 if (ok) {
                                     // The held visual is built by updateNpcHeldItems() from the
                                     // equipped MainHand item's real template (fine-voxel), the
-                                    // same way as the player's hand — no placeholder box here.
+                                    // same way as the player's hand â€” no placeholder box here.
                                     response = {{"success", true}, {"entityId", entityId}, {"itemId", itemId},
                                                 {"slot", Core::equipSlotToString(def->equipSlot)}};
                                     const std::string eu = npc->getEquipment().getInstanceUuid(def->equipSlot);
@@ -19182,250 +18354,19 @@ void Application::processAPICommands() {
                 }
 
             } else if (cmd.action == "remove_voxel") {
-                int x = cmd.params.value("x", 0);
-                int y = cmd.params.value("y", 0);
-                int z = cmd.params.value("z", 0);
-                if (chunkManager) {
-                    bool ok = chunkManager->removeCube(glm::ivec3(x, y, z));
-                    response = {{"success", ok}, {"position", {{"x", x}, {"y", y}, {"z", z}}}};
-                    if (ok && gameEventLog) {
-                        gameEventLog->emit("voxel_removed", {{"x", x}, {"y", y}, {"z", z}});
-                    }
-                    if (ok && npcManager) {
-                        npcManager->onVoxelChanged(glm::ivec3(x, y, z));
-                    }
-                } else {
-                    response = {{"error", "ChunkManager not available"}};
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("remove_voxel: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "place_voxels_batch") {
-                if (!chunkManager) {
-                    response = {{"error", "ChunkManager not available"}};
-                } else if (!cmd.params.contains("voxels")) {
-                    response = {{"error", "Missing 'voxels' array"}};
-                } else {
-                    // Auto-snapshot: compute bounding box of all voxels
-                    if (snapshotManager) {
-                        glm::ivec3 bmin(INT_MAX), bmax(INT_MIN);
-                        for (const auto& v : cmd.params["voxels"]) {
-                            glm::ivec3 p(v.value("x", 0), v.value("y", 0), v.value("z", 0));
-                            bmin = glm::min(bmin, p);
-                            bmax = glm::max(bmax, p);
-                        }
-                        if (bmin.x <= bmax.x) {
-                            pushUndoSnapshot(chunkManager, snapshotManager.get(), bmin, bmax, "place_voxels_batch");
-                        }
-                    }
-                    int placed = 0;
-                    int failed = 0;
-                    glm::ivec3 batchMin(INT_MAX), batchMax(INT_MIN);
-                    for (const auto& v : cmd.params["voxels"]) {
-                        int x = v.value("x", 0);
-                        int y = v.value("y", 0);
-                        int z = v.value("z", 0);
-                        std::string material = v.value("material", "");
-                        bool ok = false;
-                        if (!material.empty()) {
-                            ok = chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                                glm::ivec3(x, y, z), material);
-                        } else {
-                            ok = chunkManager->addCube(glm::ivec3(x, y, z));
-                        }
-                        if (ok) {
-                            ++placed;
-                            batchMin = glm::min(batchMin, glm::ivec3(x, y, z));
-                            batchMax = glm::max(batchMax, glm::ivec3(x, y, z));
-                        } else ++failed;
-                    }
-                    if (npcManager && placed > 0) {
-                        npcManager->onRegionChanged(batchMin, batchMax);
-                    }
-                    response = {{"success", true}, {"placed", placed}, {"failed", failed}};
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("place_voxels_batch: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
+            } else if (cmd.action == "spawn_template" && vfw->voxFoundWorldReads && !vfw->voxFoundTemplateStub) {
+                response = vfw->voxFoundSpawnTemplate(cmd.params);   // docs/VoxelFoundationPlan.md F7.10
             } else if (cmd.action == "spawn_template") {
-                std::string name = cmd.params.value("name", "");
-                if (name.empty()) {
-                    response = {{"error", "Template name required"}};
-                } else if (!objectTemplateManager) {
-                    response = {{"error", "ObjectTemplateManager not available"}};
-                } else {
-                    float x = 0, y = 0, z = 0;
-                    if (cmd.params.contains("position")) {
-                        x = cmd.params["position"].value("x", 0.0f);
-                        y = cmd.params["position"].value("y", 0.0f);
-                        z = cmd.params["position"].value("z", 0.0f);
-                    }
-                    const bool isStatic = true;
-                    int rotation = cmd.params.value("rotation", 0);
-
-                    // Auto-snapshot the affected region before spawning
-                    if (isStatic && chunkManager && snapshotManager) {
-                        const auto* tmpl = objectTemplateManager->getTemplate(name);
-                        if (tmpl && !tmpl->cubes.empty()) {
-                            glm::ivec3 tmin(INT_MAX), tmax(INT_MIN);
-                            for (const auto& c : tmpl->cubes) {
-                                tmin = glm::min(tmin, c.relativePos);
-                                tmax = glm::max(tmax, c.relativePos);
-                            }
-                            for (const auto& s : tmpl->subcubes) {
-                                tmin = glm::min(tmin, s.parentRelativePos);
-                                tmax = glm::max(tmax, s.parentRelativePos);
-                            }
-                            for (const auto& m : tmpl->microcubes) {
-                                tmin = glm::min(tmin, m.parentRelativePos);
-                                tmax = glm::max(tmax, m.parentRelativePos);
-                            }
-                            glm::ivec3 origin(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z));
-                            pushUndoSnapshot(chunkManager, snapshotManager.get(),
-                                             origin + tmin, origin + tmax,
-                                             "spawn_template:" + name);
-                        }
-                    }
-
-                    // Structure seating (deterministic): when "seat": true, or the template
-                    // declares "# category: building", run the engine seater. It computes the
-                    // floor level from the template geometry, samples the ground under every
-                    // occupied column, solves the flush seat Y, EXCAVATES the footprint, and
-                    // builds steps in front of ground-level openings — so a character walks in
-                    // naturally and the floor is never buried/floating. This supersedes the
-                    // legacy raise-only surface-snap below.
-                    bool snapToGround = cmd.params.value("snap", true);
-                    Core::PlacedObjectManager::SeatPlan seatPlan;
-                    {
-                        bool seatMode = cmd.params.value("seat", false);
-                        const auto* tmplSeat = objectTemplateManager->getTemplate(name);
-                        if (!seatMode && tmplSeat && tmplSeat->category == "building") seatMode = true;
-                        if (seatMode && placedObjectManager && chunkManager) {
-                            seatPlan = placedObjectManager->seatStructure(
-                                name, glm::ivec3(static_cast<int>(x), static_cast<int>(y),
-                                                 static_cast<int>(z)), rotation);
-                            if (seatPlan.ok) {
-                                y = static_cast<float>(seatPlan.seatY);
-                                snapToGround = false;  // exact placement at the computed seat Y
-                            }
-                        }
-                    }
-                    if (!seatPlan.ok && snapToGround && chunkManager) {
-                        const auto* tmpl = objectTemplateManager->getTemplate(name);
-                        if (tmpl) {
-                            // Collect all integer cube XZ positions the template occupies
-                            std::set<std::pair<int,int>> footprint;
-                            for (const auto& c : tmpl->cubes)
-                                footprint.insert({c.relativePos.x, c.relativePos.z});
-                            for (const auto& s : tmpl->subcubes)
-                                footprint.insert({s.parentRelativePos.x, s.parentRelativePos.z});
-                            for (const auto& m : tmpl->microcubes)
-                                footprint.insert({m.parentRelativePos.x, m.parentRelativePos.z});
-
-                            int requestedY = static_cast<int>(y);
-                            int requiredY  = INT_MIN;
-
-                            // BIDIRECTIONAL snap: a template must neither hover above the
-                            // ground nor merge into a hillside. Per footprint column, find
-                            // the local surface — climbing UP out of solid ground when the
-                            // request is buried, scanning DOWN to the ground when it floats
-                            // — and seat the template on the HIGHEST surface found (never
-                            // buried anywhere). Pass snap:false for intentional placement.
-                            // Occupancy at ANY resolution (hasVoxelAt, not getCubeAt):
-                            // carved/kerfed ground is subcube/micro — a cube-only test
-                            // disagrees with PlacedObjectManager's oracle and seats
-                            // objects one cell above chopped terrain (audit repro).
-                            for (const auto& [lx, lz] : footprint) {
-                                int wx = static_cast<int>(x) + lx;
-                                int wz = static_cast<int>(z) + lz;
-                                if (chunkManager->hasVoxelAt({wx, requestedY, wz})) {
-                                    int wy = requestedY;
-                                    while (wy < requestedY + 96 &&
-                                           chunkManager->hasVoxelAt({wx, wy + 1, wz})) ++wy;
-                                    requiredY = std::max(requiredY, wy + 1);
-                                } else {
-                                    for (int sy = requestedY - 1; sy >= requestedY - 96; --sy) {
-                                        if (chunkManager->hasVoxelAt({wx, sy, wz})) {
-                                            requiredY = std::max(requiredY, sy + 1);
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (requiredY != INT_MIN && requiredY != requestedY) {
-                                LOG_INFO("SpawnTemplate", "Surface-snap: {} moved from y={} to y={}",
-                                         name, requestedY, requiredY);
-                                y = static_cast<float>(requiredY);
-                            }
-                            // This block now OWNS seating — disable the legacy raise-only
-                            // snap inside placeTemplate so the two layers can't stack
-                            // (audit: legacy re-snap pushed an already-correct seat one
-                            // cell above the surface).
-                            snapToGround = false;
-                        }
-                    }
-
-                    // Route static placements through PlacedObjectManager for tracking
-                    if (isStatic && placedObjectManager) {
-                        glm::ivec3 pos(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z));
-                        std::string parentId = cmd.params.value("parent_id", "");
-                        std::string objectId = placedObjectManager->placeTemplate(name, pos, rotation, parentId, snapToGround);
-                        bool ok = !objectId.empty();
-                        // Record persists WITH the chunks on save_world — never eagerly. An
-                        // eagerly-saved record whose voxels were never saved is a GHOST on
-                        // the next load (bbox + metadata pointing at empty terrain).
-                        response = {{"success", ok}, {"template", name},
-                                    {"object_id", objectId},
-                                    {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                                    {"rotation", rotation}};
-                        if (seatPlan.ok) {
-                            response["seat"] = {{"seat_y", seatPlan.seatY},
-                                                {"floor_y", seatPlan.floorWorldY},
-                                                {"ground_top", seatPlan.groundTop},
-                                                {"interior_surface", seatPlan.floorWorldY + 1},
-                                                {"excavated", seatPlan.excavated},
-                                                {"steps", seatPlan.stepsPlaced},
-                                                {"flush", seatPlan.flush}};
-                        }
-                    } else {
-                        bool ok = objectTemplateManager->spawnTemplate(name, glm::vec3(x, y, z), isStatic, rotation);
-                        response = {{"success", ok}, {"template", name},
-                                    {"position", {{"x", x}, {"y", y}, {"z", z}}},
-                                    {"rotation", rotation}};
-                    }
-
-                    // Rebuild collision occupancy AND NavGrid for the affected
-                    // region. A stamped static template (e.g. a tree) writes voxels
-                    // into chunks but does NOT rebuild the physics occupancy grid on
-                    // its own — so without this the tree renders yet the character
-                    // walks straight through it. This is the "every voxel edit must
-                    // re-run buildChunkPhysics" occupancy rule (see AgentContext /
-                    // EngineRobustnessAudit); StructureBuildService does the same.
-                    if (isStatic && chunkManager) {
-                        const auto* tmpl = objectTemplateManager->getTemplate(name);
-                        if (tmpl) {
-                            glm::ivec3 tmin(INT_MAX), tmax(INT_MIN);
-                            for (const auto& c : tmpl->cubes) {
-                                tmin = glm::min(tmin, c.relativePos);
-                                tmax = glm::max(tmax, c.relativePos);
-                            }
-                            for (const auto& s : tmpl->subcubes) {
-                                tmin = glm::min(tmin, s.parentRelativePos);
-                                tmax = glm::max(tmax, s.parentRelativePos);
-                            }
-                            for (const auto& m : tmpl->microcubes) {
-                                tmin = glm::min(tmin, m.parentRelativePos);
-                                tmax = glm::max(tmax, m.parentRelativePos);
-                            }
-                            if (tmin.x <= tmax.x) {  // non-empty template
-                                glm::ivec3 origin(static_cast<int>(x), static_cast<int>(y),
-                                                  static_cast<int>(z));
-                                // Rebuild the CPU occupancy grids so the template collides.
-                                chunkManager->buildChunkPhysicsInRegion(origin + tmin, origin + tmax);
-                                // Keep NPC pathing in sync with the new obstacle.
-                                if (npcManager) npcManager->onRegionChanged(origin + tmin, origin + tmax);
-                            }
-                        }
-                    }
-                }
-
+                response = {{"success", false}, {"world", "voxfound"},
+                            {"error", std::string("spawn_template: the switched world is not up (no region, or a test stub) -- "
+                                                  "today's 1/9 m store was removed (docs/VoxelFoundationPlan.md step 7 D3c)")}};
             } else if (cmd.action == "list_templates") {
                 if (objectTemplateManager) {
                     auto names = objectTemplateManager->getTemplateNames();
@@ -19442,7 +18383,7 @@ void Application::processAPICommands() {
                     response = {{"error", "Missing 'type' parameter"}};
                 } else {
                     // ONE build pipeline (Structure Generation v2) for every generated
-                    // building — the v1 composites (house/tavern/tower, BuildingSpec) are
+                    // building â€” the v1 composites (house/tavern/tower, BuildingSpec) are
                     // REMOVED. Plain house/tavern requests alias onto v2 typologies; the
                     // orchestration lives in Core::StructureBuildService so the API,
                     // GameDefinitionLoader, and settlements share one engine path.
@@ -19469,6 +18410,17 @@ void Application::processAPICommands() {
                                        .addPointLight(Graphics::LightSource::Fixture, p, c, intensity, radius);
                         };
 
+                    // F7.21b: {"furnish":true} furnishes the exact 1/8 m shell with the 1/8 m furniture library (no
+                    // items / lights / signage yet). F7.15's {"furnish_legacy":true} runs today's whole pipeline with
+                    // every voxel write through the F7.13 hook (the 1/9 m result centre-sampled). Default: the bare
+                    // exact 1/8 m shell.
+                    if (vfw->voxFoundWorldReads && !vfw->voxFoundStructStub && !cmd.params.value("furnish_legacy", false)) {   // F7.11
+                        deps.canvasSink = [this](const Core::MicroCanvas& c, int floorTop, int ox, int oz) {
+                            return vfw->voxFoundPlaceCanvas(c, floorTop, ox, oz);
+                        };
+                        deps.canvasFurnish = cmd.params.value("furnish", false);
+                        deps.canvasFixtureStub = cmd.params.value("fixture_stub", false);   // F7.21e (tests)
+                    }
                     const std::string stype = cmd.params.value("type", std::string());
                     if (cmd.params.value("schema", std::string()) == "v2") {
                         response = Core::StructureBuildService::buildV2(cmd.params, deps);
@@ -19489,6 +18441,18 @@ void Application::processAPICommands() {
                         auto structure = Core::StructureGenerator::generateFromJson(cmd.params);
                         response = Core::StructureBuildService::placeAndRegister(
                             structure, cmd.params, deps);
+                    }
+                    // F7.21c: a furnished switched-world structure owns its lights (saved / restored / cleared with it)
+                    if (response.is_object() && response.contains("structure_id") && response.contains("furnish_grid8")) {
+                        vfw->voxFoundStructureAttachLights(response["structure_id"].get<int>(),
+                                                      response["furnish_grid8"].value("lights", nlohmann::json::array()));
+                        for (auto& s : vfw->voxFoundStructures)   // F7.21d: and its item props (ids of placed objects)
+                            if (s.id == response["structure_id"].get<int>()) {
+                                for (const auto& p : response["furnish_grid8"].value("props", nlohmann::json::array()))
+                                    if (!p.value("id", std::string()).empty()) s.props.push_back(p["id"]);
+                                for (const auto& f : response["furnish_grid8"].value("fixtures", nlohmann::json::array()))
+                                    if (!f.value("id", std::string()).empty()) s.fixtures.push_back(f["id"]);   // F7.21e
+                            }
                     }
                 }
 
@@ -19604,7 +18568,7 @@ void Application::processAPICommands() {
             // PLACED OBJECT COMMANDS (extracted to reduce nesting depth)
             // ================================================================
             } else if (handlePlacedObjectCommand(cmd, response,
-                           placedObjectManager.get(), chunkManager, snapshotManager.get())) {
+                           placedObjectManager.get(), chunkManager, snapshotManager.get(), vfw.get())) {
                 // handled
 
             } else if (handlePlacedObjectHierarchyCommands(cmd, response, placedObjectManager.get())) {
@@ -19662,7 +18626,7 @@ void Application::processAPICommands() {
                     // Make a copy so we can rotate without affecting stored clipboard
                     Core::RegionSnapshot clip = *snapshotManager->getClipboard();
 
-                    // Apply rotation (90Â° increments around Y)
+                    // Apply rotation (90Ã‚Â° increments around Y)
                     int rotSteps = ((rotate % 360) + 360) % 360 / 90;
                     for (int r = 0; r < rotSteps; ++r) {
                         Core::SnapshotManager::rotateY90(clip);
@@ -19719,13 +18683,7 @@ void Application::processAPICommands() {
                                         chunkBatches[ChunkManager::worldToChunkCoord(wp)]
                                             .push_back(ChunkManager::worldToLocalCoord(wp));
                                     }
-                            for (auto& [cc, positions] : chunkBatches) {
-                                Chunk* chunk = chunkManager->getChunkAtCoord(cc);
-                                if (!chunk) continue;
-                                cleared += chunk->removeCubesBatch(positions);
-                                for (const auto& p : positions)
-                                    if (chunk->clearSubdivisionAt(p)) ++cleared;
-                            }
+                            // (today's Chunk cells were cleared here; none since D4)
                         }
 
                         // 3. Apply rotation
@@ -19766,108 +18724,15 @@ void Application::processAPICommands() {
             } else if (cmd.action == "generate_world") {
                 if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
-                } else {
-                    std::string typeStr = cmd.params.value("type", "Perlin");
-                    uint32_t seed = cmd.params.value("seed", 0u);
-
-                    // Map string to GenerationType
-                    WorldGenerator::GenerationType genType = WorldGenerator::GenerationType::Perlin;
-                    if (typeStr == "Random") genType = WorldGenerator::GenerationType::Random;
-                    else if (typeStr == "Perlin") genType = WorldGenerator::GenerationType::Perlin;
-                    else if (typeStr == "Flat") genType = WorldGenerator::GenerationType::Flat;
-                    else if (typeStr == "Mountains") genType = WorldGenerator::GenerationType::Mountains;
-                    else if (typeStr == "Caves") genType = WorldGenerator::GenerationType::Caves;
-                    else if (typeStr == "City") genType = WorldGenerator::GenerationType::City;
-                    else {
-                        response = {{"error", "Unknown generation type: " + typeStr},
-                                    {"valid_types", {"Random", "Perlin", "Flat", "Mountains", "Caves", "City"}}};
-                        goto done_generate;
-                    }
-
-                    {
-                        WorldGenerator generator(genType, seed);
-
-                        // Apply optional terrain params
-                        if (cmd.params.contains("params")) {
-                            auto& tp = generator.getTerrainParams();
-                            auto& p = cmd.params["params"];
-                            if (p.contains("heightScale")) tp.heightScale = p["heightScale"].get<float>();
-                            if (p.contains("frequency")) tp.frequency = p["frequency"].get<float>();
-                            if (p.contains("octaves")) tp.octaves = p["octaves"].get<int>();
-                            if (p.contains("persistence")) tp.persistence = p["persistence"].get<float>();
-                            if (p.contains("lacunarity")) tp.lacunarity = p["lacunarity"].get<float>();
-                            if (p.contains("caveThreshold")) tp.caveThreshold = p["caveThreshold"].get<float>();
-                            if (p.contains("stoneLevel")) tp.stoneLevel = p["stoneLevel"].get<float>();
-                        }
-
-                        // Collect chunk coords: either explicit list or from/to range
-                        std::vector<glm::ivec3> chunkCoords;
-
-                        if (cmd.params.contains("chunks")) {
-                            for (const auto& c : cmd.params["chunks"]) {
-                                chunkCoords.push_back(glm::ivec3(
-                                    c.value("x", 0), c.value("y", 0), c.value("z", 0)));
-                            }
-                        } else if (cmd.params.contains("from") && cmd.params.contains("to")) {
-                            auto& f = cmd.params["from"];
-                            auto& t = cmd.params["to"];
-                            int fx = f.value("x", 0), fy = f.value("y", 0), fz = f.value("z", 0);
-                            int tx = t.value("x", 0), ty = t.value("y", 0), tz = t.value("z", 0);
-                            int minCx = std::min(fx, tx), maxCx = std::max(fx, tx);
-                            int minCy = std::min(fy, ty), maxCy = std::max(fy, ty);
-                            int minCz = std::min(fz, tz), maxCz = std::max(fz, tz);
-                            for (int cx = minCx; cx <= maxCx; ++cx)
-                                for (int cy = minCy; cy <= maxCy; ++cy)
-                                    for (int cz = minCz; cz <= maxCz; ++cz)
-                                        chunkCoords.push_back(glm::ivec3(cx, cy, cz));
-                        } else {
-                            // Default: single chunk at origin
-                            chunkCoords.push_back(glm::ivec3(0, 0, 0));
-                        }
-
-                        // Limit to prevent stalling
-                        if (chunkCoords.size() > 64) {
-                            response = {{"error", "Too many chunks"}, {"count", chunkCoords.size()}, {"max", 64}};
-                            goto done_generate;
-                        }
-
-                        int generated = 0;
-                        std::unordered_set<Chunk*> modifiedChunks;
-                        for (const auto& cc : chunkCoords) {
-                            glm::ivec3 origin = cc * 32;
-                            // Create chunk if it doesn't exist
-                            if (!chunkManager->getChunkAtCoord(cc)) {
-                                chunkManager->createChunk(origin, false);
-                            }
-                            Chunk* chunk = chunkManager->getChunkAtCoord(cc);
-                            if (chunk) {
-                                generator.generateChunk(*chunk, cc);
-                                modifiedChunks.insert(chunk);
-                                ++generated;
-                            }
-                        }
-
-                        // Rebuild faces and GPU buffers for all modified chunks
-                        for (Chunk* chunk : modifiedChunks) {
-                            chunk->rebuildFaces();
-                            chunk->updateVulkanBuffer();
-                        }
-
-                        response = {{"success", true}, {"type", typeStr}, {"seed", seed},
-                                    {"chunks_generated", generated}};
-                        if (gameEventLog) {
-                            gameEventLog->emit("world_generated", {
-                                {"type", typeStr}, {"seed", seed}, {"chunks", generated}});
-                        }
-                        if (generated > 0 && npcManager) {
-                            npcManager->buildNavGrid();
-                        }
-                    }
+                } else {   // D3c-4: today's world generation was removed (the switched region is built at boot)
+                    response = {{"success", false}, {"world", "voxfound"},
+                                {"error", "generate_world does not apply to the switched world: its region is built from the "
+                                          "world's recipe at boot (game.json world / voxfound_preview region)"}};
                 }
                 done_generate:;
 
             // ================================================================
-            // SAVE TEMPLATE (region â†’ .txt file)
+            // SAVE TEMPLATE (region Ã¢â€ â€™ .txt file)
             // ================================================================
             } else if (cmd.action == "save_template") {
                 if (!chunkManager) {
@@ -19926,7 +18791,7 @@ void Application::processAPICommands() {
                                 }
                             }
 
-                            // Write into the generated/ category dir — the library
+                            // Write into the generated/ category dir â€” the library
                             // root must stay free of strays (taxonomy 2026-08-07;
                             // curate into a real category before pipelines use it).
                             auto& assets = Core::AssetManager::instance();
@@ -20024,7 +18889,7 @@ void Application::processAPICommands() {
                 // D&D encounter spawn: [{id, count}] of monster stat-block ids,
                 // each resolved to its visual binding (rig + mapping + faction)
                 // and spawned as a hostile Combat NPC. All members share one
-                // faction — an empty faction is hostile to EVERYONE, so a pack
+                // faction â€” an empty faction is hostile to EVERYONE, so a pack
                 // without one would fight itself.
                 if (!npcManager) {
                     response = {{"error", "NPCManager not available"}};
@@ -20069,7 +18934,7 @@ void Application::processAPICommands() {
                         if (encFaction.empty()) encFaction = vis->faction;
 
                         for (int i = 0; i < count; ++i, ++k) {
-                            // deterministic scatter on a ring — no RNG
+                            // deterministic scatter on a ring â€” no RNG
                             const float ang = 2.39996f * k;  // golden angle
                             const float r   = radius * (0.35f + 0.65f * ((k % 5) / 4.0f));
                             glm::vec3 pos(cx + r * std::cos(ang), cy, cz + r * std::sin(ang));
@@ -20202,7 +19067,7 @@ void Application::processAPICommands() {
                                         ch->setAnimationMapping(state, clip);
                                 }
                             }
-                            // Optional weapon for combat NPCs — drives their moveset
+                            // Optional weapon for combat NPCs â€” drives their moveset
                             // through the same mapper as the player's held weapon.
                             if (behaviorType == Core::NPCBehaviorType::Combat &&
                                 cmd.params.contains("weapon")) {
@@ -20596,7 +19461,7 @@ void Application::processAPICommands() {
                             std::string startId = manifest.startScene;
                             if (startId.empty() && !manifest.scenes.empty()) startId = manifest.scenes[0].id;
                             // Combat ruleset + game HUD (parity with the single-scene
-                            // path; multi-scene used to skip both — feedback 2026-06-18).
+                            // path; multi-scene used to skip both â€” feedback 2026-06-18).
                             // Before transitioning so HUD screens exist when a menu
                             // start-scene's loadMenuInto hides them.
                             {
@@ -20971,95 +19836,16 @@ void Application::processAPICommands() {
                             if (cmd.onComplete) cmd.onComplete(response);
                             continue;
                         }
-                        
-                        int x1 = jobParams.value("x1", 0), y1 = jobParams.value("y1", 0), z1 = jobParams.value("z1", 0);
-                        int x2 = jobParams.value("x2", 0), y2 = jobParams.value("y2", 0), z2 = jobParams.value("z2", 0);
-                        std::string material = jobParams.value("material", "");
-                        bool hollow = jobParams.value("hollow", false);
-                        bool replace = jobParams.value("replace", false);  // overwrite occupied voxels
-                        
-                        int minX = std::min(x1, x2), maxX = std::max(x1, x2);
-                        int minY = std::min(y1, y2), maxY = std::max(y1, y2);
-                        int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
-                        int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-                        
-                        if (volume > 100000) {
-                            response = {{"error", "Region too large"}, {"volume", volume}, {"max_volume", 100000}};
+                        if (vfw->voxFoundApiEdit("fill_region", jobParams, response)) {   // D3c-1: the switched world
+                            response["job"] = "fill_region";
                             if (cmd.onComplete) cmd.onComplete(response);
                             continue;
                         }
-                        
-                        // Pre-create chunks on main thread (modifies chunks vector)
-                        for (int ix = minX; ix <= maxX; ix += 32) {
-                            for (int iy = minY; iy <= maxY; iy += 32) {
-                                for (int iz = minZ; iz <= maxZ; iz += 32) {
-                                    glm::ivec3 cc = Phyxel::ChunkManager::worldToChunkCoord(glm::ivec3(ix, iy, iz));
-                                    if (!chunkManager->getChunkAtCoord(cc)) {
-                                        chunkManager->createChunk(Phyxel::ChunkManager::chunkCoordToOrigin(cc), false);
-                                    }
-                                }
-                            }
-                        }
-                        
-                        ChunkManager* cmFill = chunkManager;
-                        Core::GameEventLog* evFill = gameEventLog.get();
-                        auto* npcFill = npcManager.get();
-                        desc.backgroundWork = [cmFill, minX, maxX, minY, maxY, minZ, maxZ, material, hollow, replace, volume](Core::JobContext& ctx) -> nlohmann::json {
-                            int placed = 0, failed = 0;
-                            int64_t total = volume;
-                            int64_t count = 0;
-
-                            auto lock = cmFill->acquireWriteLock();
-                            for (int ix = minX; ix <= maxX; ++ix) {
-                                for (int iy = minY; iy <= maxY; ++iy) {
-                                    for (int iz = minZ; iz <= maxZ; ++iz) {
-                                        if (ctx.cancelled.load()) {
-                                            return {{"success", false}, {"cancelled", true}, {"placed", placed}};
-                                        }
-                                        if (hollow && ix > minX && ix < maxX && iy > minY && iy < maxY && iz > minZ && iz < maxZ) {
-                                            continue;
-                                        }
-                                        if (replace && cmFill->hasVoxelAt(glm::ivec3(ix, iy, iz))) {
-                                            cmFill->removeCubeFast(glm::ivec3(ix, iy, iz));  // defers re-mesh
-                                        }
-                                        bool ok = false;
-                                        if (!material.empty()) {
-                                            ok = cmFill->m_voxelModificationSystem.addCubeWithMaterial(glm::ivec3(ix, iy, iz), material);
-                                        } else {
-                                            ok = cmFill->addCubeFast(glm::ivec3(ix, iy, iz));
-                                        }
-                                        if (ok) ++placed; else ++failed;
-                                        ++count;
-                                        if (count % 1000 == 0) {
-                                            ctx.setProgress(static_cast<float>(count) / total, "Placing voxels...");
-                                        }
-                                    }
-                                }
-                            }
-                            return {{"success", true}, {"placed", placed}, {"failed", failed},
-                                    {"volume", volume}, {"hollow", hollow},
-                                    {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                    {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}};
-                        };
-                        desc.mainThreadFinalize = [cmFill, evFill, npcFill, material, hollow](nlohmann::json& result) {
-                            // Chunks are already marked dirty by the background work; the
-                            // per-frame budgeted updateDirtyChunks() flush spreads the mesh+GPU
-                            // commit over frames (no single multi-second finalize hitch).
-                            int placed = result.value("placed", 0);
-                            if (placed > 0 && evFill) {
-                                evFill->emit("region_filled", {
-                                    {"placed", placed}, {"material", material.empty() ? "Default" : material},
-                                    {"hollow", hollow}, {"async", true}
-                                });
-                            }
-                            if (placed > 0) {
-                                // Only rebuild nav if NPCs exist — a full-world NavGrid+NavGraph
-                                // build is ~seconds and is pure waste with zero NPCs. NPC creation
-                                // paths rebuild nav themselves, so a later-spawned NPC still gets it.
-                                if (npcFill && npcFill->getNPCCount() > 0) npcFill->buildNavGrid();
-                            }
-                        };
-                        
+                        // D3c-4: the 1/9 m fill was removed with its store
+                        response = {{"success", false}, {"world", "voxfound"},
+                                    {"error", "fill_region: the switched world is not up (no region)"}};
+                        if (cmd.onComplete) cmd.onComplete(response);
+                        continue;
                     } else if (jobType == "clear_region") {
                         if (!chunkManager) {
                             response = {{"error", "ChunkManager not available"}};
@@ -21094,13 +19880,7 @@ void Application::processAPICommands() {
                                             return {{"success", false}, {"cancelled", true}, {"removed", removed}};
                                         }
                                         glm::ivec3 worldPos(ix, iy, iz);
-                                        if (cmClear->removeCubeFast(worldPos)) ++removed;
-                                        // Also clear subcubes/microcubes at this position
-                                        Chunk* chunk = cmClear->getChunkAtFast(worldPos);
-                                        if (chunk) {
-                                            glm::ivec3 lp = ChunkManager::worldToLocalCoord(worldPos);
-                                            if (chunk->clearSubdivisionAt(lp)) ++removed;
-                                        }
+                                        (void)worldPos;   // today's Chunk cube removal went with D4
                                         ++count;
                                         if (count % 1000 == 0) {
                                             ctx.setProgress(static_cast<float>(count) / volume, "Removing voxels...");
@@ -21127,146 +19907,11 @@ void Application::processAPICommands() {
                             if (cmd.onComplete) cmd.onComplete(response);
                             continue;
                         }
-
-                        std::string genType = jobParams.value("type", "Perlin");
-                        int seed = jobParams.value("seed", 42);
-                        // Terrain tuning params (heightScale, frequency, ...) — applied to the
-                        // generator on the worker thread. Captured whole so we stay in parity
-                        // with the synchronous generate_world handler.
-                        nlohmann::json terrainParams = jobParams.value("params", nlohmann::json::object());
-
-                        // Collect chunk coords: explicit list or from/to range (object form,
-                        // matching the synchronous handler + MCP tool body).
-                        std::vector<glm::ivec3> chunkCoords;
-                        if (jobParams.contains("chunks")) {
-                            for (const auto& c : jobParams["chunks"]) {
-                                chunkCoords.push_back(glm::ivec3(c.value("x", 0), c.value("y", 0), c.value("z", 0)));
-                            }
-                        } else if (jobParams.contains("from") && jobParams.contains("to")) {
-                            // Object form: from:{x,y,z}, to:{x,y,z} (MCP generate_world tool)
-                            auto& f = jobParams["from"];
-                            auto& t = jobParams["to"];
-                            int fx = f.value("x", 0), fy = f.value("y", 0), fz = f.value("z", 0);
-                            int tx = t.value("x", 0), ty = t.value("y", 0), tz = t.value("z", 0);
-                            int minCx = std::min(fx, tx), maxCx = std::max(fx, tx);
-                            int minCy = std::min(fy, ty), maxCy = std::max(fy, ty);
-                            int minCz = std::min(fz, tz), maxCz = std::max(fz, tz);
-                            for (int cx = minCx; cx <= maxCx; ++cx)
-                                for (int cy = minCy; cy <= maxCy; ++cy)
-                                    for (int cz = minCz; cz <= maxCz; ++cz)
-                                        chunkCoords.push_back(glm::ivec3(cx, cy, cz));
-                        } else if (jobParams.contains("from_x") || jobParams.contains("to_x")) {
-                            // Flat form: from_x/from_y/from_z, to_x/to_y/to_z (direct submit_job tool)
-                            int fx = jobParams.value("from_x", 0), fy = jobParams.value("from_y", 0), fz = jobParams.value("from_z", 0);
-                            int tx = jobParams.value("to_x", 0), ty = jobParams.value("to_y", 0), tz = jobParams.value("to_z", 0);
-                            int minCx = std::min(fx, tx), maxCx = std::max(fx, tx);
-                            int minCy = std::min(fy, ty), maxCy = std::max(fy, ty);
-                            int minCz = std::min(fz, tz), maxCz = std::max(fz, tz);
-                            for (int cx = minCx; cx <= maxCx; ++cx)
-                                for (int cy = minCy; cy <= maxCy; ++cy)
-                                    for (int cz = minCz; cz <= maxCz; ++cz)
-                                        chunkCoords.push_back(glm::ivec3(cx, cy, cz));
-                        } else {
-                            chunkCoords.push_back(glm::ivec3(0, 0, 0));
-                        }
-
-                        if (chunkCoords.size() > 64) {
-                            response = {{"error", "Too many chunks"}, {"count", chunkCoords.size()}, {"max", 64}};
-                            if (cmd.onComplete) cmd.onComplete(response);
-                            continue;
-                        }
-
-                        // Flora / occupancy bounds (XZ span of the generated chunks)
-                        int minCX = INT_MAX, maxCX = INT_MIN, minCZ = INT_MAX, maxCZ = INT_MIN;
-                        for (const auto& cc : chunkCoords) {
-                            minCX = std::min(minCX, cc.x); maxCX = std::max(maxCX, cc.x);
-                            minCZ = std::min(minCZ, cc.z); maxCZ = std::max(maxCZ, cc.z);
-                        }
-
-                        // Pre-create chunks on main thread (mutates the chunks vector)
-                        for (const auto& cc : chunkCoords) {
-                            if (!chunkManager->getChunkAtCoord(cc)) {
-                                chunkManager->createChunk(Phyxel::ChunkManager::chunkCoordToOrigin(cc), false);
-                            }
-                        }
-
-                        int64_t chunkCount = static_cast<int64_t>(chunkCoords.size());
-                        ChunkManager* cmGen = chunkManager;
-                        Core::GameEventLog* evGen = gameEventLog.get();
-                        desc.backgroundWork = [cmGen, genType, chunkCoords, seed, chunkCount, terrainParams](Core::JobContext& ctx) -> nlohmann::json {
-                            WorldGenerator::GenerationType wgType = WorldGenerator::GenerationType::Perlin;
-                            if (genType == "Random") wgType = WorldGenerator::GenerationType::Random;
-                            else if (genType == "Flat") wgType = WorldGenerator::GenerationType::Flat;
-                            else if (genType == "Mountains") wgType = WorldGenerator::GenerationType::Mountains;
-                            else if (genType == "Caves") wgType = WorldGenerator::GenerationType::Caves;
-                            else if (genType == "City") wgType = WorldGenerator::GenerationType::City;
-
-                            WorldGenerator generator(wgType, seed);
-                            // Apply optional terrain params (parity with sync handler)
-                            if (!terrainParams.empty()) {
-                                auto& tp = generator.getTerrainParams();
-                                if (terrainParams.contains("heightScale"))  tp.heightScale  = terrainParams["heightScale"].get<float>();
-                                if (terrainParams.contains("frequency"))    tp.frequency    = terrainParams["frequency"].get<float>();
-                                if (terrainParams.contains("octaves"))       tp.octaves      = terrainParams["octaves"].get<int>();
-                                if (terrainParams.contains("persistence"))   tp.persistence  = terrainParams["persistence"].get<float>();
-                                if (terrainParams.contains("lacunarity"))    tp.lacunarity   = terrainParams["lacunarity"].get<float>();
-                                if (terrainParams.contains("caveThreshold")) tp.caveThreshold= terrainParams["caveThreshold"].get<float>();
-                                if (terrainParams.contains("stoneLevel"))    tp.stoneLevel   = terrainParams["stoneLevel"].get<float>();
-                            }
-
-                            int generated = 0;
-                            auto lock = cmGen->acquireWriteLock();
-                            for (const auto& cc : chunkCoords) {
-                                if (ctx.cancelled.load()) {
-                                    return {{"success", false}, {"cancelled", true}, {"generated", generated}};
-                                }
-                                Chunk* chunk = cmGen->getChunkAtCoord(cc);
-                                if (chunk) {
-                                    generator.generateChunk(*chunk, cc);
-                                    cmGen->markChunkDirty(chunk);
-                                    ++generated;
-                                }
-                                ctx.setProgress(static_cast<float>(generated) / chunkCount, "Generating terrain...");
-                            }
-                            return {{"success", true}, {"chunks_generated", generated}, {"type", genType}, {"seed", seed}};
-                        };
-                        ObjectTemplateManager* otmGen = objectTemplateManager.get();
-                        auto* npcGen = npcManager.get();
-                        desc.mainThreadFinalize = [cmGen, evGen, otmGen, npcGen, genType, seed, minCX, maxCX, minCZ, maxCZ](nlohmann::json& result) {
-                            // Per-frame budgeted updateDirtyChunks() flush spreads the mesh+GPU
-                            // commit over frames (chunks already marked dirty in background work),
-                            // so the finalize no longer stalls ~2.4s on a 64-chunk gen.
-                            int generated = result.value("chunks_generated", 0);
-                            if (evGen) {
-                                evGen->emit("world_generated", {
-                                    {"chunks", generated},
-                                    {"type", result.value("type", "")},
-                                    {"async", true}
-                                });
-                            }
-                            // Flora decoration: every region chunk exists now, so a tree's overhang
-                            // routes into the correct neighbor chunk (no clipped trees at seams).
-                            // Reconstruct a matching generator (same type/seed/default params) for
-                            // the deterministic placement plan. Height-based types only.
-                            if (otmGen) {
-                                WorldGenerator::GenerationType wg = WorldGenerator::GenerationType::Perlin;
-                                if (genType == "Random") wg = WorldGenerator::GenerationType::Random;
-                                else if (genType == "Flat") wg = WorldGenerator::GenerationType::Flat;
-                                else if (genType == "Mountains") wg = WorldGenerator::GenerationType::Mountains;
-                                else if (genType == "Caves") wg = WorldGenerator::GenerationType::Caves;
-                                else if (genType == "City") wg = WorldGenerator::GenerationType::City;
-                                WorldGenerator floraGen(wg, static_cast<uint32_t>(seed));
-                                otmGen->decorateFlora(floraGen, minCX * 32, minCZ * 32, maxCX * 32 + 31, maxCZ * 32 + 31);
-                            }
-                            // Rebuild nav grid so NPCs can path on freshly generated terrain.
-                            // Only when NPCs exist — a full-world NavGrid+NavGraph build is ~seconds
-                            // (the dominant finalize cost) and is pure waste with zero NPCs. NPC
-                            // creation paths rebuild nav themselves, so later-spawned NPCs still get it.
-                            if (generated > 0 && npcGen && npcGen->getNPCCount() > 0) {
-                                npcGen->buildNavGrid();
-                            }
-                        };
-
+                        // D3c-4: today's world generation was removed (the switched region is built at boot)
+                        response = {{"success", false}, {"world", "voxfound"},
+                                    {"error", "generate_world: today's world generation was removed (docs/VoxelFoundationPlan.md step 7)"}};
+                        if (cmd.onComplete) cmd.onComplete(response);
+                        continue;
                     } else if (jobType == "save_world") {
                         if (!chunkManager) {
                             response = {{"error", "ChunkManager not available"}};
@@ -21282,7 +19927,9 @@ void Application::processAPICommands() {
                         desc.backgroundWork = [cmSave, dirtyOnly](Core::JobContext& ctx) -> nlohmann::json {
                             ctx.setProgress(0.0f, "Saving world...");
                             auto lock = cmSave->acquireReadLock();
-                            bool ok = dirtyOnly ? cmSave->saveDirtyChunks() : cmSave->saveAllChunks();
+                            // today's Chunk save went with D4: with no chunk it answered "storage is open"
+                            auto* ws = cmSave->getWorldStorage();
+                            bool ok = dirtyOnly ? (ws != nullptr && ws->getDb() != nullptr) : ws != nullptr;
                             ctx.setProgress(1.0f, "Save complete");
                             return {{"success", ok}, {"dirty_only", dirtyOnly}};
                         };
@@ -21291,7 +19938,7 @@ void Application::processAPICommands() {
                         desc.mainThreadFinalize = [this, evSave, cmSave, pomSave,
                                                    locSave](nlohmann::json& result) {
                             if (result.value("success", false)) saveWaterMeta();   // 35: the water's records ride every chunk save
-                            // Placed-object records save WITH the chunks (atomic world save —
+                            // Placed-object records save WITH the chunks (atomic world save â€”
                             // the ghost-record rule). Main thread: the registry isn't locked
                             // for the background chunk write.
                             if (pomSave && cmSave && result.value("success", false)) {
@@ -21360,7 +20007,7 @@ void Application::processAPICommands() {
                     response = {{"success", true}, {"job_id", jobId}, {"status", "Pending"}, {"type", jobType}};
                 }
 
-            // â"€â"€ Custom UI Menu Management â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
+            // Ã¢"â‚¬Ã¢"â‚¬ Custom UI Menu Management Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬Ã¢"â‚¬
             } else if (cmd.action == "create_menu") {
                 std::string name = cmd.params.value("name", "");
                 if (name.empty()) {
@@ -21500,7 +20147,7 @@ void Application::processAPICommands() {
             } else if (dispatchAnimationAPICommand(cmd, response)) {
                 // handled
 
-            // ITEM COMMANDS (spawn_item / drop_item — member function, same nesting-depth reason)
+            // ITEM COMMANDS (spawn_item / drop_item â€” member function, same nesting-depth reason)
             } else if (dispatchItemAPICommand(cmd, response)) {
                 // handled
 
@@ -21725,7 +20372,7 @@ void Application::renderMaterialHotbar() {
             if (i < slotCount - 1) ImGui::SameLine();
         }
 
-        // Slot number labels (small, below buttons — but we're in a fixed window so show above via offset)
+        // Slot number labels (small, below buttons â€” but we're in a fixed window so show above via offset)
         // Instead, show selected material name under the bar as a one-liner
         const std::string selMat = inventory->getSelectedMaterial();
         if (!selMat.empty()) {
@@ -21759,7 +20406,7 @@ void Application::openFileDialog() {
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
 
     if (GetOpenFileNameA(&ofn)) {
-        // Defer to next frame — can't tear down scene mid-render
+        // Defer to next frame â€” can't tear down scene mid-render
         m_pendingOpenFile = std::string(szFile);
     }
 }
@@ -21933,10 +20580,10 @@ void Application::resetEditorScene() {
     // ---- GPU sync then chunk teardown ----
     // Wait for GPU before destroying chunk Vulkan buffers.
     if (vulkanDevice) vkDeviceWaitIdle(vulkanDevice->getDevice());
-    // B1: GPU is idle → free any deferred (already-replaced) chunk buffers now.
+    // B1: GPU is idle â†’ free any deferred (already-replaced) chunk buffers now.
     Graphics::flushDeferredBufferReclaim();
 
-    // Clean up chunk data (destroys ChunkPhysicsManager → unregisters grids)
+    // Clean up chunk data (destroys ChunkPhysicsManager â†’ unregisters grids)
     if (chunkManager) chunkManager->cleanup();
     // A2i (WaterCore 47): the project's water goes with its chunks; an editor scene has no water records to restore
     waterWorldChanged("editor_scene", false);
@@ -21997,7 +20644,7 @@ void Application::switchToEditorMode(const std::string& filePath) {
     } else if (ext == ".json") {
         // Check if this is an interaction profile JSON
         // These live in resources/interactions/ and have an "archetype" + "profiles" structure.
-        // The profile keys are template names (e.g. "test_chair") — open the first one
+        // The profile keys are template names (e.g. "test_chair") â€” open the first one
         // in the interaction editor.
         bool handled = false;
         try {
@@ -22049,7 +20696,7 @@ void Application::switchToEditorMode(const std::string& filePath) {
         }
 
         if (!handled) {
-            LOG_WARN("Application", "Cannot open '{}' — JSON files must be interaction profiles (with archetype + profiles keys) "
+            LOG_WARN("Application", "Cannot open '{}' â€” JSON files must be interaction profiles (with archetype + profiles keys) "
                      "to open in the editor. Use File > Open to select a .voxel template or .anim file instead.",
                      p.filename().string());
         }
@@ -22070,24 +20717,16 @@ void Application::initAssetEditorScene() {
     LOG_INFO("Application", "Asset Editor: initializing scene for '{}'", m_assetEditorFile);
 
     // Clear any world loaded at startup (default.db) or leftover from a previous scene.
-    // When called from switchToEditorMode(), resetEditorScene() already ran cleanup —
+    // When called from switchToEditorMode(), resetEditorScene() already ran cleanup â€”
     // calling it again is a safe no-op. When called at startup it's the only cleanup.
     chunkManager->cleanup();
 
-    // Create the chunk that will hold the floor (origin 0,0,0 covers Y=0..31)
-    chunkManager->createChunk(glm::ivec3(0, 0, 0), false);
-
-    // Build a clean flat platform: Y=15 floor, 32Ã—32 slab of Stone
-    for (int x = 0; x < 32; ++x) {
-        for (int z = 0; z < 32; ++z) {
-            chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                glm::ivec3(x, 15, z), "Stone");
-        }
+    // D3-core part 3: the stage is the switched world (1/8 m); today's chunk floor is not built
+    if (vfw) {
+        vfwBind();
+        const nlohmann::json st = vfw->buildEditorStage();
+        LOG_INFO("Application", "Asset Editor: switched stage " + st.dump());
     }
-
-    // Rebuild faces and voxel maps now that the floor is placed
-    chunkManager->rebuildAllChunkFaces();
-    chunkManager->initializeAllChunkVoxelMaps();
 
     // Spawn the template being edited at the asset origin
     // Protect the floor from being broken
@@ -22095,13 +20734,14 @@ void Application::initAssetEditorScene() {
         voxelInteractionSystem->setMinBreakableY(15);
     }
 
-    if (objectTemplateManager && !m_assetEditorFile.empty()) {
+    if (vfw && !m_assetEditorFile.empty()) {   // D3-core part 3: painted into the switched world from the FILE
         namespace fs = std::filesystem;
-        // Load the template file, then spawn by its stem name
-        objectTemplateManager->loadTemplate(m_assetEditorFile);
-        std::string stemName = fs::path(m_assetEditorFile).stem().string();
-        objectTemplateManager->spawnTemplate(stemName,
-            glm::vec3(m_assetTemplateOrigin), true /*static*/);
+        const nlohmann::json r = vfw->voxFoundSpawnTemplate(
+            {{"name", fs::path(m_assetEditorFile).stem().string()}, {"path", m_assetEditorFile}, {"snap", false},
+             {"position", {{"x", float(m_assetTemplateOrigin.x)}, {"y", float(m_assetTemplateOrigin.y)},
+                           {"z", float(m_assetTemplateOrigin.z)}}}});
+        m_assetEditorLastSpawn = r;
+        LOG_INFO("Application", "Asset Editor: template painted " + r.dump());
     }
 
     // Position camera with a clear view of the editing area
@@ -22136,7 +20776,7 @@ void Application::renderAssetEditorUI() {
     ImGui::TextWrapped("%s", displayName.c_str());
     ImGui::Spacing();
 
-    // Material palette — populated dynamically from MaterialRegistry
+    // Material palette â€” populated dynamically from MaterialRegistry
     ImGui::Text("Material:");
     {
         const auto& allMats = Core::MaterialRegistry::instance().getAllMaterials();
@@ -22197,7 +20837,29 @@ void Application::renderAssetEditorUI() {
     ImGui::End();
 }
 
+// D3-core part 3: the asset editor saves the switched world's cells as a `# grid: 8` template -- a grid-8 file in
+// place; a C/S/M file's version to resources/templates_g8/<category>/<stem>.voxel (never over the legacy file).
+nlohmann::json Application::saveAssetTemplateGrid8() {
+    namespace fs = std::filesystem;
+    if (!vfw || !vfw->voxFoundWorldReads) return {{"success", false}, {"error", "the switched stage is not up"}};
+    std::ifstream in(m_assetEditorFile);
+    std::string head((std::istreambuf_iterator<char>(in)), {});
+    const bool grid8 = head.find("# grid: 8") != std::string::npos;
+    const fs::path src(m_assetEditorFile);
+    std::string out = m_assetEditorFile;
+    if (!grid8) out = (fs::path("resources/templates_g8") / src.parent_path().filename() / src.filename()).string();
+    constexpr int kHalf = 8, kV = 8;   // the old 16 x 16 x 16 m box around the origin (floor excluded), in 1/8 m
+    const glm::ivec3 o = m_assetTemplateOrigin * kV;
+    nlohmann::json r = vfw->saveGrid8Template(out, o - glm::ivec3(kHalf * kV, 0, kHalf * kV),
+                                              o + glm::ivec3(kHalf * kV, 16 * kV, kHalf * kV), src.stem().string());
+    r["from"] = m_assetEditorFile;
+    r["legacy_source"] = !grid8;
+    LOG_INFO("Application", "Asset Editor: saved " + r.dump());
+    return r;
+}
+
 void Application::saveAssetTemplate() {
+    if (vfw && vfw->voxFoundWorldReads) { saveAssetTemplateGrid8(); return; }   // D3-core part 3
     if (!chunkManager) return;
 
     // Determine bounding box: scan a generous area around the template origin
@@ -22281,23 +20943,10 @@ void Application::initAnimEditorScene() {
     // Clear any world loaded by EngineRuntime startup
     chunkManager->cleanup();
 
-    // Create one chunk and lay a Stone floor at Y=15
-    chunkManager->createChunk(glm::ivec3(0, 0, 0), false);
-    for (int x = 0; x < 32; ++x) {
-        for (int z = 0; z < 32; ++z) {
-            chunkManager->m_voxelModificationSystem.addCubeWithMaterial(glm::ivec3(x, 15, z), "Stone");
-        }
-    }
-    chunkManager->rebuildAllChunkFaces();
-    chunkManager->initializeAllChunkVoxelMaps();
-
-    // Force-rebuild physics occupancy grids AFTER floor voxels are in place.
-    // createChunk registered the grid when the chunk was empty; the incremental
-    // addCollisionEntity calls inside addCubeWithMaterial should already populate
-    // it, but rebuilding from scratch here guarantees the grid is correct before
-    // the character spawns and its kinematic controller queries findGroundY.
-    for (auto& chunk : chunkManager->chunks) {
-        chunk->forcePhysicsRebuild();
+    // D3-core part 3: the stage is the switched world (1/8 m); today's chunk floor is not built
+    if (vfw) {
+        vfwBind();
+        LOG_INFO("Application", "initAnimEditorScene: switched stage " + vfw->buildEditorStage().dump());
     }
 
     // Spawn the animated character from the .anim file
@@ -22336,7 +20985,7 @@ void Application::initAnimEditorScene() {
         LOG_INFO("Application", "Anim Editor: loaded {} body bones from skeleton",
                  m_animEditorBodyBones.size());
 
-        // Start paused — user manually triggers playback
+        // Start paused â€” user manually triggers playback
         ch->setAnimationPaused(true);
 
         // Load existing clip_meta comments so the tuner shows current saved values
@@ -22521,7 +21170,7 @@ void Application::renderAnimEditorUI() {
             }
         }
 
-        // Scrub bar — full width
+        // Scrub bar â€” full width
         ImGui::SetNextItemWidth(-1);
         if (ImGui::SliderFloat("##scrub", &progress, 0.0f, 1.0f, "%.3f")) {
             m_animEditorChar->seekAnimation(progress);
@@ -22617,7 +21266,7 @@ void Application::renderAnimEditorUI() {
 
         if (!clipWarpEnabled)
             ImGui::TextColored(ImVec4(0.6f,0.6f,0.6f,1.0f),
-                "(Motion Warp off — spatial offset only, no phase timing)");
+                "(Motion Warp off â€” spatial offset only, no phase timing)");
 
         if (ImGui::Button("Play at this Height", ImVec2(-1, 0))) {
             // Fall time scales as sqrt(height): physics-correct air-phase timing.
@@ -22705,7 +21354,7 @@ void Application::renderAnimEditorUI() {
             //
             // The simplest correct approach: maintain our own copy of the original model.
             // We'll use a lazy-initialized "original model" cache.
-            // Key by the full pointer width — an int key truncates the 64-bit pointer and
+            // Key by the full pointer width â€” an int key truncates the 64-bit pointer and
             // two characters can collide on the low 32 bits.
             static std::map<intptr_t, Phyxel::VoxelModel> s_originalModels;
             auto charKey = (intptr_t)m_animEditorChar;
@@ -23261,7 +21910,7 @@ void Application::renderClipParameterTuner() {
             ImGui::SetTooltip("Plants feet on terrain during this clip.\n"
                               "Disable for jump, fall, and root-motion clips.");
 
-        // Foot planting knobs — shown for stair and locomotion clips (where foot contact matters)
+        // Foot planting knobs â€” shown for stair and locomotion clips (where foot contact matters)
         if (effectiveType == "stair" || effectiveType == "locomotion") {
             ImGui::Separator();
             ImGui::TextColored(ImVec4(0.7f, 0.9f, 0.7f, 1.0f), "Foot Planting");
@@ -23286,7 +21935,7 @@ void Application::renderClipParameterTuner() {
                                   "before the IK system plants it.\n"
                                   "0.111 = 1 microcube (subtle, for flat terrain)\n"
                                   "0.333 = 1 subcube (good for stair clips)\n"
-                                  "Larger values plant the foot from further away — set\n"
+                                  "Larger values plant the foot from further away â€” set\n"
                                   "this to match your step height for stair animations.");
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 100.0f);
             if (ImGui::SliderFloat("##iksr", &meta.footIKSurfaceReach, 0.0f, 1.0f, "%.3f")) {
@@ -23382,7 +22031,7 @@ void Application::renderClipParameterTuner() {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Total forward travel over the entire clip.\n"
                               "Used by Test Step Down to drive XZ in the editor.\n"
-                              "In gameplay, W-key handles forward — this is a tuning reference.");
+                              "In gameplay, W-key handles forward â€” this is a tuning reference.");
         ImGui::SetNextItemWidth(100.0f);
         if (ImGui::InputFloat("##ssd", &meta.stairStepDepth, 0.0f, 0.0f, "%.4f")) {
             meta.stairStepDepth = std::max(0.0f, meta.stairStepDepth);
@@ -23464,7 +22113,7 @@ void Application::renderClipParameterTuner() {
                 ImGui::TextDisabled("h=%.4f  d=%.4f  (blue=start, green=land)", pH, pD);
             }
 
-            // Test start offsets — independent of drive values so geometry can be matched exactly
+            // Test start offsets â€” independent of drive values so geometry can be matched exactly
             ImGui::TextDisabled("Test start offsets");
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("How far to raise (Y) and step back (forward) before playing.\n"
@@ -23717,7 +22366,7 @@ void Application::renderClipParameterTuner() {
                 }
                 break;
             }
-            case 1: { // authoredFallDist — shown as a concrete drop-test setup
+            case 1: { // authoredFallDist â€” shown as a concrete drop-test setup
                 // Sync landing Y from character's current position (X/Z ignored; Y is what matters)
                 glm::vec3 charPos = m_animEditorChar->getPosition();
 
@@ -23893,7 +22542,7 @@ void Application::renderClipParameterTuner() {
 
         ImGui::Spacing();
 
-        // "Looks Good" — confirm step and advance
+        // "Looks Good" â€” confirm step and advance
         ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.1f, 0.6f, 0.15f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.15f,0.75f,0.2f,  1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.05f,0.45f,0.1f,  1.0f));
@@ -23905,7 +22554,7 @@ void Application::renderClipParameterTuner() {
                 ++m_animTunerStep;
                 animTunerReplayCurrentClip();
             } else {
-                // Done — exit wizard and offer save
+                // Done â€” exit wizard and offer save
                 m_animTunerWizard = false;
                 m_animTunerStep = 0;
             }
@@ -23940,17 +22589,11 @@ void Application::initInteractionEditorScene() {
     // Clear the default world
     chunkManager->cleanup();
 
-    // Create one chunk with a Stone floor at Y=15
-    chunkManager->createChunk(glm::ivec3(0, 0, 0), false);
-    for (int x = 0; x < 32; ++x) {
-        for (int z = 0; z < 32; ++z) {
-            chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                glm::ivec3(x, 15, z), "Stone");
-        }
+    // D3-core part 3: the stage is the switched world (1/8 m); today's chunk floor is not built
+    if (vfw) {
+        vfwBind();
+        LOG_INFO("Application", "initInteractionEditorScene: switched stage " + vfw->buildEditorStage().dump());
     }
-    chunkManager->rebuildAllChunkFaces();
-    chunkManager->initializeAllChunkVoxelMaps();
-
     // Protect floor from breaking
     if (voxelInteractionSystem) {
         voxelInteractionSystem->setMinBreakableY(15);
@@ -24216,7 +22859,7 @@ void Application::ieSaveAssetTemplate() {
     namespace fs = std::filesystem;
     std::string assetName = fs::path(m_interactionEditorFile).stem().string();
 
-    // Scan region around asset origin (same as asset editor: 16Ã—16Ã—16 above floor)
+    // Scan region around asset origin (same as asset editor: 16Ãƒâ€”16Ãƒâ€”16 above floor)
     constexpr int HALF = 8;
     glm::ivec3 minCorner(
         m_ieAssetOrigin.x - HALF,
@@ -24363,7 +23006,7 @@ void Application::renderInteractionEditorUI() {
     }
     ImGui::Spacing();
 
-    // === Material palette — populated dynamically from MaterialRegistry ===
+    // === Material palette â€” populated dynamically from MaterialRegistry ===
     ImGui::Text("Material:");
     {
         const auto& allMats = Core::MaterialRegistry::instance().getAllMaterials();
@@ -24839,7 +23482,7 @@ void Application::renderDockableViewport() {
             // The game HUD now draws in the post-process pass, AFTER the grade and after ImGui,
             // so it is neither bloomed nor tonemapped (docs/UnifiedLightingPlan.md D18). It is no
             // longer inside the offscreen image the ImGui::Image above displays, so it has to be
-            // placed over that image explicitly — otherwise it would cover the whole editor window.
+            // placed over that image explicitly â€” otherwise it would cover the whole editor window.
             // Set every frame: the docked viewport moves and resizes.
             if (renderCoordinator) {
                 if (auto* ui = renderCoordinator->getUISystem()) {
@@ -24944,18 +23587,17 @@ bool Application::siteShoreBand(std::string* err) {
     const int z0 = static_cast<int>(std::floor(centre.y - R)), z1 = static_cast<int>(std::ceil(centre.y + R));
     auto tops = std::make_shared<std::unordered_map<long long, float>>();
     auto key = [](int x, int z) { return (static_cast<long long>(x) << 32) ^ static_cast<long long>(static_cast<unsigned int>(z)); };
-    for (const auto& [cc, chunk] : chunkManager->chunkMap) {
-        if (!chunk) continue;
+    chunkManager->forEachWaterSpans([&](const glm::ivec3& cc, const ChunkManager::WaterSpanList& spans) {   // F7.18
         const int bx = cc.x * 32, bz = cc.z * 32;
-        if (bx + 31 < x0 || bx > x1 || bz + 31 < z0 || bz > z1) continue;
-        for (const auto& sp : chunk->getWaterSpans()) {
+        if (bx + 31 < x0 || bx > x1 || bz + 31 < z0 || bz > z1) return;
+        for (const auto& sp : spans) {
             const int wx = bx + sp.x, wz = bz + sp.z;
             if (wx < x0 || wx > x1 || wz < z0 || wz > z1) continue;
             const float top = static_cast<float>(cc.y) * 32.0f + sp.top;
             auto it = tops->find(key(wx, wz));
             if (it == tops->end()) (*tops)[key(wx, wz)] = top; else it->second = std::max(it->second, top);
         }
-    }
+    });
     StoredTopQuery stored = [tops, key](int wx, int wz) -> StoredTop {
         const auto it = tops->find(key(wx, wz));
         return it == tops->end() ? StoredTop{false, 0.0f} : StoredTop{true, it->second};

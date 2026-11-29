@@ -12,7 +12,7 @@
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
 #include "core/HydrologyMap.h"
-#include "core/Chunk.h"
+#include "core/WaterSpansForChunk.h"   // merge port: the generated spans without today's Chunk (deleted in D4)
 #include "core/water/WaterSkin.h"
 #include "core/water/WaterCoreManager.h"
 #include <algorithm>
@@ -58,11 +58,10 @@ void chunkRuns(WorldGenerator& g, const glm::ivec2& col, int cy0, int cy1, std::
     out.clear();
     for (int cy = cy0; cy <= cy1; ++cy) {
         const glm::ivec3 cc(col.x, cy, col.y);
-        Chunk chunk(cc * 32);
-        chunk.initializeForLoading();
-        g.generateChunk(chunk, cc);
+        // merge port: main generated a Chunk and read the spans it stored; generateChunk stored exactly
+        // waterSpansForChunk (F7.18), which is what the switched world's span store holds
         const float base = static_cast<float>(cy) * 32.0f;
-        for (const auto& s : chunk.getWaterSpans()) {
+        for (const auto& s : waterSpansForChunk(g, cc)) {
             ColumnRuns c; c.x = col.x * 32 + s.x; c.z = col.y * 32 + s.z;
             ColumnRun r; r.bottomY = base + s.bottom; r.topY = base + s.top; r.mass = static_cast<double>(s.top - s.bottom);
             c.runs.push_back(r);

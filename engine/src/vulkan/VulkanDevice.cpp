@@ -471,11 +471,27 @@ bool VulkanDevice::createLogicalDevice() {
                             ? indices.computeFamily.value()
                             : indices.graphicsFamily.value(); // fallback
 
+    // F2.16: a compute-only family, if any, for the async compute queue (fallback: the graphics family)
+    asyncComputeQueueFamily = graphicsQueueFamily;
+    {
+        uint32_t nf = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &nf, nullptr);
+        std::vector<VkQueueFamilyProperties> fams(nf);
+        vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &nf, fams.data());
+        for (uint32_t f = 0; f < nf; ++f)
+            if ((fams[f].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(fams[f].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+                fams[f].queueCount > 0) {
+                asyncComputeQueueFamily = f;
+                break;
+            }
+    }
+
     std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
     std::set<uint32_t> uniqueQueueFamilies = {
         indices.graphicsFamily.value(),
         indices.presentFamily.value(),
-        computeQueueFamily
+        computeQueueFamily,
+        asyncComputeQueueFamily
     };
 
     float queuePriority = 1.0f;
@@ -555,7 +571,21 @@ bool VulkanDevice::createLogicalDevice() {
                 shaderDrawParametersAvailable_ = sdp.shaderDrawParameters == VK_TRUE;
             }
         }
-        drawIndirectCountAvailable_ = effective >= VK_API_VERSION_1_2;
+        // docs/VoxelFoundationPlan.md F2.15f: like shaderDrawParameters, drawIndirectCount is a 1.2 FEATURE that must be
+        // reported and enabled (VkPhysicalDeviceVulkan12Features), not implied by the version
+        drawIndirectCountAvailable_ = false;
+        if (effective >= VK_API_VERSION_1_2) {
+            VkPhysicalDeviceVulkan12Features v12{};
+            v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+            VkPhysicalDeviceFeatures2 f2{};
+            f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+            f2.pNext = &v12;
+            if (auto fn = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+                    vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceFeatures2"))) {
+                fn(physicalDevice, &f2);
+                drawIndirectCountAvailable_ = v12.drawIndirectCount == VK_TRUE;
+            }
+        }
         LOG_INFO("Vulkan", std::string("C2 capability set: multiDrawIndirect=") +
                  (multiDrawIndirectSupported_ ? "yes" : "NO") +
                  " drawIndirectFirstInstance=" + (drawIndirectFirstInstanceSupported_ ? "yes" : "NO") +
@@ -571,9 +601,19 @@ bool VulkanDevice::createLogicalDevice() {
     enableSdp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DRAW_PARAMETERS_FEATURES;
     enableSdp.shaderDrawParameters = shaderDrawParametersAvailable_ ? VK_TRUE : VK_FALSE;
 
+    // F2.15f: enable drawIndirectCount (VkPhysicalDeviceVulkan12Features may sit beside the 1.1-promoted
+    // VkPhysicalDeviceShaderDrawParametersFeatures; only VkPhysicalDeviceVulkan11Features would conflict with it)
+    VkPhysicalDeviceVulkan12Features enable12{};
+    enable12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    enable12.drawIndirectCount = VK_TRUE;
+
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     if (shaderDrawParametersAvailable_) createInfo.pNext = &enableSdp;
+    if (drawIndirectCountAvailable_) {
+        enable12.pNext = const_cast<void*>(createInfo.pNext);
+        createInfo.pNext = &enable12;
+    }
 
     createInfo.queueCreateInfoCount = static_cast<uint32_t>(queueCreateInfos.size());
     createInfo.pQueueCreateInfos = queueCreateInfos.data();
@@ -612,6 +652,11 @@ bool VulkanDevice::createLogicalDevice() {
     }
 
     vkGetDeviceQueue(device, indices.graphicsFamily.value(), 0, &graphicsQueue);
+    if (drawIndirectCountAvailable_) {   // F2.15f
+        pfnCmdDrawIndexedIndirectCount_ = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(
+            vkGetDeviceProcAddr(device, "vkCmdDrawIndexedIndirectCount"));
+        drawIndirectCountAvailable_ = pfnCmdDrawIndexedIndirectCount_ != nullptr;
+    }
     if (checkpointsEnabled_) {
         pfnCmdSetCheckpoint_ = reinterpret_cast<PFN_vkCmdSetCheckpointNV>(
             vkGetDeviceProcAddr(device, "vkCmdSetCheckpointNV"));
@@ -623,6 +668,9 @@ bool VulkanDevice::createLogicalDevice() {
     }
     vkGetDeviceQueue(device, indices.presentFamily.value(), 0, &presentQueue);
     vkGetDeviceQueue(device, computeQueueFamily, 0, &computeQueue);
+    vkGetDeviceQueue(device, asyncComputeQueueFamily, 0, &asyncComputeQueue);
+    LOG_INFO_FMT("Vulkan", "Async compute queue family: " << asyncComputeQueueFamily
+        << (hasDedicatedAsyncCompute() ? " (dedicated)" : " (graphics queue: no compute-only family)"));
 
     LOG_INFO_FMT("Vulkan", "Compute queue family: " << computeQueueFamily
         << (computeSharesGraphicsQueue() ? " (shared with graphics)" : " (dedicated)"));
@@ -1836,6 +1884,7 @@ void VulkanDevice::updateUniformBuffer(uint32_t frameIndex, const glm::mat4& vie
 
     void* data;
     vkMapMemory(device, uniformBuffersMemory[frameIndex], 0, sizeof(ubo), 0, &data);
+    m_lastMainUbo = ubo;   // S3: the reflection UBO reuses every field it does not override
     memcpy(data, &ubo, sizeof(ubo));
     vkUnmapMemory(device, uniformBuffersMemory[frameIndex]);
 }
@@ -1991,19 +2040,18 @@ bool VulkanDevice::createReflectionBuffers() {
 }
 
 void VulkanDevice::updateReflectionUniformBuffer(uint32_t frameIndex, const glm::mat4& reflectedView, const glm::mat4& proj, const glm::mat4& lightSpaceMatrix, const glm::vec3& sunDirection, const glm::vec3& sunColor, uint32_t numInstances, float ambientLight, float emissiveMultiplier, const glm::vec3& cameraPosition) {
-    UniformBufferObject ubo{};
+    // S3 (mirrors): start from THIS frame's main UBO. The reflection UBO used to set only view / proj / sun / ambient,
+    // so exposure, the atmosphere, the shadow cascades and the GI fields were zero and every reflection tonemapped to
+    // black. The reflected camera sees real world points, so the main cascades and probes stay valid there.
+    (void)lightSpaceMatrix; (void)sunDirection; (void)sunColor; (void)numInstances; (void)ambientLight;
+    (void)emissiveMultiplier;
+    UniformBufferObject ubo = m_lastMainUbo;
     ubo.view = reflectedView;
     ubo.proj = proj;
-    ubo.lightSpaceMatrix = lightSpaceMatrix;
-    ubo.sunDirection = sunDirection;
-    ubo.sunColor = sunColor;
-    ubo.numInstances = numInstances;
-    ubo.ambientLight = ambientLight;
-    ubo.emissiveMultiplier = emissiveMultiplier;
-    ubo.cameraPosition = cameraPosition;
-    ubo.reflectedViewProj = glm::mat4(1.0f); // Not used during reflection rendering
     ubo.viewProj = proj * reflectedView;
-    ubo.biasedLightSpace = kShadowBiasMat * lightSpaceMatrix;
+    ubo.cameraPosition = cameraPosition;   // the reflected eye, camera-relative
+    ubo.reflectedViewProj = glm::mat4(1.0f);   // not used during reflection rendering
+    ubo.reflectClipPlane = m_reflectionClipPlane;   // only what lies in front of the mirror
     void* data;
     vkMapMemory(device, reflectionUniformBuffersMemory[frameIndex], 0, sizeof(ubo), 0, &data);
     memcpy(data, &ubo, sizeof(ubo));
@@ -2045,6 +2093,24 @@ void VulkanDevice::logCheckpointsAfterDeviceLost() {
 }
 
 void VulkanDevice::bindReflectionDescriptorSets(uint32_t frameIndex, VkPipelineLayout layout) {
+    // S3 (mirrors): the reflection set was written once with bindings 0-4; set 0 has since grown to 14 (hi-res and
+    // normal arrays, the near / far cascades, occupancy, GI probes), so voxel.frag read UNBOUND resources in the
+    // reflection pass and every mirror was black. Copy every binding but the UBO (0) from this frame's main set --
+    // this frame's sets are not in flight while it records.
+    if (frameIndex < descriptorSets.size() && frameIndex < reflectionDescriptorSets.size() &&
+        descriptorSets[frameIndex] != VK_NULL_HANDLE && reflectionDescriptorSets[frameIndex] != VK_NULL_HANDLE) {
+        std::array<VkCopyDescriptorSet, 13> copies{};
+        for (uint32_t b = 1; b <= 13; ++b) {
+            VkCopyDescriptorSet& c = copies[b - 1];
+            c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
+            c.srcSet = descriptorSets[frameIndex];
+            c.srcBinding = b;
+            c.dstSet = reflectionDescriptorSets[frameIndex];
+            c.dstBinding = b;
+            c.descriptorCount = 1;
+        }
+        vkUpdateDescriptorSets(device, 0, nullptr, uint32_t(copies.size()), copies.data());
+    }
     vkCmdBindDescriptorSets(commandBuffers[frameIndex], VK_PIPELINE_BIND_POINT_GRAPHICS,
         layout, 0, 1, &reflectionDescriptorSets[frameIndex], 0, nullptr);
 }
@@ -2177,6 +2243,19 @@ void VulkanDevice::pushConstants(uint32_t frameIndex, VkPipelineLayout pipelineL
 
     vkCmdPushConstants(commandBuffers[frameIndex], pipelineLayout,
                       VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants), &pushData);
+}
+
+void VulkanDevice::pushConstants(uint32_t frameIndex, VkPipelineLayout pipelineLayout, const glm::vec3& chunkBaseOffset,
+                                 uint32_t debugMode, const glm::vec3& chunkBaseAbs, float extra) {
+    struct PushConstants {
+        glm::vec3 chunkBaseOffset;
+        uint32_t debugMode;
+        glm::vec3 chunkBaseAbs;
+        float extra;   // F2.18: offset 28, inside getPushConstantRange()'s 32 bytes
+    } pushData{chunkBaseOffset, debugMode, chunkBaseAbs, extra};
+    static_assert(sizeof(PushConstants) == 32, "the graphics push-constant range is 32 bytes");
+    vkCmdPushConstants(commandBuffers[frameIndex], pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants),
+                       &pushData);
 }
 
 void VulkanDevice::bindInstanceBufferWithOffset(uint32_t frameIndex, VkDeviceSize offset) {

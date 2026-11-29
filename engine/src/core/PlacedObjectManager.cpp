@@ -4,7 +4,6 @@
 #include "core/ObjectTemplateManager.h"
 #include "core/SnapshotManager.h"
 #include "core/VoxelTemplate.h"
-#include "core/Chunk.h"
 #include "utils/CoordinateUtils.h"
 #include "utils/Logger.h"
 
@@ -539,24 +538,7 @@ PlacedObjectManager::SeatPlan PlacedObjectManager::seatStructure(
     // ---- excavate the terrain the structure occupies (occupied columns, floor..top) ----
     // Keep terrain BELOW the floor as foundation; remove the floor-level cube (grass) and
     // anything poking into the body so the placed floor isn't buried or fighting terrain.
-    std::set<Chunk*> dirty;
-    for (auto& [k, xz] : colXZ) {
-        std::vector<glm::ivec3> rm;
-        Chunk* ch = nullptr;
-        for (int wy = plan.floorWorldY; wy <= structTopY; ++wy) {
-            glm::ivec3 wp(xz.first, wy, xz.second);
-            if (!m_chunkManager->hasVoxelAt(wp)) continue;
-            glm::ivec3 cc = ChunkManager::worldToChunkCoord(wp);
-            glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-            Chunk* c2 = m_chunkManager->getChunkAtCoord(cc);
-            if (!c2) continue;
-            c2->removeCube(lp, /*deferRebuild=*/true);
-            c2->clearSubdivisionAt(lp);
-            dirty.insert(c2);
-            ++plan.excavated;
-        }
-        (void)ch; (void)rm;
-    }
+    // (Excavation of today's Chunk cells ran here; the Chunk store went with D4.)
 
     // ---- steps: in front of GROUND-LEVEL openings where the exterior ground is lower ----
     // A doorway column has the floor layer but NO wall directly above it, and a neighbor
@@ -579,19 +561,13 @@ PlacedObjectManager::SeatPlan PlacedObjectManager::seatStructure(
                 int rise = prevSurface - extSurface;
                 if (rise > maxStepRise * 6) break;        // too tall to bridge sanely
                 int stepTopY = prevSurface - 1;           // one cube down from the prior tread
-                glm::ivec3 wp(ex, stepTopY, ez);
-                glm::ivec3 cc = ChunkManager::worldToChunkCoord(wp);
-                glm::ivec3 lp = ChunkManager::worldToLocalCoord(wp);
-                Chunk* ch = m_chunkManager->getChunkAtCoord(cc);
-                if (ch && ch->addCube(lp, stepMaterial)) { dirty.insert(ch); ++plan.stepsPlaced; }
+                (void)stepMaterial;   // (the step cube went into today's Chunk store; D4)
                 prevSurface = stepTopY + 1;
             }
             break; // one exit direction per opening
         }
     }
 
-    for (Chunk* c : dirty) m_chunkManager->markChunkDirty(c);
-    if (!dirty.empty()) m_chunkManager->updateDirtyChunks();
 
     plan.flush = true;  // floorWorldY == groundTop by construction; scan-verified by the caller
     plan.ok    = true;
@@ -604,6 +580,16 @@ PlacedObjectManager::SeatPlan PlacedObjectManager::seatStructure(
 
 void PlacedObjectManager::clearRegion(const glm::ivec3& min, const glm::ivec3& max) {
     if (!m_chunkManager) return;
+    if (m_chunkManager->voxFoundWrite()) {   // docs/VoxelFoundationPlan.md F7.15: the switched world, air over the cubes
+        std::vector<std::pair<glm::ivec3, std::string>> voxels;
+        for (int x = min.x; x <= max.x; ++x)
+            for (int y = min.y; y <= max.y; ++y)
+                for (int z = min.z; z <= max.z; ++z)
+                    for (int k = 0; k < 512; ++k)
+                        voxels.push_back({glm::ivec3(x, y, z) * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
+        m_chunkManager->voxFoundWrite()(voxels, "placed_object_clear");
+        return;
+    }
 
     // Group positions by chunk for batch removal (same pattern as clear_region handler)
     struct ChunkCoordHash {
@@ -627,24 +613,7 @@ void PlacedObjectManager::clearRegion(const glm::ivec3& min, const glm::ivec3& m
         }
     }
 
-    bool anyModified = false;
-    for (auto& [cc, positions] : chunkBatches) {
-        Chunk* chunk = m_chunkManager->getChunkAtCoord(cc);
-        if (!chunk) continue;
-
-        chunk->removeCubesBatch(positions);
-        for (const auto& p : positions) {
-            chunk->clearSubdivisionAt(p);
-        }
-        // Mark dirty so updateDirtyChunks() rebuilds with proper cross-chunk culling
-        m_chunkManager->markChunkDirty(chunk);
-        anyModified = true;
-    }
-
-    // Flush dirty chunks immediately so the visual update is applied this frame
-    if (anyModified) {
-        m_chunkManager->updateDirtyChunks();
-    }
+    (void)chunkBatches;   // (today's Chunk cells were cleared here; the Chunk store went with D4)
 }
 
 std::string PlacedObjectManager::placeTemplate(const std::string& templateName,
@@ -789,6 +758,25 @@ std::string PlacedObjectManager::placeTemplateMicro(const std::string& templateN
     return id;
 }
 
+std::string PlacedObjectManager::registerFixture(const std::string& templateName, const glm::vec3& anchorWorld,
+                                                  int rotation, const glm::ivec3& bboxMin, const glm::ivec3& bboxMax) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::string id = generateId(templateName);
+    PlacedObject obj;
+    obj.id = id;
+    obj.templateName = templateName;
+    obj.category = "fixture";
+    obj.position = glm::ivec3(glm::floor(anchorWorld));
+    obj.rotation = rotation;
+    obj.boundingMin = bboxMin;
+    obj.boundingMax = bboxMax;
+    obj.createdAt = std::chrono::system_clock::now();
+    if (auto defsIt = m_templateDefs.find(templateName); defsIt != m_templateDefs.end())
+        obj.interactionPoints = computeInteractionPointsAt(defsIt->second, anchorWorld, rotation);
+    insertObjectLocked(std::move(obj));
+    return id;
+}
+
 std::string PlacedObjectManager::registerStructure(const std::string& typeName,
                                                     const glm::ivec3& position, int rotation,
                                                     const glm::ivec3& bboxMin, const glm::ivec3& bboxMax,
@@ -926,7 +914,7 @@ bool PlacedObjectManager::remove(const std::string& idOrUuid) {
         const PlacedObject& obj = removeIt->second;
         // Item props are never baked into chunks — clearing their bbox would
         // carve air out of whatever terrain the prop rests on.
-        if (obj.category != "item") {
+        if (obj.category != "item" && obj.category != "fixture") {   // F7.21e: a fixture owns no voxels
             // ERASE AT THE RESOLUTION IT WAS PLACED AT. A micro-placed fixture is
             // undone by re-rasterizing its template at the recorded pose and removing
             // exactly those cells. Falling back to clearRegion deletes whole CUBES

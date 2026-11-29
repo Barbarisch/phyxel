@@ -4,10 +4,10 @@
 #include "scene/CubeLocation.h"
 #include "scene/VoxelRaycaster.h"
 #include "scene/VoxelManipulationSystem.h"
-#include "scene/interaction/PlacementTool.h"
-#include "scene/interaction/DestructionTool.h"
+#include "scene/interaction/InteractionContext.h"
 #include "core/AudioSystem.h"
 #include "core/SoundRegistry.h"
+#include "scene/IWorldEditor.h"
 #include <glm/glm.hpp>
 #include <climits>
 #include <functional>
@@ -71,16 +71,16 @@ public:
                          bool isMouseCaptured);
     
     // Cube manipulation functions
-    void subdivideHoveredCube();       // Subdivide the currently hovered cube into 27 subcubes
-    void subdivideHoveredSubcube();     // Subdivide the currently hovered subcube into 27 microcubes
     void breakHoveredCube(const glm::vec3& cameraPos);            // Break the currently hovered cube into a dynamic cube with physics
-    void breakHoveredSubcube();         // Break the currently hovered subcube into a dynamic subcube with physics
-    void breakHoveredMicrocube();       // Break the currently hovered microcube (simple removal for now)
+    // Subcube / microcube modes are the switched world's 2- and 1-voxel brushes (F7.4); without a
+    // world editor they do nothing (the Chunk 1/9 m store was deleted in D3c-5).
+    void breakHoveredSubcube();
+    void breakHoveredMicrocube();
     
     // Placement functions
     void placeVoxelAtHover();           // Place a voxel adjacent to the currently hovered face
-    void placeSubcubeAtHover();         // Place a subcube adjacent to the currently hovered face
-    void placeMicrocubeAtHover();       // Place a microcube adjacent to the currently hovered face
+    void placeSubcubeAtHover();         // switched world: 2-voxel brush (F7.4); else no-op
+    void placeMicrocubeAtHover();       // switched world: 1-voxel brush (F7.4); else no-op
     
     // Target mode management
     void setTargetMode(TargetMode mode) { m_targetMode = mode; }
@@ -127,6 +127,21 @@ public:
         m_raycaster.setDebugCaptureEnabled(enabled);
     }
 
+    /// docs/VoxelFoundationPlan.md F7.4: when set, the hover is the editor's pick (the mouse ray; the camera's forward
+    /// ray when there is no window) and break / place are its brushes -- cube / subcube / microcube = 8 / 2 / 1 voxels,
+    /// placing in the cell in front of the hit face, the material from the material provider ("Stone" without one).
+    /// nullptr = today's chunks (the default). Not owned.
+    void setWorldEditor(IWorldEditor* editor) {
+        m_worldEditor = editor;
+        m_editHover = WorldEditHit{};
+    }
+    IWorldEditor* worldEditor() const { return m_worldEditor; }
+    const WorldEditHit& worldEditHover() const { return m_editHover; }
+    /// F7.4: the hover from an explicit ray (origin metres) -- the crosshair / a test; the editor's pick when set.
+    void updateHoverFromRay(const glm::vec3& origin, const glm::vec3& dir);
+    /// F7.4: voxels the last editor action changed (0 = nothing hovered / nothing changed).
+    size_t lastEditVoxels() const { return m_lastEditVoxels; }
+
     /// Called after any interactive voxel add/remove with the affected world position.
     void setVoxelChangeCallback(std::function<void(const glm::ivec3&)> cb) {
         m_onVoxelChanged = std::move(cb);
@@ -166,9 +181,6 @@ private:
     VoxelRaycaster m_raycaster;             // Handles all raycasting operations
     VoxelManipulationSystem m_manipulator;  // Handles voxel removal, subdivision, and breaking
     
-    // Interaction Tools
-    std::unique_ptr<PlacementTool> m_placementTool;
-    std::unique_ptr<DestructionTool> m_destructionTool;
     
     // Hover state
     bool m_hasHoveredCube;
@@ -208,6 +220,10 @@ private:
 
     // NavGrid / NPC callback — fired after any interactive voxel add/remove
     std::function<void(const glm::ivec3&)> m_onVoxelChanged;
+    IWorldEditor* m_worldEditor = nullptr;   // F7.4
+    WorldEditHit m_editHover;
+    size_t m_lastEditVoxels = 0;
+    bool editorAction(int size, bool place);   // F7.4: true when the editor handled it (set)
 
     // Dynamic furniture activation
     Core::PlacedObjectManager*    m_placedObjects   = nullptr;
@@ -219,20 +235,6 @@ private:
     // Helper to create interaction context
     InteractionContext createContext() const;
 
-    // Optimized O(1) raycasting functions (delegated to VoxelRaycaster)
-    VoxelLocation pickVoxelOptimized(const glm::vec3& rayOrigin, const glm::vec3& rayDirection) const;
-    VoxelLocation resolveSubcubeInVoxel(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, 
-                                       const VoxelLocation& voxelHit) const;
-    
-    // Conversion and compatibility functions
-    CubeLocation voxelLocationToCubeLocation(const VoxelLocation& voxelLoc) const;
-    CubeLocation findExistingSubcubeHit(Chunk* chunk, const glm::ivec3& localPos, 
-                                       const glm::ivec3& cubeWorldPos, 
-                                       const glm::vec3& rayOrigin, 
-                                       const glm::vec3& rayDirection) const;
-    
-    // Chunk-based hover management (optimized)
-    void setHoveredCubeInChunksOptimized(const CubeLocation& location);
     void clearHoveredCubeInChunksOptimized();
     
     // Utility functions (delegated to VoxelRaycaster)

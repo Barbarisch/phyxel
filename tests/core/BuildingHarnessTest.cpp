@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <iterator>
 #include <string>
@@ -11,7 +12,9 @@
 
 #include "core/BuildingProgram.h"
 #include "core/FurniturePlacer.h"
+#include "core/HearthForge.h"
 #include "core/StructureRealizer.h"
+#include "core/StructureGrid.h"
 #include "core/StyleProfile.h"
 #include "core/TraversalProbe.h"
 #include "core/RoomLayout.h"
@@ -144,20 +147,28 @@ BuildingProgram autofilled(int W, int D, unsigned seed) {
 
 // L3 (interior): on every story, a character-box can physically walk from the entrance room to
 // EVERY other room's centre through the carved doorways. A sealed room (no portal) => unreachable.
-bool roomsReachable(const StructureRealizer::ShellResult& sh, const BuildingProgram& p) {
+// The harness agent per grid. Legacy keeps its historical box (height 16 = 1.78 m) so the pinned
+// matrix is unchanged; the foundation grid uses the StructureGrid agent (15 = 1.875 m, step-up 3/8 m).
+AgentBox harnessAgent(const StructureGrid& g) {
+    return AgentBox{g.agentHalfWidth(), g.isLegacy() ? 16 : g.agentHeight(), g.stepUp()};
+}
+
+bool roomsReachable(const StructureRealizer::ShellResult& sh, const BuildingProgram& p,
+                    const StructureGrid& g = StructureGrid::legacy()) {
+    const int M = g.perM, half = M / 2;
     for (size_t s = 0; s < p.stories.size() && s < sh.floorTopByStory.size(); ++s) {
         const auto& rooms = p.stories[s].rooms;
         if (rooms.size() <= 1) continue;                       // single room: trivially navigable
         const int floorY = sh.floorTopByStory[s];
-        const int W = p.footprintW * 9, D = p.footprintD * 9;
+        const int W = p.footprintW * M, D = p.footprintD * M;
         TraversalProbe probe([&](int x, int y, int z) { return sh.canvas.occupiedMicro(x, y, z); },
-                             AgentBox{2, 16, 4});
+                             harnessAgent(g));
         const auto& r0 = rooms[0].rect;
-        const glm::ivec3 start((r0.x + r0.w / 2) * 9 + 4, floorY, (r0.z + r0.d / 2) * 9 + 4);
-        const glm::ivec3 bLo(0, floorY - 2, 0), bHi(W, floorY + 28, D);
+        const glm::ivec3 start((r0.x + r0.w / 2) * M + half, floorY, (r0.z + r0.d / 2) * M + half);
+        const glm::ivec3 bLo(0, floorY - 2, 0), bHi(W, floorY + g.m(28 / 9.0), D);
         for (size_t r = 1; r < rooms.size(); ++r) {
             const auto& rc = rooms[r].rect;
-            const int gx = (rc.x + rc.w / 2) * 9 + 4, gz = (rc.z + rc.d / 2) * 9 + 4;
+            const int gx = (rc.x + rc.w / 2) * M + half, gz = (rc.z + rc.d / 2) * M + half;
             if (!probe.reachable(start, glm::ivec3(gx - 2, floorY - 1, gz - 2),
                                  glm::ivec3(gx + 2, floorY + 1, gz + 2), bLo, bHi))
                 return false;
@@ -167,12 +178,14 @@ bool roomsReachable(const StructureRealizer::ShellResult& sh, const BuildingProg
 }
 
 // L2: every room on every story has a floor cell at its centre (somewhere to stand).
-bool floorsContinuous(const StructureRealizer::ShellResult& sh, const BuildingProgram& p) {
+bool floorsContinuous(const StructureRealizer::ShellResult& sh, const BuildingProgram& p,
+                      const StructureGrid& g = StructureGrid::legacy()) {
+    const int M = g.perM, half = M / 2;
     for (size_t s = 0; s < p.stories.size() && s < sh.floorTopByStory.size(); ++s) {
         const int slabTop = sh.floorTopByStory[s] - 1;   // top micro of the floor slab
         for (const auto& room : p.stories[s].rooms) {
-            const int cx = (room.rect.x + room.rect.w / 2) * 9 + 4;
-            const int cz = (room.rect.z + room.rect.d / 2) * 9 + 4;
+            const int cx = (room.rect.x + room.rect.w / 2) * M + half;
+            const int cz = (room.rect.z + room.rect.d / 2) * M + half;
             if (!sh.canvas.occupiedMicro(cx, slabTop, cz)) return false;
         }
     }
@@ -181,7 +194,9 @@ bool floorsContinuous(const StructureRealizer::ShellResult& sh, const BuildingPr
 
 // L3: a character-box climbs from the ground floor to the TOP floor. Bounded to the (shared)
 // stair well + a 1-cube margin. Multi-story with no stair => upper floors sealed => false.
-bool topReachable(const StructureRealizer::ShellResult& sh, const BuildingProgram& p) {
+bool topReachable(const StructureRealizer::ShellResult& sh, const BuildingProgram& p,
+                  const StructureGrid& g = StructureGrid::legacy()) {
+    const int M = g.perM;
     const int n = static_cast<int>(p.stories.size());
     if (n <= 1) return true;                          // single story: trivially "all floors"
     Rect well; bool haveWell = false;
@@ -192,17 +207,17 @@ bool topReachable(const StructureRealizer::ShellResult& sh, const BuildingProgra
 
     const int floor0 = sh.floorTopByStory[0];
     const int topY   = sh.floorTopByStory[n - 1];
-    const int wx0 = well.x * 9, wz0 = well.z * 9, wxm = well.w * 9, wzm = well.d * 9;
+    const int wx0 = well.x * M, wz0 = well.z * M, wxm = well.w * M, wzm = well.d * M;
 
     TraversalProbe probe([&](int x, int y, int z) { return sh.canvas.occupiedMicro(x, y, z); },
-                         AgentBox{2, 16, 4});
+                         harnessAgent(g));
     // Start inside LANE A (where a switchback's first flight runs), not the well centre (the lane
     // seam), and just south of the well so the agent walks in and climbs — matches the proven
     // AgentCanClimbSwitchbackToTopFloor start.
-    const glm::ivec3 start(wx0 + wxm / 4, floor0, std::max(0, wz0 - 4));
-    const glm::ivec3 goalLo(wx0 - 9, topY - 1, wz0 - 9), goalHi(wx0 + wxm + 9, topY + 2, wz0 + wzm + 9);
-    const glm::ivec3 bLo(std::max(0, wx0 - 9), 0, std::max(0, wz0 - 9));
-    const glm::ivec3 bHi(wx0 + wxm + 9, topY + 30, wz0 + wzm + 9);
+    const glm::ivec3 start(wx0 + wxm / 4, floor0, std::max(0, wz0 - g.m(4 / 9.0)));
+    const glm::ivec3 goalLo(wx0 - M, topY - 1, wz0 - M), goalHi(wx0 + wxm + M, topY + 2, wz0 + wzm + M);
+    const glm::ivec3 bLo(std::max(0, wx0 - M), 0, std::max(0, wz0 - M));
+    const glm::ivec3 bHi(wx0 + wxm + M, topY + g.m(30 / 9.0), wz0 + wzm + M);
     return probe.reachable(start, goalLo, goalHi, bLo, bHi);
 }
 
@@ -210,6 +225,7 @@ struct CaseResult {
     std::string name;
     bool build = false, floors = false, reach = false, rooms = false;
     bool roomsTested = false;   // false => single-room everywhere => rooms check is N/A (not "ok")
+    std::string error;          // why build failed
     bool pass() const { return build && floors && reach && rooms; }
 };
 
@@ -219,16 +235,17 @@ bool hasMultiRoomStory(const BuildingProgram& p) {
     return false;
 }
 
-CaseResult runCase(const std::string& name, const BuildingProgram& p, const StyleProfile& style) {
+CaseResult runCase(const std::string& name, const BuildingProgram& p, const StyleProfile& style,
+                   const StructureGrid& g = StructureGrid::legacy()) {
     CaseResult r; r.name = name;
-    auto sh = StructureRealizer::realizeShell(p, style);
+    auto sh = StructureRealizer::realizeShell(p, style, g);
     glm::ivec3 lo, hi;
-    r.build = sh.ok && sh.canvas.microBounds(lo, hi);
-    if (!r.build) return r;
-    r.floors = floorsContinuous(sh, p);
-    r.reach  = topReachable(sh, p);
+    r.build = sh.ok && sh.canvas.microBounds(lo, hi) && sh.canvas.cellsPerM() == g.perM;
+    if (!r.build) { r.error = sh.ok ? "canvas empty or on the wrong grid" : sh.error; return r; }
+    r.floors = floorsContinuous(sh, p, g);
+    r.reach  = topReachable(sh, p, g);
     r.roomsTested = hasMultiRoomStory(p);
-    r.rooms  = roomsReachable(sh, p);   // trivially true when not roomsTested
+    r.rooms  = roomsReachable(sh, p, g);   // trivially true when not roomsTested
     return r;
 }
 
@@ -303,6 +320,165 @@ TEST(BuildingHarness, Corpus) {
     // The autofill core seam must produce a navigable multi-room building (rooms check applicable).
     EXPECT_TRUE(autofillCase.pass())     << "autofillRoomLayout produced a non-navigable building";
     EXPECT_TRUE(autofillCase.roomsTested) << "autofill produced no multi-room story (rooms was n/a)";
+}
+
+// ============================================================================
+// docs/VoxelFoundationPlan.md §7a.3 step 3: the SAME corpus realized on the 1/8 m foundation grid.
+// Prediction (written before the realizer took a grid): every case gets the same verdict on every
+// layer as on the legacy 1/9 m grid — the 17 good cases pass build/floors/reach/rooms, and the three
+// BAD cases fail exactly the layer they fail today — with the canvas on 8 cells per metre and the
+// walking agent of that grid (StructureGrid: height 15/8 m, step-up 3/8 m).
+// ============================================================================
+TEST(BuildingHarness, CorpusOnFoundationGrid) {
+    const StyleProfile style = harnessStyle();
+    const StructureGrid g8 = StructureGrid::foundation();
+    std::cout << "\n=== BUILDING VALIDATION HARNESS (1/8 m grid) ===\n";
+    std::cout << "case                              build  floors  reach  rooms  OVERALL\n";
+    int passed = 0;
+    for (const auto& c : makeCorpus()) {
+        const CaseResult r9 = runCase(c.name, c.p, style);
+        const CaseResult r8 = runCase(c.name, c.p, style, g8);
+        auto yn = [](bool b) { return b ? " ok " : "FAIL"; };
+        std::cout << "  " << c.name;
+        for (int i = (int)c.name.size(); i < 32; ++i) std::cout << ' ';
+        std::cout << "  " << yn(r8.build) << "   " << yn(r8.floors) << "   " << yn(r8.reach) << "   "
+                  << (r8.build ? (r8.roomsTested ? yn(r8.rooms) : "n/a ") : "----") << "   "
+                  << (r8.pass() ? "PASS" : "----") << (r8.error.empty() ? "" : "  (" + r8.error + ")")
+                  << "\n";
+        if (r8.pass()) ++passed;
+        EXPECT_TRUE(r8.build) << c.name << ": " << r8.error;
+        EXPECT_EQ(r8.floors, r9.floors) << c.name << ": floors verdict differs from the 1/9 m grid";
+        EXPECT_EQ(r8.reach, r9.reach)   << c.name << ": reach verdict differs from the 1/9 m grid";
+        EXPECT_EQ(r8.rooms, r9.rooms)   << c.name << ": rooms verdict differs from the 1/9 m grid";
+    }
+    std::cout << "--- " << passed << " / " << makeCorpus().size() << " cases pass (1/8 m) ---\n\n";
+}
+
+// Proportions on the 1/8 m grid are metres, not ninths rescaled. Prediction for a 1-story 7x9
+// crawlspace tower in the harness style (walls 0.333 m, floor 0.333 m, crawl 1 m, storey 3 m):
+// floor top = 8 + 3 = 11 cells; the exterior wall band is 3 cells (0.375 m) thick; the wall stands
+// 24 cells (3 m) above the floor; the footprint spans exactly 7 x 9 m = 56 x 72 cells (no eave
+// overhang in this style); and the C/S/M exporter refuses the canvas (it has no 1/8 m form).
+TEST(BuildingHarness, FoundationGridProportionsAreMetres) {
+    const StyleProfile style = harnessStyle();
+    const StructureGrid g8 = StructureGrid::foundation();
+    const BuildingProgram p = tower(1, 7, 9, "switchback", "crawlspace", false);
+    auto sh = StructureRealizer::realizeShell(p, style, g8);
+    ASSERT_TRUE(sh.ok) << sh.error;
+    ASSERT_EQ(sh.canvas.cellsPerM(), 8);
+    EXPECT_EQ(sh.floorTopMicro, 11);
+    glm::ivec3 lo, hi;
+    ASSERT_TRUE(sh.canvas.microBounds(lo, hi));
+    EXPECT_EQ(lo.x, 0); EXPECT_EQ(hi.x, 7 * 8 - 1);
+    EXPECT_EQ(lo.z, 0); EXPECT_EQ(hi.z, 9 * 8 - 1);
+    // Wall band on the -z wall at mid-run (x = 3.5 m), half a metre above the floor.
+    const int x = 3 * 8 + 4, y = sh.floorTopMicro + 4;
+    int band = 0;
+    while (sh.canvas.occupiedMicro(x, y, band)) ++band;
+    EXPECT_EQ(band, 3) << "exterior wall 0.333 m should be 3 cells at 1/8 m";
+    // Wall height: solid at the band from the floor top up to floor top + 24, ceiling on top.
+    for (int k = 0; k < 24; ++k)
+        EXPECT_TRUE(sh.canvas.occupiedMicro(x, sh.floorTopMicro + k, 0)) << "wall gap at +" << k;
+    EXPECT_TRUE(sh.canvas.exportVoxels().empty()) << "C/S/M export must refuse a 1/8 m canvas";
+}
+
+// The 1/8 m shell paints a vented hearth whose body is picked in METRES (HearthForge::bodyOf on the
+// foundation grid; until 2026-11-11 it refused, the bodies being authored in ninths). Measured on the
+// canvas: the fireplace is 1.5 m wide x 1.25 m to the mantel, flush against the -z wall's inner face,
+// and its flue is one continuous air column from the firebox, through the mantel, the ceiling and the
+// roof, up to a solid cap at least 2 ft above the ridge.
+TEST(BuildingHarness, FoundationGridPaintsMetreHearth) {
+    const StyleProfile style = harnessStyle();
+    BuildingProgram p = tower(1, 7, 9, "switchback", "crawlspace", false);
+    ProgFixture fx; fx.type = "fireplace"; fx.room = "r0"; fx.rect = {1, 0, 2, 1};
+    p.stories[0].fixtures.push_back(fx);
+    auto sh = StructureRealizer::realizeShell(p, style, StructureGrid::foundation());
+    ASSERT_TRUE(sh.ok) << sh.error;
+    ASSERT_EQ(sh.plan.hearths.size(), 1u);
+    const HearthRecord& h = sh.plan.hearths[0];
+    const MicroCanvas& c = sh.canvas;
+    const int base = sh.floorTopMicro;
+    EXPECT_EQ(h.baseMicroY, base);
+    EXPECT_EQ(h.mantelMicroY - base, 10) << "mantel 1.25 m";
+    // Body width along x on the base slab row, in the middle of its depth: 12 cells = 1.5 m, from x = 1 m.
+    const int extT = 3;                                   // 0.333 m exterior wall -> 3 cells
+    const int zMid = extT + 2;
+    int x0 = 8, x1 = 8;
+    ASSERT_TRUE(c.occupiedMicro(x0, base, zMid));
+    while (c.occupiedMicro(x1 + 1, base, zMid) && c.materialAt(x1 + 1, base, zMid) == h.material) ++x1;
+    EXPECT_EQ(x1 - x0 + 1, 12) << "fireplace width 1.5 m";
+    // Flush to the wall: the breast row is the first cell inside the wall band.
+    EXPECT_EQ(c.materialAt(14, base + 5, extT), h.material) << "breast not at the wall's inner face";
+    EXPECT_FALSE(c.occupiedMicro(14, base + 4, extT + 2)) << "firebox not open";
+    // The flue: one air column from just above the firebox to the cap, then solid.
+    const int fx0 = h.flueX + h.flueW / 2, fz0 = h.flueZ + h.flueD / 2;
+    for (int y = h.mantelMicroY - 3; y < h.stackTopMicroY; ++y)
+        EXPECT_FALSE(c.occupiedMicro(fx0, y, fz0)) << "flue blocked at y " << y;
+    EXPECT_TRUE(c.occupiedMicro(fx0, h.stackTopMicroY, fz0)) << "no cap on the stack";
+    EXPECT_GE(h.stackTopMicroY - sh.roofApexMicro, 5)
+        << "cap less than 2 ft (5 eighths) above the ridge";
+}
+
+// Every vented type against every wall (3 types x 4 rotations), on BOTH grids: the shell builds, the
+// breast is FLUSH against the wall's inner face (measured on the canvas: the cell behind the breast is
+// wall, not air), the fire anchor is in AIR (a fire inside masonry is a defect a pose check cannot see),
+// and the flue is open from the throat below the mantel to a solid cap exactly ridgeClearance(g) above
+// the ridge (9: 6 = 0.667 m; 8: 5 = 0.625 m; both >= 2 ft).
+// PHYXEL_HEARTH_DUMP=<dir> writes each 1/8 m body (rotation 0) as a '# grid: 8' V file for the offline
+// eye check.
+TEST(BuildingHarness, HearthBodiesSitFlushOnEveryWallOnBothGrids) {
+    const StyleProfile style = harnessStyle();
+    const char* dumpDir = std::getenv("PHYXEL_HEARTH_DUMP");
+    for (const StructureGrid g : {StructureGrid::legacy(), StructureGrid::foundation()})
+    for (const char* type : {"fireplace", "forge_hearth", "oven_bread"}) {
+        const Footprint fp = HearthForge::footprintOf(type, g);
+        ASSERT_GT(fp.width, 0) << type;
+        const int fw = fp.width, fd = fp.depth;
+        struct Wall { int rot; Rect r; int bx, bz; };   // (bx, bz) = outward wall normal
+        // 7 x 9 room; the exterior door is on the x = 0 wall at z = 4, so the -x case sits at z = 6.
+        for (const Wall& w : {Wall{0, {2, 0, fw, fd}, 0, -1}, Wall{180, {2, 9 - fd, fw, fd}, 0, 1},
+                              Wall{270, {0, 6, fd, fw}, -1, 0}, Wall{90, {7 - fd, 3, fd, fw}, 1, 0}}) {
+            const std::string what = std::string(type) + " rot " + std::to_string(w.rot) +
+                                     " grid " + std::to_string(g.perM);
+            BuildingProgram p = tower(1, 7, 9, "switchback", "crawlspace", false);
+            ProgFixture fx; fx.type = type; fx.room = "r0"; fx.rect = w.r; fx.rotation = w.rot;
+            p.stories[0].fixtures.push_back(fx);
+            auto sh = StructureRealizer::realizeShell(p, style, g);
+            ASSERT_TRUE(sh.ok) << what << ": " << sh.error;
+            ASSERT_EQ(sh.plan.hearths.size(), 1u) << what;
+            const HearthRecord& h = sh.plan.hearths[0];
+            const MicroCanvas& c = sh.canvas;
+            const int cx = h.flueX + h.flueW / 2, cz = h.flueZ + h.flueD / 2;
+            // Flush: every preset puts the flue axis kStackHalf + 0 = 2 cells in from its back face, so
+            // the breast's back row is at flue + 2 * normal and the wall starts one cell further out.
+            const int yb = h.baseMicroY + 1, k = HearthForge::kStackHalfMicro;
+            EXPECT_EQ(c.materialAt(cx + w.bx * k, yb, cz + w.bz * k), h.material) << what << " no breast";
+            EXPECT_TRUE(c.occupiedMicro(cx + w.bx * (k + 1), yb, cz + w.bz * (k + 1)) &&
+                        c.materialAt(cx + w.bx * (k + 1), yb, cz + w.bz * (k + 1)) != h.material)
+                << what << " breast not against the wall (air or more masonry behind it)";
+            EXPECT_FALSE(c.occupiedMicro(h.fireMicroX, h.fireMicroY, h.fireMicroZ))
+                << what << " fire anchor inside masonry";
+            for (int y = h.mantelMicroY - 1; y < h.stackTopMicroY; ++y)
+                EXPECT_FALSE(c.occupiedMicro(cx, y, cz)) << what << " flue blocked at y " << y;
+            EXPECT_TRUE(c.occupiedMicro(cx, h.stackTopMicroY, cz)) << what << " no cap";
+            EXPECT_EQ(h.stackTopMicroY - sh.roofApexMicro, HearthForge::ridgeClearance(g)) << what;
+
+            if (dumpDir && w.rot == 0 && !g.isLegacy()) {
+                const std::string path = std::string(dumpDir) + "/hearth_g8_" + type + ".voxel";
+                if (FILE* f = std::fopen(path.c_str(), "w")) {
+                    std::fprintf(f, "# grid: 8\n# BuildingHarness.FoundationGridPaintsEveryHearthTypeOnEveryWall"
+                                    " -- the realized canvas, cropped to the body (+1 m up)\n");
+                    for (int x = h.x * 8; x < (h.x + h.w) * 8; ++x)
+                        for (int z = 0; z < (h.z + h.d) * 8; ++z)
+                            for (int y = h.baseMicroY; y < h.mantelMicroY + 8; ++y)
+                                if (c.occupiedMicro(x, y, z))
+                                    std::fprintf(f, "V %d %d %d %s\n", x, y - h.baseMicroY, z,
+                                                 c.materialAt(x, y, z).c_str());
+                    std::fclose(f);
+                }
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -392,16 +568,20 @@ struct ParityGolden { const char* name; uint64_t canvas; uint64_t plan; };
 // Canvas digests only - furnish plans unchanged.
 // Re-pinned again 2026-09-10: every room recipe now carries a light (G-89: unlit interiors) -
 // furnish-plan digests of the 2-room corpus entries changed, canvases unchanged.
+// Re-pinned 2026-11-22 (docs/VoxelFoundationPlan.md F7.21a, furnish plans only): a ceiling-hung piece is no
+// longer placed over a stair (base / well / landing margin) -- the stair house's chandelier hung into its flight.
+// The fix moves ONLY a ceiling piece whose centre cell is a stair cell (it reserves nothing, so no other piece
+// can move): every row that drifted is a building with a stair, and every CANVAS digest is unchanged.
 const ParityGolden kParityGoldens[] = {
     {"1-story 7x9",                  0x3173e24bfea323c2ull, 0x4dfffd48fc537c8aull},
     {"1-story 5x6 small",            0xa984ffab1847dbf9ull, 0x9e7527836b571790ull},
     {"1-story 12x14 large",          0x4a9ababf2c04d678ull, 0x136f93c6a1f31beaull},
-    {"2-story switchback",           0xbc728554cceb73d5ull, 0x12d2c002bc737e69ull},
-    {"3-story switchback (exemplar)",0x33c85b82e8badc78ull, 0xbfbf2401966de44dull},
-    {"5-story switchback",           0x46008d59cbba5696ull, 0x3ab169a7e6c05549ull},
-    {"10-story switchback",          0xdb5ce2ae64265dcdull, 0x11d05d89206a4208ull},
-    {"3-story switchback slab",      0x640c7510949ede4cull, 0xe77c75950c570cf0ull},
-    {"3-story switchback basement",  0xf04f2fd6874aec30ull, 0x834d54f6a1efaa53ull},
+    {"2-story switchback",           0xbc728554cceb73d5ull, 0x28a5055eded5f849ull},
+    {"3-story switchback (exemplar)",0x33c85b82e8badc78ull, 0xa696eb4bec12918dull},
+    {"5-story switchback",           0x46008d59cbba5696ull, 0x35c220def9fa09e9ull},
+    {"10-story switchback",          0xdb5ce2ae64265dcdull, 0xd4dc0e7bf0cd8e8ull},
+    {"3-story switchback slab",      0x640c7510949ede4cull, 0x680b790418eb0f10ull},
+    {"3-story switchback basement",  0xf04f2fd6874aec30ull, 0x5aabc9f0b9b6a953ull},
     // RE-PINNED 2026-08-08 (furnishing only): communal tables place:"row" — ranked
     // down the room's long axis instead of one centred showpiece — and seating
     // round-robins over EVERY table instead of crowding the first. Every CANVAS
@@ -413,8 +593,8 @@ const ParityGolden kParityGoldens[] = {
     // emerge onto a void gap). Only the two straight-form rows move; every
     // switchback row and every furnish plan is byte-identical, which is the
     // evidence that the change is confined to straight stairs.
-    {"2-story straight",             0x11b5b85c150a3beaull, 0x12d2c002bc737e69ull},
-    {"3-story straight",             0xd7034d8d053d6138ull, 0xbfbf2401966de44dull},
+    {"2-story straight",             0x11b5b85c150a3beaull, 0x28a5055eded5f849ull},
+    {"3-story straight",             0xd7034d8d053d6138ull, 0xa696eb4bec12918dull},
     {"2-room connected",             0x12345b13cda06469ull, 0x4ca8ccadc297d713ull},
     {"gen 7x9 rooms=3 seed1",        0x422e335f9628e09bull, 0xcc4846c86438d39ull},
     {"gen 7x9 rooms=4 seed2",        0x7f0b6a9257314ce9ull, 0xe19f19f2d2cc913ull},

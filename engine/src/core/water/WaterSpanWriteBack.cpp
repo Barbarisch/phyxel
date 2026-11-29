@@ -15,7 +15,7 @@ bool spanLess(const WorldSpan& a, const WorldSpan& b) {
 }
 }  // namespace
 
-bool clipSpanToChunk(const WorldSpan& s, int cy, Chunk::WaterSpanLocal& out) {
+bool clipSpanToChunk(const WorldSpan& s, int cy, WaterSpanLocal& out) {
     const float base = static_cast<float>(cy) * 32.0f;
     const float lo = std::max(s.bottomY, base), hi = std::min(s.topY, base + 32.0f);
     if (hi <= lo) return false;
@@ -26,7 +26,7 @@ bool clipSpanToChunk(const WorldSpan& s, int cy, Chunk::WaterSpanLocal& out) {
     return true;
 }
 
-std::vector<WorldSpan> assembleColumnSpans(const std::map<int, const std::vector<Chunk::WaterSpanLocal>*>& chunks, int cx, int cz) {
+std::vector<WorldSpan> assembleColumnSpans(const std::map<int, const std::vector<WaterSpanLocal>*>& chunks, int cx, int cz) {
     std::vector<WorldSpan> out;
     for (const auto& [cy, spans] : chunks) {
         if (!spans) continue;
@@ -75,20 +75,20 @@ std::vector<WorldSpan> mergeColumnRuns(const std::vector<WorldSpan>& existing, i
 }
 
 void clipSpansToChunks(const std::vector<WorldSpan>& spans, int cx, int cz, int cyLo, int cyHi,
-                       std::map<int, std::vector<Chunk::WaterSpanLocal>>& out) {
+                       std::map<int, std::vector<WaterSpanLocal>>& out) {
     for (int cy = cyLo; cy <= cyHi; ++cy) out[cy];   // present, possibly empty (a drained chunk is cleared)
     for (const auto& s : spans) {
         const int cyA = static_cast<int>(std::floor(s.bottomY / 32.0f));
         const int cyB = static_cast<int>(std::floor((s.topY - 1e-4f) / 32.0f));
         for (int cy = cyA; cy <= cyB; ++cy) {
-            Chunk::WaterSpanLocal l;
+            WaterSpanLocal l;
             if (!clipSpanToChunk(s, cy, l)) continue;
             (void)cx; (void)cz;
             out[cy].push_back(l);
         }
     }
     for (auto& [cy, list] : out)
-        std::sort(list.begin(), list.end(), [](const Chunk::WaterSpanLocal& a, const Chunk::WaterSpanLocal& b) {
+        std::sort(list.begin(), list.end(), [](const WaterSpanLocal& a, const WaterSpanLocal& b) {
             const uint32_t ka = (uint32_t(a.x) << 8) | a.z, kb = (uint32_t(b.x) << 8) | b.z;
             return ka != kb ? ka < kb : a.bottom < b.bottom;
         });
@@ -106,11 +106,11 @@ void spansToColumnRuns(const std::vector<WorldSpan>& spans, float yLo, float yHi
 }
 
 namespace {
-bool localLess(const Chunk::WaterSpanLocal& a, const Chunk::WaterSpanLocal& b) {
+bool localLess(const ::Phyxel::WaterSpanLocal& a, const ::Phyxel::WaterSpanLocal& b) {
     const uint32_t ka = (uint32_t(a.x) << 8) | a.z, kb = (uint32_t(b.x) << 8) | b.z;
     return ka != kb ? ka < kb : a.bottom < b.bottom;
 }
-bool sameLists(const std::vector<Chunk::WaterSpanLocal>& a, const std::vector<Chunk::WaterSpanLocal>& b) {
+bool sameLists(const std::vector<::Phyxel::WaterSpanLocal>& a, const std::vector<::Phyxel::WaterSpanLocal>& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)
         if (a[i].x != b[i].x || a[i].z != b[i].z || a[i].bottom != b[i].bottom || a[i].top != b[i].top) return false;
@@ -118,9 +118,9 @@ bool sameLists(const std::vector<Chunk::WaterSpanLocal>& a, const std::vector<Ch
 }
 }  // namespace
 
-void writeRunsIntoChunkColumn(const std::map<int, const std::vector<Chunk::WaterSpanLocal>*>& have, int cx, int cz,
+void writeRunsIntoChunkColumn(const std::map<int, const std::vector<::Phyxel::WaterSpanLocal>*>& have, int cx, int cz,
                               const std::vector<const ColumnRuns*>& cols, float yLo, float yHi,
-                              std::map<int, std::vector<Chunk::WaterSpanLocal>>& out, ChunkColumnWriteStats* stats) {
+                              std::map<int, std::vector<::Phyxel::WaterSpanLocal>>& out, ChunkColumnWriteStats* stats) {
     // 58 item 1: one pass over the chunk column's spans sorts out the written columns' (the rest are copied untouched); each
     // written column is assembled, merged and clipped on its own spans. Before: the whole chunk column assembled, each written
     // column merged against ALL of it (columns x spans: 88,725 visits for one 8 m tile in WaterSpanWriteBackTest), all re-clipped
@@ -144,7 +144,7 @@ void writeRunsIntoChunkColumn(const std::map<int, const std::vector<Chunk::Water
             colSpans[static_cast<size_t>(k)].push_back(w);
         }
     }
-    std::map<int, std::vector<Chunk::WaterSpanLocal>> fresh;
+    std::map<int, std::vector<::Phyxel::WaterSpanLocal>> fresh;
     for (size_t i = 0; i < cols.size(); ++i) {
         std::vector<WorldSpan>& cs = colSpans[i];
         st.spansVisited += static_cast<long>(cs.size());
@@ -160,14 +160,14 @@ void writeRunsIntoChunkColumn(const std::map<int, const std::vector<Chunk::Water
         for (const WorldSpan& m : mergeColumnRuns(joined, cols[i]->x, cols[i]->z, yLo, yHi, cols[i]->runs)) {
             const int cyA = static_cast<int>(std::floor(m.bottomY / 32.0f)), cyB = static_cast<int>(std::floor((m.topY - 1e-4f) / 32.0f));
             for (int cy = cyA; cy <= cyB; ++cy) {
-                Chunk::WaterSpanLocal l;
+                ::Phyxel::WaterSpanLocal l;
                 if (have.count(cy) && clipSpanToChunk(m, cy, l)) fresh[cy].push_back(l);   // not resident: it keeps what it had
             }
         }
     }
     for (const auto& [cy, spans] : have) {
         if (!spans) continue;
-        std::vector<Chunk::WaterSpanLocal> list;
+        std::vector<::Phyxel::WaterSpanLocal> list;
         list.reserve(spans->size() + 8);
         for (const auto& sp : *spans) if (colIdx[sp.x * 32 + sp.z] < 0) list.push_back(sp);
         if (const auto f = fresh.find(cy); f != fresh.end()) list.insert(list.end(), f->second.begin(), f->second.end());
