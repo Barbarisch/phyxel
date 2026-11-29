@@ -1739,6 +1739,7 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             }
             return (x >= 0 && z >= 0 && x < in.W && z < in.D) ? in2.heightAt(x, z) : in.heightAt(x, z);
         };
+        long channelCellsLeftOut = 0;
         if (in.terraceLots) {
             constexpr int SK = 4;
             for (auto& l : map.lots) {
@@ -1749,12 +1750,13 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 l.hasTerrace = true; l.terraceY = t.grade;
                 std::vector<std::pair<long long, int>> targets;
                 for (const auto& c : t.cells) {
-                    if (in.channelAt && in.channelAt(c.x, c.z)) continue;   // O70 / D98: a channel's column is not terraced (the build's unit, the same rule)
+                    if (in.channelAt && in.channelAt(c.x, c.z)) { ++channelCellsLeftOut; continue; }   // O70 / D98: a channel's column is not terraced (the build's unit, the same rule)
                     if (c.target != groundAt(c.x, c.z)) targets.push_back({key(c.x, c.z), c.target});
                 }
                 for (const auto& tg : targets) terraced[tg.first] = tg.second;
             }
         }
+        map.terraceChannelCellsLeftOut = channelCellsLeftOut;   // pm_chain815: transient - so a run can show the rule was at work
         const std::function<int(int, int)> groundMicro = [&groundAt, fl9, oX, oZ](int mx, int mz) { return (groundAt(fl9(mx) - oX, fl9(mz) - oZ) + 1) * 9; };
         const PavingPlan pave = planWayPaving(ribbons, groundMicro, in.agent, std::string());
         std::unordered_map<long long, int> surf;

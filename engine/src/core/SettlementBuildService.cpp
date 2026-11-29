@@ -580,6 +580,10 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // carved channel under the column, or the hydrology's (rim-corrected) standing level above
                 // the natural ground. The chunks' PLACED water spans (an edited world) are not consulted
                 // by the planner; the realizer's units still are (waterAt below).
+                // O70 / D98 (pm_chain815.txt): the channel rule - set wherever the planner has the generator, fords or no
+                // fords (chain 809 set it inside the ford block: off on every world without settlement fords, while the
+                // build's terrace unit skips a channel's columns on every streaming world)
+                mi.channelAt = [mapGen, ox, oz](int x, int z) { return mapGen->sampleSurface(ox + x, oz + z).riverOrder > 0; };
                 mi.waterAt = [mapGen, ox, oz](int x, int z) {
                     const int wx = ox + x, wz = oz + z;
                     if (mapGen->channelHitAt(static_cast<float>(wx) + 0.5f, static_cast<float>(wz) + 0.5f).hit) return true;
@@ -606,7 +610,6 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         return depth > 0 ? (depth * 9 + step - 1) / step : 0;
                     };
                     const float fordMax = mapGen->worldForge() ? mapGen->worldForge()->params().fordMaxDepthU : WorldForgeParams().fordMaxDepthU;
-                    mi.channelAt = [mapGen, ox, oz](int x, int z) { return mapGen->sampleSurface(ox + x, oz + z).riverOrder > 0; };   // O70 / D98
                     // pm_chain812 (set HERE, before the map is planned - chain 812 set it after and it never reached the planner)
                     mi.naturalAt = [mapGen, ox, oz](int x, int z) { return static_cast<int>(std::floor(mapGen->naturalGroundAt(ox + x, oz + z))); };
                     mi.fordAt = [mapGen, ox, oz, fordMax](int x, int z) {
@@ -667,6 +670,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return res;
             }
             for (const auto& wc : siteMap.wayGrade) res.wayGrade.push_back({ox + wc.x, wc.y, oz + wc.z});   // M6-8c
+            if (!storedMap && siteMap.terraceChannelCellsLeftOut > 0)   // pm_chain815
+                LOG_INFO_FMT("Settlement", "site map: the planner left " << siteMap.terraceChannelCellsLeftOut << " channel cell(s) out of its terrace model");
             if (mapOnly) { res.map = siteMap.toJson(); return res; }   // M6-8-0: the map and nothing else
             if (mapGen && mapGen->hydrology() && mi.waterAt)
                 for (const auto& cr : siteMap.crossings) {

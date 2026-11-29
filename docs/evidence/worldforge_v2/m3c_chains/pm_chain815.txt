@@ -1,0 +1,36 @@
+pm_chain815 - the sixteenth audit (FAIL; in m5b_red_green.txt): the planner's channel rule was switched on only on
+  worlds with settlement fords.
+Written 2026-11-29 15:07, before any edit. Headless.
+THE FINDING, which I suspected when I asked and which is right: I set the planner's channel rule inside the block
+  that only runs when a plan asks for fords. On every other world the build leaves a channel's columns alone and the
+  planner still terraces them in its model - the fifteenth audit's disagreement, untouched. And my "all 7 sites'
+  maps identical" said nothing: the rule was OFF in 24 of the 28 prints I compared.
+THE REPAIR: the channel rule is set wherever the planner has the generator (the same condition as the planner's own
+  water rule), fords or no fords. The natural-ground hand-over stays with the ford rule it serves.
+ALSO CONCEDED, not repaired: the far-chunk "cache changed" arm is dead while the eviction feed is off (the default)
+  - it addresses nothing in the shipped configuration; the ford position check has one changed column behind it
+  and has never been seen failing; the live set was not re-run after the ford-bench commit.
+THE MEASURE: the full live set (every town, village and city) - gate lines and every printed map against chain
+  810's. This time the rule is ON for all of them; the 20-parcel town left 20 / 31 channel cells alone in its
+  builds, so its map is where a move would show.
+PREDICTIONS: some site's printed map changes (a door, approach, terrace or way number) - 55 %; no town newly
+  refused - 70 %; the lab hamlet's test still green - 85 %.
+  chain 817 VOID: the planner has no logger; my line did not compile. The count is carried on the map (transient) and logged by the build service instead - chain 818.
+RESULTS (written 2026-11-29 15:37)
+  chain 815 (the rule set wherever the planner has the generator; exe 15:07:20): the lab hamlet's test 1 ok (built, 4
+    buildings, gate passed, terrace cut 0 / fill 0, no channel column raised).
+  chain 816 (the FULL live set, lv816.txt): 73 passed / 0 failed; against chain 810's run the gate lines are identical
+    and NONE of the 28 printed maps changed (bake time stripped). My 55 % ("some map changes") was wrong again.
+  chain 818 (the planner now reports the cells it leaves out; exe 15:34:10): 4 ok. THE RULE IS AT WORK:
+    "site map: the planner left 282 channel cell(s) out of its terrace model" (the creek city) and "... 17 channel
+    cell(s) ..." (the lab hamlet). The civ world's village and town print no such line - their parcels hold no
+    channel cell.
+  READING: the rule fires where a parcel's terrace meets a channel (two of the worlds in the rigs) and the maps
+    there do not move - on these sites no door, approach or way level was taken from a channel cell. That is what
+    "unchanged" means this time; last time it meant the rule was off.
+  NOT EQUAL, said: the planner counts 17 cells on the lab hamlet where the build's unit reports 4 left alone - the
+    build counts only cells whose target differs from the ground it finds; I have not reconciled the two counts
+    cell by cell.
+  NOT COVERED: a site where a door approach or a way DOES take its level from a terraced channel cell (none in the
+    rigs); the engine.
+  chain 819 (EVERYTHING in one run on this code - the unit set and the whole live set): 729 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.
