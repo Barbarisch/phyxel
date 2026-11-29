@@ -1769,7 +1769,17 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             // plan - the door levels above keep the first plan, so the map does not move
             std::vector<glm::ivec4> plazas;
             { const MapProjection proj = projectMap(map); if (proj.msl.hasSquare) plazas.push_back(glm::ivec4(oX + proj.msl.marketSquare.x, oZ + proj.msl.marketSquare.z, proj.msl.marketSquare.w, proj.msl.marketSquare.d)); }
-            const PavingPlan benchPave = plazas.empty() ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas);
+            // chain 765: and WITH the map's recorded ford crossings, as the realizer derives them (a crossing's cells
+            // widened by half the way's width). The realizer's second source (the gully flood off the live ground) is not here.
+            std::vector<glm::ivec2> fords;
+            for (const auto& cr : map.crossings) {
+                float width = 1.0f;
+                for (const auto& w : map.ways) if (w.id == cr.way) width = w.width;
+                const int r = std::max(1, static_cast<int>(std::lround(width)) / 2);
+                for (const auto& cell : cr.cells)
+                    for (int dz = -r; dz <= r; ++dz) for (int dx = -r; dx <= r; ++dx) fords.push_back({oX + cell.first + dx, oZ + cell.second + dz});
+            }
+            const PavingPlan benchPave = (plazas.empty() && fords.empty()) ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas, fords);
             std::map<std::pair<int, int>, int> lowest;
             for (const auto& c : benchPave.columns) {
                 const int cx = fl9(c.x) - oX, cz = fl9(c.z) - oZ;

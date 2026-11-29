@@ -28,3 +28,18 @@ RESULTS (written 2026-11-28 22:30; exe ~22:30): FAILED - as expected, and it say
      holds (0 / 0); the plan-time count's assertion is only sound where OFF reads 0 (the village and the town).
   STATE: the test is kept as DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube, assertions unchanged (stated here).
     M6-8c is NOT usable on a site with fords until the bench is planned with them. Not audited.
+
+chain 765 (written 2026-11-28 22:31, before the edit): the bench planned WITH the map's recorded ford crossings - the same cells
+  the realizer derives from the map (a crossing's cells widened by half the way's width). The realizer's SECOND
+  source of ford cells (the gully flood from the live ground, chains 572/573) is NOT in the bench: it reads live
+  ground the planner does not have. PREDICTION: bench-above-the-need falls from 466 cells but not to 0 - I guess to
+  under 150 (60 %); cubes cut fall below 400 (50 %). Village and town unchanged (they have no crossing).
+  chain 765 (written 2026-11-28 22:37; the bench planned with the map's crossings; exe 22:31:46): village 1 ok; the town unchanged
+    (15 cubes, the 12 road cells); the creek city (by hand, m5b_stp_r765_big.txt): "cut cubes removed 363" (was 749;
+    894 ungated), bench-above-the-need 311 cells (was 466), worst still 3; after paving "OFF 0, ON 0"; built, gate
+    passed. MY GUESSES: under 150 cells at 60 % - WRONG (311); cubes under 400 at 50 % - yes (363).
+  READING: the recorded crossings account for about a third of the too-high cells and half the cubes. The rest is
+    the realizer's second ford source (the gully flood off the live ground) which the bench does not have - my
+    reading, not shown by a split. The bench is still wrong on a site with fords: 311 cells of ground raised up to
+    3 cubes that the build removes. The test stays DISABLED and red.
+  chain 766 (the wider set on this code): 680 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.
