@@ -1,0 +1,31 @@
+pm_chain774 - O71: the lattice found, and a fix.
+Written 2026-11-29 09:23, before any edit.
+FOUND (probe 30, lazylab_probe30_*.png; and the boot log): with the far terrain switched OFF the lattice slab still
+  stands at the hamlet with nothing around it - so it is drawn by the NEAR chunk renderer: real chunks, loaded.
+  The boot log: "Stream-in boot: 25 chunk(s) loaded near anchor (0 empty), 108 deferred to background". At boot the
+  world is not yet known to be a streaming world (configureStreamingGeneration runs later), so the loader takes the
+  DB-ONLY path and queues EVERY other saved chunk - the hamlet's among them - for background loading wherever the
+  player is. The code's own comment says the opposite is meant: "Streaming worlds don't defer: far DB chunks load
+  on approach via the pump." Those far chunks are then drawn (as a lattice - why a lattice and not the hamlet I
+  have NOT found; my guess is that only part of each lands or meshes).
+  (My earlier "25 chunks = the hamlet" was wrong again: the 25 are the ones near the boot anchor (50,50,50).)
+THE FIX: when streaming generation is switched on, the boot's deferred database backlog is dropped
+  (ChunkStreamingManager::dropDeferredDbLoads) - in a streaming world saved chunks load on approach.
+RED (the engine, as it is now): probe 30 frame c - a slab at the hamlet with the far terrain off, nobody near.
+PREDICTIONS for run 31 (the saved world, nobody near, camera 300 u away):
+  - far terrain off: NO slab at the hamlet - 70 %.
+  - far terrain on, proxies off, boxes drawn from 0: four plain blocks stand on the far tile's ground where the
+    hamlet is, and vanish with the boxes off - 60 % (this would be the first picture of a massing box).
+  - the return visit still shows the hamlet whole (the saved chunks load on approach) - 75 %. If this fails the fix
+    is WRONG and is taken out.
+RESULTS (written 2026-11-29 09:30; exe 09:26:05; lazylab_run31_*)
+  RUN 31: MY FIX DID NOTHING. The boot log is unchanged ("25 ... loaded near anchor ..., 108 deferred to
+    background") and my own line ("boot backlog dropped") never appears - the code I added did not run, or ran
+    with nothing queued. The slab stands at the hamlet with the far terrain off, exactly as before (frame d);
+    frame b (proxies off, boxes drawn from 0) shows the lattice and NO box. All three predictions that mattered
+    were wrong; the return visit still shows the hamlet (54 objects) - which only says I broke nothing.
+  THE FIX IS TAKEN OUT (it is unproven code): ChunkManager.cpp and ChunkStreamingManager.h are back as they were.
+  WHAT I KNOW: the slab is drawn by something that is not the far terrain, not the far trees, not (by the debug
+    switch) the structure proxies, and not the boxes; a scan of the ground there finds no voxel. WHAT I DO NOT
+    KNOW: what draws it. Six engine runs of guessing have not found it; a read-only code survey is running instead
+    of a seventh guess.

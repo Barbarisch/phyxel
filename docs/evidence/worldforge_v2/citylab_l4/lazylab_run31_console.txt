@@ -1,0 +1,17 @@
+START 2026-11-29 09:26:06 exe 2026-11-29_09:26:05
+[09:26:09.165] [INFO] [ChunkStreaming] Stream-in boot: 25 chunk(s) loaded near anchor (0 empty), 108 deferred to background
+[09:26:18.974] [INFO] [FarTerrain] Massing boxes set (4); far tiles queued for rebuild
+shot a_as_shipped (far_triangles 57556)
+{"enabled":true,"per_instance_levels":true,"proxy_
+shot b_proxies_off_boxes_near (far_triangles 57676)
+{"enabled":true,"per_instance_levels":true,"proxy_
+shot c_proxies_off_boxes_off (far_triangles 53558)
+{"enabled":false,"per_instance_levels":true,"proxy
+shot d_far_terrain_off (far_triangles -)
+{"enabled":true,"per_instance_levels":true,"proxy_
+--- the return visit: the focus on the hamlet
+{"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1200,"z":-1040}
+shot e_return_hamlet_down (far_triangles -)
+objects: 54
+memory 6,423,628 K
+END 09:30:04
