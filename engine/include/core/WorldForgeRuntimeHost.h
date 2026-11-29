@@ -48,6 +48,7 @@ public:
     nlohmann::json setLazy(const nlohmann::json& params);
     void resetLazy();            ///< before any world swap, and first at teardown
     bool lazyOn() const { return m_lazy != nullptr; }
+    int lazyBuilds() const { return m_lazyBuilds; }   ///< how many realizers this host has made (a world swap makes another)
     void tick();                 ///< once per frame, main thread: the job queue, then the realizer
 
     /// "worldforge_lazy" | "worldforge_focus" | "worldforge_status" | "list_placed_objects". False = not one of mine.
@@ -65,6 +66,9 @@ private:
     Parts m_parts;
     MainThreadJobs m_jobs;
     std::unique_ptr<WorldForgeLazyRealizer> m_lazy;   // declared after the queue: destroyed before it
+    WorldGenerator* m_lazyGenerator = nullptr;        // pm_chain797: the generator m_lazy was built on
+    int m_lazyBuilds = 0;
+    nlohmann::json m_lazyParams;                      // ... and the settings it was switched on with
 };
 
 }  // namespace Core

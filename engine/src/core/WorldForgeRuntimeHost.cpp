@@ -52,7 +52,7 @@ bool WorldForgeRuntimeHost::saveWorldRecords() {
     return ok;
 }
 
-void WorldForgeRuntimeHost::resetLazy() { m_lazy.reset(); }
+void WorldForgeRuntimeHost::resetLazy() { m_lazy.reset(); m_lazyGenerator = nullptr; }
 
 nlohmann::json WorldForgeRuntimeHost::setLazy(const nlohmann::json& params) {
     nlohmann::json r = nlohmann::json::object();
@@ -60,7 +60,7 @@ nlohmann::json WorldForgeRuntimeHost::setLazy(const nlohmann::json& params) {
     if (!g) { r = {{"error", "no streaming generator - worldforge needs world.streaming"}}; return r; }
     if (params.contains("enabled") && params["enabled"].is_boolean()) {
         if (!params["enabled"].get<bool>()) {
-            m_lazy.reset();
+            m_lazy.reset(); m_lazyGenerator = nullptr;
         } else if (!m_lazy) {   // enabled again = the SAME realizer (never replaced mid-job)
             WorldForgeLazyRealizer::Deps d;
             d.host.chunkManager = m_parts.chunkManager;
@@ -76,6 +76,9 @@ nlohmann::json WorldForgeRuntimeHost::setLazy(const nlohmann::json& params) {
             d.marginU = std::clamp(params.value("margin_u", d.marginU), 0, 96);
             d.sampleStride = std::clamp(params.value("sample_stride", d.sampleStride), 1, 32);
             m_lazy = std::make_unique<WorldForgeLazyRealizer>(std::move(d));
+            m_lazyGenerator = g;
+            m_lazyParams = params;
+            ++m_lazyBuilds;
         }
     }
     r = m_lazy ? m_lazy->status() : nlohmann::json::object();
@@ -85,6 +88,15 @@ nlohmann::json WorldForgeRuntimeHost::setLazy(const nlohmann::json& params) {
 }
 
 void WorldForgeRuntimeHost::tick() {
+    // pm_chain797.txt: a world swap recreates the generator - a realizer built on the old one must not run again.
+    // Looked at BEFORE the queue and the realizer: dropped (its job cancelled, its hold released), and made anew on
+    // the world's generator with the same settings; no generator now = lazy off.
+    if (m_lazy && generator() != m_lazyGenerator) {
+        const nlohmann::json again = m_lazyParams;
+        LOG_INFO("WorldForgeHost", "the world's generator changed - the lazy realizer is rebuilt on it");
+        m_lazy.reset(); m_lazyGenerator = nullptr;
+        if (generator()) setLazy(again.is_object() ? again : nlohmann::json{{"enabled", true}});
+    }
     m_jobs.tick(1);
     if (m_lazy) m_lazy->update();
 }

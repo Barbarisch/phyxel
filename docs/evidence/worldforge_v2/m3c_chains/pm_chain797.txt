@@ -1,0 +1,27 @@
+pm_chain797 - the thirteenth audit's lifetime finding: a world swap under a running lazy realizer.
+Written 2026-11-29 12:32, before any edit. Headless (no engine run since the harness kill).
+THE FINDING: the realizer keeps the generator pointer it was given when lazy was switched on; a scene change
+  recreates the generator; nothing in a game resets the realizer - a stale pointer and a held box in a multi-scene
+  game.
+THE CHANGE (Core::WorldForgeRuntimeHost): the host remembers which generator its realizer was built on and looks
+  each tick BEFORE the realizer runs; if the world's generator is another one now, the realizer is dropped and a
+  new one made on the new generator with the same settings (lazy stays on); if there is none now, lazy goes off.
+THE TEST (SettlementMapLiveSiteTest.ARuntimeHostFollowsAWorldSwap): the host on rig A's world with a generator
+  provider the test can switch; lazy on, ticked until the site has STARTED; the provider switched to rig B's
+  generator; ticked on. asserted: no crash; lazy still on; the realizer is a new one (its "started" list is empty
+  again right after the swap); no hold left on rig A's chunk manager from the dropped one; switching the provider
+  to null turns lazy off.
+RED: today's code - after the switch the realizer still reports the site it started (the same realizer), so the
+  "started is empty again" assertion fails. PREDICTION: red as said - 80 %; green after the change - 75 % (the
+  dropped realizer's destructor undoes a half-built site; that path is tested elsewhere, not with a swapped
+  generator).
+RESULTS
+  chain 797 (RED, today's code; exe 12:32:24): as predicted - "one tick after the generator changed: lazy on 1, started 1, holds 1, eviction holds left on A's chunk manager 1"; and with no generator the realizer was still held.
+  chain 798 (the change; exe 12:33:37): 1 of 2 failed - the "no generator -> lazy off" part now holds, but "started
+    is empty right after the swap" still reads 1. READING: my assertion could not tell an old realizer from a new
+    one: the rebuilt realizer looks at once, finds the site's ground resident on the same chunk manager and STARTS
+    in that same tick (the first line shows it started "after 0 ticks" the first time too).
+  ASSERTION CHANGED, stated before chain 799: the host counts the realizers it has made (lazyBuilds()); asserted
+    1 before the swap and 2 one tick after it. The red for THIS assertion is the code before chain 798 (it made no
+    second realizer) - not re-run as a separate red; the first red above stands for the behaviour.
+  chain 799 (exe exe 2026-11-29_12:35:15): 14 ok, 0 failed - the swap test, the host test and the build-flow suite. One tick after the generator changes the host has made a second realizer on the new one; with no generator lazy is off. NOT SHOWN: a real scene change in a game (SceneManager's cleanup while a job is mid-site); the wider set not re-run (683 / 0 at chain 796, before this). Not audited.

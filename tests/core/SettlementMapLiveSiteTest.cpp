@@ -5623,3 +5623,44 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsTerracesAreEmittedByGeneration) {
     EXPECT_EQ(plan->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
     EXPECT_EQ(off, 0) << "generation did not emit these terrace columns - the build cuts and fills them";
 }
+
+// pm_chain797.txt (the thirteenth audit): a world swap under a running lazy realizer - the host must not keep a
+// realizer built on a generator that is no longer the world's.
+TEST(SettlementMapLiveSiteTest, ARuntimeHostFollowsAWorldSwap) {
+    LiveSiteRig rigA, rigB;
+    ASSERT_TRUE(rigA.setUp(3, 24)) << rigA.why;
+    ASSERT_TRUE(rigB.setUp(3, 24)) << rigB.why;
+    WorldGenerator* current = rigA.gen;
+    WorldForgeRuntimeHost::Parts parts;
+    parts.chunkManager = &rigA.cm; parts.templates = &rigA.templates; parts.placedObjects = &rigA.placed;
+    parts.generator = [&current] { return current; };
+    WorldForgeRuntimeHost host(std::move(parts));
+    nlohmann::json r, st;
+    ASSERT_TRUE(host.handle("worldforge_lazy", {{"enabled", true}}, r));
+    int ticksToStart = -1;
+    for (int i = 0; i < 20000; ++i) {
+        host.tick();
+        host.handle("worldforge_lazy", nlohmann::json::object(), st);
+        if (st.contains("started") && !st["started"].empty()) { ticksToStart = i; break; }
+    }
+    ASSERT_GE(ticksToStart, 0) << "the realizer never started on rig A: " << st.dump().substr(0, 200);
+    const int holdsBefore = st.value("holds", -1);
+    const int buildsBefore = host.lazyBuilds();
+    current = rigB.gen;   // the world's generator is another one now (a scene change recreates it)
+    host.tick();
+    host.handle("worldforge_lazy", nlohmann::json::object(), st);
+    const bool onAfter = st.value("enabled", false);
+    const size_t startedAfter = st.contains("started") ? st["started"].size() : 99u;
+    std::printf("[ M6-9 swap ] started on A after %d ticks (holds %d); one tick after the generator changed: lazy on %d, started %zu, holds %d, eviction holds left on A's chunk manager %d\n",
+                ticksToStart, holdsBefore, onAfter ? 1 : 0, startedAfter, st.value("holds", -1), static_cast<int>(rigA.cm.m_streamingManager.evictionHoldCount()));
+    EXPECT_TRUE(onAfter) << "lazy went off at a world swap";
+    // CHANGED at chain 799 (stated in pm_chain797.txt): "started is empty" could not tell old from new - the rebuilt
+    // realizer starts at once on resident ground. The host's own count of the realizers it has made does.
+    (void)startedAfter;
+    EXPECT_EQ(buildsBefore, 1);
+    EXPECT_EQ(host.lazyBuilds(), 2) << "the realizer built on the OLD generator is still the one running";
+    current = nullptr;
+    host.tick();
+    host.handle("worldforge_lazy", nlohmann::json::object(), st);
+    EXPECT_FALSE(host.lazyOn()) << "no generator and a realizer still held";
+}
