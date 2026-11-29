@@ -1,0 +1,20 @@
+pm_chain761 - the ninth audit's two remaining test gaps.
+Written 2026-11-28 22:06, before any edit. Release, headless.
+ (1) THE MASSING CHECK'S RED (a MUTATION run, restored after): WorldForgeMassing.h's use of the row's bounds is
+     commented out (the old storeys rule) and the massing test run. PREDICTION: the world-read check goes RED -
+     boxes below what stands in their footprint (the old 3 5 5 5 5 3 as negative reads) - 85 %.
+ (2) AFTER THE BUILD, read from the world: the ways unit, after it has paved, counts paved columns over which a whole
+     CUBE of ground still stands at or above the paving surface ("cube_above_the_paving_after") - not a plan-time
+     count. Asserted 0 with the gates off (control) and on, village; printed for the town (disabled test, by hand).
+     PREDICTION: 0 / 0 on the village - 80 %; the town ON 0 - 65 %.
+RESULTS (written 2026-11-28 22:12)
+  chain 761 (the massing MUTATION + the after-paving read; exe 22:07:36): 1 ok, 1 failed, as predicted.
+    (1) "each box's top above the highest occupied CELL ...: -3 -5 -5 -5 -5 -3" - under the old storeys rule every box
+        is 3 or 5 below what stands in its footprint; the world-read check is RED.
+    (2) village: "AFTER paving, from the world: paved columns with a whole cube standing at or above the paving: OFF 0, ON 0".
+  chain 762 (the line restored - git shows the header unmodified; exe 22:09:25): the massing test 1 ok,
+    "0 0 0 0 0 0". The town (disabled test, by hand, m5b_stp_r762_town.txt): "OFF 0, ON 0" after paving; cut cubes
+    15 (unchanged, O57).
+  So: the box-top check now has its red and green against the world; and on the village and the town no paved
+    column has ground standing over it after the build, gates off or on.
+  chain 763 (the wider set on this code): 680 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.

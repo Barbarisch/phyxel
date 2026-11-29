@@ -5430,7 +5430,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 // (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
 // disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
 static void waysOnGeneratedGround(const int siteId) {
-    struct Read { bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
+    struct Read { bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1, cubeAbove = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
     const auto run = [siteId](bool gates) {
         Read r;
         LiveSiteRig rig;
@@ -5459,6 +5459,7 @@ static void waysOnGeneratedGround(const int siteId) {
             if (paths->contains("way_bench")) r.bench = (*paths)["way_bench"].dump();
             r.buried = paths->value("non_cut_columns_with_ground_above_their_surface", -1L);
             if (paths->contains("buried_why")) r.buriedWhy = (*paths)["buried_why"].dump();
+            r.cubeAbove = paths->value("cube_above_the_paving_after", -1L);
             r.cutCubes = paths->value("cut_cubes_removed", -1L); r.cutCols = paths->value("cut_cols_honored", -1L);
             r.fillCols = paths->value("fill_cols", -1L); r.levelCols = paths->value("level_cols", -1L); r.pavedCols = paths->value("paved_columns", -1L);
         }
@@ -5475,6 +5476,9 @@ static void waysOnGeneratedGround(const int siteId) {
                     r->pavedCols, r->levelCols, r->fillCols, r->cutCols, r->cutCubes);
     std::printf("[ M6-8c ] why cells are still cut (ON): %s%s", on.bench.c_str(), "\n");
     std::printf("[ M6-8c ] paved columns NOT flagged cut whose live ground stands above their paving surface: OFF %ld, ON %ld (%s)\n", off.buried, on.buried, on.buriedWhy.c_str());
+    std::printf("[ M6-8c ] AFTER paving, from the world: paved columns with a whole cube standing at or above the paving: OFF %ld, ON %ld\n", off.cubeAbove, on.cubeAbove);
+    EXPECT_EQ(off.cubeAbove, 0) << "CONTROL: the ungated build leaves ground over its own paving";
+    EXPECT_EQ(on.cubeAbove, 0) << "the ninth audit: ground stands over the paving on generated ways";
     EXPECT_EQ(off.buried, 0) << "CONTROL: the ungated plan reads the live ground - no non-cut column can be buried";
     EXPECT_EQ(on.buried, 0) << "the eighth audit (C): streets buried under ground the plan did not see";
     // restored (pm_chain750.txt): these two were swallowed by a string fix at chain 746 and absent in chains 746-749

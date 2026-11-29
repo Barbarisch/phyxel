@@ -1840,6 +1840,13 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             if (!pave.columns.empty())
                 ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
                                      pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get());
+            // the ninth audit (pm_chain761.txt): AFTER paving, from the world - paved columns over which a whole cube
+            // still stands at or above the paving surface (the 7-cube headroom band the paver clears)
+            long cubeAbovePaving = 0;
+            for (const auto& c : pave.columns) {
+                const int cbx = fl9(c.x), cbz = fl9(c.z), y0 = (c.surface + 8) / 9;   // the first cube row wholly at or above the surface
+                for (int y = y0; y <= y0 + 6; ++y) if (chunkManager->getCubeAt(glm::ivec3(cbx, y, cbz))) { ++cubeAbovePaving; break; }
+            }
             long legs = 0;
             for (const auto& r : mapRibbons) legs += static_cast<long>(r.cells.size()) - 1;
             LOG_INFO_FMT("Settlement", "ways: paved " << ap.placedMicros << " micros over " << pave.columns.size()
@@ -1854,7 +1861,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                          {"paved_columns", static_cast<long>(pave.columns.size())},
                          {"paved_microcubes", ap.placedMicros},
                          {"level_cols", pave.levelCols}, {"fill_cols", pave.fillCols},
-                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag}, {"non_cut_columns_with_ground_above_their_surface", buriedNonCut}, {"buried_why", buriedWhy},
+                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag}, {"non_cut_columns_with_ground_above_their_surface", buriedNonCut}, {"cube_above_the_paving_after", cubeAbovePaving}, {"buried_why", buriedWhy},
                          {"grass_converted", ap.grassConverted}, {"cut_side_columns_restored", ap.cutSideRestored}, {"side_columns_restored_over_the_ground", ap.sideOverGround},
                          {"material", tierStreetMat}, {"stamp_ms", static_cast<long>(ap.stampMs)}};
             if (writtenAbove.is_object())
