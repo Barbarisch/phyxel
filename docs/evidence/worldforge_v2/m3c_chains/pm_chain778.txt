@@ -1,0 +1,38 @@
+pm_chain778 - the eleventh audit (FAIL; in m5b_red_green.txt): repairs and corrections.
+Written 2026-11-29 10:10, before any edit.
+CONCEDED, all of it:
+  - "+40 far triangles" was a figure across two runs. The same-state figure is run 25's: 57556 -> 57676 with the
+    boxes drawn from 0 (+120 = 3 x 40; three tiles' sections, I think - not checked). And after setMassingBoxes
+    retires the tiles the far field comes back SMALLER (74738 -> 62340 in run 22b; 65 -> 52 tiles drawn): unexplained.
+    My guess (tiles that were only being KEPT from an earlier camera position are not rebuilt) is a guess.
+  - the boxes also go into the far SHADOW pass (they share the draw list) - I had not said so.
+  - my refine-on-approach erased every entry crossing a boundary in one frame and rebuilt 4 a frame (holes for
+    ~10 frames), dropped an entry for good if the finer level failed to load, and freed buffers a frame may still
+    use. And FPS 8 at that pose was waved away.
+  - stale text left standing: O68's "ten thousand lights held", O71's first column, the LOD ledger's "not yet seen",
+    D92's "nothing wires the two together", no D96 row; run 27's console was never committed (its numbers came
+    from my terminal; the frame is the only committed evidence) - the lines are quoted in pm_chain771 from the
+    console as printed, and I cannot now produce the raw file.
+REPAIRS (code):
+  1 far-chunk refinement made atomic: the coarser entry stays drawn until the finer one is BUILT, then it is
+    replaced; the replaced entry is kept 4 frames before it is destroyed; a finer level that will not load is
+    remembered on the entry and not asked for again.
+  2 the massing hand-over remembers WHICH world's ledger it last handed (the storage it read), not only the text;
+    the stale debug comment corrected.
+MEASUREMENT (run 34, the saved world, the 300 u pose, ONE engine): fps and gpu_frame_ms from /api/render/stats,
+  12 samples 2 s apart, with the far-chunk tier ON and OFF (its debug switch). PREDICTION: I do not know. If the
+  tier costs more than a few ms at this pose the refinement is too dear as shipped and the record will say so.
+  RUN 34 (exe 10:12:19, the atomic refinement): on arriving at 300 u from 1750 u the tier shows 42 chunks and 21296 instances from the first second on (5832 at 1750 u) - the chunk count never dropped in six 1 s polls (a 1 s poll cannot see a 10-frame hole; the code no longer erases before it has the finer entry, which is the argument). THE COST MEASUREMENT FAILED: I read fps from the wrong route (all None). Re-run as 34b on /api/debug/engine_timing.
+  RUN 34b (written 2026-11-29 10:24; exe 10:12:19; the saved world, the 300 u pose, ONE engine; /api/debug/engine_timing, 12 samples
+    2 s apart per arm; lazylab_run34b_console.txt holds every raw row): the far-chunk tier at 42 chunks / 21296
+    instances -
+      tier ON : median fps 29.2, median gpu_frame_ms 34.53
+      tier OFF: median fps 28.7, median gpu_frame_ms 34.54
+      tier ON again: median fps 28.6, median gpu_frame_ms 35.06
+    READING: no cost I can measure at this pose - the three arms lie within half a millisecond of each other, the
+    order ON/OFF/ON included. The frame is ~34 ms of GPU either way (this laptop, this forest). So run 33's "FPS 8"
+    was not the tier. BUT the first ON arm has four bad samples of twelve (fps 3.0, 1.5, 2.9, 0.6 and one 133.7):
+    HITCHES, in the first 24 s after arriving; the second ON arm has none. I have not found what hitches (the
+    arrival's streaming is my guess); it is not shown to be the tier and not shown not to be.
+    n = 12 per arm, one pose, one world, one machine (the RTX 1000 Ada laptop).
+  chain 779 (the far-terrain and LOD suites + the massing test on the repaired code): 170 ok, 0 failed. The wider set not re-run since chain 775 (681 / 0; the changes since are in the renderer and the editor, which it does not build). Not audited.

@@ -45,7 +45,7 @@ sampled surface and its depth arbitration against a resident real deck is unveri
 at step 16 the deck is drawn 16 u cells wide for a narrower bridge - the same widening roads already take.
 
 **Tier 4 carries building MASSING (WorldForgeV2Plan M7-I4 / I6; wired 2026-11-29,
-`docs/evidence/worldforge_v2/m3c_chains/pm_chain771.txt`) - WIRED, NOT YET SEEN IN A FRAME:**
+`docs/evidence/worldforge_v2/m3c_chains/pm_chain771.txt`) - WIRED; SEEN ONCE, ONLY WITH THE FAR-CHUNK TIER OFF (L4 run 32):**
 `FarTerrainMesher::setMassingBoxes` takes axis-aligned boxes in whole cubes; a tile draws the part of each inside
 it (a top, and a wall on every side of the box that lies inside the tile) into its own section
 (`FarTileMesh::massVertices`), at the box's true levels - cube-as-atomic, never the ring's step. The editor's 1 s
@@ -66,6 +66,11 @@ distance now asks for is dropped and rebuilt (REFINE only; never coarsened on re
 chosen once when the chunk was first seen. L4 run 33: 42 chunks, 5,832 instances at 1750 u -> 21,296 at 300 u.
 The lattice is finer and still a lattice; the cost of the finer entries is not measured; a rebuilt entry's buffer
 is freed at once (as it already was when a chunk became resident).
+REPAIRED the same day (`pm_chain778.txt`, after an audit): refinement is ATOMIC - the coarser entry stays drawn until
+the finer one is built, the replaced entry is destroyed 4 frames later, a finer level that will not load is not
+asked for again. Measured at one pose (L4 run 34b, 42 chunks / 21,296 instances, n = 12 per arm): GPU frame
+34.53 ms with the tier on, 34.54 off, 35.06 on again - no cost seen there. The massing section also goes into the
+far SHADOW pass (it shares the far tiles' draw list).
 
 **WorldForge roads DO render in the far-terrain tiles (corrected 2026-08-18 — the
 2026-08-16 "no far tier for roads" entry here was WRONG):** tile columns sample

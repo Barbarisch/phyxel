@@ -3952,12 +3952,13 @@ void Application::update(float deltaTime) {
             // M7-I6 (pm_chain771.txt; repaired at chain 772): the far tiles' building massing - the ledger's built lots,
             // re-handed when the LEDGER TEXT changes (run 21: keyed on the structure count it never saw the finished row).
             {
-                static std::string lastLedger = "";
+                static std::string lastLedger;
+                static const void* lastLedgerWorld = nullptr;   // pm_chain778.txt: WHICH world's ledger was last handed
                 std::string ledgerText;
-                if (Phyxel::WorldStorage* storage = chunkManager ? chunkManager->getWorldStorage() : nullptr)
-                    if (storage->hasMeta("worldforge_ledger")) ledgerText = storage->getMeta("worldforge_ledger");
-                if (ledgerText != lastLedger) {
-                    lastLedger = ledgerText;
+                Phyxel::WorldStorage* ledgerStorage = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+                if (ledgerStorage && ledgerStorage->hasMeta("worldforge_ledger")) ledgerText = ledgerStorage->getMeta("worldforge_ledger");
+                if (ledgerText != lastLedger || ledgerStorage != lastLedgerWorld) {
+                    lastLedger = ledgerText; lastLedgerWorld = ledgerStorage;
                     std::vector<Phyxel::Graphics::FarMassBox> boxes;
                     if (!ledgerText.empty()) {
                         const auto res = Phyxel::Core::WorldForgeMassing::boxesFor(Phyxel::WorldForgeLedger::fromJson(ledgerText));
@@ -9349,8 +9350,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         }
         if (cmd.params.contains("enabled")) ft->params().enabled = cmd.params.value("enabled", false);
         if (cmd.params.contains("maxDistance")) ft->params().maxDistance = cmd.params.value("maxDistance", 2048.0f);
-        // M7-I6 A/B (pm_chain771.txt): {"massing": false} drops the far tiles' building-massing boxes (they return when the
-        // count of placed structures next changes) - the control for a same-pose capture.
+        // M7-I6 A/B (pm_chain771.txt): {"massing": false} drops the far tiles' building-massing boxes (they return when the LEDGER TEXT next changes; the
+        // structure count is not the trigger - run 21) - the control for a same-pose capture.
         if (cmd.params.contains("massing") && !cmd.params.value("massing", true)) ft->setMassingBoxes({});
         if (cmd.params.contains("massing_from") && renderCoordinator) renderCoordinator->massingFromDist = cmd.params.value("massing_from", 1600.0f);
         // A/B attribution: far TREES (mesh + card tiers) without touching the terrain tiles.

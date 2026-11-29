@@ -238,7 +238,10 @@ public:
         std::unique_ptr<ChunkRenderBuffer> buffer;
         uint32_t instanceCount = 0;
         int level = 0;
+        int noFinerThan = 0;   ///< pm_chain778.txt: a finer level that failed to load - not asked for again
     };
+    /// Far-chunk entries replaced by a finer build, kept a few frames (a frame in flight may still draw them).
+    std::vector<std::pair<int, std::unique_ptr<FarLodChunk>>> m_farLodRetired;
 
     /// Populate/evict far chunks around the camera. Returns how many were newly built.
     int updateFarLodChunks();

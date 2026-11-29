@@ -3350,9 +3350,12 @@ int RenderCoordinator::updateFarLodChunks() {
             if (chunkManager->getChunkAtCoord(f->chunkCoord) != nullptr) return true;
             const glm::vec3 c = glm::vec3(f->worldOrigin) + glm::vec3(16.0f);
             const float d = glm::length(c - camPos);
-            if (d > chunkInclusionDistance) return true;
-            return f->level > farLevelFor(d);   // came closer: rebuild finer (never coarsened on retreat)
+            return d > chunkInclusionDistance;
         }), m_farLod.end());
+    // pm_chain778.txt: entries replaced by a finer build are destroyed a few frames later
+    for (auto& r : m_farLodRetired) --r.first;
+    m_farLodRetired.erase(std::remove_if(m_farLodRetired.begin(), m_farLodRetired.end(),
+        [](const std::pair<int, std::unique_ptr<FarLodChunk>>& r) { return r.first <= 0; }), m_farLodRetired.end());
 
     // Drive from the chunks that ACTUALLY have persisted geometry instead of probing a volume.
     // The old version scanned a (2*reach+1)^3 box of speculative coordinates; with reach derived
@@ -3383,22 +3386,26 @@ int RenderCoordinator::updateFarLodChunks() {
     for (const glm::ivec3& coord : m_farLodCandidates) {
         if (built >= s_farLodBudgetPerFrame) break;
         if (chunkManager->getChunkAtCoord(coord)) continue;      // resident chunks own themselves
-        bool already = false;
-        for (const auto& f : m_farLod) if (f && f->chunkCoord == coord) { already = true; break; }
-        if (already) continue;
+        FarLodChunk* existing = nullptr;
+        for (const auto& f : m_farLod) if (f && f->chunkCoord == coord) { existing = f.get(); break; }
 
         const glm::vec3 centre = glm::vec3(coord * 32) + glm::vec3(16.0f);
         const float dist = glm::length(centre - camPos);
         if (dist > chunkInclusionDistance) continue;
         const int level = farLevelFor(dist);
+        // pm_chain778.txt: REFINE on approach, atomically - the coarser entry stays drawn until the finer one is
+        // built (never coarsened on retreat; a finer level that would not load is not asked for again)
+        if (existing && (existing->level <= level || existing->noFinerThan >= level)) continue;
 
         // Memory first: an entry stashed at eviction is at least as fresh as the DB row (the
         // dirty-save runs before the eviction callback), and it costs no SQLite round-trip.
         std::vector<InstanceData> faces;
         if (!(useEvictedCache && evictedCache.facesForLevel(coord, level, faces)) &&
-            !(storage && Core::LodPyramidService::facesFromStorage(*storage, coord, level, faces)))
+            !(storage && Core::LodPyramidService::facesFromStorage(*storage, coord, level, faces))) {
+            if (existing) existing->noFinerThan = level;
             continue;
-        if (faces.empty()) continue;
+        }
+        if (faces.empty()) { if (existing) existing->noFinerThan = level; continue; }
 
         auto entry = std::make_unique<FarLodChunk>();
         entry->chunkCoord = coord;
@@ -3408,7 +3415,11 @@ int RenderCoordinator::updateFarLodChunks() {
         entry->buffer = std::make_unique<ChunkRenderBuffer>(vulkanDevice->getDevice(),
                                                             vulkanDevice->getPhysicalDevice());
         entry->buffer->createBuffer(faces);
-        m_farLod.push_back(std::move(entry));
+        if (existing) {   // swap: the coarser entry leaves the draw list now and is destroyed in a few frames
+            for (auto& f : m_farLod) if (f.get() == existing) { m_farLodRetired.emplace_back(4, std::move(f)); f = std::move(entry); break; }
+        } else {
+            m_farLod.push_back(std::move(entry));
+        }
         ++built;
     }
     m_farLodScanIncomplete = (built >= s_farLodBudgetPerFrame);
