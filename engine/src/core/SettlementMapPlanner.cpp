@@ -1763,10 +1763,15 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 if (cx >= l.footprint.x && cx < l.footprint.x1() && cz >= l.footprint.z && cz < l.footprint.z1()) { inFoot = true; break; }
             if (!inFoot) surf.emplace(key(c.x, c.z), c.surface);
         }
-        {   // M6-8c (pm_chain739.txt): the bench - per paved cell, the highest whole cube below its lowest paving surface
-            // ((y + 1) * 9 <= the lowest surface micro row of the cell: the paver then cuts no cube there)
+        if (in.wantWayGrade) {   // M6-8c (pm_chain739.txt): the bench - per paved cell, the highest whole cube below its lowest paving surface
+            // ((y + 1) * 9 <= the lowest surface micro row of the cell: the paver then cuts no cube there).
+            // chain 755: planned WITH the market square the realizer paves (the same projection), in its own paving
+            // plan - the door levels above keep the first plan, so the map does not move
+            std::vector<glm::ivec4> plazas;
+            { const MapProjection proj = projectMap(map); if (proj.msl.hasSquare) plazas.push_back(glm::ivec4(oX + proj.msl.marketSquare.x, oZ + proj.msl.marketSquare.z, proj.msl.marketSquare.w, proj.msl.marketSquare.d)); }
+            const PavingPlan benchPave = plazas.empty() ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas);
             std::map<std::pair<int, int>, int> lowest;
-            for (const auto& c : pave.columns) {
+            for (const auto& c : benchPave.columns) {
                 const int cx = fl9(c.x) - oX, cz = fl9(c.z) - oZ;
                 bool inFoot = false;
                 for (const auto& l : map.lots)

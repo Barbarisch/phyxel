@@ -621,6 +621,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             mi.maxRelief = p.value("max_relief", 6);
             mi.reuse = p.value("route_reuse", 0.5f);
             mi.styles = styles; mi.varietySeed = varietySeed;   // M5b-1a (D49): the map lot pins the style
+            mi.wantWayGrade = mapOnly;   // M6-8c: only the generator's bake (a map-only plan) wants the ways' bench
             mi.terraceLots = terrain && (chunkManager != nullptr || mapOnly);   // O50 (pm_chain684.txt): a map-only plan carries the terraces too   // the "terracing parcel" units below run exactly then
             // M5b-2: lambda_s of the parcel conquest; {"parcel_slope_weight": 0} is the planner CONTROL (parcel == toft)
             mi.parcelSlopeWeight = std::clamp(p.value("parcel_slope_weight", 4.7f), 0.0f, 100.0f);
@@ -1726,11 +1727,42 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // ground as it would be without that bench (else it plans a different street on the benched ground)
             std::function<int(int, int)> planGround = groundMicro;
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn())
-                planGround = [wg, fl9](int mx, int mz) { return (wg->topCubeBeforeWaysAt(fl9(mx), fl9(mz)) + 1) * 9; };
+                // chain 757: ONLY where generation actually benched the column (its column differs from the pre-bench
+                // one). Elsewhere - a world road's columns, which generation leaves alone and the terrace unit may have
+                // filled - the plan reads the LIVE ground, as it always did (124 town columns were buried otherwise)
+                planGround = [wg, fl9, groundMicro, memo = std::make_shared<std::unordered_map<long long, int>>()](int mx, int mz) {
+                    const int cx = fl9(mx), cz = fl9(mz);
+                    const long long k = (static_cast<long long>(cx) << 32) ^ static_cast<unsigned int>(cz);
+                    auto it = memo->find(k);
+                    if (it == memo->end()) {
+                        const int before = wg->topCubeBeforeWaysAt(cx, cz);
+                        const auto now = wg->sampleSurface(cx, cz);
+                        const int nowTop = now.surfaceY - ((now.creekBed || now.bedShelf) ? 1 : 0);
+                        it = memo->emplace(k, nowTop != before ? (before + 1) * 9 : INT_MIN).first;
+                    }
+                    return it->second != INT_MIN ? it->second : groundMicro(mx, mz);
+                };
             Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
             // the eighth audit (C): paved columns the plan does NOT flag as cut whose LIVE ground stands above their surface
             long buriedNonCut = 0;
-            for (const auto& c : pave.columns) if (!c.cut && (groundTopAt(fl9(c.x), fl9(c.z)) + 1) * 9 > c.surface) ++buriedNonCut;
+            nlohmann::json buriedWhy;
+            {
+                WorldGenerator* bg = chunkManager->getStreamingGenerator();
+                long onRoad = 0, noBench = 0, benchTooHigh = 0, liveAboveBench = 0, other = 0; int worst = 0;
+                for (const auto& c : pave.columns) {
+                    const int top = groundTopAt(fl9(c.x), fl9(c.z));
+                    if (c.cut || (top + 1) * 9 <= c.surface) continue;
+                    ++buriedNonCut; worst = std::max(worst, (top + 1) * 9 - c.surface);
+                    if (!bg || !bg->wayGateOn()) { ++other; continue; }
+                    const int b = bg->wayBenchAt(fl9(c.x), fl9(c.z));
+                    if (bg->sampleSurface(fl9(c.x), fl9(c.z)).roadClass > 0) ++onRoad;
+                    else if (b == INT_MIN) ++noBench;
+                    else if ((b + 1) * 9 > c.surface) ++benchTooHigh;
+                    else if (top > b) ++liveAboveBench;
+                    else ++other;
+                }
+                buriedWhy = {{"on_a_world_road", onRoad}, {"no_bench", noBench}, {"bench_above_the_surface", benchTooHigh}, {"live_ground_above_the_bench", liveAboveBench}, {"other", other}, {"worst_micro_above", worst}};
+            }
             nlohmann::json benchDiag;
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn()) {
                 // diagnostic (pm_chain739.txt, chain 745): of the cells the paver will still cut, why
@@ -1815,7 +1847,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                          {"paved_columns", static_cast<long>(pave.columns.size())},
                          {"paved_microcubes", ap.placedMicros},
                          {"level_cols", pave.levelCols}, {"fill_cols", pave.fillCols},
-                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag}, {"non_cut_columns_with_ground_above_their_surface", buriedNonCut},
+                         {"cut_cols_honored", pave.cutCols}, {"cut_cubes_removed", ap.cutCubes}, {"way_bench", benchDiag}, {"non_cut_columns_with_ground_above_their_surface", buriedNonCut}, {"buried_why", buriedWhy},
                          {"grass_converted", ap.grassConverted}, {"cut_side_columns_restored", ap.cutSideRestored}, {"side_columns_restored_over_the_ground", ap.sideOverGround},
                          {"material", tierStreetMat}, {"stamp_ms", static_cast<long>(ap.stampMs)}};
             if (writtenAbove.is_object())

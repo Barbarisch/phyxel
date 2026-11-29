@@ -76,6 +76,7 @@ struct SettlementMapInput {
     /// by parcel in lot order, and grades the ways over the terraced ground. `heightAt` must then answer OUTSIDE the
     /// site rect too (the skirt and the ways' edges reach past it).
     bool terraceLots = false;
+    bool wantWayGrade = false;   ///< M6-8c (pm_chain754.txt): also plan the ways' cube bench (SettlementMap::wayGrade) - the generator's bake asks
     /// M5b-1a (chain 161): LOCAL (x,z) -> the top solid cube of the column AS EMITTED (the generator's
     /// sampleSurface().surfaceY: the M4 road earthwork and the carve included) - the ground the realizer's terrace
     /// and ways units read from the chunks. `heightAt` is the NATURAL ground (no road, no carve): the site analysis
