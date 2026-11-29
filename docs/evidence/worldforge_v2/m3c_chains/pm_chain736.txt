@@ -28,3 +28,4 @@ RESULTS
   NOT RE-RUN: the wider set (678 / 0 at chain 731, before this). NOT DONE: nothing in the engine reads the rows or
     sets the mesher's boxes; a refused-then-rebuilt site; a lot with no registered structure (no bounds - by code).
     Not audited.
+  chain 738 (written 2026-11-28 19:45; the wider set on HEAD cb44f955 - the unit set + every M6 and M7 test + the LOD suites): 679 ok, 0 failed; the 82 M5a / M5b prints identical.
