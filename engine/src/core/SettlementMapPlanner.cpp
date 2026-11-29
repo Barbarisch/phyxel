@@ -1750,7 +1750,7 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 l.hasTerrace = true; l.terraceY = t.grade;
                 std::vector<std::pair<long long, int>> targets;
                 for (const auto& c : t.cells) {
-                    if (in.channelAt && in.channelAt(c.x, c.z)) { ++channelCellsLeftOut; continue; }   // O70 / D98: a channel's column is not terraced (the build's unit, the same rule)
+                    if (in.channelAt && in.channelAt(c.x, c.z)) { ++channelCellsLeftOut; map.terraceChannelCells.push_back({c.x, c.z}); continue; }   // O70 / D98: a channel's column is not terraced (the build's unit, the same rule)
                     if (c.target != groundAt(c.x, c.z)) targets.push_back({key(c.x, c.z), c.target});
                 }
                 for (const auto& tg : targets) terraced[tg.first] = tg.second;

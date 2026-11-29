@@ -1,0 +1,41 @@
+pm_chain824 - the seventeenth audit (FAIL; in m5b_red_green.txt): tests for what I changed without a test.
+Written 2026-11-29 16:57, before any edit. Headless.
+CONCEDED:
+  - the planner's graded-ground change and the realizer's flood change went in with NO enabled test; the 305 -> 26
+    effect lived only in a hand-run DISABLED test.
+  - "all 28 printed maps unchanged" proved nothing about a ground change: those prints carry no heights.
+  - the planner's and the build's channel cells were compared by COUNT (17 vs 4; 282 vs 31), never by position.
+  - "the remaining 26 cubes are a ford's own cut" - the channel part is shown, the ford part I assumed.
+  - "729 ok, 0 failed" left out 1 skipped and 10 disabled (730 ran); "prints identical" was after stripping timings.
+REPAIRS (tests and records; one small record in the build's terrace json)
+  1 AN ENABLED PIN: the creek city on generated ways becomes an enabled test with what is true asserted - built,
+    gate passed, no bench too high, no cell without a bench, and cut cubes <= 26 (26 today; 305 with the planner
+    grading from the surface; 894 ungated). Its "0 cubes" form stays DISABLED beside it. The two plan-time
+    "buried" assertions are NOT made on this world (the ungated control reads 1445 there - chain 764 - it is not a
+    clean instrument on a creek site); said, not hidden.
+    RED for the pin: chain 821's hand run (305). Not re-run as a separate red: reverting the one line is the red.
+  2 CHANNEL CELLS BY POSITION: the planner's left-out cells and the build's are both listed in the terrace record;
+    the lab hamlet's test asserts every cell the BUILD left alone is one the PLANNER left out (the build's set is
+    inside the planner's), and prints both sizes.
+    PREDICTION: inside - 80 %. If not, the map and the build disagree at a named cell.
+  3 the O70 row and the counts ("730 ran: 729 passed, 1 skipped; 10 disabled") corrected in the records.
+NOT DONE: per-cell door / approach / way LEVELS compared before and after the graded-ground change (the planner
+  prints none; it would need a new print) - so that change's effect on a map's levels is still unmeasured.
+RESULTS
+  chain 824 (written 2026-11-29 17:02; exe ~16:55): the creek city's ENABLED pin 1 ok ("cut cubes removed 26", built, gate passed,
+    no bench too high, no cell without a bench); the village 1 ok. THE LAB HAMLET'S POSITION CHECK FAILED:
+    "channel cells: the planner left out 0, the build left alone 4; of the build's, NOT among the planner's: 4".
+    READING: not a disagreement of the two rules but a hole in my instrument - on a gated world the build uses the
+    GENERATOR's stored map, whose planner ran in generation's bake; the list is transient and never reached this
+    build's record (the log line "the planner left 17" came from the bake). The prediction (80 % inside) is
+    neither confirmed nor refuted by this run.
+  chain 825 (before the run): the bake keeps the planner's list, the generator answers it per site, and a build on a
+    stored map asks the generator. The same assertion. PREDICTION: the build's 4 are among the planner's 17 - 75 %.
+  chain 825 (written 2026-11-29 17:09; exe 17:08:19): 1 ok - "channel cells: the planner left out 14, the build left alone 4; of the
+    build's, NOT among the planner's: 0". Every channel cell the build leaves alone is one the planner's model
+    leaves out, BY POSITION. (14 distinct cells; the log's "17" counted a cell once per parcel whose skirt holds
+    it.) The planner leaves out 10 more than the build touches - cells already at their target, which the build
+    never reaches; so on this hamlet the map's model and the built ground agree at every channel cell either
+    side looks at.
+  ONE HAMLET. The creek city's two sets (282 against 31) are not compared by position.
+  chain 826 (EVERYTHING in one run):  - 730 ok, 0 failed, skipped lines 3, YOU HAVE 10 DISABLED; the 82 M5a / M5b prints differ in 0 lines once the millisecond figures are stripped. Not audited.

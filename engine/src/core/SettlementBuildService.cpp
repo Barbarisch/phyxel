@@ -676,6 +676,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return res;
             }
             for (const auto& wc : siteMap.wayGrade) res.wayGrade.push_back({ox + wc.x, wc.y, oz + wc.z});   // M6-8c
+            for (const auto& c : siteMap.terraceChannelCells) res.terraceChannelCells.push_back({ox + c.first, oz + c.second});   // pm_chain824
             if (!storedMap && siteMap.terraceChannelCellsLeftOut > 0)   // pm_chain815
                 LOG_INFO_FMT("Settlement", "site map: the planner left " << siteMap.terraceChannelCellsLeftOut << " channel cell(s) out of its terrace model");
             if (mapOnly) { res.map = siteMap.toJson(); return res; }   // M6-8-0: the map and nothing else
@@ -1269,6 +1270,21 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 }
                 *res.terrace = {{"parcels", layout.plots.size()}, {"slope_weight", std::clamp(p.value("parcel_slope_weight", 4.7f), 0.0f, 100.0f)},
                                 {"parcels_shorter", shorter}, {"cells_lost", lost}, {"cut", 0}, {"fill", 0}};
+                {   // pm_chain824: WHICH channel cells the planner left out of its terrace model (world cubes)
+                    nlohmann::json pc = nlohmann::json::array();
+                    for (const auto& c : siteMap.terraceChannelCells) pc.push_back({ox + c.first, oz + c.second});
+                    // a STORED map (the generator's): its planner ran in generation's bake - the list is asked of the generator
+                    if (siteMap.terraceChannelCells.empty() && p.contains("stored_map") && p["stored_map"].is_object())
+                        if (WorldGenerator* bg = chunkManager ? chunkManager->getStreamingGenerator() : nullptr)
+                            if (const WorldForgePlan* wfp = bg->worldForge())
+                                for (const auto& st : wfp->sites())   // the site whose rect this build's is (a site's x, z is its centre)
+                                    if (st.pos.x - st.width / 2 == ox && st.pos.y - st.depth / 2 == oz) {
+                                        for (const auto& c : bg->siteTerraceChannelCells(st.id)) pc.push_back({c.x, c.y});
+                                        break;
+                                    }
+                    (*res.terrace)["planner_channel_cells"] = pc;
+                    (*res.terrace)["channel_cells_left_list"] = nlohmann::json::array();
+                }
                 if (mapLots) {   // M5c-2: the crofts as planned (their ground is NOT graded - no terrace unit reads them)
                     int nCrofts = 0, croftCells = 0;
                     for (const auto& a : siteMap.areas) if (a.landuse == "croft") { ++nCrofts; croftCells += a.rect.w * a.rect.d; }
@@ -1317,7 +1333,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                             if (wayGen && wayGen->wayBenchAt(x, z) != INT_MIN) continue;   // the way's cell: generation's bench stands
                             // O70 / D98 (pm_chain804.txt): a creek or river CHANNEL's column is not terraced - filling it
                             // dams the creek (WorldForge shapes ground, it does not touch water)
-                            if (channelGen && channelGen->sampleSurface(x, z).riverOrder > 0) { ++channelCellsLeft; continue; }
+                            if (channelGen && channelGen->sampleSurface(x, z).riverOrder > 0) {
+                                ++channelCellsLeft;
+                                if (terraceP && terraceP->contains("channel_cells_left_list")) (*terraceP)["channel_cells_left_list"].push_back({x, z});   // pm_chain824
+                                continue;
+                            }
                             for (int y = target + 1; y <= cur; ++y) tcut.push_back(glm::ivec3(x, y, z));
                             for (int y = cur + 1; y < target; ++y) addT(x, y, z, terraceFill.c_str());   // M0: biome subsurface
                             tcut.push_back(glm::ivec3(x, target, z));   // resurface graded top

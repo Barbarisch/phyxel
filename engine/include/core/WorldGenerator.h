@@ -380,6 +380,8 @@ public:
     /// M6-8b-1 (pm_chain691.txt): the terrace targets generation uses for the site - world (x, target top cube y, z)
     /// per column - and how many lots' grades disagreed with the map's terrace_y when they were computed.
     std::vector<glm::ivec3> siteTerraceTargets(int siteId, int* gradeDisagreements = nullptr);
+    /// pm_chain824: the channel cells the bake's planner left out of its terrace model for this site (world x, z)
+    std::vector<glm::ivec2> siteTerraceChannelCells(int siteId);
     const WorldForgeParams& worldForgeParams() const { return m_worldForgeParams; }
     void setWorldForgeParams(const WorldForgeParams& p) { m_worldForgeParams = p; rebuildCoarseModel(); }
     // Bake a plan for arbitrary params WITHOUT storing it (the worldforge_plan preview

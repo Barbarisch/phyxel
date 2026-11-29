@@ -2051,6 +2051,7 @@ struct SiteFloraMasks {
         std::once_flag once; int x0 = 0, z0 = 0, w = 0, d = 0; std::vector<uint8_t> cells; nlohmann::json mapJson;
         std::vector<int> terrace;        ///< M6-8b-1: the terrace target (top cube y) per cell of the same extent; INT_MIN = none
         std::vector<int> way;            ///< M6-8c: the way's bench (top cube y) per cell of the same extent; INT_MIN = none
+        std::vector<glm::ivec2> terraceChannelCells;   ///< pm_chain824: channel cells the planner left out of its terrace model
         int gradeDisagreements = 0;      ///< lots whose grade here is not the map's terrace_y
     };
     std::mutex mutex;
@@ -2091,6 +2092,7 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
         }
         mk->mapJson = planned.map;
         {   // M6-8c (pm_chain739.txt): the ways' bench, from the planner's own paving surface
+            mk->terraceChannelCells = planned.terraceChannelCells;   // pm_chain824
             mk->way.assign(static_cast<size_t>(w) * d, INT_MIN);
             for (const auto& wc : planned.wayGrade) {
                 const int lx = wc.x - x0, lz = wc.z - z0;
@@ -2150,6 +2152,13 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
         }
     });
     return mk;
+}
+
+std::vector<glm::ivec2> WorldGenerator::siteTerraceChannelCells(int siteId) {
+    if (!m_worldForge) return {};
+    for (const auto& site : m_worldForge->sites())
+        if (site.id == siteId) return bakedSite(this, m_siteFloraMasks, *m_worldForge, site)->terraceChannelCells;
+    return {};
 }
 
 std::vector<glm::ivec3> WorldGenerator::siteTerraceTargets(int siteId, int* gradeDisagreements) {

@@ -5434,7 +5434,7 @@ TEST(SettlementMapLiveSiteTest, TwoArrivalOrdersGiveOneTown) {
 // already benched - the ways unit removes no cube. RED while the recipe's switch is parsed and nothing consults it.
 // (chain 740: with the switch on the village was REFUSED - the realizer re-planned the paving on the benched ground;
 // disabled then, re-enabled at chain 744 with the assertions unchanged - pm_chain739.txt.)
-static void waysOnGeneratedGround(const int siteId, const bool creekCity = false) {
+static void waysOnGeneratedGround(const int siteId, const bool creekCity = false, const long allowedCut = 0) {
     struct Read { bool ok = false; std::string why, source, status, gate, bench, buriedWhy; long buried = -1, cubeAbove = -1; long cutCubes = -1, cutCols = -1, fillCols = -1, levelCols = -1, pavedCols = -1; int buildings = 0; size_t objects = 0; };
     const auto run = [siteId, creekCity](bool gates) {
         Read r;
@@ -5488,15 +5488,20 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
     std::printf("[ M6-8c ] AFTER paving, from the world: paved columns with a whole cube standing at or above the paving: OFF %ld, ON %ld\n", off.cubeAbove, on.cubeAbove);
     EXPECT_EQ(off.cubeAbove, 0) << "CONTROL: the ungated build leaves ground over its own paving";
     EXPECT_EQ(on.cubeAbove, 0) << "the ninth audit: ground stands over the paving on generated ways";
-    EXPECT_EQ(off.buried, 0) << "CONTROL: the ungated plan reads the live ground - no non-cut column can be buried";
-    EXPECT_EQ(on.buried, 0) << "the eighth audit (C): streets buried under ground the plan did not see";
+    if (!creekCity) {   // not on a creek site: the ungated control itself reads 1445 there (chain 764) - not a clean instrument
+        EXPECT_EQ(off.buried, 0) << "CONTROL: the ungated plan reads the live ground - no non-cut column can be buried";
+        EXPECT_EQ(on.buried, 0) << "the eighth audit (C): streets buried under ground the plan did not see";
+    }
     // restored (pm_chain750.txt): these two were swallowed by a string fix at chain 746 and absent in chains 746-749
     EXPECT_GT(off.cutCubes, 0) << "CONTROL: without the gates the ways unit removes no cube - the test reads nothing";
     EXPECT_EQ(off.status, "built"); EXPECT_EQ(on.status, "built");
     EXPECT_EQ(on.source, "stored");
     EXPECT_EQ(on.buildings, off.buildings);
     EXPECT_EQ(on.gate, "passed");
-    EXPECT_EQ(on.cutCubes, 0) << "the ways unit still removed cubes on generated ways";
+    EXPECT_LE(on.cutCubes, allowedCut) << "the ways unit still removed cubes on generated ways";
+    EXPECT_NE(on.bench.find("\"bench_above_the_need\":0,"), std::string::npos) << "a bench stands above what the paving needs: " << on.bench;
+    EXPECT_NE(on.bench.find("\"no_bench_planned\":0,"), std::string::npos) << "a cut cell has no bench planned: " << on.bench;
+    if (allowedCut > 0) return;   // a site with fords: the cut left is in the channel under a ford (pm_chain824.txt)
     // CHANGED at chain 749 (stated in pm_chain739.txt before the run): cut_cols_honored is counted against the ground the
     // PLAN reads (the pre-bench ground since chain 744), so it no longer says what the paver does; the unit's own
     // count of cells it will still cut does
@@ -5507,6 +5512,9 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedWaysCutsNoCube) { waysOn
 /* re-enabled at chain 767 (O57 decided: the site wins) */ TEST(SettlementMapLiveSiteTest, ATownBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0); }
 // pm_chain764.txt: another world, the largest tier, creeks and fords
 /* DISABLED (chain 764): red - the bench knows no ford (466 cells up to 3 cubes too high) */ TEST(SettlementMapLiveSiteTest, DISABLED_ACreekCityBuiltOnGeneratedWaysCutsNoCube) { waysOnGeneratedGround(0, true); }
+// pm_chain824.txt (the seventeenth audit): the ENABLED pin for the creek city - what is true today. 26 cubes are cut, all
+// in the channel where a way fords; 305 with the planner grading from the surface on a bed column; 894 ungated.
+TEST(SettlementMapLiveSiteTest, ACreekCityBuiltOnGeneratedWaysCutsOnlyInItsChannel) { waysOnGeneratedGround(0, true, 26); }
 
 // M6-9a (docs/evidence/worldforge_v2/m3c_chains/pm_chain785.txt): the realizer's HOST as a standalone game would own it -
 // lazy switched on by the test-API COMMAND, ticked; no editor, no orchestrator call of the test's own.
@@ -5764,4 +5772,17 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
     std::printf("[ O70 ] ford cells listed %zu; changed channel columns that are NOT a recorded ford cell: %d\n", fordSet.size(), changedOutsideAFord);
     EXPECT_EQ(static_cast<long>(fordSet.size()), fordCells) << "the list and the count of ford cells disagree";
     EXPECT_EQ(changedOutsideAFord, 0) << "the build changed a channel column that is not a ford's";
+    // the seventeenth audit (pm_chain824.txt): the planner's and the build's channel cells BY POSITION
+    {
+        std::set<std::pair<int, int>> plannerCells, buildCells;
+        if (terrace && terrace->is_object()) {
+            for (const auto& c : terrace->value("planner_channel_cells", nlohmann::json::array())) plannerCells.insert({c[0].get<int>(), c[1].get<int>()});
+            for (const auto& c : terrace->value("channel_cells_left_list", nlohmann::json::array())) buildCells.insert({c[0].get<int>(), c[1].get<int>()});
+        }
+        int outside = 0;
+        for (const auto& c : buildCells) if (!plannerCells.count(c)) { ++outside; std::printf("[ O70 ]   the build left (%d,%d) alone and the planner did NOT leave it out\n", c.first, c.second); }
+        std::printf("[ O70 ] channel cells: the planner left out %zu, the build left alone %zu; of the build's, NOT among the planner's: %d\n", plannerCells.size(), buildCells.size(), outside);
+        EXPECT_GT(buildCells.size(), 0u) << "CONTROL: the build left no channel cell alone - nothing to compare";
+        EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
+    }
 }

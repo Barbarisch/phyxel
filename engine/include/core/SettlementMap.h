@@ -161,6 +161,7 @@ struct SettlementMap {
     std::vector<WayCell> wayGrade;
     /// pm_chain815: channel cells the planner left out of its terrace model (O70 / D98). TRANSIENT, never in JSON.
     long terraceChannelCellsLeftOut = 0;
+    std::vector<std::pair<int, int>> terraceChannelCells;   ///< pm_chain824: WHICH cells (settlement-local), transient
     std::string fordNote;      ///< O38 (e): non-empty = fordable creek cells were not forded because a ford's ramp does not fit there
     std::string marketNote;    ///< M5e-1: non-empty = the tier asks for a market and the map carries none, or moved it - why
     int marketLane = 0;        ///< M5e-1 (D67 PROPOSED): the through lane a way keeps clear across the market (cubes; the tier's lane width); 0 = the way's full width
