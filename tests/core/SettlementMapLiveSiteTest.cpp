@@ -4873,7 +4873,7 @@ TEST(SettlementMapLiveSiteTest, GeneratedTerracesNeverCutBelowWater) {
             const float wl = off->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z));
             if (on->waterLevelAt(static_cast<float>(t.x), static_cast<float>(t.z)) != wl) ++levelDiffers;   // the fourth audit (G3): the two worlds' water levels
             if (pre.roadClass > 0) ++onRoad;   // the tenth audit: no longer skipped - O57 terraces a world road's columns, so the water checks below read them
-            if (pre.riverOrder > 0) ++inChannel;   // O70 / D97: no longer skipped - a dry channel column is terraced now, so the water checks below read it
+            if (pre.riverOrder > 0) ++inChannel;   // not skipped: generation leaves a channel column as generated (D97 was struck), so the checks below read an unmoved column
             if (valid(wl) && wl > static_cast<float>(pre.surfaceY)) { ++preWet; continue; }
             if (post != pre.surfaceY) ++moved;
             bool bad = false, besideWetAndMoved = false;
@@ -5684,6 +5684,8 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostFollowsAWorldSwap) {
     (void)startedAfter;
     EXPECT_EQ(buildsBefore, 1);
     EXPECT_EQ(host.lazyBuilds(), 2) << "the realizer built on the OLD generator is still the one running";
+    // the fifteenth audit: the CONTROL for "no hold left" - a hold stands just before the generator goes away
+    EXPECT_GT(rigA.cm.m_streamingManager.evictionHoldCount(), 0u) << "no hold before the drop - the 0 after it would say nothing";
     current = nullptr;
     host.tick();
     host.handle("worldforge_lazy", nlohmann::json::object(), st);
@@ -5732,11 +5734,15 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
     for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) { status = e.status; buildings = e.buildings; why = e.error; }
     const long cut = terrace && terrace->is_object() ? terrace->value("cut", -1L) : -1L, fill = terrace && terrace->is_object() ? terrace->value("fill", -1L) : -1L;
     const std::string gate = walk && walk->is_object() ? SettlementBuildService::gateOutcome(*walk, false).value("gate", std::string("?")) : std::string("no record");
-    int changed = 0, raised = 0, shown = 0;
+    std::set<std::pair<int, int>> fordSet;
+    if (paths && paths->is_object() && paths->contains("ford_cell_list"))
+        for (const auto& c : (*paths)["ford_cell_list"]) if (c.is_array() && c.size() == 2) fordSet.insert({c[0].get<int>(), c[1].get<int>()});
+    int changed = 0, raised = 0, shown = 0, changedOutsideAFord = 0;
     for (const auto& c : channel) {
         const int now = settlementTopScan(&rig.cm, oy, std::get<0>(c), std::get<1>(c), /*floraBlind=*/true);
         if (now == std::get<2>(c)) continue;
         ++changed; if (now > std::get<2>(c)) ++raised;
+        if (!fordSet.count({std::get<0>(c), std::get<1>(c)})) ++changedOutsideAFord;
         if (shown++ < 6) std::printf("[ O70 ]   channel column (%d,%d): top %d before the build, %d after\n", std::get<0>(c), std::get<1>(c), std::get<2>(c), now);
     }
     std::printf("[ O70 ] the lab hamlet built: %s%s%s, %d buildings, gate %s; the terrace unit cut %ld, filled %ld; channel columns in the site + 8: %zu, changed by the build %d (raised %d)\n",
@@ -5753,4 +5759,9 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
                 fordCells, fordPinned, terrace && terrace->is_object() ? terrace->value("channel_cells_left", -1L) : -1L);
     EXPECT_EQ(raised, 0) << "the build raised a creek channel's column (a dam)";
     EXPECT_LE(changed - raised, fordCells) << "a channel column was lowered where the ways unit records no ford";
+    // the fifteenth audit (pm_chain809.txt): a POSITION check, not a count - every changed channel column is one of the
+    // ways unit's recorded ford cells
+    std::printf("[ O70 ] ford cells listed %zu; changed channel columns that are NOT a recorded ford cell: %d\n", fordSet.size(), changedOutsideAFord);
+    EXPECT_EQ(static_cast<long>(fordSet.size()), fordCells) << "the list and the count of ford cells disagree";
+    EXPECT_EQ(changedOutsideAFord, 0) << "the build changed a channel column that is not a ford's";
 }

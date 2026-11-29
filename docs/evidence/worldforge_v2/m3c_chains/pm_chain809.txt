@@ -1,0 +1,38 @@
+pm_chain809 - the fifteenth audit (FAIL; in m5b_red_green.txt): the MAP must agree with the build at a channel.
+Written 2026-11-29 14:00, before any edit. Headless.
+THE FINDING I ACCEPT: D98 made the build leave a channel's columns alone, but the PLANNER's own model of the terraced
+  ground (the "terraced" table it reads door levels, approach levels and way paving from) still raises those
+  columns. The map and the built ground can now differ by the terrace amount (1-3 cubes in the red run) at exactly
+  the creek-side columns - and nothing looked.
+REPAIRS
+  1 the planner gets the same predicate (a channel column - the generator's riverOrder > 0) and leaves those cells
+    out of its terrace model, as the build's unit does. One rule, two places.
+  2 the test's "lowered" check becomes a POSITION check: the ways unit records WHICH cells are fords; every changed
+    channel column must be one of them (asserted), and none raised.
+  3 the swap test asserts the hold count was > 0 just before the generator went away (the control for "0 after").
+  4 the far-chunk "would not load" memory is cleared on a camera-chunk change OR a cache change - not on an
+    incomplete scan (the every-frame loop) - the fifteenth audit: I had dropped the cache case.
+  5 the stale test comment about D97 removed; the O70 row's chains brought up to date.
+  NOT REPAIRED, said: the engine's cut 9 / fill 17 against the rig's 4 / 8 is still unexplained - the rig test does
+    not reproduce the engine's numbers; with no streaming generator the skip does nothing (a static world has no
+    channel field to ask).
+THE MEASURE for 1: the lab hamlet's map BEFORE and AFTER - how many lots' door / approach / terrace numbers move -
+  and the full live set's gate lines against chain 808's.
+PREDICTIONS: every changed channel column of the lab hamlet is a recorded ford cell - 70 %. The planner change moves
+  some town's numbers (doors or paved-column counts) in the live set - 60 %; no town newly refused - 70 %.
+RESULTS
+  chain 809 (written 2026-11-29 14:03; exe 14:02:04): 2 ok.
+    the lab hamlet: "ford cells listed 25; changed channel columns that are NOT a recorded ford cell: 0" - the one
+      lowered column (-1204,-1041) IS a recorded ford cell (by position now). Built, 4 buildings, gate passed, the
+      terrace unit cut 0 / filled 0, 4 channel cells left alone - with the planner's model changed too.
+    the swap: a hold stands just before the generator goes away (asserted > 0), 0 after.
+  chain 810 (written 2026-11-29 14:28; the FULL live set on the planner change; exe 14:02:04; lv810.txt): 73 passed / 0 failed.
+    Against chain 808's full run: the gate lines are IDENTICAL (0 diff lines once the timing suffix is stripped);
+    the planned maps printed for the 7 distinct sites (28 prints) are IDENTICAL, lot by lot. The other differing
+    result lines are the ways unit's record, which now carries the list of ford cells.
+    MY 60 % ("the planner change moves some town's numbers") WAS WRONG: no printed map moved. READING, not shown:
+    on these sites the planner's terrace model already held no door, approach or way cell on a channel column -
+    so the map and the build did not in fact disagree here; the rule is in for the site where they would.
+    WHAT IS NOT COVERED: a site whose door approach or way does cross a terraced channel cell (none in the rigs, by
+    this result); the engine.
+  chain 811 (the unit part of the wider set - the planner's own suites among them; the live tests ran in chain 810): 658 ok, 0 failed; the 82 M5a / M5b prints differ in 0 lines. Not audited.

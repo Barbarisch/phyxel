@@ -606,6 +606,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         return depth > 0 ? (depth * 9 + step - 1) / step : 0;
                     };
                     const float fordMax = mapGen->worldForge() ? mapGen->worldForge()->params().fordMaxDepthU : WorldForgeParams().fordMaxDepthU;
+                    mi.channelAt = [mapGen, ox, oz](int x, int z) { return mapGen->sampleSurface(ox + x, oz + z).riverOrder > 0; };   // O70 / D98
                     mi.fordAt = [mapGen, ox, oz, fordMax](int x, int z) {
                         const int wx = ox + x, wz = oz + z;
                         const FlowField::ChannelHit ch = mapGen->channelHitAt(static_cast<float>(wx) + 0.5f, static_cast<float>(wz) + 0.5f);
@@ -1820,6 +1821,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (fc.count({fl9(c.x), fl9(c.z)}) && c.surface > g) ++above;
                 }
                 pathsJson["ford_cells"] = fc.size();
+                {   // pm_chain809: WHICH cells (world cubes) - so a test can ask whether a lowered channel column is a ford's
+                    nlohmann::json list = nlohmann::json::array();
+                    for (const auto& c : fc) list.push_back({c.first, c.second});
+                    pathsJson["ford_cell_list"] = list;
+                }
                 pathsJson["ford_pinned_columns"] = pave.fordPinnedCols;
                 pathsJson["ford_columns_above_the_bed"] = above;
                 pathsJson["ford_deepest_cut_micro"] = deepest;

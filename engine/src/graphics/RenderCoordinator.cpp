@@ -3373,7 +3373,9 @@ int RenderCoordinator::updateFarLodChunks() {
         (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision)) {
         // pm_chain801: a finer level that would not load is tried again only when the camera has entered ANOTHER chunk -
         // not on an incomplete scan or a cache change (that retried the same failing reads every frame)
-        if (camChunk != m_farLodLastScanChunk) for (auto& f : m_farLod) if (f) f->noFinerThan = 0;
+        // (chain 809: or when the eviction cache changed - a level that failed before it was cached must get its chance)
+        if (camChunk != m_farLodLastScanChunk || (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision))
+            for (auto& f : m_farLod) if (f) f->noFinerThan = 0;
         m_farLodLastScanChunk = camChunk;
         m_farLodCacheRevision = evictedCache.revision();
         m_farLodCandidates = storage ? storage->getChunksWithLodBlobs()
