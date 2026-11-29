@@ -1,0 +1,30 @@
+pm_chain736 - O67: a massing box as tall as the building it stands for.
+Written 2026-11-28 19:27, before any edit. Release, the live rig (hamlet 3 through the orchestrator), headless.
+WHY (chain 730): a box stops at storeys x 3 cubes; the six buildings of the hamlet stand 3 or 5 cubes higher with
+  their roofs ("the structures' tops above the boxes' tops by: 3 5 5 5 5 3"). The map has no roof; the BUILD knows
+  what it built.
+THE RULE: when a site is finished the orchestrator writes each realized lot's built extent into its ledger row -
+  "bounds": the registered structure standing on the lot's footprint, as [min x, y, z, max x, y, z] (world cubes;
+  the structure the build itself registered - nothing is measured from voxels). boxesFor takes the box's TOP from
+  that when the row has it; the footprint stays the MAP's (the registered rect includes eaves and steps); the floor
+  rule is unchanged. A row without bounds (a ledger written before this, or a lot with no registered structure)
+  keeps the storeys rule. This also removes most of D93's question for built lots: the height is what was built,
+  not a storey constant.
+THE TEST: MassingBoxesAreTheBuiltLotsOfTheLedger gains - every realized row carries bounds; every box's top == its
+  structure's top (the line "tops above the boxes' tops by" reads all 0).
+PREDICTIONS
+  chain 736 (today's code + the assertions): RED - no row has bounds; "3 5 5 5 5 3".
+  chain 737: bounds on 6 of 6 rows; "0 0 0 0 0 0". 80 %. The ledger test's round trip and the flow tests unchanged
+    (the stub plans register no structure, so their rows get no bounds - asserted nowhere, checked by the suite).
+RESULTS
+  chain 736 (RED; today's code + the assertions; exe 19:28:07): as predicted - "ledger rows realized 6, carrying bounds 0; boxes whose top is not their structure's top 6 of 6"; the tops line still "3 5 5 5 5 3".
+  chain 737 (written 2026-11-28 19:30; the rows carry bounds, the boxes take their top from them; exe 19:29:23; the massing
+    test, the flow and ledger suites, the host and the database tests): 18 ok / 0 failed - "ledger rows realized 6,
+    carrying bounds 6; boxes whose top is not their structure's top 0 of 6"; "the structures' tops above the boxes'
+    tops by: 0 0 0 0 0 0". As predicted.
+  WHAT THIS IS: one hamlet; the extent is the registered structure's bounding box (a box that tall is a slab to the
+    ROOF'S RIDGE - a gabled house reads as a block as high as its ridge; that over-states the bulk as the storeys
+    rule under-stated it. Which reads better is an engine look).
+  NOT RE-RUN: the wider set (678 / 0 at chain 731, before this). NOT DONE: nothing in the engine reads the rows or
+    sets the mesher's boxes; a refused-then-rebuilt site; a lot with no registered structure (no bounds - by code).
+    Not audited.

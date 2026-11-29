@@ -5247,6 +5247,20 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     EXPECT_EQ(floorOff, 0) << "a box's floor is more than a cube from its structure's lowest cube";
     std::printf("[ M7-I4b ] the boxes cover their structures' registered rects by (cells of cells):%s\n", coverage.c_str());
     EXPECT_EQ(coversTooLittle, 0) << "a box covers less than half of the structure it stands for";
+    // O67 (pm_chain736.txt): the row carries the built extent, and the box is as tall as the building
+    int rowsWithBounds = 0, rowsRealized = 0, topsOff = 0;
+    for (const auto& e : ledger.sites) if (e.id == 3 && e.lots.is_array()) for (const auto& row : e.lots) { if (row.value("status", std::string()) == "realized") ++rowsRealized; if (row.contains("bounds") && row["bounds"].is_array() && row["bounds"].size() == 6) ++rowsWithBounds; }
+    for (const auto& b : res.boxes) {
+        const PlacedObject* at = nullptr; int best = 0;
+        for (const auto& o : structures) {
+            const int ox = std::min(b.max.x, o.boundingMax.x) - std::max(b.min.x, o.boundingMin.x) + 1, oz = std::min(b.max.z, o.boundingMax.z) - std::max(b.min.z, o.boundingMin.z) + 1;
+            if (ox > 0 && oz > 0 && ox * oz > best) { best = ox * oz; at = &o; }
+        }
+        if (!at || at->boundingMax.y != b.max.y) ++topsOff;
+    }
+    std::printf("[ O67 ] ledger rows realized %d, carrying bounds %d; boxes whose top is not their structure's top %d of %zu\n", rowsRealized, rowsWithBounds, topsOff, res.boxes.size());
+    EXPECT_EQ(rowsWithBounds, rowsRealized) << "a realized lot's row has no built extent";
+    EXPECT_EQ(topsOff, 0) << "a massing box is not as tall as the building it stands for";
     EXPECT_EQ(fewer.boxes.size() + 1, res.boxes.size()) << "a refused lot kept its box";
     EXPECT_FALSE(refusedHasBox);
     EXPECT_EQ(none.boxes.size(), 0u);

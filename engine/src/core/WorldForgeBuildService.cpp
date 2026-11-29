@@ -6,6 +6,7 @@
 #include "core/PlacedObjectManager.h"
 #include "core/LocationRegistry.h"
 #include "core/StreamingFocus.h"
+#include "core/SettlementMap.h"
 #include "core/WorldStorage.h"
 #include <optional>
 
@@ -227,6 +228,29 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
             e.map = plan->map;   // M5a: the settlement map the site was realized from (out of the plan hash)
             e.lots = WorldForgeLedger::lotRows(plan->queuedBuilds, plan->lotFailures ? *plan->lotFailures : nlohmann::json::array());   // M6-1
             e.stages = {{"ground", "done"}, {"lots", "done"}, {"closure", "done"}};
+            // O67 (pm_chain736.txt): each realized lot's BUILT extent - the structure the build registered on the lot's
+            // footprint (its own bounding box; nothing is measured from voxels) - so a far massing box can be as tall
+            // as the building. A lot with no registered structure gets no "bounds".
+            if (s->deps.settlement.placedObjects && plan->map.is_object() && e.lots.is_array()) {
+                const SettlementMap smap = SettlementMap::fromJson(plan->map);
+                const auto objects = s->deps.settlement.placedObjects->list();
+                for (auto& row : e.lots) {
+                    if (!row.is_object() || row.value("status", std::string()) != "realized") continue;
+                    const int plot = row.value("plot", row.value("lot", -1));
+                    for (const auto& l : smap.lots) {
+                        if (l.id != plot) continue;
+                        const int fx0 = smap.originX + l.footprint.x, fx1 = fx0 + l.footprint.w - 1, fz0 = smap.originZ + l.footprint.z, fz1 = fz0 + l.footprint.d - 1;
+                        const PlacedObject* at = nullptr; int best = 0;
+                        for (const auto& o : objects) {
+                            if (o.category != "structure") continue;
+                            const int ox = std::min(fx1, o.boundingMax.x) - std::max(fx0, o.boundingMin.x) + 1, oz = std::min(fz1, o.boundingMax.z) - std::max(fz0, o.boundingMin.z) + 1;
+                            if (ox > 0 && oz > 0 && ox * oz > best) { best = ox * oz; at = &o; }
+                        }
+                        if (at) row["bounds"] = nlohmann::json::array({at->boundingMin.x, at->boundingMin.y, at->boundingMin.z, at->boundingMax.x, at->boundingMax.y, at->boundingMax.z});
+                        break;
+                    }
+                }
+            }
             persistLedger(*s);
             if (s->deps.checkpointWorld) s->deps.checkpointWorld();
             s->outcomes.push_back({{"id", st.id}, {"tier", st.tier}, {"status", "built"},

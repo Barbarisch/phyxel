@@ -53,6 +53,10 @@ inline Result boxesFor(const WorldForgeLedger& ledger, StoreyFn storeyCubesOf) {
                 b.site = e.id; b.lot = row.value("lot", -1);
                 b.min = {map.originX + l.footprint.x, top + 1, map.originZ + l.footprint.z};
                 b.max = {map.originX + l.footprint.x + l.footprint.w - 1, top + std::max(1, l.stories) * storey, map.originZ + l.footprint.z + l.footprint.d - 1};
+                // O67 (pm_chain736.txt): the row's BUILT extent, where the ledger carries it - the box is as tall as
+                // what was built (roof and all); the footprint stays the map's (the registered rect holds eaves and steps)
+                if (row.contains("bounds") && row["bounds"].is_array() && row["bounds"].size() == 6 && row["bounds"][4].is_number_integer())
+                    b.max.y = std::max(b.min.y, row["bounds"][4].get<int>());
                 b.material = (l.style.find("stone") != std::string::npos) ? "StoneBricks" : "WoodPlanks";   // DESIGN: two materials by style name
                 out.boxes.push_back(std::move(b));
                 break;
