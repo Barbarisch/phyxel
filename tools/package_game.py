@@ -569,6 +569,25 @@ def package_game(
     elif needs.get("templates"):
         templates_to_copy = needs["templates"]
 
+    # M6-9 (docs/evidence/worldforge_v2/m3c_chains/pm_chain785.txt): a GENERATED world (streaming terrain, a worldforge
+    # plan) builds from the template LIBRARY and the generation data, not from templates a definition names - and the
+    # library lives in sub-folders now, which the name-by-name copy below never reaches (a packaged lab game shipped
+    # 0 of 311 templates). Such a game ships the whole library and every root data file.
+    def _generated_world(d):
+        if not isinstance(d, dict):
+            return False
+        w = d.get("world")
+        if isinstance(w, dict) and (w.get("streaming") or w.get("worldforge")):
+            return True
+        return any(_generated_world(sc) for sc in d.get("scenes", []) if isinstance(sc, dict))
+    if include_all_resources or _generated_world(definition):
+        copied = copy_tree_files(PHYXEL_ROOT / "resources" / "templates", output_dir / "resources" / "templates")
+        files_copied += copied or 0
+        for data_file in sorted((PHYXEL_ROOT / "resources").glob("*.json")):
+            if copy_file_safe(data_file, output_dir / "resources" / data_file.name):
+                files_copied += 1
+        result.setdefault("notes", []).append(f"generated world: the whole template library ({copied} files) and the root data files shipped")
+
     for tpl in templates_to_copy:
         src = PHYXEL_ROOT / "resources" / "templates" / tpl
         dst = output_dir / "resources" / "templates" / tpl

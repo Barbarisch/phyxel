@@ -1,0 +1,29 @@
+default.db default.db-shm default.db-wal (database removed)
+START 2026-11-29 11:19:54 exe 2026-11-29_11:15:10 commit ba0b770b + uncommitted wiring
+plan_hash 9055894318058997290 | params {'siteFloraGate': True, 'siteGroundGate': True}
+  site 0 hamlet at -1200 -1040
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+CONTROL after 20 s at the spawn (330 u away): {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success
+  step x=-1500 (300 u from the centre): "focused":true lazy "started":[] memory 4,475,536 K
+  step x=-1470 (270 u from the centre): "focused":true lazy "started":[] memory 4,486,808 K
+  step x=-1440 (240 u from the centre): "focused":true lazy "started":[] memory 4,499,576 K
+  step x=-1410 (210 u from the centre): "focused":true lazy "started":[] memory 4,613,320 K
+  step x=-1380 (180 u from the centre): "focused":true lazy "started":[] memory 4,667,184 K
+  step x=-1350 (150 u from the centre): "focused":true lazy "started":[] memory 4,662,576 K
+  step x=-1320 (120 u from the centre): "focused":true lazy "started":[] memory 4,359,348 K
+  step x=-1290 (90 u from the centre): "focused":true lazy "started":[] memory 4,536,228 K
+  step x=-1260 (60 u from the centre): "focused":true lazy "started":[] memory 4,588,772 K
+  step x=-1230 (30 u from the centre): "focused":true lazy "started":[0] memory 4,719,336 K
+  step x=-1200 (0 u from the centre): "focused":true lazy "started":[0] memory 4,732,688 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+[11:22:00.167] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[11:22:00.523] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[11:22:00.597] [INFO] [Settlement] terrace: parcel graded (cut 9, fill 17)
+[11:22:00.662] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[11:22:00.720] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[11:22:20.074] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[11:22:20.982] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[11:22:21.054] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
+screenshot route: 'screenshots/shot_1795969346128.png'
+memory at the end 5,322,012 K
+END 2026-11-29 11:22:26

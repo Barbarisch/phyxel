@@ -104,3 +104,26 @@ M6-9b (written 2026-11-29 11:05) - the host wired into the runtime, the test API
     wired; the editor restores 6); the item props' per-frame update; a second direction; frame times during the
     build; a picture; the game.json "worldforge": {"lazy": true} start switch (written, never exercised);
     the wider test set on the wired engine (chain 787 ran 13 tests). Not audited.
+  THE PACKAGED FOLDER, looked at (written 2026-11-29 11:19): LazyLabGame_dist holds 0 templates of the library's 311, no biomes.json
+    and no furnishing_recipes.json. The packager copies templates a definition NAMES, by file name from the
+    library's root - the library has lived in sub-folders since the August taxonomy, so even "all resources" copied
+    none. A packaged game of a generated world could not grow a tree or furnish a house. (The package also holds a
+    worlds/default.db left by the tool's own smoke run.)
+  M6-9e (before the run): for a generated world (streaming terrain or a worldforge plan, in the definition or any
+    of its scenes) the packager ships the whole template tree and every root data file.
+  RUN 43 (before it runs): the game re-packaged; the PACKAGED exe launched from the packaged folder on a fresh
+    database; the same stepped approach; its objects against the editor's run 20.
+    PREDICTION: 311 templates in the package; built 4 of 4; the editor's 54 objects, no differing field - 60 %
+    (something else the build reads may still be missing from the package; the build folder had it all).
+  RUN 43 (written 2026-11-29 11:22; the PACKAGED game - LazyLabGame_dist/LazyLabGame.exe, exe 11:15:10, launched from the packaged
+    folder with --test, its database removed first; lazylabgame_run43_*): the package now holds 311 templates and
+    the root data files. The same stepped approach: the realizer started with the focus 30 u from the centre;
+    "site 0 (hamlet) BUILT: 4 buildings"; "walkability gate: 10 walkable, 0 blocked over 10 routes"; 5.3 GB.
+    "editor (run 20 west) 54 | PACKAGED game (run 43) 54 | ids in both 54 | only editor 0 | only packaged 0 |
+     shared ids with a differing field 0"; 4 structures, 24 templates, 26 items. The prediction held.
+  M6-9's CONTRACT ("a packaged --test build walked to one site shows the same object uuid set and counts as the
+    editor on the same world, residents standing at their homes"): the uuid set and the counts - MEASURED EQUAL on
+    one hamlet, one approach (west), n = 1 packaged run. "Residents at their homes" - NOT SHOWN: this lab world has
+    no residents (0 in every run, editor and game). The plan's "visited from two directions" for the packaged
+    build - one direction only. Frame times during the build - not read. No picture of the packaged game's town.
+    Structure lights are not created in a standalone. The start switch in game.json is unexercised. Not audited.
