@@ -1,0 +1,28 @@
+pm_run56 - L4 run 56: the realizer's PER-UNIT main-thread times IN THE ENGINE (M6's frame gate; D85 a: measure, then
+set the gate from the profile). Written 2026-11-29 20:49, before the run.
+The editor (run 46's exe, Release, the renderer running), LazyLab, database removed, the west walk of run 46; after
+"built", GET /api/jobs - each main-thread job's unit_times (every unit's wall time in run order), units_over_33ms,
+slowest_unit. The headless profile (pm_chain651.txt, no renderer, a 6-building hamlet): 26 units, 5.9 s, 12 over
+33 ms, 2 over 1 s.
+CONTROL: the job listing must hold a job with units_total > 0 for this build, or the route does not see the lazy
+  realizer's work and the run reads nothing.
+PREDICTION: the listing holds the build's job - 60 %; if so: at least 8 units over 33 ms and at least one over
+  1 s (4 buildings) - 75 %. A unit over 33 ms is a frame over 33 ms: the gate "0 frames > 33 ms during realization"
+  is then measured NOT MET in the engine, as the headless profile said it would be.
+RESULT (written 2026-11-29 20:52; citylab_l4/lazylab_run56_console.txt, lazylab_run56_jobs.json - every unit's time):
+  CONTROL met: "job 1000000 worldforge_build complete | units 22 / 22".
+  IN THE ENGINE (Release editor, renderer running, laptop): 22 units, 26.6 s of main-thread time in all;
+  12 units over 33 ms, 12 over 100 ms, 6 over 1 s; the slowest "building 4/4" 6,431 ms.
+  Every unit in run order (ms): residency 0; planning 4; restoring ground under flora 8; clearing parcels 18; terracing parcel 1/4 2; terracing parcel 2/4 1; terracing parcel 3/4 1; terracing parcel 4/4 2; terrace physics 21; grading + paving ways 935; building 1/4 3551; building 2/4 3898; building 3/4 3500; building 4/4 6431; door spurs 599; fencing parcels 159; street sweep 449; clearing orphaned canopy 879; walkability gate 262; nav rebuild 4523; checkpoint 1316; worldforge: finalizing 0
+  Both predictions held. THE GATE "0 frames > 33 ms during realization" IS NOT MET IN THE ENGINE, by a wide margin:
+  each of the four buildings holds the main thread 3.5 - 6.4 s, the nav rebuild 4.5 s, the checkpoint 1.3 s.
+  AGAINST THE HEADLESS PROFILE (pm_chain651.txt: buildings 0.34 - 1.29 s, 5.9 s in all): the engine's building
+  units are several times longer. Why (the renderer's remesh, physics grids, lights - or the laptop under load)
+  is NOT measured here; one run.
+  Also read: the same two voxel sums as run 46 (50522c810dedde4d / 65ebd6b004898f8d) and 54 objects - a second
+  editor run on this code giving the same world.
+  WHAT FOLLOWS FOR D85: (a) "measure first" is now done in the engine. The numbers leave (b) split the forge's
+  stages into sub-units, or (c) accept a stated hitch per building - and at 3.5 - 6.4 s a hitch is a freeze, so
+  (c) is not acceptable as it stands. DECIDED by my recommendation (the owner, 2026-11-29: "go with your
+  recommendations"): (b), starting where the time is - why a building costs 3.5 - 6.4 s in the engine against
+  about 1 s headless - before splitting anything. NOT STARTED.
