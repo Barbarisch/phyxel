@@ -1,0 +1,31 @@
+pm_run54 - L4 run 54: THE FAR-CHUNK TIER'S COST, with a positive control. Written 2026-11-29 20:35, before the run.
+The editor (run 46's exe, Release) on the saved LazyLab world; run 47's pose (-1500,186,-1040) yaw 0 pitch -26, where
+the tier drew 80 chunks / 74,320 instances. Laptop GPU (RTX 1000 Ada), not the 4090 target.
+THE RIG: after settling, 6 blocks alternating far_lod ON / OFF (A B A B A B), each: switch, wait 12 s, then
+  /api/debug/gpu_timing?frames=120 (gpu_frame_ms median / p90 and every scope) and render stats.
+  ONE variable: the tier's switch. POSITIVE CONTROL: "far_instances" must read > 0 in A blocks and 0 in B blocks
+  (it is the tier's own count) - if it does not move, the switch did nothing and the timings mean nothing.
+  SECOND CONTROL: the three A blocks must agree with each other more closely than A differs from B, or the
+  difference is noise.
+PREDICTION: gpu_frame_ms median higher with the tier ON by 0.3 - 3 ms at this pose - 60 %; under 0.3 ms - 25 %.
+  My earlier "no cost seen" was withdrawn for having no control; this is its re-take.
+RESULT (written 2026-11-29 20:39; citylab_l4/lazylab_run54_console.txt and lazylab_run54_blocks.jsonl - every block's raw timing):
+  "Selected GPU: NVIDIA RTX 1000 Ada Generation Laptop GPU". 120 frames per block.
+  POSITIVE CONTROL met: far_chunks / far_instances 80 / 74320 in A1, A2, A3 and 0 / 0 in B1, B2, B3.
+  gpu_frame_ms MEDIAN: tier ON 34.52, 34.33, 34.31 | tier OFF 33.73, 33.87, 33.94.
+  SECOND CONTROL met: the ON blocks span 0.21 ms, the OFF blocks 0.21 ms, and the two ranges do not overlap
+  (the smallest ON minus the largest OFF = 0.37 ms).
+  THE TIER COSTS ABOUT 0.4 - 0.8 ms of GPU frame time at this pose (80 chunks, 74,320 instances), on a frame of
+  about 34 ms on the laptop GPU. The prediction (0.3 - 3 ms, 60 %) held.
+  Scopes (depth 0 / 1) whose median moves by 0.05 ms or more between ON and OFF:
+    Shadow Pass: ON 16.65 / 17.30 / 17.23, OFF 17.37 / 17.55 / 17.49 (mean diff -0.41 ms)
+    Shadow Pass/Shadow Mid: ON 16.55 / 17.11 / 17.08, OFF 17.15 / 17.25 / 17.35 (mean diff -0.34 ms)
+    Scene Pass: ON 16.90 / 16.26 / 16.17, OFF 15.48 / 15.46 / 15.50 (mean diff +0.96 ms)
+    Scene Pass/Depth Prepass: ON 0.11 / 0.11 / 0.11, OFF 0.03 / 0.03 / 0.03 (mean diff +0.08 ms)
+    Scene Pass/Static Geometry: ON 1.65 / 1.64 / 1.64, OFF 2.18 / 2.09 / 2.12 (mean diff -0.49 ms)
+    Scene Pass/Grass: ON 1.73 / 1.69 / 1.70, OFF 0.33 / 0.55 / 0.62 (mean diff +1.20 ms)
+    Scene Pass/Foliage: ON 8.67 / 8.40 / 8.44, OFF 8.45 / 8.45 / 8.45 (mean diff +0.06 ms)
+  LIMITS: one pose, one world, one GPU (not the 4090 target); GPU time only - the tier's CPU cost (building its
+  meshes, the per-frame scan) is not in this figure; nothing at a pose with more saved chunks in view.
+  SEEN IN PASSING: this pose runs at ~34 ms GPU per frame with the shadow pass's mid cascade near 16.6 ms - under
+  30 FPS on the laptop. Not this run's subject.

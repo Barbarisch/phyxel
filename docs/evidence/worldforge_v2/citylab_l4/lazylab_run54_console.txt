@@ -1,0 +1,10 @@
+START 2026-11-29 20:35:07 exe 2026-11-29_20:02:39
+[20:35:08.561] [INFO] [Vulkan] Selected GPU: NVIDIA RTX 1000 Ada Generation Laptop GPU (discrete, 2 device(s) enumerated)
+block A1 far_lod=true: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":80,"far_instances":74320,"far_lod":true,"success":tru
+block B1 far_lod=false: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":0,"far_instances":0,"far_lod":false,"success":true}
+block A2 far_lod=true: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":80,"far_instances":74320,"far_lod":true,"success":tru
+block B2 far_lod=false: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":0,"far_instances":0,"far_lod":false,"success":true}
+block A3 far_lod=true: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":80,"far_instances":74320,"far_lod":true,"success":tru
+block B3 far_lod=false: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":0,"far_instances":0,"far_lod":false,"success":true}
+memory 5,307,212 K
+END 2026-11-29 20:38:47
