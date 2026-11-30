@@ -1,0 +1,4 @@
+scaffold exit 0
+produce exit 0
+game exe 2026-11-30_01:06:28; its engine lib 2026-11-30_01:06:14; last engine source commit 94db09b6 00:59:08
+START 2026-11-30 01:06:52 exe 2026-11-30_01:06:28 commit cf64fd25

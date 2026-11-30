@@ -3877,7 +3877,15 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     return true;
                 };
                 glm::vec3 hub;
-                if (standAt(navHub, hub))
+                // pm_chain878.txt (the twenty-eighth audit): a hub with NO standing place skipped the loop below and the gate
+                // passed with nothing asked. It is itself a blocked route when the gate refuses.
+                const bool hubStands = standAt(navHub, hub);
+                if (!hubStands) {
+                    LOG_WARN_FMT("Settlement", "walkability: the residents' graph has NO standing place at the hub (" << navHub.x << "," << navHub.y << ") - " << navDoors->size()
+                                 << " lot(s) could not be asked" << (navGateBlocks ? " (refusing)" : " (recorded only)"));
+                    if (navGateBlocks) { ++blocked; routesJ.push_back({{"label", "the hub has no standing place (nav graph)"}, {"walkable", false}, {"nav_graph", true}}); }
+                }
+                if (hubStands)
                     for (const auto& [cell, label] : *navDoors) {
                         glm::vec3 a;
                         // (the audit) a lot with NO standing place at its asked cell is not skipped: it is asked and fails both ways
@@ -3939,7 +3947,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 LOG_INFO_FMT("Settlement", "walkability gate: the residents' graph - " << navAsked << " lots asked both ways to the hub, " << navTrapped
                              << " cannot be left, " << navCut << " cannot be reached" << (navGateBlocks ? " (refusing)" : " (recorded only)"));
                 (*pathsJsonP)["nav_graph"] = {{"asked", navAsked}, {"cannot_be_left", navTrapped}, {"cannot_be_reached", navCut}, {"refuses", navGateBlocks},
-                                                  {"lots", static_cast<int>(navDoors->size())}, {"no_standing_place", navNoStand}};
+                                                  {"lots", static_cast<int>(navDoors->size())}, {"no_standing_place", navNoStand}, {"hub_stands", hubStands}};
             }
             else {   // O73: the check did not run - SAID, not silent
                 const char* why = navDoors->empty() ? "no lot with a door on the map" : "no way with a node to take a hub from";

@@ -3160,3 +3160,16 @@ VERDICT: FAIL
 7. Misstatements: "no gate count moved" is true of the gate line only; "cause not established" for the tracker test.
 Most important defect: the paver change rests on one integration test at one site, moved paving at other sites unexamined, the gate that would catch the class is still skipped on hamlets, and the commit shipped with two known failures.
 ==== end of the twenty-seventh audit ====
+
+==== TWENTY-EIGHTH AUDIT (solution-auditor, read-only; commits 9004fdba, 94db09b6, cf64fd25, 4e990500; chains 871-877, runs 61-62) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+The paver test and the gate's red are real, and the engine runs 61 and 62 are mostly supported. But the run 62 provenance claim is not in the committed evidence, the gate can still pass silently, and the counts in the records are off.
+1. The paver test: PASS with limits - a faithful plan-level proxy (cell centres, four directions, the step-up); red and green match r871 / r873; no RED marker left. One slope (1:1), no raised way, falls stricter than the graph's.
+2. The gate change: FAIL on a silent-pass hole and a miscount. The red (r875) is real and shows the gate catches the O73 class on one site. COUNTS: r870 has 25 residents'-graph lines and r876 has 56 plus 2 "NOT asked" = 58 gate checks, not "56 gate runs" with "23 asked" - the "33 skipped" is 58 - 25. HUB SOUNDNESS: the fallback takes the middle node of the first way in map order - nothing checks it is not a spur; a false refusal is possible (none in 31 newly asked runs; not tested adversarially). SILENT PASS REMAINS: if a hub is set but has NO STANDING PLACE the inner block is skipped, the gate logs "0 lots asked (refusing)" and records asked 0 / lots N with no "skipped", and PASSES. The legacy tests: the record's shape was fixed, no assertion weakened.
+3. Run 61: the six routes and the control are in the console; the endpoints are the headless test's. WEAK CONTROL: a mid-air goal shows "no surface at the goal", not that the old split would have answered no - the engine evidence has no red. The voxel-count change is flagged with a guess. The screenshot does show the resident (standing, idle). Unmentioned: the occupancy-grid error line at 01:01:10.
+4. Run 62: sums and ids recomputed and equal; the gate line is in the committed log lines. THE PROVENANCE CLAIM IS NOT IN THE COMMITTED EVIDENCE: "engine lib 01:06:14" appears in no committed file and no run-62 script was committed.
+5. r876: the wide run was not repeated after the record change (low risk; "1218 passed" is not HEAD's figure). HEAD's known-failure state is described honestly.
+6. Owed: a body walked; a pre-repair engine control; another ford; a raised diagonal and a 2:1 slope; a hub-quality check and a refusing outcome when the hub is unstandable; the clock-tick tests.
+7. Misstatements: "33 of 56"; "the editor's ResidentSpawner makes them" is an inference; "the run prints its own provenance" is not shown in the committed console.
+Most important defect: run 62's provenance claim has no support in the committed evidence; second: the gate passes silently when the hub has no standing place.
+==== end of the twenty-eighth audit ====

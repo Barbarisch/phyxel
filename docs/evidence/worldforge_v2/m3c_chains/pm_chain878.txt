@@ -1,0 +1,26 @@
+pm_chain878 - the twenty-eighth audit (FAIL; in m5b_red_green.txt). Written 2026-11-30 01:13, before the edit.
+CONCEDED:
+  - run 62's provenance line was printed by my wrapper to the task's output, NOT to the committed console, and I
+    wrote "printed by the run itself". The wrapper's lines and the run's script are now in the repo
+    (citylab_l4/lazylabgame_run62_wrapper_lines.txt, scripts/lazylabgame_run62_a.sh). Still a timestamp reading,
+    not a build id.
+  - my counts were off: chain 870 has 25 residents'-graph lines (I wrote 23); chain 876 has 56 plus 2 "not asked" =
+    58 gate checks (I wrote 56 gate runs). So the check ran for 25 of 58 before and 56 of 58 after; 31 newly asked.
+  - run 61's control (a goal in mid-air) shows the route can answer no for want of a surface - it does NOT show
+    the old split answering no in the engine. No engine run of the pre-repair build asked these routes.
+  - "the editor's ResidentSpawner makes the residents" was my inference from the build's "0 residents" and an NPC
+    in the frame - not read from a log.
+  - run 61's console carries the occupancy-grid error line too (01:01:10); unmentioned again.
+THE HOLE (the audit's): a hub that is set and has NO STANDING PLACE - the routes loop is skipped, the gate logs
+  "0 lots asked (refusing)", records asked 0 / lots N and PASSES.
+REPAIR: a hub with no standing place is itself a blocked route when the gate refuses (the site is REFUSED, with the
+  reason in the record: "hub_stands": false); warned either way.
+  NO TEST of this arm: I have no site whose hub is unstandable and did not build one. Said, not hidden.
+  The hub's QUALITY (a spur, a croft path) is NOT repaired: the fallback still takes the first way in map order.
+PREDICTION: the live set and the paver tests unchanged (no site has an unstandable hub) - 85 %.
+RESULT, chain 878 (written 2026-11-30 01:42; the live-site set with the realizer, paver, navigation-refresh, build-service and
+  walkability suites, on this source; m5b_stp_r878.txt), gtest's own summary: 134 passed, 0 failed, 8 disabled.
+  "no standing place at the hub" lines 0; residents'-graph lines 56; "not asked" lines 2; the gate lines identical
+  to chain 876's. The prediction held: nothing in the set has an unstandable hub, so the new arm did not fire -
+  which also means it is NOT exercised by any test. A narrower filter than the wide one (which was chain 876,
+  before this change and the record-shape change).
