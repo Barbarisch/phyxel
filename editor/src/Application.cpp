@@ -3902,6 +3902,7 @@ void Application::update(float deltaTime) {
     // Update NPC system
     if (npcManager) {
         PROFILE_SCOPE(*performanceProfiler, "NPCs");
+        if (animatedCharacter) npcManager->setNavFocus(animatedCharacter->getPosition());   // navigation follows the player (pm_chain879.txt)
         npcManager->update(deltaTime);
     }
 

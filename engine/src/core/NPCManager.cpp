@@ -21,6 +21,7 @@
 #include "utils/Logger.h"
 #include <limits>
 #include <cmath>
+#include <algorithm>
 
 namespace Phyxel {
 namespace Core {
@@ -257,6 +258,7 @@ std::vector<std::string> NPCManager::getAllNPCNames() const {
 }
 
 void NPCManager::update(float deltaTime) {
+    drainNavFocus();   // navigation round the walker (pm_chain879.txt); nothing without a focus
     using Clock = std::chrono::high_resolution_clock;
     const auto tSepStart = Clock::now();
     m_updateStats = UpdateStats{};
@@ -521,6 +523,98 @@ void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& max
     LOG_INFO("NPCManager", "Refreshed nav region XZ [{},{}] to [{},{}] in {} ms: grid {} cells, graph {} columns",
              minXZ.x, minXZ.y, maxXZ.x, maxXZ.y, static_cast<int>(ms),
              m_navGrid->cellCount(), m_navGraph->columnCount());
+}
+
+// ---------------------------------------------------------------------------------------
+// Navigation that follows a walker (pm_chain879.txt).
+// ---------------------------------------------------------------------------------------
+void NPCManager::setNavFocus(const glm::vec3& worldPos) {
+    if (!m_chunkManager) return;   // nothing to read; the next call scans
+    const glm::ivec2 cell(static_cast<int>(std::floor(worldPos.x)), static_cast<int>(std::floor(worldPos.z)));
+    const bool rescan = !m_navFocusSet || cell != m_navFocusCell || m_navGrid.get() != m_navFocusGrid ||
+                        (m_navFocusIncomplete && m_chunkManager->chunkMap.size() != m_navFocusChunkCount);
+    if (!rescan) return;
+    m_navFocusSet = true;
+    m_navFocusCell = cell;
+    scanNavFocus();
+}
+
+void NPCManager::scanNavFocus() {
+    m_navFocusQueue.clear();
+    m_navFocusIncomplete = false;
+    m_navFocusGrid = m_navGrid.get();
+    m_navFocusChunkCount = m_chunkManager->chunkMap.size();
+
+    const int r = kNavFocusRadius;
+    const glm::ivec2 lo = m_navFocusCell - glm::ivec2(r), hi = m_navFocusCell + glm::ivec2(r);
+    // Which chunk COLUMNS (any y) under the square are loaded: one pass over the loaded chunks.
+    auto chunkOf = [](int v) { return v >= 0 ? v / 32 : -((-v + 31) / 32); };
+    const glm::ivec2 clo(chunkOf(lo.x), chunkOf(lo.y)), chi(chunkOf(hi.x), chunkOf(hi.y));
+    const int cw = chi.x - clo.x + 1, cd = chi.y - clo.y + 1;
+    std::vector<char> loaded(static_cast<size_t>(cw) * static_cast<size_t>(cd), 0);
+    for (const auto& [coord, chunk] : m_chunkManager->chunkMap) {
+        if (!chunk || coord.x < clo.x || coord.x > chi.x || coord.z < clo.y || coord.z > chi.y) continue;
+        loaded[static_cast<size_t>(coord.x - clo.x) * static_cast<size_t>(cd) + static_cast<size_t>(coord.z - clo.y)] = 1;
+    }
+    for (int x = lo.x; x <= hi.x; ++x)
+        for (int z = lo.y; z <= hi.y; ++z) {
+            const NavCell* cell = m_navGrid ? m_navGrid->getCell(x, z) : nullptr;
+            // A cell that found ground is done. A cell with NO ground is either a true hole or
+            // one built while its chunk was not loaded (the boot build makes cells over its whole
+            // box) - the grid cannot tell them apart, so it is built again once a chunk is there.
+            if (cell && cell->surfaceY >= 0) continue;
+            const bool isLoaded = loaded[static_cast<size_t>(chunkOf(x) - clo.x) * static_cast<size_t>(cd) +
+                                         static_cast<size_t>(chunkOf(z) - clo.y)] != 0;
+            if (!isLoaded) { m_navFocusIncomplete = true; continue; }   // retried by a later setNavFocus
+            m_navFocusQueue.push_back({x, z});
+        }
+    // Farthest first, so the nearest is popped from the back. Ties broken by (x, z): the
+    // order is a pure function of the focus cell and the columns.
+    const glm::ivec2 c = m_navFocusCell;
+    std::sort(m_navFocusQueue.begin(), m_navFocusQueue.end(), [c](const glm::ivec2& a, const glm::ivec2& b) {
+        const int da = (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y);
+        const int db = (b.x - c.x) * (b.x - c.x) + (b.y - c.y) * (b.y - c.y);
+        if (da != db) return da > db;
+        if (a.x != b.x) return a.x > b.x;
+        return a.y > b.y;
+    });
+    if (!m_navFocusQueue.empty()) m_navFocusOverlayStale = true;
+}
+
+void NPCManager::drainNavFocus() {
+    m_navFocusLastDrained = 0;
+    if (m_navFocusQueue.empty() || !m_chunkManager) return;
+    using Steady = std::chrono::steady_clock;
+    const auto t0 = Steady::now();
+    size_t done = 0;
+    if (!m_navGrid || !m_navGraph || !m_pathService) {
+        // No navigation yet: the ordinary build, box-only, over the nearest queued column
+        // (the focus's own cell whenever its chunk is loaded). It refreshes the overlay itself.
+        const glm::ivec2 c = m_navFocusQueue.back();
+        m_navFocusQueue.pop_back();
+        buildNavOver(c, c);
+        m_navFocusGrid = m_navGrid.get();
+        m_navFocusOverlayStale = false;
+        ++done;
+        if (!m_navGrid || !m_navGraph || !m_pathService) { m_navFocusLastDrained = done; return; }
+    } else if (m_navFocusOverlayStale) {
+        // As refreshNavRegion: the overlay first, so the columns built below sample the
+        // current props. Once per scan that queued work, not once per column.
+        rebuildNavObstacleOverlay();
+        m_navFocusOverlayStale = false;
+    }
+    while (!m_navFocusQueue.empty()) {
+        if (done > 0 &&
+            std::chrono::duration<double, std::milli>(Steady::now() - t0).count() >= kNavFocusBudgetMs)
+            break;
+        const glm::ivec2 c = m_navFocusQueue.back();
+        m_navFocusQueue.pop_back();
+        // The same two operations refreshNavRegion does over a box, over this one column.
+        m_navGrid->rebuildRegion(c.x, c.y, c.x, c.y, /*insertMissing=*/true);
+        refreshGraphAndPathsIn(c, c);
+        ++done;
+    }
+    m_navFocusLastDrained = done;
 }
 
 void NPCManager::buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ) {

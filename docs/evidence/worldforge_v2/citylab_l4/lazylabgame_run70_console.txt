@@ -1,0 +1,11 @@
+START 2026-11-30 02:25:20 exe 2026-11-30_02:24:48; game.json player {'x': -1530, 'y': 60, 'z': -1040}
+player in play at (-1530.00 54.33 -1040.00)
+WALK AT ONCE (control: before navigation can have followed far): {"result":"walking","success":true,"waypoints":17}
+[02:25:41.636] [INFO] [NPCManager] Built NavGrid: XZ [-32,-32] to [63,63], 9216 cells (8870 walkable)
+player after 20 s at (-1514.80 50.00 -1040.15)
+WALK east 15 u, goal {"x":-1499.80,"y":50.00,"z":-1040.15}: {"result":"no_path","success":false,"waypoints":17}
+walk status: result no_path | walked 38.0 | waypoints 17; the player at (-1514.80 50.00 -1040.15)
+[02:26:38.411] [INFO] [ClickToMove] walk arrived at (-1514.8, 50, -1040.15) after 38.022 m
+[02:26:48.000] [INFO] [ClickToMove] walk no_path at (-1514.8, 50, -1040.15) after 38.022 m
+memory 5,117,160 K
+END 2026-11-30 02:26:53

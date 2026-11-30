@@ -3666,6 +3666,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 return false;
             }});
 
+            if (npcManager_ && playerCharacter_) npcManager_->setNavFocus(playerCharacter_->getPosition());   // navigation follows the player (pm_chain879.txt)
             if (npcManager_) npcManager_->update(dt);
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within

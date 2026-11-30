@@ -1,0 +1,2 @@
+scaffold exit 0; generated source: setNavFocus lines 1, extras.npcs lines 1
+produce exit 0; errors lists empty: 1; game exe 2026-11-30_02:24:48; its engine lib 2026-11-30_02:24:34

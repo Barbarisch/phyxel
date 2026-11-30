@@ -1,0 +1,89 @@
+pm_chain879 - O72's other face: NAVIGATION THAT FOLLOWS THE PLAYER. Written 2026-11-30 02:07, before any edit.
+MEASURED (L4 run 63): a packaged game builds its navigation once, at boot, round the world's origin; the player
+  spawns 1.5 km away; click-to-move answers "no_path" from the spawn. Navigation follows neither the player nor the
+  streaming. (The editor has the same boot build.)
+DESIGN CHECK (the gate's five heads):
+  aesthetic - none. CHUNK INDEPENDENCE - navigation at a place must not depend on where the world's origin is or on
+  which chunks were loaded at boot; after this it depends on the walker being near and the ground being loaded
+  (a COST bound - how far ahead it is prepared - never whether a loaded place near the walker is navigable).
+  Test: the same ground reached from two directions gives the same cells and nodes.
+  GENERATION - none (it reads built ground). API - NPCManager::setNavFocus(worldPos) (the host says where the
+  walker is) and the existing update(dt) drains the work; a status read for tests (queued columns, covered
+  radius). No route, no default changed for hosts that never call setNavFocus.
+  TEST WORLD - the headless chunk fixture of NavRegionRefreshTest (chunks put in by hand, far from the origin).
+THE CHANGE
+  1 NPCManager::setNavFocus(pos): when the focus's cell changes, every column within kNavFocusRadius cells of it
+    that has loaded ground and NO grid cell is queued (nearest first).
+  2 NPCManager::update(dt) drains the queue under a time budget per call (kNavFocusBudgetMs), column by column:
+    the grid's cell created (insertMissing over that one column) and the graph's column rebuilt - the same
+    operations refreshNavRegion does over a box, so a focus-built column equals a region-built one.
+    With no navigation objects yet, the first drain creates them over the focus's own cell (box-only build).
+  3 the game's scaffold and the editor call setNavFocus with the player's position each frame before update.
+  NUMBERS, all REASONED (no source - they are cost dials, stated as such): radius 20 cells (41 x 41 = 1,681
+    columns; a walker at 4 u/s uncovers about 164 columns a second); budget 2 ms a call; at run 66's measured
+    0.48 ms a column in the engine that is about 4 columns a frame, 240 a second at 60 fps - enough to keep up at
+    walking speed, NOT at a sprint or a teleport, where the walker outruns it and click-to-move says no_path
+    until it catches up.
+TESTS (red first)
+  D "navigation follows the focus": chunks far from the origin; navigation built at the origin as today; a path
+    between two cells near the far chunk is NOT found (RED today); after setNavFocus there and update() called
+    until the queue is empty, it is.
+  E "focus-built equals region-built": the same box built by refreshNavRegion and by focus + drain - cells and
+    graph columns equal (the comparison NavRegionRefreshTest B already has).
+  F "the budget holds": one update() call with a queue of a thousand columns returns having done at least one
+    column and fewer than all (it is budgeted), and repeated calls finish it.
+  G "nothing without a focus": a manager that is never given a focus queues nothing and builds nothing.
+PREDICTIONS: D red today - 90 %; D, E, F, G green after - 55 % (E is the risk again: near-wall flags and jump
+  links round single-column inserts); the existing Nav / Path / NPC suites unchanged - 75 %; in the packaged
+  game the walk from the ordinary spawn gets a route within a few seconds of standing there - 55 %.
+RESULTS, headless (written 2026-11-30 02:23; the edit and chains 879-881 by a delegated agent to this record's brief; I read its
+  diff and the raw files - the lines below are from m5b_stp_r879 / r880 / r881.txt):
+  chain 879, RED (existing API only): 0 ok, 1 failed - "after buildNavGrid: grid cells 263169, far cell (1285,15)
+    ABSENT, graph columns 0, path in the far chunk found=0". Held (90 %).
+  chain 880, GREEN (exe 02:13:54): 11 ok, 0 failed -
+    "after setNavFocus + 27 update() calls: queued 992 -> 0, far cell walkable, graph columns 992, path in the far
+     chunk found=1 nodes=11"; "1024 columns in 29 update() calls; box shrunk by 1: ... 0 columns differ"; "whole box
+     (ring included): 0 columns differ"; "queue 1024 columns, budget 2.0 ms a call: first call 43 columns; emptied
+     in 29 calls (35.3 a call; fewest 10, most 43)"; "50 update() calls with no focus: queued 0, grid null, graph
+     null, path service null"; and an added test H (a chunk loading beside a standing walker is picked up).
+    D, E, F, G green (55 % - held).
+  chain 881 (the Nav / Path / NPC / Resident / Door / walkability filter + the hamlet test): 280 ran, 280 passed.
+  WHAT DIFFERS FROM MY DESIGN (the agent's list, accepted for now): "loaded ground" is "a chunk is loaded in the
+    column's chunk column", not "the column has a surface"; a column whose existing cell found NO ground is queued
+    too (the boot build makes empty cells over unloaded ground - without this they would never be repaired; the
+    cost: truly ground-less loaded columns are rebuilt on every rescan); rescans also happen when the grid object
+    is replaced and when chunks arrive while the walker stands still (by the chunk COUNT changing - a load and an
+    unload in one interval are missed); the obstacle overlay is refreshed once per scan, not per column.
+  NOT SHOWN headless: NPCs present; a path worker under load; props; the scan's own cost; the editor and scaffold
+    lines (not compiled by the agent); the 2 ms budget in the engine (the fixture does 35 columns a call at about
+    0.06 ms a column; the engine measured 0.48 ms a column).
+RUN 70 (before it runs), THE PACKAGED GAME: re-scaffolded INTO THE PROJECT'S OWN FOLDER (the generated source checked
+  for the setNavFocus line), rebuilt; the ordinary spawn (-1530, -1040), database removed; in play; wait 20 s;
+  then walk_to a point 15 u east of the spawn at the player's own height; the body polled.
+  PREDICTION: "Refreshed"/built navigation at the spawn and the walk arrives - 55 %.
+RESULT, L4 RUN 70 (written 2026-11-30 02:27; citylab_l4/lazylabgame_run70_console.txt, lazylabgame_run70_wrapper_lines.txt, the script):
+  "generated source: setNavFocus lines 1, extras.npcs lines 1"; "game exe 02:24:48; its engine lib 02:24:34".
+  THE WALK I CALLED A CONTROL WAS THE RESULT: asked about 13 s after "New Game", from the ORDINARY spawn
+    (-1530.00, 54.33, -1040.00) to 15 u east: "{"result":"walking","success":true,"waypoints":17}"; the game's log
+    "[ClickToMove] walk arrived at (-1514.8, 50, -1040.15) after 38.022 m". In run 63 the same game without this
+    change answered "no_path" from that spawn. So navigation now exists where the player stands, within seconds
+    of play starting, and a body walked 38 m on it. I had expected that early request to FAIL and wrote it as the
+    control - wrong; the navigation had already followed.
+  THE WALK I CALLED THE TEST: from where that walk ended, another 15 u east at the player's own height (50.00):
+    "no_path". NOT ESTABLISHED WHY: the ground falls 4.3 u over the first 15 u, so my goal - the player's height
+    carried 15 u further down a slope - may simply be in the air above the ground there; or the coverage had not
+    reached it 10 s after arriving. I did not read the ground's height at the goal. My body poll then recorded a
+    standing player (4 samples).
+  SO: the prediction "navigation at the spawn and a walk arrives" held on the FIRST walk and not on the second;
+  one arrival, one unexplained no_path, n = 1.
+  The log still shows only the boot's "Built NavGrid: XZ [-32,-32] to [63,63]" line - the focus-driven columns log
+  nothing, so there is no line that says how many columns were built or how long a frame's drain took in the game.
+  NOT MEASURED: the drain's cost per frame in the game (the budget is 2 ms by design, unobserved); the second
+  walk's cause; NPCs; the editor (its line is not yet compiled).
+  the editor compiles with its setNavFocus line (exe 02:28:17, 0 errors) - compiled, NOT run.
+  chain 882 (written 2026-11-30 03:02; the wide headless filter on this source - the first wide run since chain 876, so it also covers
+    the unstandable-hub change and the gate record's shape; m5b_stp_r882.txt), gtest's own summary:
+    1225 passed, 1 FAILED, 4 skipped, 11 disabled. The live set's gate lines identical to chain 876's.
+    THE ONE FAILURE: TransparentCullingCrossChunk.T16 - the border-signature ratio that flips by itself (19 of 30
+    alone on an idle machine, chain 857). No dirty-tracker test failed in this run.
+  The commit is made with T16 failing in the run, said in its message.

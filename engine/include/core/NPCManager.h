@@ -232,6 +232,31 @@ public:
     /// build first and then makes sure the box is covered; false builds over the box only.
     void refreshNavRegion(const glm::ivec2& minXZ, const glm::ivec2& maxXZ, bool surroundings = true);
 
+    // --- Navigation that follows a walker (pm_chain879.txt) ---
+    /// REASONED cost dials, NOT grounded dimensions (pm_chain879.txt): how far ahead of the
+    /// focus navigation is prepared (cells, a square of 2r+1 columns a side = 1,681), and how
+    /// long one update() may spend preparing it. They bound COST only - never whether a loaded
+    /// place near the walker becomes navigable, only how soon.
+    static constexpr int kNavFocusRadius = 20;
+    static constexpr double kNavFocusBudgetMs = 2.0;
+
+    /// The host says where the walker is (the player's position, each frame before update()).
+    /// When the focus's cell changes - or ground it was still waiting for has loaded since, or
+    /// the grid was replaced - every column within kNavFocusRadius cells whose chunk column is
+    /// loaded and that has no grid cell (or a cell that found no ground: one built while its
+    /// chunk was not loaded) is queued, nearest first. Columns with no chunk loaded are NOT
+    /// queued; they are looked at again on a later call once the loaded chunk count has changed.
+    /// update() drains the queue under kNavFocusBudgetMs (at least one column a call): the grid
+    /// cell is created and the graph column rebuilt - what refreshNavRegion does over a box.
+    /// A manager never given a focus does none of this.
+    void setNavFocus(const glm::vec3& worldPos);
+    /// Columns still waiting to be built round the focus (tests / status).
+    size_t navFocusQueuedColumns() const { return m_navFocusQueue.size(); }
+    /// Columns built by the last update() call (tests / status).
+    size_t navFocusLastDrained() const { return m_navFocusLastDrained; }
+    /// True while some column within the radius has no loaded chunk (it will be retried).
+    bool navFocusWaitingForGround() const { return m_navFocusIncomplete; }
+
     /// Get the navigation grid (may be null if not built yet).
     NavGrid* getNavGrid() const { return m_navGrid.get(); }
 
@@ -279,6 +304,18 @@ private:
     /// The graph + path half of a region change: rebuild the graph's columns in the box,
     /// drop cached paths and NPC paths crossing it (+1). The grid is the caller's.
     void refreshGraphAndPathsIn(const glm::ivec2& minXZ, const glm::ivec2& maxXZ);
+    /// Rebuild the focus queue from scratch round m_navFocusCell (see setNavFocus).
+    void scanNavFocus();
+    /// Build queued columns under the time budget (called first thing in update()).
+    void drainNavFocus();
+    bool m_navFocusSet = false;                 ///< false until a focus has been scanned
+    glm::ivec2 m_navFocusCell{0};
+    std::vector<glm::ivec2> m_navFocusQueue;    ///< sorted FARTHEST first: the nearest is at the back
+    bool m_navFocusIncomplete = false;          ///< the last scan saw columns with no chunk loaded
+    bool m_navFocusOverlayStale = false;        ///< refresh the obstacle overlay before the next in-place drain
+    size_t m_navFocusChunkCount = 0;            ///< loaded chunk count at the last scan
+    const NavGrid* m_navFocusGrid = nullptr;    ///< the grid the last scan read (a full rebuild replaces it)
+    size_t m_navFocusLastDrained = 0;
     bool m_allowEmbeddedSpawns = false;                     ///< spawn-gate escape hatch (see setter)
     ObstacleBoxProvider m_obstacleProvider;                 ///< non-voxel nav obstacles (see setter)
     std::unordered_set<int64_t> m_navObstacles;             ///< cubes touched by any box (rebuilt per buildNavGrid)
