@@ -713,6 +713,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (const Core::MapNode* n = siteMap.node(w.nodes[w.nodes.size() / 2])) { navHub = {ox + n->x, oz + n->z}; navHubSet = true; }
                     break;
                 }
+            // O73 (pm_chain874.txt): a site with no "primary" way (a hamlet) had NO hub, and the residents'-graph check
+            // was skipped without a word. The hub is then the middle node of the first way that has nodes.
+            if (!navHubSet)
+                for (const auto& w : siteMap.ways)
+                    if (!w.nodes.empty()) {
+                        if (const Core::MapNode* n = siteMap.node(w.nodes[w.nodes.size() / 2])) { navHub = {ox + n->x, oz + n->z}; navHubSet = true; }
+                        if (navHubSet) break;
+                    }
             const Core::MapProjection proj = Core::projectMap(siteMap);
             layout = proj.layout;
             msl = proj.msl;
@@ -3932,6 +3940,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                              << " cannot be left, " << navCut << " cannot be reached" << (navGateBlocks ? " (refusing)" : " (recorded only)"));
                 (*pathsJsonP)["nav_graph"] = {{"asked", navAsked}, {"cannot_be_left", navTrapped}, {"cannot_be_reached", navCut}, {"refuses", navGateBlocks},
                                                   {"lots", static_cast<int>(navDoors->size())}, {"no_standing_place", navNoStand}};
+            }
+            else {   // O73: the check did not run - SAID, not silent
+                const char* why = navDoors->empty() ? "no lot with a door on the map" : "no way with a node to take a hub from";
+                LOG_WARN_FMT("Settlement", "walkability gate: the residents' graph was NOT asked - " << why);
+                (*pathsJsonP)["nav_graph"] = {{"asked", 0}, {"lots", static_cast<int>(navDoors->size())}, {"no_standing_place", 0}, {"skipped", why}};
             }
             if (!sharedWallGates->empty())
                 LOG_INFO_FMT("Settlement", "walkability gate: the wall's gates - " << gateRoutes << " walked through, " << gateRoutesBlocked << " blocked");

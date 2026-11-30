@@ -1,0 +1,52 @@
+pm_chain874 - O73's second half: THE GATE'S RESIDENTS'-GRAPH CHECK ON A SITE WITH NO "PRIMARY" WAY. Written 2026-11-30 00:19, before the edit.
+MEASURED FIRST (chain 870's raw output): 56 gate runs in the wide filter; the line "walkability gate: the residents'
+  graph - N lots asked both ways to the hub" appears for 23 of them. The lab hamlet's run (chain 869) has none:
+  "[M5A-MAP] medieval/hamlet ...: 4 lots, 4 ways, 12 nodes" and no residents'-graph line. So for about 33 builds of
+  the live set the check that asks whether a lot can be reached from, and can leave to, the rest of the site DID
+  NOT RUN, and nothing said so. (Read in code: the hub is the middle node of the first way tagged "primary"; with no
+  such way the check is skipped with no log.)
+THE CHANGE: with no "primary" way the hub is the middle node of the first way that has nodes, whatever its tag; and
+  when there is no way at all, or no door, the gate SAYS the check did not run and why (a log line and a
+  "nav_graph": {"asked": 0, "skipped": "<why>"} record).
+  The check refuses by default (nav_gate true) - so a hamlet whose lots are not joined on the residents' graph
+  will now be REFUSED where it was built before. That is the gate doing what its name says; it is also a change
+  of outcome for existing worlds and for every test that builds such a hamlet.
+PREDICTIONS: the lab hamlet is asked (4 lots) and passes, now that its ford's ramp is 4-connected - 70 %;
+  at least one other site of the live set is newly refused - 50 %; every newly refused site names lots that the
+  flood confirms are cut off (not a false refusal) - not predictable; each is read.
+RESULTS
+  chain 874 (written 2026-11-30 00:20; exe 00:19:38): the lab hamlet - "walkability gate: the residents' graph - 4 lots asked both
+    ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)"; the test 1 ok. The check now RUNS on the
+    hamlet and passes (70 % - held).
+  chain 875 (before the run), THE GATE'S RED: the paver's repair skipped (the diagonal's corner cells not paved) -
+    the gate must now REFUSE the hamlet and name the longhouse. PREDICTION: refused, 1 lot cannot be reached / left
+    - 75 %. Then the repair back and the wide filter (chain 876).
+  chain 875, THE GATE'S RED (written 2026-11-30 00:55; the paver's repair skipped; exe 00:20:24; m5b_stp_r875.txt): the hamlet REFUSED -
+    "BLOCKED on the residents' graph - lot 1 (croft) at (-1203,-1039) cannot be reached from the main street NOR
+     left"; the same for lots 2 and 3; "4 lots asked both ways to the hub, 3 cannot be left, 3 cannot be reached
+     (refusing)"; "site 0 (hamlet) REFUSED: unwalkable: 3 of 13 routes blocked". The prediction held in kind (75 %)
+    - but it is the three CROFTS that are named, not the longhouse: the hub lies on the longhouse's side, so the
+    cut-off side is the other one. With the gate asking, the split hamlet of yesterday would have been refused.
+  chain 876 (the wide filter, the repair in; exe 00:20:49; m5b_stp_r876.txt), gtest's own summary:
+    1218 passed, 3 FAILED, 4 skipped, 11 disabled. The live set's gate lines identical to chain 870's.
+    THE RESIDENTS'-GRAPH CHECK NOW RAN on the builds it skipped: 28 runs of a 6-lot site, 2 of the 4-lot hamlet,
+    one of a 5-lot site - all "0 cannot be left, 0 cannot be reached". NO SITE NEWLY REFUSED (my 50 % that one
+    would be - wrong). Two builds say "the residents' graph was NOT asked - no lot with a door on the map".
+    THE THREE FAILURES:
+      DirtyChunkTrackerTest.BudgetedDrain... - the clock-tick test again.
+      SettlementMapLiveSiteTest.TheLegacyCityWallIsStillTheRectangle and TheLegacyControlBuildsHamletThree - MINE:
+        a shared check requires a nav_graph record's "asked" to equal its "lots" and its "no_standing_place" to be
+        0, and my new "not asked" record carried neither field (read as -2 and -1). The two builds are the legacy
+        layouts, which have no map lots: nothing to ask. REPAIRED in the record's shape (lots 0, no standing place
+        0, and the reason) - a record with doors and no hub would still fail that check, as it should.
+  chain 877 (before the run): the two legacy tests, the hamlet test and the paver tests on the repaired record.
+    PREDICTION: all pass - 85 %.
+  chain 877 (written 2026-11-30 00:59; exe 00:55:27; m5b_stp_r877.txt): 27 ok, 0 failed - the two legacy tests, the hamlet test, the
+    paver's 18 and the six navigation refresh tests; the legacy builds record
+    {"asked":0,"lots":0,"no_standing_place":0,"skipped":"no lot with a door on the map"}.
+    Only these were re-run after the record's shape changed (one json line); the wide filter was chain 876.
+  WHAT STANDS: the gate's residents'-graph check now runs on sites with no "primary" way and refuses a split one
+    (its red: the hamlet with the paving repair out); where it cannot run it says so. In the live set it refuses
+    no site that was built before.
+  NOT SHOWN: the engine; a packaged game; worlds outside this set (a saved world whose hamlet was built split
+    stays as it is - the gate asks at build time only).
