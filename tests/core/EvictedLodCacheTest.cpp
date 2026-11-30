@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#include <cstdio>
+#include <tuple>
+#include <set>
 
 #include <cstring>
 #include <memory>
@@ -176,4 +179,35 @@ TEST(EvictedLodCacheTest, EvictionPumpStashesWhileTheChunkIsStillAlive) {
     std::vector<InstanceData> faces;
     EXPECT_TRUE(cache.facesForLevel(glm::ivec3(0), 2, faces));
     EXPECT_FALSE(faces.empty());
+}
+
+// pm_chain842.txt: the cells (origin, cube coords) of the level-`lod` faces
+static std::set<std::tuple<int, int, int>> o71FaceCells(const std::vector<Phyxel::InstanceData>& faces) {
+    std::set<std::tuple<int, int, int>> out;
+    for (const auto& f : faces) out.insert({int(f.packedData & 0x1F), int((f.packedData >> 5) & 0x1F), int((f.packedData >> 10) & 0x1F)});
+    return out;
+}
+static std::set<std::tuple<int, int, int>> o71WallCellsLevel1() {
+    std::set<std::tuple<int, int, int>> w;
+    for (int y = 4; y < 12; y += 2) for (int z = 4; z < 20; z += 2) w.insert({10, y, z});
+    return w;
+}
+
+// WorldForge v2 O71 (pm_chain842.txt): the eviction cache shares the level-0 builder - a sub-voxel wall stashed from a
+// chunk away from the origin is served at ITS cells.
+TEST(EvictedLodCacheTest, AStashedSubVoxelWallIsServedAtItsOwnCells) {
+    const glm::ivec3 origin(-64, 32, -96);
+    auto c = std::make_unique<Phyxel::Chunk>(origin);
+    c->initializeForLoading();
+    for (int y = 4; y < 12; ++y)
+        for (int z = 4; z < 20; ++z) c->addSubcube(glm::ivec3(10, y, z), glm::ivec3(0, 1, 1), "Wood");
+    EvictedLodCache cache;
+    cache.stash(*c);
+    const glm::ivec3 coord(-2, 1, -3);
+    ASSERT_TRUE(cache.contains(coord)) << "CONTROL: the wall's chunk was not stashed";
+    std::vector<InstanceData> faces;
+    ASSERT_TRUE(cache.facesForLevel(coord, 1, faces));
+    const auto cells = o71FaceCells(faces);
+    std::printf("[ O71 ] stashed wall, chunk (-2,1,-3): level-1 faces %zu, cells %zu (32 meant), the wall's own: %s\n", faces.size(), cells.size(), cells == o71WallCellsLevel1() ? "yes" : "NO");
+    EXPECT_TRUE(cells == o71WallCellsLevel1()) << "the eviction cache serves the wall at cells that are not its own";
 }

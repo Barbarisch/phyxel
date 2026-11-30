@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <tuple>
+#include <set>
 
 #include <chrono>
 #include <cstdio>
@@ -253,6 +255,18 @@ TEST_F(LodPyramidServiceTest, PyramidBuildStaysInsideTheChunkEditBudget) {
 
 // WorldForge v2 O71 (pm_chain836.txt): THE STORED PATH - the far-chunk tier's own. The same sub-voxel wall saved from a
 // chunk at the origin and from a chunk elsewhere serves the same number of faces at every stored level.
+
+// pm_chain842.txt: the cells (origin, cube coords) of the level-`lod` faces
+static std::set<std::tuple<int, int, int>> o71FaceCells(const std::vector<Phyxel::InstanceData>& faces) {
+    std::set<std::tuple<int, int, int>> out;
+    for (const auto& f : faces) out.insert({int(f.packedData & 0x1F), int((f.packedData >> 5) & 0x1F), int((f.packedData >> 10) & 0x1F)});
+    return out;
+}
+static std::set<std::tuple<int, int, int>> o71WallCellsLevel1() {
+    std::set<std::tuple<int, int, int>> w;
+    for (int y = 4; y < 12; y += 2) for (int z = 4; z < 20; z += 2) w.insert({10, y, z});
+    return w;
+}
 TEST_F(LodPyramidServiceTest, AStoredSubVoxelWallIsTheSameFromAnyChunk) {
     const auto wall = [](const glm::ivec3& origin) {
         auto c = std::make_unique<Phyxel::Chunk>(origin);
@@ -270,6 +284,11 @@ TEST_F(LodPyramidServiceTest, AStoredSubVoxelWallIsTheSameFromAnyChunk) {
             std::vector<InstanceData> faces;
             ASSERT_TRUE(LodPyramidService::facesFromStorage(*storage, coords[i], lod, faces)) << "chunk " << i << " level " << lod;
             counts[i][lod] = faces.size();
+            if (lod == 1) {   // pm_chain842.txt: POSITIONS - the wall's own 32 level-1 cells
+                const auto cells = o71FaceCells(faces);
+                std::printf("[ O71 ] stored wall, chunk %d: level-1 cells %zu (32 meant), the wall's own: %s\n", i, cells.size(), cells == o71WallCellsLevel1() ? "yes" : "NO");
+                EXPECT_TRUE(cells == o71WallCellsLevel1()) << "chunk " << i << ": the stored level-1 faces are not at the wall's cells";
+            }
         }
         std::printf("[ O71 ] stored wall, chunk (%d,%d,%d): faces at level 1 / 2 / 3: %zu / %zu / %zu\n", coords[i].x, coords[i].y, coords[i].z, counts[i][1], counts[i][2], counts[i][3]);
     }
