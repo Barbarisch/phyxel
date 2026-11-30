@@ -20,10 +20,10 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 0 — growth data. Status: built; grounding audit PASS WITH FIXES (10+ numbers checked live against
-the primary tables, all matched; 16 findings, all applied). WAITING AT THE OWNER STOP: accept / reject every row of
-`docs/evidence/flora/p0_owner_review.md` (26 UNGROUNDED, 20 ART-DIRECTION rule rows + the per-species look table).**
-Margin from the data: **28 m** (redwood at 91 m × the forge reach ratio 0.308; today's hard-coded value is 24 m).
+**Current phase: 1a — faithful C++ port of the forge. Phase 0 DONE: owner accepted every value 2026-11-30 ("looks
+good. keep going"); implementer choices for the three open conflicts are in `tree_growth.json` `owner_review`
+(redwood crown base = the forge look; elder_oak may exceed the oak maximum; water lily max depth 2.5 m; borrowed
+curves for acacia/willow/apple/prickly_pear).** Margin from the data: **28 m**.
 
 - **Last green test:** `python tools/test_tree_growth_data.py` 7/7 (red first: the tool did not exist,
   `docs/evidence/flora/p0_red.txt`).

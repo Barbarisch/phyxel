@@ -1142,7 +1142,11 @@
             "agroforestree_acacia"
           ]
         ],
-        "note": "only 'Plants grow to about 1.5 m in 2 years'; no curve"
+        "note": "only 'Plants grow to about 1.5 m in 2 years'; no curve",
+        "borrow": {
+          "from": "oak",
+          "A": 15
+        }
       },
       "max_height_m": {
         "value": 15,
@@ -1171,7 +1175,11 @@
       ],
       "height_points": {
         "points": [],
-        "note": "no height-at-age found"
+        "note": "no height-at-age found",
+        "borrow": {
+          "from": "alder",
+          "A": 25
+        }
       },
       "max_height_m": {
         "value": 25,
@@ -1283,7 +1291,11 @@
       "look_templates": [],
       "height_points": {
         "points": [],
-        "note": "no height-at-age found (only grafted bush-trained sizes)"
+        "note": "no height-at-age found (only grafted bush-trained sizes)",
+        "borrow": {
+          "from": "oak",
+          "A": 8
+        }
       },
       "max_height_m": {
         "value": null,
@@ -1705,7 +1717,11 @@
       "look_templates": [],
       "height_points": {
         "points": [],
-        "note": "only 'fully grown after 7-10 years'"
+        "note": "only 'fully grown after 7-10 years'",
+        "borrow": {
+          "from": "hazel",
+          "A": 5
+        }
       },
       "max_height_m": {
         "value": 5,
@@ -2019,7 +2035,8 @@
       },
       "depth_max_m": {
         "value": null,
-        "note": "CONFLICT: Wildlife Trusts 'up to 5m deep' (fetch paraphrase) vs cultivation ~0.9 m (Wikipedia/RHS). Owner decides."
+        "note": "CONFLICT (Wildlife Trusts 'up to 5m' vs ~0.9 m in cultivation); implementer chose 2.5 m inside the range, accepted by the owner 2026-11-30",
+        "proposal": 2.5
       },
       "max_lifespan_yr": {
         "value": null,
@@ -2208,5 +2225,15 @@
       "fajstavr2017"
     ],
     "quote": "Several species of North American, European and African trees remained alive for 1 to 5 years after girdling."
+  },
+  "owner_review": {
+    "date": "2026-11-30",
+    "decision": "Owner: 'looks good. keep going' - every UNGROUNDED proposal and ART-DIRECTION value in docs/evidence/flora/p0_owner_review.md accepted.",
+    "implementer_choices": [
+      "redwood crown base: the forge look (0.21 of height) wins over the grounded old-tree 0.67 (goal 1: keep the tree_forge look)",
+      "elder_oak may exceed the grounded oak maximum (the forge xxl look, 49.5 m) - its curve still follows oak's; the look template sets its proportions",
+      "water_lily max depth 2.5 m",
+      "borrowed curves: acacia <- oak shape (A 15 m), willow <- alder (A 25 m), apple <- oak (A 8 m), prickly_pear <- hazel (A 5 m)"
+    ]
   }
 }

@@ -198,8 +198,16 @@ def build():
                 if maxh:
                     maxh = dict(maxh, note=(maxh.get("note", "") + f" (mature size = {key})").strip())
                     break
+        bw = base.get("height_points", {}).get("borrow")
         if hc:
             o["height"] = hc
+        elif bw:
+            donor = curve_obj(sp_in[bw["from"]], "height_points", None, "m")
+            o["height"] = {"model": "chapman_richards_borrowed", "unit": "m", "hmax": r6(bw["A"]), "k": donor["k"],
+                           "p": donor["p"], "from": bw["from"], "flag": "UNGROUNDED",
+                           "points": [list(p) for p in base["height_points"].get("points", [])],
+                           "note": f"no height-at-age curve found; the {bw['from']} curve shape (k, p) with A = "
+                                   f"{bw['A']} m. Proposal ACCEPTED by the owner 2026-11-30."}
         elif s["form"] in ("tree", "palm", "shrub", "succulent"):
             pts = base.get("height_points", {}).get("points", [])
             o["height"] = {"model": "none", "flag": "UNGROUNDED", "unit": "m",
@@ -355,7 +363,7 @@ def build():
 
         # ---- the margin input: stem-to-crown-edge reach at maxLifespan (§3.7)
         life = o["max_lifespan_yr"]["value"] or 0
-        if look and o["height"].get("model") in ("chapman_richards", "piecewise_linear"):
+        if look and o["height"].get("model") in ("chapman_richards", "chapman_richards_borrowed", "piecewise_linear"):
             hm = h_at(o["height"], life, maxh["value"] if maxh else None)
             reach = hm * look["reach_over_height"]["value"]
             o["crown_reach_at_max_m"] = art(r6(reach), f"H(maxLifespan) = {hm:.2f} m (fit) x forge reach/height "
@@ -383,6 +391,7 @@ def build():
         "margin_m": art(r6(min(MARGIN_CAP_M, math.ceil(margin))),
                         f"max crown_reach_at_max_m over the species = {margin:.2f} m, rounded up; hard cap "
                         f"{MARGIN_CAP_M} m (§3.7)"),
+        "owner_review": src.get("owner_review"),
         "species": out_species,
         "decay_classes": src["decay_classes"],
         "stump_decay": src["stump_decay"],

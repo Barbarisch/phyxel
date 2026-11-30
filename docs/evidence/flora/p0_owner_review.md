@@ -10,10 +10,10 @@ Global: `margin_m` = 28.0 m (ART-DIRECTION: max crown_reach_at_max_m over the sp
 | # | Field | Value | Species | Why / proposal |
 |---|---|---|---|---|
 | 1 | `dbh` | null | acacia, apple, birch, willow | no DBH data; PROPOSAL: R(a) from H(a) through the height-DBH ratio of the nearest grounded species |
-| 2 | `height` | null | acacia | only 'Plants grow to about 1.5 m in 2 years'; no curve. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak). |
+| 2 | `height` | null | acacia | no height-at-age curve found; the oak curve shape (k, p) with A = 15 m. Proposal ACCEPTED by the owner 2026-11-30. |
 | 3 | `snag_half_fall_yr` | {"large": 30, "medium": 15} | acacia, elder_oak, enchanted_oak, maple, oak | family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr |
 | 4 | `max_distance_to_water_m` | 8.0 | alder, willow | no numeric distance to water found; PROPOSAL 8 m from the planned water's edge |
-| 5 | `height` | null | apple | no height-at-age found (only grafted bush-trained sizes). PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak). |
+| 5 | `height` | null | apple | no height-at-age curve found; the oak curve shape (k, p) with A = 8 m. Proposal ACCEPTED by the owner 2026-11-30. |
 | 6 | `max_height_m` | 8 | apple | no species maximum found; RHS 'M25 (very vigorous) ... Ultimate height as trained as bush: +4.5 (15ft) x 6m' is a grafted, bush-trained size; PROPOSAL 8 m |
 | 7 | `snag_half_fall_yr` | {"large": 30, "medium": 15} | apple, kapok | family broadleaf_fast_tenuous: no data; the alder proxy (10/7 yr) is a stretch for a tropical emergent / an orchard tree; PROPOSAL 30 / 15 yr |
 | 8 | `snag_half_fall_yr` | {"large": 30, "medium": 15} | barrel_cactus, prickly_pear, saguaro | family succulent: not found; PROPOSAL 30 / 15 yr |
@@ -30,11 +30,11 @@ Global: `margin_m` = 28.0 m (ART-DIRECTION: max crown_reach_at_max_m over the sp
 | 19 | `max_height_m` | 0.89 | pondweed | sago pondweed stem length not found; PROPOSAL 0.89 m, the P. natans (floating-leaved) figure 'stem to 35 inches long' (uarizona_pnatans) used as a proxy (mature size = stem_length_m) |
 | 20 | `max_lifespan_yr` | 5 | pondweed | not found; PROPOSAL 5 yr |
 | 21 | `stem_length_m` | 0.89 | pondweed | sago pondweed stem length not found; PROPOSAL 0.89 m, the P. natans (floating-leaved) figure 'stem to 35 inches long' (uarizona_pnatans) used as a proxy |
-| 22 | `height` | null | prickly_pear | only 'fully grown after 7-10 years'. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak). |
+| 22 | `height` | null | prickly_pear | no height-at-age curve found; the hazel curve shape (k, p) with A = 5 m. Proposal ACCEPTED by the owner 2026-11-30. |
 | 23 | `max_lifespan_yr` | 50 | prickly_pear | biological lifespan not found; plantations 'productive for more than 50 years'; PROPOSAL 50 yr |
-| 24 | `depth_max_m` | null | water_lily | CONFLICT: Wildlife Trusts 'up to 5m deep' (fetch paraphrase) vs cultivation ~0.9 m (Wikipedia/RHS). Owner decides. |
+| 24 | `depth_max_m` | 2.5 | water_lily | CONFLICT (Wildlife Trusts 'up to 5m' vs ~0.9 m in cultivation); implementer chose 2.5 m inside the range, accepted by the owner 2026-11-30 |
 | 25 | `max_lifespan_yr` | 50 | water_lily | not found; PROPOSAL 50 yr |
-| 26 | `height` | null | willow | no height-at-age found. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak). |
+| 26 | `height` | null | willow | no height-at-age curve found; the alder curve shape (k, p) with A = 25 m. Proposal ACCEPTED by the owner 2026-11-30. |
 | 27 | `max_lifespan_yr` | 50 | willow | no maximum found: JRC 'It is not long lived: usually surviving only 20-30 years.' is a TYPICAL span (pollards live longer); PROPOSAL 50 yr (so the jittered lifespan 0.6-1.0 x 50 = 30-50 yr starts at the typical span) |
 
 ## ART-DIRECTION
@@ -68,7 +68,7 @@ Measured on `templates_g8` (`tools/flora_g8_measure.py`); the crown reach at max
 
 | Species | reach / H | mature crown base / H | crown reach at maxLifespan (m) | how | conflict |
 |---|---|---|---|---|---|
-| acacia | 0.589745 | 0.765686 | 8.84617 (ART-DIRECTION) | grounded max height 15 m x forge reach/height |  |
+| acacia | 0.589745 | 0.765686 | 8.84414 (ART-DIRECTION) | H(maxLifespan) = 15.00 m (fit) x forge reach/height 0.589745 |  |
 | alder | 0.421769 | 0.462179 | 14.0734 (ART-DIRECTION) | H(maxLifespan) = 33.37 m (fit) x forge reach/height 0.421769 |  |
 | apple | - | - | 3.0 (GROUNDED) | half of crown_spread_m |  |
 | barrel_cactus | - | - | 0.175 (GROUNDED) | half of diameter_m |  |
@@ -96,4 +96,4 @@ Measured on `templates_g8` (`tools/flora_g8_measure.py`); the crown reach at max
 | scots_pine | 0.287928 | 0.216767 | 9.8114 (ART-DIRECTION) | H(maxLifespan) = 34.08 m (fit) x forge reach/height 0.287928 |  |
 | spruce | 0.329202 | 0.0816819 | 14.4666 (ART-DIRECTION) | H(maxLifespan) = 43.94 m (fit) x forge reach/height 0.329202 |  |
 | water_lily | - | - | 0.75 (GROUNDED) | half of spread_m |  |
-| willow | 0.490218 | 0.102758 | 12.2554 (ART-DIRECTION) | grounded max height 25 m x forge reach/height |  |
+| willow | 0.490218 | 0.102758 | 7.60018 (ART-DIRECTION) | H(maxLifespan) = 15.50 m (fit) x forge reach/height 0.490218 |  |
