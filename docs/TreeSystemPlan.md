@@ -1,0 +1,859 @@
+# Flora System Plan — one age-aware plant generator on the 1/8 m world
+
+**Status: PLAN, revision 6.1, 2026-11-30** (6.1 = review-3 corrections, §10). Branch `feat/tree-unification` in the clone
+`C:\Users\bpete\Documents\GitHub\phyxel-trees` (cut from `origin/main` `fbec0706`, which contains the 1/8 m voxel
+foundation). Nothing built.
+
+**History.**
+- **Revisions 1 and 2:** design-check (`docs/FeatureDesignKeys.md`) → NEEDS WORK with 8 items, resolved in
+  revision 1. An independent review against the code then found 8 holes and 3 factual errors, fixed in revision 2.
+- **Revisions 3–5:** owner questions added the understory, growth without the calendar, the life cycle, cacti,
+  half-chopping, water plants, passable foliage and glow.
+- **Revision 6:** a second independent review found 2 more factual errors, 11 holes and 8 inconsistencies.
+  Revision 6 rewrites the whole document so that it is consistent. §10 lists every finding and where it is
+  fixed.
+
+**For the implementer: this document is the specification.** Where it is silent, decide, then record the decision
+and its reason here.
+
+---
+
+## 1. Goals and scope
+
+### 1.1 Goals (owner, 2026-11-30)
+
+1. **Keep the tree_forge look**: space colonization, Murray's-law radii and the forge silhouettes, on the 1/8 m grid.
+2. **One system.** One C++ flora generator used by streaming, the tools and the editor. `tools/gen_tree.py`,
+   `engine/src/core/ProceduralTree.*`, `tools/tree_library.json` and the per-archetype code are deleted.
+3. **Deterministic procedural plants** for endless streaming worlds, identical however and whenever chunks load.
+4. **Age is a first-class input:** `plant = f(species, seed, age)`. Pre-grown plants at any age.
+5. **Growth over time**, through a persistent growth counter that the calendar, a script, the API, or nothing at
+   all can drive. Growth is optional per world and per plant.
+6. **A full life cycle:** alive, stunted, dead, decaying, gone, and regrowth in the same place.
+7. **Biome-driven:** species mix, stand age (young to old-growth) and age-dependent density, persisted in the world
+   recipe.
+8. **World-building tools:** place a plant with an age slider, paint stand age, control growth, preview. The same
+   functions serve live games and development.
+
+### 1.2 Scope: core engine only (owner)
+
+**In scope:**
+- generation;
+- the plant model and ageing;
+- storage;
+- physics, navigation, water and rendering integration;
+- these engine primitives, exposed over the API and to Python: `placePlant`, `killPlant`, `damagePlant` and growth
+  control.
+
+**Out of scope (gameplay):** harvesting and fruit picking, inventory items and player planting, crops and
+farming, NPC foresters, animals eating plants. Games build these on the primitives.
+
+### 1.3 What the system covers
+
+**Evidence.**
+- `resources/biomes.json` (8 flora layers) places forge trees and forge bushes (`forge_bush_*`, the most common
+  layer items).
+- It also places five plants with **no** 1/8 m template: `fern`, `bush_flower`, `shrub_flat`, `shrub_round` and
+  `tree_apple`. The 1/8 m world counts them as missing and does not stamp them
+  (`VoxFoundStorageLabTest.cpp:150-155`).
+- Biomes are Snow, Desert, Savanna, Forest, Plains, EnchantedForest, Jungle and Tundra. The Desert biome has no
+  cacti, and there are no cactus materials.
+
+| Plant | In scope | How |
+|---|---|---|
+| Trees, palms, fruit trees (`tree_apple`) | Yes | Growth forms `tree`, `palm` (§2.6). Fruit clusters appear past a fruiting age (visual only, no harvest) |
+| Bushes and shrubs (`forge_bush_*`, `shrub_*`) | Yes | Form `shrub` |
+| Ferns, flowers | Yes | Form `herb` |
+| Mushrooms | Yes | Form `fungus` |
+| Cacti | Yes | Form `succulent`, with new materials |
+| Water plants: reeds, cattails, water lilies, pondweed, kelp | Yes | Form `aquatic`, placed from the planned water (§3.9) |
+| Riverbank trees (willow, alder) | Yes | A placement rule (§3.11) |
+| Dead trees (`forge_dead_*`) | Yes, as a **state** | A real species in the `dead` state (§2.7) |
+| Stumps (`tree_stump`) | Yes, derived | The base of a felled plant (§3.2) |
+| Glowing plants (`enchanted_oak`, glow bushes) | Yes | Glow from the skeleton (§3.12) |
+| Grass blades | No | A render-time field (F7.29 `GrassRenderPipeline`) with no identity or age. It already follows plants: a trunk stamped on grass removes the air above it, so the blades go |
+| Leaf sprigs | No change | `foliageSprigs` (`Mesher.h:148-170`) derives them at mesh time from the leaf shell, so they follow growth seam-free |
+| Hedges (`hedge_section`) | No | A built garden element; it belongs to structures |
+
+**Non-goals v1.** Each of these makes a plant depend on its neighbours, on the camera, or on history, and needs its
+own design check:
+- competition, shade and self-thinning (density is fixed at world creation);
+- seed dispersal to new cells;
+- fallen logs lying on the ground created by the world itself (§2.7 explains player-made ones);
+- spreading fire;
+- seasonal change. The hook for it: a species colour phase as a function of the date, applied at stamp/render
+  time. Nothing built now may block it;
+- wind animation of static voxels;
+- runtime water killing plants (draining a pond does not kill its lilies);
+- raising the renderer's 32-light upload budget (§3.12).
+
+## 2. The plant model
+
+### 2.1 Skeleton with birth and death ages (forms `tree`, `shrub`)
+
+Young trees carry low branches. The clear trunk forms later, as the crown base rises and the lower limbs
+self-prune. One skeleton therefore serves every age:
+
+1. **Envelope over time.** `envelope(t)` = crown top `H(t)`, crown base `B(t)` (rising with age; the mature value
+   is matched to the forge's ~0.34 h; growth data in §5) and crown radius `C(t)`.
+2. **Attractors** are scattered once (seeded) over the union of all the envelopes. Their density is weighted by the
+   time each region spends inside the envelope, so that low regions get sapling limbs.
+3. **Time steps.** Simulated time runs from 0 to the species' `maxLifespan`. At step `t`:
+   - attractors inside `envelope(t)` are active;
+   - step length, influence and kill distance scale with the current height `H(t)`, never the final height, and
+     are floored at one 1/8 m voxel;
+   - each step's iterations are capped, because colonization can oscillate (the forge relies on `max_iter`);
+   - every node created at step `t` gets `birth = t`.
+4. **Death of a node.** A limb attached below `B(t)` is pruned at `t`: its subtree gets `death = t`. Old-age
+   dieback (§2.7) also sets death ages.
+5. **The plant at age `a`** = the nodes with `birth ≤ a < death`.
+
+`shrub` uses the same procedure with `stems ≥ 2` rooted at the ground and the crown base at the ground (no bole).
+
+### 2.2 Radii, trunk, leaves
+
+- **Pipe model** (Murray's law, today's `murray_n`) over the nodes alive at `a`, then mapped so that the trunk
+  reaches the target radius `R(a)`.
+- **Wood never shrinks:** a node's radius at `a` is the maximum over all earlier ages.
+- **`r_min` = 1/16 m**, half a voxel. Today's 0.09 m is thicker than a sapling's trunk.
+- **Trunk thickness is ART-DIRECTION.** The forge's `trunk_r = max(0.9, 0.075 h)` (`tree_forge.py:335`) is several
+  times a real trunk. `R(a) = s × R_grounded(a)`, where `s` is a per-species stylization factor matched to today's
+  forge trunks. The owner confirms or lowers `s` at the phase-1b stop.
+- **Root flare** stays (art). Trunk diameter is measured above the flare, because the flare covers the first
+  `max(2, 0.14 h)` m and breast height sits inside it.
+- **Leaves** hang on alive nodes thinner than the leaf threshold, drawn from RNG streams forked per node path.
+  Twigs that thicken drop their leaves, so leaves are **not** nested by age; only living wood is.
+
+### 2.3 Determinism and identity
+
+- RNG streams forked per skeleton path, for attractors, jitter, leaves, senescence and glow-light placement.
+- `seed = hash(planting cell, world seed, generation)`. Today's `posHash` (`ObjectTemplateManager.cpp:522`, deleted
+  in phase 6) moves into the flora code first.
+- Node ids are stable per (species, seed, generatorVersion).
+- Generated plants are stamped anchored on the stem base. Pool templates (`pool-v1`) keep today's `bounds/2`
+  centring (`StorageLab.cpp:444`).
+
+### 2.4 Stages
+
+Age is continuous, but rendering is quantized into per-species stages:
+- a stage boundary every 5% of maximum height;
+- plus one stage per decay stage (§2.7).
+
+A plant is re-stamped only when its stage or its record changes.
+
+### 2.5 Lifespan
+
+- **`maxLifespan`** (species) is the upper bound. The skeleton is grown to it, and every age is clamped to it.
+- **An individual's `lifespan`** = `maxLifespan` × a hash-jittered factor in [0.6, 1.0]. The jitter range is
+  ART-DIRECTION unless §5 grounds it.
+- **Death age** = `lifespan` for a natural death, or the age at the kill. The living shape freezes at the death age.
+
+### 2.6 Growth forms
+
+All forms share §2.3–2.5, §2.7 and the whole of §3.
+
+| Form | Skeleton | Notes |
+|---|---|---|
+| `tree` | §2.1–2.2 | Optional fruit clusters, gated by a fruiting age |
+| `palm` | A single unbranched trunk plus frond arcs (today's `add_fronds`) | No secondary growth: constant trunk diameter |
+| `shrub` | §2.1 with several stems from the ground | The forge bush presets become shrub species |
+| `herb` | Parametric: fronds (palm-frond arcs) or a stalk plus a head, scaled by `H(t)` | Ferns, flowers |
+| `fungus` | Stem plus cap, scaled by age | Fast, short-lived |
+| `succulent` | **Columnar** (a trunk; arms past an "arm age"), **pad** (a chain of flat pads), or **barrel** (a ribbed ellipsoid) | No secondary growth. Spines live in the texture. New materials `Cactus` and `CactusPad` (CC0, `tools/fetch_cc0_textures.py`, provenance in `CC0_SOURCES.json`) |
+| `aquatic` | **Emergent** (stalks from the bed, rising through and above the surface), **floating-leaved** (a rooted stem to pads on the surface), or **submerged** (upright fronds below the surface) | A depth band per species. Floating-leaved species place only in **still** water |
+
+Small forms (`herb`, `fungus`, `aquatic`) are cheap, need no cache, and never come near the chunk margin.
+
+### 2.7 Life cycle
+
+```
+alive ──(notch below kill fraction)──▶ stunted (alive, never grows again)
+  │                                         │
+  └──(lifespan reached, or killed)──────────┴──▶ dead ──▶ decay stages ──▶ gone ──▶ next generation (if regrowth on)
+```
+
+**Every state is a pure function of the species, the seed, the record and the plant's effective time `T`
+(§3.4).** There is no stored timer.
+
+- **Decay** is a function of `T − T_death`, is per species family, and is **subtractive only**: it never adds a
+  voxel, so the margin and chunk independence are unaffected. The stages:
+  1. leaves turn (reusing `LeafAutumn`);
+  2. leaves gone;
+  3. twigs gone;
+  4. small limbs gone;
+  5. bark weathers (new `LogWeathered` material);
+  6. top snaps;
+  7. the snag shortens to a stump;
+  8. gone.
+
+  Herbs, fungi and aquatic plants wilt, then are gone. A succulent collapses, then is gone.
+- **Killed plants** enter `dead` with `T_death` = now. **In `frozen` mode** they show decay stage 1 (so the kill is
+  visible) and stay there until growth advances.
+- **Dead trees in biomes** (`forge_dead_*`) become implicit plants of a real species: dead, with years-dead hashed
+  from a biome range.
+- **Regrowth** is the recipe value `flora.regrowth`, **fixed when the world is created and independent of the
+  growth mode**. When a plant reaches `gone`, its cell starts generation `k+1` with
+  `seed = hash(cell, world seed, k+1)`, age 0, born at the moment the previous generation went.
+  - Each generation's span is a pure function of its own lifespan and decay, so the generation present at any
+    `T` is computable for any cell without history, and independently of other cells.
+  - Records can stop it: `noRegrow` (set by structure lots, §3.2).
+  - Resprouting species (e.g. hazel) start generation `k+1` from the stump at felling instead.
+- **With regrowth off,** a generator plant's stand age is clamped below `lifespan` at world creation, so a new world
+  never shows a gone or empty cell that the same world with regrowth on would fill.
+- **A notched dead tree** loses everything above its notch at decay stage 6, as a decay step: the voxels are
+  removed. **No debris is spawned by decay.** Spawning debris only when the chunk is resident would make the
+  result depend on what was loaded, because resting debris is baked back into the world grid
+  (`BodyRest.h:4-12`). Debris comes only from player actions (§3.2).
+
+## 3. World integration
+
+### 3.1 A chunk is three layers
+
+1. Generated terrain.
+2. **Plants:** from the flora plan, the plant records (§3.3) and each plant's stage at its effective time. They are
+   stamped in a fixed world order, as `stampFlora` already does.
+3. **The player-edit layer:** codec v3 unchanged, plus one palette sentinel name, `@gen` ("take the generated
+   value"). A legacy blob has no `@gen`, so it decodes to exactly the old full-snapshot meaning.
+
+**Two write paths.**
+- **Player and tool edits** keep today's path: `applyCells` sets `edited` (`RegionEdit.cpp:429`),
+  `voxFoundPaintCells` records undo, and `voxFoundLodMark` marks water spans.
+- **Generator writes** (re-stamps after a stage or record change) get a **new** path that sets none of those.
+  It recomposes the chunk from layers 1–3.
+
+**One composition point.** Every encode and decode of a chunk blob goes through `encodeEditLayer` /
+`composeChunk`:
+- save (`handleVoxFoundSave`);
+- the stream shift (`VoxFoundWorld.cpp:2481`) and the stream swap (`:2688`) into `voxFoundStreamCache`;
+- load (`loadVoxFoundSaved`, where stream-cache blobs win over world.db, `:1449`);
+- structure proxies (`:2369`, used at `:2158`).
+
+`voxFoundMaterial("@gen")` is never called (`:1466`). A unit test greps the code to confirm that no
+`encodeV3`/`decodeV3` call exists outside the pair.
+
+**The edit layer** = a chunk's voxels diffed against the base it was last composed from (cached per resident
+chunk, or regenerated from the plan, records and stage it was composed at). The diff runs at every encode and
+before every recompose.
+- Undo, snapshots and restore operate on the edit layer, so undo across a stage restores an edit, never stale
+  plant voxels.
+- Copy/paste is a player action and copies voxels as edits.
+- A player voxel equal to the base becomes `@gen` (documented edge).
+
+### 3.2 Damage and removal go through the plant's record
+
+| Path | Today | With this plan |
+|---|---|---|
+| Breaking wood (B key, blasts) | edit-layer air | Two cases, by whether the break **cuts through** the owning segment (nearest alive segment) at that point. **Through:** the segment's whole cross-section there is gone, which is always the case for twigs and branches one voxel thick; the segment is severed in the record and the part beyond it falls as debris bodies (a player action). **A chip:** part of a thicker segment is gone. It is an ordinary edit-layer removal, and the plant is recorded **stunted** (a wound stops growth, like a notch), so the positional chip stays valid |
+| Breaking leaves | edit-layer air | The owning node's leaf cluster id is removed in the record, so the hole follows growth |
+| Breaking any voxel of a herb, fungus or aquatic plant | edit-layer air | The plant is killed |
+| Half-chop: a `voxFoundChop` notch (`VoxFoundWorld.cpp:3043`) | voxels only | The record stores the notch (height, direction, depth as a fraction of trunk cross-section). Any notch → `stunted`. Depth ≥ the species **kill fraction** (ART-DIRECTION), or a full ring (girdling, the grounded rule) → `dead`, cause `chop` |
+| Chop release | 26-connected Log+Leaf flood released as bodies, capped at 32 m (`:3192`) | The root is severed (felled record, `cut_height` kept for the stump). The bodies come from the plant's own regenerated voxels, not a flood |
+| Structure build on the 1/8 m world (`StructureForge.cpp:904-937`: a ±16 m voxel flood with a 60,000-cell cap that floods through interlocked crowns and never identifies a plant; the placed-object gate at `:745` is skipped when switched, `:754`) | air | Replaced by record-based removal: plants whose stage voxels intersect the lot are recorded felled with `noRegrow`. `keep_vegetation` still refuses |
+| Settlement clearing (`FloraSweep`, `SettlementBuildService.cpp:1308`) | cube grid only | Audited in phase 3; moved to records if it touches the 1/8 m world |
+| Any other cause (spells, scripts, future fire or water) | none | `killPlant(pos, cause)` / `damagePlant(pos, {stunt \| kill \| notch \| sever \| fell})`: one engine entry point (API + Python) |
+
+- **Debris from player actions is persistent.** It bakes back into the world (`BodyRest`) as edit-layer voxels.
+  Baked debris never stunts plants: stunting is triggered only by an explicit placement edit.
+- **Stunting by builds:** a player placement inside a plant's **next-stage** envelope stunts it. The plant is found
+  through the plan and the record index, never by a cross-chunk scan.
+- **Any record change** (sever, fell, stunt, kill, set-age, regional advance, stand-age paint, placement)
+  re-stamps every resident chunk the plant touches, in one batch, through the generator write path.
+
+### 3.3 Plant records
+
+A world.db table `flora_plants`, keyed by (planting cell, flora layer); placed plants are keyed by position.
+A record exists only for a plant that differs from the plan:
+
+```
+{ species, seed, generation, age0, g0, rate, pinned, tOffset,
+  state (alive | stunted | dead), T_death, death_cause, noRegrow,
+  notch {height, dir, fraction}, felled, cut_height,
+  severed[], removed_leaf_clusters[], stunted_stage, placed }
+```
+
+- Unrecorded generator plants are implicit.
+- Records are loaded into an in-memory spatial index, queried by world rectangle.
+- Precedent: the structure registry (`world_meta voxfound_structures`).
+
+### 3.4 Growth time
+
+**Evidence.**
+- There are two unrelated day counters, and neither is saved:
+  - `DayNightCycle::m_dayNumber` increments on the midnight wrap (`DayNightCycle.h:97`), **decrements** when time is
+    wound back (`DayNightCycle.cpp:35-37`), and can be set to any value by the API (`Application.cpp:17206`);
+  - `Core::WorldClock::m_totalDays` is an editor member only (`Application.h:529`).
+- The standalone game has the DayNightCycle (`GameApiService.cpp` uses it) but no WorldClock.
+
+**Decision: one persistent growth counter `G` (years), saved in `world_meta flora_growth`.**
+
+- **A plant's effective time** `T = G + tOffset` (`tOffset` from its record, 0 if none).
+- **Age** = `clamp(age0 + rate × (T − g0), 0, death age)`, where:
+  - `age0` = the stand-age field (§3.5) for generator plants, or the slider value for placed ones;
+  - `g0` = 0 for generator plants, or the `T` at placement.
+- **Decay and generations** are computed from `T` as well, so every time-based quantity moves together.
+
+**What drives `G`** is the recipe's `flora.growth.mode`:
+
+| Mode | `G` advances | Use |
+|---|---|---|
+| `frozen` (**default**) | only on an explicit API/Python call | world-building, authored levels, static worlds |
+| `clock` | by `yearsPerDay` × each **new** day: `G` advances only when the DayNightCycle day counter exceeds the **highest day seen** (a high-water mark persisted in `flora_growth.lastDay`). Winding time back and replaying it never counts twice. A jump (an API set, or a rest/time-skip) counts up to `maxDaysPerStep` (default 3,650); a bigger jump is logged and clamped | living worlds |
+| `scripted` | only when game code, Python or the API calls `advanceGrowth(years)` | spells, cut-scenes, editor time-lapse |
+
+**Who observes the day counter.** The DayNightCycle is owned by `RenderCoordinator` (`Application.cpp:17202`; the
+standalone reaches the same one, `GameApiService.cpp:514`). A new engine-core `FloraSystem` (in
+`engine/src/core/voxfound/`) is updated once per frame by both hosts — the editor's `Application` and the
+standalone `GameShell` — and given the day number through a read-only accessor. Flora never owns or advances the
+calendar; this is engine plumbing, not gameplay.
+
+**The mode changes only what moves `G`.** At the same `G`, every mode shows the same world, so switching mode never
+needs a re-stamp.
+
+**Per-plant overrides** (record):
+- `pinned` (rate 0);
+- `rate`;
+- `set_age`, which rewrites `age0` and `g0`. It is **refused** for a plant with recorded damage, a notch or a
+  non-alive state, because it would make the plant younger than its damage.
+
+**Regional advance** `advanceGrowth(years, rectangle)` adds `years` to `tOffset` for every plant in the rectangle,
+recording implicit plants as needed. Dead, decaying and regrowing plants advance correctly, since everything keys
+on `T`.
+
+**Ticks and threads.**
+- Every change of `G` or of a `tOffset` is a **tick**, with an id.
+- Streaming jobs record the tick id they generated with. The background stream job captures its generator at
+  start (`:2577-2597`) and swaps later (`:2675`). If the tick advanced in between, the incoming chunks' changed
+  plants are re-stamped before the swap is shown.
+- **Re-stamps are atomic per plant:** every resident chunk the plant touches, up to ~27, in one frame. The
+  per-frame budget counts whole plants.
+- A plant whose changed **solid** voxels would overlap a character is deferred. Passable voxels never defer
+  (§3.10).
+- A re-stamp triggers the refreshes an edit triggers: physics occupancy, the navigation inputs, the light
+  occupancy, and the coarse LOD levels (the F7.6d dirty path).
+
+### 3.5 Stand age and spacing
+
+- **Stand-age field:** low-frequency noise of world position, mapped into each biome's `[ageMin, ageMax]`.
+  - Author-painted override rectangles are persisted in the recipe.
+  - Understory layers have their own range (an old forest still has young ferns).
+  - A generator plant's `age0` = the field, jittered by its hash (clamped per §2.7 when regrowth is off).
+- **Symmetric age-dependent spacing.** Today each cell uses its own radius (`WorldGenerator.cpp:1708-1716`).
+  - With radii varying by position, cells A and B compete when their distance ≤ `max(R_A, R_B)`, each radius
+    evaluated from the continuous field at that cell's own position.
+  - The search window is the global maximum radius.
+  - The logic lives in a new flora file that `floraCellLayer` calls, which keeps `WorldGenerator.cpp` edits small
+    (§8).
+- **Only `forge-v2` worlds use any of this.** `floraCellLayer` branches on the recipe's generator version, so a
+  `pool-v1` world places exactly what it does today.
+
+### 3.6 Far tiers
+
+- **Impostor cards** already take per-instance `height`/`canopyR` (`FarTerrainTypes.h:54-55`), but they are filled
+  from per-species constants (`FarTerrainMesher.cpp:430-431`). They will take them from the plant's envelope at its
+  stage.
+- **Life state is visible far away.** A dead or decayed tree uses the existing bare shape class (shape class 3,
+  `FarTerrainTypes.h`). A gone plant has no instance, and a regrown one shows its new generation.
+- **Far meshes** (one unscaled mesh per species today, `far_tree_mesh.vert:39`) become a library per species ×
+  bucket. The buckets are young, mid, mature, old and dead-bare. Each is scaled per instance: Y by the height
+  ratio, XZ by the crown ratio. **`far_tree_mesh_shadow.vert`** gets the same scaling.
+- **The key widens.** The species id is 6 bits, and draw runs sort by it (`FarTerrainMesher.cpp:436-452`), so the
+  run key becomes (species, bucket).
+- **Far-tile rebuilds** happen only when a plant inside crosses a far-visible bucket (age bucket, life state, gone
+  or regrown).
+- **Process:**
+  - shader changes run `build_shaders.bat`, and the `.spv` and shader manifest are committed;
+  - `docs/LodTierLedger.md` is updated in the same commit;
+  - shape match is measured as silhouette overlap at the handoff distance for 20 trees, against the pool-v1
+    baseline.
+
+### 3.7 Margin
+
+- **Hardcoded today:** 24 m appears at the default argument (`StorageLab.h:114`), the call that relies on it
+  (`VoxFoundWorld.cpp:1211`), `StorageLab.cpp:493`, `VoxFoundWorld.cpp:2591`, and five test calls.
+- **Decision:** all of these call `floraMarginMeters(recipe)`.
+  - It returns the largest stem-to-crown-edge distance at `maxLifespan` over the recipe's species, measured from
+    the stem, not as bbox half-width.
+  - The hard cap is 32 m. A species above the cap is refused loudly at load, with the reason written at the check.
+- **Cost:** going from 24 to 32 m is 1.44× the planning window, measured in phase 2.
+
+### 3.8 Recipe
+
+- **Already persisted:** flora mode, fullness, density, spacing and layers (`WorldRecipe.h:35-40`).
+- **Added:**
+  - the species table (generator parameters, growth curves, the `tree_growth.json` version);
+  - per-biome and per-layer stand-age ranges, and painted overrides;
+  - `flora.growth {mode, yearsPerDay, maxDaysPerStep}`;
+  - `flora.regrowth`;
+  - `floraGenerator` (`pool-v1 | forge-v2`).
+- **`fromJson` defaults a missing `floraGenerator` to `pool-v1`.** New worlds write `forge-v2` explicitly.
+- **Precedence over the existing `floraMode` (`"pool"` | `"procedural"`, `WorldRecipe.h:35`):**
+  - in a `forge-v2` world `floraMode` is **ignored**: every flora item (template names included) resolves to a
+    species and is generated;
+  - in a `pool-v1` world `floraMode` keeps today's meaning exactly (`"procedural"` items stay skipped, as
+    `StorageLab.cpp:426` does today).
+- **A `pool-v1` world** keeps static templates, no ageing and full-snapshot blobs, and stays byte-identical.
+
+### 3.9 Water: plants read the planned water through one adapter
+
+**Evidence.**
+- `WorldGenerator::waterSpanAt` is "THE AUTHORITATIVE WATER QUERY" (`WorldGenerator.h:236`). Its batch form,
+  `waterSpansForBlock` (`WorldGenerator.cpp:959-1030`), reads the hydrology bake and the carved rivers.
+- **Fine ponds (`finePondAt`, `WorldGenerator.h:320`) have no production caller.** Their only caller is
+  `tests/core/FinePondTest.cpp`, so in a game they hold no water. Flora ignores them: an aquatic plant must never
+  stand in a dry hollow.
+- `waterSpansForBlock` exists because a single column costs **3.4 ms**. Its padding (`kWaterBlockMargin`, a fixed
+  256, `WorldGenerator.cpp:957`) is load-bearing for seam-free shorelines (`WorldGenerator.h:252-273`).
+- `WaterSpan` holds only `bottomY` / `topY` (`WaterOccupancy.h:29-39`). The river/still distinction exists only
+  inside the function (`river[i] = cs.riverOrder >= 3`, `WorldGenerator.cpp:1011`).
+- Today's land gate is `col.surfaceY < seaLevelY` (`WorldGenerator.cpp:1673`) plus the baked-lake check
+  (`:1686-1689`).
+- `HydrologyMap` itself is built from the sea level (`HydrologyMap.cpp:27-35`).
+- The owner: water is being reworked, and a global sea level must not survive it.
+
+**Decision.** Flora reads water through exactly one block query and nothing else. It never reads `seaLevelY`,
+`kSeaLevelY`, `HydrologyMap` or the runtime water:
+
+```
+plannedWaterForBlock(minX, minZ, w, d) → per column { hasWater, surfaceY, depth, kind: still | flowing,
+                                                      distanceToWater (m, ≤ kFloraWaterReach) }
+```
+
+- **Implemented today over `waterSpansForBlock`**, covering lakes, rivers and seas, and whatever `waterSpanAt`
+  answers for heightmap and Flat worlds.
+  - **`kind`:** `waterSpansForBlock` gains an optional output, a per-column `flowing` flag. It is the `river[i]`
+    array the function already computes, so the result is identical for every existing caller.
+  - **`distanceToWater`:** computed inside the requested block. The adapter **enlarges the requested block** by
+    `kFloraWaterReach` on every side; `kWaterBlockMargin` is untouched. `kFloraWaterReach` (default 16 m, clamped
+    ≤ 24 m at the definition, with the reason) bounds the search. A 32 m chunk + 32 m flora margin + 16 m reach is
+    a 128 m block, inside the column-cache limit (`WorldGenerator.h:559`).
+  - One block query runs per flora planning window, cached by the window, so per-plant calls are free.
+- **This adapter is the single seam.** Sea level still exists **inside** today's water code; the adapter does not
+  pretend otherwise. When the water rework removes it, only the adapter changes, and the recipe's generator
+  version decides whether existing worlds' flora moves.
+- **Planned, not runtime.** Plants follow the planned water, so their appearance stays a function of world
+  position and persistent state.
+- **Land plants:** none where `hasWater`. This replaces the `seaLevelY` gate and the baked-lake gate, for
+  `forge-v2` worlds only.
+- **Known limit:** outside the hydrology bake region (`WorldGenerator.cpp:133`), the adapter answers whatever
+  `waterSpanAt` answers there. Recorded, not solved here.
+
+**Water and plant voxels: aquatic plants displace water in their own cells (v1, recorded limit).**
+- The water core takes its solidity from the **light occupancy** (`editor/src/Application.cpp:429-445`,
+  `lightOccupancy()->stateAtMicro`, used at `WaterCoreManager.cpp:326,391`). That pool carries no material, and
+  the old fluid code refuses fluid in any non-open voxel (`WorldFluid.h:43,52`).
+- Letting water fill plant cells would need the occupancy pool split, which is out of scope (§3.10).
+- **Decision:** aquatic plant voxels are solid **to water** in v1. The visible effect is small:
+  - stems are one voxel wide;
+  - lily pads sit on top of their own cell;
+  - submerged fronds are inside the water volume.
+- **Rig E measures it:** water is missing only in plant cells, and the planned-water rim check still reports
+  `rim_leaks == 0` (`water_validate`).
+- `waterPermeable` (water fills a plant's cells) is handed to the water-rework owner as a requirement, not built
+  here.
+
+### 3.10 Passable plant matter: two predicates, not one
+
+**Evidence.** Every consumer treats any non-air voxel as solid:
+- CPU physics occupancy: `OccupancyFromStore.h:5`;
+- CPU bodies: `BodySim.cpp:86`, `GridView::solid = mat != 0`;
+- GPU bodies: `voxfound_bodies.comp`;
+- navigation (`NavGraph.cpp`), in three places:
+  - cube classification via `getVoxelTypeAt` (`:41-44`), where a full 1 m block is Solid before any micro
+    sampling;
+  - the switched world's micro read `r->voxel(micro) != 0` (`:48-49`);
+  - `NavGraph::hasVoxel` via `hasVoxelAt` (`:71`);
+- the CPU occupancy emits a uniform full block as one 1 m box (`OccupancyFromStore.h:3-5`);
+- the light occupancy (`LightOccupancyFromStore.h`), which is the same micro pool GPU debris particles collide
+  against (`occupancy.glsl`, `solver_voxel.comp`, `GpuParticlePhysics.cpp:1370`);
+- `hasVoxelAt` (~47 call sites: raycasts, picking, terrain height).
+
+**Decision: materials gain two flags, and consumers pick the predicate they mean.**
+- **`passable`: "does not collide".** Used by:
+  - CPU physics occupancy (`OccupancyFromStore`), and therefore SpawnGate, which goes through it
+    (`NPCManager.cpp:80-85`);
+  - CPU and GPU **bodies** (`BodySim`, `voxfound_bodies.comp`), so a felled tree does not snag on a neighbour's
+    leaves;
+  - navigation, in **all three** NavGraph paths: the cube classification counts only colliding voxels (a block
+    full of leaves is Empty, not Solid), the micro read uses `collides(material)`, and `hasVoxel` uses a new
+    `collidesAt`;
+  - the CPU occupancy's **uniform-block** path: a uniform passable block emits no box.
+
+  One shared table, `collidesTable(palette)` (the same shape as `emitterMaterials`), is read by every one of these,
+  so they cannot disagree.
+- **"Exists"** (any non-air) stays as today for raycasts and picking (`hasVoxelAt`), so leaves can still be
+  targeted and broken; for rendering and the mesher; and for the **light occupancy**, so leaves still cast shade.
+- **Accepted v1 limit:** GPU debris particles share the light occupancy pool, so small debris can rest on leaves.
+  Splitting that pool is a change to the debris solver, which must pass `tools/debris_settle_bench.py`. It is out
+  of scope here and recorded.
+- **Passable materials:** leaves (`Leaf*`), herb, fungus and aquatic materials, and a new `Twig` wood material for
+  segments below a radius threshold (same texture as the species log).
+- **Stay solid:** trunks and limbs (`Log*`, `enchanted_log`, `LogWeathered`), `Cactus`, `CactusPad`.
+
+**Replace material-name prefixes with a category.** Plants are identified by `rfind("Log")` / `rfind("Leaf")` in
+at least these places:
+- `VoxFoundWorld.cpp:3047-48` (chop) — chopping an enchanted oak today returns only `leaf:true` (`:3072`),
+  because `enchanted_log` matches neither prefix;
+- `:952` (the tree-cell test used by DamageSystem);
+- `:1881` (structure seating);
+- `SettlementBuildService.cpp:207`;
+- `Application.cpp:8557` and `:9774-76`;
+- `TemplateLodChain.cpp:52`;
+- `CoherentFragmentManager.cpp:178`.
+
+The implementer re-greps (`rfind("Log"`, `rfind("Leaf"`, `"Log"`, `"Leaf"` string tests) before writing the grep
+test; any further site found is converted too.
+
+`materials.json` gains `flora: wood | twig | leaf | herb | fungus | aquatic | succulent`. Every one of those sites
+moves to the category, and a grep test prevents new prefix checks.
+
+### 3.11 Where a species may grow
+
+Each species declares rules, all evaluated from world position and the generator:
+- surface materials;
+- slope range;
+- altitude band relative to the generator's treeline and snowline;
+- water relation, from §3.9: land only, a distance-to-water band, a depth band (aquatic), and still or flowing.
+
+**The defaults keep today's gate SET:** no land plant on water (now via the adapter), on `Stone` cliffs, on alpine
+`Snow`, on river beds or on roads (`WorldGenerator.cpp:1677-1683`).
+
+`forge-v2` placement is **allowed to differ** from `pool-v1`, by design: symmetric spacing changes which cells win,
+and the adapter replaces the sea-level gate. Two tests pin it instead:
+- **`pool-v1` byte-identity** (§3.8);
+- **a gate invariant on a real region:** no land plant stands on a water, cliff, snow, river-bed or road column,
+  for every plant in a 3×3-chunk Perlin region.
+
+Shade tolerance is excluded (§1.3).
+
+### 3.12 Glowing plants
+
+**Today, measured on this branch:**
+- `enchanted_log` is a masked-emissive material (`emissiveStrength` 1.5), drawn by `voxel.frag`: bark lit
+  normally, cracks glowing.
+- `emitterMaterials` treats any emissive material as an emitter (`EmissiveLights.cpp:15`), and
+  `emissiveLightsOfChunk` makes one point light for every 1 m block holding any emitting voxel
+  (`EmissiveLights.cpp:58-95`), ignoring the mask.
+- The 1/8 m `forge_enchanted_oak` puts `enchanted_log` in **at least 488 distinct 1 m blocks** (241 for `_s`),
+  so about 500 lights per tree.
+- The renderer uploads the **32 most relevant point lights per frame** (`MAX_POINT_LIGHTS`, `Light.h:10`), chosen
+  in `LightManager::getGPUData` (partial sort).
+- `RenderCoordinator.cpp:1180-1188` removes and re-adds every emissive light whenever the set's hash changes, so the
+  lights get new ids each time.
+- Block light no longer exists (`LightingPipeline.md` §0 row H).
+
+**Decision.**
+- **Glow is a species property:** colour, strength, and which part glows.
+- **Plants use a flora-owned glowing bark material, `enchanted_bark`** (flora category `wood`, flag `floraGlow`).
+  The building material `enchanted_log` keeps today's per-block light, so player-placed or built enchanted logs
+  are unchanged.
+- **The per-block emitter scan skips `floraGlow` materials.** Chopped `enchanted_bark` debris therefore emits
+  nothing, which is documented.
+- **Flora lights are registered per plant id, not per chunk.** A plant straddling chunks registers exactly once.
+  At most `glow.maxLights` per plant (default 4), placed on the major limb clusters by the plant's own RNG stream,
+  with intensity scaled by age and life state (fading through decay, gone when the plant is gone).
+- **Lights keep stable ids.** A stage change **updates** the light (position, intensity) through
+  `LightManager::updatePointLight` (`LightManager.h:38`) instead of removing and re-adding it. Flora lights go
+  through their own registration path, not through the emissive-scan set that `RenderCoordinator.cpp:1180-1188`
+  rebuilds.
+- **Out of scope, recorded:** the 32-light budget. Glowing forests need the renderer to handle more lights.
+
+## 4. Authoring and API
+
+- **`placePlant`** (any form): writes a record `{placed, species, seed, age0 = slider, g0 = T, rate, pinned}`.
+  It is refused, with the blocking plant's position in the response, within the species' spacing of a plant in the
+  same layer, unless `force`.
+- **Paint stand age:** stores an override rectangle in the recipe. Implicit plants inside it re-derive `age0`;
+  recorded plants are untouched unless `include_recorded`.
+- **Growth controls:** mode, rate, advance (whole world or a rectangle), and per-plant pin, rate and set-age.
+- **`phyxel_floraforge` CLI:** a new `add_executable` in the root `CMakeLists.txt` that writes `.voxel` plus JSON
+  stats. `tools/tree_forge.py` becomes a thin wrapper around it.
+- **Wiring for each endpoint:**
+  - a handler registered with `reg.on("…")` like `flora_plan` (`Application.cpp:16520`), or inside a
+    `dispatchXxxAPICommand` (MSVC's nesting limit);
+  - a route in `EngineAPIServer.cpp` (cf. `:5062`);
+  - a tool in `scripts/mcp/phyxel_mcp_server.py`;
+  - the same functions exposed to Python.
+
+| Endpoint | Fields (units; omitted = unchanged) | Returns |
+|---|---|---|
+| `POST /api/flora/preview` | `species`, `seed`, `age` (years), `state`, `years_dead` | height, crown radius, trunk diameter (m); node count; voxel count; stage; generator version |
+| `POST /api/flora/place_plant` | `species`, `age` (years), `x`,`z` (m), `seed` (omitted = hashed), `rate`, `pinned`, `force` | the stored record, or the blocking plant |
+| `POST /api/flora/stand_age` | rectangle `x0,z0,x1,z1` (m), `age_min`,`age_max` (years), `include_recorded` | plants affected, before → after |
+| `POST /api/flora/state` | `x`,`z` (m) | form, species, seed, generation, age0, g0, rate, pinned, tOffset, `T`, current age, stage, **life state, decay stage**, cause, felled, cut height, severed count, stunted stage, noRegrow |
+| `POST /api/flora/plant` | `x`,`z` (m) + any of `set_age` (years), `rate`, `pinned` | the record after, or the refusal reason |
+| `POST /api/flora/growth` | `mode`, `years_per_day`, `advance_years`, optional rectangle | mode, rate, `G` after, plants that changed stage (applied / queued) |
+| `POST /api/flora/damage` | `x`,`z` (m), `kind` (`stunt`/`kill`/`notch`/`sever`/`fell`), `cause`, `notch_fraction` (0–1), `height` (m) | life state before → after, the record after, decay stage |
+
+**Clamps,** each with its reason written at the clamp:
+- `age` and `set_age` to [0, `maxLifespan`];
+- `rate` to [0, 100];
+- `advance_years` to [0, 10,000] per call: a negative value would make plants younger than their damage, and a
+  larger one changes nothing because ages clamp;
+- `years_per_day` ≥ 0;
+- `maxDaysPerStep` ≥ 1;
+- `kFloraWaterReach` ≤ the water block padding;
+- species crown reach ≤ the 32 m margin cap;
+- attractors ≤ cap (cost grows with attractors × nodes);
+- whole plants re-stamped per frame ≤ budget.
+
+## 5. Grounded growth data — phase 0
+
+**First research pass (2026-11-30): mostly UNGROUNDED.** Chapman-Richards parameters are not published per species;
+they are fitted to yield tables or site-index curves. Grounded so far:
+- **Coast redwood** (USDA Silvics of North America): dominants 30.5–45.7 m at 50 yr and 50.3–67.1 m at 100 yr; height
+  growth fastest to ~35 yr; oldest ~2,200 yr; tallest measured 112.1 m.
+- **Sugar maple** (Silvics; the `autumn` proxy): ~30 cm/yr for the first 30–40 yr; negligible after 140–150 yr;
+  mature 27–37 m, 76–91 cm DBH; stands 300–400 yr; record crown spread 20.1 m.
+- **Balsam fir** (Silvics): ≥25 cm DBH in ~50 yr when vigorous; maximum age ~200 yr; typically 12–18 m.
+
+| Item | Source | Method |
+|---|---|---|
+| Height and DBH vs age; stems/ha by age; crown ratio vs age | Digitised yield tables (R `ForestElementsR`: Wiedemann Scots pine, Assmann-Franz Norway spruce, oak); UK Forestry Commission Booklet 34 (Hamilton & Christie 1971: oak, birch, pine, spruce, fir); Silvics anchor points | Fit Chapman-Richards `H = Hmax(1−e^(−kt))^p` to published points; record residuals; label "fit to published points" |
+| Height vs DBH; crown radius vs DBH | **Tallo** (Jucker et al. 2022, Global Change Biology); Evans et al. 2015 (Scientific Data); Schmucker et al. 2022 (oak) | Per-species power-law fits; record n and residuals |
+| Lifespan; dieback onset; snag persistence and fall; girdling as a cause of death | Silvics; ancient-tree guidance (Woodland Trust / Ancient Tree Forum); forestry snag-dynamics studies; arboriculture references | Quote; mark ART-DIRECTION where no source exists |
+| Tropical and arid species | World Agroforestry *Agroforestree* PDFs (Cocos, Vachellia tortilis, Ceiba); FAO EcoCrop | Read the PDFs, not search snippets |
+| Understory | hazel (*Corylus avellana*); apple (*Malus domestica*: height, age at first fruit); bracken / male fern frond length vs age; flower and fungus mature size and lifespan | Same flags |
+| Cacti | saguaro (*Carnegiea gigantea*: height vs age, age at first arms; US NPS Saguaro NP); prickly pear (*Opuntia*) pads; barrel cactus (*Ferocactus*) | Same flags |
+| Water plants | common reed (*Phragmites australis*), cattail (*Typha latifolia*), white water lily (*Nymphaea alba*), pondweed (*Potamogeton*), giant kelp (*Macrocystis pyrifera*): depth bands, mature size; willow/alder distance to water | Same flags |
+| Always ART-DIRECTION | trunk stylization `s`; lifespan jitter (unless grounded); partial-notch kill fraction; glow colour, strength and light count; enchanted/fantasy species' departures from their base species | Owner-approved |
+
+Notes:
+- Palms and cacti have no secondary growth.
+- European site-index tables use base age 100 and Silvics uses 50; never mix them.
+- Fir: *Abies alba* fits a European look better, but only *A. balsamea* has Silvics data so far.
+
+**Output:** `tools/tree_growth_data.py` writes `resources/tree_growth.json`. For each species it records the
+parameters, residuals, n, a source per number, and a flag (GROUNDED / UNGROUNDED / ART-DIRECTION). The
+grounding-auditor audits it. Every value still UNGROUNDED is dropped or explicitly accepted by the owner. The
+margin (§3.7) is finalised from this file.
+
+## 6. Phases
+
+**Every phase:**
+- red test shown failing first, then green;
+- solution-auditor on every "works" claim;
+- evidence captured after the code it certifies;
+- Release for anything live or timed;
+- builds via the `build_project` MCP tool;
+- docs updated in the same commit.
+
+New engine sources go in `engine/src/core/voxfound/` (globbed with `CONFIGURE_DEPENDS`; a new file may still need a
+second build). Unit tests go in `tests/core/`.
+
+| # | Delivers | Exit criteria (tests in §7) | Owner stop |
+|---|---|---|---|
+| 0 | `tools/tree_growth_data.py`, `resources/tree_growth.json` | Grounding-auditor pass | **Yes:** accept or reject every UNGROUNDED / ART-DIRECTION value |
+| 1a | Faithful C++ port of today's forge (no age), `phyxel_floraforge` CLI, spatial hash, single-flight shared cache | Statistical parity with the Python per species; every voxel connected to the root; cost go/no-go (§9) | Only if the go/no-go fails |
+| 1b | The plant model (§2): envelope over time, birth/death ages, monotone pipe radii, `R(a)`, path RNG, stages, lifespan, the **life-state and decay-stage functions**, and every growth form's skeleton including `succulent` and `aquatic` | Age invariants; life-state invariants (as pure functions); every form generates | **Yes:** the look side by side with `templates_g8` at one pose; leaf size (1- vs 2-cell, with face count/FPS); trunk factor `s`; the decay stages |
+| 2a | Recipe (`floraGenerator` pin, species table, stand age, regrowth flag); symmetric spacing; procedural stamping on the 1/8 m world (stem-anchored); margin function; dead trees as a state; cacti in the Desert biome; new materials | Equality (a); `pool-v1` byte-identical; gate invariant; the "missing" count goes from >0 to 0 | No |
+| 2b | Material categories + `passable` predicate wired into every consumer in §3.10; prefix checks replaced | Rig F; grep test for prefixes | No |
+| 2c | `plannedWaterForBlock` adapter incl. the `flowing` output of `waterSpansForBlock`; aquatic placement; placement rules (§3.11) | Rig E | No |
+| 2d | Far tiers per plant (sizes, buckets, life state); flora glow (`enchanted_bark`, per-plant lights through their own registration path) | Far size test; glow g1–g3 | No |
+| 3 | Records + index; `@gen` edit layer and the single composition point; generator write path; the damage/removal table (§3.2) incl. notch, chop, `killPlant`/`damagePlant`, StructureForge with `noRegrow`; growth counter `G` and the recipe `growth` block; **the engine-side API and Python functions of §4** | Equality (b)(c)(d); legacy blobs unchanged; encode/decode grep test; API echo tests | No |
+| 4 | Runtime growth: the three modes and the day-counter delta rule, `tOffset` regional advance, ticks and stream tick capture, per-plant atomic re-stamps, budget, solid-only deferral, refresh paths, far-bucket invalidation, the runtime life cycle (death, decay, regrowth, resprouting, notch removal) | Rigs A, B, C, D live; equality (e); glow g4; stress | No |
+| 5 | Editor UI: age-slider placement, stand-age brush, growth controls, preview panel | Live placement and painting | **Yes:** try the editor UI |
+| 6 | Delete `gen_tree.py`, `ProceduralTree.*`, `tree_library.json`, `tier`, the dead flora paths in `ObjectTemplateManager`; `templates_g8` plants become an optional cache | Full build + tests green; `asset_index.py --validate` clean; CLAUDE.md, AgentContext, LodTierLedger, materials docs updated | No |
+
+Phases 0–2 deliver pre-grown, biome-driven, walkable flora (including water plants and cacti) without waiting on
+storage or growth.
+
+## 7. Tests
+
+### 7.1 Equality
+Extend `VoxFoundStorageLab.RegionChunksEqualTheRegionGeneratedWhole` (F2.8):
+- (a) generated plants of every form at mixed ages and life states;
+- (b) a growth advance where one chunk of a straddling tree has been edited;
+- (c) a severed branch and a notched tree;
+- (d) two generator copies on two threads produce identical plants;
+- (e) a chunk streamed in after a tick shows the same stage as its resident neighbour.
+
+### 7.2 Model invariants
+- **Wood:** living wood at age a is present at b > a unless its node died. Wood radius is non-decreasing.
+- **Size:** height within tolerance of `H(a)`; trunk above the flare within tolerance of `R(a)`; the crown inside
+  `envelope(a)`.
+- **Connectivity:** every voxel connects to the root.
+- **Shape:** a sapling has branches; a mature tree has a clear trunk up to about `B(a)`.
+- **Decay:** subtractive at every stage, so the voxels at stage k+1 are a subset of those at stage k.
+- **Generations:** the generation present at `T` is the same whether computed directly or by stepping.
+
+### 7.3 Red tests (shown failing first)
+- (b) under full-snapshot blobs: "chunk (c) voxel (x,y,z) whole Log chunk air".
+- Undo across a stage restores plant voxels as edits on today's path.
+- Missing understory: the storage-lab `missing` count > 0 today.
+- Far size vs near stamp under per-species constants.
+- Glow: an enchanted oak registers ~500 lights today.
+- Passable: the stamped bush blocks a character today (the only understory plant that is stamped today).
+- Water: no aquatic plant exists today. Also: the `flowing` flag is not available to callers today (lilies
+  cannot be kept out of rivers).
+- Chop: chopping an `enchanted_oak` returns only `leaf:true`.
+
+### 7.4 Test worlds
+Each rig writes its prediction before running and reads the voxels back rather than trusting API responses.
+
+- **Rig A (age):** a flat world, one oak at the centre of one chunk (mature crown about 6 m from the trunk, so it
+  stays inside the 32 m chunk). Ages 5/10/20/40/80/200 via `place_plant`. Control: a pinned birch, which stays
+  bit-identical.
+- **Rig B (seam):** the oak on a chunk border. Edit one chunk, sever a branch, notch it, advance growth, then undo.
+  Read the voxels back from both chunks.
+- **Rig C (growth modes):** one chunk with an oak, a hazel and a fern, plus a pinned oak as the control.
+  1. `frozen`, 10 in-game days: nothing changes.
+  2. `clock` at 1 year/day, 10 days: each plant at its curve's age +10. Wind the day counter back 5 days, then
+     forward 5: nothing changes, because the high-water mark is not exceeded. Then forward 1 more: +1 year.
+  3. `scripted`, advance 25 years over a rectangle covering only the hazel: only the hazel changes.
+  4. Switch mode at the same `G`: nothing changes.
+  5. Save, reload: identical.
+- **Rig D (life and death):** one chunk with oak 1 notched below the kill fraction, oak 2 notched past it, and a
+  short-lived fungus. Control: a pinned oak. In `scripted` mode:
+  - oak 1 stays alive and stunted, identical at every step;
+  - oak 2 is dead at once, decays in order, and loses its top at the notch with no debris;
+  - the fungus dies, goes, and regrows as generation 2 with a new seed.
+
+  Also: the same across a chunk border; `frozen` mode shows stage 1 and then no change; a structure lot's felled
+  tree never regrows.
+- **Rig E (water plants):** a unit test feeds the adapter a small pond inside one chunk (a bowl 0 → 2.5 m deep, plus
+  a flowing strip):
+  - reeds only in their depth band;
+  - lilies only in still water and within their band, with pads at the surface;
+  - submerged plants never above the surface;
+  - no land plant where `hasWater`.
+
+  Control: the same bowl with `hasWater` false grows only land plants. Then live on Release, with a Perlin seed that
+  has a lake and a river near the origin:
+  - the placement predictions above;
+  - water is missing only in plant cells;
+  - `water_validate` reports `rim_leaks == 0`, before and after stamping.
+- **Gate invariant (phase 2a):** in a 3×3-chunk Perlin region, no land plant stands on a water, cliff, snow,
+  river-bed or road column.
+- **Rig F (passable):** one chunk with a fern patch, a bush, a reed bed and a stone pillar as the control. Each predicate
+  is tested on its own consumer:
+  - **physics (L4):** the live player character walks through each, using the input injection / walk-probe API.
+    It passes the fern, the bush leaves and the reeds, and is stopped by a trunk and by the pillar;
+  - **navigation (L2):** a NavGraph path is found through the fern patch and around the trunk, and a 1 m block full
+    of leaves is classified Empty;
+  - **bodies:** a felled tree body falls through a neighbour's leaves;
+  - **exists:** a raycast still hits a leaf, and the light occupancy still marks it.
+
+- **Glow tests:**
+  - **(g1)** an enchanted oak registers ≤ `glow.maxLights` lights (red: ~500 today);
+  - **(g2)** the same oak split across chunks registers exactly once, at identical positions;
+  - **(g3)** light intensity as a function of life state fades through decay (model level);
+  - **(g4)** light ids stay stable across a runtime stage change — **phase 4**, because it needs re-stamps.
+
+### 7.5 Stress
+- 1,000 mixed-age plants changing stage at once, with every frame under budget;
+- a streaming flight through old-growth giants, cache warm and cold;
+- 1,000 sever/fell cycles on one tree;
+- save/load ×100 with growth in between;
+- a structure built inside an old forest: the exact plants felled, none half-cut, none regrowing;
+- a glowing forest: every frame within the light budget, and stable light ids across a stage change.
+
+### 7.6 How the rigs differ from the shipped game
+Flat ground, few species, fast growth and N=1. The rigs say nothing about cache or re-stamp cost; only the stress runs
+do.
+
+## 8. Risks
+
+- **The forge look under time-stepped growth** (§2.1). Mitigated by phase 1a coming first (an exact port) and by the
+  1b owner stop. Fallback: age the mature forge skeleton by pruning only.
+- **Generation cost of giants:** the go/no-go and fallback in §9.
+- **Storage codec:** `@gen` is additive, and legacy blobs are proven unchanged in phase 3.
+- **The water rework:** flora depends on water only through the adapter. Aquatic plants displace water in their
+  own cells until the rework provides `waterPermeable` (§3.9).
+- **The light budget:** bounded flora lights still compete for 32 uploads. Recorded dependency.
+- **GPU debris rests on leaves** (§3.10): recorded v1 limit.
+- **Merge collision with `feat/worldforge-v2`.** That branch is 329 commits ahead of `origin/main` and changes
+  `WorldGenerator.cpp` by about 1,400 lines, including `floraCellLayer` and the settlement flora gate
+  `siteFloraGated`, which **does not exist on main**.
+  - Keep `WorldGenerator.cpp` edits small: new flora logic lives in new files.
+  - Before phase 2a, check whether that branch has merged to main, and rebase if so.
+  - Until then, settlement gating is not relied on.
+
+## 9. Generation cost
+
+- **Evidence:** the Python forge with `--grid 8` (whole process, 2026-11-30) takes 0.66 s for a 14 m oak and 37 s for
+  a 58 m redwood. A plant is regenerated in every chunk it overlaps.
+- **C++:** a spatial hash for the nearest-node and attractor-kill queries.
+- **Cache:** a process-wide LRU with a memory cap. Skeletons are keyed (species, seed, generatorVersion) and
+  rasterizations by stage. It is **single-flight**: four stream workers (`:2600`) must not cold-generate the same
+  giant at once.
+- **Go/no-go in phase 1a:** Release, one worker, cold cache, giants first. A 15 m tree ≤ 20 ms and a 60 m tree
+  ≤ 500 ms.
+- **Fallback:** N seeds per species, generated at load. Still one algorithm.
+
+## 10. Review findings and where they are fixed
+
+**Review 1 (revision 2):**
+- **Fact checks:**
+  - StructureForge's tree gate is skipped on the switched world (§3.2).
+  - Felling is `voxFoundChop` (§3.2).
+  - The 24 m margin is hardcoded in several places (§3.7).
+- **Holes:**
+  - the forge look under growth (§2.1);
+  - trunk, `r_min`, flare, leaves and oscillation (§2.2);
+  - `@gen` encode/decode sites (§3.1);
+  - re-stamps going through the edit path (§3.1);
+  - base changes and positional holes (§3.2);
+  - threads and ticks (§3.4);
+  - asymmetric spacing (§3.5);
+  - removal paths without records (§3.2).
+- **Build:** the CLI and API wiring (§4); sources and tests (§6); `posHash` (§2.3); single-flight caching (§9).
+
+**Review 3 (revision 6.1, verdict NOT READY; 27 code claims confirmed, 2 wrong):**
+- **Wrong:**
+  - Fine ponds were claimed to be covered by `waterSpansForBlock`. They have no production caller and hold no
+    water in a game; flora now ignores them (§3.9).
+  - Navigation was claimed to read only `occupiedMicro`. It has three paths, and the occupancy has a uniform-block
+    path; all are listed and covered (§3.10).
+- **Holes:**
+  - No source for still vs flowing water; `waterSpansForBlock` now exposes its `flowing` array (§3.9).
+  - `waterPermeable` could not be built: the water core reads the light occupancy. Aquatic plants now displace
+    water in their own cells (v1, measured by Rig E), and permeability is a requirement on the rework (§3.9).
+- **Inconsistent:**
+  - "Same placement as today" vs the forge-v2 changes; replaced by `pool-v1` byte-identity plus a gate invariant
+    (§3.11).
+  - Glow tests were undefined; they are now g1–g4, with g4 in phase 4 (§7.4).
+- **Ambiguous:**
+  - Who observes the day counter: the `FloraSystem`, updated by both hosts (§3.4).
+  - Rewind double-counting: fixed by a high-water mark (§3.4).
+  - `floraGenerator` vs `floraMode` precedence (§3.8).
+  - Enlarging the block vs the padding (§3.9).
+  - Chip vs cut-through when breaking wood (§3.2).
+- **Minor:**
+  - `CoherentFragmentManager.cpp:178`, plus a re-grep instruction (§3.10).
+  - Rig F names the predicate each sub-test proves (§7.4).
+  - `StorageLab.cpp:444`.
+
+**Review 2 (revision 6):**
+- **Confirmed wrong:**
+  - "debris is not persistent": resting debris bakes back into the world. Decay now spawns no debris (§2.7), and
+    baked debris never stunts plants (§3.2).
+  - Two red tests: lakes are already excluded, and ferns and reeds are not stamped today (§7.3).
+- **Passable:**
+  - It missed the GPU light/particle occupancy, the bodies and the navigation inputs; it is now two predicates,
+    with an accepted debris limit (§3.10).
+  - Prefix-based plant identification appears in at least 6 places, and `enchanted_log` chopping is broken; both
+    are fixed by the material category (§3.10).
+- **Water:**
+  - The adapter ignored `waterSpanAt` and fine ponds, the 3.4 ms cost, worlds without hydrology, and
+    `distanceToWater`; it now goes over `waterSpansForBlock` (§3.9).
+  - Aquatic voxels would have pushed water out (revised again in review 3).
+- **Byte-identity:** `pool-v1` byte-identity is now guaranteed by branching on the generator version (§3.5, §3.9).
+- **Phases:** reordered — the life state is part of the model (1b), the API moved to 3, the rigs are assigned to
+  phases (§6).
+- **Holes:**
+  - regional advance broke dead and regrowing plants; fixed by `tOffset` (§3.4);
+  - regrowth inside structure lots; fixed by `noRegrow` (§3.2);
+  - mode switches changed the world; regrowth is now a creation-time recipe value and the mode only moves `G`
+    (§2.7, §3.4);
+  - far tiers ignored life state (§3.6);
+  - glow lights were per chunk, churned their ids and were skipped material-wide (§3.12);
+  - the day counter can go backwards or jump, and the standalone has no WorldClock; fixed by the delta rule
+    (§3.4).
+- **Inconsistencies:**
+  - `set_age` vs damage (§3.4);
+  - `maxAge` vs lifespan (§2.5);
+  - the state endpoint missing fields (§4);
+  - `placePlant` naming (§4);
+  - "farming" in scope (§3.4);
+  - frozen mode vs regrowth (§2.7).
+- **Minor:** road and under-lake gates in the defaults (§3.11); pads only in still water (§2.6); the table split.
