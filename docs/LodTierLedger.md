@@ -59,6 +59,15 @@ default) switched off: that tier already draws a saved, unloaded town from ~350 
 fattening rule), and the boxes stand inside it. The two tiers conflict over a built town; neither is right there
 today (plan O71 / D96).
 
+**Far-chunk tier and the eviction cache - the level-0 volume's sub-voxel cells, changed 2026-11-29 (later the same day;
+`docs/evidence/worldforge_v2/m3c_chains/pm_chain836.txt`):** `LodChunkMesh::volumeFromChunk` put a subcube at its 0..2 slot
+inside its parent cube and a microcube at its parent's WORLD position, where it needed the parent cube's cell in the chunk.
+Every subcube of a chunk was piled into the chunk's corner cells and every microcube of a chunk away from the world's origin
+was dropped - a chunk's coarse look depended on which chunk it was. Both now use parent position minus the chunk's origin
+(as `ChunkBlobCodec` does). Unit level only (red then green, negative origins, edge cells, the stored path); NOT seen in the
+engine. STALE DATA: coarse levels already stored in a world (`chunk_lod_blobs`) were built by the old rule and stay so until
+their chunk is saved again - there is no version that retires them. The any-child fattening (M2) and refine-only are unchanged.
+
 **Far-chunk tier (C3.3, `RenderCoordinator::updateFarLodChunks`) - changed 2026-11-29
 (`docs/evidence/worldforge_v2/m3c_chains/pm_chain776.txt`):** the level it picks is now capped at `s_lodMaxLevel`
 (it used the ladder's 5, past the cap that exists because of the fattening defect), and an entry coarser than its

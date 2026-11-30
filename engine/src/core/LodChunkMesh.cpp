@@ -82,10 +82,14 @@ LodVolume LodChunkMesh::volumeFromChunk(const Chunk& chunk, std::vector<std::str
             cell.coverage += amount;
             weights[cellIndex(cp)][idFor(mat)] += static_cast<uint32_t>(amount);
         };
+        // O71 (pm_chain836.txt): both store their parent cube's WORLD position; the cell is that minus the chunk's origin
+        // (as ChunkBlobCodec reads them). Reading the subcube's 0..2 slot piled a chunk's subcubes into its corner, and a
+        // microcube's world position was out of range in every chunk but the origin's.
+        const glm::ivec3 worldOrigin = chunk.getWorldOrigin();
         for (const auto& sc : chunk.getStaticSubcubes())
-            if (sc) addTo(sc->getLocalPosition(), 27, sc->getMaterialName());
+            if (sc) addTo(sc->getPosition() - worldOrigin, 27, sc->getMaterialName());   // the PARENT cube's cell (O71, pm_chain836.txt)
         for (const auto& mc : chunk.getStaticMicrocubes())
-            if (mc) addTo(mc->getParentCubePosition(), 1, mc->getMaterialName());
+            if (mc) addTo(mc->getParentCubePosition() - worldOrigin, 1, mc->getMaterialName());
 
         for (const auto& kv : weights) {
             const size_t idx = kv.first;

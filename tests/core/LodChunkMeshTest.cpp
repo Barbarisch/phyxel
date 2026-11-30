@@ -9,7 +9,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <memory>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "core/Chunk.h"
@@ -632,3 +635,86 @@ TEST(LodChunkMeshTest, LeafCanopyCoarsensLikeAnyOtherMaterial) {
     EXPECT_EQ(l1.size(), s1.size());
     EXPECT_EQ(l3.size(), s3.size());
 }
+
+// WorldForge v2 O71 (docs/evidence/worldforge_v2/m3c_chains/pm_chain836.txt): sub-voxel content must land in ITS OWN
+// cell of the level-0 volume whatever chunk it is in. volumeFromChunk read a subcube's 0..2 slot and a microcube's WORLD
+// parent position where it needed the parent cube's cell in the chunk - right only by accident at the world's origin.
+TEST(LodChunkMeshTest, SubVoxelContentLandsInItsOwnCellInAnyChunk) {
+    const auto build = [](const glm::ivec3& origin) {
+        auto c = std::make_unique<Chunk>(origin);
+        c->initializeForLoading();
+        for (int y = 4; y < 8; ++y)
+            for (int z = 4; z < 8; ++z) c->addSubcube(glm::ivec3(10, y, z), glm::ivec3(0, 1, 1), "Wood");
+        c->addMicrocube(glm::ivec3(12, 5, 5), glm::ivec3(1, 1, 1), glm::ivec3(1, 1, 1), "Stone");
+        return c;
+    };
+    const auto solidCells = [](const LodVolume& v) {
+        std::set<std::tuple<int, int, int>> out;
+        for (int x = 0; x < 32; ++x) for (int y = 0; y < 32; ++y) for (int z = 0; z < 32; ++z) if (v.at(x, y, z).solid()) out.insert({x, y, z});
+        return out;
+    };
+    const glm::ivec3 origin(32, 32, 64);
+    auto far = build(origin);
+    // CONTROL: the chunk holds the content where the test put it
+    int subs = 0, subsWhereMeant = 0, mics = 0, micsWhereMeant = 0;
+    for (const auto& sc : far->getStaticSubcubes()) if (sc) { ++subs; const glm::ivec3 l = sc->getPosition() - origin; if (l.x == 10 && l.y >= 4 && l.y < 8 && l.z >= 4 && l.z < 8) ++subsWhereMeant; }
+    for (const auto& mc : far->getStaticMicrocubes()) if (mc) { ++mics; if (mc->getParentCubePosition() - origin == glm::ivec3(12, 5, 5)) ++micsWhereMeant; }
+    ASSERT_EQ(subs, 16); ASSERT_EQ(subsWhereMeant, 16) << "CONTROL: the chunk does not hold the wall at cells (10, 4..7, 4..7)";
+    ASSERT_EQ(mics, 1); ASSERT_EQ(micsWhereMeant, 1) << "CONTROL: the chunk does not hold the microcube at cell (12,5,5)";
+
+    const LodVolume v = LodChunkMesh::volumeFromChunk(*far);
+    const auto got = solidCells(v);
+    std::set<std::tuple<int, int, int>> want;
+    for (int y = 4; y < 8; ++y) for (int z = 4; z < 8; ++z) want.insert({10, y, z});
+    want.insert({12, 5, 5});
+    int missing = 0, stray = 0, strayInCorner = 0;
+    for (const auto& w : want) if (!got.count(w)) ++missing;
+    for (const auto& g : got) if (!want.count(g)) { ++stray; if (std::get<0>(g) < 3 && std::get<1>(g) < 3 && std::get<2>(g) < 3) ++strayInCorner; }
+    std::printf("[ O71 ] a chunk at (32,32,64): level-0 solid cells %zu (17 meant); meant cells missing %d; solid cells not meant %d (in the chunk's corner 0..2 cubed: %d)\n",
+                got.size(), missing, stray, strayInCorner);
+    EXPECT_EQ(missing, 0) << "sub-voxel content is missing from its own cell of the coarse volume";
+    EXPECT_EQ(stray, 0) << "sub-voxel content was put into a cell that is not its own";
+    if (got.count({10, 4, 4})) { EXPECT_EQ(v.at(10, 4, 4).coverage, 27u); }
+    if (got.count({12, 5, 5})) { EXPECT_EQ(v.at(12, 5, 5).coverage, 1u); }
+    // chunk independence: the same content in the chunk at the world's origin gives the same cells
+    auto near = build(glm::ivec3(0, 0, 0));
+    const auto gotNear = solidCells(LodChunkMesh::volumeFromChunk(*near));
+    std::printf("[ O71 ] the same content in the chunk at the origin: level-0 solid cells %zu; the same set as the other chunk's: %s\n", gotNear.size(), gotNear == got ? "yes" : "NO");
+    EXPECT_TRUE(gotNear == want) << "the chunk at the origin does not hold the content in its own cells either";
+    EXPECT_TRUE(gotNear == got) << "what a chunk's coarse level holds depends on WHICH chunk it is";
+}
+
+// STRESS (pm_chain836.txt): chunks at negative and far origins, content in the chunk's EDGE cells (0 and 31 on every
+// axis) - every subcube and microcube in its own cell, the same cells in every chunk.
+TEST(LodChunkMeshTest, SubVoxelContentInEdgeCellsOfChunksAtNegativeOrigins) {
+    const glm::ivec3 origins[] = {{0, 0, 0}, {-32, 0, 0}, {-64, 32, -96}, {32 * 40, -32 * 3, -32 * 77}, {-32 * 1000, 32 * 12, 32 * 999}};
+    std::set<std::tuple<int, int, int>> want;
+    for (const int x : {0, 31}) for (const int y : {0, 31}) for (const int z : {0, 31}) want.insert({x, y, z});   // 8 corners: subcubes
+    for (int i = 1; i < 31; i += 3) { want.insert({i, 0, 31}); want.insert({31, i, 0}); want.insert({0, 31, i}); }   // edges: microcubes
+    int chunksChecked = 0;
+    for (const auto& origin : origins) {
+        auto c = std::make_unique<Chunk>(origin);
+        c->initializeForLoading();
+        int placed = 0;
+        for (const auto& w : want) {
+            const glm::ivec3 cell(std::get<0>(w), std::get<1>(w), std::get<2>(w));
+            const bool corner = (cell.x == 0 || cell.x == 31) && (cell.y == 0 || cell.y == 31) && (cell.z == 0 || cell.z == 31);
+            if (corner ? c->addSubcube(cell, glm::ivec3(2, 0, 1), "Wood") : c->addMicrocube(cell, glm::ivec3(1, 2, 0), glm::ivec3(0, 1, 2), "Stone")) ++placed;
+        }
+        ASSERT_EQ(placed, static_cast<int>(want.size())) << "CONTROL: the chunk refused content at origin " << origin.x << "," << origin.y << "," << origin.z;
+        const LodVolume v = LodChunkMesh::volumeFromChunk(*c);
+        int missing = 0, stray = 0, wrongCoverage = 0;
+        for (int x = 0; x < 32; ++x) for (int y = 0; y < 32; ++y) for (int z = 0; z < 32; ++z) {
+            const bool meant = want.count({x, y, z}) > 0, solid = v.at(x, y, z).solid();
+            if (meant && !solid) ++missing;
+            if (!meant && solid) ++stray;
+            const bool corner = (x == 0 || x == 31) && (y == 0 || y == 31) && (z == 0 || z == 31);
+            if (meant && solid && v.at(x, y, z).coverage != (corner ? 27u : 1u)) ++wrongCoverage;
+        }
+        std::printf("[ O71 ] chunk at (%d,%d,%d): %zu cells meant; missing %d, not meant %d, wrong coverage %d\n", origin.x, origin.y, origin.z, want.size(), missing, stray, wrongCoverage);
+        EXPECT_EQ(missing, 0); EXPECT_EQ(stray, 0); EXPECT_EQ(wrongCoverage, 0);
+        ++chunksChecked;
+    }
+    EXPECT_EQ(chunksChecked, 5);
+}
+

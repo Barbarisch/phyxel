@@ -1,0 +1,48 @@
+pm_chain836 - O71, the lattice of a built town seen from afar: a CAUSE CANDIDATE found by reading code.
+Written 2026-11-29 19:08, before any edit. Headless (unit tests); the engine has not run.
+WHAT A READ-ONLY SURVEY FOUND AND I THEN READ MYSELF (engine/src/core/LodChunkMesh.cpp, volumeFromChunk):
+  the far-chunk tier's level 0 is built from a chunk's cubes, then
+    "for (sc : getStaticSubcubes())  addTo(sc->getLocalPosition(), 27, ...)"       <- the 0..2 slot INSIDE the parent cube
+    "for (mc : getStaticMicrocubes()) addTo(mc->getParentCubePosition(), 1, ...)"  <- a WORLD position
+  where addTo wants the parent cube's cell IN THE CHUNK (0..31). ChunkBlobCodec.cpp does it right
+  ("subcube->getPosition() - worldOrigin", "micro->getParentCubePosition() - worldOrigin").
+  So in the coarse levels every subcube of a chunk is piled into the cells (0..2)^3 at the chunk's corner, and every
+  microcube of a chunk whose origin is not the world's is dropped by addTo's bounds check. A town's walls are
+  sub-voxel; what is left is its full cubes - fattened by the any-child rule. That would be a lattice.
+  The existing tests use a chunk at the origin and assert only "some face exists", so they pass.
+  This is also a design-key defect: what a chunk looks like from afar depends on WHICH chunk it is.
+DESIGN CHECK (short; a defect repair inside an existing tier, no new feature, no API, no default changed):
+  aesthetic - none; chunk independence - the repair REMOVES a dependence on chunk origin, pinned by a test that
+  builds the same wall in a chunk at the origin and in a chunk elsewhere and requires the same level-0 cells;
+  generation - none; test world - one chunk, one wall, one microcube; depth - L2 here (cells of the real volume),
+  L4 (a town from afar) owed and NOT possible until the engine runs.
+THE RED TEST (LodChunkMeshTest.SubVoxelContentLandsInItsOwnCellInAnyChunk): a chunk at (32,32,64); a 4 x 4 subcube
+  wall at cells (10, 4..7, 4..7), one microcube at (12,5,5). CONTROL: the stored parent positions minus the origin
+  are those cells. Assert: every wall cell and (12,5,5) solid with coverage 27 / 1; nothing else solid (so the
+  corner pile is seen); the same content in a chunk at the origin gives the same solid cells.
+  PREDICTION, red: the wall cells empty, cells in (0..2)^3 solid, the microcube absent - 85 %.
+  PREDICTION, green (parent position minus the chunk's origin for both): passes, and the other Lod suites pass
+  unchanged - 75 % (a test may have pinned the wrong placement).
+WHAT THIS WILL NOT SHOW: that the engine's lattice goes. The any-child fattening (the plan's own known defect, its
+  M2) and the stuck level remain; stored coarse levels of an already-saved world are stale until re-saved.
+RESULTS (written 2026-11-29 19:11)
+  chain 836, RED (the test alone on the unchanged builder; exe 19:09:08; m5b_stp_r836.txt): 0 ok, 1 FAILED -
+    "a chunk at (32,32,64): level-0 solid cells 1 (17 meant); meant cells missing 17; solid cells not meant 1 (in
+    the chunk's corner 0..2 cubed: 1)"; "the same content in the chunk at the origin: level-0 solid cells 2; the
+    same set as the other chunk's: NO". The prediction held (85 %) - and the chunk AT THE ORIGIN is wrong too (2
+    cells: the 16 subcubes piled into ONE corner cell, the microcube right by accident).
+  chain 837, GREEN (parent position minus the chunk's origin; exe 19:09:21; m5b_stp_r837.txt; the Lod, far-terrain,
+    far-tree and chunk-streaming suites): 190 ok, 0 failed, 1 disabled (the plan's own M2 test) -
+    "level-0 solid cells 17 (17 meant); ... missing 0; ... not meant 0"; "the same set as the other chunk's: yes".
+    The prediction held (75 %): no existing test had pinned the wrong placement.
+  STRESS (chain 838, before the run): chunks at NEGATIVE origins and content in the chunk's edge cells (0 and 31 on
+    every axis), and the stored path - buildAndPersist then the level-1 volume read back - if the service's test
+    seam allows; PREDICTION: all in their own cells - 80 %. Then everything in one run.
+  chain 838, STRESS (exe 19:11:45; m5b_stp_r838.txt): 3 ok, 0 failed - five chunks incl. (-32000,384,31968): "38 cells
+    meant; missing 0, not meant 0, wrong coverage 0" each; the stored path: "faces at level 1 / 2 / 3: 88 / 28 / 22"
+    from chunks (0,0,0), (1,1,2) and (-2,1,-3) alike. The prediction held (80 %).
+    NOT A RED for the stored-path test: it was written after the repair; its red is inferred from chain 836
+    (the wall piled into one cell), not run.
+  STALE DATA: there is no version on stored coarse levels that retires the old ones - a world saved before this
+    keeps its wrong levels until each chunk is saved again. Not repaired here.
+  chain 839 (EVERYTHING in one run, with the storage / persistence / blob suites added to the filter; m5b_stp_r839.txt), gtest's own summary: [  PASSED  ] 786 tests.;[  SKIPPED ] 1 test, listed below:;  YOU HAVE 10 DISABLED TESTS; Not audited.

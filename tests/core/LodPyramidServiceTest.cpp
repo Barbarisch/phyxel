@@ -250,3 +250,32 @@ TEST_F(LodPyramidServiceTest, PyramidBuildStaysInsideTheChunkEditBudget) {
         << "building the pyramid costs " << delta << " ms/chunk, which blows the ~40-50 ms "
            "chunk-edit remesh budget the plan gates on";
 }
+
+// WorldForge v2 O71 (pm_chain836.txt): THE STORED PATH - the far-chunk tier's own. The same sub-voxel wall saved from a
+// chunk at the origin and from a chunk elsewhere serves the same number of faces at every stored level.
+TEST_F(LodPyramidServiceTest, AStoredSubVoxelWallIsTheSameFromAnyChunk) {
+    const auto wall = [](const glm::ivec3& origin) {
+        auto c = std::make_unique<Phyxel::Chunk>(origin);
+        c->initializeForLoading();
+        for (int y = 4; y < 12; ++y)
+            for (int z = 4; z < 20; ++z) c->addSubcube(glm::ivec3(10, y, z), glm::ivec3(0, 1, 1), "Wood");
+        return c;
+    };
+    const glm::ivec3 coords[] = {{0, 0, 0}, {1, 1, 2}, {-2, 1, -3}};
+    size_t counts[3][4] = {};
+    for (int i = 0; i < 3; ++i) {
+        auto c = wall(coords[i] * 32);
+        ASSERT_GT(LodPyramidService::buildAndPersist(*c, *storage), 0);
+        for (int lod = 1; lod <= 3; ++lod) {
+            std::vector<InstanceData> faces;
+            ASSERT_TRUE(LodPyramidService::facesFromStorage(*storage, coords[i], lod, faces)) << "chunk " << i << " level " << lod;
+            counts[i][lod] = faces.size();
+        }
+        std::printf("[ O71 ] stored wall, chunk (%d,%d,%d): faces at level 1 / 2 / 3: %zu / %zu / %zu\n", coords[i].x, coords[i].y, coords[i].z, counts[i][1], counts[i][2], counts[i][3]);
+    }
+    // an 8 x 16 cell wall one cell thick: at level 1 it is 4 x 8 cells of 2 - more than one cell's 6 faces
+    EXPECT_GT(counts[0][1], 6u) << "the wall at the origin is a single coarse cell";
+    for (int i = 1; i < 3; ++i)
+        for (int lod = 1; lod <= 3; ++lod) EXPECT_EQ(counts[i][lod], counts[0][lod]) << "chunk " << i << " level " << lod << ": the stored coarse wall depends on which chunk it is in";
+}
+
