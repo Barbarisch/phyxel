@@ -1,0 +1,2135 @@
+{
+ "entries": {
+  "forge_acacia_l": {
+   "entry": {
+    "height": 14,
+    "name": "forge_acacia_l",
+    "preset": "acacia",
+    "seed": 102,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 15.0,
+     "cells": 128181,
+     "leaf": 90523,
+     "leaf_base": 11.5,
+     "nodes": 296,
+     "reach": 8.809100472339894,
+     "seconds": 0.566,
+     "wood": 37658
+    },
+    {
+     "H": 14.75,
+     "cells": 131961,
+     "leaf": 94168,
+     "leaf_base": 11.25,
+     "nodes": 305,
+     "reach": 8.823349698419515,
+     "seconds": 0.559,
+     "wood": 37793
+    },
+    {
+     "H": 14.875,
+     "cells": 133720,
+     "leaf": 91973,
+     "leaf_base": 11.25,
+     "nodes": 336,
+     "reach": 8.419388808653773,
+     "seconds": 0.671,
+     "wood": 41747
+    },
+    {
+     "H": 14.5,
+     "cells": 119480,
+     "leaf": 83280,
+     "leaf_base": 11.25,
+     "nodes": 286,
+     "reach": 8.621527280804562,
+     "seconds": 0.577,
+     "wood": 36200
+    },
+    {
+     "H": 14.75,
+     "cells": 123895,
+     "leaf": 86910,
+     "leaf_base": 11.5,
+     "nodes": 301,
+     "reach": 8.58691749868227,
+     "seconds": 0.612,
+     "wood": 36985
+    }
+   ]
+  },
+  "forge_acacia_m": {
+   "entry": {
+    "height": 12,
+    "name": "forge_acacia_m",
+    "preset": "acacia",
+    "seed": 101,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 12.75,
+     "cells": 76563,
+     "leaf": 53271,
+     "leaf_base": 9.75,
+     "nodes": 230,
+     "reach": 7.554806355939775,
+     "seconds": 0.365,
+     "wood": 23292
+    },
+    {
+     "H": 12.75,
+     "cells": 88102,
+     "leaf": 64470,
+     "leaf_base": 9.25,
+     "nodes": 253,
+     "reach": 7.432994185666475,
+     "seconds": 0.379,
+     "wood": 23632
+    },
+    {
+     "H": 12.75,
+     "cells": 84904,
+     "leaf": 61128,
+     "leaf_base": 9.75,
+     "nodes": 248,
+     "reach": 7.296900795524721,
+     "seconds": 0.376,
+     "wood": 23776
+    },
+    {
+     "H": 12.75,
+     "cells": 86962,
+     "leaf": 62556,
+     "leaf_base": 9.25,
+     "nodes": 256,
+     "reach": 7.408096326930742,
+     "seconds": 0.402,
+     "wood": 24406
+    },
+    {
+     "H": 12.75,
+     "cells": 86762,
+     "leaf": 63726,
+     "leaf_base": 9.75,
+     "nodes": 259,
+     "reach": 7.481614065295335,
+     "seconds": 0.398,
+     "wood": 23036
+    }
+   ]
+  },
+  "forge_autumn_l": {
+   "entry": {
+    "height": 16,
+    "name": "forge_autumn_l",
+    "preset": "autumn",
+    "seed": 16,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 17.75,
+     "cells": 176197,
+     "leaf": 131005,
+     "leaf_base": 8.25,
+     "nodes": 352,
+     "reach": 7.589356451204014,
+     "seconds": 0.799,
+     "wood": 45192
+    },
+    {
+     "H": 18.0,
+     "cells": 171772,
+     "leaf": 127600,
+     "leaf_base": 8.5,
+     "nodes": 330,
+     "reach": 7.521360813575603,
+     "seconds": 0.756,
+     "wood": 44172
+    },
+    {
+     "H": 17.5,
+     "cells": 170829,
+     "leaf": 125217,
+     "leaf_base": 8.25,
+     "nodes": 354,
+     "reach": 8.08604423053006,
+     "seconds": 0.761,
+     "wood": 45612
+    },
+    {
+     "H": 17.75,
+     "cells": 189736,
+     "leaf": 145064,
+     "leaf_base": 8.75,
+     "nodes": 349,
+     "reach": 7.79669638051206,
+     "seconds": 0.747,
+     "wood": 44672
+    },
+    {
+     "H": 18.0,
+     "cells": 178374,
+     "leaf": 132933,
+     "leaf_base": 8.75,
+     "nodes": 322,
+     "reach": 7.784417398616088,
+     "seconds": 0.721,
+     "wood": 45441
+    }
+   ]
+  },
+  "forge_autumn_m": {
+   "entry": {
+    "height": 13,
+    "name": "forge_autumn_m",
+    "preset": "autumn",
+    "seed": 15,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 15.0,
+     "cells": 104807,
+     "leaf": 79648,
+     "leaf_base": 5.75,
+     "nodes": 308,
+     "reach": 6.482974493829747,
+     "seconds": 0.452,
+     "wood": 25159
+    },
+    {
+     "H": 14.5,
+     "cells": 91092,
+     "leaf": 66436,
+     "leaf_base": 6.75,
+     "nodes": 287,
+     "reach": 6.240109262499773,
+     "seconds": 0.398,
+     "wood": 24656
+    },
+    {
+     "H": 15.0,
+     "cells": 99848,
+     "leaf": 73564,
+     "leaf_base": 6.75,
+     "nodes": 315,
+     "reach": 6.45376865981039,
+     "seconds": 0.442,
+     "wood": 26284
+    },
+    {
+     "H": 14.75,
+     "cells": 97130,
+     "leaf": 72541,
+     "leaf_base": 6.25,
+     "nodes": 301,
+     "reach": 6.125467951259357,
+     "seconds": 0.44,
+     "wood": 24589
+    },
+    {
+     "H": 14.5,
+     "cells": 89044,
+     "leaf": 65061,
+     "leaf_base": 7.0,
+     "nodes": 279,
+     "reach": 6.478593455049349,
+     "seconds": 0.399,
+     "wood": 23983
+    }
+   ]
+  },
+  "forge_birch_l": {
+   "entry": {
+    "height": 15,
+    "name": "forge_birch_l",
+    "preset": "birch",
+    "seed": 32,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 17.25,
+     "cells": 123490,
+     "leaf": 88689,
+     "leaf_base": 8.25,
+     "nodes": 277,
+     "reach": 6.174239682096435,
+     "seconds": 0.522,
+     "wood": 34801
+    },
+    {
+     "H": 17.0,
+     "cells": 118829,
+     "leaf": 83690,
+     "leaf_base": 8.0,
+     "nodes": 278,
+     "reach": 5.85226445277438,
+     "seconds": 0.588,
+     "wood": 35139
+    },
+    {
+     "H": 16.5,
+     "cells": 127001,
+     "leaf": 92451,
+     "leaf_base": 8.25,
+     "nodes": 273,
+     "reach": 6.206294401820802,
+     "seconds": 0.533,
+     "wood": 34550
+    },
+    {
+     "H": 17.0,
+     "cells": 121634,
+     "leaf": 87427,
+     "leaf_base": 8.0,
+     "nodes": 279,
+     "reach": 6.065804036821331,
+     "seconds": 0.512,
+     "wood": 34207
+    },
+    {
+     "H": 17.0,
+     "cells": 121660,
+     "leaf": 86179,
+     "leaf_base": 8.25,
+     "nodes": 274,
+     "reach": 5.914597947469221,
+     "seconds": 0.598,
+     "wood": 35481
+    }
+   ]
+  },
+  "forge_birch_m": {
+   "entry": {
+    "height": 12,
+    "name": "forge_birch_m",
+    "preset": "birch",
+    "seed": 31,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 13.0,
+     "cells": 68670,
+     "leaf": 50448,
+     "leaf_base": 6.0,
+     "nodes": 235,
+     "reach": 4.923797838597744,
+     "seconds": 0.367,
+     "wood": 18222
+    },
+    {
+     "H": 13.5,
+     "cells": 65938,
+     "leaf": 48235,
+     "leaf_base": 6.5,
+     "nodes": 216,
+     "reach": 4.644930199959952,
+     "seconds": 0.303,
+     "wood": 17703
+    },
+    {
+     "H": 13.0,
+     "cells": 68052,
+     "leaf": 49956,
+     "leaf_base": 6.5,
+     "nodes": 228,
+     "reach": 5.038854538186842,
+     "seconds": 0.341,
+     "wood": 18096
+    },
+    {
+     "H": 13.25,
+     "cells": 67933,
+     "leaf": 49403,
+     "leaf_base": 6.25,
+     "nodes": 231,
+     "reach": 4.704470239647748,
+     "seconds": 0.334,
+     "wood": 18530
+    },
+    {
+     "H": 13.5,
+     "cells": 69041,
+     "leaf": 51129,
+     "leaf_base": 6.5,
+     "nodes": 222,
+     "reach": 4.53595254324563,
+     "seconds": 0.321,
+     "wood": 17912
+    }
+   ]
+  },
+  "forge_bush_glow_blue": {
+   "entry": {
+    "height": 3,
+    "leaf_mat": "glow_blue",
+    "name": "forge_bush_glow_blue",
+    "preset": "bush",
+    "seed": 143,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 2.75,
+     "cells": 6259,
+     "leaf": 5771,
+     "leaf_base": 0.0,
+     "nodes": 27,
+     "reach": 1.9361335609095962,
+     "seconds": 0.015,
+     "wood": 488
+    },
+    {
+     "H": 2.75,
+     "cells": 6650,
+     "leaf": 6169,
+     "leaf_base": 0.0,
+     "nodes": 25,
+     "reach": 2.2632331664168572,
+     "seconds": 0.014,
+     "wood": 481
+    },
+    {
+     "H": 3.0,
+     "cells": 7160,
+     "leaf": 6634,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 2.023657780505737,
+     "seconds": 0.016,
+     "wood": 526
+    },
+    {
+     "H": 3.0,
+     "cells": 6800,
+     "leaf": 6296,
+     "leaf_base": 0.0,
+     "nodes": 26,
+     "reach": 2.0934909525746965,
+     "seconds": 0.016,
+     "wood": 504
+    },
+    {
+     "H": 3.25,
+     "cells": 6672,
+     "leaf": 6162,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 1.8948475610851034,
+     "seconds": 0.015,
+     "wood": 510
+    }
+   ]
+  },
+  "forge_bush_glow_green": {
+   "entry": {
+    "height": 3,
+    "leaf_mat": "glow_green",
+    "name": "forge_bush_glow_green",
+    "preset": "bush",
+    "seed": 142,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 3.25,
+     "cells": 6606,
+     "leaf": 6065,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 2.084094912882515,
+     "seconds": 0.017,
+     "wood": 541
+    },
+    {
+     "H": 2.75,
+     "cells": 6259,
+     "leaf": 5771,
+     "leaf_base": 0.0,
+     "nodes": 27,
+     "reach": 1.9361335609095962,
+     "seconds": 0.016,
+     "wood": 488
+    },
+    {
+     "H": 2.75,
+     "cells": 6650,
+     "leaf": 6169,
+     "leaf_base": 0.0,
+     "nodes": 25,
+     "reach": 2.2632331664168572,
+     "seconds": 0.014,
+     "wood": 481
+    },
+    {
+     "H": 3.0,
+     "cells": 7160,
+     "leaf": 6634,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 2.023657780505737,
+     "seconds": 0.016,
+     "wood": 526
+    },
+    {
+     "H": 3.0,
+     "cells": 6800,
+     "leaf": 6296,
+     "leaf_base": 0.0,
+     "nodes": 26,
+     "reach": 2.0934909525746965,
+     "seconds": 0.015,
+     "wood": 504
+    }
+   ]
+  },
+  "forge_bush_leafy_m": {
+   "entry": {
+    "canopy_r": 2.8,
+    "height": 4.3,
+    "name": "forge_bush_leafy_m",
+    "preset": "bush",
+    "seed": 22,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 4.25,
+     "cells": 23016,
+     "leaf": 21837,
+     "leaf_base": 0.0,
+     "nodes": 70,
+     "reach": 3.7402119946811907,
+     "seconds": 0.042,
+     "wood": 1179
+    },
+    {
+     "H": 4.25,
+     "cells": 21194,
+     "leaf": 19934,
+     "leaf_base": 0.0,
+     "nodes": 74,
+     "reach": 3.621963893936491,
+     "seconds": 0.044,
+     "wood": 1260
+    },
+    {
+     "H": 4.25,
+     "cells": 20864,
+     "leaf": 19616,
+     "leaf_base": 0.0,
+     "nodes": 72,
+     "reach": 3.3062308345172724,
+     "seconds": 0.043,
+     "wood": 1248
+    },
+    {
+     "H": 4.0,
+     "cells": 19328,
+     "leaf": 18195,
+     "leaf_base": 0.0,
+     "nodes": 62,
+     "reach": 3.645608731144575,
+     "seconds": 0.038,
+     "wood": 1133
+    },
+    {
+     "H": 4.25,
+     "cells": 20980,
+     "leaf": 19709,
+     "leaf_base": 0.0,
+     "nodes": 73,
+     "reach": 3.485154629560949,
+     "seconds": 0.043,
+     "wood": 1271
+    }
+   ]
+  },
+  "forge_bush_leafy_s": {
+   "entry": {
+    "canopy_r": 2.7,
+    "height": 3.3,
+    "name": "forge_bush_leafy_s",
+    "preset": "bush",
+    "seed": 21,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 3.25,
+     "cells": 15432,
+     "leaf": 14536,
+     "leaf_base": 0.0,
+     "nodes": 49,
+     "reach": 3.6624758920385143,
+     "seconds": 0.027,
+     "wood": 896
+    },
+    {
+     "H": 3.25,
+     "cells": 15841,
+     "leaf": 15029,
+     "leaf_base": 0.0,
+     "nodes": 49,
+     "reach": 3.450275266418971,
+     "seconds": 0.029,
+     "wood": 812
+    },
+    {
+     "H": 3.5,
+     "cells": 14017,
+     "leaf": 13122,
+     "leaf_base": 0.0,
+     "nodes": 49,
+     "reach": 3.3557844183588434,
+     "seconds": 0.029,
+     "wood": 895
+    },
+    {
+     "H": 3.25,
+     "cells": 15297,
+     "leaf": 14322,
+     "leaf_base": 0.0,
+     "nodes": 55,
+     "reach": 3.6210565312526812,
+     "seconds": 0.031,
+     "wood": 975
+    },
+    {
+     "H": 3.25,
+     "cells": 14256,
+     "leaf": 13446,
+     "leaf_base": 0.0,
+     "nodes": 45,
+     "reach": 3.6461764230052807,
+     "seconds": 0.028,
+     "wood": 810
+    }
+   ]
+  },
+  "forge_bush_m": {
+   "entry": {
+    "height": 4,
+    "name": "forge_bush_m",
+    "preset": "bush",
+    "seed": 144,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 4.0,
+     "cells": 11864,
+     "leaf": 10994,
+     "leaf_base": 0.0,
+     "nodes": 41,
+     "reach": 2.767587112404034,
+     "seconds": 0.024,
+     "wood": 870
+    },
+    {
+     "H": 4.0,
+     "cells": 13298,
+     "leaf": 12430,
+     "leaf_base": 0.0,
+     "nodes": 47,
+     "reach": 2.6939298828139293,
+     "seconds": 0.027,
+     "wood": 868
+    },
+    {
+     "H": 3.75,
+     "cells": 11984,
+     "leaf": 11174,
+     "leaf_base": 0.0,
+     "nodes": 41,
+     "reach": 2.536432372555455,
+     "seconds": 0.025,
+     "wood": 810
+    },
+    {
+     "H": 4.25,
+     "cells": 13032,
+     "leaf": 12156,
+     "leaf_base": 0.0,
+     "nodes": 46,
+     "reach": 2.4939327743148,
+     "seconds": 0.029,
+     "wood": 876
+    },
+    {
+     "H": 4.0,
+     "cells": 12730,
+     "leaf": 11872,
+     "leaf_base": 0.0,
+     "nodes": 46,
+     "reach": 2.4816753413772723,
+     "seconds": 0.03,
+     "wood": 858
+    }
+   ]
+  },
+  "forge_bush_round": {
+   "entry": {
+    "canopy_r": 2.5,
+    "height": 3.3,
+    "name": "forge_bush_round",
+    "preset": "bush",
+    "seed": 30,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 3.25,
+     "cells": 15456,
+     "leaf": 14493,
+     "leaf_base": 0.0,
+     "nodes": 53,
+     "reach": 3.283600348702625,
+     "seconds": 0.03,
+     "wood": 963
+    },
+    {
+     "H": 3.25,
+     "cells": 13192,
+     "leaf": 12320,
+     "leaf_base": 0.0,
+     "nodes": 44,
+     "reach": 3.261520192696008,
+     "seconds": 0.025,
+     "wood": 872
+    },
+    {
+     "H": 3.25,
+     "cells": 13513,
+     "leaf": 12640,
+     "leaf_base": 0.0,
+     "nodes": 46,
+     "reach": 2.9117467180445575,
+     "seconds": 0.026,
+     "wood": 873
+    },
+    {
+     "H": 3.5,
+     "cells": 14232,
+     "leaf": 13345,
+     "leaf_base": 0.0,
+     "nodes": 52,
+     "reach": 2.9006704205905383,
+     "seconds": 0.028,
+     "wood": 887
+    },
+    {
+     "H": 3.75,
+     "cells": 14834,
+     "leaf": 13969,
+     "leaf_base": 0.0,
+     "nodes": 49,
+     "reach": 3.067997083444261,
+     "seconds": 0.028,
+     "wood": 865
+    }
+   ]
+  },
+  "forge_bush_s": {
+   "entry": {
+    "height": 3,
+    "name": "forge_bush_s",
+    "preset": "bush",
+    "seed": 141,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 3.25,
+     "cells": 7505,
+     "leaf": 6961,
+     "leaf_base": 0.0,
+     "nodes": 32,
+     "reach": 1.9262034045720935,
+     "seconds": 0.017,
+     "wood": 544
+    },
+    {
+     "H": 3.25,
+     "cells": 6606,
+     "leaf": 6065,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 2.084094912882515,
+     "seconds": 0.016,
+     "wood": 541
+    },
+    {
+     "H": 2.75,
+     "cells": 6259,
+     "leaf": 5771,
+     "leaf_base": 0.0,
+     "nodes": 27,
+     "reach": 1.9361335609095962,
+     "seconds": 0.015,
+     "wood": 488
+    },
+    {
+     "H": 2.75,
+     "cells": 6650,
+     "leaf": 6169,
+     "leaf_base": 0.0,
+     "nodes": 25,
+     "reach": 2.2632331664168572,
+     "seconds": 0.014,
+     "wood": 481
+    },
+    {
+     "H": 3.0,
+     "cells": 7160,
+     "leaf": 6634,
+     "leaf_base": 0.0,
+     "nodes": 28,
+     "reach": 2.023657780505737,
+     "seconds": 0.016,
+     "wood": 526
+    }
+   ]
+  },
+  "forge_dead_m": {
+   "entry": {
+    "height": 12,
+    "name": "forge_dead_m",
+    "preset": "dead",
+    "seed": 132,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 12.0,
+     "cells": 17660,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 215,
+     "reach": 5.375592960133519,
+     "seconds": 0.25,
+     "wood": 17660
+    },
+    {
+     "H": 13.0,
+     "cells": 18645,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 213,
+     "reach": 5.36798608196269,
+     "seconds": 0.274,
+     "wood": 18645
+    },
+    {
+     "H": 12.125,
+     "cells": 19128,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 240,
+     "reach": 5.128462169298533,
+     "seconds": 0.288,
+     "wood": 19128
+    },
+    {
+     "H": 13.25,
+     "cells": 19678,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 243,
+     "reach": 5.347123798508301,
+     "seconds": 0.308,
+     "wood": 19678
+    },
+    {
+     "H": 12.75,
+     "cells": 17779,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 223,
+     "reach": 5.367477732177473,
+     "seconds": 0.267,
+     "wood": 17779
+    }
+   ]
+  },
+  "forge_dead_s": {
+   "entry": {
+    "height": 9,
+    "name": "forge_dead_s",
+    "preset": "dead",
+    "seed": 131,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 9.125,
+     "cells": 13337,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 137,
+     "reach": 3.998225115488047,
+     "seconds": 0.231,
+     "wood": 13337
+    },
+    {
+     "H": 9.875,
+     "cells": 13955,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 148,
+     "reach": 3.7889300918275084,
+     "seconds": 0.224,
+     "wood": 13955
+    },
+    {
+     "H": 8.875,
+     "cells": 12864,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 138,
+     "reach": 3.937205861559575,
+     "seconds": 0.195,
+     "wood": 12864
+    },
+    {
+     "H": 9.5,
+     "cells": 13023,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 137,
+     "reach": 3.6547903588096933,
+     "seconds": 0.196,
+     "wood": 13023
+    },
+    {
+     "H": 9.875,
+     "cells": 13852,
+     "leaf": 0,
+     "leaf_base": -1,
+     "nodes": 126,
+     "reach": 3.6943535869501747,
+     "seconds": 0.189,
+     "wood": 13852
+    }
+   ]
+  },
+  "forge_elder_oak_xl": {
+   "entry": {
+    "height": 30,
+    "leaf_res": 9,
+    "name": "forge_elder_oak_xl",
+    "preset": "elder_oak",
+    "seed": 51,
+    "tier": "hero"
+   },
+   "runs": [
+    {
+     "H": 34.875,
+     "cells": 3066841,
+     "leaf": 2788466,
+     "leaf_base": 15.75,
+     "nodes": 558,
+     "reach": 15.336367549413687,
+     "seconds": 7.376,
+     "wood": 278375
+    }
+   ]
+  },
+  "forge_elder_oak_xxl": {
+   "entry": {
+    "height": 44,
+    "leaf_res": 9,
+    "name": "forge_elder_oak_xxl",
+    "preset": "elder_oak",
+    "seed": 52,
+    "tier": "hero"
+   },
+   "runs": [
+    {
+     "H": 49.5,
+     "cells": 8514986,
+     "leaf": 7644921,
+     "leaf_base": 21.375,
+     "nodes": 609,
+     "reach": 22.549117732634333,
+     "seconds": 16.784,
+     "wood": 870065
+    }
+   ]
+  },
+  "forge_enchanted_oak": {
+   "entry": {
+    "height": 24,
+    "leaf_res": 9,
+    "name": "forge_enchanted_oak",
+    "preset": "enchanted_oak",
+    "seed": 61,
+    "tier": "hero"
+   },
+   "runs": [
+    {
+     "H": 27.0,
+     "cells": 1592838,
+     "leaf": 1441848,
+     "leaf_base": 11.25,
+     "nodes": 482,
+     "reach": 13.151570545058938,
+     "seconds": 3.465,
+     "wood": 150990
+    }
+   ]
+  },
+  "forge_enchanted_oak_s": {
+   "entry": {
+    "height": 16,
+    "leaf_res": 9,
+    "name": "forge_enchanted_oak_s",
+    "preset": "enchanted_oak",
+    "seed": 62,
+    "tier": "hero"
+   },
+   "runs": [
+    {
+     "H": 18.0,
+     "cells": 509754,
+     "leaf": 462733,
+     "leaf_base": 7.875,
+     "nodes": 404,
+     "reach": 8.574285444864936,
+     "seconds": 1.111,
+     "wood": 47021
+    },
+    {
+     "H": 18.0,
+     "cells": 526906,
+     "leaf": 480328,
+     "leaf_base": 7.875,
+     "nodes": 414,
+     "reach": 8.591485381721407,
+     "seconds": 1.185,
+     "wood": 46578
+    },
+    {
+     "H": 18.0,
+     "cells": 490956,
+     "leaf": 445017,
+     "leaf_base": 6.75,
+     "nodes": 406,
+     "reach": 8.759125563176404,
+     "seconds": 1.055,
+     "wood": 45939
+    },
+    {
+     "H": 18.0,
+     "cells": 501772,
+     "leaf": 455661,
+     "leaf_base": 7.875,
+     "nodes": 412,
+     "reach": 8.429184972307954,
+     "seconds": 1.118,
+     "wood": 46111
+    },
+    {
+     "H": 18.0,
+     "cells": 526052,
+     "leaf": 479079,
+     "leaf_base": 6.75,
+     "nodes": 413,
+     "reach": 8.729336660736557,
+     "seconds": 1.061,
+     "wood": 46973
+    }
+   ]
+  },
+  "forge_fir_l": {
+   "entry": {
+    "height": 18,
+    "name": "forge_fir_l",
+    "preset": "fir",
+    "seed": 92,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 17.0,
+     "cells": 53380,
+     "leaf": 31181,
+     "leaf_base": 0.0,
+     "nodes": 157,
+     "reach": 3.982414396324013,
+     "seconds": 0.566,
+     "wood": 22199
+    },
+    {
+     "H": 17.0,
+     "cells": 52921,
+     "leaf": 32466,
+     "leaf_base": 0.0,
+     "nodes": 165,
+     "reach": 4.060519222713358,
+     "seconds": 0.619,
+     "wood": 20455
+    },
+    {
+     "H": 17.0,
+     "cells": 46725,
+     "leaf": 24810,
+     "leaf_base": 0.0,
+     "nodes": 150,
+     "reach": 3.9969913668282198,
+     "seconds": 0.617,
+     "wood": 21915
+    },
+    {
+     "H": 17.25,
+     "cells": 52831,
+     "leaf": 32144,
+     "leaf_base": 0.0,
+     "nodes": 145,
+     "reach": 3.8791699398289916,
+     "seconds": 0.483,
+     "wood": 20687
+    },
+    {
+     "H": 18.0,
+     "cells": 53382,
+     "leaf": 30693,
+     "leaf_base": 0.0,
+     "nodes": 135,
+     "reach": 4.32253052210942,
+     "seconds": 0.557,
+     "wood": 22689
+    }
+   ]
+  },
+  "forge_fir_m": {
+   "entry": {
+    "height": 14,
+    "name": "forge_fir_m",
+    "preset": "fir",
+    "seed": 91,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 11.5,
+     "cells": 24383,
+     "leaf": 14055,
+     "leaf_base": 0.0,
+     "nodes": 133,
+     "reach": 2.9302945340516056,
+     "seconds": 0.263,
+     "wood": 10328
+    },
+    {
+     "H": 13.25,
+     "cells": 23985,
+     "leaf": 14841,
+     "leaf_base": 0.0,
+     "nodes": 128,
+     "reach": 3.019912221063581,
+     "seconds": 0.274,
+     "wood": 9144
+    },
+    {
+     "H": 14.0,
+     "cells": 32235,
+     "leaf": 10758,
+     "leaf_base": 0.0,
+     "nodes": 335,
+     "reach": 2.9178914449800706,
+     "seconds": 1.263,
+     "wood": 21477
+    },
+    {
+     "H": 14.0,
+     "cells": 25744,
+     "leaf": 14445,
+     "leaf_base": 0.0,
+     "nodes": 147,
+     "reach": 3.163835587554907,
+     "seconds": 0.348,
+     "wood": 11299
+    },
+    {
+     "H": 12.25,
+     "cells": 29172,
+     "leaf": 18001,
+     "leaf_base": 0.0,
+     "nodes": 153,
+     "reach": 3.3403342911500733,
+     "seconds": 0.328,
+     "wood": 11171
+    }
+   ]
+  },
+  "forge_jungle_l": {
+   "entry": {
+    "height": 20,
+    "name": "forge_jungle_l",
+    "preset": "jungle",
+    "seed": 71,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 21.75,
+     "cells": 346347,
+     "leaf": 245954,
+     "leaf_base": 13.5,
+     "nodes": 362,
+     "reach": 9.900284086833064,
+     "seconds": 1.465,
+     "wood": 100393
+    },
+    {
+     "H": 21.75,
+     "cells": 359961,
+     "leaf": 257694,
+     "leaf_base": 13.25,
+     "nodes": 356,
+     "reach": 10.165044269455986,
+     "seconds": 1.501,
+     "wood": 102267
+    },
+    {
+     "H": 22.25,
+     "cells": 376218,
+     "leaf": 275467,
+     "leaf_base": 13.0,
+     "nodes": 369,
+     "reach": 9.928651721155294,
+     "seconds": 1.593,
+     "wood": 100751
+    },
+    {
+     "H": 22.5,
+     "cells": 359477,
+     "leaf": 255464,
+     "leaf_base": 12.25,
+     "nodes": 368,
+     "reach": 10.376433003404525,
+     "seconds": 1.59,
+     "wood": 104013
+    },
+    {
+     "H": 22.0,
+     "cells": 343237,
+     "leaf": 242491,
+     "leaf_base": 13.5,
+     "nodes": 337,
+     "reach": 10.29866496202299,
+     "seconds": 1.339,
+     "wood": 100746
+    }
+   ]
+  },
+  "forge_jungle_m": {
+   "entry": {
+    "height": 15,
+    "name": "forge_jungle_m",
+    "preset": "jungle",
+    "seed": 72,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 16.25,
+     "cells": 147545,
+     "leaf": 104012,
+     "leaf_base": 9.75,
+     "nodes": 320,
+     "reach": 7.810249675906654,
+     "seconds": 0.77,
+     "wood": 43533
+    },
+    {
+     "H": 16.75,
+     "cells": 145020,
+     "leaf": 102089,
+     "leaf_base": 9.75,
+     "nodes": 301,
+     "reach": 7.762087348130012,
+     "seconds": 0.738,
+     "wood": 42931
+    },
+    {
+     "H": 16.75,
+     "cells": 138150,
+     "leaf": 93444,
+     "leaf_base": 10.0,
+     "nodes": 300,
+     "reach": 7.7479836086558675,
+     "seconds": 0.78,
+     "wood": 44706
+    },
+    {
+     "H": 16.5,
+     "cells": 148382,
+     "leaf": 102860,
+     "leaf_base": 10.0,
+     "nodes": 322,
+     "reach": 7.6413758577889626,
+     "seconds": 0.854,
+     "wood": 45522
+    },
+    {
+     "H": 16.0,
+     "cells": 147560,
+     "leaf": 102530,
+     "leaf_base": 10.0,
+     "nodes": 324,
+     "reach": 7.458216945088149,
+     "seconds": 0.803,
+     "wood": 45030
+    }
+   ]
+  },
+  "forge_oak_hero": {
+   "entry": {
+    "height": 16,
+    "name": "forge_oak_hero",
+    "preset": "oak",
+    "seed": 13,
+    "tier": "hero"
+   },
+   "runs": [
+    {
+     "H": 18.0,
+     "cells": 262548,
+     "leaf": 214870,
+     "leaf_base": 8.5,
+     "nodes": 407,
+     "reach": 8.02721927152617,
+     "seconds": 0.82,
+     "wood": 47678
+    },
+    {
+     "H": 18.25,
+     "cells": 272726,
+     "leaf": 225023,
+     "leaf_base": 8.25,
+     "nodes": 415,
+     "reach": 7.904136250912725,
+     "seconds": 0.917,
+     "wood": 47703
+    },
+    {
+     "H": 18.0,
+     "cells": 272251,
+     "leaf": 223868,
+     "leaf_base": 8.25,
+     "nodes": 421,
+     "reach": 7.879243078776443,
+     "seconds": 0.96,
+     "wood": 48383
+    },
+    {
+     "H": 18.0,
+     "cells": 271291,
+     "leaf": 224748,
+     "leaf_base": 8.5,
+     "nodes": 415,
+     "reach": 7.684143658829607,
+     "seconds": 0.805,
+     "wood": 46543
+    },
+    {
+     "H": 18.25,
+     "cells": 275352,
+     "leaf": 227793,
+     "leaf_base": 8.5,
+     "nodes": 428,
+     "reach": 7.833565580305884,
+     "seconds": 0.892,
+     "wood": 47559
+    }
+   ]
+  },
+  "forge_oak_l": {
+   "entry": {
+    "height": 17,
+    "name": "forge_oak_l",
+    "preset": "oak",
+    "seed": 12,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 19.5,
+     "cells": 206831,
+     "leaf": 153623,
+     "leaf_base": 9.25,
+     "nodes": 342,
+     "reach": 7.956313936160252,
+     "seconds": 0.734,
+     "wood": 53208
+    },
+    {
+     "H": 19.0,
+     "cells": 210760,
+     "leaf": 159328,
+     "leaf_base": 9.25,
+     "nodes": 349,
+     "reach": 8.502561734507855,
+     "seconds": 0.86,
+     "wood": 51432
+    },
+    {
+     "H": 19.0,
+     "cells": 212019,
+     "leaf": 158383,
+     "leaf_base": 9.0,
+     "nodes": 332,
+     "reach": 8.361145890353894,
+     "seconds": 0.814,
+     "wood": 53636
+    },
+    {
+     "H": 19.25,
+     "cells": 201198,
+     "leaf": 149037,
+     "leaf_base": 9.0,
+     "nodes": 331,
+     "reach": 8.323517315934549,
+     "seconds": 0.786,
+     "wood": 52161
+    },
+    {
+     "H": 18.75,
+     "cells": 214393,
+     "leaf": 160066,
+     "leaf_base": 9.25,
+     "nodes": 343,
+     "reach": 7.976218046051527,
+     "seconds": 0.776,
+     "wood": 54327
+    }
+   ]
+  },
+  "forge_oak_m": {
+   "entry": {
+    "height": 13,
+    "name": "forge_oak_m",
+    "preset": "oak",
+    "seed": 11,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 15.0,
+     "cells": 102170,
+     "leaf": 77049,
+     "leaf_base": 6.75,
+     "nodes": 311,
+     "reach": 6.5338461099941885,
+     "seconds": 0.424,
+     "wood": 25121
+    },
+    {
+     "H": 15.0,
+     "cells": 93257,
+     "leaf": 69394,
+     "leaf_base": 7.0,
+     "nodes": 286,
+     "reach": 6.302558227260115,
+     "seconds": 0.391,
+     "wood": 23863
+    },
+    {
+     "H": 14.5,
+     "cells": 95464,
+     "leaf": 70208,
+     "leaf_base": 6.5,
+     "nodes": 304,
+     "reach": 6.260114681733215,
+     "seconds": 0.449,
+     "wood": 25256
+    },
+    {
+     "H": 14.5,
+     "cells": 94165,
+     "leaf": 68921,
+     "leaf_base": 6.5,
+     "nodes": 282,
+     "reach": 6.214268726128398,
+     "seconds": 0.39,
+     "wood": 25244
+    },
+    {
+     "H": 14.5,
+     "cells": 95529,
+     "leaf": 69966,
+     "leaf_base": 6.75,
+     "nodes": 307,
+     "reach": 6.2847495383544185,
+     "seconds": 0.429,
+     "wood": 25563
+    }
+   ]
+  },
+  "forge_oak_sparse": {
+   "entry": {
+    "height": 11,
+    "leaf_density": 0.7,
+    "name": "forge_oak_sparse",
+    "preset": "oak",
+    "seed": 14,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 12.25,
+     "cells": 77428,
+     "leaf": 59450,
+     "leaf_base": 5.25,
+     "nodes": 242,
+     "reach": 5.628766829033247,
+     "seconds": 0.325,
+     "wood": 17978
+    },
+    {
+     "H": 12.25,
+     "cells": 74376,
+     "leaf": 57243,
+     "leaf_base": 5.75,
+     "nodes": 221,
+     "reach": 5.219475950662076,
+     "seconds": 0.307,
+     "wood": 17133
+    },
+    {
+     "H": 12.0,
+     "cells": 71314,
+     "leaf": 53987,
+     "leaf_base": 5.5,
+     "nodes": 220,
+     "reach": 5.509213341360543,
+     "seconds": 0.281,
+     "wood": 17327
+    },
+    {
+     "H": 12.25,
+     "cells": 69754,
+     "leaf": 52819,
+     "leaf_base": 5.25,
+     "nodes": 215,
+     "reach": 5.067448889908663,
+     "seconds": 0.296,
+     "wood": 16935
+    },
+    {
+     "H": 12.5,
+     "cells": 75354,
+     "leaf": 58337,
+     "leaf_base": 4.75,
+     "nodes": 229,
+     "reach": 5.304591963830627,
+     "seconds": 0.289,
+     "wood": 17017
+    }
+   ]
+  },
+  "forge_palm_l": {
+   "entry": {
+    "height": 15,
+    "name": "forge_palm_l",
+    "preset": "palm",
+    "seed": 122,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 13.625,
+     "cells": 2828,
+     "leaf": 2366,
+     "leaf_base": 10.375,
+     "nodes": 131,
+     "reach": 5.814926315574047,
+     "seconds": 0.045,
+     "wood": 462
+    },
+    {
+     "H": 13.625,
+     "cells": 3601,
+     "leaf": 2517,
+     "leaf_base": 10.375,
+     "nodes": 142,
+     "reach": 5.8071211671533085,
+     "seconds": 0.053,
+     "wood": 1084
+    },
+    {
+     "H": 13.5,
+     "cells": 3540,
+     "leaf": 2493,
+     "leaf_base": 10.375,
+     "nodes": 143,
+     "reach": 5.946009983360457,
+     "seconds": 0.05,
+     "wood": 1047
+    },
+    {
+     "H": 13.25,
+     "cells": 2501,
+     "leaf": 1663,
+     "leaf_base": 10.5,
+     "nodes": 108,
+     "reach": 5.253347147295712,
+     "seconds": 0.036,
+     "wood": 838
+    },
+    {
+     "H": 13.625,
+     "cells": 2909,
+     "leaf": 1930,
+     "leaf_base": 10.625,
+     "nodes": 119,
+     "reach": 5.274126112447445,
+     "seconds": 0.041,
+     "wood": 979
+    }
+   ]
+  },
+  "forge_palm_m": {
+   "entry": {
+    "height": 12,
+    "name": "forge_palm_m",
+    "preset": "palm",
+    "seed": 121,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 10.75,
+     "cells": 2793,
+     "leaf": 1759,
+     "leaf_base": 8.25,
+     "nodes": 133,
+     "reach": 4.272103469668725,
+     "seconds": 0.049,
+     "wood": 1034
+    },
+    {
+     "H": 10.625,
+     "cells": 2088,
+     "leaf": 1263,
+     "leaf_base": 8.125,
+     "nodes": 112,
+     "reach": 5.152955597410954,
+     "seconds": 0.036,
+     "wood": 825
+    },
+    {
+     "H": 10.625,
+     "cells": 2591,
+     "leaf": 1914,
+     "leaf_base": 8.125,
+     "nodes": 123,
+     "reach": 4.62373293454542,
+     "seconds": 0.035,
+     "wood": 677
+    },
+    {
+     "H": 10.875,
+     "cells": 2159,
+     "leaf": 1694,
+     "leaf_base": 8.375,
+     "nodes": 112,
+     "reach": 4.788087431323701,
+     "seconds": 0.03,
+     "wood": 465
+    },
+    {
+     "H": 10.75,
+     "cells": 2977,
+     "leaf": 2184,
+     "leaf_base": 8.125,
+     "nodes": 148,
+     "reach": 4.509346004565284,
+     "seconds": 0.043,
+     "wood": 793
+    }
+   ]
+  },
+  "forge_pine_l": {
+   "entry": {
+    "height": 19,
+    "name": "forge_pine_l",
+    "preset": "pine",
+    "seed": 22,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 20.75,
+     "cells": 118390,
+     "leaf": 77140,
+     "leaf_base": 4.5,
+     "nodes": 211,
+     "reach": 5.888300408648433,
+     "seconds": 0.725,
+     "wood": 41250
+    },
+    {
+     "H": 19.5,
+     "cells": 124810,
+     "leaf": 81869,
+     "leaf_base": 4.75,
+     "nodes": 224,
+     "reach": 5.776527330847057,
+     "seconds": 0.801,
+     "wood": 42941
+    },
+    {
+     "H": 22.0,
+     "cells": 116708,
+     "leaf": 72982,
+     "leaf_base": 4.5,
+     "nodes": 216,
+     "reach": 5.457361634621707,
+     "seconds": 0.835,
+     "wood": 43726
+    },
+    {
+     "H": 20.5,
+     "cells": 110147,
+     "leaf": 69398,
+     "leaf_base": 4.25,
+     "nodes": 199,
+     "reach": 5.891906754087087,
+     "seconds": 0.687,
+     "wood": 40749
+    },
+    {
+     "H": 20.75,
+     "cells": 124720,
+     "leaf": 80481,
+     "leaf_base": 4.5,
+     "nodes": 219,
+     "reach": 5.550669458686376,
+     "seconds": 0.739,
+     "wood": 44239
+    }
+   ]
+  },
+  "forge_pine_m": {
+   "entry": {
+    "height": 14,
+    "name": "forge_pine_m",
+    "preset": "pine",
+    "seed": 21,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 15.0,
+     "cells": 48120,
+     "leaf": 30370,
+     "leaf_base": 3.25,
+     "nodes": 197,
+     "reach": 4.380474213222842,
+     "seconds": 0.378,
+     "wood": 17750
+    },
+    {
+     "H": 13.75,
+     "cells": 46051,
+     "leaf": 29803,
+     "leaf_base": 3.25,
+     "nodes": 181,
+     "reach": 4.343089619556849,
+     "seconds": 0.3,
+     "wood": 16248
+    },
+    {
+     "H": 15.5,
+     "cells": 51569,
+     "leaf": 32346,
+     "leaf_base": 3.25,
+     "nodes": 404,
+     "reach": 4.22764179669756,
+     "seconds": 1.225,
+     "wood": 19223
+    },
+    {
+     "H": 15.0,
+     "cells": 55584,
+     "leaf": 37454,
+     "leaf_base": 3.25,
+     "nodes": 201,
+     "reach": 4.3816998548212425,
+     "seconds": 0.317,
+     "wood": 18130
+    },
+    {
+     "H": 14.0,
+     "cells": 49810,
+     "leaf": 32425,
+     "leaf_base": 3.25,
+     "nodes": 189,
+     "reach": 4.619034468643692,
+     "seconds": 0.32,
+     "wood": 17385
+    }
+   ]
+  },
+  "forge_redwood_xl": {
+   "entry": {
+    "height": 40,
+    "leaf_res": 9,
+    "name": "forge_redwood_xl",
+    "preset": "redwood",
+    "seed": 41,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 49.5,
+     "cells": 4485051,
+     "leaf": 3933744,
+     "leaf_base": 10.125,
+     "nodes": 533,
+     "reach": 15.176562355872209,
+     "seconds": 9.896,
+     "wood": 551307
+    }
+   ]
+  },
+  "forge_redwood_xxl": {
+   "entry": {
+    "height": 58,
+    "leaf_res": 9,
+    "name": "forge_redwood_xxl",
+    "preset": "redwood",
+    "seed": 42,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 70.875,
+     "cells": 13062526,
+     "leaf": 11437012,
+     "leaf_base": 15.75,
+     "nodes": 619,
+     "reach": 21.87970940537457,
+     "seconds": 29.996,
+     "wood": 1625514
+    }
+   ]
+  },
+  "forge_spruce_l": {
+   "entry": {
+    "height": 17,
+    "name": "forge_spruce_l",
+    "preset": "spruce",
+    "seed": 82,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 16.0,
+     "cells": 58993,
+     "leaf": 36719,
+     "leaf_base": 1.25,
+     "nodes": 160,
+     "reach": 4.467990516349315,
+     "seconds": 0.456,
+     "wood": 22274
+    },
+    {
+     "H": 16.75,
+     "cells": 65152,
+     "leaf": 43575,
+     "leaf_base": 1.25,
+     "nodes": 171,
+     "reach": 4.640872032622064,
+     "seconds": 0.416,
+     "wood": 21577
+    },
+    {
+     "H": 16.0,
+     "cells": 61581,
+     "leaf": 41367,
+     "leaf_base": 1.0,
+     "nodes": 178,
+     "reach": 4.651827212358068,
+     "seconds": 0.479,
+     "wood": 20214
+    },
+    {
+     "H": 15.25,
+     "cells": 66004,
+     "leaf": 42378,
+     "leaf_base": 1.0,
+     "nodes": 173,
+     "reach": 4.500575007702115,
+     "seconds": 0.455,
+     "wood": 23626
+    },
+    {
+     "H": 15.5,
+     "cells": 65461,
+     "leaf": 42497,
+     "leaf_base": 1.0,
+     "nodes": 183,
+     "reach": 4.748696154689638,
+     "seconds": 0.497,
+     "wood": 22964
+    }
+   ]
+  },
+  "forge_spruce_m": {
+   "entry": {
+    "height": 13,
+    "name": "forge_spruce_m",
+    "preset": "spruce",
+    "seed": 81,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 10.25,
+     "cells": 29564,
+     "leaf": 19924,
+     "leaf_base": 0.75,
+     "nodes": 153,
+     "reach": 3.796706430011557,
+     "seconds": 0.203,
+     "wood": 9640
+    },
+    {
+     "H": 11.25,
+     "cells": 31428,
+     "leaf": 20216,
+     "leaf_base": 0.75,
+     "nodes": 171,
+     "reach": 3.5406298400694842,
+     "seconds": 0.273,
+     "wood": 11212
+    },
+    {
+     "H": 11.75,
+     "cells": 29078,
+     "leaf": 18369,
+     "leaf_base": 1.0,
+     "nodes": 161,
+     "reach": 3.3924924723083953,
+     "seconds": 0.268,
+     "wood": 10709
+    },
+    {
+     "H": 12.25,
+     "cells": 31727,
+     "leaf": 21474,
+     "leaf_base": 0.5,
+     "nodes": 171,
+     "reach": 3.5646584215907975,
+     "seconds": 0.285,
+     "wood": 10253
+    },
+    {
+     "H": 12.5,
+     "cells": 29304,
+     "leaf": 18202,
+     "leaf_base": 1.0,
+     "nodes": 153,
+     "reach": 3.7157781861087584,
+     "seconds": 0.269,
+     "wood": 11102
+    }
+   ]
+  },
+  "forge_spruce_s": {
+   "entry": {
+    "height": 10,
+    "name": "forge_spruce_s",
+    "preset": "spruce",
+    "seed": 80,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 8.0,
+     "cells": 15458,
+     "leaf": 9473,
+     "leaf_base": 0.75,
+     "nodes": 94,
+     "reach": 2.700550091578014,
+     "seconds": 0.183,
+     "wood": 5985
+    },
+    {
+     "H": 8.5,
+     "cells": 16095,
+     "leaf": 9573,
+     "leaf_base": 0.75,
+     "nodes": 92,
+     "reach": 2.615452765772385,
+     "seconds": 0.153,
+     "wood": 6522
+    },
+    {
+     "H": 10.0,
+     "cells": 17024,
+     "leaf": 10563,
+     "leaf_base": 0.75,
+     "nodes": 93,
+     "reach": 2.987997047578328,
+     "seconds": 0.143,
+     "wood": 6461
+    },
+    {
+     "H": 9.25,
+     "cells": 18391,
+     "leaf": 11681,
+     "leaf_base": 0.5,
+     "nodes": 105,
+     "reach": 3.162928585730817,
+     "seconds": 0.186,
+     "wood": 6710
+    },
+    {
+     "H": 8.75,
+     "cells": 19272,
+     "leaf": 12091,
+     "leaf_base": 0.5,
+     "nodes": 113,
+     "reach": 2.678394811901228,
+     "seconds": 0.21,
+     "wood": 7181
+    }
+   ]
+  },
+  "forge_willow_l": {
+   "entry": {
+    "height": 17,
+    "name": "forge_willow_l",
+    "preset": "willow",
+    "seed": 112,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 16.25,
+     "cells": 282520,
+     "leaf": 238282,
+     "leaf_base": 1.5,
+     "nodes": 405,
+     "reach": 7.850226007878289,
+     "seconds": 0.914,
+     "wood": 44238
+    },
+    {
+     "H": 16.25,
+     "cells": 281958,
+     "leaf": 236569,
+     "leaf_base": 0.75,
+     "nodes": 423,
+     "reach": 7.9125233017315715,
+     "seconds": 1.006,
+     "wood": 45389
+    },
+    {
+     "H": 16.0,
+     "cells": 277678,
+     "leaf": 234800,
+     "leaf_base": 0.75,
+     "nodes": 407,
+     "reach": 7.83853289142283,
+     "seconds": 0.934,
+     "wood": 42878
+    },
+    {
+     "H": 16.25,
+     "cells": 308189,
+     "leaf": 262935,
+     "leaf_base": 0.75,
+     "nodes": 441,
+     "reach": 8.115911613719334,
+     "seconds": 0.993,
+     "wood": 45254
+    },
+    {
+     "H": 16.25,
+     "cells": 302020,
+     "leaf": 254695,
+     "leaf_base": 0.25,
+     "nodes": 442,
+     "reach": 7.883793997732028,
+     "seconds": 1.003,
+     "wood": 47325
+    }
+   ]
+  },
+  "forge_willow_m": {
+   "entry": {
+    "height": 14,
+    "name": "forge_willow_m",
+    "preset": "willow",
+    "seed": 111,
+    "tier": "forest"
+   },
+   "runs": [
+    {
+     "H": 13.25,
+     "cells": 160247,
+     "leaf": 133166,
+     "leaf_base": 1.5,
+     "nodes": 383,
+     "reach": 6.585588233015281,
+     "seconds": 0.556,
+     "wood": 27081
+    },
+    {
+     "H": 13.0,
+     "cells": 149580,
+     "leaf": 122440,
+     "leaf_base": 1.5,
+     "nodes": 366,
+     "reach": 6.449376366485494,
+     "seconds": 0.602,
+     "wood": 27140
+    },
+    {
+     "H": 13.25,
+     "cells": 158554,
+     "leaf": 132273,
+     "leaf_base": 1.0,
+     "nodes": 390,
+     "reach": 6.606368509582822,
+     "seconds": 0.582,
+     "wood": 26281
+    },
+    {
+     "H": 13.0,
+     "cells": 160645,
+     "leaf": 133663,
+     "leaf_base": 1.25,
+     "nodes": 390,
+     "reach": 6.6138119229194885,
+     "seconds": 0.597,
+     "wood": 26982
+    },
+    {
+     "H": 13.0,
+     "cells": 154857,
+     "leaf": 128491,
+     "leaf_base": 1.0,
+     "nodes": 377,
+     "reach": 6.684728022552075,
+     "seconds": 0.586,
+     "wood": 26366
+    }
+   ]
+  }
+ },
+ "generated_by": "tools/flora_parity_ref.py (tree_forge.py --grid 8)"
+}

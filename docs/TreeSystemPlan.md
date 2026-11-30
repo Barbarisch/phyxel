@@ -20,13 +20,19 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 1a — faithful C++ port of the forge. Phase 0 DONE: owner accepted every value 2026-11-30 ("looks
-good. keep going"); implementer choices for the three open conflicts are in `tree_growth.json` `owner_review`
-(redwood crown base = the forge look; elder_oak may exceed the oak maximum; water lily max depth 2.5 m; borrowed
-curves for acacia/willow/apple/prickly_pear).** Margin from the data: **28 m**.
+**Current phase: 1b — the plant model (code + invariant tests green; next: the engine visuals for the 1b OWNER STOP).
+Phase 1a DONE (solution audit: port faithful, cost met for the forest tier; its 6 findings fixed, see below).
+Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **28 m**.
 
-- **Last green test:** `python tools/test_tree_growth_data.py` 7/7 (red first: the tool did not exist,
-  `docs/evidence/flora/p0_red.txt`).
+- **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraForge.*:FloraModel.*` 16/16
+  (`docs/evidence/flora/p1ab_green.txt`). Reds: `PHYXEL_FLORAFORGE_STUB=1` fails 6/7 FloraForge tests
+  (`p1a_red_stub.txt`; the 7th tests the cache, whose red is `p1a_red_cache_oldcode.txt`: the pre-audit cache re-ran a
+  failed generation 4x); `PHYXEL_FLORAMODEL_STUB=1` fails 9/9 FloraModel tests (`p1b_red_stub.txt`);
+  `FloraForge.ParityDetectsPortingFaults` makes 4 injected porting faults fail parity. Phase 0:
+  `python tools/test_tree_growth_data.py` 7/7.
+- **Build environment (this clone):** configure once with `-DPYTHON_EXECUTABLE=<uv cpython-3.12.10>/python.exe`
+  (pybind11 otherwise finds a broken `~/.local/bin/python3` shim); run tests with that Python dir on PATH. The e2e
+  target's post-build gtest discovery fails here (unrelated); an empty `worlds/` dir is needed for its copy step.
 - **Artifacts (phase 0):**
   - `tools/tree_growth_sources.json` — every number with its source id and quote (curated from four research passes,
     records in `docs/evidence/flora/research/`);
@@ -51,6 +57,42 @@ curves for acacia/willow/apple/prickly_pear).** Margin from the data: **28 m**.
   - **Auditor agents:** `.claude/agents/{grounding,solution}-auditor.md` are not in this clone (untracked in
     `../phyxel`, which this session must not touch); audits run as independent general-purpose agents given the
     same "source or stop" / red-before-green brief.
+- **Decisions taken (phase 1a):**
+  - **Nearest-node search is INCREMENTAL and exact** (each attractor keeps its nearest node, compared only against new
+    nodes; same first-minimum tie rule as the Python) instead of the planned spatial hash: exact, deterministic and
+    within the §9 budget. Audit: acceptable.
+  - **Parity is statistical** (SplitMix64, not Mersenne Twister). Tolerances after the audit: mean height 10 %, reach
+    20 %, cells 15 % (giants 20 %), MEDIAN node count 20 % (25 %), leaf fraction 0.03; margins in
+    `docs/evidence/flora/p1a_parity_margins.txt` (worst fir_m 0.97 of tolerance, Python seed noise). Resolution limit:
+    3-cell leaves on willow (+13 % cells) is NOT detected.
+  - **Cells not 6-connected to the stem base are removed** after rasterization (`finishCanvas`); the library needs 0
+    removals (asserted per entry; 190 plants + 3 giants measured 0 by the audit).
+  - **§9 budget is the FOREST tier**: oak 14.75 m 8.2-8.6 ms (<= 20), redwood 70.9 m 413-421 ms (<= 500)
+    (`p1a_cost_go_nogo.txt`). A HERO-tier 60 m tree takes ~810 ms (audit); no library hero entry exceeds ~50 m.
+  - `phyxel_floraforge` CLI (root CMakeLists) also runs the age-aware model (`--species --age --decay`) and reports s
+    (`--report-s`).
+- **Decisions taken (phase 1b):**
+  - **Time steps = the 20 stage boundaries** (§2.4): the plant at age a = the skeleton step at or before a.
+  - **Attractor schedule**: at each step the cumulative count is topped up to the forge's 12·h(t) inside envelope(t)
+    (scattered once, on a fixed schedule), so saplings get a sapling's density.
+  - **Envelope(t)** = the forge envelope for h(t) = H(t) / (template H / forge param), stretched so its bottom is the
+    forge bottom × the young-to-mature crown-base ramp (0 → mature at 60 % of Hmax).
+  - **Main axis** is recomputed each step (follow the highest-reaching child, sticky); **self-pruning** kills limbs
+    attached to the axis below the forge's bole top × the same ramp (where today's forge starts its limbs). Pruning at
+    the leaf-base height killed whole crowns (diagnosed, `DISABLED_DiagSkeletonPerStage`).
+  - **Excurrent leader**: if the top lags, the highest live node is extended to min(envelope top - kill, H(t) - leaf
+    radius / 2); cone apexes hold too few attractors otherwise (pine/fir were 20-26 % short).
+  - **Trunk factor s (auto, until the owner sets it)**: the smallest forge trunk_r(h(a)) / R_grounded(a) over ages from
+    the largest template to maxLifespan, so R(a) = s·R_grounded(a) never exceeds today's forge trunk at any size
+    (matching at the template size alone gave spruce/fir 20 m trunks at maturity). Values 3.5-11 (`--report-s`).
+  - **Old-age dieback**: a hashed quarter of the axis limbs die in the last 15 % of the individual's lifespan.
+  - **ART-DIRECTION constants in code** (owner reviews at the 1b stop): herb/aquatic wilt-to-gone 0.25 yr, fungus
+    0.02 yr; snag stump height clamp(0.05 H, 0.5, 1.5) m; top-snap at a hashed 0.5-0.8 H; shrubs 2-5 stems;
+    prickly-pear pad half-width 0.15 m (cited 6-12 cm reads as a line at 1/8 m); twig removal radius 0.1 m, small-limb
+    0.25 R; DBH >= 50 cm counts as a "large" snag.
+  - Decay renders the death-age shape minus parts (subtractive, tested); materials introduced (added to
+    materials.json in 2a): Fern, FlowerPurple, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead,
+    LilyPad, Pondweed, Kelp, LogWeathered, enchanted_bark.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

@@ -137,7 +137,13 @@ def look_of(spec):
     ms = [measure(t) for t in ts]
     reach = sum(m["reach"] / m["H"] for m in ms) / len(ms)
     bases = [m["leaf_base"] / m["H"] for m in ms if m["leaf_base"] is not None]
+    lib = {e["name"]: e for e in json.load(open(os.path.join(HERE, "forge_library.json"), encoding="utf-8"))}
+    ratio = sum(m["H"] / lib[t]["height"] for t, m in zip(ts, ms)) / len(ms)
     return {
+        "forge_height_over_param": art(r6(ratio), "measured template height / the forge's height parameter "
+                                       "(tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)"),
+        "forge_height_params": art(sorted(lib[t]["height"] for t in ts),
+                                   "the forge library height parameters of the look templates"),
         "templates": ts,
         "reach_over_height": art(r6(reach), "mean crown reach / height over the forge g8 templates "
                                  "(tools/flora_g8_measure.py); the generator keeps these proportions"),

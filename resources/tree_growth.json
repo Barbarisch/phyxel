@@ -323,6 +323,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.765686
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.06696
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      12,
+      14
+     ]
+    },
     "measured": {
      "forge_acacia_l": {
       "H": 15.0,
@@ -487,6 +500,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.462179
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.15045
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      13,
+      17
+     ]
     },
     "measured": {
      "forge_oak_l": {
@@ -901,6 +927,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.4699
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.11667
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      12,
+      15
+     ]
+    },
     "measured": {
      "forge_birch_l": {
       "H": 17.25,
@@ -1253,6 +1292,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.764778
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 0.901917
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      12,
+      15
+     ]
+    },
     "measured": {
      "forge_palm_l": {
       "H": 13.62,
@@ -1551,6 +1603,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.441734
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.14383
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      30,
+      44
+     ]
+    },
     "measured": {
      "forge_elder_oak_xl": {
       "H": 34.88,
@@ -1787,6 +1852,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.427222
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.125
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      16,
+      24
+     ]
     },
     "measured": {
      "forge_enchanted_oak": {
@@ -2035,6 +2113,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.0
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 0.882937
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      14,
+      18
+     ]
     },
     "measured": {
      "forge_fir_l": {
@@ -2510,6 +2601,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.0
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.0
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      3,
+      3
+     ]
+    },
     "measured": {
      "forge_bush_glow_blue": {
       "H": 2.75,
@@ -2692,6 +2796,22 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.0
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.00828
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      3,
+      3.3,
+      3.3,
+      4,
+      4.3
+     ]
     },
     "measured": {
      "forge_bush_leafy_m": {
@@ -2906,6 +3026,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.610345
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.08542
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      15,
+      20
+     ]
     },
     "measured": {
      "forge_jungle_l": {
@@ -3181,6 +3314,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.424061
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.13161
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      13,
+      16
+     ]
+    },
     "measured": {
      "forge_autumn_l": {
       "H": 17.75,
@@ -3378,6 +3524,21 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.456288
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.13489
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      11,
+      13,
+      16,
+      17
+     ]
     },
     "measured": {
      "forge_oak_hero": {
@@ -3736,6 +3897,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.213325
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.22978
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      40,
+      58
+     ]
     },
     "measured": {
      "forge_redwood_xl": {
@@ -4238,6 +4412,19 @@
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.216767
     },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 1.08177
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      14,
+      19
+     ]
+    },
     "measured": {
      "forge_pine_l": {
       "H": 20.75,
@@ -4481,6 +4668,20 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.0816819
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 0.843213
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      10,
+      13,
+      17
+     ]
     },
     "measured": {
      "forge_spruce_l": {
@@ -4728,6 +4929,19 @@
      "flag": "ART-DIRECTION",
      "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
      "value": 0.102758
+    },
+    "forge_height_over_param": {
+     "flag": "ART-DIRECTION",
+     "note": "measured template height / the forge's height parameter (tools/forge_library.json): maps a true height H(t) to the forge parameter h(t)",
+     "value": 0.951155
+    },
+    "forge_height_params": {
+     "flag": "ART-DIRECTION",
+     "note": "the forge library height parameters of the look templates",
+     "value": [
+      14,
+      17
+     ]
     },
     "measured": {
      "forge_willow_l": {
