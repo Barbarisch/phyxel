@@ -1,0 +1,4 @@
+line commented in the generated source
+produce (run 67, line out) exit 0; exe 2026-11-30_01:57:48; source holds 'RUN-67': 1
+re-scaffold exit 0; source holds the live line: 1, 'RUN-67': 0
+produce (run 68, line in) exit 0; exe 2026-11-30_02:00:09

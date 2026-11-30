@@ -1,0 +1,10 @@
+START 2026-11-30 01:58:19 exe 2026-11-30_01:57:48
+player in play at (-1190.5 38.0 -1038.5)
+[01:59:33.874] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+refresh lines in the game's log: 0
+WALK 1 (croft 2 -> the longhouse): request -> {"result":"no_path","success":false,"waypoints":0}
+WALK 1: after 2 s result no_path | walked 0.0 | the player at (-1190.5 38.1 -1038.5); the goal (-1210.5 38.2 -1044.5)
+WALK 2 (the longhouse -> croft 2): request -> {"result":"no_path","success":false,"waypoints":0}
+WALK 2: after 2 s result no_path | walked 0.0 | the player at (-1190.5 38.1 -1038.5); the goal (-1190.5 38.2 -1038.5)
+[01:59:41.120] [INFO] [ClickToMove] walk no_path at (-1190.5, 38.1111, -1038.5) after 0 m
+game.json put back; END 2026-11-30 01:59:48

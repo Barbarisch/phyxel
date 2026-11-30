@@ -3173,3 +3173,15 @@ The paver test and the gate's red are real, and the engine runs 61 and 62 are mo
 7. Misstatements: "33 of 56"; "the editor's ResidentSpawner makes them" is an inference; "the run prints its own provenance" is not shown in the committed console.
 Most important defect: run 62's provenance claim has no support in the committed evidence; second: the gate passes silently when the hub has no standing place.
 ==== end of the twenty-eighth audit ====
+
+==== TWENTY-NINTH AUDIT (solution-auditor, read-only; commits 503d418e, f567bdc4, 047c0679; runs 63-66) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. The scaffold change: PASS on safety (the line sits in the same emitted body that already assigns npcManager_; the host passes extras through to the settlement's deps and on to refreshNavRegion - the causal chain is real). Not verified: destruction order (the host holds a raw pointer).
+2. Red / green: PARTLY ESTABLISHED, NOT ONE VARIABLE. The consoles match (64 / 65 "no_path", 66 "arrived" twice within 1.5 u, the refresh line present). But the red is ONE observation (65 is the same stale source), and between red and green more than the npcs line reached the game's source: create_project.py was also changed at 11-29 11:46 (f26ed35b: the light hand-over, restoreLights) and 13:13 (29d29e25) - after the 11:42 source. No control builds the new source without the npcs line.
+3. The walk: "arrived" is measured; "ACROSS THE FORD" IS INFERRED. Waypoints are not committed; 33 m for a 21 u straight line is an indirect route; nothing shows it crossed the repaired ramp or could not go round. The frame shows grass and paving between a wall and a fence - no ford.
+4. The retroactive correction is ITSELF INACCURATE: "no scaffold change was pending" is contradicted by the two commits above. Runs 45 to 64 ran a game whose source was the 11:42 scaffold; which earlier claims about the game's wiring (structure lights) are affected is for the author to establish.
+5. 503d418e: the unstandable-hub arm has no test (admitted); r878's 134 passed is real; HEAD's wide-filter state is not known.
+6. Run 63: supported, and pre-existing (the boot build) - a real unresolved defect: no navigation follows the player in a packaged game.
+7. Misstatements: "no scaffold change was pending"; "a body walked across the ford".
+Most important defect: the corrected record's "no scaffold change was pending" is false, so run 66's green is not isolated to the npcs hand-over and the runs 45-64 statements are wrong in a second way.
+==== end of the twenty-ninth audit ====
