@@ -1,0 +1,16 @@
+[20:02:45.519] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)
+[20:02:53.975] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=0000020A5CC22830) — characters will fall through all terrain. Check chunk grid registration on this load path.
+[20:02:55.159] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[20:02:56.376] [INFO] [Settlement] site map: the planner left 17 channel cell(s) out of its terrace model
+[20:03:03.191] [WARN] [WorldGenerator] site map: site 3 has no map from the generator ({"buildable_fraction":0.9007812738418579,"dropped_lots":0,"error":"no buildable, connectable lot for the tier's minimum (3 of 6 seated)","map_sampler":"generato) - NO flora 
+[20:03:09.724] [INFO] [Settlement] site map: the planner left 219 channel cell(s) out of its terrace model
+[20:03:15.145] [INFO] [Settlement] site map: the planner left 136 channel cell(s) out of its terrace model
+[20:04:35.994] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[20:04:36.230] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 58 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left 
+[20:04:36.428] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:04:36.469] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:04:36.546] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:04:36.613] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:04:59.695] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[20:05:06.454] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[20:05:06.614] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built

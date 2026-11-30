@@ -1,0 +1,58 @@
+pm_run45 - L4 runs 45 (the PACKAGED game) and 46 (the EDITOR), the lab hamlet, the same code. Written 2026-11-29 19:54,
+before either run. The owner asked for the engine to run again ("yes run the engine, go ahead", 2026-11-29).
+ONE process at a time. HEAD cf68382f + nothing uncommitted in source.
+WHY BOTH: run 44's editor sums (hold box 3559ee969c11fa3f, houses f9ef744d5c235f1c, typed by hand, no raw file) were
+  taken on code from before D98 (the build leaves a channel alone) - they are not a fair partner for a game built
+  today. So: the game rebuilt from HEAD and run (45), then the editor rebuilt from HEAD and run (46), the same
+  stepped approach from the west, the same two boxes.
+MEASURED: the voxel sums over the hold box and over the houses' block; the placed-object ids; the lights each
+  process lists; the terrace log line ("cut N, fill M"); a picture of the game past its intro card.
+PREDICTIONS
+  the game builds the hamlet: 4 buildings, gate passed - 85 %.
+  the two voxel sums equal between game and editor - 60 % (the same realizer, but two hosts; lights and item props
+    are not voxels; any host difference in what is placed as a static voxel shows here).
+  object ids equal (54 in both) - 75 %.
+  structure lights in the game > 0 and equal in count to the editor's - 50 % (wired, never exercised).
+  the terrace line: no longer "cut 9, fill 17" but the rig's "cut 0, fill 0" with channel cells left - 55 %.
+  the picture past the intro card - 60 % (the click position is a guess that did not land before).
+RESULTS
+  RUN 45, the PACKAGED game (written 2026-11-29 20:01; exe 19:57:35 built from cf68382f; database removed first;
+    citylab_l4/lazylabgame_run45_console.txt and _status / _objects / _lights / _game.png):
+    plan_hash 9055894318058997290; "lazy: site 0 (hamlet) - its ground is resident; realizing"; four lines
+    "terrace: parcel graded (cut 0, fill 0)"; "walkability gate: 10 walkable, 0 blocked over 10 routes";
+    "site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures". The prediction (builds, 85 %) held.
+    THE TERRACE LINE in the game is "cut 0, fill 0" per parcel - not run 44's "cut 9 / fill 17". (The editor's
+    line on this code is run 46's to show.)
+    VOXEL SUM, hold box: 190802 cubes, 70166 subcubes, 287522 microcubes, sum 50522c810dedde4d (36 chunks, 0 missing).
+    VOXEL SUM, houses' block: 3741 cubes, 17484 subcubes, 180635 microcubes, sum 65ebd6b004898f8d.
+    LIGHTS: the game answers /api/lights with {"error":"Light handler not configured"} - the game's test API has
+      no light listing. So "structure lights in a game" is NOT MEASURED by this run (neither shown nor refuted);
+      my prediction is unresolved, and the instrument is missing.
+    THE PICTURE: lazylabgame_run45_game.png is the game's MAIN MENU (New Game / Options / Quit) - my click at
+      (640,464) hit "Quit"-row space or nothing; the menu's "New Game" is at about (640,354). The prediction
+      (past the card, 60 %) was WRONG. No picture of the game's town.
+    Memory at the end 6.65 GB (5.3 GB at run 43).
+  RUN 46, the EDITOR on the same code (written 2026-11-29 20:06; phyxel.exe rebuilt from cf68382f; database removed first; the
+    same stepped approach from the west; citylab_l4/lazylab_run46_*):
+    "terrace: parcel graded (cut 0, fill 0)" x 4; "walkability gate: 10 walkable, 0 blocked over 10 routes";
+    "site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures"; 54 objects; memory 9.19 GB at the end.
+    VOXEL SUM, hold box: 190802 / 70166 / 287522, sum 50522c810dedde4d.   THE GAME's (run 45): 50522c810dedde4d.
+    VOXEL SUM, houses' block: 3741 / 17484 / 180635, sum 65ebd6b004898f8d. THE GAME's (run 45): 65ebd6b004898f8d.
+    BOTH SUMS EQUAL, cube / subcube / microcube counts equal. The prediction (60 %) held. n = 1 run each, one hamlet,
+    one approach.
+    OBJECTS: "editor (run 46) 54 | packaged game (run 45) 54 | ids in both 54 | only editor 0 | only game 0 | shared
+    ids with a differing field 6 {'metadata': 6}" - the 6 differ ONLY in light id numbers (a process-wide counter:
+    editor [1,2,3,5,7,10], game [1,2,3,4,5,6]); "records equal once light ids are taken out: 54 of 54".
+    The prediction (ids equal, 75 %) held; the records are NOT byte-equal (light ids).
+    LIGHTS: each side's object records carry 6 light records (6 wall lanterns with a light id, 6 lights in the
+    structures' lists) - so the game's realizer DID register 6 structure lights and got ids back. That is the
+    registry's answer through the object records, not a listing of lights and not a picture of one lit. The
+    editor's /api/lights lists 1783 point lights (max_point_lights 32), 16 of them inside the hamlet's hold box -
+    6 I can account for; the other 10 in the box and the 1767 elsewhere I have NOT traced (not this run's subject).
+    My light prediction (50 %): the count part held by the records (6 = 6); "shown lit" - not measured.
+    THE TERRACE LINE: "cut 0, fill 0" in the editor too. Run 44's "cut 9, fill 17" was before D98; the unexplained
+    difference from the rig (4 / 8) is moot on this code - both hosts and the rig's test read 0 / 0.
+  M6-9's CONTRACT, restated on what is measured: a packaged --test build walked to one site holds the same VOXELS
+    (two box sums), the same 54 object ids and the same records bar light id numbers as the editor on the same
+    code and world. NOT measured: residents (the lab world has none); a second direction in the game; frame times;
+    a picture of the game's town (the picture taken is its main menu); a light seen lit in the game. Not audited.
