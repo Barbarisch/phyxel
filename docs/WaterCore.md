@@ -16006,8 +16006,10 @@ differs between the pair (one read): 318 the drawn swell - (b); 265 the record's
 
 **3. The level step beside sleeping water (58.15): a known open item** - §59.
 
-**Suites (2026-11-29): NOT complete.** The water unit suite was stopped twice by Claude Code for low system memory; the second run
-reached 90 passed / 0 failed. New since: the ramp and the halo; the two unit tests above pass. The integration suite not run. Not pushed.
+**Suites (2026-11-30, Release - as every earlier step ran them):** unit `*Water*:ShoreReach*` **333 / 333** (27 disabled) in 17 min;
+integration `*Water*:*Scene*` **131 / 131** in 30 min. [A Debug run was tried first and was a mistake: the generator's noise is
+~300 x slower there - one test 72 min, the cell-minima bake 2,109 s against 51.17's 7.15 s in Release - and a wall-clock guard
+(`TheStoredBakeEqualsAFreshOne`, the stored bake's minima + drain < 0.5 s) failed at 1.51 s; it passes in Release.]
 
 ## 59. Ice and water - a plan section (the owner, 2026-11-29). Status: OPENED, nothing designed or built
 
