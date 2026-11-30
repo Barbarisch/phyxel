@@ -1,0 +1,65 @@
+pm_chain869 - O73, the cause one level further down, and the repair. Written 2026-11-29 23:39, before any edit.
+THE WALKER'S FEET round the ford (chain 868; micro; columns x = -1212 .. -1199 left to right):
+  z -1037, x -1212..-1199 | 342 342 342 342 342 342 333 315 333 330 338 382 345 345
+  z -1038, x -1212..-1199 | 342 342 342 342 342 342 333 324 333 326 342 382 345 352
+  z -1039, x -1212..-1199 | 342 342 342 342 342 342 342 324 324 322 343 345 345 345
+  z -1040, x -1212..-1199 | 342 342 342 342 342 342 342 333 316 333 342 382 349 345
+  z -1041, x -1212..-1199 | 342 342 342 342 342 342 342 322 324 333 342 382 349 345
+  z -1042, x -1212..-1199 | 342 342 342 342 342 342 330 342 324 315 342 382 345 349
+  z -1043, x -1212..-1199 | 342 342 342 342 342 338 342 342 333 333 324 382 382 382
+  z -1044, x -1212..-1199 | 342 342 342 343 343 342 342 342 342 333 315 342 342 342
+  z -1045, x -1212..-1199 | 347 343 343 343 343 342 342 342 342 342 333 333 342 342
+  z -1046, x -1212..-1199 | 342 342 342 343 342 342 342 342 342 342 324 324 342 342
+  z -1047, x -1212..-1199 | 342 342 342 343 342 342 342 342 342 342 333 324 342 342
+  The way's leg from (-1203,-1039) to (-1209,-1045) is a DIAGONAL, one cube wide. Along it the feet read
+  322, 316, 322, 330, 338, 343, 343 - the way DOES ramp out of the gully, about 8 micro per diagonal step (4 a cell
+  on each axis). So chain 867's "no ramp" was WRONG: the ramp is there. What is missing is a way ONTO it for a
+  walker that steps cell to cell along the axes: from (-1206,-1042) at 330 the next cell of the way is
+  (-1207,-1043) at 338, diagonally; the two cells between them, (-1207,-1042) and (-1206,-1043), stand at the
+  uncut ground, 342 - twelve micro up. The paver rasterizes a leg as a capsule of half the way's width round its
+  centre line; on a diagonal a one-cube way covers only corners of the side cells, so the cells of the ramp touch
+  at their corners and never share a face at the way's level.
+  THE DEFECT, stated: a one-cube-wide way on a diagonal, where it is cut below (or raised above) the ground beside
+  it by more than the walker's step, is not walkable on the residents' graph. It shows here because the ford
+  cuts this leg 18 micro down.
+THE REPAIR (StreetPaver's planWayPaving): each leg ALSO paves, in full, every cube cell of a 4-connected line
+  between its two node cells (one axis per step), each column at the level of the centre-line point it projects
+  onto - the same rule the capsule uses. On a leg along an axis those are the capsule's own columns (nothing
+  changes); on a diagonal the ramp gains the corner cells, so consecutive cells of the way share a face. The
+  slope-limited lower envelope that follows keeps every 4-neighbour step within the walker's riser.
+DESIGN CHECK, short: voxels - paving sheets only, the existing material; chunk independence - a pure function of the
+  map's legs and the ground, as before; generation - none (the realizer's ways unit; the way gate's bench plan
+  reads the same paving plan, so benches follow); API - none; depth - L3 here (the residents' graph over the
+  built hamlet: every front door reaches every other), L4 owed.
+WHAT WILL MOVE: every site with a diagonal leg paves more columns - voxel sums, paved-column counts, cut-cube
+  counts (the creek city's pin of 26 may break), the engine's 50522c81... sum. All expected; each is re-read.
+THE RED: the hamlet test's assertion "every front door reaches every other on the live graph" restored - it reads
+  0 of 3 today (chains 858 - 868).
+PREDICTIONS: after the repair 3 of 3 - 65 %; no site of the live set newly refused - 60 %; the creek city's cut
+  count changes - 70 %.
+RESULT, chain 869 (written 2026-11-29 23:40; exe 23:39:30; m5b_stp_r869.txt): 1 ok, 0 failed -
+  RED (chains 858 - 868, the code before): door-to-door 0 of 3; two pieces of 1371 and 2454 nodes.
+  GREEN: "from approach 0 ...: reaches 3829 nodes, x -1231..-1165 ...; other approaches inside that set 3" - the same
+  from each of the four; "the same 3 door-to-door routes: on a graph built as the gate builds its own found 3; on
+  the LIVE graph found 3"; "door-to-door paths found 3, not found 0". The prediction held (65 %).
+  The feet beside the ramp now step with it: (-1207,-1042) 334 and (-1206,-1041) 326, where both stood at 342.
+  THE LAB HAMLET IS ONE PIECE on the residents' graph, headless. One site, one ford.
+  NEXT (chain 870): the wide headless filter - what else moved (pins, gates, refusals).
+  chain 870 (written 2026-11-30 00:14; the wide headless filter on this source; m5b_stp_r870.txt), gtest's own summary:
+    1218 passed, 2 FAILED, 4 skipped, 11 disabled. The 82 M5a / M5b prints unchanged (timings stripped).
+    The live set's gate lines: identical to chain 857's (0 lines differ) - NO SITE NEWLY REFUSED (60 % - held), and
+    no gate count moved.
+    THE CREEK CITY: "195898 paved columns (157191 level, 1951 fill, 37133 cut), cut cubes removed 26" - the SAME
+    figures as before the change. MY PREDICTION (its count changes, 70 %) WAS WRONG: on that city the 4-connected
+    cells add no column the capsule had not already paved (its ways are wider than one cube, or run along the axes).
+    I have NOT listed which sites' paving did change; the hamlet's did (the feet beside its ramp).
+    THE TWO FAILURES, timing tests again, in code this does not touch:
+      TransparentCullingCrossChunk.T16 (the border-signature ratio) - the one that flips 11 of 30 alone.
+      DirtyChunkTrackerTest.PriorityCoordsSelectExactChunksNotTheirColumn - "2 vs 1", a different budget test of
+        the same tracker; alone 30 times on this binary: passed 30, failed 0. It failed once, under the full run.
+    Three timing tests of two subsystems have now each failed at least once today in runs of unrelated changes and
+    passed on being run again. Unstable; cause not established; not changed by me.
+  NOT SHOWN: the engine (the hamlet's voxel sum will differ from 50522c81...; a resident walked from the longhouse
+    to a croft); any other ford; a way raised above the ground on a diagonal; two-cube-wide diagonal ways.
+  STILL OWED ON O73: the gate asks no route between buildings on a hamlet - its hub check needs a "primary" way,
+    which a hamlet has none of, and is skipped without a word.

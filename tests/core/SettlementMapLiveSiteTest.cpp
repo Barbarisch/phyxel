@@ -5989,7 +5989,7 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
         }
     ASSERT_GE(approach.size(), 2u) << "CONTROL: fewer than two front doors recorded - nothing to route between";
     {   // diagnostic (chain 867): the ground along the divide - the generator's surface, the built top cube, the walker's feet
-        for (int z = -1041; z <= -1037; ++z) {
+        for (int z = -1037; z >= -1047; --z) {
             std::string gen = "", built = "", feet = "";
             for (int x = -1212; x <= -1199; ++x) {
                 char b[16];
@@ -6094,6 +6094,7 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
     std::printf("[ O72 ] approaches not on the live graph %d; on it with no walkable neighbour %d\n", offGraph, stuck);
     EXPECT_EQ(offGraph, 0) << "a front door's approach is not a standing place on the live graph";
     EXPECT_EQ(stuck, 0) << "a front door's approach has no walkable neighbour on the live graph";
-    (void)notFound;
+    // RESTORED at chain 869 (pm_chain869.txt): the way's diagonal ramp is now a 4-connected run of cells
+    EXPECT_EQ(notFound, 0) << "a front door cannot be reached from another on the live graph (O73)";
 }
 

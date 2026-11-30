@@ -193,6 +193,29 @@ PavingPlan planWayPaving(const std::vector<WayRibbon>& ways,
                     const int i = std::clamp(static_cast<int>(std::lround(t * static_cast<float>(last))), 0, last);
                     if (cols.emplace(colKey(x, z), centre.cells[static_cast<size_t>(i)].surfaceY).second) colWidth[colKey(x, z)] = w.widthCubes;
                 }
+            // O73 (pm_chain869.txt): a leg is ALSO paved over every cube cell of a 4-connected line between its node cells
+            // (one axis per step), in full, each column at the level of the centre-line point it projects onto. Along an
+            // axis these are the capsule's own columns. On a DIAGONAL a one-cube way's capsule covers only the corners of
+            // the cells beside the line, so the cells of a graded ramp met at their corners and the residents' graph -
+            // which steps cell to cell along the axes - could not follow the way where it was cut below the ground
+            // (the lab hamlet's ford: a house cut off).
+            {
+                int cx = ca.x, cz = ca.y;
+                const int ex = cb.x, ez = cb.y, dxc = std::abs(ex - cx), dzc = std::abs(ez - cz);
+                const int sxc = ex > cx ? 1 : -1, szc = ez > cz ? 1 : -1;
+                int err = dxc - dzc;
+                for (;;) {
+                    for (int z = cz * 9; z < cz * 9 + 9; ++z)
+                        for (int x = cx * 9; x < cx * 9 + 9; ++x) {
+                            const glm::vec2 pt(static_cast<float>(x), static_cast<float>(z));
+                            const float t = ab2 > 0.0f ? std::clamp(glm::dot(pt - pa, ab) / ab2, 0.0f, 1.0f) : 0.0f;
+                            const int i = std::clamp(static_cast<int>(std::lround(t * static_cast<float>(last))), 0, last);
+                            if (cols.emplace(colKey(x, z), centre.cells[static_cast<size_t>(i)].surfaceY).second) colWidth[colKey(x, z)] = w.widthCubes;
+                        }
+                    if (cx == ex && cz == ez) break;
+                    if (2 * err > -dzc) { err -= dzc; cx += sxc; } else { err += dxc; cz += szc; }
+                }
+            }
         }
     }
     // D73 (a) (pm_chain567.txt): a TRUE FORD. Every way column inside a ford cell takes the ground at that column - the
