@@ -1,0 +1,28 @@
+pm_run63 - L4 run 63: A BODY WALKED between the lab hamlet's houses, in the PACKAGED GAME (O73's owed item).
+Written 2026-11-30 01:43, before the run. The game of run 62 (current code), database removed; past the card and the menu so the
+player is in play; the hamlet realized by the lazy realizer (the focus stepped from the west); then the game's own
+click-to-move by API (POST /api/rpg/walk_to - "the player walks the NavGraph route to the point"):
+  walk 1: from the spawn (-1530, -1040) to the longhouse's door approach (-1210.5, 38.2, -1044.5) - 320 u;
+  walk 2: from there to croft 2's approach (-1190.5, 38.2, -1038.5) - ACROSS THE FORD.
+  Polled every 5 s: walk_status and the player's position. A walk counts when the status ends "arrived" (or its
+  word for it) AND the player's position is within 1.5 u of the goal in x and z.
+PREDICTIONS: walk 1 gets a route at all - 45 % (navigation may not cover the player's spawn: the site's refresh is
+  its box + 8, and the ordinary build's box depends on what was loaded); IF the player reaches the longhouse,
+  walk 2 arrives across the ford - 65 %.
+  If walk 1 has no route this run shows nothing about the ford, and says so.
+RESULT (written 2026-11-30 01:45; citylab_l4/lazylabgame_run63_console.txt):
+  the hamlet built ("4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached"; "BUILT: 4 buildings").
+  WALK 1 (the spawn -> the longhouse's approach): "{"result":"no_path","success":false,"waypoints":0}"; the player
+    stayed at (-1530.0, 54.3, -1040.0). As I feared (45 % that a route would exist): NO ROUTE.
+  WALK 2: "no_path" too - the player never left the spawn, so this run SHOWS NOTHING ABOUT THE FORD, as written
+    before it ran.
+  WHY, from the game's own log: "[NPCManager] Built NavGrid: XZ [-32,-32] to [63,63], 9216 cells (8870 walkable)"
+    at boot - the game's navigation was built once, at start, over the chunks round the WORLD'S ORIGIN, 1.5 km
+    from the player's spawn. The hamlet's build then refreshed its own box (the residents' graph line above), but
+    nothing ever built navigation where the player stands. So in this packaged game the player's click-to-move has
+    no route from the spawn to anywhere, hamlet or not.
+  THIS IS O72's OTHER FACE, measured in a game: navigation's extent follows neither the player nor the streaming.
+    It is not caused by today's changes (the boot build is the ordinary one); the regional refresh covers a site
+    when a site is built and nothing else.
+  NOT MEASURED: a route between the hamlet's houses walked by a body (still owed - it needs the walker to START
+    inside navigation: a spawn in the hamlet, or navigation that follows the player).
