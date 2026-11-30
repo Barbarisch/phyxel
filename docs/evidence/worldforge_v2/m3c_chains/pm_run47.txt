@@ -1,0 +1,32 @@
+pm_run47 - L4 run 47: the lab hamlet SEEN FROM AFAR on a world saved by the repaired coarse-level code (O71).
+Written 2026-11-29 20:06, before the run. The editor (phyxel.exe of run 46, built from cf68382f); the world is run 46's
+database as that run left it (the hamlet built at 20:05 by this code). One process.
+THE RIG: run 32's own script and pose, unchanged but for file names - free camera at (-1500,186,-1040), yaw 0,
+  pitch -26 (300 u west of the hamlet, looking east at it); frame a as shipped (far-chunk tier ON), frame b with the
+  far-chunk tier off, c with massing boxes brought near, d with boxes off. Run 32's four frames are the BEFORE
+  (same pose, the old coarse levels).
+CONTROL: the count of stored coarse-level rows in the database before launch (0 rows = nothing to draw = the run
+  reads nothing).
+PREDICTION: frame a shows the houses as closed coarse masses (walls present), not the open lattice of run 32 a -
+  50 %. I may be wrong in two ways I can name: the far tier's any-child fattening still makes them shapeless
+  blocks (a different defect, the plan's M2), or the stored rows were not rewritten by run 46 (a stale world).
+  I read the frames myself; a frame is not a measurement - the owner's eyes decide the look.
+CONTROL (before launch): "stored coarse-level rows: 940 | chunks with rows: 188 | in the hamlet box: 9".
+RESULT (written 2026-11-29 20:10; exe 20:02:39; citylab_l4/lazylab_run47_console.txt and four frames; I read frames a and b
+  and run 32's frame a beside them):
+  "far_chunks":80,"far_instances":74320; "Massing boxes set (4)"; memory 5.26 GB.
+  MY PREDICTION WAS WRONG. Frame a (as shipped) does NOT show closed houses. It shows the same kind of lattice as
+  run 32's frame a - rows of coarse tan / grey blocks with dark gaps - over a LARGER area of the hillside, and I
+  cannot pick the hamlet's houses out of it in either frame. Frame b (far-chunk tier off) is plain far terrain with
+  trees and no lattice.
+  WHAT I NOW READ, as a reading and not a measurement: the lattice at this pose is mostly the saved chunks'
+  TERRAIN drawn coarse by the far-chunk tier (every saved chunk with a tree in it is stored whole, ground and
+  all, and drawn in 8-cube cells over the far terrain) - not a town's missing walls. The repaired defect
+  (sub-voxel content in the wrong cells) is real at unit level and is NOT what makes this picture.
+  NOT COMPARABLE with run 32 as a before / after: this database was made today by run 46's walk and holds a
+  different set of saved chunks (188) - the larger area may be only that. So this run neither shows the repair
+  helping nor shows it hurting.
+  O71 STAYS OPEN, restated: a saved region seen from afar is drawn by the far-chunk tier as coarse terrain blocks
+  over the far terrain; the town inside it is not legible. D96 stands (massing is not layered over it).
+  Seen in passing, not measured: the status bar read 29 FPS in frame a and 7 in frame b (taken seconds after the
+  tier was switched off - likely a rebuild in flight; not a cost figure).

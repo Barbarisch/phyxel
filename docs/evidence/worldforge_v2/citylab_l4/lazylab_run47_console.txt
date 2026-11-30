@@ -1,0 +1,12 @@
+START 2026-11-29 20:06:49 exe 2026-11-29_20:02:39
+[20:06:52.083] [INFO] [ChunkStreaming] Stream-in boot: 25 chunk(s) loaded near anchor (0 empty), 701 deferred to background
+[20:07:01.945] [INFO] [FarTerrain] Massing boxes set (4); 4 changed, 0 far tile(s) to rebuild in place, 0 in flight to be discarded
+shot a_as_shipped (far_triangles 53558)
+far_lod off: {"budget":4,"evicted_cache_bytes":0,"evicted_cache_chunks":0,"eviction_cache":false,"far_chunks":80,"far_instances":74320,"far_lod":false,"success":true}
+shot b_far_lod_off (far_triangles 53558)
+{"enabled":true,"per_instance_levels":true,"proxy_
+shot c_far_lod_off_boxes_near (far_triangles 53638)
+{"enabled":true,"per_instance_levels":true,"proxy_
+shot d_far_lod_off_boxes_off (far_triangles 53558)
+memory 5,258,908 K
+END 20:09:11
