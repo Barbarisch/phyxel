@@ -1,0 +1,51 @@
+pm_chain854 - the twenty-sixth audit (FAIL; in m5b_red_green.txt). Written 2026-11-29 22:45, before the edit.
+CONCEDED:
+  - THE FIRST-BUILD BRANCH WAS A REGRESSION I SHIPPED AS THE DEFAULT: with no navigation yet, a site's build made
+    navigation over the site box only, dropping whatever the old centred build covered around it. I said so in the
+    record and committed it anyway, with no test at the call site.
+  - "the build is 9.0 s" is a SUM OF UNIT TIMES. The job's wall clock was 54.1 s (run 56), 36.2 s (run 59), 37.2 s
+    (run 60): the regional refresh took 3.2 s off one unit and the job was not faster by the clock - one run each.
+  - the "Refreshed nav region ... 1743 ms" line I quoted is from the engine's log, which is not in the repo; the
+    "9,200 cells from before" is my subtraction, not something read.
+  - committing with two tests failing is a red build, however disclosed.
+REPAIRS
+  1 refreshNavRegion(min, max, surroundings = true): with no navigation yet and surroundings true (the default, the
+    settlement's), the ORDINARY build runs first (buildNavGrid - what the old unit did, the same coverage), and the
+    box is then refreshed in place only if the ordinary build did not cover it. So the default is the old coverage
+    PLUS the site. surroundings = false keeps the box-only build (the tests' reference for "regional equals full").
+  2 a test of the default on a compact world: a cell OUTSIDE the site box, inside the loaded chunks, exists after
+    the first refresh (RED on the committed code: it is absent), and on the far world the site is navigable too.
+  3 the two timing tests on the PREVIOUS binary are not available (the exe is overwritten each build); instead each
+    is run 30 times on the binary of this chain and the figures recorded - which does not settle cause, said so.
+PREDICTION: the new test red on the committed code - 90 %; green after - 75 %; the five earlier tests still green
+  with the box-only flag where they relied on it - 80 %.
+RESULTS
+  chain 854 (written 2026-11-29 22:48): "the site's cell (5,15) present; a cell beside the site (40,15) ABSENT" - 1 failed. I took
+    this for the red. IT WAS A FALSE RED: my fixture call RegionWorld({0, 32}) takes CHUNK coordinates - the second
+    chunk stood at world x = 1024, so there was no ground at x = 40 at all and the cell was absent for that reason.
+  chain 855 (the repair in; the same wrong fixture): A3 failed again for the same reason, which is how I found it;
+    the other five tests passed ("0 columns differ", the path service the same).
+  chain 856 (before the run): the fixture corrected to chunks 0 and 1; and since the corrected test has NO red run
+    on the committed code, a CONTROL arm inside it: a box-only first refresh (what 07a220ac did by default) must
+    leave the cell beside the site ABSENT. PREDICTION: default present, box-only absent - 80 %.
+  chain 856 (written 2026-11-29 22:49; exe 22:48:23; m5b_stp_r856.txt): 6 ok, 0 failed -
+    "first refresh, default: grid cells 2048; the site's cell (5,15) present; a cell beside the site (40,15) present";
+    "CONTROL, box-only first refresh: grid cells 1024; the cell beside the site ABSENT". The prediction held.
+    The default first refresh now gives the ordinary build's coverage plus the site; the box-only form is what the
+    tests' "regional equals full" reference uses. The corrected A3 has no red RUN on the committed code - its
+    control arm stands in for it; said, not hidden.
+  NOT DONE: the settlement call site is still exercised by no test; the in-place branch with a path worker running;
+    NPCs present; pending requests.
+  chain 857 (written 2026-11-29 23:23; the wide headless filter on this source, exe 22:48:23; m5b_stp_r857.txt), gtest's own summary:
+    [  PASSED  ] 1218 tests.;[  SKIPPED ] 4 tests, listed below:; 1 FAILED TEST;  YOU HAVE 11 DISABLED TESTS;
+    THE ONE FAILURE: TransparentCullingCrossChunk.T16 again - "subcube border wall rebuild 3.168 ms signature
+    0.1627 ms ratio 5.14 %" against its 5 % budget. The dirty-tracker test PASSED in this run.
+  THE TWO TIMING TESTS ALONE, 30 runs each on this binary with nothing else running:
+    DirtyChunkTrackerTest.BudgetedDrain...: passed 22, failed 8.
+    TransparentCullingCrossChunk.T16...:    passed 19, failed 11.
+    BOTH FLIP on one unchanged binary with the machine idle - so neither's outcome in a given run says anything
+    about the change under test. (After chain 853 T16 failed 13 of 13 alone; now 11 of 30: it moves with the
+    machine's state.) That shows they are unstable; it does NOT show why T16 sat inside its budget this afternoon,
+    and no run on the previous source's binary exists. Neither test is changed by me: making them stable (an
+    injected clock, or a budget with real margin) belongs to their owners' subsystems and is not done here.
+  The commit below is made with T16 failing in the filter run, said in its message.

@@ -170,12 +170,37 @@ TEST(NavRegionRefreshTest, A_SiteOutsideTheCentredBoxIsNavigable) {
 }
 
 // A, the other branch: no navigation at all yet -> the build runs over THIS box.
+// pm_chain854.txt (the twenty-sixth audit): the DEFAULT first refresh keeps the surroundings the ordinary build covers.
+// A compact world: the chunks at chunk x = 0 and 1 (world x 0..63). The site is x 0..31; a cell at x = 40 is outside the
+// site's box and inside the loaded chunks. The box-only arm at the end is the CONTROL that the assertion can fail - it is
+// what the code committed at 07a220ac did by default.
+TEST(NavRegionRefreshTest, A3_FirstRefreshKeepsTheSurroundingsByDefault) {
+    RegionWorld w({0, 1});
+    NPCManager npc;
+    npc.setChunkManager(&w.cm);
+    ASSERT_EQ(npc.getNavGrid(), nullptr);
+    npc.refreshNavRegion(kSiteMin, kSiteMax);
+    ASSERT_NE(npc.getNavGrid(), nullptr);
+    const bool site = npc.getNavGrid()->getCell(5, 15) != nullptr, beside = npc.getNavGrid()->getCell(40, 15) != nullptr;
+    std::printf("[ nav region A3 ] first refresh, default: grid cells %zu; the site's cell (5,15) %s; a cell beside the site (40,15) %s\n",
+                npc.getNavGrid()->cellCount(), site ? "present" : "ABSENT", beside ? "present" : "ABSENT");
+    EXPECT_TRUE(site);
+    EXPECT_TRUE(beside) << "the first refresh dropped the navigation around the site that the ordinary build covers";
+    NPCManager boxOnly;
+    boxOnly.setChunkManager(&w.cm);
+    boxOnly.refreshNavRegion(kSiteMin, kSiteMax, /*surroundings=*/false);
+    ASSERT_NE(boxOnly.getNavGrid(), nullptr);
+    const bool besideBoxOnly = boxOnly.getNavGrid()->getCell(40, 15) != nullptr;
+    std::printf("[ nav region A3 ] CONTROL, box-only first refresh: grid cells %zu; the cell beside the site %s\n", boxOnly.getNavGrid()->cellCount(), besideBoxOnly ? "present" : "ABSENT");
+    EXPECT_FALSE(besideBoxOnly) << "CONTROL: the box-only build covers the cell beside the site - the check above cannot tell the two apart";
+}
+
 TEST(NavRegionRefreshTest, A2_FirstRefreshBuildsOverItsOwnBox) {
     RegionWorld w({0, kFarChunkX});
     NPCManager npc;
     npc.setChunkManager(&w.cm);
     ASSERT_EQ(npc.getNavGrid(), nullptr);
-    npc.refreshNavRegion(kSiteMin, kSiteMax);
+    npc.refreshNavRegion(kSiteMin, kSiteMax, /*surroundings=*/false);
     ASSERT_NE(npc.getNavGrid(), nullptr);
     ASSERT_NE(npc.getNavGraph(), nullptr);
     ASSERT_NE(npc.getPathService(), nullptr);
@@ -194,11 +219,11 @@ TEST(NavRegionRefreshTest, B_RegionalEqualsFull) {
 
     NPCManager full;                       // the box in one go
     full.setChunkManager(&w.cm);
-    full.refreshNavRegion(kSiteMin, kSiteMax);
+    full.refreshNavRegion(kSiteMin, kSiteMax, /*surroundings=*/false);
 
     NPCManager regional;                   // a build made elsewhere, then the box
     regional.setChunkManager(&w.cm);
-    regional.refreshNavRegion(kFarMin, kFarMax);
+    regional.refreshNavRegion(kFarMin, kFarMax, /*surroundings=*/false);
     ASSERT_NE(regional.getNavGrid(), nullptr);
     ASSERT_EQ(regional.getNavGrid()->getCell(5, 15), nullptr) << "the elsewhere build must not cover the site";
     regional.refreshNavRegion(kSiteMin, kSiteMax);
@@ -244,7 +269,7 @@ TEST(NavRegionRefreshTest, B2_RefreshOverStaleNavigationEqualsFull) {
 
     NPCManager full;
     full.setChunkManager(&w.cm);
-    full.refreshNavRegion(kSiteMin, kSiteMax);
+    full.refreshNavRegion(kSiteMin, kSiteMax, /*surroundings=*/false);
 
     int cells = 0, surfaces = 0, links = 0;
     const int diffs = diffOver(full, regional, kSiteMin, kSiteMax, &cells, &surfaces, &links);

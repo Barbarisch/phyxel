@@ -228,7 +228,9 @@ public:
     /// and NPC paths crossing the box are invalidated; the grid, graph and path service
     /// objects are KEPT (pointers held elsewhere stay valid, pending path requests survive).
     /// Unlike buildNavGrid it does not relocate NPCs standing on an unwalkable cell.
-    void refreshNavRegion(const glm::ivec2& minXZ, const glm::ivec2& maxXZ);
+    /// `surroundings` (pm_chain854.txt): with NO navigation yet, true (the default) runs the ordinary
+    /// build first and then makes sure the box is covered; false builds over the box only.
+    void refreshNavRegion(const glm::ivec2& minXZ, const glm::ivec2& maxXZ, bool surroundings = true);
 
     /// Get the navigation grid (may be null if not built yet).
     NavGrid* getNavGrid() const { return m_navGrid.get(); }

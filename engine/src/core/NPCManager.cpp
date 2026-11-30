@@ -487,7 +487,7 @@ void NPCManager::buildNavGrid() {
     buildNavOver(minXZ, maxXZ);
 }
 
-void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& maxIn) {
+void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& maxIn, bool surroundings) {
     if (!m_chunkManager) {
         LOG_WARN("NPCManager", "Cannot refresh the nav region: ChunkManager not set");
         return;
@@ -495,9 +495,19 @@ void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& max
     const glm::ivec2 minXZ = glm::min(minIn, maxIn);
     const glm::ivec2 maxXZ = glm::max(minIn, maxIn);
     if (!m_navGrid || !m_navGraph || !m_pathService) {
-        // Nothing to refresh: the ordinary build, over THIS box.
-        buildNavOver(minXZ, maxXZ);
-        return;
+        if (!surroundings) {
+            // Box-only: the ordinary build, over THIS box and nothing else.
+            buildNavOver(minXZ, maxXZ);
+            return;
+        }
+        // The default (pm_chain854.txt): nothing exists yet, so the ORDINARY build runs first - the
+        // coverage every caller had before this method existed (the loaded chunks' capped box).
+        // The box is then refreshed in place below only if that build did not cover it.
+        buildNavGrid();
+        if (!m_navGrid || !m_navGraph || !m_pathService) { buildNavOver(minXZ, maxXZ); return; }
+        if (m_navGrid->getCell(minXZ.x, minXZ.y) && m_navGrid->getCell(maxXZ.x, maxXZ.y) &&
+            m_navGrid->getCell(minXZ.x, maxXZ.y) && m_navGrid->getCell(maxXZ.x, minXZ.y))
+            return;   // the ordinary build read this same world over the whole box
     }
     const auto t0 = std::chrono::high_resolution_clock::now();
     // The overlay first, so the columns rebuilt below sample the current props. Safe with
