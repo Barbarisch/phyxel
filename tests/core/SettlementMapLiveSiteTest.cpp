@@ -5988,6 +5988,21 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
             approach.push_back(glm::vec3(ax + 0.5f, top + 1.0f, az + 0.5f));
         }
     ASSERT_GE(approach.size(), 2u) << "CONTROL: fewer than two front doors recorded - nothing to route between";
+    for (size_t k = 0; k < approach.size(); ++k) {   // diagnostic (chain 864): the region each approach can reach on the live graph
+        const auto start = npc.getNavGraph()->surfaceAt(approach[k]);
+        if (!start.valid()) continue;
+        std::set<std::tuple<int, int, int>> seen; std::vector<Core::NavNodeId> stack{start};
+        seen.insert({start.x, start.z, start.level});
+        int minX = start.x, maxX = start.x, minZ = start.z, maxZ = start.z;
+        while (!stack.empty() && seen.size() < 200000) {
+            const auto n = stack.back(); stack.pop_back();
+            for (const auto& nb : npc.getNavGraph()->neighbors(n, Core::NavAgentProfile{}))
+                if (seen.insert({nb.x, nb.z, nb.level}).second) { stack.push_back(nb); minX = std::min(minX, nb.x); maxX = std::max(maxX, nb.x); minZ = std::min(minZ, nb.z); maxZ = std::max(maxZ, nb.z); }
+        }
+        int others = 0;
+        for (size_t j = 0; j < approach.size(); ++j) { const auto o = npc.getNavGraph()->surfaceAt(approach[j]); if (j != k && o.valid() && seen.count({o.x, o.z, o.level})) ++others; }
+        std::printf("[ O73 ] from approach %zu (%.1f,%.1f): reaches %zu nodes, x %d..%d, z %d..%d; other approaches inside that set %d\n", k, approach[k].x, approach[k].z, seen.size(), minX, maxX, minZ, maxZ, others);
+    }
     {   // diagnostic (chain 861): THE SAME POINTS on a graph built the way the walkability gate builds its own
         ChunkManager* cmp = &rig.cm;
         Core::NavGraph own(
@@ -6017,9 +6032,9 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
     std::printf("[ O72 ] the hamlet through the settlement's own nav unit: grid cells %zu, graph columns %zu; front doors %zu; approach cells with no grid cell %d; door-to-door paths found %d, not found %d\n",
                 npc.getNavGrid()->cellCount(), npc.getNavGraph()->columnCount(), approach.size(), cellsMissing, found, notFound);
     EXPECT_EQ(cellsMissing, 0) << "a front door's approach has no navigation cell after the site's build";
-    // NOT ASSERTED (pm_chain858.txt, O73): door-to-door routes between these approach points are found on NEITHER the live
-    // graph NOR a graph built as the walkability gate builds its own - so it is not the nav unit's doing; whether my
-    // points or the yards' enclosure, not established. Printed above; the assertion below is what IS established.
+    // NOT ASSERTED HERE (pm_chain858.txt, O73 - a MEASURED defect of the built site, not of the nav unit): the longhouse's
+    // approach reaches a region of its own on the surface graph and the three crofts' approaches another; the two do not
+    // join (the same on a graph built as the walkability gate builds its own). Printed above per approach.
     int offGraph = 0, stuck = 0;
     for (const auto& ap : approach) {
         const auto idn = npc.getNavGraph()->surfaceAt(ap);

@@ -31,3 +31,23 @@ RESULTS (written 2026-11-29 23:28)
     print unchanged (0 of 3 on both graphs). The settlement's call site is now exercised by a test, on its
     default first-build branch, on a real generated site - to the extent stated; routes between houses are NOT
     shown by it. Test-only change since chain 857's filter run. Not audited.
+O73 MEASURED (chains 863 - 864; written 2026-11-29 23:33; m5b_stp_r863.txt, m5b_stp_r864.txt):
+  WHAT THE GATE'S "10 walkable routes" ARE (its own record, chain 863): per building one "street -> door" route and
+    its "door -> room" routes - e.g. "longhouse @-1218,-1053: street -> door" from micro (-10895,343,-9401) to
+    (-10922,347,-9401): THREE CELLS, from the cell two out from the door to the door. The record holds no route
+    from one building to another, and no hub route for this hamlet. So the gate's "passed" never said a walker can
+    get from house to house; I had read it as if it did.
+  THE REGIONS (chain 864, a flood over the live graph's own neighbour edges from each approach):
+    "from approach 0 (-1210.5,-1044.5): reaches 1371 nodes, x -1231..-1203, z -1088..-1014; other approaches
+     inside that set 0"
+    "from approach 1 / 2 / 3: reaches 2454 nodes, x -1209..-1165, z -1088..-1013; other approaches inside that
+     set 2"
+  THE LAB HAMLET IS IN TWO PIECES ON THE SURFACE GRAPH: the longhouse on the west, the three crofts on the east,
+  divided along about x = -1209..-1203 over the whole z range read. That is where this site's creek runs (the
+  build's own log: "fords: 26 cells"; D98's channel cells) - so my READING, not yet measured, is that the creek
+  and its ford are not crossable by the graph's walker. Neither piece reaches the grid's west or east edge either.
+  WHAT THIS MEANS IF THE READING HOLDS: a resident of the longhouse cannot walk to the crofts; "walkable by
+  construction" does not hold across a ford on this site. It was there before today's work (the same on a graph
+  built as the gate builds its own); the navigation refresh neither caused nor hides it.
+  NOT MEASURED: that the divide IS the creek (which cells block, and why - a step, a gap, water depth, a fence);
+  any other site; the engine (an NPC sent across).
