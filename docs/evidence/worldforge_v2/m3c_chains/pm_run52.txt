@@ -1,0 +1,21 @@
+pm_run52 - L4 run 52: the PACKAGED game reaches the lab hamlet FROM THE EAST (M6-9's second direction).
+Written 2026-11-29 20:26, before the run. The game of run 45 (exe 19:57:35), its database REMOVED first; the streaming focus
+stepped from x = -870 westward to -1200 in 30 u steps every 4 s (run 45 stepped from -1530 eastward). The player
+stays at its spawn; "direction" here is the direction the streaming focus - and so the chunks - arrive from.
+READ: the two voxel sums and the object ids, against run 45's (west): 50522c810dedde4d / 65ebd6b004898f8d / 54 ids.
+  Also the engine's timing route polled every 4 s through the approach and the build, if the game answers it.
+PREDICTIONS: built, 4 buildings - 85 %; both sums equal to run 45's - 70 % (the headless test of two arrival orders
+  holds, and the editor's run 20 held from both sides); the same 54 ids - 75 %.
+RESULT (written 2026-11-29 20:29; citylab_l4/lazylabgame_run52_console.txt, _objects.json, _status.json):
+  "site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures"; gate "10 walkable, 0 blocked over 10 routes";
+  four "terrace: parcel graded (cut 0, fill 0)".
+  VOXEL SUM, hold box: 190802 / 70166 / 287522, sum 50522c810dedde4d - run 45's (west): 50522c810dedde4d.
+  VOXEL SUM, houses' block: 3741 / 17484 / 180635, sum 65ebd6b004898f8d - run 45's: 65ebd6b004898f8d.
+  "game west (45) 54 | game east (52) 54 | ids in both 54 | byte-equal records 54" - light ids included.
+  All three predictions held. The packaged game from two directions: the same voxels in both boxes and the same
+  54 object records. n = 1 per direction, one hamlet.
+  TIMING: the game answers /api/debug/engine_timing; polled once per focus step and per build poll (a 4 s cadence -
+  an instantaneous cpuFrameTime each, NOT a histogram of every frame): 11 samples; min 1.3 median 14.0 max 250.0 ms; over 33 ms: 5.
+  The realizer's build itself (20:28:15 -> 20:28:38, 23 s) - polls during it: 0 line(s) carried a timing.
+  So M6-9's "frame-time histogram during realization" is NOT measured by this: a poll every 4 s cannot see a
+  long frame between polls, and a blocked main thread does not answer. Memory 6.51 GB at the end.

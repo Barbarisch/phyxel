@@ -1,0 +1,35 @@
+default.db default.db-shm default.db-wal (database removed)
+START 2026-11-29 20:26:28 exe 2026-11-29_19:57:35 commit 99d3e145
+plan_hash 9055894318058997290 | params {'siteFloraGate': True, 'siteGroundGate': True}
+  site 0 hamlet at -1200 -1040
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+CONTROL after 20 s at the spawn (330 u away): {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success
+  step x=-900 (300 u from the centre) timing {"cpuFrameTime":54.46010082960129,"fps":18.36206662798647}: "focused":true lazy "started":[] memory 4,228,900 K
+  step x=-930 (270 u from the centre) timing {"cpuFrameTime":1.2728000292554498,"fps":785.6693722618551}: "focused":true lazy "started":[] memory 2,835,692 K
+  step x=-960 (240 u from the centre) timing {"cpuFrameTime":1.7291000112891197,"fps":578.3355465103816}: "focused":true lazy "started":[] memory 2,836,040 K
+  step x=-990 (210 u from the centre) timing {"cpuFrameTime":9.629899635910988,"fps":103.84324217366571}: "focused":true lazy "started":[] memory 3,218,272 K
+  step x=-1020 (180 u from the centre) timing {"cpuFrameTime":2.1917999256402254,"fps":456.2460233261937}: "focused":true lazy "started":[] memory 3,835,184 K
+  step x=-1050 (150 u from the centre) timing {"cpuFrameTime":46.891000121831894,"fps":21.326053984811722}: "focused":true lazy "started":[] memory 4,143,676 K
+  step x=-1080 (120 u from the centre) timing {"cpuFrameTime":33.85879844427109,"fps":29.534420769417473}: "focused":true lazy "started":[] memory 4,673,768 K
+  step x=-1110 (90 u from the centre) timing {"cpuFrameTime":250.0,"fps":4.0}: "focused":true lazy "started":[0] memory 4,903,956 K
+  step x=-1140 (60 u from the centre) timing {"cpuFrameTime":250.0,"fps":4.0}:  lazy "started":[0] memory 4,978,156 K
+  step x=-1170 (30 u from the centre) timing {"cpuFrameTime":8.898899890482426,"fps":112.37344079682508}: "focused":true lazy  memory 5,550,608 K
+  step x=-1200 (0 u from the centre) timing {"cpuFrameTime":13.984699733555317,"fps":71.50671941854921}: "focused":true lazy  memory 6,001,960 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+[20:26:41.579] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[20:26:43.173] [INFO] [Settlement] site map: the planner left 17 channel cell(s) out of its terrace model
+[20:26:50.759] [INFO] [Settlement] site map: the planner left 219 channel cell(s) out of its terrace model
+[20:26:53.655] [INFO] [Settlement] site map: the planner left 136 channel cell(s) out of its terrace model
+[20:28:15.407] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[20:28:15.651] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:28:15.694] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:28:15.757] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:28:15.794] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[20:28:37.881] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[20:28:38.904] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[20:28:38.959] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
+VOXEL SUM over the hold box: {"chunks_missing":0,"chunks_present":36,"cubes":190802,"max":[-1156,101,-1000],"microcubes":287522,"min":[-1244,11,-1080],"subcubes":70166,"success":true,"sum":"50522c810dedde4d"}
+VOXEL SUM over the four houses' block only (-1222,36,-1062 .. -1180,52,-1018): {"chunks_missing":0,"chunks_present":9,"cubes":3741,"max":[-1180,52,-1018],"microcubes":180635,"min":[-1222,36,-1062],"subcubes":17484,"success":true,"sum":"65ebd6b004898f8d"}
+LIGHTS: keys ['error'] | count 1
+memory at the end 6,507,604 K
+END 2026-11-29 20:28:59
