@@ -24,3 +24,28 @@ RESULT (written 2026-11-29 23:35; exe 23:34:34; m5b_stp_r866.txt):
   profile allows a four-cube fall - why the fall edge is absent is also not established.
   NOT MEASURED: what cut or raised that step (the longhouse's pad, the parcel's terrace, the paving, a doorstep);
   whether the strip elsewhere is fence, wall or slope; any other site.
+chain 867 (written 2026-11-29 23:36; exe 23:36:04; m5b_stp_r867.txt) - THE GROUND ALONG THE DIVIDE, and chain 866's conclusion CORRECTED:
+  [ O73 ] z -1041, x -1212..-1199 | generator surface:  37  37  37  37  37  37  37  36  35  36  37  37  37  37 | built top cube:  37  37  37  37  37  37  34  34  34  36  37  37  37  37 | walker feet (micro, lowest level): 342 342 342 342 342 342 342 322 324 333 342 382 349 345
+  [ O73 ] z -1040, x -1212..-1199 | generator surface:  37  37  37  37  37  37  37  36  35  36  37  37  37  37 | built top cube:  37  37  37  37  37  37  37  34  34  34  37  37  37  37 | walker feet (micro, lowest level): 342 342 342 342 342 342 342 333 316 333 342 382 349 345
+  [ O73 ] z -1039, x -1212..-1199 | generator surface:  37  37  37  37  37  37  37  35  35  37  37  37  37  37 | built top cube:  37  37  37  37  37  37  37  35  34  34  37  37  37  37 | walker feet (micro, lowest level): 342 342 342 342 342 342 342 324 324 322 343 345 345 345
+  [ O73 ] z -1038, x -1212..-1199 | generator surface:  37  37  37  37  37  37  36  35  36  37  37  37  37  37 | built top cube:  37  37  37  37  37  37  36  35  36  34  36  37  37  37 | walker feet (micro, lowest level): 342 342 342 342 342 342 333 324 333 326 342 382 345 352
+  [ O73 ] z -1037, x -1212..-1199 | generator surface:  37  37  37  37  37  37  36  35  36  37  37  37  37  37 | built top cube:  37  37  37  37  37  37  36  34  36  34  36  37  37  37 | walker feet (micro, lowest level): 342 342 342 342 342 342 333 315 333 330 338 382 345 345
+  and the build's own lines: "fords: 25 cells, 234 way columns laid on the bed, 0 above it; the ways' deepest cut
+  below the ground 27 micro"; "ways: graded at 4 micro a cell - ... the deepest cut below the ground on a centre
+  line 9 micro (on the leg world cells -1203,-1039 -> -1209,-1045)"; "seat: croft @-1201,-1043 at the way's level:
+  paved surface 319 at (-1203,-1039)".
+  IT IS THE CREEK AFTER ALL - a small one. The generator's surface dips from 37 to 35 over x = -1205 .. -1203 on
+  these rows: a creek GULLY whose columns carry NO river order (which is all chain 866 tested - so "not the creek"
+  was my instrument, not the world). The build's ford rule laid the way ON THE BED there (built top cube 34, the
+  walker's feet 316 - 324 micro), while the bank beside it at x = -1206 stays at the natural 37 (feet 342).
+  THE STEP IS THE FORD'S WEST BANK: 342 down to 324 between neighbouring cells, 18 micro, with no ramp. The
+  planner's grade rule is 4 micro a cell and reports a deepest cut of 9 micro on that very leg; the ford then pins
+  the way to the bed 27 micro down - the pinning is not graded into the bank. (The east bank at z = -1039 is
+  322 -> 343 between x = -1203 and -1202: 21 micro; the east piece gets out of the gully somewhere else.)
+  SO, MEASURED: a way that fords this gully cannot be walked across at its west bank; the longhouse is cut off.
+  "Walkable by construction" fails at a settlement ford on this site. And the croft at (-1201,-1043) has its
+  "street" cell - the one its gate route starts from - ON the ford's bed.
+  NOT MEASURED: that the same holds at every ford (one site, one ford); the creek city's fords; the engine.
+  WHAT IT OWES (not started): the ford's bed level must be met by the way's own grade on both banks (a ramp of
+  18 micro at 4 a cell is five cells), or the gate must refuse a site whose buildings are not mutually reachable -
+  both, by the rule that a town is walkable by construction and the gate is only the net.

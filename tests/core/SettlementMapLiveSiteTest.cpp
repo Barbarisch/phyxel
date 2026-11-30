@@ -5988,6 +5988,21 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
             approach.push_back(glm::vec3(ax + 0.5f, top + 1.0f, az + 0.5f));
         }
     ASSERT_GE(approach.size(), 2u) << "CONTROL: fewer than two front doors recorded - nothing to route between";
+    {   // diagnostic (chain 867): the ground along the divide - the generator's surface, the built top cube, the walker's feet
+        for (int z = -1041; z <= -1037; ++z) {
+            std::string gen = "", built = "", feet = "";
+            for (int x = -1212; x <= -1199; ++x) {
+                char b[16];
+                std::snprintf(b, sizeof b, "%4d", static_cast<int>(rig.gen->sampleSurface(x, z).surfaceY)); gen += b;
+                std::snprintf(b, sizeof b, "%4d", settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true)); built += b;
+                const auto& col = npc.getNavGraph()->columnSurfaces(x, z);
+                if (col.empty()) feet += "   .";
+                else { std::snprintf(b, sizeof b, "%4d", col.front().floorTopMicro); feet += b; }
+            }
+            std::printf("[ O73 ] z %d, x -1212..-1199 | generator surface:%s | built top cube:%s | walker feet (micro, lowest level):%s\n", z, gen.c_str(), built.c_str(), feet.c_str());
+        }
+        if (doors) std::printf("[ O73 ] built doors: %s\n", doors->dump().substr(0, 400).c_str());
+    }
     {   // diagnostic (chain 866, pm_chain866.txt): the divide between the west piece (approach 0) and the east (approach 1)
         const auto flood = [&](const glm::vec3& from) {
             std::map<std::pair<int, int>, int> out;   // column -> feet micro of the reached node (the lowest reached)
