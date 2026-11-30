@@ -29,3 +29,15 @@ RESULT (written 2026-11-29 20:39; citylab_l4/lazylab_run54_console.txt and lazyl
   meshes, the per-frame scan) is not in this figure; nothing at a pose with more saved chunks in view.
   SEEN IN PASSING: this pose runs at ~34 ms GPU per frame with the shadow pass's mid cascade near 16.6 ms - under
   30 FPS on the laptop. Not this run's subject.
+AFTER THE TWENTY-FOURTH AUDIT (written 2026-11-29 20:41) - conceded:
+  - the ON minus OFF gap SHRINKS across the three pairs (0.79, 0.46, 0.37 ms): ON drifts down, OFF drifts up. The
+    order was always A then B, never balanced; drift is NOT excluded. "Second control met" was said too firmly.
+  - the scope shifts mean the switch moves OTHER passes (Grass about 5x higher with the tier on; Shadow and Static
+    lower): the 0.4 - 0.8 ms is a NET figure for flipping the switch at this pose, NOT the tier's own draw cost.
+    I listed the scopes and did not say that.
+  So: the far-chunk tier's own cost is still not isolated. What is measured: flipping it moves the laptop's GPU
+  frame by well under 1 ms of 34 at this pose, with other passes moving under it for reasons not found.
+AND for run 52 (pm_run52.txt): "from the east" is the streaming FOCUS's direction only; the player stays at its
+  west spawn; the first step is a jump from the spawn to x = -900 (the record's "-870" is the variable before the
+  first decrement). A second ARRIVAL ORDER in the game - not a player walking in from the east. The two 250.0 ms
+  timing samples equal the route's cap (fps 4.0) - a clamp, not a measurement.

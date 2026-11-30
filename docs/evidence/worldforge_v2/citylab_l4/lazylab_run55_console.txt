@@ -1,0 +1,12 @@
+START 2026-11-29 20:41:41 exe 2026-11-29_20:02:39
+water stats at boot: {"camera_depth_below":0.0,"camera_submergence":0.0,"dims":{"x":64,"y":32,"z":64},"edge_outflow":true,"origin":{"x":-1562,"y":46,"z":-1069},"outflow_bank":0.0,"overrides":0,"plane_enabled":false,"render_sea_level":16.0,"surface_cells":0,"total_mass":0.0,"water_table":true}
+table level at the lake before any walk: {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2740.0,"z":-2352.0}
+  focus (-1770,-1280) "focused":true memory 4,167,840 K
+  focus (-2010,-1520) "focused":true memory 4,796,684 K
+  focus (-2250,-1760) "focused":true memory 6,720,480 K
+  focus (-2490,-2000) "focused":true memory 6,066,160 K
+  focus (-2730,-2240) "focused":true memory 5,912,624 K
+at the lake after 22 steps; settling 60 s; memory 5,549,456 K
+columns read: 289
+memory at the end 6,499,376 K
+END 2026-11-29 20:47:55

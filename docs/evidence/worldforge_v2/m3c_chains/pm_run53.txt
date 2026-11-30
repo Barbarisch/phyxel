@@ -30,3 +30,29 @@ RESULT (written 2026-11-29 20:34; citylab_l4/lazylab_run53_console.txt, lazylab_
   224.88 level the lake as generated may hold almost no water at all - not examined.
   O66: the instrument the row named (water_validate, rim_leaks) reads 0 with its control met. Closed AS NAMED;
   the two riders above stay written in the row.
+AFTER THE TWENTY-FOURTH AUDIT (FAIL; written 2026-11-29 20:41): "CLOSED AS NAMED" IS WITHDRAWN.
+  The audit read my own console better than I did: the WET columns I sampled have their ground AT OR ABOVE the
+  baked level (224, 224, 224 at the centre, 241) - a level of 224.88 inside a cube that fills 224..225 is no water
+  at all, and under ground at 241 it is 16 cubes down. The validator only compares a dry column with its wet
+  neighbour's level; it never asks whether a "wet" column can hold water. So rim_leaks 0 is nearly vacuous here,
+  and the finding is not "no leak" but "this lake may be an EMPTY or BURIED baked table".
+  RUN 55 (before it runs): the same walk; then every 2nd column of the lake's heart (-2752..-2720, 17 x 17 = 289
+  columns): its table level and its loaded top cube; depth = floor(level) - top cube.
+  PREDICTION: at least 90 % of the wet columns read depth <= 0 (no water possible) - 70 %.
+  NOT DONE in this run: a known-positive rim for the validator (it would need the ground edited; a unit test of
+  validateTable exists in tests/core - not re-read by me).
+RESULT, run 55 (written 2026-11-29 20:48; citylab_l4/lazylab_run55_console.txt, lazylab_run55_columns.txt - every column's two raw answers):
+  "columns 289 | wet 256 | terrain source chunks: 289"; one level, 224.88.
+  "wet columns by depth = floor(level) - top cube: (-17: 4), (-15: 5), (-14: 3), (-9: 1), (-8: 1), (-7: 2), (-5: 2),
+   (-4: 9), (-3: 1), (-1: 26), (0: 202)"
+  "wet with depth <= 0 (no water possible): 256 of 256 | depth >= 1: 0"; top cube of wet columns 224 .. 241.
+  The prediction held (70 %) - at its extreme: NOT ONE sampled wet column of this lake can hold water. 202 have
+  their top cube exactly at floor(level); 54 stand 1 to 17 cubes above it.
+  SO O66, restated on a measurement: the perched lake at (-2752..-2720, -2368..-2336) is a baked-table entry with
+  NO water volume in the generated ground - a "wet" cell of the 128 u water grid whose 224.88 level is at or under
+  the top of the ground everywhere sampled. Not a rim leak: there is nothing to leak. Whether the water runtime
+  would pin water there (in the top cube's own cell) when the player stands by it - NOT measured (the water
+  region stayed with the player 1.5 km away).
+  WHOSE IT IS: the base world's hydrology bake against per-voxel terrain - the water workstream's, not WorldForge's
+  (WorldForge makes shapes and does not touch the water runtime). Passed on as a finding; not repaired here.
+  Sampled every 2nd column (289 of 1089); one lake; one world.
