@@ -78,6 +78,8 @@ TEST(FloraModel, EveryFormGeneratesConnectedAtEveryAge) {
             size_t unreached = 0;
             EXPECT_TRUE(forgeConnected(p, &unreached)) << s.id << " unreached " << unreached;
             EXPECT_EQ(p.origin.y, 0) << s.id << ": nothing below the base";
+            // the rasterized skeleton is connected by itself: nothing had to be removed as stranded
+            EXPECT_EQ(p.strandedRemoved, 0u) << s.id << " age " << age << ": stranded cells removed";
         }
         forms.insert(s.form);
     }
@@ -282,5 +284,21 @@ TEST(FloraModel, DISABLED_DiagSkeletonPerStage) {
                         id, st, t, heightAt(s, t), sk->forgeH[st], maxY, alive, trunk, maxR, fp.attractors, fp.influence,
                         fp.step, fp.envelope.c_str(), fp.crownCenter.y, fp.canopyH);
         }
+    }
+}
+
+// Small forms reach their modelled size in voxels (red, recorded before the fix in
+// docs/evidence/flora/p1b_preview_set.json: foxglove 0.125 m of voxels for a 0.525 m spike -- a one-voxel stalk whose
+// axis ran along cell corners caught no cell centre).
+TEST(FloraModel, SmallFormsReachTheirSize) {
+    for (const char* id : {"bracken", "male_fern", "foxglove", "saguaro", "prickly_pear", "barrel_cactus", "common_reed",
+                           "cattail"}) {
+        const FloraSpecies& s = sp(id);
+        const double age = 0.5 * s.maxLifespanYr;
+        const ForgedPlant p = plant(s, age, 0, 7, 1.0);
+        ASSERT_GT(p.cells, 0u) << id;
+        const double H = heightAt(s, age);
+        const ForgeStats fs = forgeStats(p);
+        EXPECT_GE(fs.heightM, 0.5 * H - 0.125) << id << " voxels " << fs.heightM << " m for a " << H << " m plant";
     }
 }

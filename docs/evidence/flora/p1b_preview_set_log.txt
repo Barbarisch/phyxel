@@ -1,0 +1,41 @@
+oak forge_oak_m age 42.2 H_model 15.0 H_vox 13.25 cells 106738 ms 10.6
+birch forge_birch_l age 41.9 H_model 17.25 H_vox 16.5 cells 122837 ms 11.3
+scots_pine forge_pine_l age 57.2 H_model 20.75 H_vox 21.0 cells 96097 ms 8.6
+spruce forge_spruce_l age 34.8 H_model 16.0 H_vox 16.5 cells 60323 ms 5.4
+fir forge_fir_l age 54.3 H_model 17.0 H_vox 14.75 cells 34775 ms 3.5
+maple forge_autumn_l age 46.2 H_model 17.75 H_vox 15.5 cells 126611 ms 10.4
+acacia forge_acacia_l age 650 H_model 15.0 H_vox 15.0 cells 132463 ms 15.0
+willow forge_willow_l age 50 H_model 15.5 H_vox 15.0 cells 131986 ms 11.6
+kapok forge_jungle_l age 22.0 H_model 21.75 H_vox 20.5 cells 294852 ms 30.8
+coconut_palm forge_palm_l age 23.2 H_model 13.62 H_vox 15.625 cells 9148 ms 4.2
+hazel forge_bush_m age 6.4 H_model 4.0 H_vox 3.5 cells 11176 ms 1.0
+redwood forge_redwood_xl age 74.4 H_model 49.5 H_vox 44.5 cells 2468083 ms 128.7
+oak age 5 1.5 1200
+oak age 10 3.5 5208
+oak age 20 6.5 21782
+oak age 40 13.25 106738
+oak age 80 20.0 363282
+oak age 200 31.25 1610888
+oak age 500 31.25 1911560
+oak decay 0 106738
+oak decay 1 106738
+oak decay 2 21748
+oak decay 3 20077
+oak decay 4 18332
+oak decay 5 18332
+oak decay 6 18255
+oak decay 7 6997
+oak leafres 1 89204 67456
+oak leafres 2 106738 84990
+bracken 1.125 281
+male_fern 0.75 159
+foxglove 0.625 34
+fly_agaric 0.25 2
+saguaro 13.0 1766
+prickly_pear 5.0 5581
+barrel_cactus 1.625 52
+common_reed 5.625 1032
+cattail 2.0 363
+water_lily 1.625 187
+pondweed 1.0 62
+giant_kelp 11.875 685

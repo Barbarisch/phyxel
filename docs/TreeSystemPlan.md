@@ -20,7 +20,8 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 1b — the plant model (code + invariant tests green; next: the engine visuals for the 1b OWNER STOP).
+**Current phase: 1b — the plant model: code + 17 tests green, engine visuals captured; solution audit, then the 1b
+OWNER STOP (evidence: `docs/evidence/flora/p1b_sheet_*.png`, `p1b_leaves_ab.txt`, `--report-s`).
 Phase 1a DONE (solution audit: port faithful, cost met for the forest tier; its 6 findings fixed, see below).
 Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **28 m**.
 
@@ -90,6 +91,16 @@ Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **2
     0.02 yr; snag stump height clamp(0.05 H, 0.5, 1.5) m; top-snap at a hashed 0.5-0.8 H; shrubs 2-5 stems;
     prickly-pear pad half-width 0.15 m (cited 6-12 cm reads as a line at 1/8 m); twig removal radius 0.1 m, small-limb
     0.25 R; DBH >= 50 cm counts as a "large" snag.
+  - **Attractor top-up counts only the attractors still inside the current envelope** (above the crown base): the
+    first schedule (cumulative 12·h) left mature crowns at ~58 % of the forge's cells, because the sapling-era
+    attractors' branches are pruned; now oak 106 k vs forge 102 k cells at 15 m.
+  - **The excurrent leader applies to cone / column envelopes only** (it put a spike above dome crowns).
+  - **Rasterized radius floor 0.09 m** (`kRasterMin`): r_min = 1/16 m (§2.2) stays the model's pipe minimum, but a
+    capsule only yields a 6-connected chain for r >= sqrt(3)/2 - 0.15 cell; at 1/16 m 20 species had stranded cells
+    (red `p1b_red_stranded.txt`, 55 failures). Thin parametric stalks run along cell centres; cactus pads are capsule fans.
+  - **Engine findings recorded (not flora defects):** the near-field leaf-SPRIG pass dominates the frame with 16
+    full-size oaks in view (forge 76 ms, model 67-87 ms of ~90-108 ms GPU on this laptop; voxel faces 9-11 ms)
+    -- `p1b_leaves_ab.txt`; spawn_template of a 4.5 M-cell template is not undoable ("Nothing to undo").
   - Decay renders the death-age shape minus parts (subtractive, tested); materials introduced (added to
     materials.json in 2a): Fern, FlowerPurple, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead,
     LilyPad, Pondweed, Kelp, LogWeathered, enchanted_bark.

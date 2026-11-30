@@ -129,11 +129,17 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
         const double bot = shrub ? 0.0 : botF * bFrac;
         auto mapY = [&](double y) { return (topF - botF) > 1e-9 ? bot + (y - botF) * (topF - bot) / (topF - botF) : y; };
 
-        // ---- attractors: top up to the forge's count for this size (scattered once, on a fixed schedule)
+        // ---- attractors: top up so the CURRENT envelope (above its crown base) holds the forge's count for this size
+        // (12 h(t)); attractors left below the rising crown base belong to pruned limbs and no longer count. Scattered
+        // on a fixed schedule from the plant's own RNG, so the result is a pure function of (species, seed).
         const size_t target = size_t(std::max(0, fp.attractors));
+        size_t inside = 0;
+        for (const auto& at : att) if (at.p.y >= bot) ++inside;
+        const size_t want = target > inside ? target - inside : 0;
+        size_t added = 0;
         int tries = 0;
-        const int maxTries = int(std::max<size_t>(1, target)) * 40;
-        while (sampled < target && tries < maxTries) {
+        const int maxTries = int(std::max<size_t>(1, want)) * 40;
+        while (added < want && tries < maxTries) {
             ++tries;
             const double u = rng.uniform(-1, 1), w = rng.uniform(-1, 1), ev = rng.uniform(0, 1);
             glm::dvec3 q;
@@ -143,6 +149,7 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
             q.z += nodes[size_t(stems[0])].pos.z;
             att.push_back({q});
             ++sampled;
+            ++added;
         }
         // ---- the leader (tree): the forge's pre-grown bole, extended to the forge crown base of this size
         if (!shrub) {
@@ -215,7 +222,7 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
         }
         // ---- the leader reaches the crown top: a cone's narrow apex holds few attractors, so the top would lag the
         // envelope; the highest live node is extended upward (forge crook walk, step of this size) to the envelope top
-        {
+        if (fp.envelope == "cone" || fp.envelope == "column") {   // excurrent crowns only (conifers, redwood)
             // never above the true height H(t) (the forge envelope top can sit above what its trees reach)
             const double topTarget = std::min(topF - fp.kill, H - 0.5 * fp.leafR);
             int tip = -1;
@@ -425,8 +432,13 @@ struct Builder {
     void init(glm::dvec3 minM, glm::dvec3 maxM) {
         cv.init(glm::ivec3(glm::floor(minM * 8.0)) - 6, glm::ivec3(glm::ceil(maxM * 8.0)) + 6);
     }
+    // Rasterized radius floor kRasterMin: a capsule catches the cells whose centres lie within r + 0.15 cell of its
+    // axis, and only r >= sqrt(3)/2 - 0.15 cell (0.0895 m) makes every axis direction yield a 6-connected chain. The
+    // model's pipe radii keep r_min = 1/16 m (§2.2); this floor is only how thin wood is drawn (red:
+    // docs/evidence/flora/p1b_red_stranded.txt -- 55 stranded-cell failures across 20 species at 1/16 m).
+    static constexpr double kRasterMin = 0.09;
     void cap(glm::dvec3 a, glm::dvec3 b, double ra, double rb, const std::string& m, bool over = true) {
-        capsule(cv, a * 8.0, b * 8.0, ra * 8.0, rb * 8.0, 1, id(m), over);
+        capsule(cv, a * 8.0, b * 8.0, std::max(ra, kRasterMin) * 8.0, std::max(rb, kRasterMin) * 8.0, 1, id(m), over);
     }
     void sph(glm::dvec3 c, double r, int vs, const std::string& m, bool over) { sphere(cv, c * 8.0, r * 8.0, vs, id(m), over); }
     void ell(glm::dvec3 c, glm::dvec3 r, const std::string& m, bool over) { ellipsoid(cv, c * 8.0, r * 8.0, id(m), over); }
@@ -626,13 +638,15 @@ ForgedPlant herbPlant(const FloraSpecies& s, const PlantRequest& r) {
         for (int k = 0; k < nl; ++k) {
             const double ang = 2 * kPi * (k + rng.uniform(-0.3, 0.3)) / nl;
             const double L = rosette * std::min(1.0, 0.3 + r.age);
-            b.cap({0, 0.05, 0}, {L * std::cos(ang), 0.1, L * std::sin(ang)}, kRMin, kRMin, leaf);
+            b.cap({0.0625, 0.0625, 0.0625}, {0.0625 + L * std::cos(ang), 0.0625, 0.0625 + L * std::sin(ang)}, kRMin, kRMin, leaf);
         }
         if (r.age >= 1.0) {
             const double spike = H;
-            b.cap({0, 0, 0}, {0, spike, 0}, kRMin, kRMin, leaf);
+            // one-voxel stalks run along cell CENTRES (0.0625 m): an axis on a cell corner catches no cell centre
+            b.cap({0.0625, 0, 0.0625}, {0.0625, spike, 0.0625}, kRMin, kRMin, leaf);
             const std::string fl = wilt ? "LeafAutumn" : "FlowerPurple";
-            for (double y = spike * 0.55; y < spike; y += 0.125) b.cap({0, y, 0}, {0.125, y - 0.06, 0}, kRMin, kRMin, fl, false);
+            for (double y = spike * 0.55; y < spike; y += 0.125)
+                b.cap({0.0625, y, 0.0625}, {0.1875, y - 0.06, 0.0625}, kRMin, kRMin, fl, true);
         }
     } else {
         // fronds: arching arcs from the crown (bracken, ferns)
@@ -641,7 +655,7 @@ ForgedPlant herbPlant(const FloraSpecies& s, const PlantRequest& r) {
         for (int k = 0; k < n; ++k) {
             const double ang = 2 * kPi * (k + rng.uniform(-0.3, 0.3)) / n;
             const double elev = rng.uniform(0.9, 1.3);
-            glm::dvec3 p(0.0);
+            glm::dvec3 p(0.0625, 0.0, 0.0625);
             const int nseg = 6;
             const double segLen = H / nseg * 1.1;
             for (int sgi = 0; sgi < nseg; ++sgi) {
@@ -689,14 +703,13 @@ ForgedPlant succulentPlant(const FloraSpecies& s, const PlantRequest& r) {
                 const glm::dvec3 c = p.base + p.dir * padL;
                 const double yaw = rng.uniform(0, kPi);
                 const glm::dvec3 ax(std::cos(yaw), 0, std::sin(yaw));
-                // a pad = an ellipsoid long along dir, wide along ax, one voxel thick
-                for (double u = -padL; u <= padL; u += 0.0625)
-                    for (double v = -padW; v <= padW; v += 0.0625) {
-                        if ((u * u) / (padL * padL) + (v * v) / (padW * padW) > 1.0) continue;
-                        const glm::dvec3 q = c + p.dir * u + ax * v;
-                        b.cv.set(int(std::floor(q.x * 8)), int(std::floor(q.y * 8)), int(std::floor(q.z * 8)),
-                                 b.id(collapse ? "LeafAutumn" : "CactusPad"), true);
-                    }
+                // a pad = a flat ellipse long along dir, wide along ax, one voxel thick: a fan of parallel capsules
+                // (each with the raster radius floor, so the pad is 6-connected whatever its tilt)
+                for (double v = -padW; v <= padW + 1e-9; v += 0.0625) {
+                    const double half = padL * std::sqrt(std::max(0.0, 1.0 - (v * v) / (padW * padW)));
+                    const glm::dvec3 o = c + ax * v;
+                    b.cap(o - p.dir * half, o + p.dir * half, 0.0, 0.0, collapse ? "LeafAutumn" : "CactusPad");
+                }
                 const int kids = 1 + (rng.random() < 0.6 ? 1 : 0);
                 for (int k = 0; k < kids; ++k) {
                     const double tilt = rng.uniform(-0.6, 0.6);

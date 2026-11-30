@@ -1,0 +1,8 @@
+Leaf clump size A/B (phase-1b owner stop). 16 copies stamped by spawn_template at one pose: camera (0, 28, 40)
+yaw -90 pitch -12. MODEL oak = phyxel_floraforge --species oak --age 42.2 --seed 7 --leaf-res 1|2 (H 15 m);
+FORGE oak = committed templates_g8/nature/forge_oak_m (H 15 m). Release editor, FloraLab flat world, fresh engine
+per config, 30 s settle, 20 samples (median [min-max]). GPU scopes from the last frame.
+control (no plants)              fps   57.5 [24.7-645.1]  gpu  16.83 ms  shadow faces      466  voxel faces pass    nan ms  sprigs pass    nan ms  grass   nan ms  shot screenshots/screenshot_20261130_165448_869.png
+16 x forge_oak_m                 fps   10.2 [4.8-10.4]  gpu  97.56 ms  shadow faces   69,406  voxel faces pass   8.83 ms  sprigs pass  75.88 ms  grass  4.52 ms  shot screenshots/screenshot_20261130_165856_690.png
+16 x model oak, 2-cell leaves    fps    9.2 [4.1-9.4]  gpu 108.42 ms  shadow faces   62,256  voxel faces pass   9.50 ms  sprigs pass  86.66 ms  grass  4.35 ms  shot screenshots/screenshot_20261130_170009_873.png
+16 x model oak, 1-cell leaves    fps   11.5 [5.3-11.8]  gpu  87.09 ms  shadow faces   70,528  voxel faces pass  11.15 ms  sprigs pass  67.06 ms  grass  3.85 ms  shot screenshots/screenshot_20261130_170121_618.png
