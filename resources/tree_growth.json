@@ -1,0 +1,4799 @@
+{
+ "decay_classes": {
+  "note": "the plan's 8 stages map onto this sequence: leaves turn/gone (pre-class 1), twigs gone (class 2: 'no fine branches'), small limbs gone (class 3: 'limb stubs only'), bark weathers (class 4-5: '<20 percent of the bark'), top snaps (classes 2-3: 'top broken'), snag shortens, gone.",
+  "quote": "Class 1: All limbs and branches are present; the top of the crown is still present; all bark remains ... Class 5: No evidence of branches remains; the top is broken; <20 percent of the bark remains",
+  "sources": [
+   "harmon2011"
+  ]
+ },
+ "flags": {
+  "ART-DIRECTION": "a look choice, owner-approved",
+  "GROUNDED": "read on a cited source, or fitted only to cited points",
+  "UNGROUNDED": "no source found: a proposal for the owner to accept or reject"
+ },
+ "generated_by": "tools/tree_growth_data.py from tools/tree_growth_sources.json",
+ "girdling": {
+  "quote": "Several species of North American, European and African trees remained alive for 1 to 5 years after girdling.",
+  "sources": [
+   "fajstavr2017"
+  ],
+  "survival_yr_max": 5,
+  "survival_yr_min": 1
+ },
+ "margin_m": {
+  "flag": "ART-DIRECTION",
+  "note": "max crown_reach_at_max_m over the species = 28.00 m, rounded up; hard cap 32.0 m (§3.7)",
+  "value": 28.0
+ },
+ "sources": {
+  "agroforestree_acacia": {
+   "citation": "World Agroforestry Agroforestree Database. Acacia tortilis.",
+   "url": "https://apps.worldagroforestry.org/treedb/AFTPDFS/Acacia_tortilis.PDF"
+  },
+  "agroforestree_opuntia": {
+   "citation": "World Agroforestry Agroforestree Database. Opuntia ficus-indica.",
+   "url": "https://apps.worldagroforestry.org/treedb/AFTPDFS/Opuntia_ficus-indica.PDF"
+  },
+  "andersen2007": {
+   "citation": "Andersen & Krzywinski 2007. Longevity and growth of Acacia tortilis; insights from 14C content and anatomy of wood. BMC Ecology 7:4.",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1929062"
+  },
+  "beaty_amanita": {
+   "citation": "Beaty Biodiversity Museum (UBC). Amanita muscaria.",
+   "url": "https://explore.beatymuseum.ubc.ca/mushroomsup/A_muscaria.html"
+  },
+  "buchacher2020": {
+   "citation": "Buchacher & Ledermann 2020. Interregional crown width models for individual trees growing in pure and mixed stands in Austria. Forests 11(1):114, Table 2.",
+   "url": "https://doi.org/10.3390/f11010114"
+  },
+  "chan_elevitch2006": {
+   "citation": "Chan & Elevitch 2006. Cocos nucifera (coconut). Species Profiles for Pacific Island Agroforestry v2.1 (archived PDF).",
+   "url": "https://web.archive.org/web/2010id_/http://www.agroforestry.net/tti/Cocos-coconut.pdf"
+  },
+  "chester_ferocactus": {
+   "citation": "Chester. Plant Species of the Borrego Desert: Ferocactus cylindraceus (relays Bowers, unpublished data).",
+   "url": "https://tchester.org/bd/species/cactaceae/ferocactus_cylindraceus.html"
+  },
+  "chinea1990": {
+   "citation": "Chinea-Rivera 1990. Ceiba pentandra. SO-ITF-SM-29, USDA Forest Service, Institute of Tropical Forestry.",
+   "url": "https://research.fs.usda.gov/download/treesearch/30402.pdf"
+  },
+  "claessens_alder": {
+   "citation": "Claessens, Oosterbaan, Savill. Ecology and silviculture of black alder (COST E42 poster; Claessens et al. 2010, Forestry 83:163).",
+   "url": "https://orbi.uliege.be/bitstream/2268/3335/1/PST_08_008.pdf"
+  },
+  "decaid_snags": {
+   "citation": "Mellen-McLean 2016, Table 5, in USDA FS DecAID: Snag Dynamics in Western Oregon and Washington.",
+   "url": "https://decaid.fs2c.usda.gov/views/snag_dynamics.html"
+  },
+  "decaid_snags_t23": {
+   "citation": "USDA FS DecAID, Snag Dynamics in Western Oregon and Washington, Tables 2 and 3 (max age at which 95% of snags have fallen).",
+   "url": "https://decaid.fs2c.usda.gov/views/snag_dynamics.html"
+  },
+  "delta_dryopteris": {
+   "citation": "Watson & Dallwitz (2004 onwards). Ferns of Britain and Ireland (DELTA): Dryopteris filix-mas.",
+   "url": "https://www.delta-intkey.com/britfe/www/dryofili.htm"
+  },
+  "fajstavr2017": {
+   "citation": "Fajstavr et al. 2017. The effect of stem girdling on xylem and phloem formation in Scots pine. Silva Fennica 51(4).",
+   "url": "https://www.silvafennica.fi/article/1760"
+  },
+  "fao_acacia": {
+   "citation": "FAO. Manual on taxonomy of Acacia species: Acacia tortilis.",
+   "url": "https://www.fao.org/4/Q2934E/Q2934E05.htm"
+  },
+  "feis_ferocactus": {
+   "citation": "Fire Effects Information System, USDA Forest Service. Ferocactus wislizeni.",
+   "url": "https://www.fs.usda.gov/database/feis/plants/cactus/ferwis/all.html"
+  },
+  "feis_phragmites": {
+   "citation": "Fire Effects Information System, USDA Forest Service. Phragmites australis.",
+   "url": "https://www.fs.usda.gov/database/feis/plants/graminoid/phraus/all.html"
+  },
+  "feis_pteridium": {
+   "citation": "Fire Effects Information System, USDA Forest Service. Pteridium aquilinum.",
+   "url": "https://www.fs.usda.gov/database/feis/plants/fern/pteaqu/all.html"
+  },
+  "feis_saguaro": {
+   "citation": "Helmy 2021. Carnegiea gigantea. Fire Effects Information System, USDA Forest Service.",
+   "url": "https://fs.usda.gov/database/feis/plants/cactus/cargig/all.pdf"
+  },
+  "feis_typha": {
+   "citation": "Fire Effects Information System, USDA Forest Service. Typha latifolia.",
+   "url": "https://www.fs.usda.gov/database/feis/plants/graminoid/typlat/all.html"
+  },
+  "forestelementsr": {
+   "citation": "Biber et al. ForestElementsR 3.0.0 (CRAN), yield tables decoded from data/*.rda: Wiedemann 1943 Scots pine moderate thinning; Assmann-Franz 1963 Norway spruce mean yield level; Hausser 1956 silver fir moderate thinning. Site-index definitions in the package vignette.",
+   "url": "https://cran.r-project.org/package=ForestElementsR"
+  },
+  "forestryengland_oak": {
+   "citation": "Forestry England. English oak.",
+   "url": "https://www.forestryengland.uk/article/english-oak"
+  },
+  "gymnodb_picea": {
+   "citation": "Earle (ed.). Picea abies. The Gymnosperm Database.",
+   "url": "https://www.conifers.org/pi/Picea_abies.php"
+  },
+  "gymnodb_pinus": {
+   "citation": "Earle (ed.). Pinus sylvestris. The Gymnosperm Database.",
+   "url": "https://www.conifers.org/pi/Pinus_sylvestris.php"
+  },
+  "harmer2004": {
+   "citation": "Harmer 2004. Restoration of Neglected Hazel Coppice. Forestry Commission Information Note FCIN056.",
+   "url": "https://cdn.forestresearch.gov.uk/2004/01/fcin056.pdf"
+  },
+  "harmon2011": {
+   "citation": "Harmon, Woodall et al. 2011. Differences between standing and downed dead tree wood density reduction factors. USDA FS Res. Pap. NRS-15.",
+   "url": "https://ww2.arb.ca.gov/sites/default/files/cap-and-trade/protocols/usforest/2014/harmon_2011.pdf"
+  },
+  "hemery2011": {
+   "citation": "Hemery 2011, 'How big will this tree grow?' (crown diameter vs DBH table derived from Hemery, Savill & Pryor 2005, For. Ecol. Manage. 215:285-294, open-grown trees).",
+   "url": "https://gabrielhemery.com/blog/2011/06/15/how-big-will-this-tree-grow/"
+  },
+  "janisch2005": {
+   "citation": "Janisch, Harmon et al. 2005. Decomposition of coarse woody debris originating by clearcutting of an old-growth conifer forest. Ecoscience 12(2):151-160.",
+   "url": "https://research.fs.usda.gov/treesearch/33093"
+  },
+  "jrc_abies": {
+   "citation": "Mauri, de Rigo, Caudullo 2016. Abies alba in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://forest.jrc.ec.europa.eu/media/atlas/Abies_alba.pdf"
+  },
+  "jrc_alnus": {
+   "citation": "Houston Durrant, de Rigo, Caudullo 2016. Alnus glutinosa in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://ies-ows.jrc.ec.europa.eu/efdac/download/Atlas/pdf/Alnus_glutinosa.pdf"
+  },
+  "jrc_betula": {
+   "citation": "Beck, Caudullo, de Rigo, Tinner 2016. Betula pendula, Betula pubescens and other birches. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://ies-ows.jrc.ec.europa.eu/efdac/download/Atlas/pdf/Betula_spp.pdf"
+  },
+  "jrc_picea": {
+   "citation": "Caudullo, Tinner, de Rigo 2016. Picea abies in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://forest.jrc.ec.europa.eu/media/atlas/Picea_abies.pdf"
+  },
+  "jrc_pinus": {
+   "citation": "Houston Durrant, de Rigo, Caudullo 2016. Pinus sylvestris in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://forest.jrc.ec.europa.eu/media/atlas/Pinus_sylvestris.pdf"
+  },
+  "jrc_quercus": {
+   "citation": "Eaton, Caudullo, Oliveira, de Rigo 2016. Quercus robur and Quercus petraea in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://ies-ows.jrc.ec.europa.eu/efdac/download/Atlas/pdf/Quercus_robur_petraea.pdf"
+  },
+  "jrc_salix": {
+   "citation": "Houston Durrant, de Rigo, Caudullo 2016. Salix alba in Europe. European Atlas of Forest Tree Species (JRC).",
+   "url": "https://ies-ows.jrc.ec.europa.eu/efdac/download/Atlas/pdf/Salix_alba.pdf"
+  },
+  "kantrud1990": {
+   "citation": "Kantrud 1990. Sago pondweed (Potamogeton pectinatus L.): a literature review. USFWS Resource Publication 176.",
+   "url": "https://www.usgs.gov/publications/sago-pondweed-potamogeton-pectinatus-l-a-literature-review"
+  },
+  "little_skolmen1989": {
+   "citation": "Little & Skolmen 1989. Common Forest Trees of Hawaii. USDA Agric. Handbook 679, Cocos nucifera.",
+   "url": "https://www.ctahr.hawaii.edu/gsp/doc/Forestry/Little_Skolmen_CFT/CFT_Cocos_nucifera.pdf"
+  },
+  "ncstate_digitalis": {
+   "citation": "NC State Extension Gardener Plant Toolbox. Digitalis purpurea.",
+   "url": "https://plants.ces.ncsu.edu/plants/digitalis-purpurea/"
+  },
+  "ne_tin018": {
+   "citation": "Natural England TIN018. Traditional orchards: restoring and managing mature and neglected orchards.",
+   "url": "https://publications.naturalengland.org.uk/file/84036"
+  },
+  "north_fao_kelp": {
+   "citation": "North. Biology of the Macrocystis resource in North America. FAO.",
+   "url": "https://www.fao.org/4/x5819e/x5819e0a.htm"
+  },
+  "nparks_ceiba": {
+   "citation": "NParks Flora & Fauna Web. Ceiba pentandra.",
+   "url": "https://www.nparks.gov.sg/florafaunaweb/flora/2/7/2797"
+  },
+  "rhs_cobnuts": {
+   "citation": "Royal Horticultural Society. Cobnuts and filberts.",
+   "url": "https://www.rhs.org.uk/nuts/cobnuts-filberts"
+  },
+  "rhs_rootstocks": {
+   "citation": "Royal Horticultural Society. Rootstocks for fruit.",
+   "url": "https://www.rhs.org.uk/fruit/fruit-trees/rootstocks"
+  },
+  "silvics_maple": {
+   "citation": "Godman, Yawney, Tubbs. Sugar Maple. Silvics of North America Vol. 2, USDA Agric. Handbook 654.",
+   "url": "https://research.fs.usda.gov/silvics/sugar-maple"
+  },
+  "silvics_redwood": {
+   "citation": "Olson, Roy, Walters. Redwood. Silvics of North America Vol. 1, USDA Agric. Handbook 654.",
+   "url": "https://research.fs.usda.gov/silvics/redwood"
+  },
+  "steenbergh_lowe1983": {
+   "citation": "Steenbergh & Lowe 1983. Ecology of the Saguaro III, Table 2-10 (nonrocky habitats, Saguaro National Monument east), NPS-hosted copy.",
+   "url": "https://www.nps.gov/common/uploads/teachers/lessonplans/Saguaro%20Height%20to%20Age%20Table%20Final.pdf"
+  },
+  "theferns_ceiba": {
+   "citation": "Useful Tropical Plants (secondary aggregator). Ceiba pentandra.",
+   "url": "https://tropical.theferns.info/viewtropical.php?id=Ceiba+pentandra"
+  },
+  "wbr86_ertragstafeln": {
+   "citation": "German yield tables, mean stand height by yield class (Juttner 1955 oak moderate thinning; Schwappach 1903/1926 birch; Mitscherlich 1945 alder heavy thinning), reprinted as WBR 86 Tabelle 3, Niedersachsen.",
+   "url": "https://www.strassenbau.niedersachsen.de/download/44269/6.2_Anlage_3_Ertragstafeln_-_Bestandesmittelhoehen.pdf"
+  },
+  "wikipedia_kelp": {
+   "citation": "Wikipedia. Giant kelp. Secondary.",
+   "url": "https://en.wikipedia.org/wiki/Giant_kelp"
+  },
+  "wikipedia_nymphaea": {
+   "citation": "Wikipedia. Nymphaea alba (citing RHS; Mossberg et al. 2018). Secondary.",
+   "url": "https://en.wikipedia.org/wiki/Nymphaea_alba"
+  },
+  "wildlifetrusts_nymphaea": {
+   "citation": "The Wildlife Trusts. White water-lily.",
+   "url": "https://www.wildlifetrusts.org/wildlife-explorer/wildflowers/white-water-lily"
+  },
+  "wt_ati_oak": {
+   "citation": "Woodland Trust Ancient Tree Inventory. Oak species guide.",
+   "url": "https://ati.woodlandtrust.org.uk/how-to-record/species-guides/oak/"
+  },
+  "wt_whitewillow": {
+   "citation": "Woodland Trust. White willow (A-Z of British trees).",
+   "url": "https://www.woodlandtrust.org.uk/trees-woods-and-wildlife/british-trees/a-z-of-british-trees/white-willow/"
+  }
+ },
+ "species": {
+  "acacia": {
+   "botanical": "Vachellia tortilis",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.765686
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "grounded max height 15 m x forge reach/height",
+    "value": 8.84617
+   },
+   "dbh": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no DBH data; PROPOSAL: R(a) from H(a) through the height-DBH ratio of the nearest grounded species",
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "acacia",
+   "form": "tree",
+   "height": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "only 'Plants grow to about 1.5 m in 2 years'; no curve. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak).",
+    "points": [
+     [
+      2,
+      1.5,
+      "agroforestree_acacia"
+     ]
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.765686
+    },
+    "measured": {
+     "forge_acacia_l": {
+      "H": 15.0,
+      "cells": 128181,
+      "leaf_base": 11.5,
+      "reach": 8.81
+     },
+     "forge_acacia_m": {
+      "H": 12.75,
+      "cells": 76563,
+      "leaf_base": 9.75,
+      "reach": 7.55
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.589745
+    },
+    "templates": [
+     "forge_acacia_m",
+     "forge_acacia_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "heteracantha: Tree up to 15 m high (species 1.5-18 m, occasionally to 21m)",
+    "sources": [
+     "fao_acacia"
+    ],
+    "value": 15
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "note": "hyper-arid Egyptian population, possibly extreme",
+    "quote": "the age of trees studied seems to be from 200 up to 650 years",
+    "sources": [
+     "andersen2007"
+    ],
+    "value": 650
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "alder": {
+   "botanical": "Alnus glutinosa",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.462179
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 33.37 m (fit) x forge reach/height 0.421769",
+    "value": 14.0734
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "note": "at age 60 yr; midpoints: age 60 of the 50-70 yr rotation, 60 cm of 50-70 cm DBH",
+    "quote": "a rotation of 50-70 years to produce high quality boles of 50 to 70 cm DBH",
+    "sources": [
+     "claessens_alder"
+    ],
+    "value": 60
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "oak",
+   "form": "tree",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 37.0607,
+    "k": 0.0109888,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 5,
+    "note": "Mitscherlich 1945 heavy thinning, best class LK9, mean stand height (pools black + grey alder). 'Growth rates up to ages 7 to 10 are very fast but then slow rapidly' (claessens_alder). Values are the LOWER limit of the yield class (WBR86 'Untere Grenzwerte').",
+    "p": 0.554916,
+    "points": [
+     [
+      20,
+      15.1,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      40,
+      20.8,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      60,
+      24.7,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      80,
+      27.7,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      100,
+      29.5,
+      "wbr86_ertragstafeln"
+     ]
+    ],
+    "rmse": 0.102065,
+    "sources": [
+     "wbr86_ertragstafeln"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.462179
+    },
+    "measured": {
+     "forge_oak_l": {
+      "H": 19.5,
+      "cells": 206831,
+      "leaf_base": 9.25,
+      "reach": 7.96
+     },
+     "forge_oak_m": {
+      "H": 15.0,
+      "cells": 102170,
+      "leaf_base": 6.75,
+      "reach": 6.53
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.421769
+    },
+    "templates": [
+     "forge_oak_m",
+     "forge_oak_l"
+    ]
+   },
+   "look_note": {
+    "flag": "ART-DIRECTION",
+    "note": "No forge preset exists for alder: the look borrows the oak preset with a narrower crown until phase 1b (ART-DIRECTION).",
+    "value": "oak"
+   },
+   "max_distance_to_water_m": {
+    "flag": "UNGROUNDED",
+    "note": "no numeric distance to water found; PROPOSAL 8 m from the planned water's edge",
+    "value": 8.0
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "exceptional maximum; normally 10-25 m (the best-class yield curve reaches 29.5 m at 100 yr)",
+    "quote": "normally grow to between 10 and 25m tall, exceptionally 35-40m",
+    "sources": [
+     "jrc_alnus"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "individuals normally live to around 60 years (with a maximum of up to 160 depending on the region)",
+    "sources": [
+     "jrc_alnus"
+    ],
+    "value": 160
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "senescence_onset_yr": {
+    "flag": "GROUNDED",
+    "quote": "it becomes prone to heart rot after around 60 years of age",
+    "sources": [
+     "jrc_alnus"
+    ],
+    "value": 60
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family broadleaf_fast; proxy: DecAID red alder (Pacific Northwest) for alder, birch, willow, hazel",
+    "quote": "Alder 10/7",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 10,
+     "medium": 7
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   },
+   "water_relation": {
+    "flag": "GROUNDED",
+    "quote": "riverside and lake shore sites ... it can survive flooding better than most other forest tree species.",
+    "sources": [
+     "jrc_alnus"
+    ],
+    "value": "riparian"
+   }
+  },
+  "apple": {
+   "botanical": "Malus domestica",
+   "crown_reach_at_max_m": {
+    "flag": "GROUNDED",
+    "note": "half of crown_spread_m",
+    "sources": [
+     "rhs_rootstocks"
+    ],
+    "value": 3.0
+   },
+   "crown_spread_m": {
+    "flag": "GROUNDED",
+    "note": "bush-trained M25 rootstock (horticultural)",
+    "quote": "+4.5 (15ft) x 6m (20ft)",
+    "sources": [
+     "rhs_rootstocks"
+    ],
+    "value": 6.0
+   },
+   "dbh": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no DBH data; PROPOSAL: R(a) from H(a) through the height-DBH ratio of the nearest grounded species",
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "oak",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint of the quoted range",
+    "quote": "Start fruiting: After five or six years",
+    "sources": [
+     "rhs_rootstocks"
+    ],
+    "value": 5.5
+   },
+   "height": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no height-at-age found (only grafted bush-trained sizes). PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak).",
+    "points": [],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look_note": {
+    "flag": "ART-DIRECTION",
+    "note": "No forge preset (tree_apple was a gen_tree template): oak preset, small and spreading, with fruit clusters past fruiting age (ART-DIRECTION look).",
+    "value": "oak"
+   },
+   "max_height_m": {
+    "flag": "UNGROUNDED",
+    "note": "no species maximum found; RHS 'M25 (very vigorous) ... Ultimate height as trained as bush: +4.5 (15ft) x 6m' is a grafted, bush-trained size; PROPOSAL 8 m",
+    "value": 8
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "apple/cherry 80-120 years",
+    "sources": [
+     "ne_tin018"
+    ],
+    "value": 120
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_fast_tenuous: no data; the alder proxy (10/7 yr) is a stretch for a tropical emergent / an orchard tree; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "barrel_cactus": {
+   "botanical": "Ferocactus cylindraceus / F. wislizeni",
+   "crown_reach_at_max_m": {
+    "flag": "GROUNDED",
+    "note": "half of diameter_m",
+    "sources": [
+     "chester_ferocactus"
+    ],
+    "value": 0.175
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "diameter_m": {
+    "flag": "GROUNDED",
+    "note": "upper plateau ~25-36 cm; F. wislizeni 45-83 cm (feis_ferocactus)",
+    "quote": "Plants 30 to 60 inches tall have widths of 10 to 14 (16) inches.",
+    "sources": [
+     "chester_ferocactus"
+    ],
+    "value": 0.35
+   },
+   "forge_preset": null,
+   "form": "succulent",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 3.0,
+    "k": 0.0235097,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 2,
+    "note": "'a plant 90 cm tall is ca. 36 years old, and ... 120 cm tall ... ca. 45 yr old' (Bowers unpubl., relayed - secondary). Hmax fixed at 3 m (FNA max via Chester; local record 3.15 m). Two points, two free parameters: exact. A fixed at 3.0 m from a cited maximum. As many points as free parameters: an exact fit, the residual is not evidence of fit quality.",
+    "p": 2.14869,
+    "points": [
+     [
+      36,
+      0.9,
+      "chester_ferocactus"
+     ],
+     [
+      45,
+      1.2,
+      "chester_ferocactus"
+     ]
+    ],
+    "rmse": 1.91125e-06,
+    "sources": [
+     "chester_ferocactus"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "life span has been reported to be from 50 to 130 years.",
+    "sources": [
+     "feis_ferocactus"
+    ],
+    "value": 130
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family succulent: not found; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "subform": "barrel"
+  },
+  "birch": {
+   "botanical": "Betula pendula",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.4699
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_vs_dbh": {
+    "flag": "GROUNDED",
+    "intercept_m": 0.955714,
+    "model": "linear",
+    "n": 7,
+    "note": "open-grown, [dbh cm, crown DIAMETER m]; open-grown, reference for the look",
+    "slope_m_per_cm": 0.161893,
+    "sources": [
+     "hemery2011"
+    ]
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 28.32 m (fit) x forge reach/height 0.368071",
+    "value": 10.4241
+   },
+   "dbh": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no DBH data; PROPOSAL: R(a) from H(a) through the height-DBH ratio of the nearest grounded species",
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "birch",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "free-standing trees can already flower at the age of ten.",
+    "sources": [
+     "jrc_betula"
+    ],
+    "value": 10
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 29.4469,
+    "k": 0.022178,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 6,
+    "note": "Schwappach 1903/1926, best class LK5, mean stand height (pools silver + downy birch). Quote: 'Birke ... 10 5,4 ... 80 24,1'. Values are the LOWER limit of the yield class (WBR86 'Untere Grenzwerte').",
+    "p": 1.06595,
+    "points": [
+     [
+      10,
+      5.4,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      20,
+      9.7,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      30,
+      13.6,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      40,
+      16.8,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      60,
+      21.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      80,
+      24.1,
+      "wbr86_ertragstafeln"
+     ]
+    ],
+    "rmse": 0.0990563,
+    "sources": [
+     "wbr86_ertragstafeln"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.4699
+    },
+    "measured": {
+     "forge_birch_l": {
+      "H": 17.25,
+      "cells": 123490,
+      "leaf_base": 8.25,
+      "reach": 6.17
+     },
+     "forge_birch_m": {
+      "H": 13.0,
+      "cells": 68670,
+      "leaf_base": 6.0,
+      "reach": 4.92
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.368071
+    },
+    "templates": [
+     "forge_birch_m",
+     "forge_birch_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "Betula pendula Roth is a medium-sized tree, growing up to 30m",
+    "sources": [
+     "jrc_betula"
+    ],
+    "value": 30
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Birch trees commonly live for 90-100 years, and, more rarely, up to 150 years.",
+    "sources": [
+     "jrc_betula"
+    ],
+    "value": 150
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family broadleaf_fast; proxy: DecAID red alder (Pacific Northwest) for alder, birch, willow, hazel",
+    "quote": "Alder 10/7",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 10,
+     "medium": 7
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "bracken": {
+   "botanical": "Pteridium aquilinum",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "half the mature frond height: arching fronds",
+    "value": 0.75
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "herb",
+   "frond_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "In northern climates they are killed each winter and new fronds grow in spring",
+    "sources": [
+     "feis_pteridium"
+    ],
+    "value": 1
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "midpoint of 0.3-3 m (Trees for Life: 'up to 2.5 metres tall')",
+     "quote": "The leaves or fronds of western brackenfern are normally from 1 to 10 feet (3-30 dm) long including a stipe",
+     "sources": [
+      "feis_pteridium"
+     ],
+     "value": 1.65
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "feis_pteridium"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "mature_age_yr": {
+    "flag": "UNGROUNDED",
+    "note": "weeks from crozier to full frond not quantified ('after a few weeks', treesforlife_bracken)",
+    "value": null
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint of 0.3-3 m (Trees for Life: 'up to 2.5 metres tall')",
+    "quote": "The leaves or fronds of western brackenfern are normally from 1 to 10 feet (3-30 dm) long including a stipe",
+    "sources": [
+     "feis_pteridium"
+    ],
+    "value": 1.65
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "some clones alive today may be over 1,000 years old",
+    "sources": [
+     "feis_pteridium"
+    ],
+    "value": 1000
+   },
+   "subform": "fronds"
+  },
+  "cattail": {
+   "botanical": "Typha latifolia",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "one clump",
+    "value": 0.5
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "depth_max_m": {
+    "flag": "GROUNDED",
+    "quote": "broadleaf cattail died when water depths exceeded 37 inches (95 cm)",
+    "sources": [
+     "feis_typha"
+    ],
+    "value": 0.95
+   },
+   "depth_min_m": {
+    "flag": "UNGROUNDED",
+    "note": "not found",
+    "value": null
+   },
+   "flow": {
+    "flag": "ART-DIRECTION",
+    "note": "no flow preference found; placed in still or flowing water",
+    "value": "any"
+   },
+   "forge_preset": null,
+   "form": "aquatic",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "midpoint",
+     "quote": "Plants are normally 3 to 10 feet (1-3 m) tall",
+     "sources": [
+      "feis_typha"
+     ],
+     "value": 2.0
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "feis_typha"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "Plants are normally 3 to 10 feet (1-3 m) tall",
+    "sources": [
+     "feis_typha"
+    ],
+    "value": 2.0
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Broadleaf cattail ramets typically die within a year ... ramets were not over 3 years old",
+    "sources": [
+     "feis_typha"
+    ],
+    "value": 3
+   },
+   "subform": "emergent"
+  },
+  "coconut_palm": {
+   "botanical": "Cocos nucifera (Tall)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.764778
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diam_m": {
+    "flag": "GROUNDED",
+    "quote": "The canopy has a diameter of 8–9 m",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 8.5
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 40.00 m (fit) x forge reach/height 0.411894",
+    "value": 16.4758
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "palm",
+   "form": "palm",
+   "frond_count": {
+    "flag": "GROUNDED",
+    "quote": "Talls have 30–35 leaves in their crown at any given time",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 32
+   },
+   "frond_length_m": {
+    "flag": "GROUNDED",
+    "quote": "Fronds are 4.5–5.5 m (15–18 ft) in length",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 5.0
+   },
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "Talls flower 4–5 years from outplanting",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 4.5
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "method": "linear interpolation between the cited points; extrapolated past the last point at the last segment's slope, clamped to max_height_m",
+    "model": "piecewise_linear",
+    "n": 5,
+    "note": "Piecewise-linear through the cited points (grounding audit finding 1: a Chapman-Richards fit put both seedlings at ~0 m). 6 and 10 months: 'about 80 cm' / '1.5 m'; 3.5 yr derived midpoint of 'At an age of 3–4 years, plants may reach a height of 4.5–5.5 m'; 40 and 80 yr: midpoints of '20–22 m' and '35–40 m'. Past 80 yr: held at the 80 yr slope up to max_height_m (40 m).",
+    "points": [
+     [
+      0.5,
+      0.8,
+      "chan_elevitch2006"
+     ],
+     [
+      0.83,
+      1.5,
+      "chan_elevitch2006"
+     ],
+     [
+      3.5,
+      5.0,
+      "chan_elevitch2006"
+     ],
+     [
+      40,
+      21.0,
+      "chan_elevitch2006"
+     ],
+     [
+      80,
+      37.5,
+      "chan_elevitch2006"
+     ]
+    ],
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.764778
+    },
+    "measured": {
+     "forge_palm_l": {
+      "H": 13.62,
+      "cells": 2828,
+      "leaf_base": 10.38,
+      "reach": 5.81
+     },
+     "forge_palm_m": {
+      "H": 10.75,
+      "cells": 2793,
+      "leaf_base": 8.25,
+      "reach": 4.27
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.411894
+    },
+    "templates": [
+     "forge_palm_m",
+     "forge_palm_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "an 80-year-old palm may attain a height of 35–40 m",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Tall coconut varieties can reach an age of 100 years",
+    "sources": [
+     "chan_elevitch2006"
+    ],
+    "value": 100
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family palm: not found; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_diameter_m": {
+    "flag": "GROUNDED",
+    "note": "no secondary growth: constant (midpoint of 0.2-0.3)",
+    "quote": "Trunk 16–20 inches (0.4–0.5 m) in diameter at enlarged base and 8–12 inches (0.2–0.3 m) above",
+    "sources": [
+     "little_skolmen1989"
+    ],
+    "value": 0.25
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "common_reed": {
+   "botanical": "Phragmites australis",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "one clump; the bed is many plants",
+    "value": 0.5
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "depth_max_m": {
+    "flag": "GROUNDED",
+    "quote": "occurred in water up to 6 feet deep in Michigan",
+    "sources": [
+     "feis_phragmites"
+    ],
+    "value": 1.8
+   },
+   "depth_min_m": {
+    "flag": "UNGROUNDED",
+    "note": "no sourced minimum; also grows on wet soil above the water line",
+    "value": null
+   },
+   "flow": {
+    "flag": "GROUNDED",
+    "quote": "grows best in areas with slow or stagnant water",
+    "sources": [
+     "feis_phragmites"
+    ],
+    "value": "still_or_slow"
+   },
+   "forge_preset": null,
+   "form": "aquatic",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "quote": "may reach 20 feet (6 m) tall",
+     "sources": [
+      "feis_phragmites"
+     ],
+     "value": 6.0
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "feis_phragmites"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "may reach 20 feet (6 m) tall",
+    "sources": [
+     "feis_phragmites"
+    ],
+    "value": 6.0
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "no portion of the clone lives more than 8 years",
+    "sources": [
+     "feis_phragmites"
+    ],
+    "value": 8
+   },
+   "subform": "emergent"
+  },
+  "elder_oak": {
+   "botanical": "Quercus robur (ancient form)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.441734
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_vs_dbh": {
+    "flag": "GROUNDED",
+    "intercept_m": 0.731429,
+    "model": "linear",
+    "n": 7,
+    "note": "open-grown, [dbh cm, crown DIAMETER m]; open-grown, reference for the look",
+    "slope_m_per_cm": 0.177214,
+    "sources": [
+     "hemery2011"
+    ]
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 35.69 m (fit) x forge reach/height 0.447675",
+    "value": 15.9795
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "note": "typical mature; ancient trees 3-4 m",
+    "quote": "diameters of up to 1m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 100
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "elder_oak",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "acorns usually appear once a tree is around 40 years old.",
+    "sources": [
+     "forestryengland_oak"
+    ],
+    "value": 40
+   },
+   "growth_from": {
+    "flag": "ART-DIRECTION",
+    "note": "ART-DIRECTION departure: an oak species whose look is the forge elder_oak preset (LogRedwood bark, gnarled). Uses the oak growth curve; biome stand ages place it old (>400 yr, 'chronologically ancient', wt_ati_oak). The forge xxl template (49.5 m) is taller than the grounded oak maximum (>40 m) - the owner decides whether the elder oak may exceed it.",
+    "value": "oak"
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 35.6945,
+    "k": 0.0128835,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "Juttner 1955, best yield class LK7, MEAN stand height (lower bound of the class), managed stand; table pools oak species. Quote: 'Eiche ... 20 7,3 ... 40 15,0 ... 200 33,5'.",
+    "p": 0.997794,
+    "points": [
+     [
+      20,
+      7.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      40,
+      15.0,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      60,
+      19.9,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      80,
+      23.2,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      100,
+      25.4,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      120,
+      27.5,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      150,
+      30.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      200,
+      33.5,
+      "wbr86_ertragstafeln"
+     ]
+    ],
+    "rmse": 0.551876,
+    "sources": [
+     "wbr86_ertragstafeln"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.441734
+    },
+    "measured": {
+     "forge_elder_oak_xl": {
+      "H": 34.88,
+      "cells": 3066841,
+      "leaf_base": 15.75,
+      "reach": 15.34
+     },
+     "forge_elder_oak_xxl": {
+      "H": 49.5,
+      "cells": 8514986,
+      "leaf_base": 21.38,
+      "reach": 22.55
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.447675
+    },
+    "templates": [
+     "forge_elder_oak_xl",
+     "forge_elder_oak_xxl"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "become large (over 40m tall) ... More usually, these oaks achieve a height of 30m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Oak may live for 1,000 years, although 600 may be more typical on many sites.",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 1000
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "senescence_onset_yr": {
+    "flag": "GROUNDED",
+    "quote": "many will have ancient characteristics from around 300 years",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 300
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "enchanted_oak": {
+   "botanical": "fantasy (based on Quercus robur)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.427222
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_vs_dbh": {
+    "flag": "GROUNDED",
+    "intercept_m": 0.731429,
+    "model": "linear",
+    "n": 7,
+    "note": "open-grown, [dbh cm, crown DIAMETER m]; open-grown, reference for the look",
+    "slope_m_per_cm": 0.177214,
+    "sources": [
+     "hemery2011"
+    ]
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 35.69 m (fit) x forge reach/height 0.481574",
+    "value": 17.1895
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "note": "typical mature; ancient trees 3-4 m",
+    "quote": "diameters of up to 1m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 100
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "enchanted_oak",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "acorns usually appear once a tree is around 40 years old.",
+    "sources": [
+     "forestryengland_oak"
+    ],
+    "value": 40
+   },
+   "glow": {
+    "color": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": [
+      0.55,
+      0.85,
+      1.0
+     ]
+    },
+    "max_lights": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": 4
+    },
+    "part": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": "wood"
+    },
+    "strength": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": 1.5
+    }
+   },
+   "growth_from": {
+    "flag": "ART-DIRECTION",
+    "note": "ART-DIRECTION fantasy species: oak growth; glowing bark (enchanted_bark, §3.12); glow colour/strength/light count are ART-DIRECTION.",
+    "value": "oak"
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 35.6945,
+    "k": 0.0128835,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "Juttner 1955, best yield class LK7, MEAN stand height (lower bound of the class), managed stand; table pools oak species. Quote: 'Eiche ... 20 7,3 ... 40 15,0 ... 200 33,5'.",
+    "p": 0.997794,
+    "points": [
+     [
+      20,
+      7.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      40,
+      15.0,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      60,
+      19.9,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      80,
+      23.2,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      100,
+      25.4,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      120,
+      27.5,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      150,
+      30.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      200,
+      33.5,
+      "wbr86_ertragstafeln"
+     ]
+    ],
+    "rmse": 0.551876,
+    "sources": [
+     "wbr86_ertragstafeln"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.427222
+    },
+    "measured": {
+     "forge_enchanted_oak": {
+      "H": 27.0,
+      "cells": 1592838,
+      "leaf_base": 11.25,
+      "reach": 13.15
+     },
+     "forge_enchanted_oak_s": {
+      "H": 18.0,
+      "cells": 509754,
+      "leaf_base": 7.88,
+      "reach": 8.57
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.481574
+    },
+    "templates": [
+     "forge_enchanted_oak",
+     "forge_enchanted_oak_s"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "become large (over 40m tall) ... More usually, these oaks achieve a height of 30m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Oak may live for 1,000 years, although 600 may be more typical on many sites.",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 1000
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "senescence_onset_yr": {
+    "flag": "GROUNDED",
+    "quote": "many will have ancient characteristics from around 300 years",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 300
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "fir": {
+   "botanical": "Abies alba",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_sample_m": {
+    "flag": "GROUNDED",
+    "note": "Austrian NFI crown DIAMETER (m)",
+    "sources": [
+     "buchacher2020"
+    ],
+    "value": {
+     "max": 13.9,
+     "mean": 6.9,
+     "min": 2.6,
+     "n": 272
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 42.63 m (fit) x forge reach/height 0.24445",
+    "value": 10.4216
+   },
+   "dbh": {
+    "flag": "GROUNDED",
+    "hmax": 126.853,
+    "k": 0.00625517,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "d_q, site 1",
+    "p": 1.55903,
+    "points": [
+     [
+      30,
+      8.0,
+      "forestelementsr"
+     ],
+     [
+      40,
+      12.1,
+      "forestelementsr"
+     ],
+     [
+      50,
+      16.4,
+      "forestelementsr"
+     ],
+     [
+      60,
+      20.8,
+      "forestelementsr"
+     ],
+     [
+      80,
+      29.6,
+      "forestelementsr"
+     ],
+     [
+      100,
+      38.4,
+      "forestelementsr"
+     ],
+     [
+      120,
+      46.9,
+      "forestelementsr"
+     ],
+     [
+      150,
+      58.5,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.0550343,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "fir",
+   "form": "tree",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 42.6345,
+    "k": 0.0178667,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "Hausser 1956 moderate thinning, site 1 (best), h_q mean height. Row 100: 'si_1 29.9'. Abies alba chosen over A. balsamea (plan §5 note: European look; alba now has yield-table data).",
+    "p": 1.93051,
+    "points": [
+     [
+      30,
+      7.7,
+      "forestelementsr"
+     ],
+     [
+      40,
+      11.7,
+      "forestelementsr"
+     ],
+     [
+      50,
+      15.5,
+      "forestelementsr"
+     ],
+     [
+      60,
+      19.0,
+      "forestelementsr"
+     ],
+     [
+      80,
+      25.1,
+      "forestelementsr"
+     ],
+     [
+      100,
+      29.9,
+      "forestelementsr"
+     ],
+     [
+      120,
+      33.5,
+      "forestelementsr"
+     ],
+     [
+      150,
+      37.2,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.0511522,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "measured": {
+     "forge_fir_l": {
+      "H": 17.0,
+      "cells": 53380,
+      "leaf_base": 0.0,
+      "reach": 3.98
+     },
+     "forge_fir_m": {
+      "H": 11.5,
+      "cells": 24383,
+      "leaf_base": 0.0,
+      "reach": 2.93
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.24445
+    },
+    "templates": [
+     "forge_fir_m",
+     "forge_fir_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "can live up to 500-600 years and reach heights above 60 m",
+    "sources": [
+     "jrc_abies"
+    ],
+    "value": 60
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "this tree can live up to 500-600 years",
+    "sources": [
+     "jrc_abies"
+    ],
+    "value": 600
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family conifer_fir; proxy: DecAID true firs for Abies alba",
+    "quote": "True firs 35/17",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 35,
+     "medium": 17
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "fly_agaric": {
+   "botanical": "Amanita muscaria",
+   "cap_diameter_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "5–20 (–25) cm in diameter",
+    "sources": [
+     "beaty_amanita"
+    ],
+    "value": 0.125
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "cap radius plus the cluster",
+    "value": 0.1
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "fungus",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "midpoint (mature size = stem_height_m)",
+     "quote": "7–20 cm tall and 1.5–4 cm wide",
+     "sources": [
+      "beaty_amanita"
+     ],
+     "value": 0.135
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "beaty_amanita"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint (mature size = stem_height_m)",
+    "quote": "7–20 cm tall and 1.5–4 cm wide",
+    "sources": [
+     "beaty_amanita"
+    ],
+    "value": 0.135
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "fruiting-body lifespan (days) not found; PROPOSAL 0.03 yr",
+    "value": 0.03
+   },
+   "stem_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "7–20 cm tall and 1.5–4 cm wide",
+    "sources": [
+     "beaty_amanita"
+    ],
+    "value": 0.135
+   }
+  },
+  "foxglove": {
+   "botanical": "Digitalis purpurea",
+   "crown_reach_at_max_m": {
+    "flag": "GROUNDED",
+    "note": "half of width_m",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 0.265
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "herb",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "midpoint of 0.6-1.5 m, in flower (year 2)",
+     "quote": "Height: 2 ft. 0 in. - 5 ft. 0 in.",
+     "sources": [
+      "ncstate_digitalis"
+     ],
+     "value": 1.05
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "mature_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "rosette in year 1, a tall spike appears (year 2)",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 2
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint of 0.6-1.5 m, in flower (year 2)",
+    "quote": "Height: 2 ft. 0 in. - 5 ft. 0 in.",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 1.05
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "a biennial",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 2
+   },
+   "rosette_leaf_m": {
+    "flag": "GROUNDED",
+    "quote": "up to a foot long",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 0.3
+   },
+   "subform": "stalk",
+   "width_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint of 0.30-0.76 m",
+    "quote": "Width: 1 ft. 0 in. - 2 ft. 6 in.",
+    "sources": [
+     "ncstate_digitalis"
+    ],
+    "value": 0.53
+   }
+  },
+  "giant_kelp": {
+   "botanical": "Macrocystis pyrifera",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "upright submerged fronds; real fronds float out along the surface for tens of metres",
+    "value": 1.5
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "depth_max_m": {
+    "flag": "GROUNDED",
+    "quote": "usually occurs at depths of 10 - 20 m ... 40.2 m beneath the surface at Punta Banda",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "value": 20
+   },
+   "depth_min_m": {
+    "flag": "GROUNDED",
+    "quote": "usually at 7 to 10 m depths (inner limit)",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "value": 7
+   },
+   "flow": {
+    "flag": "ART-DIRECTION",
+    "note": "no flow preference found; placed in still or flowing water",
+    "value": "any"
+   },
+   "forge_preset": null,
+   "form": "aquatic",
+   "growth_m_per_day": {
+    "flag": "GROUNDED",
+    "note": "SECONDARY source",
+    "quote": "They can grow at a rate of 60 cm (2 ft) a day",
+    "sources": [
+     "wikipedia_kelp"
+    ],
+    "value": 0.6
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "(mature size = max_frond_length_m)",
+     "quote": "the longest frond I ever measured was 44.8 m",
+     "sources": [
+      "north_fao_kelp"
+     ],
+     "value": 44.8
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_frond_length_m": {
+    "flag": "GROUNDED",
+    "quote": "the longest frond I ever measured was 44.8 m",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "value": 44.8
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "(mature size = max_frond_length_m)",
+    "quote": "the longest frond I ever measured was 44.8 m",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "value": 44.8
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "usually around two to three years for most of the population",
+    "sources": [
+     "north_fao_kelp"
+    ],
+    "value": 3
+   },
+   "subform": "submerged"
+  },
+  "glow_bush": {
+   "botanical": "fantasy (based on Corylus avellana)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 6.00 m (fit) x forge reach/height 0.672727",
+    "value": 4.0363
+   },
+   "crown_spread_m": {
+    "flag": "GROUNDED",
+    "note": "cultivated",
+    "quote": "Will reach 6m (20ft) by 5m (15ft) if unpruned",
+    "sources": [
+     "rhs_cobnuts"
+    ],
+    "value": 5.0
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "bush",
+   "form": "shrub",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint of the quoted range",
+    "quote": "should start to produce nuts after three or four years",
+    "sources": [
+     "rhs_cobnuts"
+    ],
+    "value": 3.5
+   },
+   "glow": {
+    "color": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": [
+      0.4,
+      1.0,
+      0.5
+     ]
+    },
+    "max_lights": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": 2
+    },
+    "part": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": "leaf"
+    },
+    "strength": {
+     "flag": "ART-DIRECTION",
+     "note": "glow is ART-DIRECTION (§3.12)",
+     "value": 1.0
+    }
+   },
+   "growth_from": {
+    "flag": "ART-DIRECTION",
+    "note": "ART-DIRECTION fantasy shrub: hazel growth, glowing leaves (glow_green / glow_blue variants), lights per §3.12.",
+    "value": "hazel"
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 6.0,
+    "k": 0.106143,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 2,
+    "note": "derived from COPPICE regrowth: 'Mean height growth of the 5 tallest stems during the first growing season varied between 150 and 175 cm' then 'annual height increments were about 50 cm' (1.6 + 4 x 0.5). Not seedling growth. A fixed at 6.0 m from a cited maximum. As many points as free parameters: an exact fit, the residual is not evidence of fit quality.",
+    "p": 0.575785,
+    "points": [
+     [
+      1,
+      1.6,
+      "harmer2004"
+     ],
+     [
+      5,
+      3.6,
+      "harmer2004"
+     ]
+    ],
+    "rmse": 3.0154e-06,
+    "sources": [
+     "harmer2004"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "measured": {
+     "forge_bush_glow_blue": {
+      "H": 2.75,
+      "cells": 6259,
+      "leaf_base": 0.0,
+      "reach": 1.94
+     },
+     "forge_bush_glow_green": {
+      "H": 3.25,
+      "cells": 6606,
+      "leaf_base": 0.0,
+      "reach": 2.08
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.672727
+    },
+    "templates": [
+     "forge_bush_glow_green",
+     "forge_bush_glow_blue"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "usually found as a large multi-stemmed shrub up to 5-6 m tall",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": 6
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "note": "the neglected-stool maximum; JRC gives an AVERAGE of 80-90 years; managed coppice stools live 'several hundred years'",
+    "quote": "Neglected stools which develop massive stems can become unstable and are likely to have shorter lifespans, perhaps a maximum of 70-100 years.",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": 100
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "resprouts": {
+    "flag": "GROUNDED",
+    "note": "coppice / pollard regrowth from the stump",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": true
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family broadleaf_fast; proxy: DecAID red alder (Pacific Northwest) for alder, birch, willow, hazel",
+    "quote": "Alder 10/7",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 10,
+     "medium": 7
+    }
+   },
+   "stems": {
+    "flag": "GROUNDED",
+    "quote": "the total number of live stems present varied between 1 and 46 ... they had an average of 13 live stems",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": {
+     "max": 46,
+     "mean": 13,
+     "min": 1
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "hazel": {
+   "botanical": "Corylus avellana",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 6.00 m (fit) x forge reach/height 0.860346",
+    "value": 5.162
+   },
+   "crown_spread_m": {
+    "flag": "GROUNDED",
+    "note": "cultivated",
+    "quote": "Will reach 6m (20ft) by 5m (15ft) if unpruned",
+    "sources": [
+     "rhs_cobnuts"
+    ],
+    "value": 5.0
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "bush",
+   "form": "shrub",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint of the quoted range",
+    "quote": "should start to produce nuts after three or four years",
+    "sources": [
+     "rhs_cobnuts"
+    ],
+    "value": 3.5
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 6.0,
+    "k": 0.106143,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 2,
+    "note": "derived from COPPICE regrowth: 'Mean height growth of the 5 tallest stems during the first growing season varied between 150 and 175 cm' then 'annual height increments were about 50 cm' (1.6 + 4 x 0.5). Not seedling growth. A fixed at 6.0 m from a cited maximum. As many points as free parameters: an exact fit, the residual is not evidence of fit quality.",
+    "p": 0.575785,
+    "points": [
+     [
+      1,
+      1.6,
+      "harmer2004"
+     ],
+     [
+      5,
+      3.6,
+      "harmer2004"
+     ]
+    ],
+    "rmse": 3.0154e-06,
+    "sources": [
+     "harmer2004"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0
+    },
+    "measured": {
+     "forge_bush_leafy_m": {
+      "H": 4.25,
+      "cells": 23016,
+      "leaf_base": 0.0,
+      "reach": 3.74
+     },
+     "forge_bush_leafy_s": {
+      "H": 3.25,
+      "cells": 15432,
+      "leaf_base": 0.0,
+      "reach": 3.66
+     },
+     "forge_bush_m": {
+      "H": 4.0,
+      "cells": 11864,
+      "leaf_base": 0.0,
+      "reach": 2.77
+     },
+     "forge_bush_round": {
+      "H": 3.25,
+      "cells": 15456,
+      "leaf_base": 0.0,
+      "reach": 3.28
+     },
+     "forge_bush_s": {
+      "H": 3.25,
+      "cells": 7505,
+      "leaf_base": 0.0,
+      "reach": 1.93
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.860346
+    },
+    "templates": [
+     "forge_bush_s",
+     "forge_bush_m",
+     "forge_bush_round",
+     "forge_bush_leafy_s",
+     "forge_bush_leafy_m"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "usually found as a large multi-stemmed shrub up to 5-6 m tall",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": 6
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "note": "the neglected-stool maximum; JRC gives an AVERAGE of 80-90 years; managed coppice stools live 'several hundred years'",
+    "quote": "Neglected stools which develop massive stems can become unstable and are likely to have shorter lifespans, perhaps a maximum of 70-100 years.",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": 100
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "resprouts": {
+    "flag": "GROUNDED",
+    "note": "coppice / pollard regrowth from the stump",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": true
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family broadleaf_fast; proxy: DecAID red alder (Pacific Northwest) for alder, birch, willow, hazel",
+    "quote": "Alder 10/7",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 10,
+     "medium": 7
+    }
+   },
+   "stems": {
+    "flag": "GROUNDED",
+    "quote": "the total number of live stems present varied between 1 and 46 ... they had an average of 13 live stems",
+    "sources": [
+     "harmer2004"
+    ],
+    "value": {
+     "max": 46,
+     "mean": 13,
+     "min": 1
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "kapok": {
+   "botanical": "Ceiba pentandra (the forge 'jungle' preset)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.610345
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 49.67 m (fit) x forge reach/height 0.467894",
+    "value": 23.2418
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "quote": "a d.b.h. of 2 m or more",
+    "sources": [
+     "chinea1990"
+    ],
+    "value": 200
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "jungle",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint of the quoted range",
+    "quote": "Flowering generally begins when trees are 5 to 6 years old",
+    "sources": [
+     "chinea1990"
+    ],
+    "value": 5.5
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 50.0,
+    "k": 0.0249845,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 4,
+    "note": "0.5 yr: 'height growth was 1.2 m in 6 months'; 3.08 yr derived: 1.6 m/yr x 37 months ('height increment of 1.6 m/yr', 37 months); 5 yr: '5 m in 5 years'; 10 yr derived from the SECONDARY 'annual increases in height ... during the first 10 years are about 120cm'. Hmax fixed at 50 m ('can attain a height of more than 50 m'); 70 m wild maximum (nparks_ceiba). ASSUMPTION: A = 50 m is the source's lower bound ('more than 50 m') used as the asymptote; A = 70 m (the NParks wild maximum) would give a 32.7 m reach, over the cap. A fixed at 50.0 m from a cited maximum.",
+    "p": 0.966941,
+    "points": [
+     [
+      0.5,
+      1.2,
+      "chinea1990"
+     ],
+     [
+      3.08,
+      4.93,
+      "chinea1990"
+     ],
+     [
+      5,
+      5.0,
+      "chinea1990"
+     ],
+     [
+      10,
+      12.0,
+      "theferns_ceiba"
+     ]
+    ],
+    "rmse": 0.847543,
+    "sources": [
+     "chinea1990",
+     "theferns_ceiba"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.610345
+    },
+    "measured": {
+     "forge_jungle_l": {
+      "H": 21.75,
+      "cells": 346347,
+      "leaf_base": 13.5,
+      "reach": 9.9
+     },
+     "forge_jungle_m": {
+      "H": 16.25,
+      "cells": 147545,
+      "leaf_base": 9.75,
+      "reach": 7.81
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.467894
+    },
+    "templates": [
+     "forge_jungle_m",
+     "forge_jungle_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "can reach up to 70 m in the wild",
+    "sources": [
+     "nparks_ceiba"
+    ],
+    "value": 70
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "biological lifespan not found; only a secondary 'economical life ~60 years' (theferns_ceiba); PROPOSAL 200 yr",
+    "value": 200
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_fast_tenuous: no data; the alder proxy (10/7 yr) is a stretch for a tropical emergent / an orchard tree; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "male_fern": {
+   "botanical": "Dryopteris filix-mas",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "half the frond length plus the crown",
+    "value": 0.6
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "herb",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "frond length midpoint of 50-150",
+     "quote": "(30–)50–150(–180) cm long",
+     "sources": [
+      "delta_dryopteris"
+     ],
+     "value": 1.0
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "delta_dryopteris"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "mature_age_yr": {
+    "flag": "UNGROUNDED",
+    "note": "not found",
+    "value": null
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "frond length midpoint of 50-150",
+    "quote": "(30–)50–150(–180) cm long",
+    "sources": [
+     "delta_dryopteris"
+    ],
+    "value": 1.0
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "plant lifespan not found; PROPOSAL 30 yr",
+    "value": 30
+   },
+   "subform": "fronds"
+  },
+  "maple": {
+   "botanical": "Acer saccharum (the forge 'autumn' preset's proxy)",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.424061
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 32.81 m (fit) x forge reach/height 0.429803",
+    "value": 14.1004
+   },
+   "crown_spread_record_m": {
+    "flag": "GROUNDED",
+    "quote": "has a crown spread of 20.1 m (66 ft)",
+    "sources": [
+     "silvics_maple"
+    ],
+    "value": 20.1
+   },
+   "dbh": {
+    "flag": "GROUNDED",
+    "hmax": 91.0,
+    "k": 0.00398987,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 5,
+    "note": "good site, stand-average DBH, Lake States yield table (adapted from Eyre 1980); A fixed at 91 cm (mature 76-91 cm DBH): the free fit's A (336 cm, k 0.0004) was not interpretable A fixed at 91.0 cm from a cited maximum.",
+    "p": 0.862911,
+    "points": [
+     [
+      40,
+      19,
+      "silvics_maple"
+     ],
+     [
+      80,
+      29,
+      "silvics_maple"
+     ],
+     [
+      120,
+      38,
+      "silvics_maple"
+     ],
+     [
+      160,
+      47,
+      "silvics_maple"
+     ],
+     [
+      200,
+      56,
+      "silvics_maple"
+     ]
+    ],
+    "rmse": 1.30086,
+    "sources": [
+     "silvics_maple"
+    ],
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "autumn",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "Sugar maple trees seldom flower until they are at least 22 years old",
+    "sources": [
+     "silvics_maple"
+    ],
+    "value": 22
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 32.8069,
+    "k": 0.0330599,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 4,
+    "note": "derived: 10 and 30 yr from 'For the first 30 to 40 years, sugar maples average about 30 cm (12 in) a year'; 50 yr = site index upper typical good second growth ('between site index 17 and 20 m'); 145 yr = midpoint of mature height 27-37 m at the age height growth 'ceases or becomes negligible at about 140 to 150 years'. Mixed definitions: the 50 yr point is a site index (dominant height), 145 yr a midpoint, 10/30 yr from a rate.",
+    "p": 2.51124,
+    "points": [
+     [
+      10,
+      3.0,
+      "silvics_maple"
+     ],
+     [
+      30,
+      9.0,
+      "silvics_maple"
+     ],
+     [
+      50,
+      20.0,
+      "silvics_maple"
+     ],
+     [
+      145,
+      32.0,
+      "silvics_maple"
+     ]
+    ],
+    "rmse": 1.09951,
+    "sources": [
+     "silvics_maple"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.424061
+    },
+    "measured": {
+     "forge_autumn_l": {
+      "H": 17.75,
+      "cells": 176197,
+      "leaf_base": 8.25,
+      "reach": 7.59
+     },
+     "forge_autumn_m": {
+      "H": 15.0,
+      "cells": 104807,
+      "leaf_base": 5.75,
+      "reach": 6.48
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.429803
+    },
+    "templates": [
+     "forge_autumn_m",
+     "forge_autumn_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "Mature trees and stands of sugar maple reach 300 to 400 years of age, 27 to 37 m (90 to 120 ft) in height, and 76- to 91-cm (30- to 36-in) in d.b.h.",
+    "sources": [
+     "silvics_maple"
+    ],
+    "value": 37
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Mature trees and stands of sugar maple reach 300 to 400 years of age",
+    "sources": [
+     "silvics_maple"
+    ],
+    "value": 400
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "oak": {
+   "botanical": "Quercus robur",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.456288
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_vs_dbh": {
+    "flag": "GROUNDED",
+    "intercept_m": 0.731429,
+    "model": "linear",
+    "n": 7,
+    "note": "open-grown, [dbh cm, crown DIAMETER m]; open-grown, reference for the look",
+    "slope_m_per_cm": 0.177214,
+    "sources": [
+     "hemery2011"
+    ]
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 35.69 m (fit) x forge reach/height 0.43731",
+    "value": 15.6095
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "note": "typical mature; ancient trees 3-4 m",
+    "quote": "diameters of up to 1m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 100
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "oak",
+   "form": "tree",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "quote": "acorns usually appear once a tree is around 40 years old.",
+    "sources": [
+     "forestryengland_oak"
+    ],
+    "value": 40
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 35.6945,
+    "k": 0.0128835,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "Juttner 1955, best yield class LK7, MEAN stand height (lower bound of the class), managed stand; table pools oak species. Quote: 'Eiche ... 20 7,3 ... 40 15,0 ... 200 33,5'.",
+    "p": 0.997794,
+    "points": [
+     [
+      20,
+      7.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      40,
+      15.0,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      60,
+      19.9,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      80,
+      23.2,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      100,
+      25.4,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      120,
+      27.5,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      150,
+      30.3,
+      "wbr86_ertragstafeln"
+     ],
+     [
+      200,
+      33.5,
+      "wbr86_ertragstafeln"
+     ]
+    ],
+    "rmse": 0.551876,
+    "sources": [
+     "wbr86_ertragstafeln"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.456288
+    },
+    "measured": {
+     "forge_oak_hero": {
+      "H": 18.0,
+      "cells": 262548,
+      "leaf_base": 8.5,
+      "reach": 8.03
+     },
+     "forge_oak_l": {
+      "H": 19.5,
+      "cells": 206831,
+      "leaf_base": 9.25,
+      "reach": 7.96
+     },
+     "forge_oak_m": {
+      "H": 15.0,
+      "cells": 102170,
+      "leaf_base": 6.75,
+      "reach": 6.53
+     },
+     "forge_oak_sparse": {
+      "H": 12.25,
+      "cells": 77428,
+      "leaf_base": 5.25,
+      "reach": 5.63
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.43731
+    },
+    "templates": [
+     "forge_oak_m",
+     "forge_oak_l",
+     "forge_oak_hero",
+     "forge_oak_sparse"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "become large (over 40m tall) ... More usually, these oaks achieve a height of 30m",
+    "sources": [
+     "jrc_quercus"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "Oak may live for 1,000 years, although 600 may be more typical on many sites.",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 1000
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "senescence_onset_yr": {
+    "flag": "GROUNDED",
+    "quote": "many will have ancient characteristics from around 300 years",
+    "sources": [
+     "wt_ati_oak"
+    ],
+    "value": 300
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family broadleaf_durable: no oak/maple snag data found (western-US conifer + alder/poplar only); PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "pondweed": {
+   "botanical": "Stuckenia (Potamogeton) pectinata, sago pondweed (submerged)",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "upright submerged fronds",
+    "value": 0.5
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "depth_max_m": {
+    "flag": "GROUNDED",
+    "quote": "< 2.5 m deep, where fetches are not large or currents are < 1 m/s",
+    "sources": [
+     "kantrud1990"
+    ],
+    "value": 2.5
+   },
+   "depth_min_m": {
+    "flag": "UNGROUNDED",
+    "note": "not found",
+    "value": null
+   },
+   "flow": {
+    "flag": "ART-DIRECTION",
+    "note": "no flow preference found; placed in still or flowing water",
+    "value": "any"
+   },
+   "forge_preset": null,
+   "form": "aquatic",
+   "height": {
+    "flag": "UNGROUNDED",
+    "mature": {
+     "flag": "UNGROUNDED",
+     "note": "sago pondweed stem length not found; PROPOSAL 0.89 m, the P. natans (floating-leaved) figure 'stem to 35 inches long' (uarizona_pnatans) used as a proxy (mature size = stem_length_m)",
+     "value": 0.89
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "UNGROUNDED",
+    "note": "sago pondweed stem length not found; PROPOSAL 0.89 m, the P. natans (floating-leaved) figure 'stem to 35 inches long' (uarizona_pnatans) used as a proxy (mature size = stem_length_m)",
+    "value": 0.89
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "not found; PROPOSAL 5 yr",
+    "value": 5
+   },
+   "stem_length_m": {
+    "flag": "UNGROUNDED",
+    "note": "sago pondweed stem length not found; PROPOSAL 0.89 m, the P. natans (floating-leaved) figure 'stem to 35 inches long' (uarizona_pnatans) used as a proxy",
+    "value": 0.89
+   },
+   "subform": "submerged"
+  },
+  "prickly_pear": {
+   "botanical": "Opuntia ficus-indica",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "a pad chain spreads about as wide as half its height",
+    "value": 1.5
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "succulent",
+   "height": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "only 'fully grown after 7-10 years'. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak).",
+    "points": [],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "mature_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "fully grown after 7-10 years",
+    "sources": [
+     "agroforestree_opuntia"
+    ],
+    "value": 8.5
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "a shrub or tree up to 5 m tall",
+    "sources": [
+     "agroforestree_opuntia"
+    ],
+    "value": 5
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "biological lifespan not found; plantations 'productive for more than 50 years'; PROPOSAL 50 yr",
+    "value": 50
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "pad_length_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "Joints ... 30-60 cm long and 6-12 cm broad",
+    "sources": [
+     "agroforestree_opuntia"
+    ],
+    "value": 0.45
+   },
+   "pad_width_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint; a search snippet's 18-25 cm was not verified",
+    "quote": "30-60 cm long and 6-12 cm broad",
+    "sources": [
+     "agroforestree_opuntia"
+    ],
+    "value": 0.09
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family succulent: not found; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "subform": "pad"
+  },
+  "redwood": {
+   "botanical": "Sequoia sempervirens",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "conflict": "the grounded old-tree crown base (0.67 of height) differs from the forge look (0.213325): owner decides",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.213325
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_base_old_fraction": {
+    "flag": "GROUNDED",
+    "note": "derived: crown base at 2/3 of height for old trees",
+    "quote": "live crowns may be limited to the upper third of the trunk",
+    "sources": [
+     "silvics_redwood"
+    ],
+    "value": 0.67
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 91.00 m (fit) x forge reach/height 0.307679",
+    "value": 27.9988
+   },
+   "dbh_anchor_cm": {
+    "flag": "GROUNDED",
+    "note": "at age 108 yr; ",
+    "quote": "One redwood growing with little competition was 213 cm (84 in) in d.b.h. when 108 years old.",
+    "sources": [
+     "silvics_redwood"
+    ],
+    "value": 213
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "redwood",
+   "form": "tree",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 91.0,
+    "k": 0.00985714,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 3,
+    "note": "1 yr: seedling ~46 cm in year 1; 50 and 100 yr = midpoints of 'Dominant young-growth trees on good sites are 30.5 to 45.7 m ... at 50 years' and 50.3-67.1 m at 100 (derived midpoints). Three points, three parameters: an exact fit (rmse 0) - its residual says nothing. A fixed at 91 m (derived: Silvics 'Redwoods more than 61 m (200 ft) tall are common' and riverside trees 'often taller than 91 m'); the free three-point fit gave 74 m, below the forge xxl template (70.9 m tall) and common old growth. The 112.1 m record would need a 34.5 m reach, over the 32 m margin cap. A fixed at 91.0 m from a cited maximum.",
+    "p": 0.930603,
+    "points": [
+     [
+      1,
+      0.46,
+      "silvics_redwood"
+     ],
+     [
+      50,
+      38.1,
+      "silvics_redwood"
+     ],
+     [
+      100,
+      58.7,
+      "silvics_redwood"
+     ]
+    ],
+    "rmse": 0.492567,
+    "sources": [
+     "silvics_redwood"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.213325
+    },
+    "measured": {
+     "forge_redwood_xl": {
+      "H": 49.5,
+      "cells": 4485051,
+      "leaf_base": 10.12,
+      "reach": 15.18
+     },
+     "forge_redwood_xxl": {
+      "H": 70.88,
+      "cells": 13062526,
+      "leaf_base": 15.75,
+      "reach": 21.88
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.307679
+    },
+    "templates": [
+     "forge_redwood_xl",
+     "forge_redwood_xxl"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "The tallest measured redwood was 112.1 m (367.8 ft) in 1964",
+    "sources": [
+     "silvics_redwood"
+    ],
+    "value": 112.1
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "The oldest tree on record is nearly 2,200 years old",
+    "sources": [
+     "silvics_redwood"
+    ],
+    "value": 2200
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family conifer_cedar_like; proxy: DecAID cedars (western redcedar) for coast redwood",
+    "quote": "Cedar 95/75",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 95,
+     "medium": 75
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "saguaro": {
+   "arm_below_apex_m": {
+    "flag": "GROUNDED",
+    "quote": "first branches typically emerge around 1.5 to 2.0 m below the stem apex",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 1.75
+   },
+   "arm_count_adult": {
+    "flag": "GROUNDED",
+    "quote": "adult saguaros (stem height 4-10 m) averaged 3.37 branches at relatively wetter, eastern sites",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 3.37
+   },
+   "arm_onset_height_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint",
+    "quote": "Branch production usually begins once plants are about 3.75 to 5 m tall.",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 4.4
+   },
+   "botanical": "Carnegiea gigantea",
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "arm offset ~1 m + the stem radius",
+    "value": 1.6
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": null,
+   "form": "succulent",
+   "fruiting_age_yr": {
+    "flag": "GROUNDED",
+    "note": "midpoint of 30-35 yr",
+    "quote": "most plants 2 to 2.5 m in tall produce seed in most years ... plants 2 to 2.5 m tall are around 30 to 35 years old at Saguaro National Monument",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 32.5
+   },
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 15.0,
+    "k": 0.0197159,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 25,
+    "note": "Table 2-10, nonrocky habitat, Saguaro NM east (wetter). '10 7.00 2.02 ... 50 377.57 13.53 ... 100 940.90 8.61'. A fixed at 15.0 m from a cited maximum.",
+    "p": 3.0096,
+    "points": [
+     [
+      1,
+      0.0035,
+      "steenbergh_lowe1983"
+     ],
+     [
+      2,
+      0.0051,
+      "steenbergh_lowe1983"
+     ],
+     [
+      3,
+      0.0073,
+      "steenbergh_lowe1983"
+     ],
+     [
+      5,
+      0.0149,
+      "steenbergh_lowe1983"
+     ],
+     [
+      10,
+      0.07,
+      "steenbergh_lowe1983"
+     ],
+     [
+      15,
+      0.21,
+      "steenbergh_lowe1983"
+     ],
+     [
+      20,
+      0.457,
+      "steenbergh_lowe1983"
+     ],
+     [
+      25,
+      0.814,
+      "steenbergh_lowe1983"
+     ],
+     [
+      30,
+      1.275,
+      "steenbergh_lowe1983"
+     ],
+     [
+      35,
+      1.826,
+      "steenbergh_lowe1983"
+     ],
+     [
+      40,
+      2.443,
+      "steenbergh_lowe1983"
+     ],
+     [
+      45,
+      3.101,
+      "steenbergh_lowe1983"
+     ],
+     [
+      50,
+      3.776,
+      "steenbergh_lowe1983"
+     ],
+     [
+      60,
+      5.108,
+      "steenbergh_lowe1983"
+     ],
+     [
+      70,
+      6.352,
+      "steenbergh_lowe1983"
+     ],
+     [
+      80,
+      7.482,
+      "steenbergh_lowe1983"
+     ],
+     [
+      90,
+      8.497,
+      "steenbergh_lowe1983"
+     ],
+     [
+      100,
+      9.409,
+      "steenbergh_lowe1983"
+     ],
+     [
+      110,
+      10.232,
+      "steenbergh_lowe1983"
+     ],
+     [
+      120,
+      10.978,
+      "steenbergh_lowe1983"
+     ],
+     [
+      130,
+      11.658,
+      "steenbergh_lowe1983"
+     ],
+     [
+      140,
+      12.282,
+      "steenbergh_lowe1983"
+     ],
+     [
+      150,
+      12.858,
+      "steenbergh_lowe1983"
+     ],
+     [
+      160,
+      13.392,
+      "steenbergh_lowe1983"
+     ],
+     [
+      170,
+      13.888,
+      "steenbergh_lowe1983"
+     ]
+    ],
+    "rmse": 0.124193,
+    "sources": [
+     "feis_saguaro",
+     "steenbergh_lowe1983"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "a straight, stout stem that commonly reaches 10 m tall and may grow up to 15 m",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 15
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "typically around 150 to 200 years ... the oldest known saguaro was estimated to be nearly 300 years old",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 300
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "UNGROUNDED",
+    "note": "family succulent: not found; PROPOSAL 30 / 15 yr",
+    "value": {
+     "large": 30,
+     "medium": 15
+    }
+   },
+   "stem_diameter_m": {
+    "flag": "GROUNDED",
+    "note": "midpoint; no secondary growth",
+    "quote": "Mature plants range from 30 to 60 cm in diameter.",
+    "sources": [
+     "feis_saguaro"
+    ],
+    "value": 0.45
+   },
+   "subform": "columnar"
+  },
+  "scots_pine": {
+   "botanical": "Pinus sylvestris",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.216767
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_sample_m": {
+    "flag": "GROUNDED",
+    "note": "Austrian NFI crown DIAMETER (m), DBH 10.6/33.6/68.5 cm",
+    "sources": [
+     "buchacher2020"
+    ],
+    "value": {
+     "max": 10.9,
+     "mean": 5.4,
+     "min": 1.3,
+     "n": 612
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 34.08 m (fit) x forge reach/height 0.287928",
+    "value": 9.8114
+   },
+   "dbh": {
+    "flag": "GROUNDED",
+    "hmax": 55.3184,
+    "k": 0.01266,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 9,
+    "note": "d_q, site 1.0, managed stand",
+    "p": 1.3463,
+    "points": [
+     [
+      25,
+      9.3,
+      "forestelementsr"
+     ],
+     [
+      30,
+      11.8,
+      "forestelementsr"
+     ],
+     [
+      40,
+      16.0,
+      "forestelementsr"
+     ],
+     [
+      50,
+      20.2,
+      "forestelementsr"
+     ],
+     [
+      60,
+      23.8,
+      "forestelementsr"
+     ],
+     [
+      80,
+      29.8,
+      "forestelementsr"
+     ],
+     [
+      100,
+      35.3,
+      "forestelementsr"
+     ],
+     [
+      120,
+      39.9,
+      "forestelementsr"
+     ],
+     [
+      140,
+      43.0,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.190286,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "pine",
+   "form": "tree",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 34.0759,
+    "k": 0.0197252,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 9,
+    "note": "Wiedemann 1943 moderate thinning, site 1.0 (best), quadratic MEAN height h_q, base age 100. Row 100: 'si_1 28.0'.",
+    "p": 1.2697,
+    "points": [
+     [
+      25,
+      10.3,
+      "forestelementsr"
+     ],
+     [
+      30,
+      12.2,
+      "forestelementsr"
+     ],
+     [
+      40,
+      15.7,
+      "forestelementsr"
+     ],
+     [
+      50,
+      18.9,
+      "forestelementsr"
+     ],
+     [
+      60,
+      21.6,
+      "forestelementsr"
+     ],
+     [
+      80,
+      25.4,
+      "forestelementsr"
+     ],
+     [
+      100,
+      28.0,
+      "forestelementsr"
+     ],
+     [
+      120,
+      30.0,
+      "forestelementsr"
+     ],
+     [
+      140,
+      31.5,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.10545,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.216767
+    },
+    "measured": {
+     "forge_pine_l": {
+      "H": 20.75,
+      "cells": 118390,
+      "leaf_base": 4.5,
+      "reach": 5.89
+     },
+     "forge_pine_m": {
+      "H": 15.0,
+      "cells": 48120,
+      "leaf_base": 3.25,
+      "reach": 4.38
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.287928
+    },
+    "templates": [
+     "forge_pine_m",
+     "forge_pine_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "It reaches 23-27 m in height on average but can attain over 40 m",
+    "sources": [
+     "jrc_pinus"
+    ],
+    "value": 40
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "764 years old when sampled in 2007",
+    "sources": [
+     "gymnodb_pinus"
+    ],
+    "value": 764
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family conifer_pine; proxy: DecAID ponderosa pine for Scots pine",
+    "quote": "Ponderosa pine 30/13",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 30,
+     "medium": 13
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "spruce": {
+   "botanical": "Picea abies",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0816819
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_diameter_sample_m": {
+    "flag": "GROUNDED",
+    "note": "Austrian NFI crown DIAMETER (m)",
+    "sources": [
+     "buchacher2020"
+    ],
+    "value": {
+     "max": 16.4,
+     "mean": 5.6,
+     "min": 1.2,
+     "n": 5436
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "H(maxLifespan) = 43.94 m (fit) x forge reach/height 0.329202",
+    "value": 14.4666
+   },
+   "dbh": {
+    "flag": "GROUNDED",
+    "hmax": 144.685,
+    "k": 0.00394694,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "d_q, SI40",
+    "p": 1.08612,
+    "points": [
+     [
+      20,
+      8.6,
+      "forestelementsr"
+     ],
+     [
+      30,
+      13.4,
+      "forestelementsr"
+     ],
+     [
+      40,
+      18.0,
+      "forestelementsr"
+     ],
+     [
+      50,
+      22.5,
+      "forestelementsr"
+     ],
+     [
+      60,
+      26.7,
+      "forestelementsr"
+     ],
+     [
+      80,
+      34.9,
+      "forestelementsr"
+     ],
+     [
+      100,
+      42.7,
+      "forestelementsr"
+     ],
+     [
+      120,
+      50.3,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.120608,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "spruce",
+   "form": "tree",
+   "height": {
+    "flag": "GROUNDED",
+    "hmax": 43.9447,
+    "k": 0.0248221,
+    "method": "least squares on the cited points (scipy.optimize.curve_fit); rmse from the rounded parameters",
+    "model": "chapman_richards",
+    "n": 8,
+    "note": "Assmann-Franz 1963 mean yield level, SI40, quadratic MEAN height h_q (switched from dominant h100 so every conifer and broadleaf curve uses mean height; grounding audit finding 4 read these h_q values from the same .rda). Base age 100.",
+    "p": 1.8443,
+    "points": [
+     [
+      20,
+      7.6,
+      "forestelementsr"
+     ],
+     [
+      30,
+      13.5,
+      "forestelementsr"
+     ],
+     [
+      40,
+      18.8,
+      "forestelementsr"
+     ],
+     [
+      50,
+      23.5,
+      "forestelementsr"
+     ],
+     [
+      60,
+      27.4,
+      "forestelementsr"
+     ],
+     [
+      80,
+      33.3,
+      "forestelementsr"
+     ],
+     [
+      100,
+      37.4,
+      "forestelementsr"
+     ],
+     [
+      120,
+      40.0,
+      "forestelementsr"
+     ]
+    ],
+    "rmse": 0.109813,
+    "sources": [
+     "forestelementsr"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.0816819
+    },
+    "measured": {
+     "forge_spruce_l": {
+      "H": 16.0,
+      "cells": 58993,
+      "leaf_base": 1.25,
+      "reach": 4.47
+     },
+     "forge_spruce_m": {
+      "H": 10.25,
+      "cells": 29564,
+      "leaf_base": 0.75,
+      "reach": 3.8
+     },
+     "forge_spruce_s": {
+      "H": 8.0,
+      "cells": 15458,
+      "leaf_base": 0.75,
+      "reach": 2.7
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.329202
+    },
+    "templates": [
+     "forge_spruce_s",
+     "forge_spruce_m",
+     "forge_spruce_l"
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "can grow up to 50-60 m and with a trunk of up to 150 cm in diameter",
+    "sources": [
+     "jrc_picea"
+    ],
+    "value": 60
+   },
+   "max_lifespan_yr": {
+    "flag": "GROUNDED",
+    "quote": "normally reaching an age of 200-300 years (JRC); oldest 534 yr by tree-ring (Gymnosperm DB, paraphrase - verbatim not captured)",
+    "sources": [
+     "gymnodb_picea",
+     "jrc_picea"
+    ],
+    "value": 534
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "snag_max_fallen_yr": {
+    "flag": "GROUNDED",
+    "note": "family conifer_spruce; proxy: DecAID Sitka spruce; from Tables 2 and 3 'Max age' rows ('Maximum age is year at which 95% of snags have fallen'), not Table 5",
+    "quote": "Spruce 55/70 (max age >95% fallen, medium/large)",
+    "sources": [
+     "decaid_snags_t23"
+    ],
+    "value": {
+     "large": 70,
+     "medium": 55
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   }
+  },
+  "water_lily": {
+   "botanical": "Nymphaea alba",
+   "crown_reach_at_max_m": {
+    "flag": "GROUNDED",
+    "note": "half of spread_m",
+    "sources": [
+     "wikipedia_nymphaea"
+    ],
+    "value": 0.75
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "depth_max_m": {
+    "flag": "UNGROUNDED",
+    "note": "CONFLICT: Wildlife Trusts 'up to 5m deep' (fetch paraphrase) vs cultivation ~0.9 m (Wikipedia/RHS). Owner decides.",
+    "value": null
+   },
+   "depth_min_m": {
+    "flag": "GROUNDED",
+    "note": "cultivation planting depth (secondary)",
+    "quote": "at around 20 cm (7.9 in) below the surface",
+    "sources": [
+     "wikipedia_nymphaea"
+    ],
+    "value": 0.2
+   },
+   "flow": {
+    "flag": "GROUNDED",
+    "quote": "in still and slow-moving water",
+    "sources": [
+     "wildlifetrusts_nymphaea"
+    ],
+    "value": "still"
+   },
+   "forge_preset": null,
+   "form": "aquatic",
+   "height": {
+    "flag": "GROUNDED",
+    "mature": {
+     "flag": "GROUNDED",
+     "note": "(mature size = pad_diameter_m)",
+     "quote": "lily-pad leaves that are up to 30cm across.",
+     "sources": [
+      "wildlifetrusts_nymphaea"
+     ],
+     "value": 0.3
+    },
+    "model": "mature_size",
+    "note": "herb/fungus/aquatic: reaches its mature size at mature_age and holds it",
+    "sources": [
+     "wildlifetrusts_nymphaea"
+    ],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "note": "(mature size = pad_diameter_m)",
+    "quote": "lily-pad leaves that are up to 30cm across.",
+    "sources": [
+     "wildlifetrusts_nymphaea"
+    ],
+    "value": 0.3
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "not found; PROPOSAL 50 yr",
+    "value": 50
+   },
+   "pad_diameter_m": {
+    "flag": "GROUNDED",
+    "quote": "lily-pad leaves that are up to 30cm across.",
+    "sources": [
+     "wildlifetrusts_nymphaea"
+    ],
+    "value": 0.3
+   },
+   "spread_m": {
+    "flag": "GROUNDED",
+    "quote": "may spread 150 cm (59 in) per plant",
+    "sources": [
+     "wikipedia_nymphaea"
+    ],
+    "value": 1.5
+   },
+   "subform": "floating"
+  },
+  "willow": {
+   "botanical": "Salix alba",
+   "crown_base": {
+    "about": "B(t) rises from young to mature; the mature value is the forge's",
+    "mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.102758
+    },
+    "mature_at_fraction_of_hmax": {
+     "flag": "ART-DIRECTION",
+     "note": "the crown base reaches its mature fraction when the tree reaches 60% of its maximum height; no source found",
+     "value": 0.6
+    },
+    "young": {
+     "flag": "ART-DIRECTION",
+     "note": "a sapling carries limbs to the ground (§2.1); no young crown ratio was found for any species (research records)",
+     "value": 0.0
+    }
+   },
+   "crown_reach_at_max_m": {
+    "flag": "ART-DIRECTION",
+    "note": "grounded max height 25 m x forge reach/height",
+    "value": 12.2554
+   },
+   "dbh": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no DBH data; PROPOSAL: R(a) from H(a) through the height-DBH ratio of the nearest grounded species",
+    "unit": "cm"
+   },
+   "decay_stage_split": {
+    "flag": "ART-DIRECTION",
+    "note": "cumulative fraction of the snag's standing time at which stages 1->2 ... 7->gone begin; the order follows the USFS 5-class sequence (harmon2011), the split is not grounded",
+    "value": [
+     0.02,
+     0.05,
+     0.15,
+     0.3,
+     0.5,
+     0.7,
+     1.0
+    ]
+   },
+   "forge_preset": "willow",
+   "form": "tree",
+   "height": {
+    "flag": "UNGROUNDED",
+    "model": "none",
+    "note": "no height-at-age found. PROPOSAL for the owner: Chapman-Richards with A = the grounded maximum height and the k, p of the nearest grounded species of the same habit (fast riparian -> alder; slow dryland -> saguaro shape; otherwise oak).",
+    "points": [],
+    "unit": "m"
+   },
+   "lifespan_jitter": {
+    "flag": "ART-DIRECTION",
+    "note": "individual lifespan = maxLifespan x a hashed factor in this range (§2.5); not grounded",
+    "value": [
+     0.6,
+     1.0
+    ]
+   },
+   "look": {
+    "crown_base_over_height_mature": {
+     "flag": "ART-DIRECTION",
+     "note": "mean lowest-leaf height / height over the same templates (§2.1: the mature crown base is matched to the forge)",
+     "value": 0.102758
+    },
+    "measured": {
+     "forge_willow_l": {
+      "H": 16.25,
+      "cells": 282520,
+      "leaf_base": 1.5,
+      "reach": 7.85
+     },
+     "forge_willow_m": {
+      "H": 13.25,
+      "cells": 160247,
+      "leaf_base": 1.5,
+      "reach": 6.59
+     }
+    },
+    "reach_over_height": {
+     "flag": "ART-DIRECTION",
+     "note": "mean crown reach / height over the forge g8 templates (tools/flora_g8_measure.py); the generator keeps these proportions",
+     "value": 0.490218
+    },
+    "templates": [
+     "forge_willow_m",
+     "forge_willow_l"
+    ]
+   },
+   "max_distance_to_water_m": {
+    "flag": "UNGROUNDED",
+    "note": "no numeric distance to water found; PROPOSAL 8 m from the planned water's edge",
+    "value": 8.0
+   },
+   "max_height_m": {
+    "flag": "GROUNDED",
+    "quote": "with mature trees growing up to 25m (JRC: up to 30m)",
+    "sources": [
+     "wt_whitewillow"
+    ],
+    "value": 25
+   },
+   "max_lifespan_yr": {
+    "flag": "UNGROUNDED",
+    "note": "no maximum found: JRC 'It is not long lived: usually surviving only 20-30 years.' is a TYPICAL span (pollards live longer); PROPOSAL 50 yr (so the jittered lifespan 0.6-1.0 x 50 = 30-50 yr starts at the typical span)",
+    "value": 50
+   },
+   "notch_kill_fraction": {
+    "flag": "ART-DIRECTION",
+    "note": "a notch deeper than this fraction of the cross-section kills (§3.2); a full ring (girdling) always kills",
+    "value": 0.5
+   },
+   "resprouts": {
+    "flag": "GROUNDED",
+    "note": "coppice / pollard regrowth from the stump",
+    "sources": [
+     "jrc_salix"
+    ],
+    "value": true
+   },
+   "snag_half_fall_yr": {
+    "flag": "GROUNDED",
+    "note": "family broadleaf_fast; proxy: DecAID red alder (Pacific Northwest) for alder, birch, willow, hazel",
+    "quote": "Alder 10/7",
+    "sources": [
+     "decaid_snags"
+    ],
+    "value": {
+     "large": 10,
+     "medium": 7
+    }
+   },
+   "trunk_stylization_s": {
+    "flag": "ART-DIRECTION",
+    "note": "R(a) = s x R_grounded(a) (§2.2); set at the phase-1b owner stop by matching today's forge trunks",
+    "value": null
+   },
+   "water_relation": {
+    "flag": "GROUNDED",
+    "quote": "It typically grows near water on the banks of rivers and lakes ... the roots need access to water.",
+    "sources": [
+     "jrc_salix"
+    ],
+    "value": "riparian"
+   }
+  }
+ },
+ "stump_decay": {
+  "k_per_yr": {
+   "douglas_fir": 0.015,
+   "western_hemlock": 0.036
+  },
+  "quote": "P. menziesii decomposed more slowly (k = 0.015·y-1) than T. heterophylla (k = 0.036·y-1).",
+  "sources": [
+   "janisch2005"
+  ]
+ },
+ "version": 1
+}

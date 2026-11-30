@@ -18,6 +18,43 @@ and its reason here.
 
 ---
 
+## Progress (resume here)
+
+**Current phase: 0 — growth data. Status: built; grounding audit PASS WITH FIXES (10+ numbers checked live against
+the primary tables, all matched; 16 findings, all applied). WAITING AT THE OWNER STOP: accept / reject every row of
+`docs/evidence/flora/p0_owner_review.md` (26 UNGROUNDED, 20 ART-DIRECTION rule rows + the per-species look table).**
+Margin from the data: **28 m** (redwood at 91 m × the forge reach ratio 0.308; today's hard-coded value is 24 m).
+
+- **Last green test:** `python tools/test_tree_growth_data.py` 7/7 (red first: the tool did not exist,
+  `docs/evidence/flora/p0_red.txt`).
+- **Artifacts (phase 0):**
+  - `tools/tree_growth_sources.json` — every number with its source id and quote (curated from four research passes,
+    records in `docs/evidence/flora/research/`);
+  - `tools/tree_growth_data.py` → `resources/tree_growth.json` (29 species; Chapman-Richards fits with n and rmse);
+  - `tools/flora_g8_measure.py` → `docs/evidence/flora/p0_g8_look_anchors.txt` (the forge look: H, crown reach from
+    the stem, lowest leaf, per `templates_g8` tree);
+  - `tools/test_tree_growth_data.py` (coverage, flags + sources, fits reproduce their points, margin inputs,
+    determinism).
+- **Decisions taken (phase 0):**
+  - **Species ids** (the plan named plants, not ids): trees `oak maple birch kapok scots_pine spruce fir acacia willow
+    alder redwood apple elder_oak enchanted_oak`; palm `coconut_palm`; shrubs `hazel glow_bush`; herbs `bracken
+    male_fern foxglove`; fungus `fly_agaric`; succulents `saguaro prickly_pear barrel_cactus`; aquatics `common_reed
+    cattail water_lily pondweed giant_kelp`. Forge presets map: autumn→maple (*Acer saccharum*, the plan's proxy),
+    jungle→kapok (*Ceiba pentandra*), pine→scots_pine, bush→hazel (+ glow_bush). `elder_oak` and `enchanted_oak` use
+    the oak growth curve (ART-DIRECTION departures); dead forge trees are a state (§2.7), not species.
+  - **Fir = *Abies alba*** (not *A. balsamea*): the plan's §5 note prefers it for the European look, and it now has
+    yield-table data (Hausser 1956) while balsam fir has none.
+  - **Yield tables are best-site** (oak LK7, birch LK5, alder LK9, pine site 1.0, spruce SI40, fir site 1): the game's
+    forests read as good stands. Mean vs dominant height is recorded per curve.
+  - **Palm and hazel fits fix the asymptote** at a cited maximum (40 m, 6 m): their points alone extrapolate absurdly
+    (225 m palm) or cannot fix three parameters.
+  - **Auditor agents:** `.claude/agents/{grounding,solution}-auditor.md` are not in this clone (untracked in
+    `../phyxel`, which this session must not touch); audits run as independent general-purpose agents given the
+    same "source or stop" / red-before-green brief.
+- **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
+
+---
+
 ## 1. Goals and scope
 
 ### 1.1 Goals (owner, 2026-11-30)
