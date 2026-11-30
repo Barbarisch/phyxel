@@ -1,0 +1,81 @@
+pm_run57 - L4 run 57: WHERE a building's 3.5 - 6.4 s goes in the engine (D85 b, first step). Written 2026-11-29 20:54, before any edit.
+WHAT RUN 56's LOG ALREADY SHOWS for building 1 (3.55 s), by the timestamps of lines that exist:
+  12.058 place_chimney (the plan is made) -> 13.217 prepare_pad logged: 1.16 s SILENT
+  13.300 "Placing 68718 voxels" -> 13.858 "Registered structure": 0.56 s
+  13.858 -> 15.466 "footprint-aware: loaded" (furnishing begins): 1.61 s SILENT
+  So about 2.8 of 3.55 s is in two stretches with no log line.
+THE INSTRUMENT: eight marker log lines ("T: <stage>") at the forge's stage boundaries (terrain scan, grounding gate,
+  vegetation gate, pad, snapshot, excavation, place, after place). No behaviour change; the engine's log stamps
+  each to the millisecond. TEMPORARY - taken out after the run unless the split needs them.
+MY GUESS, written first so it can be wrong: the silent stretches are per-chunk collision rebuilds at the end of each
+  bulk edit (pad cut / fill, excavation, placement each end their bulk operation with a rebuild of every touched
+  chunk's collision shapes) - which the headless rig, with no physics world, does not pay. 50 %.
+  If so: pad + excavation + after-place together are over half of a building's time.
+RESULT, run 57 (written 2026-11-29 20:57; exe 20:54:11 with the eight markers; citylab_l4/lazylab_run57_stage_marks.txt - the marker
+  lines of all four buildings; the same voxel sum 50522c810dedde4d, so the markers changed no voxel):
+  per building, from the markers (s):            house 1   house 2   house 3
+    terrain scan + grounding + vegetation gate     0.01      0.00      0.01
+    PAD (cut + fill of 96 / 48 / 48 cubes)         1.14      1.85      2.19
+    snapshot + excavation                          0.01      0.01      0.01
+    placing the voxels, to "Registered structure"  0.55      0.23      0.38
+    AFTER registration, inside place-and-register  1.47      1.64      0.78
+    furnishing and the rest, to the next building  0.19      0.20      0.20
+  TWO STAGES HOLD ALMOST ALL OF IT: the PAD - a few dozen cube edits taking 1.1 - 2.2 s - and the stretch AFTER the
+  structure is registered (the grass sweep under the footprint, then the nav rebuild of the region) at 0.8 - 1.6 s.
+  Placing 30 - 69 thousand voxels is the SMALLER part.
+  MY GUESS (collision rebuilds at each bulk edit's end) is CONSISTENT with this - the pad is two bulk edits, the
+  grass sweep a third - but NOT SHOWN: the markers do not separate the edit loop from the rebuild at its end, nor
+  the grass sweep from the nav rebuild. Run 58 does: the time of each bulk edit's loop and of its end-of-bulk
+  rebuild, with the number of chunks touched, logged by removeVoxels and place; and a marker before the nav
+  rebuild. PREDICTION: the end-of-bulk rebuilds are over 80 % of the pad's time - 60 %.
+RESULT, run 58 (written 2026-11-29 21:01; exe 20:58:12; citylab_l4/lazylab_run58_stage_marks.txt; the same voxel sum):
+  MY GUESS WAS WRONG. The end-of-bulk collision rebuilds are 4 - 12 ms each. The time is in the EDIT LOOP of
+  removeVoxels when the cells hold a cube:
+    "removeVoxels of 96 cells: the edit loop 2027.35 ms, end-of-bulk rebuild of 2 chunk(s) 3.68 ms"   (the pad's cut)
+    "removeVoxels of 48 cells: the edit loop 1460.75 ms ..."   (the grass sweep after registration)
+    "removeVoxels of 48 cells: the edit loop 2050.23 ms ..."; "removeVoxels of 28 cells: the edit loop 1763.1 ms"
+  - 20 to 60 ms PER REMOVED CUBE - while
+    "removeVoxels of 68718 cells: the edit loop 1.30 ms" (the excavation: empty cells, nothing removed) and
+    "place of 68718 voxels: end-of-bulk rebuild ... 6.15 ms, face update 0.06 ms".
+  The nav rebuild of the region is 0.08 - 0.13 s. The prediction (rebuilds over 80 % of the pad) was WRONG: under 1 %.
+  THE CAUSE, read in code after the numbers: StructureGenerator::removeVoxels calls ChunkManager::removeCube per
+  cell, which calls Chunk::removeCube WITHOUT its deferRebuild flag - "the per-call full-chunk re-mesh"
+  (ChunkVoxelModificationSystem.cpp, in the comment of removeCubeFast, which passes the flag). So every cube the
+  pad cuts or the grass sweep replaces re-meshes its whole chunk on the spot. place() already defers; removal
+  never did. The headless rig has no renderer mesh to rebuild, so it never showed.
+THE REPAIR (chain 844 / run 59; written before the edit): removeVoxels removes with the deferred form
+  (removeCubeFast: the same voxel removal, the chunk marked dirty, re-meshed once by the frame's dirty pass) and
+  then calls updateAfterCubeBreak for the cell as before (it marks the neighbour chunks dirty and tells the
+  occupancy and edit listeners) - the only thing dropped is the immediate re-mesh.
+  DESIGN CHECK, short: no voxel differs (pinned by every live test's world and the engine's two voxel sums); looks
+  are a pure function of the voxels (the dirty pass re-meshes the same chunk); chunk borders - the neighbour
+  chunks are still marked dirty by updateAfterCubeBreak; no API, no default. L2 headless (the full set), L4 run 59.
+  PREDICTIONS: the removal loops fall under 20 ms each - 70 %; a building's unit falls under 1.5 s - 60 %; the two
+  voxel sums and 54 objects unchanged - 85 %; a picture of the hamlet shows no missing or stale faces around the
+  pads - 75 % (the risk: a face left un-meshed until something else dirties the chunk).
+RESULT, run 59 (written 2026-11-29 21:05; exe built with the deferred removal and the markers; citylab_l4/lazylab_run59_console.txt,
+  lazylab_run59_jobs.json, lazylab_run59_stage_marks.txt, lazylab_run59_hamlet_down.png):
+  the removal loops: "removeVoxels of 96 cells: the edit loop 0.5923 ms" (2027 ms in run 58); 48 cells 0.20 - 0.25 ms
+    (1461 - 2050 ms); 28 cells 0.12 ms (1763 ms). The prediction (under 20 ms) held.
+  THE BUILDING UNITS: 1083, 541, 758, 724 ms (run 56: 3551, 3898, 3500, 6431 ms). Under 1.5 s each - held.
+  THE WHOLE BUILD: 22 units, 11.0 s (26.6 s in run 56); over 33 ms: 12 (12); over 1 s: 2 (6).
+  the same two voxel sums (50522c810dedde4d / 65ebd6b004898f8d), 54 objects, gate "10 walkable, 0 blocked" - held.
+  THE PICTURE (hamlet_down, read by me beside run 46's from the same pose): the four houses, their pads, fences and
+  paths as before; I see no hole or missing face at the pads. One pose, my reading - the owner's eyes decide.
+  WHAT IS LEFT OF THE GATE (ms): nav rebuild 4902; building 1 1083; checkpoint 854; clearing orphaned canopy 799;
+  buildings 758 / 724 / 541; street sweep 455; walkability gate 278. THE GATE IS STILL NOT MET: 12 units over 33 ms.
+  The nav rebuild is now the single largest unit (4.5 s in run 56, 4.9 s here - unchanged by this repair).
+  n = 1 run before and 1 after, on the laptop; the comparison is of single runs.
+  The temporary markers are OUT of the source again (only the deferred removal remains); chain 844 runs the
+  headless set on that source.
+  chain 844 (written 2026-11-29 21:40; the headless set on the cleaned source - the deferred removal, no marker; the filter widened
+    with the structure, occupancy and chunk suites; m5b_stp_r844.txt), gtest's own summary: 1126 passed, 4 skipped,
+    11 disabled, 0 failed; the 82 M5a / M5b prints unchanged with millisecond figures stripped. A filter, not the
+    whole unit suite.
+  chain 845, STRESS (m5b_stp_r845.txt): "bulk removal: 12800 cells asked, 12800 held a cube over 9 chunks; removed
+    12800; still there 0; chunks that lost a cube and are NOT dirty 0"; "placed back 12800 (failed 0); the world's
+    sum before 52145cbcdbc9a596, with the block out d38b63faa3754211, after 52145cbcdbc9a596".
+    This pins the removal's result at scale and across chunk borders. It is NOT a red for the speed: the old
+    removal passes it too. The speed's red and green are engine runs 58 and 59, one run each.
+  NOT SHOWN: faces after a deferred removal anywhere but the one hamlet picture; the editor's own B-key break and
+    other callers of the plain removal are untouched (they still re-mesh per call); a packaged game's timing.

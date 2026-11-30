@@ -1,0 +1,85 @@
+[21:04:04.676] [INFO] [StructureGenerator] T: removeVoxels of 41 cells: the edit loop 0.069 ms, end-of-bulk rebuild of 1 chunk(s) 0.6745 ms
+[21:04:04.776] [INFO] [StructureGenerator] T: place of 10854 voxels: end-of-bulk rebuild of 1 chunk(s) 1.3604 ms, face update 0.0648 ms
+[21:04:04.870] [INFO] [StructureGenerator] T: place of 10993 voxels: end-of-bulk rebuild of 1 chunk(s) 2.1887 ms, face update 0.0419 ms
+[21:04:04.872] [INFO] [StructureGenerator] T: removeVoxels of 45 cells: the edit loop 0.2757 ms, end-of-bulk rebuild of 1 chunk(s) 1.9711 ms
+[21:04:04.874] [INFO] [StructureGenerator] T: place of 45 voxels: end-of-bulk rebuild of 1 chunk(s) 2.0498 ms, face update 0.0401 ms
+[21:04:04.993] [INFO] [StructureBuild] T: terrain scan begins
+[21:04:05.002] [INFO] [StructureBuild] T: grounding gate begins
+[21:04:05.002] [INFO] [StructureBuild] T: vegetation gate begins
+[21:04:05.002] [INFO] [StructureBuild] T: pad begins
+[21:04:05.006] [INFO] [StructureGenerator] T: removeVoxels of 96 cells: the edit loop 0.5923 ms, end-of-bulk rebuild of 2 chunk(s) 2.9691 ms
+[21:04:05.009] [INFO] [StructureGenerator] T: place of 96 voxels: end-of-bulk rebuild of 2 chunk(s) 2.941 ms, face update 0.0439 ms
+[21:04:05.009] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (median of the terrain tops) (cut 96, fill 96)
+[21:04:05.105] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[21:04:05.108] [INFO] [StructureBuild] T: excavation begins
+[21:04:05.113] [INFO] [StructureGenerator] T: removeVoxels of 68718 cells: the edit loop 1.0467 ms, end-of-bulk rebuild of 2 chunk(s) 3.1531 ms
+[21:04:05.113] [INFO] [StructureBuild] T: place and register begins
+[21:04:05.733] [INFO] [StructureGenerator] T: place of 68718 voxels: end-of-bulk rebuild of 2 chunk(s) 5.3928 ms, face update 0.0472 ms
+[21:04:05.733] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_1' bbox (-1219,38,-1054)-(-1212,43,-1037)
+[21:04:05.739] [INFO] [StructureGenerator] T: removeVoxels of 48 cells: the edit loop 0.2021 ms, end-of-bulk rebuild of 2 chunk(s) 5.2211 ms
+[21:04:05.744] [INFO] [StructureGenerator] T: place of 48 voxels: end-of-bulk rebuild of 2 chunk(s) 5.2629 ms, face update 0.0431 ms
+[21:04:05.744] [INFO] [StructureBuild] T: nav rebuild of the region begins
+[21:04:05.875] [INFO] [StructureBuild] T: place and register is done
+[21:04:05.875] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[21:04:06.097] [INFO] [StructureBuild] T: terrain scan begins
+[21:04:06.100] [INFO] [StructureBuild] T: grounding gate begins
+[21:04:06.100] [INFO] [StructureBuild] T: vegetation gate begins
+[21:04:06.100] [INFO] [StructureBuild] T: pad begins
+[21:04:06.105] [INFO] [StructureGenerator] T: removeVoxels of 48 cells: the edit loop 0.2544 ms, end-of-bulk rebuild of 1 chunk(s) 4.7078 ms
+[21:04:06.110] [INFO] [StructureGenerator] T: place of 48 voxels: end-of-bulk rebuild of 1 chunk(s) 4.4732 ms, face update 0.0426 ms
+[21:04:06.110] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (requested) (cut 48, fill 48)
+[21:04:06.152] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[21:04:06.153] [INFO] [StructureBuild] T: excavation begins
+[21:04:06.158] [INFO] [StructureGenerator] T: removeVoxels of 23690 cells: the edit loop 0.282 ms, end-of-bulk rebuild of 1 chunk(s) 3.5364 ms
+[21:04:06.158] [INFO] [StructureBuild] T: place and register begins
+[21:04:06.392] [INFO] [StructureGenerator] T: place of 23690 voxels: end-of-bulk rebuild of 1 chunk(s) 5.8483 ms, face update 0.0449 ms
+[21:04:06.392] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_2' bbox (-1202,38,-1044)-(-1195,45,-1035)
+[21:04:06.397] [INFO] [StructureGenerator] T: removeVoxels of 28 cells: the edit loop 0.1159 ms, end-of-bulk rebuild of 1 chunk(s) 4.7539 ms
+[21:04:06.402] [INFO] [StructureGenerator] T: place of 28 voxels: end-of-bulk rebuild of 1 chunk(s) 4.3646 ms, face update 0.0416 ms
+[21:04:06.402] [INFO] [StructureBuild] T: nav rebuild of the region begins
+[21:04:06.478] [INFO] [StructureBuild] T: place and register is done
+[21:04:06.478] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[21:04:06.719] [INFO] [StructureBuild] T: terrain scan begins
+[21:04:06.725] [INFO] [StructureBuild] T: grounding gate begins
+[21:04:06.725] [INFO] [StructureBuild] T: vegetation gate begins
+[21:04:06.725] [INFO] [StructureBuild] T: pad begins
+[21:04:06.733] [INFO] [StructureGenerator] T: removeVoxels of 48 cells: the edit loop 0.2422 ms, end-of-bulk rebuild of 2 chunk(s) 7.659 ms
+[21:04:06.739] [INFO] [StructureGenerator] T: place of 48 voxels: end-of-bulk rebuild of 2 chunk(s) 5.8921 ms, face update 0.0427 ms
+[21:04:06.739] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (requested) (cut 48, fill 48)
+[21:04:06.772] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[21:04:06.775] [INFO] [StructureBuild] T: excavation begins
+[21:04:06.782] [INFO] [StructureGenerator] T: removeVoxels of 30671 cells: the edit loop 0.3901 ms, end-of-bulk rebuild of 2 chunk(s) 6.1867 ms
+[21:04:06.782] [INFO] [StructureBuild] T: place and register begins
+[21:04:07.171] [INFO] [StructureGenerator] T: place of 30671 voxels: end-of-bulk rebuild of 2 chunk(s) 7.6483 ms, face update 0.0419 ms
+[21:04:07.171] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_3' bbox (-1190,38,-1043)-(-1183,45,-1036)
+[21:04:07.179] [INFO] [StructureGenerator] T: removeVoxels of 16 cells: the edit loop 0.0754 ms, end-of-bulk rebuild of 2 chunk(s) 7.3127 ms
+[21:04:07.186] [INFO] [StructureGenerator] T: place of 16 voxels: end-of-bulk rebuild of 2 chunk(s) 7.517 ms, face update 0.0378 ms
+[21:04:07.186] [INFO] [StructureBuild] T: nav rebuild of the region begins
+[21:04:07.294] [INFO] [StructureBuild] T: place and register is done
+[21:04:07.294] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[21:04:07.541] [INFO] [StructureBuild] T: terrain scan begins
+[21:04:07.547] [INFO] [StructureBuild] T: grounding gate begins
+[21:04:07.547] [INFO] [StructureBuild] T: vegetation gate begins
+[21:04:07.547] [INFO] [StructureBuild] T: pad begins
+[21:04:07.553] [INFO] [StructureGenerator] T: removeVoxels of 48 cells: the edit loop 0.2498 ms, end-of-bulk rebuild of 1 chunk(s) 5.6781 ms
+[21:04:07.560] [INFO] [StructureGenerator] T: place of 48 voxels: end-of-bulk rebuild of 1 chunk(s) 6.7523 ms, face update 0.038 ms
+[21:04:07.560] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (median of the terrain tops) (cut 48, fill 48)
+[21:04:07.598] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[21:04:07.601] [INFO] [StructureBuild] T: excavation begins
+[21:04:07.608] [INFO] [StructureGenerator] T: removeVoxels of 23514 cells: the edit loop 0.2984 ms, end-of-bulk rebuild of 1 chunk(s) 6.0023 ms
+[21:04:07.608] [INFO] [StructureBuild] T: place and register begins
+[21:04:08.000] [INFO] [StructureGenerator] T: place of 23514 voxels: end-of-bulk rebuild of 1 chunk(s) 9.3133 ms, face update 0.0392 ms
+[21:04:08.000] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_4' bbox (-1194,38,-1056)-(-1185,45,-1049)
+[21:04:08.007] [INFO] [StructureGenerator] T: removeVoxels of 32 cells: the edit loop 0.1434 ms, end-of-bulk rebuild of 1 chunk(s) 6.6383 ms
+[21:04:08.013] [INFO] [StructureGenerator] T: place of 32 voxels: end-of-bulk rebuild of 1 chunk(s) 6.6348 ms, face update 0.0464 ms
+[21:04:08.013] [INFO] [StructureBuild] T: nav rebuild of the region begins
+[21:04:08.099] [INFO] [StructureBuild] T: place and register is done
+[21:04:08.099] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[21:04:08.327] [INFO] [StructureGenerator] T: removeVoxels of 15 cells: the edit loop 0.042 ms, end-of-bulk rebuild of 1 chunk(s) 7.4368 ms
+[21:04:08.353] [INFO] [StructureGenerator] T: place of 972 voxels: end-of-bulk rebuild of 1 chunk(s) 8.3797 ms, face update 0.0409 ms
+[21:04:08.381] [INFO] [StructureGenerator] T: place of 1070 voxels: end-of-bulk rebuild of 1 chunk(s) 8.3019 ms, face update 0.0353 ms
+[21:04:08.389] [INFO] [StructureGenerator] T: removeVoxels of 5 cells: the edit loop 0.0273 ms, end-of-bulk rebuild of 1 chunk(s) 8.3184 ms
+[21:04:08.398] [INFO] [StructureGenerator] T: place of 5 voxels: end-of-bulk rebuild of 1 chunk(s) 8.134 ms, face update 0.0377 ms
+[21:04:08.676] [INFO] [StructureGenerator] T: place of 8654 voxels: end-of-bulk rebuild of 3 chunk(s) 11.9861 ms, face update 0.0541 ms
+[21:04:09.016] [INFO] [StructureGenerator] T: place of 12063 voxels: end-of-bulk rebuild of 1 chunk(s) 6.7245 ms, face update 0.0482 ms
+[21:04:09.233] [INFO] [StructureGenerator] T: place of 11340 voxels: end-of-bulk rebuild of 1 chunk(s) 7.3976 ms, face update 0.0422 ms

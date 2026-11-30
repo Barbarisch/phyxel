@@ -894,7 +894,12 @@ int StructureGenerator::removeVoxels(ChunkManager* chunkManager, const std::vect
 
     int removed = 0;
     for (const auto& pos : positions) {
-        if (chunkManager->removeCube(pos)) {
+        // D85 b (pm_run57.txt): the DEFERRED removal. ChunkManager::removeCube re-meshes the whole chunk on every call
+        // (measured in the engine: 20 - 60 ms per removed cube - a 96-cube pad cut held the main thread 2 s);
+        // removeCubeFast removes the same voxel and marks the chunk dirty, so the frame's dirty pass re-meshes it once.
+        // updateAfterCubeBreak is kept: it marks the neighbour chunks dirty and tells the occupancy / edit listeners.
+        if (chunkManager->removeCubeFast(pos)) {
+            chunkManager->updateAfterCubeBreak(pos);
             removed++;
         }
     }

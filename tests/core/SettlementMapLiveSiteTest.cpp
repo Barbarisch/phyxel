@@ -5837,3 +5837,62 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         EXPECT_EQ(plannerOnlyChanged, 0) << "the build changed a channel cell the planner's model leaves as it is";
     }
 }
+
+// D85 b (docs/evidence/worldforge_v2/m3c_chains/pm_run57.txt): StructureGenerator::removeVoxels now removes with the
+// DEFERRED form (one re-mesh per dirty chunk, not one per cell). STRESS at scale and across chunk borders: 12,800 cells
+// of live generated ground over an 80 x 80 block - every cell that held a cube is gone, nothing else is, every chunk
+// that lost a cube is dirty (so the dirty pass will re-mesh it), and placing the same cubes back restores the world.
+// NOT a red for the speed (old and new both pass this): the speed's red / green is the engine's runs 58 / 59.
+TEST(SettlementMapLiveSiteTest, BulkRemovalRemovesEveryCellAcrossChunkBordersAndLeavesItsChunksDirty) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] {
+        WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
+        r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
+        return r;
+    };
+    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+    const int oy = static_cast<int>(rig.site->surfaceY);
+    const glm::ivec3 mn(rig.site->pos.x - 64, 0, rig.site->pos.y - 64), mx(rig.site->pos.x + 64, 255, rig.site->pos.y + 64);
+    const std::string before = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx).value("sum", std::string("?"));
+    std::vector<glm::ivec3> cells; std::vector<std::pair<glm::ivec3, std::string>> held;
+    std::set<std::tuple<int, int, int>> chunksOfHeld;
+    for (int x = rig.site->pos.x - 40; x < rig.site->pos.x + 40; ++x)
+        for (int z = rig.site->pos.y - 40; z < rig.site->pos.y + 40; ++z) {
+            const int top = settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true);
+            for (const int y : {top, top - 1}) {
+                const glm::ivec3 c(x, y, z);
+                cells.push_back(c);
+                if (const Cube* cb = rig.cm.getCubeAt(c)) {
+                    held.push_back({c, cb->getMaterialName()});
+                    chunksOfHeld.insert({static_cast<int>(std::floor(x / 32.0)), static_cast<int>(std::floor(y / 32.0)), static_cast<int>(std::floor(z / 32.0))});
+                }
+            }
+        }
+    ASSERT_GT(held.size(), 10000u) << "CONTROL: the block holds too few cubes to be a stress";
+    ASSERT_GT(chunksOfHeld.size(), 4u) << "CONTROL: the block does not cross chunk borders";
+    for (auto& kv : rig.cm.chunkMap) if (kv.second) kv.second->setDirty(false);
+    const int removed = Core::StructureGenerator::removeVoxels(&rig.cm, cells);
+    int stillThere = 0, cleanChunks = 0;
+    for (const auto& h : held) if (rig.cm.getCubeAt(h.first)) ++stillThere;
+    for (const auto& k : chunksOfHeld) {
+        auto it = rig.cm.chunkMap.find(glm::ivec3(std::get<0>(k), std::get<1>(k), std::get<2>(k)));
+        if (it == rig.cm.chunkMap.end() || !it->second || !it->second->getIsDirty()) ++cleanChunks;
+    }
+    const std::string during = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx).value("sum", std::string("?"));
+    std::printf("[ D85 ] bulk removal: %zu cells asked, %zu held a cube over %zu chunks; removed %d; still there %d; chunks that lost a cube and are NOT dirty %d\n",
+                cells.size(), held.size(), chunksOfHeld.size(), removed, stillThere, cleanChunks);
+    EXPECT_EQ(removed, static_cast<int>(held.size())) << "the removal's count is not the cubes that were there";
+    EXPECT_EQ(stillThere, 0) << "a cube asked to be removed is still there";
+    EXPECT_EQ(cleanChunks, 0) << "a chunk lost a cube and is not marked dirty - it would never be re-meshed";
+    EXPECT_NE(during, before) << "CONTROL: the world's sum did not move when 10,000 cubes left it";
+    // back again: the same cubes placed - the world is the one it was
+    Core::StructureResult back;
+    for (const auto& h : held) { Core::VoxelPlacement vp; vp.position = h.first; vp.material = h.second; vp.level = Core::VoxelLevel::Cube; back.voxels.push_back(vp); }
+    const auto placed = Core::StructureGenerator::place(&rig.cm, back);
+    const std::string after = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx).value("sum", std::string("?"));
+    std::printf("[ D85 ] placed back %d (failed %d); the world's sum before %s, with the block out %s, after %s\n", placed.placed, placed.failed, before.c_str(), during.c_str(), after.c_str());
+    EXPECT_EQ(placed.failed, 0);
+    EXPECT_EQ(after, before) << "removing and replacing the same cubes did not give the same world";
+}
+

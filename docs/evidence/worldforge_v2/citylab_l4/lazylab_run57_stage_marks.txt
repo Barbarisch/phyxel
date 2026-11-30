@@ -1,0 +1,46 @@
+[20:56:07.067] [INFO] [StructureBuild] T: terrain scan begins
+[20:56:07.075] [INFO] [StructureBuild] T: grounding gate begins
+[20:56:07.075] [INFO] [StructureBuild] T: vegetation gate begins
+[20:56:07.075] [INFO] [StructureBuild] T: pad begins
+[20:56:08.217] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (median of the terrain tops) (cut 96, fill 96)
+[20:56:08.292] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[20:56:08.295] [INFO] [StructureBuild] T: excavation begins
+[20:56:08.298] [INFO] [StructureBuild] T: place and register begins
+[20:56:08.300] [INFO] [StructureGenerator] Placing 68718 voxels in 3 steps
+[20:56:08.850] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_1' bbox (-1219,38,-1054)-(-1212,43,-1037)
+[20:56:10.322] [INFO] [StructureBuild] T: place and register is done
+[20:56:10.323] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[20:56:10.531] [INFO] [StructureBuild] T: terrain scan begins
+[20:56:10.534] [INFO] [StructureBuild] T: grounding gate begins
+[20:56:10.534] [INFO] [StructureBuild] T: vegetation gate begins
+[20:56:10.534] [INFO] [StructureBuild] T: pad begins
+[20:56:12.383] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (requested) (cut 48, fill 48)
+[20:56:12.419] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[20:56:12.421] [INFO] [StructureBuild] T: excavation begins
+[20:56:12.425] [INFO] [StructureBuild] T: place and register begins
+[20:56:12.656] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_2' bbox (-1202,38,-1044)-(-1195,45,-1035)
+[20:56:14.292] [INFO] [StructureBuild] T: place and register is done
+[20:56:14.293] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[20:56:14.517] [INFO] [StructureBuild] T: terrain scan begins
+[20:56:14.522] [INFO] [StructureBuild] T: grounding gate begins
+[20:56:14.522] [INFO] [StructureBuild] T: vegetation gate begins
+[20:56:14.522] [INFO] [StructureBuild] T: pad begins
+[20:56:16.716] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (requested) (cut 48, fill 48)
+[20:56:16.741] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[20:56:16.744] [INFO] [StructureBuild] T: excavation begins
+[20:56:16.750] [INFO] [StructureBuild] T: place and register begins
+[20:56:16.750] [INFO] [StructureGenerator] Placing 30671 voxels in 2 steps
+[20:56:17.125] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_3' bbox (-1190,38,-1043)-(-1183,45,-1036)
+[20:56:17.901] [INFO] [StructureBuild] T: place and register is done
+[20:56:17.901] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
+[20:56:18.116] [INFO] [StructureBuild] T: terrain scan begins
+[20:56:18.122] [INFO] [StructureBuild] T: grounding gate begins
+[20:56:18.122] [INFO] [StructureBuild] T: vegetation gate begins
+[20:56:18.122] [INFO] [StructureBuild] T: pad begins
+[20:56:21.305] [INFO] [StructureBuild] prepare_pad: leveled footprint to y=37 (median of the terrain tops) (cut 48, fill 48)
+[20:56:21.337] [INFO] [StructureBuild] T: snapshot begins (the stages before placement are done)
+[20:56:21.340] [INFO] [StructureBuild] T: excavation begins
+[20:56:21.346] [INFO] [StructureBuild] T: place and register begins
+[20:56:21.709] [INFO] [PlacedObjectManager] Registered structure 'house' as 'house_4' bbox (-1194,38,-1056)-(-1185,45,-1049)
+[20:56:24.283] [INFO] [StructureBuild] T: place and register is done
+[20:56:24.283] [INFO] [StructureBuild] footprint-aware: loaded 33 fixture footprints (bed=1x2)
