@@ -1,0 +1,12 @@
+START 2026-11-30 02:04:47 exe 2026-11-30_02:00:09
+player in play at (-1190.5 38.0 -1038.5)
+[02:05:52.371] [INFO] [NPCManager] Refreshed nav region XZ [-1228,-1064] to [-1172,-1016] in 1285 ms: grid 12009 cells, graph 12009 columns
+[02:05:54.135] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+refresh lines in the game's log: 1
+WALK 1 (croft 2 -> the longhouse): request -> {"result":"walking","success":true,"waypoints":16}
+WALK 1: after 3 s result arrived | walked 32.5 | the player at (-1210.3 38.1 -1044.5); the goal (-1210.5 38.2 -1044.5)
+WALK 2 (the longhouse -> croft 2): request -> {"result":"walking","success":true,"waypoints":16}
+WALK 2: after 3 s result arrived | walked 32.4 | the player at (-1190.7 38.1 -1038.5); the goal (-1190.5 38.2 -1038.5)
+[02:06:08.481] [INFO] [ClickToMove] walk arrived at (-1210.26, 38.1111, -1044.49) after 32.4956 m
+[02:06:18.601] [INFO] [ClickToMove] walk arrived at (-1190.75, 38.1111, -1038.47) after 32.3984 m
+game.json put back; END 2026-11-30 02:06:20

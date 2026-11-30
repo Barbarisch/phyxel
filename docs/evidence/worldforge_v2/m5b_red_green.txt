@@ -3185,3 +3185,13 @@ VERDICT: FAIL
 7. Misstatements: "no scaffold change was pending"; "a body walked across the ford".
 Most important defect: the corrected record's "no scaffold change was pending" is false, so run 66's green is not isolated to the npcs hand-over and the runs 45-64 statements are wrong in a second way.
 ==== end of the twenty-ninth audit ====
+
+==== THIRTIETH AUDIT (solution-auditor, read-only; commit 3965f3ef; runs 67-68) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+Most important defect: the record and the O73 row say the corner waypoints (-1204.5,-1040.5), (-1205.5,-1041.5), (-1206.5,-1042.5) are "cells the paving repair added" that "stood at 38.0 (342 micro)" before it. Chain 868's pre-repair grid contradicts this for all three: their columns (-1205,-1041), (-1206,-1042), (-1207,-1043) were 322, 330 and 338. The cells whose feet changed from 342 are (-1207,-1042) and (-1206,-1041) - waypoints (-1206.5,-1041.5) and (-1205.5,-1040.5), different cells from the three named.
+1. One variable: PARTIAL - the consoles show what is claimed and the script is the same for both runs; but "one variable" is asserted, not shown: run 67's edit was made in the generated file, run 68's source was regenerated, no diff of the two sources is recorded; n = 1 per arm, not stated for these two runs.
+2. The route: PARTIAL - 16 waypoints each, 9 in the box below 37.8, the lowest point matches 316 micro; but the waypoints are the PLAN saved at request time (active true, walked about 1 m), not the body's path; polyline 35.0 m against 32.7 / 32.2 m walked. The body is measured at its END POINTS only - "across the ford is now measured" is overstated.
+3. Lights: sound (run 48's log line; 29d29e25 only moves a call out of a branch this game enters).
+4. Still unproven: a resident walking; the ordinary spawn; a second ford; mid-walk body positions; a game-side control with the paving repair out; a diff of the two generated sources.
+5. The commit message presents the plan as where the walk went and names the wrong cells.
+==== end of the thirtieth audit ====

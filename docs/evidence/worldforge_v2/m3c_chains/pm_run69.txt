@@ -1,0 +1,34 @@
+pm_run69 - the thirtieth audit (FAIL; in m5b_red_green.txt): THE BODY'S OWN PATH. Written 2026-11-30 02:04, before the run.
+CONCEDED:
+  - I NAMED THE WRONG CELLS. A waypoint at x = -1204.5 stands in column -1205 (the floor), not -1204. The three
+    waypoints I called "the cells the paving repair added" stand in columns (-1205,-1041), (-1206,-1042),
+    (-1207,-1043) - the ramp's ORIGINAL diagonal cells (322, 330, 338 micro before the repair). The cells the
+    repair added are (-1206,-1041) and (-1207,-1042) (342 before; 326 and 334 after - chain 869): the waypoints
+    (-1205.5,-1040.5) and (-1206.5,-1041.5), which ARE on the route. So the route does use the added cells - but
+    not the ones I named; the record and the plan row are corrected.
+  - the waypoints are the PLAN taken when the walk was accepted, not where the body went. The body is known only
+    at its end points. "Across the ford is measured" overstated it.
+  - "one variable" between runs 67 and 68 was asserted: I recorded no diff of the two generated sources.
+RUN 69: the game as run 68 built it (exe 02:00:09, unchanged), the same spawn and the same two walks, with the
+  PLAYER'S POSITION polled every 0.3 s through each walk and saved. And the generated source of now diffed
+  against a copy with the hand-over line commented (the only difference there can be is shown, not asserted).
+  THE BODY CROSSED THE FORD if its lowest y in walk 1 is under 36.0 (the banks stand at 38.1, the bed at 35.1) at a
+  position inside x -1207..-1202, z -1043..-1038.
+  PREDICTION: lowest y under 36.0 inside that box, both walks - 75 %.
+RESULT (written 2026-11-30 02:06; the game of run 68, exe 02:00:09; citylab_l4/lazylabgame_run69_console.txt, lazylabgame_run69_body1.txt
+  and _body2.txt - every polled position of the player):
+  both walks "arrived" again (32.5 m, 32.4 m) - a third green.
+  THE BODY'S OWN POSITIONS, walk 1 (croft -> longhouse), every sample (x, y, z):
+    (-1191.4,38.10,-1035.9) (-1192.5,38.10,-1034.6) (-1195.1,38.00,-1034.6) (-1197.6,38.00,-1034.6)
+    (-1201.0,38.00,-1034.5) (-1202.4,37.20,-1035.6) (-1202.5,36.00,-1038.2) (-1203.9,35.10,-1039.5)
+    (-1205.9,36.40,-1041.5) (-1207.5,37.70,-1042.5) (-1209.4,38.00,-1043.2) (-1210.3,38.10,-1044.5)
+  walk 2 (back): ... (-1206.5,37.20,-1042.2) (-1205.4,36.00,-1040.6) (-1203.7,35.10,-1039.5) (-1202.5,36.40,-1036.8) ...
+  THE PLAYER'S BODY WENT DOWN TO y = 35.10 AT (-1203.9, -1039.5) - the ford's lowest point, three cubes under the
+  banks - and climbed out along the ramp, in both directions. The criterion written before the run (lowest y
+  under 36.0 inside the ramp's box) is met in both walks; the prediction held (75 %).
+  LIMITS: 12 samples a walk (my poll took about 0.7 s a sample, not 0.3 - a walk is about 8 s), so the path between
+  samples is not seen: one sample under 36.0 and three inside the box per walk. One site, one ford, the player.
+  THE "ONE VARIABLE" POINT: not repaired by a diff of two sources (I kept no copy of run 67's edited file); what
+  stands is that run 67's file held the marker on exactly the one line ("source holds 'RUN-67': 1") and the
+  regenerated file holds that line live once and no marker. Scaffold determinism between two regenerations is
+  not shown.

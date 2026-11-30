@@ -43,3 +43,4 @@ RESULTS (written 2026-11-30 02:02; citylab_l4/lazylabgame_run67_console.txt, laz
   "ACROSS THE FORD" IS NOW MEASURED: the walk's own waypoints cross the gully's bed and climb the repaired ramp.
   STILL NOT: a resident walking (the player did); the game's ordinary spawn (no navigation there - run 63); a
   second site; a control with the paving repair out IN THE GAME (the headless gate refuses that hamlet - chain 875).
+CORRECTION (the thirtieth audit; pm_run69.txt): the three cells named above as 'the cells the paving repair added' are WRONG - they are the ramp's original diagonal cells. The added cells are (-1206,-1041) and (-1207,-1042): the waypoints (-1205.5,-1040.5) and (-1206.5,-1041.5). And the waypoints are the plan at request time; the body's own path is run 69's.
