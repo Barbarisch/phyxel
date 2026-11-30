@@ -1,0 +1,54 @@
+pm_run64 - L4 run 64: the body walk again, with the walker STARTING INSIDE the hamlet's navigation. Written 2026-11-30 01:46, before the run.
+  The packaged game of run 62 (the exe unchanged); ONLY its game.json's player and camera position changed, in the
+  packaged folder: the player spawns at croft 2's door approach (-1190.5, 40, -1038.5) - a paved yard cell of the
+  hamlet as built in runs 61 / 62 - before the hamlet exists (database removed; the realizer builds round the
+  player). The original game.json is kept beside it and put back after the run.
+  Then: walk_to the longhouse's approach (-1210.5, 38.2, -1044.5) - ACROSS THE FORD, east to west - and back.
+  A walk counts when its status ends not active with the player within 1.5 u of the goal in x and z.
+  RISKS I can name: the build places ground or a fence on the player; the spawn gate moves the player; the
+  player's cell is not in the refreshed box's graph.
+  PREDICTIONS: the hamlet builds with the player standing in it - 70 %; the walk to the longhouse arrives - 50 %;
+  and back - 45 %.
+RESULT, run 64 (written 2026-11-30 01:48; citylab_l4/lazylabgame_run64_console.txt):
+  the hamlet built round the player ("BUILT: 4 buildings"; the player at (-1190.5, 38.1, -1038.5) before and after -
+  nothing was placed on it). The first prediction held.
+  BOTH WALKS: "no_path" - even walk 2, whose goal is the cell the player is standing on. The game's log:
+  "[ClickToMove] walk no_path at (-1190.5, 38.1111, -1038.5) after 0 m"; and the only navigation line of the whole
+  run is the boot's "Built NavGrid: XZ [-32,-32] to [63,63]" - there is NO "Refreshed nav region" line.
+  THE CAUSE, read in the scaffold (tools/create_project.py): the game's realizer host is given the chunk manager,
+  templates, placed objects, locations, item props and lights - and NOT the game's NPC manager. The settlement's
+  nav unit is "if (npcManager) ..." - so in a packaged game a built site's navigation is NEVER refreshed. The
+  gate's own residents'-graph line still prints because the gate builds its own throwaway graph.
+  So in every packaged game so far: the houses are there and nobody - player or resident - can path among them.
+  (The editor wires its NPC manager in; run 61's routes were the editor's.)
+RUN 65 (before it runs): the scaffold gives the host the game's NPC manager; the game re-scaffolded and rebuilt; the
+  same spawn and the same two walks. PREDICTIONS: a "Refreshed nav region" (or a build) line for the site - 85 %;
+  walk 1 arrives at the longhouse across the ford - 55 %; walk 2 arrives back - 50 %.
+RESULT, run 65 (written 2026-11-30 01:52; citylab_l4/lazylabgame_run65_console.txt): VOID AS A TEST OF THE REPAIR.
+  Both walks "no_path" again and no navigation line for the site - and the reason is mine: the game's source was
+  NOT regenerated. LazyLabGame/LazyLabGame.cpp is dated 2026-11-29 11:42 and holds no "extras.npcs" line. My
+  re-scaffold command passed --output <the scratchpad> where the project lives in <the scratchpad>/LazyLabGame, so
+  it wrote a second project into the scratchpad's root and left the real one alone.
+  THIS REACHES BACK: for runs 45, 52, 62, 63 and 64 I wrote "re-scaffolded and rebuilt". The ENGINE library each
+  game linked was rebuilt from the current engine source every time (its timestamp is printed for 62 and 65) - so
+  the voxel and object comparisons stand - but the game's OWN source was yesterday's 11:42 scaffold throughout.
+  No scaffold change was pending before today's NPC-manager line, so nothing measured changes; the statement was
+  still false and is corrected here.
+RUN 66 (before it runs): the scaffold run on the project's own folder, the generated source CHECKED for the new line
+  before the build, then the same spawn and walks. The predictions of run 65 stand.
+RESULT, run 66 (written 2026-11-30 01:55; the game built from the regenerated source - "game exe 01:52:56; game source 01:52:24";
+  citylab_l4/lazylabgame_run66_console.txt, lazylabgame_run66_log_lines.txt (the game's own log lines), two frames):
+  "[NPCManager] Refreshed nav region XZ [-1228,-1064] to [-1172,-1016] in 1347 ms: grid 12009 cells, graph 12009
+   columns" - the site's navigation IS refreshed in the game now (85 % - held).
+  WALK 1 (croft 2 -> the longhouse, across the ford): request "walking", 16 waypoints; "[ClickToMove] walk arrived at
+   (-1210.27, 38.1111, -1044.47) after 33.1199 m"; the player at (-1210.3, 38.1, -1044.5), the goal (-1210.5, 38.2,
+   -1044.5). ARRIVED (55 % - held).
+  WALK 2 (back): "walk arrived at (-1190.73, 38.1111, -1038.49) after 32.3893 m"; the player at (-1190.7, 38.1,
+   -1038.5). ARRIVED (50 % - held).
+  A BODY HAS WALKED between two of the lab hamlet's houses, across the ford and back, in the packaged game, by the
+  game's own click-to-move. Its RED is runs 64 and 65: the same spawn, the same two requests, "no_path" - with the
+  game's source lacking the NPC manager's hand-over (and, before the paving repair, the houses were in two pieces
+  on the graph whatever the game did).
+  WHAT THIS IS NOT: a resident walking (the player walked); a walk from the game's ordinary spawn (navigation still
+  does not reach it - run 63); another site; more than one run. The spawn was moved in the packaged folder's
+  game.json for this run and put back.

@@ -1168,6 +1168,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 wfParts.placedObjects = placedObjects_.get();
                 wfParts.locations = engine.getLocationRegistry();
                 wfParts.extras.itemProps = itemProps_.get();
+                // O72 / O73 (pm_run64.txt): the game's NPC manager - without it a built site's navigation was never
+                // refreshed in a packaged game (the settlement's nav unit is skipped) and nobody could path among its houses
+                wfParts.extras.npcs = npcManager_.get();
                 // pm_chain789: structure lights, as the editor (the renderer is created later - asked at call time)
                 wfParts.extras.addPointLight = [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {{
                     return renderCoordinator_ ? renderCoordinator_->getLightManager().addPointLight(
