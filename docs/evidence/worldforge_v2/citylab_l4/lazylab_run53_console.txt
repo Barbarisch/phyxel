@@ -1,0 +1,24 @@
+START 2026-11-29 20:30:07 exe 2026-11-29_20:02:39
+water stats at boot: {"camera_depth_below":0.0,"camera_submergence":0.0,"dims":{"x":64,"y":32,"z":64},"edge_outflow":true,"origin":{"x":-1562,"y":46,"z":-1069},"outflow_bank":0.0,"overrides":0,"plane_enabled":false,"render_sea_level":16.0,"surface_cells":0,"total_mass":0.0,"water_table":true}
+table level at the lake before any walk: {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2740.0,"z":-2352.0}
+  focus (-1770,-1280) "focused":true memory 4,358,696 K
+  focus (-2010,-1520) "focused":true memory 5,034,936 K
+  focus (-2250,-1760) "focused":true memory 6,749,564 K
+  focus (-2490,-2000) "focused":true memory 6,179,504 K
+  focus (-2730,-2240) "focused":true memory 5,932,068 K
+at the lake after 22 steps; settling 60 s; memory 5,554,304 K
+  column (-2753,-2368): table {"level":0.0,"river_channel":false,"river_order":0,"table_bound":true,"wet":false,"x":-2753.0,"z":-2368.0} | terrain {"max_y":255,"source":"chunks","spawn_y":242,"surface_y":241,"x":-2753,"z":-2368}
+  column (-2752,-2368): table {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2752.0,"z":-2368.0} | terrain {"max_y":255,"source":"chunks","spawn_y":242,"surface_y":241,"x":-2752,"z":-2368}
+  column (-2720,-2368): table {"level":0.0,"river_channel":false,"river_order":0,"table_bound":true,"wet":false,"x":-2720.0,"z":-2368.0} | terrain {"max_y":255,"source":"chunks","spawn_y":233,"surface_y":232,"x":-2720,"z":-2368}
+  column (-2721,-2368): table {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2721.0,"z":-2368.0} | terrain {"max_y":255,"source":"chunks","spawn_y":225,"surface_y":224,"x":-2721,"z":-2368}
+  column (-2752,-2369): table {"level":0.0,"river_channel":false,"river_order":0,"table_bound":true,"wet":false,"x":-2752.0,"z":-2369.0} | terrain {"max_y":255,"source":"chunks","spawn_y":242,"surface_y":241,"x":-2752,"z":-2369}
+  column (-2752,-2368): table {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2752.0,"z":-2368.0} | terrain {"max_y":255,"source":"chunks","spawn_y":242,"surface_y":241,"x":-2752,"z":-2368}
+  column (-2752,-2336): table {"level":0.0,"river_channel":false,"river_order":0,"table_bound":true,"wet":false,"x":-2752.0,"z":-2336.0} | terrain {"max_y":255,"source":"chunks","spawn_y":225,"surface_y":224,"x":-2752,"z":-2336}
+  column (-2752,-2337): table {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2752.0,"z":-2337.0} | terrain {"max_y":255,"source":"chunks","spawn_y":225,"surface_y":224,"x":-2752,"z":-2337}
+  column (-2740,-2352): table {"level":224.87673950195313,"river_channel":false,"river_order":0,"table_bound":true,"wet":true,"x":-2740.0,"z":-2352.0} | terrain {"max_y":255,"source":"chunks","spawn_y":225,"surface_y":224,"x":-2740,"z":-2352}
+WATER VALIDATE (-2800,-2420)..(-2680,-2290) maxY 260: {"columns":15851,"rim":128,"rim_leaks":0,"unloaded":0,"wet":1024,"worst_leak_at":{"x":0,"z":0},"worst_leak_depth":0.0}
+WATER VALIDATE, the lake's heart only (-2752,-2368)..(-2720,-2336): {"columns":1089,"rim":64,"rim_leaks":0,"unloaded":0,"wet":1024,"worst_leak_at":{"x":0,"z":0},"worst_leak_depth":0.0}
+water stats: {"camera_depth_below":0.0,"camera_submergence":0.0,"dims":{"x":64,"y":32,"z":64},"edge_outflow":true,"origin":{"x":-1562,"y":46,"z":-1069},"outflow_bank":0.0,"overrides":0,"plane_enabled":false,"render_sea_level":16.0,"surface_cells":0,"total_mass":0.0,"water_table":true}
+shot lake
+memory at the end 6,629,412 K
+END 2026-11-29 20:33:59

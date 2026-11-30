@@ -1,0 +1,32 @@
+pm_run53 - L4 run 53: O66, the rim-leak check at the perched lake (level 224.88, about (-2752..-2720, -2368..-2336)).
+Written 2026-11-29 20:30, before the run. The editor (run 46's exe) on the LazyLab project - the same seed-7001 world as
+CityLab; its site gates act only inside the hamlet's rect, 1.5 km from the lake, so the lake's ground is the base
+world's. Database kept. The streaming focus walked from the spawn to the lake in 60 u steps; then
+/api/debug/water_table_level at the four dry columns of chain 724 and a wet neighbour of each, and
+/api/debug/water_validate over (-2800,-2420) .. (-2680,-2290), maxY 260.
+CONTROL: "unloaded" in the validator's answer must be 0 and "wet" > 0, or the check read nothing.
+PREDICTION: rim_leaks == 0 (the four columns are the coarse grid's edge, covered by the shoreline snap) - 55 %;
+  the project's water runtime answers at all (LazyLab's game.json has no water block) - 60 %.
+RESULT (written 2026-11-29 20:34; citylab_l4/lazylab_run53_console.txt, lazylab_run53_lake.png - the frame NOT read by me):
+  the water table is bound ("water_table":true) - the runtime answers (60 % - held).
+  WATER VALIDATE over (-2800,-2420)..(-2680,-2290), maxY 260:
+    {"columns":15851,"rim":128,"rim_leaks":0,"unloaded":0,"wet":1024,"worst_leak_depth":0.0}
+  and over the lake's heart: {"columns":1089,"rim":64,"rim_leaks":0,"unloaded":0,"wet":1024}.
+  CONTROL met: unloaded 0, wet 1024. rim_leaks == 0 - the prediction (55 %) held.
+  THE FOUR COLUMNS of chain 724, read from loaded chunks:
+    (-2753,-2368) dry, top cube 241 | its wet neighbour (-2752,-2368) level 224.88, top cube 241
+    (-2720,-2368) dry, top cube 232 | (-2721,-2368) wet 224.88, top cube 224
+    (-2752,-2369) dry, top cube 241 | (-2752,-2368) wet 224.88, top cube 241
+    (-2752,-2336) dry, top cube 224 | (-2752,-2337) wet 224.88, top cube 224
+  MY READING (not the validator's words): "top cube 224" is a cube whose top FACE is at 225 ("spawn_y":225) - above
+  the lake's 224.88. So the dry columns I called "0.88 under the water" in chain 724 stand 0.12 ABOVE it; I had
+  set a cube's index beside a water level. And two of the four stand at 241 and 232 in the chunks, not 224 - the
+  heights chain 724 printed were not these chunk tops (not reconciled; that run read the generator, this one the
+  loaded chunks).
+  WHAT THIS DOES NOT SHOW: water standing in the lake. The water runtime's region never left the player
+  ("origin":{"x":-1562,...}, "surface_cells":0, "total_mass":0.0) - only the streaming focus was walked - so no
+  water cell was simulated or drawn at the lake; the validator compares the baked table with the terrain only.
+  The lake's "wet" is exactly 1024 columns = one 32 x 32 block of the table; with the ground at 224 / 225 under a
+  224.88 level the lake as generated may hold almost no water at all - not examined.
+  O66: the instrument the row named (water_validate, rim_leaks) reads 0 with its control met. Closed AS NAMED;
+  the two riders above stay written in the row.
