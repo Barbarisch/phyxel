@@ -221,6 +221,15 @@ public:
     /// Call after world generation or significant terrain changes.
     void buildNavGrid();
 
+    /// Build or refresh navigation over ONE inclusive XZ box (a settlement's site), not the
+    /// loaded chunks' bounding box. No navigation yet -> the full build, over this box.
+    /// Navigation exists -> the obstacle overlay is refreshed, the grid's cells in the box
+    /// are created / rebuilt, the graph's columns in the box are rebuilt, and cached paths
+    /// and NPC paths crossing the box are invalidated; the grid, graph and path service
+    /// objects are KEPT (pointers held elsewhere stay valid, pending path requests survive).
+    /// Unlike buildNavGrid it does not relocate NPCs standing on an unwalkable cell.
+    void refreshNavRegion(const glm::ivec2& minXZ, const glm::ivec2& maxXZ);
+
     /// Get the navigation grid (may be null if not built yet).
     NavGrid* getNavGrid() const { return m_navGrid.get(); }
 
@@ -261,6 +270,13 @@ private:
     TorchPolicy m_defaultTorch = TorchPolicy::Default;
     bool m_torchNight = false;
     void updateTorches(float deltaTime);
+    /// Everything buildNavGrid does once the bounds are known: new grid, graph, path service.
+    void buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ);
+    /// Re-rasterize the non-voxel obstacle overlay from the provider (main thread only).
+    void rebuildNavObstacleOverlay();
+    /// The graph + path half of a region change: rebuild the graph's columns in the box,
+    /// drop cached paths and NPC paths crossing it (+1). The grid is the caller's.
+    void refreshGraphAndPathsIn(const glm::ivec2& minXZ, const glm::ivec2& maxXZ);
     bool m_allowEmbeddedSpawns = false;                     ///< spawn-gate escape hatch (see setter)
     ObstacleBoxProvider m_obstacleProvider;                 ///< non-voxel nav obstacles (see setter)
     std::unordered_set<int64_t> m_navObstacles;             ///< cubes touched by any box (rebuilt per buildNavGrid)

@@ -1,0 +1,90 @@
+pm_chain849 - O72 / D85 b, second step: a REGIONAL navigation refresh for a site's build. Written 2026-11-29 21:49, before any edit.
+WHAT A READ-ONLY SURVEY FOUND (its report is in the session transcript; lines it marked inferred are not relied on):
+  both nav stores are hash maps; NavGraph::rebuildColumn already inserts any column under an exclusive lock and
+  re-links its 4 neighbours (the graph can grow); NavGrid::rebuildCell / rebuildRegion only update cells ALREADY
+  in the map (the grid cannot grow); PathService has one worker that reads the graph under a shared lock, and
+  column rebuilds under load are already tested (PathServiceTest.ConcurrentQueriesDuringRebuild); the walkability
+  gate builds its own throwaway graph and does not use the live one; a full rebuild REPLACES the grid, graph and
+  path service (pending path requests on the old service are lost; cached pointers in DoorManager and
+  CombatBehavior go stale).
+DESIGN CHECK (the gate's five heads, short):
+  aesthetic - none (no voxel). CHUNK INDEPENDENCE - this REMOVES a dependence: today whether a site has navigation
+  depends on where it lies in the bounding box of whatever chunks are loaded; after, a site's navigation is built
+  over the site's own box. The test: the same site refreshed with far chunks loaded and without gives the same
+  cells and nodes over its box. GENERATION - none; it reads the built world. API - one new NPCManager method,
+  refreshNavRegion(minXZ, maxXZ), no route; the settlement's "nav rebuild" unit calls it over the site box + 8
+  (the gate's own margin); buildNavGrid stays for every other caller. TEST WORLD - the survey's headless fixture
+  (ChunkDoorWorld: a chunk manager with chunks put in by hand).
+THE CHANGE
+  1 NavGrid: rebuildRegion gains insertMissing (cells created as well as updated; near-wall over region + 1; jump
+    links over region + 2).
+  2 NPCManager::refreshNavRegion: no navigation yet -> the existing build, over THIS box (not the loaded chunks'
+    centred box); navigation exists -> the obstacle overlay refreshed, the grid's region rebuilt with insertMissing,
+    the graph's columns in the box rebuilt (rebuildColumn, as onRegionChanged does), the path cache and NPC paths
+    in the box invalidated; the path service is NOT replaced.
+  3 the settlement's "nav rebuild" unit calls it over the site box + 8.
+TESTS (red first)
+  A "a site outside the old centred box is navigable": chunks at x = 0 and far away so the centred cap misses
+    x = 0; after the full build a path at x = 0 is NOT found (RED - today's behaviour); after refreshNavRegion over
+    x = 0..31 it is.
+  B "regional equals full": the same flat-with-a-wall world; a full build over a box, and a regional refresh of the
+    same box on top of a build elsewhere - cells and graph columns equal over the box shrunk by 1 (the outer ring's
+    near-wall flags and edges legitimately differ).
+  C "the path service survives": the service's address is the same before and after a regional refresh.
+PREDICTIONS: A red on today's code - 85 %; A, B, C green after - 60 % (B is the risky one: jump links and near-wall
+  at the ring); the existing Nav / Path / NPC suites unchanged - 75 %; in the engine the unit falls from 4.9 s to
+  under 1 s - 55 % (per-column graph rebuild is single-threaded and re-sweeps edges about 5 times).
+RESULTS (written 2026-11-29 22:04; the edit and chains 849-852 were done by a delegated agent to this record's brief; I read
+  its diff and the raw files myself - the lines below are from m5b_stp_r850 / r851 / r852.txt):
+  chain 850, RED (test A calling only buildNavGrid; exe 21:54:44): 0 ok, 1 FAILED - "NavGrid region clamped to
+    [399,-241]..[911,271]"; "after the full build: grid cells 263169, cell (5,15) ABSENT, graph columns 0, path
+    west->east found=0". The prediction held (85 %). CAVEAT (the agent's): the NavGrid edit - a new parameter
+    defaulting to false - was already in the tree at the red; NPCManager and the settlement call were not.
+  chain 851, GREEN (exe 21:57:56): 5 ok, 0 failed -
+    "after refreshNavRegion(0..31): grid cells 264193, cell (5,15) walkable, graph columns 1018, path west->east
+     found=1 nodes=11 viaGap=1"; "first refresh over 0..31: grid cells 1024, graph columns 1018, path found=1";
+    "box shrunk by 1: 900 cells, 894 graph surfaces, 12 jump links compared, 0 columns differ"; "whole box (ring
+     included): 0 columns differ"; "whole box after the wall + trench: ... 0 columns differ; path found=1 viaGap=1
+     throughWall=0"; "path service same, graph same, grid same, pathfinder same across the regional refresh".
+    A, B, C green (60 % - held), with two tests the agent added (A2 the first-refresh branch, B2 a wall added then
+    refreshed).
+  chain 852 (the Nav / Path / NPC / Resident / Door / walkability filter): 273 ran, 273 passed, 0 failed. No run of
+    this filter from before the change exists, so "unchanged" rests on all passing.
+  WHAT DIFFERS FROM THE DESIGN, as the agent reported and I accept for now: the regional path does not relocate
+    NPCs standing on an unwalkable cell (the full build does); it refreshes the WHOLE obstacle overlay but graph
+    columns only in the box; no size cap on the box; the settlement call site only compiled - not exercised by any
+    test; pending path requests and NPCs present are not tested; C's control is a print, not an assertion.
+  A BEHAVIOUR CHANGE TO SAY PLAINLY: where no navigation existed before a site's build, the first build now makes
+    navigation over the SITE'S BOX ONLY - the surroundings that the old centred box happened to cover are no
+    longer covered until something refreshes them.
+  NEXT: the engine (run 60: the unit's time, the build's world unchanged), then the full headless set.
+  L4 RUN 60 (written 2026-11-29 22:08; the editor rebuilt with the regional refresh, exe 22:05:40; the west walk of run 56;
+    citylab_l4/lazylab_run60_console.txt, lazylab_run60_jobs.json):
+    "Refreshed nav region XZ [-1228,-1064] to [-1172,-1016] in 1743 ms: grid 12009 cells, graph 12009 columns".
+    THE UNIT: nav rebuild 1743 ms (4902 ms in run 59, 4523 in run 56). MY PREDICTION (under 1 s, 55 %) WAS WRONG:
+    1.7 s for the site's 57 x 49 columns - about 0.6 ms a column, the graph's columns rebuilt one at a time on one
+    thread. It is still the largest unit.
+    THE BUILD: 22 units, 9.0 s (11.0 s in run 59, 26.6 s in run 56); over 33 ms 12; over 1 s 4 (nav 1743, buildings
+    1073 and 1063, clearing orphaned canopy 1017 - the canopy unit was 799 in run 59: run-to-run spread on single
+    runs is at least that large).
+    The same two voxel sums (50522c810dedde4d / 65ebd6b004898f8d), 54 objects, gate "10 walkable, 0 blocked".
+    The grid held 12009 cells after the refresh: navigation EXISTED before this site's build (about 9,200 cells
+    from before) - so this run took the "refresh in place" branch, not the first-build branch.
+    NOT SHOWN in the engine: an NPC pathing in the refreshed region; the first-build branch; a second site.
+    The boot error line "No terrain occupancy grids registered in physics world" is in this run too (22:05:55) -
+    still untraced.
+  chain 853 (written 2026-11-29 22:42; the headless filter with the path and door suites added, on the final source;
+    m5b_stp_r853.txt), gtest's own summary: 1216 passed, 2 FAILED, 4 skipped, 11 disabled.
+    THE TWO FAILURES, both timing tests, neither in a file this change touches:
+    1 DirtyChunkTrackerTest.BudgetedDrainServesTheChunksNearestTheFocusFirst - "g.updated.size() 2 vs 1": a drain
+      with a budget of 1e-6 ms is expected to stop after one chunk. Run alone 30 times on this exe: passed 24,
+      failed 6. It flips on its own.
+    2 TransparentCullingCrossChunk.T16_BorderSignatureCostsUnderFivePercentOfARebuild - "ratio 5.76 % (budget 5 %)"
+      for the subcube border wall. Run alone 13 times: failed 13 (5.3 - 5.8 %). In chain 844 this afternoon it
+      PASSED at 4.96 % - four hundredths of a point inside its budget. It times Chunk::rebuildFaces against
+      computeBorderSignature; I changed neither.
+    WHAT I CAN AND CANNOT SAY: I have not shown these are unrelated to today's changes - only that the code they
+    time is not code I touched, that one flips by itself and the other sat on its limit when it passed. A cause
+    (the machine after hours of load, or the binary's layout) is not established. Neither test is changed.
+    Both are recorded here and in the commit; the commit is made WITH them failing.
+    Every other test of the filter passed, including the five new navigation tests and all live-site tests.

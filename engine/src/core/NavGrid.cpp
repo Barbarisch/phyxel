@@ -76,16 +76,23 @@ void NavGrid::rebuildCell(int x, int z) {
     buildJumpLinksNear(x, z, /*radius=*/3);
 }
 
-void NavGrid::rebuildRegion(int minX, int minZ, int maxX, int maxZ) {
-    // Rebuild all cells in the region (only those already in the grid)
+void NavGrid::rebuildRegion(int minX, int minZ, int maxX, int maxZ, bool insertMissing) {
+    // Rebuild all cells in the region (only those already in the grid, unless
+    // insertMissing - then the box's cells are created as well)
     for (int x = minX; x <= maxX; ++x) {
         for (int z = minZ; z <= maxZ; ++z) {
             int64_t key = packKey(x, z);
             auto it = m_cells.find(key);
             if (it != m_cells.end()) {
                 it->second = buildCell(x, z);
+            } else if (insertMissing) {
+                m_cells[key] = buildCell(x, z);
             }
         }
+    }
+    if (insertMissing) {
+        m_minBounds = glm::min(m_minBounds, glm::ivec2(minX, minZ));
+        m_maxBounds = glm::max(m_maxBounds, glm::ivec2(maxX, maxZ));
     }
 
     // Recompute nearWall for the region + 1-cell border
@@ -111,6 +118,20 @@ void NavGrid::rebuildRegion(int minX, int minZ, int maxX, int maxZ) {
             }
             cit->second.nearWall = near;
         }
+    }
+
+    // Jump links (insertMissing only - the default keeps today's behaviour of leaving them).
+    // A link is 2 cells long, so a link whose start, gap or landing lies in the box starts
+    // within the box grown by 2: drop every link starting there, then rebuild from each cell.
+    if (insertMissing) {
+        for (int x = minX - 2; x <= maxX + 2; ++x)
+            for (int z = minZ - 2; z <= maxZ + 2; ++z)
+                m_links.erase(packKey(x, z));
+        for (int x = minX - 2; x <= maxX + 2; ++x)
+            for (int z = minZ - 2; z <= maxZ + 2; ++z) {
+                const NavCell* cell = getCell(x, z);
+                if (cell) addJumpLinksFrom(*cell);
+            }
     }
 }
 
@@ -348,15 +369,12 @@ void NavGrid::buildJumpLinks() {
     buildJumpLinksNear(0, 0, std::numeric_limits<int>::max()); // rebuild all
 }
 
-void NavGrid::buildJumpLinksNear(int cx, int cz, int radius) {
+void NavGrid::addJumpLinksFrom(const NavCell& cell) {
     static constexpr int MAX_HEIGHT_DIFF  = 2;  // max landing height delta for a jump
     static constexpr float LINK_BASE_COST = 2.0f;
     static const int dx[] = {1, -1, 0, 0};
     static const int dz[] = {0,  0, 1, -1};
-
-    // Determine the range of cells to scan.  When radius is max (full rebuild)
-    // we iterate the entire m_cells map; otherwise we scan the bounding box.
-    auto tryBuildFrom = [&](const NavCell& cell) {
+    {
         if (!cell.walkable) return;
         int64_t key = packKey(cell.x, cell.z);
         for (int d = 0; d < 4; ++d) {
@@ -383,7 +401,13 @@ void NavGrid::buildJumpLinksNear(int cx, int cz, int radius) {
             link.cost  = LINK_BASE_COST + static_cast<float>(heightDiff) * 0.5f;
             m_links[key].push_back(link);
         }
-    };
+    }
+}
+
+void NavGrid::buildJumpLinksNear(int cx, int cz, int radius) {
+    // Determine the range of cells to scan.  When radius is max (full rebuild)
+    // we iterate the entire m_cells map; otherwise we scan the bounding box.
+    auto tryBuildFrom = [this](const NavCell& cell) { addJumpLinksFrom(cell); };
 
     if (radius == std::numeric_limits<int>::max()) {
         for (const auto& [key, cell] : m_cells) tryBuildFrom(cell);

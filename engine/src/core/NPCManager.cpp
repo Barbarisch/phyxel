@@ -484,6 +484,36 @@ void NPCManager::buildNavGrid() {
                      "(streamed world?); NPCs outside this region have no nav");
     }
 
+    buildNavOver(minXZ, maxXZ);
+}
+
+void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& maxIn) {
+    if (!m_chunkManager) {
+        LOG_WARN("NPCManager", "Cannot refresh the nav region: ChunkManager not set");
+        return;
+    }
+    const glm::ivec2 minXZ = glm::min(minIn, maxIn);
+    const glm::ivec2 maxXZ = glm::max(minIn, maxIn);
+    if (!m_navGrid || !m_navGraph || !m_pathService) {
+        // Nothing to refresh: the ordinary build, over THIS box.
+        buildNavOver(minXZ, maxXZ);
+        return;
+    }
+    const auto t0 = std::chrono::high_resolution_clock::now();
+    // The overlay first, so the columns rebuilt below sample the current props. Safe with
+    // the path worker running: the occupancy callbacks are only invoked from the build
+    // paths (this thread); queries read stored surfaces and edges.
+    rebuildNavObstacleOverlay();
+    m_navGrid->rebuildRegion(minXZ.x, minXZ.y, maxXZ.x, maxXZ.y, /*insertMissing=*/true);
+    refreshGraphAndPathsIn(minXZ, maxXZ);
+    const double ms = std::chrono::duration<double, std::milli>(
+        std::chrono::high_resolution_clock::now() - t0).count();
+    LOG_INFO("NPCManager", "Refreshed nav region XZ [{},{}] to [{},{}] in {} ms: grid {} cells, graph {} columns",
+             minXZ.x, minXZ.y, maxXZ.x, maxXZ.y, static_cast<int>(ms),
+             m_navGrid->cellCount(), m_navGraph->columnCount());
+}
+
+void NPCManager::buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ) {
     m_navGrid = std::make_unique<NavGrid>(m_chunkManager);
     m_navGrid->buildFromRegion(minXZ, maxXZ);
     m_pathfinder = std::make_unique<AStarPathfinder>(m_navGrid.get());
@@ -498,47 +528,7 @@ void NPCManager::buildNavGrid() {
     // into a MICRO-precise overlay the graph samples like sub-cube geometry. Rebuilt here —
     // AFTER the old path service stopped, BEFORE the new graph builds — so no worker
     // reads the set while it changes. Oversized boxes are skipped, not truncated.
-    m_navObstacles.clear();
-    m_navObstacleBoxes.clear();
-    m_navObstacleIndex.clear();
-    if (m_obstacleProvider) {
-        constexpr int64_t kMaxBoxCells = 32768;   // a 32^3 box; bigger = likely a structure, skip
-        auto packCell = [](const glm::ivec3& p) -> int64_t {
-            return (static_cast<int64_t>(static_cast<uint16_t>(p.y)) << 48) |
-                   (static_cast<int64_t>(static_cast<uint32_t>(p.x) & 0xFFFFFF) << 24) |
-                   static_cast<int64_t>(static_cast<uint32_t>(p.z) & 0xFFFFFF);
-        };
-        auto divFloor = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
-        int skipped = 0;
-        for (const auto& [lo, hi] : m_obstacleProvider()) {
-            NavObstacleBox b;
-            b.lo = glm::ivec3(static_cast<int>(std::floor(lo.x * 9.0f)),
-                              static_cast<int>(std::floor(lo.y * 9.0f)),
-                              static_cast<int>(std::floor(lo.z * 9.0f)));
-            b.hi = glm::ivec3(static_cast<int>(std::ceil(hi.x * 9.0f)),
-                              static_cast<int>(std::ceil(hi.y * 9.0f)),
-                              static_cast<int>(std::ceil(hi.z * 9.0f)));
-            if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y || b.hi.z <= b.lo.z) { ++skipped; continue; }
-            const glm::ivec3 cl(divFloor(b.lo.x), divFloor(b.lo.y), divFloor(b.lo.z));
-            const glm::ivec3 ch(divFloor(b.hi.x - 1), divFloor(b.hi.y - 1), divFloor(b.hi.z - 1));
-            const int64_t vol = static_cast<int64_t>(ch.x - cl.x + 1) *
-                                (ch.y - cl.y + 1) * (ch.z - cl.z + 1);
-            if (vol <= 0 || vol > kMaxBoxCells) { ++skipped; continue; }
-            const uint32_t id = static_cast<uint32_t>(m_navObstacleBoxes.size());
-            m_navObstacleBoxes.push_back(b);
-            for (int x = cl.x; x <= ch.x; ++x)
-                for (int y = cl.y; y <= ch.y; ++y)
-                    for (int z = cl.z; z <= ch.z; ++z) {
-                        const int64_t k = packCell(glm::ivec3(x, y, z));
-                        m_navObstacles.insert(k);
-                        m_navObstacleIndex[k].push_back(id);
-                    }
-        }
-        if (!m_navObstacles.empty() || skipped > 0)
-            LOG_INFO_FMT("NPCManager", "nav obstacles: " << m_navObstacleBoxes.size() << " boxes over "
-                         << m_navObstacles.size() << " cubes, micro-precise (" << skipped
-                         << " degenerate/oversized boxes skipped)");
-    }
+    rebuildNavObstacleOverlay();
 
     // Composite nav solidity = what characters actually collide with:
     //   1. chunk voxels at SUB-CUBE resolution — the graph classifies each cube as
@@ -655,6 +645,50 @@ void NPCManager::buildNavGrid() {
              m_navGrid->cellCount(), m_navGrid->walkableCellCount());
 }
 
+void NPCManager::rebuildNavObstacleOverlay() {
+    m_navObstacles.clear();
+    m_navObstacleBoxes.clear();
+    m_navObstacleIndex.clear();
+    if (m_obstacleProvider) {
+        constexpr int64_t kMaxBoxCells = 32768;   // a 32^3 box; bigger = likely a structure, skip
+        auto packCell = [](const glm::ivec3& p) -> int64_t {
+            return (static_cast<int64_t>(static_cast<uint16_t>(p.y)) << 48) |
+                   (static_cast<int64_t>(static_cast<uint32_t>(p.x) & 0xFFFFFF) << 24) |
+                   static_cast<int64_t>(static_cast<uint32_t>(p.z) & 0xFFFFFF);
+        };
+        auto divFloor = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
+        int skipped = 0;
+        for (const auto& [lo, hi] : m_obstacleProvider()) {
+            NavObstacleBox b;
+            b.lo = glm::ivec3(static_cast<int>(std::floor(lo.x * 9.0f)),
+                              static_cast<int>(std::floor(lo.y * 9.0f)),
+                              static_cast<int>(std::floor(lo.z * 9.0f)));
+            b.hi = glm::ivec3(static_cast<int>(std::ceil(hi.x * 9.0f)),
+                              static_cast<int>(std::ceil(hi.y * 9.0f)),
+                              static_cast<int>(std::ceil(hi.z * 9.0f)));
+            if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y || b.hi.z <= b.lo.z) { ++skipped; continue; }
+            const glm::ivec3 cl(divFloor(b.lo.x), divFloor(b.lo.y), divFloor(b.lo.z));
+            const glm::ivec3 ch(divFloor(b.hi.x - 1), divFloor(b.hi.y - 1), divFloor(b.hi.z - 1));
+            const int64_t vol = static_cast<int64_t>(ch.x - cl.x + 1) *
+                                (ch.y - cl.y + 1) * (ch.z - cl.z + 1);
+            if (vol <= 0 || vol > kMaxBoxCells) { ++skipped; continue; }
+            const uint32_t id = static_cast<uint32_t>(m_navObstacleBoxes.size());
+            m_navObstacleBoxes.push_back(b);
+            for (int x = cl.x; x <= ch.x; ++x)
+                for (int y = cl.y; y <= ch.y; ++y)
+                    for (int z = cl.z; z <= ch.z; ++z) {
+                        const int64_t k = packCell(glm::ivec3(x, y, z));
+                        m_navObstacles.insert(k);
+                        m_navObstacleIndex[k].push_back(id);
+                    }
+        }
+        if (!m_navObstacles.empty() || skipped > 0)
+            LOG_INFO_FMT("NPCManager", "nav obstacles: " << m_navObstacleBoxes.size() << " boxes over "
+                         << m_navObstacles.size() << " cubes, micro-precise (" << skipped
+                         << " degenerate/oversized boxes skipped)");
+    }
+}
+
 int NPCManager::navObstacleFill(const glm::ivec3& cube) const {
     if (m_navObstacleIndex.empty()) return 0;
     const int64_t key = (static_cast<int64_t>(static_cast<uint16_t>(cube.y)) << 48) |
@@ -768,6 +802,12 @@ void NPCManager::onVoxelChanged(const glm::ivec3& worldPos) {
 void NPCManager::onRegionChanged(const glm::ivec3& minPos, const glm::ivec3& maxPos) {
     if (!m_navGrid) return;
     m_navGrid->rebuildRegion(minPos.x, minPos.z, maxPos.x, maxPos.z);
+    refreshGraphAndPathsIn({minPos.x, minPos.z}, {maxPos.x, maxPos.z});
+}
+
+void NPCManager::refreshGraphAndPathsIn(const glm::ivec2& minXZ, const glm::ivec2& maxXZ) {
+    // Same statements as before the split; the names keep the old spelling.
+    const glm::ivec3 minPos(minXZ.x, 0, minXZ.y), maxPos(maxXZ.x, 0, maxXZ.y);
     if (m_navGraph) {
         for (int x = minPos.x; x <= maxPos.x; ++x)
             for (int z = minPos.z; z <= maxPos.z; ++z)

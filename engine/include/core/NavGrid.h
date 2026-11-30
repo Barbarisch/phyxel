@@ -68,7 +68,12 @@ public:
     void rebuildCell(int x, int z);
 
     /// Rebuild all cells in an XZ region after bulk voxel changes (e.g. template spawn).
-    void rebuildRegion(int minX, int minZ, int maxX, int maxZ);
+    /// insertMissing = false (default): only cells already in the grid are updated and the
+    /// jump links are left alone. insertMissing = true: every cell of the box is created or
+    /// updated (the grid can GROW - a regional refresh over ground the last full build never
+    /// covered), near-wall flags are recomputed over the box grown by 1 and the jump links
+    /// that start in the box grown by 2 are dropped and rebuilt.
+    void rebuildRegion(int minX, int minZ, int maxX, int maxZ, bool insertMissing = false);
 
     /// Get cell at world XZ. Returns nullptr if not in grid.
     const NavCell* getCell(int x, int z) const;
@@ -131,6 +136,9 @@ private:
 
     /// Build jump links for a single cell and its immediate surroundings.
     void buildJumpLinksNear(int cx, int cz, int radius = 3);
+
+    /// Append the jump links that START at this cell (no-op for a non-walkable cell).
+    void addJumpLinksFrom(const NavCell& cell);
 
     ChunkManager* m_chunkManager = nullptr;
     VoxelQueryFunc m_queryFunc;

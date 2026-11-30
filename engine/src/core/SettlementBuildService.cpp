@@ -3971,15 +3971,21 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         // exist at all (built pre-settlement over near-empty chunk bounds) — so region
         // refreshes hit no cells. One full rebuild re-derives bounds from the now-loaded
         // chunks; without it navgrid/path over the finished settlement returns found:false.
+        // O72 (2026-11-29): that full rebuild is now a REGIONAL refresh that CREATES missing cells
+        // (NPCManager::refreshNavRegion) - the same guarantee over the site's box, without rebuilding
+        // the whole grid over the loaded chunks' centred bounding box.
         units.push_back({"nav rebuild", [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo,
-                                          walkJsonP, allowUnwalkable]() {
+                                          walkJsonP, allowUnwalkable, navSite = glm::ivec4(ox, oz, W, D)]() {
             if (gateOutcome(*walkJsonP, allowUnwalkable).value("fails_build", false)) {
                 LOG_WARN_FMT("Settlement", "walkability gate BLOCKED the build (" << walkJsonP->value("blocked", 0)
                              << " blocked routes, " << walkJsonP->value("skipped", 0)
                              << " front door(s) unseated) - nav rebuild skipped; the settlement is a refused outcome");
                 return;
             }
-            if (npcManager) npcManager->buildNavGrid();
+            // REGIONAL (O72): the site's own box + 8, the walkability gate's box - not the
+            // loaded chunks' centred 512 x 512 box, which an off-centre site can fall outside.
+            if (npcManager) npcManager->refreshNavRegion(glm::ivec2(navSite.x - 8, navSite.y - 8),
+                                                         glm::ivec2(navSite.x + navSite.z + 8, navSite.y + navSite.w + 8));
         }});
 
         // Residents (playable-town increment 4): one NPC per building, planned from the
