@@ -1,0 +1,33 @@
+pm_chain858 - the navigation refresh AT THE SETTLEMENT CALL SITE (owed since the twenty-sixth audit). Written 2026-11-29 23:24,
+before the edit. Test-only.
+  The lab hamlet built by the live rig WITH an NPC manager wired into the settlement's deps (it had none in any live
+  test, so the "nav rebuild" unit's call never ran in a test). Before the build the manager has no navigation, so
+  this is also the DEFAULT FIRST-BUILD branch on a real generated site.
+  ASSERTED after the build: the grid and graph exist; for every built front door, the cell two cells out along the
+  door's normal has a grid cell; a path on the surface graph from door 0's approach to each other door's approach
+  is found. CONTROL: no navigation before the build; at least two doors recorded.
+  PREDICTION: navigation exists and every approach cell is present - 80 %; all door-to-door paths found - 55 %
+  (the gate's own routes are found on its own graph, but the live graph is built with the manager's agent profile
+  and obstacle overlay, and my approach points are a guess at where a walker stands).
+  If paths are not found I print which, and do not weaken the assertion without saying so here first.
+RESULTS (written 2026-11-29 23:28)
+  chain 858: 1 failed - "grid cells 9216, graph columns 9216; front doors 4; approach cells with no grid cell 0;
+    door-to-door paths found 0, not found 3". The first prediction held (navigation exists through the settlement's
+    own unit, every approach cell present); the second (paths, 55 %) did NOT.
+  chains 859 - 861, diagnosis (prints only): each approach IS on the live graph with 2 - 4 walkable neighbours
+    (floor tops 343, 322, 343, 343 micro); and "the same 3 door-to-door routes: on a graph built as the gate builds
+    its own (site box + 8) found 0; on the LIVE graph found 0".
+    So the missing routes are NOT the nav unit's or the regional refresh's doing: a graph built exactly as the
+    walkability gate builds its own does not connect my points either - while the gate itself reports "10 walkable,
+    0 blocked" for its hub-to-door routes on that same kind of graph. Either my approach points (the door's cell
+    plus two along its recorded normal) are not the cells the gate routes to, or two yards are not connected to
+    each other except through the hub in a way my points miss. NOT ESTABLISHED WHICH. Recorded as O73.
+  THE ASSERTION IS CHANGED BEFORE THE NEXT RUN, and said here: "every door reachable from door 0" is taken out (it
+    fails on the gate's own kind of graph, so it does not test the nav unit); what stays asserted is what the call
+    site is owed - navigation exists after the build, every door approach has a grid cell, is a standing place on
+    the live graph, and has a walkable neighbour. The door-to-door count is still PRINTED.
+  chain 862 (written 2026-11-29 23:30; exe 23:28:51; m5b_stp_r862.txt): 7 ok, 0 failed (this test and the six navigation
+    refresh tests) - "approaches not on the live graph 0; on it with no walkable neighbour 0"; the door-to-door
+    print unchanged (0 of 3 on both graphs). The settlement's call site is now exercised by a test, on its
+    default first-build branch, on a real generated site - to the extent stated; routes between houses are NOT
+    shown by it. Test-only change since chain 857's filter run. Not audited.

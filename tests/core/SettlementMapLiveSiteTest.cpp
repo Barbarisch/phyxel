@@ -54,7 +54,8 @@
 #include "core/PlacedObjectManager.h"
 #include "core/RoomProgram.h"
 #include "core/SettlementBuildService.h"
-#include "core/NavGraph.h"            // O38 (g): the engine's walker graph over the built city
+#include "core/NavGraph.h"
+#include "core/NPCManager.h"            // O38 (g): the engine's walker graph over the built city
 #include "core/SettlementLayout.h"   // planSquareDressing (M5e-1)
 #include "core/SettlementMapPlanner.h"
 #include "core/SettlementProgram.h"
@@ -5938,5 +5939,96 @@ TEST(SettlementMapLiveSiteTest, BulkRemovalRemovesEveryCellAcrossChunkBordersAnd
     std::printf("[ D85 ] placed back %d (failed %d); the world's sum before %s, with the block out %s, after %s\n", placed.placed, placed.failed, before.c_str(), during.c_str(), after.c_str());
     EXPECT_EQ(placed.failed, 0);
     EXPECT_EQ(after, before) << "removing and replacing the same cubes did not give the same world";
+}
+
+// O72 (docs/evidence/worldforge_v2/m3c_chains/pm_chain858.txt): the settlement's "nav rebuild" unit calls
+// NPCManager::refreshNavRegion - exercised here for the first time: the lab hamlet built with an NPC manager wired in.
+TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnNavUnit) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] {
+        WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
+        r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
+        return r;
+    };
+    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+    const int oy = static_cast<int>(rig.site->surfaceY);
+    Core::NPCManager npc;
+    npc.setChunkManager(&rig.cm);
+    ASSERT_EQ(npc.getNavGrid(), nullptr) << "CONTROL: navigation exists before the build";
+    WorldForgeBuildService::Host host;
+    host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+    host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    host.settlement.npcs = &npc;
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+    auto ledger = std::make_shared<std::string>();
+    deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
+    deps.maxResidencyPolls = 200;
+    std::shared_ptr<nlohmann::json> doors, walk;
+    deps.planSettlement = [&, settle = host.settlement](const nlohmann::json& params) {
+        SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+        doors = p.builtDoors; walk = p.walkability;
+        return p;
+    };
+    MainThreadJobs jobs; nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, deps, {0}, immediate);
+    for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+    std::string status;
+    for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) status = e.status;
+    ASSERT_EQ(status, "built");
+    ASSERT_NE(npc.getNavGrid(), nullptr) << "the settlement's nav unit left no navigation grid";
+    ASSERT_NE(npc.getNavGraph(), nullptr) << "the settlement's nav unit left no surface graph";
+    std::vector<glm::vec3> approach; int cellsMissing = 0;
+    if (doors && doors->is_array())
+        for (const auto& d : *doors) {
+            if (!d.contains("door") || !d.contains("normal")) continue;
+            const int ax = d["door"][0].get<int>() + d["normal"][0].get<int>() * 2, az = d["door"][1].get<int>() + d["normal"][1].get<int>() * 2;
+            const int top = settlementTopScan(&rig.cm, oy, ax, az, /*floraBlind=*/true);
+            if (!npc.getNavGrid()->getCell(ax, az)) { ++cellsMissing; std::printf("[ O72 ]   no grid cell at the approach (%d,%d)\n", ax, az); }
+            approach.push_back(glm::vec3(ax + 0.5f, top + 1.0f, az + 0.5f));
+        }
+    ASSERT_GE(approach.size(), 2u) << "CONTROL: fewer than two front doors recorded - nothing to route between";
+    {   // diagnostic (chain 861): THE SAME POINTS on a graph built the way the walkability gate builds its own
+        ChunkManager* cmp = &rig.cm;
+        Core::NavGraph own(
+            Core::CellFillFunc([cmp](const glm::ivec3& c) {
+                switch (cmp->getVoxelTypeAt(c)) {
+                    case VoxelLocation::CUBE:  return Core::CellFill::Solid;
+                    case VoxelLocation::EMPTY: return Core::CellFill::Empty;
+                    default:                   return Core::CellFill::Partial;
+                }
+            }),
+            Core::MicroQueryFunc([cmp](const glm::ivec3& m) { return cmp->occupiedMicro(m); }));
+        own.buildRegion(glm::ivec2(rig.site->pos.x - rig.site->width / 2 - 8, rig.site->pos.y - rig.site->depth / 2 - 8),
+                        glm::ivec2(rig.site->pos.x + rig.site->width / 2 + 8, rig.site->pos.y + rig.site->depth / 2 + 8), Core::NavAgentProfile{});
+        int ownFound = 0, liveFound = 0;
+        for (size_t i = 1; i < approach.size(); ++i) {
+            if (own.findPath(approach[0], approach[i], Core::NavAgentProfile{}).found) ++ownFound;
+            if (npc.getNavGraph()->findPath(approach[0], approach[i], Core::NavAgentProfile{}).found) ++liveFound;
+        }
+        std::printf("[ O72 ] the same %zu door-to-door routes: on a graph built as the gate builds its own (site box + 8) found %d; on the LIVE graph found %d; columns %zu / %zu\n",
+                    approach.size() - 1, ownFound, liveFound, own.columnCount(), npc.getNavGraph()->columnCount());
+    }
+    int found = 0, notFound = 0;
+    for (size_t i = 1; i < approach.size(); ++i) {
+        const auto r = npc.getNavGraph()->findPath(approach[0], approach[i], Core::NavAgentProfile{});
+        if (r.found) ++found; else { ++notFound; std::printf("[ O72 ]   NO PATH from (%.1f,%.1f,%.1f) to (%.1f,%.1f,%.1f)\n", approach[0].x, approach[0].y, approach[0].z, approach[i].x, approach[i].y, approach[i].z); }
+    }
+    std::printf("[ O72 ] the hamlet through the settlement's own nav unit: grid cells %zu, graph columns %zu; front doors %zu; approach cells with no grid cell %d; door-to-door paths found %d, not found %d\n",
+                npc.getNavGrid()->cellCount(), npc.getNavGraph()->columnCount(), approach.size(), cellsMissing, found, notFound);
+    EXPECT_EQ(cellsMissing, 0) << "a front door's approach has no navigation cell after the site's build";
+    // NOT ASSERTED (pm_chain858.txt, O73): door-to-door routes between these approach points are found on NEITHER the live
+    // graph NOR a graph built as the walkability gate builds its own - so it is not the nav unit's doing; whether my
+    // points or the yards' enclosure, not established. Printed above; the assertion below is what IS established.
+    int offGraph = 0, stuck = 0;
+    for (const auto& ap : approach) {
+        const auto idn = npc.getNavGraph()->surfaceAt(ap);
+        if (!idn.valid()) { ++offGraph; continue; }
+        if (npc.getNavGraph()->neighbors(idn, Core::NavAgentProfile{}).empty()) ++stuck;
+    }
+    std::printf("[ O72 ] approaches not on the live graph %d; on it with no walkable neighbour %d\n", offGraph, stuck);
+    EXPECT_EQ(offGraph, 0) << "a front door's approach is not a standing place on the live graph";
+    EXPECT_EQ(stuck, 0) << "a front door's approach has no walkable neighbour on the live graph";
+    (void)notFound;
 }
 
