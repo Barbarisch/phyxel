@@ -5988,6 +5988,41 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
             approach.push_back(glm::vec3(ax + 0.5f, top + 1.0f, az + 0.5f));
         }
     ASSERT_GE(approach.size(), 2u) << "CONTROL: fewer than two front doors recorded - nothing to route between";
+    {   // diagnostic (chain 866, pm_chain866.txt): the divide between the west piece (approach 0) and the east (approach 1)
+        const auto flood = [&](const glm::vec3& from) {
+            std::map<std::pair<int, int>, int> out;   // column -> feet micro of the reached node (the lowest reached)
+            const auto start = npc.getNavGraph()->surfaceAt(from);
+            if (!start.valid()) return out;
+            std::set<std::tuple<int, int, int>> seen; std::vector<Core::NavNodeId> stack{start};
+            seen.insert({start.x, start.z, start.level});
+            while (!stack.empty() && seen.size() < 200000) {
+                const auto n = stack.back(); stack.pop_back();
+                if (const Core::NavSurface* sf = npc.getNavGraph()->surface(n)) { auto it = out.find({n.x, n.z}); if (it == out.end() || sf->floorTopMicro < it->second) out[{n.x, n.z}] = sf->floorTopMicro; }
+                for (const auto& nb : npc.getNavGraph()->neighbors(n, Core::NavAgentProfile{})) if (seen.insert({nb.x, nb.z, nb.level}).second) stack.push_back(nb);
+            }
+            return out;
+        };
+        const auto west = flood(approach[0]), east = flood(approach[1]);
+        int pairs = 0, onChannel = 0, shown = 0; std::map<int, int> byDiff;
+        for (const auto& w : west)
+            for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                const auto e = east.find({w.first.first + d.first, w.first.second + d.second});
+                if (e == east.end()) continue;
+                ++pairs;
+                const auto cw = rig.gen->sampleSurface(w.first.first, w.first.second), ce = rig.gen->sampleSurface(e->first.first, e->first.second);
+                const bool ch = cw.riverOrder > 0 || ce.riverOrder > 0;
+                if (ch) ++onChannel;
+                ++byDiff[(e->second - w.second) / 9];
+                if (shown++ < 10) std::printf("[ O73 ]   west (%d,%d) feet %d | east (%d,%d) feet %d | difference %d micro | channel column %d (river order %d / %d)\n",
+                                              w.first.first, w.first.second, w.second, e->first.first, e->first.second, e->second, e->second - w.second, ch ? 1 : 0, cw.riverOrder, ce.riverOrder);
+            }
+        std::string hist; for (const auto& kv : byDiff) hist += std::to_string(kv.first) + " cubes: " + std::to_string(kv.second) + "; ";
+        int westChannel = 0, eastChannel = 0;
+        for (const auto& w : west) if (rig.gen->sampleSurface(w.first.first, w.first.second).riverOrder > 0) ++westChannel;
+        for (const auto& e : east) if (rig.gen->sampleSurface(e.first.first, e.first.second).riverOrder > 0) ++eastChannel;
+        std::printf("[ O73 ] west piece %zu columns (%d channel), east piece %zu columns (%d channel); adjacent west|east column pairs %d, of them on a channel column %d; pairs by east-minus-west feet in whole cubes: %s\n",
+                    west.size(), westChannel, east.size(), eastChannel, pairs, onChannel, hist.c_str());
+    }
     for (size_t k = 0; k < approach.size(); ++k) {   // diagnostic (chain 864): the region each approach can reach on the live graph
         const auto start = npc.getNavGraph()->surfaceAt(approach[k]);
         if (!start.valid()) continue;

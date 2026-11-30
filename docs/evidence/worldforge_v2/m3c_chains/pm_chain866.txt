@@ -1,0 +1,26 @@
+pm_chain866 - O73: WHERE the lab hamlet's two pieces are divided, and by what. Written 2026-11-29 23:34, before the run. Test-only
+(prints; no assertion changed).
+  The flood sets of chain 864 (west: from the longhouse; east: from a croft). For every pair of 4-adjacent columns
+  with one top-level node in each set: the two feet heights (micro), their difference, whether either column is a
+  channel column (the generator's riverOrder > 0) and the generator's water level there. And the count of columns
+  between the sets that hold NO node at all.
+  PREDICTION: the adjacent pairs lie on or beside channel columns - 70 %; the blocking is a height step over the
+  walker's 4-micro step-up or its 4-cube fall on those pairs - 60 %.
+RESULT (written 2026-11-29 23:35; exe 23:34:34; m5b_stp_r866.txt):
+  "west (-1206,-1039) feet 342 | east (-1205,-1039) feet 324 | difference -18 micro | channel column 0 (river order 0 / 0)"
+  "west piece 1371 columns (0 channel), east piece 2454 columns (1 channel); adjacent west|east column pairs 1, of
+   them on a channel column 0; pairs by east-minus-west feet in whole cubes: -2 cubes: 1"
+  BOTH PREDICTIONS WERE WRONG AS TO THE CREEK: the divide is NOT the channel (no channel column in the west piece,
+  one in the east, none at the contact). The second half held in kind: a height step blocks.
+  WHAT IS MEASURED: the two pieces TOUCH AT EXACTLY ONE PAIR OF COLUMNS - (-1206,-1039) at feet 342 micro (38.0) and
+  (-1205,-1039) at 324 micro (36.0) - a step of 18 micro, TWO CUBES, between neighbouring cells. Everywhere else
+  along the divide no column of one piece is beside a column of the other: there is a strip between them that no
+  walker stands on or can leave onto.
+  The row z = -1039 is the row of a way's leg in this build ("... on the leg world cells -1203,-1039 -> ..." in
+  the build's own "ways: graded" line of the engine runs). So my reading NOW, not measured: the way between the
+  longhouse's yard (standing at 38) and the crofts' side (at 36) has a two-cube riser in it at the longhouse's
+  parcel edge - a way that is not walkable where it leaves that parcel; the walker's step-up is 4 micro. And the
+  graph does not connect the pair even DOWNWARD (the west flood does not enter the east piece), though the agent
+  profile allows a four-cube fall - why the fall edge is absent is also not established.
+  NOT MEASURED: what cut or raised that step (the longhouse's pad, the parcel's terrace, the paving, a doorstep);
+  whether the strip elsewhere is fence, wall or slope; any other site.
