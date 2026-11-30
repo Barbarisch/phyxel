@@ -100,7 +100,8 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge - the far ripple now carries the river's own roughness past it; the band's side edge not
    seen from close. Built, not signed off.** **58.17: the owner SIGNED OFF the far ripple and the edge blend - ON by default; the
    shore slab: the waterline step FIXED (a 2 m ramp, not signed off); the record standing up to 0.44 m above the sea on a partly
-   sandy shore (since the voxel foundation) FOUND, its fix REVERTED (deep lakes drew low) - a design step; level step + ice: §59.**
+   sandy shore (since the voxel foundation) FOUND, its fix REVERTED (deep lakes drew low) - a design step; level step + ice: §59.** **58.18: a second fix (the floor on the
+   sand) fixed the record but sank a woken patch 20 cm - reverted; the design: a run's top is the water's LEVEL (the owner's go).**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
    (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
@@ -16020,6 +16021,46 @@ differs between the pair (one read): 318 the drawn swell - (b); 265 the record's
 integration `*Water*:*Scene*` **131 / 131** in 30 min. [A Debug run was tried first and was a mistake: the generator's noise is
 ~300 x slower there - one test 72 min, the cell-minima bake 2,109 s against 51.17's 7.15 s in Release - and a wall-clock guard
 (`TheStoredBakeEqualsAFreshOne`, the stored bake's minima + drain < 0.5 s) failed at 1.51 s; it passes in Release.]
+
+### 58.18 The raised record on a sandy bed (58.17 a): two fixes built, measured live, REVERTED; the design step it needs (2026-11-30). Status: DESIGN - the owner's go needed (it changes what the record's runs mean)
+
+**The owner (2026-11-30):** asked which way to fix 58.17 (a) - *"go with your recommendation"* (cut a run by its water, not its height).
+
+**The root:** a record run (bottom, top) is read as SOLID WATER from bottom to top - every reader cuts it by height (the span reader's
+box clip `spansToColumnRuns`, a record tile's depth window 51.4d, the write-back keeping what lies outside its box -
+`WaterSpanWriteBack.cpp` 59-60, a chunk's 32 m boundary). On the voxel foundation's continuous ground a column's lowest voxels can
+be PART sand, so a run's height and its water differ - and every one of those cuts goes wrong. The record pours a run's height into
+the column's air: on Coast's beach the sand's share stood above the sea (58.17 a, up to 0.44 m).
+
+**Fix 1 (58.17), REVERTED:** generated runs hold only the air under the level (top = bottom + water). Unit green (0.0 mm), but live the
+deep RiverCarve lake drew **89.63-89.88 m against its 90.0 m** and a patch woke **15 cm low**: the height cuts took the sand's share
+off the top.
+
+**Fix 2 (2026-11-30), REVERTED:** a generated run's FLOOR at the column's highest sand (above it the column is all air, so height =
+water and every height cut is right). Unit `WaterGeneratedContainment` (Coast's beach chunk, against buildTerrainArea's grid): RED 282
+of 288 columns > 1 cm above the level, worst 0.500 m -> **0.0000 m** above and below, 0 columns with sand above a floor, 0 dried.
+Live (Release, RiverCarve): the deep lake's record **90.0 m at all 120 points** (fix 1's low lake gone) - but a woken patch settled
+at **89.80 m** (mass steady at 2,020.5 m^3; 58.16 read 89.97 m): the water fix 2 gives up - the pockets between lower sand under the
+floor - is air INSIDE the lake, and the simulation drains into it (the record never simulates it, so its draw was right). Trading the
+beach slab for a 20 cm sink in every patch over a sandy bed: reverted.
+
+**Measured, not before known:** patches over voxel-foundation beds already write back runs whose height is not their water (the write
+-back's top = bottom + water), so cause 3 above may already create water each time such a patch sleeps. Not measured yet - the first
+step below.
+
+**The design step (not built; the owner's go):** a run means *water fills the column's AIR from its bottom up to its TOP* - the top is
+the water's LEVEL, the water is the air under it. Then every height cut is right by construction ([b, c] and [c, top] are both
+"air up to the level"), generation's spans are already right (top = the body's level), and the record stands at the level:
+1. The pour (`seedGridFromRuns`): fill air from the bottom UP TO THE TOP, never above (today: the run's height of water, wherever it
+   rises). RED: Coast's beach chunk (the gate above, the pour capped) and a 1-column rig with a part-sand bottom voxel.
+2. The write-back (`columnRunsFromGrid`): write the water's LEVEL as the top (the grid's own surface), not bottom + water. RED: a patch
+   slept over a part-sand bed and woken again - the books (the grid's water before sleep = after the wake) exact; today predicted to
+   gain the sand's share.
+3. The books: every reader that takes water = top - bottom (the mass ledgers, the far skin's summaries, `credit`) counts the column's
+   air instead, or is shown never to meet a part-solid column. Listed and tested one by one.
+4. Live: Coast's beach (the slab gone, `w58_corner_slab_band_off.png`'s pose, ramp on), RiverCarve's deep lake and a woken patch
+   (90.0 m, the patch within 3 cm - 58.16's step), a patch slept and woken 10 times over a sandy bed (the books exact each time).
+Cost: the pour already reads each cell's occupancy (no new reads); the write-back reads the grid's surface it already extracts.
 
 ## 59. Ice and water - a plan section (the owner, 2026-11-29). Status: OPENED, nothing designed or built
 
