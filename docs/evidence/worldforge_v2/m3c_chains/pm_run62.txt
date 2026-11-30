@@ -1,0 +1,20 @@
+pm_run62 - L4 run 62: THE PACKAGED GAME REBUILT ON THE CURRENT CODE, against the editor's run 61. Written 2026-11-30 01:04, before the run.
+  The game re-scaffolded and re-produced from HEAD cf64fd25 (the engine source as of 94db09b6: the deferred removal,
+  the regional navigation refresh, the diagonal-paving repair, the gate's hub fallback); its database removed; the
+  west walk of run 45. Read: the gate's residents'-graph line, the two voxel sums against run 61's
+  (abcd96b2a2e03b4a / a8ce808ffbba0cd3), the object ids against run 61's, the structure-light log line.
+  PREDICTIONS: built, the gate line "4 lots asked ... 0 ... 0" - 80 %; both sums equal to the editor's - 70 %;
+  the same 54 ids - 75 %.
+RESULT (written 2026-11-30 01:10; citylab_l4/lazylabgame_run62_console.txt, lazylabgame_run62_log_lines.txt (the game's own log lines),
+  lazylabgame_run62_objects.json):
+  PROVENANCE, printed by the run itself: "game exe 01:06:28; its engine lib 01:06:14; last engine source commit
+    94db09b6 00:59:08" - the game's own engine library was written after the last engine source commit.
+  THE GAME'S LOG: "walkability gate: the residents' graph - 4 lots asked both ways to the hub, 0 cannot be left, 0
+    cannot be reached (refusing)"; "site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures". (My console
+    filter did not match that line - an old pattern in the script - so it is read from the game's log file.)
+  VOXEL SUM, hold box: 190801 / 70166 / 284821, sum abcd96b2a2e03b4a - the editor's run 61: abcd96b2a2e03b4a.
+  VOXEL SUM, houses' block: 3740 / 17484 / 178773, sum a8ce808ffbba0cd3 - the editor's: a8ce808ffbba0cd3.
+  "editor (run 61) 54 | game (run 62) 54 | ids in both 54 | equal bar light ids 54".
+  All three predictions held. The packaged game and the editor agree again on the current code: the same voxels in
+  both boxes, the same 54 objects, the gate asking the hamlet's lots in the game too. n = 1 each; one hamlet.
+  Memory 6.54 GB. NOT read: lights (a fresh database - "restored: 0" at boot, as expected); frame times; a walker.

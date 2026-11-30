@@ -1,0 +1,40 @@
+default.db default.db-shm default.db-wal (database removed)
+START 2026-11-30 01:06:52 exe 2026-11-30_01:06:28 commit cf64fd25
+plan_hash 9055894318058997290 | params {'siteFloraGate': True, 'siteGroundGate': True}
+  site 0 hamlet at -1200 -1040
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+CONTROL after 20 s at the spawn (330 u away): {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success
+  step x=-1500 (300 u from the centre): "focused":true lazy "started":[] memory 4,448,048 K
+  step x=-1470 (270 u from the centre): "focused":true lazy "started":[] memory 4,457,136 K
+  step x=-1440 (240 u from the centre): "focused":true lazy "started":[] memory 4,470,280 K
+  step x=-1410 (210 u from the centre): "focused":true lazy "started":[] memory 4,482,188 K
+  step x=-1380 (180 u from the centre): "focused":true lazy "started":[] memory 4,607,596 K
+  step x=-1350 (150 u from the centre): "focused":true lazy "started":[] memory 4,463,412 K
+  step x=-1320 (120 u from the centre): "focused":true lazy "started":[] memory 4,167,644 K
+  step x=-1290 (90 u from the centre): "focused":true lazy "started":[] memory 4,049,048 K
+  step x=-1260 (60 u from the centre): "focused":true lazy "started":[] memory 4,333,940 K
+  step x=-1230 (30 u from the centre): "focused":true lazy "started":[0] memory 4,563,252 K
+  step x=-1200 (0 u from the centre): "focused":true lazy  memory 4,868,352 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+[01:07:14.846] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[01:07:16.590] [INFO] [Settlement] site map: the planner left 17 channel cell(s) out of its terrace model
+[01:07:24.600] [INFO] [Settlement] site map: the planner left 219 channel cell(s) out of its terrace model
+[01:07:27.562] [INFO] [Settlement] site map: the planner left 136 channel cell(s) out of its terrace model
+[01:09:04.065] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[01:09:04.456] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[01:09:04.545] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[01:09:04.594] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[01:09:04.619] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[01:09:11.012] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[01:09:12.084] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[01:09:12.185] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
+VOXEL SUM over the hold box: {"chunks_missing":0,"chunks_present":36,"cubes":190801,"max":[-1156,101,-1000],"microcubes":284821,"min":[-1244,11,-1080],"subcubes":70166,"success":true,"sum":"abcd96b2a2e03b4a"}
+VOXEL SUM over the four houses' block only (-1222,36,-1062 .. -1180,52,-1018): {"chunks_missing":0,"chunks_present":9,"cubes":3740,"max":[-1180,52,-1018],"microcubes":178773,"min":[-1222,36,-1062],"subcubes":17484,"success":true,"sum":"a8ce808ffbba0cd3"}
+LIGHTS: keys ['error'] | count 1
+screen before the click: 
+click Continue: {"consumed":true,"success":true,"x":640.0,"y":464.0}
+screen after: 
+{"detached":true,"ok":true}
+screenshot route: 'screenshots/shot_1796018983889.png'
+memory at the end 6,537,944 K
+END 2026-11-30 01:09:44

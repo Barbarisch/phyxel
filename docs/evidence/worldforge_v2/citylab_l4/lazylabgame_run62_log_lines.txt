@@ -1,0 +1,6 @@
+[01:07:04.699] [INFO] [LazyLabGame] Structure lights restored from world.db: 0 (refused 0, malformed 0)
+[01:09:04.065] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[01:09:11.012] [INFO] [Settlement] walkability gate: the residents' graph - 4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)
+[01:09:11.012] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[01:09:12.084] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures
+[01:09:12.185] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built
