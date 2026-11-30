@@ -1,0 +1,36 @@
+pm_run61 - L4 run 61: O73 IN THE ENGINE. Written 2026-11-30 01:00, before the run. The editor rebuilt from HEAD 94db09b6 (the
+diagonal-paving repair, the gate's hub fallback, the regional navigation refresh); LazyLab, database removed, the
+west walk of run 56; one process.
+READ after "built": the gate's own line for the residents' graph; then, on the ENGINE'S LIVE graph
+(GET /api/navgraph/path), a route from the longhouse's door approach (-1210.5, 38.2, -1044.5) to each croft's
+approach - (-1202.5, 35.9, -1038.5), (-1190.5, 38.2, -1038.5), (-1188.5, 38.2, -1047.5) - and back; the voxel sums
+(they WILL differ from 50522c81... - the paving changed; the new values are read, not judged); the unit times;
+a frame from above the ford. CONTROL: a route to a point in mid-air must come back not found.
+PREDICTIONS: the gate line reads "4 lots asked ... 0 cannot be left, 0 cannot be reached" - 80 %; all six routes
+  found - 70 %; the hamlet built with 4 buildings and 54 objects - 85 %.
+NOT in this run: an NPC walking the route (a found path is the graph's answer, not a body moving).
+RESULT (written 2026-11-30 01:04; exe 01:00:57, built after HEAD 94db09b6's last source write; citylab_l4/lazylab_run61_console.txt,
+  lazylab_run61_jobs.json, lazylab_run61_ford.png):
+  "walkability gate: the residents' graph - 4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be
+   reached (refusing)"; "site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures"; 54 objects.
+  ON THE ENGINE'S LIVE GRAPH (GET /api/navgraph/path):
+    longhouse -> croft 1 found (12 waypoints) | back found (10)
+    longhouse -> croft 2 found (16)           | back found (16)
+    longhouse -> croft 3 found (17)           | back found (17)
+    CONTROL longhouse -> mid-air: NOT found.
+  All three predictions held. The lab hamlet's houses are joined on the engine's own graph, both ways; the control
+  shows the route answers no to an impossible goal. One run, one site.
+  VOXEL SUMS (new - the paving changed): hold box 190801 cubes / 70166 subcubes / 284821 microcubes, sum
+    abcd96b2a2e03b4a (was 190802 / 70166 / 287522, 50522c810dedde4d); houses' block 3740 / 17484 / 178773, sum
+    a8ce808ffbba0cd3 (was 3741 / 17484 / 180635). ONE CUBE FEWER and 2,701 FEWER microcubes in the hold box, though
+    the repair paves MORE columns: more of the ramp is cut. Which voxels went is not listed; the packaged game has
+    not been rebuilt, so games built before this differ from this editor until it is.
+  UNITS: 22, sum of unit times 8.3 s, job wall clock 33.5 s; over 33 ms 12; over 1 s 3 (nav rebuild 1648, clearing
+    orphaned canopy 1070, building 1 1037).
+  THE FRAME (lazylab_run61_ford.png, read by me): from above the ford - a stepped diagonal of paved cells between
+    two fenced yards with a patch of water at its foot. AND, selected in the editor's panel: "npc_res_croft_-1203_
+    -1039 ... State: Idle" - a RESIDENT standing in this hamlet. The build's line says "0 residents" because the
+    realizer's build passes residents off and the editor's ResidentSpawner makes them afterwards (the outliner's
+    "res_" entries I called unexplained in run 46). So the editor's hamlet HAS residents; I had been saying the lab
+    world has none. How many, where each stands, and whether they walk, is not read here.
+  NOT SHOWN: a body walking a route; the packaged game on this code; another ford.
