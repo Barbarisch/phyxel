@@ -5813,7 +5813,7 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
         // the eighteenth audit: the OTHER direction - a cell the planner left out and the build never reached: did the build
         // change it? (fords apart)
-        int plannerOnly = 0, plannerOnlyChanged = 0, plannerOnlyRead = 0, plannerOnlyFord = 0, plannerOnlyFordChanged = 0, plannerOnlyFordRaised = 0;
+        int plannerOnly = 0, plannerOnlyChanged = 0, plannerOnlyRead = 0, plannerOnlyFord = 0, plannerOnlyFordChanged = 0, plannerOnlyFordRaised = 0, plannerOnlyFordDeepest = 0;
         for (const auto& c : plannerCells) {
             if (buildCells.count(c)) continue;
             ++plannerOnly;
@@ -5822,7 +5822,7 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
             if (before == INT_MIN) continue;   // outside the site + 8 scan
             ++plannerOnlyRead;
             const int now = settlementTopScan(&rig.cm, oy, c.first, c.second, /*floraBlind=*/true);
-            if (fordSet.count(c)) { ++plannerOnlyFord; if (now != before) ++plannerOnlyFordChanged; if (now > before) ++plannerOnlyFordRaised; }
+            if (fordSet.count(c)) { ++plannerOnlyFord; if (now != before) ++plannerOnlyFordChanged; if (now > before) ++plannerOnlyFordRaised; plannerOnlyFordDeepest = std::max(plannerOnlyFordDeepest, before - now); }
             if (now != before && !fordSet.count(c)) { ++plannerOnlyChanged; std::printf("[ O70 ]   planner-only cell (%d,%d): top %d before, %d after\n", c.first, c.second, before, now); }
         }
         std::printf("[ O70 ] cells the planner left out and the build did not reach: %d; of them changed by the build (fords apart): %d\n", plannerOnly, plannerOnlyChanged);
@@ -5832,6 +5832,8 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         // RESTATED at chain 833 (pm_chain832.txt): a ford may lie in a parcel's skirt - its cut is the ways unit's; never a rise
         EXPECT_GT(plannerOnlyRead - plannerOnlyFord, 0) << "CONTROL: every planner-only cell is a ford cell - the unchanged check reads nothing";
         EXPECT_EQ(plannerOnlyFordRaised, 0) << "a ford cell in the planner's left-out set was RAISED (a dam)";
+        std::printf("[ O70 ] the deepest lowering of a planner-only ford cell: %d cube(s)\n", plannerOnlyFordDeepest);
+        EXPECT_LE(plannerOnlyFordDeepest, 1) << "a ford cell was lowered by more than the one cube observed (pm_chain835.txt: a bound, not a derivation)";
         EXPECT_EQ(plannerOnlyChanged, 0) << "the build changed a channel cell the planner's model leaves as it is";
     }
 }

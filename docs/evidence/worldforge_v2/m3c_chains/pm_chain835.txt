@@ -1,0 +1,13 @@
+pm_chain835 - the twentieth audit (FAIL; in m5b_red_green.txt). Written 2026-11-29 18:33, before the run. Test-only.
+CONCEDED: the restated ford assertion let a ford cell be lowered by any depth; no full run covered HEAD after the
+  helper changed; the creek city's check is one direction with no negative control; the terrace list's 26 cells and
+  the paver's 25 cells still cut are different quantities that I did not tell apart in the record (the first:
+  channel cells the TERRACE unit skipped; the second: channel cells the WAYS unit cut. That both are near 26 is
+  not explained and I do not claim they are the same cells).
+REPAIRS: the lab hamlet - a planner-only ford cell may be lowered by at most ONE cube (the observed value: 35 -> 34
+  at (-1204,-1041); a bound, not a derivation - the ford's cut depth has no stated rule in the plan); the deepest
+  lowering is printed. Then EVERYTHING in one run on HEAD (chain 835).
+PREDICTION: all pass, 731 ran / 730 passed / 1 skipped / 10 disabled - 85 %.
+NOT REPAIRED (unchanged list): the bound 26 observed; the ford label on the city's 26 cubes assumed; no isolating
+  test of the flood change; no per-cell levels; the redundant equality; the creek city's other direction.
+RESULT chain 835 (EVERYTHING in one run on this code; m5b_stp_r835.txt), gtest's own summary: [  PASSED  ] 730 tests.;[  SKIPPED ] 1 test, listed below:;  YOU HAVE 10 DISABLED TESTS; [ O70 ] the deepest lowering of a planner-only ford cell: 1 cube(s). Not audited.

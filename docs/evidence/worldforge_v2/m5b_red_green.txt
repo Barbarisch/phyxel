@@ -3070,3 +3070,13 @@ VERDICT: FAIL
 6. "The name's claim is now asserted and holds" overstates (redundant equality, unguarded 0 == 0); "a ford's own cut" still shown as channel, not as ford; the flood change's isolating test and the per-cell levels admitted NOT DONE.
 Most important defect: the new assertions can pass vacuously at 0 == 0, and "only in its channel" rests on one counter.
 ==== end of the nineteenth audit ====
+
+==== TWENTIETH AUDIT (solution-auditor, read-only; commits fe156d1d, f67ce440; chains 832-834) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. The nineteenth audit's rigor defects: PARTLY PASS. (a) the 0 == 0 vacuity: PASS (cells > 0 control; 25 cells). Not repaired: the redundant second equality; "only in its channel" still rests on one counter. (b) the lab hamlet's reverse check: counted, printed, controlled; r833 matches; the restatement was recorded before the re-run (honestly disclosed). The replacement is PARTLY legitimate and a weakening: a ford cell is skipped by the terrace unit and cut by the ways unit, consistent with D98 (which covers the terrace unit only); but the new assertion bounds only "raised == 0" - a ford cell could be lowered arbitrarily deep and pass; "changed" is printed, never asserted.
+2. The creek city's by-position check: REAL but weak - two different code paths (not by construction); one direction, lenient (26 inside 224), no negative control; 198 planner-only cells unchecked; the "31" unreconciled; unflagged: the diagnostic's 25 cells still cut against the terrace list's 26 cells - different mechanisms, no reconciliation.
+3. Re-running only the touched tests: mostly acceptable - production code unchanged; but the shared helper changed and its other callers (village, town) were not re-run; no full run covers HEAD.
+4. No material misstatement.
+5. Unrepaired, none misrepresented as done: the bound 26 observed; the ford label assumed; no isolating test of the flood change; per-cell levels NOT DONE; the redundant equality; a full run on HEAD missing.
+Most important defect: the ford replacement assertion allows an unbounded lowering of a creek-bed ford cell; the creek city's check is one-directional and uncontrolled.
+==== end of the twentieth audit ====
