@@ -1,0 +1,20 @@
+pm_chain840 - the twenty-first audit (FAIL, narrowly; in m5b_red_green.txt). Written 2026-11-29 19:46, before the run.
+CONCEDED: the stored-path test never ran red and compares face counts only; "everything in one run" is my standing
+  FILTER (the WorldForge, settlement, navigation, flora, far-tier, Lod and - since 839 - storage suites), not the
+  whole unit suite; the ledger names the eviction cache with no test of its own.
+REPAIRS
+  1 THE STORED-PATH TEST'S OWN RED (chain 840): the two repaired lines put back to the old reading, the test run.
+    PREDICTION: it fails - the wall at the origin is one coarse cell (6 faces at level 1, not 88) - 85 %.
+    Then the repair restored (chain 841) and the test run green with the others.
+  2 an eviction-cache arm: the same wall through EvictedLodCache if its test seam is as simple as the service's -
+    NOT attempted in this chain; said, not done.
+NOT REPAIRED: positions (not counts) of the stored faces; the eviction cache's own test; the engine.
+RESULTS (written 2026-11-29 19:46)
+  chain 840, THE STORED-PATH TEST'S OWN RED (the old reading back; exe 19:46:10; m5b_stp_r840.txt): 0 ok, 1 FAILED -
+    "stored wall, chunk (0,0,0): faces at level 1 / 2 / 3: 6 / 6 / 6", the same from (1,1,2) and (-2,1,-3);
+    "Expected: (counts[0][1]) > (6u), actual: 6 vs 6". The prediction held (85 %).
+    THE AUDIT'S POINT SHOWN: on the old code the three chunks were EQUALLY wrong (one cell each) - the equal-counts
+    assertions alone pass on the defect; only the "more than one cell" guard at the origin chunk catches it.
+  chain 841, GREEN (the repair back - the file is byte-identical to the commit's, git diff empty; exe 19:46:23;
+    the Lod suites): 147 ok, 0 failed; 88 / 28 / 22 from all three.
+  Still counts, not positions, on the stored path; no eviction-cache test of its own; the engine not run.

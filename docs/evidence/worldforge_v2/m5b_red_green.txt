@@ -3080,3 +3080,15 @@ VERDICT: FAIL
 5. Unrepaired, none misrepresented as done: the bound 26 observed; the ford label assumed; no isolating test of the flood change; per-cell levels NOT DONE; the redundant equality; a full run on HEAD missing.
 Most important defect: the ford replacement assertion allows an unbounded lowering of a creek-bed ford cell; the creek city's check is one-directional and uncontrolled.
 ==== end of the twentieth audit ====
+
+==== TWENTY-FIRST AUDIT (solution-auditor, read-only; commits 5d801e11, 0d9d0d96; chains 835-839) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL (narrowly). The code fix looks right, and the red and green runs are real. The defects are about how much the evidence is allowed to claim.
+1. Diagnosis: PASS - a subcube's position is its parent cube's world position on every creation path (add, subdivide, DB decode); microcubes likewise; no path stores a chunk-local position that the fix would break.
+2. Red and green: PASS - r836 (17 missing, 1 stray in the corner; red on the unchanged builder, exe 19:09:08) then r837 (190 ok); the test has a real control and scans all 32^3 cells.
+3. Stress: mostly PASS - the negative-origin / edge-cell test is a real per-cell scan; the STORED-PATH test compares face COUNTS only (a placement error the same in every chunk would pass), was written after the fix and never ran red - weak, and "stress on the stored path" overstates it.
+4. Sibling consumers: PASS - volumeFromChunk is the only reader; the eviction cache and the pyramid service inherit the fix; no eviction-cache test of its own.
+5. r839: 787 ran, 786 passed, 1 skipped, 10 disabled; "everything in one run" is a hand-picked filter, not the whole suite - the commit message does not say it is a subset.
+6. Docs: PASS with caveats - the lattice is not claimed fixed; the stale-data caveat is accurate; the ledger over-credits the stored-path test and names the eviction cache with no test behind it.
+7. 5d801e11: PASS - the one-cube ford bound is labelled observed; r835 matches.
+Most important defect: the stored-path test never ran red and compares only counts.
+==== end of the twenty-first audit ====

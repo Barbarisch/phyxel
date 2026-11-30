@@ -64,7 +64,7 @@ today (plan O71 / D96).
 inside its parent cube and a microcube at its parent's WORLD position, where it needed the parent cube's cell in the chunk.
 Every subcube of a chunk was piled into the chunk's corner cells and every microcube of a chunk away from the world's origin
 was dropped - a chunk's coarse look depended on which chunk it was. Both now use parent position minus the chunk's origin
-(as `ChunkBlobCodec` does). Unit level only (red then green, negative origins, edge cells, the stored path); NOT seen in the
+(as `ChunkBlobCodec` does). Unit level only (red then green on the level-0 cells with negative origins and edge cells; the stored path by face COUNTS, red then green at pm_chain840.txt; the eviction cache shares the builder and has no test of its own); NOT seen in the
 engine. STALE DATA: coarse levels already stored in a world (`chunk_lod_blobs`) were built by the old rule and stay so until
 their chunk is saved again - there is no version that retires them. The any-child fattening (M2) and refine-only are unchanged.
 
