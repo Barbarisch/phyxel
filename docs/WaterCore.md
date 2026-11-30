@@ -15963,8 +15963,16 @@ restores the switch it sets (it forced it off). The level rule (58.15) stays OFF
 | RiverCarve, the patch awake (58.16's patch pose) | 120.9 / 130.0 ms | 18.75 / 18.18 ms | CPU 72-176 ms, GPU 15.6-28.6 ms, both ways |
 | RiverFallOn, the reach awake (58.16's top-down reach pose) | 521.5 / 471.1 ms | 36.8 / 40.8 ms | CPU 334-800 ms, GPU 16-61 ms, both ways |
 
-**Not resolved:** the difference lies inside the block-to-block spread both ways (the awake patch / reach dominates a Debug frame);
-no CPU or GPU cost of the two looks is separable here. Not measured: a Release build; the looks' own timers.
+**In Debug not resolved** (the difference inside the block-to-block spread both ways). **Re-measured in RELEASE (2026-11-30; the Release editor launched on the same bench projects; `w58_look_cost_{rivercarve,riverfallon}_release.json`):**
+
+| bench, pose (Release) | CPU frame on / off (median) | GPU frame on / off (median) | per-block medians |
+|---|---|---|---|
+| RiverCarve, the patch awake | 24.9 / 70.7 ms | 17.26 / 17.82 ms | CPU on 20.8-24.9 (two blocks 79-84), off 21.7-24.0 (three blocks 83-95); GPU 16.6-18.5 both ways |
+| RiverFallOn, the reach awake | 24.1 / 23.5 ms | 14.64 / 14.67 ms | CPU on 22.0-24.4 (blocks 40, 78), off 21.1-23.7 (blocks 67, 85); GPU 14.2-15.0 both ways |
+
+**No measurable cost:** the CPU frame jumps between ~22 ms and 40-95 ms in blocks of BOTH settings (something else's - not
+split here); in the quiet blocks the looks on and off are the same within ~1 ms CPU, and the GPU frames agree within 0.6 ms.
+Not measured: the looks' own timers.
 
 **2. The shore-corner slab - TWO causes, measured.** The probe (`water_edge_probe` on a 1/9 m grid round the band clip's corner,
 x 140-158, z 690-702, six reads): 3,210 neighbouring pairs differ by > 20 mm, 1,105 by > 50 mm, the worst 390 mm in ONE cell. By what
@@ -16002,7 +16010,9 @@ differs between the pair (one read): 318 the drawn swell - (b); 265 the record's
   Tiled: 0 of 133,225 corners differ with the halo 3 (91,077 without it - the control). TEST ONLY switch `water_sea_draw {shore_ramp}`.
   **Live, not shown:** `water_seam_seen.py --seam corner` (new: Coast, the band off, lines across the beach) found NO control - the
   moving swell itself steps > 4 mm between 1/9 m samples everywhere on those lines (108 / 126 "crossings", ramp off / on), so the
-  measure cannot separate the ramp there; and its lines missed the raised water's edge. No clip: the slab a clip would show is (a).
+  measure cannot separate the ramp there; and its lines missed the raised water's edge. **Clip** (Release, Coast, the band off, 1.8 m over the water at the waterline; the ramp switched live, the record tiles rebuilt):
+  `w58_ramp_side_by_side.mp4` (left off, right on). The difference is at the waterline in the near water; the raised slab with
+  its side faces at the left is (a), unchanged - it dominates both halves. Its captions' seen counts have no control (as above).
 
 **3. The level step beside sleeping water (58.15): a known open item** - §59.
 
