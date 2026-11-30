@@ -3148,3 +3148,15 @@ VERDICT: FAIL
 6. Misstatements: unit-sum time put up front, wall time omitted; "regional equals full" is on a 32 x 32 fixture.
 Most important defect: the first-build branch replaces all navigation with one covering only the site box, as the settlement default, untested at the call site.
 ==== end of the twenty-sixth audit ====
+
+==== TWENTY-SEVENTH AUDIT (solution-auditor, read-only; commits 1ab9f8da .. 8d3afd61; chains 854-870) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. The O73 diagnosis: PASS on the final reading (the graph links cells in four directions only; a one-cube way's capsule is 4.5 micro half-wide, so on a diagonal only corner triangles of the side cells are paved; the r868 grid and the intervention support it), FAIL on process - three readings in three commits, two wrong. Still unexplained: why the downward fall edge was absent. Fences, the sheet's edge and doorsteps were excluded only by the fix working.
+2. The repair: PARTIAL. The line is 4-connected and terminates (brute-forced to |d| <= 40, including zero and reversed). The later envelope caps rises and drops among paved columns. NOT verified: whether the widened columns enter fenced parcels, pads or plazas; colWidth on the new cells. NO UNIT TEST at the paver's level - only one integration test at one hamlet. AND THE CHANGE IS NOT ONE SITE'S: paving moved in the live set - 2918 -> 3183 columns on 29 runs (+9 %), 4334 -> 4599, and 4101 -> 4971 with cut columns 906 -> 1278 (+41 %) - never listed or examined.
+3. The evidence lines match. The restored assertion is in the committed test but was never seen FAILING as an assertion (the red is the printed count). Door 0 to the other three only; the symmetric floods are prints.
+4. r870: gate lines identical to r857; the creek city's paving identical. DirtyChunkTrackerTest.PriorityCoords... IS a timing test and its cause is READABLE: the test passes a budget of 1e-6 ms and the tracker stops only when the clock has advanced - if the tick does not advance, a second chunk is processed ("2 vs 1"). "Cause not established" was wrong; a one-line fix was available; the commit shipped with two known failures again.
+5. 1ab9f8da: the four-corner check is a heuristic (safe when a corner is missing; could skip coverage if the corners exist and the middle does not - unlikely, untested). The default path runs the full build again - the unit O72 was about.
+6. Confirmed in code: the gate's hub check needs a "primary" way (line 712) and is skipped with no log when there is none (line 3853). That a hamlet has none is asserted, not shown.
+7. Misstatements: "no gate count moved" is true of the gate line only; "cause not established" for the tracker test.
+Most important defect: the paver change rests on one integration test at one site, moved paving at other sites unexamined, the gate that would catch the class is still skipped on hamlets, and the commit shipped with two known failures.
+==== end of the twenty-seventh audit ====

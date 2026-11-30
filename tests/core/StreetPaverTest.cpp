@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <vector>
+#include <set>
 
 #include <algorithm>
 #include <cstdio>
@@ -614,5 +616,42 @@ TEST(StreetPaverTest, DoorstepLevelsCutAndFillTheApproachToTheWay) {
             prev = feet;
         }
     }
+}
+
+// O73 (docs/evidence/worldforge_v2/m3c_chains/pm_chain871.txt): a ONE-CUBE way on a DIAGONAL, cut below the ground beside
+// it, must be walkable by a walker that steps cell to cell ALONG THE AXES (the residents' graph: four directions, a cell's
+// centre column, at most the step-up per step). The capsule alone paved only corners of the side cells, so the ramp's
+// cells met at their corners (the lab hamlet's ford: a house cut off).
+TEST(StreetPaverTest, AOneCubeDiagonalWayIsWalkableCellToCellAlongTheAxes) {
+    // flat ground at 180 micro, with a pit 27 micro deep round cell (2,2)
+    const auto ground = [](int mx, int mz) {
+        const float dx = (mx + 0.5f) / 9.0f - 2.5f, dz = (mz + 0.5f) / 9.0f - 2.5f;
+        return (dx * dx + dz * dz <= 1.5f * 1.5f) ? 153 : 180;
+    };
+    WayRibbon w; w.widthCubes = 1; w.cells = {glm::ivec2(2, 2), glm::ivec2(10, 10)};
+    const PavingPlan plan = planWayPaving({w}, ground, AgentBox{}, "Gravel");
+    ASSERT_TRUE(plan.ok) << "no plan";
+    const auto m = indexPlan(plan);
+    const auto centre = [&](int cx, int cz, int& level) { auto it = m.find(key(cx * 9 + 4, cz * 9 + 4)); if (it == m.end()) return false; level = it->second.surface; return true; };
+    int l0 = 0, l1 = 0;
+    ASSERT_TRUE(centre(2, 2, l0)); ASSERT_TRUE(centre(10, 10, l1));
+    ASSERT_GE(l1 - l0, 20) << "CONTROL: the way does not climb - the rig measures nothing";
+    // the cells beside the diagonal stand at the uncut ground unless the plan paves them: a flood over paved centres
+    std::set<std::pair<int, int>> seen{{2, 2}}; std::vector<std::pair<int, int>> stack{{2, 2}};
+    const int cap = AgentBox{}.maxStepUpMicro;
+    while (!stack.empty()) {
+        const auto c = stack.back(); stack.pop_back();
+        int lc = 0; centre(c.first, c.second, lc);
+        for (const auto& d : {std::pair<int, int>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const std::pair<int, int> n{c.first + d.first, c.second + d.second};
+            int ln = 0;
+            if (!centre(n.first, n.second, ln) || std::abs(ln - lc) > cap) continue;
+            if (seen.insert(n).second) stack.push_back(n);
+        }
+    }
+    int pavedCentres = 0; for (int cz = 0; cz < 13; ++cz) for (int cx = 0; cx < 13; ++cx) { int l; if (centre(cx, cz, l)) ++pavedCentres; }
+    std::printf("[ O73 ] a one-cube diagonal way out of a pit: levels %d -> %d; cells with a paved centre %d; reached cell to cell along the axes from the first: %zu; the last cell reached: %s\n",
+                l0, l1, pavedCentres, seen.size(), seen.count({10, 10}) ? "yes" : "NO");
+    EXPECT_TRUE(seen.count({10, 10})) << "the way's last cell cannot be reached from its first by steps along the axes";
 }
 

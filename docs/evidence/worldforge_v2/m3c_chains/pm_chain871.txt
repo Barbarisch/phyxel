@@ -1,0 +1,35 @@
+pm_chain871 - the twenty-seventh audit (FAIL; in m5b_red_green.txt). Written 2026-11-30 00:17, before the edit.
+CONCEDED: no test at the paver's own level; the paving moved at THREE of the live set's eleven distinct paving
+  results and I listed none (below); "cause not established" for the dirty-tracker tests was wrong - the audit read
+  it in thirty lines (a 1e-6 ms budget that only bites if the clock ticks); two known failures shipped again.
+WHAT MOVED between chains 857 and 870 ("ways: paved N columns (level, fill, cut)", by distinct result):
+  2918 (2918, 0, 0) x 29 runs -> 3183 (3183, 0, 0) x 29: +265 columns, all level, nothing cut.
+  4334 (4334, 0, 0) x 1      -> 4599 (4599, 0, 0) x 1: +265, all level.
+  4101 (3195, 0, 906) x 1    -> 4971 (3693, 0, 1278) x 2 (the lab hamlet; twice because my new test builds it too):
+                                 +870 columns, of them +372 cut.
+  The other eight results are identical, the creek city's among them. So the repair adds paving on the sites
+  with a one-cube diagonal leg and nowhere else in this set. On the hamlet the 372 more cut columns are the
+  corner cells of the ford's ramp - what the repair is for; I have NOT looked at where the +265 level columns of
+  the other two sites lie (whether any enters a parcel, a pad or a plaza).
+REPAIRS in this chain
+  1 A PAVER-LEVEL TEST with its own red: one way of one cube, ONE diagonal leg, climbing out of a pit 27 micro
+    deep into flat ground. A walker that steps cell to cell along the axes, standing on each cell's centre column
+    at the paved level and rising or dropping at most the step-up, must get from the first cell to the last.
+    RED: the repair's block taken out (chain 871). PREDICTION: red there - 85 %; green with it (chain 872) - 80 %.
+  2 the dirty-tracker tests: NOT changed by me in this chain. Their cause is now known (the audit's); the repair -
+    a budget the first chunk cannot miss, or a clock the test owns - is a change to another subsystem's tests and
+    is recorded as owed, with the cause, in the plan.
+NOT REPAIRED: where the +265 columns lie on the two other sites; the gate's hub check on a hamlet; the engine.
+RESULTS (written 2026-11-30 00:18)
+  chain 871, RED (the repair's block skipped; exe 00:18:02; m5b_stp_r871.txt): 17 ok, 1 FAILED -
+    "a one-cube diagonal way out of a pit: levels 153 -> 180; cells with a paved centre 9; reached cell to cell
+     along the axes from the first: 1; the last cell reached: NO". The prediction held (85 %).
+  chain 872: VOID - my flip script did not restore the source (it looked for the marker with the wrong line ending),
+    so it re-ran the red binary. Found by the marker count ("red markers left: 1"); restored by hand; the file's
+    diff against the commit is empty.
+  chain 873, GREEN (exe 00:18:29; m5b_stp_r873.txt): 18 ok, 0 failed -
+    "... cells with a paved centre 17; reached cell to cell along the axes from the first: 17; the last cell
+     reached: yes". The prediction held.
+  The paver now has its own red and green for a one-cube diagonal way cut below the ground. One geometry (a pit, a
+  45-degree leg); not a raised way, not other slopes of diagonal.
+  NEXT (chain 874): the gate's hub check on a site with no "primary" way.
