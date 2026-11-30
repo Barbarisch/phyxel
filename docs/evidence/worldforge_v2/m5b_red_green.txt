@@ -3092,3 +3092,13 @@ VERDICT: FAIL (narrowly). The code fix looks right, and the red and green runs a
 7. 5d801e11: PASS - the one-cube ford bound is labelled observed; r835 matches.
 Most important defect: the stored-path test never ran red and compares only counts.
 ==== end of the twenty-first audit ====
+
+==== TWENTY-SECOND AUDIT (solution-auditor, read-only; the O71 unit-level repair as it stands: commits 0d9d0d96, 801b6c94, 3fa3d3c9; chains 836-843) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: PASS (for the unit-level claim as scoped; no engine claim is made, correctly). Read-only: nothing re-run.
+1. The twenty-first audit's two defects closed: PASS. emitFaces packs the cell origin in CUBE coords and the tests decode those bits; the wall's 32 level-1 cells are compared as an exact set. Stored path: r840 red (6 vs 6), r842 red on positions (1 cell of 32), r841 / r843 green. Eviction cache: its own test, r842 red (6 faces, 1 cell), r843 green (88 faces, 32 cells).
+2. Raw files vs records, source clean: PASS. Red precedes green each time by the exe stamps; the numbers match; git diff 0d9d0d96 3fa3d3c9 -- engine/ is empty, no RED marker. Caveat: the red-state source was never committed, so it is not inspectable.
+3. Overstatement: minor only - the plan's O71 row says "red then green with ... the stored path", true only through chains 840 / 842 and it does not say so; "everything in one run 786 ok" is a filtered run (787 ran, 786 passed, 1 skipped, 10 disabled), conceded in 801b6c94.
+4. Unproven at unit level: the microcube line has no positional test on the stored or eviction paths (level 0 only); levels 2 and 3 by count; cell origins only (not material, coverage, face id); one subcube slot on those paths; the full unit suite not run, only the filter.
+Needs the engine: whether the far-town lattice changes; the fattening and the refine-only level; stale stored levels in existing worlds.
+Most important defect: none that breaks the claim.
+==== end of the twenty-second audit ====
