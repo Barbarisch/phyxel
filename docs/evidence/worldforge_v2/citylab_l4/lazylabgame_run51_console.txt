@@ -1,0 +1,25 @@
+START 2026-11-29 20:19:58 exe 2026-11-29_19:57:35; database kept: 35684352 bytes
+click Continue: {"consumed":true,"success":true,"x":640.0,"y":464.0}
+click New Game: {"consumed":true,"success":true,"x":640.0,"y":354.0}
+shot after_new_game
+state: {"camera":{"pitch":-35.0,"position":{"x":-1530.0,"y":56.0433349609375,"z":-1040.0},"yaw":-90.0},"entities":[{"id":"player","position":{"x":-1530.0,"y":54.333335876464844,"z":-1040.0},"type":"animated","uuid":"2187d9df-46b7-4888-ad1e-7cf56cf0508b"}],"entity_count":1,"player":{"strafe_lean":0.0,"yaw":
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1500 memory 3,923,116 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1440 memory 4,480,260 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1380 memory 4,893,568 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1320 memory 5,539,868 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1260 memory 5,602,004 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1200 memory 5,621,268 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+objects on return: 54 registered; uuids distinct 54
+camera: {"detached":true,"ok":true}
+shot hamlet_down_20s
+render stats: {"camera_owner_hidden":false,"characters_drawn_main":0,"far_tiles_drawn":10,"far_tree_card_draws":10,"far_tree_mask_resident_columns":239,"total_visible_faces":356581,"visible_chunk_count":20}
+state: {"camera":{"pitch":-50.0,"position":{"x":-1200.0,"y":81.0,"z":-1006.0},"yaw":-90.0},"entities":[{"id":"player","position":{"x":-1530.0,"y":54.333335876464844,"z":-1040.0},"type":"animated","uuid":"2187d9df-46b7-4888-ad1e-7cf56cf0508b"}],"entity_count":1,"playe
+shot hamlet_down_60s
+camera level: {"detached":true,"ok":true}
+shot hamlet_level
+camera GET: {"error":"Camera handler not configured"}
+[20:20:03.172] [INFO] [LazyLabGame] Structure lights restored from world.db: 6 (refused 0, malformed 0)
+memory at the end 6,592,080 K
+END 2026-11-29 20:23:29

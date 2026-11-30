@@ -1,0 +1,20 @@
+START 2026-11-29 20:10:28 exe 2026-11-29_19:57:35; database kept: 35684352 bytes
+click New Game: {"consumed":true,"success":true,"x":640.0,"y":354.0}
+shot after_new_game
+state: {"camera":{"pitch":-35.0,"position":{"x":-1530.0,"y":110.0,"z":-1000.0},"yaw":-90.0},"entities":[{"id":"player","position":{"x":-1530.0,"y":60.0,"z":-1040.0},"type":"animated","uuid":"87b38db3-a9c8-4367-acd9-171c7fef5cdd"}],"entity_count":1,"player":{"strafe_lean":0.0,"yaw":0.0}}
+lazy ON: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1500 memory 3,968,272 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1440 memory 4,019,492 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1380 memory 4,977,288 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1320 memory 5,724,992 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1260 memory 5,818,656 K
+{"focused":true,"holder":"worldforge_focus","success":true," focus x=-1200 memory 5,984,620 K
+lazy status: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+objects on return: 54 registered; uuids distinct 54
+camera: {"detached":true,"ok":true}
+shot hamlet_down
+click at the old card position too: {"consumed":true,"success":true,"x":640.0,"y":464.0}
+shot hamlet_down_2
+[20:10:33.784] [INFO] [LazyLabGame] Structure lights restored from world.db: 6 (refused 0, malformed 0)
+memory at the end 6,570,228 K
+END 2026-11-29 20:12:56

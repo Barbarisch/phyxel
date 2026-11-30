@@ -1,0 +1,46 @@
+pm_run48 - L4 run 48: a PICTURE of the packaged game's hamlet (owed since run 43). Written 2026-11-29 20:10, before the run.
+  The game of run 45 (exe 19:57:35), its database KEPT (the hamlet it built in run 45 - so this is also a return
+  visit in the game). Click "New Game" at (640,354) - read off run 45's menu picture - then the streaming focus to
+  the hamlet, a free camera above it (run 46's pose: (-1200,81,-1006) yaw -90 pitch -50), a frame.
+  Also read: the object count on return (54 = no double placement; more = the restart doubling I listed as open).
+  PREDICTIONS: the frame shows the hamlet's four houses - 55 % (the menu click, the focus and the camera each may
+  not do in a game what they do in the editor); objects on return 54 - 70 %.
+RESULT, run 48 (written 2026-11-29 20:13; lazylabgame_run48_console.txt, three frames):
+  "Structure lights restored from world.db: 6 (refused 0, malformed 0)" - the GAME's own log on restart: the six
+    structure lights of run 45 were saved and restored in the game (a count from its log; none seen lit).
+  "objects on return: 54 registered; uuids distinct 54" - no double placement on this restart. The prediction held
+    (70 %). The realizer did not start again (outcomes [], started []) - the ledger says built.
+  THE PICTURE: WRONG AGAIN (55 %). The game opens on its INTRO CARD (Continue at 640,464), and only then shows the
+    MENU (New Game at 640,354). I clicked them in the wrong order: "hamlet_down" is the card, "hamlet_down_2" the
+    menu. Still no picture of the game's town. Memory 6.57 GB.
+  RUN 49 (before it runs): the same, with Continue THEN New Game. PREDICTION: the frame shows the hamlet - 65 %.
+RESULT, run 49 (written 2026-11-29 20:16; lazylabgame_run49_console.txt, two frames):
+  Continue then New Game: the game is IN PLAY - "after_new_game" shows grass, a tree's leaves, the HUD (HP, gp) and
+  a compass with "croft house" markers, from the player's spawn 330 u west of the hamlet. First picture of the
+  packaged game's world.
+  THE HAMLET FRAME IS BLACK: with the free camera at (-1200,81,-1006) yaw -90 pitch -50 the frame holds the HUD and
+  compass over black - no ground, no sky. So my prediction (65 %) was WRONG as to the hamlet. Not known why: the
+  camera route may mean something else in a game, or the ground there was not loaded for the detached camera.
+  54 objects on return again; "Structure lights restored from world.db: 6". Memory 6.54 GB.
+  RUN 50 (before it runs): the same; after the focus walk, frames at the detached pose after 20 s and 60 s, one at
+  pitch -15, and the render stats / state read beside them. PREDICTION: at least one frame shows a house - 40 %.
+RESULT, run 50 (written 2026-11-29 20:19; lazylabgame_run50_console.txt): no house in any frame (40 % - wrong), and THE CAUSE
+  IS MY CALL: the state reads the camera at "position":{"x":0.0,"y":0.0,"z":0.0} - the game's camera route takes
+  FLAT x, y, z (GameApiService "set_camera"), not the editor's {"position":{...}}; my nested position was read as
+  the world's origin, where nothing is loaded. The black frames of runs 49 and 50 are the instrument, not the game.
+  RUN 51 (before it runs): the same with {"x":-1200,"y":81,"z":-1006,"yaw":-90,"pitch":-50}.
+  PREDICTION: the frame shows the hamlet's houses - 70 %.
+RESULT, run 51 (written 2026-11-29 20:23; lazylabgame_run51_console.txt; frames hamlet_down_20s / _60s / hamlet_level):
+  the state reads the camera at (-1200, 81, -1006), pitch -50; render stats "visible_chunk_count":20,
+  "total_visible_faces":356581. THE FRAME (hamlet_down_60s, read by me): the packaged game's hamlet - four roofed
+  houses with chimneys, fenced yards, paths between them, trees and their shadows, the HUD and compass over it.
+  The prediction (70 %) held. Beside the editor's run 46 frame from the same position it is the same four houses
+  and fences, seen from the opposite side (the game's compass reads S where the editor's reads N at "yaw -90" -
+  the two camera routes do not share a yaw convention; not chased).
+  54 objects on return (third restart, no doubling in any); "Structure lights restored from world.db: 6".
+  SEEN IN PASSING in the editor's run 46 frame, not explained: its outliner lists "res_..." entries while the
+  build's log line says "0 residents".
+  WHAT THE FIVE GAME RUNS (45, 48-51) NOW SHOW, n = 1 world: the packaged game realizes the hamlet on arrival with
+  the editor's voxels and objects (run 45 / 46), keeps it across three restarts without doubling, restores its 6
+  structure lights by its own log, and draws it (run 51). NOT shown: a light seen lit; residents; a second
+  direction; frame times. Not audited.
