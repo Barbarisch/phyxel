@@ -121,9 +121,9 @@ public:
     /// ivec4 edgeN[8], float edgeTops[8 x 4 x 96]
     static constexpr size_t kRippleHeaderBytes = 16 + kRippleIndices * 48 + 16 + 8 * 16 + 8 * 96 * 96 * 4;   // 58.11: params, ivec4 box[8], tops[8][96 x 96]
     void setEdgeProfiles(std::vector<Core::Water::EdgeProfile> p, float m) { m_edgeProfiles = std::move(p); m_edgeM = m; }   ///< 58.11
-    /// 58.8 (item 6, a LOOK switch - OFF until the owner has seen it): the far ripple - past a layer's window and its distance fade, a
+    /// 58.8 (item 6, a LOOK switch - ON since 58.17: the owner accepted w58_seen_river_side_by_side.mp4, 2026-11-29): the far ripple - past a layer's window and its distance fade, a
     /// procedural slope carrying the layer's own roughness (FarRipple.h). gain scales it (1 = equal roughness at the edge)
-    static inline bool s_farRippleOn = false;
+    static inline bool s_farRippleOn = true;
     static inline float s_farRippleGain = 1.0f;
     /// 58.5 item 1 / §58 item 4 (a LOOK switch for the owner's call: the river's white sparkle on / toned down / off): the river ripple
     /// layer's DRAWN slope and height scaled by this (1 = as simulated, the default; 0..1). Draw only - the layer's simulation, the

@@ -71,9 +71,10 @@ TEST(WaterEdgeBlend, TheVolumesCornersKeepTheirOwnTopWithTheBlend) {
         else { c.runs = -1.0f; c.bottom[0] = 1.0f; c.top[0] = 2.0f; }
     }
     auto edgeY = [&](bool on) {
+        const bool was = s_meshOwnTopAtRecord;
         s_meshOwnTopAtRecord = on;
         WaterSurfaceMesh m; buildWaterSurfaceMesh(f, m);
-        s_meshOwnTopAtRecord = false;
+        s_meshOwnTopAtRecord = was;
         float y = 0.0f; int n = 0;
         for (const auto& v : m.vertices) if (v.side < 0.5f && std::abs(v.pos.x - 10.0f * f.h) < 1e-4f) { y += v.pos.y; ++n; }
         return n ? y / n : -1.0f;

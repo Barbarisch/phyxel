@@ -535,7 +535,7 @@ public:
     /// volume (the A/B control). TEST ONLY: the mesh pass without its one-column ring (the parity test's red control).
     static inline bool s_gpuSurface = true;    // ON since 29 S1 passed (mesh parity, red control, live pixels)
     static inline bool s_meshNoRingForTest = false;
-    static inline bool s_meshOwnTopAtRecord = false;   ///< 58.11: with the edge blend on - the record meets the volume, so its corners keep their own top (27.15's other-drawer level off)
+    static inline bool s_meshOwnTopAtRecord = true;    ///< (ON with the edge blend since 58.17) 58.11: with the edge blend on - the record meets the volume, so its corners keep their own top (27.15's other-drawer level off)
     static inline bool s_tallAggNoFullForTest = false;
     static inline bool s_motionHalfThresholdForTest = false;   ///< 29 S2 TEST ONLY: the device's motion at half moveM (the red control)
     static inline float s_motionMoveM = 0.015f;   ///< 29 S2: the surface move (m) a column must exceed to count as rising (takeMotion's moveM)   ///< 29 S2 TEST ONLY: the brick-column numbers never redone whole (the red control)

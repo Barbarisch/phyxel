@@ -42,8 +42,9 @@ struct SeaDepthGrid {
     }
 };
 
-/// The window a point set needs: D at any point of voxel columns [lo, hi] reads raw columns lo - 2 .. hi + 2
-constexpr int kSeaDrawHaloVoxels = 2;
+/// The window a point set needs: D at any point of voxel columns [lo, hi] reads raw columns lo - 2 .. hi + 2; 58.17's shore ramp
+/// (kSeaShoreRampM 2 m) reads lo - 3 .. hi + 3
+constexpr int kSeaDrawHaloVoxels = 3;
 constexpr float kSeaDepthQStep = 1.0f / 32.0f;   ///< m; 255 steps = 7.97 m (the 0.45 m swell is whole from ~2.9 m)
 
 inline uint32_t seaDepthQ(float D) {
@@ -55,14 +56,47 @@ inline float seaDepthFromQ(uint32_t q) { return static_cast<float>(q) * kSeaDept
 
 inline int seaFloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
+/// 58.17: the drawn swell RAMPS from the waterline over this distance (m). Without it a waterline corner sat at the still level and
+/// the corner 1/9 m out drew the whole depth-limited swell (D there is the 3 x 3 box mean - not 0): a 0.08-0.39 m step in one cell,
+/// the sand's side face bared in a trough, a raised slab on a crest (the owner's "slab at the shore corner"). 2 m, not 1: a 1 m ramp of
+/// a swell up to 0.39 x depth was itself steeper than the open sea (46.1 vs 37.5 mm a cell, ShoreReachTest). Needs a halo of 3.
+inline constexpr float kSeaShoreRampM = 2.0f;
+/// 58.17 TEST ONLY: no ramp (the rule before - the red)
+inline bool g_seaShoreRampOffForTest = false;
+
+/// The horizontal distance (m) from (x, z) to the nearest voxel column that is not sea, capped at kSeaShoreRampM
+inline float seaShoreDistance(const SeaDepthGrid& g, float x, float z) {
+    const float R = kSeaShoreRampM;
+    float best = R;
+    const int X0 = static_cast<int>(std::floor(x - R)), X1 = static_cast<int>(std::floor(x + R));
+    const int Z0 = static_cast<int>(std::floor(z - R)), Z1 = static_cast<int>(std::floor(z + R));
+    for (int Z = Z0; Z <= Z1; ++Z) for (int X = X0; X <= X1; ++X) {
+        if (g.raw(X, Z) > 0.0f) continue;
+        const float dx = std::max({static_cast<float>(X) - x, 0.0f, x - static_cast<float>(X + 1)});
+        const float dz = std::max({static_cast<float>(Z) - z, 0.0f, z - static_cast<float>(Z + 1)});
+        best = std::min(best, std::sqrt(dx * dx + dz * dz));
+    }
+    return best;
+}
+
+/// The depth the drawn swell is limited by at world (x, z): D, ramped to 0 at the waterline over kSeaShoreRampM. ONE function for the
+/// record's corners (seaCornerQ) and the shore band's swell columns (WaterCoreManager's stillDepth), so the band's edge and the sea
+/// beside it still evaluate one number.
+inline float seaDrawDepth(const SeaDepthGrid& g, float x, float z) {
+    const float D = g.at(x, z);
+    if (g_seaShoreRampOffForTest || !(D > 0.0f)) return D;
+    return D * std::min(1.0f, seaShoreDistance(g, x, z) / kSeaShoreRampM);
+}
+
 /// A drawn corner's quantised depth: micro-lattice corner (cx, cz) (cells of 1/per m). 0 at a WATERLINE - any voxel column touching
-/// the corner is not sea (its water edge stays at the still level: a crest raised there would stand over a flush shore with no face)
+/// the corner is not sea (its water edge stays at the still level: a crest raised there would stand over a flush shore with no face);
+/// from there it ramps (seaDrawDepth, 58.17)
 inline uint32_t seaCornerQ(const SeaDepthGrid& g, int cx, int cz, int per) {
     const int X = seaFloorDiv(cx, per), Z = seaFloorDiv(cz, per);
     const int X0 = (cx - X * per == 0) ? X - 1 : X, Z0 = (cz - Z * per == 0) ? Z - 1 : Z;
     for (int zz = Z0; zz <= Z; ++zz) for (int xx = X0; xx <= X; ++xx) if (!(g.raw(xx, zz) > 0.0f)) return 0u;
     const float inv = 1.0f / static_cast<float>(per);
-    return seaDepthQ(g.at(static_cast<float>(cx) * inv, static_cast<float>(cz) * inv));
+    return seaDepthQ(seaDrawDepth(g, static_cast<float>(cx) * inv, static_cast<float>(cz) * inv));
 }
 
 /// The draw's knobs (the renderer's; water_sea_draw). Defaults pinned by ShoreReachTest.SeaSwellIsDrawnByDefault.

@@ -97,8 +97,10 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    cause, redo the edge blend measured by what is seen.** **58.14-58.16 (2026-11-29): flip deleted; tall cells' cause found (one
    sideways speed under a floor too high for a stone's 2-4 m waves) - band 0.5 -> 1.1 m, the gate passes in 2 / 3 / 4 m ponds; edges
    measured by what is SEEN (`water_seam_seen.py`): the patch's line is a partial-wake level step - removed by an opt-in level rule
-   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge - the far ripple now carries the river's own roughness past it (far ripple still OFF by default); the band's side edge not
-   seen from close. Built, not signed off.**
+   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge - the far ripple now carries the river's own roughness past it; the band's side edge not
+   seen from close. Built, not signed off.** **58.17: the owner SIGNED OFF the far ripple and the edge blend - ON by default; the
+   shore slab: the waterline step FIXED (a 2 m ramp, not signed off); the record standing up to 0.44 m above the sea on a partly
+   sandy shore (since the voxel foundation) FOUND, its fix REVERTED (deep lakes drew low) - a design step; level step + ice: §59.**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
    (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
@@ -15880,7 +15882,11 @@ narrowly; gated under 3 mm); the broad level 21.9 -> 13.2 mm in 20 s - reported,
 (logged, not built): a frozen wall that passes LEVEL without waking** - a slow exchange across an awake / frozen face driven by the
 level difference, booked on both sides - so neither a dug hole nor a splash can hold a step, and the disc's cost bound stays.
 
-### 58.16 Step 3: what is SEEN across each seam - measured; the patch's line removed (opt-in); the river's seam found and fixed (far ripple from the water) (2026-11-29). Status: BUILT, not signed off
+### 58.16 Step 3: what is SEEN across each seam - measured; the patch's line removed (opt-in); the river's seam found and fixed (far ripple from the water) (2026-11-29). Status: BUILT; the far ripple and the edge blend SIGNED OFF by the owner 2026-11-29 and ON by default (58.17)
+
+**SIGNED OFF (the owner, 2026-11-29):** the far ripple (`w58_seen_river_side_by_side.mp4`) - *"Turn it on by default"*; the edge
+blend (`w58_seen_patch_side_by_side.mp4`) - *"Turn it on by default"*. Both ON by default since 58.17. The level rule (58.15) stays
+OFF - its open step is §59's.
 
 **The measure (`tools/water_seam_seen.py`):** the seam's crossings from `water_edge_probe` along lines (a drawer change, or a jump in
 the drawn surface > 4 mm); each crossing's two sides (0.2-1.0 m out) and its own pixels read on 8 captured frames - brightness (mean
@@ -15937,6 +15943,80 @@ What IS seen in that frame: a bright flat slab of water at the shore corner - th
 **The tall-cell clip (step 2):** `docs/evidence/water_core_h1/w58_tall_look_side_by_side.mp4` - WaterBench_Creek's 24 x 24 m 2 m pond,
 four wood floats, the same push: all fine (left) vs tall cells at the new 1.1 m band (right, the floor 0.78 m above the bed). The
 solver times in its captions swing take to take (4.73 / 3.74 ms in one frame; the cost is `tall_l4_band58.json`'s interleaved table).
+
+### 58.17 The owner's calls on 58.16; the shore-corner slab's two causes found - one fixed, one STOPPED with a measured reason (2026-11-29). Status: the far ripple and the edge blend SIGNED OFF, ON by default; the waterline ramp BUILT, not signed off; the record above the sea OPEN (a design step)
+
+**The owner (2026-11-29), on the 58.16 clips:** the far ripple - *"Turn it on by default"*; the edge blend - *"Turn it on by default"*.
+On the level step (58.15): *"i think we need a full separate section of the plan to think about and implement how we do ice and water
+interactions"* - opened as §59 (a plan section, nothing built). On the shore: *"Investigate the slab"*.
+
+**1. Both looks ON by default.** `WaterSurfaceRenderPipeline::s_farRippleOn` + `WaterCoreManager::s_farRippleTiles` (the far ripple);
+`WaterCoreManager::s_edgeBlendOn` + both `s_meshOwnTopAtRecord` (the blend and its meshers' twin) - checked live: a fresh RiverCarve
+reports `edge_blend on`, `far on`. No test pinned the old defaults; `WaterEdgeBlend.TheVolumesCornersKeepTheirOwnTopWithTheBlend` now
+restores the switch it sets (it forced it off). The level rule (58.15) stays OFF, so the step INSIDE a patch stays (live: the patch
+27 mm under the record after the three-block drop; 58.12 read 34 mm) - the known open item, §59.
+**Whole-frame cost, both looks on vs both off** (`tools/water_look_cost.py` -> `w58_look_cost_{rivercarve,riverfallon}.json`: the seam tool's own setup, then 6 interleaved blocks of
+12 `engine_timing` reads a side at one pose; Debug build - every bench runs Debug):
+
+| bench, pose | CPU frame on / off (median) | GPU frame on / off (median) | per-block medians |
+|---|---|---|---|
+| RiverCarve, the patch awake (58.16's patch pose) | 120.9 / 130.0 ms | 18.75 / 18.18 ms | CPU 72-176 ms, GPU 15.6-28.6 ms, both ways |
+| RiverFallOn, the reach awake (58.16's top-down reach pose) | 521.5 / 471.1 ms | 36.8 / 40.8 ms | CPU 334-800 ms, GPU 16-61 ms, both ways |
+
+**Not resolved:** the difference lies inside the block-to-block spread both ways (the awake patch / reach dominates a Debug frame);
+no CPU or GPU cost of the two looks is separable here. Not measured: a Release build; the looks' own timers.
+
+**2. The shore-corner slab - TWO causes, measured.** The probe (`water_edge_probe` on a 1/9 m grid round the band clip's corner,
+x 140-158, z 690-702, six reads): 3,210 neighbouring pairs differ by > 20 mm, 1,105 by > 50 mm, the worst 390 mm in ONE cell. By what
+differs between the pair (one read): 318 the drawn swell - (b); 265 the record's own top - (a).
+- **(a) The record stands ABOVE the sea on the beach - since the voxel foundation. NOT FIXED.** Record tops along x = 130.5: 16.43,
+  16.33, 16.33, 16.27, 16.22, 16.22, 16.12, 16.11, 16.10 m going out, then the sea's 16.00 - a flat terrace a metre column, up to
+  0.44 m above the still sea (`w58_corner_slab_band_off.png`: the band off, the raised water's side faces at the shore - the slab).
+  Ruled out: stored state (the spans under it read 16.0, `water_spans_stored`; the world's water cache deleted and regenerated - the
+  same values to the mm); the band (`tools/water_shore_release_red.py`, fresh Coast, the band never made: 29 of 48 columns above the sea; the band's
+  release puts them back - 0 of 48, 24.6 m^3 returned). **The cause:** the voxel foundation's ground is CONTINUOUS (StorageLab: a 1/8 m
+  voxel is solid below the bilinear ground + 0.5 m), so the shore's top voxel is PART sand (248, 192, 128, 72, 56 of its 512 along that
+  line). Generation writes the sea's span from the top of the last WHOLE solid voxel to the sea's level, counting that sand as water;
+  the record pours a run's water into the column's AIR (ColumnRun: top = bottom + water), so the sand's share stands above the sea -
+  predicted 0.48 / 0.38 / 0.25 / 0.14 / 0.11 m, measured 0.43 / 0.33 / 0.22 / 0.12 / 0.10 m (the 1/8 vs 1/9 m lattices). Deep water
+  hides it: a record tile wakes only its top window (51.4d), the sandy bottom voxel below it. Diagnostic (DISABLED, not a gate)
+  `WaterGeneratedContainment.DISABLED_DiagTheRecordStandsAboveTheSeaOnAPartlySandyShore` (Coast's own recipe,
+  `tests/core/golden/coast_recipe.json`; chunk column (4, 21); the reference is buildTerrainArea's 1/8 m grid): **282 of 288** wet
+  columns drawn > 1 cm above their level, worst **0.500 m** at (128, 693).
+  **A fix built, measured and REVERTED:** a generated open-water span holding only the AIR under the level (the ground's rule in a
+  shared header). Its unit gate passed (0.0000 m above / below, from 0.500 RED) - but live on RiverCarve the deep generated lake then
+  drew **89.63-89.88 m against its 90.0 m** level, a new step per column, and a patch woke 15 cm low (89.848 m): every reader that cuts
+  a run BY HEIGHT (a patch box's floor, a record tile's depth window 51.4d) takes the sand's share off the top. A span whose water is
+  less than its height cannot be cut by height. **The design step (logged, not built):** cut a run by its WATER - the air the bed
+  leaves above the cut - wherever a run is clipped (the span reader's box clip, 51.4d's window), then the generation rule above; or
+  keep generation's level top and pour only up to the level (then a written-back run must carry its level too). The owner's call
+  which; either changes the record's one representation.
+- **(b) The drawn swell STEPPED at the waterline - before the merge too (58.12's 110-162 mm). FIXED.** A waterline corner draws the
+  still level (q 0, 55.5); the corner 1/9 m out drew the whole depth-limited swell, its depth D the 3 x 3 box mean (not 0 beside the
+  sand): live 80 mm in one cell (0 -> -0.08 m); in a trough the sand's side face bared, on a crest a raised edge. **Fixed:** the drawn
+  depth ramps from 0 at the waterline over `kSeaShoreRampM` = **2 m** (`seaDrawDepth`, SeaDraw.h - one function for the record's
+  corners and the shore band's swell columns, so the band's edge and the sea beside it still evaluate one number); the halo 2 -> 3.
+  Unit `ShoreReachTest.TheDrawnSwellRampsFromTheWaterline`: the largest step between neighbouring corners RED (no ramp) **206.6 mm**,
+  the ramp **36.0 mm**, the open sea's own steepest **37.5 mm** (the gate: no steeper than the sea). [my design-time bound, 40 mm with
+  a 1 m ramp, MISSED: 46.1 mm - steeper than the sea; a 1 m ramp of a swell up to 0.39 x depth is ~43 mm a cell. The ramp is 2 m.]
+  Tiled: 0 of 133,225 corners differ with the halo 3 (91,077 without it - the control). TEST ONLY switch `water_sea_draw {shore_ramp}`.
+  **Live, not shown:** `water_seam_seen.py --seam corner` (new: Coast, the band off, lines across the beach) found NO control - the
+  moving swell itself steps > 4 mm between 1/9 m samples everywhere on those lines (108 / 126 "crossings", ramp off / on), so the
+  measure cannot separate the ramp there; and its lines missed the raised water's edge. No clip: the slab a clip would show is (a).
+
+**3. The level step beside sleeping water (58.15): a known open item** - §59.
+
+**Suites (2026-11-29): NOT complete.** The water unit suite was stopped twice by Claude Code for low system memory; the second run
+reached 90 passed / 0 failed. New since: the ramp and the halo; the two unit tests above pass. The integration suite not run. Not pushed.
+
+## 59. Ice and water - a plan section (the owner, 2026-11-29). Status: OPENED, nothing designed or built
+
+The owner, on 58.15's level step: *"i think we need a full separate section of the plan to think about and implement how we do ice
+and water interactions"*. Note for that discussion: 58.15's "frozen" columns are SLEEPING water (the partial wake stopped simulating
+them; they hold their level like a wall) - not ice. Two subjects, to be planned here with the owner before any build:
+1. **Sleeping water and the level step (58.15's open item):** a sleeping column holds a level step against awake water for ever; the
+   wake-on-level rule (built, OFF) fights the splash disc. The logged next design: a sleeping wall that passes LEVEL without waking.
+2. **Ice as a material and a state of water:** freezing and melting, floating ice, ice on a lake's record - none designed.
 
 ### 58.11 Items 2 / 4 / 5 are one problem: a live volume's edge against the record. The shared design (2026-11-23). Status: DESIGNED (`/design-check` READY), not built
 

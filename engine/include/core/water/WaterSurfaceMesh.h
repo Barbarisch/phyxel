@@ -71,7 +71,7 @@ inline void skinInsetDecode(float v, float& a, float& b) {
 }
 
 /// 58.11: the edge blend on - a mesher's corner at a recorded neighbour keeps the field's own top (water_surface_pull.glsl's twin)
-inline bool s_meshOwnTopAtRecord = false;
+inline bool s_meshOwnTopAtRecord = true;   // ON with the edge blend since 58.17
 
 struct WaterSurfaceField {
     glm::ivec3 origin{0};     ///< grid origin in cells (world = origin * h)

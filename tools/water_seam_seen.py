@@ -95,9 +95,21 @@ def pts_of(rows, idx):
     return [[rows[k]["x"], rows[k]["drawn"], rows[k]["z"]] for k in idx if 0 <= k < len(rows) and rows[k].get("drawn") is not None]
 
 
+def setup_corner(api):
+    """58.17: the shore corner the owner called a slab (Coast; the band clip's pose): the band OFF (its release rewrites the beach's
+    record), lines across the waterline and the beach's record every 2 m along x, from the sand out to 7 m of sea."""
+    api.post("/api/debug/water_av_shore_follow", {"on": False})
+    api.debug("water_av_realtime", {"on": True})
+    cam = {"x": 146.0, "y": 19.0, "z": 690.0, "yaw": 55.0, "pitch": -28.0}
+    camera_set(api, cam); time.sleep(8.0)
+    lines = {f"z@x{xx:.1f}": ebc.line([xx, 692.0], [xx, 704.0]) for xx in (142.5, 144.5, 146.5, 148.5, 150.5)}
+    return cam, lines, {"band": "off"}, 8, "the shore corner of the band clip (58.16) - the record's beach and the waterline, the band off"
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--seam", required=True, choices=["patch", "reach", "band"])
+    ap.add_argument("--seam", required=True, choices=["patch", "reach", "band", "corner"])
+    ap.add_argument("--shore-ramp", choices=["on", "off", "keep"], default="keep", help="58.17 TEST: the drawn swell's waterline ramp (off = the red); rebuilds the record tiles")
     ap.add_argument("--tag")
     ap.add_argument("--blend", default="keep", choices=["on", "off", "keep"])
     ap.add_argument("--frames", type=int, default=8)
@@ -115,16 +127,19 @@ def main():
     ap.add_argument("--viewport", default="242,43,955,629", help="the scene's rectangle in the captured window: x,y,w,h")
     a = ap.parse_args()
     VIEW[:] = [int(v) for v in a.viewport.split(",")]
-    window, port = ebc.BENCH[a.seam]
+    window, port = ebc.BENCH["band" if a.seam == "corner" else a.seam]
     tag = a.tag or f"w58_seen_{a.seam}"
     ff = shutil.which("ffmpeg")
     api = Api(f"http://127.0.0.1:{port}"); api.wait_status(900)
     try: api.debug("editor_panels", {"item_equipper": False, "tool_panels": False})
     except Exception as e: print("editor_panels:", e)
     if a.level_wake_mm is not None: print("level rule:", api.debug("water_av_partial_wake", {"level_wake_mm": a.level_wake_mm}).get("level_wake_mm"))
-    setup = {"patch": ebc.setup_patch, "reach": ebc.setup_reach, "band": ebc.setup_band}[a.seam]
+    setup = {"patch": ebc.setup_patch, "reach": ebc.setup_reach, "band": ebc.setup_band, "corner": setup_corner}[a.seam]
     cam, lines, info, _, what = setup(api)
     if a.blend != "keep": ebc.blend(api, a.blend == "on")
+    if a.shore_ramp != "keep":   # 58.17: the ramp switch, then the record tiles rebuilt so their corners take it
+        print("shore ramp:", api.debug("water_sea_draw", {"shore_ramp": a.shore_ramp == "on"}).get("shore_ramp"))
+        api.debug("water_av_record_draw", {"on": False}); time.sleep(1.0); api.debug("water_av_record_draw", {"on": True}); time.sleep(4.0)
     if a.settle > 0: time.sleep(a.settle)
     if a.pose:
         p = [float(v) for v in a.pose.split(",")]; cam = {"x": p[0], "y": p[1], "z": p[2], "yaw": p[3], "pitch": p[4]}
@@ -245,6 +260,7 @@ def main():
     if a.seam == "band":
         api.post("/api/debug/water_av_shore_follow", {"on": False}); api.debug("water_locality", {"clear_test_viewer": True})
     if a.seam == "patch": api.debug("clear_dynamics")
+    if a.shore_ramp == "off": api.debug("water_sea_draw", {"shore_ramp": True})   # the shipped rule back
     if a.seam == "reach":
         fb = (info or {}).get("follow_before") or {}
         if "on" in fb: api.debug("water_av_river_follow", {"on": bool(fb["on"])})

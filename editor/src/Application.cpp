@@ -14219,8 +14219,11 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("fade_m")) d.fadeM = std::clamp(cmd.params.value("fade_m", d.fadeM), 0.0f, 24.0f);
         d.fadeM = std::min(d.fadeM, d.reachM);
         renderCoordinator->setWaterSeaDraw(d);
+        // 58.17 TEST ONLY: {shore_ramp: false} = the drawn swell's waterline ramp off (the rule before - the red). The record tiles built
+        // before keep their corners until rebuilt (water_av_record_draw off then on)
+        if (cmd.params.contains("shore_ramp")) Core::Water::g_seaShoreRampOffForTest = !cmd.params.value("shore_ramp", true);
         const auto* wp = renderCoordinator->waterRenderPipeline();
-        r = {{"success", true}, {"on", d.on}, {"reach_m", d.reachM}, {"fade_m", d.fadeM},
+        r = {{"success", true}, {"on", d.on}, {"reach_m", d.reachM}, {"fade_m", d.fadeM}, {"shore_ramp", !Core::Water::g_seaShoreRampOffForTest},
              {"swell", {{"amplitude", wp ? wp->waveAmplitude() : 0.0f}, {"wavelength", wp ? wp->waveLength() : 0.0f}, {"wind", wp ? wp->windDirection() : 0.0f}}}};
     });
     // 55.4 (W6.2a): the shore band's follow - {on, radius_m, landward_m, margin_m}, each omitted = unchanged; echoes them and the

@@ -1204,3 +1204,49 @@ TEST(WaterGeneratedContainmentTest, RiverStageFallsDownstream) {
     EXPECT_LE(on.above, 1e-4f) << "the stage stands above its own valley floor (the banks would not hold it)";
     EXPECT_GT(on.changed, 0);
 }
+
+// WaterCore.md 58.17 - the shore-corner SLAB, cause (a), MEASURED - NOT FIXED (a design step; 58.17). On the voxel foundation the
+// shore's top voxel is partly sand (the continuous ground, StorageLab buildTerrainArea), but generation writes the sea's span from
+// the top of the last WHOLE solid voxel to the level. The record pours a run's water into the column's air (ColumnRun: top =
+// bottom + water), so that water stands ABOVE the sea by the sand's share. Measured on WaterBench_Coast's own recipe
+// (tests/core/golden/coast_recipe.json, its world_meta "recipe"), chunk column (4, 21) - the beach in the band clip: each span's
+// water poured into buildTerrainArea's 1/8 m air; printed: how many columns stand > 1 cm above their level, and the worst.
+// 2026-11-29: 282 of 288, worst 0.500 m at (128, 693). The fix tried (a span holds only the air under the level) was REVERTED: the
+// readers that cut a run by height (a patch's box, a record tile's depth window) then drew a deep lake 12-37 cm LOW (live,
+// RiverCarve). DISABLED: a diagnostic for the design step, not a gate.
+#include "core/voxfound/StorageLab.h"
+TEST(WaterGeneratedContainment, DISABLED_DiagTheRecordStandsAboveTheSeaOnAPartlySandyShore) {
+    WorldGenerator g(WorldGenerator::GenerationType::Perlin, 20260804u);
+    {
+        std::ifstream f("tests/core/golden/coast_recipe.json");
+        ASSERT_TRUE(f) << "fixture tests/core/golden/coast_recipe.json (run from the repo root)";
+        std::stringstream ss; ss << f.rdbuf();
+        g.applyRecipe(WorldRecipe::fromJson(ss.str()));
+        ASSERT_TRUE(g.hydrology() != nullptr);
+    }
+    const glm::ivec2 cc(4, 21);
+    const glm::ivec3 o(cc.x * 32, 6, cc.y * 32), sz(32, 16, 32);
+    const auto ws = g.waterColumnSpans(cc);
+    const Core::VoxFound::VoxelArea area = Core::VoxFound::buildTerrainArea(g, o, sz);
+    float worst = 0.0f; int above = 0, wet = 0; glm::ivec2 at(0);
+    for (int x = 0; x < 32; ++x) for (int z = 0; z < 32; ++z) {
+        const size_t i = static_cast<size_t>(x) * 32 + z;
+        if (!ws->has[i]) continue;
+        ++wet;
+        const float bottom = static_cast<float>(ws->spans[i].bottomY), level = ws->spans[i].topY, water = level - bottom;
+        std::vector<float> tops(64);
+        for (int s = 0; s < 64; ++s) {
+            const int vx = x * 8 + s % 8, vz = z * 8 + s / 8;
+            float t = static_cast<float>(o.y);
+            for (int vy = area.grid.dim.y - 1; vy >= 0; --vy) if (area.grid.at({vx, vy, vz})) { t = static_cast<float>(o.y) + (vy + 1.0f) / 8.0f; break; }
+            tops[static_cast<size_t>(s)] = t;
+        }
+        auto held = [&](float S) { double a = 0.0; for (float t : tops) a += std::max(0.0f, S - std::max(bottom, t)); return a / 64.0; };
+        float lo = bottom, hi = bottom + water + 2.0f;
+        for (int k = 0; k < 60; ++k) { const float m = 0.5f * (lo + hi); (held(m) < water ? lo : hi) = m; }
+        if (hi - level > 0.01f) ++above;
+        if (hi - level > worst) { worst = hi - level; at = {o.x + x, o.z + z}; }
+    }
+    std::printf("  chunk column (4, 21): %d wet columns, %d drawn > 1 cm above their level, worst %.3f m at (%d, %d)\n", wet, above, worst, at.x, at.y);
+    EXPECT_GT(wet, 0);
+}

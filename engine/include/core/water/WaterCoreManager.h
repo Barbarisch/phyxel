@@ -827,14 +827,15 @@ public:
     /// default; off = the red control. Never a whole-box wake: a generated box only ever wakes patches.
     static inline bool s_generatedWake = true;
     /// 58.11: the edge blend - the live volumes that border the record (patch / reach / shore band) publish their drawn edge tops;
-    /// the record's drawn surface within s_edgeBlendM of their boxes is lifted toward them (draw only). A look switch: OFF by default.
-    static inline bool s_edgeBlendOn = false;
+    /// the record's drawn surface within s_edgeBlendM of their boxes is lifted toward them (draw only). A look switch: ON by default since 58.17
+    /// (the owner accepted w58_seen_patch_side_by_side.mp4, 2026-11-29).
+    static inline bool s_edgeBlendOn = true;
     static inline float s_edgeBlendM = 3.0f;
     /// TEST ONLY (§58 goal, 2026-11-28): a border cell's top = its whole-metre mean (the rule before; the inflow edge's 90-102 mm)
     static inline bool s_edgeMeanAtBorderForTest = false;
     std::vector<EdgeProfile> edgeProfiles() const;
     /// 58.8: the far ripple's fields - a lake's record tiles carry its live patch's ripple slot (set with water_ripples {far: {on}})
-    static inline bool s_farRippleTiles = false;
+    static inline bool s_farRippleTiles = true;   // ON with s_farRippleOn since 58.17
     int recordTilesWithRippleLayer() const { int n = 0; for (const auto& [k, t] : m_recordTiles) n += (t.wet && t.field.rippleLayer >= 0) ? 1 : 0; return n; }   ///< 58.8
     /// 58.5: TEST ONLY - record tiles drawn with no flow (u = w = 0: before 58.5; the red control of the record's current drawn)
     static inline bool s_recordFlowOffForTest = false;

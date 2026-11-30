@@ -1449,7 +1449,7 @@ WaterCoreManager::ShoreBandResult WaterCoreManager::makeShoreBand(const glm::vec
         if (av->shoreSea.count({wx, wz})) {   // the sea: a swell column
             b.swellAmp = m_seaSwell.amplitude; b.swellLambda = m_seaSwell.wavelength; b.swellWind = m_seaSwell.windRad;
             b.worldXZ = glm::vec2((static_cast<float>(sp.origin.x + x) + 0.5f) * sp.h, (static_cast<float>(sp.origin.z + z) + 0.5f) * sp.h);
-            b.stillDepth = s_seaDrawOffForTest ? it->second.first - it->second.second : seaDepthFromQ(seaDepthQ(seaD.at(b.worldXZ.x, b.worldXZ.y)));
+            b.stillDepth = s_seaDrawOffForTest ? it->second.first - it->second.second : seaDepthFromQ(seaDepthQ(seaDrawDepth(seaD, b.worldXZ.x, b.worldXZ.y)));   // 58.17: the ramp too
             ++r.swellColumns;
         } else if (ring) { b.freeVelocity = true; ++r.levelColumns; }   // other water at the edge (a lake): its level held, open
         else continue;
