@@ -5857,7 +5857,9 @@ TEST(SettlementMapLiveSiteTest, BulkRemovalRemovesEveryCellAcrossChunkBordersAnd
     const std::string before = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx).value("sum", std::string("?"));
     std::vector<glm::ivec3> cells; std::vector<std::pair<glm::ivec3, std::string>> held;
     std::set<std::tuple<int, int, int>> chunksOfHeld;
-    for (int x = rig.site->pos.x - 40; x < rig.site->pos.x + 40; ++x)
+    // chain 848: the west edge of the block is a chunk border (x = -1216 = -38 * 32), so the chunk beyond it holds no
+    // removed cell and is a true seam neighbour
+    for (int x = -1216; x < -1160; ++x)
         for (int z = rig.site->pos.y - 40; z < rig.site->pos.y + 40; ++z) {
             const int top = settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true);
             for (const int y : {top, top - 1}) {
@@ -5869,10 +5871,52 @@ TEST(SettlementMapLiveSiteTest, BulkRemovalRemovesEveryCellAcrossChunkBordersAnd
                 }
             }
         }
-    ASSERT_GT(held.size(), 10000u) << "CONTROL: the block holds too few cubes to be a stress";
+    ASSERT_GT(held.size(), 8000u) << "CONTROL: the block holds too few cubes to be a stress";
     ASSERT_GT(chunksOfHeld.size(), 4u) << "CONTROL: the block does not cross chunk borders";
-    for (auto& kv : rig.cm.chunkMap) if (kv.second) kv.second->setDirty(false);
+    // the twenty-fifth audit (pm_chain846.txt): the RE-MESH flag (getNeedsUpdate), not the save flag; and the neighbours
+    const auto chunkOf = [](const glm::ivec3& c) { return glm::ivec3(static_cast<int>(std::floor(c.x / 32.0)), static_cast<int>(std::floor(c.y / 32.0)), static_cast<int>(std::floor(c.z / 32.0))); };
+    const auto clearFlags = [&] { for (auto& kv : rig.cm.chunkMap) if (kv.second) { kv.second->setDirty(false); kv.second->setNeedsUpdate(false); } };
+    {   // THE INSTRUMENT'S RED: a border cell removed WITHOUT updateAfterCubeBreak leaves the neighbour chunk unflagged
+        glm::ivec3 cell(INT_MIN), nb(INT_MIN);
+        for (const auto& h : held) {
+            const int lx = ((h.first.x % 32) + 32) % 32;
+            if (lx != 0) continue;
+            const glm::ivec3 n = h.first + glm::ivec3(-1, 0, 0);
+            if (rig.cm.chunkMap.count(chunkOf(n)) && rig.cm.chunkMap[chunkOf(n)]) { cell = h.first; nb = n; break; }
+        }
+        ASSERT_NE(cell.x, INT_MIN) << "CONTROL: no held cell on a chunk border with a loaded neighbour";
+        const std::string mat = rig.cm.getCubeAt(cell)->getMaterialName();
+        clearFlags();
+        ASSERT_TRUE(rig.cm.removeCubeFast(cell));
+        const bool ownAfterFast = rig.cm.chunkMap[chunkOf(cell)]->getNeedsUpdate(), nbAfterFast = rig.cm.chunkMap[chunkOf(nb)]->getNeedsUpdate();
+        rig.cm.updateAfterCubeBreak(cell);
+        const bool nbAfterUpdate = rig.cm.chunkMap[chunkOf(nb)]->getNeedsUpdate();
+        std::printf("[ D85 ] one border cell (%d,%d,%d): after the deferred removal alone - its chunk flagged for re-mesh %d, the neighbour chunk %d; after updateAfterCubeBreak - the neighbour %d\n",
+                    cell.x, cell.y, cell.z, ownAfterFast, nbAfterFast, nbAfterUpdate);
+        EXPECT_TRUE(ownAfterFast) << "the deferred removal does not flag its own chunk for re-mesh";
+        EXPECT_FALSE(nbAfterFast) << "INSTRUMENT: the neighbour is flagged without updateAfterCubeBreak - the check below cannot tell the two apart";
+        EXPECT_TRUE(nbAfterUpdate) << "updateAfterCubeBreak does not flag the neighbour chunk across the border";
+        ASSERT_TRUE(rig.cm.addCubeWithMaterial(cell, mat));   // put it back: the block below is whole again
+    }
+    clearFlags();
     const int removed = Core::StructureGenerator::removeVoxels(&rig.cm, cells);
+    int notFlagged = 0, neighboursOwed = 0, neighboursNotFlagged = 0;
+    {
+        std::set<std::tuple<int, int, int>> owed;
+        static const glm::ivec3 kDirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        for (const auto& h : held)
+            for (const auto& d : kDirs) {
+                const glm::ivec3 a = chunkOf(h.first), b = chunkOf(h.first + d);
+                if (a != b && rig.cm.chunkMap.count(b) && rig.cm.chunkMap[b]) owed.insert({b.x, b.y, b.z});
+            }
+        for (const auto& k : chunksOfHeld) { auto it = rig.cm.chunkMap.find(glm::ivec3(std::get<0>(k), std::get<1>(k), std::get<2>(k))); if (it == rig.cm.chunkMap.end() || !it->second || !it->second->getNeedsUpdate()) ++notFlagged; }
+        for (const auto& k : owed) { if (chunksOfHeld.count(k)) continue; ++neighboursOwed; if (!rig.cm.chunkMap[glm::ivec3(std::get<0>(k), std::get<1>(k), std::get<2>(k))]->getNeedsUpdate()) ++neighboursNotFlagged; }
+    }
+    std::printf("[ D85 ] re-mesh flags after the bulk removal: chunks that lost a cube and are NOT flagged %d of %zu; neighbour chunks across a touched border %d, NOT flagged %d\n",
+                notFlagged, chunksOfHeld.size(), neighboursOwed, neighboursNotFlagged);
+    EXPECT_EQ(notFlagged, 0) << "a chunk lost a cube and is not flagged for re-mesh";
+    EXPECT_GT(neighboursOwed, 0) << "CONTROL: no neighbour chunk across a border - the seam check reads nothing";
+    EXPECT_EQ(neighboursNotFlagged, 0) << "a neighbour chunk across a border a removed cell touched is not flagged for re-mesh (a stale seam face)";
     int stillThere = 0, cleanChunks = 0;
     for (const auto& h : held) if (rig.cm.getCubeAt(h.first)) ++stillThere;
     for (const auto& k : chunksOfHeld) {

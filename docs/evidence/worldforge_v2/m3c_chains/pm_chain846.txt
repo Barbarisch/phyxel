@@ -1,0 +1,45 @@
+pm_chain846 - the twenty-fifth audit (FAIL; in m5b_red_green.txt). Written 2026-11-29 21:43, before the edit. Test-only.
+CONCEDED: my stress test's "dirty" was the SAVE flag, which the old removal sets too - it could not fail if the
+  re-mesh trigger were dropped; neighbour chunks across a seam were not checked; the re-mesh cost was MOVED to the
+  frame's dirty pass, not removed, and I measured realizer units, not frames - "the build is 11.0 s" is a unit
+  figure; the lake's "no water volume" is inferred from a scan that counts any voxel (flora included).
+REPAIRS in this chain (test-only):
+  1 the stress test asserts the RE-MESH flag (Chunk::getNeedsUpdate, set by the dirty tracker), cleared on every
+    chunk first, for every chunk that lost a cube AND for every loaded neighbour chunk across a border a removed
+    cell touched.
+  2 ITS RED, inside the test: one border cell removed with removeCubeFast ALONE (no updateAfterCubeBreak) - the
+    neighbour chunk across the border must NOT be flagged; then updateAfterCubeBreak - it must be. That shows the
+    assertion can fail and that the call the repair keeps is what flags the neighbour.
+  PREDICTION: holds as written - 65 % (the headless rig's tracker may not behave as the engine's).
+NOT REPAIRED: the frames during the dirty pass after a build (an engine measurement - run 60); the lake's wording
+  in the plan (softened in this commit); faces compared against the old removal's mesh.
+RESULTS
+  chain 846 (written 2026-11-29 21:43): 0 ok, 1 failed - ON MY CONTROL, not on the property.
+    THE INSTRUMENT'S RED held: "one border cell (-1216,37,-1080): after the deferred removal alone - its chunk
+    flagged for re-mesh 1, the neighbour chunk 0; after updateAfterCubeBreak - the neighbour 1".
+    "chunks that lost a cube and are NOT flagged 0 of 9".
+    But "neighbour chunks across a touched border 0" - my 80 x 80 block's edges fell inside chunks, so every
+    neighbour chunk was itself a chunk that lost cubes: the seam check read nothing and the control said so.
+  chain 847 (before the run): the block's west edge moved onto a chunk border (x = -1216 .. -1160, 56 wide; the
+    size control lowered from 10,000 to 8,000 cubes to fit - stated here). PREDICTION: at least one true
+    neighbour, none unflagged - 80 %.
+  chain 847 as launched: VOID - my patch script died on an apostrophe in its own string, nothing was changed, and the chain re-ran the old binary (the same failure on the control). Re-done as chain 848, the same change and prediction.
+  chain 848 (written 2026-11-29 21:45; exe 21:44:52; m5b_stp_r848.txt): 1 ok, 0 failed -
+    the instrument's red: "after the deferred removal alone - its chunk flagged for re-mesh 1, the neighbour chunk 0;
+    after updateAfterCubeBreak - the neighbour 1";
+    "re-mesh flags after the bulk removal: chunks that lost a cube and are NOT flagged 0 of 6; neighbour chunks
+    across a touched border 3, NOT flagged 0"; 8960 cubes over 6 chunks removed and placed back to the same sum.
+    The prediction held. The test now reads the re-mesh flag and three true seam neighbours. Flags, not meshes:
+    the headless rig builds no mesh, so faces after the dirty pass are still not compared with anything.
+FRAMES, the audit's omission (read from the two runs' engine logs, which log every frame over 30 ms - no new run):
+  run 56 (old removal): build window 28.5 s; DURING it 21 logged frames, max 6573 ms, 4 over 1 s;
+    the 20 s after it: 173 frames, max 4659 ms, 2 over 1 s.
+  run 59 (deferred removal): build window 12.7 s; DURING it 20 logged frames, max 1161 ms, 1 over 1 s;
+    the 20 s after it: 233 frames, max 4996 ms, 1 over 1 s.
+  So by FRAMES: the longest frame of the build fell from 6.6 s to 1.2 s and the frames over 1 s from 6 to 2 (the
+  two left: a building at 1.2 s and one frame of about 5 s that both runs have - the nav rebuild). The moved
+  re-mesh did not add a frame over 1 s that the log shows.
+  AND A FACT THAT CHANGES HOW THE GATE CAN BE READ HERE: in the 20 s BEFORE either build the laptop logs 256 / 275
+  frames over 30 ms, median 72 / 70 ms - EVERY frame at this pose is already over the gate's 33 ms on this GPU,
+  with nothing building. "0 frames > 33 ms during realization" cannot be judged on this laptop at this pose; what
+  can be read is the excess over that baseline. The gate needs the 4090 target or a lighter pose. One run each.

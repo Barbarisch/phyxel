@@ -3125,3 +3125,15 @@ Most important defect: run 53's "rim_leaks 0 ... O66 closed as named" rests on a
 5. Commit messages: true for what they state; b6ca80b2 understates the empty lake; 5006587e omits the converging trend; fca9070b's "from the east" overstates the player's route.
 6. Still lacking: M6-9's stress items and frame-time gate; residents; a light seen lit; a moving-player approach; O71 in the engine; the far tier's CPU cost; run 46's boot error untraced; a build id; at the lake a wet-column depth check and a known-positive rim.
 ==== end of the twenty-fourth audit ====
+
+==== TWENTY-FIFTH AUDIT (solution-auditor, read-only; commits f5a07ea6, 5469e7bd, e3126b72; runs 55-59, chains 844-845) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL (the speed claim is real, but the new test names a property it does not measure, and the moved cost is unmeasured)
+1. Behaviour-preserving apart from the re-mesh timing: PASS for voxels and state (the deferred path skips only rebuildFaces and the buffer update; store erase, collision, the save flag, neighbour unseal, neighbour dirty-marking and both listeners still happen), PARTIAL for the mesh side (no reader of faces between the removal and the dirty pass was found by grep - an absence-of-evidence reading the record omits).
+2. Other callers of removeVoxels: PASS - generation and bulk-cut paths only; none relies on an immediate re-mesh.
+3. Measurements: mostly PASS (recomputed: run 56 22 units, 26.56 s, 12 / 6; run 59 22 units, 10.99 s, 12 / 2; the stage marks match; 64 ms per cube at the top, not 60). OMISSION: the re-mesh cost was MOVED to the dirty pass, not removed; unit_times measures realizer units, not frames - the frames in which the dirty pass re-meshes the touched chunks were not measured, and the gate is about frames. Run 59's console echoes a commit its marker-carrying exe was not built from.
+4. The new test: FAIL as a pin of what it names. Its "dirty" is Chunk::getIsDirty() - the SAVE flag, set by both the old and new paths. The re-mesh trigger (needsUpdate / the dirty tracker's queue) is not asserted; the neighbour chunks across a seam are not checked. The controls and the r845 prints are real.
+5. r844: PASS (1130 ran, 1126 passed, 4 skipped, 11 disabled; a filter, stated).
+6. Run 55: arithmetic PASS (289 / 256 wet / 256 of 256 at depth <= 0). Inference somewhat OVERSTATED: the terrain route's surface is a top-down scan for ANY voxel - flora, leaves, sub-voxels; the 54 columns at 225-241 may be vegetation; a cell at 224 holding only a sub-voxel could still hold water. "NO water volume" is inferred, not measured.
+7. Misstatements: the D85 row omits that the re-mesh moved; "an empty baked-table entry" is a hypothesis stated as a conclusion; the picture was taken long after the build and cannot show stale faces during it.
+Most important defect: the test's "LeavesItsChunksDirty" reads the save flag.
+==== end of the twenty-fifth audit ====
