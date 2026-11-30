@@ -56,3 +56,23 @@ RESULTS
     (two box sums), the same 54 object ids and the same records bar light id numbers as the editor on the same
     code and world. NOT measured: residents (the lab world has none); a second direction in the game; frame times;
     a picture of the game's town (the picture taken is its main menu); a light seen lit in the game. Not audited.
+AFTER THE TWENTY-THIRD AUDIT (FAIL on provenance; written 2026-11-29 20:25) - what I can show for "built from this code", read
+  from the build trees after the fact (not a build id inside the exe - there is none):
+  - the last commit touching engine/src is 0d9d0d96 at 19:43:48; the working tree's engine sources equal HEAD
+    (git status: no modified source) and the newest of them (LodChunkMesh.cpp) has mtime 19:48:05.
+  - THE GAME links its OWN build of the engine: .../LazyLabGame/build/phyxel_build/engine/Release/phyxel_core.lib,
+    written 19:57:22 - after every source's mtime; LazyLabGame.exe 19:57:35.
+  - THE EDITOR: build/lib/Release/phyxel_core.lib written 19:48:09 (chain 843's build, after the last source write);
+    phyxel.exe linked 20:02:39 (editor_build_run46.txt: "phyxel_core.vcxproj -> ...phyxel_core.lib", "phyxel.vcxproj
+    -> ...phyxel.exe").
+  - both consoles carry "site map: the planner left N channel cell(s) out of its terrace model" - a log line that
+    exists only since commit 95710032 (today 16:3x).
+  So: both binaries were linked from engine libraries written after the last source change. NOT shown: a hash or
+  build id tying an exe to a commit (the engine embeds none) - the audit's smallest fix, not done.
+  ALSO CONCEDED: run 46's console holds "[ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in
+    physics world ... characters will fall through all terrain" at 20:02:53 (boot, before streaming) - I did not
+    mention it; not traced; the walkability gate's routes later read 10 of 10.
+  FOUR restarts of the game on its kept database (runs 48, 49, 50, 51), not three - 54 objects each.
+  M6-9's STRESS ITEMS in the plan (50 sites in one flight, evict and revisit x100, the chunk-column and y 31 -> 32
+    seams, the frame-time histogram, ms per lot) are NOT DONE in a game or in the editor's engine; my record's
+    "not measured" list had left them out.

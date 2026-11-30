@@ -3102,3 +3102,15 @@ VERDICT: PASS (for the unit-level claim as scoped; no engine claim is made, corr
 Needs the engine: whether the far-town lattice changes; the fattening and the refine-only level; stale stored levels in existing worlds.
 Most important defect: none that breaks the claim.
 ==== end of the twenty-second audit ====
+
+==== TWENTY-THIRD AUDIT (solution-auditor, read-only; the engine runs 45-51: commits f19e02e6, ea09e351, d73cf262) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. Runs 45 and 46, "both built from cf68382f": FAIL on provenance, PASS on measurement. The commit string is git's HEAD echoed at launch, not read from the exe; no build log quoted; a stale phyxel_core in the scratchpad game copy is not excluded. Voxel sums REAL (identical lines in both consoles, chunks_missing 0). The hash is adequate (order-free, kind + coordinates + material; not kinematic items, lights or fine props). Objects REAL (recomputed: 54 and 54, same uuids, only light ids differ on 6). Unmentioned: run 46's console has "[ERROR] No terrain occupancy grids registered in physics world".
+2. "6 structure lights registered in the game": PASS - honestly labelled as not seen lit.
+3. The terrace line "cut 0, fill 0": PASS - four lines in each console.
+4. Run 47: PASS, nothing overstated; the plan's O71 row matches. (The auditor did not view run 47's frames.)
+5. Runs 48-51: mostly PASS. The instrument attribution is consistent (run 50 camera 0,0,0; run 51 at the pose); run 49's black frame attributed to the same cause by inference. MISCOUNT: four restarts (48, 49, 50, 51), not three. The run-51 picture viewed: four roofed houses with chimneys, fenced yards, paths, trees, the HUD.
+6. M6-9 still lacks: a second approach direction; the frame-time histogram and ms per lot; the stress items (50 sites in one flight, evict and revisit x100, the seam cases) - which my record did not mention; residents; a light seen lit; n = 1.
+7. Commit messages: f19e02e6 and ea09e351 honest; d73cf262 undercounts the restarts.
+Most important defect: the build provenance of "both built from cf68382f".
+==== end of the twenty-third audit ====
