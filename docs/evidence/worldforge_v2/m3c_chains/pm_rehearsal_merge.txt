@@ -179,3 +179,40 @@ the editor, not the tests; configured with the main tree's Python after the firs
   NOT BUILT: the editor (Application.cpp and the rest), the tests (their fixtures build Chunks), the game scaffold.
   (A phyxel_tests.exe from another worktree, phyxel-trees, was running on the machine during this build - not
   mine, left alone.)
+
+THE ENGINE LIBRARY COMPILES (written 2026-12-01 12:49; by a delegated agent to a written brief; its report is in the session transcript;
+I checked the third build's log myself - 0 error lines, "phyxel_core.vcxproj -> ...phyxel_core.lib" - and the list
+of marked stubs; I have NOT read its diff line by line). Builds: 108 errors -> 18 (all in the paver's apply
+function, which the compiler had not reached) -> 0. NOTHING WAS RUN - no test, no editor, no engine. It compiles;
+its behaviour on the new world is unproven everywhere.
+  THE ONE NEW READ: the chunk manager gains a material-name hook for a 1/8 m voxel and a convenience for a 1 m
+  cell (the cell's eight voxel layers read top down; the first layer holding a counted voxel answers with its
+  majority material; tree matter optionally read as air). It is set by main's world beside its tree-cell hook.
+  On it the flora-blind ground-top scan is now REAL where main had a constant.
+  PORTED onto main's calls: the settlement build's water read, pit-under-flora, ground-under-flora clear, whole-cube
+  tests, the paver's side material and grass-to-dirt, the paver's band clear, the approach's ground clear; the
+  realizer's residency tests; the navigation focus's loaded-column pass; the voxel sum (now over 1/8 m voxels -
+  its keys change: voxels in place of cubes / subcubes / microcubes; sums are NOT comparable with the old model).
+  A NEW SEAM: the realizer's host takes a "save the voxels" callback in place of the deleted save-all; the editor
+  must set it (one line, owed) or a checkpoint saves records without voxels and warns.
+  FOUR MARKED STUBS (grep PORT-TODO(voxfound)):
+  - parcel / croft clearing (SettlementBuildService.cpp) - the ground read it waited for now exists; not yet done.
+  - THE LAZY REALIZER'S CHUNK HOLDS are no-ops: a site being realized is NOT protected from the region streaming
+    away under it. On the old model that was the guarantee behind "two arrival orders give one town".
+  - THE UNDO OF A REFUSED SITE'S VOXELS does nothing: a refused or cancelled site's voxels STAY in the world (the
+    outcome says so: voxels_not_undone).
+  - the realizer's list of chunks already changed before a job is empty.
+  WHAT THE AGENT BELIEVES IS WRONG OR UNPROVEN though it compiles (its list, accepted as the work list):
+  - LEVELS IN THE WRONG UNITS: the ground-top scan returns a cell that may be only part full; callers that take the
+    ground as (top + 1) cubes will read it up to a cube too high wherever the ground stands part-way up its top
+    cell - door approaches, terraces, every "terrain top" consumer. This is the 1/9-against-1/8 problem showing in
+    the first function ported, and it is the port's central question, not a detail.
+  - the paver's band clear is a WHOLE-CUBE clear that takes part-full ground cells - the hazard I switched off for
+    the street sweep; the agent left this one ON because the paver puts ground back (as paving-material pieces,
+    not the original voxels). LEFT ON, UNMEASURED - my choice: with it off a cut way is buried, which is the
+    state main is in today.
+  - grass-to-dirt under paving finds only whole-cube cells; the ground-under-flora heal is probably dead; the
+    approach clear maps nine layers onto eight; the material read costs up to 64 calls a layer, unmeasured.
+  - the navigation focus's rescan trigger is a signature of the chunk list (count, first, last) - a shift that
+    keeps all three is missed.
+  NOT BUILT: the editor, the tests, the scaffold. NOT COMMITTED: the merge (2,816 staged paths in the worktree).
