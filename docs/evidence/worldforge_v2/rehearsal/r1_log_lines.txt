@@ -1,0 +1,8 @@
+[12:58:03.191] [INFO] [VoxFound] boot mode: the DEFAULT (no world.voxfound) for C:\Users\bpete\AppData\Local\Temp\claude\74b20db4d358e746\f3c1eb44-5225-42be-9ba1-295ea5d465cb\scratchpad\LazyLab_rehearsal\game.json
+[12:58:03.510] [INFO] [Vulkan] Selected GPU: NVIDIA RTX 1000 Ada Generation Laptop GPU (discrete, 2 device(s) enumerated)
+[12:58:56.289] [INFO] [GameDefinitionLoader] World: worldforge params from game.json (siteCount=5)
+[12:59:02.253] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1543 ms (hash 9055894318058997290)
+[12:59:03.767] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1512 ms (hash 9055894318058997290)
+[12:59:04.070] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=000002A240BB9ED0) — characters will fall through all terrain. Check chunk grid registration on this load path.
+[12:59:06.277] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1769 ms (hash 9055894318058997290)
+[12:59:14.333] [INFO] [VoxFound] boot mode: {"booted":true,"build_error":"","build_ms":7268.5301,"build_timing":{"build_wall_ms":3283.5638999999987,"chunks_missing":0,"chunks_stored":0,"convert_ms":0.0,"generate_ms":2184.2808999999993,"gpu_face_build_ms_sum":478.428224,"region_lod_ms":0.0},"camera":[-1530.0,62.79430389404297,-1036.723388671875],"default":true,"loaded":{"bytes":0,"decode_ms":0.0,"e

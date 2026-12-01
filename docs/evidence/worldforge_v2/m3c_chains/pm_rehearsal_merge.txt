@@ -233,3 +233,23 @@ RUN R1 (before it runs), THE FIRST RUNTIME FACT OF THE REHEARSAL: does the merge
   PREDICTIONS: it starts and the API answers - 60 %; the plan hash is the old one - 50 % (the generator's merge
   split the bake by recipe version and main changed hydrology; a version-1 world's siting may have moved);
   the frame shows terrain - 45 %.
+RESULT, RUN R1 (written 2026-12-01 13:00; the rehearsal's phyxel.exe of 12:54:28 on a copy of the LazyLab project, database removed;
+  docs/evidence/worldforge_v2/rehearsal/r1_log_lines.txt, r1_worldforge_status.json, r1_frame.png):
+  THE MERGED EDITOR STARTS: the API answered after about 24 s; status "ok"; memory 4.5 GB; one ERROR line in the log
+    (the same "No terrain occupancy grids registered" boot line the old model shows).
+  MAIN'S NEW WORLD BOOTED under it: "[VoxFound] boot mode: {"booted":true, ...}".
+  THE WORLDFORGE PLAN IS THE SAME PLAN: "plan baked: 5 sites, 8 roads, 4 bridges, 478 segments ... (hash
+    9055894318058997290)" - the hash pinned on the old model; the hamlet at (-1200, -1040).
+  THE GROUND IS THERE: terrain height at the player from chunks - top cube 51, spawn 52; the player stands at
+    (-1530.0, 51.6, -1040.0).
+  THE FRAME (read by me): the player on finely stepped grassy ground beside a tree - the 1/8 m world, drawn.
+  All three predictions held (60 %, 50 %, 45 %).
+  WHAT THIS IS: the merged tree runs and plans. WHAT IT IS NOT: a settlement built on the new world - nothing was
+  built. One run.
+RUN R2 (before it runs): THE HAMLET REALIZED ON THE NEW WORLD - the lazy realizer on, the focus stepped from the west
+  as in the old runs; read: whether the realizer starts and how it ends, the gate's lines, the build's log, the
+  new voxel sum over the hold box, the objects, a frame from above.
+  I EXPECT THIS TO GO WRONG and say where I think it will: the residency wait may never be satisfied or be
+  satisfied at once; levels read a cube too high (doors and terraces off the ground); the paver's whole-cube
+  clear; the gate refusing. PREDICTIONS: the realizer starts - 60 %; the site ends "built" - 25 %; if built, the
+  frame shows four houses standing on the ground with paths - 15 %.
