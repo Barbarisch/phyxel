@@ -275,3 +275,18 @@ RESULT, RUN R2 (written 2026-12-01 13:03; same exe, database removed; docs/evide
   hamlet. WHAT IT IS NOT: a built site - it is refused, unfurnished, unrecorded, its doors unknown to the gate,
   nothing walked, and every level still read in ninths. One run.
   NEXT: why the door list is empty on the shell-sink path.
+
+THE DOOR REPORT ON THE SHELL-SINK PATH (written 2026-12-01 13:07; by a delegated agent; editor rebuilt, exe 2026-12-01 13:06:48, exit 0;
+nothing run): CAUSE CONFIRMED BY READING - with main's shell sink the forge returns after "validate_realized"; the
+stages footprint, place and emit never run, and place was the only producer of the building's locations (its
+door), floor level and rooms. FIX: the old path's snap + register + report block moved into one shared helper,
+called by both paths; the sink path now returns locations (door cells in whole metres), rooms, the floor top in
+true eighths (floor_top_eighth) and converted to ninths (floor_top_micro, lowest 1/9 cell whose centre is at or
+above the surface - up to 1/18 m off).
+  A FINDING THAT MATTERS MORE THAN THE DOORS: MAIN'S SINK SEATS A BUILDING AT THE MEDIAN GROUND TOP AND IGNORES THE
+  LEVEL IT IS GIVEN (position.y / pad_y). This branch's whole seat design - the pad at the way's level, the
+  threshold a stated offset above it - is not honoured on that path. Marked PORT-TODO with: no object record for
+  the building (object_id, assembly plan), no undo snapshot, no nav refresh call, no placed / failed counts.
+RUN R3 (before it runs): the hamlet again, same script, the new exe. PREDICTIONS: four front doors recorded - 65 %;
+  the forge's doors equal the map's (no DOOR MISMATCH line) - 50 %; the site ends "built" - 20 % (I expect the
+  gate to block routes now that it has doors: thresholds at the sink's level, not the way's).
