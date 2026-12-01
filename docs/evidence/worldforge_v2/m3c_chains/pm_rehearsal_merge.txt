@@ -111,3 +111,25 @@ STAGE 1, the mechanical conflicts (written 2026-12-01 12:11; in the rehearsal wo
     Which one stays, and what each side's pinned tests then say, is still owed.
   8 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
     WorldGenerator.h / .cpp, RoadFieldSeamTest.cpp - the hard ones of the survey's list.
+
+THE WORLD GENERATOR (written 2026-12-01 12:19; resolved in the worktree by a delegated agent to a written brief; its report is in the
+session transcript; I checked the marker count (0 in both files) and staged them - I have NOT read its 21 decisions
+line by line, and nothing is built): 24 of 30 resolved.
+  HOW IT WENT: 11 hunks were independent (both kept); 2 took main's deletion; 8 were the same logic changed on both
+  sides and were merged by rule - the largest by SPLITTING THE HYDROLOGY BAKE BY RECIPE VERSION: a version-2
+  (sheet) recipe runs this branch's bake, every other recipe runs main's.
+  DROPPED with generateChunk (to be re-stamped on main's column path): the creek-bed shelf's layered surface for a
+  version-2 river, and the wall's coping course (M4b-4). Their sampling fields survive.
+  UNRESOLVED IN MEANING, named by the agent:
+  - a VERSION-2 WORLD GETS NONE OF MAIN'S WATER-BAKE FLAGS (basins drained by carved channels, the bake flooding
+    the terrain's minima, level rivers, the falling river stage, the shore guarantee, the bake store) - they are
+    warned about and not applied, because the two bakes order their steps incompatibly. So on the merged tree
+    this branch's sheet worlds and main's WaterCore rivers do not yet coexist.
+  - THE EARTHWORK DOES NOT REACH MAIN'S GROUND: main's terrain takes a column's height from a continuous
+    "gradedHeight"; this branch's road grading, settlement terraces and way benches move the integer surface only.
+    Until they write the continuous height they will probably not appear in the 1/8 m world at all. That is the
+    whole of M4 and of the "streets in generation" work as far as the new world is concerned.
+  - the only function other files call that is gone is generateChunk (callers: ChunkManager.cpp,
+    ChunkStreamingManager.cpp, ColumnCacheTest, ForgeTestUtil).
+  6 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
+  RoadFieldSeamTest.cpp.
