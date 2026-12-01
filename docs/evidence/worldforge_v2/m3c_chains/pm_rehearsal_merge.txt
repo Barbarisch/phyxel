@@ -306,3 +306,21 @@ RESULT, RUN R3 (written 2026-12-01 13:10; exe 13:06:48, database removed; docs/e
   WHAT THIS IS: on the merged tree, the map's doors are cut where the map says, and the gate measures real routes
   on 1/8 m ground and refuses on what it finds. WHAT IT IS NOT: a built hamlet. One run.
   NEXT: make main's sink honour the pad level the settlement gives (the seat), then run again.
+
+THE SEAT ON THE SHELL-SINK PATH (written 2026-12-01 13:17; by a delegated agent; editor rebuilt, exe 13:16:28, exit 0; nothing run):
+  the sink takes an optional seat (the shell's base level in eighths); the forge passes it only when the program
+  carries pad_y; a direct structure build keeps main's median seat. The reply states the seat used and the
+  median it would have used.
+  THE OLD PATH'S RELATION, read from the code: pad_y = P is the TOP CUBE of the levelled pad; the shell's base
+  stands at P + 1; the floor surface is (P + 1) m plus the floor's thickness.
+  THIS CONTRADICTS MY READING OF RUN R3. I wrote that the crofts' thresholds stood ABOVE the ways because the sink
+  ignored the seat. With the seat honoured, a pad at 37 puts the base at 304 eighths and the floor ABOVE that -
+  HIGHER than run R3's 301 / 302, not lower. So either the pinch is not a height problem, or the old model's
+  door spurs and doorsteps (built for a threshold a known step above the pad) are what make the higher floor
+  walkable. I do not know which. The fill under a raised seat is Dirt from the ground to the shell's lowest cell
+  in every column that holds any shell cell - under a roof overhang that would be a Dirt column to the eave
+  (a hazard already in main; a higher seat lengthens it; not checked for these styles).
+RUN R4 (before it runs): the hamlet again, the new exe. PREDICTIONS: every building reports "seat GIVEN" - 60 %
+  (the longhouse had no "seat:" line in R3; it may carry no pad_y); the gate's blocked routes fall from 3 - 35 %;
+  the site ends "built" - 15 %; something new breaks with the floors a quarter-metre or more higher (Dirt
+  plinths, a step at each door) - 60 %.
