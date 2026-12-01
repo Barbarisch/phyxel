@@ -1,0 +1,71 @@
+[13:07:53.961] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1403 ms (hash 9055894318058997290)
+[13:07:55.439] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1477 ms (hash 9055894318058997290)
+[13:07:55.549] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=0000020AD6A35540) — characters will fall through all terrain. Check chunk grid registration on this load path.
+[13:07:55.564] [INFO] [Settlement] site map: the planner left 17 channel cell(s) out of its terrace model
+[13:07:55.567] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[13:07:56.177] [INFO] [Settlement] site map: the planner left 219 channel cell(s) out of its terrace model
+[13:07:57.605] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1659 ms (hash 9055894318058997290)
+[13:07:58.738] [INFO] [Settlement] site map: the planner left 136 channel cell(s) out of its terrace model
+[13:09:10.923] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[13:09:29.532] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[13:09:29.557] [INFO] [Settlement] [M5A-MAP] medieval/hamlet seed 2259609153: 4 lots, 4 ways, 12 nodes, entry 2, sampler generator, 0 dropped, bake 25.342 ms
+[13:09:29.557] [INFO] [Settlement] crofts: 0 planned over 0 cells (cleared with the parcels, not graded, fenced on three sides)
+[13:09:29.557] [INFO] [Settlement] parcels: 0 of 4 shorter than their toft (0 cells left natural), lambda_s 4.7
+[13:09:29.557] [INFO] [Settlement] build_settlement: 4 plots, 4 buildings queued (0 streets)
+[13:09:29.702] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 1 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left as they stand, of 64 sampled, 139 ms
+[13:09:29.705] [INFO] [Settlement] parcel clearing: 0 cells over 1699 columns (margin 6)
+[13:09:30.128] [INFO] [Settlement] terrace: parcel graded (cut 159, fill 15)
+[13:09:30.238] [INFO] [Settlement] terrace: parcel graded (cut 127, fill 11)
+[13:09:30.277] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[13:09:30.637] [INFO] [Settlement] terrace: parcel graded (cut 550, fill 48)
+[13:09:30.827] [INFO] [Settlement] ways: graded at 4 micro a cell - 0 leg(s) cut to grade at an end, 0 not paved, the deepest cut below the ground on a centre line 8 micro (on the leg world cells -1203,-1039 -> -1209,-1045)
+[13:09:30.922] [INFO] [Settlement] fords: 11 cells, 183 way columns laid on the bed, 0 above it; the ways' deepest cut below the ground 9 micro
+[13:09:31.220] [INFO] [Settlement] ways: paved 8351 micros over 4971 columns (4443 level, 0 fill, 528 cut honored, 10 cubes removed, 8 corridor cells band-cleared) for 4 ways / 11 legs, Dirt, 296 ms
+[13:09:31.251] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[13:09:31.252] [INFO] [StructureBuild] floorplan: typology 'longhouse' 6x16 front 'x1' shape 'rect' seed 3516208578 exterior doors: (6,8 w1 h2) (0,8 w1 h2)
+[13:09:31.252] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 3 rooms total [typology longhouse]
+[13:09:31.252] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[13:09:31.252] [INFO] [StructureBuild] program validation: OK [typology longhouse]
+[13:09:31.933] [INFO] [StructureBuild] front door marker 'longhouse' (canvas sink) at world cube (-1211, -1045) before the snap, door recorded wall cube (-1213, -1045) n (1, 0), floor top 301 eighths = 339 ninths, front 'x1'
+[13:09:32.023] [WARN] [Settlement] seat DISAGREES: croft: the map states way level 343 -> pad y 37, the paving stamp reads 336 -> pad y 36 (the pad given is the map's)
+[13:09:32.023] [INFO] [Settlement] seat: croft @-1201,-1043 at the way's level: paved surface 335 at (-1203,-1039) -> pad y 37 (natural 37)
+[13:09:32.023] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[13:09:32.025] [INFO] [StructureBuild] floorplan: typology 'croft' 6x8 front 'x0' shape 'rect' seed 2346407481 exterior doors: (0,4 w1 h2)
+[13:09:32.025] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[13:09:32.025] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[13:09:32.025] [INFO] [StructureBuild] program validation: OK [typology croft]
+[13:09:32.740] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1203, -1039) before the snap, door recorded wall cube (-1201, -1039) n (-1, 0), floor top 302 eighths = 340 ninths, front 'x0'
+[13:09:32.804] [INFO] [Settlement] seat: croft @-1189,-1043 at the way's level: paved surface 342 at (-1192,-1039) -> pad y 37 (natural 37)
+[13:09:32.804] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[13:09:32.806] [INFO] [StructureBuild] floorplan: typology 'croft' 6x8 front 'x0' shape 'rect' seed 1593298309 exterior doors: (0,4 w1 h2)
+[13:09:32.806] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[13:09:32.806] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[13:09:32.806] [INFO] [StructureBuild] program validation: OK [typology croft]
+[13:09:33.372] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1191, -1039) before the snap, door recorded wall cube (-1189, -1039) n (-1, 0), floor top 302 eighths = 340 ninths, front 'x0'
+[13:09:33.465] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[13:09:33.466] [INFO] [StructureBuild] floorplan: typology 'croft' 8x6 front 'z1' shape 'rect' seed 3711759261 exterior doors: (4,6 w1 h2)
+[13:09:33.467] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[13:09:33.467] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[13:09:33.467] [INFO] [StructureBuild] program validation: OK [typology croft]
+[13:09:34.171] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1189, -1048) before the snap, door recorded wall cube (-1189, -1050) n (0, 1), floor top 302 eighths = 340 ninths, front 'z1'
+[13:09:34.268] [WARN] [Settlement] door spur riser: column (-10818,-9349) cell (-1202,-1039) surface 342 [map approach] beside (-10819,-9349) cell (-1203,-1039) surface 337 [the way], ground there 378 / 342; shift applied to this cell 5, the map's standing level here 343
+[13:09:34.268] [WARN] [Settlement] door spur riser: column (-10818,-9348) cell (-1202,-1039) surface 342 [map approach] beside (-10819,-9348) cell (-1203,-1039) surface 337 [the way], ground there 378 / 342; shift applied to this cell 5, the map's standing level here 343
+[13:09:34.268] [WARN] [Settlement] door spur riser: column (-10818,-9347) cell (-1202,-1039) surface 342 [map approach] beside (-10819,-9347) cell (-1203,-1039) surface 337 [the way], ground there 378 / 342; shift applied to this cell 5, the map's standing level here 343
+[13:09:34.268] [WARN] [Settlement] door spur riser: column (-10818,-9346) cell (-1202,-1039) surface 342 [map approach] beside (-10819,-9346) cell (-1203,-1039) surface 337 [the way], ground there 378 / 342; shift applied to this cell 5, the map's standing level here 343
+[13:09:34.268] [WARN] [Settlement] door spur riser: column (-10818,-9345) cell (-1202,-1039) surface 342 [map approach] beside (-10819,-9345) cell (-1203,-1039) surface 337 [the way], ground there 378 / 342; shift applied to this cell 5, the map's standing level here 343
+[13:09:34.268] [WARN] [Settlement] door spurs: 5 riser(s) over the step-up between spur columns or a spur and the way (worst 5 micro)
+[13:09:34.944] [INFO] [Settlement] door spurs: 4 planned from 4 realized doors, 0 too steep, 850 micros over 325 columns, 676 ms
+[13:09:35.160] [INFO] [Settlement] fences: 0 crofts fenced on three sides, 0 micros emitted
+[13:09:35.294] [INFO] [Settlement] fences: 4 parcels fenced, 0 unfenced by policy, 0 runs dropped (alley < 2 cells to a neighbour wall), 5888 micros (picket, 8-micro tall, posts @16)
+[13:09:35.419] [INFO] [Settlement] street sweep: 0 voxels changed over the 0 cells handed to the clear
+[13:09:35.568] [INFO] [Settlement] street sweep: 338 cut-side columns put back; 0 cells cleared over 240 band cells (0 inside a building's footprint kept, 0 inside one of 0 placed props' boxes kept), 9201 paving micros re-stamped
+[13:09:35.932] [INFO] [Settlement] orphaned canopy: 2 cells found, 0 cleared
+[13:09:41.476] [WARN] [Settlement] walkability: BLOCKED croft @-1201,-1043: street -> door pinch (-10818,340,-9340)->(-10807,340,-9347) gap 11 micro; reached 24115/2081
+[13:09:43.670] [WARN] [Settlement] walkability: BLOCKED croft @-1189,-1043: street -> door pinch (-10704,340,-9313)->(-10697,340,-9320) gap 7 micro; reached 22887/2866
+[13:09:45.698] [WARN] [Settlement] walkability: BLOCKED croft @-1193,-1055: street -> door pinch (-10697,341,-9435)->(-10697,340,-9444) gap 9 micro; reached 22274/2081
+[13:09:45.852] [INFO] [Settlement] walkability gate: the residents' graph - 4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)
+[13:09:45.854] [INFO] [Settlement] walkability gate: 7 walkable, 3 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[13:09:45.857] [WARN] [Settlement] walkability gate BLOCKED the build (3 blocked routes, 0 front door(s) unseated) - nav rebuild skipped; the settlement is a refused outcome
+[13:09:45.979] [WARN] [WorldForge] [WORLDFORGE] site 0 (hamlet) REFUSED: unwalkable: 3 of 10 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate) - not checkpointed
+[13:09:45.982] [WARN] [WorldForge] [WORLDFORGE] lazy: site 0 undone WITHOUT its voxels (no chunk discard on the switched world) - records and locations only
+[13:09:45.982] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 refused: unwalkable: 3 of 10 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)

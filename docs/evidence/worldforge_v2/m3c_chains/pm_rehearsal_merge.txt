@@ -290,3 +290,19 @@ above the surface - up to 1/18 m off).
 RUN R3 (before it runs): the hamlet again, same script, the new exe. PREDICTIONS: four front doors recorded - 65 %;
   the forge's doors equal the map's (no DOOR MISMATCH line) - 50 %; the site ends "built" - 20 % (I expect the
   gate to block routes now that it has doors: thresholds at the sink's level, not the way's).
+RESULT, RUN R3 (written 2026-12-01 13:10; exe 13:06:48, database removed; docs/evidence/worldforge_v2/rehearsal/r3_log_lines.txt, r3_hamlet.png):
+  FOUR FRONT DOORS RECORDED (65 % - held): "4 front doors of 4 built"; "door spurs: 4 planned from 4 realized doors".
+  THE FORGE'S DOORS ARE THE MAP'S (50 % - held): no DOOR MISMATCH line; the doors at wall cubes (-1213,-1045) n(1,0),
+    (-1201,-1039), (-1189,-1039), (-1189,-1050) - the four cells of the old model's runs.
+  THE SITE ENDS REFUSED (built 20 % - missed as expected): "walkability gate: 7 walkable, 3 blocked over 10 routes".
+    The gate now WALKS on the new world: the longhouse's street->door and all four door->room routes pass; the
+    three crofts' street->door routes are BLOCKED, each a "pinch" a few micro wide at feet level 340-341 just
+    outside the door (gaps 11, 7, 9 micro). Floors: longhouse 301 eighths, crofts 302 eighths (= 339 / 340 ninths)
+    - where the map asked for pad y 37 (333 ninths) plus an offset: the sink's own seat, as the agent warned.
+    "door spurs: 5 riser(s) over the step-up ... (worst 5 micro)".
+    MY READING (unproven): the crofts' thresholds stand above the ways at the sink's level and the spur meets the
+    door at a pinch - a seat problem, not a route-planning one.
+  The second frame (a door close-up) was taken from a wrong pose and shows nothing usable - discarded, not kept.
+  WHAT THIS IS: on the merged tree, the map's doors are cut where the map says, and the gate measures real routes
+  on 1/8 m ground and refuses on what it finds. WHAT IT IS NOT: a built hamlet. One run.
+  NEXT: make main's sink honour the pad level the settlement gives (the seat), then run again.
