@@ -100,3 +100,14 @@ STAGE 1, the mechanical conflicts (written 2026-12-01 12:11; in the rehearsal wo
     ChunkManager.cpp, SettlementBuildService.cpp, WorldForgePlan.h / .cpp, WorldGenerator.h / .cpp, WorldRecipe.h,
     RoadFieldSeamTest.cpp, TerrainRecipeTest.cpp.
   Each resolution above is a choice made by reading the two hunks, not a verified one - nothing compiles yet.
+  STAGE 1, continued (written 2026-12-01 12:13; still staged in the worktree, nothing built): 22 of 30 resolved.
+  - WorldRecipe.h (3 hunks) and TerrainRecipeTest.cpp: both sides kept - this branch's sheet and runoff fields and
+    main's four water-bake flags are independent recipe fields; braces balance (a count, not a compile).
+  - WorldForgePlan.h / .cpp, THE ROAD PLAN: BOTH designs kept side by side for now. The merged file already
+    builds and reads both - this branch's compressed rows of every road in reach (cellRoadsStart / cellRoadSeg,
+    used where a road's grade is blended in the terrain) and main's fixed four nearest segments per cell
+    (nearRoadSeg, used in roadAt's blend at a junction). nearestSeg stays this branch's uint32. That is two
+    structures for one idea and it is NOT a decision - it is what lets the file be looked at by a compiler.
+    Which one stays, and what each side's pinned tests then say, is still owed.
+  8 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
+    WorldGenerator.h / .cpp, RoadFieldSeamTest.cpp - the hard ones of the survey's list.
