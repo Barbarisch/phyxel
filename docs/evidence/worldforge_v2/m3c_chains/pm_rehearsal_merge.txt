@@ -1,0 +1,34 @@
+pm_rehearsal_merge - main into feat/worldforge-v2, a REHEARSAL. Written 2026-12-01 12:03. Nothing here is resolved or built.
+WHY: the owner (2026-12-01): "there is some pretty big changes in main now, that may affect some of this work".
+WHERE: a separate worktree, C:/Users/bpete/Documents/GitHub/phyxel-wf-rehearsal, branch
+  rehearsal/worldforge-v2-on-main, made from feat/worldforge-v2 at 25a04683; "git merge origin/main --no-commit"
+  (origin/main at fbec0706, 2026-11-30 08:26). The merge is left IN PROGRESS there, uncommitted. This branch and
+  main are untouched.
+THE TWO SIDES: merge-base 489caee2 (2026-10-15); main 633 commits ahead (2,825 files); this branch 329 ahead
+  (598 files outside docs/evidence); 65 files changed on both.
+WHAT GIT REPORTS: 30 conflicted files.
+  23 with content conflicts; hunks per source file: WorldGenerator.cpp 18, Application.cpp 8,
+    SettlementBuildService.cpp 6, RoadFieldSeamTest.cpp 5, ChunkStreamingManager.cpp 4, ChunkManager.cpp 4,
+    ChunkStreamingManager.h 4, WorldRecipe.h 3, WorldGenerator.h 3, and one each in create_project.py,
+    TerrainRecipeTest, PlayBoundsTest, ChunkStreamingManagerTest, RenderCoordinator.cpp, WorldForgePlan.cpp / .h,
+    StructureGenerator.cpp, PerfCapture.cpp, GameDefinitionLoader.cpp, EngineRuntime.cpp,
+    SettlementBuildService.h; plus two docs.
+  7 DELETED ON MAIN and modified here: WaterManager.h / .cpp, LodChunkMesh.cpp, and the tests EvictedLodCacheTest,
+    LodChunkMeshTest, LodPyramidServiceTest, SettlementTerrainPlanTest.
+WHAT GIT DOES NOT REPORT, and is the larger part: main's voxel foundation removed Chunk.h, Subcube.h and
+  Microcube.h (new: core/voxfound/VoxelGrid.h, PlacementToVoxels.h). In the half-merged tree 61 source files
+  still name the old subcube / microcube types or calls - files that merged "cleanly" as text and cannot compile.
+  The count is a grep, not a build.
+WHAT IT MEANS FOR THIS BRANCH'S RECENT WORK (a forecast from file names - I have not read main's new code):
+  - GONE WITH ITS FILE: the far-chunk coarse-level cell fix (LodChunkMesh.cpp and its three test files are deleted
+    on main - main's far tier is something else; O71 has to be re-asked there from scratch).
+  - TO PORT: the voxel-sum instrument (it walks cubes, subcubes, microcubes); the deferred bulk removal (if main's
+    edit path differs); everything in ninths of a cube - the paver's levels, the walker's step-up, the gate's
+    feet; the navigation work (NPCManager and NavGraph changed on both sides).
+  - LIKELY TO CARRY AS LOGIC: the map planner, the WorldForge plan and ledger, the lazy realizer and its host, the
+    gate's between-buildings check, the diagonal-way rule, the scaffold's hand-over.
+  - TO RE-MEASURE, ALL OF IT: every voxel sum, timing and frame figure of L4 runs 45 - 71 was taken on the old model.
+NOT DONE: any resolution; any build; reading main's VoxelGrid and its merge notes (docs on main: "voxfound merge",
+  seven recorded gaps the owner accepted).
+NEXT (in order): read main's voxel-foundation docs and its merge record; resolve the 23 text conflicts; get the
+  rehearsal tree to COMPILE (the real measure of the port); then the unit set; then one L4 run.
