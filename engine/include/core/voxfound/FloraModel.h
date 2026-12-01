@@ -64,6 +64,9 @@ struct PlantRequest {
     double waterDepthM = 0;       // aquatic: depth of the planned water above the bed
     int leafRes = -1;             // leaf clump size in cells (-1 = the species' forge default: 2)
     double snapHeightM = -1;      // decay stage 6 top-snap height (a notch's height); -1 = the hashed default
+    /// Test hook (§7.2 wood nesting at the voxel level): when >= 0, draw only the WOOD of nodes also alive at this later
+    /// age (no leaves, no fruit). Those voxels must be a subset of the wood at that age.
+    double onlyNodesAliveAt = -1;
 };
 
 /// The voxels of the plant at the request's age and decay stage (origin = stem base / bed at cell (0, 0, 0)).

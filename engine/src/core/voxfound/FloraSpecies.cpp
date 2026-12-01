@@ -32,6 +32,7 @@ const char* lifeStateName(LifeState s) {
         case LifeState::Stunted: return "stunted";
         case LifeState::Dead: return "dead";
         case LifeState::Gone: return "gone";
+        case LifeState::Unborn: return "unborn";
     }
     return "?";
 }
@@ -181,6 +182,7 @@ bool FloraSpeciesTable::load(const std::string& path, std::string* err) {
             const double hA = ageA > 0 ? heightAt(s, ageA) : (s.maxHeightM > 0 ? s.maxHeightM : s.hmax);
             if (hA > 0) s.dbhPerHeight = dcm / hA;
         }
+        s.tableVersion = m_version;
         if (id == "oak") donorRatio = s.dbhPerHeight;
         m_species.push_back(std::move(s));
     }
@@ -308,10 +310,20 @@ int decayStageAt(const FloraSpecies& s, double deathAge, double yearsDead) {
     return 8;
 }
 
+namespace {
+// Generations >= 1 draw their LIFESPAN from hash(cell, 1 + (k - 1) mod kLifePeriod), so their spans repeat with period
+// kLifePeriod and whole cycles can be skipped in closed form (a fungus regrows ~23 times a year; T reaches 1e6 years).
+// Each generation's SHAPE seed is still hash(cell, k) -- the repetition is in lifespans only, and invisible.
+constexpr int kLifePeriod = 64;
+uint64_t lifeSeedOf(uint64_t cellSeed, int64_t k) {
+    return k == 0 ? floraHash(cellSeed, 0) : floraHash(cellSeed, uint64_t(1 + (k - 1) % kLifePeriod));
+}
+}  // namespace
+
 PlantLife plantLifeAt(const FloraSpecies& s, const PlantClock& c, double T) {
     PlantLife out;
     if (modelStub()) return out;
-    if (c.rate <= 0) {   // pinned: the age never moves, so it never dies of age
+    if (c.rate <= 0) {   // pinned: the age never moves, so it never dies of age (decision: a pin freezes the plant)
         out.seed = floraHash(c.cellSeed, 0);
         out.age = std::clamp(c.age0, 0.0, s.maxLifespanYr);
         out.bornT = -1e300;
@@ -327,22 +339,36 @@ PlantLife plantLifeAt(const FloraSpecies& s, const PlantClock& c, double T) {
         out.stage = growthStage(s, out.age);
         return out;
     }
-    double born = c.g0 - c.age0 / c.rate;
+    const double born0 = c.g0 - c.age0 / c.rate;
+    if (T < born0) {   // the plant's clock starts later (placed plants: g0 = T at placement)
+        out.state = LifeState::Unborn;
+        out.bornT = born0;
+        out.seed = floraHash(c.cellSeed, 0);
+        return out;
+    }
     const bool canRegrow = c.regrowth && !c.noRegrow;
-    for (int k = 0; k < 2000000; ++k) {
-        const uint64_t seed = floraHash(c.cellSeed, uint64_t(k));
-        const double life = lifespanOf(s, seed);
+    // span of an UNDISTURBED generation k >= 1 (no kill, no stunt): lifespan / rate + decay
+    auto naturalSpan = [&](int64_t k) {
+        const double life = lifespanOf(s, lifeSeedOf(c.cellSeed, k));
+        return life / c.rate + decayDurationOf(s, life);
+    };
+    double born = born0;
+    int64_t k = 0;
+    double cycle = -1;   // the fixed length of kLifePeriod undisturbed generations (computed once, lazily)
+    for (int guard = 0; guard < 100000000; ++guard) {
+        const uint64_t lseed = lifeSeedOf(c.cellSeed, k);
+        const double life = lifespanOf(s, lseed);
         double deathT = born + life / c.rate;
         bool killedHere = false;
-        // an explicit kill applies to the generation alive at tDeath
         if (c.killed && c.tDeath >= born && c.tDeath < deathT) { deathT = c.tDeath; killedHere = true; }
         double deathAge = (deathT - born) * c.rate;
         if (c.stunted && k == 0) deathAge = std::min(deathAge, std::max(c.stuntAge, 0.0));
         const double goneT = deathT + decayDurationOf(s, deathAge);
-        if (T < goneT || !canRegrow || (killedHere && c.noRegrow)) {
-            out.generation = k;
-            out.seed = seed;
+        if (T < goneT || !canRegrow) {
+            out.generation = int(std::min<int64_t>(k, INT32_MAX));
+            out.seed = floraHash(c.cellSeed, uint64_t(k));
             out.bornT = born;
+            out.lifespan = life;
             if (T < deathT) {
                 double age = (T - born) * c.rate;
                 out.state = LifeState::Alive;
@@ -361,6 +387,20 @@ PlantLife plantLifeAt(const FloraSpecies& s, const PlantClock& c, double T) {
             return out;
         }
         born = goneT;
+        ++k;
+        // closed-form skip: from generation k >= 1, if no kill falls ahead, whole lifespan cycles of kLifePeriod
+        // generations have one fixed length
+        if (k >= 1 && (k - 1) % kLifePeriod == 0 && !(c.killed && c.tDeath >= born)) {
+            if (cycle < 0) {
+                cycle = 0;
+                for (int64_t j = 0; j < kLifePeriod; ++j) cycle += naturalSpan(k + j);
+            }
+            if (cycle > 0 && T - born > cycle) {
+                const double n = std::floor((T - born) / cycle);
+                born += n * cycle;
+                k += int64_t(n) * kLifePeriod;
+            }
+        }
     }
     out.state = LifeState::Gone;
     out.decayStage = 8;

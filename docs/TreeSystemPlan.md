@@ -98,6 +98,22 @@ Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **2
   - **Rasterized radius floor 0.09 m** (`kRasterMin`): r_min = 1/16 m (§2.2) stays the model's pipe minimum, but a
     capsule only yields a 6-connected chain for r >= sqrt(3)/2 - 0.15 cell; at 1/16 m 20 species had stranded cells
     (red `p1b_red_stranded.txt`, 55 failures). Thin parametric stalks run along cell centres; cactus pads are capsule fans.
+  - **Phase-1b solution audit (NOT CONFIRMED -> fixed, each red first: `p1b_red_audit.txt`,
+    `p1b_red_forks_sticky.txt`):** decay stage 7's stump sat above the snap cut (now min); plants younger than the
+    first skeleton step or under 1.5 m are drawn as a SEEDLING (stem + leaf tuft at the true height; the forge's 0.5 m
+    step / 0.8 m kill cannot shape smaller plants); plants under one voxel draw nothing; generations >= 1 draw their
+    lifespan from hash(cell, 1 + (k-1) mod 64), so whole 64-generation cycles skip in closed form (a fungus at T = 1e6
+    yr in < 5 ms; the shape seed stays hash(cell, k)); new life state **Unborn** (T before birth); aquatic plants
+    refuse water outside their band and floating/submerged ones need water; the main axis is recomputed fresh each
+    step (a sticky trunk flag kept old leader forks alive below the crown base); the palm trunk is drawn uncut then
+    cleared above a cut (a cut cap poked past the flare); nearest-node data persists across skeleton steps; the
+    skeleton cache key includes the generator and species-table versions; the tests now cover young ages, every
+    species x decay stage, an independent axis, voxel-level wood nesting, and a generation-recurrence oracle.
+  - **Decisions on life edge cases:** a PIN freezes the plant (no natural death, no regrowth after a kill); a kill
+    dated before the plant's birth does not apply; resprouting is a felling feature (phases 3-4).
+  - **Model cost (Release, cold, one thread):** oak 60 yr 15-16 ms; redwood at its 60 m age (55.75 m of voxels,
+    6.0 M cells) 218-255 ms (<= 500); a full-age 90 m redwood (20 M cells) 0.7-0.95 s -- beyond the budget's size,
+    recorded (`p1b_model_cost.txt`).
   - **Engine findings recorded (not flora defects):** the near-field leaf-SPRIG pass dominates the frame with 16
     full-size oaks in view (forge 76 ms, model 67-87 ms of ~90-108 ms GPU on this laptop; voxel faces 9-11 ms)
     -- `p1b_leaves_ab.txt`; spawn_template of a 4.5 M-cell template is not undoable ("Nothing to undo").

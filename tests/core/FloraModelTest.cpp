@@ -3,6 +3,7 @@
 // here must then fail.
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -73,7 +74,10 @@ TEST(FloraModel, EveryFormGeneratesConnectedAtEveryAge) {
     for (const auto& s : table().all()) {
         for (double f : {0.15, 0.5, 1.0}) {
             const double age = f * s.maxLifespanYr * 0.9;
-            const ForgedPlant p = plant(s, age, 0, 7, s.form == GrowthForm::Aquatic ? std::max(0.6, s.depthMaxM * 0.6) : 0);
+            if (heightAt(s, age) < 0.125) continue;   // under one voxel: drawn as nothing (FloraModel)
+            const double depth = s.form == GrowthForm::Aquatic
+                                     ? (s.depthMaxM > 0 ? 0.5 * (std::max(s.depthMinM, 0.1) + s.depthMaxM) : 1.0) : 0;
+            const ForgedPlant p = plant(s, age, 0, 7, depth);
             ASSERT_GT(p.cells, 0u) << s.id << " age " << age;
             size_t unreached = 0;
             EXPECT_TRUE(forgeConnected(p, &unreached)) << s.id << " unreached " << unreached;
@@ -295,10 +299,184 @@ TEST(FloraModel, SmallFormsReachTheirSize) {
                            "cattail"}) {
         const FloraSpecies& s = sp(id);
         const double age = 0.5 * s.maxLifespanYr;
-        const ForgedPlant p = plant(s, age, 0, 7, 1.0);
+        const double depth = s.depthMaxM > 0 ? 0.5 * (std::max(s.depthMinM, 0.1) + s.depthMaxM) : 1.0;
+        const ForgedPlant p = plant(s, age, 0, 7, depth);
         ASSERT_GT(p.cells, 0u) << id;
         const double H = heightAt(s, age);
         const ForgeStats fs = forgeStats(p);
         EXPECT_GE(fs.heightM, 0.5 * H - 0.125) << id << " voxels " << fs.heightM << " m for a " << H << " m plant";
     }
+}
+
+// §7.2 wood nesting at the VOXEL level: the wood of the nodes alive at a AND at b (> a), drawn at a, is a subset of the
+// wood drawn at b (positions fixed, radii never shrink). Leaves are not nested (§2.2).
+TEST(FloraModel, WoodIsNestedAtTheVoxelLevel) {
+    for (const char* id : {"oak", "birch", "scots_pine", "hazel", "acacia"}) {
+        const FloraSpecies& s = sp(id);
+        const auto ages = stageAges(s);
+        for (uint64_t seed : {7ull, 8ull}) {
+            for (size_t ia : {3u, 8u, 13u}) {
+                const double a = ages[ia], bAge = ages[ia + 4];
+                PlantRequest ra;
+                ra.species = &s; ra.seed = seed; ra.age = a; ra.onlyNodesAliveAt = bAge;
+                PlantRequest rb;
+                rb.species = &s; rb.seed = seed; rb.age = bAge; rb.onlyNodesAliveAt = bAge;
+                const ForgedPlant pa = floraPlant(ra), pb = floraPlant(rb);
+                ASSERT_GT(pa.cells, 0u) << id;
+                const auto cb = cellsOf(pb);
+                size_t missing = 0;
+                for (const auto& c : cellsOf(pa)) if (!cb.count(c)) ++missing;
+                EXPECT_EQ(missing, 0u) << id << " seed " << seed << ": wood at age " << a << " not inside age " << bAge;
+            }
+        }
+    }
+}
+
+// ---- phase-1b audit findings (red first, then fixed)
+
+// A decay stage never adds a voxel, at ANY age (audit: apple age 2.4 -- the stump cut sat above the snap cut).
+TEST(FloraModel, DecayIsSubtractiveAtEveryAge) {
+    ASSERT_GE(table().all().size(), 29u) << "species table not loaded";
+    for (const auto& s : table().all()) {
+        for (double f : {0.002, 0.02, 0.15, 0.6}) {
+            const double age = f * s.maxLifespanYr;
+            auto prev = cellsOf(plant(s, age, 0, 7, std::max(0.6, 0.5 * (s.depthMinM + s.depthMaxM))));
+            for (int k = 1; k <= 8; ++k) {
+                const auto cur = cellsOf(plant(s, age, k, 7, std::max(0.6, 0.5 * (s.depthMinM + s.depthMaxM))));
+                size_t added = 0;
+                for (const auto& c : cur) if (!prev.count(c)) ++added;
+                EXPECT_EQ(added, 0u) << s.id << " age " << age << " decay stage " << k;
+                prev = cur;
+            }
+        }
+    }
+}
+
+// Below the first stage boundary a plant is not drawn bigger than its modelled height (audit: a 1.5 m oak at age 0).
+TEST(FloraModel, SeedlingsAreNotBiggerThanTheirHeight) {
+    for (const char* id : {"oak", "spruce", "hazel", "redwood"}) {
+        const FloraSpecies& s = sp(id);
+        for (double a : {0.0, 0.1, 1.0, 0.5 * stageAges(s)[0]}) {
+            const ForgedPlant p = plant(s, a);
+            const double H = heightAt(s, a);
+            const double hv = p.cells ? forgeStats(p).heightM : 0.0;
+            EXPECT_LE(hv, H + 0.25) << id << " age " << a << ": " << hv << " m of voxels for H " << H;
+        }
+    }
+}
+
+// Any plant at least one voxel tall at its age generates (audit: barrel cactus empty at 2.6 yr).
+TEST(FloraModel, EveryPlantAVoxelTallGenerates) {
+    ASSERT_GE(table().all().size(), 29u) << "species table not loaded";
+    for (const auto& s : table().all())
+        for (double f : {0.02, 0.05, 0.15}) {
+            const double age = f * s.maxLifespanYr;
+            if (heightAt(s, age) < 0.125) continue;
+            const double depth = s.form == GrowthForm::Aquatic ? std::max(0.6, 0.5 * (s.depthMinM + s.depthMaxM)) : 0;
+            EXPECT_GT(plant(s, age, 0, 7, depth).cells, 0u) << s.id << " age " << age << " H " << heightAt(s, age);
+        }
+}
+
+// Generations at very large T (audit: a 2,000,000-generation cap returned generation 0, gone, at T = 1e5).
+TEST(FloraModel, GenerationsAtLargeTime) {
+    const FloraSpecies& f = sp("fly_agaric");
+    PlantClock c;
+    c.cellSeed = 99;
+    for (double T : {1e3, 1e5, 1e6}) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const PlantLife q = plantLifeAt(f, c, T);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        EXPECT_GT(q.generation, 1000) << T;
+        EXPECT_LE(q.bornT, T) << T;
+        EXPECT_LT(ms, 5.0) << "T " << T << " took " << ms << " ms";
+    }
+}
+
+// The recurrence, checked as an oracle: generation k+1 is born exactly when generation k is gone.
+TEST(FloraModel, GenerationRecurrenceOracle) {
+    for (const char* id : {"fly_agaric", "foxglove", "cattail", "oak"}) {
+        const FloraSpecies& s = sp(id);
+        for (uint64_t cell : {1ull, 2ull, 777ull}) {
+            PlantClock c;
+            c.cellSeed = cell;
+            c.age0 = 0.3 * s.maxLifespanYr;
+            PlantLife prev = plantLifeAt(s, c, 0);
+            const double horizon = 6.0 * (s.maxLifespanYr + decayDurationOf(s, s.maxLifespanYr));
+            const double dt = horizon / 4000.0;
+            for (double T = dt; T < horizon; T += dt) {
+                const PlantLife q = plantLifeAt(s, c, T);
+                if (q.generation != prev.generation) {
+                    ASSERT_EQ(q.generation, prev.generation + 1) << id;
+                    const double deathT = prev.bornT + prev.lifespan / c.rate;
+                    const double goneT = deathT + decayDurationOf(s, prev.lifespan);
+                    EXPECT_GE(prev.lifespan, s.jitterLo * s.maxLifespanYr - 1e-9) << id;
+                    EXPECT_LE(prev.lifespan, s.jitterHi * s.maxLifespanYr + 1e-9) << id;
+                    EXPECT_NEAR(q.bornT, goneT, 1e-6 * std::max(1.0, goneT)) << id << " cell " << cell;
+                    EXPECT_EQ(q.seed, floraHash(cell, uint64_t(q.generation))) << id;
+                }
+                prev = q;
+            }
+        }
+    }
+}
+
+// A plant whose clock starts after T does not exist yet (audit: Alive at age 0 before its birth).
+TEST(FloraModel, UnbornBeforeItsBirth) {
+    PlantClock c;
+    c.cellSeed = 5;
+    c.age0 = 0;
+    c.g0 = 100;
+    const PlantLife q = plantLifeAt(sp("oak"), c, 50);
+    EXPECT_STREQ(lifeStateName(q.state), "unborn");
+}
+
+// Aquatic plants refuse water outside their depth band, and need water at all (audit: kelp on dry ground,
+// a water lily with a 15 m stem, a cattail drowned at 8.8 m).
+TEST(FloraModel, AquaticDepthBand) {
+    EXPECT_EQ(plant(sp("giant_kelp"), 1.0, 0, 7, 0.0).cells, 0u);
+    EXPECT_EQ(plant(sp("pondweed"), 1.0, 0, 7, 0.0).cells, 0u);
+    EXPECT_EQ(plant(sp("water_lily"), 10.0, 0, 7, 15.0).cells, 0u);
+    EXPECT_EQ(plant(sp("cattail"), 1.0, 0, 7, 8.8).cells, 0u);
+    EXPECT_GT(plant(sp("cattail"), 1.0, 0, 7, 0.5).cells, 0u);
+    EXPECT_GT(plant(sp("giant_kelp"), 1.0, 0, 7, 12.0).cells, 0u);
+}
+
+// Self-pruning reaches every fork off the main axis below the prune height, including former leader branches
+// (audit: 2-9 trunk-flagged forks below 0.9 pruneY at the last stage, never pruned).
+TEST(FloraModel, NoForksBelowThePruneHeight) {
+    for (const char* id : {"oak", "acacia", "kapok", "maple", "willow", "redwood"})
+        for (uint64_t seed : {7ull, 11ull, 12345ull}) {
+            const FloraSpecies& s = sp(id);
+            const auto sk = plantSkeleton(s, seed);
+            // the plan's rule (§2.1.4): limbs ATTACHED TO THE AXIS below the crown base are dead. At the last step the
+            // axis flags are current: count axis nodes below the prune height with a live non-axis child.
+            const size_t st = 19;
+            const double t = sk->stageAges[st];
+            const double py = sk->pruneY[st];
+            // the axis computed HERE, independently of the generator's flags: from the root, the live child whose
+            // subtree reaches highest
+            const auto& N = sk->nodes;
+            std::vector<double> reach(N.size(), -1e300);
+            for (size_t k = N.size(); k-- > 0;) {
+                if (!sk->aliveAt(k, t) || N[k].root) continue;
+                reach[k] = std::max(reach[k], N[k].pos.y);
+                if (N[k].parent >= 0) reach[size_t(N[k].parent)] = std::max(reach[size_t(N[k].parent)], reach[k]);
+            }
+            std::vector<char> onAxis(N.size(), 0);
+            for (int cur = 0;;) {
+                onAxis[size_t(cur)] = 1;
+                int best = -1;
+                for (int c : N[size_t(cur)].children)
+                    if (sk->aliveAt(size_t(c), t) && !N[size_t(c)].root && (best < 0 || reach[size_t(c)] > reach[size_t(best)])) best = c;
+                if (best < 0) break;
+                cur = best;
+            }
+            int forks = 0;
+            for (size_t i = 0; i < N.size(); ++i) {
+                if (!onAxis[i] || N[i].pos.y >= py) continue;
+                for (int c : N[i].children)
+                    if (sk->aliveAt(size_t(c), t) && !N[size_t(c)].root && !onAxis[size_t(c)]) ++forks;
+            }
+            EXPECT_EQ(forks, 0) << id << " seed " << seed << ": live limbs on the axis below the prune height " << py;
+        }
 }

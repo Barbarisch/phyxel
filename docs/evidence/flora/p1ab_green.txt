@@ -1,6 +1,6 @@
 Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
-[==========] 17 tests from 2 test suites ran. (19078 ms total)
-[  PASSED  ] 17 tests.
+[==========] 26 tests from 2 test suites ran. (68424 ms total)
+[  PASSED  ] 26 tests.
 
   YOU HAVE 1 DISABLED TEST
 

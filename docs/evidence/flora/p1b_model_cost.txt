@@ -1,0 +1,5 @@
+redwood age 2200 H 90.5 cells 20060024 first ms 950 cold runs ms [781, 810, 851]
+redwood age 2200 H 90.5 cells 20060024 first ms 857 cold runs ms [694, 753, 838]
+oak age 60 H 16.25 cold runs ms [15.7, 16.0, 16.2, 15.4, 16.3]
+redwood age 103.4 H 55.75 cells 6024907 cold runs ms [237, 255, 245]
+redwood age 103.4 H 55.75 cells 6024907 cold runs ms [218, 236, 224]

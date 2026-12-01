@@ -114,6 +114,9 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
     struct Att { glm::dvec3 p; bool dead = false; };
     std::vector<Att> att;
     size_t sampled = 0;
+    std::vector<double> minD;      // nearest live node per attractor (kept across steps)
+    std::vector<int> minI;
+    size_t scanned = 0;            // nodes [0, scanned) are folded into minD / minI
 
     for (int st = 0; st < kStages; ++st) {
         const double t = sk->stageAges[size_t(st)];
@@ -170,28 +173,39 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
         // ---- colonization at this step (step / influence / kill scale with THIS size; iterations capped)
         const int iters = (st == kStages - 1) ? 120 : 25;
         const double ck = fp.crook * 0.35;
-        std::vector<double> minD;
-        std::vector<int> minI;
-        auto recompute = [&]() {
-            minD.assign(att.size(), 1e300);
-            minI.assign(att.size(), -1);
+        // Nearest live node per attractor, kept ACROSS steps (cost, §9): new attractors and attractors whose nearest
+        // node has died since are rescanned over the live nodes; nodes added since the last update are folded in. Exact:
+        // the same answer as a full rescan (live nodes only, lowest index at the minimum).
+        minD.resize(att.size(), 1e300);
+        minI.resize(att.size(), -1);
+        {
             for (size_t a = 0; a < att.size(); ++a) {
-                if (att[a].dead || att[a].p.y < bot) continue;
-                for (size_t n = 0; n < nodes.size(); ++n) {
-                    if (nodes[n].death <= t || nodes[n].root) continue;
-                    const double d = glm::length(att[a].p - nodes[n].pos);
-                    if (d < minD[a]) { minD[a] = d; minI[a] = int(n); }
+                if (att[a].dead) continue;
+                const bool stale = minI[a] < 0 || nodes[size_t(minI[a])].death <= t;
+                if (stale) {
+                    minD[a] = 1e300; minI[a] = -1;
+                    for (size_t n = 0; n < nodes.size(); ++n) {
+                        if (nodes[n].death <= t || nodes[n].root) continue;
+                        const double d = glm::length(att[a].p - nodes[n].pos);
+                        if (d < minD[a]) { minD[a] = d; minI[a] = int(n); }
+                    }
+                } else {
+                    for (size_t n = scanned; n < nodes.size(); ++n) {
+                        if (nodes[n].death <= t || nodes[n].root) continue;
+                        const double d = glm::length(att[a].p - nodes[n].pos);
+                        if (d < minD[a] || (d == minD[a] && int(n) < minI[a])) { minD[a] = d; minI[a] = int(n); }
+                    }
                 }
             }
-        };
-        recompute();
+            scanned = nodes.size();
+        }
         std::vector<int> order, slotOf;
         std::vector<glm::dvec3> sum;
         for (int it = 0; it < iters; ++it) {
             order.clear(); sum.clear();
             slotOf.assign(nodes.size(), -1);
             for (size_t a = 0; a < att.size(); ++a) {
-                if (att[a].dead || minI[a] < 0 || !(minD[a] < fp.influence)) continue;
+                if (att[a].dead || att[a].p.y < bot || minI[a] < 0 || !(minD[a] < fp.influence)) continue;
                 const int b = minI[a];
                 if (slotOf[size_t(b)] < 0) { slotOf[size_t(b)] = int(order.size()); order.push_back(b); sum.push_back(glm::dvec3(0)); }
                 sum[size_t(slotOf[size_t(b)])] += norm3(att[a].p - nodes[size_t(b)].pos);
@@ -219,6 +233,7 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
                 }
                 if (minD[a] <= fp.kill) att[a].dead = true;
             }
+            scanned = nodes.size();
         }
         // ---- the leader reaches the crown top: a cone's narrow apex holds few attractors, so the top would lag the
         // envelope; the highest live node is extended upward (forge crook walk, step of this size) to the envelope top
@@ -255,6 +270,7 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
                 reachY[k] = std::max(reachY[k], nodes[k].pos.y);
                 if (nodes[k].parent >= 0) reachY[size_t(nodes[k].parent)] = std::max(reachY[size_t(nodes[k].parent)], reachY[k]);
             }
+            for (auto& nd : nodes) nd.trunk = false;   // the axis is recomputed fresh each step (not sticky)
             for (int stem : stems) {
                 int cur = stem;
                 for (;;) {
@@ -389,7 +405,9 @@ std::shared_ptr<const PlantSkeleton> plantSkeleton(const FloraSpecies& s, uint64
     static std::condition_variable cv;
     static std::map<std::pair<std::string, uint64_t>, std::shared_ptr<Slot>> cache;
     static std::deque<std::pair<std::string, uint64_t>> order;
-    const auto key = std::make_pair(s.id, seed);
+    // keyed by (species, seed, generator version, species-table version): node ids are stable per that key (§2.3)
+    const auto key = std::make_pair(s.id + ":v" + std::to_string(kFloraGeneratorVersion) + ":t" +
+                                        std::to_string(s.tableVersion), seed);
     std::shared_ptr<Slot> slot;
     {
         std::unique_lock<std::mutex> lk(mu);
@@ -461,6 +479,23 @@ int stageIndexOf(const PlantSkeleton& sk, double age) {
 
 ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     const auto sk = plantSkeleton(s, r.seed);
+    // seedling form: below the first skeleton step, or under 1.5 m (the forge's minimum step and kill distances,
+    // 0.5 / 0.8 m, cannot shape a smaller plant: a 0.44 m hazel came out 1 m tall)
+    if ((r.age < sk->stageAges[0] || heightAt(s, r.age) < 1.5) && r.onlyNodesAliveAt < 0) {
+        // a seedling younger than the first skeleton step: a stem to its true height and a leaf tuft (the skeleton's
+        // first step is grown at 5 % of the maximum height, which would draw a seedling far too big)
+        const double H = heightAt(s, r.age);
+        ForgeParams fp;
+        speciesForgeParams(s, std::max(H, 0.3), fp);
+        Builder b;
+        b.init(glm::dvec3(-1.0, -0.5, -1.0), glm::dvec3(1.0, H + 1.0, 1.0));
+        const double tuft = std::min(0.3, H / 3.0);
+        b.cap({0.0625, 0, 0.0625}, {0.0625, std::max(0.0625, H - tuft), 0.0625}, 0.0, 0.0,
+              r.decayStage >= 5 ? "LogWeathered" : fp.logMat);
+        if (!fp.leafMat.empty() && r.decayStage <= 1 && H >= 0.25)
+            b.sph({0.0625, H - tuft, 0.0625}, tuft, 1, r.decayStage == 1 ? "LeafAutumn" : fp.leafMat, false);
+        return b.finish(true, {{0, 0, 0}}, {fp.logMat, "LogWeathered"});
+    }
     const int st = stageIndexOf(*sk, r.age);
     const double tStage = sk->stageAges[size_t(st)];
     // the shape age: the stage's own age (age is quantized into stages, §2.4); the seedling shows stage 0
@@ -477,12 +512,17 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     const double Hs = heightAt(s, tStage);
     const double R = std::max(trunkR(s, tStage), kRMin);
     const double snapY = r.snapHeightM > 0 ? r.snapHeightM : Hs * sk->snapFrac;
-    const double stumpY = std::clamp(0.05 * Hs, 0.5, 1.5);   // ART-DIRECTION: the stump a snag shortens to
+    // ART-DIRECTION: the stump a snag shortens to; never above the snap cut (a decay stage never adds wood)
+    const double stumpY = std::min(std::clamp(0.05 * Hs, 0.5, 1.5), snapY);
     // nodes visible at this decay stage
     const auto& nodes = sk->nodes;
     std::vector<char> keep(nodes.size(), 0);
     for (size_t i = 0; i < nodes.size(); ++i) {
-        const bool alive = sk->aliveAt(i, tStage) && rad[i] > 0;
+        bool alive = sk->aliveAt(i, tStage) && rad[i] > 0;
+        if (r.onlyNodesAliveAt >= 0) {
+            const int stB = stageIndexOf(*sk, r.onlyNodesAliveAt);
+            alive = alive && sk->aliveAt(i, sk->stageAges[size_t(stB)]) && sk->radius[size_t(stB)][i] > 0;
+        }
         if (!alive) continue;
         bool k = true;
         if (ds >= 3 && rad[i] < 0.1 && !nodes[i].trunk && !nodes[i].root) k = false;          // twigs gone
@@ -532,7 +572,7 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
         for (size_t i = 0; i < nodes.size(); ++i)
             if (nodes[i].parent < 0 && keep[i] && i > 0) b.cap(nodes[0].pos, nodes[i].pos, rad[0], rad[i], logMat);
     // leaves (stages 0..1 of decay only)
-    if (!leafMat.empty() && ds <= 1) {
+    if (!leafMat.empty() && ds <= 1 && r.onlyNodesAliveAt < 0) {
         for (size_t i = 0; i < nodes.size(); ++i) {
             if (!keep[i] || nodes[i].root) continue;
             if (rad[i] > fp.leafBelowR) continue;
@@ -541,6 +581,15 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
             if (hasLiveChild && nodeHash01(r.seed, i, 0x1EAFu) > fp.leafDensity) continue;
             const double lr = fp.leafR * (0.7 + 0.45 * nodeHash01(r.seed, i, 0x1EA2u));
             b.sph(nodes[i].pos, lr, leafRes, leafMat, false);
+        }
+    }
+    // fruit clusters past the fruiting age (§2.6: visual only, no harvest), alive plants only: a hashed tenth of
+    // the leaf-bearing twig tips carry a one-voxel fruit (ART-DIRECTION: fraction and material)
+    if (s.fruitingAgeYr > 0 && tStage >= s.fruitingAgeYr && ds == 0 && r.onlyNodesAliveAt < 0 && !leafMat.empty()) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            if (!keep[i] || nodes[i].root || rad[i] > fp.leafBelowR || !nodes[i].children.empty()) continue;
+            if (nodeHash01(r.seed, i, 0xF417u) >= 0.1) continue;
+            b.sph(nodes[i].pos - glm::dvec3(0, fp.leafR * 0.8, 0), 0.0625, 1, "Fruit", true);
         }
     }
     (void)age;
@@ -586,14 +635,28 @@ ForgedPlant palmPlant(const FloraSpecies& s, const PlantRequest& r) {
     const double frondLen = std::max(0.5, std::min(fp.frondLen, 0.75 * H + 0.5));
     Builder b;
     b.init(glm::dvec3(-frondLen - 1.5, -0.5, -frondLen - 1.5) + glm::dvec3(apex.x, 0, apex.z),
-           glm::dvec3(frondLen + 1.5, top + frondLen + 1.0, frondLen + 1.5) + glm::dvec3(apex.x, 0, apex.z));
+           glm::dvec3(frondLen + 1.5, std::max(top, H) + frondLen + 1.0, frondLen + 1.5) + glm::dvec3(apex.x, 0, apex.z));
     const double flareR = tr * fp.rootFlare;
-    for (size_t i = 1; i < pts.size() && pts[i - 1].y < top; ++i) {
-        glm::dvec3 a = pts[i - 1], c = pts[i];
-        if (c.y > top) c = apex;
+    // the trunk is drawn UNCUT to the plant's height H, then every cell above the cut is cleared: a decay cut is a
+    // subset of the uncut trunk by construction (a cut capsule's end cap poked past the flare taper)
+    for (size_t i = 1; i < pts.size() && pts[i - 1].y < H; ++i) {
+        const glm::dvec3 a = pts[i - 1], cFull = pts[i];
         const double ra = a.y < 1.0 ? flareR + (tr - flareR) * a.y : tr;
-        const double rc = c.y < 1.0 ? flareR + (tr - flareR) * c.y : tr;
+        const double rcFull = cFull.y < 1.0 ? flareR + (tr - flareR) * cFull.y : tr;
+        glm::dvec3 c = cFull;
+        double rc = rcFull;
+        if (cFull.y > H) {
+            const double f = (H - a.y) / std::max(1e-9, cFull.y - a.y);
+            c = a + (cFull - a) * f;
+            rc = ra + (rcFull - ra) * f;
+        }
         b.cap(a, c, ra, rc, wood);
+    }
+    if (top < H) {
+        const int cutCell = int(std::ceil(top * 8.0));
+        for (int x = b.cv.lo.x; x < b.cv.lo.x + b.cv.dim.x; ++x)
+            for (int y = std::max(cutCell, b.cv.lo.y); y < b.cv.lo.y + b.cv.dim.y; ++y)
+                for (int z = b.cv.lo.z; z < b.cv.lo.z + b.cv.dim.z; ++z) b.cv.at(x, y, z) = 0;
     }
     if (ds <= 2) {
         const std::string fm = ds == 1 ? "LeafAutumn" : fp.frondMat;
@@ -827,6 +890,14 @@ ForgedPlant floraPlant(const PlantRequest& r) {
     }();
     if (stub || !r.species || r.decayStage >= 8) return {};
     const FloraSpecies& s = *r.species;
+    if (heightAt(s, r.age) < 0.125 && r.onlyNodesAliveAt < 0) return {};   // smaller than one voxel: nothing to draw
+    if (s.form == GrowthForm::Aquatic) {
+        // the species' depth band (§2.6): floating and submerged plants need water; nothing grows outside its band
+        const bool needsWater = s.subform == "floating" || s.subform == "submerged";
+        if (needsWater && r.waterDepthM <= 0.0) return {};
+        if (s.depthMaxM > 0 && r.waterDepthM > s.depthMaxM) return {};
+        if (s.depthMinM > 0 && r.waterDepthM < s.depthMinM) return {};
+    }
     switch (s.form) {
         case GrowthForm::Tree:
         case GrowthForm::Shrub: return treePlant(s, r);

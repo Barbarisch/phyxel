@@ -13,14 +13,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170423_946.png",
+   "path": "screenshots/screenshot_20261201_091105_079.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0127,
+    "build_ms": 0.0133,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -141,10 +141,10 @@
    "npc_update": {
     "capacity": 262144,
     "cull_distance": 400.0,
-    "full_character_ticks": 1,
+    "full_character_ticks": 0,
     "npc_count": 1,
-    "separation_ms": 0.0053,
-    "update_ms": 0.0933
+    "separation_ms": 0.0042,
+    "update_ms": 0.0031
    },
    "reflected_cam": {
     "x": 0.0,
@@ -158,35 +158,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 705.7967782020569,
+   "cpuFrameTime": 11.379299685359001,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3397,
+    "commandRecordTime": 0.3922,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0663,
+    "gpuSubmitTime": 0.065,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0056,
-    "presentTime": 0.0372,
-    "totalFrameTime": 12.2699
+    "physicsTime": 0.001,
+    "presentTime": 0.0672,
+    "totalFrameTime": 33.8144
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 1.4168384312370976,
-   "frame_ms_max_since_last_read": 3020.8094120025635,
+   "fps": 87.87887019854433,
+   "frame_ms_max_since_last_read": 3311.5530014038086,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 705.7967782020569,
-   "gpu_frame_ms": 53.495936,
+   "gpuFrameTime": 11.379299685359001,
+   "gpu_frame_ms": 44.104352,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay0",
-  "cells": 106738,
+  "cells": 93105,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -208,14 +208,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170429_130.png",
+   "path": "screenshots/screenshot_20261201_091110_243.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0102,
+    "build_ms": 0.0101,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -338,8 +338,8 @@
     "cull_distance": 400.0,
     "full_character_ticks": 1,
     "npc_count": 1,
-    "separation_ms": 0.0045,
-    "update_ms": 0.5364
+    "separation_ms": 0.0044,
+    "update_ms": 0.4704
    },
    "reflected_cam": {
     "x": 0.0,
@@ -353,35 +353,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 714.7011756896973,
+   "cpuFrameTime": 695.3449249267578,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3357,
+    "commandRecordTime": 0.437,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0539,
+    "gpuSubmitTime": 0.072,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0055,
-    "presentTime": 0.0401,
-    "totalFrameTime": 11.0292
+    "physicsTime": 0.0057,
+    "presentTime": 0.0407,
+    "totalFrameTime": 11.5777
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 1.3991861690097056,
-   "frame_ms_max_since_last_read": 714.7011756896973,
+   "fps": 1.438135181766563,
+   "frame_ms_max_since_last_read": 695.3449249267578,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 714.7011756896973,
-   "gpu_frame_ms": 52.870912,
+   "gpuFrameTime": 695.3449249267578,
+   "gpu_frame_ms": 43.92512,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay1",
-  "cells": 106738,
+  "cells": 93105,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -403,14 +403,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170434_151.png",
+   "path": "screenshots/screenshot_20261201_091115_252.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.01,
+    "build_ms": 0.0144,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -533,8 +533,8 @@
     "cull_distance": 400.0,
     "full_character_ticks": 1,
     "npc_count": 1,
-    "separation_ms": 0.0046,
-    "update_ms": 0.4852
+    "separation_ms": 0.0042,
+    "update_ms": 0.461
    },
    "reflected_cam": {
     "x": 0.0,
@@ -548,35 +548,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 649.1547226905823,
+   "cpuFrameTime": 12.524999678134918,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3193,
+    "commandRecordTime": 0.3564,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0662,
+    "gpuSubmitTime": 0.0634,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.006,
-    "presentTime": 0.0387,
-    "totalFrameTime": 12.6836
+    "physicsTime": 0.0012,
+    "presentTime": 0.0597,
+    "totalFrameTime": 12.5194
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 1.5404647999097236,
-   "frame_ms_max_since_last_read": 649.1547226905823,
+   "fps": 79.84032141299893,
+   "frame_ms_max_since_last_read": 637.8958821296692,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 649.1547226905823,
-   "gpu_frame_ms": 19.427584,
+   "gpuFrameTime": 12.524999678134918,
+   "gpu_frame_ms": 18.067008,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay2",
-  "cells": 21748,
+  "cells": 21201,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -598,14 +598,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170439_053.png",
+   "path": "screenshots/screenshot_20261201_091120_176.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0077,
+    "build_ms": 0.0084,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -743,35 +743,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 16.09940081834793,
+   "cpuFrameTime": 16.04440063238144,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.5652,
+    "commandRecordTime": 0.3078,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0927,
+    "gpuSubmitTime": 0.0553,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0036,
-    "presentTime": 0.1041,
-    "totalFrameTime": 18.3321
+    "physicsTime": 0.0033,
+    "presentTime": 0.0521,
+    "totalFrameTime": 18.0569
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 62.11411289669455,
-   "frame_ms_max_since_last_read": 623.1756210327148,
+   "fps": 62.327040000594394,
+   "frame_ms_max_since_last_read": 621.5537786483765,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 16.09940081834793,
-   "gpu_frame_ms": 17.7288,
+   "gpuFrameTime": 16.04440063238144,
+   "gpu_frame_ms": 17.883136,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay3",
-  "cells": 20077,
+  "cells": 19752,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -793,14 +793,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170443_948.png",
+   "path": "screenshots/screenshot_20261201_091125_014.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0118,
+    "build_ms": 0.0131,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -923,8 +923,8 @@
     "cull_distance": 400.0,
     "full_character_ticks": 1,
     "npc_count": 1,
-    "separation_ms": 0.0035,
-    "update_ms": 0.1204
+    "separation_ms": 0.004,
+    "update_ms": 0.0834
    },
    "reflected_cam": {
     "x": 0.0,
@@ -938,35 +938,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 17.903700470924377,
+   "cpuFrameTime": 625.8832812309265,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3539,
+    "commandRecordTime": 0.2967,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0844,
+    "gpuSubmitTime": 0.0552,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0043,
-    "presentTime": 0.0755,
-    "totalFrameTime": 627.9965
+    "physicsTime": 0.0048,
+    "presentTime": 0.0313,
+    "totalFrameTime": 1.8509
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 55.854375000520186,
-   "frame_ms_max_since_last_read": 628.0205845832825,
+   "fps": 1.5977419911797244,
+   "frame_ms_max_since_last_read": 625.8832812309265,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 17.903700470924377,
-   "gpu_frame_ms": 17.630816,
+   "gpuFrameTime": 625.8832812309265,
+   "gpu_frame_ms": 17.190816,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay4",
-  "cells": 18332,
+  "cells": 18022,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -988,14 +988,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170448_778.png",
+   "path": "screenshots/screenshot_20261201_091129_796.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0128,
+    "build_ms": 0.0131,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -1116,10 +1116,10 @@
    "npc_update": {
     "capacity": 262144,
     "cull_distance": 400.0,
-    "full_character_ticks": 0,
+    "full_character_ticks": 1,
     "npc_count": 1,
-    "separation_ms": 0.0031,
-    "update_ms": 0.0032
+    "separation_ms": 0.0044,
+    "update_ms": 0.1219
    },
    "reflected_cam": {
     "x": 0.0,
@@ -1133,35 +1133,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 16.019299626350403,
+   "cpuFrameTime": 622.0420002937317,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.43,
+    "commandRecordTime": 0.3118,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0711,
+    "gpuSubmitTime": 0.0529,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
     "physicsTime": 0.0046,
-    "presentTime": 0.0631,
-    "totalFrameTime": 17.6026
+    "presentTime": 0.0312,
+    "totalFrameTime": 2.6436
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 62.424701661431186,
-   "frame_ms_max_since_last_read": 633.2620978355408,
+   "fps": 1.6076084886997895,
+   "frame_ms_max_since_last_read": 622.0420002937317,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 16.019299626350403,
-   "gpu_frame_ms": 17.543808,
+   "gpuFrameTime": 622.0420002937317,
+   "gpu_frame_ms": 17.326368,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay5",
-  "cells": 18332,
+  "cells": 18022,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -1183,14 +1183,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170453_631.png",
+   "path": "screenshots/screenshot_20261201_091134_591.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0121,
+    "build_ms": 0.0135,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -1313,8 +1313,8 @@
     "cull_distance": 400.0,
     "full_character_ticks": 0,
     "npc_count": 1,
-    "separation_ms": 0.0017,
-    "update_ms": 0.0017
+    "separation_ms": 0.003,
+    "update_ms": 0.0023
    },
    "reflected_cam": {
     "x": 0.0,
@@ -1328,35 +1328,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 2.14969995431602,
+   "cpuFrameTime": 17.672300338745117,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3687,
+    "commandRecordTime": 0.3958,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0569,
+    "gpuSubmitTime": 0.0849,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0007,
-    "presentTime": 0.0564,
-    "totalFrameTime": 15.4918
+    "physicsTime": 0.0062,
+    "presentTime": 0.0702,
+    "totalFrameTime": 625.2265
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 465.1811979584726,
-   "frame_ms_max_since_last_read": 631.5048933029175,
+   "fps": 56.58572912591234,
+   "frame_ms_max_since_last_read": 625.2526044845581,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 2.14969995431602,
-   "gpu_frame_ms": 16.66896,
+   "gpuFrameTime": 17.672300338745117,
+   "gpu_frame_ms": 17.373408,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay6",
-  "cells": 18255,
+  "cells": 17973,
   "clipped": 0,
   "undo": {
    "success": true,
@@ -1378,14 +1378,14 @@
   "screenshot": {
    "format": "png",
    "height": 900,
-   "path": "screenshots/screenshot_20261130_170458_407.png",
+   "path": "screenshots/screenshot_20261201_091139_357.png",
    "size_pixels": 1440000,
    "success": true,
    "width": 1600
   },
   "render_stats": {
    "characters": {
-    "build_ms": 0.0147,
+    "build_ms": 0.0149,
     "considered": 1,
     "culled": 0,
     "draw_calls_main": 1,
@@ -1508,8 +1508,8 @@
     "cull_distance": 400.0,
     "full_character_ticks": 0,
     "npc_count": 1,
-    "separation_ms": 0.0037,
-    "update_ms": 0.002
+    "separation_ms": 0.0032,
+    "update_ms": 0.0036
    },
    "reflected_cam": {
     "x": 0.0,
@@ -1523,35 +1523,35 @@
    "voxfound_oit_faces": 0
   },
   "timing": {
-   "cpuFrameTime": 2.110299887135625,
+   "cpuFrameTime": 15.964899212121964,
    "culledInstances": 0,
    "detailed": {
-    "commandRecordTime": 0.3574,
+    "commandRecordTime": 0.3883,
     "faceCullingTime": 0.0,
     "frustumCullingTime": 0.0,
-    "gpuSubmitTime": 0.0482,
+    "gpuSubmitTime": 0.1201,
     "instanceUpdateTime": 0.0,
     "occlusionCullingTime": 0.0,
-    "physicsTime": 0.0007,
-    "presentTime": 0.0408,
-    "totalFrameTime": 14.3581
+    "physicsTime": 0.0045,
+    "presentTime": 0.0828,
+    "totalFrameTime": 611.6202
    },
    "drawCalls": 0,
    "faceCulledFaces": 0,
-   "fps": 473.8663002808245,
-   "frame_ms_max_since_last_read": 628.5132169723511,
+   "fps": 62.637413911182826,
+   "frame_ms_max_since_last_read": 611.6489768028259,
    "frustumCulled": 0,
    "gpuActive": 0,
    "gpuCap": 10000,
-   "gpuFrameTime": 2.110299887135625,
-   "gpu_frame_ms": 15.72128,
+   "gpuFrameTime": 15.964899212121964,
+   "gpu_frame_ms": 16.300704,
    "occlusionCulled": 0,
    "present_mode": "IMMEDIATE",
    "vertexCount": 0,
    "visibleInstances": 0
   },
   "spawned": "fp_oak_decay7",
-  "cells": 6997,
+  "cells": 7525,
   "clipped": 0,
   "undo": {
    "success": true,

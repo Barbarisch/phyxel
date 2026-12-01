@@ -48,6 +48,7 @@ struct FloraSpecies {
     std::string flow;                               // "still" | "still_or_slow" | "any" | ""
     // form-specific grounded sizes
     std::map<std::string, double> extra;            // e.g. arm_onset_height_m, pad_length_m, cap_diameter_m
+    int tableVersion = 0;                           // resources/tree_growth.json "version" (keys the skeleton cache)
 };
 
 class FloraSpeciesTable {
@@ -94,7 +95,7 @@ double decayDurationOf(const FloraSpecies& s, double deathAgeYr);
 /// Decay stage at `yearsDead` (0 = not dead yet... callers pass >= 0): 1..7, 8 = gone.
 int decayStageAt(const FloraSpecies& s, double deathAgeYr, double yearsDead);
 
-enum class LifeState : uint8_t { Alive, Stunted, Dead, Gone };
+enum class LifeState : uint8_t { Alive, Stunted, Dead, Gone, Unborn };   // Unborn: T before the plant's birth
 const char* lifeStateName(LifeState s);
 
 /// The per-plant inputs of the life functions (a subset of the §3.3 record; defaults = an implicit plan plant).
@@ -120,6 +121,7 @@ struct PlantLife {
     int decayStage = 0;         // 0 alive, 1..7 decaying, 8 gone
     int stage = 1;              // growth stage of `age`
     double bornT = 0;           // effective time this generation was born
+    double lifespan = 0;        // this generation's individual lifespan (years of age)
 };
 
 /// The life of the plant in a cell at effective time T (§3.4: T = G + tOffset). Generation 0 is born at
