@@ -158,3 +158,24 @@ ALL 30 CONFLICTS RESOLVED AS TEXT (written 2026-12-01 12:25; staged in the workt
   test fixtures that build Chunks.
   NEXT: configure a build tree in the worktree and compile the engine library - the error list by file is the
   port's first measured cost.
+
+THE FIRST COMPILE (written 2026-12-01 12:38; the worktree's own build tree, Release, target phyxel_core - the ENGINE LIBRARY only, not
+the editor, not the tests; configured with the main tree's Python after the first configure failed without it):
+  build exit 1; about 350 translation units compiled; 108 distinct compile errors in SIX files:
+    65  SettlementBuildService.cpp
+    28  WorldForgeBuildService.cpp
+    10  NPCManager.cpp          (the navigation focus's scan reads chunkMap)
+     3  VoxelInteractionSystem.cpp
+     1  WorldForgeRuntimeHost.cpp (the voxel sum; a compiler stops counting after the first)
+     1  StructureBuildService.cpp
+  by kind: 34 "is not a member" (deleted chunk-manager calls), 22 undeclared identifiers (Chunk and its locals),
+  the rest syntax fallout of those.
+  THE SIX ARE THE SIX I LISTED before compiling; no file I had not named failed. Every other file of the merged
+  engine - the world generator with its split bake, the road plan with both designs, the map planner, the paver,
+  the realizer, the forge, the navigation grid and graph - COMPILES. That says they are consistent as C++, and
+  nothing about whether they are right.
+  108 is an error COUNT, not a work estimate: one missing read (a cell's material name on the new world) stands
+  behind most of the settlement file's 65.
+  NOT BUILT: the editor (Application.cpp and the rest), the tests (their fixtures build Chunks), the game scaffold.
+  (A phyxel_tests.exe from another worktree, phyxel-trees, was running on the machine during this build - not
+  mine, left alone.)
