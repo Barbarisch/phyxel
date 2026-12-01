@@ -390,3 +390,27 @@ RESULT, RUN R6 (written 2026-12-01 13:43; by the delegated agent - its predictio
     (the first solid, non-tree 1/9 cell under a cap) - the read the gate's own walker already uses - in place of
     "(top cube + 1) x 9", for the paving and the door spurs first. This is resolution-agnostic (it asks the world
     what is solid at a point) and is what the old model's micro columns meant.
+RESULT, RUN R7 (written 2026-12-01 13:54; by the delegated agent - predictions first (r7_predictions.txt), one build (exe 13:49),
+  one run, no code changed after; docs/evidence/worldforge_v2/rehearsal/r7_log_lines.txt, r7_outcome.json,
+  r7_hamlet.png; I checked the gate's summary line in the kept log myself; the door close-up frame showed no door
+  and is not kept):
+  "walkability gate: 9 walkable, 1 blocked over 10 routes" - 2 blocked -> 1. REFUSED still; 0 objects.
+  THE CAUSE OF R6'S REMAINDER CONFIRMED IN THE CODE: the ground in ninths was "(top cube + 1) x 9" = 342 where the
+    top solid cell is 339. With the per-micro-column read, ALL 380 spur columns stand under the cube-granular
+    ground (worst 39 micro - under an eave); the spurs now fill to the real ground (2470 micros against 1230).
+  THE ONE ROUTE LEFT (croft @-1189,-1043), two causes, neither the ground read:
+    (1) the spur starts at the CENTRE of the cube outside the door and runs away from it; the half cell between that
+        centre and the wall is never paved; the old model's "doorsteps" unit fills it but runs only in main-street
+        mode, not for the hamlet. The walker stands at 340 there, the threshold is 345: a step of 5, limit 4.
+        (On the old model the hamlet passed without doorsteps - so the floors stood lower against the ground there;
+        the seat relation on this path is not yet the old one in effect. Not established.)
+    (2) A FINDING ABOUT MAIN'S BRIDGE FROM NINTHS TO EIGHTHS: a 1/9 cell is written only if a 1/8 m voxel's centre
+        lies inside it, and local index 4 of 9 contains none. EVERY NINTH ROW OR COLUMN OF A 1/9 PLACEMENT WRITES
+        NOTHING, on each axis. The spur's centre column is such a column. This reaches everything still emitted in
+        ninths on the new world - paving, fences, anything one micro thick.
+  STILL THERE, not touched: the WAYS' paving has the one-row-over-air defect (the same cube-granular ground),
+    seen at the way's cell in this run's slices.
+  DECIDED (by my recommendation): (a) a door spur is paved from the door's wall face, not from the cell centre;
+    (b) in the bridge, a 1/9 cell holding no voxel centre writes the voxel under its own centre (placement only -
+    a union, so nothing is lost; removal is left as it is); (c) the ways' paving takes the per-micro-column ground,
+    with a cap that still allows its cuts and tree clearing, and its cost is measured.
