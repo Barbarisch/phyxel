@@ -479,22 +479,68 @@ int stageIndexOf(const PlantSkeleton& sk, double age) {
 
 ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     const auto sk = plantSkeleton(s, r.seed);
-    // seedling form: below the first skeleton step, or under 1.5 m (the forge's minimum step and kill distances,
-    // 0.5 / 0.8 m, cannot shape a smaller plant: a 0.44 m hazel came out 1 m tall)
-    if ((r.age < sk->stageAges[0] || heightAt(s, r.age) < 1.5) && r.onlyNodesAliveAt < 0) {
-        // a seedling younger than the first skeleton step: a stem to its true height and a leaf tuft (the skeleton's
-        // first step is grown at 5 % of the maximum height, which would draw a seedling far too big)
-        const double H = heightAt(s, r.age);
-        ForgeParams fp;
-        speciesForgeParams(s, std::max(H, 0.3), fp);
-        Builder b;
-        b.init(glm::dvec3(-1.0, -0.5, -1.0), glm::dvec3(1.0, H + 1.0, 1.0));
-        const double tuft = std::min(0.3, H / 3.0);
-        b.cap({0.0625, 0, 0.0625}, {0.0625, std::max(0.0625, H - tuft), 0.0625}, 0.0, 0.0,
-              r.decayStage >= 5 ? "LogWeathered" : fp.logMat);
-        if (!fp.leafMat.empty() && r.decayStage <= 1 && H >= 0.25)
-            b.sph({0.0625, H - tuft, 0.0625}, tuft, 1, r.decayStage == 1 ? "LeafAutumn" : fp.leafMat, false);
-        return b.finish(true, {{0, 0, 0}}, {fp.logMat, "LogWeathered"});
+    // SEEDLING form, below the first skeleton stage at least 1.5 m tall (the forge's minimum step and kill distances,
+    // 0.5 / 0.8 m, cannot shape a smaller plant): that stage's own main axis -- same node positions, radii no larger
+    // than that stage's -- cleared above the seedling's height, plus a leaf tuft. Its wood is therefore a subset of the
+    // first skeleton stage's (nested across the switch) and the plant never shrinks when it graduates.
+    {
+        size_t first = 0;
+        while (first + 1 < sk->stageAges.size() && heightAt(s, sk->stageAges[first]) < 1.5) ++first;
+        if (r.age < sk->stageAges[first] && r.onlyNodesAliveAt < 0) {
+            const double tFirst = sk->stageAges[first];
+            const auto& N = sk->nodes;
+            const auto& radF = sk->radius[first];
+            std::vector<double> reach(N.size(), -1e300);
+            for (size_t k = N.size(); k-- > 0;) {
+                if (!sk->aliveAt(k, tFirst) || N[k].root) continue;
+                reach[k] = std::max(reach[k], N[k].pos.y);
+                if (N[k].parent >= 0) reach[size_t(N[k].parent)] = std::max(reach[size_t(N[k].parent)], reach[k]);
+            }
+            std::vector<int> axis{0};
+            for (int cur = 0;;) {
+                int best = -1;
+                for (int c : N[size_t(cur)].children)
+                    if (sk->aliveAt(size_t(c), tFirst) && !N[size_t(c)].root && (best < 0 || reach[size_t(c)] > reach[size_t(best)])) best = c;
+                if (best < 0) break;
+                axis.push_back(best);
+                cur = best;
+            }
+            double axisTop = 0;
+            for (int a : axis) axisTop = std::max(axisTop, N[size_t(a)].pos.y);
+            // the drawn height: the modelled height, but never above the first stage's own axis (nesting)
+            const double H = std::min(heightAt(s, r.age), axisTop);
+            ForgeParams fp;
+            speciesForgeParams(s, std::max(H, 0.3), fp);
+            const int ds = r.decayStage;
+            const double snap = H * sk->snapFrac;
+            double top = H;
+            if (ds >= 6) top = std::min(top, snap);
+            if (ds >= 7) top = std::min(top, std::min(std::clamp(0.05 * H, 0.5, 1.5), snap));
+            const std::string wood = ds >= 5 ? "LogWeathered" : fp.logMat;
+            const double rSeed = std::max(trunkR(s, r.age), kRMin);
+            Builder b;
+            b.init(glm::dvec3(-2.0, -0.5, -2.0) + glm::dvec3(N[0].pos.x, 0, N[0].pos.z),
+                   glm::dvec3(2.0, H + 1.5, 2.0) + glm::dvec3(N[0].pos.x, 0, N[0].pos.z));
+            glm::dvec3 tip = N[0].pos;
+            for (size_t i = 1; i < axis.size(); ++i) {
+                const size_t a0 = size_t(axis[i - 1]), a1 = size_t(axis[i]);
+                if (N[a0].pos.y >= top) break;
+                b.cap(N[a0].pos, N[a1].pos, std::min(rSeed, double(radF[a0])), std::min(rSeed, double(radF[a1])), wood);
+                tip = N[a1].pos;
+                if (N[a1].pos.y >= top) {   // the point on this segment at height `top`
+                    const double f = (top - N[a0].pos.y) / std::max(1e-9, N[a1].pos.y - N[a0].pos.y);
+                    tip = N[a0].pos + (N[a1].pos - N[a0].pos) * f;
+                }
+            }
+            const int cutCell = int(std::ceil(top * 8.0));
+            for (int x = b.cv.lo.x; x < b.cv.lo.x + b.cv.dim.x; ++x)
+                for (int y = std::max(cutCell, b.cv.lo.y); y < b.cv.lo.y + b.cv.dim.y; ++y)
+                    for (int z = b.cv.lo.z; z < b.cv.lo.z + b.cv.dim.z; ++z) b.cv.at(x, y, z) = 0;
+            const double tuft = std::min(0.3, H / 3.0);
+            if (!fp.leafMat.empty() && ds <= 1 && H >= 0.25)
+                b.sph(tip - glm::dvec3(0, tuft, 0), tuft, 1, ds == 1 ? "LeafAutumn" : fp.leafMat, false);
+            return b.finish(true, {glm::ivec3(glm::floor(N[0].pos * 8.0))}, {fp.logMat, "LogWeathered"});
+        }
     }
     const int st = stageIndexOf(*sk, r.age);
     const double tStage = sk->stageAges[size_t(st)];

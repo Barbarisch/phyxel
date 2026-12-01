@@ -480,3 +480,95 @@ TEST(FloraModel, NoForksBelowThePruneHeight) {
             EXPECT_EQ(forks, 0) << id << " seed " << seed << ": live limbs on the axis below the prune height " << py;
         }
 }
+
+// Independent LINEAR stepping of the generation recurrence (the documented rule: generation k >= 1 draws its lifespan
+// from hash(cell, 1 + (k - 1) mod 64); its shape seed is hash(cell, k)); compared with plantLifeAt, deep enough to cross
+// the closed-form cycle skips, with and without a kill ahead (re-audit defect A: a kill ahead disabled the skip and
+// the 1e8 guard returned "gone, generation 0").
+namespace {
+struct LinearLife { int64_t gen; double born; bool dead; };
+LinearLife linearLife(const FloraSpecies& s, const PlantClock& c, double T) {
+    double born = c.g0 - c.age0 / c.rate;
+    for (int64_t k = 0;; ++k) {
+        const uint64_t ls = k == 0 ? floraHash(c.cellSeed, 0) : floraHash(c.cellSeed, uint64_t(1 + (k - 1) % 64));
+        const double life = lifespanOf(s, ls);
+        double deathT = born + life / c.rate;
+        if (c.killed && c.tDeath >= born && c.tDeath < deathT) deathT = c.tDeath;
+        const double deathAge = (deathT - born) * c.rate;
+        const double goneT = deathT + decayDurationOf(s, deathAge);
+        if (T < goneT) return {k, born, T >= deathT};
+        born = goneT;
+    }
+}
+}  // namespace
+
+TEST(FloraModel, GenerationSkipEqualsLinearStepping) {
+    const FloraSpecies& f = sp("fly_agaric");
+    for (bool killAhead : {false, true}) {
+        PlantClock c;
+        c.cellSeed = 99;
+        c.killed = killAhead;
+        c.tDeath = 40.0;   // ahead of every T below (~23 generations a year: thousands of generations, many skips)
+        for (double T : {0.5, 3.7, 12.25, 19.9, 33.3, 39.0}) {
+            const PlantLife q = plantLifeAt(f, c, T);
+            const LinearLife l = linearLife(f, c, T);
+            EXPECT_EQ(q.generation, l.gen) << "T " << T << " killAhead " << killAhead;
+            EXPECT_NEAR(q.bornT, l.born, 1e-9 * std::max(1.0, T)) << T;
+            EXPECT_EQ(q.state == LifeState::Dead || q.state == LifeState::Gone, l.dead) << T;
+            EXPECT_EQ(q.seed, floraHash(c.cellSeed, uint64_t(q.generation)));
+        }
+    }
+    // the audit's case: a kill far ahead must not stop the skipping
+    PlantClock c;
+    c.cellSeed = 99;
+    c.killed = true;
+    c.tDeath = 1e7;
+    const auto t0 = std::chrono::steady_clock::now();
+    const PlantLife q = plantLifeAt(f, c, 6e6);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    EXPECT_GT(q.generation, 1000);
+    EXPECT_NE(q.state, LifeState::Gone);
+    EXPECT_LT(ms, 5.0);
+}
+
+// Across the seedling -> skeleton switch the wood is nested and the plant does not shrink (re-audit defect B: oak
+// 1.88 -> 1.50 m, the seedling stem not inside the skeleton's).
+TEST(FloraModel, SeedlingToSkeletonIsContinuous) {
+    for (const char* id : {"oak", "maple", "birch", "spruce", "scots_pine", "hazel"})
+        for (uint64_t seed : {7ull, 8ull}) {
+            const FloraSpecies& s = sp(id);
+            const auto ages = stageAges(s);
+            size_t first = 0;   // the first skeleton stage drawn as a skeleton (>= 1.5 m)
+            while (first + 1 < ages.size() && heightAt(s, ages[first]) < 1.5) ++first;
+            const double tSwitch = ages[first];
+            const ForgedPlant before = plant(s, tSwitch * 0.999, 0, seed), after = plant(s, tSwitch * 1.001, 0, seed);
+            ASSERT_GT(before.cells, 0u) << id;
+            ASSERT_GT(after.cells, 0u) << id;
+            EXPECT_GE(forgeStats(after).heightM + 1e-9, forgeStats(before).heightM) << id << " seed " << seed;
+            auto wood = [](const ForgedPlant& p) {
+                std::set<std::tuple<int, int, int>> w;
+                for (int x = 0; x < p.dim.x; ++x)
+                    for (int y = 0; y < p.dim.y; ++y)
+                        for (int z = 0; z < p.dim.z; ++z) {
+                            const uint8_t m = p.mat[p.idx({x, y, z})];
+                            if (m && p.palette[m].rfind("Log", 0) == 0) w.insert({x + p.origin.x, y + p.origin.y, z + p.origin.z});
+                        }
+                return w;
+            };
+            const auto wa = wood(after);
+            size_t missing = 0;
+            for (const auto& c : wood(before)) if (!wa.count(c)) ++missing;
+            EXPECT_EQ(missing, 0u) << id << " seed " << seed << ": seedling wood not inside the first skeleton stage";
+        }
+}
+
+// A dead seedling also snaps and shortens to a stump (re-audit C).
+TEST(FloraModel, DeadSeedlingSnapsAndStumps) {
+    const FloraSpecies& s = sp("oak");
+    const double a = 0.8 * stageAges(s)[0];
+    const double h0 = forgeStats(plant(s, a, 5)).heightM;
+    const double h6 = forgeStats(plant(s, a, 6)).heightM;
+    const double h7 = forgeStats(plant(s, a, 7)).heightM;
+    EXPECT_LT(h6, h0);
+    EXPECT_LE(h7, h6);
+}

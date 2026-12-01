@@ -390,13 +390,16 @@ PlantLife plantLifeAt(const FloraSpecies& s, const PlantClock& c, double T) {
         ++k;
         // closed-form skip: from generation k >= 1, if no kill falls ahead, whole lifespan cycles of kLifePeriod
         // generations have one fixed length
-        if (k >= 1 && (k - 1) % kLifePeriod == 0 && !(c.killed && c.tDeath >= born)) {
+        if (k >= 1 && (k - 1) % kLifePeriod == 0) {
+            // skip only whole cycles that end before T AND before a kill still ahead (the kill's generation must be
+            // walked); exact to rounding
+            const double limit = (c.killed && c.tDeath >= born) ? std::min(T, c.tDeath) : T;
             if (cycle < 0) {
                 cycle = 0;
                 for (int64_t j = 0; j < kLifePeriod; ++j) cycle += naturalSpan(k + j);
             }
-            if (cycle > 0 && T - born > cycle) {
-                const double n = std::floor((T - born) / cycle);
+            if (cycle > 0 && limit - born > cycle) {
+                const double n = std::floor((limit - born) / cycle);
                 born += n * cycle;
                 k += int64_t(n) * kLifePeriod;
             }

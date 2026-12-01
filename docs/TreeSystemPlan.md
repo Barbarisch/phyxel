@@ -20,17 +20,17 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 1b — the plant model: code + 17 tests green, engine visuals captured; solution audit, then the 1b
-OWNER STOP (evidence: `docs/evidence/flora/p1b_sheet_*.png`, `p1b_leaves_ab.txt`, `--report-s`).
-Phase 1a DONE (solution audit: port faithful, cost met for the forest tier; its 6 findings fixed, see below).
-Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **28 m**.
+**Current phase: 1b — WAITING AT THE 1b OWNER STOP.** The model is built; FloraForge + FloraModel 29/29 (Release);
+two solution audits (the second's 3 findings fixed, each red first). Evidence: `docs/evidence/flora/p1b_sheet_pairs.png`
+(forge vs model at one stated pose), `p1b_sheet_oak_ages.png`, `p1b_sheet_oak_decay.png`, `p1b_sheet_leaves.png` +
+`p1b_leaves_ab.txt` (1- vs 2-cell leaves, faces + FPS), `phyxel_floraforge --report-s` (trunk factor s).
+Phase 1a DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from the data: **28 m**.
 
-- **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraForge.*:FloraModel.*` 16/16
-  (`docs/evidence/flora/p1ab_green.txt`). Reds: `PHYXEL_FLORAFORGE_STUB=1` fails 6/7 FloraForge tests
-  (`p1a_red_stub.txt`; the 7th tests the cache, whose red is `p1a_red_cache_oldcode.txt`: the pre-audit cache re-ran a
-  failed generation 4x); `PHYXEL_FLORAMODEL_STUB=1` fails 9/9 FloraModel tests (`p1b_red_stub.txt`);
-  `FloraForge.ParityDetectsPortingFaults` makes 4 injected porting faults fail parity. Phase 0:
-  `python tools/test_tree_growth_data.py` 7/7.
+- **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraForge.*:FloraModel.*` 29/29
+  (`docs/evidence/flora/p1ab_green.txt`). Reds: `PHYXEL_FLORAFORGE_STUB=1` fails 6/7 FloraForge tests (the cache test's
+  red is `p1a_red_cache_oldcode.txt`); `PHYXEL_FLORAMODEL_STUB=1` fails all 22 FloraModel tests (`p1b_red_stub.txt`);
+  audit reds `p1b_red_audit.txt`, `p1b_red_forks_sticky.txt`, `p1b_red_reaudit.txt`, `p1b_red_stranded.txt`;
+  `FloraForge.ParityDetectsPortingFaults`. Phase 0: `python tools/test_tree_growth_data.py` 7/7.
 - **Build environment (this clone):** configure once with `-DPYTHON_EXECUTABLE=<uv cpython-3.12.10>/python.exe`
   (pybind11 otherwise finds a broken `~/.local/bin/python3` shim); run tests with that Python dir on PATH. The e2e
   target's post-build gtest discovery fails here (unrelated); an empty `worlds/` dir is needed for its copy step.
@@ -109,6 +109,11 @@ Phase 0 DONE: owner accepted every value 2026-11-30.** Margin from the data: **2
     cleared above a cut (a cut cap poked past the flare); nearest-node data persists across skeleton steps; the
     skeleton cache key includes the generator and species-table versions; the tests now cover young ages, every
     species x decay stage, an independent axis, voxel-level wood nesting, and a generation-recurrence oracle.
+  - **Re-audit (3 findings, each red first in `p1b_red_reaudit.txt`):** a kill dated ahead now bounds the generation
+    skip instead of disabling it (tested against an independent LINEAR stepping of the recurrence across many cycle
+    skips; equal to rounding); the SEEDLING is now the first >= 1.5 m skeleton stage's own main axis (same positions,
+    radii no larger) cleared above the seedling's drawn height (min(H, that axis's top)) plus a leaf tuft -- wood
+    nested and no shrink across the switch (tested over 6 species x 2 seeds); dead seedlings snap and stump.
   - **Decisions on life edge cases:** a PIN freezes the plant (no natural death, no regrowth after a kill); a kill
     dated before the plant's birth does not apply; resprouting is a felling feature (phases 3-4).
   - **Model cost (Release, cold, one thread):** oak 60 yr 15-16 ms; redwood at its 60 m age (55.75 m of voxels,

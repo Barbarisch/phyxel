@@ -1,8 +1,8 @@
 Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
 Note: Google Test filter = FloraModel.*
-[==========] Running 19 tests from 1 test suite.
+[==========] Running 22 tests from 1 test suite.
 [----------] Global test environment set-up.
-[----------] 19 tests from FloraModel
+[----------] 22 tests from FloraModel
 [ RUN      ] FloraModel.SpeciesTableLoads
 C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(65): error: Expected: (table().all().size()) >= (29u), actual: 0 vs 29
 
@@ -86,12 +86,24 @@ unknown file: error: C++ exception with description "species missing: giant_kelp
 unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
 
 [  FAILED  ] FloraModel.NoForksBelowThePruneHeight (0 ms)
-[----------] 19 tests from FloraModel (0 ms total)
+[ RUN      ] FloraModel.GenerationSkipEqualsLinearStepping
+unknown file: error: C++ exception with description "species missing: fly_agaric" thrown in the test body.
+
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping (0 ms)
+[ RUN      ] FloraModel.SeedlingToSkeletonIsContinuous
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous (0 ms)
+[ RUN      ] FloraModel.DeadSeedlingSnapsAndStumps
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps (0 ms)
+[----------] 22 tests from FloraModel (0 ms total)
 
 [----------] Global test environment tear-down
-[==========] 19 tests from 1 test suite ran. (0 ms total)
+[==========] 22 tests from 1 test suite ran. (0 ms total)
 [  PASSED  ] 0 tests.
-[  FAILED  ] 19 tests, listed below:
+[  FAILED  ] 22 tests, listed below:
 [  FAILED  ] FloraModel.SpeciesTableLoads
 [  FAILED  ] FloraModel.EveryFormGeneratesConnectedAtEveryAge
 [  FAILED  ] FloraModel.WoodNeverShrinksAndTrunkPersists
@@ -111,7 +123,10 @@ unknown file: error: C++ exception with description "species missing: oak" throw
 [  FAILED  ] FloraModel.UnbornBeforeItsBirth
 [  FAILED  ] FloraModel.AquaticDepthBand
 [  FAILED  ] FloraModel.NoForksBelowThePruneHeight
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps
 
-19 FAILED TESTS
+22 FAILED TESTS
   YOU HAVE 1 DISABLED TEST
 
