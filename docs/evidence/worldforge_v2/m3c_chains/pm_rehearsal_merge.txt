@@ -461,3 +461,18 @@ RESULT, RUN R9 (written 2026-12-01 14:15; by the delegated agent - predictions f
   STILL STUBBED: a building record per sink-built building (the far massing's lot bounds read it and find none).
   NEXT: which piece stands inside the croft's door, and why the 1/8 m furnish put it there (the old furnish kept
   doors clear).
+RESULT, RUN R10 (written 2026-12-01 14:24; by the delegated agent - predictions first, one build (exe 14:20:52), ONE RUN; evidence
+  docs/evidence/worldforge_v2/rehearsal/r10_*; I read the gate, BUILT and "Saved" lines in the kept log myself):
+  THE PIECE IN THE DOORWAY WAS A BENCH flush on the inside of the door wall, covering half the door's width. CAUSE: the
+    placer keeps only the door's own wall cube clear; the old furnish's second layer - the realized doorway
+    clearance check that slides or removes an offender - was never ported into MAIN'S 1/8 m furnish. So main's own
+    furnished structure build has the defect too. PORTED (the check takes the grid as a parameter; ninths unchanged).
+  "walkability gate: 10 walkable, 0 blocked over 10 routes"; "Saved 44 placed objects to database"; "site 0 (hamlet)
+    BUILT: 4 buildings" - 23 fixture records + 21 item props, 10 lights; 0 structure records (the stub).
+    The longhouse lost a bench to the repair (no clear spot within 3 cubes).
+  A FURNISHED HAMLET BUILT AND CHECKPOINTED ON THE 1/8 m WORLD, ONE RUN. No test; not repeated; nothing walked by a
+    body; the stubs stand.
+  ALSO FOUND (read from the code): a REFUSED site's item props and point lights are LEFT in the world - the undo
+    forgets records and removes locations only.
+THE REHEARSAL IS PAUSED HERE: the owner interrupted with a shadow defect (jittery, low-resolution shadows). The
+  worktree keeps the staged, uncommitted merge with every change above.

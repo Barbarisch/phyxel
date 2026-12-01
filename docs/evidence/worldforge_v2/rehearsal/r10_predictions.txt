@@ -1,0 +1,16 @@
+RUN R10 PREDICTIONS (written before the run, while the build was still compiling; change under test: stageFurnish's M7 doorway
+clearance ported into furnishCanvasGrid8 at 1/8 m, + per-building REHEARSAL-DIAG piece/door lines)
+1. What stood inside the croft @-1201,-1043 door in R9 (to be read from the WAS box of a DOORWAY REPAIR line):
+   a seat (stool or bench, top 4 eighths over the floor, its box starting about 9..12 eighths inside the wall's outer face,
+   on the door's z run canvas 32..40): 70%. Something else (bed, chest, barrel): 30%.
+2. The croft @-1201,-1043 logs at least one DOORWAY REPAIR: 90%. Its table is ALSO moved or removed (it began about 16 eighths in,
+   the passage tested reaches 18): 60%. A wall lantern somewhere is moved/removed by the same rule: 30%.
+   The other two crofts and the longhouse log at least one repair between them: 65%.
+3. Routes walkable of 10: 10 of 10: 60%. 9 of 10: 25%. 8 or fewer: 15%.
+4. Site outcome: BUILT 60%; REFUSED 40% (a slid piece lands somewhere worse, or another route's goal is on a piece).
+5. Final placed-object count (GET /api/placed_objects): if BUILT, 33..45 (R9 made 24 fixture + 21 item records = 45 before the
+   refusal; repairs remove some pieces and the props of a removed table), most likely about 40, categories fixtures + items,
+   0 structure records (the stub): 55%. If REFUSED: 0: 40%. Anything else: 5%.
+6. "Saved N placed objects": if BUILT a line with N = the count in 5: 50%; no such line or N = 0: 50% (I have not read whether
+   the lazy realizer's checkpoint writes placed objects on this branch).
+7. Per-lot furnish lines: longhouse 9 pieces or fewer, each croft 5 or fewer; total fixture records <= 24, lights <= 10.
