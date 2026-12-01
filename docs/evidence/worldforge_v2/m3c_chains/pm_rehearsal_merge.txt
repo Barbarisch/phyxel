@@ -344,3 +344,27 @@ RESULT, RUN R4 (written 2026-12-01 13:21; exe 13:16:28, database removed; the fi
   longhouse only. WHAT IS NOT: what the pinch at the crofts' doors is.
   NEXT: read what the gate means by "pinch" and dump the cells around one croft door (-1201,-1039) in both grids,
   before changing anything else.
+
+THE PINCH, MEASURED (written 2026-12-01 13:33; by a delegated agent with temporary marked diagnostics in the gate, two engine runs,
+both refused 3 of 10 as before; slices in docs/evidence/worldforge_v2/rehearsal/r5_diag_slices.txt; I read the
+report and the pasted slices, not the code):
+  EACH BLOCKED CROFT HAS A SOLID CURTAIN OF ITS OWN ROOF MATERIAL (ClayTile / Thatch) standing outside its door,
+  from the ground to the roof. The door opening itself is clear (7 micro wide, 17 high; the walker needs 5 by 17)
+  and the path is level and steppable on both sides of the curtain.
+  WHO WRITES IT: the door-spur PAVING, not the forge. The paving records each side column's "ground" from the
+  ground-top scan and puts side columns back up to it in the material read there. The scan - the one made real
+  in this port, cube-granular, reading the first cube with any non-tree voxel from above - FINDS THE EAVE over the
+  door and calls the roof the ground. The curtain's top is flat at 377 ninths = the top of cube 41, the mark of
+  the cube read. The longhouse has no roof voxel over its door cell, so the same code writes a 3-micro grass lip
+  there and its route passes.
+  So the defect is in code the port ADDED (a real ground read where main had a constant) meeting a building
+  that now exists as voxels the read can see. It is the "level read in whole cubes" problem named at the first
+  compile, arriving from above rather than below.
+  Also measured: the paving's band clear notches the roof over the door; main's sink fills Dirt under
+  roof-overhang columns along the whole wall (to 362 ninths). And one croft (@-1201,-1043) probably stays blocked
+  after a fix: its first standing level outside is 8 micro under the threshold (step limit 4) - the seat
+  disagreement the log already names.
+  DECIDED (by my recommendation): (1) the settlement's ground reads become BUILDING-BLIND - a column's ground top is
+  read downward from a stated cap just above the level in question, not from the sky; (2) the paving's band clear
+  is capped above the paving, not at the scanned "ground"; (3) main's Dirt fill is limited to columns that hold
+  the shell's base, not every column holding any shell cell.
