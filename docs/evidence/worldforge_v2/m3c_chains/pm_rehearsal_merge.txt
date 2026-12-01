@@ -216,3 +216,20 @@ its behaviour on the new world is unproven everywhere.
   - the navigation focus's rescan trigger is a signature of the chunk list (count, first, last) - a shift that
     keeps all three is missed.
   NOT BUILT: the editor, the tests, the scaffold. NOT COMMITTED: the merge (2,816 staged paths in the worktree).
+
+THE EDITOR LINKS (written 2026-12-01 12:57; by a delegated agent; I checked the exe exists (phyxel-wf-rehearsal/build/editor/Release/
+phyxel.exe, 16.8 MB, 2026-12-01 12:54:28) and the last build log holds no error line): it never failed to compile -
+no editor code called a deleted API. One file changed: the "save the voxels" callback set on the realizer's host
+in the worldforge_build and worldforge_lazy handlers (the second is the one that matters - without it a lazily
+realized site's checkpoint saved records without voxels). No new stub. NOTHING RUN.
+  Named by the agent as unproven or odd: two different residency tests now stand for one idea (the build command's,
+  on main's world object; the lazy realizer's, on the chunk-presence read); a failed voxel save in a checkpoint is
+  not reported (copied from main); buildings now go to the new store from all three build routes - compiled,
+  never executed.
+RUN R1 (before it runs), THE FIRST RUNTIME FACT OF THE REHEARSAL: does the merged editor START, and what does it say
+  about a WorldForge world? A COPY of the LazyLab project (seed 7001, one hamlet pinned), database removed, the
+  rehearsal's phyxel.exe on port 8612; read: the API answering, the engine log's ERROR lines, /api/worldforge/
+  status (plan hash - 9055894318058997290 on the old model), a frame. NO build of a settlement in this run.
+  PREDICTIONS: it starts and the API answers - 60 %; the plan hash is the old one - 50 % (the generator's merge
+  split the bake by recipe version and main changed hydrology; a version-1 world's siting may have moved);
+  the frame shows terrain - 45 %.
