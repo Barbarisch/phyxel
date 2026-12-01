@@ -81,3 +81,22 @@ DECIDED by my recommendation (the owner, 2026-11-29: "go with your recommendatio
     main's write path, including the clears main zeroed; (4) the realizer host on main's streaming; (5) navigation
     and the gate in the new units; (6) the tests' fixture; (7) L4 on the new world, every number re-taken.
   - Nothing is merged to main or to this branch without the owner's word.
+
+STAGE 1, the mechanical conflicts (written 2026-12-01 12:11; in the rehearsal worktree; staged there, NOT committed; nothing built):
+  18 of the 30 resolved:
+  - the 7 files deleted on main: removed (LodChunkMesh.cpp, WaterManager.h / .cpp, the three LOD tests,
+    SettlementTerrainPlanTest) - with them go my coarse-level fix and its tests, and the river-class query.
+  - main's version taken whole: StructureGenerator.cpp (so the deferred removal is dropped for main's batched
+    write), PerfCapture.cpp, RenderCoordinator.cpp (the far-chunk retire list goes with the tier),
+    ChunkStreamingManagerTest.cpp, PlayBoundsTest.cpp (my added tests there are DROPPED, to be re-written against
+    the new store or not at all).
+  - both sides kept: the two docs; GameDefinitionLoader.cpp (the recipe's height spline and sheet, then main's bake
+    store); SettlementBuildService.h (main's canvasSink and this branch's one-Deps factory - the factory does NOT
+    yet pass canvasSink on; that is a stage-3 edit).
+  - main's hunk taken: create_project.py (main's "the world section always stays" subsumes my streaming-world
+    rule; the NPC-manager hand-over and the nav-focus line are outside the hunk and stay).
+  - EngineRuntime.cpp: main's removal of the streaming pump, with the realizer host's tick kept after it.
+  12 LEFT, the ones with judgement in them: Application.cpp (8 hunks), ChunkStreamingManager.h / .cpp,
+    ChunkManager.cpp, SettlementBuildService.cpp, WorldForgePlan.h / .cpp, WorldGenerator.h / .cpp, WorldRecipe.h,
+    RoadFieldSeamTest.cpp, TerrainRecipeTest.cpp.
+  Each resolution above is a choice made by reading the two hunks, not a verified one - nothing compiles yet.
