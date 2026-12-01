@@ -32,3 +32,52 @@ NOT DONE: any resolution; any build; reading main's VoxelGrid and its merge note
   seven recorded gaps the owner accepted).
 NEXT (in order): read main's voxel-foundation docs and its merge record; resolve the 23 text conflicts; get the
   rehearsal tree to COMPILE (the real measure of the port); then the unit set; then one L4 run.
+
+THE PORTING BRIEF (written 2026-12-01 12:10; a read-only survey of main in the rehearsal worktree - its report is in the session
+transcript; lines it marked inferred are marked so here; I have not yet read the cited code myself)
+MAIN'S MODEL: one voxel = 1/8 m; a block of 8 x 8 x 8 voxels = 1 m (the old "cube"); a chunk is still 32 m (256^3
+  voxels). Storage and edits live in core/voxfound (WorldStore, WorldReads, VoxFoundWorld); ChunkManager no longer
+  stores chunks - it routes queries and holds write hooks. Chunk.h, Subcube.h, Microcube.h are gone. Docs on main:
+  docs/VoxelFoundationPlan.md, docs/VoxFoundMerge.md (the merge record and its seven accepted gaps).
+WHAT MAIN KEPT, which makes a port possible at all:
+  - StructureGenerator::place / removeVoxels and VoxelPlacement are UNCHANGED in shape: a placement goes through
+    PlacementToVoxels into a batched write. So the realizer's and the paver's output still lands.
+  - "micro = 1/9" stays the unit of the structure pipeline behind a grid parameter (StructureGrid: legacy 9,
+    foundation 8; step-up 4 vs 3, agent height 17 vs 15); AgentBox / TraversalProbe / StreetPaver / NavGrid are
+    untouched on main.
+  - getVoxelTypeAt, hasVoxelAt, occupiedMicro are kept, routed to the new reads.
+WHAT MAIN REMOVED WITH NO SUCCESSOR:
+  - THE FAR-CHUNK TIER: updateFarLodChunks returns 0 on main; LodChunkMesh, LodPyramidService, EvictedLodCache are
+    gone. So O71 ("a built town from afar is a lattice") is MOOT as written - on main there is no far-chunk tier at
+    all, and my coarse-level fix and its tests are to be dropped. What a built town looks like from afar on main
+    has to be measured there afresh; M7's massing boxes may be the only far representation.
+  - per-voxel edit calls (addCube, removeCube, removeCubeFast, bulk mode, markChunkDirty): my deferred-removal
+    change is to be dropped for main's batched write (its speed re-measured, not assumed).
+  - WaterManager (now core/water/WaterCore*): my river-class query has no counterpart.
+  - generateChunk: terrain features my branch stamped per chunk (the creek shelf, wall coping, coast) must be
+    re-expressed as main's column stamps.
+AND A FINDING ABOUT MAIN ITSELF: main's SettlementBuildService was not really ported - every clear that gathered
+  chunks (parcel clearing, the road band, the street sweep, the wall line, orphaned canopy, grass to dirt) is
+  replaced by "const int cleared = 0; // D4 finding". Those behaviours are silently off on main today. This
+  branch's settlement work is where they would have to be rebuilt on the new write path.
+THE FIVE HARD PIECES (the survey's ranking):
+  1 SettlementBuildService's clears and its MATERIAL reads (ChunkManager on main exposes no material name).
+  2 WorldGenerator: 18 hunks against main's hydrology changes, and the generateChunk-only features.
+  3 Streaming / residency / the lazy realizer: my realizer waits on per-chunk residency, holds and discards chunks;
+    main streams by region. [inferred by the survey] a redesign, not a rename.
+  4 Units in navigation and paving: main's surface graph stands in 1/8 cells on the new world while my code
+    divides by 9; a microcube becomes 0 or 1 voxel, so thin paving and one-micro steps may shift or vanish
+    [inferred]. The diagonal-way repair, the gate's feet and the walker's step all sit here.
+  5 WorldForgePlan: both sides solved "several roads per cell" differently; and about fifteen test files whose
+    fixtures build Chunks (the live-site test above all).
+DECIDED by my recommendation (the owner, 2026-11-29: "go with your recommendations"; 2026-12-01: main's changes
+  "may affect some of this work") - not put to the owner as a question:
+  - No more engine work on the old model on feat/worldforge-v2. The open items there that are specific to the old
+    model are CLOSED AS OVERTAKEN, not as done: O71 (no far-chunk tier on main), the far-chunk tier's cost, the
+    coarse-level fix, the deferred removal's timing, run 72's arm.
+  - The port proceeds in the rehearsal worktree in this order, each stage ending in a compile or a test, never a
+    claim: (1) the mechanical conflicts (docs, unions, take-main); (2) a COMPILING engine library with the
+    WorldForge planner, ledger, map planner and paver - the parts with no chunk access; (3) the build service on
+    main's write path, including the clears main zeroed; (4) the realizer host on main's streaming; (5) navigation
+    and the gate in the new units; (6) the tests' fixture; (7) L4 on the new world, every number re-taken.
+  - Nothing is merged to main or to this branch without the owner's word.
