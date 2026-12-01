@@ -253,3 +253,25 @@ RUN R2 (before it runs): THE HAMLET REALIZED ON THE NEW WORLD - the lazy realize
   satisfied at once; levels read a cube too high (doors and terraces off the ground); the paver's whole-cube
   clear; the gate refusing. PREDICTIONS: the realizer starts - 60 %; the site ends "built" - 25 %; if built, the
   frame shows four houses standing on the ground with paths - 15 %.
+RESULT, RUN R2 (written 2026-12-01 13:03; same exe, database removed; docs/evidence/worldforge_v2/rehearsal/r2_log_lines.txt, r2_hamlet.png):
+  THE REALIZER STARTED (prediction 60 % - held): "lazy: site 0 (hamlet) - its ground is resident; realizing".
+  THE SITE ENDED REFUSED (prediction "built" 25 % - missed, as expected, but NOT for any reason I named):
+    "walkability gate: 0 walkable, 0 blocked over 0 routes (0 front doors of 4 built, 0 skipped)" and
+    "door spurs: 0 planned from 0 realized doors". The gate was handed NO DOORS. The residents' graph line reads
+    "4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)" - zero failures and a
+    refusal, so the refusal comes from the empty door list, not from the ground.
+    MY READING (unproven): with main's shell sink the building goes to the new store by another path and the
+    build's result carries no realized door records back to the settlement build.
+  THE FRAME (read by me, from above at (-1200, 81, -1006)): FOUR BUILDINGS STAND on the 1/8 m ground - the
+    longhouse and three crofts, roofed, with chimneys - inside picket fences, with pale paved ways between them
+    and cut steps on the slope. They are there BECAUSE THE UNDO IS A STUB: the site is refused and its voxels stay.
+    I cannot tell from this frame whether doors open onto the ways, or whether floors sit at the ground.
+  Measured in the log: 4 parcels graded; ways paved 8351 micros over 4971 columns, 10 cubes removed; 4 parcels
+    fenced; parcel clearing 0 cells (the stub); objects 0 (no furnishing, no records - refused);
+    voxel sum over the hold box 24b367d7752bbb7a, 99,148,777 voxels, 18 chunks present / 18 missing (the box
+    reaches above and below what is stored - to be understood, not assumed harmless).
+  The navigation focus ran on the new world: "1681 column(s) built round (-1530, -1040) ... slowest call 3.9 ms".
+  WHAT THIS IS: the branch's settlement pipeline executes end to end on main's world and leaves a recognisable
+  hamlet. WHAT IT IS NOT: a built site - it is refused, unfurnished, unrecorded, its doors unknown to the gate,
+  nothing walked, and every level still read in ninths. One run.
+  NEXT: why the door list is empty on the shell-sink path.
