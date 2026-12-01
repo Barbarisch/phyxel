@@ -1,0 +1,26 @@
+REHEARSAL RUN R9 - predictions, written before the run (after the code change, during the build)
+Change under test: makeSettlementBuildDeps sets canvasFurnish (main's F7.21b-f 1/8 m furnish) for settlement
+buildings + hands each reply to the sink's structure registry; BUILT line reworded. No building records added.
+
+1. Site outcome: "built" 65 %; "refused" 35 % (furniture painted into the shell before the gate may block a
+   door->room route, or seat a prop on the door cell).
+2. Routes walkable of 10: 10/10 60 %; 8-9/10 25 %; <=7/10 15 %. If any block, it is a door->room route (80 %),
+   not a street->door route.
+3. A "F7.21b furnish on 1/8 m" line per building (4 lines) and my "lot N (...) furnished on 1/8 m" line per lot: 90 %.
+4. Placed object count (GET /api/placed_objects): > 0 85 %. Expected range 15-50 (old model: 54, of which 4 were
+   building records that this path still does not make). Categories:
+   - "fixture" records (furniture pieces): present 85 %, 10-35 of them.
+   - "item" records (tableware on tables): present 55 % (crofts/longhouse may have few tables; a 1/8 m template
+     or item may be missing), 0-20.
+   - "structure" records: 0 (95 %) - PORT-TODO, not produced on the sink path.
+   - "template" records (yard props, well, square): 0 (95 %) - the medieval hamlet is morphology "cluster"; those
+     units are planned only for street tiers.
+   - some pieces "without a 1/8 m template" or "unplaced" reported: 60 %.
+5. Lights registered: >= 4 (one per hearth) 75 %.
+6. Residents in the BUILT line: 0 (97 %) - the worldforge build passes residents:false; the line now says so.
+   Resident NPC entities exist in the entity list (ResidentSpawner): 85 %; expected about 4-6 (one per building,
+   the longhouse maybe more).
+7. "Saved N placed objects to database" with N = the placed object count: 80 %.
+8. Longhouse interior frame shows furniture voxels (a hearth and at least one other piece) inside: 60 %
+   (camera placement inside a 6 m wide building is the main risk, not the furnish).
+9. A crash or hang during furnish (item spawn / fixture record off the old path): 8 %.

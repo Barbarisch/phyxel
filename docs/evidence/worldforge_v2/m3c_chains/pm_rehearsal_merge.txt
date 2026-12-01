@@ -439,3 +439,25 @@ RESULT, RUN R8 (written 2026-12-01 14:04; by the delegated agent - predictions f
   - the voxel-sum box reads 18 chunks present, 18 missing - not explained.
   - not repeated; no restart; no second arrival order; no packaged game; no test target built; the merge is
     not committed.
+RESULT, RUN R9 (written 2026-12-01 14:15; by the delegated agent - predictions first (r9_predictions.txt), one build (exe 14:09:46),
+  ONE RUN, no code changed after; docs/evidence/worldforge_v2/rehearsal/r9_*; I read the gate, REFUSED and furnish
+  lines in the kept log myself):
+  WHY RUN R8 HAD 0 OBJECTS (read from the code): the settlement's deps never carried main's furnish switch, so its
+    buildings were never furnished; the hamlet (a "cluster") plans no yard, square or doorstep dressing at all -
+    those are main-street units; the build asks for no residents (the figures come from the resident spawner);
+    and a sink-built building gets no object record (main keeps its own structure registry). So the old model's
+    54 objects were building records + furniture + item props.
+  CHANGED: the settlement's buildings now ask main's 1/8 m furnish. RESULT: "lot 0 (longhouse) furnished on 1/8 m:
+    9 pieces ... 9 fixture records, 3 item props, 4 lights"; each croft 5 fixtures, 6 props, 2 lights - 24 fixture
+    records, 21 item props, 10 lights in all.
+  AND THE SITE IS REFUSED AGAIN: "walkability gate: 9 walkable, 1 blocked over 10 routes" - croft @-1201,-1043,
+    street -> door, the pinch now at the door's INNER edge; the diagnostics read standing levels 5 ninths over the
+    floor for 7 cells just inside the door. The only difference from run R8 is the furnish. NOT DETERMINED which
+    piece. The refusal forgot all 45 records; the final object count is 0 again; the furniture's voxels stay (the
+    undo stub); whether the item props and 10 lights of the refused site were cleaned up was not checked.
+  SO RUN R8's "BUILT" WAS A BUILD OF EMPTY HOUSES, and the first furnished build is refused by the gate - which is
+  the gate doing its work: a piece of furniture stands in a doorway.
+  The inside frame (the agent's reading; I have not opened it): a brick hearth block, stone walls, one wooden piece.
+  STILL STUBBED: a building record per sink-built building (the far massing's lot bounds read it and find none).
+  NEXT: which piece stands inside the croft's door, and why the 1/8 m furnish put it there (the old furnish kept
+  doors clear).
