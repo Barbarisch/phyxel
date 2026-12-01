@@ -368,3 +368,25 @@ report and the pasted slices, not the code):
   read downward from a stated cap just above the level in question, not from the sky; (2) the paving's band clear
   is capped above the paving, not at the scanned "ground"; (3) main's Dirt fill is limited to columns that hold
   the shell's base, not every column holding any shell cell.
+RESULT, RUN R6 (written 2026-12-01 13:43; by the delegated agent - its predictions written first (r6_predictions.txt), one build
+  (exe 13:37:21), one run, no code changed after it; docs/evidence/worldforge_v2/rehearsal/r6_log_lines.txt,
+  r6_hamlet.png, r6_croft_door.png; I checked the gate's summary line in the kept log myself):
+  "walkability gate: 8 walkable, 2 blocked over 10 routes" - 3 blocked -> 2. REFUSED still.
+  THE ROOF CURTAIN IS GONE from every slice and the eaves are intact (the capped read + capped clear); the Dirt
+    under overhangs is gone (foundation 42139 -> 7336 and 16008 -> 6144 voxels; 1192 / 384 overhang columns skipped).
+  The croft predicted to stay blocked on an 8-micro step PASSES (the agent's prediction 2 was wrong, stated).
+  A DEVIATION FROM MY BRIEF, ACCEPTED: the cap is applied to the DOOR-SPUR paving only; the ways' paving (before
+    any building) keeps the uncapped read, because a cap there would stop deep cuts and tree clearing.
+  WHAT REMAINS, FROM THE SLICES: at both blocked crofts the spur is ONE ROW of Dirt at 342 ninths with AIR beneath it
+    over real ground at 339, and unpaved columns between spur and threshold stand 5 under it (step limit 4).
+    The agent's reading (unproven): the ground read is still cube-granular - it reports the top of a part-full
+    cube (342) where the ground stands at 339, so the paving believes it is level with the ground and stamps one
+    row. THAT IS THE CENTRAL UNITS QUESTION OF THE PORT, now with a measured instance: "(top cube + 1) x 9" is not
+    the ground where the ground stands in eighths.
+  Listed by the agent, not fixed: every other reader of the uncapped scan that runs AFTER buildings exist and can
+    read a roof as ground - later buildings' pads, lot dressing, square dressing, wall bases, the orphaned-canopy
+    clear, the gate's seat hints, the path anchors.
+  DECIDED (by my recommendation): the settlement's ground level in ninths is read PER MICRO COLUMN from occupancy
+    (the first solid, non-tree 1/9 cell under a cap) - the read the gate's own walker already uses - in place of
+    "(top cube + 1) x 9", for the paving and the door spurs first. This is resolution-agnostic (it asks the world
+    what is solid at a point) and is what the old model's micro columns meant.
