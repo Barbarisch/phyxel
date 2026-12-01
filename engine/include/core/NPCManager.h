@@ -254,6 +254,9 @@ public:
     size_t navFocusQueuedColumns() const { return m_navFocusQueue.size(); }
     /// Columns built by the last update() call (tests / status).
     size_t navFocusLastDrained() const { return m_navFocusLastDrained; }
+    /// pm_run71.txt: how many focus batches have completed and the slowest single drain call so far (ms)
+    size_t navFocusBatchesDone() const { return m_navFocusBatchesDone; }
+    double navFocusSlowestCallMs() const { return m_navFocusSlowestCallEverMs; }
     /// True while some column within the radius has no loaded chunk (it will be retried).
     bool navFocusWaitingForGround() const { return m_navFocusIncomplete; }
 
@@ -316,6 +319,10 @@ private:
     size_t m_navFocusChunkCount = 0;            ///< loaded chunk count at the last scan
     const NavGrid* m_navFocusGrid = nullptr;    ///< the grid the last scan read (a full rebuild replaces it)
     size_t m_navFocusLastDrained = 0;
+    // pm_run71.txt: one batch = from a queue becoming non-empty to its emptying (logged then)
+    size_t m_navFocusBatchColumns = 0, m_navFocusBatchCalls = 0;
+    double m_navFocusBatchMs = 0.0, m_navFocusBatchSlowestMs = 0.0;
+    size_t m_navFocusBatchesDone = 0; double m_navFocusSlowestCallEverMs = 0.0;
     bool m_allowEmbeddedSpawns = false;                     ///< spawn-gate escape hatch (see setter)
     ObstacleBoxProvider m_obstacleProvider;                 ///< non-voxel nav obstacles (see setter)
     std::unordered_set<int64_t> m_navObstacles;             ///< cubes touched by any box (rebuilt per buildNavGrid)

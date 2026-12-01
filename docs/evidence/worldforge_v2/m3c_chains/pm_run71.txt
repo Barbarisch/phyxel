@@ -1,0 +1,36 @@
+pm_run71 - the thirty-first audit (FAIL; in m5b_red_green.txt): DIRECT EVIDENCE THAT THE DRAIN RUNS, ITS COST, AND A
+ONE-VARIABLE CONTROL IN THE GAME. Written 2026-11-30 03:06, before any edit.
+CONCEDED: run 70's "navigation follows the player" was inferred from one accepted walk - nothing showed the drain
+  ran; the comparison with run 63 changed three things at once; the body was not polled in the walk that arrived;
+  38 m walked for a 15 u goal went unremarked; "13 s into play" was about 8 s after New Game; test F cannot fail
+  on a budget far too large, so "the budget holds" was unfalsified; run 69's promised source diff was dropped and
+  I did not say so. The audit's holes in the code (a ground chunk arriving under a wrong-y chunk; ground-less
+  columns re-queued on every rescan; rescans on every chunk-count change while streaming; stale cells after a
+  chunk unloads; the path-cache walk per column) are REAL and NOT repaired in this step - listed in the plan.
+THIS STEP
+  1 THE INSTRUMENT (a source change): when a focus queue empties, one log line - "nav focus: N column(s) built round
+    (x, z) in K update call(s), M ms in all, slowest call S ms" - and the same figures readable through
+    accessors. So a run can show the drain ran, how much, and what its worst call cost.
+  2 RUN 71, THE CONTROL: the game's generated source with ONLY the setNavFocus line commented out (a copy of the
+    unedited source kept and the diff recorded); the ordinary spawn; database removed; in play; wait 20 s; a walk
+    15 u east at the ground's own height is not known to me, so the goal is the player's own cell + 6 u east at
+    the player's height (a short hop on near-level ground); body polled.
+    PREDICTION: no "nav focus" line, "no_path" - 85 %.
+  3 RUN 72, THE ARM: the unedited source rebuilt; the same script.
+    PREDICTION: a "nav focus" line with over 1,000 columns; the walk accepted and the body moves at least 4 u
+    east - 65 %; the slowest call's ms printed - no prediction beyond "under 20 ms" - 60 %.
+RESULTS (written 2026-12-01 12:01)
+  chain 883 (the instrument in; exe 03:08:05; m5b_stp_r883.txt): the 11 navigation refresh tests 11 ok, 0 failed; the
+    new line in the FIXTURE, e.g. "nav focus: 992 column(s) built round (1290, 15) in 27 update call(s), 54 ms in
+    all, slowest call 2 ms" (slowest calls 2 - 2.1 ms across seven batches). The fixture, not the engine.
+  RUN 71, THE CONTROL (the generated source with ONLY the setNavFocus line commented - the diff of the two sources is
+    one line, citylab_l4/lazylabgame_run71_source.diff; exe 03:11:08; lazylabgame_run71_console.txt): 20 s after
+    New Game the player at (-1530.00, 54.33, -1040.00); "nav focus lines in the game's log so far: 0"; the walk 6 u
+    east "no_path"; the player did not move. The prediction held (85 %).
+  RUN 72, THE ARM: NOT RUN. The game was rebuilt from the unedited source (exe 03:13:34, the source confirmed
+    identical to the unedited copy) and the run had just started when the session ended; its console holds the
+    START line only. So the one-variable ARM is still owed: there is a control and no matching arm.
+    (Run 70's arrival from the same spawn stands as before - on a build from before the instrument, with its
+    walk asked 8 s after New Game.)
+  THE LOG LINE AND COUNTERS are committed with this record - a source change that is logged and compiled, exercised
+  by the fixture only.

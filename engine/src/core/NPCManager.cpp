@@ -615,6 +615,19 @@ void NPCManager::drainNavFocus() {
         ++done;
     }
     m_navFocusLastDrained = done;
+    // pm_run71.txt: the batch's figures, logged when its queue empties (the overlay rebuild and the first-drain build
+    // above are inside the timed call; the scan in setNavFocus is not)
+    const double callMs = std::chrono::duration<double, std::milli>(Steady::now() - t0).count();
+    m_navFocusBatchColumns += done; ++m_navFocusBatchCalls; m_navFocusBatchMs += callMs;
+    m_navFocusBatchSlowestMs = std::max(m_navFocusBatchSlowestMs, callMs);
+    m_navFocusSlowestCallEverMs = std::max(m_navFocusSlowestCallEverMs, callMs);
+    if (m_navFocusQueue.empty()) {
+        LOG_INFO("NPCManager", "nav focus: {} column(s) built round ({}, {}) in {} update call(s), {} ms in all, slowest call {} ms",
+                 m_navFocusBatchColumns, m_navFocusCell.x, m_navFocusCell.y, m_navFocusBatchCalls,
+                 static_cast<int>(m_navFocusBatchMs), static_cast<int>(m_navFocusBatchSlowestMs * 10.0) / 10.0);
+        ++m_navFocusBatchesDone;
+        m_navFocusBatchColumns = 0; m_navFocusBatchCalls = 0; m_navFocusBatchMs = 0.0; m_navFocusBatchSlowestMs = 0.0;
+    }
 }
 
 void NPCManager::buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ) {

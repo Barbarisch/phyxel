@@ -3195,3 +3195,14 @@ Most important defect: the record and the O73 row say the corner waypoints (-120
 4. Still unproven: a resident walking; the ordinary spawn; a second ford; mid-walk body positions; a game-side control with the paving repair out; a diff of the two generated sources.
 5. The commit message presents the plan as where the walk went and names the wrong cells.
 ==== end of the thirtieth audit ====
+
+==== THIRTY-FIRST AUDIT (solution-auditor, read-only; commits ce7ec01d, 9d9f0de0; run 69, chains 879-882, run 70) - RAW VERDICT (its items; the full text is in the session transcript) ====
+VERDICT: FAIL
+1. Run 69: PASS, narrow - 12 samples a walk, lowest y 35.1 in both, the descent and ascent support "down to the bed and out the other side, both ways"; the criterion is met by ONE sample a walk at about 0.7 s spacing; the source diff promised before the run was not delivered and the record does not say it was dropped.
+2. The code: correctness mostly sound; FAIL on cost and robustness claims. Holes: a column whose wrong-y chunk is loaded is built ground-less and not rescanned when its ground chunk arrives; cells with ground are never rebuilt when terrain changes; a rescan (1,681 lookups + a pass over all chunks + an overlay rebuild) can fire on every chunk-count change during streaming - outside the 2 ms budget and unmeasured; each column's refresh walks the whole path cache; "2 ms" is a stop-after rule, one column can overshoot; ground-less columns are re-queued on every rescan (unbounded where it occurs); the exclusive graph lock per column against a searching worker is untested; the editor's behaviour with the focus line is unmeasured; grid navigation stops at y 128 (older, unmentioned). The constants are labelled REASONED.
+3. Tests: D's red and green match; E real; G, H real; F WEAK - ">= 1 and < all" would pass with a 10 ms budget: "the budget holds" is unfalsified. Not covered: NPCs, a worker under queries, eviction (stale cells forever), terrain edits.
+4. Run 70: FAIL - the causal claim is INFERRED. No log, count or probe shows the focus drain ran; the body was not polled in walk 1; 38 m walked for a 15 u goal is unremarked; the comparison with run 63 is not one-variable (a different build, the hand-over fix, and run 63 asked after a hamlet build); "13 s" is about 8 s after New Game; walk 2's no_path - asked 20 s after arrival, 15 cells away, inside the radius - contradicts "keeps up" unless the goal was bad; both hypotheses untested.
+5. r882: 1,230 ran, 1,225 passed, 4 skipped, 1 failed (T16), 11 disabled - matches, disclosed.
+6. Misstatements: "13 s"; "under 2 ms a call" is a rule, not a bound; "the budget holds" rests on a weak F.
+Most important defect: run 70's "navigation follows the player" is inferred from one accepted walk with no control arm and no direct evidence that the drain ran; and the budget test cannot fail on a budget far too large.
+==== end of the thirty-first audit ====

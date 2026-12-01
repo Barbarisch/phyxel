@@ -1,0 +1,4 @@
+3032c3032
+<     if (npcManager_ && playerCharacter_) npcManager_->setNavFocus(playerCharacter_->getPosition());   // navigation follows the player (pm_chain879.txt)
+---
+>     // RUN-71: if (npcManager_ && playerCharacter_) npcManager_->setNavFocus(playerCharacter_->getPosition());   // navigation follows the player (pm_chain879.txt)
