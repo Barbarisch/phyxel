@@ -1,0 +1,25 @@
+REHEARSAL RUN R8 - PREDICTIONS (written before the build finished and before the run; 2026-12-01)
+Changes in this build: (a) door spur paved from the wall face (half cell at the door); (b) placement bridge: an
+index-4 microcube writes the voxel under its own centre (removal unchanged); (c) the ways' paving on the
+micro-column ground (plan and applier).
+
+1. Blocked routes of 10:  0 blocked 45% | exactly 1 blocked 25% | 2 or more 30%.
+   Why not higher for 0: (c) re-levels EVERY way (surfaces about 2 micro lower where the ground stood at 339 under a
+   cell top of 342) and makes the applier clear the ground's own top cell under the ways and re-lay it in micros;
+   the map's stated way/approach levels were made on the cube-granular ground, so spur-to-way risers of 2-3 micro
+   and new "seat DISAGREES" lines are expected; (b) shifts some standing levels by one micro (a surface row at
+   index 4 now reads solid at index 4 AND 5).
+2. The croft @-1189,-1043 street->door route (r7's one blocked route) walks: 65%.
+   The half-cell line will report 20 columns per door (4 x 5) for most doors, worst riser <= 4: 75%.
+3. Site outcome: built 35% | refused 65% (refused covers any blocked route, the residents' graph, or a later
+   unit failing on this path for the first time - nothing after the gate has ever run on the switched world).
+4. If built: placed objects > 0: 70%.
+5. (b) visible/measurable: fences no longer miss every ninth column/row - the "fences ... micros" emitted count
+   stays 5888 (it counts placements) but the voxel sum over the hold box rises against r7: 85%.
+   "door spurs ... micros over N columns": N rises from 380 to about 440-460 (the half cells): 70%.
+6. (c) cost: "ways: paved" micros rise well above 8351 (to 15k-45k) because the stamp now starts at the real
+   ground after the top-cell clear: 70%. Applier ms 215 -> 250-800: 70%. Plan reads 5k-9k columns; applier
+   reads 12k-40k. Of the plan's columns read, more than half stand under the cube-granular ground: 70%.
+   "ways: paved ... (N level, 0 fill ...)" - the level/fill/cut split changes (level no longer 4443): 80%.
+7. The one-row-over-air seen at x -10720..-10728 (Dirt at 342, air 340-341, ground 339) is gone from the
+   REHEARSAL-DIAG slices if any route is blocked and slices are printed: 70% (not observable if nothing is blocked).

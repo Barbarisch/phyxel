@@ -414,3 +414,28 @@ RESULT, RUN R7 (written 2026-12-01 13:54; by the delegated agent - predictions f
     (b) in the bridge, a 1/9 cell holding no voxel centre writes the voxel under its own centre (placement only -
     a union, so nothing is lost; removal is left as it is); (c) the ways' paving takes the per-micro-column ground,
     with a cap that still allows its cuts and tree clearing, and its cost is measured.
+RESULT, RUN R8 (written 2026-12-01 14:04; by the delegated agent - predictions first (r8_predictions.txt), one build (exe 13:59:36),
+  ONE RUN, no code changed after; docs/evidence/worldforge_v2/rehearsal/r8_log_lines.txt, r8_outcome.json,
+  r8_jobs.json, r8_hamlet.png, r8_croft_door.png; I read the gate line, the BUILT line and the outcome json in the
+  kept files myself, and the door frame):
+  "walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)"
+  "[WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures" - outcome status "built".
+  THE HAMLET IS REALIZED BY THE LAZY REALIZER ON MAIN'S 1/8 m WORLD AND ITS OWN GATE LETS IT THROUGH. ONE RUN.
+  The job: 21 units, 14.1 s, the slowest "nav rebuild" 1246 ms.
+  The door frame (read by me): a croft's open doorway with stepped Dirt up to it, the eave whole above, and a
+    figure standing before the door (the panel names npc_res_croft_-1203_-1039) - no roof curtain.
+  WHAT IT IS NOT - each of these is open:
+  - 0 PLACED OBJECTS: no furnishing, no lot dressing, no building records ("Saved 0 placed objects"). The log says
+    0 residents while the editor shows resident figures - not reconciled.
+  - nothing WALKED by a body; the gate's walker is a box probe.
+  - the stubs stand: no chunk holds, no undo of a refused site's voxels, parcel clearing.
+  - the seats: two of four buildings got none; the map's way level (343) and the stamp (331 / 341) disagree more
+    than before - the MAP is still planned on the cube-granular ground.
+  - the ways now replace the ground's top cell with paving pieces under every way cell: 34629 micros (8351 before),
+    the unit 692 ms (212 ms before); the frame shows the ways as coarse stepped Dirt.
+  - the bridge change (a 1/9 cell with no voxel centre writes the voxel under its own centre, placement only) has
+    no test; removal keeps the old rule, so a lone such cell cannot be erased.
+  - every other after-buildings reader of the sky-down ground scan (listed at run R6) is unchanged.
+  - the voxel-sum box reads 18 chunks present, 18 missing - not explained.
+  - not repeated; no restart; no second arrival order; no packaged game; no test target built; the merge is
+    not committed.
