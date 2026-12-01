@@ -324,3 +324,23 @@ RUN R4 (before it runs): the hamlet again, the new exe. PREDICTIONS: every build
   (the longhouse had no "seat:" line in R3; it may carry no pad_y); the gate's blocked routes fall from 3 - 35 %;
   the site ends "built" - 15 %; something new breaks with the floors a quarter-metre or more higher (Dirt
   plinths, a step at each door) - 60 %.
+RESULT, RUN R4 (written 2026-12-01 13:21; exe 13:16:28, database removed; the first attempt never launched - my script's guard
+  tripped on an idle build node; docs/evidence/worldforge_v2/rehearsal/r4_log_lines.txt, r4_hamlet.png, r4_croft_door.png):
+  SEAT GIVEN FOR TWO OF FOUR (prediction "every building" 60 % - MISSED): the two crofts seated from the paving stamp
+    report "seat GIVEN, base 304 eighths = 38 m ... floor top 307 eighths = 38.375 m" (median would have been 299);
+    the longhouse and the third croft report "not given (median)" - they carry no pad_y on this path (on the old
+    model the map's pad reached them; why it does not here is not established).
+  BLOCKED ROUTES STILL 3 (prediction "fall" 35 % - missed); REFUSED (built 15 % - missed).
+    The two raised crofts are blocked as before, now with the pinch between feet 340-343 and 345 ninths at the door;
+    the third croft, whose seat did not change, is blocked at the SAME cells with the SAME gap as in run R3.
+    So RAISING THE FLOOR 6 EIGHTHS CHANGED NOTHING ABOUT THE BLOCK. The pinch is not the seat. Both my readings of
+    it (too high in R3; the seat in the brief) are now ruled out by measurement. The longhouse's door passes in
+    every run and it differs from the crofts in size and door wall - not understood.
+  SOMETHING NEW BROKE (60 % - held): "foundation 42139 voxels" and "16008 voxels" under the two raised crofts
+    against 161 for the longhouse - the Dirt fill from ground to the shell's lowest cell; the close frame (read
+    by me) shows a croft standing on a broad Dirt mass with stepped Dirt up to a dark doorway. That is the plinth
+    hazard named before the run, realized.
+  WHAT IS KNOWN: doors are found and are the map's; door->room passes for all four; street->door passes for the
+  longhouse only. WHAT IS NOT: what the pinch at the crofts' doors is.
+  NEXT: read what the gate means by "pinch" and dump the cells around one croft door (-1201,-1039) in both grids,
+  before changing anything else.
