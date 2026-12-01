@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:08,000
+BEFORE: a run's top read as bottom + water (the rule before)
+the beach's record, highest 432 mm above the 16.0 m sea

@@ -101,7 +101,8 @@ changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2
    seen from close. Built, not signed off.** **58.17: the owner SIGNED OFF the far ripple and the edge blend - ON by default; the
    shore slab: the waterline step FIXED (a 2 m ramp, not signed off); the record standing up to 0.44 m above the sea on a partly
    sandy shore (since the voxel foundation) FOUND, its fix REVERTED (deep lakes drew low) - a design step; level step + ice: §59.** **58.18: a second fix (the floor on the
-   sand) fixed the record but sank a woken patch 20 cm - reverted; the design: a run's top is the water's LEVEL (the owner's go).**
+   sand) fixed the record but sank a woken patch 20 cm - reverted; the design: a run's top is the water's LEVEL - BUILT (the owner's go): the beach record at the sea, 16.00 m; the deep lake
+   90.0 m; a woken patch at 90.0 m over its whole box; not signed off (`w58_slab_side_by_side.mp4`).**
 6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
    (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
    (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
@@ -16022,7 +16023,7 @@ integration `*Water*:*Scene*` **131 / 131** in 30 min. [A Debug run was tried fi
 ~300 x slower there - one test 72 min, the cell-minima bake 2,109 s against 51.17's 7.15 s in Release - and a wall-clock guard
 (`TheStoredBakeEqualsAFreshOne`, the stored bake's minima + drain < 0.5 s) failed at 1.51 s; it passes in Release.]
 
-### 58.18 The raised record on a sandy bed (58.17 a): two fixes built, measured live, REVERTED; the design step it needs (2026-11-30). Status: DESIGN - the owner's go needed (it changes what the record's runs mean)
+### 58.18 The raised record on a sandy bed (58.17 a): two fixes REVERTED, then the level design BUILT - the beach slab gone (2026-11-30). Status: BUILT, not signed off
 
 **The owner (2026-11-30):** asked which way to fix 58.17 (a) - *"go with your recommendation"* (cut a run by its water, not its height).
 
@@ -16061,6 +16062,43 @@ the water's LEVEL, the water is the air under it. Then every height cut is right
 4. Live: Coast's beach (the slab gone, `w58_corner_slab_band_off.png`'s pose, ramp on), RiverCarve's deep lake and a woken patch
    (90.0 m, the patch within 3 cm - 58.16's step), a patch slept and woken 10 times over a sandy bed (the books exact each time).
 Cost: the pour already reads each cell's occupancy (no new reads); the write-back reads the grid's surface it already extracts.
+
+**BUILT (2026-11-30, the owner: "Build the level design"): a run's TOP is the water's LEVEL - the beach slab gone.**
+- **The pour** (`seedGridFromRuns`): a run that crosses SOLID cells (the voxel foundation's part-sand voxels, a wall standing in a
+  column) fills the column's AIR up to its top and no higher. A run over whole voxels / open air pours exactly as before, cell for cell
+  (also from an off-lattice bottom).
+- **The write-back** (`columnRunsFromGrids`): a run's top is the level its water stands at in the column's air; over whole voxels it
+  is bottom + water, byte for byte as before.
+- **Gates (unit, `WaterCoreWriteBackTest`, a 1 m column at 1/9 m with UNEVEN part sand - half the sub-columns to 5/9 m, half to
+  2/9 m):** (a) the pour: RED (the run's height poured) surface **2.4074 m** -> **2.0000 m**, the water the air under the level
+  (1.5926 m^3); (b) 10 write-back / wake cycles: RED (top = bottom + water) the level off **1.2963 m**, the water 1.5926 -> **0.0260**
+  m^3 -> level off **0.000000 m**, water off **0.00e+00 m^3**; (c) a whole-voxel bed writes byte-identical runs; (e) an off-lattice
+  bottom over open air: **0 of 2,187** cells differ from the rule before. `WaterWakeSame` (a pond in a world with 1 in 7 cells
+  solid): the rule before reproduces the old pinned print; the rule now - the same surface (0.0000 m off over 1,215 columns) and the
+  same water (within 1.7e-7 m^3) - pinned as `wake_1/9_level`.
+- **Live (Release):** Coast's beach record along x = 130.5: **16.43 / 16.33 / 16.33 / 16.27 / 16.22 / 16.22 / 16.12 / 16.11 / 16.10 m
+  -> 16.00 m** in every column (`water_av_record_draw {level_rule}`, TEST ONLY, switched live and back). RiverCarve: the deep lake's
+  record **90.0 m at all 120 points**; a woken patch over the whole box (1,556 columns): the drawn surface's median **90.0 m at the wake
+  and 90.0 m 30 s later**, its water steady, no column dried (`tools/water_patch_sink_map.py`); its water **2,078.9 m^3** against 2,148.8
+  under the rule before - the 70 m^3 of sand the rule before counted as water.
+- **Two detours, reverted (measured, recorded):** I read a "12.7 cm sink" of the woken patch from ONE row through the box's middle -
+  the row the three wood blocks drop beside (the splash's local drop, 13 cm with the rule, 29 cm without, both settling). Chasing it:
+  (1) filling the ground's pockets under each run's bottom - a dam rig's books then +4.15 m^3 (water made from nothing at a wake);
+  (2) a generated floor at the "lowest continuous ground" - against buildTerrainArea's own grid there are NO pockets under Coast's
+  generated bottoms (0 of 288 columns), and my copy of the ground rule disagreed with that grid by up to 0.5 m. Both reverted; the
+  whole-box measure above is the right one.
+- **The books:** the integration rig `AReachFollowsTheViewerAlongARiver`'s dam case (a 1/3 m wall standing INSIDE a recorded column)
+  counted the record's water as its height: -0.648 m^3 against the 1e-3 gate. The water is the air under the level - the rig now
+  counts that (`FakeRecord::water`, from its own occupancy; over whole voxels = its height): **+9.3e-6 m^3**. The limit is unchanged.
+  Still counting height, named for the next step: the manager's own ledgers (`WaterCoreManager.cpp` 232, 773, 791, 2837, 2911, 2913,
+  3182, 4782, 5085 - exact over whole voxels, off by the sand's share over part-sand ones, consistently before and after).
+- **Seen in the clip, NOT fixed (one line):** where the last wet metre column meets a dry one, its side face (the sea level down to the
+  sand beside it) - a per-metre shoreline edge, not water above the sea (right half of the clip, the notch).
+- **Flaky, not this change:** `TheFirstPatchOfASessionBuildsItsBuffersOverFrames` failed once inside the suite (live in 4,477 frames,
+  no time left to sleep) and passed alone twice (75 and 343 frames): its worker's pace depends on the machine's load.
+- **Suites (Release, on the committed tree):** unit `*Water*:ShoreReach*` **337 / 337**; integration `*Water*:*Scene*` **131 / 131**.
+- **Clip:** `w58_slab_side_by_side.mp4` (Coast, Release, the band off, 1.8 m over the waterline; left the rule before - 432 mm above
+  the sea at the highest; right the level - 0 mm). Tool `tools/water_slab_clip.py`.
 
 ## 59. Ice and water - a plan section (the owner, 2026-11-29). Status: OPENED, nothing designed or built
 

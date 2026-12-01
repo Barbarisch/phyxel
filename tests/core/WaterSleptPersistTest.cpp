@@ -7,6 +7,7 @@
 #include "core/water/WaterCoreManager.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -216,7 +217,7 @@ uint64_t gridPrint(const WaterGrid& cg) {
 
 TEST(WaterWakeSame, ACreateAndAWakeMakeTheSameVolumeCellForCell) {
     const std::map<std::string, uint64_t> want = {{"create_1/9", 0x74fccb2bfd545cf6ull}, {"create_1/3", 0xf2184c12c831cd32ull},
-                                                  {"wake_1/9", 0x47f942147d559e17ull}};
+                                                  {"wake_1/9", 0x47f942147d559e17ull}, {"wake_1/9_level", 0x873af853dca43b74ull}};
     for (const int threads : {1, 4}) {   // step 1b: one thread, and the read split over four (patternState only reads)
     SCOPED_TRACE("occupancy threads " + std::to_string(threads));
     std::map<std::string, uint64_t> got;
@@ -228,15 +229,48 @@ TEST(WaterWakeSame, ACreateAndAWakeMakeTheSameVolumeCellForCell) {
         ASSERT_NE(id, 0) << err;
         got[h < 0.2f ? "create_1/9" : "create_1/3"] = gridPrint(*m.gridForTest(id));
     }
-    {   // a wake: slept into the record and woken from it (create + the seed from the spans)
+    // a wake: slept into the record and woken from it (create + the seed from the spans). This world's pattern scatters SOLID cells
+    // through the water (1 in 7) - the part-solid columns 58.18 is about. The rule before (both TEST switches) must reproduce the
+    // pinned print (my change is the only difference); the rule now (a run's top = the water's LEVEL) changes it - pinned as
+    // wake_1/9_level - and must lose no water the rule before kept and stand no further from the pond that slept. (A forced sleep of
+    // this placed layer is not the pond at rest: both rules wake ~0.42 m^3 short of what was placed - measured, the harness's.)
+    double massBefore = 0.0, massNow = 0.0; float worstBefore = 0.0f, worstNow = 0.0f;
+    for (const bool before : {true, false}) {
+        s_writeBackTopIsMassForTest = before; s_seedPastTopForTest = before;
         WaterCoreManager m(patternState);
         m.setStateQueryThreadSafe(threads > 1, threads);
         SpanStore st; st.install(m);
-        sleepPond(m, {0, 0, 0}, {3, 3, 3});
+        std::string err;
+        const int id = m.create({0, 0, 0}, {3, 3, 3}, 1.0f / 9.0f, "eulerian", &err, "cpu");
+        ASSERT_NE(id, 0) << err;
+        m.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(3, 0, 3), 0.5f, nullptr);
+        const WaterGrid& g0 = *m.gridForTest(id);
+        const double mass0 = g0.totalMass();
+        std::map<std::pair<int, int>, float> s0;   // world cell column -> the surface the pond had
+        for (int z = 0; z < g0.nz(); ++z) for (int x = 0; x < g0.nx(); ++x)
+            s0[{g0.spec().origin.x + x, g0.spec().origin.z + z}] = g0.surfaceWorldY(x, z);
+        ASSERT_TRUE(m.sleep(id, true).ok);
         const auto ids = m.wakeSleptTouching({bodyAt({2.0f, 1.0f, 2.0f})});
         ASSERT_EQ(ids.size(), 1u);
-        got["wake_1/9"] = gridPrint(*m.gridForTest(ids[0]));
+        const WaterGrid& g1 = *m.gridForTest(ids[0]);
+        float worst = 0.0f; int both = 0, wetDry = 0;
+        for (int z = 0; z < g1.nz(); ++z) for (int x = 0; x < g1.nx(); ++x) {
+            const auto it = s0.find({g1.spec().origin.x + x, g1.spec().origin.z + z});
+            if (it == s0.end()) continue;
+            const float a = it->second, b = g1.surfaceWorldY(x, z);
+            if (std::isnan(a) != std::isnan(b)) { ++wetDry; continue; }
+            if (!std::isnan(a)) { ++both; worst = std::max(worst, std::abs(a - b)); }
+        }
+        s_writeBackTopIsMassForTest = false; s_seedPastTopForTest = false;
+        std::printf("  threads %d, the wake by the rule %s: %d cell columns wet in both, surface off by up to %.4f m (%d wet in one only); water %.9f "
+                    "slept -> %.9f woken m^3\n", threads, before ? "BEFORE" : "now", both, worst, wetDry, mass0, g1.totalMass());
+        got[before ? "wake_1/9" : "wake_1/9_level"] = gridPrint(g1);
+        (before ? massBefore : massNow) = g1.totalMass();
+        (before ? worstBefore : worstNow) = worst;
     }
+    // the rule now loses no water the rule before kept, and stands no further from the pond that slept
+    EXPECT_NEAR(massNow, massBefore, 1e-6);
+    EXPECT_LE(worstNow, worstBefore + 1e-5f);
     for (const auto& [k, v] : got) {
         std::printf("  threads %d  %s = 0x%016llxull\n", threads, k.c_str(), static_cast<unsigned long long>(v));
         EXPECT_EQ(v, want.at(k)) << k << ": the volume differs from the one the code before step 1 made";

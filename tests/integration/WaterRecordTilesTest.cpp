@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
+#include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -38,6 +40,23 @@ struct FakeRecord {
     double total() const {
         double m = 0.0;
         for (const auto& [k, v] : cols) for (const auto& r : v) m += static_cast<double>(r.topY - r.bottomY);
+        return m;
+    }
+    /// 58.18: the WATER the record holds - a run's water is the AIR from its bottom up to its top (the level), read from the rig's own
+    /// occupancy at 1/9 m (state(micro cell) == 1: solid). Over whole voxels it is total() exactly.
+    double water(const std::function<int(const glm::ivec3&)>& state) const {
+        constexpr int M = 9; constexpr double h = 1.0 / M;
+        double m = 0.0;
+        for (const auto& [k, v] : cols) for (const auto& r : v) {
+            const int y0 = static_cast<int>(std::floor(r.bottomY * M + 1e-6)), y1 = static_cast<int>(std::ceil(r.topY * M - 1e-6));
+            for (int y = y0; y < y1; ++y) {
+                const double lo = std::max<double>(r.bottomY, y * h), hi = std::min<double>(r.topY, (y + 1) * h);
+                if (hi <= lo) continue;
+                int open = 0;
+                for (int sz = 0; sz < M; ++sz) for (int sx = 0; sx < M; ++sx) open += state(glm::ivec3(k.first * M + sx, y, k.second * M + sz)) != 1 ? 1 : 0;
+                m += (hi - lo) * open / (M * M);
+            }
+        }
         return m;
     }
     void install(WaterCoreManager& mgr) {
@@ -3100,7 +3119,7 @@ TEST_F(WaterRecordTilesTest, AReachFollowsTheViewerAlongARiver) {
         mgr.setRecordCurrent([](int, int wz, float, float) { return (wz >= 13 && wz <= 26) ? glm::vec2(0.6f, 0.0f) : glm::vec2(0.0f); });
         WaterCoreManager::RiverFollow f; f.on = follow; mgr.setRiverFollow(f);
         mgr.setRealtime(true);
-        out.r0 = record.total();
+        out.r0 = record.water(state);   // 58.18: the record's water (the air under each run's level - the wall at x 60 is in it)
         const float dt = 1.0f / 60.0f;
         double t = 0.0;
         bool started = false;
@@ -3125,7 +3144,7 @@ TEST_F(WaterRecordTilesTest, AReachFollowsTheViewerAlongARiver) {
         const auto& st = mgr.riverFollowState();
         out.makes = st.makes; out.releases = st.releases; out.refusals = st.refusals; out.lastErr = st.lastError; out.maxMakeMs = st.maxMakeMs;
         out.exch = st.exchangedM3;
-        out.r1 = record.total();
+        out.r1 = record.water(state);
         out.books = out.r1 - out.r0 - st.exchangedM3 + st.residueM3 + st.thinDroppedM3;
         out.coverage = out.frames ? static_cast<double>(out.covered) / out.frames : 0.0;
         double s = 0.0; int n = 0;

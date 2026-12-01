@@ -304,9 +304,16 @@ private:
 // Columns the caller marks HELD (Unknown occupancy anywhere in the column, or a non-resident
 // chunk) are not written: they come back with `held = true`, no runs, and their mass counted
 // separately — never a silent drop.
+// 58.18: a run's TOP is the water's LEVEL - the water fills the column's AIR from the bottom up to the top. Over a whole-voxel bed
+// the top is bottom + the water (as before, byte for byte); over the voxel foundation's part-sand voxels the water is the air under
+// the level, so a reader may cut a run by height ([b, c] and [c, top] are each "air up to the level").
+/// TEST ONLY (58.18, the red): the pour places the run's HEIGHT of water, wherever it rises (the rule before)
+inline bool s_seedPastTopForTest = false;
+/// TEST ONLY (58.18, the red): the write-back's top = bottom + the water (the rule before)
+inline bool s_writeBackTopIsMassForTest = false;
 struct ColumnRun {
     float  bottomY = 0.0f;   ///< world Y (voxel units) of the run's base
-    float  topY = 0.0f;      ///< world Y of the surface = bottomY + mass depth
+    float  topY = 0.0f;      ///< world Y of the water's LEVEL (58.18): its air from bottomY up holds `mass` (bottomY + depth over whole voxels)
     double mass = 0.0;       ///< m^3 in this run (depth × 1 m²)
 };
 struct ColumnRuns {

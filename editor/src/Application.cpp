@@ -13626,6 +13626,12 @@ void Application::registerWaterCommands() {
         using M = Core::Water::WaterCoreManager;
         if (!waterCore) return noCore(r);
         if (cmd.params.contains("on")) M::s_recordDraw.on = cmd.params.value("on", true);
+        // 58.18 TEST ONLY: {level_rule: false} = a run's top read as bottom + water again (the pour past the top, the write-back's top =
+        // bottom + water) - the red for the beach clip. Rebuild the tiles after (on: false, then on: true)
+        if (cmd.params.contains("level_rule")) {
+            const bool on = cmd.params.value("level_rule", true);
+            Core::Water::s_seedPastTopForTest = !on; Core::Water::s_writeBackTopIsMassForTest = !on;
+        }
         // 57.8: record tiles a patch's return builds a frame. 0 = the one-frame return (all at once); clamped 0..kHandoverTilesMax (past
         // a 40 m patch's ~36 tiles it is one frame again - the knob would silently do nothing). Cost only, never the water
         if (cmd.params.contains("handover_tiles_per_frame"))
@@ -13633,7 +13639,7 @@ void Application::registerWaterCommands() {
         // 40 (L1): an alias of water_locality draw_m - one value. 0..256 m (the record cache's reach)
         if (cmd.params.contains("radius")) M::s_locality.drawM = std::clamp(cmd.params.value("radius", Core::Water::WaterLocality::kDrawMDefault), 0.0f, Core::Water::WaterLocality::kDrawMMax);
         const auto& s = waterCore->recordDrawStats();
-        r = {{"on", M::s_recordDraw.on}, {"radius_m", M::s_locality.drawM}, {"tile_m", M::kRecordTile}, {"tiles", s.tiles},
+        r = {{"on", M::s_recordDraw.on}, {"level_rule", !Core::Water::s_seedPastTopForTest}, {"radius_m", M::s_locality.drawM}, {"tile_m", M::kRecordTile}, {"tiles", s.tiles},
              {"wet_tiles", s.wetTiles}, {"built_last_call", s.builtLastCall}, {"pending", s.pending},
              {"build_ms_last_call", s.buildMsLastCall}, {"build_ms_max", s.buildMsMax}, {"build_ms_on_sleep_last", s.buildMsOnSleepLast},
              {"revision", waterCore->recordRevision()}, {"handover_tiles_per_frame", M::s_recordDraw.handoverTilesPerFrame},
