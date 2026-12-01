@@ -133,3 +133,28 @@ line by line, and nothing is built): 24 of 30 resolved.
     ChunkStreamingManager.cpp, ColumnCacheTest, ForgeTestUtil).
   6 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
   RoadFieldSeamTest.cpp.
+
+ALL 30 CONFLICTS RESOLVED AS TEXT (written 2026-12-01 12:25; staged in the worktree, the merge NOT committed; nothing built yet):
+  the last six files by three delegated agents to written briefs (their reports are in the session transcript; I
+  checked each file for markers - 0 - and staged them; I have not read their decisions line by line):
+  - ChunkStreamingManager.h / .cpp: main's, byte for byte. ChunkManager.cpp: main's plus this branch's free-roam
+    play-bounds rule (it applies only until main's new world sets its own bounds).
+    FALLS AWAY: the chunk HOLDS the lazy realizer builds under (and the save's "held, not saved" count), the
+    discard of a refused build's chunks, the worker statistics, the two-band surface query.
+  - SettlementBuildService.cpp: this branch's pipeline kept in all six hunks; main's shell sink passed through the
+    one Deps factory; parcel / croft clearing left as a marked stub; the street sweep's clear was rewritten onto
+    main's removal call by the agent and I SET IT BACK OFF (main's behaviour) until measured - a whole-cube clear
+    can take ground standing part-way up a cube on the 1/8 m world.
+    A FINDING ABOUT MAIN: its settlementTopScan (the flora-blind top of the ground) is stubbed to return a
+    constant - main's settlement build has no real ground read; the blocker is that the chunk manager exposes no
+    material name. 22 lines outside the hunks still call deleted APIs.
+  - Application.cpp: main's removal of the chunk-era machinery and its save path; this branch's Deps factories with
+    main's shell sink inside them (so worldforge builds would now also write buildings to the new world - a
+    change against main); the lazy realizer's own core deps still call deleted chunk lookups.
+  - RoadFieldSeamTest.cpp: main's; FOUR of this branch's bridge / walker tests dropped with per-chunk generation.
+  WHAT IS KNOWN NOT TO COMPILE, before any compiler has said so: SettlementBuildService.cpp (22 lines),
+  WorldForgeBuildService.cpp (chunk lookups, holds, saveAllChunks), WorldForgeRuntimeHost.cpp (the voxel sum),
+  StructureBuildService.cpp, VoxelInteractionSystem.cpp, NPCManager.cpp (the nav focus reads chunkMap), and the
+  test fixtures that build Chunks.
+  NEXT: configure a build tree in the worktree and compile the engine library - the error list by file is the
+  port's first measured cost.
