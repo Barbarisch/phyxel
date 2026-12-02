@@ -67,6 +67,9 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 signed off (28 files); the ~1,742 others - every older clip or image this plan cites - were removed from the branch and live in git
 history (`git log --diff-filter=D -- docs/evidence/`).
 
+**The demo (§61):** `docs/evidence/water_demo/water_demo_tour.mp4` - a pond, a lake patch waking and sleeping, a river, the sea at a beach,
+with what each stop shows and the defects seen in it. Recorded 2026-12-01, not signed off.
+
 **The work now (owner's goal, 2026-12-01):** this table agreed; the evidence folders cut to what it points to; row 12 designed
 (owner's OK before code) and built; then one demo tour of the water in its final state (a pond, a lake patch, a river, the sea at a
 beach). Track B (the moonshot look) and track C (the tier tables, §57) wait.
@@ -16432,6 +16435,18 @@ gate: 4.4 s for the whole test including the 1/8 grid, Release) - measured in th
 - **Suites (Release):** unit `*Water*:ShoreReach*` **339 / 339**; integration `*Water*:*Scene*` **131 / 131**.
 - **Not done here (logged):** stored spans (edited chunks, patch write-backs made before) keep their old floors until rewritten;
   river carve spans keep their own floor.
+
+## 61. The demo tour - the water as it is today (2026-12-01, the owner's goal step 5). Status: RECORDED, not signed off
+
+`docs/evidence/water_demo/water_demo_tour.mp4` (65 s; Release; one stop per bench, each world restored after; `tools/water_demo_tour.py`)
+and a still per stop (`*_still.png`). What each stop shows, and what is wrong in it - seen in the frames, said plainly:
+
+| stop | what to look for | what is wrong in it |
+|---|---|---|
+| 1 pond (Creek, 16 s) | five wood blocks dropped from 2.5 m: splash sheets thrown up as they hit (~3 s), then they float half under the surface, ripple rings spread, they come to rest (~12 s) | the sky past the far wall reads black (unstreamed distance) |
+| 2 lake (RiverCarve, 15 s + 8 s) | three blocks dropped on the generated lake: a patch wakes round them, the blocks float; the second take is after the patch slept back into the stored lake (54 s after the drop) | **while the patch is awake, straight-edged, stair-stepped lines cross the water round the splash** - geometric wave fronts that read as fake; **after it slept, a faint straight line still crosses the lake** on the left; a Windows busy cursor (a blue ring) shows mid-frame in the second take |
+| 3 river (RiverFallOn, 14 s) | three blocks dropped in the river drift downstream toward the camera | **the river is covered in square white speckles** (the sparkle the owner flagged in 58.5), reading as fake; **a straight line crosses the river mid-frame** at ~13 s; the valley is in the hill's shadow, so the whole shot is dim (brightest of three directions tried: mean luma 49 / 255) |
+| 4 sea (Coast, 12 s) | the beach with the shore band on: the swash runs up the sand and back; no water face stands above the sand | **the swash's foam is drawn as blocky white squares**; **a straight bright cyan line** runs along the band's edge where it meets the drawn sea (the band edges of §0a row 9); a straight dark line along the horizon |
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 

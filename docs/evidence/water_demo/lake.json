@@ -1,0 +1,25 @@
+{
+ "pose": {
+  "x": -2219.0,
+  "y": 92.5,
+  "z": -1331.0,
+  "yaw": -135.0,
+  "pitch": -16.0
+ },
+ "dropped": "3 wood blocks at t = 2 s",
+ "patches_over_time_after_drop": [
+  [
+   0.0,
+   0
+  ],
+  [
+   1.2,
+   1
+  ],
+  [
+   53.5,
+   0
+  ]
+ ],
+ "slept_after_s": 54
+}
