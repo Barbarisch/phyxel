@@ -498,3 +498,37 @@ RUNS R11 A / B / C (a delegated agent, NO code changed, predictions first; exe o
   WHAT THIS IS: three runs agreeing with the fourth - one hamlet, two arrival orders, two binaries, one restart -
   one voxel sum. WHAT IT IS NOT: a test (nothing in the test target runs any of this), an audit, more than one
   site, a town, the packaged game, a body walking.
+
+THE TEST TARGET ON THE MERGED TREE (written 2026-12-02 12:44; a delegated agent, cut off once by the usage limit and resumed;
+three builds, the second linked; committed on the rehearsal branch; I read the run's summary counts and the list of
+failed names in the kept log myself, not the assertions):
+  RUN 2, the suite WITHOUT the live-site tests (filter -*LiveSite*:*Live*, 69 tests excluded; 58 minutes, another
+  worktree's test run alongside): 4685 ran, 4663 passed, 9 FAILED, 13 skipped, 52 disabled.
+  THE NINE, as the agent reads them:
+   - main's own, recorded in main's merge doc: RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains (89 of 28624),
+     VoxFoundBridge8.PiersReachTheGroundOnALongSpan, VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild (a timing guard).
+   - VERSION-1 PLANS MOVED: RouteFieldTest.VersionOneKeepsTheLegacyEnvelope and WorldForgeStressTest.
+     VersionOnePlanHashesArePinned - the pinned hashes differ, roads 14 where 10, bridges 0 where 3. REAL: on the
+     merged tree an existing version-1 world does not keep its plan. (The lab world's hash held in run R1 - it is
+     not a version-1 world.)
+   - THE GENERATOR CHANGED UNDER TWO OF THIS BRANCH'S TESTS: EarthworkTest.HairpinBankHasNoCliffStep... (15 cliff
+     steps, expected 0) and RiverGeometryTest.ChannelSectionsMeetTheLand... (6 lips, expected 0). Which side of the
+     merge caused it is not determined.
+   - A LIKELY MERGE REGRESSION: CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader - 0 chunks
+     generated where 9; the file is main's, unchanged, and not in main's list of failing tests. The definition
+     loader was resolved "both kept". Not investigated.
+   - StructureGroundingTest.PlacementIntoUngeneratedTerrainIsRefused - fails on an assertion the agent ADDED: a
+     refused build attempted 3 writes into chunks that are not resident before refusing. A finding, not a
+     regression of the original test.
+  THE LIVE-SITE TESTS (this branch's evidence): 65 tests; 10 disabled (8 were already; 2 new - the realizer's hold
+  count, and bulk removal's dirty flags, both of things that no longer exist); SIX RUN by name: 2 passed (a door
+  passage rebuilt headless; a site built again is the same world - three rigs, one sum), 4 FAILED: the legacy
+  control hamlet's gate blocked 7 of 24 routes; the map hamlet's gate blocked 4 of 18; a refused lazy site leaves
+  its voxels (the undo stub); a runtime host's site is refused where "built" was expected.
+     WHY THE HEADLESS HAMLETS ARE REFUSED WHERE THE EDITOR'S BUILT (the agent's reading, unproven): the test fixture
+     has NO shell sink - buildings arrive as 1/9 placements bridged to eighths, with no seat - which is not the path
+     run R10 built by. So the tests do not yet test the path that runs. 59 live-site tests were NOT RUN.
+  EXPECTED VALUES CHANGED in ported tests, each marked PORT(voxfound): piece counts to voxel counts (81 -> 64; +1
+  cube -> +512 voxels, +1 subcube -> +8, +1 microcube -> +1), "no dirty chunk" -> "the voxel sum equals the sum
+  before".
+  A hamlet rig costs about 27 s to generate and 30-60 s to build: the live-site file will not fit a short loop.
