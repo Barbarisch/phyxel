@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include "core/ChunkManager.h"
+#include "CubeWorldReads.h"   // D4: rig terrain in the switched store
+#include "physics/VoxelDynamicsWorld.h"
+#include "physics/VoxelOccupancyGrid.h"
 #include "core/ItemEffectSystem.h"
 #include "core/ItemRegistry.h"
 #include "core/KinematicVoxelManager.h"
@@ -18,6 +21,8 @@
 
 #include <map>
 #include <set>
+#include <tuple>
+#include <vector>
 
 using namespace Phyxel;
 using namespace Phyxel::Core;
@@ -77,38 +82,40 @@ TEST(NpcTorchPolicyTest, NightAndIndoorLatchesHaveHysteresis) {
 
 namespace {
 struct World {
+    // D4: the cubes live in the switched store (reads routed through setVoxFoundReads) and, for collision, in
+    // per-chunk occupancy grids registered by registerCollision -- today's Chunk (and its physics body) went with D4.
+    Phyxel::Testing::CubeWorldReads terrain;
     ChunkManager cm;
-    World() { cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE); }
-    Phyxel::Chunk* chunkFor(const glm::ivec3& w) {
+    std::set<std::tuple<int, int, int>> cubes;
+    std::vector<std::unique_ptr<Phyxel::Physics::VoxelOccupancyGrid>> grids;
+    World() { cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE); terrain.install(cm); }
+    void cube(const glm::ivec3& w) { terrain.addCube(w); cubes.insert({w.x, w.y, w.z}); }
+    void registerCollision(Phyxel::Physics::PhysicsWorld& physics) {
         auto fd = [](int a) { return a >= 0 ? a / 32 : -((-a + 31) / 32); };
-        const glm::ivec3 c(fd(w.x), fd(w.y), fd(w.z));
-        auto it = cm.chunkMap.find(c);
-        if (it != cm.chunkMap.end()) return it->second;
-        auto chunk = std::make_unique<Phyxel::Chunk>(c * 32);
-        chunk->initializeForLoading();
-        Phyxel::Chunk* raw = chunk.get();
-        cm.chunkMap[c] = raw;
-        cm.chunks.push_back(std::move(chunk));
-        return raw;
+        std::map<std::tuple<int, int, int>, Phyxel::Physics::VoxelOccupancyGrid*> byChunk;
+        for (const auto& [x, y, z] : cubes) {
+            const glm::ivec3 c(fd(x), fd(y), fd(z));
+            auto& g = byChunk[{c.x, c.y, c.z}];
+            if (!g) {
+                grids.push_back(std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>());
+                g = grids.back().get();
+                g->setChunkOrigin(c * 32);
+            }
+            g->setCube(glm::ivec3(x, y, z) - c * 32, true);
+        }
+        for (auto& g : grids) physics.getVoxelWorld()->registerGrid(g.get());
     }
-    void cube(const glm::ivec3& w) { chunkFor(w)->addCube(w - (w / 32) * 32); }
     void ground(int x0, int x1, int z0, int z1) {
         for (int x = x0; x <= x1; ++x) for (int z = z0; z <= z1; ++z) cube(glm::ivec3(x, 15, z));
     }
     // A 7x7 room centred on (cx, cz): walls y 16..18 with a door gap on the -Z side, roof at 19.
-    void room(int cx, int cz, bool microRoof = false) {
+    void room(int cx, int cz) {
         for (int x = cx - 3; x <= cx + 3; ++x)
             for (int z = cz - 3; z <= cz + 3; ++z) {
                 const bool edge = (x == cx - 3 || x == cx + 3 || z == cz - 3 || z == cz + 3);
                 const bool door = (z == cz - 3 && x == cx);
                 if (edge && !door) for (int y = 16; y <= 18; ++y) cube(glm::ivec3(x, y, z));
-                if (!microRoof) { cube(glm::ivec3(x, 19, z)); continue; }
-                // one MICRO layer of planks: 1/9 of a cube thick
-                const glm::ivec3 w(x, 19, z);
-                Phyxel::Chunk* ch = chunkFor(w);
-                for (int sx = 0; sx < 3; ++sx) for (int sz = 0; sz < 3; ++sz)
-                    for (int mx = 0; mx < 3; ++mx) for (int mz = 0; mz < 3; ++mz)
-                        ch->addMicrocube(w - (w / 32) * 32, glm::ivec3(sx, 0, sz), glm::ivec3(mx, 0, mz));
+                cube(glm::ivec3(x, 19, z));   // (the 1-micro plank roof variant went with D3c-5)
             }
     }
     NpcTorchPolicy::Shelter scan(float x, float z) {
@@ -134,12 +141,6 @@ TEST(NpcTorchPolicyTest, ShelterScanTellsARoomFromAnAwningFromTheOpen) {
     const auto awning = w.scan(22.5f, 6.5f);
     EXPECT_TRUE(awning.roof);
     EXPECT_FALSE(awning.indoors());
-    // Resolution-complete: a roof one MICRO thick still reads as a roof.
-    World m;
-    m.ground(0, 31, 0, 31);
-    m.room(8, 8, /*microRoof=*/true);
-    EXPECT_TRUE(m.scan(8.5f, 8.5f).roof) << "a 1/9-cube plank roof must count";
-    EXPECT_TRUE(m.scan(8.5f, 8.5f).indoors());
 }
 
 // Chunks must not be visible: a room straddling the chunk-0/chunk-1 border (x = 29..35) gives
@@ -187,10 +188,7 @@ struct Town {
         // Collision for the rig's chunks, or every NPC falls through the floor and the shelter
         // scan runs in the void (the first version of this rig did exactly that).
         world.cm.setPhysicsWorld(&physics);
-        for (auto& c : world.cm.chunks) {
-            c->setPhysicsWorld(&physics);
-            c->createChunkPhysicsBody();
-        }
+        world.registerCollision(physics);
         npcs.setChunkManager(&world.cm);
         npcs.setPhysicsWorld(&physics);
         npcs.setDayNightCycle(&cycle);

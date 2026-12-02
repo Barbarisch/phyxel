@@ -93,6 +93,11 @@ public:
         LocationRegistry* locations = nullptr;
         SettlementBuildService::Deps settlement;
         int residencyTimeoutSeconds = 120;
+        /// Rehearsal merge (worldforge-v2 on main): the checkpoint's VOXEL save. The chunk manager no longer stores
+        /// or saves chunks (saveAllChunks is gone); the switched world's save belongs to whoever owns it (the editor:
+        /// VoxFoundWorld::handleVoxFoundSave + its water records). Null = the checkpoint saves object records and
+        /// locations WITHOUT voxels, and says so in the log.
+        std::function<void()> saveVoxels;
     };
     static Deps hostDeps(const Host& host);
 

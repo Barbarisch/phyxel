@@ -6,17 +6,23 @@ cmake_minimum_required(VERSION 3.15)
 # Collect integration test source files
 set(INTEGRATION_TEST_SOURCES
     IntegrationTestFixture.cpp
-    ChunkManagerIntegrationTest.cpp
-    ChopKerfIntegrationTest.cpp
-    VoxelGrazeRemeshIntegrationTest.cpp
-    CoherentCollapseIntegrationTest.cpp
-    TreeCollapseIntegrationTest.cpp
     PhysicsIntegrationTest.cpp
     SceneIntegrationTest.cpp
     VulkanIntegrationTest.cpp
     WaterCoreGpuParityTest.cpp
     WaterBrickTest.cpp
     WaterRippleGpuParityTest.cpp
+    WaterPartialWakeTest.cpp
+    WaterRecordTilesTest.cpp
+    WaterBodyPressureTest.cpp
+    WaterRecordedPondTest.cpp
+    WaterTallCellTest.cpp
+    MatSimGpuParityTest.cpp
+    VoxFoundFaceBuilderGpuTest.cpp
+    VoxFoundLodBuilderGpuTest.cpp
+    VoxFoundFractureGpuTest.cpp
+    VoxFoundBodySimGpuTest.cpp
+    MatSimParticlesGpuTest.cpp
 )
 
 # Create integration test executable

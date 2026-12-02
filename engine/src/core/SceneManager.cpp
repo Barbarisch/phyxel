@@ -298,10 +298,14 @@ void SceneManager::executeLoad() {
         if (subsystems_->chunkManager && scene->definition.contains("world") &&
             !scene->resolvedWorldPath.empty()) {
             auto* cm = subsystems_->chunkManager;
-            cm->saveDirtyChunks();
+            if (callbacks_.beforeWorldSave) callbacks_.beforeWorldSave();
+            if (callbacks_.switchedWorldSave) callbacks_.switchedWorldSave();   // D3-scenes
             cm->cleanup();
             cm->disconnectWorldStorage();
-            if (cm->initializeWorldStorage(scene->resolvedWorldPath)) {
+            const bool opened = cm->initializeWorldStorage(scene->resolvedWorldPath);
+            if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();
+            if (opened && callbacks_.switchedWorldLoad) callbacks_.switchedWorldLoad(scene->definition["world"]);   // D3-scenes
+            if (opened) {
                 subsystems_->activeSceneIdForLoad = scene->id;   // G-171: for the slain ledger
                 auto result = GameDefinitionLoader::load(scene->definition, *subsystems_);
                 if (result.success) {
@@ -342,44 +346,44 @@ void SceneManager::executeLoad() {
     // scene's terrain.
     if (subsystems_->chunkManager) {
         auto* cm = subsystems_->chunkManager;
+        if (callbacks_.beforeWorldSave) callbacks_.beforeWorldSave();   // WaterCore 47: live water into the chunks first
+        if (callbacks_.switchedWorldSave) callbacks_.switchedWorldSave();   // D3-scenes: the leaving region into its DB
         if (subsystems_->placedObjectManager) {
             auto* ws = cm->m_streamingManager.getWorldStorage();
             if (ws) subsystems_->placedObjectManager->saveToDb(ws->getDb());
         }
-        cm->saveDirtyChunks();
-
-        cm->cleanup();             // Clear all chunk data from memory
+        cm->cleanup();
         cm->disconnectWorldStorage();
         if (subsystems_->placedObjectManager) subsystems_->placedObjectManager->clear();
 
         // Initialize storage with the new scene's DB
         if (!scene->resolvedWorldPath.empty()) {
             if (!cm->initializeWorldStorage(scene->resolvedWorldPath)) {
+                if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();   // none attached: the last world's state still goes
                 lastResult_.success = false;
                 lastResult_.error = "Failed to open world database: " + scene->resolvedWorldPath;
                 return;
             }
 
-            // If the scene definition has no inline "world" generation,
-            // load pre-baked chunks from the database file.
-            if (!scene->definition.contains("world")) {
-                cm->loadAllChunksFromDatabase();
-                cm->rebuildAllChunkFaces();
-                // Build collision + register occupancy grids for the loaded terrain,
-                // or characters fall through the world after a scene transition (same
-                // footgun the editor open_project path had).
-                cm->buildAllChunkPhysics();
-            }
+            // (Pre-baked chunks were loaded into today's Chunk store here; it went with D4.)
+            // WaterCore 58 item 3 (main): a DB-only scene generates nothing - a previous scene's streaming generation must
+            // not stay on (the pre-baked chunk loads that followed here went with D4; the switched world boots the DB).
+            if (!scene->definition.contains("world")) cm->configureStreamingGeneration(false);
             // Restore the new scene's placed-object records alongside its chunks.
             if (subsystems_->placedObjectManager) {
                 auto* ws = cm->m_streamingManager.getWorldStorage();
                 if (ws) subsystems_->placedObjectManager->loadFromDb(ws->getDb());
             }
+            if (callbacks_.switchedWorldLoad)   // D3-scenes: the arriving region (the scene's world, or its DB)
+                callbacks_.switchedWorldLoad(scene->definition.contains("world") ? scene->definition["world"]
+                                                                                 : nlohmann::json());
         }
+        if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();   // WaterCore 47: the new world's records
     }
 
     // 2. Build the definition to load. Merge playerDefaults if scene doesn't specify player.
     json defToLoad = scene->definition;
+    if (defToLoad.is_null()) defToLoad = json::object();   // a scene added at runtime with no definition: its world DB is all it has
     if (!defToLoad.contains("player") && !manifest_.playerDefaults.is_null()) {
         defToLoad["player"] = manifest_.playerDefaults;
     }
@@ -404,6 +408,10 @@ void SceneManager::executeLoad() {
         const auto& rs = reIt->second;
         LOG_INFO("SceneManager", "Re-entered '{}': player spawned where they left ({}, {}, {})",
                  targetSceneId_, rs.lastPlayerX, rs.lastPlayerY, rs.lastPlayerZ);
+        // no player was spawned (a scene with none, or no spawner): what was saved on leaving was the CAMERA's position - put it back
+        // (G-170 moved the restore to the player; a player-less scene then came back at its definition's camera)
+        if (!result.playerSpawned && subsystems_->camera)
+            subsystems_->camera->setPosition(glm::vec3(rs.lastPlayerX, rs.lastPlayerY, rs.lastPlayerZ));
     }
 
     // 5. Rebuild navigation grid

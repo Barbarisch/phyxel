@@ -4,6 +4,10 @@
 // diag = (sum over 6 neighbours: liquid 1, air 1/theta, solid 0) / h^2; rhs = -div(u)/dt plus the
 // pump source term (sources buffer, m^3/s per cell, 0 elsewhere) and the ceiling target for a partial
 // liquid cell under a solid; p = 0 (RBGS starts from zero, as the CPU's CG does).
+// 50.6d (iparam = 1, modes 0 / 2 / 4): the sweeps solve the DEVIATION d = p - pg from the still-water guess pg. Mode 0 zeroes pg
+// and leaves the surface ghost out of rhs; mode 2 writes the guess into pg (not p); mode 4 subtracts A pg from rhs, summed from
+// neighbour DIFFERENCES (exact for nearby floats) - so the sweeps iterate a small number. In float the absolute pressure (g x depth)
+// left a biased residual: still water drifted up, 0 at the bed to 1.1e-5 m/s at the surface of a 2 m pond (WaterCore.md 50.6d).
 // param0 = 1: a PARTICLE transport owns the mass (Phase B2 on the GPU): no ceiling target, but the
 // symmetric density control - an over-full cell pushes, a submerged under-full cell in a QUIET cell
 // pulls (WaterCore.cpp project(), the ownsMass() branch).
@@ -21,11 +25,12 @@ layout(std430, set = 0, binding = 7)          buffer Diag { float diag[]; };
 layout(std430, set = 0, binding = 8)          buffer Rhs  { float rhs[]; };
 layout(std430, set = 0, binding = 9)          buffer P    { float p[]; };
 layout(std430, set = 0, binding = 10)         buffer Solid { vec4 solid[]; };   // 20: (s, q, wake, ledger); mode 1 writes q and the ledger mark
+layout(std430, set = 0, binding = 12)         buffer PG    { float pg[]; };     // 50.6d: the still-water guess (iparam = 1: the sweeps solve p - pg)
 
-bool blocked(int x, int y, int z) { return !inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u; }
+bool blocked(int x, int y, int z) { return !inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u || frozenCell(x, y, z); }   // 26.31: a frozen column is a wall
 bool isLiqCell(int x, int y, int z) {
-    if (!inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u) return false;
-    const float fv = f[cellIdx(x, y, z)], sv = solid[cellIdx(x, y, z)].x;
+    if (!inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u || frozenCell(x, y, z)) return false;
+    const float fv = f[cellIdx(x, y, z)] / cellVolume(x, y, z), sv = solid[cellIdx(x, y, z)].x;   // 27.22: a tall cell's fraction
     // 20.5: with a body, water + body past the threshold AND real water there (a body in air gets no row)
     return sv > 0.0 ? (fv + sv >= pc.thr && fv >= 0.001 / pc.h) : fv >= pc.thr;
 }
@@ -41,6 +46,15 @@ bool bodyWall(int x, int y, int z) {
 
 void main() {
     const uint id = gl_GlobalInvocationID.x;
+    if (pc.mode == 3) {
+        // 44.5 THE WAKE AGES ON THE DEVICE (WaterSolver::updateSolidFields' first loop, w = max(0, w - T), param0 = T): every stored
+        // cell (iparam = cells), once per bodies' upload, before the copy that overwrites the cells a body changed - so only those
+        // cross the bus, not the whole trail. The same single subtraction and max as the CPU (bit-equal: the equality test).
+        if (id >= uint(pc.iparam)) return;
+        const float z = solid[id].z;
+        if (z > 0.0) solid[id].z = max(0.0, z - pc.param0);
+        return;
+    }
     if (pc.mode == 2) {
         // 26.9 THE STILL-WATER FIRST GUESS (column threads, after mode 0 has classified every cell). Down each column, a
         // stack of liquid cells under air starts at g x theta x h (the same surface distance as the matrix row) and adds
@@ -60,13 +74,30 @@ void main() {
                 open = !(blocked(x, y + 1, z) || bodyWall(x, y + 1, z));
                 acc = open ? pc.gravity * pc.h * wcThetaToAir(x, y, z, 3) + wcSurfaceGhost(x, y, z, 3) : 0.0;
             } else if (open) acc += pc.gravity * pc.h;
-            p[i] = acc;
+            if ((pc.iparam & 1) != 0) pg[i] = acc; else p[i] = acc;   // 50.6d: the guess is pg; the sweeps start the deviation at 0
             above = true;
         }
         return;
     }
     ivec3 c;
     if (!threadSite(id, 3, c)) return;
+    if (pc.mode == 4) {
+        // 50.6d: rhs -= A pg, row by row as mode 0 builds A (the same weights and surface distances): a liquid neighbour
+        // w (pg_c - pg_n), an air face w (pg_c - ghost) / theta - the ghost mode 0 left out of rhs comes back here
+        if (liq[id] == 0u) return;
+        const ivec3 d4[6] = ivec3[6](ivec3(-1,0,0), ivec3(1,0,0), ivec3(0,-1,0), ivec3(0,1,0), ivec3(0,0,-1), ivec3(0,0,1));
+        const float pc0 = pg[id];
+        float s = 0.0;
+        for (int k = 0; k < 6; ++k) {
+            const ivec3 n = c + d4[k];
+            if (blocked(n.x, n.y, n.z) || bodyWall(n.x, n.y, n.z)) continue;
+            const float wk = (k == 2 || k == 3) ? 1.0 : sideOverlap(c.x, c.y, c.z, n.x, n.z);
+            if (isLiqCell(n.x, n.y, n.z)) s += wk * (pc0 - pg[cellIdx(n.x, n.y, n.z)]);
+            else s += wk * (pc0 - wcSurfaceGhost(c.x, c.y, c.z, k)) / wcThetaToAir(c.x, c.y, c.z, k);
+        }
+        rhs[id] -= s / (pc.h * pc.h);
+        return;
+    }
     if (pc.mode == 1) {
         // 20 (M1) WaterSolver::computeSolidRates: q = max(0, f + s - 1) V / T (param0 = T), clamped to (open
         // faces) x h^2 x 20 m/s; fresh (uploaded .w), walled-in and body-filled cells to the column ledger. Reads
@@ -90,29 +121,39 @@ void main() {
     // (2.2e-5 m^3/s live, 2.8e-4 m^3 in 20 s at dt 1/165 - WaterBrickTest.DISABLED_DiagSettlingLoss); the pond the owner
     // signed off ran cold. Reverted. Since 26.9 mode 2 then writes the still-water guess for liquid cells (when enabled).
     p[id] = 0.0;
+    pg[id] = 0.0;   // 50.6d: no guess unless mode 2 writes one (the velocity update adds pg's differences: 0 = the old update)
     const bool liquid = isLiqCell(c.x, c.y, c.z);
     liq[id] = liquid ? 1u : 0u;
     if (!liquid) { diag[id] = 0.0; rhs[id] = 0.0; return; }
     const ivec3 d[6] = ivec3[6](ivec3(-1,0,0), ivec3(1,0,0), ivec3(0,-1,0), ivec3(0,1,0), ivec3(0,0,-1), ivec3(0,0,1));
     float dsum = 0.0, ghostRhs = 0.0;   // ghostRhs: sum of p_ghost / theta over air faces (26.9), x 1/h^2 below
+    // 27.22: a TALL cell's row is its volume's divergence (the row x H): each side face weighs its open height in cells (the overlap
+    // with the neighbour's water below the floor), the top face 1, the bottom (ground) 0. Every weight is 1 for an ordinary cell.
     for (int k = 0; k < 6; ++k) {
         const ivec3 n = c + d[k];
         if (blocked(n.x, n.y, n.z) || bodyWall(n.x, n.y, n.z)) continue;   // Neumann (a body-full cell is a wall, 20.5)
-        if (isLiqCell(n.x, n.y, n.z)) dsum += 1.0;
-        else { const float th = wcThetaToAir(c.x, c.y, c.z, k); dsum += 1.0 / th; ghostRhs += wcSurfaceGhost(c.x, c.y, c.z, k) / th; }
+        const float wk = (k == 2 || k == 3) ? 1.0 : sideOverlap(c.x, c.y, c.z, n.x, n.z);
+        if (isLiqCell(n.x, n.y, n.z)) dsum += wk;
+        else { const float th = wcThetaToAir(c.x, c.y, c.z, k); dsum += wk / th; ghostRhs += wk * wcSurfaceGhost(c.x, c.y, c.z, k) / th; }
     }
     const float invh2 = 1.0 / (pc.h * pc.h);
     // a row with no open neighbour (walled in by rock and body cells) is decoupled: p = 0 (a zero diagonal
     // divided by zero on the CPU and went NaN - WaterSolver::project); its water leaves by the ledger
     const bool isolated = dsum == 0.0;
     diag[id] = isolated ? 1.0 : dsum * invh2;
-    const float div = (u[uIdx(c.x + 1, c.y, c.z)] - u[uIdx(c.x, c.y, c.z)] + v[vIdx(c.x, c.y + 1, c.z)] - v[vIdx(c.x, c.y, c.z)] + w[wIdx(c.x, c.y, c.z + 1)] - w[wIdx(c.x, c.y, c.z)]) / pc.h;
-    float r = -div / pc.dt + ghostRhs * invh2;   // 26.9: a Dirichlet ghost value moves to the right-hand side
+    // 26.31: a face held by a frozen neighbour (its +x / +z face) keeps that column's last value - closed here, as the wall it is
+    const float uHi = frozenCell(c.x + 1, c.y, c.z) ? 0.0 : u[uIdx(c.x + 1, c.y, c.z)];
+    const float wHi = frozenCell(c.x, c.y, c.z + 1) ? 0.0 : w[wIdx(c.x, c.y, c.z + 1)];
+    const float ax0 = sideOverlap(c.x, c.y, c.z, c.x - 1, c.z), ax1 = sideOverlap(c.x, c.y, c.z, c.x + 1, c.z);   // 27.22: 1 unless tall
+    const float az0 = sideOverlap(c.x, c.y, c.z, c.x, c.z - 1), az1 = sideOverlap(c.x, c.y, c.z, c.x, c.z + 1);
+    const float div = (ax1 * uHi - ax0 * u[uIdx(c.x, c.y, c.z)] + v[vIdx(c.x, c.y + 1, c.z)] - v[vIdx(c.x, c.y, c.z)] + az1 * wHi - az0 * w[wIdx(c.x, c.y, c.z)]) / pc.h;
+    float r = -div / pc.dt + ((pc.iparam & 1) != 0 ? 0.0 : ghostRhs * invh2);   // 26.9: a Dirichlet ghost value moves to the right-hand side (50.6d: in mode 4's difference)
     const float q = src[id];
     if (q != 0.0) r += (q / (pc.h * pc.h * pc.h)) / pc.dt;
     const vec4 sd = solid[id];
     if (sd.y > 0.0) r += (sd.y / (pc.h * pc.h * pc.h)) / pc.dt;   // 20.2: shed the water that no longer fits
-    const float fc = f[id] + sd.x;   // 20.5: a body's volume counts as filled
+    const bool tallRow = tallCell(c.x, c.y, c.z);   // 27.22: kept exactly full by the transport (wc_fill_advect mode 5): no fill rules
+    const float fc = tallRow ? 1.0 : f[id] + sd.x;   // 20.5: a body's volume counts as filled
     const float vfall = sqrt(2.0 * pc.gravity * pc.h);
     if (pc.param0 == 0.0) {
         if (fc < 1.0 && (blocked(c.x, c.y + 1, c.z) || bodyWall(c.x, c.y + 1, c.z))) {   // ceiling void (rock or a body-full cell) closes at the free-fall rate
@@ -122,7 +163,7 @@ void main() {
         // 20.5 / T10: air a body drags under water rises back out - in the body's WAKE (.z > 0) only, a void
         // under a FULL cell takes an inflow at the trapped-bubble rise speed (0.25 m/s), in quiet water.
         // Same rule as WaterSolver::project (why each limit: there).
-        if (sd.z > 0.0 && c.y + 1 < pc.ny && !blocked(c.x, c.y + 1, c.z) && fc < 1.0) {
+        if ((sd.z > 0.0 || (pc.iparam & 2) != 0) && c.y + 1 < pc.ny && !blocked(c.x, c.y + 1, c.z) && fc < 1.0) {   // 50.6e TEST (iparam bit 2): everywhere
             const float fa = f[cellIdx(c.x, c.y + 1, c.z)], sa = solid[cellIdx(c.x, c.y + 1, c.z)].x;
             if (fa + sa >= 0.999 && fa >= 0.001 / pc.h) {
                 const float vAbove = abs(v[vIdx(c.x, c.y + 1, c.z)]);
@@ -130,6 +171,26 @@ void main() {
                 const float wc = 0.5 * (w[wIdx(c.x, c.y, c.z)] + w[wIdx(c.x, c.y, c.z + 1)]);
                 if (vAbove < 0.1 * vfall && uc * uc + wc * wc < 0.01 * vfall * vfall) {
                     const float df = min(1.0 - fc, 0.25 * pc.dt / pc.h);
+                    r -= df / (pc.dt * pc.dt);
+                }
+            }
+        }
+        // 26.21 THE VOLUME CORRECTION (param1 = T, s; 0 = off): a BURIED part-full liquid cell - water above it, no side
+        // face to air - is air inside the water; it asks for the net inflow that returns its missing share over T. Same rule
+        // as WaterSolver::project (why each gate: there).
+        if (pc.param1 > 0.0 && fc < 1.0 - pc.vcBand && c.y + 1 < pc.ny && !blocked(c.x, c.y + 1, c.z) && !bodyWall(c.x, c.y + 1, c.z)) {
+            const float fa = f[cellIdx(c.x, c.y + 1, c.z)], sa = solid[cellIdx(c.x, c.y + 1, c.z)].x;
+            if (fa >= 0.001 / pc.h) {   // any water above (the CPU's s_volumeCorrectionUnderFilm, the default)
+                bool sideAir = false;
+                for (int k = 0; k < 6; ++k) {
+                    if (k == 2 || k == 3) continue;
+                    const ivec3 n = c + d[k];
+                    if (blocked(n.x, n.y, n.z) || bodyWall(n.x, n.y, n.z)) continue;
+                    if (!isLiqCell(n.x, n.y, n.z)) sideAir = true;
+                }
+                if (!sideAir) {
+                    const float gap = min(1.0 - fc, fa);   // only what the water above can give (26.21)
+                    const float df = min(gap * pc.dt / pc.param1, gap);
                     r -= df / (pc.dt * pc.dt);
                 }
             }

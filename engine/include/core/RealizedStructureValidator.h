@@ -102,7 +102,8 @@ public:
     static ValidationReport checkDoorwayClearance(const AssemblyPlan& plan,
                                                   const glm::ivec3& originCubes,
                                                   const std::vector<PlacedBox>& placed,
-                                                  int agentHalfWidthMicro = 2);
+                                                  int agentHalfWidthMicro = 2,
+                                                  int perM = 9);   ///< cells per metre of the plan's boxes, `placed` and the half-width (8 on the 1/8 m canvas)
 
     // M3 L3 gate (validate_realized): a character-box must physically reach EVERY room on EVERY
     // story of the REALIZED shell from the entrance room — through the carved doorways and the

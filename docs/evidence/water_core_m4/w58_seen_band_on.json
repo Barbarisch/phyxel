@@ -1,0 +1,317 @@
+{
+ "seam": "band",
+ "what": "the shore band near the player, its west side edge in view (55.5 / 58.9)",
+ "camera": {
+  "x": 146.0,
+  "y": 19.0,
+  "z": 690.0,
+  "yaw": 55.0,
+  "pitch": -28.0
+ },
+ "info": {
+  "band": {
+   "band_id": 1,
+   "min": [
+    152,
+    13,
+    680
+   ],
+   "max": [
+    175,
+    18,
+    703
+   ],
+   "swell_columns": 3969
+  },
+  "viewer": [
+   160.0,
+   18.5,
+   684.0
+  ]
+ },
+ "blend": {
+  "m": 3.0,
+  "on": true,
+  "profiles": 1,
+  "test_mean_at_border": false
+ },
+ "frames": 8,
+ "crossings": [
+  {
+   "line": "west@z697",
+   "kind": "drawer",
+   "at": [
+    151.89,
+    697.5
+   ],
+   "drawn_step_mm": 5.31,
+   "sides": [
+    {
+     "brightness": 155.75583028793335,
+     "colour": [
+      102.484375,
+      169.93055725097656,
+      172.20660400390625
+     ],
+     "detail": 1.854907164350152
+    },
+    {
+     "brightness": 161.32786679267883,
+     "colour": [
+      114.99652099609375,
+      173.6336669921875,
+      175.85589599609375
+     ],
+     "detail": 3.9230798138305545
+    }
+   ],
+   "seam": {
+    "brightness": 5.572036504745483,
+    "colour": 13.549322906597954,
+    "detail": 2.0681726494804025,
+    "line": 2.4290279150009155
+   },
+   "control": {
+    "brightness": 6.767986059188843,
+    "colour": 13.328857030992111,
+    "detail": 2.558292504400015,
+    "line": 3.906831383705139
+   },
+   "control_at": [
+    154.89,
+    697.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "west@z697",
+   "kind": "step",
+   "at": [
+    152.89,
+    697.5
+   ],
+   "drawn_step_mm": 73.72,
+   "sides": [
+    {
+     "brightness": 157.7245659828186,
+     "colour": [
+      108.0173568725586,
+      170.92881774902344,
+      173.29339599609375
+     ],
+     "detail": 2.8670774726197124
+    },
+    {
+     "brightness": 160.13100290298462,
+     "colour": [
+      113.140625,
+      172.46527099609375,
+      176.3177032470703
+     ],
+     "detail": 5.846987055614591
+    }
+   ],
+   "seam": {
+    "brightness": 2.4064369201660156,
+    "colour": 6.144509682179636,
+    "detail": 2.9799095829948783,
+    "line": 5.756242275238037
+   },
+   "control": {
+    "brightness": 6.767986059188843,
+    "colour": 13.328857030992111,
+    "detail": 2.558292504400015,
+    "line": 3.906831383705139
+   },
+   "control_at": [
+    154.89,
+    697.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "west@z699",
+   "kind": "drawer",
+   "at": [
+    151.89,
+    699.5
+   ],
+   "drawn_step_mm": 0.6,
+   "sides": [
+    {
+     "brightness": 151.22366189956665,
+     "colour": [
+      95.11979675292969,
+      165.984375,
+      170.21006774902344
+     ],
+     "detail": 1.2047987366095185
+    },
+    {
+     "brightness": 151.1967897415161,
+     "colour": [
+      98.62673950195312,
+      164.97915649414062,
+      169.46875
+     ],
+     "detail": 2.8072707215324044
+    }
+   ],
+   "seam": {
+    "brightness": 0.02687215805053711,
+    "colour": 3.722722618523625,
+    "detail": 1.602471984922886,
+    "line": 0.3253505229949951
+   },
+   "control": {
+    "brightness": 1.4379444122314453,
+    "colour": 4.16823116322616,
+    "detail": 0.8732766844332218,
+    "line": 0.9131782054901123
+   },
+   "control_at": [
+    153.89,
+    699.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "west@z701",
+   "kind": "drawer",
+   "at": [
+    151.89,
+    701.5
+   ],
+   "drawn_step_mm": 1.14,
+   "sides": [
+    {
+     "brightness": 147.3038785457611,
+     "colour": [
+      91.08679962158203,
+      161.8020782470703,
+      169.22396850585938
+     ],
+     "detail": 0.9723081146366894
+    },
+    {
+     "brightness": 147.37300848960876,
+     "colour": [
+      94.1579818725586,
+      161.03646850585938,
+      168.72222900390625
+     ],
+     "detail": 2.2517831842415035
+    }
+   ],
+   "seam": {
+    "brightness": 0.06912994384765625,
+    "colour": 3.2046936237916275,
+    "detail": 1.279475069604814,
+    "line": 0.298931360244751
+   },
+   "control": {
+    "brightness": 0.46666836738586426,
+    "colour": 2.9773809144218295,
+    "detail": 0.7535555986687541,
+    "line": 0.4096018075942993
+   },
+   "control_at": [
+    154.89,
+    701.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  },
+  {
+   "line": "west@z701",
+   "kind": "step",
+   "at": [
+    153.22,
+    701.5
+   ],
+   "drawn_step_mm": 30.73,
+   "sides": [
+    {
+     "brightness": 147.37300848960876,
+     "colour": [
+      94.1579818725586,
+      161.03646850585938,
+      168.72222900390625
+     ],
+     "detail": 2.2517831842415035
+    },
+    {
+     "brightness": 146.84785628318787,
+     "colour": [
+      90.61805725097656,
+      161.37847900390625,
+      168.484375
+     ],
+     "detail": 1.7592399520799518
+    }
+   ],
+   "seam": {
+    "brightness": 0.5251522064208984,
+    "colour": 3.5643529615389093,
+    "detail": 0.4925432321615517,
+    "line": 0.3276631832122803
+   },
+   "control": {
+    "brightness": 0.5738787651062012,
+    "colour": 1.2754593149019278,
+    "detail": 0.08468175120651722,
+    "line": 0.17709565162658691
+   },
+   "control_at": [
+    150.22,
+    701.5
+   ],
+   "seen": {
+    "brightness": false,
+    "colour": false,
+    "detail": false,
+    "line": false
+   },
+   "seen_any": false
+  }
+ ],
+ "summary": {
+  "crossings": 5,
+  "seen": 0,
+  "seam_brightness_median": 0.53,
+  "seam_colour_median": 3.72,
+  "seam_detail_median": 1.6,
+  "seam_line_median": 0.33,
+  "control_brightness_median": 1.44,
+  "control_colour_median": 4.17,
+  "control_detail_median": 0.87,
+  "control_line_median": 0.91,
+  "by_kind": {
+   "drawer": 3,
+   "step": 2
+  }
+ }
+}

@@ -2,15 +2,12 @@
 // Application.cpp (2026-10-07) so the editor and shipped games (GameApiService) register the same
 // code. Only the host members they used are rebound to DebrisApiContext. See DebrisApiCommands.h.
 #include "core/DebrisApiCommands.h"
-#include "core/Chunk.h"
 #include "core/ChunkManager.h"
 #include "core/CoherentFragmentManager.h"
 #include "core/DamageSystem.h"
 #include "core/DebrisRuntime.h"
 #include "core/GpuParticlePhysics.h"
 #include "core/KinematicVoxelManager.h"
-#include "core/Microcube.h"
-#include "core/Subcube.h"
 #include "graphics/RenderCoordinator.h"
 #include "physics/PhysicsWorld.h"
 #include "physics/VoxelDynamicsWorld.h"
@@ -58,6 +55,9 @@ bool handleDebugDynamicSpawnCommand(
             response = {{"error", "GPU particle physics not available"}};
             return true;
         }
+        // the spawn spin's bound (rad/s per axis, random in [-spin, spin]); 0 = a body that starts axis-aligned and still
+        // (WaterCore 31 step 0: a floater's draft measured without tumbling). Omitted = 3, the old behaviour.
+        const float spin = std::clamp(cmd.params.value("spin", 3.0f), 0.0f, 50.0f);
         float spacing = scale * 1.1f;
         int gridSize = static_cast<int>(std::ceil(std::cbrt(static_cast<float>(count))));
         int spawned = 0;
@@ -69,16 +69,16 @@ bool handleDebugDynamicSpawnCommand(
             sp.position = glm::vec3(x + gx * spacing, y + gy * spacing, z + gz * spacing);
             sp.velocity = vel;
             sp.angularVel = glm::vec3(
-                ((rand() % 1000) / 500.f - 1.f) * 3.0f,
-                ((rand() % 1000) / 500.f - 1.f) * 3.0f,
-                ((rand() % 1000) / 500.f - 1.f) * 3.0f);
+                ((rand() % 1000) / 500.f - 1.f) * spin,
+                ((rand() % 1000) / 500.f - 1.f) * spin,
+                ((rand() % 1000) / 500.f - 1.f) * spin);
             sp.materialName = material;
             sp.scale = glm::vec3(scale);
             sp.lifetime = lifetime;
             gpuParticles->queueSpawn(sp);
             ++spawned;
         }
-        response = {{"success", true}, {"spawned", spawned}, {"system", "gpu"},
+        response = {{"success", true}, {"spawned", spawned}, {"system", "gpu"}, {"spin", spin},
                     {"position", {{"x", x}, {"y", y}, {"z", z}}}};
         return true;
     }
@@ -146,7 +146,9 @@ bool handleDebugDynamicSpawnCommand(
         const std::string action = cmd.params.value("action", "");
         const std::string file   = cmd.params.value("file", "particle_positions.csv");
         if (action == "start") {
-            response = {{"success", gpuParticles->startPositionLog(file)}, {"action", "start"}, {"file", file}};
+            // "max": active bodies written per frame (default 200; clamped to the solver's cap - every line is ~80 bytes a frame)
+            const uint32_t maxBodies = static_cast<uint32_t>(std::clamp(cmd.params.value("max", 200), 1, 20000));
+            response = {{"success", gpuParticles->startPositionLog(file, maxBodies)}, {"action", "start"}, {"file", file}, {"max", maxBodies}};
         } else if (action == "stop") {
             gpuParticles->stopPositionLog();
             response = {{"success", true}, {"action", "stop"}};
@@ -352,6 +354,24 @@ void registerDebrisCommands(Core::CommandRegistry& reg, std::function<DebrisApiC
 
     // Phase 6b: what the GPU reported (sleep / wake / impact) and what the runtime made of it.
     // {"recent": N} also returns the last N events (newest last, N <= 512).
+    // WaterCore 58.6: every live GPU body as the solver holds it (the snapshot a scene change saves) - waits for the device, a
+    // debug read only. {"max": N (default 256)}.
+    reg.on("gpu_bodies", [context](const Core::APICommand& cmd, json& r) {
+        const DebrisApiContext c = context();
+        if (!c.debris || !c.debris->gpu()) { r = {{"error", "GPU debris not available"}}; return; }
+        std::vector<Core::DebrisBodyRecord> bodies;
+        if (!c.debris->gpu()->snapshotBodies(bodies)) { r = {{"error", "snapshot failed (no device)"}}; return; }
+        const size_t mx = static_cast<size_t>(std::clamp(cmd.params.value("max", 256), 0, 4096));
+        json list = json::array();
+        for (size_t k = 0; k < bodies.size() && k < mx; ++k) {
+            const auto& b = bodies[k];
+            list.push_back({{"pos", {b.position.x, b.position.y, b.position.z}}, {"material", b.material},
+                            {"scale", {b.scale.x, b.scale.y, b.scale.z}}, {"rot", {b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w}},
+                            {"life", b.lifetime}});
+        }
+        r = {{"success", true}, {"count", bodies.size()}, {"bodies", list}};
+    });
+
     reg.on("debris_events", [context](const Core::APICommand& cmd, json& r) {
         const DebrisApiContext c = context();
         if (!c.debris || !c.debris->gpu()) { r = {{"error", "GPU debris not available"}}; return; }
@@ -451,10 +471,9 @@ void registerDebrisCommands(Core::CommandRegistry& reg, std::function<DebrisApiC
         // Coherent collapse: a severed component topples as ONE rigid slab via the
         // persistent CoherentFragmentManager (docs/DestructionSystemV2.md P1.2b). Wire
         // its deps lazily — the voxel world is live by the time damage is applied.
-        if (coherent && coherentFragmentManager && physicsWorld && physicsWorld->getVoxelWorld() && kinematicVoxelManager) {
+        if (coherent && coherentFragmentManager && physicsWorld && physicsWorld->getVoxelWorld() && kinematicVoxelManager)
             coherentFragmentManager->setDeps(physicsWorld->getVoxelWorld(), kinematicVoxelManager);
-            dmg.setFragmentManager(coherentFragmentManager);
-        }
+        // (DamageSystem's coherent collapse over today's Chunk store went with D4.)
         dmg.setPushExisting(cmd.params.value("push", true));   // test control: false = pre-Phase-4 blast
         auto dmgResult = dmg.applyDamage(center, radius, energy, type, dir, supportY, collapse, coherent, radii);
         // stage_changed: grazed voxels whose damage crossed a VISIBLE stage boundary. Echoed
@@ -555,68 +574,10 @@ void registerDebrisCommands(Core::CommandRegistry& reg, std::function<DebrisApiC
         };
         int cells = 0, absent = 0, unknown = 0, cellMis = 0, subMis = 0, gridMis = 0;
         json bad = json::array();
-        for (int x = lo.x; x <= hi.x; ++x) for (int y = lo.y; y <= hi.y; ++y) for (int z = lo.z; z <= hi.z; ++z) {
-            const glm::ivec3 wc(x, y, z);
-            Chunk* ch = chunkManager->getChunkAtCoord(ChunkManager::worldToChunkCoord(wc));
-            if (!ch) { ++absent; continue; }
-            ++cells;
-            const glm::ivec3 lp = ChunkManager::worldToLocalCoord(wc);
-            // STORE.
-            Bits store;
-            if (ch->visibleSolidCubeAt(lp)) store.set();
-            else {
-                for (Subcube* sc : ch->getStaticSubcubesAt(lp)) {
-                    if (!sc || sc->isBroken() || !sc->isVisible()) continue;
-                    for (int m = 0; m < 27; ++m)
-                        store.set(microIdx(sc->getLocalPosition(), {m / 9, (m / 3) % 3, m % 3}));
-                }
-                for (int s = 0; s < 27; ++s) {
-                    const glm::ivec3 sp(s / 9, (s / 3) % 3, s % 3);
-                    for (Microcube* mc : ch->getMicrocubesAt(lp, sp))
-                        if (mc && !mc->isBroken() && mc->isVisible())
-                            store.set(microIdx(sp, mc->getMicrocubeLocalPosition()));
-                }
-            }
-            // GRID (the same walk buildLightOccupancy and the cell probe use).
-            const auto& grid = ch->getOccupancyGrid();
-            Bits gridBits;
-            if (grid.isCubeFilled(lp)) {
-                if (!grid.isSubdivided(lp)) gridBits.set();
-                else for (int m = 0; m < 729; ++m) {
-                    const int mx = m / 81, my = (m / 9) % 9, mz = m % 9;
-                    const glm::ivec3 s(mx / 3, my / 3, mz / 3), mm(mx % 3, my % 3, mz % 3);
-                    if (grid.isSubcubeFilled(lp, s) &&
-                        (!grid.isSubcubeSubdivided(lp, s) || grid.isMicrocubeFilled(lp, s, mm)))
-                        gridBits.set(m);
-                }
-            }
-            // POOL.
-            if (!renderCoordinator->lightOccupancyKnownAt(wc * 9)) { ++unknown; continue; }
-            Bits pool;
-            const auto pc = renderCoordinator->lightOccupancyCubeAt(wc);
-            if (pc == Graphics::CubeOccupancy::Solid) pool.set();
-            else if (pc == Graphics::CubeOccupancy::Mixed)
-                for (int m = 0; m < 729; ++m)
-                    if (renderCoordinator->lightOccupancySolidAt(wc * 9 + glm::ivec3(m / 81, (m / 9) % 9, m % 9)))
-                        pool.set(m);
-
-            const bool poolOk = pool == store, gridOk = gridBits == store;
-            if (!gridOk) ++gridMis;
-            if (poolOk && gridOk) continue;
-            if (!poolOk) {
-                ++cellMis;
-                const Bits diff = pool ^ store;
-                for (int s = 0; s < 27; ++s) {
-                    const glm::ivec3 sp(s / 9, (s / 3) % 3, s % 3);
-                    bool any = false;
-                    for (int m = 0; m < 27 && !any; ++m) any = diff.test(microIdx(sp, {m / 9, (m / 3) % 3, m % 3}));
-                    subMis += any;
-                }
-            }
-            if (bad.size() < 20)
-                bad.push_back({{"cell", {x, y, z}}, {"store", store.count()}, {"grid", gridBits.count()},
-                               {"pool", pool.count()}});
-        }
+        // The STORE and GRID copies were today's Chunk store and its occupancy grids, which went with D4: every cell
+        // reads "no chunk" (as it did on the switched world before D4).
+        absent = static_cast<int>(static_cast<int64_t>(ext.x) * ext.y * ext.z);
+        (void)microIdx;
         r = {{"region", {{"min", {lo.x, lo.y, lo.z}}, {"max", {hi.x, hi.y, hi.z}}}},
                     {"cells_checked", cells}, {"cells_no_chunk", absent},
                     {"cells_pool_unknown", unknown},       // not resident in the pool: debris HOLDS there

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "core/water/WaterCore.h"
+#include "core/water/WaterSurfaceMesh.h"
 
 #include <cmath>
 #include <functional>
@@ -114,6 +115,35 @@ TEST(WaterCoreWriteBackTest, SubMillimetreLayersFoldIntoTheTopRun) {
     EXPECT_NEAR(st.thinDropped, u.grid.totalMass(), 1e-9) << "residue is counted, never silently lost";
 }
 
+TEST(WaterCoreWriteBackTest, AFilmOnlyColumnJoinsTheNearestRunSoASleepLosesNothing) {
+    // A11 (44.8): a splash leaves film on dry columns beside the pond; the write-back dropped it (0.3-0.5 L a splash, 44.7).
+    // Four voxel columns in a row at h = 1/3: x = 0 and x = 2 hold a pond (one full layer), x = 1 and x = 3 only a 0.5 mm film.
+    // Predicted: no residue; x = 1's film joins x = 0 (equidistant from 0 and 2: the tie goes to the lower x), x = 3's joins x = 2;
+    // the written mass is the grid's mass. RED before A11: thinDropped = both films, st.mass short by them.
+    Tank t(12, 6, 3, 1.0f / 3.0f);
+    for (int gz = 0; gz < 3; ++gz) for (int gx = 0; gx < 12; ++gx) {
+        const int vx = gx / 3;
+        if (vx == 0 || vx == 2) t.grid.f(gx, 0, gz) = 1.0f;
+        else t.grid.f(gx, 2, gz) = 0.0015f;
+    }
+    const double film = 9.0 * 0.0015 / 27.0;   // one column's film: 9 sub-columns x f x h^3
+    std::vector<ColumnRuns> runs;
+    WriteBackStats st = columnRunsFromGrid(t.grid, nullptr, runs);
+    EXPECT_EQ(st.thinDropped, 0.0) << "nothing left as residue while a column has a run";
+    EXPECT_EQ(st.filmColumns, 2);
+    EXPECT_NEAR(st.filmJoined, 2.0 * film, 1e-9);
+    EXPECT_NEAR(st.mass, t.grid.totalMass(), 1e-7 * t.grid.totalMass()) << "the sleep is mass-exact";
+    EXPECT_NEAR(column(runs, 0, 0)->runs[0].topY, (1.0f + 0.0015f) / 3.0f, 1e-6f) << "x = 1's film joined x = 0 (the tie: lower x)";
+    EXPECT_NEAR(column(runs, 2, 0)->runs[0].topY, (1.0f + 0.0015f) / 3.0f, 1e-6f) << "x = 3's film joined x = 2 (nearest)";
+    EXPECT_TRUE(column(runs, 1, 0)->runs.empty()) << "a film column gets no run of its own";
+    EXPECT_NEAR(st.filmJoinMaxM, 1.0f, 1e-6f);
+    // a held column is never a destination: hold x = 0 and x = 1's film goes to x = 2 (one column farther)
+    st = columnRunsFromGrid(t.grid, [](int x, int) { return x == 0; }, runs);
+    EXPECT_EQ(st.thinDropped, 0.0);
+    EXPECT_NEAR(column(runs, 2, 0)->runs[0].topY, (1.0f + 2.0f * 0.0015f) / 3.0f, 1e-6f) << "both films at x = 2";
+    EXPECT_NEAR(st.mass + st.heldMass, t.grid.totalMass(), 1e-7 * t.grid.totalMass());
+}
+
 TEST(WaterCoreWriteBackTest, HeldColumnsAreReportedNotWritten) {
     Tank t = shelfTank();
     std::vector<ColumnRuns> runs;
@@ -141,6 +171,75 @@ TEST(WaterCoreWriteBackTest, SeedIsTheExactInverse) {
     for (size_t i = 0; i < src.grid.fData().size(); ++i) maxDiff = std::max(maxDiff, std::abs(src.grid.fData()[i] - dst.grid.fData()[i]));
     EXPECT_LT(maxDiff, 1e-6f) << "uniform columns round-trip cell for cell";
     EXPECT_EQ(dst.grid.u(1, 1, 1), 0.0f);
+}
+
+// §27.8 (W1 step 0, measured live: rig C woke 2.2222 m^3 into 1,620 rock cells, the surface ~6 cm low). The record is per 1 m
+// column; the cells are 1/9 m. A 1/9 m step INSIDE a voxel column (Stone microcubes under 5 of its 9 sub-columns along x, the
+// floor layer) with still water 1 m deep over it: sleep -> wake must put no water in the rock, keep the books exact, and give
+// back the same cells (still water is level, so filling the column's air cells from the bottom is the shape it had).
+// Two voxel columns: the west one stepped, the east one flat (the control - it must round-trip as before).
+TEST(WaterCoreWriteBackTest, SeedOnASteppedBedPutsNoWaterInRock) {
+    const float h = 1.0f / 9.0f;
+    Tank src(18, 18, 9, h);
+    auto rock = [](int gx, int gy) { return gy == 0 && gx < 5; };   // the step: west column, sub-columns 0-4 along x, floor layer
+    for (int gz = 0; gz < 9; ++gz) for (int gy = 0; gy < 18; ++gy) for (int gx = 0; gx < 18; ++gx) {
+        if (rock(gx, gy)) { src.grid.occ(gx, gy, gz) = Occ::Solid; continue; }
+        if (gy < 9) src.grid.f(gx, gy, gz) = 1.0f;   // still water to 1 m, in the air cells only (placeBox's rule)
+    }
+    std::vector<ColumnRuns> runs;
+    const WriteBackStats st = columnRunsFromGrid(src.grid, nullptr, runs);
+    ASSERT_NEAR(st.mass, src.grid.totalMass(), 1e-6);
+
+    Tank dst(18, 18, 9, h);
+    for (int gz = 0; gz < 9; ++gz) for (int gy = 0; gy < 18; ++gy) for (int gx = 0; gx < 18; ++gx)
+        if (rock(gx, gy)) dst.grid.occ(gx, gy, gz) = Occ::Solid;
+    const double placed = seedGridFromRuns(dst.grid, runs);
+    double inRock = 0.0; long rockCells = 0; float maxDiff = 0.0f;
+    const double h3 = static_cast<double>(h) * h * h;
+    for (int gz = 0; gz < 9; ++gz) for (int gy = 0; gy < 18; ++gy) for (int gx = 0; gx < 18; ++gx) {
+        const float f = dst.grid.f(gx, gy, gz);
+        if (rock(gx, gy) && f > 0.0f) { inRock += f * h3; ++rockCells; }
+        maxDiff = std::max(maxDiff, std::abs(f - src.grid.f(gx, gy, gz)));
+    }
+    EXPECT_EQ(rockCells, 0) << inRock << " m^3 woken into " << rockCells << " rock cells (the seed must fill air cells only)";
+    EXPECT_NEAR(placed, st.mass, 1e-6) << "the books: every m^3 of the record is placed";
+    EXPECT_NEAR(dst.grid.totalMass(), src.grid.totalMass(), 1e-6);
+    EXPECT_LT(maxDiff, 1e-5f) << "still water over a step comes back cell for cell";
+    RecordProperty("in_rock_m3", std::to_string(inRock));
+}
+
+// §27 W1a (the owner, 2026-10-20: "go with A"): RECORDED water is drawn with the pond surface built from the record, so a pond
+// going to sleep changes nothing on screen. The record's field must equal the field the awake water drew at rest - per
+// sub-column the same runs, tops, bottoms and ground - on the stepped bed (the hard case: the record is per 1 m column).
+TEST(WaterCoreWriteBackTest, TheRecordDrawsTheSurfaceTheWaterHad) {
+    const float h = 1.0f / 9.0f;
+    Tank src(18, 18, 9, h);
+    auto rock = [](int gx, int gy) { return gy == 0 && gx < 5; };
+    for (int gz = 0; gz < 9; ++gz) for (int gy = 0; gy < 18; ++gy) for (int gx = 0; gx < 18; ++gx) {
+        if (rock(gx, gy)) { src.grid.occ(gx, gy, gz) = Occ::Solid; continue; }
+        if (gy < 9) src.grid.f(gx, gy, gz) = 1.0f;
+        if (gy == 9) src.grid.f(gx, gy, gz) = 0.37f;   // a part-full top cell: the level is not on a cell boundary
+    }
+    WaterSurfaceField awake;
+    extractSurfaceField(src.grid, awake);
+    std::vector<ColumnRuns> runs;
+    columnRunsFromGrid(src.grid, nullptr, runs);
+
+    Tank scratch(18, 18, 9, h);   // the tile's grid: only its occupancy is known (the world's), no water
+    for (int gz = 0; gz < 9; ++gz) for (int gx = 0; gx < 18; ++gx) for (int gy = 0; gy < 18; ++gy) if (rock(gx, gy)) scratch.grid.occ(gx, gy, gz) = Occ::Solid;
+    WaterSurfaceField rec;
+    recordSurfaceField(scratch.grid, runs, rec);
+    ASSERT_EQ(rec.nx, awake.nx); ASSERT_EQ(rec.nz, awake.nz); ASSERT_EQ(rec.origin, awake.origin);
+    float worst = 0.0f; int runDiff = 0;
+    for (size_t i = 0; i < awake.cols.size(); ++i) {
+        const SurfaceColumn& a = awake.cols[i]; const SurfaceColumn& b = rec.cols[i];
+        if (a.runs != b.runs) { ++runDiff; continue; }
+        for (int k = 0; k < static_cast<int>(a.runs); ++k) worst = std::max({worst, std::abs(a.top[k] - b.top[k]), std::abs(a.bottom[k] - b.bottom[k])});
+        if (a.solidTopY > -1e29f || b.solidTopY > -1e29f) worst = std::max(worst, std::abs(a.solidTopY - b.solidTopY));
+    }
+    EXPECT_EQ(runDiff, 0) << "sub-columns whose run count differs between the awake field and the record's";
+    EXPECT_LT(worst, 1e-4f) << "m: the record's surface vs the awake one, per sub-column (rule 4: < 1 mm)";
+    RecordProperty("worst_m", std::to_string(worst));
 }
 
 TEST(WaterCoreWriteBackTest, ReloadAtDifferentCellSizeKeepsColumnMass) {

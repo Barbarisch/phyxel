@@ -31,6 +31,7 @@
 // This is the seam that keeps the job system out of the engine service.
 // ============================================================================
 
+#include "core/MicroCanvas.h"
 #include <functional>
 #include <memory>
 #include <set>
@@ -70,6 +71,9 @@ class ItemPropManager;
 /// mid-section read as a hill — the street grader paved a bump OVER the tree and the
 /// road stayed nav-blocked underneath.
 int settlementTopScan(ChunkManager* cm, int oy, int wx, int wz, bool floraBlind);
+/// The same read started at cell capCubeY (inclusive) instead of the sky: what stands above the cap (an eave over a
+/// door spur) is never the ground. Used by the paving laid after the buildings.
+int settlementTopScanBelow(ChunkManager* cm, int oy, int wx, int wz, bool floraBlind, int capCubeY);
 
 class SettlementBuildService {
 public:
@@ -97,6 +101,18 @@ public:
         /// Forwarded to every building: designer anchors (transition-trigger regions)
         /// the furnisher must keep clear - see StructureBuildService::Deps::keepClear.
         std::vector<KeepClearBox> keepClear;
+        /// docs/VoxelFoundationPlan.md F7.12: forwarded to every building (StructureBuildService::Deps::canvasSink):
+        /// the switched world takes each house's 1/8 m shell. The settlement's own writers (streets, paving,
+        /// fences, the pad) do not use it yet.
+        std::function<nlohmann::json(const MicroCanvas& canvas, int floorTopCell, int originX, int originZ, int seatBaseEighth)> canvasSink;
+        /// REHEARSAL (run R9): forwarded to every building (StructureBuildService::Deps::canvasFurnish, main's F7.21b-f):
+        /// with canvasSink, each house's 1/8 m shell is furnished before the sink takes it (furniture voxels in the
+        /// canvas, then lights, item props, the sign board and fixture records). Off by default, as on main.
+        bool canvasFurnish = false;
+        /// REHEARSAL (run R9): called with each BUILT building's reply (the sink's, with "structure_id" and, when
+        /// furnished, "furnish_grid8") so the host can hand the lights / props / fixtures to the sink's own structure
+        /// registry - what the editor's build_structure route does inline after buildV2 (F7.21c-e).
+        std::function<void(const nlohmann::json& reply)> canvasBuilt;
 
         /// M0 (WorldForgeV2Plan §5 M0, "one Deps factory"): the per-building dependencies,
         /// derived from these - the ONLY place the settlement -> structure mapping lives

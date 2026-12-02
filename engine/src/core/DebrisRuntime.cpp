@@ -3,7 +3,7 @@
 #include "core/DebrisMoverFeed.h"
 #include "core/KinematicVoxelManager.h"
 #include "core/SpellDefinition.h"
-#include "core/WaterManager.h"
+#include <chrono>
 #include <glm/gtc/packing.hpp>
 #include "graphics/RenderCoordinator.h"
 #include "physics/PhysicsWorld.h"
@@ -96,9 +96,15 @@ DebrisRuntime::SpellBlast DebrisRuntime::spellBlast(const Core::SpellDefinition&
 
 void DebrisRuntime::beginFrame(float dt) {
     if (!m_gpu) return;
+    using BClock = std::chrono::steady_clock;
+    const auto t0 = BClock::now();
     m_gpu->update(dt);
+    const auto t1 = BClock::now();
     pumpEvents();
+    const auto t2 = BClock::now();
     updateWater();
+    m_waterStats.gpuUpdateMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    m_waterStats.waterMs = std::chrono::duration<double, std::milli>(BClock::now() - t2).count();
     // Phase 6a: the push-back read back this frame waits for the next feedCharacters (which has
     // the live character list to apply it to).
     for (const auto& [owner, j] : m_gpu->takeMoverImpulses()) {
@@ -115,25 +121,44 @@ DebrisRuntime::WaterColumnFn DebrisRuntime::composeColumn(WaterColumnFn volume, 
     };
 }
 
-bool DebrisRuntime::buildWaterTile(int chunkX, int chunkZ, const WaterColumnFn& column, bool implicitSea,
+DebrisRuntime::WaterRunsFn DebrisRuntime::runsOf(WaterColumnFn column) {
+    if (!column) return {};
+    return [column = std::move(column)](int wx, int wz, WaterRuns& r) {
+        r = WaterRuns{};
+        return column(wx, wz, r.top1, r.flow);   // one run, no bottom: the old law exactly
+    };
+}
+
+DebrisRuntime::WaterRunsFn DebrisRuntime::composeRuns(WaterRunsFn volume, WaterRunsFn fallback) {
+    return [volume = std::move(volume), fallback = std::move(fallback)](int wx, int wz, WaterRuns& r) {
+        if (volume && volume(wx, wz, r)) return true;
+        return fallback ? fallback(wx, wz, r) : false;
+    };
+}
+
+bool DebrisRuntime::buildWaterTile(int chunkX, int chunkZ, const WaterRunsFn& runs, bool implicitSea,
                                    float seaLevel, std::vector<uint32_t>& out) {
     using namespace DebrisShared;
     const int n = WATER_TILE_CELLS;
-    out.assign(static_cast<size_t>(n) * n * 2u, 0u);
+    const size_t W = static_cast<size_t>(WATER_CELL_WORDS);
+    out.assign(static_cast<size_t>(n) * n * W, 0u);
     const float bg = implicitSea ? seaLevel : WATER_DRY;
     bool any = false;
+    auto put = [&out](size_t at, float v) { std::memcpy(&out[at], &v, sizeof(float)); };
     for (int lz = 0; lz < n; ++lz)
         for (int lx = 0; lx < n; ++lx) {
             const int wx = chunkX * n + lx, wz = chunkZ * n + lz;
-            float surf = WATER_DRY;
-            glm::vec2 flow(0.0f);
-            if (!column(wx, wz, surf, flow)) { surf = WATER_DRY; flow = glm::vec2(0.0f); }
+            WaterRuns r;
+            if (!runs || !runs(wx, wz, r)) r = WaterRuns{};
+            if (r.top1 <= WATER_DRY) r = WaterRuns{};   // dry: no runs, no flow
             // Note: a dry column inside a sea world stays DRY (the sim says so), which differs from
-            // the background - so it needs a tile.
-            if (surf != bg || flow.x != 0.0f || flow.y != 0.0f) any = true;
-            const size_t c = static_cast<size_t>(phxWaterCellIndex(wx, wz)) * 2u;
-            std::memcpy(&out[c], &surf, sizeof(float));
-            out[c + 1] = glm::packHalf2x16(flow);
+            // the background - so it needs a tile. A column with a bottom, or a second run, is not the background either.
+            if (r.top1 != bg || r.flow.x != 0.0f || r.flow.y != 0.0f || r.bottom1 != WATER_NO_BOTTOM || r.top2 > WATER_DRY) any = true;
+            const size_t c = static_cast<size_t>(phxWaterCellIndex(wx, wz)) * W;
+            put(c, r.top1); put(c + 1, r.bottom1);
+            out[c + 2] = glm::packHalf2x16(r.flow);
+            put(c + 3, r.top2); put(c + 4, r.bottom2);
+            out[c + 5] = r.more;
         }
     if (!any) out.clear();
     return any;
@@ -141,7 +166,7 @@ bool DebrisRuntime::buildWaterTile(int chunkX, int chunkZ, const WaterColumnFn& 
 
 float DebrisRuntime::sampleWaterTiles(int x, int z, const glm::ivec2& dirMinChunk, const std::vector<uint32_t>& dir,
                                       const std::vector<uint32_t>& cells, bool implicitSea, float seaLevel,
-                                      glm::vec2* flow) {
+                                      glm::vec2* flow, float bodyTop) {
     using namespace DebrisShared;
     if (flow) *flow = glm::vec2(0.0f);
     const float bg = implicitSea ? seaLevel : WATER_DRY;
@@ -149,12 +174,14 @@ float DebrisRuntime::sampleWaterTiles(int x, int z, const glm::ivec2& dirMinChun
     if (d < 0 || static_cast<size_t>(d) >= dir.size()) return bg;
     const uint32_t t = dir[d];
     if (t == WATER_TILE_NONE) return bg;
+    const size_t W = static_cast<size_t>(WATER_CELL_WORDS);
     const size_t c = (static_cast<size_t>(t) * WATER_TILE_CELLS * WATER_TILE_CELLS +
-                      static_cast<size_t>(phxWaterCellIndex(x, z))) * 2u;
-    if (c + 1 >= cells.size()) return bg;
-    float surf;
-    std::memcpy(&surf, &cells[c], sizeof(float));
-    if (flow) *flow = glm::unpackHalf2x16(cells[c + 1]);
+                      static_cast<size_t>(phxWaterCellIndex(x, z))) * W;
+    if (c + W > cells.size()) return bg;
+    auto get = [&cells](size_t at) { float v; std::memcpy(&v, &cells[at], sizeof(float)); return v; };
+    const float top1 = get(c);
+    const float surf = phxWaterRunSurface(top1, get(c + 1), get(c + 3), get(c + 4), bodyTop);
+    if (flow && surf == top1 && surf > WATER_DRY) *flow = glm::unpackHalf2x16(cells[c + 2]);   // the top run's flow only (as the shader)
     return surf;
 }
 
@@ -162,7 +189,7 @@ void DebrisRuntime::updateWater() {
     using namespace DebrisShared;
     ++m_waterFrame;
     glm::ivec3 box;
-    const bool ready = m_gpu && (m_water || m_volumeColumn) && m_gpu->occupancyBoxMinChunk(box);   // E2: a volume alone is a water source
+    const bool ready = m_gpu && m_volumeColumn && m_gpu->occupancyBoxMinChunk(box);   // the new water (the volumes, else the record)
     m_waterStats.ready = ready;
     if (!ready) {
         if (m_waterUploaded) { m_gpu->setWater(glm::ivec2(0), false, 0.0f, {}, {}); m_waterUploaded = false; }
@@ -188,10 +215,9 @@ void DebrisRuntime::updateWater() {
             return ax * ax + az * az < bx * bx + bz * bz;
         });
     }
-    const bool  sea   = m_water ? m_water->implicitSea() : false;
-    const float seaY  = m_water ? m_water->seaLevel() : 0.0f;
-    const glm::ivec3 ro = m_water ? m_water->regionOrigin() : glm::ivec3(0), rd = m_water ? m_water->regionDims() : glm::ivec3(0);
-    int volumeTiles = 0;
+    const bool  sea   = false;   // 52 W4.3b: no implicit sea - the record holds the sea (below sea level = ocean)
+    const float seaY  = 0.0f;
+    int volumeTiles = 0, volumeKept = 0;
     auto underVolume = [&](int cx, int cz) {   // E2: a chunk column an active volume's box touches
         if (!m_volumeColumn || !m_volumeBoxes) return false;
         const int x0 = cx * WATER_TILE_CELLS, z0 = cz * WATER_TILE_CELLS;
@@ -200,23 +226,56 @@ void DebrisRuntime::updateWater() {
         return false;
     };
     auto inSim = [&](int cx, int cz) {
-        if (underVolume(cx, cz)) { ++volumeTiles; return true; }   // the volume moves: rebuilt every frame
-        const int x0 = cx * WATER_TILE_CELLS, z0 = cz * WATER_TILE_CELLS;
-        return x0 < ro.x + rd.x && x0 + WATER_TILE_CELLS > ro.x && z0 < ro.z + rd.z && z0 + WATER_TILE_CELLS > ro.z;
+        if (underVolume(cx, cz)) { ++volumeTiles; return true; }   // the volume moves: rebuilt when its water changes (below)
+        return false;
     };
-    const WaterColumnFn fallback = m_water ? WaterColumnFn([this](int wx, int wz, float& s, glm::vec2& f) { return m_water->columnWater(wx, wz, s, f); }) : WaterColumnFn();
-    const WaterColumnFn column = composeColumn(m_volumeColumn, fallback);
+    const WaterRunsFn fallback;   // 52 W4.3b: none (the old CA water is deleted) - an empty fn reads dry
+    const WaterRunsFn column = composeRuns(m_volumeColumn, fallback);
     auto key = [](int cx, int cz) { return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz); };
-    auto build = [&](int cx, int cz) {
+    // 27.21: a tile under a volume reads the volumes there and, where they hold no column, the old water: outside its region
+    // the static table, inside it the live cells - which change unless the region holds no water at all (anyWet false: every
+    // column there reads dry). So the signature = what the volumes hold, valid outside the region or while it is dry; 0 =
+    // unknown: rebuilt.
+    // The same holds for the old water's region tiles with no volume over them: dry region = every column dry, kept.
+    auto fieldsSig = [&](int cx, int cz) -> uint64_t {
+        if (!m_volumeSignature) return 0;
+        const int x0 = cx * WATER_TILE_CELLS, z0 = cz * WATER_TILE_CELLS;
+        return m_volumeSignature(x0, z0, x0 + WATER_TILE_CELLS - 1, z0 + WATER_TILE_CELLS - 1);
+    };
+    auto volumeSig = [&](int cx, int cz) -> uint64_t { return fieldsSig(cx, cz); };
+    m_waterStats.waterBuildMs = 0.0; m_waterStats.tilesBuilt = 0;
+    auto build = [&](int cx, int cz, uint64_t sig = 0) {
+        const auto tb = std::chrono::steady_clock::now();
+        ++m_waterStats.tilesBuilt;
         CachedWaterTile t;
-        t.background = !buildWaterTile(cx, cz, column, sea, seaY, t.cells);
+        // 27.21: no volume field over the tile - the volumes answer none of its columns; read the fallback alone (the composed
+        // source asked every field first, for every column: 64 sleeping ponds made the old water's 10-13 tiles cost 3.6 ms a frame)
+        const bool fallbackOnly = (sig ? sig : fieldsSig(cx, cz)) == kNoVolumeWater;
+        t.background = !buildWaterTile(cx, cz, fallbackOnly ? fallback : column, sea, seaY, t.cells);   // an empty fn reads dry
         t.builtFrame = m_waterFrame;
+        t.volumeSig = sig;
         m_waterCache[key(cx, cz)] = std::move(t);
+        m_waterStats.waterBuildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tb).count();
     };
     int built = 0, pending = 0;
     for (int slot : m_waterOrder) {
         const int cx = minChunk.x + slot % WATER_DIR_CHUNKS, cz = minChunk.y + slot / WATER_DIR_CHUNKS;
-        if (inSim(cx, cz)) { build(cx, cz); continue; }          // live water: every frame
+        if (inSim(cx, cz)) {                                      // live water: every frame, unless what it reads there stands
+            const uint64_t sig = volumeSig(cx, cz);
+            const auto it = sig ? m_waterCache.find(key(cx, cz)) : m_waterCache.end();
+            if (it != m_waterCache.end() && it->second.volumeSig == sig) {
+                ++volumeKept;
+                if (s_checkKeptWaterTiles) {
+                    std::vector<uint32_t> fresh;
+                    const bool bgFresh = !buildWaterTile(cx, cz, column, sea, seaY, fresh);
+                    ++m_waterStats.keptChecked;
+                    if (bgFresh != it->second.background || fresh != it->second.cells) ++m_waterStats.keptMismatch;
+                }
+                continue;
+            }
+            build(cx, cz, sig);
+            continue;
+        }
         if (m_waterCache.count(key(cx, cz))) continue;
         if (built < WATER_TILE_BUILD_BUDGET) { build(cx, cz); ++built; } else ++pending;
     }
@@ -249,6 +308,7 @@ void DebrisRuntime::updateWater() {
     m_waterStats.tilesCached   = static_cast<int>(m_waterCache.size());
     m_waterStats.tilesPending  = pending;
     m_waterStats.volumeTiles   = volumeTiles;
+    m_waterStats.volumeTilesKept = volumeKept;
     m_waterStats.minChunk      = minChunk;
     m_gpu->setWater(minChunk, sea, seaY, std::move(dir), std::move(cells));
     m_waterUploaded = true;

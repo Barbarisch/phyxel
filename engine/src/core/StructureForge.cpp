@@ -1,3 +1,6 @@
+#include "core/voxfound/StorageLab.h"
+#include <mutex>
+#include "core/StructureGrid.h"
 #include "core/StructureForge.h"
 
 #include <algorithm>
@@ -6,6 +9,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <sstream>
 #include <vector>
 
 #include "StructureBuildDetail.h"
@@ -13,7 +17,6 @@
 #include "core/AssetRequestLedger.h"
 #include "core/BuildingProgram.h"
 #include "core/BuildingProgramValidator.h"
-#include "core/Chunk.h"
 #include "core/ChunkManager.h"
 #include "core/DamageSystem.h"
 #include "core/FurnitureCatalog.h"
@@ -105,6 +108,20 @@ std::map<std::string, Footprint> loadFixtureFootprints(ObjectTemplateManager* te
     return fps;
 }
 
+// The purposed rooms a build REPORTS ("rooms": [{story, purpose, rect:[x,z,w,d]}], rect in
+// footprint-local CUBES = metres, the program's own units on either grid). ONE derivation for the
+// old placement path (stagePlace) and the canvas-sink path (run): the settlement's walkability
+// gate routes door -> every ground-floor room centre from it.
+nlohmann::json programRoomsJson(const BuildingProgram& program) {
+    nlohmann::json roomsJ = nlohmann::json::array();
+    for (size_t si = 0; si < program.stories.size(); ++si)
+        for (const auto& rm : program.stories[si].rooms)
+            roomsJ.push_back({{"story", static_cast<int>(si)},
+                              {"purpose", rm.purpose},
+                              {"rect", rm.rect.toJson()}});
+    return roomsJ;
+}
+
 }  // namespace
 
 // The one artifact threaded through the stages. Every member is a former
@@ -167,6 +184,7 @@ const std::vector<std::string>& StructureForge::stageNames() {
 nlohmann::json StructureForge::run(const nlohmann::json& params,
                                    const StructureBuildService::Deps& deps) {
     Context ctx{params, deps};
+    if (deps.canvasSink) LOG_INFO("StructureBuild", "canvas sink set: the shell goes to the new store (F7.11)");
 
     using StageFn = StageReport (*)(Context&);
     static const std::pair<const char*, StageFn> kStages[] = {
@@ -199,9 +217,544 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
             refusal["gates"] = gates;
             return refusal;
         }
+        if (ctx.deps.canvasSink && std::string(name) == "validate_realized") {   // F7.11: the new store places it
+            nlohmann::json furnished;
+            if (ctx.deps.canvasFurnish) furnished = furnishCanvasGrid8(ctx);   // F7.21b: before the hand-over
+            // THE SEAT (rehearsal, run R3). The old path (stagePlace, prepare_pad) with params "pad_y" = P (a whole
+            // metre: the TOP CUBE of the levelled pad, occupying world y [P, P + 1) m) puts the shell's local y = 0 at
+            // world cube oy = P + 1 - depth, where depth = max(shell.crawlHeightCubes, the plan's foundation topY)
+            // for a "basement" / "crawlspace" substructure and 0 otherwise ("ctx.oy = padLevel + 1", then
+            // "ctx.oy = padLevel + 1 - depth"), and reports floor_top_micro = oy * 9 + shell.floorTopByStory[0] ninths.
+            // Since the shell's floor base is crawlH cubes up, the floor surface stands at (P + 1) m + the floor's
+            // thickness in every case. The same height on the 1/8 m grid: local y = 0 at (P + 1 - depth) * 8 eighths,
+            // so floor_top_eighth = (P + 1 - depth) * 8 + shell.floorTopMicro (1/8 m cells on this grid).
+            // Given only when the program carries an integer pad_y (the settlement's seat); otherwise the sink's
+            // median rule, unchanged.
+            int seatBaseEighth = kCanvasSinkNoSeat;
+            if (ctx.params.contains("pad_y") && ctx.params["pad_y"].is_number_integer()) {
+                int depth = 0;
+                if (ctx.program.substructure == "basement" || ctx.program.substructure == "crawlspace") {
+                    depth = ctx.shell.crawlHeightCubes;
+                    for (const auto& f : ctx.shell.plan.foundation) depth = std::max(depth, f.topY);
+                }
+                seatBaseEighth = (ctx.params["pad_y"].get<int>() + 1 - depth) * 8;
+                LOG_INFO_FMT("StructureBuild", "canvas sink: seat asked - pad_y " << ctx.params["pad_y"].get<int>()
+                             << " m, substructure depth " << depth << " m -> base " << seatBaseEighth << " eighths, floor top "
+                             << (seatBaseEighth + ctx.shell.floorTopMicro) << " eighths");
+            }
+            nlohmann::json out = ctx.deps.canvasSink(ctx.shell.canvas, ctx.shell.floorTopMicro, ctx.ox, ctx.oz, seatBaseEighth);
+            if (!furnished.is_null()) {
+                // F7.21c: the lights, at today's positions (stageFurnish's place_lights rule) converted at 1/8 m from the
+                // canvas origin the sink chose: a fixture = base cell + (0.5 m, its flame height, 0.5 m); a hearth =
+                // its measured fire cell's centre
+                nlohmann::json lights = nlohmann::json::array();
+                if (out.value("success", false) && out.contains("origin") && ctx.deps.addPointLight) {
+                    const glm::vec3 o(out["origin"][0].get<float>(), out["origin"][1].get<float>(),
+                                      out["origin"][2].get<float>());
+                    for (const auto& em : furnished["emitters"]) {
+                        const auto e = FurniturePlacer::emitterFor(em["type"].get<std::string>());
+                        const glm::vec3 c(em["cell"][0].get<float>(), em["cell"][1].get<float>(), em["cell"][2].get<float>());
+                        const glm::vec3 pos = em["exact"].get<bool>()
+                            ? (o + c + glm::vec3(0.5f)) / 8.0f
+                            : glm::vec3((o.x + c.x) / 8.0f + 0.5f, (o.y + c.y) / 8.0f + e.emitMicroY / 9.0f,
+                                        (o.z + c.z) / 8.0f + 0.5f);
+                        const int id = ctx.deps.addPointLight(pos, glm::vec3(e.r, e.g, e.b), e.intensity, e.radius);
+                        lights.push_back({{"id", id}, {"type", em["type"]}, {"room", em["room"]},
+                                          {"pos", {pos.x, pos.y, pos.z}}, {"color", {e.r, e.g, e.b}},
+                                          {"intensity", e.intensity}, {"radius", e.radius}});
+                    }
+                }
+                furnished["lights"] = lights;
+                // F7.21d: the surface props, measured off the 1/8 m template's boxes at the placed pose (today's
+                // placeSurfaceItems, perM 8); static props resting on the measured top
+                nlohmann::json props = nlohmann::json::array();
+                if (out.value("success", false) && out.contains("origin") && ctx.deps.itemProps) {
+                    const glm::ivec3 o(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
+                    for (const auto& sf : furnished["surfaces"]) {
+                        std::string name = FurnitureCatalog::templateFor(sf["template"].get<std::string>());
+                        const auto slash = name.find_last_of('/');
+                        if (slash != std::string::npos) name = name.substr(slash + 1);
+                        const VoxFound::GridTemplate t =
+                            VoxFound::loadGridTemplate("resources/templates_g8/furniture/" + name + ".voxel");
+                        if (!t.error.empty()) continue;
+                        std::vector<FurniturePlacer::SurfaceBox> boxes;
+                        for (const auto& b : t.boxes) boxes.push_back({b.pos, b.size});
+                        const glm::ivec3 w = o + glm::ivec3(sf["cell"][0].get<int>(), sf["cell"][1].get<int>(),
+                                                            sf["cell"][2].get<int>());
+                        const unsigned seed = (static_cast<unsigned>(w.x) * 73856093u) ^
+                                              (static_cast<unsigned>(w.z) * 19349663u) ^ 0x9e3779b9u;
+                        const std::string type = sf["type"].get<std::string>(), room = sf["room"].get<std::string>();
+                        const auto items = FurniturePlacer::surfaceItemsFor(type == "back_bar" ? type : room);
+                        for (const auto& c : FurniturePlacer::placeSurfaceItemsBoxes(room, boxes, 8, w,
+                                                                                   sf["rotation"].get<int>(), items, seed)) {
+                            const std::string pid = ctx.deps.itemProps->spawnProp(
+                                c.type, c.worldPos, c.yawDeg, /*snapToGround=*/false, "", glm::vec3(0.0f), false);
+                            props.push_back({{"id", pid}, {"item", c.type}, {"on", type}, {"room", room},
+                                             {"pos", {c.worldPos.x, c.worldPos.y, c.worldPos.z}}});
+                        }
+                    }
+                }
+                // F7.21f: the planned sign board, at the canvas origin (metres = cells / 8)
+                if (furnished["sign"].value("status", std::string()) == "planned" && ctx.deps.itemProps &&
+                    out.value("success", false) && out.contains("origin")) {
+                    auto& sg = furnished["sign"];
+                    const glm::vec3 o(out["origin"][0].get<float>() / 8.0f, out["origin"][1].get<float>() / 8.0f,
+                                      out["origin"][2].get<float>() / 8.0f);
+                    const glm::vec3 w = o + glm::vec3(sg["local_pos"][0].get<float>(), sg["local_pos"][1].get<float>(),
+                                                      sg["local_pos"][2].get<float>());
+                    const std::string sid = ctx.deps.itemProps->spawnProp(
+                        sg["item"].get<std::string>(), w, float(sg["rotation"].get<int>()), false, "", glm::vec3(0.0f), false);
+                    sg["status"] = sid.empty() ? "spawn failed" : "hung";
+                    sg["id"] = sid;
+                    sg["world_pos"] = {w.x, w.y, w.z};
+                    if (!sid.empty()) props.push_back({{"id", sid}, {"item", sg["item"]}, {"on", "sign bracket"}});
+                }
+                furnished["props"] = props;
+                // F7.21e: every painted piece as a FIXTURE record -- its template's interaction points (seats, beds,
+                // ...) at the piece's 1/8 m anchor; the voxels stay the world's
+                nlohmann::json fixtures = nlohmann::json::array();
+                size_t seatPoints = 0;
+                if (out.value("success", false) && out.contains("origin") && ctx.deps.placedObjects && !ctx.deps.canvasFixtureStub) {
+                    const glm::ivec3 o(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
+                    for (const auto& pc : furnished["pieces"]) {
+                        const std::string tmpl = FurnitureCatalog::templateFor(pc["type"].get<std::string>());
+                        if (tmpl.empty()) continue;
+                        const glm::ivec3 c = o + glm::ivec3(pc["cell"][0].get<int>(), pc["cell"][1].get<int>(),
+                                                            pc["cell"][2].get<int>());
+                        const glm::vec3 anchor = glm::vec3(c) / 8.0f;
+                        const std::string fid = ctx.deps.placedObjects->registerFixture(
+                            tmpl, anchor, pc["rotation"].get<int>(), glm::ivec3(glm::floor(anchor)),
+                            glm::ivec3(glm::floor(anchor)) + glm::ivec3(1));
+                        size_t pts = 0;
+                        nlohmann::json seats = nlohmann::json::array();
+                        if (const auto* po = ctx.deps.placedObjects->get(fid))
+                            for (const auto& ip : po->interactionPoints) {
+                                ++pts;
+                                if (ip.type == "seat") {
+                                    ++seatPoints;
+                                    seats.push_back({ip.worldPos.x, ip.worldPos.y, ip.worldPos.z});
+                                }
+                            }
+                        fixtures.push_back({{"id", fid}, {"type", pc["type"]}, {"template", tmpl}, {"points", pts},
+                                            {"seats", seats}, {"cell", pc["cell"]}, {"ext", pc["ext"]}});
+                    }
+                }
+                furnished["fixtures"] = fixtures;
+                furnished["seat_points"] = seatPoints;
+                // REHEARSAL-DIAG BEGIN (temporary, remove): every placed piece, every door passage and every doorway
+                // repair of this building, as half-open boxes in ONE unit - 1/8 m cells, canvas frame and world
+                if (out.value("success", false) && out.contains("origin")) {
+                    const glm::ivec3 o(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
+                    auto box = [&](const nlohmann::json& lo, const glm::ivec3& ext) {
+                        const glm::ivec3 l(lo[0].get<int>(), lo[1].get<int>(), lo[2].get<int>());
+                        const glm::ivec3 w = o + l, wh = w + ext;
+                        std::ostringstream b;
+                        b << "canvas [" << l.x << "," << l.y << "," << l.z << ")..(" << l.x + ext.x << "," << l.y + ext.y << "," << l.z + ext.z
+                          << ") world eighths [" << w.x << "," << w.y << "," << w.z << ")..(" << wh.x << "," << wh.y << "," << wh.z
+                          << ") = m (" << w.x / 8.0 << "," << w.y / 8.0 << "," << w.z / 8.0 << ")..(" << wh.x / 8.0 << "," << wh.y / 8.0 << "," << wh.z / 8.0 << ")";
+                        return b.str();
+                    };
+                    auto iv = [](const nlohmann::json& j) { return glm::ivec3(j[0].get<int>(), j[1].get<int>(), j[2].get<int>()); };
+                    const std::string tag = ctx.program.typology + " @" + std::to_string(ctx.ox) + "," + std::to_string(ctx.oz);
+                    LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | origin eighths (" << o.x << "," << o.y << "," << o.z
+                                 << "), floor top canvas " << ctx.shell.floorTopMicro << " = world " << (o.y + ctx.shell.floorTopMicro) << " eighths");
+                    for (const auto& d : furnished["rehearsal_diag_doors"])
+                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | DOOR " << d["kind"].get<std::string>() << " along_z="
+                                     << d["along_z"].get<bool>() << " clear " << box(d["lo"], iv(d["hi"]) - iv(d["lo"]))
+                                     << " ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up");
+                    for (const auto& pc : furnished["pieces"])
+                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | PIECE " << pc["type"].get<std::string>() << " room '"
+                                     << pc["room"].get<std::string>() << "' rot " << pc["rotation"].get<int>() << " voxels " << pc["voxels"].get<size_t>()
+                                     << " " << box(pc["cell"], iv(pc["ext"])));
+                    for (const auto& rp : furnished["doorway_blockers_removed"])
+                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | DOORWAY REPAIR " << rp["action"].get<std::string>() << " "
+                                     << rp["type"].get<std::string>() << " room '" << rp["room"].get<std::string>() << "' cubes " << rp["cubes"].get<int>()
+                                     << " WAS " << box(rp["from_cell"], iv(rp["ext"])) << " NOW "
+                                     << (rp["action"].get<std::string>() == "removed" ? std::string("(removed)") : box(rp["to_cell"], iv(rp["ext"]))));
+                    for (const auto& b : furnished["builtins"])
+                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | BUILT-IN " << b["type"].get<std::string>() << " room '"
+                                     << b["room"].get<std::string>() << "' cube (" << b["cube"][0].get<int>() << "," << b["cube"][1].get<int>()
+                                     << ") (footprint cubes; the shell built it)");
+                }
+                // REHEARSAL-DIAG END
+                out["furnish_grid8"] = furnished;
+            }
+            // REHEARSAL (run R2: "0 front doors of 4 built"): the skipped place stage is what reported a building's
+            // front door, threshold and rooms - the settlement's recordDoor reads "locations" / "floor_top_micro" /
+            // "rooms" off this reply and recorded nothing. Reported here by the SAME derivations as the old path
+            // (StructureRealizer::deriveLocations, detail::snapRegisterAndReportLocations, programRoomsJson), AFTER
+            // the sink painted the shell, so the marker's snap reads the built world.
+            // UNITS. The sink's "origin" is in 1/8 m VOXELS (x, z = position * 8; y = where it seated the canvas: the
+            // seat given above when the program carries pad_y, else the MEDIAN ground top under the footprint). The canvas is
+            // on StructureGrid::foundation(): shell.floorTopMicro is 1/8 m cells here, not ninths.
+            //  - door cells ("locations[].door" x, z) and marker positions: WORLD CUBES (1 m). deriveLocations works
+            //    in footprint cubes (plan.openings are cubes on either grid) from a cube origin: (ox, floorCube, oz).
+            //    It is handed floorTopMicro = 0 so its door-less fallback (floorTopMicro / 9 - a ninths rule) adds
+            //    nothing: the fallback marker is the footprint centre AT the floor cube.
+            //  - "floor_top_eighth": the TRUE value - the world 1/8 m voxel Y of story 0's walkable surface (the
+            //    first air voxel over the floor; = origin.y + shell.floorTopMicro = the sink's "floor_y_voxel").
+            //  - "floor_top_micro": the SAME height for the 1/9 m "micro" arithmetic its readers do (the settlement's
+            //    thresholdMicro: seat hints, threshold - 1, threshold - padY * 9). CONVERTED, not copied:
+            //    the lowest 1/9 m cell whose CENTRE is at or above the surface = ceil((9 * eighth - 4) / 8) - the cell
+            //    WorldReads::occupiedMicro (which samples the 1/8 m voxel under a micro cell's centre) first reads as
+            //    air over the floor. It is 9 * eighth / 8 rounded to nearest with halves DOWN; the true height is
+            //    eighth / 8 m and the two differ by up to half a ninth (1/18 m).
+            if (out.value("success", false) && out.contains("origin") && out["origin"].is_array() && out["origin"].size() >= 3) {
+                auto floorDiv = [](int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); };
+                const glm::ivec3 o8(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
+                const int floorTopEighth = o8.y + ctx.shell.floorTopMicro;
+                const int floorTopNinth = floorDiv(9 * floorTopEighth - 4 + 7, 8);
+                const int floorCube = floorDiv(floorTopEighth, 8);   // the world cube holding the standing level
+                // the shell's box in world cubes (the snap never lands inside it - the old path's smin / smax)
+                glm::ivec3 clo(INT_MAX), chi(INT_MIN);
+                for (const glm::ivec3& c : ctx.shell.canvas.occupiedCells()) { clo = glm::min(clo, c); chi = glm::max(chi, c); }
+                const glm::ivec3 bmin(floorDiv(o8.x + clo.x, 8), floorDiv(o8.y + clo.y, 8), floorDiv(o8.z + clo.z, 8));
+                const glm::ivec3 bmax(floorDiv(o8.x + chi.x, 8), floorDiv(o8.y + chi.y, 8), floorDiv(o8.z + chi.z, 8));
+                const std::vector<LocationMarker> markers = StructureRealizer::deriveLocations(
+                    ctx.program, ctx.typ, ctx.shell.plan, glm::ivec3(ctx.ox, floorCube, ctx.oz), /*floorTopMicro=*/0);
+                int locationsRegistered = 0;
+                out["locations"] = detail::snapRegisterAndReportLocations(
+                    markers, ctx.deps.chunkManager, ctx.deps.locations, bmin, bmax,
+                    ctx.params.value("type", std::string("structure")), locationsRegistered);
+                out["locations_registered"] = locationsRegistered;
+                out["locations_snapped"] = ctx.deps.chunkManager != nullptr;   // false: positions are un-snapped
+                out["floor_top_eighth"] = floorTopEighth;
+                out["floor_top_micro"] = floorTopNinth;
+                out["rooms"] = programRoomsJson(ctx.program);
+                for (const auto& lm : markers)
+                    LOG_INFO_FMT("StructureBuild", "front door marker '" << lm.name << "' (canvas sink) at world cube ("
+                                 << static_cast<int>(std::floor(lm.position.x)) << ", " << static_cast<int>(std::floor(lm.position.z))
+                                 << ") before the snap, door " << (lm.hasDoor ? "recorded" : "NOT recorded") << " wall cube ("
+                                 << lm.doorWall.x << ", " << lm.doorWall.y << ") n (" << lm.doorNormal.x << ", " << lm.doorNormal.y
+                                 << "), floor top " << floorTopEighth << " eighths = " << floorTopNinth << " ninths, front '"
+                                 << ctx.program.front << "'");
+                /* PORT-TODO(voxfound): still NOT produced on the canvas-sink path (the old stagePlace /
+                   placeAndRegisterImpl did each): "object_id" / "object_uuid" (no PlacedObjectManager::registerStructure
+                   record - the sink keeps its own "structure_id"), the "assembly_plan" and "building" metadata on that
+                   record, the pushUndo snapshot, deps.npcs->onRegionChanged (nav rebuild over the shell's box),
+                   "placed" / "failed" / "voxels_generated" under those names, "timings_ms" (stageEmit). The pad: a given
+                   pad_y now seats the canvas (see THE SEAT above; the reply's "seat_given" / "median_base_eighth");
+                   position.y alone (no pad_y) is still ignored, and the old path's bare-earth pad top (grass under the
+                   floor replaced with Dirt) is not done. */
+            }
+            gates.push_back({{"stage", "place"}, {"outcome", out.value("success", false) ? "new_store" : "refused"},
+                             {"ms", stageClock.lap()}});
+            out["gates"] = gates;
+            out["skipped"] = ctx.deps.canvasFurnish ? nlohmann::json{"emit"} : nlohmann::json{"furnish", "emit"};
+            return out;
+        }
     }
     ctx.response["gates"] = gates;
     return ctx.response;
+}
+
+// ---------------------------------------------------------------------------
+// F7.21b (docs/VoxelFoundationPlan.md, step-7 port: the furnisher on 1/8 m) -- the 1/8 m shell furnished before the
+// sink places it: FurniturePlacer at perM 8 (F7.21a), footprints and voxels from the 1/8 m furniture library
+// (resources/templates_g8/furniture, FurnitureCatalog's template name), the pose by microWorldPos / mountedMicroY at 8
+// (a hung piece's ceiling = the underside of the shell above its centre column, not floor + height), rotation by the
+// same quarter-turn rule as spawnTemplateMicro, painted only into EMPTY canvas cells (a shell cell is never
+// overwritten; such cells are counted).
+// ---------------------------------------------------------------------------
+nlohmann::json StructureForge::furnishCanvasGrid8(Context& ctx) {
+    static std::mutex s_mx;
+    static std::map<std::string, VoxFound::GridTemplate> s_cache;
+    auto tmplOf = [&](const std::string& type) -> const VoxFound::GridTemplate* {
+        std::string name = FurnitureCatalog::templateFor(type);
+        if (name.empty()) return nullptr;
+        const auto slash = name.find_last_of('/');
+        if (slash != std::string::npos) name = name.substr(slash + 1);
+        std::lock_guard<std::mutex> lk(s_mx);
+        auto it = s_cache.find(name);
+        if (it == s_cache.end())
+            it = s_cache.emplace(name, VoxFound::loadGridTemplate("resources/templates_g8/furniture/" + name + ".voxel")).first;
+        return (it->second.error.empty() && it->second.cellsPerM == 8) ? &it->second : nullptr;
+    };
+    MicroCanvas& cv = ctx.shell.canvas;
+    const auto& plan = ctx.shell.plan;
+    const std::string wealthTier = ctx.rp ? ctx.rp->wealthTier : "";
+    const int extT = FurniturePlacer::planExteriorThicknessMicro(plan, 8);
+    nlohmann::json pieces = nlohmann::json::array(), noTemplate = nlohmann::json::array(),
+                   unplacedJ = nlohmann::json::array(), builtins = nlohmann::json::array(),
+                   emitters = nlohmann::json::array(), surfaces = nlohmann::json::array();
+    for (const auto& h : plan.hearths)   // F7.21c: a hearth's flame anchor is measured by the forge (canvas cells)
+        if (FurniturePlacer::emitterFor(h.type).emits)
+            emitters.push_back({{"type", h.type}, {"room", h.room}, {"cell", {h.fireMicroX, h.fireMicroY, h.fireMicroZ}},
+                                {"exact", true}});
+    size_t voxels = 0, refusedCells = 0;
+    // M7 DOORWAY CLEARANCE on 1/8 m (the rule stageFurnish has run since M7 and this port had left out: the placer
+    // keeps doors clear in CUBE cells - only the door's own wall cube - so a piece one cube in stands in the approach).
+    // Each painted piece is staged with the cells it put, so an offender can be lifted and painted again elsewhere.
+    struct Staged {
+        std::string type, room;
+        int rotation = 0, r = 0;
+        bool turned = false;
+        Footprint fp;
+        const VoxFound::GridTemplate* t = nullptr;
+        glm::ivec3 a{0};
+        std::vector<glm::ivec3> cells;   // the canvas cells this piece put (never a shell cell)
+        size_t refused = 0;
+        bool removed = false;
+    };
+    auto rotCell = [](const VoxFound::GridTemplate& t, int r, glm::ivec3 p) -> glm::ivec3 {
+        const glm::ivec3 mx = t.bounds - glm::ivec3(1);
+        switch (r) {
+            case 1: return {mx.z - p.z, p.y, p.x};
+            case 2: return {mx.x - p.x, p.y, mx.z - p.z};
+            case 3: return {p.z, p.y, mx.x - p.x};
+            default: return p;
+        }
+    };
+    auto paintPiece = [&](Staged& s) {
+        s.cells.clear();
+        s.refused = 0;
+        for (const auto& b : s.t->boxes)
+            for (int x = 0; x < b.size.x; ++x)
+                for (int y = 0; y < b.size.y; ++y)
+                    for (int z = 0; z < b.size.z; ++z) {
+                        const glm::ivec3 c = s.a + rotCell(*s.t, s.r, b.pos + glm::ivec3(x, y, z));
+                        if (cv.occupiedMicro(c.x, c.y, c.z)) { ++s.refused; continue; }
+                        cv.setMicroCell(c.x, c.y, c.z, b.material);
+                        s.cells.push_back(c);
+                    }
+    };
+    auto extOf = [](const Staged& s) {
+        return glm::ivec3(s.turned ? s.fp.microD + 1 : s.fp.microW + 1, s.fp.microH, s.turned ? s.fp.microW + 1 : s.fp.microD + 1);
+    };
+    nlohmann::json doorwayRepairs = nlohmann::json::array();
+    for (size_t si = 0; si < ctx.program.stories.size(); ++si) {
+        std::vector<Staged> staged;
+        const int floorTop = si < ctx.shell.floorTopByStory.size() ? ctx.shell.floorTopByStory[si] : ctx.shell.floorTopMicro;
+        const int floorY = floorTop / 8;
+        // footprints for every type the placer asks for (a first pass learns the types)
+        std::map<std::string, Footprint> fps;
+        for (const auto& pl : FurniturePlacer::furnishFromPlan(ctx.program.stories[si], int(si), {0, 0, 0}, floorY, plan,
+                                                               {}, nullptr, wealthTier, {}, 8))
+            if (HearthForge::isVented(pl.type)) {
+                fps[pl.type] = HearthForge::footprintOf(pl.type, StructureGrid::foundation());   // the forge owns it
+            } else if (const auto* t = tmplOf(pl.type)) {
+                Footprint fp;
+                fp.microW = t->bounds.x - 1;
+                fp.microD = t->bounds.z - 1;
+                fp.microH = t->bounds.y;
+                fp.width = (t->bounds.x + 7) / 8;
+                fp.depth = (t->bounds.z + 7) / 8;
+                fps[pl.type] = fp;
+            }
+        std::vector<UnplacedFixture> unplaced;
+        const auto placed = FurniturePlacer::furnishFromPlan(ctx.program.stories[si], int(si), {0, 0, 0}, floorY, plan,
+                                                             fps, &unplaced, wealthTier, {}, 8);
+        for (const auto& u : unplaced) unplacedJ.push_back({{"story", si}, {"room", u.room}, {"type", u.type}});
+        for (const auto& pl : placed) {
+            // VENTED BUILT-INS are already in the shell (HearthForge painted the body + flue at realize): the placer
+            // runs them so the room is furnished AROUND the hearth; no second copy is painted (as stageFurnish today).
+            // Reported with whether the placer sited it where the shell built it (the same footprints rule).
+            if (HearthForge::isVented(pl.type)) {
+                bool match = false;
+                for (const auto& h : plan.hearths)
+                    if (h.story == int(si) && h.type == pl.type && h.x == pl.worldPos.x && h.z == pl.worldPos.z) match = true;
+                builtins.push_back({{"type", pl.type}, {"room", pl.room}, {"story", si},
+                                    {"cube", {pl.worldPos.x, pl.worldPos.z}}, {"matches_shell_hearth", match}});
+                continue;   // its light comes from the shell's hearth record (below)
+            }
+            const VoxFound::GridTemplate* t = tmplOf(pl.type);
+            auto fit = fps.find(pl.type);
+            if (!t || fit == fps.end()) {
+                noTemplate.push_back(pl.type);
+                continue;
+            }
+            const Footprint& fp = fit->second;
+            const int r = ((pl.rotation % 360) + 360) % 360 / 90;
+            const bool turned = r == 1 || r == 3;
+            glm::ivec3 a = FurniturePlacer::microWorldPos(pl, extT, floorTop, fp, 8);
+            int ceil = floorTop + ctx.program.stories[si].height * 8;
+            {
+                const int cx = a.x + (turned ? fp.microD : fp.microW) / 2, cz = a.z + (turned ? fp.microW : fp.microD) / 2;
+                for (int y = floorTop + 1; y < floorTop + ctx.program.stories[si].height * 8 + 16; ++y)
+                    if (cv.occupiedMicro(cx, y, cz)) { ceil = y; break; }
+            }
+            a.y = FurniturePlacer::mountedMicroY(pl.type, floorTop, ceil, fp.microH, 8);
+            Staged s;
+            s.type = pl.type; s.room = pl.room; s.rotation = pl.rotation; s.r = r; s.turned = turned;
+            s.fp = fp; s.t = t; s.a = a;
+            paintPiece(s);
+            staged.push_back(std::move(s));
+        }
+        // ---- M7 DOORWAY CLEARANCE (stageFurnish's realized check, at 1/8 m, in the canvas frame): each piece's box
+        // against every carved door passage widened by one cube + the agent's half width along the wall normal
+        // (RealizedStructureValidator::checkDoorwayClearance, perM 8). An offender is lifted and SLID in whole cubes
+        // (1..3, the four axis directions, in that order) to the first pose that stays in its room, clears every
+        // doorway, overlaps no other piece and no shell cell; with no such pose it is REMOVED. The same order and
+        // bounds as stageFurnish; two differences, stated: the box here is the piece's own 1/8 m box (stageFurnish
+        // tests the registered whole-cube box), and a slid pose must also be free of shell cells.
+        auto boxAt = [&](const Staged& s, const glm::ivec3& at) {
+            return RealizedStructureValidator::PlacedBox{s.type, s.room, "piece", at, at + extOf(s)};
+        };
+        auto clearsDoors = [&](const Staged& s, const glm::ivec3& at) {
+            return RealizedStructureValidator::checkDoorwayClearance(plan, glm::ivec3(0), {boxAt(s, at)}, 2, 8).ok();
+        };
+        for (size_t i = 0; i < staged.size(); ++i) {
+            Staged& s = staged[i];
+            if (clearsDoors(s, s.a)) continue;
+            const ProgRoom* home = nullptr;
+            for (const auto& rm : ctx.program.stories[si].rooms)
+                if (rm.id == s.room) { home = &rm; break; }
+            for (const auto& c : s.cells) cv.setMicroCell(c.x, c.y, c.z, "");   // lift it
+            s.cells.clear();
+            const glm::ivec3 from = s.a, ext = extOf(s);
+            int movedCubes = 0;
+            if (home) {
+                const int rLoX = home->rect.x * 8, rLoZ = home->rect.z * 8;
+                const int rHiX = rLoX + home->rect.w * 8, rHiZ = rLoZ + home->rect.d * 8;
+                for (int step = 1; step <= 3 && !movedCubes; ++step)
+                    for (const glm::ivec3& dir : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)}) {
+                        const glm::ivec3 lo = from + dir * (step * 8), hi = lo + ext;
+                        if (lo.x < rLoX || hi.x > rHiX || lo.z < rLoZ || hi.z > rHiZ) continue;   // stays in its room
+                        bool hits = false;
+                        for (size_t j = 0; j < staged.size() && !hits; ++j) {
+                            if (j == i || staged[j].removed) continue;
+                            const glm::ivec3 olo = staged[j].a, ohi = olo + extOf(staged[j]);
+                            hits = lo.x < ohi.x && hi.x > olo.x && lo.y < ohi.y && hi.y > olo.y && lo.z < ohi.z && hi.z > olo.z;
+                        }
+                        if (hits) continue;                      // never into another piece
+                        if (!clearsDoors(s, lo)) continue;       // must clear every doorway
+                        for (const auto& b : s.t->boxes) {       // never into the shell
+                            for (int x = 0; x < b.size.x && !hits; ++x)
+                                for (int y = 0; y < b.size.y && !hits; ++y)
+                                    for (int z = 0; z < b.size.z && !hits; ++z) {
+                                        const glm::ivec3 c = lo + rotCell(*s.t, s.r, b.pos + glm::ivec3(x, y, z));
+                                        hits = cv.occupiedMicro(c.x, c.y, c.z);
+                                    }
+                            if (hits) break;
+                        }
+                        if (hits) continue;
+                        s.a = lo;
+                        paintPiece(s);
+                        movedCubes = step;
+                        break;
+                    }
+            }
+            if (movedCubes) {
+                LOG_INFO_FMT("StructureBuild", "doorway blocked by " << s.type << " in '" << s.room << "' (1/8 m furnish) - SLID it "
+                             << movedCubes << " cube(s) clear: box [" << from.x << "," << from.y << "," << from.z << ")+(" << ext.x << ","
+                             << ext.y << "," << ext.z << ") -> at (" << s.a.x << "," << s.a.y << "," << s.a.z << ") eighths, canvas frame");
+            } else {
+                s.removed = true;
+                LOG_WARN_FMT("StructureBuild", "doorway blocked by " << s.type << " in '" << s.room << "' (1/8 m furnish) - no clear "
+                             "spot within 3 cubes, REMOVING it: box at (" << from.x << "," << from.y << "," << from.z << ")+(" << ext.x
+                             << "," << ext.y << "," << ext.z << ") eighths, canvas frame");
+            }
+            doorwayRepairs.push_back({{"type", s.type}, {"room", s.room}, {"story", si},
+                                      {"action", movedCubes ? "relocated" : "removed"}, {"cubes", movedCubes},
+                                      {"from_cell", {from.x, from.y, from.z}}, {"ext", {ext.x, ext.y, ext.z}},
+                                      {"to_cell", {s.a.x, s.a.y, s.a.z}}});
+        }
+        for (const Staged& s : staged) {
+            if (s.removed) continue;
+            const glm::ivec3 a = s.a, ext = extOf(s);
+            voxels += s.cells.size();
+            refusedCells += s.refused;
+            pieces.push_back({{"type", s.type}, {"room", s.room}, {"story", si}, {"cell", {a.x, a.y, a.z}},
+                              {"rotation", s.rotation}, {"voxels", s.cells.size()}, {"refused_cells", s.refused},
+                              {"ext", {ext.x, ext.y, ext.z}}});
+            if (FurniturePlacer::emitterFor(s.type).emits)   // F7.21c: its light, registered after the sink
+                emitters.push_back({{"type", s.type}, {"room", s.room}, {"cell", {a.x, a.y, a.z}}, {"exact", false}});
+            // F7.21d: tables / counters / bars carry item props (as today's stageFurnish), spawned after the sink
+            if (s.type.find("table") != std::string::npos || s.type == "tavern_bar" || s.type == "back_bar" ||
+                s.type.find("counter") != std::string::npos)
+                surfaces.push_back({{"type", s.type}, {"room", s.room}, {"cell", {a.x, a.y, a.z}},
+                                    {"rotation", s.rotation}, {"template", s.type}});
+        }
+    }
+    // REHEARSAL-DIAG (temporary): every door passage's carved clear box (canvas frame, eighths, half-open) for the log
+    nlohmann::json diagDoors = nlohmann::json::array();
+    for (const auto& o : plan.openings) {
+        if (o.kind == "window") continue;
+        glm::ivec3 lo(INT_MAX), hi(INT_MIN);
+        for (const auto& tb : o.reveal) {
+            if (tb.role != "clear") continue;
+            lo = glm::min(lo, glm::ivec3(tb.x, tb.y, tb.z));
+            hi = glm::max(hi, glm::ivec3(tb.x + tb.w, tb.y + tb.h, tb.z + tb.d));
+        }
+        if (lo.x > hi.x) continue;
+        diagDoors.push_back({{"kind", o.kind}, {"along_z", o.alongZ}, {"lo", {lo.x, lo.y, lo.z}}, {"hi", {hi.x, hi.y, hi.z}}});
+    }
+    // F7.21f: place_signage (#47) on the 1/8 m shell, in the CANVAS frame (footprint at 0, the world placement is the
+    // sink's): planSignMount keeps its 1/9 m units (m9 = cell8 x 9 / 8) and probes the CANVAS (eaves, roofs, jetties);
+    // the bracket's 1/9 m cells become the 1/8 m voxels holding their centres (Metal, empty cells only); the painted
+    // board (a fine-voxel item) is spawned after the sink at the canvas origin. A trade without an authored sign item
+    // gets no board here (today's blank hanging_sign fallback is not ported -- stated in the reply).
+    nlohmann::json sign = nlohmann::json::object();
+    {
+        const BuildingProgram& program = ctx.program;
+        const std::string typN = program.typology, fn = program.function;
+        const bool business = typN == "tavern" || typN == "blacksmith" || typN == "smithy" || typN == "inn" ||
+                              typN == "general_store" || typN == "market" || typN == "apothecary" ||
+                              typN == "butcher" || typN == "bakery" || fn == "shop" || fn == "tavern" || fn == "inn" ||
+                              fn == "market" || fn == "bakery" || fn == "store" || fn == "smithy" ||
+                              fn == "apothecary" || fn == "herbalist" || fn == "butcher";
+        const std::string signItemId = ctx.rp ? ctx.rp->signItem : std::string();
+        const VoxelTemplate* signTmpl = nullptr;
+        if (!signItemId.empty() && ctx.deps.itemProps)
+            if (const auto* def = ItemRegistry::instance().getItem(signItemId))
+                if (def->holdable && !def->templateFile.empty())
+                    signTmpl = ctx.deps.itemProps->resolveItemTemplate(def->templateFile);
+        if (!business || program.stories.empty()) {
+            sign = {{"status", "not a business"}};
+        } else if (!signTmpl) {
+            sign = {{"status", "skipped"}, {"reason", "no authored sign item (the blank-board fallback is not ported)"}};
+        } else {
+            const int Wp = std::max(program.footprintW, 1), Dp = std::max(program.footprintD, 1);
+            auto m9 = [](int cell8) { return int(std::floor((cell8 + 0.5) * 9.0 / 8.0)); };
+            const int floorTop8 = ctx.shell.floorTopByStory.empty() ? ctx.shell.floorTopMicro : ctx.shell.floorTopByStory[0];
+            const int floorMicroY = m9(floorTop8);
+            const ProgPortal* door = nullptr;
+            for (const auto& p : program.stories[0].portals)
+                if (p.kind == "door" && (p.a == "exterior" || p.b == "exterior")) { door = &p; break; }
+            WallSide side = WallSide::MinusZ;
+            int wallOuterMicro = 0, alongCenterMicro = (Wp * 9) / 2;
+            int doorHeadMicroY = floorMicroY + 3 * 9;
+            if (door) {
+                doorHeadMicroY = floorMicroY + std::max(1, door->height) * 9;
+                const int dw = std::max(1, door->width);
+                if (door->px == 0) { side = WallSide::MinusX; wallOuterMicro = 0; alongCenterMicro = door->pz * 9 + dw * 9 / 2; }
+                else if (door->px == Wp) { side = WallSide::PlusX; wallOuterMicro = Wp * 9; alongCenterMicro = door->pz * 9 + dw * 9 / 2; }
+                else if (door->pz == Dp) { side = WallSide::PlusZ; wallOuterMicro = Dp * 9; alongCenterMicro = door->px * 9 + dw * 9 / 2; }
+                else { side = WallSide::MinusZ; wallOuterMicro = 0; alongCenterMicro = door->px * 9 + dw * 9 / 2; }
+            }
+            glm::vec3 dims(7.0f / 9.0f, 7.0f / 9.0f, 2.0f / 9.0f);
+            detail::templateSizeUnits(*signTmpl, dims);
+            auto c8 = [](int micro9) { return int(std::floor((micro9 + 0.5) * 8.0 / 9.0)); };
+            std::function<bool(const glm::ivec3&)> solidAt = [&cv, c8](const glm::ivec3& wm) {
+                return cv.occupiedMicro(c8(wm.x), c8(wm.y), c8(wm.z));
+            };
+            const SignMount mount = planSignMount(side, wallOuterMicro, alongCenterMicro, floorMicroY, doorHeadMicroY,
+                                                  m9(ctx.shell.roofApexMicro), dims.x, dims.y, dims.z, solidAt,
+                                                  door ? std::max(1, door->width) * 9 : 9);
+            if (!mount.ok) {
+                sign = {{"status", "skipped"}, {"reason", mount.skipReason}};
+            } else {
+                size_t bracket = 0;
+                for (const auto& c : mount.bracketCells) {
+                    const glm::ivec3 v(c8(c.x), c8(c.y), c8(c.z));
+                    if (cv.occupiedMicro(v.x, v.y, v.z)) continue;
+                    cv.setMicroCell(v.x, v.y, v.z, "Metal");
+                    ++bracket;
+                }
+                sign = {{"status", "planned"}, {"item", signItemId}, {"form", mount.form},
+                        {"local_pos", {mount.worldPos.x, mount.worldPos.y, mount.worldPos.z}},
+                        {"rotation", mount.rotationDeg}, {"bracket_voxels", bracket},
+                        {"board_bottom_above_floor_m", (mount.boardBottomMicroY - floorMicroY) / 9.0}};
+            }
+        }
+    }
+    LOG_INFO_FMT("StructureForge", "F7.21b furnish on 1/8 m: " << pieces.size() << " pieces, " << voxels << " voxels, "
+                 << refusedCells << " cells refused (over the shell), " << noTemplate.size() << " without a 1/8 m template");
+    return {{"pieces", pieces}, {"count", pieces.size()}, {"voxels", voxels}, {"refused_cells", refusedCells},
+            {"no_grid8_template", noTemplate}, {"unplaced", unplacedJ}, {"builtins", builtins}, {"emitters", emitters},
+            {"surfaces", surfaces}, {"sign", sign}, {"doorway_blockers_removed", doorwayRepairs},
+            {"rehearsal_diag_doors", diagDoors},   // REHEARSAL-DIAG (temporary)
+            {"not_in_this_stage", {"nav"}}};
 }
 
 // ---------------------------------------------------------------------------
@@ -527,7 +1080,10 @@ StructureForge::StageReport StructureForge::stageFootprint(Context& ctx) {
     StageReport rep;
     auto* chunkManager = ctx.deps.chunkManager;
     auto* placedObjectManager = ctx.deps.placedObjects;
-    if (placedObjectManager) {
+    // F7.15: on the switched world the placed objects (structures, trees) are TODAY's hidden world's -- removing them
+    // would edit the world the player does not see (found live: a switched build removed today's house)
+    const bool switchedWorld = chunkManager && static_cast<bool>(chunkManager->voxFoundWrite());
+    if (placedObjectManager && !switchedWorld) {
         const int fw = std::max(ctx.program.footprintW, 1);
         const int fd = std::max(ctx.program.footprintD, 1);
         const bool keepVeg = ctx.params.value("keep_vegetation", false);
@@ -578,7 +1134,10 @@ StructureForge::StageReport StructureForge::stageFootprint(Context& ctx) {
 // ---------------------------------------------------------------------------
 StructureForge::StageReport StructureForge::stageRealize(Context& ctx) {
     StageReport rep;
-    ctx.shell = StructureRealizer::realizeShell(ctx.program, ctx.style);
+    // F7.11: the new store takes 1/8 m canvases (the sink's grid); the old placement keeps the 1/9 m grid
+    ctx.shell = ctx.deps.canvasSink
+                    ? StructureRealizer::realizeShell(ctx.program, ctx.style, StructureGrid::foundation())
+                    : StructureRealizer::realizeShell(ctx.program, ctx.style);
     if (!ctx.shell.ok) {
         rep.action = StageReport::Action::Refused;
         rep.refusal = {{"error", "realize failed: " + ctx.shell.error}};
@@ -715,16 +1274,13 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
             }
             // Bulk-clear per chunk (cube AND subdivision content — canopy cells
             // are often subcube/micro-only, which removeCube alone leaves behind).
-            std::map<Chunk*, bool> vegTouched;
-            for (const auto& p : toClear)
-                if (Chunk* c = chunkManager->getChunkAtFast(p))
-                    if (vegTouched.emplace(c, true).second) c->beginBulkOperation();
-            for (const auto& p : toClear) {
-                chunkManager->removeCube(p);
-                if (Chunk* c = chunkManager->getChunkAtFast(p))
-                    c->clearSubdivisionAt(ChunkManager::worldToLocalCoord(p));
+            if (chunkManager->voxFoundWrite()) {   // F7.15: the switched world's tree cells, cleared there (air)
+                std::vector<std::pair<glm::ivec3, std::string>> voxels;
+                for (const auto& p : toClear)
+                    for (int k = 0; k < 512; ++k)
+                        voxels.push_back({p * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
+                chunkManager->voxFoundWrite()(voxels, "vegetation_gate");
             }
-            for (auto& [c, _] : vegTouched) c->endBulkOperation();
             LOG_INFO_FMT("StructureBuild", "vegetation gate: cleared " << toClear.size()
                          << " tree cells from the lot (" << vegSeeds.size()
                          << " seeds in footprint)");
@@ -896,12 +1452,7 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
     // assembly_plan): typology + purposed rooms. assembly_plan records geometry only —
     // without this, "which building is the bakery / where is the chamber" is
     // unanswerable after the build response is gone.
-    nlohmann::json roomsJ = nlohmann::json::array();
-    for (size_t si = 0; si < ctx.program.stories.size(); ++si)
-        for (const auto& rm : ctx.program.stories[si].rooms)
-            roomsJ.push_back({{"story", static_cast<int>(si)},
-                              {"purpose", rm.purpose},
-                              {"rect", rm.rect.toJson()}});
+    const nlohmann::json roomsJ = programRoomsJson(ctx.program);
     // The rooms travel in the response too: the settlement's walkability gate routes
     // street -> door -> every ground-floor room centre on the REALIZED world
     // (WalkabilityGateAndPlaytestLoop increment 1).
@@ -1258,8 +1809,11 @@ StructureForge::StageReport StructureForge::stageFurnish(Context& ctx) {
                     ? fpIt2->second.microH : 9;
                 const int baseMicroY = FurniturePlacer::mountedMicroY(
                     pl.type, surfMicroY, ceilMicroY, tmplMicroH);
-                const glm::ivec3 microPos =
-                    FurniturePlacer::microWorldPos(pl, extTMicro, baseMicroY);
+                // KI-5i: with the template's real extents, so a shallow piece sits flush on a
+                // +x / +z wall too (not just on the min-side walls).
+                const glm::ivec3 microPos = FurniturePlacer::microWorldPos(
+                    pl, extTMicro, baseMicroY,
+                    fpIt2 != fixtureFootprints.end() ? fpIt2->second : Footprint{});
                 // `as:"item"` recipe pieces realize as PICKABLE ITEM PROPS at the
                 // planned spot (rugs on the floor, ...) — same placement, different
                 // realization; baked templates remain the default.
@@ -1753,23 +2307,11 @@ StructureForge::StageReport StructureForge::stageFurnish(Context& ctx) {
             }
             // WORLD PROBE (SignMount v2): the mount must not intersect anything already
             // built — eaves, jetties, chimneys (user find 2026-08-27: boards buried in
-            // roofs). Same cube-OR-subcube-OR-microcube solidity the place() ledger uses.
+            // roofs). It read today's Chunk store; D4 deleted it, and on the switched world
+            // that store was empty, so the probe answers "free" exactly as it did there.
+            // D4 finding: this probe needs the switched world's reads to see eaves again.
             std::function<bool(const glm::ivec3&)> solidAt;
-            if (auto* cm = ctx.deps.chunkManager) {
-                solidAt = [cm](const glm::ivec3& wm) {
-                    auto fdiv = [](int a) { return a >= 0 ? a / 9 : (a - 8) / 9; };
-                    const glm::ivec3 cube(fdiv(wm.x), fdiv(wm.y), fdiv(wm.z));
-                    Chunk* ch = cm->getChunkAtFast(cube);
-                    if (!ch) return false;
-                    const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(cube);
-                    if (ch->getVoxelStore().solid(lp.z + lp.y * 32 + lp.x * 1024)) return true;
-                    const glm::ivec3 mi(wm.x - cube.x * 9, wm.y - cube.y * 9, wm.z - cube.z * 9);
-                    const glm::ivec3 sub(mi.x / 3, mi.y / 3, mi.z / 3);
-                    const glm::ivec3 mic(mi.x % 3, mi.y % 3, mi.z % 3);
-                    return ch->getSubcubeAt(lp, sub) != nullptr ||
-                           ch->getMicrocubeAt(lp, sub, mic) != nullptr;
-                };
-            }
+            if (ctx.deps.chunkManager) solidAt = [](const glm::ivec3&) { return false; };
             const int doorWidthMicro = door ? std::max(1, door->width) * 9 : 9;
             const SignMount mount = planSignMount(
                 side, wallOuterMicro, alongCenterMicro, floorMicroY, doorHeadMicroY,

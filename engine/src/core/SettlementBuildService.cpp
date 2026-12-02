@@ -3,6 +3,7 @@
 #include "core/SettlementMapPlanner.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <sstream>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -45,27 +47,82 @@
 #include "core/StyleProfile.h"
 #include "scene/behaviors/ScheduledBehavior.h"
 #include "utils/Logger.h"
+#include "core/voxfound/WorldReads.h"   // rehearsal merge: residency (hasChunk) for the ported scans
 
 namespace Phyxel {
 namespace Core {
 
+// Rehearsal merge (worldforge-v2 on main). The column's top cell, scanned DOWN from oy + 96 over at most 200 cells.
+//   raw (floraBlind = false): the topmost cell holding any solid voxel.
+//   floraBlind: the topmost cell holding a solid voxel that is NOT tree matter (Log* / Leaf*), read through the
+//     material hook (ChunkManager::voxFoundCubeMaterial(cell, ignoreTree)). A cell that is ground with a bole standing
+//     in it counts (the old Chunk store skipped it as "cubeless" - there the ground under a tree read one cube low).
+//     A cell need NOT be a whole cube: on the 1/8 m world the ground stands part-way up its top cube.
+//   Without the material hook floraBlind cannot tell ground from tree and keeps main's behaviour: `oy`.
 int settlementTopScan(ChunkManager* cm, int oy, int wx, int wz, bool floraBlind) {
     if (!cm) return oy;
     const int top = oy + 96;
-    for (int wy = top; wy >= 0 && wy >= top - 200; --wy)
-        if (cm->hasVoxelAt(glm::ivec3(wx, wy, wz))) {
-            if (floraBlind) {
-                // ELEVATION means natural terrain, and terrain is always full cubes.
-                // A present-but-cubeless cell is sub/micro content (tree branches,
-                // fences, paving) - never ground.
-                const auto* c = cm->getCubeAt(glm::ivec3(wx, wy, wz));
-                if (!c) continue;
-                const std::string& m = c->getMaterialName();
-                if (m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0) continue;
-            }
-            return wy;
-        }
+    const bool canName = cm->hasVoxFoundMaterialAt();
+    for (int wy = top; wy >= 0 && wy >= top - 200; --wy) {
+        const glm::ivec3 cell(wx, wy, wz);
+        if (!cm->hasVoxelAt(cell)) continue;
+        if (!floraBlind) return wy;
+        if (!canName) continue;   // main's stub: no material read, no flora-blind ground
+        if (!cm->voxFoundCubeMaterial(cell, /*ignoreTree=*/true).empty()) return wy;
+    }
     return oy;
+}
+
+// Rehearsal merge (the eave defect, run r5). The SAME read, started at a stated cell instead of the sky: the column's
+// top cell scanning DOWN from capCubeY (inclusive) to the floor settlementTopScan stops at. A caller that knows the
+// level it is working at (a paving column: its surface + one walker height) passes that, so what stands ABOVE it - an
+// eave over a door, a canopy - is never read as the ground. Nothing at or under the cap = `oy`, as above.
+int settlementTopScanBelow(ChunkManager* cm, int oy, int wx, int wz, bool floraBlind, int capCubeY) {
+    if (!cm) return oy;
+    const int skyTop = oy + 96;
+    const int top = std::min(skyTop, capCubeY);
+    const bool canName = cm->hasVoxFoundMaterialAt();
+    for (int wy = top; wy >= 0 && wy >= skyTop - 200; --wy) {
+        const glm::ivec3 cell(wx, wy, wz);
+        if (!cm->hasVoxelAt(cell)) continue;
+        if (!floraBlind) return wy;
+        if (!canName) continue;
+        if (!cm->voxFoundCubeMaterial(cell, /*ignoreTree=*/true).empty()) return wy;
+    }
+    return oy;
+}
+
+// Rehearsal merge (run r6: a door spur stood ONE ROW of paving at 342 ninths over AIR, over ground whose top solid
+// cell is 339 - the cube-granular read above answers "(top cell + 1) * 9", the top FACE of a cell the ground only
+// part-fills). THE MICRO-COLUMN GROUND READ: for the micro column (mx, mz) - 1/9 m cells, the unit every caller here
+// already works in - the micro Y of the TOP SOLID, NON-TREE cell, scanning DOWN from capMicroY (inclusive) to
+// floorMicroY (inclusive); INT_MIN when there is none.
+//   solid     = ChunkManager::occupiedMicro at that cell (the world is asked at a point - the read the walkability
+//               gate's walker and its topBelow / seatFeet use; nothing about the world's own voxel size is assumed here).
+//   non-tree  = the material of the voxel that answered is not Log* / Leaf* (the material hook). Without the hook
+//               tree matter cannot be told from ground and every solid cell counts.
+//   the cap   = the caller's statement of the level it works at (a paving column: its surface + one walker height),
+//               so what stands above it - an eave over a door, a canopy - is never read as the ground. A result EQUAL
+//               to capMicroY means the ground stands at or above the cap (the scan began inside it).
+// The first free row over the ground - what the paving code calls "groundMicro" - is this + 1.
+// Cost: one occupancy read per cell scanned and one material read per solid cell met. First wired for a few hundred
+// columns (the door spurs, run r7). Run r8 (c): the WAYS' paving reads it too, per column of the ways - there the cap
+// is the row just under the cube-granular ground's top face (the sky-side bound the cube scan already found), so a
+// read scans only the part-filled top cell (at most a cell's rows where the ground is found in it); measured and logged.
+static int groundTopMicroBelow(const ChunkManager* cm, int mx, int mz, int capMicroY, int floorMicroY) {
+    if (!cm) return INT_MIN;
+    const bool canName = cm->hasVoxFoundMaterialAt();
+    // the voxel occupiedMicro samples for a micro cell (WorldReads::occupiedMicro's stated rule: the one under the
+    // cell's centre) - needed only to NAME what answered; the same expression the doorsteps' clearGroundAbove uses
+    const auto underCentre = [](int m) { const int n = 16 * m + 8; return n >= 0 ? n / 18 : -((-n + 17) / 18); };
+    for (int my = capMicroY; my >= floorMicroY; --my) {
+        if (!cm->occupiedMicro(glm::ivec3(mx, my, mz))) continue;
+        if (!canName) return my;
+        const std::string m = cm->voxFoundMaterialAt(glm::ivec3(underCentre(mx), underCentre(my), underCentre(mz)));
+        if (m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0) continue;   // tree matter is not the ground
+        return my;
+    }
+    return INT_MIN;
 }
 
 // M0 row 2b: "the agent seats at cell (cx, cz) near micro height `hint`" - the walkability
@@ -118,13 +175,79 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
                                    const Fl9& fl9, const Emit& emitMicro,
                                    std::set<std::pair<int, int>>& pavedCols,
                                    std::vector<glm::ivec3>& roadBand, std::vector<glm::ivec4>& stamp,
-                                   const std::string& paveMat, std::vector<PavingSide>* sidesOut = nullptr) {
+                                   const std::string& paveMat, std::vector<PavingSide>* sidesOut = nullptr,
+                                   bool buildingBlind = false, int cappedScanOy = 0,
+                                   bool microGround = false, long* microReadsOut = nullptr) {
     const auto t0 = std::chrono::steady_clock::now();
+    long microReads = 0;   // run r8 (c): micro-column ground reads made by this call (the measure)
+    // BUILDING-BLIND reads (rehearsal run r5: the door-spur paving stood a curtain of ROOF material outside each croft
+    // door - the sky-down ground read found the eave). With buildingBlind (the paving laid AFTER the buildings: the
+    // door spurs) every ground read of this function, in a cell that holds a paved column, starts at the cell holding
+    // [that cell's highest paving surface + one walker height (kAgentHeightMicro)] and scans down; the band clear and
+    // the cut stop at that same cell. Without it (the ways and streets, laid before any building) nothing changes.
+    // The read is still CUBE-granular: an eave whose lowest voxel lies in the cap cell itself is still read.
+    const auto fl9g = [](int v) { return v >= 0 ? v / 9 : -((-v + 8) / 9); };
+    std::map<std::pair<int, int>, int> capCube;   // cell (x, z) -> the cap cell (y)
+    std::map<std::pair<int, int>, int> capMicro;  // cell (x, z) -> the cap in micro Y (run r7: the micro-column ground read)
+    if (buildingBlind)
+        for (const auto& c : pave.columns) {
+            const int cap = fl9g(c.surface + kAgentHeightMicro);
+            auto [it, fresh] = capCube.emplace(std::make_pair(fl9g(c.x), fl9g(c.z)), cap);
+            if (!fresh) it->second = std::max(it->second, cap);
+            auto [im, freshM] = capMicro.emplace(std::make_pair(fl9g(c.x), fl9g(c.z)), c.surface + kAgentHeightMicro);
+            if (!freshM) im->second = std::max(im->second, c.surface + kAgentHeightMicro);
+        }
+    const int microScanFloor = std::max(0, cappedScanOy + 96 - 200) * 9;   // the floor settlementTopScanBelow stops at, in micro
+    const auto cappedTop = [&](int cbx, int cbz, bool floraBlind, int& out) {   // false: not a capped cell
+        const auto it = capCube.find({cbx, cbz});
+        if (it == capCube.end()) return false;
+        out = settlementTopScanBelow(chunkManager, cappedScanOy, cbx, cbz, floraBlind, it->second);
+        return true;
+    };
+    const auto groundTopAtB = [&](int cbx, int cbz) {   // raw (what occupies the column), as groundTopAt
+        int t = 0;
+        return cappedTop(cbx, cbz, /*floraBlind=*/false, t) ? t : groundTopAt(cbx, cbz);
+    };
+    const auto groundCellB = [&](int cbx, int cbz) {    // flora-blind (the ground), the cell groundMicro reads
+        int t = 0;
+        return cappedTop(cbx, cbz, /*floraBlind=*/true, t) ? t : groundMicro(cbx * 9 + 4, cbz * 9 + 4) / 9 - 1;
+    };
+    // the CUBE-granular ground ("(top cell + 1) * 9": the top face of the highest cell holding any ground). Kept for
+    // pass E alone (the grass conversion looks for a whole cube cell under the paving - a cube question).
+    const auto groundMicroCubeB = [&](int mx, int mz) {
+        int t = 0;
+        return cappedTop(fl9g(mx), fl9g(mz), /*floraBlind=*/true, t) ? (t + 1) * 9 : groundMicro(mx, mz);
+    };
+    // Run r7 (the r6 defect: one row of paving at 342 over air over ground at 339; a side column "put back" to 342 in
+    // front of a door whose ground stood at 339). Building-blind, a column's ground - the first free row over it - is
+    // read PER MICRO COLUMN from occupancy (groundTopMicroBelow, capped at the cell's highest paving surface + one
+    // walker height), not from the top face of the cell that holds it: the stamp starts at the real ground (no air
+    // under a paved surface) and a side column is put back to the height it really had. Ground at or above the cap
+    // reads as cap + 1. Nothing solid under the cap: the cube-granular capped read, as before. Not building-blind
+    // (the ways, laid before any building): groundMicro, unless microGround.
+    // Run r8 (c), microGround (the WAYS: laid BEFORE any building, so no eave to be blind to): the same micro-column
+    // read, its cap the row just under the cube-granular ground's top face - the sky-side bound the cube scan has
+    // already found (flora-blind), so the read only finds how far up its top cell the ground really stands. The band
+    // clear, the cut and the tree clearing above are untouched (they read groundTopAt, the raw cube scan). r7's
+    // slices: one Dirt row at 342 over air at 340-341 over ground at 339 under a way.
+    const auto groundMicroB = [&](int mx, int mz) {
+        const auto im = capMicro.find({fl9g(mx), fl9g(mz)});
+        if (im == capMicro.end()) {
+            const int g = groundMicroCubeB(mx, mz);
+            if (!microGround) return g;
+            ++microReads;
+            const int t = groundTopMicroBelow(chunkManager, mx, mz, g - 1, microScanFloor);
+            return t != INT_MIN ? t + 1 : g;
+        }
+        ++microReads;
+        const int t = groundTopMicroBelow(chunkManager, mx, mz, im->second, microScanFloor);
+        return t != INT_MIN ? t + 1 : groundMicroCubeB(mx, mz);
+    };
     // Pass A (read): stamp-start row per column against the ORIGINAL terrain.
     std::vector<int> startRow(pave.columns.size());
     for (size_t i = 0; i < pave.columns.size(); ++i) {
         const auto& c = pave.columns[i];
-        startRow[i] = c.cut ? (c.surface / 9) * 9 : groundMicro(c.x, c.z);
+        startRow[i] = c.cut ? (c.surface / 9) * 9 : groundMicroB(c.x, c.z);
     }
     // Pass B: remove the terrain cubes whose top face exceeds a cut column's surface,
     // AND clear the road corridor RESOLUTION-COMPLETE. The old fell was cube-only
@@ -136,20 +259,29 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
     // street time, so no material filter is needed.
     std::set<std::tuple<int, int, int>> cutCubes;
     std::set<std::pair<int, int>> clearedCols;
-    std::map<Chunk*, std::vector<glm::ivec3>> bandByChunk;
+    // PORTED (voxfound), UNVERIFIED: the band's cells as world cubes (were per-Chunk local cells for
+    // Chunk::clearCellsBulk); cleared below by main's whole-cube removal. HAZARD to measure: on the 1/8 m world the
+    // ground can stand PART-WAY up the band's lowest cell (y0 = the cell holding the paving surface); the whole-cell
+    // clear takes that ground too. This function's own later passes are what put it back - the D73 side columns
+    // (read before the clear) and pass C (the stamp reaches down to the ground found after it) - in MICRO placements,
+    // not in the ground's own voxels. kPavingBandClearOnTheSwitchedWorld = false gives main's behaviour (no clear).
+    constexpr bool kPavingBandClearOnTheSwitchedWorld = true;
+    std::vector<glm::ivec3> bandCells;
     for (const auto& c : pave.columns) {
         const int cbx = fl9(c.x), cbz = fl9(c.z);
         if (c.cut) {
-            const int top = groundTopAt(cbx, cbz);
+            const int top = groundTopAtB(cbx, cbz);
             for (int y = c.surface / 9; y <= top; ++y) cutCubes.insert({cbx, y, cbz});
         }
         if (clearedCols.insert({cbx, cbz}).second) {
             const int y0 = c.surface / 9;
-            const int y1 = std::max(groundTopAt(cbx, cbz), y0 + 7);
+            // building-blind: the clear stops at the cap cell (paving top + walker height), never at a scanned
+            // "ground" and never 7 cells up - an eave over the spur survives
+            const auto capIt = capCube.find({cbx, cbz});
+            const int y1 = capIt != capCube.end() ? capIt->second : std::max(groundTopAt(cbx, cbz), y0 + 7);
             for (int y = y0; y <= y1; ++y) {
                 const glm::ivec3 wp(cbx, y, cbz);
-                if (Chunk* ch = chunkManager->getChunkAtFast(wp))
-                    bandByChunk[ch].push_back(wp - ch->getWorldOrigin());
+                bandCells.push_back(wp);
             }
             // Walkable headroom band (3 cells over the paving) for the late
             // street sweep — NOT taller: an eave can legitimately overhang a
@@ -172,7 +304,9 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
         for (const auto& c : pave.columns) paved.insert({c.x, c.z});
         for (const auto& [cbx, cbz] : clearedCols) {
             std::string mat = "Dirt";
-            if (const auto* cu = chunkManager->getCubeAt(glm::ivec3(cbx, groundTopAt(cbx, cbz), cbz))) mat = cu->getMaterialName();
+            // PORTED (voxfound): the top ground cell's material by the chunk manager's cube rule (topmost voxel layer's
+            // majority, tree matter read as air); the cell need not be a whole cube here. "" (no hook / no ground) = Dirt.
+            if (std::string top = chunkManager->voxFoundCubeMaterial(glm::ivec3(cbx, buildingBlind ? groundCellB(cbx, cbz) : groundTopAt(cbx, cbz), cbz), /*ignoreTree=*/true); !top.empty()) mat = std::move(top);
             for (int dz = 0; dz < 9; ++dz) for (int dx = 0; dx < 9; ++dx) {
                 const int mx = cbx * 9 + dx, mz = cbz * 9 + dz;
                 if (paved.count({mx, mz})) continue;
@@ -180,7 +314,7 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
                 // the column's ground: the cube terrain's top, or the height THIS BUILD recorded for it in an earlier pass (a
                 // side it put back) - never what merely stands on it (chain 581: 13 columns of the creek city were rebuilt
                 // as ground up to the top of a trunk's base or litter).
-                const int cubeG = groundMicro(mx, mz);
+                const int cubeG = groundMicroB(mx, mz);
                 const auto e = earlier.find({mx, mz});
                 const int g = e != earlier.end() ? std::max(cubeG, e->second) : cubeG;
                 if (g > cubeG && e == earlier.end()) ++sideOverGround;   // cannot happen now; the record says so
@@ -189,9 +323,12 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
         }
     }
     int bandCleared = 0;
-    for (auto& [ch, cells] : bandByChunk) {
-        bandCleared += ch->clearCellsBulk(cells);
-        chunkManager->markChunkDirty(ch);
+    if (kPavingBandClearOnTheSwitchedWorld && chunkManager->voxFoundWrite() && !bandCells.empty()) {
+        // clearCellsBulk returned the cells that held something: counted here before the clear, the same meaning
+        std::vector<glm::ivec3> held;
+        for (const auto& wp : bandCells) if (chunkManager->hasVoxelAt(wp)) held.push_back(wp);
+        bandCleared = static_cast<int>(held.size());
+        if (!held.empty()) Core::StructureGenerator::removeVoxels(chunkManager, held);
     }
     if (!cutCubes.empty()) {
         std::vector<glm::ivec3> cuts;
@@ -204,7 +341,7 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
     if (!sideCols.empty()) {
         Core::StructureResult sideBatch;
         for (const auto& sc : sideCols) {
-            const int now = groundMicro(sc.x, sc.z);
+            const int now = groundMicroB(sc.x, sc.z);
             if (now >= sc.ground) continue;
             ++cutSideRestored;
             for (int my = now; my < sc.ground; ++my) emitMicro(sideBatch, sc.x, my, sc.z, sc.mat);
@@ -216,7 +353,7 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
     // column's paving (same cube column, different micro surface) — extend that column's
     // stamp down to the new ground so no paving edge floats over a void.
     for (size_t i = 0; i < pave.columns.size(); ++i)
-        startRow[i] = std::min(startRow[i], groundMicro(pave.columns[i].x, pave.columns[i].z));
+        startRow[i] = std::min(startRow[i], groundMicroB(pave.columns[i].x, pave.columns[i].z));
     // Pass D (write): BATCH every column [startRow .. surface] and place in one bulk call.
     Core::StructureResult paveBatch;
     stamp.reserve(pave.columns.size());
@@ -242,10 +379,13 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
         std::vector<glm::ivec3> gcut;
         Core::StructureResult gfill;
         for (const auto& [cbx, cbz] : pavedCols) {
-            const int gy = groundMicro(cbx * 9 + 4, cbz * 9 + 4) / 9 - 1;
+            const int gy = groundMicroCubeB(cbx * 9 + 4, cbz * 9 + 4) / 9 - 1;   // (unchanged: the cube-granular read)
             const glm::ivec3 gp(cbx, gy, cbz);
-            if (const auto* cu = chunkManager->getCubeAt(gp))
-                if (isGrassMat(cu->getMaterialName())) {
+            // PORTED (voxfound): "a cube stands here" is a WHOLE solid cell (typeAt == CUBE), its material by the cube
+            // rule. UNVERIFIED on the new world: where the ground stands part-way up its top cell the grass is in
+            // that partial cell, which this (cell below the ground's micro top) does not look at - it may convert nothing.
+            if (chunkManager->getVoxelTypeAt(gp) == VoxelLocation::CUBE)
+                if (isGrassMat(chunkManager->voxFoundCubeMaterial(gp))) {
                     gcut.push_back(gp);
                     Core::VoxelPlacement vp;
                     vp.position = gp;
@@ -270,6 +410,7 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
     r.sideOverGround = sideOverGround;
     r.bandCleared = bandCleared;
     r.stampMs = stampMs;
+    if (microReadsOut) *microReadsOut = microReads;
     return r;
 }
 
@@ -298,6 +439,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
     const auto addPointLight                         = deps.addPointLight;   // M5
     const auto keepClear                             = deps.keepClear;       // designer anchors
     ItemPropManager* const itemPropManager           = deps.itemProps;       // M3c signs/tableware
+    const auto canvasSink                            = deps.canvasSink;      // F7.12: the switched world
 
         const auto& p = params;
         const int W = p.value("width", 52), D = p.value("depth", 36);
@@ -471,9 +613,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             const int top = terrainTopAt(wx, wz);
             for (int yy : {top, top + 1}) {
                 const glm::ivec3 wp(wx, yy, wz);
-                if (Chunk* ch = chunkManager->getChunkAtFast(wp)) {
+                // PORTED (voxfound): the chunk's persisted spans are the chunk manager's span store on main (keyed by
+                // chunk coordinate; nullptr when the store is off or holds no entry for the chunk).
+                if (const WaterSpanList* spans = chunkManager->waterSpansAt(Utils::CoordinateUtils::worldToChunkCoord(wp))) {
                     const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(wp);
-                    for (const auto& sp : ch->getWaterSpans())
+                    for (const auto& sp : *spans)
                         if (sp.x == lp.x && sp.z == lp.z && sp.top > sp.bottom) return true;
                 }
             }
@@ -1112,31 +1256,28 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 constexpr int M = 8;   // the terraces' skirt (4) and the ways' edges reach past the site rect
                 int sampled = 0, skipped = 0, skippedDeep = 0;
                 std::vector<glm::ivec3> healedCols;   // (wx, generator surfaceY, wz)
-                std::map<Chunk*, std::vector<glm::ivec3>> byChunk;
+                std::vector<glm::ivec3> clearCells;   // PORTED (voxfound): world cube cells (were per-Chunk local cells)
                 Core::StructureResult fill;
                 // chain 174 (measured, the rig with flora, the same 11 columns as L4 run 14): the cell under a tree is the
                 // terrain cube SUBDIVIDED into 729 micros with 27-189 of them replaced by the tree's. A pit under flora:
                 // >= 1 flora voxel in the cell, every other voxel of ONE material, the generator's surface material.
                 auto pitUnderFlora = [chunkManager, isFloraMat](const glm::ivec3& wp, const std::string& surfaceMat) {
-                    Chunk* ch = chunkManager->getChunkAtFast(wp);
-                    if (!ch) return false;
-                    const glm::ivec3 lp = wp - ch->getWorldOrigin();
+                    // PORTED (voxfound): the cell's 512 voxels (1/8 m) read by material name. "SOLID (729 micros of
+                    // volume)" is "all 512 voxels solid" (typeAt == CUBE). UNVERIFIED on the new world: whether a tree
+                    // there replaces voxels of the ground cube at all (the signature was measured on the old store).
+                    if (!chunkManager->hasVoxFoundMaterialAt()) return false;
+                    if (chunkManager->getVoxelTypeAt(wp) != VoxelLocation::CUBE) return false;
                     // chain 188 (the audit's F4, red): flora MATERIAL alone is not a tree - 81 Log micros with no
                     // terrain in the cell passed "flora > 0" and were cleared. The measured signature is the terrain
                     // cube SUBDIVIDED: the cell is SOLID (729 micros of volume), holds the surface material AND flora.
-                    int flora = 0, surf = 0, volume = 0;
-                    auto ok = [&](const std::string& m, int vol) {
-                        volume += vol;
-                        if (isFloraMat(m)) { ++flora; return true; }
-                        if (m == surfaceMat) { ++surf; return true; }
-                        return false;
-                    };
-                    if (const Cube* c = ch->getCubeAt(lp)) if (!ok(c->getMaterialName(), 729)) return false;
-                    for (const Subcube* sc : ch->getSubcubesAt(lp)) if (sc && !ok(sc->getMaterialName(), 27)) return false;
-                    for (int sx = 0; sx < 3; ++sx) for (int sy = 0; sy < 3; ++sy) for (int sz = 0; sz < 3; ++sz)
-                        for (const Microcube* mc : ch->getMicrocubesAt(lp, glm::ivec3(sx, sy, sz)))
-                            if (mc && !ok(mc->getMaterialName(), 1)) return false;
-                    return flora > 0 && surf > 0 && volume == 729;
+                    int flora = 0, surf = 0;
+                    for (int k = 0; k < 512; ++k) {
+                        const std::string m = chunkManager->voxFoundMaterialAt(wp * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7));
+                        if (isFloraMat(m)) ++flora;
+                        else if (m == surfaceMat) ++surf;
+                        else return false;
+                    }
+                    return flora > 0 && surf > 0;
                 };
                 for (int x = -M; x < W + M; ++x)
                     for (int z = -M; z < D + M; ++z) {
@@ -1153,13 +1294,15 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         healedCols.push_back(glm::ivec3(wx, g, wz));
                         for (int y = top + 1; y <= g; ++y) {
                             const glm::ivec3 wp(wx, y, wz);
-                            if (Chunk* ch = chunkManager->getChunkAtFast(wp)) byChunk[ch].push_back(wp - ch->getWorldOrigin());
+                            clearCells.push_back(wp);
                             Core::VoxelPlacement vp; vp.position = wp;
                             vp.material = (y == g) ? col.surfaceMat : terraceFill; vp.level = Core::VoxelLevel::Cube;
                             fill.voxels.push_back(vp);
                         }
                     }
-                for (auto& [ch, cells] : byChunk) { ch->clearCellsBulk(cells); chunkManager->markChunkDirty(ch); }
+                // PORTED (voxfound): the whole-cell clear is main's removeVoxels (air over each cube's 8 x 8 x 8 voxels
+                // through the write hook; 0 without it). Every cell here passed pitUnderFlora: a whole solid cube.
+                if (!clearCells.empty()) Core::StructureGenerator::removeVoxels(chunkManager, clearCells);
                 if (!fill.voxels.empty()) Core::StructureGenerator::place(chunkManager, fill);
                 int stillLow = 0;
                 for (const auto& c : healedCols) if (terrainTopAt(c.x, c.z) != c.y) ++stillLow;
@@ -1190,43 +1333,31 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // is the parcel's.
                 int cleared = 0;
                 for (int pass = 0; pass < 2; ++pass) {
-                std::map<Chunk*, std::vector<glm::ivec3>> byChunk;
                 const size_t columnsBefore = seen.size();
                 for (size_t ri = (pass == 0 ? 0 : nParcelRects); ri < (pass == 0 ? std::min(nParcelRects, prects.size()) : prects.size()); ++ri) {
                     const auto& pr = prects[ri];
                     for (int x = ox + pr.x - kMargin; x < ox + pr.x + pr.w + kMargin; ++x)
                         for (int z = oz + pr.z - kMargin; z < oz + pr.z + pr.d + kMargin; ++z) {
                             if (!seen.insert({x, z}).second) continue;
-                            const int g = terrainTopAt(x, z);          // flora-blind ground
-                            const int top = std::max(groundTopAt(x, z), g + 12);
-                            for (int y = g + 1; y <= top; ++y) {
-                                const glm::ivec3 wp(x, y, z);
-                                if (Chunk* ch = chunkManager->getChunkAtFast(wp))
-                                    byChunk[ch].push_back(wp - ch->getWorldOrigin());
-                            }
+                            (void)terrainTopAt; (void)groundTopAt;   // (the cells went to today's Chunk store)
                         }
                 }
-                // chain 221: clearCellsBulk returns the cells it was HANDED (12 a column here), not the cells that held
-                // anything - so the crofts' pass counts the OCCUPIED cells itself, before it clears them
-                long occupied = 0;
-                if (pass == 1)
-                    for (const auto& [ch, cells] : byChunk)
-                        for (const auto& lp : cells) {
-                            bool any = ch->getCubeAt(lp) != nullptr || !ch->getSubcubesAt(lp).empty();
-                            for (int i = 0; i < 3 && !any; ++i) for (int j = 0; j < 3 && !any; ++j) for (int k = 0; k < 3 && !any; ++k)
-                                if (!ch->getMicrocubesAt(lp, glm::ivec3(i, j, k)).empty()) any = true;
-                            if (any) ++occupied;
-                        }
-                int passCleared = 0;
-                for (auto& [ch, cells] : byChunk) {
-                    passCleared += ch->clearCellsBulk(cells);
-                    chunkManager->markChunkDirty(ch);
-                }
+                // PORT-TODO(voxfound) [parcel clearing]: the branch gathered, per column, the cells from the flora-blind
+                // ground + 1 up to max(raw top, ground + 12) out of the Chunk store and wiped them at every resolution
+                // (Chunk::clearCellsBulk + markChunkDirty); for the CROFTS' pass (chain 221) it first counted the cells
+                // that actually held a cube / subcube / microcube. The write has an equivalent (removeVoxels /
+                // voxFoundClearBoxes); the READ does not: the column's ground must be found FLORA-BLIND, which needs a
+                // material read of the switched world (settlementTopScan falls back to `oy` there - clearing from that
+                // level would cut terrain). Needs: (1) a flora-blind ground read, (2) an occupied-cell count for the
+                // croft record. Until then behaviour is main's (D4 finding): nothing is cleared, and the croft record
+                // says so rather than reporting a clear that did not happen.
+                const long occupied = 0;
+                const int passCleared = 0;
                 cleared += passCleared;
                 if (pass == 1 && prects.size() > nParcelRects) {
-                    LOG_INFO_FMT("Settlement", "croft clearing: " << occupied << " occupied cells removed (" << passCleared << " cells swept) over " << (seen.size() - columnsBefore)
+                    LOG_WARN_FMT("Settlement", "croft clearing: NOT PORTED to the voxel foundation - " << occupied << " occupied cells removed (" << passCleared << " cells swept) over " << (seen.size() - columnsBefore)
                                  << " columns the parcels' margins had not taken (" << (prects.size() - nParcelRects) << " crofts)");
-                    if (croftRec) { (*croftRec)["croft_cleared_cells"] = occupied; (*croftRec)["croft_swept_cells"] = passCleared; (*croftRec)["croft_cleared_columns"] = seen.size() - columnsBefore; }
+                    if (croftRec) { (*croftRec)["croft_cleared_cells"] = occupied; (*croftRec)["croft_swept_cells"] = passCleared; (*croftRec)["croft_cleared_columns"] = seen.size() - columnsBefore; (*croftRec)["croft_clearing_ported"] = false; }
                 }
                 }
                 LOG_INFO_FMT("Settlement", "parcel clearing: " << cleared
@@ -1362,12 +1493,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     }
                 }});
             }
-            // one REGIONAL physics pass after ALL parcels (never whole-world, never per-parcel)
-            units.push_back({"terrace physics", [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, ox, oz, W, D, reqY = oy]() {
-                if (chunkManager)
-                    chunkManager->buildChunkPhysicsInRegion(
-                        glm::ivec3(ox - 8, 0, oz - 8), glm::ivec3(ox + W + 8, reqY + 96, oz + D + 8));
-            }});
+            // (A REGIONAL chunk physics pass ran here after all parcels; today's chunk physics went with D4.)
         }
 
         nlohmann::json queued = nlohmann::json::array();
@@ -1611,7 +1737,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                      << " (the paving stamp read nothing at its door)");
                     }
                 };
-                // M0: ONE mapping from the settlement's deps to a building's (Deps::structureDeps).
+                // M0: ONE mapping from the settlement's deps to a building's (Deps::structureDeps). It carries main's
+                // canvasSink (F7.12: each house's shell into the switched world) - see structureDeps().
                 Core::StructureBuildService::Deps deps = hostDeps.structureDeps();
                 auto recordDoor = [&](const nlohmann::json& res, const nlohmann::json& prog, int w, int d) {
                     const int x = prog["position"].value("x", 0), z = prog["position"].value("z", 0);
@@ -1663,9 +1790,23 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         break;   // one front door per building
                     }
                 };
+                // REHEARSAL (run R9): a built building's reply goes to the host (the sink's structure registry takes its
+                // lights / props / fixtures, as the editor's build_structure route does), and what the 1/8 m furnish
+                // produced is logged per lot - run R8 had no furnish line because the flag was never passed down.
+                auto builtReply = [&](const nlohmann::json& res, const nlohmann::json& prog) {
+                    if (hostDeps.canvasBuilt) hostDeps.canvasBuilt(res);
+                    if (!res.contains("furnish_grid8") || !res["furnish_grid8"].is_object()) return;
+                    const auto& fg = res["furnish_grid8"];
+                    auto sizeOf = [&fg](const char* k) { return fg.contains(k) && fg[k].is_array() ? fg[k].size() : size_t(0); };
+                    LOG_INFO_FMT("Settlement", "lot " << lotIndex << " (" << prog.value("typology", std::string("?")) << ") furnished on 1/8 m: "
+                                 << sizeOf("pieces") << " pieces (" << fg.value("voxels", size_t(0)) << " voxels, " << fg.value("refused_cells", size_t(0))
+                                 << " cells refused over the shell), " << sizeOf("fixtures") << " fixture records, " << sizeOf("props") << " item props, "
+                                 << sizeOf("lights") << " lights, " << sizeOf("unplaced") << " unplaced, " << sizeOf("no_grid8_template")
+                                 << " without a 1/8 m template, structure_id " << res.value("structure_id", -1));
+                };
                 seat(bp, bw, bd);
                 const auto res1 = Core::StructureBuildService::buildV2(bp, deps);
-                if (!res1.contains("error")) { ++*sharedBuilt; recordDoor(res1, bp, bw, bd); return; }
+                if (!res1.contains("error")) { ++*sharedBuilt; recordDoor(res1, bp, bw, bd); builtReply(res1, bp); return; }
                 if (noReroll) {
                     // D49: a map lot pins its typology AND style - there is no other variant to try
                     LOG_WARN_FMT("Settlement", "lot " << lotIndex << " (" << typ1 << ") refused: " << res1["error"].dump()
@@ -1680,7 +1821,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                              << res1["error"].dump() << " — re-rolling the variant");
                 seat(bp2, bw2, bd2);
                 const auto res2 = Core::StructureBuildService::buildV2(bp2, deps);
-                if (!res2.contains("error")) { ++*sharedBuilt; recordDoor(res2, bp2, bw2, bd2); return; }
+                if (!res2.contains("error")) { ++*sharedBuilt; recordDoor(res2, bp2, bw2, bd2); builtReply(res2, bp2); return; }
                 LOG_WARN_FMT("Settlement", "lot " << lotIndex << " re-roll (" << typ2
                              << ") ALSO refused: " << res2["error"].dump()
                              << " — lot left EMPTY (recorded)");
@@ -1738,8 +1879,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // unit, so the door spurs, the sweep and the fences' straddle rule read the same shared columns.
             units.push_back({"grading + paving ways",
                 [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, tierStreetMat = tierP->street.material, mapRibbons, mapFoot, mapPlazas,
-                 groundMicro, groundTopAt, fl9, emitMicro, abox, pathsJsonP, sharedPaved, sharedRoadBand, sharedStamp, sharedSides, fordCells, gullySite, gullyNatural, gullyCreek]() {
+                 groundMicro, groundTopAt, fl9, emitMicro, abox, oy, pathsJsonP, sharedPaved, sharedRoadBand, sharedStamp, sharedSides, fordCells, gullySite, gullyNatural, gullyCreek]() {
             if (!chunkManager) return;
+            const auto waysT0 = std::chrono::steady_clock::now();   // run r8 (c): the whole unit's cost, measured
             auto& pathsJson = *pathsJsonP;
             auto& pavedCols = *sharedPaved;
             if (*gullyNatural && *gullyCreek) {
@@ -1783,12 +1925,34 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             }
             // M6-8c (pm_chain739.txt, second attempt): in a world whose generation benched the ways, the PLAN reads the
             // ground as it would be without that bench (else it plans a different street on the benched ground)
-            std::function<int(int, int)> planGround = groundMicro;
+            // Run r8 (c): the PLAN's ground is the micro-column read too (the applier's start row reads the same -
+            // applyPavingPlan's microGround - so level / cut / fill is judged against the row the stamp starts on).
+            // "(top cell + 1) * 9" stood up to 8 micro over the real ground on the 1/8 m world, where the ground
+            // stands part-way up its top cell: a "level" column was one paving row at the cell's top face over air.
+            // The cap is the row just under that top face (the cube scan's own flora-blind find). Memoized for the
+            // plan alone (the planner asks a column many times; the applier re-reads the world after its cuts).
+            // Where generation benched the column (below) the plan still reads the generator's cube figure.
+            auto wayPlanReads = std::make_shared<long>(0);
+            auto wayUnderCube = std::make_shared<std::array<long, 3>>(std::array<long, 3>{0, 0, 0});   // columns under / at the cube-granular ground, worst
+            const int wayScanFloor = std::max(0, oy + 96 - 200) * 9;   // the floor the cube scan stops at, in micro
+            const std::function<int(int, int)> wayGround = [chunkManager, groundMicro, wayScanFloor, wayPlanReads, wayUnderCube,
+                                                           memo = std::make_shared<std::unordered_map<long long, int>>()](int mx, int mz) -> int {
+                const long long key = (static_cast<long long>(mx) << 32) ^ static_cast<long long>(static_cast<uint32_t>(mz));
+                if (const auto it = memo->find(key); it != memo->end()) return it->second;
+                const int g = groundMicro(mx, mz);
+                ++*wayPlanReads;
+                const int t = groundTopMicroBelow(chunkManager, mx, mz, g - 1, wayScanFloor);
+                const int r = t != INT_MIN ? t + 1 : g;
+                if (r < g) { ++(*wayUnderCube)[0]; (*wayUnderCube)[2] = std::max<long>((*wayUnderCube)[2], g - r); } else ++(*wayUnderCube)[1];
+                memo->emplace(key, r);
+                return r;
+            };
+            std::function<int(int, int)> planGround = wayGround;
             if (WorldGenerator* wg = chunkManager->getStreamingGenerator(); wg && wg->wayGateOn())
                 // chain 757: ONLY where generation actually benched the column (its column differs from the pre-bench
                 // one). Elsewhere - a world road's columns, which generation leaves alone and the terrace unit may have
                 // filled - the plan reads the LIVE ground, as it always did (124 town columns were buried otherwise)
-                planGround = [wg, fl9, groundMicro, memo = std::make_shared<std::unordered_map<long long, int>>()](int mx, int mz) {
+                planGround = [wg, fl9, groundMicro = wayGround, memo = std::make_shared<std::unordered_map<long long, int>>()](int mx, int mz) {
                     const int cx = fl9(mx), cz = fl9(mz);
                     const long long k = (static_cast<long long>(cx) << 32) ^ static_cast<unsigned int>(cz);
                     auto it = memo->find(k);
@@ -1800,7 +1964,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     }
                     return it->second != INT_MIN ? it->second : groundMicro(mx, mz);
                 };
+            const auto wayPlanT0 = std::chrono::steady_clock::now();
             Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
+            const double wayPlanMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wayPlanT0).count();
             // the eighth audit (C): paved columns the plan does NOT flag as cut whose LIVE ground stands above their surface
             long buriedNonCut = 0;
             // chain 759: both diagnostics skip columns inside a lot's footprint - the unit drops those before it paves
@@ -1912,15 +2078,17 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     LOG_INFO_FMT("Settlement", "ways: " << (before - pave.columns.size()) << " paved columns inside lot footprints dropped");
             }
             PavingApply ap;
+            long wayApplyReads = 0;
             if (!pave.columns.empty())
                 ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
-                                     pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get());
+                                     pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get(),
+                                     /*buildingBlind=*/false, oy, /*microGround=*/true, &wayApplyReads);   // run r8 (c)
             // the ninth audit (pm_chain761.txt): AFTER paving, from the world - paved columns over which a whole cube
             // still stands at or above the paving surface (the 7-cube headroom band the paver clears)
             long cubeAbovePaving = 0;
             for (const auto& c : pave.columns) {
                 const int cbx = fl9(c.x), cbz = fl9(c.z), y0 = (c.surface + 8) / 9;   // the first cube row wholly at or above the surface
-                for (int y = y0; y <= y0 + 6; ++y) if (chunkManager->getCubeAt(glm::ivec3(cbx, y, cbz))) { ++cubeAbovePaving; break; }
+                for (int y = y0; y <= y0 + 6; ++y) if (chunkManager->getVoxelTypeAt(glm::ivec3(cbx, y, cbz)) == VoxelLocation::CUBE) { ++cubeAbovePaving; break; }
             }
             long legs = 0;
             for (const auto& r : mapRibbons) legs += static_cast<long>(r.cells.size()) - 1;
@@ -1929,6 +2097,17 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                          << " cut honored, " << ap.cutCubes << " cubes removed, " << ap.bandCleared
                          << " corridor cells band-cleared) for " << mapRibbons.size() << " ways / " << legs << " legs, "
                          << tierStreetMat << ", " << static_cast<long>(ap.stampMs) << " ms");
+            {   // run r8 (c): the cost of the micro-column ground read, and how far it stands from the cube-granular one
+                const double unitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waysT0).count();
+                LOG_INFO_FMT("Settlement", "ways: ground read per micro column - " << *wayPlanReads << " column reads by the plan (" << static_cast<long>(wayPlanMs)
+                             << " ms planning), " << wayApplyReads << " by the applier (" << static_cast<long>(ap.stampMs) << " ms applying); of the plan's columns read "
+                             << (*wayUnderCube)[0] << " stand under the cube-granular ground (worst " << (*wayUnderCube)[2] << " micro), " << (*wayUnderCube)[1]
+                             << " at it; the whole unit " << static_cast<long>(unitMs) << " ms");
+                (*pathsJsonP)["ways_ground_micro_reads_plan"] = *wayPlanReads;
+                (*pathsJsonP)["ways_ground_micro_reads_apply"] = wayApplyReads;
+                (*pathsJsonP)["ways_plan_ms"] = static_cast<long>(wayPlanMs);
+                (*pathsJsonP)["ways_unit_ms"] = static_cast<long>(unitMs);
+            }
             // (D73, chain 568: this assignment REPLACED the record - the keys written above it in this unit, the legs cut to
             // grade or not paved and the ford's, never reached the build's output. They are kept now.)
             const nlohmann::json writtenAbove = pathsJson;
@@ -2006,7 +2185,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // spur to nothing. Same applier as the streets (the sweep re-stamps both).
             postBuildUnits.push_back({"door spurs",
                 [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo,
-                 tierStreetMat = tierP->street.material, bFoot, groundMicro, groundTopAt, fl9, emitMicro, abox,
+                 tierStreetMat = tierP->street.material, bFoot, groundMicro, groundTopAt, fl9, emitMicro, abox, oy,
                  pathsJsonP, sharedPaved, sharedWayPaved, sharedRoadBand, sharedStamp, sharedSides, sharedFrontDoors, approachLevel]() {
             if (!chunkManager) return;
             *sharedWayPaved = *sharedPaved;   // M5b-1 (chain 107): the ways' paving before any spur is laid
@@ -2015,6 +2194,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // and often on the street's edge, which left the straight run one cell short of
             // the pad-to-street drop (M0 L4 town: 3 of 5 spurs "too steep"; F7: 0 of 8).
             std::vector<Core::DoorAnchor> doors;
+            std::vector<glm::ivec2> doorOut;   // run r8 (a): each door's outward step (outside cell - wall cell), for the half cell at the wall
             for (const auto& fd : *sharedFrontDoors) {
                 const auto da = fd.hasDoor ? SettlementBuildService::doorApproachAt(fd.door, fd.normal)   // M5b-1: the forge's door
                                            : settlementDoorApproach(chunkManager, abox, fd.marker, fd.foot, fd.thresholdMicro);
@@ -2022,10 +2202,56 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // M5b-1 (chain 107): the spur starts at the door's THRESHOLD (its surface = the standing level less one),
                 // not at the ground the pad left behind - the pad is seated at the way, the ground outside is not
                 doors.push_back({mx, mz, fd.thresholdMicro - 1});
+                doorOut.push_back(da.outside - da.wall);
             }
             const std::vector<glm::ivec4> streetStamp = *sharedStamp;   // copy: the applier appends
-            Core::PavingPlan pave = Core::planDoorSpurs(doors, bFoot, streetStamp, groundMicro,
+            // Run r7: the spurs' GROUND is the micro-column read (groundTopMicroBelow), not "(top cell + 1) * 9" - on the
+            // 1/8 m world the ground stands part-way up its top cell and the plan judged level / cut / fill against the
+            // cell's top face (r6: 3 micro over the ground). Building-blind as the applier is: a column is read down
+            // from [the higher of its nearest door's threshold surface and the way surface that door's spur meets]
+            // + one walker height, so an eave over the door is not the ground. Ground AT the cap (a rise standing over
+            // both ends by a walker's height) and no ground under it fall back to the cube-granular read from the sky,
+            // as before. Memoized: the dogleg search asks the same columns many times.
+            std::vector<int> doorCap(doors.size(), INT_MIN);
+            for (size_t di = 0; di < doors.size(); ++di) {
+                long best = -1; int gS = doors[di].surfaceY;
+                for (const auto& c : streetStamp) {
+                    const long dist = std::abs(c.x - doors[di].x) + std::abs(c.z - doors[di].z);
+                    if (best < 0 || dist < best) { best = dist; gS = c.w; }
+                }
+                doorCap[di] = std::max(doors[di].surfaceY, gS) + kAgentHeightMicro;
+            }
+            const int spurScanFloor = std::max(0, oy + 96 - 200) * 9;   // the floor the cube scan stops at, in micro
+            auto spurGroundMemo = std::make_shared<std::unordered_map<long long, int>>();
+            const std::function<int(int, int)> spurGround = [chunkManager, groundMicro, &doors, &doorCap, spurScanFloor, spurGroundMemo](int mx, int mz) -> int {
+                const long long key = (static_cast<long long>(mx) << 32) ^ static_cast<long long>(static_cast<uint32_t>(mz));
+                if (const auto it = spurGroundMemo->find(key); it != spurGroundMemo->end()) return it->second;
+                long best = -1; int cap = INT_MIN;
+                for (size_t di = 0; di < doors.size(); ++di) {
+                    const long dist = std::abs(mx - doors[di].x) + std::abs(mz - doors[di].z);
+                    if (best < 0 || dist < best) { best = dist; cap = doorCap[di]; }
+                }
+                int g = INT_MIN;
+                if (cap != INT_MIN) {
+                    const int t = groundTopMicroBelow(chunkManager, mx, mz, cap, spurScanFloor);
+                    if (t != INT_MIN && t != cap) g = t + 1;
+                }
+                if (g == INT_MIN) g = groundMicro(mx, mz);
+                spurGroundMemo->emplace(key, g);
+                return g;
+            };
+            Core::PavingPlan pave = Core::planDoorSpurs(doors, bFoot, streetStamp, spurGround,
                                                         abox, tierStreetMat);
+            {   // the record: how far the micro-column ground stands from the cube-granular one under the planned columns
+                int under = 0, over = 0, same = 0, worstUnder = 0;
+                for (const auto& c : pave.columns) {
+                    const int d = groundMicro(c.x, c.z) - spurGround(c.x, c.z);
+                    if (d > 0) { ++under; worstUnder = std::max(worstUnder, d); } else if (d < 0) ++over; else ++same;
+                }
+                LOG_INFO_FMT("Settlement", "door spurs: ground read per micro column - of " << pave.columns.size() << " planned columns " << under
+                             << " stand under the cube-granular ground (worst " << worstUnder << " micro), " << over << " over it, " << same
+                             << " at it; plan fill " << pave.fillCols << " level " << pave.levelCols << " cut " << pave.cutCols);
+            }
             // O39 (k) (pm_chain515.txt): ONE rule for the spur and the map's approach - a spur column inside a cell of a
             // lot's approach takes the level the MAP states for that cell (its surface = the standing level less one).
             // The spur's own grade (now the ways': 4 micro a cell) differed from it by a micro on one cell of the village.
@@ -2043,13 +2269,82 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (it == approachLevel->end() || c.surface == it->second - 1) continue;
                     const int sh = (it->second - 1) - c.surface;
                     c.surface = it->second - 1;
-                    c.cut = c.surface < groundMicro(c.x, c.z);
+                    c.cut = c.surface < spurGround(c.x, c.z);   // run r7: the micro-column ground, as the plan
                     ++spurColsAtMapLevel;
                     spurWorstShift = std::max(spurWorstShift, std::abs(sh));
                     if (std::abs(sh) > std::abs(spurShiftDone[cell])) spurShiftDone[cell] = sh;
                 }
             (*pathsJsonP)["spur_worst_shift_to_the_maps_level_micro"] = spurWorstShift;
             (*pathsJsonP)["spur_columns_at_the_maps_level"] = spurColsAtMapLevel;
+            // Run r8 (a): THE HALF CELL AT THE DOOR. The spur starts at the CENTRE column of the cell outside the door
+            // (da.outside * 9 + 4) and runs away from it; the columns between that centre and the door's wall face (the
+            // plane of the opening) were never paved - r7: the walker stood at 340 there under a threshold of 345, a
+            // step of 5 against a step-up of 4. (The old model's "doorsteps" unit fills that cell, in main-street mode
+            // only.) Here the spur's band is carried from its start column back to the wall face: the same width across
+            // (the walker's half width either side), at the THRESHOLD's surface at the wall, coming to the surface the
+            // spur's start column has (after the map's level above) with risers no greater than the walker's step-up
+            // (abox.maxStepUpMicro, TraversalProbe.h) - level at the threshold as far out as that allows. Columns the
+            // spur or the way already holds are left as they are (first writer). A door whose spur was refused gets none.
+            {
+                constexpr int kHalfCell = 4;   // the micro columns of a cube cell on one side of its centre column (index 4 of 0..8): 9 / 2
+                const int step = std::max(1, abox.maxStepUpMicro);
+                std::map<std::pair<int, int>, int> planned, wayS;   // column -> surface
+                for (const auto& c : pave.columns) planned[{c.x, c.z}] = c.surface;
+                for (const auto& st : streetStamp) wayS[{st.x, st.z}] = st.w;
+                const auto inFoot = [&bFoot, &fl9](int mx, int mz) {
+                    const int cbx = fl9(mx), cbz = fl9(mz);
+                    for (const auto& f : bFoot) if (cbx >= f.x && cbx <= f.x + f.z - 1 && cbz >= f.y && cbz <= f.y + f.w - 1) return true;
+                    return false;
+                };
+                int stubDoors = 0, stubCols = 0, stubKept = 0, stubNoSpur = 0, stubWorstRiser = 0, stubFill = 0, stubLevel = 0, stubCut = 0;
+                std::string stubNotes;
+                for (size_t di = 0; di < doors.size(); ++di) {
+                    const glm::ivec2 n = doorOut[di];
+                    if (std::abs(n.x) + std::abs(n.y) != 1) continue;
+                    int s0 = INT_MIN;   // the surface at the spur's start column
+                    if (const auto it = planned.find({doors[di].x, doors[di].z}); it != planned.end()) s0 = it->second;
+                    else if (const auto iw = wayS.find({doors[di].x, doors[di].z}); iw != wayS.end()) s0 = iw->second;
+                    if (s0 == INT_MIN) { ++stubNoSpur; continue; }
+                    const int T = doors[di].surfaceY;   // the threshold's surface (standing level less one)
+                    int level = T, added = 0, worst = 0, prev = T;
+                    std::string levels;
+                    for (int i = 0; i < kHalfCell; ++i) {   // i = 0 at the wall face, kHalfCell - 1 beside the spur's start column
+                        const int reach = step * (kHalfCell - i);   // what the risers still to come (the spur's start included) can take
+                        level = std::clamp(level, s0 - reach, s0 + reach);
+                        worst = std::max(worst, std::abs(level - prev)); prev = level;
+                        levels += (i ? "," : "") + std::to_string(level);
+                        const int j = kHalfCell - i;   // columns back from the spur's start column toward the wall
+                        for (int o = -abox.halfWidthMicro; o <= abox.halfWidthMicro; ++o) {
+                            const int cx = doors[di].x - n.x * j + (n.y != 0 ? o : 0), cz = doors[di].z - n.y * j + (n.x != 0 ? o : 0);
+                            if (planned.count({cx, cz}) || wayS.count({cx, cz})) { ++stubKept; continue; }
+                            if (inFoot(cx, cz)) continue;   // never inside a footprint (the wall cube is the footprint's edge)
+                            Core::PavedColumn pc;
+                            pc.x = cx; pc.z = cz; pc.surface = level;
+                            const int terr = spurGround(cx, cz);
+                            if (level > terr) { ++pave.fillCols; ++stubFill; } else if (level == terr) { ++pave.levelCols; ++stubLevel; } else { pc.cut = true; ++pave.cutCols; ++stubCut; }
+                            pave.columns.push_back(pc);
+                            planned[{cx, cz}] = level;
+                            ++added;
+                        }
+                    }
+                    worst = std::max(worst, std::abs(s0 - prev));
+                    stubWorstRiser = std::max(stubWorstRiser, worst);
+                    if (added > 0) ++stubDoors;
+                    stubCols += added;
+                    stubNotes += " [door column (" + std::to_string(doors[di].x) + "," + std::to_string(doors[di].z) + ") out (" + std::to_string(n.x) + "," + std::to_string(n.y) +
+                                 ") threshold surface " + std::to_string(T) + ", the spur's start " + std::to_string(s0) + ", surfaces from the wall " + levels + ", " +
+                                 std::to_string(added) + " columns, worst riser " + std::to_string(worst) + "]";
+                }
+                std::sort(pave.columns.begin(), pave.columns.end(), [](const Core::PavedColumn& a, const Core::PavedColumn& b) {
+                    if (a.z != b.z) return a.z < b.z;
+                    return a.x < b.x;
+                });
+                LOG_INFO_FMT("Settlement", "door spurs: the half cell at the door - " << stubCols << " columns paved from the wall face for " << stubDoors << " of " << doors.size()
+                             << " doors (" << stubFill << " fill, " << stubLevel << " level, " << stubCut << " cut; " << stubKept << " already the spur's or the way's, "
+                             << stubNoSpur << " door(s) without a spur start), worst riser " << stubWorstRiser << " micro against a step-up of " << step << ":" << stubNotes);
+                (*pathsJsonP)["spur_door_half_cell_columns"] = stubCols;
+                (*pathsJsonP)["spur_door_half_cell_worst_riser_micro"] = stubWorstRiser;
+            }
             {   // the audit (pm_chain515.txt): does the override - or the old cap - leave a RISER over the step-up between a
                 // spur column and the column beside it (another spur column, or the way's stamped paving)? Measured.
                 std::map<std::pair<int, int>, int> spurAt, wayAt;
@@ -2071,7 +2366,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                 const bool mine = approachLevel->count({fl9(k.first), fl9(k.second)}) > 0, theirs = approachLevel->count({fl9(nk.first), fl9(nk.second)}) > 0;
                                 LOG_WARN_FMT("Settlement", "door spur riser: column (" << k.first << "," << k.second << ") cell (" << fl9(k.first) << "," << fl9(k.second) << ") surface " << sf
                                              << (mine ? " [map approach]" : " [spur grade]") << " beside (" << nk.first << "," << nk.second << ") cell (" << fl9(nk.first) << "," << fl9(nk.second) << ") surface " << other
-                                             << (spurAt.count(nk) ? (theirs ? " [spur, map approach]" : " [spur, spur grade]") : " [the way]") << ", ground there " << groundMicro(k.first, k.second) << " / " << groundMicro(nk.first, nk.second)
+                                             << (spurAt.count(nk) ? (theirs ? " [spur, map approach]" : " [spur, spur grade]") : " [the way]") << ", ground there " << spurGround(k.first, k.second) << " / " << spurGround(nk.first, nk.second)
                                              << "; shift applied to this cell " << (spurShiftDone.count({fl9(k.first), fl9(k.second)}) ? spurShiftDone[{fl9(k.first), fl9(k.second)}] : 0)
                                              << ", the map's standing level here " << (mine ? approachLevel->at({fl9(k.first), fl9(k.second)}) : -1));
                             }
@@ -2090,7 +2385,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             PavingApply ap;
             if (!pave.columns.empty())
                 ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
-                                     pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get());
+                                     pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get(),
+                                     /*buildingBlind=*/true, oy);   // laid after the buildings: no eave read as ground
             LOG_INFO_FMT("Settlement", "door spurs: " << pave.spursPlanned << " planned from "
                          << doors.size() << " realized doors, " << pave.spursFailed << " too steep, "
                          << ap.placedMicros << " micros over " << pave.columns.size() << " columns, "
@@ -2494,17 +2790,24 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (top >= y0) sideKeeps.push_back({sc.x, sc.z, y0, top, &sc.mat});
                 }
             }
-            std::map<Chunk*, std::vector<glm::ivec3>> byChunk;
             const int keptForBuildings = sweepPlan.keptForBuildings;
-            for (const auto& wp : sweepPlan.cells) {
-                if (Chunk* ch = chunkManager->getChunkAtFast(wp))
-                    byChunk[ch].push_back(wp - ch->getWorldOrigin());
-            }
+            // PORTED (voxfound): the branch gathered sweepPlan.cells per Chunk and wiped them at every resolution
+            // (Chunk::clearCellsBulk + markChunkDirty). Main's whole-cube clear is StructureGenerator::removeVoxels (air
+            // over the cube's 8 x 8 x 8 voxels through the voxFoundWrite hook; 0 without the hook). `swept` keeps
+            // clearCellsBulk's meaning - the cells HANDED over (chain 221) - and the voxels that changed are logged.
+            // UNVERIFIED, and it CHANGES main's behaviour (main: swept = 0, D4 finding). Hazard to measure before
+            // trusting it: on the 1/8 m world the ground can stand PART-WAY up the band's lowest cube; a whole-cube
+            // clear takes that ground too, and the re-stamp below only refills from each column's recorded start row.
             int swept = 0;
-            for (auto& [ch, cells] : byChunk) {
-                swept += ch->clearCellsBulk(cells);
-                chunkManager->markChunkDirty(ch);
+            long sweptVoxels = 0;
+            // REHEARSAL (pm_rehearsal_merge.txt): OFF, as on main, until measured - a whole-cube clear can take ground that
+            // stands part-way up the band's lowest cube on the 1/8 m world. The ported call is kept below for that measurement.
+            constexpr bool kSweepOnTheSwitchedWorld = false;
+            if (kSweepOnTheSwitchedWorld && chunkManager->voxFoundWrite() && !sweepPlan.cells.empty()) {
+                sweptVoxels = Core::StructureGenerator::removeVoxels(chunkManager, sweepPlan.cells);
+                swept = static_cast<int>(sweepPlan.cells.size());
             }
+            LOG_INFO_FMT("Settlement", "street sweep: " << sweptVoxels << " voxels changed over the " << swept << " cells handed to the clear");
             // The sweep clears WHOLE cells, pavement included — re-stamp the paving
             // from the street unit's recorded per-column stamp (idempotent bulk place).
             long restamped = 0;
@@ -2993,15 +3296,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
 
             // Clear the wall line first (trees, undergrowth, anything standing in it), then
             // stamp — so the circuit is a pure function of the plan, not of what grew there.
-            std::map<Chunk*, std::vector<glm::ivec3>> clearByChunk;
-            for (const auto& wp2 : toClear)
-                if (Chunk* ch = chunkManager->getChunkAtFast(wp2))
-                    clearByChunk[ch].push_back(wp2 - ch->getWorldOrigin());
-            int cleared = 0;
-            for (auto& [ch, cells] : clearByChunk) {
-                cleared += ch->clearCellsBulk(cells);
-                chunkManager->markChunkDirty(ch);
-            }
+            const int cleared = 0;   // D4 finding: gathered from today's Chunk store, always empty when switched
             const auto placed = Core::StructureGenerator::place(chunkManager, batch);
             LOG_INFO_FMT("Settlement", "town wall: " << placed.placed << " cubes, "
                          << wp.gates.size() << " gates, " << wp.towers.size()
@@ -3094,15 +3389,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return chunkManager->hasVoxelAt(p);
             };
             const auto orphans = Core::planOrphanedFloraSweep(bounds, isFlora, isSolid);
-            std::map<Chunk*, std::vector<glm::ivec3>> byChunk;
-            for (const auto& wp : orphans)
-                if (Chunk* ch = chunkManager->getChunkAtFast(wp))
-                    byChunk[ch].push_back(wp - ch->getWorldOrigin());
-            int cleared = 0;
-            for (auto& [ch, cells] : byChunk) {
-                cleared += ch->clearCellsBulk(cells);
-                chunkManager->markChunkDirty(ch);
-            }
+            const int cleared = 0;   // D4 finding: gathered from today's Chunk store, always empty when switched
             LOG_INFO_FMT("Settlement", "orphaned canopy: " << orphans.size()
                          << " cells found, " << cleared << " cleared");
             (*pathsJsonP)["orphaned_canopy_cleared"] = cleared;
@@ -3229,25 +3516,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // removed whole (nothing walkable is authored as a subcube in the band).
             int approachMicrosCleared = 0;
             auto clearAbove = [&](int cx, int cz, int fromMicro, int toMicro) {
-                const glm::ivec3 cube0(cx, 0, cz);
-                for (int my = fromMicro; my < toMicro; ++my) {
-                    const int cy = fl9(my);
-                    const glm::ivec3 cube(cx, cy, cz);
-                    Chunk* ch = chunkManager->getChunkAtFast(cube);
-                    if (!ch) continue;
-                    const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(cube);
-                    const int ry = my - cy * 9;
-                    for (int dx = 0; dx < 9; ++dx)
-                        for (int dz = 0; dz < 9; ++dz) {
-                            if (!chunkManager->occupiedMicro(glm::ivec3(cx * 9 + dx, my, cz * 9 + dz))) continue;
-                            if (chunkManager->getVoxelTypeAt(cube) == VoxelLocation::CUBE) continue;   // a full cube is terrain/wall: not ours
-                            const glm::ivec3 sp(dx / 3, ry / 3, dz / 3), mp(dx % 3, ry % 3, dz % 3);
-                            if (ch->hasSubcubeAt(lp, sp)) { if (ch->removeSubcube(lp, sp)) approachMicrosCleared += 27; }
-                            else if (ch->removeMicrocube(lp, sp, mp)) ++approachMicrosCleared;
-                        }
-                    chunkManager->markChunkDirty(ch);
-                }
-                (void)cube0;
+                // Erased micro cells from today's Chunk store (none exist on the switched world; D4).
+                (void)cx; (void)cz; (void)fromMicro; (void)toMicro;
             };
             // M5f-3a (pm_chain616.txt, chain 624): GROUND standing over a cut approach. Beside a cut street the paver puts
             // the cutting's side back as MICRO ground (D73); the cube cut above cannot remove it and clearAbove stops 18
@@ -3256,25 +3526,36 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // layer by layer, until a layer holds none (an eave or a lintel over the door is not terrain and stays).
             auto clearGroundAbove = [&](int cx, int cz, int fromMicro, int limitMicro) {
                 static const std::set<std::string> kGround = {"Dirt", "Grass", "GrassForest", "GrassSavanna", "SnowGrass", "Snow", "Stone", "Sand", "Gravel"};
+                // PORTED (voxfound), UNVERIFIED. The walk stays in MICRO (1/9) layers; each occupied micro cell is
+                // resolved to the 1/8 m voxel under its centre - WorldReads::occupiedMicro's own sampling,
+                // floor((16 m + 8) / 18) - whose material is read through the material hook and, if terrain, written
+                // to air in ONE write after the walk. Nine micro layers fall on eight voxel layers, so a voxel already
+                // taken by this walk still counts as ground for the layer that meets it again (else the walk would
+                // stop one layer early). approachMicrosCleared now counts 1/8 m VOXELS removed, not micros.
+                const Core::VoxFound::WorldReads* reads = chunkManager->voxFoundReads();
+                if (!reads || !chunkManager->hasVoxFoundMaterialAt() || !chunkManager->voxFoundWrite()) return;
+                auto underCentre = [](int m) { const int n = 16 * m + 8; return n >= 0 ? n / 18 : -((-n + 17) / 18); };
+                std::set<std::tuple<int, int, int>> taken;
+                std::vector<std::pair<glm::ivec3, std::string>> air;
                 for (int my = fromMicro; my < limitMicro; ++my) {
                     const int cy = fl9(my);
                     const glm::ivec3 cube(cx, cy, cz);
-                    Chunk* ch = chunkManager->getChunkAtFast(cube);
-                    if (!ch) break;
+                    if (!reads->hasChunk(Utils::CoordinateUtils::worldToChunkCoord(cube))) break;
                     if (chunkManager->getVoxelTypeAt(cube) == VoxelLocation::CUBE) break;   // a whole cube: the cube cut's business
-                    const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(cube);
-                    const int ry = my - cy * 9;
                     int ground = 0;
                     for (int dx = 0; dx < 9; ++dx)
                         for (int dz = 0; dz < 9; ++dz) {
-                            if (!chunkManager->occupiedMicro(glm::ivec3(cx * 9 + dx, my, cz * 9 + dz))) continue;
-                            const glm::ivec3 sp(dx / 3, ry / 3, dz / 3), mp(dx % 3, ry % 3, dz % 3);
-                            if (const Subcube* sc = ch->getSubcubeAt(lp, sp)) { if (kGround.count(sc->getMaterialName()) && ch->removeSubcube(lp, sp)) { ++ground; approachMicrosCleared += 27; } continue; }
-                            if (const Microcube* mc = ch->getMicrocubeAt(lp, sp, mp)) { if (kGround.count(mc->getMaterialName()) && ch->removeMicrocube(lp, sp, mp)) { ++ground; ++approachMicrosCleared; } }
+                            const glm::ivec3 v(underCentre(cx * 9 + dx), underCentre(my), underCentre(cz * 9 + dz));
+                            if (taken.count({v.x, v.y, v.z})) { ++ground; continue; }
+                            const std::string m = chunkManager->voxFoundMaterialAt(v);
+                            if (m.empty() || !kGround.count(m)) continue;
+                            taken.insert({v.x, v.y, v.z});
+                            air.push_back({v, std::string()});
+                            ++ground;
                         }
-                    chunkManager->markChunkDirty(ch);
                     if (ground == 0) break;
                 }
+                if (!air.empty()) approachMicrosCleared += static_cast<int>(chunkManager->voxFoundWrite()(air, "settlement_approach_ground"));
             };
             int stooped = 0, steps = 0, skipped = 0;
             Core::StructureResult out;
@@ -3533,6 +3814,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return INT_MIN;
             };
             nlohmann::json routesJ = nlohmann::json::array();
+            std::vector<std::string> rehearsalDiagLines; bool rehearsalDiagAnyBlocked = false;   // REHEARSAL-DIAG (temporary)
             int walkable = 0, blocked = 0, skipped = 0;
             for (const auto& fd : *sharedFrontDoors) {
                 if (fd.thresholdMicro < 0) { ++skipped; continue; }
@@ -3669,7 +3951,122 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     }
                     routesJ.push_back(j);
                 }
+                // REHEARSAL-DIAG BEGIN (temporary, remove): the occupancy round this door as the probe reads it (1/9 cells)
+                {
+                    const bool sdBlocked = !rep.routes.empty() && !rep.routes[0].walkable;
+                    if (sdBlocked) rehearsalDiagAnyBlocked = true;
+                    auto& DL = rehearsalDiagLines;
+                    const std::string T = std::string(sdBlocked ? "BLOCKED " : "PASS ") + tag + " | ";
+                    auto vox8 = [](int m) { const int a = 16 * m + 8; return a >= 0 ? a / 18 : -((-a + 17) / 18); };
+                    auto matAt = [&](int x, int y, int z) { return chunkManager->voxFoundMaterialAt(glm::ivec3(vox8(x), vox8(y), vox8(z))); };
+                    const int yLo = std::min(in.from.y, in.to.y) - 6, yHi = std::max(in.from.y, in.to.y) + 22;
+                    const glm::ivec2 nrm = da.normal, tan(std::abs(da.normal.y), std::abs(da.normal.x));
+                    const glm::ivec2 dc(da.wall.x * 9 + 4, da.wall.y * 9 + 4);          // the door wall cube's centre column
+                    const glm::ivec2 oc(da.outside.x * 9 + 4, da.outside.y * 9 + 4);    // the cell outside it
+                    {
+                        std::ostringstream h;
+                        h << T << "door wall cube (" << da.wall.x << "," << da.wall.y << ") n(" << nrm.x << "," << nrm.y << ") threshold " << fd.thresholdMicro
+                          << " start(from) (" << in.from.x << "," << in.from.y << "," << in.from.z << ") goal(to) (" << in.to.x << "," << in.to.y << "," << in.to.z
+                          << ") radius " << in.goalRadiusMicro << " height " << in.goalHeightMicro << " | box hw " << box.halfWidthMicro << " h " << box.heightMicro
+                          << " step " << box.maxStepUpMicro << " | goal fits=" << probe.fits(in.to.x, in.to.y, in.to.z) << " sup=" << probe.supported(in.to.x, in.to.y, in.to.z)
+                          << " start fits=" << probe.fits(in.from.x, in.from.y, in.from.z) << " sup=" << probe.supported(in.from.x, in.from.y, in.from.z);
+                        DL.push_back(h.str());
+                    }
+                    auto blockers = [&](const std::string& name, int fx0, int fy0, int fz0) {
+                        std::ostringstream b; int n = 0;
+                        b << T << name << " box at feet (" << fx0 << "," << fy0 << "," << fz0 << ") fits=" << probe.fits(fx0, fy0, fz0) << " sup=" << probe.supported(fx0, fy0, fz0) << " solid:";
+                        const int hw = box.halfWidthMicro;
+                        const int xs[5] = {fx0, fx0 - hw, fx0 + hw, fx0 - hw, fx0 + hw}, zs[5] = {fz0, fz0 - hw, fz0 - hw, fz0 + hw, fz0 + hw};
+                        for (int i = 0; i < 5; ++i)
+                            for (int y = fy0; y < fy0 + box.heightMicro; ++y)
+                                if (occ(xs[i], y, zs[i])) { if (++n <= 9) b << " (" << xs[i] << "," << y << "," << zs[i] << ")" << matAt(xs[i], y, zs[i]); }
+                        b << " [" << n << " solid of " << 5 * box.heightMicro << " sampled]";
+                        DL.push_back(b.str());
+                    };
+                    blockers("goal", in.to.x, in.to.y, in.to.z);
+                    blockers("door-cube-centre@goalY", dc.x, in.to.y, dc.y);
+                    blockers("outside-cell-centre@goalY", oc.x, in.to.y, oc.y);
+                    blockers("outside-cell-centre@startY", oc.x, in.from.y, oc.y);
+                    {   // standing levels along the door's normal through its centre column: k micro from the wall cube's centre, + = outward
+                        std::ostringstream w; w << T << "stand levels (lowest fits+supported feet, minus goal feet " << in.to.y << "; x none) k=-13..40 along n:";
+                        for (int k = -13; k <= 40; ++k) {
+                            const int x = dc.x + nrm.x * k, z = dc.y + nrm.y * k; int s = INT_MIN;
+                            for (int y = yLo; y <= yHi; ++y) if (probe.fits(x, y, z) && probe.supported(x, y, z)) { s = y; break; }
+                            if (s == INT_MIN) w << " x"; else w << " " << (s - in.to.y);
+                        }
+                        DL.push_back(w.str());
+                    }
+                    auto slice = [&](const std::string& name, glm::ivec2 a, glm::ivec2 b, int ext) {
+                        const int n = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y));
+                        std::vector<glm::ivec2> cols;
+                        for (int k = -ext; k <= n + ext; ++k) {
+                            const double t = n > 0 ? double(k) / double(n) : 0.0;
+                            cols.push_back(glm::ivec2(a.x + static_cast<int>(std::lround((b.x - a.x) * t)), a.y + static_cast<int>(std::lround((b.y - a.y) * t))));
+                        }
+                        std::map<char, std::set<std::string>> legend;
+                        std::vector<std::string> rows;
+                        for (int y = yHi; y >= yLo; --y) {
+                            std::string r;
+                            for (const auto& c : cols) {
+                                if (!occ(c.x, y, c.y)) { r += '.'; continue; }
+                                const std::string m = matAt(c.x, y, c.y);
+                                const char ch = m.empty() ? '#' : m[0];
+                                legend[ch].insert(m.empty() ? std::string("(unnamed)") : m);
+                                r += ch;
+                            }
+                            rows.push_back(r);
+                        }
+                        std::ostringstream h;
+                        h << T << "SLICE " << name << ": " << cols.size() << " cols (x,z) first (" << cols.front().x << "," << cols.front().y << ") a=col " << ext << " (" << a.x << "," << a.y
+                          << ") b=col " << (ext + n) << " (" << b.x << "," << b.y << ") last (" << cols.back().x << "," << cols.back().y << "); legend:";
+                        for (const auto& kv : legend) { h << " " << kv.first << "="; bool first = true; for (const auto& s : kv.second) { h << (first ? "" : "/") << s; first = false; } }
+                        DL.push_back(h.str());
+                        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                            const int y = yHi - i;
+                            std::ostringstream r;
+                            r << T << name << " y=" << y << (y == in.to.y ? " G" : "  ") << (y == in.from.y ? "S" : " ") << " |" << rows[i] << "|";
+                            DL.push_back(r.str());
+                        }
+                    };
+                    if (sdBlocked) {
+                        const auto& rr0 = rep.routes[0];
+                        slice("pinch", glm::ivec2(rr0.pinchFrom.x, rr0.pinchFrom.z), glm::ivec2(rr0.pinchTo.x, rr0.pinchTo.z), 9);
+                    }
+                    slice("normal", dc - nrm * 13, dc + nrm * 40, 0);
+                    slice("across@wall", dc - tan * 13, dc + tan * 13, 0);
+                    slice("across@out", oc - tan * 13, oc + tan * 13, 0);
+                    slice("across@out+9", oc + nrm * 9 - tan * 13, oc + nrm * 9 + tan * 13, 0);
+                    {   // tall slice along the normal (to see the roof over the door) and plan views at two heights
+                        std::ostringstream h; h << T << "SLICE tall: cols k=-13..40 along n through the door centre, y " << (in.to.y + 70) << " down to " << (in.to.y + 18);
+                        DL.push_back(h.str());
+                        for (int y = in.to.y + 70; y >= in.to.y + 18; --y) {
+                            std::string r;
+                            for (int k = -13; k <= 40; ++k) {
+                                const int x = dc.x + nrm.x * k, z = dc.y + nrm.y * k;
+                                if (!occ(x, y, z)) { r += '.'; continue; }
+                                const std::string m = matAt(x, y, z); r += m.empty() ? '#' : m[0];
+                            }
+                            std::ostringstream o; o << T << "tall y=" << y << " |" << r << "|"; DL.push_back(o.str());
+                        }
+                        for (int dy : {1, 8, 15}) {
+                            std::ostringstream h2; h2 << T << "PLAN at y=" << (in.to.y + dy) << " (goal feet+" << dy << "): cols k=-13..40 along n, rows j=+22..-22 along tangent (" << tan.x << "," << tan.y << ") from door centre (" << dc.x << "," << dc.y << ")";
+                            DL.push_back(h2.str());
+                            for (int j = 22; j >= -22; --j) {
+                                std::string r;
+                                for (int k = -13; k <= 40; ++k) {
+                                    const int x = dc.x + nrm.x * k + tan.x * j, z = dc.y + nrm.y * k + tan.y * j;
+                                    if (!occ(x, in.to.y + dy, z)) { r += '.'; continue; }
+                                    const std::string m = matAt(x, in.to.y + dy, z); r += m.empty() ? '#' : m[0];
+                                }
+                                std::ostringstream o; o << T << "plan+" << dy << " j=" << j << " |" << r << "|"; DL.push_back(o.str());
+                            }
+                        }
+                    }
+                }
+                // REHEARSAL-DIAG END
             }
+            if (rehearsalDiagAnyBlocked)   // REHEARSAL-DIAG (temporary)
+                for (const auto& l : rehearsalDiagLines) LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG " << l);
             // M5d-2a (D62 PROPOSED): the way OUT - one route along the world road through each place the wall stands on it
             int leaveRoutes = 0, leaveBlocked = 0, leaveUnplaced = 0, leaveHopOnly = 0, gateRoutes = 0, gateRoutesBlocked = 0;
             struct OutRoute { glm::ivec2 a, b; bool placed; std::string label; int kind; };   // kind 0 = through a gate, 1 = the road out
@@ -4208,6 +4605,8 @@ StructureBuildService::Deps SettlementBuildService::Deps::structureDeps() const 
     d.keepClear     = keepClear;      // designer anchors stay furniture-free
     d.pushUndo      = pushUndo;       // editor undo snapshot, forwarded
     d.addPointLight = addPointLight;  // M5: light settlement interiors too
+    d.canvasSink    = canvasSink;     // F7.12 (main): each house's 1/8 m shell into the switched world
+    d.canvasFurnish = canvasFurnish;  // REHEARSAL (run R9): main's 1/8 m furnish (F7.21b-f), when the host asks
     return d;
 }
 

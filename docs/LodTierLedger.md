@@ -31,8 +31,27 @@ non-render distance systems (streaming residency, sim LOD) listed below the line
 | 8b | Foliage leaf cards | `FoliageRenderPipeline` | 1 | radius 512 + 27.8 | **Bayer-dither dissolve over the last 10% of radius (2026-08-06** — was a hard whole-chunk pop; evidence: `docs/evidence/foliage_radius_dither_fade.png`) | per-frame | ON |
 | 8c | Characters | `LodService::characterLodLevel` | 3 (full / lod1 35 u / lod2 80 u) + cull 400 u | world-unit, viewScale-corrected | pop | per-frame | ON |
 | 8d | Kinematic objects (items/furniture/doors) | `RenderCoordinator::buildKinematicVisibility` + `KinematicCulling.h` | 1 + cull (camera frustum + 128 u main; light frustum, no distance cap, shadow) | bounding sphere cached at `add()` | pop (cull only — no LOD levels yet) | per-frame | ON (2026-08-07 — previously the ONLY unculled geometry class; drawn in up to 4 passes unconditionally) |
+| 9 | Water: record tiles + far skin (WaterCore 51.4 S3) | `WaterCoreManager::refreshRecordTiles` (8 m tiles, the pond surface) + `WaterSkin` (`skinFields()`) | record tiles (1/9 m surface) to `s_locality.drawM`; skin: clipmap levels of cells 4 (or 8) x 2^k m, N=64 per side, as many as reach `far_m` | drawM 48 m; skin far_m = the far terrain's reach (maxDistance x viewScale; 1024 m with no far terrain - W6.1, WaterCore 55.1), gen_m 1024 m | record/volume->skin: exact complement (51.7: the skin masks the sub-cells a live volume DRAWS - not its recorded tiles; 51.5: the skin masks the record tiles that DRAW - built ones; a pending tile stays the skin's - no overlap, no hole in motion; corners meet the record's level); skin level->level: the shore by 4 x 4 sub-cells (51.6) - a step swaps a cell/4 shore for a cell/2 one: ~1,000 px over a 35 s flight, worst frame 64 px (fade hook not built; the owner judges) | skin summaries per chunk column: span revision (a write by the core re-reads only the chunk columns it touched - the record tiles' 29 S4 rule, WaterCore 56.3; any other writer: all), residency stamp (32.4), a budget per call nearest first; a never-loaded column SAMPLED first (one generator column per 4 m cell against the bake, 55.1), the generator's flood replacing it within gen_m (never the reverse); fields only when view/summaries/volumes moved | record tiles ON; **skin ON, SIGNED OFF** (owner 2026-11-11: on by default, the sub-cell shore, no fade for the level steps - WaterCore 51.7c) |
+| 9b | Water: the sea's swell DRAWN on the record tiles (WaterCore 55.5, W6.2b) | `water_surface.vert` (`seaDrawnOffsetG`), `SeaDraw.h`, `WaterCoreManager::seaDepthGridFor` | 1 (vertical displacement of the record's 1/9 m sea vertices; the skin beyond is flat) | `water_sea_draw` reach_m 48 (clamped to the record tiles' drawM), fade_m 8 | smooth fade to 0 over [reach - fade, reach] by horizontal distance (a world distance; never a chunk count) | none: a pure function of world position, the record (D, read with a 2-voxel halo across tile edges) and the clock | ON (`SeaSwellIsDrawnByDefault`), not signed off |
 
-**No far tier exists for:** water (other session owns Phase B), kinematic voxel LOD
+**Voxel-foundation block pyramid (2026-11-13, `docs/VoxelFoundationPlan.md` F2.13) — NOT a tier yet.** The 1/8 m
+store's LOD pyramid (`VoxFound::LodGrid`, levels 1/8 → 1 m, half-solid rule, surface material, chunk-independent) is
+built for the debug region preview only (`voxfound_preview {"lod_levels":3}` builds, `{"lod_draw":k}` draws one level
+for the whole region). F2.14 added selection by size on screen with a dithered cross-fade, preview only
+(`{"lod_auto":true,"lod_px":P}`, default OFF): per fragment, L = log2(d) + log2(8P/f), Bayer band 1/2 level, keep-slack
+1/4 level (both levels draw where they meet; gates 0 holes / 0 fattening); level 1 starts at f/(4P) (272 m at P=1,
+34 m at P=8, f = 1086 px). Coarse face casters (F2.14b, `{"lod_casters":true}`, default OFF) run the same test one
+level behind the main view (kLodCasterLag = 1) floored at the cascade texel; they save 1.2-2.4 ms only from above at
+P=8 and cost elsewhere. Occlusion uses level 0. Sprig → coarse leaf mass handoff (F2.14c, build
+`lod_sprig_level`, default OFF): sprigs dither out by the same test through foliage.frag's vFade; no holes, but the
+mass (the leaf card texture on solid faces, like tier 2's) looks wrong, and it saves ≤ 0.7 ms. Levels 2/4/8/16 m
+(F2.14d, `{"lod_levels":7}`, runtime cap `{"lod_max":n}`) come from a region pyramid built from each chunk's exact
+1 m level; outside the region is air (the residency edge, where the half-solid silhouette shifts ≤ P/2 px); 32 m and
+above need a flags re-layout. No grass on the preview. Still not a tier and it
+touches none of the 8 tiers above; it gets a row when it ships ON with coarse casters (candidate knob P=4 / P=8),
+meant to replace tier 2 (§3.5a point 3).
+
+**No far tier exists for:** kinematic voxel LOD (water: see row 9 - the skin ships ON)
 (8d is cull-only — no face coarsening at distance), GPU debris, VFX.
 **WorldForge BRIDGE DECKS render in the far-terrain tiles since 2026-11-28 (WorldForgeV2Plan M7-I2,
 `docs/evidence/worldforge_v2/m3c_chains/pm_chain712.txt`; decision D95 PROPOSED, not ruled):** tier 4 gains one
@@ -113,6 +132,17 @@ Only **`Application::maxChunkRenderDistance`** (4096) governs the editor — it 
 radius (post reverse-Z it is no longer the far plane, but it still bounds what draws).
 `EngineConfig` / `WorldInitializer` / `GameSettings` copies are inert. game.json
 `world.renderDistance` overrides. See `Application.h` comment block at the declaration.
+
+### Shadow casters of the 1/8 m world's canopies (2026-12-02) — not a distance tier
+
+Leaf cards never cast. Each sprig's leaf CELL casts as a solid light-facing disc of radius `cardSize`, inset `cardSize`
+(`voxfound_leafcell_shadow.vert`), the SAME shape in the near (40 u) and mid (420 u) cascades; far cascade = nothing
+(unchanged). So nothing switches at the 40 u near boundary: inside it the same silhouette is sampled from the near map at
+0.0195 u a texel instead of 0.1125 u, through the near map's own 12 % border fade. Captures at 33 u and 45 u from one bush
+show the same shadow outline before and after the change (shadow-only view, 2.1 % / 3.0 % of pixels differ in shadow
+state); a camera walked across the boundary has NOT been measured for a pop. Chunks stay invisible: both passes draw the
+same per-chunk sprig ranges, culled by the fitted sphere + the cascade's caster margin (48 u near / 160 u mid), which
+bounds cost only. Numbers and cost: `LightingPipeline.md` §9, 2026-12-02.
 
 ## Standing rules for touching any tier
 

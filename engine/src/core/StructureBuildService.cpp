@@ -1,4 +1,5 @@
 #include "core/StructureBuildService.h"
+#include "core/voxfound/WorldReads.h"   // rehearsal merge: residency on the switched world
 
 #include <unordered_set>
 
@@ -89,6 +90,64 @@ bool templateSizeUnits(const VoxelTemplate& tmpl, glm::vec3& outDims) {
     return true;
 }
 
+nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locations,
+                                              ChunkManager* chunkManager, LocationRegistry* locationRegistry,
+                                              const glm::ivec3& bboxMin, const glm::ivec3& bboxMax,
+                                              const std::string& typeName, int& locationsRegistered) {
+    nlohmann::json locationsJson = nlohmann::json::array();
+    locationsRegistered = 0;
+    // Snap each anchor to a standable cell BEFORE registering: derived anchors
+    // can land in dead columns (eave overhang, fence line) where the NavGraph
+    // cannot resolve a goal node and every scheduled NPC gets no_route.
+    if (chunkManager) {
+        auto solidAt = [&](const glm::ivec3& p) {
+            return chunkManager->hasVoxelAt(p);
+        };
+        // Never snap INTO the structure's own XZ footprint: interior floor is
+        // standable but the NavGraph can't route exterior->interior yet, so an
+        // indoor anchor is a dead schedule target (measured: 12x no_route).
+        auto insideBuilding = [&](const glm::ivec3& p) {
+            return p.x >= bboxMin.x && p.x <= bboxMax.x &&
+                   p.z >= bboxMin.z && p.z <= bboxMax.z;
+        };
+        for (auto& loc : locations) {
+            const glm::ivec3 cell(static_cast<int>(std::floor(loc.position.x)),
+                                  static_cast<int>(std::floor(loc.position.y)),
+                                  static_cast<int>(std::floor(loc.position.z)));
+            const glm::ivec3 snapped = StructureBuildService::snapToStandable(
+                solidAt, cell, 5, insideBuilding, loc.hasDoor ? loc.doorNormal : glm::ivec2(0, 0));
+            loc.position = glm::vec3(snapped.x + 0.5f, static_cast<float>(snapped.y),
+                                     snapped.z + 0.5f);
+        }
+    }
+    for (auto& loc : locations) {
+        if (loc.id.empty()) {
+            loc.id = typeName + "_" + std::to_string(static_cast<int>(loc.position.x)) +
+                     "_" + std::to_string(static_cast<int>(loc.position.z));
+        }
+        if (locationRegistry) {
+            Location regLoc;
+            regLoc.id = loc.id;
+            regLoc.name = loc.name;
+            regLoc.position = loc.position;
+            regLoc.radius = loc.radius;
+            regLoc.type = loc.type;
+            locationRegistry->addLocation(regLoc);
+            ++locationsRegistered;
+        }
+        nlohmann::json lj = {
+            {"id", loc.id}, {"name", loc.name},
+            {"position", {{"x", loc.position.x}, {"y", loc.position.y}, {"z", loc.position.z}}},
+            {"radius", loc.radius}, {"type", Location::typeToString(loc.type)}
+        };
+        // M5b-1: the door the marker was anchored at (the marker above is SNAPPED and may have moved)
+        if (loc.hasDoor)
+            lj["door"] = {{"x", loc.doorWall.x}, {"z", loc.doorWall.y}, {"nx", loc.doorNormal.x}, {"nz", loc.doorNormal.y}};
+        locationsJson.push_back(lj);
+    }
+    return locationsJson;
+}
+
 // Shared placement tail: undo snapshot (optional), place, honest-zero check,
 // location + placed-object registration (+ assembly_plan metadata), grass
 // clearing under the footprint, navgrid rebuild. (PhaseClock/PlaceOutcome live
@@ -124,7 +183,8 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
             targets.insert(Utils::CoordinateUtils::worldToChunkCoord(v.position));
         nlohmann::json ungenerated = nlohmann::json::array();
         for (const auto& cc : targets) {
-            if (chunkManager->getChunkAtCoord(cc)) continue;       // resident
+            // PORTED (voxfound): resident = the switched world's store has the chunk (WorldReads::hasChunk)
+            if (const VoxFound::WorldReads* reads = chunkManager->voxFoundReads(); reads && reads->hasChunk(cc)) continue;
             if (ws && ws->chunkExists(cc)) continue;               // saved: ensureChunkAt LOADS it
             bool terrain = (gen == nullptr);                       // no generator: cannot prove air
             if (gen) {
@@ -172,61 +232,11 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
     // LocationRegistry is wired - the settlement's walkability gate reads every building's front door
     // from this list (M5a-1, chain 74: a headless build without a registry recorded no door, and the
     // gate passed on 0 routes over 0 doors). Registration in the registry stays optional.
-    nlohmann::json locationsJson = nlohmann::json::array();
+    // (the derivation is detail::snapRegisterAndReportLocations, shared with the canvas-sink path)
     int locationsRegistered = 0;   // the ones a registry took (0 without one) - "locations_registered"
-    {
-        auto locations = placement.locations;
-        // Snap each anchor to a standable cell BEFORE registering: derived anchors
-        // can land in dead columns (eave overhang, fence line) where the NavGraph
-        // cannot resolve a goal node and every scheduled NPC gets no_route.
-        if (chunkManager) {
-            auto solidAt = [&](const glm::ivec3& p) {
-                return chunkManager->hasVoxelAt(p);
-            };
-            // Never snap INTO the structure's own XZ footprint: interior floor is
-            // standable but the NavGraph can't route exterior->interior yet, so an
-            // indoor anchor is a dead schedule target (measured: 12x no_route).
-            auto insideBuilding = [&](const glm::ivec3& p) {
-                return p.x >= out.smin.x && p.x <= out.smax.x &&
-                       p.z >= out.smin.z && p.z <= out.smax.z;
-            };
-            for (auto& loc : locations) {
-                const glm::ivec3 cell(static_cast<int>(std::floor(loc.position.x)),
-                                      static_cast<int>(std::floor(loc.position.y)),
-                                      static_cast<int>(std::floor(loc.position.z)));
-                const glm::ivec3 snapped = StructureBuildService::snapToStandable(
-                    solidAt, cell, 5, insideBuilding, loc.hasDoor ? loc.doorNormal : glm::ivec2(0, 0));
-                loc.position = glm::vec3(snapped.x + 0.5f, static_cast<float>(snapped.y),
-                                         snapped.z + 0.5f);
-            }
-        }
-        for (auto& loc : locations) {
-            if (loc.id.empty()) {
-                std::string stype = params.value("type", std::string("structure"));
-                loc.id = stype + "_" + std::to_string(static_cast<int>(loc.position.x)) +
-                         "_" + std::to_string(static_cast<int>(loc.position.z));
-            }
-            if (locationRegistry) {
-                Location regLoc;
-                regLoc.id = loc.id;
-                regLoc.name = loc.name;
-                regLoc.position = loc.position;
-                regLoc.radius = loc.radius;
-                regLoc.type = loc.type;
-                locationRegistry->addLocation(regLoc);
-                ++locationsRegistered;
-            }
-            nlohmann::json lj = {
-                {"id", loc.id}, {"name", loc.name},
-                {"position", {{"x", loc.position.x}, {"y", loc.position.y}, {"z", loc.position.z}}},
-                {"radius", loc.radius}, {"type", Location::typeToString(loc.type)}
-            };
-            // M5b-1: the door the marker was anchored at (the marker above is SNAPPED and may have moved)
-            if (loc.hasDoor)
-                lj["door"] = {{"x", loc.doorWall.x}, {"z", loc.doorWall.y}, {"nx", loc.doorNormal.x}, {"nz", loc.doorNormal.y}};
-            locationsJson.push_back(lj);
-        }
-    }
+    const nlohmann::json locationsJson = snapRegisterAndReportLocations(
+        placement.locations, chunkManager, locationRegistry, out.smin, out.smax,
+        params.value("type", std::string("structure")), locationsRegistered);
 
     out.response = {{"success", true}, {"placed", placement.placed},
                     {"failed", placement.failed}, {"voxels_generated", structure.voxels.size()},
@@ -256,28 +266,8 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
         // it to Dirt so no grass blades emit under the building.
         if (!out.objectId.empty() && chunkManager) {
             pc.lap();
-            auto isG = [](const std::string& m) {
-                return m == "Grass" || m == "GrassForest" || m == "GrassSavanna";
-            };
-            std::vector<glm::ivec3> gcut;
-            StructureResult gfill;
-            for (int gx = out.smin.x; gx <= out.smax.x; ++gx)
-                for (int gz = out.smin.z; gz <= out.smax.z; ++gz)
-                    for (int gy = out.smin.y - 1; gy >= out.smin.y - 4; --gy) {
-                        auto* gc = chunkManager->getCubeAt(glm::ivec3(gx, gy, gz));
-                        if (gc && isG(gc->getMaterialName())) {
-                            gcut.push_back(glm::ivec3(gx, gy, gz));
-                            VoxelPlacement vp;
-                            vp.position = glm::ivec3(gx, gy, gz);
-                            vp.material = "Dirt";
-                            vp.level    = VoxelLevel::Cube;
-                            gfill.voxels.push_back(vp);
-                        }
-                    }
-            if (!gcut.empty()) {
-                StructureGenerator::removeVoxels(chunkManager, gcut);   // bulk-end rebuilds collision
-                StructureGenerator::place(chunkManager, gfill);
-            }
+            // D4 finding: the grass test read today's Chunk Cubes (none exist on the switched world), so this sweep
+            // never converted anything there; it went with the Chunk store.
             out.msGrass = pc.lap();
         }
     }

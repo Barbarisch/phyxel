@@ -4,12 +4,12 @@
 
 #include <glm/glm.hpp>
 
-#include "core/Chunk.h"
 #include "core/ChunkManager.h"
 #include "physics/PhysicsWorld.h"
 #include "physics/VoxelDynamicsWorld.h"
 #include "physics/VoxelOccupancyGrid.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "../core/CubeWorldReads.h"
 
 using namespace Phyxel;
 using Phyxel::Scene::AnimatedVoxelCharacter;
@@ -44,13 +44,13 @@ struct GateWorld {
             cm.configureStreamingGeneration(true, WorldGenerator::GenerationType::Flat, 1);
     }
 
-    // Make the chunk at `coord` RESIDENT (an entry in chunkMap). Content-free —
-    // residency and collision are deliberately independent here.
+    // Make the chunk at `coord` RESIDENT. Since D4 residency is the switched world's: its store has the chunk
+    // (docs/VoxelFoundationPlan.md -- the region's chunks; ChunkManager::voxFoundReads). Content-free -- residency and
+    // collision are deliberately independent here.
+    Phyxel::Testing::CubeWorldReads world;
     void addResidentChunk(const glm::ivec3& coord) {
-        auto owned = std::make_unique<Chunk>(coord * 32);
-        owned->initializeForLoading();
-        cm.chunkMap[coord] = owned.get();
-        cm.chunks.push_back(std::move(owned));
+        world.addChunk(coord);
+        world.install(cm);
     }
 
     // Register a 32x32 collision floor at world y = `floorY` under chunk (0,*,0).
@@ -89,7 +89,8 @@ TEST(CharacterResidencyGateTest, HoldsOverUnstreamedTerrain) {
 
 // Resident chunk BELOW the feet = the world under the character is known -> normal
 // gravity applies even though the feet chunk itself is absent (a jump above the
-// streamed surface band must not freeze mid-air).
+// streamed surface band must not freeze mid-air). Ported to the switched world's residency (D4); RED before the
+// hold read it: the hold answered TRUE on every streaming world (no Chunk was ever resident since D2).
 TEST(CharacterResidencyGateTest, FallsThroughKnownAirAndLands) {
     GateWorld w(/*streaming=*/true);
     w.addResidentChunk(glm::ivec3(0, 0, 0));   // the chunk holding the floor

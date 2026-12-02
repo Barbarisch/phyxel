@@ -35,7 +35,9 @@ EVIDENCE = ROOT / "docs" / "evidence" / "water_v4_benches.json"
 # ---------------------------------------------------------------- HTTP ------------------------
 class Api:
     def __init__(self, url):
-        self.url = url.rstrip("/")
+        # WaterCore 43.1: "localhost" resolves to IPv6 first and the engine listens on IPv4 only - 2.05 s a call on this machine,
+        # which made every polling tool sample once per 2 s (and its "per frame" windows coarse). The loopback address directly.
+        self.url = url.rstrip("/").replace("://localhost", "://127.0.0.1")
 
     def _req(self, method, path, body=None, timeout=60):
         data = None if body is None else json.dumps(body).encode()
@@ -66,8 +68,21 @@ class Api:
         return self.post(f"/api/debug/{name}", body or {}, timeout)
 
 
+WORLD_JOB_MAX = 100000   # the engine refuses a fill/clear over this many voxels ("Region too large")
+
+
 def world_job(api, path, box, **extra):
-    """/api/world/fill and /api/world/clear are async: wait for the job to leave the queue."""
+    """/api/world/fill and /api/world/clear are async: wait for the job to leave the queue. A box over the engine's cap is split in z
+    slabs; a refused job raises (a refused clear once left a stale kerb inside the 150 m lake unseen - WaterCore 51.3b)."""
+    if all(k in box for k in ("x1", "y1", "z1", "x2", "y2", "z2")):
+        nx, ny = abs(box["x2"] - box["x1"]) + 1, abs(box["y2"] - box["y1"]) + 1
+        z1, z2 = min(box["z1"], box["z2"]), max(box["z1"], box["z2"])
+        if nx * ny * (z2 - z1 + 1) > WORLD_JOB_MAX:
+            step = max(1, WORLD_JOB_MAX // (nx * ny))
+            res = None
+            for z in range(z1, z2 + 1, step):
+                res = world_job(api, path, dict(box, z1=z, z2=min(z2, z + step - 1)), **extra)
+            return res
     r = api.post(path, dict(box, **extra))
     aid = r.get("async_id")
     res = r
@@ -78,7 +93,46 @@ def world_job(api, path, box, **extra):
         if res.get("status") not in ("pending", "running", "accepted", "processing", "queued"):
             break
         time.sleep(0.5)
-    return res.get("result") or res
+    out = res.get("result") or res
+    if isinstance(out, dict) and out.get("error"):
+        raise RuntimeError(f"{path} {box} refused: {out}")
+    return out
+
+
+SOLVER_TICK = 1.0 / 60.0   # GpuParticlePhysics::FIXED_DT
+
+
+def particle_tracks(path):
+    """The GPU particle log (/api/debug/particle_log) -> {slot: [(t, y, vy, sleeping)]}, active bodies only, one row per logged snapshot.
+
+    t = the solver's own clock: the frame header's last column snap_ticks (the total ticks at the snapshot) x 1/60 s - WaterCore
+    A2j. Do NOT sum the header's dt or ticks: they are the logging frame's, the snapshot is older, and frames whose copy was skipped
+    are not logged at all - summed they undercount time (a free fall read ~10 g, WaterCore 37). vy = (y - prev_y) / one tick
+    (prev = the body's pose one solver step earlier). A slot reused by a new body starts a new track - seen as the body's spawn age
+    (flags bits 16..23, solver_sync_out.comp: counts ticks, stops at 255) going DOWN, or the slot inactive the logged frame before;
+    one slot's tracks are keyed slot, "slot#1", "slot#2"... in order. A log without
+    snap_ticks (a binary from before A2j) is refused - its times cannot be trusted."""
+    tracks, last, t, frame = {}, {}, None, -1
+    with open(path) as f:
+        for line in f:
+            if line.startswith("F,"):
+                p = line.rstrip("\n").split(",")
+                if len(p) < 14:
+                    raise SystemExit(f"{path}: the particle log has no snap_ticks column - a stale engine binary (WaterCore A2j)")
+                t = int(p[13]) * SOLVER_TICK; frame += 1
+            elif line.startswith("P,") and t is not None:
+                p = line.split(",")
+                flags = int(p[9])
+                if not flags & 1: continue
+                slot, y, py, age = int(p[2]), float(p[4]), float(p[7]), (flags >> 16) & 0xFF
+                key, seen, last_age, n = last.get(slot, (slot, None, None, 0))
+                if seen is not None and (seen != frame - 1 or age < last_age):   # a new body in the slot
+                    n += 1; key = f"{slot}#{n}"
+                tr = tracks.setdefault(key, [])
+                if not tr or tr[-1][0] != t:   # one row per snapshot time
+                    tr.append((t, y, (y - py) / SOLVER_TICK, bool(flags & 2)))   # 2 = PARTICLE_SLEEPING
+                last[slot] = (key, frame, age, n)
+    return tracks
 
 
 def surface_y(api, x, z):

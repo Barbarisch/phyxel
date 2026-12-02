@@ -1,0 +1,156 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// WaterCore 26.26: the debris -> water momentum exchange ON THE DEVICE - WaterSolver::addMomentum's rule, exactly. One workgroup
+// per record (iparam = its index); the host dispatches the records one after another (a barrier between), so two records that
+// touch one face add in a fixed order - deterministic, no atomics. The CPU path read the whole volume back and re-uploaded it for
+// every frame with a record (4 floats in the creek: 124 -> 7 FPS, 26.25).
+// Record (two vec4): (position in metres RELATIVE TO THE GRID'S ORIGIN, radius m), (momentum m^3 m/s, max speed m/s).
+// The rule: the cells inside the sphere (radius >= 1.5 cells) that hold water (f >= 1 mm of depth) and are not rock; every face of
+// those cells once; per axis W = sum over the faces of 0.5 (f_left + f_right) h^3 (f clamped to 1, 0 outside / absent); du =
+// momentum / W, clamped to the max speed; du added to each face. A face whose storage is an absent brick is skipped in W and in
+// the add alike, so the water still gains exactly what was asked of the faces it has.
+// 27.23 W1d.2: two IMPULSE records, flagged by the last float (a momentum record's max speed is >= 0) - applied here in place of the
+// manager's whole-volume round trip (download, the CPU's rule, upload: ~200 ms on a 46 x 28 m pond):
+//   max speed = -1: WaterSolver::addImpulse - every face whose centre lies within the radius gains (dv.x, dv.y, dv.z) on its axis;
+//   max speed = -2: WaterSolver::addRadialImpulse - (centre, reach) | (speed at the centre, up bias, max speed, -2): the faces that
+//                   border water (f >= 1 mm of depth on either side), r < reach, gain s dir[axis], s = speed (1 - r / reach) clamped
+//                   to the max speed, dir = normalize(mix(radial, up, up bias)).
+// A face is written only where its owner cell's brick is stored (never the absent or the ground sentinel).
+#define WC_BRICKS_BINDING 5
+#include "water_core.glsl"
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer F   { float f[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Occ { uint occ[]; };
+layout(std430, set = 0, binding = 2)          buffer U   { float u[]; };
+layout(std430, set = 0, binding = 3)          buffer V   { float v[]; };
+layout(std430, set = 0, binding = 4)          buffer W   { float w[]; };
+layout(std430, set = 0, binding = 6) readonly buffer Rec { vec4 rec[]; };
+
+shared float sW[3][64];
+shared vec3 sDu;
+
+vec3  gPos; float gR2; ivec3 gLo, gHi; float gWet;
+
+bool chosen(int x, int y, int z) {
+    if (!inBounds(x, y, z) || absentCell(x, y, z)) return false;
+    const uint i = cellIdx(x, y, z);
+    if (occ[i] == 1u || f[i] < gWet) return false;
+    const vec3 c = (vec3(x, y, z) + 0.5) * pc.h - gPos;
+    return dot(c, c) <= gR2;
+}
+float fAt(int x, int y, int z) { return (inBounds(x, y, z) && !absentCell(x, y, z)) ? min(f[cellIdx(x, y, z)], 1.0) : 0.0; }
+// the face's storage exists: its owner cell (the face's +side index along its axis) is stored; the dense far face (index n) too
+bool faceStored(int L, int x, int y, int z) {
+    if (pc.bricked == 0) return true;
+    return x < pc.nx && y < pc.ny && z < pc.nz && !absentCell(x, y, z);
+}
+// face k of lattice L inside the record's box: decode, test, and return its weight (0 = not in the set)
+float faceWeight(int L, int k, out ivec3 c) {
+    const ivec3 n = gHi - gLo + 1 + ivec3(L == 0 ? 1 : 0, L == 1 ? 1 : 0, L == 2 ? 1 : 0);
+    c = gLo + ivec3(k % n.x, (k / n.x) % n.y, k / (n.x * n.y));
+    const ivec3 d = ivec3(L == 0 ? 1 : 0, L == 1 ? 1 : 0, L == 2 ? 1 : 0);
+    const ivec3 a = c - d;   // the face sits between cell a (the -side) and cell c (the +side)
+    if (!(chosen(a.x, a.y, a.z) || chosen(c.x, c.y, c.z))) return 0.0;
+    if (!faceStored(L, c.x, c.y, c.z)) return 0.0;
+    return 0.5 * (fAt(a.x, a.y, a.z) + fAt(c.x, c.y, c.z)) * pc.h * pc.h * pc.h;
+}
+int faceCount(int L) {
+    const ivec3 n = gHi - gLo + 1 + ivec3(L == 0 ? 1 : 0, L == 1 ? 1 : 0, L == 2 ? 1 : 0);
+    return n.x * n.y * n.z;
+}
+
+bool ownerStored(int x, int y, int z) {   // the face's storage is its +side cell's: a stored brick (slot >= 2), or the dense far face
+    if (pc.bricked == 0) return true;
+    if (x >= pc.nx || y >= pc.ny || z >= pc.nz) return false;
+    return brickSlot(ivec3(x + pc.ox, y + pc.oy, z + pc.oz)) >= 2;
+}
+bool wetCell(int x, int y, int z) { return inBounds(x, y, z) && !absentCell(x, y, z) && f[cellIdx(x, y, z)] >= gWet; }
+
+void impulse(vec4 r0, vec4 r1) {
+    const uint t = gl_LocalInvocationID.x;
+    const bool radial = r1.w < -1.5;
+    const vec3 c = r0.xyz;
+    const float reach = r0.w;
+    gWet = 0.001 / pc.h;
+    const ivec3 lo = max(ivec3(floor((c - reach) / pc.h)) - 1, ivec3(0));
+    const ivec3 hi = min(ivec3(floor((c + reach) / pc.h)) + 1, ivec3(pc.nx, pc.ny, pc.nz));
+    for (int L = 0; L < 3; ++L) {
+        const ivec3 d = ivec3(L == 0 ? 1 : 0, L == 1 ? 1 : 0, L == 2 ? 1 : 0);
+        const ivec3 n = hi - lo + 1;
+        const int nf = n.x * n.y * n.z;
+        for (int k = int(t); k < nf; k += 64) {
+            const ivec3 q = lo + ivec3(k % n.x, (k / n.x) % n.y, k / (n.x * n.y));
+            // the lattice's extent: u faces x in [0, nx], y < ny, z < nz (and the others alike)
+            if (q.x > pc.nx - 1 + d.x || q.y > pc.ny - 1 + d.y || q.z > pc.nz - 1 + d.z) continue;
+            if (!ownerStored(q.x, q.y, q.z)) continue;
+            const vec3 pos = (vec3(q) + vec3(L == 0 ? 0.0 : 0.5, L == 1 ? 0.0 : 0.5, L == 2 ? 0.0 : 0.5)) * pc.h;
+            float add = 0.0;
+            if (!radial) {
+                const vec3 e = pos - c;
+                if (dot(e, e) > reach * reach) continue;
+                add = r1[L];
+            } else {
+                if (!(wetCell(q.x - d.x, q.y - d.y, q.z - d.z) || wetCell(q.x, q.y, q.z))) continue;
+                const vec3 e = pos - c;
+                const float r = length(e);
+                if (r >= reach) continue;
+                const vec3 rad = r > 1e-6 ? e / r : vec3(0.0, 1.0, 0.0);
+                const vec3 dir = normalize(mix(rad, vec3(0.0, 1.0, 0.0), r1.y));
+                float s = r1.x * (1.0 - r / reach);
+                if (abs(s) > r1.z) s = sign(s) * r1.z;
+                add = s * dir[L];
+            }
+            if (L == 0) u[uIdx(q.x, q.y, q.z)] += add;
+            else if (L == 1) v[vIdx(q.x, q.y, q.z)] += add;
+            else w[wIdx(q.x, q.y, q.z)] += add;
+        }
+    }
+}
+
+void main() {
+    const uint t = gl_LocalInvocationID.x;
+    const vec4 r0 = rec[2 * pc.iparam], r1 = rec[2 * pc.iparam + 1];
+    if (r1.w < -0.5) { impulse(r0, r1); return; }   // 27.23 W1d.2
+    gPos = r0.xyz;
+    const float r = max(r0.w, 1.5 * pc.h);
+    gR2 = r * r;
+    gWet = 0.001 / pc.h;   // WaterGrid::kSurfaceMinDepth / h
+    gLo = max(ivec3(floor(gPos / pc.h - r / pc.h)) - 1, ivec3(0));
+    gHi = min(ivec3(floor(gPos / pc.h + r / pc.h)) + 1, ivec3(pc.nx - 1, pc.ny - 1, pc.nz - 1));
+    // pass 1: the face weights per axis
+    for (int L = 0; L < 3; ++L) {
+        float s = 0.0;
+        const int nf = faceCount(L);
+        for (int k = int(t); k < nf; k += 64) { ivec3 c; s += faceWeight(L, k, c); }
+        sW[L][t] = s;
+    }
+    barrier();
+    for (uint stride = 32u; stride > 0u; stride >>= 1) {
+        if (t < stride) for (int L = 0; L < 3; ++L) sW[L][t] += sW[L][t + stride];
+        barrier();
+    }
+    if (t == 0u) {
+        vec3 du = vec3(sW[0][0] > 0.0 ? r1.x / sW[0][0] : 0.0, sW[1][0] > 0.0 ? r1.y / sW[1][0] : 0.0, sW[2][0] > 0.0 ? r1.z / sW[2][0] : 0.0);
+        const float sp = length(du);
+        if (sp > r1.w) du *= r1.w / sp;
+        sDu = du;
+    }
+    barrier();
+    // pass 2: every face of the set gets its axis's du, once
+    const vec3 du = sDu;
+    for (int L = 0; L < 3; ++L) {
+        if (du[L] == 0.0) continue;
+        const int nf = faceCount(L);
+        const ivec3 d = ivec3(L == 0 ? 1 : 0, L == 1 ? 1 : 0, L == 2 ? 1 : 0);
+        const ivec3 n = gHi - gLo + 1 + d;
+        for (int k = int(t); k < nf; k += 64) {
+            // the set test, not the weight: a face of a chosen cell is in the CPU's set even when its weight is 0
+            const ivec3 c = gLo + ivec3(k % n.x, (k / n.x) % n.y, k / (n.x * n.y));
+            const ivec3 a = c - d;
+            if (!(chosen(a.x, a.y, a.z) || chosen(c.x, c.y, c.z)) || !faceStored(L, c.x, c.y, c.z)) continue;
+            if (L == 0) u[uIdx(c.x, c.y, c.z)] += du.x;
+            else if (L == 1) v[vIdx(c.x, c.y, c.z)] += du.y;
+            else w[wIdx(c.x, c.y, c.z)] += du.z;
+        }
+    }
+}

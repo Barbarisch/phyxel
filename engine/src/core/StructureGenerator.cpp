@@ -1,6 +1,6 @@
+#include "core/voxfound/PlacementToVoxels.h"
 #include "core/StructureGenerator.h"
 #include "core/ChunkManager.h"
-#include "core/Chunk.h"
 #include "utils/CoordinateUtils.h"
 #include "utils/Logger.h"
 #include <algorithm>
@@ -798,114 +798,36 @@ PlacementResult StructureGenerator::place(ChunkManager* chunkManager, const Stru
         result.failed = static_cast<int>(structure.voxels.size());
         return result;
     }
-
-    // Build the structure up in bounded steps instead of all-or-nothing. A large
-    // structure (e.g. a multi-story tower) legitimately runs to hundreds of thousands
-    // of micro-voxels; the old hard 100k cap silently dropped the WHOLE structure,
-    // leaving a wall-less "ghost" (a registered bbox + furniture with no voxels). We
-    // now place every voxel in steps and report the true placed/failed counts. Runaway
-    // protection belongs upstream in BuildingProgramValidator (footprint/story gates),
-    // not in a silent placement drop here.
-    const size_t total = structure.voxels.size();
-    constexpr size_t kPlacementStep = 25000;   // voxels per step (progress granularity)
-    if (total > kPlacementStep) {
-        LOG_INFO("StructureGenerator", "Placing " + std::to_string(total) + " voxels in " +
-                 std::to_string((total + kPlacementStep - 1) / kPlacementStep) + " steps");
+    if (chunkManager->voxFoundWrite()) {   // docs/VoxelFoundationPlan.md F7.13: the new store, centre-sampled 1/8 m
+        std::vector<std::pair<glm::ivec3, std::string>> voxels;
+        std::vector<glm::ivec3> cells;
+        for (const auto& v : structure.voxels) {
+            cells.clear();
+            // run r8 (b): placement - a microcube holding no voxel centre on an axis writes the voxel under its own centre
+            Core::VoxFound::placementVoxelsForPlacing(v.position, static_cast<int>(v.level), v.subcubePos, v.microcubePos, cells);
+            for (const auto& c : cells) voxels.push_back({c, v.material});
+        }
+        chunkManager->voxFoundWrite()(voxels, "structure_place");
+        result.placed = static_cast<int>(structure.voxels.size());
+        return result;
     }
 
-    // BATCH placement: write each voxel STRAIGHT to its chunk, bypassing the per-voxel mod-system
-    // wrappers. Those wrappers run, per call, a discarded LOG_DEBUG_FMT (builds an ostringstream) +
-    // FaceUpdateCoordinator::updateAfterCubePlace (allocates a vector + a std::set + neighbour
-    // lookups). At tens of thousands of voxels that per-voxel STL churn dominated — ~14 s for a 65k-
-    // voxel tavern in a Debug build. Here we mark each TOUCHED chunk dirty exactly ONCE at the end
-    // (same dirty/neighbour semantics, O(chunks) not O(voxels)); the mesh rebuilds once per chunk at
-    // render, so the visual result is identical.
-    std::map<Chunk*, glm::ivec3> touched;   // chunk -> a representative world pos (for the single update)
-    for (size_t i = 0; i < total; ++i) {
-        const auto& voxel = structure.voxels[i];
-        // A tall structure spans multiple vertical chunks; materialize the owning chunk first so the
-        // structure crosses every vertical seam (KI-3). Existing chunks are a cheap lookup.
-        chunkManager->ensureChunkAt(voxel.position);
-        Chunk* chunk = chunkManager->getChunkAtFast(voxel.position);
-        if (!chunk) { result.failed++; continue; }
-        auto ins = touched.emplace(chunk, voxel.position);
-        if (ins.second) chunk->beginBulkOperation();   // first touch: defer per-voxel collision
-        const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(voxel.position);
-        // DESTRUCTIVE-WRITE ACCOUNTING: is this cell already occupied by something
-        // coarser (or by another fine cell)? Writing over it does not fail — it
-        // REPLACES — so without this count the damage is invisible to every caller.
-        {
-            bool occupied = chunk->getVoxelStore().solid(lp.z + lp.y * 32 + lp.x * 1024);
-            if (!occupied && voxel.level == VoxelLevel::Microcube)
-                occupied = chunk->getSubcubeAt(lp, voxel.subcubePos) != nullptr ||
-                           chunk->getMicrocubeAt(lp, voxel.subcubePos, voxel.microcubePos) != nullptr;
-            else if (!occupied && voxel.level == VoxelLevel::Subcube)
-                occupied = chunk->getSubcubeAt(lp, voxel.subcubePos) != nullptr;
-            if (occupied) {
-                ++result.displaced;
-                if (result.displacedSample.size() < 32)
-                    result.displacedSample.push_back(voxel.position);
-            }
-        }
-        bool ok = false;
-        switch (voxel.level) {
-        case VoxelLevel::Subcube:
-            ok = chunk->addSubcube(lp, voxel.subcubePos, voxel.material.empty() ? "Default" : voxel.material);
-            break;
-        case VoxelLevel::Microcube:
-            ok = chunk->addMicrocube(lp, voxel.subcubePos, voxel.microcubePos,
-                                     voxel.material.empty() ? "Default" : voxel.material);
-            break;
-        default: // Cube
-            ok = voxel.material.empty() ? chunk->addCube(lp) : chunk->addCube(lp, voxel.material);
-            break;
-        }
-        if (ok) { result.placed++; touched[chunk] = voxel.position; }
-        else result.failed++;
-
-        if (total > kPlacementStep && (i + 1) % kPlacementStep == 0) {
-            LOG_INFO("StructureGenerator", "  step " + std::to_string((i + 1) / kPlacementStep) + ": " +
-                     std::to_string(i + 1) + "/" + std::to_string(total) + " (" +
-                     std::to_string(result.placed) + " placed, " +
-                     std::to_string(result.failed) + " failed)");
-        }
-    }
-
-    // Per touched chunk, ONCE: rebuild all collision shapes (endBulkOperation) + mark faces dirty.
-    // Replaces the per-voxel collision add + face update that made a 65k-voxel build freeze ~14 s.
-    for (const auto& entry : touched) {
-        entry.first->endBulkOperation();
-        chunkManager->updateAfterCubePlace(entry.second);
-    }
-
+    // Without the switched world's write hook there is nowhere to place: today's Chunk store went with D4
+    // (it was already refusing chunk creation while switched, so every voxel counted as failed).
+    result.failed = static_cast<int>(structure.voxels.size());
     return result;
 }
 
 int StructureGenerator::removeVoxels(ChunkManager* chunkManager, const std::vector<glm::ivec3>& positions) {
     if (!chunkManager) return 0;
-
-    // [no-frozen-engine] bulk-defer per-voxel collision exactly like place(): the naive loop
-    // paid collision work per removed cell (measured: excav=1042 ms for one building's cells).
-    // Each touched chunk enters bulk mode once; collisions rebuild once per chunk at the end.
-    std::map<Chunk*, bool> touched;
-    for (const auto& pos : positions)
-        if (Chunk* c = chunkManager->getChunkAtFast(pos))
-            if (touched.emplace(c, true).second) c->beginBulkOperation();
-
-    int removed = 0;
-    for (const auto& pos : positions) {
-        // D85 b (pm_run57.txt): the DEFERRED removal. ChunkManager::removeCube re-meshes the whole chunk on every call
-        // (measured in the engine: 20 - 60 ms per removed cube - a 96-cube pad cut held the main thread 2 s);
-        // removeCubeFast removes the same voxel and marks the chunk dirty, so the frame's dirty pass re-meshes it once.
-        // updateAfterCubeBreak is kept: it marks the neighbour chunks dirty and tells the occupancy / edit listeners.
-        if (chunkManager->removeCubeFast(pos)) {
-            chunkManager->updateAfterCubeBreak(pos);
-            removed++;
-        }
+    if (chunkManager->voxFoundWrite()) {   // F7.13: air over each cube in the new store
+        std::vector<std::pair<glm::ivec3, std::string>> voxels;
+        for (const auto& p : positions)
+            for (int k = 0; k < 512; ++k) voxels.push_back({p * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
+        return static_cast<int>(chunkManager->voxFoundWrite()(voxels, "structure_remove"));
     }
 
-    for (auto& [c, _] : touched) c->endBulkOperation();
-    return removed;
+    return 0;   // (today's Chunk removal went with D4)
 }
 
 int StructureGenerator::planPadLevel(std::vector<int> cellTops) {

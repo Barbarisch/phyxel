@@ -46,40 +46,6 @@ glm::ivec3 PlacementTool::calculateSubcubePositionFromHitPoint(const glm::vec3& 
     return subcubePos;
 }
 
-PlacementTool::PlacementTool(VoxelManipulationSystem* manipulator)
-    : m_manipulator(manipulator) {}
-
-bool PlacementTool::placeVoxel(const InteractionContext& context) {
-    if (!context.isValid()) {
-        LOG_DEBUG("PlacementTool", "[PLACE VOXEL] No voxel is currently hovered");
-        return false;
-    }
-
-    LOG_INFO_FMT("PlacementTool", "[PLACE VOXEL] Input: worldPos=(" 
-              << context.hoveredLocation.worldPos.x << "," 
-              << context.hoveredLocation.worldPos.y << "," 
-              << context.hoveredLocation.worldPos.z << ") hitFace=" 
-              << context.hoveredLocation.hitFace);
-
-    // Calculate placement position based on hit face
-    glm::ivec3 placementPos = context.hoveredLocation.getAdjacentPlacementPosition();
-    
-    LOG_INFO_FMT("PlacementTool", "[PLACE VOXEL] Output: placementPos=(" 
-              << placementPos.x << "," << placementPos.y << "," << placementPos.z << ")");
-    
-    // Get default placement color (greenish)
-    glm::vec3 color(0.2f, 0.7f, 0.2f);
-    
-    // Place the cube
-    bool success = m_manipulator->placeCube(placementPos, color);
-    
-    if (success) {
-        LOG_INFO_FMT("PlacementTool", "[PLACE VOXEL] Placed cube at (" 
-                  << placementPos.x << "," << placementPos.y << "," << placementPos.z << ")");
-    }
-    return success;
-}
-
 PlacementTool::PlacementResult PlacementTool::calculatePlacement(const glm::vec3& hitPoint, const glm::vec3& hitNormal, const glm::ivec3& hitCubePos) {
     // Use a small epsilon to push the point into the target voxel
     glm::vec3 targetPoint = hitPoint + hitNormal * 0.001f;
@@ -97,62 +63,6 @@ PlacementTool::PlacementResult PlacementTool::calculatePlacement(const glm::vec3
     subcubePos.z = glm::clamp(static_cast<int>(localPoint.z * 3.0f), 0, 2);
     
     return {cubePos, subcubePos};
-}
-
-bool PlacementTool::placeSubcube(const InteractionContext& context) {
-    if (!context.isValid()) {
-        LOG_DEBUG("PlacementTool", "[PLACE SUBCUBE] No voxel is currently hovered");
-        return false;
-    }
-    
-    // Use robust placement calculation
-    PlacementResult result = calculatePlacement(
-        context.hoveredLocation.hitPoint,
-        context.hoveredLocation.hitNormal,
-        context.hoveredLocation.worldPos
-    );
-    
-    LOG_INFO_FMT("PlacementTool", "[PLACE SUBCUBE] Placed subcube at cube (" 
-              << result.cubePos.x << "," << result.cubePos.y << "," << result.cubePos.z 
-              << ") subcube (" << result.subcubePos.x << "," << result.subcubePos.y << "," << result.subcubePos.z << ")");
-    
-    glm::vec3 color(0.2f, 0.7f, 0.2f);
-    return m_manipulator->placeSubcube(result.cubePos, result.subcubePos, color);
-}
-
-bool PlacementTool::placeMicrocube(const InteractionContext& context) {
-    if (!context.isValid()) {
-        LOG_DEBUG("PlacementTool", "[PLACE MICROCUBE] No voxel is currently hovered");
-        return false;
-    }
-    
-    // Use robust placement calculation for subcube level
-    PlacementResult result = calculatePlacement(
-        context.hoveredLocation.hitPoint,
-        context.hoveredLocation.hitNormal,
-        context.hoveredLocation.worldPos
-    );
-    
-    // For microcubes, we need one more level of precision
-    // Calculate target point again
-    glm::vec3 targetPoint = context.hoveredLocation.hitPoint + context.hoveredLocation.hitNormal * 0.001f;
-    glm::vec3 localPoint = targetPoint - glm::vec3(result.cubePos);
-    
-    // Calculate position within subcube (0.0-1.0)
-    glm::vec3 subcubeLocal = glm::fract(localPoint * 3.0f);
-    
-    glm::ivec3 microcubePos;
-    microcubePos.x = glm::clamp(static_cast<int>(subcubeLocal.x * 3.0f), 0, 2);
-    microcubePos.y = glm::clamp(static_cast<int>(subcubeLocal.y * 3.0f), 0, 2);
-    microcubePos.z = glm::clamp(static_cast<int>(subcubeLocal.z * 3.0f), 0, 2);
-    
-    glm::vec3 color(0.2f, 0.7f, 0.2f);
-    bool success = m_manipulator->placeMicrocube(result.cubePos, result.subcubePos, microcubePos, color);
-    
-    if (success) {
-        LOG_INFO_FMT("PlacementTool", "[PLACE MICROCUBE] Placed microcube");
-    }
-    return success;
 }
 
 }

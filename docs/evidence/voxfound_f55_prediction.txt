@@ -1,0 +1,1387 @@
+F5.5 -- the exit stress, 100 -> 1,000 bodies (plan F5 row: exit test "100 -> 1,000 bodies; conservation; pop
+measured"; stop if "body cost at 1,000 above budget with no lever left").
+Written 2026-11-18 BEFORE any F5.5 code.
+
+THE BUDGET (stated here because the F5 row names one and no document fixes it). PerformanceTiers.md: no system owns a
+fixed number; a share is a proposal measured against the whole frame. PROPOSAL for the bodies at 1,000 bodies, at the
+120 tier (8.3 ms whole frame): GPU simulation <= 2 ms per tick with every body awake (one 60 Hz tick per frame at most
+-- the worst frame), draw <= 0.5 ms main + shadow casters, CPU <= 1 ms per frame (poses, rest pass), and a frame that
+bakes <= 4 ms of hitch. Over this with a lever left = keep going; over it with no lever left = stop (the F5 row).
+
+THE ORDER (the owed levers first, each its own commit with its own prediction section below, then the exit):
+  F5.5a the GPU solver's dispatch floor (F5.2b MISSED 8-19 ms per tick: ~310 dispatches + barriers per tick).
+  F5.5b the GPU solver live (the lab today moves bodies with the CPU reference -- RIG DIFFERENCE stated in F5.3) and
+        the per-body frustum / light cull (F5.3 MISSED 1.19 ms main at 947 bodies).
+  F5.5c the bake's levers (F5.4 MISSED 38 / 677 ms at 916): a neighbour cell set per plan, a cap on bakes per pass;
+        the incremental preview edit instead of F5.4's 72 ms whole-area rebuild.
+  F5.5d the exit, live: 100 -> 300 -> 1,000 bodies, conservation after every tick, pop measured, whole frame.
+  The prediction for b, c and d is appended to this file before their code, with a's measured numbers in hand.
+
+=====================================================================================================================
+F5.5a -- THE DISPATCH FLOOR (written before the code)
+
+WHAT IT BUILDS
+  The GPU tick records, per tick: 13 single passes + 32 Jones-Plassmann colour rounds + 8 iterations x (32 primal
+  colours + 1 dual) = 309 dispatches, each followed by a full barrier, whether a colour has bodies or not. F5.2b
+  measured 8.1 ms per tick with 7 bodies all asleep: the floor is the dispatches, not the work.
+  Lever: FUSE. One extra pipeline from the same source (voxfound_bodies_fused.comp, local size 1024) runs the colour
+  rounds AND all iterations of {primal per colour, dual} in ONE dispatch of ONE workgroup, separated by workgroup
+  barriers (barrier() + memoryBarrierBuffer()); threads stride over bodies / constraints when there are more than
+  1024. Colour rounds stop as soon as no body is left uncoloured; the primal loops only over the colours used
+  ("dispatch only the colours used"). Asleep bodies already get no colour (dynamicBody), so the primal skips them
+  ("skip sleepers"). The per-pass code is moved into functions shared by both pipelines, unchanged.
+  Ticks per dispatch: 13 + 1 = 14 dispatches per tick instead of 309. A switch BodySimGpu::setFused(bool) keeps the
+  old path as the control. Default: fused.
+
+PREDICTIONS (headless, Vulkan integration tests, VoxFoundBodySimGpuTest; GPU sharing stated at run time)
+  A1 identical results: on the R8b blast (stone wall E/T 80, 8000 N s, 900 ticks) the fused path's poses are
+     BIT-EQUAL to the per-colour path's at every 30-tick sample (same float operations in the same order; the colour
+     a body takes is the same because a round's read of a neighbour coloured in the same round is already treated
+     as a competitor). RISK named: the driver compiles the moved code in a different module and may contract
+     multiply-adds differently; if A1 fails on that, the fallback gate is: every F5.2b rig assertion still passes,
+     two fused runs bit-equal, and the difference to the per-colour path stated.
+  A2 every existing GPU rig test (R1-R8b, G1-G4) passes with fused as the default, unchanged thresholds.
+  A3 the ladder: the large wall (256 x 128 x 4, base fixed, hit at the centre) at E/T 250 / 650 / 2800 gives about
+     100 / 300 / 1,000 bodies (F5.1 measured 59 at 150, 468 at 1000, 947 at 2500). Each runs 300 ticks from the break
+     (pieces fly and land), on both paths:
+       nothing overflows (scratch, constraints), every dynamic body coloured, no body through the ground, poses
+       finite; colours used <= 16.
+  A4 cost, device time per tick (30 ticks per submit, mean over the 300 ticks), fused path:
+       R8b blast (28 bodies)  <= 0.5 ms     (per-colour path: 8-19 ms in F5.2b)
+       ~100 bodies            <= 0.8 ms
+       ~300 bodies            <= 1.5 ms
+       ~1,000 bodies          <= 3.0 ms     (the budget above is 2 ms: if 2-3, a lever is named, not a stop)
+       all asleep (the R8b pile after 900 ticks, 30 more ticks) <= 0.2 ms
+     and the per-colour path at the same rungs is measured beside it (the control; predicted 8-20 ms throughout,
+     not following the body count).
+  A5 memory: the candidate scratch is 4096 candidates x 80 B per body = 0.33 MB per body = ~330 MB at 1,000 bodies.
+     Stated, not changed in F5.5a (lever named: a scratch per worker group, not per body).
+
+WHAT WOULD COUNT AS A MISS
+  A1 not bit-equal (then the fallback gate); any rig assertion failing; any overflow or uncoloured body; any cost above
+  its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5a RESULTS (2026-11-18; written after the runs, the predictions above untouched). GPU shared with another session's
+engine (G:\Github\phyxel, rendering) in every run; RTX 4090, Release.
+
+RED (voxfound_f55a_red.txt): the fused path stubbed to record nothing -> both tests fail (630 of 630 samples differ;
+  costs above range). The red already showed the control path's surprise: the stub (NO solve at all) cost 60-110 ms per
+  tick on the ladder -- the cost is not in the solve.
+RUN 1 (voxfound_f55a_run1.txt, + _run1_profile.txt after a fix to my profile reset): fused = colour rounds + every
+  iteration of {primal, dual} in one workgroup.
+  A1 BIT-EQUAL: 0 of 630 samples differ, and every counter equal (contacts, capped, hard fires, colours). PASS.
+  The per-pass profile (new: BodySimGpu::setProfile, timestamps between pass groups, one tick per submit) says where the
+  time is, mean / least-contended ms per tick:
+     ~100 bodies:  pairs 16.9 / 0.017, hard_body 22.8 / 0.06, world 1.9, hard_apply 1.8, solve 1.0 (per-colour)
+     ~1,000:       pairs 42.0 / 1.29,  hard_body 58.2 / 1.50, world 2.6, hard_apply 2.4, solve 3.4 (per-colour)
+  So F5.2b's diagnosis ("the floor is ~310 dispatches") was WRONG: the dispatches cost ~0.3 ms (the solve's least-
+  contended time, 0.34 per-colour vs 0.03-0.09 fused). The cost is the body-body narrowphase: K_PAIRS and K_HARD_BODY
+  run one thread per body over every other body and test voxel corners serially -- one big piece next to many small
+  ones keeps one thread busy for tens of ms. The ~8 ms "floor" of F5.2b's all-asleep rig is not reproduced: all asleep
+  costs 0.083-0.106 ms per tick now (fused).
+  MY DESIGN ERROR (run 1): the fused DUAL ran 30k constraints x 8 iterations in one workgroup and made the fused solve
+  slower at 1,000 bodies (7.1 vs 3.4 ms). Run 2 keeps the dual as a wide dispatch (17 solve dispatches per tick).
+RUN 2 (voxfound_f55a_run2.txt): still bit-equal. Fused solve mean: 1.2 vs 1.8 ms (~100 bodies), 3.0 vs 1.9 (~300),
+  7.3 vs 3.4 (~1,000): one workgroup cannot carry the busy primal of hundreds of bodies. So the path is a COST choice
+  per step() (bit-equal, outcome unchanged): fused while the previous step ended with <= 128 awake bodies (default),
+  per-colour otherwise.
+RUN 3 (voxfound_f55a_run3.txt): every VoxFound GPU test, 36/36, with the automatic choice the default.
+
+  A2 every F5.2b rig assertion passes (R1-R8b, G1-G4; G3 two runs bit-equal). PASS.
+  A3 ladder: 105 / 293 / 1,025 bodies; nothing overflowed; every dynamic body coloured. MISSED twice:
+     - colours 13 / 17 / 20 (<= 16 predicted);
+     - at 1,025 bodies ONE 4-voxel piece TUNNELS into the ground and falls for ever (lowest corner -93.9 m at 5 s), on
+       BOTH paths -- the solver (shared by F5.2a's reference), not F5.5a: a fast small piece gets deeper into y < 0
+       than the escape search reaches, so it gets no contact and no push. A real bug the stress found. Owed in F5.5
+       with its own prediction; guarded at the measured count meanwhile.
+  A4 cost MISSED everywhere above the blast: fused device ms per tick (30 per submit) 44.5 / 85.3 / 112.3 against
+     <= 0.8 / 1.5 / 3.0; per-colour 44.3 / 84.1 / 108.4. R8b blast 6.7 ms (<= 0.5 MISSED; per-colour 6.8). All asleep
+     0.106 ms (<= 0.2 PASS). The lever is the narrowphase (next), not the dispatches.
+  A5 memory: scratch 34 / 96 / 336 MB at 105 / 293 / 1,025 bodies, as predicted. Lever unchanged (scratch per worker
+     group, which the narrowphase lever brings with it).
+
+=====================================================================================================================
+F5.5a2 -- THE NARROWPHASE IN PARALLEL (written 2026-11-18 after F5.5a's results, BEFORE any F5.5a2 code)
+
+WHAT IT BUILDS (the per-pass profile's two hot passes, K_PAIRS and K_HARD_BODY)
+  - An awake list (compacted). Pairs are found per AWAKE body a against every other body j, kept when j is not
+    dynamic or j > a -- each unordered pair once, the same set and the same (a, b) roles as today's j > i loop; an
+    all-asleep scene finds no pairs at all instead of n^2 / 2 AABB tests.
+  - K_NARROW: one 64-thread workgroup per pair (persistent groups striding the pair list). The pair's corner list
+    (side 0 then side 1, corner order) is split in contiguous chunks; each thread counts its candidates, a workgroup
+    scan gives offsets, and each thread writes its candidates at their offsets -- the SAME candidate order as the
+    serial loop, so the cap (bucket winners, depth sort, spread picks with first-index ties) picks the same contacts.
+    The cap's bucket winners run one thread per bucket; each spread pick is a workgroup argmax (first index on ties).
+  - Hard contact, body-body: pairs found the same way at the post-solve poses (margin 0); one workgroup per pair takes
+    the deepest point (first in serial order on ties) and stores it; each body then sums its share over j ascending
+    exactly as today, reading the stored result instead of recomputing the voxel test (and each pair is tested once,
+    not twice).
+  - A switch setNarrowParallel(bool) keeps today's passes as the control. Default: parallel.
+  Not changed here: K_WORLD and HARD_APPLY's world test (2.6 / 2.4 ms mean at ~1,000) and the candidate scratch per
+  body (336 MB at 1,025) -- stated, next levers.
+
+PREDICTIONS (headless, VoxFoundBodySimGpuTest; GPU sharing stated at run time)
+  B1 identical results: the R8b blast (900 ticks) and every ladder rung (300 ticks) BIT-EQUAL between the parallel
+     and the serial narrowphase at every 30-tick sample, and every counter equal (contacts, candidates, capped, pairs
+     tested, hard fires). (Same named risk as A1: the driver compiling moved code differently.)
+  B2 every GPU rig test passes unchanged (36/36 VoxFound GPU).
+  B3 cost, device ms per tick, mean over 300 ticks from the break (30 per submit), default path:
+       ~100 bodies <= 6 ms; ~300 <= 8 ms; ~1,000 <= 12 ms (F5.5a: 44.5 / 85.3 / 112.3)
+       profile at ~1,000: pairs (now awake list + broad + narrow) <= 2 ms mean, hard_body <= 2 ms mean
+       all asleep at ~1,000 bodies (after the 300 ticks, 60 more) <= 1 ms per tick (F5.5a's least-contended ~3.5)
+     Still above the 2 ms budget at 1,000 awake -- the remaining named levers are K_WORLD / HARD_APPLY and the solve.
+  B4 nothing overflows (pair list included: counted), every dynamic body coloured.
+
+WHAT WOULD COUNT AS A MISS
+  B1 not bit-equal (fallback gate as A1); any rig assertion failing; any overflow; any cost above its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5a2 RESULTS (2026-11-18; after the runs, the predictions above untouched). GPU shared with another session's engine.
+RED (voxfound_f55a2_red.txt): the parallel path stubbed to record no pair work -> 630 of 630 samples differ.
+RUN 1 (voxfound_f55a2_run1.txt, every VoxFound GPU test): 37 of 38 pass; the one failure is B3's all-asleep tail.
+RUN 2 (voxfound_f55a2_run2.txt): the narrowphase tests after the tail's guard (below), 2/2.
+  B1 BIT-EQUAL on the first run, at every sample of every rig: R8b 0 of 630, ~100 bodies 0 of 1,050, ~300 0 of 2,930,
+     1,025 bodies 0 of 10,250; every counter equal (candidates 4,844,414, capped 3,692,718, pairs 238,582, hard fires
+     2,234, deep points 8,839, max contacts 30,046 at 1,025). PASS.
+  B2 every VoxFound GPU test passes (A1, R1-R8b, G1-G4, the F5.5a ladder). PASS.
+  B3 cost, device ms per tick (mean of 300, 30 per submit), parallel vs serial:
+       R8b blast (21)  1.60 vs 6.72
+       105 bodies      5.22 vs 44.3   (<= 6  PASS)
+       293             6.76 vs 83.9   (<= 8  PASS)
+       1,025          10.44 vs 108.7  (<= 12 PASS)
+     profile at 1,025 (mean / least-contended): pairs 0.57 / 0.29, hard_body 0.70 / 0.32 (<= 2 each, PASS); what is
+     left: solve 3.2 / 0.42 (per-colour; fused 7.2), world 2.4 / 0.29, hard_apply 2.3 / 0.27, sort 0.24.
+     Tail MISSED: 1.59-1.61 ms per tick (<= 1 predicted), and 5 of 1,025 bodies were still awake, so it was a
+     mostly-asleep tail, not all asleep. Its floor is what is still serial per body: K_WORLD and HARD_APPLY's world test,
+     and each awake body's broadphase over all 1,025. Guarded at 2x the measure.
+  B4 nothing overflowed (pair list, scratch, constraints); every dynamic body coloured. PASS.
+  The 1,025-body ladder is still 10.4 ms per tick against the 2 ms budget proposal, with levers left (next): the world
+  test in parallel (K_WORLD, HARD_APPLY), the solve (3.2 ms), a broadphase better than awake x all.
+
+=====================================================================================================================
+F5.5 TUNNELLING -- a fast piece through the ground (written 2026-11-18 BEFORE the fix's code)
+
+THE BUG (found by F55aLadder at E/T 2800): the contact rule (F5.2a's escape, shared by the CPU reference and the GPU)
+looks only at a corner's 26 neighbour cells. A corner more than one voxel inside solid has no empty neighbour: "deep",
+counted, NO contact, no hard-contact push. A piece moving faster than ~1 voxel per tick (7.5 m/s at 1/8 m, 60 Hz) can
+put every corner deeper than that into y < 0 in one tick and then falls for ever. The same speed can carry a corner
+clean over a 1-voxel slab (it ends in air below it: no contact at all).
+
+THE FIX (CPU reference and GPU, the same rule): a corner that moved >= 1 voxel this tick (tick-start pose -> current
+pose) and got no contact from the escape gets a SWEPT contact: march its path through the world grid from the tick-
+start position (3D DDA, ties to the lowest axis) and take the first solid cell entered: normal = that face's outward
+normal, depth = how far the current position is past that face's plane, the face's neighbour index as the feature.
+A path that starts inside solid, or enters none, gives nothing (as today). Bodies against bodies are unchanged (pieces
+are thick enough; counted as deep as today). Measuring functions (penetration reports) do not sweep.
+
+PREDICTIONS
+  T1 (CPU reference and GPU): a 1-voxel and a 2x2x2-voxel stone body, 2 m above the ground, thrown straight down at
+     15, 30 and 60 m/s: after 120 ticks every one rests on the ground (lowest corner >= -0.01 m, speed < 0.1 m/s).
+     RED today: at 15 m/s and up they end below -0.5 m. Control: at 5 m/s (< 1 voxel per tick) the same result before
+     and after the fix (the sweep never runs: lowest corner and pose equal to the red run's numbers).
+  T2 (CPU and GPU): a 1-voxel-thick stone slab 1 m above the ground (world grid), a 2x2x2 body 1 m above it thrown down at
+     30 m/s: it rests ON the slab (lowest corner >= 1.125 - 0.01 m). RED today: it ends below the slab.
+  T3 the F5.5a ladder at E/T 2800: 0 bodies through the ground (1 today).
+  T4 no regression: every VoxFound body test passes (CPU VoxFoundBody*, GPU VoxFound*Gpu*); F5.5a's and F5.5a2's
+     bit-equalities still hold (both GPU paths share the rule).
+  T5 cost: the ladder's per-tick cost within 10 % of F5.5a2's (10.4 ms at 1,025): only fast corners sweep.
+
+  CORRECTION (still before code): no body has 1 voxel (pieces under 4 voxels are crumbs, crumbVoxels = 4), so T1's
+     small body is the smallest one, a 1 x 1 x 4 rod lying along z -- the size of the piece that tunnelled.
+WHAT WOULD COUNT AS A MISS
+  any T1/T2 body below its surface; a body through the ground on the ladder; any regression; cost above +10 %.
+
+---------------------------------------------------------------------------------------------------------------------
+TUNNELLING RESULTS (2026-11-18; after the runs, the predictions above untouched)
+RED (voxfound_f55t_red.txt), CPU and GPU alike: every piece thrown at 15 m/s or more fell through the ground (lowest
+  corner -36.7 / -74.6 / -136.8 m after 2 s at 15 / 30 / 60 m/s), and the 2x2x2 at 30 m/s went through the slab AND the
+  ground. Worse than the ladder showed: 2 voxels per tick is enough.
+RUN 1 (the first rule: sweep only when escape found nothing): the ground held everywhere, CPU T2 passed, the GPU slab
+  case went through. My rule was wrong in two ways, found with a per-tick trace (CPU vs GPU, removed after):
+  - the piece started tick 3 resting 1.4 mm inside the slab top, and a sweep that starts inside solid gave nothing;
+  - its top corners ended a hair inside the slab's FAR face, where escape found a shallow contact pushing DOWN (their
+    face says push down); the GPU's float landed on that side, the CPU's double just past it.
+  Fixed: a fast corner's contact comes from its path and wins over the end point's escape; a corner that started a hair
+  inside a surface takes that surface, deepened by its move into it. CPU and GPU, the same rule.
+RUN 2 (voxfound_f55t_run1_cpu.txt, _run1_gpu.txt):
+  T1 PASS, CPU and GPU: every 1x1x4 and 2x2x2 piece at 5-60 m/s rests on the ground (lowest corner -0.0000 to -0.0017 m,
+     at rest / asleep). They bounce a little and tumble sideways (the 1x1x4 rod at 60 m/s ends 1.8 m from where it
+     landed).
+     The "control" MISSED as designed: at 5 m/s from 2 m, gravity makes the impact 7.9 m/s, over a voxel per tick, so
+     the sweep does run (my arithmetic left out gravity). Its pose moved by 3e-5 m against the red run.
+  T2 PASS, CPU and GPU: the 2x2x2 at 30 m/s rests ON the 1-voxel slab (lowest corner 1.1249 m).
+  T3 PASS: 0 bodies through the ground at every ladder rung (1 at 1,025 before); deep points at 1,025 bodies 8,839 -> 36.
+  T4 PASS: CPU VoxFound 121/121 (F5.4's rest tests pass with changed numbers: the blast now bakes 27 bodies, 717
+     out-of-grid refusals); GPU VoxFound 39/39 with A1 and B1 still bit-equal at every sample. The R8b blast changed
+     (fast pieces now get contacts): max penetration 5.62 mm (7.38 before), hard fires 237 (295).
+  T5 PASS: 1,025 bodies 10.98 ms per tick (10.44 before, +5 %). Stated: the R8b blast went 1.60 -> 2.54 ms (+59 %),
+     with 36 % more candidates -- the contacts its fast pieces were missing.
+
+=====================================================================================================================
+F5.5a3 -- THE WORLD TEST IN PARALLEL (written 2026-11-18 BEFORE its code)
+
+WHAT IT BUILDS: the profile's next two passes at 1,025 awake bodies, K_WORLD (2.4 ms mean) and HARD_APPLY's world test
+(2.3 ms), run one thread per body over every corner of the body and every world cell near it. As F5.5a2 did for pairs:
+one 64-thread workgroup per AWAKE body (persistent groups over the awake list, now built before K_WORLD), the body's
+items (its corners, then the world cells in its box, in the serial loop's order) split in contiguous chunks; count,
+scan, write -- the serial candidate order, so the same cap picks the same contacts; HARD_APPLY: the body-body push by
+one thread, then the deepest world point reduced in serial order (first on ties). The serial againstWorld becomes the
+same per-item function in a loop. setWorldParallel(false) keeps the serial passes as the control. Default: parallel.
+
+PREDICTIONS
+  C1 BIT-EQUAL, parallel vs serial world test (narrowphase parallel in both), every 30-tick sample of the R8b blast
+     (900 ticks) and every ladder rung (300 ticks); every counter equal.
+  C2 every VoxFound GPU test passes (39/39 + the new pair).
+  C3 cost at 1,025 bodies, mean device ms per tick (30 per submit): <= 7 ms (10.98 now); profile world <= 0.5,
+     hard_apply <= 0.5; the mostly-asleep tail <= 1.0 ms (1.53 now). The blast <= 2.5 ms (2.54 now).
+  The solve (3.2 ms per-colour at 1,025) stays; it is the next lever if C3 holds.
+
+WHAT WOULD COUNT AS A MISS: C1 not bit-equal; any test failing; any cost above its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5a3 RESULTS (2026-11-18; after the runs, the predictions above untouched). GPU shared with another session's engine.
+RED (voxfound_f55a3_red.txt): the parallel world pass stubbed to record nothing -> every sample differs.
+RUN 1 (voxfound_f55a3_run1.txt) and RUN 2 (voxfound_f55a3_run2.txt, every VoxFound GPU test, 40/40, after the guards):
+  C1 BIT-EQUAL on the first run: 0 of 630 / 1,050 / 2,930 / 10,250 samples differ; every counter equal. PASS.
+  C2 every VoxFound GPU test passes (40/40). PASS.
+  C3 cost, mean device ms per tick, parallel vs the serial world test (both with the parallel narrowphase):
+       R8b blast   0.74 vs 4.1-4.3   (<= 2.5 PASS; 2.54 at the tunnelling commit)
+       105 bodies  2.23-2.25 vs 7.3  (5.4 at the tunnelling commit)
+       293         3.49 vs 9.5       (6.8)
+       1,025       7.06-7.11 vs 14.4 (<= 7 MISSED by 0.06-0.11; 10.98 at the tunnelling commit)
+     profile at 1,025 (mean / least-contended): world 0.70 / 0.09 (<= 0.5 MISSED), hard_apply 0.35 / 0.04 (<= 0.5 PASS);
+     the rest: solve 3.68 / 0.42, hard_body 0.71, pairs 0.58, sort 0.24.
+     The mostly-asleep tail (3 of 1,025 awake) 1.05 ms (<= 1.0 MISSED narrowly; 1.53 before).
+     Stated: the serial control got slower (14.4 vs 10.98 ms at 1,025): its world test is now the same per-item function
+     in a loop (the cell index is decoded per item) -- the control's cost, not the default's.
+  The three misses are narrow; printed, guarded at 2x. The largest cost left at 1,025 is the solve (3.7 ms).
+
+=====================================================================================================================
+F5.5a4 -- THE PRIMAL IN PARALLEL (written 2026-11-18 BEFORE its code; the split profile measured first,
+voxfound_f55a4_profile.txt: at 1,025 bodies the solve is colour 0.16 + PRIMAL 3.48 + dual 0.04 ms per tick)
+
+WHY: each colour's dispatch waits for its slowest body, and a big piece with hundreds of contacts sums them in one
+thread, 8 iterations x its colour.
+WHAT IT BUILDS: after the colour rounds (the fused one-dispatch colouring, bit-equal to the per-colour rounds), a
+counting sort puts each colour's bodies in a list and writes an indirect dispatch per colour (empty colours dispatch no
+groups). Each body's primal runs on one 64-thread workgroup: the threads take its constraints strided, sum partial
+6x6 + 6 terms, a fixed tree reduction adds the partials, one thread adds the inertial terms and solves. The fused path
+is not used with it. setPrimalParallel(false) keeps the serial primal as the control.
+NOT BIT-EQUAL to the serial primal, stated before the run: the sum is reassociated (partials + a tree), so float
+rounding differs and pile trajectories diverge chaotically. The gate is therefore the F5.2 one: determinism and every
+rig's assertions.
+
+PREDICTIONS
+  D1 deterministic: two runs bit-equal (R8b blast 900 ticks; 1,025 bodies 300 ticks).
+  D2 every VoxFound GPU test passes with the parallel primal the default (R1-R8b against the reference and the closed
+     forms, T1/T2, the ladder's invariants, 0 through the ground); B1 and C1 still bit-equal (the narrowphase and world
+     switches, the primal parallel in both runs); A1 compares the serial-primal paths (fused vs per-colour) as before.
+  D3 cost, mean device ms per tick (30 per submit): 1,025 bodies <= 5.0 (7.1 now), profile primal <= 1.0 (3.48);
+     105 bodies <= 2.2 (2.2 now: no worse); blast <= 0.9 (0.74 now with fused; the indirect path pays ~256 dispatches).
+WHAT WOULD COUNT AS A MISS: two runs differing; any rig assertion failing; any cost above its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5a4 RESULTS (2026-11-18; after the runs, the predictions above untouched). GPU shared with another session's engine.
+RED (voxfound_f55a4_red.txt): the per-colour primal dispatch stubbed out -> the blast never settles (21 awake at 15 s),
+  108 mm penetration on the ~100-body rung.
+RUN 1 (voxfound_f55a4_run1.txt): workgroup per body, indirect per colour, the fused path turned off with it.
+  Deterministic, invariants hold, 1,025 bodies 7.0 -> 4.5 ms. MY DESIGN ERROR: small scenes got WORSE (blast 0.87 ->
+  1.53 ms, tail 1.05 -> 2.1): 256 indirect dispatches per tick even with 3 bodies awake, and the one-workgroup form
+  could not be used because it would sum differently (a cost knob must not change the outcome).
+  Fix: the body's sum is one function (a 32-thread group, a fixed shared-memory tree) in its own pipeline
+  (voxfound_bodies_primal.comp, 256 threads = 8 bodies), called by BOTH forms -- indirect per colour (many awake) and
+  one workgroup for every colour (<= 128 awake). Subgroup shuffles were tried first: SPIR-V 1.3 needs Vulkan 1.1 and
+  the test harness creates a 1.0 instance -- not taken.
+RUN 2 (voxfound_f55a4_run2.txt; one build error first, its run was the stale red binary and is not counted): D1, E1,
+  D2 pass; costs pass except primal 1.76 ms (<= 1.0 MISSED).
+RUN 3 (voxfound_f55a4_run3.txt): every GPU test but one: A1's all-asleep tick 0.245 ms (<= 0.2). MY ERROR: I had put
+  the indirect-command stage on EVERY barrier. Fix: only the barrier after the arguments' pass carries it.
+RUN 4 (voxfound_f55a4_run4.txt): every VoxFound GPU test, 41/41.
+  D1 PASS: two parallel-primal runs bit-equal on every rig (630 / 1,050 / 10,250 samples). E1 PASS: the one-workgroup
+     and indirect forms bit-equal on every rig. vs the serial primal: worst sample 2.3 / 8.2 / 7.4 m apart (piles are
+     chaotic; stated before the run).
+  D2 PASS: every rig's assertions (R1-R8b, T1/T2, the ladders, 0 through the ground); max penetration 5.7 / 6.8 / 8.5 mm
+     at rest; the blast settles; B1 and C1 still bit-equal (primal parallel in both runs).
+  D3 PASS: device ms per tick -- blast 0.48 (<= 0.9; serial primal 0.74), 105 bodies 1.33 (<= 2.2; 2.25), 1,025 bodies
+     3.67 (<= 5.0; 7.05); profile at 1,025: primal 0.81 / 0.20 least-contended (<= 1.0), colour 0.23, dual 0.05.
+     Tail (10 of 1,025 awake) 1.07 ms; blast all asleep 0.12 ms.
+  Left at 1,025 (mean): primal 0.81, world 0.81, hard_body 0.80, pairs 0.72, hard_apply 0.39, sort 0.33, colour 0.23.
+  Against the 2 ms budget proposal at 1,025 awake: 3.7 ms, over, with levers left (a broadphase better than awake x all:
+  pairs + hard_body are both n^2 loops per awake body; the world box's empty cells).
+
+=====================================================================================================================
+F5.5b -- THE GPU SOLVER LIVE IN THE LAB + THE PER-BODY CULL (written 2026-11-19 BEFORE its code)
+
+WHY: the lab (editor/src/VoxFoundBodiesLab.cpp) moves bodies with the CPU reference (BodySimRef, a stated rig
+difference since F5.3); the exit must run the shipped path live. F5.3 drew every body's faces into the main view and
+both cascades, culled by nothing (1.19 ms main at 947 bodies).
+
+WHAT IT BUILDS
+  1. BodySimGpu tracks asleepTicks (F5.4's "recently moved") with the reference's rule (0 the tick a body sleeps, +1 each
+     asleep tick, 0 on wake), stored as an exact float in the body record's spare word; load() and read() carry it.
+  2. BodySimGpu::stepBegin(n) / stepPoll(bodies, wait): n ticks + the body and counter read-back recorded in ONE
+     submit that is not waited on; the poll unpacks when the fence has signalled. step() / read() unchanged.
+  3. The lab: {"solver":"gpu"|"cpu"} with the rig (default gpu = the shipped path; cpu = the F5.3/F5.4 reference, kept as
+     the control). GPU live: each frame, poll the step in flight; if done, the poses go into the lab's body list
+     (the BodySimRef now only HOLDS the bodies + the world for the F5.4 policy and the measuring functions), the rest
+     policy runs once per read (the CPU path: after every tick -- a stated difference: up to 4 ticks later), then the
+     next step is submitted with the ticks owed (<= 4, as today). Poses are one frame behind the solve (stated).
+     A bake (restPass) changes the world grid and removes bodies: the GPU is RELOADED (load(): world, survivors, wake
+     state). Warm start is dropped for every body on a reload (the CPU path keeps it; stated difference). Incremental
+     GPU edits (changed cells only, removal without reload) are F5.5c's bake lever.
+  4. The per-body cull (a cost knob, default on, {"cull":bool}): each body's grid box at its pose -> a camera-relative
+     world AABB; tested against the camera frustum (main) and each cascade's light frustum (casters; the 6 planes, no
+     distance term); the kept bodies' face ranges are drawn as runs of consecutive bodies (one draw per run,
+     firstInstance = the run's first face). BodyDrawList carries each body's face range and box half-size.
+
+PREDICTIONS
+  E1 asleepTicks: stepping one tick at a time, the GPU's asleepTicks equals the reference rule recomputed from the
+     per-tick asleep flags, every body every tick (blast 600 ticks; ~100-body rung 300 ticks): 0 mismatches.
+  E2 async = sync: stepBegin/stepPoll in batches of 1..4 ticks (a fixed irregular pattern) is BIT-EQUAL to step()+read()
+     at every batch end (blast 600 ticks; 1,025 bodies 120 ticks): 0 samples differ, counters summed equal.
+  E3 GPU + rest: the blast and the ~300-body rung on the GPU with the F5.4 policy (budget 8 / 64, keep 0 m, rest 30
+     ticks) after every read, reload after every bake: conservation EXACT after every pass (per material: world +
+     bodies + crumbs), 0 cells overwritten, the run ends with every survivor asleep, 0 through the ground.
+     Reload cost <= 20 ms on the large wall's grid (whole-world upload, ~3.2 M cells); this is OVER the 4 ms hitch
+     proposal -- recorded as the F5.5c lever, not hidden.
+  C1 cull is conservative (CPU, randomised: 2,000 bodies x 50 cameras and 50 light matrices): every body with any
+     face corner inside the clip volume is kept -- 0 violations; a camera looking away from all bodies keeps 0.
+  LIVE (Release, the lab's own rigs; the MCP launch with python312.dll on PATH; GPU shared with another engine)
+  L1 the GPU path runs live: the stone-wall blast (21 bodies) and the large wall at E/T 2800 (~1,025) fly, pile and
+     sleep; 0 bodies through the floor at any sample; max penetration at rest <= 10 mm; conservation exact at every
+     sample with rest on; two live runs of {"ticks":600} on the same rig give bit-equal body centres.
+  L2 live cost at ~1,025 awake: CPU per frame for the solver (poll + unpack + publish + record/submit) median <= 1.0 ms;
+     the sim keeps real time (>= 58 ticks per wall-clock second) while the solver's device time is <= 4 ms per tick.
+  L3 the cull does not change the image: main view, cull on vs off, at 3 poses (whole pile, half the pile out of view,
+     close-up): pixels differing by > 1 level <= the off-vs-off control at the same pose (F5.3's +-1 flicker).
+  L4 cull cost: at the half-out-of-view pose at ~1,000 bodies, drawn faces <= 0.6 x all and the main body pass's device
+     time <= 0.6 x its cull-off time; CPU cull + run building <= 0.1 ms per frame; the draw count is reported.
+WHAT WOULD COUNT AS A MISS: any mismatch in E1/E2; conservation off by one voxel; a body through the floor; a culled
+body that had a corner in view (C1) or more px than the control (L3); any cost above its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5b RESULTS (2026-11-19; after the runs, the predictions above untouched). Release; GPU shared with no other engine
+this time (none running), the desktop as usual.
+RED (voxfound_f55b_red.txt; a first red run from the build folder could not find the shaders -- not counted): the cull
+  stub keeps nothing (60,316 visible boxes culled); asleepTicks always 0 (10,093 + 27,519 mismatches); stepBegin a stub.
+RUN 1 (voxfound_f55b_run1.txt), the headless gates:
+  E1 PASS: 0 mismatches (21 bodies x 600 ticks, 105 x 300); max asleepTicks 536 / 270.
+  E2 PASS: async bit-equal to step + read -- 0 of 5,397 (blast) and 0 of 53,300 (1,025 bodies) samples differ, every
+     counter set equal; 0.69 / 0.70 and 6.19 / 6.40 ms per tick device (sync / async; the 1,025 rung's first 120 ticks,
+     every body awake, batches of 1-4 ticks).
+  E3 PASS: the blast 28 -> 8 bodies (20 baked) and the E/T 650 wall 306 -> 64 (242 baked): the ledger exact after every
+     pass (225 each), 0 overwritten, every survivor asleep, 0 below the floor. Reload 6.9 ms mean / 7.9 max on the
+     blast's 200 k-cell grid, 16.5 ms on the wall's 3.18 M cells (<= 20). Over the 4 ms hitch proposal, as predicted.
+  C1 PASS: 0 violations among 60,316 boxes with a point in view (200,000 tests); looking away keeps 0.
+  Suites: VoxFound GPU 44/44, CPU VoxFound 122/122 (voxfound_f55b_suites.txt).
+LIVE (voxfound_f55b_live.jsonl; tools/voxfound_f55b_gate.py; the lab's hand-built rigs, motion by BodySimGpu):
+  Found first (voxfound_f55b_live_try1.jsonl): (a) the large wall could not run in the lab -- 256 voxels + 4 m of pad
+  is past the preview's one-build limit (256 a side); the lab now clamps the pad per axis (the wall gets none along x).
+  (b) A status call took > 20 s at 979 bodies (the CPU max-penetration measure, on the main thread), so the sim
+  "froze" between samples; {"pen":false} skips it for live sampling. (c) The first rig after the shader rebuild took
+  32 s to set up (once; 33-255 ms after) -- the driver compiling the three new solver shaders.
+  The lab's large wall at E/T 2800 gives 994 bodies (the floor and the pad change the break; the headless rung 1,025).
+  Two worlds: VoxFoundBodies (the lab's project: a dense forest, 43 ms frames with NO bodies -- foliage 13 ms, the mid
+  cascade 17 ms) and CharacterTestbed (flat, 5.2 ms frames) to separate the solver from the scene.
+  L1: PASS -- both rigs fly, pile and sleep in both worlds; 0 bodies below the floor at every sample; the ledger exact
+     at every sample with the policy on (blast 20 baked, 17-18 reloads; wall 930 baked, 26-37 reloads, 0 overwritten);
+     two {"ticks":600} runs bit-equal on both rigs in both worlds; blast 5.9 mm at rest.
+     MISSED: the wall's max penetration at rest 102.43 mm (<= 10) -- one pair of pieces jammed in the crater went to
+     sleep 0.8 voxel deep in each other (the same 102.43 mm in both worlds: the GPU result does not depend on the
+     render). The CPU reference on the same rig: 9-37 mm over the same 240 ticks (chaotic piles; not proof of a GPU-only
+     defect). With the policy on: 12.4 mm (CharacterTestbed) / 9.0 (VoxFoundBodies). Owed: an overlapping pair must not
+     sleep (with F5.2's hard-contact item; its own prediction).
+  L2: CPU per frame for the solver median 0.003-0.004 ms (<= 1.0 PASS); p95 0.26-1.5 ms (the frames that record a
+     4-tick step), max 1.8 ms outside bake frames.
+     Real time: CharacterTestbed 59.5-60.8 ticks per second at every interval (>= 58 PASS). VoxFoundBodies 25-37
+     (MISSED): its 43 ms frame leaves the async step unfinished at the next poll.
+     NOT MEASURED as predicted: "at ~1,025 awake" -- live, the E/T 2800 wall has ~105 of 994 awake by its first sample
+     (most pieces break and sleep in place). Device ms per tick live is elapsed time on a shared GPU, not the solver's
+     work: 4.5 ms per tick with every body asleep in VoxFoundBodies, 0.5-3 in CharacterTestbed, 0.12 headless.
+     The bake frame: up to 63.7 ms (CharacterTestbed) / 105 ms (VoxFoundBodies) of CPU = preview rebuild 22-44 ms +
+     GPU reload <= 18-20.9 ms. Against the 4 ms proposal -- the F5.5c levers.
+  L3: PASS -- the viewport, cull on vs off, effect clocks held: 0 px > 1 level at all three poses (1 / 48 / 0 px at
+     +-1); the control off vs off 0 px. Two gate errors on the way, both mine: run 1 shot 1 s after the camera move
+     with wind running (50-100 k px of moving grass in the control); run 2 compared the whole window, whose only
+     differences (52-108 px) were the status bar's FPS text. The gate now holds the clocks and compares the viewport.
+  L4: drawn faces 35,978 / 6,367 / 3,800 of 57,556 (whole / half / close) in 144 / 44 / 36 draws.
+     MISSED: the body pass's device time 0.511 -> 0.517, 0.368 -> 0.284 (0.77x), 0.977 -> 0.967 ms (<= 0.6x): with
+     89-93 % of the faces gone the cost stays -- it follows the pixels the bodies cover, not the faces. F5.3's "about
+     22 ns per face" was one pose's number, not the model. The casters: every body kept in both cascades at these poses
+     (a 32 m wall lies inside both light volumes) -- no saving. CPU cull 0.099-0.130 ms (<= 0.1 MISSED narrowly).
+
+=====================================================================================================================
+F5.5c -- THE BAKE LEVERS: NEIGHBOUR CELL SET, PER-PASS CAP, INCREMENTAL PREVIEW EDIT, INCREMENTAL GPU EDIT
+(written 2026-11-19 BEFORE its code)
+
+WHY: F5.5b measured the live bake frame at 64-105 ms of CPU against the 4 ms hitch proposal: a whole-area preview
+rebuild (22-44 ms, FaceBuilderGpu over the lab grid) + a full GPU reload (7-21 ms: device idle, every buffer re-made,
+the whole world grid uploaded) + the bake itself. F5.4 measured the bake at 916 bodies as 38 ms rigid / 677 ms resample
+(the other-body cell test per candidate). Baseline today (this machine, before any code, Release unit run):
+R7 37.48 ms (916 rigid bakes at extraction poses) / 664.77 ms (914 resample at random rotations); R1b's worst single
+rest pass 31.46 ms (policy budget 256, no cap).
+
+WHAT IT BUILDS
+  1. planBake's neighbour cell set (BakeParams::cellSet, default on; off = F5.4's test, kept as the A/B): the same
+     predicate -- a cell is taken if its centre lies in a solid voxel of another (not skipped) body near the plan --
+     evaluated ONCE per cell, scattered from the near bodies' voxels into a bitmap over the plan's box, instead of
+     once per candidate per near body. Plans must not change.
+  2. A per-pass cap (RestParams::cap; 0 = unlimited, F5.4's behaviour): a pass bakes at most `cap` bodies; the rest of
+     the backlog bakes in later passes. A tier knob (cost only: when, not whether).
+  3. The incremental preview edit: RegionEdit::applyCells (per-voxel materials; F3's exact incremental rebuild) and
+     an area -> region helper: the lab's world grid becomes a RegionEdit of 256^3 chunks at an integer-metre base
+     (area voxel p = region voxel p + o, o = the origin's sub-metre part). After a pass, each baked body's cells are
+     one applyCells (its own box), then one assemble (only the changed spans). A pass baking more than 32 bodies
+     rebuilds fully (incremental cost is per body; stated). Lab knob {"preview":"region"|"area"} with the rig
+     (region default; area = F5.5b's whole-area path, kept as the control). as_world stays a full rebuild.
+  4. The incremental GPU edit: BodySimGpu::edit(cells, removed, survivors): only the changed world cells and the
+     survivors' body records are written (their voxel and corner data stay where they are, offsets carried); params,
+     solver state, warm start and the tick counter set exactly as a fresh load does (warm start dropped, as the reload
+     -- keeping it is a behaviour change, not this lever). No device idle, no buffer re-creation, no world upload.
+
+PREDICTIONS (headless first, red first)
+  H1 exact: every plan with the cell set equals F5.4's (cells, src order, rigid flag, shifts, refusal reason) -- R7's
+     two modes (916 + 914 bakes) and the R1a blast pass by pass: 0 differences.
+  H2 cost: R7 37.5 -> <= 10 ms (extraction poses); 665 -> <= 40 ms (random rotations) -- F5.4's own targets.
+  H3 cap: with cap K every pass bakes <= K; R1b at cap 4: conservation exact after every tick, 0 overwritten, the worst
+     pass <= 2 ms (31.5 uncapped).
+  H4 region edit exact: the lab's large-wall world as a RegionEdit (CPU reference faces: packedRuns); bodies baked at
+     cap 4 pass after pass on the CPU reference solver: after EVERY pass, each chunk's faces = packedRuns of the area
+     grid, the store = the grid -- 0 mismatches. Cost: per baked body median <= 0.5 ms (CPU executor), a whole cap-4
+     pass's edits + assemble <= 3 ms.
+  H5 GPU edit bit-equal: after a bake, edit() then 120 ticks equals load(edited world, survivors) then 120 ticks --
+     every body's position, rotation, velocities, asleep flag and asleepTicks bit-equal at every 10-tick sample,
+     counters equal (the blast; the ~300-body rung; 3 bakes each). edit() <= 1 ms at ~1,000 bodies (reload 16.5 ms on
+     the wall's 3.18 M cells).
+LIVE (Release; CharacterTestbed for timing, as F5.5b; the lab's hand-built large wall at E/T 2800, solver gpu)
+  L1 region preview = area preview: the wall settled, F5.5b's three poses, effect clocks held, the viewport box:
+     pixels > 1 level region vs area <= the area-vs-area control at every pose. The rig's area origin is put on an
+     integer metre for this gate (at y = 20.25: the area path's texture phase follows its origin; stated).
+     Chunks never visible: the region is cut into 256^3 chunks wherever the lab crosses a 32 m plane.
+  L2 the hitch: rest on (budget 64, keep 0, rest 60 ticks, cap 4): the whole rest call (choose + plan + apply + compact
+     + region edits + assemble + GPU edit) max over a 30 s run <= 4 ms (F5.5b: 64-105 ms); the ledger exact at every
+     sample; 0 below the floor; the backlog (~930 bodies) baked within 30 s; after the run, every chunk's incremental
+     faces = a full FaceBuilderGpu build of its store (0 mismatches).
+  L3 the frame: the largest frame interval during that run <= 25 ms (5.2 ms frames in this world; F5.5b's bake frames
+     were 64+ ms of CPU alone).
+WHAT WOULD COUNT AS A MISS: any plan difference (H1); a pass over its cap; a face mismatch at any pass (H4, L2); any
+bit difference in H5; more px than the control (L1); any cost above its range.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5c RESULTS (2026-11-19; after the runs, the predictions above untouched). Release. CONDITIONS: World of Warcraft was
+running on this machine through every run (found during the live runs; I did not stop it) -- the GPU was shared, so
+every live time is under load; E2's 1,025-body step cost 10.9 ms per tick in this session's suite run vs 6.2 alone.
+RED (voxfound_f55c_red.txt): H2 (37.5 / 669.8 ms), H3 (one pass baked 529, 28.97 ms), H4 (areaRegionChunks a stub),
+  H5 (edit a stub) failed; H1 passed against the red build -- both sides ran F5.4's test (a vacuous pass, stated).
+RUN 1 + the levers measured on the way (voxfound_f55c_run1.txt, voxfound_f55c_h5_run1.txt):
+  H1 PASS: 0 plan differences -- R7's 916 + 914 bakes, and the blast every 10th tick (676 plans), at every step below.
+  H2 MISSED: the cell set alone 37.9 / 231.7 ms (a rigid plan asks each cell once, so the memo cannot help it). A
+     profile, then exact levers: a world-box test before the exact rotated one (40 k instead of 990 k exact tests), a
+     sphere grid per pass for the near bodies and the wake, the resample's claimed cells in the plan's box, and each
+     voxel's U nearest candidates only (U = the voxels still unplaced: at most U - 1 others claim first, so the greedy's
+     pick cannot change). Final: 37.5 -> 19.6 ms (<= 10 MISSED), 665 -> 121 ms (<= 40 MISSED); plans exact throughout.
+  H3: the cap holds -- 140 baked in 35 passes, 0 over 4, conservation exact every tick, 0 overwritten. The worst pass
+     MISSED (<= 2): 5.66 ms, of which 5.37 is BodySimRef::remove re-keying the CPU reference's whole warm-start map; the
+     rest of the pass <= 0.3 ms (choose 0.02, grid 0.12, plan 0.14, apply 0.01, wake 0.01). The GPU path's holder sim
+     has no constraints, so live this cost is absent.
+  H4 PASS (with a changed check schedule): 0 mismatches against packedRuns at passes 1-10, every 25th and the end (19
+     checks + end per mode; each check is a CPU re-mesh of two 256^3 chunks, ~8 s -- "after EVERY pass" would take
+     ~1 h, so it was not run; stated). Per baked body median 0.093 / 0.181 ms (<= 0.5 PASS), per cap-4 pass median
+     0.51 / 0.90, max 1.29 / 2.49 ms (<= 3 PASS). Run 1 of this test stalled after ~50 passes: a pass wakes the bodies
+     touching what it baked, and with no solver here they never slept again -- the test now re-sleeps them (stated).
+  H5 bit-equal PASS: edit then 120 ticks = load then 120 ticks, 0 of 720 / 8,712 / 30,636 samples differ, counters
+     equal (blast; E/T 650; E/T 2800). Cost: run 1 2.52 ms baking 64 bodies (28,372 cells, a copy region per cell) --
+     MISSED (<= 1); regions merged 2.13; each body's radius kept from load 1.09 ms; run 2 (after the live run, below):
+     the edit is staged and recorded by the next command buffer -- 0.35 ms, all CPU, still bit-equal.
+LIVE (tools/voxfound_f55c_gate.py; voxfound_f55c_live.jsonl; CharacterTestbed; the lab's hand-built large wall at E/T
+  2800, 994 bodies, solver gpu; F5.5b's path run as the control right after each run, same engine, same rig, same pose):
+  L1 MISSED: region vs area on the same settled bodies, effect clocks held, the viewport box: 131 / 24 / 20 px > 1 level
+     at whole / half / close (control area vs area 0 / 0 / 0). What they are (voxfound_f55c_pixels_*_mask.png): the
+     tile texture is the same in both (no phase shift); the large ones (up to 176 levels; 26 px > 13 at "whole", 20 of
+     them within 2 px of an edge) are single pixels on the wall's silhouette against the sky and on the wall-floor line;
+     the rest are isolated pixels <= 21 levels. Not a line along a 32 m chunk plane in any mask. The region path cuts
+     the faces at the chunk planes and orders them by cluster, so edge pixels rasterise differently -- the known
+     T-junction / edge class, now shown between the two paths, not hidden.
+  L2 hitch -- three runs, each with its control:
+     run A (edit waited on its fence): the whole rest call median 16.2 / p99 31.9 / max 32.0 ms -- the GPU edit waited
+       ~14 ms behind the frame; the preview edit itself <= 1.19 ms. Control: 66.2 / 113.2 / 113.2.
+     run B (the edit staged, no wait): 0.94 / 1.72 / 1.87 ms (<= 4 PASS); 930 baked in 30 s; control 56.5 / 77.4 / 77.4.
+       But the frame median doubled (51.7 ms vs 23.1 control): the renderer waited for the whole device on every body
+       face change (F5.3's vkDeviceWaitIdle before rewriting the faces) -- with a capped pass nearly every frame, nearly
+       every frame. Fix: one face copy per frame in flight, as the poses (no device wait).
+     run C (both fixes): 1.17 / 1.85 / 1.90 ms (<= 4 PASS); control 73.4 / 81.4 / 81.4. Frame median 28.5 vs control
+       25.3. The backlog MISSED in this run: 596 of 930 baked in 30 s (994 -> 398) -- the sim ran 7.1 ticks per second
+       (control 12.7; GPU shared with WoW), and with the cap the bakes keep waking neighbours that must sleep 60 sim
+       ticks again before they are eligible (the control bakes ~900 in its first 5 s, then nothing). Runs A and B drained
+       all 930 in 30 s (12.9-18.2 ticks per second). The cap trades a backlog that drains over seconds for no hitch.
+     Every run, both paths: the ledger exact at every sample (55-57 samples), 0 bodies below the floor, 0 overwritten;
+     after each F5.5c run {"verify":true}: every region chunk rebuilt on the GPU = the incremental faces, 0 mismatched
+     chunks (4 chunks; 10,119 / 4,225 / 4,733 faces).
+  L3 MISSED: frame p99 99.4 ms (control 79.9), median 28.5 (control 25.3) -- the world's own frame on a shared GPU is
+     25+ ms here (gpu_timing: scene 11-16 ms, foliage 4-5, GI probes 3-4), so a 25 ms bound could not hold for either
+     path. Unexplained, recorded: every run of both paths shows ONE interval of ~60 s at the run's second frame (the
+     engine's own "max frame since last read" saw it too), while the gate's first sample arrived 0.53 s after "run" --
+     it is not a wall-clock stall the gate could see; not chased further (in the control as well).
+  Found on the way: every API call to "localhost" took ~2.05 s on this machine (the IPv6 attempt) -- the gate now uses
+     127.0.0.1 (17 ms). The lab's region setup is 463 ms (four 256^3 chunk builds) vs 33-255 ms for the area path.
+  Suites (voxfound_f55c_suites.txt): CPU VoxFound 125/125. GPU VoxFound 43 of 45: F5.5c H5 passes; two OLDER cost guards fail
+     under the WoW load -- F5.5b E3 reload 22.5 ms (<= 20; load() unchanged in behaviour, F5.5b measured 16.5 alone) and
+     F5.5a4's cost 2.42 / 6.77 ms per tick (<= 2.2 / 5; F5.5a4 measured 3.7 at 1,025 alone) -- their determinism and
+     bit-equality checks all pass; not loosened, to be re-run on a quiet GPU.
+
+=====================================================================================================================
+F5.5d -- THE EXIT, LIVE: 100 -> 300 -> 1,000 BODIES (written 2026-11-19 BEFORE its code)
+
+WHY: the F5 row's exit test is "100 -> 1,000 bodies; conservation; pop measured", with the stop rule "body cost at
+1,000 above budget with no lever left". F5.5a-c built the levers; this runs the shipped path live at three rungs and
+gives each budget line of this file's header a measured number and a verdict: within / over with a named lever left
+(keep going) / over with no lever left (stop).
+CONDITIONS KNOWN BEFORE THE RUN: World of Warcraft is running on this machine again (checked: Wow.exe, pid 44100); I do
+not close the user's apps, so every live time below is on a SHARED GPU, stated with each number. Release build;
+CharacterTestbed (flat, as F5.5b/c); the lab's hand-built large wall (FractureLab, not generator output), F4.1 fracture
++ F5.1 extraction, motion by BodySimGpu; rest policy budget 64, keep 0 m, rest 60 ticks, cap 4 (F5.5c's live settings).
+THE RUNGS: the large wall at E/T 250 / 650 / 2800 (headless 105 / 306 / 1,025 bodies; live the lab's floor changes the
+break: E/T 2800 gave 994). Predicted live counts 80-130 / 250-360 / 950-1,050.
+
+WHAT IT BUILDS (lab only; no engine change is planned)
+  1. {"ledger_every":bool} with the rig: after EVERY rest call (each GPU poll = every 1-4 ticks; the CPU path every
+     tick) the per-material ledger (world + bodies + crumbs) is recomputed and compared with the rig's ledger at setup;
+     status reports checks / mismatches / the first mismatch's tick. Timed separately and NOT counted in the hitch (a
+     3.2 M-cell scan; stated). The ledger only changes in a rest pass, so this is conservation after every tick.
+  2. {"wake_all":true}: every body awake (asleep false, slowTicks and asleepTicks 0), pushed to the GPU through
+     BodySimGpu::edit with no cells and no removals (bit-equal to a load by F5.5c H5; warm start dropped as a load).
+     This is the budget's "every body awake" on a resting pile -- the most contacts, not the flight.
+  3. Solver diagnostics: polls that found the step done / not done, the submit-to-done wall time per step (median,
+     max), and the wall-clock time of the largest frame interval from the run's start (F5.5c's unexplained ~60 s dt).
+  4. Every rest call timed (baking or not): median / p99 of the calls that baked nothing, so "CPU per frame" includes
+     the policy's idle cost (F5.5c timed only baking calls).
+  5. tools/voxfound_f55d_gate.py: the ladder below; JSON lines to docs/evidence/voxfound_f55d_live.jsonl.
+
+PREDICTIONS (live; each rung in a fresh rig; the camera at F5.5b's "whole" pose unless stated)
+  X1 conservation: rest on, ledger_every on, run 60 s per rung: 0 mismatches at every check (>= 500 checks per rung);
+     0 overwritten; 0 bodies below the floor at any 0.5 s sample; refused <= 1 % of baked. The backlog reaches the
+     budget (<= 64 bodies, all but those kept) within 60 s at every rung. The verify after the run: 0 mismatched chunks.
+  X2 simulation, every body awake: the rung settled (rest off, {"ticks":600}), wake_all, then 30 synchronous ticks
+     ({"ticks":1} each; the frame does not render during a request, so the solver competes only with other processes):
+     device ms per tick median 100: 0.3-1.2 / 300: 0.8-2.5 / 1,000: 2.5-6 (headless A4: 3.7 ms at 1,025 awake in
+     flight). Budget 2 ms at 1,000: predicted OVER, lever left (the broadphase, owed since F5.5a; pairs and hard_body
+     loop over awake x all). Awake count at tick 1 after wake_all = bodies (exact).
+  X3 real time during the X1 run: ticks per wall second >= 58 at every rung. F5.5c measured 7-18 under WoW -- if this
+     misses, the poll diagnostics say why (steps not done at the next frame vs frames too slow), not a guess.
+  X4 CPU per frame at the 1,000 rung (from the X1 run): solver poll + publish + submit median <= 0.01 ms, p95 <= 1.5;
+     the idle rest call median <= 0.2 ms (choose over ~1,000 bodies); poses + cull <= 0.25 ms. Sum of medians <= 1 ms
+     (budget 1 ms): PASS predicted.
+  X5 hitch: the baking rest call max <= 4 ms at every rung (F5.5c 1.9 at 994): PASS predicted, <= 2.5.
+  X6 draw: the 1,000 rung settled, rest off, cull on, effect clocks held, 3 alternating pairs of 120 frames
+     (gpu_timing scope medians): body main pass + mid + near casters at the whole pose <= 1.3 ms total (F5.5b: 0.51 +
+     0.26 + 0.31 at 947 cull off). Budget 0.5 ms: predicted OVER at the peak. The same voxels drawn as world
+     ({"as_world":true}, the control) cost the whole frame within +-0.5 ms of the bodies (the cost follows pixels, F5.5b
+     L4). Lever: the hybrid itself -- the peak is a transient; after the backlog (X1's end, <= 64 bodies) the body
+     passes total <= 0.2 ms (PASS). The verdict names both numbers.
+  X7 pop at the 1,000 rung: the settled pile, rest off, effect clocks held; shots before and after one bake_now (cap 0,
+     budget 0, keep 0, rest_ticks 0: every asleep body bakes), at near (6 m from the pile) and far (4x the distance on
+     the same ray), with an A/A control at each: pixels > 1 level above the control near 20-50 % of the box (F5.4's
+     blast: 40.8 %), far <= 0.1 x near (F5.4: 0.038). Ledger equal across the bake. The owner's eye check: a frame
+     sequence across capped passes in motion at the far pose (F5.4's owed "moment of the switch in motion") -- not gated.
+  X8 whole frame: the X1 run's frame intervals vs a control of the same world and pose with the rig cleared (same
+     duration): median delta <= 2 ms at 100 and 300, <= 4 ms at 1,000; p99 <= control p99 + 10 ms. The ~60 s interval
+     (if it recurs) is located in time by diagnostic 3 and reported with and without it.
+THE VERDICT RULE: X2 / X4 / X5 / X6 against the header's budget at the 1,000 rung. Over with a named lever left = F5
+stays open with that lever as the next increment; over with none = stop (the F5 row).
+WHAT WOULD COUNT AS A MISS: any ledger mismatch, overwrite, or body below the floor; a count or cost outside its
+range; more pop than predicted; a frame delta over its bound.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5d RESULTS (2026-11-19; after the runs, the predictions above untouched). Release, CharacterTestbed; World of
+Warcraft running through every run (the GPU shared; stated before the run). Evidence: voxfound_f55d_live.jsonl (record
+order: run 1 = the ladder, lines 1-11; then the 1,000-rung re-run after the pen fix, the owner's sequence, the X6/X7
+re-run with the far pose at 96 m and the gate's window fix). Suites not re-run: no engine or test source changed (the
+lab, editor/, and the gates, tools/, only).
+RED: the ledger check's own red at every rung -- a reference planted 1 voxel off counts as bad (0 -> 1, now_ok false),
+  removing it counts as good again (now_ok true); without it a check that never fails would prove nothing.
+  X1 PASS at every rung (live counts 110 / 282 / 994, inside the predicted ranges):
+     ledger checks after every rest call 1,726 / 1,264 / 1,080 (+ 822 in the 1,000 re-run): 0 mismatches; 0 below the
+     floor at any sample; 0 overwritten; 0 refused (46 / 218 / 930 baked; rigid 46 / 209 / 846); the backlog reached
+     the budget (64) at 3.7 / 11.3 / 30.6 s (re-run 33.0) <= 60; the GPU verify after each run 0 mismatched chunks. The
+     check costs <= 4.2 ms when it runs (not in the hitch; a debug knob).
+  X2 MISSED, every rung (predicted 0.3-1.2 / 0.8-2.5 / 2.5-6 ms): every body awake on the settled pile, 30 synchronous
+     ticks: 7.7 / 9.5 / 13.5 ms per tick median (max 8.2 / 10.3 / 16.3). The same rigs all asleep: 0.20 / 0.26 ms.
+     Contacts 3,117 / 7,997 / 29,364 (28-30 per body). The cost does not follow the body count (110 bodies cost 57 %
+     of 994's): a per-tick floor of several ms once anything is awake, under WoW (the GPU suite measured E2 1.75x
+     slower under WoW in F5.5c). Not explained by these numbers -- the next increment profiles the awake pile's tick
+     (F5.5a's per-pass profile, headless and live) before any lever. The bodies re-sleep fast: 994 awake at tick 1, 8 at
+     tick 30 (110 and 282: 0 at tick 30).
+     Budget 2 ms at 1,000: OVER (13.5); levers left: the profile, then the broadphase (owed since F5.5a).
+  X3: 60.1 / 59.2 ticks per second (PASS at 100 and 300); 1,000: 56.9, re-run 44.9 (>= 58 MISSED). Why (the
+     diagnostics, not a guess): a step is found done 36-47 ms after its submit (median; polls that found it not done
+     2.0-2.8x the polls that found it done) -- about three frames behind the frame's own GPU work on a shared queue --
+     and a step carries at most 4 ticks (the lab's cap, F5.5b), so 4 ticks per ~3-4 frames. Lever left: the ticks per
+     step cap (a cost knob), or a step that does not wait behind the frames.
+  X4 PASS on the medians, MISSED on the p95: solver poll + publish + submit median 0.0031-0.0035 ms; the idle rest call
+     median 0.0008 ms (p99 <= 0.005); poses 0.0014-0.0020 + cull 0.0096-0.0122 ms; the sum of medians 0.016 ms (<= 1
+     PASS). The solver path's p95 2.5-2.8 ms (<= 1.5 MISSED; F5.5b 0.26-1.5): the frames that record a step.
+  X5 PASS: the baking rest call max 1.45 / 1.73 / 1.54 ms (re-run 1.55; median 0.41 / 0.70 / 0.91), all incremental.
+  X6 (clean run, after the gate fix below): at the peak (994 bodies, settled, cull on, whole pose, 120 of 120 frames
+     each): main 0.97-0.99 + mid 0.40-0.41 + near 0.07-0.36 = 1.45-1.75 ms (<= 1.3 MISSED; budget 0.5 OVER at the
+     peak, as predicted). The whole GPU frame with bodies 13.7-14.4 ms vs the same pile baked into the world
+     12.24-12.41 (+1.3 to +2.1 ms) and vs as_world 12.8-13.0 (+-0.5 MISSED). After the backlog (64 bodies): 0.05 /
+     0.05 / 0.01 ms total in run 1 (<= 0.2 PASS); the 1,000 re-run 0.38 (main 0.03 + mid 0.34; MISSED once).
+     Lever: the hybrid itself (the peak lasts until the backlog drains, 31-33 s at cap 4) and the cap per pass.
+     GATE ERROR, mine (run 1): gpu_timing is a HISTORY of the last N frames and a scope absent from a frame is not a
+     0 in its median; run 1 slept 1.5 s after each mode change (~110 frames at 13 ms), so its pairs mixed modes (one
+     "bodies" window read main 0.0; the as_world windows read the bodies' casters). The gate now waits 4 s and reports
+     each scope's frame count. Found with it: as_world hid the bodies but left them casting (cast now follows it).
+  X7 pop at the 1,000 rung (994 baked by one bake_now, 0 refused, the ledger equal across it): near 38.96 % of the box
+     > 1 level (re-run 39.05; control 0 px; 20-50 PASS). Far at 24 m (the prediction's 4x the 6 m near): 19.30 % = 0.50
+     x near (<= 0.1 MISSED): the large wall is 32 m wide and still fills the frame at 24 m -- "4x the near distance"
+     was the blast's scale (F5.4), not this pile's. Follow-up, stated as one: far at 96 m on the same ray (4x the
+     pile's size) 723 px = 0.12 % = 0.003 x near, reproduced exactly in two runs. The 24 m PNGs were overwritten by the
+     96 m run (the numbers are in the jsonl). By eye (voxfound_f55d_pop_near_bodies / _baked): the near view looks at
+     the broken wall face; the bake re-chooses the tile and shifts centimetres -- the F5.4 owner check's class.
+     The owner's sequence: voxfound_f55d_seq_far_00..11.png, the far pose (24 m) every 0.5 s while capped passes bake
+     40 -> 316 bodies -- for the owner's eye, not gated.
+  X8 MISSED as designed -- the control was wrong: with the rig cleared the lab's floor no longer covers the testbed's
+     ground, so the frame shows foliage the run's frame does not (Scene Pass/Foliage 10.0 ms cleared vs 2.7 with the
+     rig; frame 19.5 ms vs 10-14). The same-pixels control is the pile baked into the world (X6): +1.3 to +2.1 ms of
+     GPU frame for 994 bodies at the peak. The runs' frame medians 10.8 / 14.4 / 13.1 ms (re-run 16.7), p99 16.2 / 24.7
+     / 54.6 (re-run 61.4).
+  FOUND AND FIXED -- F5.5c's "unexplained ~60 s interval": every lab request that did not say "pen":false ran the CPU
+     max-penetration measure on the main thread, including the gates' own {"run":true}/{"run":false}: one frame of
+     0.7 s at 110 bodies, 4.9 s at 282, 60.0 s at 994 (run 1: the largest interval 59,998 ms, at 60.00 s after the run
+     started, i.e. the first frame after the run request returned; the gates start their clock after the response, so
+     they never saw it). The measure now runs only on a status request (or "pen":true). Re-run: the largest interval
+     99 ms at 3.74 s. The f53/f55b gates that read the penetration from a command now ask for status.
+VERDICT (the F5 row's stop rule): at 1,000 bodies the simulation with every body awake (13.5 ms vs 2), the draw at the
+peak (1.45-1.75 ms vs 0.5) and real time (45-57 ticks per second) are OVER the proposal; CPU per frame (0.016 ms
+median) and the hitch (1.73 ms max) are within. Each overage has a lever left (the awake-pile profile then the
+broadphase; the hybrid's backlog and cap; the ticks per step), so this is NOT the stop condition: F5 stays open and the
+next increment is the awake pile's tick. Conservation is exact at every rest call at every rung; pop measured near and
+far.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5e -- THE AWAKE PILE'S TICK: PROFILE IT, HEADLESS AND LIVE, BEFORE ANY LEVER (written 2026-11-20 BEFORE its code)
+
+WHY: F5.5d X2 measured every body awake on the settled pile at 7.7 / 9.5 / 13.5 ms per tick (110 / 282 / 994 bodies,
+contacts 3.1k / 8.0k / 29.4k, colours 14 / 14 / 19), while F5.5a4's headless ladder (300 ticks from the break, 30 ticks
+per submit) costs 1.33 ms at 105 bodies and 3.67 at 1,025. 110 bodies cost 57 % of 994's. Those numbers do not say why.
+This increment measures; it pulls no lever.
+CONDITIONS (stated before the run): World of Warcraft is NOT running now; another session's engine (G:\Github\phyxel)
+is running and shares the GPU -- not mine, not stopped.
+
+THE CANDIDATES, each with the measure that separates it:
+  H1 the pile itself: a settled pile has every body in contact (28-30 contacts per body) and big pieces whose world
+     boxes and corner lists are large, so a one-workgroup-per-body / per-pair pass waits for the biggest one.
+     Measure: the headless woken pile (same rig, settled, woken through edit() as the lab does) at 30 ticks per submit.
+  H2 one tick per submit: the lab's synchronous ticks submit and wait one tick at a time (rest on), and the device time
+     of a lone tick may carry the submit's start-up and a GPU that clocks down between submits.
+     Measure: the same headless woken pile at 1 tick per submit vs 30.
+  H3 the shared GPU live: the frames (and other processes) share the queue / the device.
+     Measure: the live per-pass profile vs the headless one, group by group.
+  H4 the path choice: the first step after edit() is the fused one-workgroup path whatever the awake count.
+     Measure: the woken pile with the path forced each way.
+
+WHAT IT BUILDS:
+  - a headless test (VoxFoundBodySimGpu F55eAwakePile): the lab's large wall at E/T 250 / 650 / 2800, fractured,
+    extracted, loaded, stepped until every body sleeps, then every body woken through edit() (the lab's wake_all);
+    30 ticks timed at 30 per submit and at 1 per submit, then 30 ticks with the per-pass profile; both paths forced;
+    printed with the pile's shape: awake bodies, contacts, pairs, the summed and the largest corners per body, the
+    summed and the largest world-box cells per body;
+  - the lab: {"profile":true|false} (the per-pass profile on the synchronous ticks, reset when turned on) and a
+    "profile" block in the status (mean / min ms per group, ticks);
+  - the gate: tools/voxfound_f55e_gate.py -- settle, wake, 30 profiled ticks, per rung.
+
+RED FIRST (the wake must reach the GPU, or the profile measures a sleeping pile): the bodies' asleep flags cleared on
+  the CPU WITHOUT edit() leave the GPU's pile asleep (awake 0 after the next tick, cost ~0.1-0.3 ms); with edit() every
+  body is awake after the tick.
+
+PREDICTIONS
+  E1 H1 holds: the headless woken pile at 30 per submit costs >= 0.6 x the live X2 numbers: >= 4.6 / 5.7 / 8.1 ms per
+     tick (110 / 282 / 994), i.e. the cost is the pile, not the live GPU. Bodies awake after the wake = the count.
+  E2 H2 small: 1 tick per submit costs <= 1.3 x the 30-per-submit tick at every rung.
+  E3 the profile's leader: at 110 and 282 bodies the world test (world + hard_apply) is >= 50 % of the tick; at 994
+     bodies pairs + hard_body is the largest group pair. The groups' sum is within 20 % of the unprofiled tick.
+  E4 H4 small: the woken pile's mean tick with the path forced fused vs per-colour differs by <= 10 % at 282 and 994
+     (only the first tick after the wake takes the fused path on its own).
+  E5 H3 small: live per-group / headless per-group within 0.7-1.5 for every group above 0.2 ms, at every rung.
+  E6 the leader follows the pile's shape, not the body count: across the three rungs the leading group's time tracks
+     its own work measure (the summed world-box cells for the world test, the summed pair corners for the pairs)
+     within a factor 1.5, while the body count changes 9x.
+WHAT WOULD COUNT AS A MISS: E1 below its floor (then the live GPU is the cost, and H3's measure leads); any ratio or
+share outside its range. Each miss recorded as a number. No lever in this increment: the next one is chosen from the
+profile (the broadphase is owed since F5.5a, but only if the profile names the pairs).
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5e RESULTS (2026-11-20; after the runs, the predictions above untouched). Release. CONDITIONS: World of Warcraft not
+running. Headless run 1 shared the GPU with another session's engine (G:\Github\phyxel); it exited before run 2. Run 2
+hit a contention burst on its first two rungs (246 ms per tick, max 855 ms, minimums equal to run 1's; the source not
+identified) and is discarded; runs 3 and 4 were clean, and run 4 (with the E6 follow-up) is the evidence:
+voxfound_f55e_headless.txt (VoxFoundBodySimGpu.F55eAwakePileProfile). Live: voxfound_f55e_live.jsonl
+(tools/voxfound_f55e_gate.py), CharacterTestbed, no other engine, present mode IMMEDIATE, frames 5.8-6.1 ms GPU.
+The headless rig is the lab's grid built the lab's way (256 x 146 x 68: the 2-voxel floor of voxels, 32 voxels of pad
+in z, 16 of air; impulse 200 N s), settled until every body sleeps, then woken through edit() from one snapshot per
+condition. Suites not re-run: no engine source changed (a new test, the lab and a gate only).
+RED: the asleep flags cleared on the CPU without edit() leave the GPU's pile asleep (awake 0 after the tick; 0.155 /
+  0.160 / 0.204 ms, the asleep tick); with edit() every body is awake after the tick (110 / 282 / 994).
+  E1 PASS -- the cost is the pile: headless 30 per submit 8.41 / 10.29 / 14.97 ms per tick = 1.09 / 1.08 / 1.11 x
+     F5.5d's live X2 (7.7 / 9.5 / 13.5; >= 0.6 x). Live today without WoW: 7.9 / 9.8 / 14.1 (median, one per submit)
+     -- F5.5d's numbers were not WoW's. The same grid FALLING (ticks 1-120 from the break) costs 2.40 / 3.79 / 6.19 ms.
+     The settled pile makes 4x the contact candidates of the fall: 15.8k / 42.8k / 155.7k per tick (144-157 per body,
+     the same at every rung), of which 80-81 % are dropped by the cap (12.7k / 34.8k / 126.3k); contacts 3.1k / 8.0k /
+     29.4k.
+  E2 PASS: one tick per submit / 30 per submit 0.99 / 0.97 / 1.01 headless, 1.01 / 1.01 / 1.04 live (<= 1.3).
+  E3 the profile (headless run 4, mean ms per tick, 30 ticks): 
+       110: world 2.75, primal 1.52, hard_apply 1.40, pairs 0.96, sort 0.83, hard_body 0.50, colour 0.39 (sum 8.44);
+       282: world 3.68, hard_apply 1.88, primal 1.47, pairs 1.18, sort 0.87, hard_body 0.67, colour 0.40 (sum 10.27);
+       994: world 4.73, pairs 2.66, hard_apply 2.42, primal 2.06, hard_body 1.65, sort 1.10, colour 0.67 (sum 15.49).
+     The world test (world + hard_apply) is 49.1 % at 110 (>= 50 MISSED narrowly), 54.2 % at 282 (PASS), and at 994
+     it still leads (7.14 ms) over pairs + hard_body (4.31: MISSED -- the pairs do not lead at any rung). The groups'
+     sum is 1.00 / 1.00 / 1.03 x the unprofiled tick (within 20 % PASS).
+  E4 MISSED: the path forced fused vs per-colour +19 % at 282 (12.18 vs 10.24) and +59 % at 994 (24.10 vs 15.15)
+     (<= 10 %). H4 is still not the cost: edit() sets the last awake count to every body, so the automatic choice is
+     per-colour from the first tick (E1 equals the forced per-colour within 1 %); one workgroup simply loses with many
+     awake (F5.5a run 2's finding). At 110 the automatic fused 8.36 vs per-colour 8.19.
+  E5 PASS: live / headless per group 0.81-1.14 for every group above 0.2 ms at every rung (0.7-1.5). The live tick has
+     no share of its own: the frame (5.8-6.1 ms GPU) does not inflate the step's passes.
+  E6 MISSED as written: from 110 to 994 bodies the world group grows 1.7x (2.75 -> 4.73) while the summed world-box
+     cells grow 10.9x and the candidates 9.8x -- it follows no summed measure. The per-body maxima are flat (corners
+     867 / 815 / 906, world-box cells 1,014 / 1,014 / 1,176). FOLLOW-UP, stated as one after the profile: only the
+     tenth of the bodies with the most corners awake (11 / 29 / 100 bodies, 25 / 23 / 24 % of the corners) costs
+     6.01 / 6.50 / 10.41 ms = 71 / 63 / 70 % of every body awake; only the other nine tenths awake 7.72 / 9.97 / 12.62
+     ms. The costs do not add: each pass waits for its busiest bodies (the per-body serial work -- the world items and
+     the cap in one workgroup, the constraint sort in one thread, the primal on 32 threads, the hard world point), not
+     for the total, so 11 bodies cost 71 % of 110.
+CONCLUSION (what the next lever must address): the awake pile's tick is per-body serial work on a settled pile, waited
+for pass by pass. A settled body has ~4x the candidates of a falling one and the cap drops 80 % of them; the passes that
+leave a body's work in one workgroup or one thread (world, hard_apply, sort, primal: 77 / 77 / 67 % of the tick) are set by the busiest bodies. The broadphase (pairs + hard_body: 17 / 18 / 28 %) is not the leader at any rung:
+it is not the next lever. Next: split the world group's time (the items vs the cap) before choosing its lever, with its
+own prediction.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5f -- THE WORLD GROUP SPLIT: THE ITEMS VS THE CAP, BEFORE ITS LEVER (written 2026-11-20 BEFORE its code)
+
+WHY: F5.5e put the awake pile's tick in per-body serial work waited for pass by pass; the world group leads at every
+rung (2.75 / 3.68 / 4.73 ms at 110 / 282 / 994 bodies, headless). It is ONE dispatch (K_WORLD_PAR: per awake body,
+one 64-thread workgroup counts its items, scans, writes the candidates, then coopEmit caps them to 8 and emits), so the
+per-pass profile cannot say which part costs. A settled body has ~4x a falling one's candidates and the cap drops 80 %.
+CONDITIONS: World of Warcraft not running at the time of writing; no other engine running.
+
+WHAT IT BUILDS (a measure, no lever):
+  - BodySimGpu::setWorldSplit(bool): with the profile on, before the real world pass, the same pass is dispatched
+    four more times, each stopping after one more stage and timed as its own profile group:
+      w_count  the items in count mode (each corner's escape + sweep, each box cell's surface corners), nothing written;
+      w_write  + the scan and the candidates written to scratch;
+      w_bucket + the warm-start lookup and the 52 bucket winners (with lane 0's sort);
+      w_spread + the spread picks to the cap (nothing emitted).
+    Each stage's cost = its time minus the previous one's; the cap's emit = the real world group minus w_spread.
+    The diagnostic copies write only scratch, which the real pass rewrites before it reads; their counter side effects
+    (deep points, scratch overflow) are suppressed.
+  - in w_count, the per-body maxima into spare counter words: the largest world candidate count of one body, its
+    largest item count, and the number of bodies whose world candidates exceed the cap.
+  - the F55e test prints the split per rung; the lab's {"profile":true} carries it when {"world_split":true}.
+
+RED FIRST (the instrument must not change the simulation): with the suppression turned off, the split run's counters
+  differ from the run without the split (deep points counted twice); with it on, 60 ticks of the woken pile are
+  BIT-EQUAL in every pose and every counter, split on vs off.
+
+PREDICTIONS (headless, the woken pile, 30 profiled ticks; the lab's grid as F5.5e)
+  F1 the instrument: bit-equal as above at every rung; the real world group with the split on is within 15 % of it
+     with the split off (the diagnostic copies may warm the caches -- measured, not assumed).
+  F2 the items (w_count + the write's increment) are 45-70 % of the world group at every rung; the count alone is
+     >= 35 %.
+  F3 the bucket winners (w_bucket's increment) are 20-45 %; the spread picks <= 15 %; the emit <= 10 %.
+  F4 the busiest body: its world candidates >= 5 x the mean world candidates per awake body at every rung, and at
+     least half the awake bodies exceed the cap (8).
+WHAT WOULD COUNT AS A MISS: any split share outside its range; the instrument not bit-equal; the split-on world group
+outside 15 %. No lever here: the next increment takes the largest share's lever with its own prediction.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5f RESULTS (2026-11-20; after the runs, the predictions above untouched). Release. CONDITIONS: World of Warcraft not
+running; no other engine. Headless run 1 took 47 s (run 2: 12.5 s) -- the GPU was probably shared during it, source not
+found; its shares agree with run 2 within 5 points. Run 2 is the evidence: voxfound_f55f_headless.txt
+(VoxFoundBodySimGpu.F55fWorldSplit). Live: voxfound_f55f_live.jsonl (tools/voxfound_f55e_gate.py --split),
+CharacterTestbed. Suites: VoxFound GPU 47/47 (the shader and BodySimGpu changed); VoxFound CPU 125/125.
+  F1 PASS -- the instrument: 60 profiled ticks of the woken pile with the split on vs off: 0 bodies differ (pose,
+     orientation, velocities, sleep) and every counter equal, at every rung. RED: the loud copy (no suppression) shows
+     in the counters (candidates 692,153 vs 474,597 at 110 bodies; 1,655,686 vs 1,283,104; 5,319,888 vs 4,671,558)
+     with the poses still equal -- the copies touch only scratch, which the real pass rewrites. The world group with
+     the split on vs off: 1.01 / 1.01 / 1.03 x (<= 15 %).
+  F2 MISSED high: the items (the count + the write's increment) are 96 / 98 / 96 % of the world group (45-70 %). The
+     count alone is 48 / 48 / 48 % (>= 35 PASS), and the write's increment 48 / 50 / 48 % -- the write RE-RUNS every
+     item's test to place its candidates, so the world pass tests every item twice.
+  F3 MISSED: the bucket winners 3 / 1 / 3 % (20-45); the spread picks <= 1 % (<= 15 PASS); the emit <= 2 % (<= 10
+     PASS). The cap is not the cost: 80 % of the candidates dropped costs <= 5 % of the world group.
+     Headless ms (run 2): world 2.90 / 3.88 / 5.19; w_count 1.39 / 1.86 / 2.47; w_write 2.78 / 3.81 / 4.98.
+  F4: the busiest body's world candidates 290 / 281 / 360 = 8.8 / 12.7 / 33.0 x the mean (33.1 / 22.0 / 10.9 per awake
+     body; >= 5 PASS); bodies over the cap 30 / 21 / 14 % (>= 50 MISSED). The busiest body's items: 2,915 / 2,863 /
+     3,338 (its corners + its world-box cells) on one 64-thread workgroup, ~46-52 items per thread, each an escape
+     search -- twice. (F5.5e's "~150 candidates per body" was the world and the body pairs together; the world's own
+     share is 11-33 per body.)
+  LIVE agrees: count 50-54 %, the write's increment 49-53 %, the cap within the live noise of zero (-5 to +2 %); the
+     same per-body maxima (294 / 287 / 359 candidates, 2,915 / 2,863 / 3,338 items).
+CONCLUSION: the world group is the item tests, run twice per tick (count, then write), on the busiest body's ~3,000
+items in one workgroup; HARD_APPLY runs the same items a third time at the post-solve pose (1.4 / 1.9 / 2.5 ms). The
+cap is not a lever. Next (each with its own prediction): test each item once per pass -- keep the count pass's
+candidates instead of re-testing them (the serial order kept, so bit-equal) -- then spread a big body's items over more
+than one workgroup.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5g -- EACH WORLD ITEM TESTED ONCE PER PASS (written 2026-11-20 BEFORE its code)
+
+WHY: F5.5f split the world group: the item tests are 96-98 % of it and the pass runs them TWICE (count, then the write
+re-runs every item's test to place its candidates at their serial offset). The cap is <= 5 %. The busiest body's
+~3,000 items sit on one 64-thread workgroup, ~50 escape searches per thread, twice. Headless world group 2.90 / 3.88 /
+5.19 ms at 110 / 282 / 994 bodies; count 1.39 / 1.86 / 2.47 ms; tick 8.4 / 10.3 / 15.0 ms (F5.5e).
+CONDITIONS at the time of writing: World of Warcraft not running; ANOTHER session's engine (G:\Github\phyxel) IS
+running on the same GPU -- not mine, not stopped; recorded with every run.
+
+WHAT IT BUILDS (the lever; the serial order kept, so bit-equal):
+  - the world pass tests each item once: each thread's candidates go, in its own serial order, to a per-thread staging
+    slice (kStage = 16 candidates, a region past the bodies' scratch); after the scan each thread copies its staged
+    candidates to scratch[base + its offset] -- the same slots, the same order, the same drops past P_SCRATCH (and the
+    same scratch-overflow count) as the write pass. A thread with more than kStage candidates falls back to the old
+    re-test for its own items only (deep points counted once); the fallback threads are counted (a new counter word).
+  - BodySimGpu::setWorldOnce(bool) (default ON once green; OFF = the F5.5f two-test path, kept for the A/B); lab
+    {"world_once":bool}; the f55e gate's --once on|off. The F5.5f split runs in both modes (once: w_count = the tests
+    + staging, w_write = + the copy).
+  - a test-only scramble (the staged copy in reversed thread order) to prove the equality test sees the order.
+
+RED FIRST: the test (VoxFoundBodySimGpu.F55gWorldOnce) asserts the world group drops >= 30 % with once on, and is run
+  against a stub setWorldOnce that changes nothing: RED (ratio ~1.0). And the scramble: bodies differ (RED for the
+  order), so the equality check below can see a wrong order.
+
+PREDICTIONS (headless, the woken pile, 30 profiled ticks, the lab's grid as F5.5e/f)
+  G1 bit-equal: 60 ticks once on vs off, 0 bodies differ (pose, orientation, velocities, sleep), every counter equal,
+     at every rung. The scramble: > 0 bodies differ at every rung.
+  G2 the world group drops 35-50 % at every rung (to about the count's share + <= 10 points).
+  G3 the awake pile's tick drops 10-20 % at every rung (the world group's saving, nothing else moves > 5 %).
+  G4 the fallback threads (> kStage candidates) <= 1 % of the (awake body, thread) slots per tick; with the split on,
+     the write's increment (now the copy) <= 10 % of the world group.
+  G5 live (CharacterTestbed, the f55e gate): the world group drops 30-50 % at every rung; the device ms per tick
+     (one tick per submit) drops >= 8 %.
+WHAT WOULD COUNT AS A MISS: not bit-equal; any drop outside its range; fallback > 1 %. HARD_APPLY's third test of the
+same items and the busiest body on one workgroup stay: the next increment spreads a big body's items over more than
+one workgroup, with its own prediction.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5g RESULTS (2026-11-20; after the runs, the predictions above untouched). Release. CONDITIONS: World of Warcraft not
+running; ANOTHER session's engine (G:\Github\phyxel\phyxel.exe, not mine, not stopped) ran throughout with the GPU at
+94-100 % utilization (sampled before, between and after the runs) -- every device time here is contended: the woken
+pile's tick ran ~2x F5.5e's clean values (17-32 vs 8.4-15.0 ms). The A/B pairs alternate (headless: 3 reps, medians;
+live: ABBA). Evidence: voxfound_f55g_red.txt (the stub), voxfound_f55g_headless.txt (VoxFoundBodySimGpu.F55gWorldOnce,
+kStage 16 then 48), voxfound_f55g_live.jsonl (tools/voxfound_f55e_gate.py --once off/on/on/off, CharacterTestbed).
+  RED (a stub setWorldOnce, nothing changed): the world group did not drop (-3 % at 282; +276 % at 110 under the
+     contention) and the scramble changed 0 bodies, at every rung.
+  G1 PASS: 60 ticks once vs twice: 0 bodies differ, every counter equal (candidates 474,597 / 1,283,104 / 4,671,558),
+     at every rung, with kStage 16 and 48. The scramble: 110 / 276 / 954 bodies differ. F55a3WorldBitEqual (the
+     parallel world pass vs the serial K_WORLD) still 0 samples differ with once on.
+  G2 with the predicted kStage = 16: MISSED -- the world group -27 / -32 / -27 % (35-50). The fallback threads were
+     0.30 / 0.23 / 0.09 % of the slots (<= 1 PASS), but they sit on the busiest bodies, which set the pass's time: there
+     the crowded threads re-tested their items, and the copy showed as 14-17 % of the world group at two rungs.
+     PROBE kStage = 48 (the shipped value): 0 fallback threads at every rung; the world group -33 / -38 / -41 %
+     (2.89 vs 4.33, 3.32 vs 5.35, 3.87 vs 6.59 ms) -- in range at 282 and 994, 2 points under at 110. The copy is
+     within noise of zero. Cost: the stage is 64 x 48 candidates x 80 B per persistent group: 27 MB at 110 bodies,
+     126 MB at >= 512 (the bodies' own scratch is 36 MB / 325 MB at 110 / 994).
+  G3 MISSED: the tick (30 per submit, contended) -8 / -8 / -8 % (10-20).
+  G4 PASS with kStage 48 (0 fallback; the copy <= 0 % of the world group); with 16, fallback <= 0.30 % PASS but the
+     copy 14-17 % at two rungs (<= 10 MISSED).
+  G5 live: the world group -36 / -38 / -37 % (30-50 PASS), 0 fallback threads; the device ms per tick (one per submit)
+     -12 / +5 / -0 % (>= 8 MISSED at 282 and 994; 30 per submit -13 / -5 / +0 %), contended.
+  SUITES: VoxFound GPU 43 / 48 pass. The 5 failures are device-time guards only (asleep tails, the primal, pairs,
+     hard_body, hard_apply 0.53 vs 0.5, the reload 29 vs 20 ms); every equality in them holds. CONTROL: the same 5 tests
+     with the lever's default OFF fail the same guards by the same margins (asleep tail 3.81 vs 3.67, primal 3.03 vs
+     3.03, reload 30.1 vs 29.2 ms) -- the contention, not F5.5g. To re-run on a quiet GPU. VoxFound CPU 124 / 125 on the
+     first run: VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild failed (its message not captured -- my error) and
+     passed on the rerun (375 s; a CPU test, untouched by this change); cause not found.
+  My errors: an ANSI read + BOM write of BodySimGpu.h from PowerShell 5.1 (Set-Content -Encoding utf8) during the
+     control -- caught in the diff, the header restored from HEAD and the patch re-applied; the CPU failure's message
+     not kept.
+CONCLUSION: each world item is tested once, bit-equal; the world group falls by about a third to two fifths, but the
+tick by <= 8 % (contended): the world group was about a third of the tick (F5.5e), and the busiest body's ~3,000 items still sit on
+one 64-thread workgroup. HARD_APPLY tests them a third time. Next (its own prediction): spread a big body's items over
+more than one workgroup.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5h -- A BIG BODY'S WORLD ITEMS OVER MORE THAN ONE WORKGROUP (written 2026-11-20 BEFORE its code)
+
+WHY: F5.5g tests each world item once (bit-equal), and the world group fell 33-41 % -- but the tick only ~8 %: the
+busiest body's ~3,000 items (corners + world-box cells) still sit on ONE 64-thread workgroup, ~47 items per thread, while
+a typical body has a few hundred. Each pass waits for its busiest bodies (F5.5e: the biggest tenth costs 63-71 % of
+the tick). F5.5g's contended world group: 2.89 / 3.32 / 3.87 ms at 110 / 282 / 994 bodies (headless, kStage 48).
+CONDITIONS at the time of writing: World of Warcraft not running; another session's engine (G:\Github\phyxel, not mine,
+not stopped) running, the GPU at 50-72 % -- recorded with every run.
+
+WHAT IT BUILDS (the lever; the serial order kept, so bit-equal):
+  - the world pass as three dispatches (BodySimGpu::setWorldSpread, default ON once green; OFF = F5.5g's one-workgroup-
+    per-body pass, the control):
+      units  (one workgroup): each awake body's item count L -> its chunks, min(16, ceil(L / 256)); a prefix over
+             the awake bodies = each body's first unit (state words past the per-body arrays).
+      chunk  (persistent workgroups over the units): one workgroup tests one chunk's items (<= 4 per thread when
+             L <= 4,096), stages them (F5.5g), scans, and writes the chunk's candidates in order into the body's own
+             scratch region (indexed by its awake slot) at chunk k's slot (256 candidates); the chunk's count stored.
+             A thread past its stage, or a chunk past 256, marks its body for the fallback.
+      finish (one workgroup per awake body): the chunks' offsets in order; each chunk moved left in place (read into
+             registers, barrier, write) to the contiguous serial layout; the cap + emit (coopEmit) as before. A
+             marked body runs F5.5g's whole per-body pass here instead (its deep points not counted twice); counted
+             (a new counter word).
+  - the lab's {"world_spread":bool}; the f55e gate's --spread on|off.
+  - a test-only scramble (the chunks placed in reverse order) to prove the equality check sees the order.
+
+RED FIRST: VoxFoundBodySimGpu.F55hWorldSpread asserts the world group drops >= 25 % with the spread on, run against a
+  stub setWorldSpread that changes nothing: RED. And the scramble changes 0 bodies under the stub (RED for the order).
+
+PREDICTIONS (headless, the woken pile, the lab's grid as F5.5e-g; A/B alternated, 3 reps, medians)
+  H1 bit-equal: 60 ticks spread on vs off: 0 bodies differ, every counter equal, at every rung; the scramble: > 0
+     bodies differ at every rung.
+  H2 the world group (all three dispatches) drops 30-60 % vs F5.5g's pass at every rung.
+  H3 the tick (30 per submit) drops 5-15 % at every rung.
+  H4 the fallback bodies <= 1 % of the awake bodies per tick.
+  H5 live (CharacterTestbed, the f55e gate, ABBA): the world group drops 25-60 % at every rung.
+WHAT WOULD COUNT AS A MISS: not bit-equal; any drop outside its range; fallback > 1 %. HARD_APPLY's third test of the
+items stays (its own increment).
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5h RESULTS (2026-11-20; after the runs, the predictions above untouched). Release. CONDITIONS: World of Warcraft not
+running; another session's engine (G:\Github\phyxel\phyxel.exe, not mine, not stopped; it restarted twice) running.
+The GPU ran ~25-40x slower than an hour earlier: F5.5g's untouched two-test pass took 160-240 ms per world group on
+this build (4.3-6.6 ms in F5.5g's runs); utilization 18 % idle, 99-100 % during the runs. EVERY DEVICE TIME BELOW
+MEASURES THAT STATE -- the ratios are contended ratios, not the clean result. Evidence: voxfound_f55h_red.txt (the
+stub), voxfound_f55h_headless.txt (two runs + the full-suite run + the F5.5g control), voxfound_f55h_live.jsonl
+(tools/voxfound_f55e_gate.py --spread, CharacterTestbed; order B A A B -- see the live note).
+  RED (a stub setWorldSpread): the world group -2 to +0 %, the scramble 0 bodies, at every rung.
+  H1 PASS: 60 ticks spread on vs off: 0 bodies differ, every counter equal (candidates 474,597 / 1,283,104 /
+     4,671,558; deep equal) at every rung, in three runs. The scramble (each chunk's order reversed): 110 / 276 / 954
+     bodies differ. The serial world pass (K_WORLD) vs the spread path: 0 of 1,050 / 2,930 / 10,250 samples differ.
+  H2 MISSED high (contended): the world group -67 / -73 / -75 % and -66 / -71 / -74 % (30-60), e.g. 26.9 vs 79.7 ms
+     at 110 bodies, 30.9 vs 118.5 ms at 994.
+  H3 MISSED high (contended): the tick (30 per submit) -38 / -43 / -42 % and -39 / -42 / -40 % (5-15).
+  H4 PASS: 0 fallback bodies at every rung, headless and live.
+  H5 live (contended): the world group -60 / -69 / -73 % (25-60: in range at 110 only); the tick (one per submit)
+     -31 / -36 / -35 %, 30 per submit -31 / -34 / -36 %. Live note: the first two runs (off, on) failed at the settle
+     request (its response had no "tick"); the same request answered normally afterwards -- cause not found (perhaps
+     the lab not ready just after launch; not shown). The pair was re-run at the end: B A A B.
+  The size of the miss is what a time-sliced GPU would do to one long workgroup -- the busiest body's ~3,000 items
+     on one group wait through every slice; spread over 12 groups they do not. NOT shown: the clean numbers. To
+     re-measure on a quiet GPU.
+  SUITES: VoxFound GPU 44 / 49 pass; the 5 failures are the same five device-time-guard tests as F5.5g's (the lever-off
+     control failed them the same then), every equality in them holds. F5.5f's and F5.5g's tests now pin the spread
+     off (their passes are one workgroup per body) -- found by the control run: with the spread on by default, F5.5g's
+     scramble never ran. VoxFound CPU 124 / 125: VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild fails a WALL-TIME
+     guard ("H4 per pass" 3.36 vs 3.0 ms) -- F5.5g's unexplained CPU failure is likely the same guard (not shown then).
+  Memory: + (2 + 16) words per body of state (72 KB at 994 bodies); the chunks use the bodies' own scratch regions.
+CONCLUSION: a big body's world items now spread over up to 16 workgroups, bit-equal, with no fallback on these piles;
+under a heavily contended GPU the world group falls 2/3-3/4 and the tick by about 2/5. The clean effect is owed: the
+F5.5e profile of the awake pile, re-run on a quiet GPU with F5.5g + F5.5h, picks the next lever (HARD_APPLY's third
+test of the same items is the known candidate).
+
+=====================================================================================================================
+F5.5i PREDICTION (2026-11-21; written BEFORE the experiment and the code). The re-profile on a quiet GPU.
+WHAT TRIGGERED IT (the control, run first as AgentContext says): GPU idle (6 %, P8, 34 C, no throttle reason active),
+no phyxel.exe running anywhere, World of Warcraft not running. F5.5g's test on the F5.5h build (spread pinned off):
+the two-test world group 158.3 / 174.0 / 228.0 ms, once 79.0 / 87.8 / 117.9 ms, the tick 138.9-217.0 ms -- vs 4.3-6.6,
+2.9-3.9 and 17-32 ms in F5.5g's own runs. Same as under "contention" in F5.5h, to a few %. So F5.5h's explanation
+(another session's engine time-slicing the GPU) is NOT supported: the slowdown is deterministic and the GPU is quiet.
+HYPOTHESIS: F5.5h's shader made the WHOLE pipeline slow (every pass shares one voxfound_bodies.comp: the tick outside
+the world group went ~13 -> ~60 ms too). Prime suspect: worldFinish's `Cand t[4]` (4 x 80 B = 320 B per thread held
+live across a barrier) raising the shader's register count / spilling, which every pass pays.
+  I1 (the swap, no code): F5.5g's committed voxfound_bodies.comp.spv (5f021d79) in place of F5.5h's, F5.5g's test
+     (spread pinned off, so only passes the old shader has run): the world group back to within 30 % of F5.5g's
+     2.9-3.9 (once) / 4.3-6.6 ms (twice), the tick within 30 % of 17-32 ms. If it does NOT come back, the cause is
+     outside the shader (host / test / machine) and I2 is not built -- re-diagnose.
+  I2 (the fix): worldFinish moves a chunk 64 items per round, ONE Cand live per thread (read, barrier, write, barrier;
+     a round's writes [dst+b, dst+b+m) never reach an unread item since dst <= src). The scramble reverses each round
+     (m items) instead of the whole chunk. Predicted: F5.5g's test back within 30 % of F5.5g's numbers (as I1); F5.5h's
+     test still bit-equal (0 bodies differ, every counter equal, every rung), the scramble red still moves bodies
+     (> 0 at every rung), 0 fallback.
+  I3 (F5.5h measured clean, its prediction re-checked): the world group spread vs one group -30 to -60 % (H2's band),
+     the tick (30 per submit) -5 to -15 % (H3's band).
+  I4 (the re-profile, F5.5e's test + gate on the quiet GPU): the world group's share of the awake tick falls from
+     F5.5e's measure to <= 1/2 of it; the largest remaining group named (HARD_APPLY's third test of the same items is
+     the known candidate -- predicted the largest single group, >= 25 % of the tick at 994 bodies).
+  I5: the five device-time-guard tests (F55b reload, F55a fused asleep, F55a2Ladder, F55a3 times, F55a4 primal) pass
+     on the quiet GPU with I2 (>= 4 of 5); VoxFound CPU's F55cRegionEditEqualsFullRebuild wall guard passes.
+  Red for I2: the I1 measurement (F5.5h's shader slow, F5.5g's fast) is the red; the I2 bit-equality red is the
+     scramble. Owed regardless: CORRECT F5.5h's record (its "contended" cost numbers measured its own regression).
+
+F5.5i ADDENDUM PREDICTION (2026-11-21, written after I1-I3 and the suite, BEFORE the bisect below). The suite's F5.5e
+test on the I2 build: E1 14.81 / 16.93 / 25.05 ms per tick vs F5.5e's own 8.41 / 10.29 / 14.97 -- every group grew
+(primal 4.60 vs 1.52, sort 1.89 vs 0.83, hard_apply 2.34 vs 1.40, pairs 1.83 vs 0.96 at 110), so a SECOND regression,
+older than F5.5h, sits under F5.5g's and F5.5h's measurements too.
+  I6 (the bisect, no code): each increment's three committed shaders (7dd7f1f3 F5.5e, 79f6d9cf F5.5f, 5f021d79 F5.5g,
+     and the I2 build's) on the I2 host, F5.5e's test temporarily pinned spread off from load (reverted after).
+     Predicted: F5.5e's shaders give E1 within 15 % of 8.41 / 10.29 / 14.97 (the regression is in a shader, not the
+     host or the machine); the step that loses it is F5.5f or F5.5g (both grew the shared pipeline: the split's copies,
+     the per-thread stage), and the fix is again in what every pass pays.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5i RESULTS (2026-11-21; after the runs, the predictions above untouched). Release. World of Warcraft not running in
+any check. Evidence: voxfound_f55i_headless.txt (every run, in order, with its conditions), voxfound_f55i_live.jsonl
+(tools/voxfound_f55e_gate.py --spread, CharacterTestbed, order B A A B: off, on, on, off).
+CONDITIONS: the control ran on an idle GPU with no engine anywhere. Another session's engine (G:\Github\phyxel, not
+mine, not stopped) STARTED at 07:18:58 -- after the control, found only later -- and ran until ~07:37: I1, I2, the first
+suite and the I6 bisect shared the GPU with it (~77 % of the 3D engine). The QUIET suite (a watcher every 10 s: no
+engine, no WoW) and the live gate (my engine only at its start and end) ran after it exited.
+  CORRECTION OF F5.5h: its "contended GPU" explanation was WRONG. F5.5h's own shader made the WHOLE shared pipeline
+     25-40x slow: worldFinish's `Cand t[4]` (4 x 80 B per thread, live across a barrier) -- every pass pays the
+     pipeline's register budget. The proof is the cross: on an IDLE GPU the F5.5h shader ran F5.5g's untouched pass at
+     79.0 / 87.8 / 117.9 ms (once); with another engine on the GPU F5.5g's committed shaders ran it at 2.58 / 3.05 /
+     3.61 ms. F5.5h's H2/H3/H5 "contended ratios" measured its own regression, and its live 80-205 ms per tick too.
+  I1 PASS: F5.5g's committed shaders on the F5.5h host: once 2.58 / 3.05 / 3.61, twice 4.05 / 4.97 / 6.07 ms, the tick
+     15.6-29.3 ms (within 30 % of F5.5g's numbers). The first attempt swapped only voxfound_bodies.comp (the fused and
+     primal pipelines share the code) and the settle ran the spread (passes the old shader lacks): awake 3, failed.
+  I2 PASS: one Cand per thread per 64-item round (the scramble now reverses each round). F5.5g's test once 2.59 / 3.16 /
+     3.75 ms (back); F5.5h's test 0 bodies differ, every counter equal at every rung, the scramble 110 / 276 / 954, 0
+     fallback; the same again in the quiet suite.
+  I3 (quiet suite): H2 the world group spread vs one group -45 / -51 / -65 % (30-60: PASS, PASS, MISSED high at 994);
+     H3 the tick (30 per submit) -9 / -10 / -14 % (5-15 PASS). G (once vs twice, same run): world -45 / -43 / -43 %,
+     tick -13 / -18 / -13 %. LIVE (median, one per submit, mean of the two runs each): the tick spread on 6.04 / 7.06 /
+     10.78 vs off 6.83 / 8.34 / 14.08 ms (-12 / -15 / -23 %; the off runs at 994 were 12.35 and 15.81); the world group
+     0.67 / 0.65 / 0.90 vs 1.48 / 2.01 / 2.54 ms; 0 fallback bodies in every run.
+  I4 HALF: the world group's share of the awake tick fell from F5.5e's 33 / 36 / 31 % (2.75 / 3.68 / 4.73 ms) to 12 /
+     12 / 9 % headless (1.04 / 1.28 / 1.39 ms) and 10 / 9 / 8 % live (<= 1/2: PASS). The headless E1 tick did NOT fall
+     against F5.5e's recorded one (9.19 / 12.28 / 16.42 vs 8.41 / 10.29 / 14.97) -- its means run well above its minima
+     this run (world 1.04 mean / 0.61 min; other groups' minima equal F5.5e's: primal 1.44 vs 1.43, sort 0.73 vs 0.74),
+     so the cross-day headless comparison is noise-bound; LIVE, F5.5e's own gate: 6.04 / 7.06 / 10.78 vs F5.5e's
+     7.9 / 9.8 / 14.1 ms = -24 / -28 / -24 %. HARD_APPLY the largest single group at 994, >= 25 %: MISSED -- live at
+     994 pairs 2.52 (23 %) > hard_apply 2.27 (21 %) > primal 1.79 (16 %) > hard_body 1.44 (13 %); hard_apply leads at
+     282 (1.91, 26 %) and is second at 110 (1.34, 21 %; primal 1.40). Headless at 994 by mean primal 3.37 > pairs
+     3.26 > hard_apply 2.89.
+  I5 PASS: the quiet suite 49 / 49 -- the five device-time guards pass (their failures since F5.5g were the other
+     engine's). VoxFound CPU not re-run (no CPU code changed).
+  I6 VOID: the bisect (F5.5e / F5.5f / F5.5g / I2 shaders on F5.5e's test: 17.1 / 17.0 / 15.5 / 15.5 ms at 110, all
+     alike) ran while the other engine shared the GPU -- it shows the shaders agree, not a second regression; the quiet
+     suite then put E1 near F5.5e's. The addendum's "second, older regression" is NOT supported.
+CONCLUSION: F5.5g + F5.5h with the I2 fix take the world group from about a third of the awake tick to under a tenth;
+live the awake tick is -24 to -28 % against F5.5e's. What is left is four groups of similar size: HARD_APPLY (21-26 %:
+the third test of the same world items), pairs (16-23 %), primal (16-22 %), hard_body (7-13 %). HARD_APPLY is the only
+one that leads or is second at every rung, and it re-tests items the world pass already tested -- the next lever
+(F5.5j), with its prediction. Lesson: every pass shares one pipeline's register budget, so a new pass's locals are paid
+by all of them -- a shader change is measured on an UNTOUCHED pass (the control) before its own.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5j PREDICTION (2026-11-21; written BEFORE the code). HARD_APPLY's world items, the lever made precise.
+THE CONTROL (run first, the F5.5i build, 09:45-09:46; no phyxel.exe and no Wow.exe before or after): F5.5e's test E1
+6.16 / 7.13 / 11.19 ms per tick, hard_apply 1.37 / 1.91 / 2.44 ms (22 / 26 / 22 % of the profile sum; pairs 2.49 at
+994 is the only larger group); F5.5g's G2 once 1.48 / 2.02 / 2.61 ms; F5.5h's H2 spread 0.59 / 0.69 / 0.90 ms. The
+woken pile fires HARD_APPLY's world push 0.0 / 0.0 / 0.2 times per tick: the pass runs every item of every awake body
+to find nothing.
+WHAT "NOT TESTED A THIRD TIME" CAN MEAN, BIT-EQUAL: HARD_APPLY tests at the post-solve, body-pushed pose, not the world
+pass's pose, so the world pass's results cannot be reused. A cull by a motion bound (skip items that cannot reach
+P_HARD) is not provably safe: the escape searches (a preferred direction, a margin) and the fast-corner sweep are not
+1-Lipschitz in the pose, and a wrong cull is silent. So F5.5j does NOT remove the third test; it takes it off the
+busiest body's single workgroup, F5.5h's way. (A safe cull stays open, with its own proof first.)
+THE LEVER: BodySimGpu::setHardSpread (default on; needs the parallel world path). Three dispatches replace pass 25:
+  34 (one workgroup): per awake slot, the summed body-body push applied (pushOut, as pass 25's thread 0), then its
+     chunk count at the pushed pose (chunkSize / chunkCount, F5.5h's rule) into a prefix (sUnit, reused: the world
+     pass is done with it);
+  35 (persistent workgroups over the chunks): one chunk's items, each thread its deepest (strict >), the chunk's
+     deepest by thread order (strict >) into scratch[slot * kScratch + chunk] (scratch is dead after the emits);
+  36 (one thread per awake slot): the chunks reduced in order (strict >); deeper than P_HARD -> pushOut + S_HARD.
+  First on ties in serial item order at every level = pass 25's rule, so bit-equal. No overflow, so no fallback.
+  Test-only scramble: pass 36 reads chunk 0 only.
+  J1 (the control, the rule from F5.5i): after the change, F5.5h's world group (an UNTOUCHED pass) within 15 % of the
+     control's 0.59 / 0.69 / 0.90 ms, and F5.5g's G2 within 15 % of 1.48 / 2.02 / 2.61 ms (no register-budget cost).
+  J2 (bit-equal): a new test, F55jHardSpread, on the woken pile AND the same pile sunk 4 cm into the floor (every body,
+     so HARD_APPLY fires): spread vs pass 25 over 60 ticks, 0 bodies differ and every counter equal (hardFires
+     included) at every rung; the sunk pile fires > 0 per tick. RED (a) the scramble: > 0 bodies differ on the sunk
+     pile at every rung; (b) a stub knob first (the spread flag set, pass 25 still run): the J3 guard fails.
+  J3 the hard_apply group, spread vs pass 25 (woken pile, profiled, one tick per submit): -40 to -65 % at every rung
+     (F5.5h's world group fell -45 to -66 % the same way). Guard in the test: <= 0.75 x.
+  J4 the tick (30 per submit, woken pile): -5 to -15 %.
+  J5 live (F5.5e's gate, CharacterTestbed, --hard-spread on|off, order B A A B): hard_apply -35 to -65 %, the awake
+     tick -5 to -15 %, every rung; the settle tick and awake-after-wake counts the same on vs off.
+  J6 the VoxFound GPU suite on a quiet GPU: 50 / 50 (49 + the new test).
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5j RESULTS (2026-11-21; after the runs, the prediction above untouched). Release. World of Warcraft not running in
+any check; no other phyxel.exe in any check (the suite's watcher: 35 samples, every 10 s). Evidence:
+voxfound_f55j_headless.txt (every run, in order), voxfound_f55j_live.jsonl (F5.5e's gate --hard-spread, CharacterTestbed,
+two rounds B A A B: off, on, on, off).
+  RED (b) as predicted: the stub knob (flag set, pass 25 still run) -- J3's guard failed at every rung (hard_apply -2 /
+     -2 / -3 %) and the scramble moved 0 bodies. The sunk pile fires: 866 / 4,779 / 40,571 hard pushes in 60 ticks.
+  FOUND ON THE WAY (not predicted): the driver's pipeline compile. The first build of the lever (its own chunk pass,
+     a fourth inlined worldItem) never finished compiling: > 10 min, the test process at 100 % of one core with the GPU
+     idle, killed; a second form (the world pass's chunk loop with a run-time mode) > 5 min, killed. The control: a
+     fresh compile (a no-op line added, so not cached) of F5.5i's committed shader takes 57 s, and the shipped form
+     (pass 25 generalised: one worldItem site at a constant mode, pass 35 = the same function with a run-time flag)
+     59 s. So a first launch already waits about a minute per new shader, uncached -- owed, its own measure.
+     (Also learned: the tests load shaders/ from the repo root, not build/shaders.)
+  J1 PASS: the untouched passes after the change vs the control -- F5.5g's G2 once 1.47 / 2.03 / 2.68 vs 1.48 / 2.02 /
+     2.61 ms; F5.5h's H2 spread 0.62 / 0.69 / 0.91 vs 0.59 / 0.69 / 0.90 ms (<= 5 %).
+  J2 PASS: woken pile and sunk pile, spread vs pass 25 over 60 ticks: 0 bodies differ and every counter equal at every
+     rung (hard fires 0 / 0 / 8 woken, 866 / 4,779 / 40,571 sunk). RED (a) the chunk-0-only scramble on the sunk pile:
+     110 / 274 / 937 bodies differ (woken: 0, as expected -- it fires 0-8 times).
+  J3 hard_apply group, spread vs pass 25: 0.640 vs 1.377, 0.638 vs 1.875, 0.811 vs 2.494 ms = -54 / -66 / -67 %
+     (-40 to -65: PASS, MISSED high, MISSED high -- narrowly, as F5.5h's world group at the same rungs).
+  J4 the tick (30 per submit): -11 / -17 / -16 % (5-15: PASS, MISSED high, MISSED high).
+  J5 live: ROUND 1 MISSED as measured -- hard_apply -22 / -50 / -62 %, the tick +45 / +33 / -0 %; but in its "on" runs
+     the groups the lever cannot touch grew too (primal 1.36 -> 2.21 ms at 110: it runs before HARD_APPLY on the same
+     pipeline in both modes) and the engine's own frame rose 5.8 -> 8.8 ms, so round 1's tick measured the shared GPU,
+     not the lever. ROUND 2 (stated as a follow-up after round 1, same engine, same order): hard_apply 1.42 / 1.99 / 2.43
+     -> 0.66 / 0.72 / 0.89 ms = -53 / -64 / -63 % (PASS), the tick 6.49 / 7.50 / 11.40 -> 5.62 / 6.15 / 9.84 ms = -13 /
+     -18 / -14 % (5-15: PASS, MISSED high, PASS); hard_apply's share of the live tick 21-26 % -> 9-12 %. Settle tick 600
+     and every body awake after the wake in all 24 records.
+  J6 PASS: the VoxFound GPU suite 50 / 50 on a quiet GPU (the 49 + F55jHardSpread). VoxFound CPU not re-run (no CPU
+     code changed).
+CONCLUSION: HARD_APPLY's items are still tested a third time (at the post-solve pose: reuse is not bit-equal and a cull is
+not provably safe), but no longer on the busiest body's one workgroup: the group -53 to -67 %, bit-equal, the tick -11
+to -18 %. Live round 2 at 994 now: pairs 2.53-2.60 (26 %), primal 2.0, hard_body 1.5-1.8, world 1.0-1.1, sort 1.0,
+hard_apply 0.9 ms; at 110 / 282 the primal leads (1.5-1.6). Next: the pairs group, split before choosing a lever (as
+F5.5f did for the world group), with its prediction. Lesson: a driver compile is a cost of a shader change -- time it.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5k PREDICTION (2026-11-21; written BEFORE the code). The pairs group split -- a measure, no lever (as F5.5f was for
+the world group).
+THE CONTROL (run first, the F5.5j build, 11:29:51-11:29:58; no phyxel.exe and no Wow.exe before or after): F5.5e's
+test, the woken pile profiled (30 ticks, one per submit): pairs 0.894 / 1.157 / 2.538 ms at 110 / 282 / 994 bodies (17 /
+19 / 26 % of the profile sum; at 994 the largest group, the primal 1.96 next); GPU pairs tested 543 / 1,343 / 4,985 per
+tick; pair corners 411k / 1.09M / 4.18M (max 1,687 / 1,584 / 1,742 per pair).
+WHAT THE GROUP IS (read before writing this): two dispatches. BROAD (pass 20, arg 0): one thread per awake body, its
+AABB against every body j (an O(awake x bodies) loop), each overlapping pair appended to a list. NARROW (pass 21,
+persistent workgroups, one per pair): every corner of both bodies escape-tested TWICE -- once to count each thread's
+candidates (the prefix), once more to write them at the thread's serial offset -- then the cap (coopEmit: the warm
+lookups, the 52 bucket winners, the spread picks) and the emit. The same count-then-re-test shape F5.5f found in the
+world pass and F5.5g removed there.
+THE INSTRUMENT: BodySimGpu::setPairsSplit (off by default; a measure). With the profile on: a stamp after BROAD (its own
+group, p_broad), then three diagnostic copies of NARROW, each stopping after one more stage -- count (p_count), write
+(p_write), the cap up to the emit (p_cap; coopEmit's stop 4) -- each timed as its own group, then the real NARROW (the
+pairs group = NARROW alone while the split is on). The copies process every pair (a stop continues the persistent loop,
+it does not return), write only scratch (which the real pass rewrites before it reads), and (quiet) touch no counter
+and wake no body: the count loop's S_DEEP, S_CAND, S_OVF_SCRATCH and the wake are skipped. Stages: count = p_count,
+write = p_write - p_count, cap = p_cap - p_write, emit = pairs - p_cap. Caveat stated now: the copies warm the caches
+for the stages after them (F5.5f's caveat too).
+  K1 (the instrument): a new test, F55kPairsSplit, the woken pile, 60 profiled ticks split (quiet) vs off: 0 bodies
+     differ and every counter equal at every rung. RED: the loud copy (counters kept) -- the counters differ
+     (deepPoints / candidates). And p_broad + pairs with the split on within 15 % of the pairs group with it off.
+     The driver compile (F5.5j's rule): the uncached pipeline compile of the instrumented shader <= 90 s (control 59 s).
+  K2 BROAD: 2-10 % of the pairs group at 110, 5-20 % at 994 (its loop grows as awake x bodies, the narrowphase as pairs).
+  K3 the corners: count + write 70-90 % of the group at every rung, count and write each 35-50 % (each corner tested
+     twice, as the world pass's items were: 48 / 48-50 % in F5.5f).
+  K4 the cap + the emit: 5-20 % of the group at every rung.
+  K5 live (F5.5e's gate, CharacterTestbed, --pairs-split): the same four shares within 10 points of headless at 994.
+  K6 the VoxFound GPU suite on a quiet GPU: 51 / 51 (50 + the new test).
+If K3 holds, the lever is F5.5g's (each corner tested once: stage the candidates, copy to the serial offset), bit-equal,
+with its own prediction next; if BROAD or the cap leads instead, that is the lever.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5k RESULTS (2026-11-21; after the runs, the prediction above untouched). Release. World of Warcraft not running in
+any check; no other phyxel.exe in any check (the suite's watcher: 28 samples, every 10 s). Evidence:
+voxfound_f55k_headless.txt (every run, in order), voxfound_f55k_live.jsonl (F5.5e's gate --pairs-split, CharacterTestbed).
+  RED as predicted: a stub knob (the flags set, nothing dispatched) -- the loud split's counters equal (K1's red
+     failed) and every copy group 0.000 ms. The woken pile counts 0 deep points, so the red shows in the candidates
+     (loud 840,416 / 2,379,917 / 9,018,951 vs 474,597 / 1,283,104 / 4,671,558 over 60 ticks).
+  K1 PASS: split (quiet) vs off over 60 ticks, 0 bodies differ and every counter equal at every rung; broad + narrow
+     with the split on 0.900 / 1.148 / 2.507 vs 0.905 / 1.159 / 2.535 ms off (0.99 x). The driver compile (uncached, R1
+     alone): 60.6 s (<= 90: PASS). The untouched groups (F5.5e's profile after the change) match the control: pairs
+     0.910 / 1.188 / 2.534 vs 0.894 / 1.157 / 2.538 ms.
+  K2 BROAD: 5 / 12 / 19 % of the group (0.048 / 0.133 / 0.468 ms) -- PASS at 110 (2-10) and 994 (5-20).
+  K3 the corners: count 43 / 41 / 38 %, write 46 / 44 / 39 %, together 89 / 85 / 77 % -- PASS (each 35-50, together 70-90).
+  K4 the cap + the emit: 6 / 4 / 4 % (cap 0.027 / 0.046 / 0.171 ms; the emit by difference 0.029 / -0.002 / -0.062:
+     inside the noise, the copies warm the caches) -- PASS at 110, MISSED low at 282 and 994 (5-20).
+  K5 PASS live (994): broad 20, count 36, write 37, cap + emit 6 % (headless 19 / 38 / 39 / 5); 110: 5 / 46 / 41 / 8;
+     282: 12 / 47 / 38 / 4. The group 17 / 19 / 27 % of the live profile sum; the engine's frame 5.4-6.5 ms.
+  K6 PASS: the VoxFound GPU suite 51 / 51 on a quiet GPU (the 50 + F55kPairsSplit). VoxFound CPU not re-run (no CPU
+     code changed).
+CONCLUSION: the pairs group is the corners tested twice -- count and write about equal, 77-89 % between them -- as the
+world pass's items were before F5.5g. The cap and the emit are small (4-6 %), and BROAD is the next at scale (19-20 % at
+994, its loop awake x bodies). Next: F5.5l, each pair corner tested once (F5.5g's staging, bit-equal), with its own
+prediction; the write's 37-46 % is the most it can take.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5l PREDICTION (2026-11-21; written BEFORE the code). Each pair corner tested once -- the lever F5.5k pointed at.
+THE CONTROL (run first, the F5.5k build, 13:41:07-13:41:38; no phyxel.exe and no Wow.exe before or after): F5.5e's E1
+5.50 / 6.06 / 9.91 ms per tick (30 per submit); F5.5k's split: the pairs group 0.903 / 1.156 / 2.567 ms unsplit, the
+write stage 0.389 / 0.466 / 0.995 ms (41 / 41 / 37 % of the group), the count 0.434 / 0.489 / 0.958; F5.5g's G2 once
+1.460 / 2.053 / 2.553 ms (the world group, untouched here).
+THE LEVER: BodySimGpu::setPairsOnce (default on; needs the parallel narrowphase). NARROW's count loop stages each
+thread's candidates as it tests them (F5.5g's per-thread stage, STAGE = 48 Cands past the bodies' scratch: the world
+pass is done with it), then after the prefix each thread copies its staged candidates to its serial offset -- the same
+slots, the same order, the same drops past kScratch, the same S_OVF_SCRATCH. A thread with more than STAGE re-tests its
+own corners (counted: a new pairRedo, S_PREDO = state word 23). Each corner yields at most one candidate and a thread
+has ceil(L / 64) corners (L <= 1,742 on these piles: <= 28), so pairRedo is 0 here. The deep-point count stays in the
+one test. One pairCorner call site per loop, as now (F5.5j's compile rule). Test-only scramble: the copy reversed
+within the pair (F5.5g's red).
+  L1 (the control): after the change, F5.5g's G2 once (an untouched pass) within 15 % of 1.46 / 2.05 / 2.55 ms; the
+     uncached driver compile <= 90 s (F5.5k 60.6 s).
+  L2 (bit-equal): a new test, F55lPairsOnce, the woken pile: once vs twice over 60 ticks, 0 bodies differ and every
+     counter equal at every rung; pairRedo 0. RED (a) the scramble: > 0 bodies differ at every rung; (b) a stub knob
+     first (the flag set, the two-test pass still run): the L3 guard fails.
+  L3 the pairs group, once vs twice (woken pile, profiled, one tick per submit): -30 to -45 % at every rung (the write's
+     37-41 %; F5.5g's world group fell -49 to -51 % against a 48-50 % write). Guard in the test: <= 0.80 x.
+  L4 the tick (30 per submit, woken pile): -4 to -12 % at every rung.
+  L5 live (F5.5e's gate, CharacterTestbed, --pairs-once on|off, order B A A B): the pairs group -30 to -45 %, the awake
+     tick -4 to -12 %, every rung; the settle tick and awake-after-wake counts the same on vs off.
+  L6 the VoxFound GPU suite on a quiet GPU: 52 / 52 (51 + the new test).
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5l RESULTS (2026-11-21; after the runs, the prediction above untouched). Release. World of Warcraft not running in
+any check; no other phyxel.exe in any check (the suites' watchers: 31 and 29 samples, every 10 s). Evidence:
+voxfound_f55l_headless.txt (every run, in order), voxfound_f55l_live.jsonl (F5.5e's gate --pairs-once, CharacterTestbed,
+two rounds B A A B: off, on, on, off).
+  RED (b) as predicted: the stub knob (flag set, the two-test pass still run) -- L3's guard failed at every rung (the
+     pairs group -2 / +1 / -1 %) and the scramble moved 0 bodies.
+  L1 PASS: F5.5g's G2 once (untouched) 1.51 / 1.99 / 2.61 vs 1.46 / 2.05 / 2.55 ms (<= 4 %); the uncached driver
+     compile (R1 alone) 69.3 s (<= 90).
+  L2 PASS: once vs twice over 60 ticks, 0 bodies differ and every counter equal at every rung; pairRedo 0. RED (a) the
+     scramble: 110 / 274 / 946 bodies differ.
+  L3 PASS: the pairs group 0.553 vs 0.977, 0.721 vs 1.215, 1.671 vs 2.679 ms = -43 / -41 / -38 % (-30 to -45). F5.5k's
+     split in the once mode: the copy is 2-3 % of the group (the write was 37-46 %); BROAD now 10 / 17 / 28 %.
+  L4 PASS: the tick (30 per submit) -7 / -9 / -9 % (-4 to -12).
+  L5 PASS live. Round 1: the pairs group 0.987 / 1.264 / 2.613 -> 0.614 / 0.775 / 1.737 ms (-38 / -39 / -34 %); two
+     of its 12 records carried a doubled timed tick with normal profiles (on run 2 at 250: 10.8 ms; off run 2 at 650:
+     9.5 ms), so a second round was run (stated before it ran). Round 2: the pairs group 1.040 / 1.260 / 2.594 -> 0.647 /
+     0.750 / 1.647 ms (-38 / -40 / -37 %); the tick (30 per submit) 5.33 / 5.79 / 9.09 -> 5.01 / 5.36 / 8.26 ms (-6 / -7
+     / -9 %). Settle tick 600 and every body awake after the wake in all 24 records; pair_redo 0.
+  L6 MISSED as first run: the VoxFound GPU suite 51 / 52 -- F55bGpuRestConservesAndReloads's reload guard, 21.27 ms
+     against <= 20 (one reload sample; a load() upload this change does not touch). F5.5k's suite had it at 19.68; alone
+     5 / 5 pass at 16.7-18.2 ms; the full suite re-run (a stated follow-up): 52 / 52, the reload 19.39 ms. The guard runs
+     within ~1 ms of its limit inside the suite -- owed, its own look. VoxFound CPU not re-run (no CPU code changed).
+CONCLUSION: each pair corner is tested once, bit-equal: the pairs group -37 to -43 %, the tick -6 to -9 %. Live now
+(round 2, once on): the primal leads at every rung (1.4-1.8 ms); at 994 the pairs group 1.63-1.67 (BROAD about 0.47 of
+it) and hard_body 1.4-1.5 follow. Next: the primal, split before its lever, with its own prediction.
+
+F5.5l ADDENDUM (2026-11-21, after commit 88606e55 -- a correction to its conditions). The watchers above (and every
+"no phyxel.exe" check in F5.5k and F5.5l) looked for phyxel.exe and Wow.exe only, NOT for another session's
+phyxel_integration_tests.exe. One from G:\Github\phyxel was found running after the commit (started 14:01:33, the last
+13 s of F5.5l's suite 2); whether one overlapped any earlier run (F5.5k's or F5.5l's) is unknown. What was re-run
+after it exited, with a watcher that also lists other test processes (every 5 s):
+  GREEN RE-RUN (14:17:58-14:18:28, quiet: no other process in any sample): L3 the pairs group -39 / -39 / -36 %, L4 the
+     tick -7 / -9 / -9 %, F5.5g's G2 once 1.55 / 2.08 / 2.64 ms (L1). F5.5l's headline numbers hold on a quiet GPU.
+  SUITE 3 (14:18:28-14:23:36): NOT quiet -- the other session's tests from 14:20:24 and World of Warcraft from 14:23:00.
+     49 / 52. Quiet part: F55bGpuRestConservesAndReloads's reload guard failed again (20.97 ms vs <= 20, 14:19:19).
+     In-suite reloads so far: F5.5j 19.30, F5.5k 19.68, F5.5l 21.27 / 19.39 / 20.97 ms; alone 16.7-18.2. A ~1 ms shift
+     since F5.5l or noise at a guard already at its limit -- not decided here: owed as an alternated measure (HEAD vs
+     HEAD~1), the guard unchanged. Contended part (void): F55kPairsSplit's "cp > cnt" (14:20:34) and F55a4's primal cost
+     guard (2.12 vs <= 1.6 ms, 14:22:31).
+  F55kPairsSplit's "cp > cnt" was thin since F5.5l regardless (in once mode the write copy is ~0, so p_cap - p_count is
+     the cap alone, 4-16 %): the test now measures the two-test pass it was written for (setPairsOnce(false) in its
+     runs, as F5.5f's test pins its pass). Run under load (WoW + the other session's tests, 14:24:32): bit-equal, the
+     loud red differs; its timings void.
+  OWED before the next lever: a quiet VoxFound suite (WoW closed, no other session's tests) with the full watcher.
+  RULE (AgentContext): a "quiet" watcher lists phyxel.exe, Wow.exe AND any phyxel_integration_tests.exe outside this
+     checkout.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5l OWED MEASURES -- PREDICTION (2026-11-21, written before the runs and before the test hook below exists).
+  Q1, a quiet VoxFound GPU suite (HEAD e78ed72f, no code change; a watcher every 10 s listing phyxel.exe, Wow.exe and
+     any phyxel_integration_tests.exe outside this checkout): 52 / 52 PREDICTED, with F55bGpuRestConservesAndReloads's
+     E/T 650 reload max 19-21 ms -- i.e. the guard may fail again; a fail is recorded as a number, not re-run away.
+  Q2, the reload guard A/B. F5.5l did not touch load() (git diff 4a380d41..HEAD: BodySimGpu.cpp changes recordTick's
+     NARROW dispatch and the counter fills only; the per-thread stage it uses is F5.5g's, already allocated). What it
+     changes before each reload is the pairs pass, which setPairsOnce switches at run time -- so the A/B is the knob,
+     alternated in one build (B A A B x 4 = 8 runs each of F55bGpuRestConservesAndReloads alone, quiet), via a
+     test-only env hook VF_PAIRS_ONCE=0|1 read by that test (unset = the default, on). This replaces the HEAD vs HEAD~1
+     wording in AgentContext (HEAD~1 = 88606e55 has the same code; the meaningful pair is lever off vs on); the only
+     part not covered is the shader binary (+2.4 KB), which load() does not read.
+     PREDICTED: the E/T 650 reload max differs by < 0.5 ms between off and on (medians of 8); both <= 20 alone. If so,
+     the in-suite 19.3-21.3 ms is the suite's GPU/driver state, not F5.5l, and the guard (one max sample, a limit set
+     at F5.5b) runs at its limit inside the suite -- that is then a decision for the guard's owner test, made with the
+     numbers, not by loosening it here. If on is >= 0.5 ms slower: F5.5l moved the reload, and it is looked into
+     before F5.5m.
+
+F5.5l OWED MEASURES -- RESULTS (2026-11-21; the prediction above untouched). Release; evidence
+voxfound_f55l_owed.txt. Watcher every 10 s listing phyxel.exe, Wow.exe and any phyxel_integration_tests.exe outside
+this checkout.
+  Q1 first attempt (16:08:26-16:13:47): NOT quiet -- the other session's tests started between 16:09:07 and 16:09:17
+     (28 of 33 samples). 51 / 52: F55bGpuRestConservesAndReloads's reload 20.34 ms (vs <= 20), finishing about 52 s
+     in (~16:09:15-20), i.e. at the overlap's start: undecidable, void. (Its raw log was overwritten by the re-run;
+     the lines were read before that and are quoted here.)
+  Q2 PASS (16:34:16-16:34:57, quiet, 5 samples; after 60 s of quiet): F55bGpuRestConservesAndReloads alone, B A A B
+     x 4. The E/T 650 reload max: off 16.56 16.73 17.26 16.74 16.60 16.61 18.56 16.58 -> median 16.67 ms; on 17.73
+     16.14 16.15 16.61 17.37 16.84 16.87 16.90 -> median 16.86 ms. +0.19 ms (< 0.5 predicted): F5.5l did not move
+     the reload. Every run passed.
+  Q1 PASS (16:35:08-16:39:42, quiet, 28 samples, 0 non-quiet): 52 / 52; the reload 18.43 ms.
+CONCLUSION: the reload guard's in-suite readings (18.4-21.3 ms) sit 1.5-3 ms above its alone readings (16.1-18.6) on
+either side of the lever: the suite's GPU/driver state, not F5.5l. The guard stays as F5.5b set it (one max sample,
+<= 20); a fail inside the suite is read against this A/B, not re-run away. F5.5l is closed; next F5.5m.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5m PREDICTION -- the primal split (a measure, no lever). 2026-11-21, written after its control and before any code.
+CONTROL (16:41:13-16:42:23, HEAD 3a430a5c's build + the VF_PAIRS_ONCE hook, quiet: 7 watcher samples, 0 non-quiet;
+evidence voxfound_f55m_headless.txt): F5.5e's E3, every body awake, 30 profiled ticks: the primal group 1.456 / 1.422 /
+1.987 ms at 110 / 282 / 994 bodies (14 / 14 / 19 colours), of a profile sum 5.04 / 5.50 / 8.90. It does not follow the
+count from 110 to 282. F5.5l's L3/L4 and F5.5a4's tests pass on this build.
+WHAT RUNS (BodySimGpu.cpp recordTick): 8 iterations; each, when > 128 bodies were awake at the call's start, 32 indirect
+dispatches (one per colour slot 0-31, used or not; an empty colour is a 0-group dispatch) each followed by a barrier;
+when <= 128, one dispatch of one workgroup that walks every used colour in batches of 8 bodies. Each body: its 32
+lanes sum its constraints' terms strided, a 5-level shared tree adds the 42 partials (a barrier per level), lane 0 adds
+the inertial terms and solves the 6x6, then writes the body.
+THE INSTRUMENT (bit-equal by construction, as F5.5f/k): BodySimGpu::setPrimalSplit(on, quiet = true). With the profile
+on, after the colouring and once per tick (before iteration 0), four quiet copies of ONE iteration's primal in the form
+this tick uses, each its own profile group (kProfGroups 22 -> 26): q_floor (every dispatch and barrier; each group
+returns at once), q_sum (+ the strided sums into shared), q_red (+ the tree), q_solve (+ lane 0's terms and the 6x6
+solve, not written). One real iteration = the primal group / 8; the write = that - q_solve. Quiet copies write no body;
+a NaN in a quiet result counts in state word 24 (S_PQNAN -> stats.primalQuietNan; keeps the compiler from dropping the
+work; expected 0). RED: the loud copy (q_solve writes the bodies) must change the simulation.
+  M1: split on (quiet) vs off over 60 ticks: 0 bodies differ and every counter equal, every rung; the loud copy: > 0
+      bodies differ. The real primal group with the split on within 5 % of off. primalQuietNan 0.
+  M2: the form: one workgroup at 110 (fusedThisStep), indirect at 282 and 994.
+  M3: indirect (282, 994): the floor dominates -- q_floor x 8 >= 40 % of the primal group (predicted 40-75 % at 282,
+      25-55 % at 994): 13-18 of the 32 colour slots are empty yet pay a dispatch and a barrier, 8 times a tick.
+  M4: one workgroup (110): q_floor x 8 <= 5 %; the work is serial batches: q_sum <= 35 %, the tree 20-45 %, the solve
+      20-45 % of one iteration.
+  M5: q_solve x 8 = 0.85-1.10 x the primal group (the write <= 15 %).
+  M6: the untouched groups (world, pairs, sort, hard_body, hard_apply) within 5 % of off.
+WHAT IT DECIDES: M3 holding -> F5.5n's lever is the empty colour slots (only the used colours dispatched, or every
+colour in one dispatch per iteration), with its own prediction. M4's leader at 110 -> the one-workgroup form's lever
+(the tree or the solve), after. Neither is built here.
+
+F5.5m RESULTS (2026-11-21; after the runs, the prediction above untouched). Release. No phyxel.exe / Wow.exe / other
+checkout's tests in any watcher sample. Evidence: voxfound_f55m_headless.txt, voxfound_f55m_live.jsonl (F5.5e's gate
+--primal-split, CharacterTestbed, two runs).
+  RED as built: a stub (the copies not recorded) -- the loud copy 0 bodies differ at every rung, every copy 0 ms.
+  The driver compile (uncached, the changed shaders): R1 alone 22.3 s.
+  M1 PASS: 0 bodies differ and every counter equal, every rung; quiet NaN 0; the loud copy 110 / 282 / 994 differ; the
+     primal group on vs off -1.7 / -1.1 / +2.3 %.
+  M2 PASS: one workgroup at 110; indirect at 282 and 994 (14 / 14 / 19 colours).
+  M3 MISSED (badly): the floor is 9 % (282) and 8 % (994) of an iteration, not >= 40 %: 32 slot dispatches + barriers
+     cost ~0.5 us each (0.017-0.020 ms an iteration). The 8-9 % it is stays a small lever; my hypothesis was wrong.
+  M4 at 110: the floor 1 % PASS, the sums 35 % PASS (<= 35), the tree 39 % PASS, the solve 19 % MISSED narrowly (20-45).
+  M5 PASS: q_solve x 8 / the group 0.95 / 0.97 / 1.02 (the write 5 / 3 / -2 %).
+  M6 MISSED at one: hard_apply at 994 +5.4 % (0.856 vs 0.812; nothing it runs changed); the rest within 4.1 %.
+  One iteration, headless (110 / 282 / 994): sums 35 / 39 / 41 %, tree 39 / 30 / 29 %, solve 19 / 19 / 23 %, floor
+     1 / 9 / 8 %, write 5 / 3 / -2 %. Live (two runs): sums 32-41 %, tree 31-43 %, solve 11-24 %, floor 1-10 %, write
+     <= 9 %; the primal leads live at every rung (1.34-1.88 ms), quiet NaN 0.
+  The VoxFound GPU suite, quiet (29 samples): 53 / 53; the reload 17.77 ms.
+CONCLUSION: the primal is work, not dispatches: the per-body sums (a 6x6 outer product per row, 3 rows per constraint)
+and the 5-level shared tree over 42 floats (a barrier per level) are 60-80 % of it; the solve on lane 0 11-24 %.
+Next: F5.5n -- the lever on the sums and the tree (e.g. the symmetric 21 + 6 terms instead of 36 + 6, and a one-barrier
+column reduction instead of the tree), deterministic (not bit-equal: the sum reassociates again, as F5.5a4), with its
+own prediction.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5n PREDICTION -- the primal's sums and tree, lean (2026-11-21, before any code). THE OWNER'S DECISION (2026-11-21):
+F5 closes after this one time-boxed lever, at whatever it costs then, the gap to the 2 ms proposal recorded as a miss;
+the plan moves on to F6-F8 (broad strokes first; scaling issues taken as they bite). The broadphase lever is dropped
+(BROAD ~0.47 ms at 994).
+CONTROL: F5.5m's green and live (this build): the primal group 1.49 / 1.44 / 1.94 ms headless (110 / 282 / 994);
+one iteration sums 35-41 %, tree 29-39 %, solve 19-23 %.
+THE LEVER: BodySimGpu::setPrimalLean (default on; off = F5.5a4's primal, the control). Each lane sums only the 21
+upper-triangle terms of the 6x6 (the matrix is symmetric) + the 6 rhs terms = 27 instead of 42; the 32 partials are
+added in ONE step after one barrier (lane q < 27 adds column q over the 32 lanes in lane order), not the 5-level tree;
+lane 0 mirrors the triangle. Deterministic (fixed order); NOT bit-equal to the control (the sums reassociate again and
+the control's lower triangle was K*J[q]*J[p], not K*J[p]*J[q]) -- stated before the run, as F5.5a4.
+  N1: two lean runs bit-equal; the one-workgroup and indirect forms bit-equal (F5.5a4's E1 check, lean); lean vs the
+      control differ (> 0 bodies: expected, not a defect).
+  N2: every rig's assertions hold: the VoxFound GPU suite green (quiet); F5.5a4's D2 penetration within 1 mm of the
+      control's per rig.
+  N3: the primal group -25 to -45 % at every rung (headless, alternated x 3).
+  N4: the tick (30 per submit) -4 to -10 %.
+  N5: live (the gate, CharacterTestbed): the primal group -20 to -45 %.
+RED: a stub knob (the flag set, F5.5a4's code still run) -- N3's guard fails.
+
+---------------------------------------------------------------------------------------------------------------------
+F5.5n RESULTS (2026-11-21; the prediction above untouched). Release; every run quiet. Evidence voxfound_f55n_headless.txt.
+  RED as predicted: the stub -- lean vs the control 0 bodies differ, the primal group -1 / -1 / -2 %.
+  The driver compile (uncached): R1 alone 24.4 s.
+  N1 PASS: lean twice 0 differ; one workgroup vs indirect (lean) 0 differ; lean vs the tree 110 / 282 / 992 differ
+     (stated: not bit-equal).
+  N3 MISSED (the lever is slower): the primal group +14 / +16 / +23 % (attempt 1); with the triangle's index made
+     constant (attempt 2, the F5.5i-style local-array suspicion) +5 / +21 / +20 %. N4 MISSED: the tick +4-7 %.
+  N2 MISSED: F5.5a4's D2 at E/T 2800 -- max penetration 29.81 mm vs <= 10 (the tree: 8.50; body 368, 10 voxels,
+     awake, vs body 425); the other rigs 6.44 / 5.08 mm (tree 5.70 / 6.84). N5 not run (N3 failed headless).
+  Why slower is not established (not dug into, by the owner's time-box): the one-step column sum puts 32 serial shared
+     reads on 27 lanes where the tree spread 42-wide adds over 16-8-4-2-1 lanes; the register footprint is unmeasured.
+CONCLUSION: REJECTED. The code is committed once (this commit) for the record and reverted in the next; the default
+stays F5.5a4's tree. F5 closes here by the owner's decision (see the plan, F5 row): the awake pile at ~1,000 bodies
+costs ~8.1-8.8 ms per tick against the 2 ms proposal -- MISSED, recorded; scaling issues are taken as they bite.

@@ -1,0 +1,5 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// docs/VoxelFoundationPlan.md §6.7, F5.2b -- the body solver on the GPU, one pass per dispatch (local size 64).
+// The code is in voxfound_bodies.glsl, shared with voxfound_bodies_fused.comp (F5.5a).
+#include "voxfound_bodies.glsl"

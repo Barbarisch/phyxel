@@ -9,11 +9,13 @@
 #include <chrono>
 #include <climits>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
 #include "core/StructureBuildService.h"
+#include "core/StructureGenerator.h"   // LocationMarker
 #include "core/VoxelTemplate.h"
 
 namespace Phyxel {
@@ -51,6 +53,19 @@ struct PlaceOutcome {
 PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohmann::json& params,
                                   const StructureBuildService::Deps& deps,
                                   const nlohmann::json& planMeta, bool doSnapshot);
+
+// A structure's location markers (its front door among them): snapped to standable ground
+// (StructureBuildService::snapToStandable over chunkManager->hasVoxelAt, never into the XZ box
+// [bboxMin, bboxMax] - WORLD CUBES), registered in `registry` when one is given, and reported as the
+// response's "locations" array (each {id, name, position, radius, type} and, for a door marker,
+// "door": {x, z, nx, nz} in WORLD CUBES). ONE derivation for the placement tail (placeAndRegisterImpl)
+// and the canvas-sink path (StructureForge::run) - the settlement's walkability gate reads every
+// building's front door from this list. `registered` = the count the registry took (0 without one).
+// Without a chunkManager the positions are reported un-snapped. Defined in StructureBuildService.cpp.
+nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locations,
+                                              ChunkManager* chunkManager, LocationRegistry* registry,
+                                              const glm::ivec3& bboxMin, const glm::ivec3& bboxMax,
+                                              const std::string& typeName, int& registered);
 
 // Template .metrics.json sidecar (footprints, hearth heights). Parse failures are
 // treated as "no sidecar" — better to allow than to wrongly block.

@@ -23,7 +23,7 @@ ap.add_argument("--tag", default=None)
 ap.add_argument("--cell", type=float, default=1.0 / 3.0, help="the pond's cell size in voxels (1/3 shipped; 1/9 finer)")
 ap.add_argument("--solids", choices=["on", "off"], default="on", help="debris displaces water (WaterCore.md 20); off = the A/B control")
 ap.add_argument("--ripples", choices=["on", "off"], default="on", help="the ripple layer (WaterCore.md 22); off = the A/B control")
-ap.add_argument("--droplet-size", type=float, default=None, help="droplet edge as a fraction of a cell (21.11 default 1/9; clamped [1/27, 1])")
+ap.add_argument("--droplet-size", type=float, default=None, help="droplet edge as a fraction of a cell (default 1 = a microcube at 1/9 m since 2026-10-18, was 1/9; clamped [1/27, 1])")
 ap.add_argument("--pose", default=None, help="x,y,z,yaw,pitch (default: the high pose over the pond)")
 args = ap.parse_args()
 tag = args.tag or f"motion_{args.scenario}"
@@ -40,14 +40,14 @@ REST = 16.5
 
 def make_pond():
     for v in api.debug("water_av_list").get("volumes", []):
-        api.debug("water_av_destroy", {"id": v["id"]})
+        api.debug("water_av_destroy", {"id": v["id"], "discard": True})
     cr = api.debug("water_av_create", {"x1": 99, "y1": 14, "z1": 11, "x2": 104, "y2": 19, "z2": 16, "cellSize": args.cell,
                                        "transport": "eulerian", "backend": "auto", "auto_sleep": False})
     if "error" in cr: raise SystemExit(f"create: {cr}")
     api.debug("place_water_box", {"x1": 100, "y1": 15, "z1": 12, "x2": 103, "y2": 15, "z2": 15, "mass": 1.0, "target": "core"})
     api.debug("place_water_box", {"x1": 100, "y1": 16, "z1": 12, "x2": 103, "y2": 16, "z2": 15, "mass": 0.5, "target": "core"})
     api.debug("water_av_realtime", {"on": True})
-    api.debug("water_coupling", {"enabled": True, "solids": args.solids == "on"})
+    api.debug("water_coupling", {"enabled": True, "solids": args.solids == "on", "displace": True})
 
 def stimulus():
     if args.scenario == "blast":

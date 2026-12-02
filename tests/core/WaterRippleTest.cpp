@@ -3,6 +3,9 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include "core/water/RippleLayer.h"
+#include "core/water/WaterCoreManager.h"
+#include <algorithm>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -153,6 +156,55 @@ TEST(WaterRippleTest, ItSleeps) {
     std::printf("  droplet kick: peak |r| %.2f mm, asleep after %.1f s (-1 = not within 30 s)\n", peak * 1000.0f, sleptAt < 0 ? -1.0f : sleptAt / 60.0f);
     EXPECT_GE(sleptAt, 0);
     EXPECT_EQ(layer.maxAbs(), 0.0f);
+}
+
+// A12 (45.5): the hand-over is ON by default (the owner, 2026-10-29) - a pinned contract: flipping it updates this in the same commit
+TEST(WaterRippleTest, TheHandOverIsOnByDefault) {
+    EXPECT_EQ(WaterCoreManager::RippleHandover::kHeightMmDefault, 1.5f);
+    EXPECT_NEAR(WaterCoreManager::RippleHandover{}.rate(), std::log(1.5e-3f / RippleLayer::kSleepHeight) / 1.5f, 1e-5f);
+}
+
+// 54.4 (W5.3): the river ripple layer is ON by default - a pinned contract: flipping it updates this in the same commit
+TEST(WaterRippleTest, TheRiverLayerIsOnByDefault) {
+    EXPECT_TRUE(WaterCoreManager::RiverRipple{}.on);
+    WaterCoreManager mgr{[](const glm::ivec3&) { return 0; }};
+    EXPECT_TRUE(mgr.riverRipple().on);
+    EXPECT_EQ(mgr.riverRippleLayer(), nullptr) << "no river near: no layer";
+}
+
+// A12 (45.1) - the hand-over: once the rings are faint (under 1.5 mm), an extra damping a = ln(1.5 / 0.2) / 1.5 s fades them to the
+// sleep height in ~1.5 s - continuously (no frame loses more than e^(-a dt)) - instead of the film's slow fade. Control: the same
+// layer left alone is still awake 2 s later (the 59-76 s near pond of 44.7). The same rate on the GPU step is the same m_a term.
+TEST(WaterRippleTest, FaintRingsHandOverToSleepInTheirTime) {
+    RippleLayer layer({0, 0}, 36, 36);
+    layer.setOpenBorder(false);   // the walled 4 x 4 m pond of ItSleeps
+    layer.addImpulse(18.5f * kD, 18.5f * kD, 1000.0f * 0.3f * 3.0f / (kD * kD) * 0.01f);   // a shove's kick: rings of several mm
+    const float dt = 1.0f / 60.0f, H = 1.5e-3f, T = 1.5f;
+    float peak = 0.0f; int s = 0;
+    for (; s < 60 * 120 && !(s > 30 && layer.lastMax() < H); ++s) { layer.step(dt); peak = std::max(peak, layer.maxAbs()); }
+    ASSERT_GT(peak, H) << "the kick must ring above the hand-over height first";
+    ASSERT_FALSE(layer.asleep());
+    const float faintAt = s * dt;
+    RippleLayer control = layer;
+    for (int k = 0; k < 120; ++k) control.step(dt);
+    const float a = std::log(H / RippleLayer::kSleepHeight) / T;
+    layer.setExtraDamping(a);
+    float prev = layer.maxAbs(), worstDrop = 1.0f; int sleptAfter = -1;
+    for (int k = 0; k < 240 && sleptAfter < 0; ++k) {
+        layer.step(dt);
+        if (layer.asleep()) { sleptAfter = k + 1; break; }
+        const float m = layer.maxAbs();
+        if (prev > 0.0f) worstDrop = std::min(worstDrop, m / prev);
+        prev = m;
+    }
+    std::printf("  peak %.2f mm, faint (< 1.5 mm) at %.1f s; hand-over asleep after %.2f s (worst frame-to-frame %.3f, e^(-a dt) %.3f); control after 2 s: %s, max %.3f mm\n",
+                peak * 1000.0f, faintAt, sleptAfter * dt, worstDrop, std::exp(-a * dt), control.asleep() ? "asleep" : "awake", control.maxAbs() * 1000.0f);
+    EXPECT_FALSE(control.asleep()) << "the red: left alone, faint rings keep the pond awake";
+    ASSERT_GE(sleptAfter, 0);
+    // + the 30-step sleep test (0.25 s) and the ring's own swing back above H after the start (1.69 mm, measured): 2.10 s the
+    // first run, against a 2.1 s guess - the bound was widened to 0.75 s over T, said in 45.2
+    EXPECT_LE(sleptAfter * dt, T + 0.75f) << "asleep in the hand-over's time";
+    EXPECT_GT(worstDrop, 0.6f) << "a fade, not a snap";
 }
 
 // R-T6 - chunk-blind: two layers whose origins differ by one chunk (32 m = 288 lattice cells), the same kick at the
@@ -352,4 +404,164 @@ TEST(WaterRippleTest, ImpulseFieldEqualsPerCellImpulses) {
     EXPECT_LE(worst, 1e-5f * peak);
 }
 
+}  // namespace Phyxel::Core::Water
+
+namespace Phyxel::Core::Water {
+// 26.13 P3a: every volume's ripple layer is ONE window rule (25.26 RC, 26.13; moved here from the retired WaterColumnTest, 26.27). A 100 m volume (900 lattice cells
+// long) gets a 384-cell window that follows the view point in 4 m steps (RED before: refused - over 512 cells, no ripples);
+// a 4 x 4 m pond's layer is its whole box at its corner, as before.
+TEST(WaterRippleTest, EveryVolumeGetsTheRippleWindow) {
+    // the reach OFF (L2's off rule = the window as it was): a fixed 384-cell side, a pond 180 m away still has its layer
+    struct Restore { bool r = WaterCoreManager::s_locality.rippleReach; ~Restore() { WaterCoreManager::s_locality.rippleReach = r; } } restore;
+    WaterCoreManager::s_locality.rippleReach = false;
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    WaterCoreManager mgr{state};
+    std::string err;
+    const int creek = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(99, 0, 1), 1.0f / 9.0f, "eulerian", &err, "cpu");
+    ASSERT_NE(creek, 0) << err;
+    const int pond = mgr.create(glm::ivec3(200, 0, 0), glm::ivec3(203, 0, 3), 1.0f / 9.0f, "eulerian", &err, "cpu");
+    ASSERT_NE(pond, 0) << err;
+    mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(99, 0, 1), 0.3f, nullptr);
+    mgr.placeBox(glm::ivec3(200, 0, 0), glm::ivec3(203, 0, 3), 0.3f, nullptr);
+    mgr.setRipples(true);
+    mgr.setRealtime(true);
+    mgr.setViewPoint(glm::vec3(20.0f, 1.0f, 1.0f));
+    mgr.update(1.0f / 60.0f);
+    auto layers = mgr.rippleLayers();
+    ASSERT_EQ(layers.size(), static_cast<size_t>(WaterCoreManager::kRippleMaxLayers)) << "L2: by slot";
+    ASSERT_TRUE(layers[0] && layers[1] && !layers[2] && !layers[3]) << "both volumes get a layer, slots 0 and 1";
+    const RippleLayer* c = layers[0]; const RippleLayer* p = layers[1];
+    std::printf("  creek window %d x %d at (%d, %d); pond layer %d x %d at (%d, %d)\n", c->nx(), c->nz(), c->origin().x, c->origin().y, p->nx(), p->nz(), p->origin().x, p->origin().y);
+    EXPECT_EQ(c->nx(), WaterCoreManager::kColumnRippleWindow);
+    EXPECT_EQ(c->nz(), 18);
+    EXPECT_EQ(c->origin().x, std::max(0, 20 * 9 - WaterCoreManager::kColumnRippleWindow / 2)) << "centred on the view, clamped to the box";
+    EXPECT_EQ(p->nx(), 36); EXPECT_EQ(p->nz(), 36);
+    EXPECT_EQ(p->origin(), glm::ivec2(200 * 9, 0));
+    mgr.setViewPoint(glm::vec3(80.0f, 1.0f, 1.0f));   // the camera walks down the creek: the window follows (clamped to the box end)
+    mgr.update(1.0f / 60.0f);
+    layers = mgr.rippleLayers();
+    std::printf("  after the view moves to x 80: creek window at (%d, %d)\n", layers[0]->origin().x, layers[0]->origin().y);
+    EXPECT_EQ(layers[0]->origin().x, std::min(80 * 9 - WaterCoreManager::kColumnRippleWindow / 2, 100 * 9 - WaterCoreManager::kColumnRippleWindow));
+    EXPECT_EQ(layers[1]->origin(), glm::ivec2(200 * 9, 0)) << "the pond's layer never moves (it is its whole box)";
+}
+
+// ---- L2 (43): ripple layers by the reach, slots nearest first -----------------------------------------------------------------
+namespace {
+struct RestoreLocality { WaterLocality saved = WaterCoreManager::s_locality; ~RestoreLocality() { WaterCoreManager::s_locality = saved; } };
+// five 4 x 4 m ponds along +x, 1 m apart (x 5k .. 5k+3); with the viewer at x -0.5 they lie 0.5 .. 20.5 m away
+std::vector<int> fivePonds(WaterCoreManager& mgr, bool farFirst) {
+    std::vector<int> ids(5, 0);
+    for (int i = 0; i < 5; ++i) {
+        const int k = farFirst ? 4 - i : i;
+        std::string err;
+        ids[k] = mgr.create(glm::ivec3(5 * k, 0, 0), glm::ivec3(5 * k + 3, 0, 3), 1.0f / 9.0f, "eulerian", &err, "cpu");
+        EXPECT_NE(ids[k], 0) << err;
+        mgr.placeBox(glm::ivec3(5 * k, 0, 0), glm::ivec3(5 * k + 3, 0, 3), 0.3f, nullptr);
+        mgr.setAutoSleep(ids[k], false);
+    }
+    return ids;
+}
+std::vector<int> holders(const WaterCoreManager& mgr) {
+    std::vector<int> out;
+    for (const auto& s : mgr.rippleSlots()) out.push_back(s.volumeId);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+}  // namespace
+
+// 43.3 item 2: five ponds within reach, four slots - the same four (the nearest) hold them whatever order the ponds were made in;
+// the fifth waits and takes the slot a pond frees. Control: with the reach off the first four MADE hold them (first come, 22.5).
+TEST(WaterRippleTest, L2SlotsGoToTheNearestPondsInEitherCreationOrder) {
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    RestoreLocality restore;
+    std::vector<int> nearFour[2];
+    for (int order = 0; order < 2; ++order) {
+        WaterCoreManager::s_locality.rippleReach = true;
+        WaterCoreManager mgr{state};
+        mgr.setRipples(true); mgr.setRealtime(true);
+        const auto ids = fivePonds(mgr, order == 1);
+        mgr.setViewPoint(glm::vec3(-0.5f, 1.0f, 1.5f));
+        mgr.update(1.0f / 60.0f);
+        const auto& s = mgr.rippleStats();
+        EXPECT_EQ(s.slotsHeld, 4); EXPECT_EQ(s.waiting, 1) << "the fifth pond is within reach and waits";
+        nearFour[order] = holders(mgr);
+        std::vector<int> want = {ids[0], ids[1], ids[2], ids[3]}; std::sort(want.begin(), want.end());
+        EXPECT_EQ(nearFour[order], want) << (order ? "made far first" : "made near first") << ": the four nearest hold the slots";
+        // the nearest pond goes: the waiting one takes its slot
+        mgr.destroy(ids[0]);
+        mgr.update(1.0f / 60.0f);
+        EXPECT_EQ(mgr.rippleStats().waiting, 0);
+        std::vector<int> want2 = {ids[1], ids[2], ids[3], ids[4]}; std::sort(want2.begin(), want2.end());
+        EXPECT_EQ(holders(mgr), want2) << "the freed slot went to the waiting pond";
+        for (const auto* L : mgr.rippleLayers()) EXPECT_NE(L, nullptr) << "four layers by slot";
+    }
+    // the control: reach off, made far first - the first four made (the far ones) hold the slots, the nearest pond is refused
+    WaterCoreManager::s_locality.rippleReach = false;
+    WaterCoreManager mgr{state};
+    mgr.setRipples(true); mgr.setRealtime(true);
+    const auto ids = fivePonds(mgr, true);
+    mgr.setViewPoint(glm::vec3(-0.5f, 1.0f, 1.5f));
+    mgr.update(1.0f / 60.0f);
+    std::vector<int> want = {ids[1], ids[2], ids[3], ids[4]}; std::sort(want.begin(), want.end());
+    EXPECT_EQ(holders(mgr), want) << "off is first come (exactly before L2)";
+    EXPECT_EQ(mgr.rippleStats().refused, 1);
+}
+
+// 43.2: a pond beyond ripple_m has no layer; it gets one within ripple_m, keeps it to ripple_m + 4 m (cost hysteresis), loses it
+// beyond; ripple_m 0 = no layers anywhere.
+TEST(WaterRippleTest, L2APondBeyondTheReachHasNoLayer) {
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    RestoreLocality restore;
+    WaterCoreManager::s_locality.rippleReach = true;
+    WaterCoreManager mgr{state};
+    mgr.setRipples(true); mgr.setRealtime(true);
+    std::string err;
+    const int id = mgr.create(glm::ivec3(-4, 0, -4), glm::ivec3(-1, 0, -1), 1.0f / 9.0f, "eulerian", &err, "cpu");   // x, z in [-4, 0)
+    ASSERT_NE(id, 0) << err;
+    mgr.placeBox(glm::ivec3(-4, 0, -4), glm::ivec3(-1, 0, -1), 0.3f, nullptr);
+    mgr.setAutoSleep(id, false);
+    auto at = [&](float x) { mgr.setViewPoint(glm::vec3(x, 1.0f, -2.0f)); mgr.update(1.0f / 60.0f); return mgr.rippleStats().slotsHeld; };
+    EXPECT_EQ(at(23.0f), 0) << "23 m away: none";
+    EXPECT_EQ(at(20.0f), 1) << "20 m: made";
+    EXPECT_EQ(at(24.0f), 1) << "24 m: kept (to 25)";
+    EXPECT_EQ(at(26.0f), 0) << "26 m: dropped";
+    EXPECT_EQ(at(23.0f), 0) << "23 m: not made again until within 21";
+    WaterCoreManager::s_locality.rippleM = 0.0f;
+    EXPECT_EQ(at(-2.0f), 0) << "ripple_m 0: none, even with the viewer over the pond";
+    WaterCoreManager::s_locality.rippleM = 24.0f;
+    EXPECT_EQ(at(-2.0f), 1);
+    EXPECT_EQ(mgr.rippleStats().windowSide, 512);
+    WaterCoreManager::s_locality.rippleReach = false;
+    EXPECT_EQ(at(200.0f), 1) << "off: the layer is remade under the old rule and kept at any distance";
+    EXPECT_EQ(mgr.rippleStats().windowSide, WaterCoreManager::s_locality.rippleWindowCells);
+}
+
+// 43.3 item 2 (found): a field's rippleLayer was its volume's INDEX, and the draw reads 8 entries - a ninth volume never drew its
+// ripples. Now it is the slot.
+TEST(WaterRippleTest, L2TheNinthVolumeDrawsItsRipples) {
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    RestoreLocality restore;
+    WaterCoreManager::s_locality.rippleReach = true;
+    WaterCoreManager mgr{state};
+    mgr.setRipples(true); mgr.setRealtime(true);
+    std::string err;
+    int last = 0;
+    for (int k = 0; k < 9; ++k) {   // eight far ponds (beyond the reach), the ninth by the viewer
+        const int x0 = k < 8 ? 100 + 6 * k : 0;
+        last = mgr.create(glm::ivec3(x0, 0, 0), glm::ivec3(x0 + 3, 0, 3), 1.0f / 9.0f, "eulerian", &err, "cpu");
+        ASSERT_NE(last, 0) << err;
+        mgr.placeBox(glm::ivec3(x0, 0, 0), glm::ivec3(x0 + 3, 0, 3), 0.3f, nullptr);
+        mgr.setAutoSleep(last, false);
+    }
+    mgr.setViewPoint(glm::vec3(2.0f, 1.0f, 2.0f));
+    mgr.update(1.0f / 60.0f);
+    mgr.update(1.0f / 60.0f);   // the field takes its slot on the next surface read
+    const WaterSurfaceField* f = nullptr;
+    for (const auto* p : mgr.surfaceFields()) if (p->source == last) f = p;
+    ASSERT_NE(f, nullptr);
+    ASSERT_GE(f->rippleLayer, 0) << "the ninth volume's field names a layer";
+    EXPECT_LT(f->rippleLayer, WaterCoreManager::kRippleMaxLayers) << "a slot, not the volume's index (8)";
+    ASSERT_NE(mgr.rippleLayers()[f->rippleLayer], nullptr);
+    EXPECT_EQ(mgr.rippleSlots().size(), 1u);
+}
 }  // namespace Phyxel::Core::Water

@@ -13,16 +13,59 @@ layout(std430, set = 0, binding = 1) readonly buffer Diag { float diag[]; };
 layout(std430, set = 0, binding = 2) readonly buffer Rhs  { float rhs[]; };
 layout(std430, set = 0, binding = 3)          buffer P    { float p[]; };
 layout(std430, set = 0, binding = 4)          buffer Res  { float res[]; };
+layout(std430, set = 0, binding = 6) readonly buffer PG   { float pg[]; };   // 50.6d: the still-water guess (mode 3: p = pg + d)
 
+// 26.31: no pressure from a frozen column (a wall) - its liq is 0: the step clears the frozen bricks' liq once a call (they sit above
+// the awake ones after the partition, one fill); a frozenCell test here, per neighbour per sweep, cost ~0.4 ms on a 32 x 28 m pond
 float pn(int x, int y, int z) { return (inBounds(x, y, z) && liq[cellIdx(x, y, z)] != 0u) ? p[cellIdx(x, y, z)] : 0.0; }
+// 26.35: a neighbour in the thread's own brick sits at id + step - the index brickIdx would return, without its brick-map read
+float pnNear(ivec3 n, bool sameBrick, int step, uint id) {
+    if (!sameBrick) return pn(n.x, n.y, n.z);
+    if (!inBounds(n.x, n.y, n.z)) return 0.0;
+    const uint j = uint(int(id) + step);
+    return liq[j] != 0u ? p[j] : 0.0;
+}
+
+float tallNb(ivec3 c) {
+    return pn(c.x - 1, c.y, c.z) * sideOverlap(c.x, c.y, c.z, c.x - 1, c.z) + pn(c.x + 1, c.y, c.z) * sideOverlap(c.x, c.y, c.z, c.x + 1, c.z)
+         + pn(c.x, c.y + 1, c.z)
+         + pn(c.x, c.y, c.z - 1) * sideOverlap(c.x, c.y, c.z, c.x, c.z - 1) + pn(c.x, c.y, c.z + 1) * sideOverlap(c.x, c.y, c.z, c.x, c.z + 1);
+}
 
 void main() {
     const uint id = gl_GlobalInvocationID.x;
+    if (pc.mode == 2) {
+        // 27.22: a red-black sweep of the TALL LAYER alone (one thread per column; colour (x + z) & 1 = iparam). Its rows couple
+        // sideways 13x as strongly as up (a 2-D problem under the band): the band's sweeps alone left it unconverged (27.22a)
+        int x, z;
+        if (!threadColumn(id, x, z)) return;
+        if (pc.tallY < 0 || tallH(x, z) <= 1 || ((x + z) & 1) != pc.iparam) return;
+        const ivec3 t = ivec3(x, pc.tallY, z);
+        const uint i = cellIdx(t.x, t.y, t.z);
+        if (liq[i] != 1u) return;   // 54.2: a fixed cell (2) is known, not solved
+        const float gs = (rhs[i] + tallNb(t) / (pc.h * pc.h)) / diag[i];
+        p[i] = mix(p[i], gs, pc.param1);
+        return;
+    }
     ivec3 c;
     if (!threadSite(id, 3, c)) return;
-    if (liq[id] == 0u) { if (pc.mode == 1) res[id] = 0.0; return; }
+    if (pc.mode == 3) { if (liq[id] != 0u) p[id] += pg[id]; return; }   // 50.6d: after the velocity update, the total for every later reader
+    if (liq[id] != 1u) { if (pc.mode == 1) res[id] = 0.0; return; }   // 54.2: liq 2 = a FIXED cell (an open edge, wc_boundary mode 2): its deviation stays 0
     const float invh2 = 1.0 / (pc.h * pc.h);
-    const float nb = (pn(c.x - 1, c.y, c.z) + pn(c.x + 1, c.y, c.z) + pn(c.x, c.y - 1, c.z) + pn(c.x, c.y + 1, c.z) + pn(c.x, c.y, c.z - 1) + pn(c.x, c.y, c.z + 1)) * invh2;
+    float nbSum;
+    if (pc.tallY >= 0 && c.y == pc.tallY && tallH(c.x, c.z) > 1) {
+        // 27.22: a TALL cell (its row x H, wc_classify): the side neighbours weigh their open overlap, the top 1, the bottom (ground) 0
+        nbSum = tallNb(c);
+    } else if (pc.bricked != 0) {
+        const uint local = id & ((64u << uint(pc.bly)) - 1u);
+        const int lx = int(local & 7u), lz = int((local >> 3u) & 7u), ly = int(local >> 6u), top = (1 << pc.bly) - 1;
+        nbSum = pnNear(c + ivec3(-1, 0, 0), lx > 0, -1, id) + pnNear(c + ivec3(1, 0, 0), lx < 7, 1, id)
+              + pnNear(c + ivec3(0, -1, 0), ly > 0, -64, id) + pnNear(c + ivec3(0, 1, 0), ly < top, 64, id)
+              + pnNear(c + ivec3(0, 0, -1), lz > 0, -8, id) + pnNear(c + ivec3(0, 0, 1), lz < 7, 8, id);
+    } else {
+        nbSum = pn(c.x - 1, c.y, c.z) + pn(c.x + 1, c.y, c.z) + pn(c.x, c.y - 1, c.z) + pn(c.x, c.y + 1, c.z) + pn(c.x, c.y, c.z - 1) + pn(c.x, c.y, c.z + 1);
+    }
+    const float nb = nbSum * invh2;
     if (pc.mode == 1) { res[id] = abs(diag[id] * p[id] - nb - rhs[id]); return; }
     if (((c.x + c.y + c.z) & 1) != pc.iparam) return;
     // successive over-relaxation: omega (param1) in (1, 2) cuts the sweep count from O(N^2) to O(N)

@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 #include "core/water/WaterLook.h"
+#include <algorithm>
+#include <map>
+#include <memory>
 #include <vector>
 
 // WaterCore Phase F (docs/WaterCore.md 17): the simulated water's own surface, at the volume's own
@@ -55,6 +58,21 @@ struct SurfaceColumn {
 };
 static_assert(sizeof(SurfaceColumn) == 64, "wc_surface.comp writes 16 floats per column");
 
+/// 51.4 S3: a cell's covered part along one axis, [a, b] in 0..1 of the cell, as one float (exact: integers below 2^24); 0 = all
+/// 51.4c TEST ONLY: the red control - skin cells' corners averaged like the pond surface's (walls of water between levels)
+inline bool g_skinCornersAveragedForTest = false;
+inline float skinInsetEncode(float a, float b) {
+    const int qa = static_cast<int>(a * 1000.0f + 0.5f), qb = static_cast<int>(b * 1000.0f + 0.5f);
+    return static_cast<float>(std::clamp(qa, 0, 1000) * 1024 + (1000 - std::clamp(qb, 0, 1000)));
+}
+inline void skinInsetDecode(float v, float& a, float& b) {
+    const int q = static_cast<int>(v + 0.5f);
+    a = static_cast<float>(q / 1024) / 1000.0f; b = static_cast<float>(1000 - q % 1024) / 1000.0f;
+}
+
+/// 58.11: the edge blend on - a mesher's corner at a recorded neighbour keeps the field's own top (water_surface_pull.glsl's twin)
+inline bool s_meshOwnTopAtRecord = true;   // ON with the edge blend since 58.17
+
 struct WaterSurfaceField {
     glm::ivec3 origin{0};     ///< grid origin in cells (world = origin * h)
     int   nx = 0, nz = 0;
@@ -62,12 +80,31 @@ struct WaterSurfaceField {
     std::vector<SurfaceColumn> cols;   ///< nx * nz, index x + nx * z
     WaterLookPacked look;              ///< G3: the body's look, resolved at the field's centre by its producer
     int rippleLayer = -1;              ///< 22: the ripple layer drawn on this field (an index the renderer's atlas uses); -1 = none
+    int source = 0;                    ///< 26.30: who made it (a volume's id; 0 = unknown) - the tiler's key for its tiles
+    uint64_t version = 0;              ///< 26.30: the producer's step counter; same source + version = same columns (0 = unknown: compared)
+    uint64_t colsVersion = 0;          ///< 58.3: the COLUMNS' own version where `version` also moves for drawing only (a record tile's ripple slot) - 0 = version
+    bool gpuDrawn = false;             ///< 29 S1: the device draws this field (WaterCoreManager::gpuSurfaceDraws) - the host's tiler skips it
+    /// 51.4 S3: each column's pad1 / pad2 carry the part of the cell its top quad covers, in x and in z (skinInsetEncode): the far
+    /// skin's coarse cells drawn over their wet columns' extent only, so a straight shore stays on the shore at any cell size
+    bool insetCols = false;
+    /// §55.5 (W6.2b): the sea's quantised still depth at each CORNER ((nx + 1) x (nz + 1), index x + (nx + 1) z; SeaDraw.h
+    /// seaCornerQ) - the drawn swell's depth limit, packed into the vertex's spare float. Empty = no sea drawn (every field but the
+    /// record's tiles)
+    std::vector<uint8_t> seaQ;
     const SurfaceColumn& at(int x, int z) const { return cols[static_cast<size_t>(x) + static_cast<size_t>(nx) * z]; }
+    uint32_t seaCorner(int x, int z) const { return seaQ.empty() ? 0u : seaQ[static_cast<size_t>(x) + static_cast<size_t>(nx + 1) * z]; }
 };
 
 /// CPU extraction from the grid (runs of layers with f * h >= 1 mm; the top of a run is its highest
 /// wet cell's bottom + fill * h; solidTopY from the grid's occupancy).
-void extractSurfaceField(const WaterGrid& grid, WaterSurfaceField& out);
+/// `threads` > 1 (39.10): the columns split by z rows over that many threads - each column is read and written on its own, so the
+/// field is the same whatever the count (WaterSurfaceMesh.ThreadedExtractionIsTheSame pins it). A small grid stays on one thread.
+void extractSurfaceField(const WaterGrid& grid, WaterSurfaceField& out, int threads = 1);
+
+/// §27 W1a: the pond surface of RECORDED water - the record's runs woken into `scratch` (the level-fill a wake makes, 27.9) and
+/// the surface extracted from it, so a recorded tile draws what the same water drew awake at rest. `scratch` must hold the
+/// world's occupancy over the tile; its fills and velocities are overwritten. Returns the m^3 placed.
+double recordSurfaceField(WaterGrid& scratch, const std::vector<ColumnRuns>& runs, WaterSurfaceField& out);
 
 /// 32 B, the vertex layout of water_surface.vert.
 struct WaterSurfaceVertex {
@@ -77,9 +114,11 @@ struct WaterSurfaceVertex {
     float     side;      ///< 0 = top face, 1 = lateral face
     float     foam;      ///< 0..1 whitewater (G2)
     glm::vec2 flow;      ///< surface velocity, x and z (m/s) (G2)
-    float     pad = 0.0f;
+    float     pad = 0.0f;    ///< the ripple layer + 1 (0..15) + 16 x the sea's quantised depth q (0..255; §55.5 W6.2b) - waterVertexPad
 };
 static_assert(sizeof(WaterSurfaceVertex) == 48, "water_surface.vert expects 48-byte vertices");
+/// §55.5: the spare float packed - exact in a float (< 2^24). The vertex shader unpacks both; the ripple index is < 8 (rip.geo[8])
+inline float waterVertexPad(int rippleLayerPlusOne, uint32_t seaQ) { return static_cast<float>((rippleLayerPlusOne & 15) + 16 * static_cast<int>(seaQ & 255u)); }
 
 /// G3: one draw per field, so each body's look reaches the shader in the push block.
 struct WaterSurfaceRange { uint32_t firstIndex = 0, indexCount = 0; WaterLookPacked look; };
@@ -94,6 +133,79 @@ struct WaterSurfaceMesh {
 
 /// Pure. Appends the volume's mesh to `out`.
 void buildWaterSurfaceMesh(const WaterSurfaceField& field, WaterSurfaceMesh& out);
+/// 26.30: the quads of the columns [x0, x1) x [z0, z1) only (field-local), exactly as the whole mesh has them - corners and side
+/// faces still read the neighbours outside the rect.
+void buildWaterSurfaceMeshRect(const WaterSurfaceField& field, int x0, int z0, int x1, int z1, WaterSurfaceMesh& out);
+
+/// 26.30: the surface in TILES - world-aligned squares of kSurfaceTileCols x kSurfaceTileCols columns of a field's lattice (4 m at
+/// 1/9 m). A COST structure: a tile's quads are the whole mesh's quads for its columns, nothing else (WaterSurfaceTileTest). A tile
+/// is rebuilt only when what it reads changed: its columns plus a one-column ring (corners and side faces read the neighbours),
+/// the field's lattice, look and ripple layer. A field whose source and version are unchanged is skipped without reading it.
+constexpr int kSurfaceTileCols = 36;
+struct SurfaceTileKey {
+    int source = 0, tx = 0, tz = 0;   ///< the field's source (or -(1000 + its index) when it has none); the tile, in world tiles
+    bool operator<(const SurfaceTileKey& o) const { return source != o.source ? source < o.source : (tx != o.tx ? tx < o.tx : tz < o.tz); }
+    bool operator==(const SurfaceTileKey& o) const { return source == o.source && tx == o.tx && tz == o.tz; }
+};
+struct SurfaceTile {
+    WaterSurfaceMesh mesh;                 ///< its own vertices from 0 (one range, the field's look)
+    glm::vec3 lo{0.0f}, hi{0.0f};          ///< world bounds of its vertices (empty mesh: lo > hi)
+    uint64_t generation = 0;               ///< bumped on every rebuild - the renderer re-uploads when it changes
+    // what it was built from
+    glm::ivec3 origin{0}; int nx = 0, nz = 0; float h = 0.0f; int rippleLayer = -1; WaterLookPacked look; bool insetCols = false;
+    int rx0 = 0, rz0 = 0, rx1 = 0, rz1 = 0;   ///< the snapshot rect (its columns + the ring, clipped to the field)
+    std::vector<SurfaceColumn> input;
+    bool seen = false;
+};
+class WaterSurfaceTiler {
+public:
+    struct Stats {
+        long tiles = 0, rebuilt = 0, kept = 0, removed = 0, fieldsSkipped = 0; double ms = 0.0;
+        double buildMs = 0.0; int threads = 1;   ///< 26.30 step 3: the rebuilds' share of ms (wall), and the threads they ran on
+        // 26.30 step 3 (measurement): how much a rebuilt tile's columns moved since its snapshot - the largest change of
+        // any height (top/bottom/solid, m), of the flow (u/w, m/s), of foam and the body fraction; tiles whose run COUNT
+        // changed; and the rebuilt tiles binned by their largest height change: < 1e-5, < 1e-4, < 1e-3, < 1e-2, larger (m)
+        float maxDHeight = 0.0f, maxDFlow = 0.0f, maxDFoam = 0.0f, maxDBody = 0.0f;
+        long runsChanged = 0;
+        long keptWithin = 0;   ///< kept although not bit-equal: only flow/foam moved, within the tolerances
+        long heightBins[5] = {0, 0, 0, 0, 0};
+    };
+    /// Brings the tiles up to date with this frame's fields. Pure CPU; no GPU state.
+    void update(const std::vector<const WaterSurfaceField*>& fields);
+    void update(const std::vector<WaterSurfaceField>& fields) { std::vector<const WaterSurfaceField*> p; for (const auto& f : fields) p.push_back(&f); update(p); }
+    const std::map<SurfaceTileKey, SurfaceTile>& tiles() const { return m_tiles; }
+    const Stats& stats() const { return m_stats; }
+    void clear() { m_tiles.clear(); m_fieldVersion.clear(); m_stats = Stats{}; }
+    /// 26.30 step 3: a tile whose heights are bit-equal is kept while its surface flow (m/s) and foam (0..1) moved no more than
+    /// these since it was built (0 = exact). 1 mm/s and 0.001 of foam are far below what the shading can show.
+    void setTolerances(float flow, float foam) { m_flowTolerance = std::max(0.0f, flow); m_foamTolerance = std::max(0.0f, foam); }
+    float flowTolerance() const { return m_flowTolerance; }
+    float foamTolerance() const { return m_foamTolerance; }
+    static constexpr float kDefaultFlowTolerance = 1e-3f, kDefaultFoamTolerance = 1e-3f;
+    /// 26.30 step 3: the rebuilds of one update are shared over this many threads (1 = the calling thread alone, the control;
+    /// 0 = the default: the hardware's threads less two, at most 8). Each tile is built from the field alone, so the result is
+    /// the same for any count (WaterSurfaceTileTest pins it).
+    void setThreads(int n);
+    /// 26.30 step 3: fill the stats' movement figures (maxD*, runsChanged, heightBins) - a full scan of every changed tile; off,
+    /// the keep test stops at the first column that rebuilds the tile
+    void setMeasure(bool on) { m_measure = on; }
+    bool measure() const { return m_measure; }
+    int threads() const { return m_threads; }
+    WaterSurfaceTiler();
+    ~WaterSurfaceTiler();
+    WaterSurfaceTiler(const WaterSurfaceTiler&) = delete;
+    WaterSurfaceTiler& operator=(const WaterSurfaceTiler&) = delete;
+private:
+    float m_flowTolerance = kDefaultFlowTolerance, m_foamTolerance = kDefaultFoamTolerance;
+    int m_threads = 1;
+    bool m_measure = false;
+    struct Pool;
+    std::unique_ptr<Pool> m_pool;
+    std::map<SurfaceTileKey, SurfaceTile> m_tiles;
+    struct FieldMark { uint64_t version = 0; glm::ivec3 origin{0}; int nx = 0, nz = 0; float h = 0.0f; int rippleLayer = -1; WaterLookPacked look; };
+    std::map<int, FieldMark> m_fieldVersion;
+    Stats m_stats;
+};
 /// G3: appends the field's mesh AND a draw range carrying the field's look (empty fields add no range).
 void appendFieldToMesh(const WaterSurfaceField& field, WaterSurfaceMesh& out);
 /// 21: the droplet crown as cubes (xyz centre, w edge) - six outward quads each, side = 2 (the shader's droplet
@@ -101,8 +213,8 @@ void appendFieldToMesh(const WaterSurfaceField& field, WaterSurfaceMesh& out);
 void appendDropletsToMesh(const std::vector<glm::vec4>& droplets, WaterSurfaceMesh& out);
 
 /// Phase F render mode of the simulated water (docs/WaterCore.md 17.2 key 4).
-enum class WaterCoreRenderMode : int { Off = 0, Cells = 1, Mesh = 2 };
+enum class WaterCoreRenderMode : int { Off = 0, Mesh = 2 };   // 52 W4.3a: Cells (1) deleted with the cell renderer
 constexpr WaterCoreRenderMode kWaterCoreRenderModeDefault = WaterCoreRenderMode::Mesh;
-inline const char* waterCoreRenderModeName(WaterCoreRenderMode m) { return m == WaterCoreRenderMode::Mesh ? "mesh" : (m == WaterCoreRenderMode::Cells ? "cells" : "off"); }
+inline const char* waterCoreRenderModeName(WaterCoreRenderMode m) { return m == WaterCoreRenderMode::Mesh ? "mesh" : "off"; }
 
 }  // namespace Phyxel::Core::Water

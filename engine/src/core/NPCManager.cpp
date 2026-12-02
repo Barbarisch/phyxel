@@ -2,6 +2,7 @@
 #include "core/NavGrid.h"
 #include "core/AStarPathfinder.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/WorldReads.h"
 #include "scene/NPCEntity.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include <chrono>
@@ -453,15 +454,17 @@ void NPCManager::buildNavGrid() {
         return;
     }
 
-    // Determine XZ bounds from all loaded chunk origins
-    if (m_chunkManager->chunkMap.empty()) {
+    // Determine XZ bounds from all loaded chunk origins (F7.1: the new store's chunks when the reads are routed to it)
+    std::vector<glm::ivec3> coords;
+    if (const auto* reads = m_chunkManager->voxFoundReads()) coords = reads->chunks();   // (no Chunk store since D4)
+    if (coords.empty()) {
         LOG_WARN("NPCManager", "Cannot build NavGrid: no chunks loaded");
         return;
     }
 
     glm::ivec2 minXZ(std::numeric_limits<int>::max());
     glm::ivec2 maxXZ(std::numeric_limits<int>::min());
-    for (const auto& [coord, chunk] : m_chunkManager->chunkMap) {
+    for (const glm::ivec3& coord : coords) {
         glm::ivec3 origin = ChunkManager::chunkCoordToOrigin(coord);
         minXZ.x = std::min(minXZ.x, origin.x);
         minXZ.y = std::min(minXZ.y, origin.z);
@@ -528,11 +531,27 @@ void NPCManager::refreshNavRegion(const glm::ivec2& minIn, const glm::ivec2& max
 // ---------------------------------------------------------------------------------------
 // Navigation that follows a walker (pm_chain879.txt).
 // ---------------------------------------------------------------------------------------
+// PORTED (voxfound): "which chunks are loaded" is the switched world's residency (WorldReads). The rescan
+// trigger was the loaded chunk COUNT; WorldReads offers no revision or change signal, so it is a signature of
+// its chunk list - the count mixed with the list's first and last coordinates (a region shift that keeps the
+// count moves both ends). Not a proof of change: a shift that keeps count and both ends is missed.
+static size_t navResidencySignature(const ChunkManager* cm) {
+    const VoxFound::WorldReads* reads = cm ? cm->voxFoundReads() : nullptr;
+    if (!reads) return 0;
+    const std::vector<glm::ivec3>& cs = reads->chunks();
+    size_t h = cs.size();
+    auto mix = [&h](const glm::ivec3& c) {
+        for (int k = 0; k < 3; ++k) h = h * 1000003u + static_cast<size_t>(static_cast<unsigned>(c[k]));
+    };
+    if (!cs.empty()) { mix(cs.front()); mix(cs.back()); }
+    return h;
+}
+
 void NPCManager::setNavFocus(const glm::vec3& worldPos) {
     if (!m_chunkManager) return;   // nothing to read; the next call scans
     const glm::ivec2 cell(static_cast<int>(std::floor(worldPos.x)), static_cast<int>(std::floor(worldPos.z)));
     const bool rescan = !m_navFocusSet || cell != m_navFocusCell || m_navGrid.get() != m_navFocusGrid ||
-                        (m_navFocusIncomplete && m_chunkManager->chunkMap.size() != m_navFocusChunkCount);
+                        (m_navFocusIncomplete && navResidencySignature(m_chunkManager) != m_navFocusChunkCount);
     if (!rescan) return;
     m_navFocusSet = true;
     m_navFocusCell = cell;
@@ -543,7 +562,7 @@ void NPCManager::scanNavFocus() {
     m_navFocusQueue.clear();
     m_navFocusIncomplete = false;
     m_navFocusGrid = m_navGrid.get();
-    m_navFocusChunkCount = m_chunkManager->chunkMap.size();
+    m_navFocusChunkCount = navResidencySignature(m_chunkManager);   // (the member keeps its name: now a signature)
 
     const int r = kNavFocusRadius;
     const glm::ivec2 lo = m_navFocusCell - glm::ivec2(r), hi = m_navFocusCell + glm::ivec2(r);
@@ -552,10 +571,12 @@ void NPCManager::scanNavFocus() {
     const glm::ivec2 clo(chunkOf(lo.x), chunkOf(lo.y)), chi(chunkOf(hi.x), chunkOf(hi.y));
     const int cw = chi.x - clo.x + 1, cd = chi.y - clo.y + 1;
     std::vector<char> loaded(static_cast<size_t>(cw) * static_cast<size_t>(cd), 0);
-    for (const auto& [coord, chunk] : m_chunkManager->chunkMap) {
-        if (!chunk || coord.x < clo.x || coord.x > chi.x || coord.z < clo.y || coord.z > chi.y) continue;
-        loaded[static_cast<size_t>(coord.x - clo.x) * static_cast<size_t>(cd) + static_cast<size_t>(coord.z - clo.y)] = 1;
-    }
+    if (const VoxFound::WorldReads* reads = m_chunkManager->voxFoundReads())
+        for (const glm::ivec3& coord : reads->chunks()) {
+            if (coord.x < clo.x || coord.x > chi.x || coord.z < clo.y || coord.z > chi.y) continue;
+            if (!reads->hasChunk(coord)) continue;   // the list is the reads' snapshot; the store is asked
+            loaded[static_cast<size_t>(coord.x - clo.x) * static_cast<size_t>(cd) + static_cast<size_t>(coord.z - clo.y)] = 1;
+        }
     for (int x = lo.x; x <= hi.x; ++x)
         for (int z = lo.y; z <= hi.y; ++z) {
             const NavCell* cell = m_navGrid ? m_navGrid->getCell(x, z) : nullptr;
@@ -676,8 +697,18 @@ void NPCManager::buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ) {
                 }
             }),
             MicroQueryFunc([this, cm](const glm::ivec3& micro) {
+                // F7.22: on the switched world the graph runs at 8 cells per metre and reads the 1/8 m voxels
+                // directly (fetched per call: the reads are replaced at every stream shift); the non-voxel overlay
+                // stays a 1/9 m raster, sampled at the 1/9 cell holding this voxel's centre (stated)
+                if (m_navGraph && m_navGraph->cellsPerM() == 8)
+                    if (const auto* reads = cm->voxFoundReads()) {
+                        auto to9 = [](int v) { return static_cast<int>(std::floor((v + 0.5) * 9.0 / 8.0)); };
+                        return reads->voxel(micro) != 0 ||
+                               navObstacleMicro(glm::ivec3(to9(micro.x), to9(micro.y), to9(micro.z)));
+                    }
                 return cm->occupiedMicro(micro) || navObstacleMicro(micro);
             }));
+        m_navGraph->setCellsPerM(cm->voxFoundReads() ? 8 : NavGraph::MICRO);   // F7.22
     }
     {
         const auto t0 = std::chrono::high_resolution_clock::now();
@@ -716,16 +747,17 @@ void NPCManager::buildNavOver(glm::ivec2 minXZ, glm::ivec2 maxXZ) {
             if (!m_navGraph->surfaceAt(pos).valid()) {
                 const int cx = static_cast<int>(std::floor(pos.x));
                 const int cz = static_cast<int>(std::floor(pos.z));
-                const int feetMicro = static_cast<int>(std::floor(pos.y * 9.0f));
+                const int navPerM = m_navGraph->cellsPerM();   // F7.22: the graph's grid
+                const int feetMicro = static_cast<int>(std::floor(pos.y * navPerM));
                 bool moved = false;
                 for (int r = 1; r <= 3 && !moved; ++r)
                     for (int dx = -r; dx <= r && !moved; ++dx)
                         for (int dz = -r; dz <= r && !moved; ++dz) {
                             if (std::max(std::abs(dx), std::abs(dz)) != r) continue;
                             for (const NavSurface& sf : m_navGraph->columnSurfaces(cx + dx, cz + dz)) {
-                                if (std::abs(sf.floorTopMicro - feetMicro) > 9) continue;   // same storey only
+                                if (std::abs(sf.floorTopMicro - feetMicro) > navPerM) continue;   // same storey only
                                 glm::vec3 safePos(static_cast<float>(cx + dx) + 0.5f,
-                                                  static_cast<float>(sf.floorTopMicro) / 9.0f,
+                                                  static_cast<float>(sf.floorTopMicro) / static_cast<float>(navPerM),
                                                   static_cast<float>(cz + dz) + 0.5f);
                                 npc->setPosition(safePos);
                                 LOG_INFO("NPCManager", "Relocated NPC '{}' from an unwalkable cell ({},{}) to ({},{},{})",

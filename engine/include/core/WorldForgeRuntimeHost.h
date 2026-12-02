@@ -56,9 +56,10 @@ public:
 
     MainThreadJobs& jobs() { return m_jobs; }
 
-    /// pm_chain789.txt: an order-free sum over every cube, subcube and microcube whose CUBE lies in [min, max] (world
-    /// cubes, inclusive) - position, sub-position, material - with the counts and how much of the box is loaded. The
-    /// same code answers in the editor and in a game, so two builds of one site can be compared by their VOXELS.
+    /// pm_chain789.txt, ported in the rehearsal merge: an order-free sum over every SOLID 1/8 m voxel of the cubes in
+    /// [min, max] (world CUBES, inclusive) - the voxel's world coordinates and its material name - with the count
+    /// ("voxels") and how much of the box is resident. The same code answers in the editor and in a game, so two
+    /// builds of one site can be compared by their VOXELS. (The keys cubes / subcubes / microcubes are gone.)
     static nlohmann::json voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx);
 
 private:

@@ -2,6 +2,7 @@
 
 #include "core/Types.h"
 #include "core/DebrisSettleAnalyzer.h"
+#include "core/DebrisSceneRecord.h"
 #include "vulkan/ComputePipeline.h"
 #include "solver_shared.h"   // shaders/: constants + push-constant layouts shared with GLSL (1b)
 #include <vulkan/vulkan.h>
@@ -128,12 +129,12 @@ public:
     }
     /** Phase 6c water for the integrate pass (built by DebrisRuntime). `dir` has
      *  WATER_DIR_CHUNKS^2 entries (a tile index or WATER_TILE_NONE) for the window whose min chunk
-     *  column is `dirMinChunkXZ`; `cells` holds the tiles (WATER_TILE_CELLS^2 cells of 2 uints:
-     *  surface-Y bits, packHalf2x16(flow)). Columns with no tile read the background: `seaLevel`
+     *  column is `dirMinChunkXZ`; `cells` holds the tiles (WATER_TILE_CELLS^2 cells of WATER_CELL_WORDS uints, solver_shared.h:
+     *  the two highest runs' top/bottom bits, packHalf2x16(flow), WaterCore 37). Columns with no tile read the background: `seaLevel`
      *  when `implicitSea`, else dry. Uploaded after the frame slot's fence like the impulses. */
     void setWater(const glm::ivec2& dirMinChunkXZ, bool implicitSea, float seaLevel,
                   std::vector<uint32_t> dir, std::vector<uint32_t> cells);
-    uint32_t waterTiles() const { return static_cast<uint32_t>(m_waterCellStage.size() / (2u * 32u * 32u)); }
+    uint32_t waterTiles() const { return static_cast<uint32_t>(m_waterCellStage.size() / (static_cast<size_t>(DebrisShared::WATER_CELL_WORDS) * 32u * 32u)); }
     bool staticOccupancyWired() const { return m_staticOccWired; }
 
     // ---- Character collision interface ----
@@ -212,10 +213,22 @@ public:
     /// `ageSeconds` old (two frames: MAX_FRAMES_IN_FLIGHT). A frame with no physics tick keeps the previous
     /// list (no records is not "no bodies" - read naively, every body would vanish for a frame). `fresh` = the
     /// body (slot + serial) was not in the previous list.
-    struct WetBody { glm::vec3 centre{0.0f}, halfExtents{0.0f}, velocity{0.0f}; uint32_t slot = 0; uint32_t serial = 0; float ageSeconds = 0.0f; bool fresh = false; };
+    struct WetBody { glm::vec3 centre{0.0f}, halfExtents{0.0f}, velocity{0.0f}; uint32_t slot = 0; uint32_t serial = 0; float ageSeconds = 0.0f; bool fresh = false;
+                     float pressAccY = 0.0f, pressCap = 0.0f; };   // 31: the water's vertical push this tick (pressure path) and its window's level cap
     const std::vector<WetBody>& wetBodies() const { return m_wetBodies; }
-    struct WetStats { uint64_t recordsTotal = 0, recordsDropped = 0; uint32_t boxes = 0, boxesDropped = 0; };
+    struct WetStats { uint64_t recordsTotal = 0, recordsDropped = 0; uint32_t boxes = 0, boxesDropped = 0;
+                      // WaterCore 31 (M4), the last frame read back: body-ticks pushed by the pressure, fallen back, with no fresh window
+                      uint32_t pressPushed = 0, pressFellBack = 0, pressNoWindow = 0; };
     const WetStats& wetStats() const { return m_wetStats; }
+    /// WaterCore 31 (M4, docs/WaterCore.md 31.2): the pressure-window buffers the water volumes' calls write and the integrator reads
+    /// (device-local, fixed size - solver_shared.h MAX_PRESSURE_WINDOWS / PRESSURE_WINDOW_FLOATS; `of` = one uint per solver slot).
+    struct PressureWindowTargets { VkBuffer wins = VK_NULL_HANDLE, data = VK_NULL_HANDLE, of = VK_NULL_HANDLE; VkDeviceSize winsBytes = 0, dataBytes = 0, ofBytes = 0; };
+    PressureWindowTargets pressureWindowTargets() const { return {m_pwWinBuffer, m_pwDataBuffer, m_pwOfBuffer, m_pwWinBytes, m_pwDataBytes, m_pwOfBytes}; }
+    /// The push from the water's pressure on (the windows written this frame carry `tag`); off = the table law everywhere (the control).
+    void setPressureForce(bool on, uint32_t tag) { m_pressureOn = on; m_pressureTag = tag; }
+    bool pressureForce() const { return m_pressureOn; }
+    /// DEBUG (31): the window a solver slot reads, copied back after the device is idle - false = no window
+    bool readPressureWindow(uint32_t slot, DebrisShared::PressureWindowGpu& hdr, std::vector<float>& data);
     /** Phase 6a: per owner tag, the impulse (N*s) debris contacts put on its mover boxes, summed
      *  over the frames read back since the last call (two frames late). Normal force only. */
     std::unordered_map<uint32_t, glm::vec3> takeMoverImpulses() {
@@ -293,6 +306,14 @@ public:
     /** Immediately mark all active particles as dead and reset tracking state. */
     void despawnAll();
 
+    /** WaterCore 58.6 (loose pieces belong to their scene): every live body as it is now - the device idled, the particle buffer
+     *  read back, spawns not yet uploaded included; the CPU slot list decides which are alive and their remaining lifetime.
+     *  False = no device (nothing read). */
+    bool snapshotBodies(std::vector<Core::DebrisBodyRecord>& out);
+    /** Put bodies back exactly as recorded (pose, motion, spin, flags, slice, light, lifetime). Returns how many were queued
+     *  (fewer only when the pool is full - counted, the rest dropped with a warning). */
+    uint32_t restoreBodies(const std::vector<Core::DebrisBodyRecord>& bodies);
+
     // ---- Debug timing stats (ring buffer) ----
     struct FrameTimingEntry {
         float dt;             // raw delta time passed to update()
@@ -310,7 +331,7 @@ public:
 
     // ---- Position logging (GPU readback to CSV file) ----
     /** Start logging particle positions to a file. Returns true if logging started. */
-    bool startPositionLog(const std::string& filePath);
+    bool startPositionLog(const std::string& filePath, uint32_t maxBodies = 200);   ///< maxBodies: active bodies written per frame
     /** Stop logging and close the file. */
     void stopPositionLog();
     bool isPositionLogging() const { return m_positionLogging; }
@@ -431,6 +452,13 @@ private:
     std::vector<std::pair<glm::vec3, glm::vec3>> m_waterBoxes;
     std::vector<WetBody> m_wetBodies;
     WetStats         m_wetStats;
+    VkBuffer         m_pwWinBuffer = VK_NULL_HANDLE, m_pwDataBuffer = VK_NULL_HANDLE, m_pwOfBuffer = VK_NULL_HANDLE;   // WaterCore 31
+    VkDeviceMemory   m_pwWinMem = VK_NULL_HANDLE, m_pwDataMem = VK_NULL_HANDLE, m_pwOfMem = VK_NULL_HANDLE;
+    VkDeviceSize     m_pwWinBytes = 0, m_pwDataBytes = 0, m_pwOfBytes = 0;
+    bool             m_pwCleared = false;   // the slot map zeroed once (device memory starts undefined)
+    bool             m_pressureOn = false;
+    Vulkan::VulkanDevice* m_vkdev = nullptr;   // 31: the debug window readback's one-off copies
+    uint32_t         m_pressureTag = 0;
     uint64_t         m_exchangeTotal = 0, m_exchangeDropped = 0;
     // Phase 6a push-back readback: per frame slot, with the owner tag of every kinematic body as
     // staged for that slot (the order changes every frame).
@@ -611,6 +639,7 @@ private:
     bool             m_readbackPending       = false; // true after copy cmd recorded
     std::ofstream    m_posLogFile;
     uint32_t         m_posLogFrameCounter    = 0;
+    uint32_t         m_posLogMax             = 200;   // active bodies written per logged frame (WaterCore 33: the stress logs 1,100)
 
     // ---- Settle probe readback ring ----
     // Per tick: GpuParticle[MAX_PARTICLES] | header uint[PROBE_HDR_UINTS] | color uint[MAX_PARTICLES]
@@ -636,6 +665,7 @@ private:
     bool                 m_frozen          = false;
     uint32_t             m_stepBudget      = 0;
     uint64_t             m_totalTicks      = 0;
+    uint64_t             m_readbackTicks   = 0;   // A2j: m_totalTicks when the position-log readback was copied (the log's snap_ticks)
     uint32_t             m_solverFlags     = SOLVER_FLAGS_DEFAULT;
     float                m_coldPenaltyScale = 1.0f;
     // Shared static occupancy (1c): pushed to solver_voxel / solver_hardcontact as `occBox`.

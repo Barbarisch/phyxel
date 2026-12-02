@@ -219,9 +219,9 @@ ValidationReport RealizedStructureValidator::checkSignClearance(int boardBottomM
 
 ValidationReport RealizedStructureValidator::checkDoorwayClearance(
         const AssemblyPlan& plan, const glm::ivec3& originCubes,
-        const std::vector<PlacedBox>& placed, int agentHalfWidthMicro) {
+        const std::vector<PlacedBox>& placed, int agentHalfWidthMicro, int perM) {
     ValidationReport rep;
-    const glm::ivec3 originMicro = originCubes * 9;
+    const glm::ivec3 originMicro = originCubes * perM;
 
     for (const auto& o : plan.openings) {
         if (o.kind == "window") continue;          // you don't walk through a window
@@ -243,11 +243,11 @@ ValidationReport RealizedStructureValidator::checkDoorwayClearance(
         // `alongZ` — inferring it from the carve's shape is ambiguous (an exterior
         // 1-wide door carves a 9x9 box, and an interior carve is DEEPER through the
         // wall than it is wide, which inverts a "thinner axis" guess).
-        const int reach = 9 + agentHalfWidthMicro;          // ~1 cube of approach
+        const int reach = perM + agentHalfWidthMicro;       // ~1 cube of approach
         if (o.alongZ) { lo.x -= reach; hi.x += reach; }     // wall faces +/-X
         else          { lo.z -= reach; hi.z += reach; }
         // Only the walking envelope matters: from the threshold up to head height.
-        hi.y = std::max(hi.y, lo.y + 16);
+        hi.y = std::max(hi.y, lo.y + (16 * perM + 8) / 9);   // 16 ninths; 15 eighths at perM 8
 
         for (const auto& b : placed) {
             const bool overlap = b.lo.x < hi.x && b.hi.x > lo.x &&

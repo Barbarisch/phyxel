@@ -68,7 +68,19 @@ struct CubeSpan {
     int depth()  const { return maxZ - minZ + 1; }
 };
 CubeSpan placedCubeSpan(int microW, int microD, int rotation, const glm::ivec3& backDir,
-                        int extTMicro, int baseCubeX, int baseCubeZ);
+                        int extTMicro, int baseCubeX, int baseCubeZ, int perM = 9);
+
+/// KI-5i: the wall-flush anchor (min corner, in cells) along ONE axis, for a piece whose footprint starts
+/// at cube `cube0` and whose (rotated) max cell index is `maxIdx`, backed by a wall on side `back`
+/// (-1 = min side, +1 = max side, 0 = none) and inset `inset` cells off it.
+///   back -1: cube0*M + inset            (the back face IS the anchor: on the wall's inner face)
+///   back +1: (cube0 + cubes)*M - inset - (maxIdx + 1), cubes = maxIdx / M + 1
+///            (the back face, anchor + maxIdx, is the last cell before the wall band). For a whole-cube
+///            piece this is cube0*M - inset, the pre-KI-5i anchor; a shallower piece used to stop
+///            cubes*M - (maxIdx + 1) cells short of the wall.
+///   back  0: cube0*M
+/// ONE rule shared by microWorldPos (spawn), placedCubeSpan (reservation) and HearthForge::poseOf (paint).
+int flushAnchorMicro(int cube0, int maxIdx, int back, int inset, int perM = 9);
 
 /// The semantic identity of a placed fixture — what's needed to address it later in a session
 /// ("rotate the bed", "move the 2nd bedroom's bed"). Carried into the PlacedObject's metadata.
@@ -112,7 +124,8 @@ public:
                                                    int extTMicro = 0,
                                                    const std::string& wealthTier = "",
                                                    const std::vector<Rect>& reservedRects = {},
-                                                   int intTMicro = 2);
+                                                   int intTMicro = 2,
+                                                   int perM = 9);   ///< F7.21a: cells per metre (9 today, 8 new)
 
     /// Claims Ledger increment 3: furnish FROM THE PLAN. Derives every geometric
     /// side-channel from the realized AssemblyPlan — exterior/interior wall thickness
@@ -128,7 +141,8 @@ public:
         const std::map<std::string, Footprint>& footprints = {},
         std::vector<UnplacedFixture>* unplaced = nullptr,
         const std::string& wealthTier = "",
-        const std::vector<Rect>& extraReserved = {});
+        const std::vector<Rect>& extraReserved = {},
+        int perM = 9);   ///< F7.21a: the shell's grid (cells per metre)
 
     /// Keep-clear boxes -> footprint-local reserved rects for ONE story: a box whose
     /// cube y-range meets [floorY, floorY + storyHeight) reserves the cells it covers.
@@ -142,8 +156,11 @@ public:
     /// Thickness comes from the FIRST wall segment of the given type — the realizer
     /// paints every segment of a type at one style thickness — through the same
     /// clamped converter the realizer built with (StructureRealizer::thicknessMicro).
-    static int planExteriorThicknessMicro(const AssemblyPlan& plan);
-    static int planInteriorThicknessMicro(const AssemblyPlan& plan);
+    static int planExteriorThicknessMicro(const AssemblyPlan& plan, int perM = 9);
+    static int planInteriorThicknessMicro(const AssemblyPlan& plan, int perM = 9);
+    /// F7.21a: a wall thickness (metres) in cells of the grid -- lround(t * perM) in [1, perM]; at 9 exactly
+    /// StructureRealizer::thicknessMicro, at any grid the realizer's own per-grid rule.
+    static int thicknessCells(double metres, int perM);
     /// Stair well rects touching `storyIndex` (departing base OR arriving well).
     static std::vector<Rect> planStairRects(const AssemblyPlan& plan, int storyIndex);
     /// Everything on `storyIndex` that furniture must keep out of: the stair wells
@@ -190,7 +207,7 @@ public:
     ///              surfaceMicroY + 18 (head clearance: agent 16 micro + margin) — a low room
     ///              lifts the piece flush instead of braining the character.
     static int mountedMicroY(const std::string& type, int surfaceMicroY, int ceilingMicroY,
-                             int templateMicroH);
+                             int templateMicroH, int perM = 9);
 
     // ---- DATA RECIPES (furniture quality B): purpose -> pieces, tier-filtered. ----
     /// Load resources/furnishing_recipes.json (idempotent; safe to call per build). When a
@@ -230,6 +247,13 @@ public:
         const std::string& room, const VoxelTemplate& tableTmpl,
         const glm::ivec3& worldMicro, int rotationDeg,
         const std::vector<std::string>& items, unsigned seed);
+    /// F7.21d: the same on a template given as primitive BOXES (template-local cells) of a grid with `perM` cells per
+    /// metre -- the 1/8 m library's boxes at 8; the VoxelTemplate entry above is this at 9 (byte-identical).
+    struct SurfaceBox { glm::ivec3 origin{0}, size{1}; };
+    static std::vector<SurfaceItemSpot> placeSurfaceItemsBoxes(
+        const std::string& room, const std::vector<SurfaceBox>& boxes, int perM,
+        const glm::ivec3& worldCell, int rotationDeg,
+        const std::vector<std::string>& items, unsigned seed);
     /// TESTING: drop any loaded data recipes (back to the hardcoded fallback).
     static void clearRecipes();
 
@@ -251,7 +275,13 @@ public:
     /// or floor. X/Z: cube*9 inset by `extTMicro` along -backDir (toward the room). Y: the absolute
     /// walkable-surface micro-Y (`surfaceMicroY`), NOT the truncated cube `worldPos.y`. This is the
     /// fix for furniture clipping thin sub-cube walls / sinking into the mid-cube floor. Testable.
-    static glm::ivec3 microWorldPos(const FurniturePlacement& p, int extTMicro, int surfaceMicroY);
+    static glm::ivec3 microWorldPos(const FurniturePlacement& p, int extTMicro, int surfaceMicroY, int perM = 9);
+    /// The same, for a piece whose template extents are known (KI-5i): on a MAX-side wall the
+    /// anchor puts the piece's BACK face on the wall's inner face, so a piece that is not a whole
+    /// number of cubes deep no longer floats off a +x / +z wall. fp.microW/microD <= 0 = whole cubes
+    /// (identical to the overload above).
+    static glm::ivec3 microWorldPos(const FurniturePlacement& p, int extTMicro, int surfaceMicroY,
+                                    const Footprint& fp, int perM = 9);
 
     /// M4: the furnishing PASS rank of a fixture type — 0 heavy (built-in/vented
     /// fixtures that shape the room), 1 light (movable furniture), 2 lighting,

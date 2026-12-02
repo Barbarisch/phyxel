@@ -37,6 +37,34 @@ public:
     VkPipeline getDynamicShadowPipeline() const { return dynamicPipeline; }
     VkPipelineLayout getDynamicShadowLayout() const { return dynamicPipelineLayout; }
 
+    /// docs/VoxelFoundationPlan.md F2.4: caster pipeline for the 1/8 m face preview (8 B PackedFace instances,
+    /// voxfound_face_shadow.vert). Same layout (getPipelineLayout) and state as the chunk pipeline. Created on
+    /// first call; VK_NULL_HANDLE if it cannot be built (logged once).
+    VkPipeline ensureVoxFoundPipeline();
+    /// F2.14 (§4.6 item 7): the same caster with the per-fragment level test (voxfound_face_shadow_lod.vert/.frag:
+    /// the main view's size-on-screen keep test at the caster fragment, floored by the cascade's texel). Own layout:
+    /// set 0 = the chunk-data layout, push = VoxFoundLodShadowPC (vertex + fragment). Lazy; VK_NULL_HANDLE on failure.
+    VkPipeline ensureVoxFoundLodPipeline();
+    VkPipelineLayout getVoxFoundLodLayout() const { return voxFoundLodLayout; }
+    struct VoxFoundLodShadowPC {
+        glm::mat4 lightSpaceMatrix;
+        glm::vec3 chunkBaseOffset;   // CAMERA-RELATIVE origin of voxel (0,0,0) of the draw
+        uint32_t lodBits;            // the voxel.frag flag bits: maxLevel << 20 | 1 << 23 | code << 24
+        uint32_t level;              // this draw's level
+        float lodFloor;              // log2(8 * texel): the coarsest level the shadow map cannot tell from 1/8 m
+        uint32_t pad[2] = {0, 0};
+        uint32_t clear[8] = {0, 0, 0, 0, 0, 0, 0, 0};   // S9: transparent materials cast no shadow (std430 offset 96)
+    };
+    static_assert(sizeof(VoxFoundLodShadowPC) == 128, "voxfound_face_shadow_lod.vert push constants");
+    /// F2.12: a set of the chunk-data layout (set 0 of getPipelineLayout) bound to an external per-draw origin table
+    /// (the preview's per-cluster chunk origins), for voxfound_face_shadow.vert's multidraw path. Rewritten (after a
+    /// device wait) when the buffer or its generation changes (a recycled handle must not skip the rewrite). VK_NULL_HANDLE on failure.
+    VkDescriptorSet voxFoundOriginSet(VkBuffer buffer, VkDeviceSize bytes, uint64_t generation);
+    /// docs/VoxelFoundationPlan.md F5.3: the caster for loose bodies (voxfound_body_shadow.vert, BodyFace 12 B), same
+    /// layout + state; and a set of the chunk-data layout bound to the body pose buffer (its own pool, same rewrite rule).
+    VkPipeline ensureVoxFoundBodyPipeline();
+    VkDescriptorSet voxFoundBodySet(VkBuffer buffer, VkDeviceSize bytes, uint64_t generation);
+
     // ---- C2.1 (docs/ContinuousLodPlan.md): per-draw chunk data for multidraw ----
     /// One multidraw per arena BLOCK needs the per-chunk origin out of push constants,
     /// because an indirect draw cannot vary them. Origins live in this SSBO, indexed by
@@ -83,6 +111,23 @@ private:
     VkPipeline kinematicPipeline = VK_NULL_HANDLE;
     VkPipelineLayout dynamicPipelineLayout = VK_NULL_HANDLE;
     VkPipeline dynamicPipeline = VK_NULL_HANDLE;
+    VkPipeline voxFoundPipeline = VK_NULL_HANDLE;   // F2.4 (lazy)
+    bool voxFoundFailed = false;
+    VkPipeline voxFoundLodPipeline = VK_NULL_HANDLE;           // F2.14 (lazy)
+    VkPipelineLayout voxFoundLodLayout = VK_NULL_HANDLE;
+    bool voxFoundLodFailed = false;
+    VkPipeline buildVoxFoundPipeline(const char* vertSpv, const char* fragSpv, VkPipelineLayout layout,
+                                     uint32_t instanceStride = 8, uint32_t instanceWords = 2);
+    VkPipeline voxFoundBodyPipeline = VK_NULL_HANDLE;          // F5.3 (lazy)
+    bool voxFoundBodyFailed = false;
+    VkDescriptorPool voxFoundBodyPool = VK_NULL_HANDLE;
+    VkDescriptorSet  voxFoundBodySetHandle = VK_NULL_HANDLE;
+    VkBuffer         voxFoundBodyBound = VK_NULL_HANDLE;
+    uint64_t         voxFoundBodyGeneration = UINT64_MAX;
+    VkDescriptorPool voxFoundOriginPool = VK_NULL_HANDLE;   // F2.12 (lazy)
+    VkDescriptorSet  voxFoundOriginSetHandle = VK_NULL_HANDLE;
+    VkBuffer         voxFoundOriginBound = VK_NULL_HANDLE;
+    uint64_t         voxFoundOriginGeneration = UINT64_MAX;
 
     // (The old m_shadowRange member + UI slider were DEAD — nothing in the render path read
     // them; the live reach knob is RenderCoordinator::s_shadowDistance, POST /api/debug/shadow.

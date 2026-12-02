@@ -8,6 +8,8 @@
 #include "core/StreamingFocus.h"
 #include "core/SettlementMap.h"
 #include "core/WorldStorage.h"
+#include "core/voxfound/WorldReads.h"   // rehearsal merge: residency on the switched world
+#include "utils/CoordinateUtils.h"
 #include <optional>
 
 #include <algorithm>
@@ -17,6 +19,23 @@
 
 namespace Phyxel {
 namespace Core {
+
+// ── Rehearsal merge (worldforge-v2 on main): what the chunk manager no longer answers ───────────────────────────────
+// PORTED: "the chunk holding this world cube is resident" is the switched world's residency (WorldReads::hasChunk:
+// the store has the chunk, air included). No reads (no switched world) = nothing is resident.
+static bool chunkResident(const ChunkManager& cm, const glm::ivec3& worldCube) {
+    const VoxFound::WorldReads* reads = cm.voxFoundReads();
+    return reads && reads->hasChunk(Utils::CoordinateUtils::worldToChunkCoord(worldCube));
+}
+/* PORT-TODO(voxfound): the lazy realizer's chunk HOLDS. The branch put an eviction hold on the site's box
+   (ChunkStreamingManager::setEvictionHold / clearEvictionHold / evictionHoldCount) so streaming could not evict or
+   save a half-built site's chunks while its job ran. Main's streaming manager holds no chunks: the switched world
+   streams by region and has no hold. Needs: a "do not shift / drop this box" request the region streamer honours.
+   Until then these are NO-OPS: a site being realized is NOT protected from the region shifting away under it, and
+   status()'s "holds" reads 0. */
+static void lazyHoldSet(ChunkManager&, const char*, const glm::ivec3&, const glm::ivec3&) {}
+static void lazyHoldClear(ChunkManager&, const char*) {}
+static int lazyHoldCount(const ChunkManager&) { return 0; }
 
 nlohmann::json WorldForgeBuildService::settlementParamsFor(const WorldForgePlan& plan,
                                                            const WorldForgeSite& site) {
@@ -231,6 +250,13 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
             // O67 (pm_chain736.txt): each realized lot's BUILT extent - the structure the build registered on the lot's
             // footprint (its own bounding box; nothing is measured from voxels) - so a far massing box can be as tall
             // as the building. A lot with no registered structure gets no "bounds".
+            /* PORT-TODO(voxfound): on the canvas-sink path no building registers a category "structure" record
+               (StructureForge.cpp, the PORT-TODO after the sink's locations), so the loop below finds none and no lot row
+               gets "bounds" (M7's far massing then has no height for the lot). What it needs: either a
+               PlacedObjectManager::registerStructure record per sink-built building (world CUBE box of the shell, the
+               typology as its type, "assembly_plan" / "building" metadata, and a remove() that clears through the
+               1/8 m store instead of the old chunk path), or this loop reading the sink's own registry
+               (VoxFoundWorld::voxFoundStructures: lo / hi in 1/8 m voxels, floor, id) through a host callback. */
             if (s->deps.settlement.placedObjects && plan->map.is_object() && e.lots.is_array()) {
                 const SettlementMap smap = SettlementMap::fromJson(plan->map);
                 const auto objects = s->deps.settlement.placedObjects->list();
@@ -259,7 +285,8 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
                                    {"residents", e.residents}});
             LOG_INFO_FMT("WorldForge", "[WORLDFORGE] site " << st.id << " (" << st.tier
                          << ") BUILT: " << e.buildings << " buildings, " << e.residents
-                         << " residents, " << e.lotFailures << " lot failures");
+                         << " residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), "
+                         << e.lotFailures << " lot failures");
             ++s->idx;
             queueNextSite(s);
         });
@@ -345,7 +372,7 @@ WorldForgeBuildService::Deps WorldForgeBuildService::hostDeps(const Host& host) 
     d.residencyReady = [cm, gen](const WorldForgeSite& site) {
         auto resident = [&](int wx, int wz) {
             const int sy = gen->sampleSurface(wx, wz).surfaceY;
-            return cm->getChunkAtFast(glm::ivec3(wx, sy, wz)) != nullptr;
+            return chunkResident(*cm, glm::ivec3(wx, sy, wz));
         };
         const int hw = site.width / 2, hd = site.depth / 2;
         return resident(site.pos.x, site.pos.y) && resident(site.pos.x - hw, site.pos.y - hd) && resident(site.pos.x + hw, site.pos.y - hd) &&
@@ -359,8 +386,10 @@ WorldForgeBuildService::Deps WorldForgeBuildService::hostDeps(const Host& host) 
         // site's residents respawnable).
         PlacedObjectManager* pom = host.placedObjects;
         LocationRegistry* loc = host.locations;
-        d.checkpointWorld = [cm, pom, loc] {
-            cm->saveAllChunks();
+        d.checkpointWorld = [cm, pom, loc, saveVoxels = host.saveVoxels] {
+            // PORTED (voxfound): ChunkManager::saveAllChunks is gone - the voxels are saved by the host's seam.
+            if (saveVoxels) saveVoxels();
+            else LOG_WARN("WorldForge", "[WORLDFORGE] checkpoint: the host gave no voxel save (Host::saveVoxels) - object records and locations are saved WITHOUT the site's voxels");
             if (WorldStorage* ws = cm->getWorldStorage()) {
                 if (pom) pom->saveToDb(ws->getDb());
                 if (loc) ws->setMeta("locations", loc->toJson().dump());
@@ -441,14 +470,14 @@ bool WorldForgeLazyRealizer::siteResident(ChunkManager& cm, WorldGenerator& gen,
     const int z0 = site.pos.y - site.depth / 2 - d.marginU, z1 = site.pos.y + site.depth / 2 + d.marginU;
     const int step = std::max(1, d.sampleStride);
     // the cheap refusal first: the centre's surface chunk (most sites are nowhere near the player)
-    if (!cm.getChunkAtFast(glm::ivec3(site.pos.x, gen.sampleSurface(site.pos.x, site.pos.y).surfaceY, site.pos.y))) return false;
+    if (!chunkResident(cm, glm::ivec3(site.pos.x, gen.sampleSurface(site.pos.x, site.pos.y).surfaceY, site.pos.y))) return false;
     int lo = INT_MAX, hi = INT_MIN;
     for (int x = x0;; x += step) {
         if (x > x1) x = x1;
         for (int z = z0;; z += step) {
             if (z > z1) z = z1;
             const int sy = gen.sampleSurface(x, z).surfaceY;
-            if (!cm.getChunkAtFast(glm::ivec3(x, sy, z))) return false;
+            if (!chunkResident(cm, glm::ivec3(x, sy, z))) return false;
             lo = std::min(lo, sy); hi = std::max(hi, sy);
             if (z == z1) break;
         }
@@ -478,11 +507,16 @@ void WorldForgeLazyRealizer::undoSite(nlohmann::json& outcome) {
     ChunkManager* cm = m_deps.host.chunkManager;
     if (!cm) return;
     int kept = 0;
-    outcome["discarded_chunks"] = cm->m_streamingManager.discardChunksInBox(m_holdMin, m_holdMax, [&](const Chunk& c) {
-        if (!c.getIsDirty()) return false;
-        if (std::find(m_preDirtyChunks.begin(), m_preDirtyChunks.end(), c.getWorldOrigin()) != m_preDirtyChunks.end()) { ++kept; return false; }
-        return true;
-    });
+    /* PORT-TODO(voxfound): the undo of a refused / cancelled site's VOXELS. The branch dropped every chunk of the held
+       box that the job had changed (ChunkStreamingManager::discardChunksInBox; chunks the player had changed before
+       the job were kept and counted) so the ground regenerated clean. Main's streaming manager holds no chunks and
+       the store has no per-chunk "changed" mark reachable from here. Needs: a way to return a box of the switched
+       world to its generated / last-saved state (VoxFoundWorld's edit history or a region re-generate). Until then
+       the site's voxels STAY IN THE WORLD (not saved by this path: a refused site is not checkpointed) and the
+       outcome says so. */
+    outcome["discarded_chunks"] = 0;
+    outcome["voxels_not_undone"] = true;
+    LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its voxels (no chunk discard on the switched world) - records and locations only");
     outcome["kept_dirty_chunks"] = kept;
     outcome["forgotten_objects"] = m_deps.host.placedObjects ? m_deps.host.placedObjects->forgetRecordsNotIn(m_preObjects) : size_t(0);
     int removedLocations = 0;
@@ -516,7 +550,7 @@ WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
             LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: destroyed while site " << m_activeSite << " was being realized - job cancelled, site undone: " << outcome.dump());
         }
     }
-    if (cm) cm->m_streamingManager.clearEvictionHold(kLazyHolder);
+    if (cm) lazyHoldClear(*cm, kLazyHolder);
 }
 
 void WorldForgeLazyRealizer::update() {
@@ -540,7 +574,7 @@ void WorldForgeLazyRealizer::update() {
         // M6-7a (the owner's ruling of 2026-10-14: a refused site is NOT checkpointed) + its audit: a site that was
         // ATTEMPTED and did not end "built" is undone; a residency or plan-time refusal wrote nothing and drops nothing.
         if (outcome.value("status", std::string()) != "built" && attempted) undoSite(outcome);
-        cm->m_streamingManager.clearEvictionHold(kLazyHolder);
+        lazyHoldClear(*cm, kLazyHolder);
         LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " " << outcome.value("status", std::string("?"))
                      << (outcome.value("error", std::string()).empty() ? "" : ": ") << outcome.value("error", std::string()));
         m_outcomes.push_back(std::move(outcome));
@@ -559,7 +593,7 @@ void WorldForgeLazyRealizer::update() {
         if (std::find(m_knownBuilt.begin(), m_knownBuilt.end(), site.id) != m_knownBuilt.end()) continue;
         auto cy = m_centreY.find(site.id);
         if (cy == m_centreY.end()) cy = m_centreY.emplace(site.id, gen->sampleSurface(site.pos.x, site.pos.y).surfaceY).first;
-        if (!cm->getChunkAtFast(glm::ivec3(site.pos.x, cy->second, site.pos.y))) continue;   // the cheap refusal: most sites are far away
+        if (!chunkResident(*cm, glm::ivec3(site.pos.x, cy->second, site.pos.y))) continue;   // the cheap refusal: most sites are far away
         glm::ivec3 mn, mx;
         if (!siteResident(*cm, *gen, site, m_deps, &mn, &mx)) continue;
         // the ledger is read NOW, every time a site is about to start (another job may have built it since)
@@ -571,18 +605,16 @@ void WorldForgeLazyRealizer::update() {
         m_preObjects.clear(); m_preLocations.clear(); m_preDirtyChunks.clear();
         if (m_deps.host.placedObjects) for (const auto& o : m_deps.host.placedObjects->list()) m_preObjects.push_back(o.id);
         if (m_deps.host.locations) for (const auto& kv : m_deps.host.locations->getAllLocations()) m_preLocations.push_back(kv.first);
-        for (const auto& kv : cm->chunkMap) {
-            if (!kv.second || !kv.second->getIsDirty()) continue;
-            const glm::ivec3 o = kv.second->getWorldOrigin();
-            if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) m_preDirtyChunks.push_back(o);
-        }
-        cm->m_streamingManager.setEvictionHold(kLazyHolder, mn, mx);
+        /* PORT-TODO(voxfound): m_preDirtyChunks - the box's chunks already changed before the job (so an undo keeps
+           the player's own edits). The store has no per-chunk "changed since generated" mark reachable through the
+           chunk manager; the list stays empty, and undoSite discards no voxels at all (see there). */
+        lazyHoldSet(*cm, kLazyHolder, mn, mx);
         m_holdMin = mn; m_holdMax = mx;
         if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
         // O53 (pm_chain681.txt): the save paths skip held chunks, and the orchestrator checkpoints a BUILT site from
         // inside its job - so the hold is released at that moment (the site is built; the hold's work is over)
         if (deps.checkpointWorld)
-            deps.checkpointWorld = [inner = deps.checkpointWorld, cm] { cm->m_streamingManager.clearEvictionHold(kLazyHolder); inner(); };
+            deps.checkpointWorld = [inner = deps.checkpointWorld, cm] { lazyHoldClear(*cm, kLazyHolder); inner(); };
         // the ground is already there: no residency walk, nothing moves the streaming anchor
         deps.focusResidency = nullptr; deps.residencyReady = nullptr; deps.releaseFocus = nullptr;
         nlohmann::json immediate;
@@ -597,7 +629,7 @@ void WorldForgeLazyRealizer::update() {
 
 nlohmann::json WorldForgeLazyRealizer::status() const {
     return {{"active_site", m_activeSite}, {"started", m_started}, {"outcomes", m_outcomes},
-            {"holds", m_deps.host.chunkManager ? static_cast<int>(m_deps.host.chunkManager->m_streamingManager.evictionHoldCount()) : 0},
+            {"holds", m_deps.host.chunkManager ? lazyHoldCount(*m_deps.host.chunkManager) : 0},
             {"margin_u", m_deps.marginU}, {"below_u", m_deps.belowU}, {"above_u", m_deps.aboveU}, {"sample_stride", m_deps.sampleStride},
             {"look_every_updates", kLookEvery}};
 }

@@ -118,6 +118,28 @@ struct WorldRecipe {
             }
         return SheetParams::clamped(s);   // the clamped copy is what the generator runs with
     }
+    // WaterCore.md 51.12: a carved (order >= 3) channel drains the bake basin it crosses - the basin's level becomes the river's
+    // surface where the channel leaves it. Changes the bake's lake levels, so a world made before it has no key -> false (its
+    // unsaved chunks must agree with its saved lakes); new worlds get it from makeRecipe(). Written only when true.
+    bool carveDrainsBasins = false;
+    // WaterCore.md 51.13 (step 2): NO WALL OF WATER. The hydrology bake floods each cell's MINIMUM of the generated surface
+    // (sampled every bakeMinStride m) instead of the coarse base + relief, and the terrain gets the SHORE GUARANTEE: a column in a
+    // dry cell beside water whose top is below that water is raised to it. Changes lakes and terrain, so absent -> false (old
+    // worlds keep what they saved); new worlds get it from makeRecipe(). Written only when true. (Step 1's corner sample, which
+    // never shipped on, was this flag's first meaning.)
+    bool bakeFloodsTerrain = false;
+    // 51.13: the spacing (m) of the samples a cell's minimum is taken from. Persisted: it decides lake levels and how much the shore
+    // guarantee lifts, so a later default must never silently change an existing world. Written with bakeFloodsTerrain.
+    int bakeMinStride = 8;
+    // WaterCore.md 51.14: RIVERS HOLD LEVEL WATER. A carved channel's water stands at the relief-free valley floor (level across the
+    // channel, smooth along it) and its bed is carved at least 1/3 m below that, instead of D4's film draped 1 m over the ground. It
+    // changes terrain (river beds, a few banks) and the bake (the cell minima see the beds), so absent -> false; new worlds get it
+    // from makeRecipe(). Written only when true.
+    bool levelRivers = false;
+    // WaterCore.md 58.5 (54.2's call): a generated river's stage FALLS downstream (never rises) - the running minimum of the valley
+    // floor along the channel from its sources. Changes river levels (a few tenths of a metre in places), so absent -> false; new
+    // worlds get it from makeRecipe(). Written only when true.
+    bool fallingRiverStage = false;
 
     std::string toJson() const {
         nlohmann::json root;
@@ -159,6 +181,10 @@ struct WorldRecipe {
         if (creekCarve) root["creekCarve"] = true;
         if (runoffMmPerYear != 500.0f) root["runoffMmPerYear"] = runoffMmPerYear;
         if (version >= 2) root["sheet"] = sheetToJson(sheet);
+        if (carveDrainsBasins) root["carveDrainsBasins"] = true;
+        if (bakeFloodsTerrain) { root["bakeFloodsTerrain"] = true; root["bakeMinStride"] = bakeMinStride; }
+        if (levelRivers) root["levelRivers"] = true;
+        if (fallingRiverStage) root["fallingRiverStage"] = true;
         return root.dump(2);
     }
 
@@ -216,6 +242,11 @@ struct WorldRecipe {
                 r.sheet = sheetFromJson(root["sheet"]);
                 if (r.version < 2) r.version = 2;   // a sheet block IS the version-2 contract
             }
+            r.carveDrainsBasins = root.value("carveDrainsBasins", false);
+            r.bakeFloodsTerrain = root.value("bakeFloodsTerrain", false);
+            r.bakeMinStride = root.value("bakeMinStride", 8);
+            r.levelRivers = root.value("levelRivers", false);
+            r.fallingRiverStage = root.value("fallingRiverStage", false);
         } catch (...) {
             // Bad/empty input -> caller falls back to synthesizing from the category library.
         }

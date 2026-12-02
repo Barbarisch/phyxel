@@ -44,6 +44,11 @@ enum class CellKind : uint8_t { Empty = 0, Surface = 1, Liquid = 2 };
 class WaterGrid {
 public:
     explicit WaterGrid(const GridSpec& spec);
+    /// 58 item 1: a kept grid back to a new grid's state, a slice a call (`cursor` counts elements over all its arrays, from 0); true
+    /// when it is clear. Paced so the clearing never lands in one frame (allocating a patch's ~90 MB grid was 11 ms of its wake frame)
+    bool clearStep(size_t& cursor, size_t maxElems);
+    /// 58 item 1: a CLEARED grid re-used for a volume of the same dims and cell size elsewhere - only the origin moves
+    void rebase(const glm::ivec3& origin) { m_spec.origin = origin; }
 
     const GridSpec& spec() const { return m_spec; }
     int nx() const { return m_spec.dims.x; }
@@ -109,6 +114,8 @@ public:
     /// (x, z) in world voxel coords. Used by the resolution-invariance test and the debug feed.
     std::vector<std::pair<glm::ivec2, double>> massPerVoxelColumn() const;
 
+    const std::vector<Occ>& occData() const { return m_occ; }   ///< in idx() order (51.3d: linear copies)
+    std::vector<Occ>& occData() { return m_occ; }
     std::vector<float>& fData() { return m_f; }
     const std::vector<float>& fData() const { return m_f; }
     std::vector<float>& uData() { return m_u; }
@@ -134,8 +141,6 @@ struct SolverParams {
     /// donor-cell flux carries the DONOR's fill: a half-full cell fed by a full one gains.
     float  liquidThreshold = 0.5f;
     double keWake = 1e-6;            ///< SPECIFIC kinetic energy (m^2/s^2, i.e. |v| ~ 1.4 mm/s) below which the volume counts as quiet
-    double maxDeltaFQuietParticles = 0.2;    ///< one particle crossing a cell face moves 1/8 of a fill in a tick; a four-particle puddle at rest still crosses now and then (S1 Small on FLIP never slept at 1e-3), so quiet for particles is the KE criterion with a crossing allowed
-    double keWakeParticles = 1e-3;   ///< the same for a PARTICLE volume (|v| ~ 4.5 cm/s): particles jostle at rest and never reach 1e-6 on their own; below this the rest damping takes them down and the volume settles into fills (Phase B2, S1 Small never slept at 1e-6)
     double maxDeltaFQuiet = 1e-5;    ///< ... and when max |delta f| per tick is below this
     int    restTicks = 30;           ///< consecutive quiet ticks before sleeping
     float  restDamping = 1.0f;       ///< 1/s, applied to velocity while the volume is in the SETTLE band (below keSettle), never to moving water. 0.5 took a poured column from the band edge to sleep in 16 s (KE decays at the velocity rate, half the energy is potential); 1.0 is the S11 budget (Phase D, 2026-10-08)
@@ -164,6 +169,20 @@ struct SolverParams {
     /// waves at their turning points (a 4 m wave kept 0.69 of itself per swing on a half-full cell); 0.01 kept 0.91. In the
     /// settle band compaction runs at free fall (slow closing at rest left the S3 / spawn / cavity rows unsettled).
     float  compactionSpeed = 0.01f;
+    /// cell fraction - 50.6c: a deficit under this is not a void and compaction leaves it alone. At 0 compaction topped up every cell
+    /// short of full by float rounding; the projection pushed back what it pulled down, and in still water the bed's fill change a tick
+    /// GREW, 1.2e-4 -> 5.3e-4 in 26 s, so a still pond never slept (50.6b).
+    float  compactionBand = 0.0f;
+    /// s - the VOLUME CORRECTION (WaterCore.md 26.21): a buried part-full liquid cell (a liquid cell above, no side face to air)
+    /// asks the projection for the net inflow that returns its missing volume over this time. Without it moving water kept
+    /// 4-10 % air below its surface (26.20: the drawn creek 9-26 mm above its water) - the projection treats a liquid cell as
+    /// full, and compaction only runs in quiet water. 0 = off (bisecting only).
+    float  volumeCorrectionTime = 0.5f;
+    /// cell fraction - a deficit under this is left alone (26.21): wave motion makes deficits of a few per cent that come and
+    /// go each swing, and pulling them cost the short wave on a half-full cell (mode 4 at 0.5: 0.66 -> 0.48-0.58 at bands of
+    /// 0 - 1 %) and drove float rounding in the transport (the pump's books 2e-6 -> 3e-5). At 2 %: 0.62, the books 1e-6; the
+    /// creek's air was 7-21 %.
+    float  volumeCorrectionBand = 0.02f;
     static float pondFrictionForHalfLife(float seconds) { return seconds > 0.0f ? 1.38629436f / seconds : 0.0f; }
     /// DIAGNOSTIC ONLY (bisecting a measured defect, never shipped on): bits disable a stage of
     /// the substep. 1 compaction · 2 thin-film slope · 4 thin-film settle · 8 "first halo layer only"
@@ -200,6 +219,16 @@ struct BoundarySpec {
     float  wSurface = 0.0f;          ///< vertical orbital velocity at the surface (m/s); decays by sinh(k(y - bed)) / sinh(k d)
     float  k = 0.0f;                 ///< wavenumber of the dominant component (1/m); 0 = uniform profile
     double exchanged = 0.0;          ///< m^3 written into (+) or taken out of (-) the volume over its life
+    bool   freeVelocity = false;     ///< 54.2 (W5.2 A1): the LEVEL only - the velocity left to the solver (an outflow edge: a prescribed
+                                     ///< outflow would force the record's discharge out whatever arrives, and drain a pool behind a dam)
+                                     ///< A level-only column is also OPEN: its liquid cells are fixed at the still-water pressure.
+    float  inflowSpeed = 0.0f;       ///< 54.2: m/s INTO the volume through the column's outer face (the box wall) - the projection sees
+                                     ///< it in the column's divergence (a pump's term), or a walled-in inflow column could pass nothing on
+    // 55.4 (W6.2a): a SWELL column - the sea's still level (targetY) plus the swell at `worldXZ` each tick, with its depth-averaged
+    // velocity (SeaSwell's seaSwellColumn); the GPU kernel evaluates it (wc_boundary). GPU only: the CPU solver holds targetY.
+    float  swellAmp = 0.0f, swellLambda = 14.0f, swellWind = 0.0f;   ///< amplitude 0 = not a swell column
+    glm::vec2 worldXZ{0.0f, 0.0f};   ///< the column's centre (world m)
+    float  stillDepth = 0.0f;        ///< the record's still depth there (m)
 };
 
 struct StepReport {
@@ -216,11 +245,10 @@ struct StepReport {
     int    quietTicks = 0;
     bool   asleep = false;
     double residueDropped = 0.0;   ///< m^3 of sub-epsilon residue with nowhere to merge this tick (sweepResidue)
-    bool   restConverted = false;  ///< this tick the particle transport settled into fills (Phase B2)
 };
 
-/// How water POSITION moves (docs/WaterCore.md §4.7): Eulerian fill fractions (Phase B) or FLIP
-/// particles (Phase B2). Both run on the same grid, gravity and pressure solve.
+/// How water POSITION moves (docs/WaterCore.md §4.7): Eulerian fill fractions (Phase B). The FLIP
+/// particle transport (Phase B2) was removed in WaterCore.md 58.13: nothing used it.
 class IWaterTransport {
 public:
     virtual ~IWaterTransport() = default;
@@ -230,68 +258,6 @@ public:
     /// across a face whose other cell is Solid or Unknown.
     virtual void advect(WaterGrid& g, float dt) = 0;
     virtual void setLiquidThreshold(float) {}   ///< SolverParams::liquidThreshold, forwarded by the solver
-    // ── Phase B2 (docs/WaterCore.md §15.9): what a particle transport needs beyond fills ──
-    /// True when the transport, not the grid's f, is the mass ledger (f is then a derived field
-    /// rebuilt every substep; the Eulerian-only passes - compaction, residue sweep, ceiling target -
-    /// must not touch it).
-    virtual bool ownsMass() const { return false; }
-    /// Build the transport's state from the grid's fills (no-op for fills themselves).
-    virtual void seed(WaterGrid&) {}
-    /// Hand the mass back to the grid's fills (rest conversion); afterwards the transport is empty.
-    virtual void settle(WaterGrid&) {}
-    /// Sources/sinks for a transport that owns mass: add up to m3 at the cell (returns what was
-    /// taken, the rest is owed), remove up to m3 (returns what was removed). The fill transport
-    /// returns a negative number: "not mine, fill the cell".
-    virtual double addVolume(WaterGrid&, const glm::ivec3& /*cell*/, double /*m3*/, const glm::vec3& /*vel*/) { return -1.0; }
-    virtual double removeVolume(WaterGrid&, const glm::ivec3& /*cell*/, double /*m3*/) { return -1.0; }
-    virtual size_t particleCount() const { return 0; }
-    /// Total mass the transport holds (m^3); 0 for fills.
-    virtual double ownedMass() const { return 0.0; }
-};
-
-/// One FLIP particle (docs/WaterCore.md §15.9). Positions are grid-local in CELL units (a cell
-/// spans [i, i+1)), velocities in m/s, mass in m^3 (fixed h^3/8 except one lighter remainder per
-/// seeded cell so column mass is exact). `id` is the creation index: the deterministic sort key.
-struct FlipParticle {
-    glm::vec3 pos{0.0f};
-    glm::vec3 vel{0.0f};
-    float mass = 0.0f;
-    uint32_t id = 0;
-};
-
-/// Particle transport on the shared grid: particles carry mass and momentum; the grid is rebuilt
-/// from them every substep (p2g), the solver projects it as for fills, and the projected change
-/// goes back to the particles (FLIP/PIC blend) before they move. Deterministic: the particle list
-/// is kept sorted by (cell, id), p2g accumulates in that order, jitter is a hash.
-class FlipTransport final : public IWaterTransport {
-public:
-    static constexpr int    kParticlesPerCell = 8;
-    static constexpr size_t kMaxParticlesPerVolume = 2000000;   ///< 250 k cells of water at 8 each (§15.9)
-    explicit FlipTransport(float flipBlend = 0.95f) : m_flipBlend(flipBlend) {}
-    const char* name() const override { return "flip"; }
-    bool ownsMass() const override { return true; }
-    void advect(WaterGrid& g, float dt) override;
-    void setLiquidThreshold(float thr) override { m_liquidThreshold = thr; }
-    void seed(WaterGrid& g) override;
-    void settle(WaterGrid& g) override;
-    double addVolume(WaterGrid& g, const glm::ivec3& cell, double m3, const glm::vec3& vel) override;
-    double removeVolume(WaterGrid& g, const glm::ivec3& cell, double m3) override;
-    size_t particleCount() const override { return m_particles.size(); }
-    double ownedMass() const override;
-    const std::vector<FlipParticle>& particles() const { return m_particles; }
-    void setParticles(std::vector<FlipParticle> ps) { m_particles = std::move(ps); m_haveOldGrid = false; }   ///< the GPU backend's mirror (sorted)
-    float flipBlend() const { return m_flipBlend; }
-    /// Rebuild f (mass) and the face velocities from the particles (particle -> grid).
-    void particlesToGrid(WaterGrid& g);
-private:
-    void sortParticles(const WaterGrid& g);
-    float m_flipBlend;
-    float m_liquidThreshold = 0.5f;
-    uint32_t m_nextId = 0;
-    bool m_haveOldGrid = false;
-    std::vector<FlipParticle> m_particles;
-    std::vector<float> m_uOld, m_vOld, m_wOld;      // the p2g velocities of the last substep (FLIP delta base)
-    std::vector<float> m_uW, m_vW, m_wW;            // p2g weight accumulators
 };
 
 class EulerianTransport final : public IWaterTransport {
@@ -321,7 +287,7 @@ private:
 };
 
 // ── Phase D write-back (docs/WaterCore.md 16.2) ──────────────────────────────────────────────
-// The world keeps water as COLUMN SPANS (Chunk::WaterSpanLocal, float tops). An active volume
+// The world keeps water as COLUMN SPANS (WaterSpanLocal, float tops). An active volume
 // writes itself back as RUNS per world voxel column, a pure function of its cells:
 //   * the per^2 sub-columns of each cell layer are averaged to one fill per layer, f̄(y);
 //   * a layer is wet iff f̄·h >= WaterGrid::kSurfaceMinDepth (1 mm);
@@ -329,7 +295,9 @@ private:
 //     top = bottom + Σ f̄·h over the run; sub-millimetre layers (films in transit above a surface, a
 //     forced snapshot of moving water) are folded into the column's top run, so the column is
 //     MASS-EXACT by definition (Σ run depth × 1 m² = Σ f over the column, to float rounding); a
-//     column with nothing but sub-millimetre water is residue, counted in `thinDropped`;
+//     column with nothing but sub-millimetre water (a splash's film on a dry bank) JOINS THE NEAREST
+//     column with a run (A11, 44.8: the film would drain there; dropping it leaked 0.3-0.5 L a
+//     splash), counted in `filmJoined`; only a box with no run at all leaves residue, `thinDropped`;
 //   * the run's GEOMETRIC surface (highest wet layer's y + f̄·h) is reported against the mass top
 //     as `surfaceVsMassMm`, and the sub-columns' surface spread as `spreadMm` — S11's "spans equal
 //     the surface ± 1 mm" is this number, measured; an interior layer short of full shows here.
@@ -353,16 +321,24 @@ struct WriteBackStats {
     long   columns = 0, runs = 0, heldColumns = 0;
     double mass = 0.0;               ///< m^3 written (Σ run masses)
     double heldMass = 0.0;           ///< m^3 in held columns (stays in the volume)
-    double thinDropped = 0.0;        ///< m^3 of columns holding only sub-millimetre water (no run to fold into): residue, counted, not stored
+    double thinDropped = 0.0;        ///< m^3 of sub-millimetre-only columns with no run anywhere in the box to join: residue, counted, not stored
+    double filmJoined = 0.0;         ///< m^3 of sub-millimetre-only columns folded into the nearest column with a run (A11)
+    long   filmColumns = 0;          ///< columns that held only film (joined or dropped)
+    float  filmJoinMaxM = 0.0f;      ///< the farthest a film travelled to its column, m (voxel columns)
     float  surfaceVsMassMmMax = 0.0f, spreadMmMax = 0.0f;
 };
 /// Pure. `held(x, z)` (world voxel column) may be null = nothing held. The grid's box must be
 /// voxel-aligned (every WaterCoreManager volume is).
 WriteBackStats columnRunsFromGrid(const WaterGrid& grid, const std::function<bool(int, int)>& held,
                                   std::vector<ColumnRuns>& out);
+/// 58.3: the same over several grids of one volume (disjoint voxel columns - e.g. its tiles still in cells): every grid's columns,
+/// then ONE film join (A11) over all of them, so the result equals one grid covering them all whose other columns are dry
+WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, const std::function<bool(int, int)>& held,
+                                   std::vector<ColumnRuns>& out);
 /// The inverse: set every cell of `grid` from the runs (replace, not add; columns absent from
-/// `runs` are cleared; runs are clipped to the grid's box; every sub-column of a voxel column
-/// gets the same fill, a flat start). Velocities are zeroed. Returns the m^3 placed.
+/// `runs` are cleared; runs are clipped to the grid's box). §27.8: each run is LEVEL-FILLED into the
+/// voxel column's AIR cells (grid.occ) from its bottom up - still water is level, so this is the shape
+/// it had; nothing goes into rock. Velocities are zeroed. Returns the m^3 placed.
 double seedGridFromRuns(WaterGrid& grid, const std::vector<ColumnRuns>& runs);
 
 class WaterSolver {
@@ -370,7 +346,13 @@ public:
     /// 26.9: the hydrostatic ghost at a clamped surface (surfaceGhost), CPU and GPU; false = the old p_air = 0 (the A/B,
     /// `/api/debug/water_transport {surface_ghost}`)
     static inline bool s_surfaceGhost = true;
-    WaterSolver(WaterGrid& grid, SolidQuery solids, SolverParams params = SolverParams{});
+    /// 26.20 diagnostic: the bed's Manning factor from the column's DEPTH-MEAN speed (one factor for every layer of a face column,
+    /// the column law exactly) instead of each face's own speed. false = today. The stepped-bed rig's one variable.
+    static inline bool s_bedManningColumnSpeedForTest = false;
+    /// 26.21 A/B: the volume correction also under a THIN surface cell (any water above, not only a liquid cell)
+    static inline bool s_volumeCorrectionUnderFilm = true;
+    /// `refreshNow` false (39, A2f): skip the first refreshSolids - for a caller that writes the occupancy itself before the first step
+    WaterSolver(WaterGrid& grid, SolidQuery solids, SolverParams params = SolverParams{}, bool refreshNow = true);
 
     void setTransport(std::unique_ptr<IWaterTransport> t);
     IWaterTransport& transport() { return *m_transport; }
@@ -381,6 +363,8 @@ public:
     /// |u| / d^(4/3), d the water's depth over the face (the mean of the two sub-columns). Replaces pond friction when > 0.
     /// CPU only in H2a (the GPU core does not read it - a window is a CPU volume).
     void setBedManning(float n) { m_params.bedManning = std::max(0.0f, n); }
+    /// 26.21 the volume correction: time (s, 0 = off) and dead band (cell fraction); the GPU backend reads params() each step
+    void setVolumeCorrection(float seconds, float band) { m_params.volumeCorrectionTime = std::max(0.0f, seconds); m_params.volumeCorrectionBand = std::clamp(band, 0.0f, 1.0f); }
 
     /// Re-query every cell's occupancy (Unknown -> hold). Called by step(); call after the world
     /// changed to apply it before the next tick.
@@ -394,7 +378,7 @@ public:
     const std::vector<BoundarySpec>& boundaries() const { return m_boundaries; }
     std::vector<BoundarySpec>& boundariesMutable() { return m_boundaries; }
     /// Write every prescribed column's fills to its target (the CPU form of wc_boundary); returns the m^3 exchanged.
-    double applyBoundaries();
+    double applyBoundaries(bool openOnly = false);   ///< 54.2: openOnly = the level-only (open) columns alone (before each projection)
     void clearSources();
     const std::vector<SourceSpec>& sources() const { return m_sources; }
     std::vector<SourceSpec>& sourcesMutable() { return m_sources; }   ///< the GPU backend writes placedTotal/pending back (WaterCoreManager::stepGpu)
@@ -446,6 +430,9 @@ public:
     /// and were 0. Empty when hi < lo. A GPU volume uploads only the bricks it touches.
     struct CellBox { glm::ivec3 lo{0}, hi{-1}; bool empty() const { return hi.x < lo.x || hi.y < lo.y || hi.z < lo.z; } };
     const CellBox& solidActiveBox() const { return m_solidActive; }
+    /// 44.5: the cells the last updateSolidFields changed other than by the wake's aging (the bodies' cells now and before, grown by
+    /// kSolidWakeCells) - a GPU volume copies only these and ages the wake on the device
+    const CellBox& solidChangedBox() const { return m_solidChanged; }
     /// 26.12 test hook: updateSolidFields over the whole grid every call (the reference the box must equal bit for bit).
     static inline bool s_solidFieldsWhole = false;
 
@@ -494,6 +481,7 @@ private:
     std::vector<float> m_solidWake;      // 20: seconds left in which a body's dragged air may rise out of this cell
     std::vector<float> m_sNew;           // 26.12: the raster's scratch, kept (zero outside the box it last used)
     CellBox m_solidBox;                  // 26.12: every cell with s, wake or fresh non-zero lies inside it
+    CellBox m_solidChanged, m_rasterPrev;   // 44.5: see solidChangedBox; the bodies' raster cells last call
     CellBox m_solidActive;               // 26.12: the box the last call worked in
     std::vector<BoundarySpec> m_boundaries;   // Phase G
     std::vector<double> m_p, m_rhs, m_z, m_s, m_r, m_diag;   // projection scratch (double)

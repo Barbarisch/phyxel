@@ -1,5 +1,4 @@
 #include "core/GameDefinitionLoader.h"
-#include "graphics/ChunkUpdatePerf.h"
 #include <chrono>
 #include "core/PlayBounds.h"
 #include "core/TransitionMarkers.h"
@@ -72,6 +71,17 @@ json GameDefinitionResult::toJson() const {
     j["streaming"] = streaming;
     return j;
 }
+
+namespace {
+struct Deferred {
+    bool has = false;
+    json structures;
+    json triggers;
+    GameSubsystems sub;
+};
+Deferred s_deferred;
+bool s_switchedReady = false;
+}  // namespace
 
 bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSettings& out) {
     if (!definition.is_object() || !definition.contains("dayNight")) return false;
@@ -178,6 +188,119 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
 // Main Load Entry Point
 // ============================================================================
 
+// Every scene transition's VISIBLE site (TransitionMarkers.h), placed once per load (factored out of load(): a switched
+// boot that is not up yet runs it later, from applyDeferred -- docs/VoxelFoundationPlan.md D3c-1).
+void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubsystems& subsystems) {
+    json definition = json::object();
+    definition["triggers"] = triggers;
+    // Every scene transition gets a VISIBLE site (TransitionMarkers.h): the prop is
+    // placed here, once per load, at the region the trigger watches.
+    if (subsystems.placedObjectManager) {
+        int placed = 0, failed = 0, kept = 0;
+        // What already stands in the world, so a reload never places a marker twice
+        // (regen #16: two trapdoors on one cell, a waystone stacked on a waystone) and
+        // furniture standing on a hatch is REPORTED rather than silently buried.
+        std::vector<MarkerSiteBox> boxes;
+        for (const auto& [oid, po] : subsystems.placedObjectManager->getAllObjects()) {
+            // A structure's box is its whole building - a hatch INSIDE the tavern is
+            // not "covered" by the tavern. Only props (furniture, markers) count.
+            if (po.category == "structure") continue;
+            boxes.push_back({oid, po.templateName, po.boundingMin, po.boundingMax});
+        }
+        for (const auto& m : planTransitionMarkers(definition["triggers"])) {
+            if (const MarkerSiteBox* have = markerAlreadyPlaced(boxes, m)) {
+                // A record whose voxels are gone (the site was rebuilt over it) is
+                // stale: drop it and place afresh; otherwise keep the one we have.
+                bool present = !subsystems.chunkManager;
+                const auto& all = subsystems.placedObjectManager->getAllObjects();
+                const auto recIt = all.find(have->id);
+                if (subsystems.chunkManager && recIt != all.end() && recIt->second.placedAtMicro &&
+                    subsystems.templateManager) {
+                    // Its OWN cells, at its recorded pose: a floor slab built under a stale
+                    // record must not count as the hatch (regen #17 false "present").
+                    int total = 0;
+                    const int n = subsystems.templateManager->countTemplateMicroPresent(
+                        recIt->second.templateName, recIt->second.microAnchor, recIt->second.rotation, &total);
+                    present = (n >= 0 && total > 0 && n * 2 >= total);
+                    LOG_INFO("GameDefinitionLoader", "Transition marker '" + have->id + "' intact check: " +
+                             std::to_string(n) + "/" + std::to_string(total) + " exposed own cells at micro (" +
+                             std::to_string(recIt->second.microAnchor.x) + "," + std::to_string(recIt->second.microAnchor.y) +
+                             "," + std::to_string(recIt->second.microAnchor.z) + ")");
+                } else if (subsystems.chunkManager) {
+                    const int mx = have->min.x * 9 + 4, mz = have->min.z * 9 + 4;
+                    for (int my = have->min.y * 9; my < (have->max.y + 1) * 9 && !present; ++my)
+                        present = subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz));
+                }
+                if (present) {
+                    ++kept;
+                    for (const auto& ob : markerObstructions(boxes, m))
+                        LOG_WARN("GameDefinitionLoader", "Transition marker '" + have->id +
+                                 "' for trigger '" + m.triggerId + "' is covered by '" + ob + "'");
+                    continue;
+                }
+                LOG_WARN("GameDefinitionLoader", "Transition marker '" + have->id + "' for trigger '" +
+                         m.triggerId + "' has no exposed voxels left (built over or buried) - replacing it");
+                subsystems.placedObjectManager->remove(have->id);
+            }
+            for (const auto& ob : markerObstructions(boxes, m))
+                LOG_WARN("GameDefinitionLoader", "Transition marker for trigger '" + m.triggerId +
+                         "' at (" + std::to_string(m.position.x) + "," + std::to_string(m.position.z) +
+                         ") is covered by '" + ob + "' - the site is obstructed");
+            // Seat the prop on the REAL surface at its column, micro-precisely: a
+            // storeroom floor is a sub-cube slab (feet 17.56), so a cube-aligned
+            // trapdoor would float 0.44 m or sink under the slab. Scan the micro
+            // column down from two cubes above the region floor; fall back to the
+            // cube position when nothing is under it (world not loaded yet).
+            std::string id;
+            int topMicro = INT_MIN;
+            if (subsystems.chunkManager) {
+                const int mx = m.position.x * 9 + 4, mz = m.position.z * 9 + 4;
+                for (int my = (m.position.y + 2) * 9; my >= (m.position.y - 2) * 9; --my)
+                    if (subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }
+            }
+            if (topMicro != INT_MIN)
+                id = subsystems.placedObjectManager->placeTemplateMicro(
+                    m.templateName, glm::ivec3(m.position.x * 9, topMicro + 1, m.position.z * 9), 0, "");
+            else
+                id = subsystems.placedObjectManager->placeTemplate(m.templateName, m.position, 0, "");
+            if (id.empty()) {
+                ++failed;
+                LOG_WARN("GameDefinitionLoader", "Transition marker '" + m.templateName + "' for trigger '" +
+                         m.triggerId + "' could not be placed at (" + std::to_string(m.position.x) + "," +
+                         std::to_string(m.position.y) + "," + std::to_string(m.position.z) + ")");
+            } else {
+                ++placed;
+                LOG_INFO("GameDefinitionLoader", "Transition marker '" + m.templateName + "' placed for trigger '" +
+                         m.triggerId + "' at (" + std::to_string(m.position.x) + "," + std::to_string(m.position.y) +
+                         "," + std::to_string(m.position.z) + ")" + (m.interact ? " [interact]" : ""));
+            }
+        }
+        if (placed || failed || kept)
+            LOG_INFO("GameDefinitionLoader", "Transition markers: " + std::to_string(placed) + " placed, " +
+                     std::to_string(kept) + " already present, " + std::to_string(failed) + " failed");
+    }
+}
+
+// D3c-1: the switched world's edit path (bound by VoxFoundWorld), its readiness, and the content deferred until it is up
+namespace {
+std::function<bool(const std::string&, const json&, json&)> s_switchedEditFn;
+}
+void GameDefinitionLoader::setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn) {
+    s_switchedEditFn = std::move(fn);
+}
+void GameDefinitionLoader::setSwitchedReady(bool ready) { s_switchedReady = ready; }
+json GameDefinitionLoader::applyDeferred() {
+    if (!s_deferred.has) return {{"deferred", false}};
+    Deferred d = std::move(s_deferred);
+    s_deferred = Deferred{};
+    GameDefinitionResult r;
+    if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
+    if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
+    LOG_INFO("GameDefinitionLoader", "Deferred world content applied on the switched world: " +
+             std::to_string(r.structuresPlaced) + " structures");
+    return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"error", r.error}};
+}
+
 GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubsystems& subsystems) {
     GameDefinitionResult result;
 
@@ -212,8 +335,15 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     }
 
     if (definition.contains("structures")) {
-        loadStructures(definition["structures"], subsystems, result);
-        if (!result.error.empty()) return result;
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {   // D3c-1: placed once the world is up
+            s_deferred.has = true;
+            s_deferred.structures = definition["structures"];
+            s_deferred.sub = subsystems;
+            LOG_INFO("GameDefinitionLoader", "Structures deferred until the switched world is up");
+        } else {
+            loadStructures(definition["structures"], subsystems, result);
+            if (!result.error.empty()) return result;
+        }
     }
 
     if (definition.contains("player")) {
@@ -287,99 +417,13 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         subsystems.triggerSystem->clear();
         int added = subsystems.triggerSystem->loadFromJson(definition["triggers"]);
         LOG_INFO("GameDefinitionLoader", "Triggers: loaded " + std::to_string(added));
-        // Every scene transition gets a VISIBLE site (TransitionMarkers.h): the prop is
-        // placed here, once per load, at the region the trigger watches.
-        if (subsystems.placedObjectManager) {
-            int placed = 0, failed = 0, kept = 0;
-            // What already stands in the world, so a reload never places a marker twice
-            // (regen #16: two trapdoors on one cell, a waystone stacked on a waystone) and
-            // furniture standing on a hatch is REPORTED rather than silently buried.
-            std::vector<MarkerSiteBox> boxes;
-            for (const auto& [oid, po] : subsystems.placedObjectManager->getAllObjects()) {
-                // A structure's box is its whole building - a hatch INSIDE the tavern is
-                // not "covered" by the tavern. Only props (furniture, markers) count.
-                if (po.category == "structure") continue;
-                boxes.push_back({oid, po.templateName, po.boundingMin, po.boundingMax});
-            }
-            for (const auto& m : planTransitionMarkers(definition["triggers"])) {
-                // The world may still be loading (DB-backed scenes load chunks lazily):
-                // bring the marker's chunk in before reading or writing voxels there, or
-                // the intact check reads air, the seat scan finds no surface, and (regen
-                // #19) an erase used to create an EMPTY chunk over the saved one.
-                if (subsystems.chunkManager) {
-                    subsystems.chunkManager->ensureChunkAt(m.position);
-                    subsystems.chunkManager->ensureChunkAt(m.position + glm::ivec3(0, 2, 0));
-                }
-                if (const MarkerSiteBox* have = markerAlreadyPlaced(boxes, m)) {
-                    // A record whose voxels are gone (the site was rebuilt over it) is
-                    // stale: drop it and place afresh; otherwise keep the one we have.
-                    bool present = !subsystems.chunkManager;
-                    const auto& all = subsystems.placedObjectManager->getAllObjects();
-                    const auto recIt = all.find(have->id);
-                    if (subsystems.chunkManager && recIt != all.end() && recIt->second.placedAtMicro &&
-                        subsystems.templateManager) {
-                        // Its OWN cells, at its recorded pose: a floor slab built under a stale
-                        // record must not count as the hatch (regen #17 false "present").
-                        int total = 0;
-                        const int n = subsystems.templateManager->countTemplateMicroPresent(
-                            recIt->second.templateName, recIt->second.microAnchor, recIt->second.rotation, &total);
-                        present = (n >= 0 && total > 0 && n * 2 >= total);
-                        LOG_INFO("GameDefinitionLoader", "Transition marker '" + have->id + "' intact check: " +
-                                 std::to_string(n) + "/" + std::to_string(total) + " exposed own cells at micro (" +
-                                 std::to_string(recIt->second.microAnchor.x) + "," + std::to_string(recIt->second.microAnchor.y) +
-                                 "," + std::to_string(recIt->second.microAnchor.z) + ")");
-                    } else if (subsystems.chunkManager) {
-                        const int mx = have->min.x * 9 + 4, mz = have->min.z * 9 + 4;
-                        for (int my = have->min.y * 9; my < (have->max.y + 1) * 9 && !present; ++my)
-                            present = subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz));
-                    }
-                    if (present) {
-                        ++kept;
-                        for (const auto& ob : markerObstructions(boxes, m))
-                            LOG_WARN("GameDefinitionLoader", "Transition marker '" + have->id +
-                                     "' for trigger '" + m.triggerId + "' is covered by '" + ob + "'");
-                        continue;
-                    }
-                    LOG_WARN("GameDefinitionLoader", "Transition marker '" + have->id + "' for trigger '" +
-                             m.triggerId + "' has no exposed voxels left (built over or buried) - replacing it");
-                    subsystems.placedObjectManager->remove(have->id);
-                }
-                for (const auto& ob : markerObstructions(boxes, m))
-                    LOG_WARN("GameDefinitionLoader", "Transition marker for trigger '" + m.triggerId +
-                             "' at (" + std::to_string(m.position.x) + "," + std::to_string(m.position.z) +
-                             ") is covered by '" + ob + "' - the site is obstructed");
-                // Seat the prop on the REAL surface at its column, micro-precisely: a
-                // storeroom floor is a sub-cube slab (feet 17.56), so a cube-aligned
-                // trapdoor would float 0.44 m or sink under the slab. Scan the micro
-                // column down from two cubes above the region floor; fall back to the
-                // cube position when nothing is under it (world not loaded yet).
-                std::string id;
-                int topMicro = INT_MIN;
-                if (subsystems.chunkManager) {
-                    const int mx = m.position.x * 9 + 4, mz = m.position.z * 9 + 4;
-                    for (int my = (m.position.y + 2) * 9; my >= (m.position.y - 2) * 9; --my)
-                        if (subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }
-                }
-                if (topMicro != INT_MIN)
-                    id = subsystems.placedObjectManager->placeTemplateMicro(
-                        m.templateName, glm::ivec3(m.position.x * 9, topMicro + 1, m.position.z * 9), 0, "");
-                else
-                    id = subsystems.placedObjectManager->placeTemplate(m.templateName, m.position, 0, "");
-                if (id.empty()) {
-                    ++failed;
-                    LOG_WARN("GameDefinitionLoader", "Transition marker '" + m.templateName + "' for trigger '" +
-                             m.triggerId + "' could not be placed at (" + std::to_string(m.position.x) + "," +
-                             std::to_string(m.position.y) + "," + std::to_string(m.position.z) + ")");
-                } else {
-                    ++placed;
-                    LOG_INFO("GameDefinitionLoader", "Transition marker '" + m.templateName + "' placed for trigger '" +
-                             m.triggerId + "' at (" + std::to_string(m.position.x) + "," + std::to_string(m.position.y) +
-                             "," + std::to_string(m.position.z) + ")" + (m.interact ? " [interact]" : ""));
-                }
-            }
-            if (placed || failed || kept)
-                LOG_INFO("GameDefinitionLoader", "Transition markers: " + std::to_string(placed) + " placed, " +
-                         std::to_string(kept) + " already present, " + std::to_string(failed) + " failed");
+        // docs/VoxelFoundationPlan.md D3c-1: a switched boot that is not up yet defers the markers (they write voxels)
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {
+            s_deferred.has = true;
+            s_deferred.triggers = definition["triggers"];
+            s_deferred.sub = subsystems;
+        } else {
+            placeTransitionMarkers(definition["triggers"], subsystems);
         }
     }
 
@@ -501,6 +545,11 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
                  std::to_string(recipe.sheet.continentCells) + ", mesoSteps=" +
                  std::to_string(recipe.sheet.mesoSteps) + ")");
     }
+    // WaterCore.md 51.17: the bake's expensive inputs stored beside the world DB (a pure cache; set before any applyRecipe bakes)
+    std::string bakeStorePath;
+    if (WorldStorage* storage = sub.chunkManager ? sub.chunkManager->getWorldStorage() : nullptr)
+        if (!storage->getDbPath().empty() && storage->getDbPath() != ":memory:") bakeStorePath = storage->getDbPath() + ".hydro";
+    generator.setBakeStore(bakeStorePath);
     if (WorldStorage* storage = sub.chunkManager ? sub.chunkManager->getWorldStorage() : nullptr) {
         if (storage->hasMeta("recipe")) {
             recipe = WorldRecipe::fromJson(storage->getMeta("recipe"));
@@ -563,25 +612,9 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
         sub.chunkManager->configureStreamingGeneration(true, genType, seed);
         if (WorldGenerator* sg = sub.chunkManager->getStreamingGenerator()) {
             sg->getTerrainParams() = generator.getTerrainParams();
+            sg->setBakeStore(bakeStorePath);   // 51.17 (an in-process cache hit after the up-front generator's bake)
             sg->applyRecipe(recipe);   // streamed chunks use the same per-world tuning
             if (mapData) sg->setHeightmapSource(mapData);  // after applyRecipe (which rebuilds coarse)
-        }
-        // Wire per-chunk flora decoration for streamed chunks (clip-stamp; the generator is
-        // fetched lazily so it's valid for the lifetime of streaming).
-        if (sub.templateManager) {
-            ObjectTemplateManager* otm = sub.templateManager;
-            ChunkManager* cm = sub.chunkManager;
-            cm->setFloraDecorator([otm, cm](Chunk& chunk, const glm::ivec3& coord) {
-                if (WorldGenerator* g = cm->getStreamingGenerator())
-                    otm->decorateChunk(chunk, coord, *g);
-            });
-            // Async generation: flora stamps on the WORKER with its private generator
-            // (decorateChunk only reads the preloaded template library and writes the
-            // passed chunk). Dense-forest chunks cost 450-625ms — off the main thread.
-            cm->setWorkerFloraDecorator([otm](Chunk& chunk, const glm::ivec3& coord,
-                                              WorldGenerator& workerGen) {
-                otm->decorateChunk(chunk, coord, workerGen);
-            });
         }
         if (worldDef.contains("loadRadius"))
             sub.chunkManager->loadDistance = worldDef["loadRadius"].get<float>() * 32.0f;
@@ -598,12 +631,19 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // Pre-baked / previously saved worlds: the DB already holds the terrain, so stop
     // here — config above (recipe, params, streaming generation, radii) is applied,
     // but regeneration would overwrite saved edits and is very slow.
+    // docs/VoxelFoundationPlan.md step 7 D2: a project that boots switched never loads today's world -- and authors no
+    // play bounds here either (the switched world sets its own at switch-on: none while streaming, else its region;
+    // an authored box here clamped WaterBench_Coast's player to chunk (0,0,0)'s edge, D3-core run).
+    if (ChunkStreamingManager::todayWorldDisabled()) {
+        LOG_INFO("GameDefinitionLoader", "World: today's world disabled (the project boots switched) -- not loaded");
+        return;
+    }
     if (sub.skipTerrainGeneration) {
         LOG_INFO("GameDefinitionLoader", "World: config applied; terrain generation skipped (chunks already in DB)");
         return;
     }
 
-    // Collect chunk coordinates
+    // Collect chunk coordinates (the region; kept by D4 -- it is world config, not today's Chunk store)
     std::vector<glm::ivec3> chunkCoords;
     if (worldDef.contains("chunks")) {
         for (const auto& c : worldDef["chunks"]) {
@@ -625,8 +665,7 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
         return;
     }
 
-    // The region is the play area (PlayBounds): whether it generates now or loads from the DB
-    // below, and whatever streams in around it, the wall stands at the authored rectangle.
+    // The region is the play area (PlayBounds): whatever streams in around it, the wall stands at the authored rectangle.
     {
         int minCX = chunkCoords[0].x, maxCX = chunkCoords[0].x;
         int minCZ = chunkCoords[0].z, maxCZ = chunkCoords[0].z;
@@ -640,122 +679,8 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
         sub.chunkManager->setRegionChunkCoords(chunkCoords);   // the exact block, all levels (G-181)
     }
 
-    // NEVER regenerate over saved chunks by accident. An inline `world` block on a
-    // scene whose DB already holds those chunks REPLACED a built town with flat
-    // terrain twice (Ravenmere G-48; regen #18, where the following save wrote the
-    // flat world back). The DB is the source of truth once it has the chunks; a
-    // deliberate rebuild says so with `world.regenerate: true`.
-    if (!worldDef.value("regenerate", false) && sub.chunkManager->getWorldStorage()) {
-        size_t saved = 0;
-        for (const auto& cc : chunkCoords)
-            if (sub.chunkManager->getWorldStorage()->chunkExists(cc)) ++saved;
-        if (saved > 0) {
-            LOG_WARN("GameDefinitionLoader", "World: " + std::to_string(saved) + " of " +
-                     std::to_string(chunkCoords.size()) + " chunks are already saved in the world DB - the "
-                     "inline world block is IGNORED (the DB is the source of truth; set "
-                     "world.regenerate=true to overwrite it deliberately)");
-            result.worldGenerationRefused = true;
-            // The region is the DB's now, so LOAD it - the generation path used to bring
-            // every chunk of the range into memory, and nothing else does for a fixed
-            // region (Ravenmere run 49: the second farm visit had 2 of 9 chunks loaded,
-            // the ones a marker check happened to touch; the NavGraph covered two chunks
-            // and the player walked into nothing).
-            int loaded = 0;
-            std::vector<Chunk*> loadedChunks;
-            const Phyxel::Graphics::ChunkPerfPhase kLoadStages[] = {Phyxel::Graphics::ChunkPerfPhase::LoadChunkInit,
-                                                                    Phyxel::Graphics::ChunkPerfPhase::LoadDbDecode,
-                                                                    Phyxel::Graphics::ChunkPerfPhase::LoadGpuAlloc};
-            const char* kLoadStageNames[] = {"db read", "decode (parallel)", "init+insert"};
-            double loadBefore[3];
-            for (int i = 0; i < 3; ++i) { const auto s = Phyxel::Graphics::getChunkPerf(kLoadStages[i]); loadBefore[i] = s.avgMs * static_cast<double>(s.count); }
-            const auto tLoad0 = std::chrono::steady_clock::now();
-            // G-181: the region's chunks decode on worker threads (the town: 30 chunks, 1.8 M
-            // sub/microcubes, 2.2-3.2 s on one thread); the world ends up as loadChunk() one by
-            // one would leave it, in this order.
-            std::vector<glm::ivec3> toLoad;
-            for (const auto& cc : chunkCoords)
-                if (!sub.chunkManager->getChunkAtCoord(cc) && sub.chunkManager->getWorldStorage()->chunkExists(cc))
-                    toLoad.push_back(cc);
-            loaded = sub.chunkManager->loadChunksParallel(toLoad);
-            for (const auto& cc : toLoad)
-                if (Chunk* c = sub.chunkManager->getChunkAtCoord(cc)) loadedChunks.push_back(c);
-            // FINALIZE like generated chunks: the streaming load defers faces and physics to
-            // a bulk pass (buildAllChunkPhysics) that only the no-world-block scene path runs.
-            // Without this the second farm visit had terrain data and NO collision - every
-            // NPC fell to y = -19,000 (editor, 2026-09-10).
-            // Stage totals for the finalize (G-181): the counters are process-global, so take
-            // deltas around this loop.
-            using Phyxel::Graphics::ChunkPerfPhase; using Phyxel::Graphics::getChunkPerf;
-            const ChunkPerfPhase kStages[] = {ChunkPerfPhase::LoadPhysicsBody, ChunkPerfPhase::LoadOccupancy,
-                                              ChunkPerfPhase::LoadFaces, ChunkPerfPhase::LoadUpload,
-                                              ChunkPerfPhase::LoadVoxelMaps};
-            const char* kStageNames[] = {"physics", "occupancy", "faces", "upload", "voxelmaps"};
-            double before[5];
-            for (int i = 0; i < 5; ++i) { const auto s = getChunkPerf(kStages[i]); before[i] = s.avgMs * static_cast<double>(s.count); }
-            const auto tFin0 = std::chrono::steady_clock::now();
-            for (Chunk* chunk : loadedChunks) sub.chunkManager->finalizeLoadedChunk(*chunk, /*syncMesh=*/true);
-            const double finMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tFin0).count();
-            std::string stages;
-            for (int i = 0; i < 5; ++i) {
-                const auto s = getChunkPerf(kStages[i]);
-                const double ms = s.avgMs * static_cast<double>(s.count) - before[i];
-                stages += std::string(i ? ", " : "") + kStageNames[i] + " " + std::to_string(static_cast<int>(ms + 0.5)) + " ms";
-            }
-            const double loadMs = std::chrono::duration<double, std::milli>(tFin0 - tLoad0).count();
-            std::string loadStages;
-            for (int i = 0; i < 3; ++i) {
-                const auto s = getChunkPerf(kLoadStages[i]);
-                const double ms = s.avgMs * static_cast<double>(s.count) - loadBefore[i];
-                loadStages += std::string(i ? ", " : "") + kLoadStageNames[i] + " " + std::to_string(static_cast<int>(ms + 0.5)) + " ms";
-            }
-            LOG_INFO("GameDefinitionLoader", "World: loaded " + std::to_string(loaded) +
-                     " saved chunks of the region from the DB in " + std::to_string(static_cast<int>(loadMs + 0.5)) +
-                     " ms (" + loadStages + "); faces + physics built in " +
-                     std::to_string(static_cast<int>(finMs + 0.5)) + " ms (" + stages + ")");
-            return;
-        }
-    }
-
-    std::unordered_set<Chunk*> modifiedChunks;
-    for (const auto& cc : chunkCoords) {
-        glm::ivec3 origin = cc * 32;
-        if (!sub.chunkManager->getChunkAtCoord(cc))
-            sub.chunkManager->createChunk(origin, false);
-        Chunk* chunk = sub.chunkManager->getChunkAtCoord(cc);
-        if (chunk) {
-            generator.generateChunk(*chunk, cc);
-            modifiedChunks.insert(chunk);
-            result.chunksGenerated++;
-        }
-    }
-
-    for (Chunk* chunk : modifiedChunks) {
-        chunk->rebuildFaces();
-        chunk->updateVulkanBuffer();
-        chunk->forcePhysicsRebuild();
-    }
-
-    // Flora decoration pass (Phase 5): scatter biome-appropriate vegetation across the
-    // generated region. Every chunk of the region exists now, so a tree's overhang routes
-    // into the correct neighbour chunk (no clipped trees at seams). This runs on the
-    // generate path whether or not the world streams: the up-front region is generated
-    // here, not streamed, so the per-chunk streaming decorator never touches it - with the
-    // old `!streaming` guard a streaming world's own region was the one bare patch in it.
-    // Opt out with world.flora=false.
-    if (sub.templateManager && worldDef.value("flora", true) && !chunkCoords.empty()) {
-        int minCX = chunkCoords[0].x, maxCX = chunkCoords[0].x;
-        int minCZ = chunkCoords[0].z, maxCZ = chunkCoords[0].z;
-        for (const auto& cc : chunkCoords) {
-            minCX = std::min(minCX, cc.x); maxCX = std::max(maxCX, cc.x);
-            minCZ = std::min(minCZ, cc.z); maxCZ = std::max(maxCZ, cc.z);
-        }
-        const int colMinX = minCX * 32, colMaxX = maxCX * 32 + 31;
-        const int colMinZ = minCZ * 32, colMaxZ = maxCZ * 32 + 31;
-        sub.templateManager->decorateFlora(generator, colMinX, colMinZ, colMaxX, colMaxZ);
-    }
-
-    LOG_INFO("GameDefinitionLoader", "World: generated " + std::to_string(result.chunksGenerated) +
-             " chunks (" + typeStr + ", seed=" + std::to_string(seed) + ")");
+    // Generating / DB-loading the region into today's Chunk objects went with D4: nothing else loads here.
+    LOG_INFO("GameDefinitionLoader", "World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)");
 }
 
 // ============================================================================
@@ -803,41 +728,20 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 continue;
             }
 
-            int placed = 0, failed = 0;
-            for (int ix = minX; ix <= maxX; ++ix) {
-                for (int iy = minY; iy <= maxY; ++iy) {
-                    for (int iz = minZ; iz <= maxZ; ++iz) {
-                        if (hollow && ix > minX && ix < maxX &&
-                            iy > minY && iy < maxY && iz > minZ && iz < maxZ) {
-                            continue;
-                        }
-                        const glm::ivec3 pos(ix, iy, iz);
-                        if (replace && sub.chunkManager->hasVoxelAt(pos)) {
-                            // removeCubeFast defers the re-mesh (chunk marked
-                            // dirty; per-frame updateDirtyChunks rebuilds once).
-                            sub.chunkManager->removeCubeFast(pos);
-                        }
-                        bool ok = false;
-                        if (!material.empty()) {
-                            ok = sub.chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                                pos, material);
-                        } else {
-                            ok = sub.chunkManager->addCube(pos);
-                        }
-                        if (ok) placed++; else failed++;
-                    }
-                }
+            if (ChunkStreamingManager::todayWorldDisabled()) {   // D3c-1: the switched world's fill (cube units)
+                json r;
+                const json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
+                                {"material", material.empty() ? std::string("Stone") : material},
+                                {"hollow", hollow}, {"replace", replace}};
+                const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
+                if (ok) result.structuresPlaced++;
+                LOG_INFO("GameDefinitionLoader", std::string("Fill structure on the switched world: ") +
+                         (ok ? "placed " + std::to_string(r.value("placed", size_t(0))) + " voxels" : "FAILED " + r.dump()));
+                continue;
             }
-            result.structuresPlaced++;
-            // INFO so silent collisions are visible in any load log. failed>0 on
-            // a non-replace fill almost always means it overlapped terrain or an
-            // earlier fill — author wants "replace": true or different coords.
-            LOG_INFO("GameDefinitionLoader", "Fill " + (material.empty() ? std::string("(default)") : material) +
-                     " [" + std::to_string(minX) + "," + std::to_string(minY) + "," + std::to_string(minZ) +
-                     "]..[" + std::to_string(maxX) + "," + std::to_string(maxY) + "," + std::to_string(maxZ) +
-                     "]: placed " + std::to_string(placed) + ", failed " + std::to_string(failed) +
-                     (failed > 0 && !replace ? " (occupied voxels skipped — add \"replace\": true to overwrite)" : ""));
-
+            // (Today's Chunk fill went with D4: only the switched world above places voxels.)
+            LOG_WARN("GameDefinitionLoader", "Fill structure skipped: the switched world is not active (today's chunk store was deleted in D4)");
+            continue;
         } else if (stype == "template") {
             if (!sub.templateManager) {
                 LOG_WARN("GameDefinitionLoader", "Skipping template structure: ObjectTemplateManager not available");
@@ -965,24 +869,22 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             std::string subcubeType = s.value("subcube", ""); // "sub", "micro", or empty for full cube
 
             bool ok = false;
-            if (subcubeType == "sub") {
-                int sx = s.value("sx", 1), sy = s.value("sy", 1), sz = s.value("sz", 1);
-                ok = sub.chunkManager->m_voxelModificationSystem.addSubcubeWithMaterial(
-                    glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), material);
-            } else if (subcubeType == "micro") {
-                int sx = s.value("sx", 1), sy = s.value("sy", 1), sz = s.value("sz", 1);
-                int mx = s.value("mx", 1), my = s.value("my", 1), mz = s.value("mz", 1);
-                ok = sub.chunkManager->m_voxelModificationSystem.addMicrocubeWithMaterial(
-                    glm::ivec3(x, y, z), glm::ivec3(sx, sy, sz), glm::ivec3(mx, my, mz), material);
-            } else {
-                if (!material.empty() && material != "Default") {
-                    ok = sub.chunkManager->m_voxelModificationSystem.addCubeWithMaterial(
-                        glm::ivec3(x, y, z), material);
-                } else {
-                    ok = sub.chunkManager->addCube(glm::ivec3(x, y, z));
+            if (ChunkStreamingManager::todayWorldDisabled()) {   // D3c-1: the switched world (cube / subcube; micro refused)
+                json r;
+                json p = {{"x", x}, {"y", y}, {"z", z}, {"material", material}};
+                std::string act = "place_voxel";
+                if (subcubeType == "sub") {
+                    act = "place_subcube";
+                    p["sx"] = s.value("sx", 1); p["sy"] = s.value("sy", 1); p["sz"] = s.value("sz", 1);
                 }
+                ok = subcubeType != "micro" && s_switchedEditFn && s_switchedEditFn(act, p, r) && r.value("success", false);
+                if (!ok) LOG_WARN("GameDefinitionLoader", "place_voxel structure not placed on the switched world" +
+                                  std::string(subcubeType == "micro" ? " (microcube: no 1/8 m equivalent)" : ""));
+                if (ok) result.structuresPlaced++;
+                continue;
             }
-            if (ok) result.structuresPlaced++;
+            // (Today's Chunk placement went with D4: only the switched world above places voxels.)
+            LOG_WARN("GameDefinitionLoader", "place_voxel structure skipped: the switched world is not active");
         } else {
             LOG_WARN("GameDefinitionLoader", "Unknown structure type: " + stype);
         }

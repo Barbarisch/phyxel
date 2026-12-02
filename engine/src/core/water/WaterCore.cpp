@@ -25,8 +25,18 @@ namespace Water {
 // ── Phase D write-back (docs/WaterCore.md 16.2) ─────────────────────────────────────────────
 WriteBackStats columnRunsFromGrid(const WaterGrid& grid, const std::function<bool(int, int)>& held,
                                   std::vector<ColumnRuns>& out) {
+    return columnRunsFromGrids({&grid}, held, out);
+}
+
+WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, const std::function<bool(int, int)>& held,
+                                   std::vector<ColumnRuns>& out) {
     out.clear();
     WriteBackStats st;
+    std::vector<std::pair<size_t, double>> films;   // A11: (column in `out`, m^3) of the film-only columns
+    std::vector<double> area;                        // m^2 each column of `out` covers (1 when aligned)
+    for (const WaterGrid* gp : grids) {
+    if (!gp) continue;
+    const WaterGrid& grid = *gp;
     const GridSpec& sp = grid.spec();
     const float h = sp.h;
     const int per = std::max(1, static_cast<int>(std::lround(1.0f / h)));
@@ -92,15 +102,36 @@ WriteBackStats columnRunsFromGrid(const WaterGrid& grid, const std::function<boo
                 const double leftover = colMass - inRuns;
                 if (leftover > 0.0) {
                     if (!col.runs.empty()) { col.runs.back().topY += static_cast<float>(leftover / (static_cast<double>(nsub) * h * h)); col.runs.back().mass += leftover; }
-                    else st.thinDropped += leftover;
+                    else films.push_back({out.size(), leftover});
                 }
             }
             st.columns += 1; st.runs += static_cast<long>(col.runs.size());
             for (const auto& r : col.runs) st.mass += r.mass;
             st.surfaceVsMassMmMax = std::max(st.surfaceVsMassMmMax, col.surfaceVsMassMm);
             st.spreadMmMax = std::max(st.spreadMmMax, col.spreadMm);
+            area.resize(out.size() + 1, 0.0); area[out.size()] = static_cast<double>(nsub) * h * h;
             out.push_back(std::move(col));
         }
+    }   // grids
+    // A11 (44.8): a film-only column's water joins the nearest column with a run - nearest by squared
+    // distance, ties by the lower z then x, so the choice is a function of the columns alone (not of
+    // the order they were visited in). A box with no run anywhere keeps it as residue.
+    st.filmColumns = static_cast<long>(films.size());
+    for (const auto& [fi, m] : films) {
+        const ColumnRuns& f = out[fi];
+        size_t best = out.size(); long bestD2 = 0;
+        for (size_t c = 0; c < out.size(); ++c) {
+            const ColumnRuns& d = out[c];
+            if (d.held || d.runs.empty()) continue;
+            const long dx = d.x - f.x, dz = d.z - f.z, d2 = dx * dx + dz * dz;
+            if (best == out.size() || d2 < bestD2 || (d2 == bestD2 && (d.z < out[best].z || (d.z == out[best].z && d.x < out[best].x)))) { best = c; bestD2 = d2; }
+        }
+        if (best == out.size()) { st.thinDropped += m; continue; }
+        ColumnRun& top = out[best].runs.back();
+        top.topY += static_cast<float>(m / area[best]); top.mass += m;
+        st.mass += m; st.filmJoined += m;
+        st.filmJoinMaxM = std::max(st.filmJoinMaxM, std::sqrt(static_cast<float>(bestD2)));
+    }
     return st;
 }
 
@@ -119,13 +150,29 @@ double seedGridFromRuns(WaterGrid& grid, const std::vector<ColumnRuns>& runs) {
         const int gx0 = std::max(0, col.x * per - sp.origin.x), gx1 = std::min(grid.nx() - 1, (col.x + 1) * per - 1 - sp.origin.x);
         const int gz0 = std::max(0, col.z * per - sp.origin.z), gz1 = std::min(grid.nz() - 1, (col.z + 1) * per - 1 - sp.origin.z);
         if (gx1 < gx0 || gz1 < gz0) continue;
+        // §27.8: the run's water is LEVEL-FILLED into the column's air cells from its bottom up - still water is level, so this
+        // is the shape it had. The record is per 1 m column, the cells per 1/h: spreading the run's height over every sub-column
+        // (as before) put water inside rock wherever the column's floor is stepped below 1 m (rig C: 2.2 m^3, the surface 6 cm
+        // low). A layer's room is its air cells' (1 - f) - its bottom cell only above the run's bottom; what is left above the
+        // grid's top is not placed (returned short, never silent). With no rock this is the old fill cell for cell.
+        const int nsub = (gx1 - gx0 + 1) * (gz1 - gz0 + 1);
         for (const auto& r : col.runs) {
-            for (int gy = 0; gy < grid.ny(); ++gy) {
-                const double yb = static_cast<double>(sp.origin.y + gy) * h, yt = yb + h;
-                const double ov = std::min(static_cast<double>(r.topY), yt) - std::max(static_cast<double>(r.bottomY), yb);
-                if (ov <= 0.0) continue;
-                const float f = static_cast<float>(std::min(1.0, ov / h));
-                for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx) { grid.f(gx, gy, gz) += f; placed += f * h3; }
+            double left = static_cast<double>(r.topY - r.bottomY) / h * nsub;   // in cells-worth of fill (one full cell = 1)
+            const int gyStart = std::max(0, static_cast<int>(std::floor(static_cast<double>(r.bottomY) / h + 1e-6)) - sp.origin.y);
+            for (int gy = gyStart; gy < grid.ny() && left > 1e-9; ++gy) {
+                const double yb = static_cast<double>(sp.origin.y + gy) * h;
+                const double cap = std::min(1.0, (yb + h - std::max(static_cast<double>(r.bottomY), yb)) / h);   // the bottom cell: above the run only
+                double room = 0.0;
+                for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx)
+                    if (grid.occ(gx, gy, gz) == Occ::Air) room += std::max(0.0, cap - static_cast<double>(grid.f(gx, gy, gz)));
+                if (room <= 0.0) continue;
+                const double share = std::min(1.0, left / room);   // the same fraction of every air cell's room in the layer
+                for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx) {
+                    if (grid.occ(gx, gy, gz) != Occ::Air) continue;
+                    const double add = std::max(0.0, cap - static_cast<double>(grid.f(gx, gy, gz))) * share;
+                    grid.f(gx, gy, gz) += static_cast<float>(add); placed += add * h3;
+                }
+                left -= room * share;
             }
         }
     }
@@ -145,6 +192,23 @@ WaterGrid::WaterGrid(const GridSpec& spec) : m_spec(spec) {
     m_u.assign(static_cast<size_t>(nx() + 1) * ny() * nz(), 0.0f);
     m_v.assign(static_cast<size_t>(nx()) * (ny() + 1) * nz(), 0.0f);
     m_w.assign(static_cast<size_t>(nx()) * ny() * (nz() + 1), 0.0f);
+}
+
+bool WaterGrid::clearStep(size_t& cursor, size_t maxElems) {
+    size_t left = maxElems, base = 0;
+    auto run = [&](auto& v, auto value) {   // false: the slice's budget is spent
+        const size_t n = v.size();
+        if (left > 0 && cursor < base + n) {
+            const size_t from = cursor - base, k = std::min(n - from, left);
+            std::fill(v.begin() + static_cast<std::ptrdiff_t>(from), v.begin() + static_cast<std::ptrdiff_t>(from + k), value);
+            cursor += k; left -= k;
+        }
+        base += n;
+        return left > 0;
+    };
+    run(m_f, 0.0f) && run(m_s, 0.0f) && run(m_q, 0.0f) && run(m_occ, Occ::Air) && run(m_kind, CellKind::Empty) && run(m_u, 0.0f) && run(m_v, 0.0f) && run(m_w, 0.0f);
+    const size_t total = m_f.size() + m_s.size() + m_q.size() + m_occ.size() + m_kind.size() + m_u.size() + m_v.size() + m_w.size();
+    return cursor >= total;
 }
 
 void WaterGrid::fillBox(const glm::ivec3& lo, const glm::ivec3& hi, float fill) {
@@ -419,206 +483,12 @@ void EulerianTransport::advect(WaterGrid& g, float dt) {
     g.uData().swap(m_uNew); g.vData().swap(m_vNew); g.wData().swap(m_wNew);
 }
 
-// ─────────────────────────────────────────────────────────────────── FlipTransport ───────────
-// Phase B2 red stub (2026-10-08): seeding, settling and accounting are real; advect does NOTHING
-// yet, so the dam-break front, the run-up and the pump tests fail against it by measurement.
-
-namespace {
-inline uint32_t flipHash(uint32_t a, uint32_t b, uint32_t c) {
-    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
-    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
-    return h;
-}
-inline float flipJitter(uint32_t a, uint32_t b, uint32_t c) { return (flipHash(a, b, c) & 0xFFFFu) / 65536.0f; }
-} // namespace
-
-void FlipTransport::sortParticles(const WaterGrid& g) {
-    std::sort(m_particles.begin(), m_particles.end(), [&](const FlipParticle& p, const FlipParticle& q) {
-        const glm::ivec3 cp = glm::ivec3(glm::floor(p.pos)), cq = glm::ivec3(glm::floor(q.pos));
-        const size_t ip = g.inBounds(cp.x, cp.y, cp.z) ? g.idx(cp.x, cp.y, cp.z) : ~size_t(0);
-        const size_t iq = g.inBounds(cq.x, cq.y, cq.z) ? g.idx(cq.x, cq.y, cq.z) : ~size_t(0);
-        return ip != iq ? ip < iq : p.id < q.id;
-    });
-}
-
-void FlipTransport::seed(WaterGrid& g) {
-    m_particles.clear();
-    const float V = g.cellVolume();
-    const float mp = V / static_cast<float>(kParticlesPerCell);
-    for (int z = 0; z < g.nz(); ++z) for (int y = 0; y < g.ny(); ++y) for (int x = 0; x < g.nx(); ++x) {
-        const float fc = g.f(x, y, z);
-        if (fc <= 0.0f || g.occ(x, y, z) != Occ::Air) continue;
-        const double cellMass = static_cast<double>(fc) * V;
-        int n = static_cast<int>(std::floor(cellMass / mp + 1e-6));
-        n = std::min(n, kParticlesPerCell);
-        const double remainder = cellMass - static_cast<double>(n) * mp;
-        const glm::ivec3 wc = g.spec().origin + glm::ivec3(x, y, z);
-        const uint32_t cellIdx = flipHash(static_cast<uint32_t>(wc.x), static_cast<uint32_t>(wc.y), static_cast<uint32_t>(wc.z));   // WORLD cell: the sub-box and the whole box seed identically
-        auto place = [&](int i, float mass) {
-            // 2x2x2 jittered sites inside the WET part of the cell (water lies on the cell floor)
-            const int sx = i & 1, sy = (i >> 1) & 1, sz = (i >> 2) & 1;
-            FlipParticle p;
-            p.pos = glm::vec3(x + 0.5f * sx + 0.5f * flipJitter(cellIdx, i, 1),
-                              y + fc * (0.5f * sy + 0.5f * flipJitter(cellIdx, i, 2)),
-                              z + 0.5f * sz + 0.5f * flipJitter(cellIdx, i, 3));
-            p.vel = glm::vec3(0.5f * (g.u(x, y, z) + g.u(x + 1, y, z)), 0.5f * (g.v(x, y, z) + g.v(x, y + 1, z)), 0.5f * (g.w(x, y, z) + g.w(x, y, z + 1)));
-            p.mass = mass; p.id = m_nextId++;
-            m_particles.push_back(p);
-        };
-        for (int i = 0; i < n; ++i) place(i, mp);
-        if (remainder > 1e-9 * V) place(n, static_cast<float>(remainder));
-    }
-    sortParticles(g);
-    m_haveOldGrid = false;
-    particlesToGrid(g);
-}
-
-void FlipTransport::settle(WaterGrid& g) {
-    std::fill(g.fData().begin(), g.fData().end(), 0.0f);
-    const float V = g.cellVolume();
-    for (const FlipParticle& p : m_particles) {
-        glm::ivec3 c = glm::ivec3(glm::floor(p.pos));
-        c = glm::clamp(c, glm::ivec3(0), glm::ivec3(g.nx() - 1, g.ny() - 1, g.nz() - 1));
-        g.f(c.x, c.y, c.z) += p.mass / V;
-    }
-    m_particles.clear();
-    m_haveOldGrid = false;
-}
-
-double FlipTransport::ownedMass() const {
-    double m = 0.0;
-    for (const FlipParticle& p : m_particles) m += p.mass;
-    return m;
-}
-
-double FlipTransport::addVolume(WaterGrid& g, const glm::ivec3& cell, double m3, const glm::vec3& vel) {
-    if (!g.inBounds(cell.x, cell.y, cell.z) || g.occ(cell.x, cell.y, cell.z) != Occ::Air || m3 <= 0.0) return 0.0;
-    const float mp = g.cellVolume() / static_cast<float>(kParticlesPerCell);
-    double placed = 0.0;
-    const glm::ivec3 wc = g.spec().origin + cell;
-    const uint32_t cellIdx = flipHash(static_cast<uint32_t>(wc.x), static_cast<uint32_t>(wc.y), static_cast<uint32_t>(wc.z));
-    while (m3 - placed >= mp && m_particles.size() < kMaxParticlesPerVolume) {
-        FlipParticle p;
-        const uint32_t k = m_nextId;
-        p.pos = glm::vec3(cell.x + 0.1f + 0.8f * flipJitter(cellIdx, k, 4), cell.y + 0.1f + 0.8f * flipJitter(cellIdx, k, 5), cell.z + 0.1f + 0.8f * flipJitter(cellIdx, k, 6));
-        p.vel = vel; p.mass = mp; p.id = m_nextId++;
-        m_particles.push_back(p);
-        placed += mp;
-    }
-    return placed;   // whole particles only; the remainder is owed (SourceSpec::pending)
-}
-
-double FlipTransport::removeVolume(WaterGrid& g, const glm::ivec3& cell, double m3) {
-    if (!g.inBounds(cell.x, cell.y, cell.z) || m3 <= 0.0) return 0.0;
-    double removed = 0.0;
-    // lowest creation index in the cell first (the list is sorted by cell, then id)
-    for (size_t i = 0; i < m_particles.size() && removed < m3;) {
-        const glm::ivec3 c = glm::ivec3(glm::floor(m_particles[i].pos));
-        if (c == cell) { removed += m_particles[i].mass; m_particles.erase(m_particles.begin() + static_cast<std::ptrdiff_t>(i)); }
-        else ++i;
-    }
-    return removed;
-}
-
-namespace {
-// Trilinear scatter of (weight, weight*value) onto a lattice of size (sx, sy, sz) at lattice
-// position q; nodes outside the lattice are skipped (their share is lost to the wall, as a
-// particle pressed against a boundary has no face beyond it).
-inline void scatterLattice(std::vector<float>& acc, std::vector<float>& wacc, int sx, int sy, int sz, const glm::vec3& q, float w, float value) {
-    const int x0 = static_cast<int>(std::floor(q.x)), y0 = static_cast<int>(std::floor(q.y)), z0 = static_cast<int>(std::floor(q.z));
-    const float tx = q.x - x0, ty = q.y - y0, tz = q.z - z0;
-    for (int dz = 0; dz < 2; ++dz) for (int dy = 0; dy < 2; ++dy) for (int dx = 0; dx < 2; ++dx) {
-        const int x = x0 + dx, y = y0 + dy, z = z0 + dz;
-        if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) continue;
-        const float wt = w * (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty) * (dz ? tz : 1 - tz);
-        if (wt <= 0.0f) continue;
-        const size_t i = static_cast<size_t>(x) + static_cast<size_t>(sx) * (static_cast<size_t>(y) + static_cast<size_t>(sy) * z);
-        acc[i] += wt * value; wacc[i] += wt;
-    }
-}
-// Face-sampled velocity (m/s) of three lattices at a cell-space position.
-inline glm::vec3 sampleFaces(const std::vector<float>& u, const std::vector<float>& v, const std::vector<float>& w, int nx, int ny, int nz, const glm::vec3& p) {
-    return glm::vec3(sampleLattice(u, nx + 1, ny, nz, glm::vec3(p.x, p.y - 0.5f, p.z - 0.5f)),
-                     sampleLattice(v, nx, ny + 1, nz, glm::vec3(p.x - 0.5f, p.y, p.z - 0.5f)),
-                     sampleLattice(w, nx, ny, nz + 1, glm::vec3(p.x - 0.5f, p.y - 0.5f, p.z)));
-}
-} // namespace
-
-void FlipTransport::particlesToGrid(WaterGrid& g) {
-    const int nx = g.nx(), ny = g.ny(), nz = g.nz();
-    std::vector<float>& f = g.fData();
-    std::fill(f.begin(), f.end(), 0.0f);
-    const float V = g.cellVolume();
-    std::vector<float>& u = g.uData(); std::vector<float>& v = g.vData(); std::vector<float>& w = g.wData();
-    std::fill(u.begin(), u.end(), 0.0f); std::fill(v.begin(), v.end(), 0.0f); std::fill(w.begin(), w.end(), 0.0f);
-    m_uW.assign(u.size(), 0.0f); m_vW.assign(v.size(), 0.0f); m_wW.assign(w.size(), 0.0f);
-    for (const FlipParticle& p : m_particles) {   // sorted order: deterministic accumulation
-        const glm::ivec3 c = glm::ivec3(glm::floor(p.pos));
-        if (g.inBounds(c.x, c.y, c.z)) f[g.idx(c.x, c.y, c.z)] += p.mass / V;
-        scatterLattice(u, m_uW, nx + 1, ny, nz, glm::vec3(p.pos.x, p.pos.y - 0.5f, p.pos.z - 0.5f), p.mass, p.vel.x);
-        scatterLattice(v, m_vW, nx, ny + 1, nz, glm::vec3(p.pos.x - 0.5f, p.pos.y, p.pos.z - 0.5f), p.mass, p.vel.y);
-        scatterLattice(w, m_wW, nx, ny, nz + 1, glm::vec3(p.pos.x - 0.5f, p.pos.y - 0.5f, p.pos.z), p.mass, p.vel.z);
-    }
-    for (size_t i = 0; i < u.size(); ++i) u[i] = m_uW[i] > 0.0f ? u[i] / m_uW[i] : 0.0f;
-    for (size_t i = 0; i < v.size(); ++i) v[i] = m_vW[i] > 0.0f ? v[i] / m_vW[i] : 0.0f;
-    for (size_t i = 0; i < w.size(); ++i) w[i] = m_wW[i] > 0.0f ? w[i] / m_wW[i] : 0.0f;
-    m_uOld = u; m_vOld = v; m_wOld = w;   // the FLIP delta base for the next substep
-    m_haveOldGrid = true;
-}
-
-void FlipTransport::advect(WaterGrid& g, float dt) {
-    const int nx = g.nx(), ny = g.ny(), nz = g.nz();
-    const float h = g.h();
-    const float eps = 1e-4f;
-    auto blockedCell = [&](int x, int y, int z) { return !g.inBounds(x, y, z) || g.occ(x, y, z) != Occ::Air; };
-    // 1. grid -> particle: the projected grid (left by the last projection, extrapolated into its
-    //    halo) vs the p2g base of the last substep. FLIP keeps the particle's own velocity plus the
-    //    grid's CHANGE; the PIC share damps the noise FLIP is known for.
-    if (m_haveOldGrid) {
-        for (FlipParticle& p : m_particles) {
-            const glm::vec3 vNew = sampleFaces(g.uData(), g.vData(), g.wData(), nx, ny, nz, p.pos);
-            const glm::vec3 vOld = sampleFaces(m_uOld, m_vOld, m_wOld, nx, ny, nz, p.pos);
-            p.vel = m_flipBlend * (p.vel + (vNew - vOld)) + (1.0f - m_flipBlend) * vNew;
-        }
-    }
-    // 2. move: RK2 in the grid field (cells/s), then axis-split placement against solids and the
-    //    hold boundary - a blocked axis loses its velocity component, the others keep theirs.
-    for (FlipParticle& p : m_particles) {
-        const glm::vec3 k1 = sampleFaces(g.uData(), g.vData(), g.wData(), nx, ny, nz, p.pos) / h;
-        const glm::vec3 mid = p.pos + 0.5f * dt * k1;
-        glm::vec3 k2 = sampleFaces(g.uData(), g.vData(), g.wData(), nx, ny, nz, mid) / h;
-        // a particle the grid does not reach (no wet face around it) moves by its own velocity
-        if (glm::dot(k2, k2) == 0.0f) k2 = p.vel / h;
-        glm::vec3 target = p.pos + dt * k2;
-        glm::vec3 pos = p.pos;
-        for (int axis = 0; axis < 3; ++axis) {
-            glm::vec3 trial = pos; trial[axis] = target[axis];
-            const glm::ivec3 c = glm::ivec3(glm::floor(trial));
-            if (!blockedCell(c.x, c.y, c.z)) { pos = trial; continue; }
-            // stop at the face of the blocked cell, drop the component into it
-            const int here = static_cast<int>(std::floor(pos[axis]));
-            pos[axis] = target[axis] > pos[axis] ? static_cast<float>(here + 1) - eps : static_cast<float>(here) + eps;
-            p.vel[axis] = 0.0f;
-        }
-        // the particle's current cell may itself have become solid (a block placed on water): lift it
-        const glm::ivec3 cc = glm::ivec3(glm::floor(pos));
-        if (blockedCell(cc.x, cc.y, cc.z)) {
-            for (int up = 1; up < ny; ++up) { if (!blockedCell(cc.x, cc.y + up, cc.z)) { pos.y = static_cast<float>(cc.y + up) + 0.5f; break; } }
-            p.vel = glm::vec3(0.0f);
-        }
-        p.pos = glm::clamp(pos, glm::vec3(eps), glm::vec3(nx - eps, ny - eps, nz - eps));
-    }
-    // 3. particle -> grid in sorted order (the mass field and the velocity the solver projects)
-    sortParticles(g);
-    particlesToGrid(g);
-}
-
 // ─────────────────────────────────────────────────────────────────── WaterSolver ─────────────
-WaterSolver::WaterSolver(WaterGrid& grid, SolidQuery solids, SolverParams params)
+WaterSolver::WaterSolver(WaterGrid& grid, SolidQuery solids, SolverParams params, bool refreshNow)
     : m_grid(grid), m_solids(std::move(solids)), m_params(params),
       m_transport(std::make_unique<EulerianTransport>()) {
     m_transport->setLiquidThreshold(m_params.liquidThreshold);
-    refreshSolids();
+    if (refreshNow) refreshSolids();
 }
 
 void WaterSolver::setTransport(std::unique_ptr<IWaterTransport> t) { if (t) { m_transport = std::move(t); m_transport->setLiquidThreshold(m_params.liquidThreshold); } }
@@ -757,13 +627,14 @@ BoundarySpec& WaterSolver::setBoundary(const glm::ivec2& columnLocal, float targ
     return m_boundaries.back();
 }
 
-double WaterSolver::applyBoundaries() {
+double WaterSolver::applyBoundaries(bool openOnly) {
     double total = 0.0;
     const float h = m_grid.h();
     const double h3 = m_grid.cellVolume();
     for (BoundarySpec& b : m_boundaries) {
         const int x = b.column.x, z = b.column.y;
         if (x < 0 || z < 0 || x >= m_grid.nx() || z >= m_grid.nz()) continue;
+        if (openOnly && !b.freeVelocity) continue;
         const float yTarget = b.targetY / h - static_cast<float>(m_grid.spec().origin.y);   // in cell rows above the grid floor
         double d = 0.0;
         int bed = 0;   // the first air cell above the highest solid under the surface
@@ -777,7 +648,7 @@ double WaterSolver::applyBoundaries() {
             fc = want;
             // Airy orbital velocity profile over the wet cells (the wavemaker): horizontal decays as
             // cosh, vertical as sinh, both 1 at the surface; uniform when k = 0
-            if (want > 0.0f) {
+            if (want > 0.0f && !b.freeVelocity) {   // 54.2: a level-only column leaves the velocity to the solver
                 const float zc = (static_cast<float>(y) + 0.5f - static_cast<float>(bed)) * h;   // height above the bed, m
                 float cu = 1.0f, cw = 1.0f;
                 if (b.k > 0.0f) { const float kd = b.k * depth; cu = std::cosh(b.k * zc) / std::cosh(kd); cw = std::sinh(b.k * zc) / std::max(std::sinh(kd), 1e-6f); }
@@ -800,7 +671,6 @@ void WaterSolver::applySources(float dt, StepReport& r) {
     for (SourceSpec& s : m_sources) {
         if (!m_grid.inBounds(s.cell.x, s.cell.y, s.cell.z) || m_grid.occ(s.cell.x, s.cell.y, s.cell.z) != Occ::Air) continue;
         if (s.outfall) {   // 26.13: what arrived leaves - the cell and the cells above it up to the first solid, counted exactly
-            if (m_transport->ownsMass()) continue;   // particles: not built (the manager refuses an outfall on a particle volume)
             double took = 0.0;
             for (int y = s.cell.y; y < m_grid.ny() && m_grid.occ(s.cell.x, y, s.cell.z) == Occ::Air; ++y) {
                 float& f = m_grid.f(s.cell.x, y, s.cell.z);
@@ -811,23 +681,6 @@ void WaterSolver::applySources(float dt, StepReport& r) {
             continue;
         }
         float& fc = m_grid.f(s.cell.x, s.cell.y, s.cell.z);
-        if (m_transport->ownsMass()) {   // Phase B2: the particle transport takes or gives the volume itself
-            const double owedT = std::min(s.pending, static_cast<double>(std::abs(s.rate)));
-            const double wantT = static_cast<double>(s.rate) * dt + (s.rate >= 0.0f ? owedT : -owedT);
-            if (wantT >= 0.0) {
-                const glm::vec3 outletVel(0.5f * (m_grid.u(s.cell.x, s.cell.y, s.cell.z) + m_grid.u(s.cell.x + 1, s.cell.y, s.cell.z)),
-                                          0.5f * (m_grid.v(s.cell.x, s.cell.y, s.cell.z) + m_grid.v(s.cell.x, s.cell.y + 1, s.cell.z)),
-                                          0.5f * (m_grid.w(s.cell.x, s.cell.y, s.cell.z) + m_grid.w(s.cell.x, s.cell.y, s.cell.z + 1)));
-                const double placed = m_transport->addVolume(m_grid, s.cell, wantT, outletVel);
-                s.placedTotal += placed; s.unplaced = wantT - placed; s.pending = wantT - placed;
-                r.sourceAdded += placed; r.sourceUnplaced += wantT - placed;
-            } else {
-                const double take = m_transport->removeVolume(m_grid, s.cell, -wantT);
-                s.placedTotal -= take; s.pending = -wantT - take;
-                r.sinkRemoved += take;
-            }
-            continue;
-        }
         // A pump at a fixed rate owes what the outlet could not take: carry it (bounded to one
         // second of rate, so a long blockage releases as a short surge, not a flood) - without
         // this the S2 pump delivered 93 % of 0.1 m^3/s and the ledger could not close on the rate.
@@ -1027,9 +880,33 @@ void WaterSolver::project(float dt, StepReport& r) {
     m_grid.classify(m_params.liquidThreshold);
     std::vector<int> liquid; liquid.reserve(n / 4);
     std::vector<int> row(n, -1);
+    // 54.2 THE OPEN EDGE: a boundary column's liquid cells are FIXED - Dirichlet at the column's still-water pressure (top cell
+    // g theta h + the surface ghost, then + g h per cell down: the GPU's still-water guess, wc_classify mode 2), never unknowns.
+    // A known pressure, like a free surface: water passes through them to and from the box's wall. Without it a deep reach's edge
+    // was closed by the wall beyond it (incompressible full cells) - wc_boundary.comp mode 2 is the GPU's half.
+    std::vector<double> pFix;
+    if (!m_boundaries.empty()) {
+        pFix.assign(n, std::numeric_limits<double>::quiet_NaN());
+        for (const BoundarySpec& b : m_boundaries) {
+            const int x = b.column.x, z = b.column.y;
+            if (x < 0 || z < 0 || x >= nx || z >= nz || !b.freeVelocity) continue;   // an inflow column's pressure is solved
+            double acc = 0.0; bool above = false, open = false;
+            for (int y = ny - 1; y >= 0; --y) {
+                if (!(m_grid.kind(x, y, z) == CellKind::Liquid && m_grid.occ(x, y, z) == Occ::Air)) { above = false; continue; }
+                if (!above) {
+                    open = !(blocked(m_grid, x, y + 1, z) || bodyWall(x, y + 1, z));
+                    acc = open ? static_cast<double>(m_params.gravity) * h * thetaToAir(x, y, z, 3) + surfaceGhost(x, y, z, 3) : 0.0;
+                } else if (open) acc += static_cast<double>(m_params.gravity) * h;
+                pFix[m_grid.idx(x, y, z)] = acc;
+                above = true;
+            }
+        }
+    }
+    auto fixedAt = [&](size_t i) { return !pFix.empty() && !std::isnan(pFix[i]); };
     for (int z = 0; z < nz; ++z) for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x)
-        if (m_grid.kind(x, y, z) == CellKind::Liquid && m_grid.occ(x, y, z) == Occ::Air) { row[m_grid.idx(x, y, z)] = static_cast<int>(liquid.size()); liquid.push_back(static_cast<int>(m_grid.idx(x, y, z))); }
+        if (m_grid.kind(x, y, z) == CellKind::Liquid && m_grid.occ(x, y, z) == Occ::Air && !fixedAt(m_grid.idx(x, y, z))) { row[m_grid.idx(x, y, z)] = static_cast<int>(liquid.size()); liquid.push_back(static_cast<int>(m_grid.idx(x, y, z))); }
     m_p.assign(n, 0.0);
+    if (!pFix.empty()) for (size_t i = 0; i < n; ++i) if (fixedAt(i)) m_p[i] = pFix[i];
     r.pcgIterations = 0; r.pcgResidual = 0.0;
     if (liquid.empty()) return;
     const size_t m = liquid.size();
@@ -1051,6 +928,7 @@ void WaterSolver::project(float dt, StepReport& r) {
             if (blocked(m_grid, xn, yn, zn) || bodyWall(xn, yn, zn)) continue;          // Neumann (a body-full cell is a wall, 20.5)
             const int ni = static_cast<int>(m_grid.idx(xn, yn, zn));
             if (row[ni] >= 0) { nb[i][k] = row[ni]; d += 1.0; continue; }               // liquid neighbour
+            if (fixedAt(static_cast<size_t>(ni))) { d += 1.0; ghostRhs += pFix[ni]; continue; }   // 54.2: a fixed neighbour - its known pressure to the right-hand side
             const double th = thetaToAir(x, y, z, k);                                   // ghost fluid
             d += 1.0 / th;
             ghostRhs += surfaceGhost(x, y, z, k) / th;
@@ -1066,6 +944,13 @@ void WaterSolver::project(float dt, StepReport& r) {
         // rhs = −div(u)/dt
         const double div = (static_cast<double>(m_grid.u(x + 1, y, z)) - m_grid.u(x, y, z) + m_grid.v(x, y + 1, z) - m_grid.v(x, y, z) + m_grid.w(x, y, z + 1) - m_grid.w(x, y, z)) / h;
         rhs[i] = -div / dt + ghostRhs * invh2;   // 26.9: a Dirichlet ghost value moves to the right-hand side
+        // 54.2: an INFLOW column - the river enters through the box's outer face at inflowSpeed over the cell's wet share (the target's,
+        // as the GPU's src: wc_boundary.comp)
+        for (const BoundarySpec& b : m_boundaries)
+            if (b.inflowSpeed > 0.0f && b.column.x == x && b.column.y == z) {
+                const double want = std::clamp(static_cast<double>(b.targetY) / h - m_grid.spec().origin.y - y, 0.0, 1.0);
+                rhs[i] += (static_cast<double>(b.inflowSpeed) * want / h) / dt;
+            }
         // A pump outlet is an inflow boundary: the projection enforces div(u) = q there, q = rate /
         // cell volume, so the velocity field carries the added water away each substep instead of
         // the outlet cell saturating (S2 Small: the trough stopped at 2/3, 2026-10-08).
@@ -1084,30 +969,6 @@ void WaterSolver::project(float dt, StepReport& r) {
             const float qs = m_grid.q(x, y, z);
             if (qs > 0.0f) rhs[i] += (static_cast<double>(qs) / m_grid.cellVolume()) / dt;
         }
-        // Particle transport only: an over-full cell (clustered particles, f > 1 after p2g) is asked
-        // to push outward at no more than the one-cell free-fall rate per substep (§15.9 volume
-        // control; fills never exceed 1 so this is inert for them).
-        if (m_transport->ownsMass()) {
-            const float fc2 = m_grid.f(x, y, z);
-            const double vfall = std::sqrt(2.0 * static_cast<double>(m_params.gravity) * h);
-            if (fc2 > 1.0f) {
-                const double df = std::min<double>(fc2 - 1.0, vfall * dt / h);
-                rhs[i] += df / (static_cast<double>(dt) * dt);
-            } else if (fc2 < 1.0f && y + 1 < ny && !blocked(m_grid, x, y + 1, z) && m_grid.f(x, y + 1, z) > 0.0f
-                       && std::abs(m_grid.v(x, y + 1, z)) * dt / h < 0.1 * vfall * dt / h
-                       && (0.25 * std::pow(static_cast<double>(m_grid.u(x, y, z) + m_grid.u(x + 1, y, z)), 2)
-                         + 0.25 * std::pow(static_cast<double>(m_grid.w(x, y, z) + m_grid.w(x, y, z + 1)), 2)) < 0.01 * vfall * vfall) {
-                // ... in a QUIET cell only (lateral and vertical speed under a tenth of the one-cell
-                // free fall): on a climbing sheet or a streaming front the under-full cells are
-                // the surface in motion, and pulling them cost the run-up (2.06 -> 1.42 h0)
-                // SYMMETRIC density control: a submerged under-full cell pulls. One-sided pushing
-                // alone let the column's mean density drift below 1 and the trough spilled at 74 %
-                // full (S2 Small on FLIP, 2026-10-08). The free-surface cell (nothing above) is left
-                // to transport, as for fills.
-                const double df = std::min<double>(1.0 - fc2, vfall * dt / h);
-                rhs[i] -= df / (static_cast<double>(dt) * dt);
-            }
-        }
         // 20.5 / T10 - AIR A BODY DRAGS UNDER WATER RISES BACK OUT. A stone's swept cavity collapses and
         // leaves its air as part-full cells under water (DiagCavity: 0.047 m^3, 6 s after the drop);
         // projected as full and divergence-free they can never take the water that would fill them, and
@@ -1122,7 +983,7 @@ void WaterSolver::project(float dt, StepReport& r) {
         // general pocket problem (the +-2 cm terraces) stays open (19.8 item 3); the wake limit keeps a
         // pond without bodies EXACTLY as it was. Rate: small trapped bubbles rise at 0.2-0.3 m/s (Clift,
         // Grace & Weber) - at the one-cell free-fall rate (2.6 m/s) the stone's air did not clear in 6 s.
-        if (!(m_params.debugDisableStages & 64u) && !m_transport->ownsMass() && !m_solidWake.empty() && m_solidWake[m_grid.idx(x, y, z)] > 0.0f && y + 1 < ny && !blocked(m_grid, x, y + 1, z)) {
+        if (!(m_params.debugDisableStages & 64u) && !m_solidWake.empty() && m_solidWake[m_grid.idx(x, y, z)] > 0.0f && y + 1 < ny && !blocked(m_grid, x, y + 1, z)) {
             const float fs = m_grid.f(x, y, z) + m_grid.s(x, y, z);
             const float fa = m_grid.f(x, y + 1, z), sa = m_grid.s(x, y + 1, z);
             const bool waterAbove = fa + sa >= 0.999f && fa >= WaterGrid::kSurfaceMinDepth / h;   // a FULL cell above: a buried void, never a free surface
@@ -1137,6 +998,34 @@ void WaterSolver::project(float dt, StepReport& r) {
                 }
             }
         }
+        // 26.21 THE VOLUME CORRECTION. A BURIED part-full liquid cell - water above it and no side face to air - is air
+        // inside the water: projected as full and divergence-free it never takes back what the donor-cell flux lost it (a liquid
+        // cell fed by a part-full donor passes on more than it gets), and compaction only runs in quiet water, so a creek kept
+        // 4-10 % air under its surface and its drawn top stood 9-26 mm above its water (26.20). Ask for the net inflow that
+        // returns the missing share over volumeCorrectionTime. Under a thin surface cell too (s_volumeCorrectionUnderFilm): with only a
+        // liquid cell above, the last 7 % stayed in the cell under the surface cell (0.93 under 0.41 - the water belongs below). Why the other gates:
+        // beside air it is a surface crossing the cell at a slope - a sheet over a sill (#17), a climbing sheet (#20), a thin jet;
+        // a relaxation, not a fixed speed (the 0.25 m/s pull of 20.5 made a blasted pond ring and cost the pump a tenth).
+        if (m_params.volumeCorrectionTime > 0.0f && y + 1 < ny && !blocked(m_grid, x, y + 1, z) && !bodyWall(x, y + 1, z)) {
+            const float fc = m_grid.f(x, y, z) + m_grid.s(x, y, z);
+            const float fa = m_grid.f(x, y + 1, z), sa = m_grid.s(x, y + 1, z);
+            if (fc < 1.0f - m_params.volumeCorrectionBand && (s_volumeCorrectionUnderFilm || fa + sa >= m_params.liquidThreshold) && fa >= WaterGrid::kSurfaceMinDepth / h) {
+                bool sideAir = false;
+                for (int k = 0; k < 6 && !sideAir; ++k) {
+                    if (k == 2 || k == 3) continue;
+                    const int xn = x + dx[k], zn = z + dz[k];
+                    if (blocked(m_grid, xn, y, zn) || bodyWall(xn, y, zn)) continue;
+                    if (row[m_grid.idx(xn, y, zn)] < 0) sideAir = true;
+                }
+                if (!sideAir) {
+                    // only what the water ABOVE can give: a surface cell under the film the transport smears up (a few mm) is not
+                    // a void - asking it for its whole missing share drove the velocity field and woke small waves (26.21)
+                    const double gap = std::min(1.0 - static_cast<double>(fc), static_cast<double>(fa));
+                    const double df = std::min(gap * dt / m_params.volumeCorrectionTime, gap);
+                    rhs[i] -= df / (static_cast<double>(dt) * dt);
+                }
+            }
+        }
         // A partial liquid cell under a SOLID ceiling has no face its surface could rise through:
         // projected as full and divergence-free it can never take the water that would fill it, so
         // a sealed cavity filling through a hole stalled with its top layer at ~0.5 (41.9 of 48 m^3,
@@ -1147,7 +1036,7 @@ void WaterSolver::project(float dt, StepReport& r) {
         {
             // (20.5: a body's volume counts as filled, and a body-full cell above is a ceiling like rock)
             const float fc = m_grid.f(x, y, z) + m_grid.s(x, y, z);
-            if (fc < 1.0f && (blocked(m_grid, x, y + 1, z) || bodyWall(x, y + 1, z)) && !m_transport->ownsMass()) {
+            if (fc < 1.0f && (blocked(m_grid, x, y + 1, z) || bodyWall(x, y + 1, z))) {
                 const double vfall = std::sqrt(2.0 * static_cast<double>(m_params.gravity) * h);
                 const double df = std::min<double>(1.0 - fc, vfall * dt / h);
                 rhs[i] -= df / (static_cast<double>(dt) * dt);
@@ -1166,7 +1055,7 @@ void WaterSolver::project(float dt, StepReport& r) {
     };
     std::vector<double> x(m, 0.0), rres(rhs), zv(m), sdir(m), Ap(m);
     double rhsNorm = 0.0; for (double v : rhs) rhsNorm += v * v; rhsNorm = std::sqrt(rhsNorm);
-    if (rhsNorm < 1e-300) { for (size_t i = 0; i < m; ++i) m_p[liquid[i]] = 0.0; return; }
+    if (rhsNorm < 1e-300 && pFix.empty()) { for (size_t i = 0; i < m; ++i) m_p[liquid[i]] = 0.0; return; }   // 54.2: with fixed cells the faces must still be updated
     for (size_t i = 0; i < m; ++i) zv[i] = rres[i] / diag[i];
     sdir = zv;
     double rz = 0.0; for (size_t i = 0; i < m; ++i) rz += rres[i] * zv[i];
@@ -1189,8 +1078,8 @@ void WaterSolver::project(float dt, StepReport& r) {
     for (size_t i = 0; i < m; ++i) m_p[liquid[i]] = x[i];
     // velocity update on every face touching a liquid cell: u -= dt * (p_right - p_left) / h,
     // with p = 0 on the air side (ghost) and no update on solid faces
-    auto pAt = [&](int xx, int yy, int zz) -> double { return (m_grid.inBounds(xx, yy, zz) && row[m_grid.idx(xx, yy, zz)] >= 0) ? m_p[m_grid.idx(xx, yy, zz)] : 0.0; };
-    auto isLiq = [&](int xx, int yy, int zz) { return m_grid.inBounds(xx, yy, zz) && row[m_grid.idx(xx, yy, zz)] >= 0; };
+    auto isLiq = [&](int xx, int yy, int zz) { return m_grid.inBounds(xx, yy, zz) && (row[m_grid.idx(xx, yy, zz)] >= 0 || fixedAt(m_grid.idx(xx, yy, zz))); };   // 54.2: + fixed
+    auto pAt = [&](int xx, int yy, int zz) -> double { return isLiq(xx, yy, zz) ? m_p[m_grid.idx(xx, yy, zz)] : 0.0; };
     // The face distance is h between two liquid cells and theta*h between a liquid cell and the
     // free surface - the SAME theta the matrix row used, or the projection is inconsistent (the
     // first green attempt halved the surface-face correction: still water kept g*dt of velocity,
@@ -1321,8 +1210,7 @@ void WaterSolver::extrapolateVelocity() {
     // three-cell free fall (a face at -43.7 m/s under a 1e-6 trickle drove the CFL substep count
     // and the back-traces around it, S3 Basin 2026-10-08). Droplets proper are the §12 pool.
     const float vFallMax = static_cast<float>(std::sqrt(2.0 * m_params.gravity * 3.0 * m_grid.h()));
-    const bool clampFall = !m_transport->ownsMass();   // a particle falling five metres is allowed its 10 m/s
-    for (size_t i = 0; i < keepV.size(); ++i) if (keepV[i]) { m_grid.vData()[i] = clampFall ? std::max(fallingV[i], -vFallMax) : fallingV[i]; kv[i] = 1; }
+    for (size_t i = 0; i < keepV.size(); ++i) if (keepV[i]) { m_grid.vData()[i] = std::max(fallingV[i], -vFallMax); kv[i] = 1; }
     auto finish = [](std::vector<float>& a, const std::vector<uint8_t>& reached, const std::vector<uint8_t>& wetFace) {
         for (size_t i = 0; i < a.size(); ++i) if (!reached[i] && !wetFace[i]) a[i] = 0.0f;
     };
@@ -1344,6 +1232,23 @@ void WaterSolver::applyBedManning(float dt) {
         if (d < 1e-3f) return;
         v /= 1.0f + dt * g * n2 * std::abs(v) / std::pow(d, 4.0f / 3.0f);
     };
+    if (s_bedManningColumnSpeedForTest) {   // 26.20 diagnostic: one factor per face column, from its depth-mean speed
+        auto column = [&](auto faceAt, auto fillL, auto fillR, float d) {
+            if (d < 1e-3f) return;
+            double q = 0.0, f = 0.0;
+            for (int y = 0; y < ny; ++y) { const double w = 0.5 * (fillL(y) + fillR(y)); q += w * faceAt(y); f += w; }
+            if (f <= 0.0) return;
+            const float k = 1.0f / (1.0f + dt * g * n2 * static_cast<float>(std::abs(q / f)) / std::pow(d, 4.0f / 3.0f));
+            for (int y = 0; y < ny; ++y) faceAt(y) *= k;
+        };
+        for (int z = 0; z < nz; ++z) for (int x = 1; x < nx; ++x)
+            column([&](int y) -> float& { return m_grid.u(x, y, z); }, [&](int y) { return m_grid.f(x - 1, y, z); }, [&](int y) { return m_grid.f(x, y, z); },
+                   0.5f * (depth[static_cast<size_t>(x - 1) + static_cast<size_t>(nx) * z] + depth[static_cast<size_t>(x) + static_cast<size_t>(nx) * z]));
+        for (int z = 1; z < nz; ++z) for (int x = 0; x < nx; ++x)
+            column([&](int y) -> float& { return m_grid.w(x, y, z); }, [&](int y) { return m_grid.f(x, y, z - 1); }, [&](int y) { return m_grid.f(x, y, z); },
+                   0.5f * (depth[static_cast<size_t>(x) + static_cast<size_t>(nx) * (z - 1)] + depth[static_cast<size_t>(x) + static_cast<size_t>(nx) * z]));
+        return;
+    }
     for (int z = 0; z < nz; ++z) for (int y = 0; y < ny; ++y) for (int x = 1; x < nx; ++x)
         damp(m_grid.u(x, y, z), 0.5f * (depth[static_cast<size_t>(x - 1) + static_cast<size_t>(nx) * z] + depth[static_cast<size_t>(x) + static_cast<size_t>(nx) * z]));
     for (int z = 1; z < nz; ++z) for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x)
@@ -1383,6 +1288,7 @@ void WaterSolver::compactSubmergedPartials(float dt, bool settling) {
         const float fb = m_grid.f(x, y, z);
         const float sb = m_grid.s(x, y, z);   // 20.5: fill up to 1 - s, never into a body's space
         if (fb + sb < thr || fb + sb >= 1.0f || (sb > 0.0f && fb < WaterGrid::kSurfaceMinDepth / h) || blocked(m_grid, x, y, z) || blocked(m_grid, x, y + 1, z)) continue;
+        if (1.0f - sb - fb < m_params.compactionBand) continue;   // 50.6c: a deficit under the band is not a void
         const float fa = m_grid.f(x, y + 1, z);
         if (fa <= 0.0f) continue;
         if (!settling && fa + m_grid.s(x, y + 1, z) < thr) continue;   // 24.11: under a thin film only while settling
@@ -1495,6 +1401,7 @@ WaterSolver::SolidsReport WaterSolver::updateSolidFields(const std::vector<Movin
     const float T = std::max(frameSeconds, 1e-4f);   // T = 0 would ask for an infinite rate
     const int r = kSolidWakeCells;
     CellBox act;
+    CellBox rast;   // 44.5: the bodies' own cells this call (their raster ranges), before the trail is merged in
     if (s_solidFieldsWhole) { act.lo = glm::ivec3(0); act.hi = glm::ivec3(nx - 1, ny - 1, nz - 1); }
     else {
         CellBox u = m_solidBox;
@@ -1507,10 +1414,22 @@ WaterSolver::SolidsReport WaterSolver::updateSolidFields(const std::vector<Movin
             const glm::ivec3 c1(std::min(o.x + nx - 1, static_cast<int>(std::floor(hi.x / h))), std::min(o.y + ny - 1, static_cast<int>(std::floor(hi.y / h))), std::min(o.z + nz - 1, static_cast<int>(std::floor(hi.z / h))));
             if (c1.x < c0.x || c1.y < c0.y || c1.z < c0.z) continue;   // wholly outside the grid
             if (u.empty()) { u.lo = c0 - o; u.hi = c1 - o; } else { u.lo = glm::min(u.lo, c0 - o); u.hi = glm::max(u.hi, c1 - o); }
+            if (rast.empty()) { rast.lo = c0 - o; rast.hi = c1 - o; } else { rast.lo = glm::min(rast.lo, c0 - o); rast.hi = glm::max(rast.hi, c1 - o); }
         }
         if (!u.empty()) { act.lo = glm::max(u.lo - glm::ivec3(r), glm::ivec3(0)); act.hi = glm::min(u.hi + glm::ivec3(r), glm::ivec3(nx - 1, ny - 1, nz - 1)); }
     }
     m_solidActive = act;
+    // 44.5: what this call can change besides the wake's aging - s and fresh only in the bodies' cells now and last call, the
+    // wake's marks only within kSolidWakeCells of a cell whose s fell (a cell of last call's raster). The device ages the wake
+    // itself, so a GPU volume copies only this box (setSolidsBox), not the whole trail the wake keeps for its seconds.
+    if (s_solidFieldsWhole) m_solidChanged = act;
+    else {
+        CellBox ch = rast;
+        if (!m_rasterPrev.empty()) { if (ch.empty()) ch = m_rasterPrev; else { ch.lo = glm::min(ch.lo, m_rasterPrev.lo); ch.hi = glm::max(ch.hi, m_rasterPrev.hi); } }
+        m_solidChanged = CellBox{};
+        if (!ch.empty()) { m_solidChanged.lo = glm::max(ch.lo - glm::ivec3(r), glm::ivec3(0)); m_solidChanged.hi = glm::min(ch.hi + glm::ivec3(r), glm::ivec3(nx - 1, ny - 1, nz - 1)); }
+    }
+    m_rasterPrev = rast;
     rep.raster = rasterizeSolidsIn(m_grid, bodies, m_sNew, m_solidFresh, act.lo, act.hi);
     const std::vector<float>& sNew = m_sNew;
     // the wake (see project: air a body drags under water rises back out): age it, then mark every cell
@@ -1605,9 +1524,9 @@ StepReport WaterSolver::step(float dt) {
     m_fPrev.assign(m_grid.fData().begin(), m_grid.fData().end());
     const int n = substepsFor(dt);
     const float ds = dt / static_cast<float>(n);
-    const double keWake = m_transport->ownsMass() ? m_params.keWakeParticles : m_params.keWake;
+    const double keWake = m_params.keWake;
     const double keBefore = m_grid.kineticEnergy() / std::max(m_grid.totalMass(), 1e-9);
-    const double keSettle = m_transport->ownsMass() ? std::max(m_params.keSettle, m_params.keWakeParticles) : m_params.keSettle;
+    const double keSettle = m_params.keSettle;
     const bool settleBefore = keBefore < keSettle;   // the settle band (see SolverParams::keSettle): damping stands in for dissipation here, never above it
     // Substep order: TRANSPORT with the divergence-free field the last projection left, THEN body
     // forces, THEN project. Adding gravity before the advection moved water with u* = u + g dt: a
@@ -1632,7 +1551,7 @@ StepReport WaterSolver::step(float dt) {
         // pond kept 0.74-0.90 of a wave per swing, 24.6); confining ALL of it to the settle band let real voids build
         // under the surface (a 30 % pocket, the water above it 11 cm high) and collapse in one jerk when the band switched
         // on (owner, 2026-10-11: "does the water level drop in a single jerk?").
-        if (!(off & 1u) && !m_transport->ownsMass()) compactSubmergedPartials(ds, settleBefore);
+        if (!(off & 1u)) compactSubmergedPartials(ds, settleBefore);
         probe("compaction");
         applyGravity(ds);
         probe("gravity");
@@ -1640,6 +1559,9 @@ StepReport WaterSolver::step(float dt) {
         if (!(off & 4u)) settleThinFilmTopFaces();
         enforceSolidFaces();
         probe("thin films");
+        // 54.2: the open (level-only) columns held again right before the solve - what flowed into them leaves (counted); the transport
+        // stacked it against the box's wall within the tick otherwise (wc_boundary.comp modes 3 / 4)
+        if (!m_boundaries.empty()) r.boundaryExchange += applyBoundaries(true);
         project(ds, r);
         probe("projection");
         extrapolateVelocity();
@@ -1651,26 +1573,18 @@ StepReport WaterSolver::step(float dt) {
         else if (m_params.pondFriction > 0.0f) applyPondFriction(ds);   // 24.7: all motion, every substep
         probe("friction");
     }
-    if (!(off & 16u) && !m_transport->ownsMass()) sweepResidue(r);
+    if (!(off & 16u)) sweepResidue(r);
     r.substeps = n;
-    r.totalMass = m_transport->ownsMass() ? m_transport->ownedMass() : m_grid.totalMass();
+    r.totalMass = m_grid.totalMass();
     r.kineticEnergy = m_grid.kineticEnergy();
     double maxD = 0.0;
     const std::vector<float>& f = m_grid.fData();
     for (size_t i = 0; i < f.size(); ++i) maxD = std::max(maxD, static_cast<double>(std::abs(f[i] - m_fPrev[i])));
     r.maxDeltaF = maxD;
     const double specificKE = r.kineticEnergy / std::max(r.totalMass, 1e-9);   // m^2/s^2 per unit mass
-    const double maxDQuiet = m_transport->ownsMass() ? m_params.maxDeltaFQuietParticles : m_params.maxDeltaFQuiet;
-    const bool quiet = specificKE < keWake && maxD < maxDQuiet && r.sourceAdded == 0.0 && r.sinkRemoved == 0.0 && std::abs(r.boundaryExchange) < 1e-9;
+    const bool quiet = specificKE < keWake && maxD < m_params.maxDeltaFQuiet && r.sourceAdded == 0.0 && r.sinkRemoved == 0.0 && std::abs(r.boundaryExchange) < 1e-9;
     m_quietTicks = quiet ? m_quietTicks + 1 : 0;
-    if (m_quietTicks >= m_params.restTicks) {
-        if (m_transport->ownsMass()) {   // §15.9 rest conversion: particles -> fills, then the fill transport sleeps as usual
-            m_transport->settle(m_grid);
-            setTransport(std::make_unique<EulerianTransport>());
-            r.restConverted = true;
-        }
-        m_asleep = true;
-    }
+    if (m_quietTicks >= m_params.restTicks) m_asleep = true;
     r.quietTicks = m_quietTicks; r.asleep = m_asleep;
     m_last = r;
     return r;

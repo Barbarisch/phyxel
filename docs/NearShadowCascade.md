@@ -5,8 +5,8 @@ near-cascade plan; it now records the full 3-cascade system.
 
 | Cascade | Fit | Res | Texel | Casters | Notes |
 |---|---|---|---|---|---|
-| Near | 40 u | 4096² | 0.0195 u | chunks (48 u margin) + characters + kinematic + dynamic + **grass (only here)** | blade shadows resolve; receivers min-compose with mid |
-| Mid | 420 u | 8192² | 0.1125 u | chunks (GPU-driven multidraw, default ON) + characters + kinematic + dynamic + foliage | the original map; D1 stats live here |
+| Near | 40 u | 4096² | 0.0195 u | chunks (48 u margin) + characters + kinematic + dynamic + **grass (only here)** + **the 1/8 m world's leaf CELLS as solid discs (since 2026-12-02; its cards never cast)** | blade shadows resolve; receivers min-compose with mid |
+| Mid | 420 u | 8192² | 0.1125 u | chunks (GPU-driven multidraw, default ON) + characters + kinematic + dynamic + foliage (today's Chunk cards; none since D4) + **the 1/8 m world's leaf CELLS as solid discs** (`voxfound_leafcell_shadow.vert`; its cards never cast — in this map they were sub-texel slivers that re-rasterised as the sun turned, 3.38 % of the view per ~1.1 s vs 0.23 % with them off; `LightingPipeline.md` §9 2026-12-02) | the original map; D1 stats live here |
 | Far | 1600 u | 4096² | ~0.9 u | **far terrain tiles + far-tree/structure LOD meshes ONLY** (depth-only variants, cached last-frame draw lists). **NO chunk casters** — see note below | recorded every `s_farShadowCadence`=4 frames (skip = no clear = map persists); far_terrain.frag + far_tree_mesh.frag receive |
 
 > ⚠️ **The Far row used to say "chunks (multidraw) + …". That was wrong** and is corrected here
@@ -29,9 +29,14 @@ elevated dense-forest pose. `docs/evidence/far_cascade_{shadowonly,lit}_green.pn
   debug probes must output flat colors.
 - Shadow-caster pipelines bake a STATIC viewport: create them against the map they will
   render into (this is now the third time this rule earned its keep).
+- **A caster thinner than a texel does not belong in that map** (2026-12-02, the fourth time, for leaf cards): cast a
+  solid stand-in of texel-stable size instead (`FoliageRenderPipeline::renderShadowVoxFoundLeafCells`). Casting the cards
+  themselves into the near map was tried and removed: 1.27 ms, and their shadows on each other flipped card by card.
+- **The light direction is held between latches** (`s_sunStepDeg`, `LightingPipeline.md` §3): all three fits read the
+  held direction, and a latch forces the far cascade's cadence to re-fit that frame. Knob `"sun_step_deg"` (0 = off).
 
 Knobs: `POST /api/debug/shadow {"near_enabled","near_distance","far_enabled",
-"far_distance","far_cadence","distance","mode"}`. Debug counters:
+"far_distance","far_cadence","sun_step_deg","distance","mode"}`. Debug counters:
 `lod_report.far_shadow` (chunks/tile/tree caster counts; -1 = far pass never recorded).
 
 ---

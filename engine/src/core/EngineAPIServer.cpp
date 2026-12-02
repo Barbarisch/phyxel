@@ -1395,6 +1395,13 @@ void EngineAPIServer::setupRoutes() {
     // Body: { "path": "<optional new .voxel path>" }
     // Returns: { "success": true, "file": "<path>" }
     // ====================================================================
+    // POST /api/asset-editor/save -- docs/VoxelFoundationPlan.md D3-core part 3: Ctrl+S (the switched world's cells as a
+    // `# grid: 8` template). Returns {success, path, cells, per_material, from, legacy_source, spawn}.
+    srv.Post("/api/asset-editor/save", [this](const httplib::Request& req, httplib::Response& res) {
+        json result = queueAndWait("asset_save", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
+
     srv.Post("/api/asset-editor/reload", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);
@@ -1466,7 +1473,9 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/structure/build", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = json::parse(req.body);
-            json result = queueAndWait("build_structure", params);
+            // F7.15: a furnished build (or one on the switched world) runs past the 5 s default; the response must
+            // not be lost while the build completes anyway
+            json result = queueAndWait("build_structure", params, 120000);
             res.set_content(result.dump(), "application/json");
         } catch (const json::exception& e) {
             json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
@@ -1603,6 +1612,13 @@ void EngineAPIServer::setupRoutes() {
         json result = queueAndWait("frame_trace", json::object());
         res.set_content(result.dump(), "application/json");
     });
+    // POST /api/debug/frame_trace {"since": frame, "timing": true} - WaterCore D9: per-frame time split (dt, API, water, GPU).
+    srv.Post("/api/debug/frame_trace", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        try { if (!req.body.empty()) params = json::parse(req.body); } catch (...) {}
+        json result = queueAndWait("frame_trace", params);
+        res.set_content(result.dump(), "application/json");
+    });
     // POST /api/ui/panel — toggle an editor panel: {"panel": "world_map", "visible": true}.
     srv.Post("/api/ui/panel", [this](const httplib::Request& req, httplib::Response& res) {
         try {
@@ -1640,6 +1656,53 @@ void EngineAPIServer::setupRoutes() {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);
             json result = queueAndWait("validate_world", params, 30000);   // heavy micro-scans
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    // ====================================================================
+    // POST /api/debug/micro_cells — what occupies individual MICRO cells (1/9 m, world micro
+    // coords = cube*9 + subcube*3 + microcube). Body: {"cells":[[x,y,z],...]} (<= 4096).
+    // Returns {"cells":[{"x","y","z","material"|null,"level":"cube|subcube|microcube|air"}]}.
+    // Read-only. scan_micro aggregates per CUBE, which cannot see a gap of a few micro
+    // (KI-5i: a piece standing 1-7 micro off a wall).
+    // ====================================================================
+    // POST /api/debug/voxfound_preview — docs/VoxelFoundationPlan.md F2.2: draw an engine-generated area
+    // at 1/8 m through the GPU face builder and voxel.frag. Body: see Application "voxfound_preview".
+    srv.Post("/api/debug/voxfound_preview", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("voxfound_preview", params, 120000);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    // POST /api/debug/voxfound_bodies -- docs/VoxelFoundationPlan.md F5.3: a lab rig broken, its loose pieces drawn
+    // with one transform each. Body: see editor/src/VoxFoundBodiesLab.cpp.
+    srv.Post("/api/debug/voxfound_bodies", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("voxfound_bodies", params, 120000);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
+            res.status = 400;
+            res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    srv.Post("/api/debug/micro_cells", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("micro_cells", params, 30000);
             res.set_content(result.dump(), "application/json");
         } catch (const json::exception& e) {
             json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
@@ -2081,7 +2144,8 @@ void EngineAPIServer::setupRoutes() {
     // POST /api/debug/gpu_physics {"frozen":bool, "step":N} — hold the debris solver / advance
     //      exactly N ticks (exact-time captures; lifetimes do not drain while frozen).
     for (const char* action : {"settle_probe", "spawn_gpu_lattice", "gpu_physics", "gpu_kinematic_box",
-                               "debris_events", "debris_gather"}) {   // the last two: DebrisInteractionPlan 6b
+                               "debris_events", "debris_gather",   // these two: DebrisInteractionPlan 6b
+                               "gpu_bodies"}) {   // WaterCore 58.6: every live GPU body (pose, material) - read at an idle device
         const std::string route = std::string("/api/debug/") + action;
         const std::string act = action;
         srv.Post(route.c_str(), [this, act](const httplib::Request& req, httplib::Response& res) {
@@ -2170,9 +2234,7 @@ void EngineAPIServer::setupRoutes() {
     });
 
     // ====================================================================
-    // Water sim (CPU WaterManager) debug endpoints.
-    //   POST /api/debug/place_water  { "x":N,"y":N,"z":N,"amount":F }
-    //   POST /api/debug/water_sync   {}                  (re-read terrain solidity)
+    // Water debug endpoints.
     //   POST /api/debug/water_stats  { ["x":N,"y":N,"z":N] }  (total + optional mass_at)
     // ====================================================================
     auto waterEndpoint = [this](const char* action) {
@@ -2188,18 +2250,8 @@ void EngineAPIServer::setupRoutes() {
             }
         };
     };
-    srv.Post("/api/debug/place_water", waterEndpoint("place_water"));
-    srv.Post("/api/debug/water_sync",  waterEndpoint("water_sync"));
     srv.Post("/api/debug/water_stats", waterEndpoint("water_stats"));
     srv.Post("/api/debug/set_sea_level",  waterEndpoint("set_sea_level"));
-    srv.Post("/api/debug/add_ocean_seed", waterEndpoint("add_ocean_seed"));
-    srv.Post("/api/debug/clear_ocean",    waterEndpoint("clear_ocean"));
-    srv.Post("/api/debug/place_spring",   waterEndpoint("place_spring"));
-    srv.Post("/api/debug/clear_springs",  waterEndpoint("clear_springs"));
-    srv.Post("/api/debug/set_channel_region", waterEndpoint("set_channel_region"));
-    srv.Post("/api/debug/water_gpu",      waterEndpoint("water_gpu"));
-    srv.Post("/api/debug/water_save",     waterEndpoint("water_save"));
-    srv.Post("/api/debug/water_ocean_boundary", waterEndpoint("water_ocean_boundary"));
     srv.Post("/api/debug/water_table_level",    waterEndpoint("water_table_level"));
     srv.Post("/api/debug/water_waves",          waterEndpoint("water_waves"));
     srv.Post("/api/debug/water_look",           waterEndpoint("water_look"));   // v4 W1 probe
@@ -2207,7 +2259,6 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_span_scan",      waterEndpoint("water_span_scan"));  // occupancy §5.2
     srv.Post("/api/debug/water_ground_sync",    waterEndpoint("water_ground_sync"));  // grounded grid (un-baked worlds)
     srv.Post("/api/debug/water_spans_stored",   waterEndpoint("water_spans_stored")); // chunk-resident span readback
-    srv.Post("/api/debug/water_render_grid",    waterEndpoint("water_render_grid"));  // what the sheet would DRAW per column (camera-walk probe)
     srv.Post("/api/debug/water_ledger",         waterEndpoint("water_ledger"));       // WaterCore Phase A: Σ mass by representation
     srv.Post("/api/debug/water_probe_rect",     waterEndpoint("water_probe_rect"));   // WaterCore Phase A: per-column surface + mass over a rect
     srv.Post("/api/debug/place_water_box",      waterEndpoint("place_water_box"));    // WaterCore Phase A: fill a box of cells in one command
@@ -2215,40 +2266,56 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_av_destroy",     waterEndpoint("water_av_destroy"));
     srv.Post("/api/debug/water_av_step",        waterEndpoint("water_av_step"));
     srv.Post("/api/debug/water_av_list",        waterEndpoint("water_av_list"));
+    srv.Post("/api/debug/water_av_units",       waterEndpoint("water_av_units"));   // 26.31 measurement: the unit map
+    srv.Post("/api/debug/water_av_partial_wake", waterEndpoint("water_av_partial_wake"));   // 26.31
+    srv.Post("/api/debug/water_av_kernel_timing", waterEndpoint("water_av_kernel_timing"));   // 26.31 measurement
+    srv.Post("/api/debug/water_av_call_log", waterEndpoint("water_av_call_log"));   // D9 (WaterCore 53): the per-call log
+    srv.Post("/api/debug/water_av_debris_tiles", waterEndpoint("water_av_debris_tiles"));     // 27.21 the debris water tiles kept
+    srv.Post("/api/debug/water_av_tall", waterEndpoint("water_av_tall"));                     // 27.22 tall cells: the band
+    srv.Post("/api/debug/water_av_line_sweeps", waterEndpoint("water_av_line_sweeps"));       // 28 the zebra line sweeps
+    srv.Post("/api/debug/water_av_reduce_cache", waterEndpoint("water_av_reduce_cache"));     // 27.23 W1e the rest sums by the awake water
+    srv.Post("/api/debug/water_av_fixed_tick", waterEndpoint("water_av_fixed_tick"));         // 27.26 the fixed water tick
+    srv.Post("/api/debug/water_av_host_phases", waterEndpoint("water_av_host_phases"));       // 27.28 the water's CPU by phase
     srv.Post("/api/debug/water_av_probe",       waterEndpoint("water_av_probe"));
     srv.Post("/api/debug/water_av_source",      waterEndpoint("water_av_source"));
     srv.Post("/api/debug/water_av_impulse",     waterEndpoint("water_av_impulse"));
     srv.Post("/api/debug/water_av_realtime",    waterEndpoint("water_av_realtime"));
-    srv.Post("/api/debug/water_av_particles",   waterEndpoint("water_av_particles"));   // Phase B2
-    srv.Post("/api/debug/water_av_settle",      waterEndpoint("water_av_settle"));      // Phase B2
     srv.Post("/api/debug/water_av_sleep",       waterEndpoint("water_av_sleep"));       // Phase D: write-back + free
     srv.Post("/api/debug/water_av_wake",        waterEndpoint("water_av_wake"));        // Phase D: flood over spans -> volume
     srv.Post("/api/debug/water_body_table",     waterEndpoint("water_body_table"));     // Phase D: Tier A records
-    srv.Post("/api/debug/water_render_inject",  waterEndpoint("water_render_inject"));  // Phase D5: probe self-test injection
     srv.Post("/api/debug/water_render_core",    waterEndpoint("water_render_core"));    // Phase F: mesh | cells | off
     srv.Post("/api/debug/water_shore",          waterEndpoint("water_shore"));          // Phase G: the shoreline band
     srv.Post("/api/debug/water_coupling",       waterEndpoint("water_coupling"));       // Phase E: coupling status + A/B
     srv.Post("/api/debug/water_av_watch",       waterEndpoint("water_av_watch"));       // 20: per-frame surface recorder
     srv.Post("/api/debug/water_av_column",      waterEndpoint("water_av_column"));      // 26.13: the drawn surface at voxel columns (no read-back)
-    srv.Post("/api/debug/water_jet_scan",       waterEndpoint("water_jet_scan"));       // 21.7 S1: per-frame detached-run recorder
+    srv.Post("/api/debug/water_av_river",       waterEndpoint("water_av_river"));       // 54 W5.1: the recorded river's current knobs
+    srv.Post("/api/debug/water_av_river_reach", waterEndpoint("water_av_river_reach"));   // 54.2 W5.2: a simulated river reach
+    srv.Post("/api/debug/water_av_river_follow", waterEndpoint("water_av_river_follow"));   // 54.3 W5.2b: a reach follows the viewer along a river
+    srv.Post("/api/debug/water_av_shore_follow", waterEndpoint("water_av_shore_follow"));   // 55.4 W6.2a: a shore band follows the viewer along a beach
+    srv.Post("/api/debug/water_sea_draw", waterEndpoint("water_sea_draw"));   // 55.5 W6.2b: the swell drawn on the record's sea
+    srv.Post("/api/debug/water_query",          waterEndpoint("water_query"));          // 52 W4.1: what the readers of water read (bodies, camera)
+    srv.Post("/api/debug/water_av_census",      waterEndpoint("water_av_census"));
+    srv.Post("/api/debug/water_av_record_draw", waterEndpoint("water_av_record_draw")); // §27 W1a: recorded water drawn by the pond surface
+    srv.Post("/api/debug/water_locality", waterEndpoint("water_locality")); // §40 (L1): the viewer distances every water system reads
+    srv.Post("/api/debug/water_av_record_lake", waterEndpoint("water_av_record_lake"));   // 51 S2: a lake straight into the record (spans + one slept box)
+    srv.Post("/api/debug/water_av_skin", waterEndpoint("water_av_skin"));   // 51.4 S3: the far skin (coarse fields beyond draw_m)
+    srv.Post("/api/debug/water_av_record_tiles", waterEndpoint("water_av_record_tiles")); // §27 W1b: frozen tiles sleep into / wake from the record      // §27 W1: where a volume's water is (air / ground / unknown)
+    srv.Post("/api/debug/water_surface_dump",   waterEndpoint("water_surface_dump"));
+    srv.Post("/api/debug/water_edge_probe",     waterEndpoint("water_edge_probe"));     // 58.11: the water as drawn (volume / record + sea + edge lift) at points   // the surface field per sub-column over a rect (measurement)
+    srv.Post("/api/debug/water_jet_scan",      waterEndpoint("water_jet_scan"));       // 21.7 S1: per-frame detached-run recorder
     srv.Post("/api/debug/water_droplets",       waterEndpoint("water_droplets"));       // 21: droplet crown state + ledger
     srv.Post("/api/debug/water_ripples",        waterEndpoint("water_ripples"));        // 22: ripple layer state
     srv.Post("/api/debug/water_pond_friction",  waterEndpoint("water_pond_friction"));  // 24.7: pond friction half-life
+    srv.Post("/api/debug/water_volume_correction", waterEndpoint("water_volume_correction"));
+    srv.Post("/api/debug/water_av_manning", waterEndpoint("water_av_manning"));  // 26.24: a volume's bed roughness, live {id, n}  // 26.21: the air in moving water {time_s, band}
     srv.Post("/api/debug/water_transport",      waterEndpoint("water_transport"));      // 26.5: the fill transport A/B
-    srv.Post("/api/debug/water_columns",        waterEndpoint("water_columns"));        // 25.18 H1: column-water regions
     srv.Post("/api/debug/terrain_column",       waterEndpoint("terrain_column"));       // 25.22: one generated column (measurement)
     srv.Post("/api/debug/debris_position_log",  waterEndpoint("debris_position_log"));  // 25.26 K: debris drift (CSV)
-    srv.Post("/api/debug/water_cell_render",    waterEndpoint("water_cell_render"));  // camera-invariant gate A/B
     srv.Post("/api/debug/water_validate",       waterEndpoint("water_validate"));
     srv.Post("/api/debug/water_find_river",     waterEndpoint("water_find_river"));
     // Near-field probes (docs/Water.md small-scale Phase 0.4).
-    srv.Post("/api/debug/water_probe",          waterEndpoint("water_probe"));
-    srv.Post("/api/debug/water_waterfalls",     waterEndpoint("water_waterfalls"));
-    srv.Post("/api/debug/water_footprint",      waterEndpoint("water_footprint"));
     srv.Post("/api/debug/water_bake_info",      waterEndpoint("water_bake_info"));
-    srv.Post("/api/debug/water_ripple",         waterEndpoint("water_ripple"));
     srv.Post("/api/debug/water_bodies",         waterEndpoint("water_bodies"));  // tangible-water A
-    srv.Post("/api/debug/water_scoop",          waterEndpoint("water_scoop"));   // tangible-water D
 
     // ====================================================================
     // POST /api/world/clear — Clear all voxels in a region
@@ -4450,6 +4517,20 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(m_rpgHandler(action, body).dump(), "application/json");
     });
 
+    // POST /api/matsim/<action> — MatSim lab (docs/MaterialSimPlan.md §6a): create, fill_box, step,
+    // realtime, set_cell_size, resolidify, ledger, stats, view, clear, parity. Main-thread handlers
+    // registered as "matsim_<action>" (Application::registerMatSimCommands).
+    srv.Post(R"(/api/matsim/([a-z_]+))", [this](const httplib::Request& req, httplib::Response& res) {
+        json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+        if (body.is_discarded() || !body.is_object()) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON object"}}.dump(), "application/json");
+            return;
+        }
+        const std::string action = "matsim_" + std::string(req.matches[1]);
+        res.set_content(queueAndWait(action, body).dump(), "application/json");
+    });
+
     // POST /api/combat/attack — Perform an attack (via command queue)
     srv.Post("/api/combat/attack", [this](const httplib::Request& req, httplib::Response& res) {
         json body = json::parse(req.body, nullptr, false);
@@ -4964,14 +5045,6 @@ void EngineAPIServer::setupRoutes() {
     });
     srv.Get("/api/camera/path", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("camera_path", json::object()).dump(), "application/json");
-    });
-
-    // GET /api/debug/mesh_timing?reset=0|1 — chunk re-mesh cost by phase and by the chunk's
-    // microcube count (PerfProgram I7). reset=1 zeroes the counters after reading.
-    srv.Get("/api/debug/mesh_timing", [this](const httplib::Request& req, httplib::Response& res) {
-        json params = json::object();
-        if (req.has_param("reset")) params["reset"] = req.get_param_value("reset");
-        res.set_content(queueAndWait("get_mesh_timing", params).dump(), "application/json");
     });
 
     // GET /api/debug/frame_profile — Per-phase CPU frame profile tree (input/update/render)

@@ -32,6 +32,10 @@ int main(int argc, char* argv[]) {
         Phyxel::DebrisRuntime::handleArg(arg);   // --disable-gpu-debris
     }
 
+    // The switched (1/8 m) world, created BEFORE the runtime initializes (GameShell.h). This example has no game.json:
+    // onInitialize builds its stage into it.
+    Phyxel::Core::GameShell::voxFoundPreInit("game.json");
+
     // Create the engine runtime
     Phyxel::Core::EngineRuntime engine;
     if (!engine.initialize(config)) {

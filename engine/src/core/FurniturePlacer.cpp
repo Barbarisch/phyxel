@@ -216,18 +216,28 @@ FurniturePlacer::Emitter FurniturePlacer::emitterFor(const std::string& type) {
 }
 
 CubeSpan placedCubeSpan(int microW, int microD, int rotation, const glm::ivec3& backDir,
-                        int extTMicro, int baseCubeX, int baseCubeZ) {
-    auto floorDiv9 = [](int a) { int q = a / 9; if (a % 9 != 0 && a < 0) --q; return q; };
+                        int extTMicro, int baseCubeX, int baseCubeZ, int perM) {
+    // perM: cells per metre of the micro extents (9 = legacy; HearthForge passes its grid's).
+    auto floorDiv9 = [perM](int a) { return floorDiv(a, perM); };
     const int r = ((rotation % 360) + 360) % 360;
     const int Wm = (r == 90 || r == 270) ? microD : microW;   // rotated micro extents
     const int Dm = (r == 90 || r == 270) ? microW : microD;
-    // anchor = footprint corner in micro, inset toward the room by extT on each wall-abutting axis
-    const int Ox = baseCubeX * 9 - backDir.x * extTMicro;
-    const int Oz = baseCubeZ * 9 - backDir.z * extTMicro;
+    // anchor = the wall-flush corner (KI-5i), inset toward the room by extT on each wall-abutting axis
+    const int Ox = flushAnchorMicro(baseCubeX, Wm, backDir.x, extTMicro, perM);
+    const int Oz = flushAnchorMicro(baseCubeZ, Dm, backDir.z, extTMicro, perM);
     CubeSpan s;
     s.minX = floorDiv9(Ox);  s.maxX = floorDiv9(Ox + Wm);
     s.minZ = floorDiv9(Oz);  s.maxZ = floorDiv9(Oz + Dm);
     return s;
+}
+
+int flushAnchorMicro(int cube0, int maxIdx, int back, int inset, int perM) {
+    if (back < 0) return cube0 * perM + inset;
+    if (back > 0) {
+        const int cubes = maxIdx / perM + 1;
+        return (cube0 + cubes) * perM - inset - (maxIdx + 1);
+    }
+    return cube0 * perM;
 }
 
 std::vector<std::string> FurniturePlacer::requiredFurniture(const std::string& purpose) {
@@ -240,16 +250,21 @@ std::vector<std::string> FurniturePlacer::requiredFurniture(const std::string& p
 
 // ---- Claims Ledger increment 3: plan-derived furnishing --------------------
 
-int FurniturePlacer::planExteriorThicknessMicro(const AssemblyPlan& plan) {
-    for (const auto& w : plan.walls)
-        if (w.type == "exterior") return StructureRealizer::thicknessMicro(w.thickness);
-    return StructureRealizer::thicknessMicro(0.333);
+int FurniturePlacer::thicknessCells(double metres, int perM) {
+    if (perM == 9) return StructureRealizer::thicknessMicro(metres);   // today's rule, unchanged
+    return std::clamp(static_cast<int>(std::lround(metres * perM)), 1, perM);
 }
 
-int FurniturePlacer::planInteriorThicknessMicro(const AssemblyPlan& plan) {
+int FurniturePlacer::planExteriorThicknessMicro(const AssemblyPlan& plan, int perM) {
     for (const auto& w : plan.walls)
-        if (w.type == "interior") return StructureRealizer::thicknessMicro(w.thickness);
-    return StructureRealizer::thicknessMicro(0.222);
+        if (w.type == "exterior") return thicknessCells(w.thickness, perM);
+    return thicknessCells(0.333, perM);
+}
+
+int FurniturePlacer::planInteriorThicknessMicro(const AssemblyPlan& plan, int perM) {
+    for (const auto& w : plan.walls)
+        if (w.type == "interior") return thicknessCells(w.thickness, perM);
+    return thicknessCells(0.222, perM);
 }
 
 std::vector<Rect> FurniturePlacer::planStairRects(const AssemblyPlan& plan, int storyIndex) {
@@ -275,13 +290,14 @@ std::vector<FurniturePlacement> FurniturePlacer::furnishFromPlan(
         const std::map<std::string, Footprint>& footprints,
         std::vector<UnplacedFixture>* unplaced,
         const std::string& wealthTier,
-        const std::vector<Rect>& extraReserved) {
+        const std::vector<Rect>& extraReserved,
+        int perM) {
     std::vector<Rect> reserved = planReservedRects(plan, storyIndex);
     reserved.insert(reserved.end(), extraReserved.begin(), extraReserved.end());
     return furnish(story, origin, floorY, footprints, unplaced,
-                   planExteriorThicknessMicro(plan), wealthTier,
+                   planExteriorThicknessMicro(plan, perM), wealthTier,
                    reserved,
-                   planInteriorThicknessMicro(plan));
+                   planInteriorThicknessMicro(plan, perM), perM);
 }
 
 std::vector<Rect> FurniturePlacer::keepClearRects(const std::vector<KeepClearBox>& boxes,
@@ -439,7 +455,7 @@ int FurniturePlacer::facingIntoRoom(int inwardDx, int inwardDz) {
 }
 
 glm::ivec3 FurniturePlacer::microWorldPos(const FurniturePlacement& p, int extTMicro,
-                                          int surfaceMicroY) {
+                                          int surfaceMicroY, int perM) {
     // X/Z: the cube origin in MICRO units, inset by the exterior-wall thickness along -backDir (toward
     // the room) so the piece clears the thin wall band occupying the outer extTMicro of the perimeter
     // cube — flush against the wall's interior face, never inside it. (backDir 0 -> no inset.)
@@ -450,9 +466,24 @@ glm::ivec3 FurniturePlacer::microWorldPos(const FurniturePlacement& p, int extTM
     // inset can't be flush to both); -1 falls back to the caller's exterior thickness.
     const int tx = p.insetMicroX >= 0 ? p.insetMicroX : extTMicro;
     const int tz = p.insetMicroZ >= 0 ? p.insetMicroZ : extTMicro;
-    return glm::ivec3(p.worldPos.x * 9 - p.backDir.x * tx,
+    return glm::ivec3(p.worldPos.x * perM - p.backDir.x * tx,
                       surfaceMicroY,
-                      p.worldPos.z * 9 - p.backDir.z * tz);
+                      p.worldPos.z * perM - p.backDir.z * tz);
+}
+
+glm::ivec3 FurniturePlacer::microWorldPos(const FurniturePlacement& p, int extTMicro,
+                                          int surfaceMicroY, const Footprint& fp, int perM) {
+    // KI-5i: the template's real (rotated) micro extents put its BACK face on the wall on every side.
+    // Unknown extents (microW/microD <= 0) are whole cubes, which reproduces the overload above exactly.
+    const int r = ((p.rotation % 360) + 360) % 360;
+    const bool turned = (r == 90 || r == 270);
+    const int mW = fp.microW > 0 ? fp.microW : std::max(1, fp.width) * perM - 1;
+    const int mD = fp.microD > 0 ? fp.microD : std::max(1, fp.depth) * perM - 1;
+    const int tx = p.insetMicroX >= 0 ? p.insetMicroX : extTMicro;
+    const int tz = p.insetMicroZ >= 0 ? p.insetMicroZ : extTMicro;
+    return glm::ivec3(flushAnchorMicro(p.worldPos.x, turned ? mD : mW, p.backDir.x, tx, perM),
+                      surfaceMicroY,
+                      flushAnchorMicro(p.worldPos.z, turned ? mW : mD, p.backDir.z, tz, perM));
 }
 
 // ---- MOUNTING (quality B): sconces/racks on the wall, the chandelier from the ceiling. ----
@@ -463,16 +494,18 @@ FurniturePlacer::Mount FurniturePlacer::mountFor(const std::string& type) {
 }
 
 int FurniturePlacer::mountedMicroY(const std::string& type, int surfaceMicroY, int ceilingMicroY,
-                                   int templateMicroH) {
+                                   int templateMicroH, int perM) {
+    // F7.21a: heights picked in metres, converted per grid (at 9: 14 / 9 / 18 cells, today's values)
+    auto cells = [perM](double metres) { return static_cast<int>(std::lround(metres * perM)); };
     switch (mountFor(type)) {
         case Mount::Wall:
             // wall_lantern: the 60-72 in sconce mounting convention; 60 in = 1.52 m -> 14 micro
             // (low end — a flame at face height). tool_rack: ~1.0 m working reach (INFERRED).
-            return surfaceMicroY + (type == "tool_rack" ? 9 : 14);
+            return surfaceMicroY + (type == "tool_rack" ? cells(1.0) : cells(14.0 / 9.0));
         case Mount::Ceiling: {
-            // hang 1 micro below the ceiling; NEVER breach walk clearance (agent 16 + margin)
+            // hang 1 cell below the ceiling; NEVER breach walk clearance (agent 16 micro + margin = 2 m)
             const int base = ceilingMicroY - std::max(0, templateMicroH) - 1;
-            return std::max(base, surfaceMicroY + 18);
+            return std::max(base, surfaceMicroY + cells(2.0));
         }
         default:
             return surfaceMicroY;
@@ -602,17 +635,32 @@ std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItems
     // only primitives whose top row reaches within 1 micro of the template max —
     // the actual tabletop plane — so legs, stretchers, or a bar's lower shelf
     // never widen the item surface.
-    glm::ivec3 mmin(INT_MAX), mmax(INT_MIN);
-    struct P { glm::ivec3 origin; int span; };
-    std::vector<P> prims;
-    auto acc = [&](const glm::ivec3& origin, int span) {
-        mmin = glm::min(mmin, origin);
-        mmax = glm::max(mmax, origin + glm::ivec3(span - 1));
-        prims.push_back({origin, span});
-    };
+    std::vector<SurfaceBox> prims;
+    auto acc = [&](const glm::ivec3& origin, int span) { prims.push_back({origin, glm::ivec3(span)}); };
     for (const auto& c : tableTmpl.cubes)      acc(c.relativePos * 9, 9);
     for (const auto& s : tableTmpl.subcubes)   acc(s.parentRelativePos * 9 + s.subcubePos * 3, 3);
     for (const auto& m : tableTmpl.microcubes) acc(m.parentRelativePos * 9 + m.subcubePos * 3 + m.microcubePos, 1);
+    return placeSurfaceItemsBoxes(room, prims, 9, worldMicro, rotationDeg, items, seed);
+}
+
+// F7.21d: the core on boxes of any grid (perM cells per metre). The cell thresholds are picked in metres and round
+// back to today's cell counts at 9: headroom 1/3 m (3), area 20/81 m^2 (20), extent 2/9 m (2); the step merge stays
+// one cell.
+std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItemsBoxes(
+    const std::string& room, const std::vector<SurfaceBox>& prims, int perM,
+    const glm::ivec3& worldMicro, int rotationDeg,
+    const std::vector<std::string>& items, unsigned seed) {
+    (void)room;
+    std::vector<SurfaceItemSpot> out;
+    if (items.empty() || perM <= 0) return out;
+    const int kHeadroom = static_cast<int>(std::lround(perM / 3.0));
+    const int kMinArea = static_cast<int>(std::lround(20.0 / 81.0 * perM * perM));
+    const int kMinExtent = std::max(2, static_cast<int>(std::lround(2.0 / 9.0 * perM)));
+    glm::ivec3 mmin(INT_MAX), mmax(INT_MIN);
+    for (const auto& p : prims) {
+        mmin = glm::min(mmin, p.origin);
+        mmax = glm::max(mmax, p.origin + p.size - glm::ivec3(1));
+    }
     if (mmin.x > mmax.x) return out;   // empty template (fine-grid tables don't exist)
 
     // ---- occupancy raster over the local micro AABB ----
@@ -627,9 +675,9 @@ std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItems
         return occ[((size_t)(x - mmin.x) * dims.y + (y - mmin.y)) * dims.z + (z - mmin.z)];
     };
     for (const auto& p : prims)
-        for (int x = 0; x < p.span; ++x)
-            for (int y = 0; y < p.span; ++y)
-                for (int z = 0; z < p.span; ++z)
+        for (int x = 0; x < p.size.x; ++x)
+            for (int y = 0; y < p.size.y; ++y)
+                for (int z = 0; z < p.size.z; ++z)
                     at(p.origin.x + x, p.origin.y + y, p.origin.z + z) = 1;
 
     // ---- surface planes: occupied cells with >= 3 micro of headroom above
@@ -646,7 +694,7 @@ std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItems
                     if (at(x, yy, z)) { sky = false; break; }
                     ++clear;
                 }
-                if (!sky && clear < 3) continue;   // a bottle needs ~0.33 u headroom
+                if (!sky && clear < kHeadroom) continue;   // a bottle needs ~0.33 u headroom
                 auto it = levels.find(y);
                 if (it == levels.end())
                     levels[y] = {x, z, x, z, 1};
@@ -671,7 +719,7 @@ std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItems
     for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
         const auto& L = it->second;
         const int ex = L[2] - L[0] + 1, ez = L[3] - L[1] + 1;
-        if (L[4] < 20 || ex < 2 || ez < 2) continue;
+        if (L[4] < kMinArea || ex < kMinExtent || ez < kMinExtent) continue;
         if (L[4] * 10 < ex * ez * 6) continue;   // fill < 60% -> a ring/frame, not a shelf
         if (!planes.empty() && planes.back().y - it->first <= 1) {
             auto& P = planes.back();   // union into the higher step
@@ -705,14 +753,15 @@ std::vector<FurniturePlacer::SurfaceItemSpot> FurniturePlacer::placeSurfaceItems
             rmin = glm::min(rmin, r);  rmax = glm::max(rmax, r);
         }
         // world-space float rect (units), rim inset, measured surface Y
-        const float minX = (worldMicro.x + rmin.x) / 9.0f;
-        const float maxX = (worldMicro.x + rmax.x + 1) / 9.0f;
-        const float minZ = (worldMicro.z + rmin.z) / 9.0f;
-        const float maxZ = (worldMicro.z + rmax.z + 1) / 9.0f;
+        const float fM = static_cast<float>(perM);
+        const float minX = (worldMicro.x + rmin.x) / fM;
+        const float maxX = (worldMicro.x + rmax.x + 1) / fM;
+        const float minZ = (worldMicro.z + rmin.z) / fM;
+        const float maxZ = (worldMicro.z + rmax.z + 1) / fM;
         // EXACT surface Y — no epsilon here. spawnProp rests the item's lowest
         // corner on pos.y with its own tiny anti-z-fight lift; stacking a
         // second epsilon read as items hovering above the shelf.
-        const float topY = (worldMicro.y + pl.y + 1) / 9.0f;
+        const float topY = (worldMicro.y + pl.y + 1) / fM;
         const float kRim = 0.20f;   // keep item footprints off the edge
         float x0 = minX + kRim, x1 = maxX - kRim, z0 = minZ + kRim, z1 = maxZ - kRim;
         if (x1 < x0) x0 = x1 = (minX + maxX) * 0.5f;   // narrow surface -> center line
@@ -749,7 +798,7 @@ std::vector<FurniturePlacement> FurniturePlacer::furnish(
     const ProgStory& story, const glm::ivec3& origin, int floorY,
     const std::map<std::string, Footprint>& footprints,
     std::vector<UnplacedFixture>* unplaced, int extTMicro, const std::string& wealthTier,
-    const std::vector<Rect>& reservedRects, int intTMicro) {
+    const std::vector<Rect>& reservedRects, int intTMicro, int perM) {
     std::vector<FurniturePlacement> out;
     // KI-5b: footprint bounds (union of room rects) distinguish EXTERIOR walls
     // (footprint edge, full extTMicro band inside the edge cube) from INTERIOR
@@ -792,12 +841,14 @@ std::vector<FurniturePlacement> FurniturePlacer::furnish(
         const std::set<std::pair<int, int>>* activeBlocked = &blocked;
         // KI-5d: reserved rects (stair bases + arriving stair wells) + a 1-cell landing
         // margin — furniture used to be placed straight onto stair cells.
+        std::set<std::pair<int, int>> stairCells;   // F7.21a: a hung piece must not hang into a stair either
         for (const auto& rr : reservedRects)
             for (int x = rr.x - 1; x < rr.x + rr.w + 1; ++x)
                 for (int z = rr.z - 1; z < rr.z + rr.d + 1; ++z)
                     if (x >= rx && x < rx + rw && z >= rz && z < rz + rd) {
                         blocked.insert({x, z});
                         blockedDoors.insert({x, z});   // stairs + stacks bind vented pieces too
+                        stairCells.insert({x, z});
                     }
 
         std::set<std::pair<int, int>> occupied;
@@ -873,9 +924,9 @@ std::vector<FurniturePlacement> FurniturePlacer::furnish(
                 mxx = std::max(mxx, c.first);  mxz = std::max(mxz, c.second);
             }
             const glm::ivec3 bd = backDirOf(mnx, mnz, mxx, mxz);
-            const int mW = fp.microW > 0 ? fp.microW : std::max(1, fp.width) * 9 - 1;
-            const int mD = fp.microD > 0 ? fp.microD : std::max(1, fp.depth) * 9 - 1;
-            const CubeSpan s = placedCubeSpan(mW, mD, rot, bd, extTMicro, mnx, mnz);
+            const int mW = fp.microW > 0 ? fp.microW : std::max(1, fp.width) * perM - 1;
+            const int mD = fp.microD > 0 ? fp.microD : std::max(1, fp.depth) * perM - 1;
+            const CubeSpan s = placedCubeSpan(mW, mD, rot, bd, extTMicro, mnx, mnz, perM);
             std::vector<std::pair<int, int>> out2;
             for (int x = s.minX; x <= s.maxX; ++x)
                 for (int z = s.minZ; z <= s.maxZ; ++z) out2.push_back({x, z});
@@ -1012,12 +1063,29 @@ std::vector<FurniturePlacement> FurniturePlacer::furnish(
             // cells — a chandelier belongs directly ABOVE the centred table, not in a fight with
             // it for the same cells. Their Y is resolved by the consumer via mountedMicroY.
             if (mountFor(piece.type) == Mount::Ceiling) {
+                // F7.21a: never over a stair (its base, well or landing margin) -- a stair rises into the space
+                // the piece hangs in (found on BOTH grids: the stair house's chandelier hung into its flight). The
+                // centre if clear, else the nearest clear cell (ring by ring, a fixed scan order); none -> unplaced.
+                int cx = rx + rw / 2, cz = rz + rd / 2;
+                bool found = !stairCells.count({cx, cz});
+                for (int ring = 1; !found && ring < std::max(rw, rd); ++ring)
+                    for (int dx = -ring; dx <= ring && !found; ++dx)
+                        for (int dz = -ring; dz <= ring && !found; ++dz) {
+                            if (std::max(std::abs(dx), std::abs(dz)) != ring) continue;
+                            const int x = rx + rw / 2 + dx, z = rz + rd / 2 + dz;
+                            if (x < rx || x >= rx + rw || z < rz || z >= rz + rd || stairCells.count({x, z})) continue;
+                            cx = x; cz = z; found = true;
+                        }
+                if (!found) {
+                    if (unplaced) unplaced->push_back({room.id, piece.type});
+                    break;
+                }
                 FurniturePlacement p;
                 p.type = piece.type;
                 p.room = room.id;
                 p.rotation = 0;
                 p.backDir = glm::ivec3(0);
-                p.worldPos = glm::ivec3(origin.x + rx + rw / 2, floorY, origin.z + rz + rd / 2);
+                p.worldPos = glm::ivec3(origin.x + cx, floorY, origin.z + cz);
                 out.push_back(p);
                 break;   // ceiling pieces don't rep — one over the room centre
             }

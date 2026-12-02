@@ -111,7 +111,7 @@ class Engine:
 
     def destroy_volume(self):
         for vid in self.av_ids:
-            self.api.debug("water_av_destroy", {"id": vid})
+            self.api.debug("water_av_destroy", {"id": vid, "discard": True})
         self.av_ids = []
         self.av_id = None
 
@@ -881,7 +881,7 @@ def main():
     ap.add_argument("--url", default=os.environ.get("PHYXEL_API_URL"))
     ap.add_argument("--cell-size", dest="cell_size", type=float, default=1.0, help="core: 1, 0.3333, 0.1111")
     ap.add_argument("--keep-volume", dest="keep_volume", action="store_true", help="core: leave the volume alive (eyes-on)")
-    ap.add_argument("--transport", default="eulerian", choices=["eulerian", "flip"], help="core: fill fractions (Phase B) or FLIP particles (Phase B2)")
+    ap.add_argument("--transport", default="eulerian", choices=["eulerian"], help="core: fill fractions (Phase B; the FLIP particle transport was removed in WaterCore.md 58.13)")
     ap.add_argument("--backend", default="auto", choices=["auto", "cpu", "gpu"], help="core: auto = the engine's default (gpu for fills when ready), cpu = the reference, gpu = forced (parity rows)")
     ap.add_argument("--sweeps", type=int, default=0, help="gpu: red-black SOR sweeps per projection (0 = auto, 1.5 x the longest dimension; else 8-160)")
     ap.add_argument("--shore-fine", dest="shore_fine", action="store_true", help="S12: also run the 1/3 m fine band nested near the camera (G4)")
@@ -898,6 +898,8 @@ def main():
     gdef = load_def(bench)
     api = Api(project_url(bench, args.url))
     api.wait_status()
+    # WaterCore 54.3: the water core steps in play now (realtime on by default); this tool steps the volumes itself (water_av_step)
+    print("realtime off (this tool steps explicitly):", api.debug("water_av_realtime", {"on": False}))
     status = api.get("/api/status")
     pred, meas, verdict = fn(api, gdef, args)
     EVID.mkdir(parents=True, exist_ok=True)
@@ -906,8 +908,6 @@ def main():
     # fine-grid run would overwrite "S3_basin_core_h0.json" (it did, 2026-10-08)
     per = int(round(1.0 / args.cell_size))
     tag = (f"{args.engine}_h1-{per}" if per > 1 else f"{args.engine}_h1") if args.engine == "core" else args.engine
-    if args.engine == "core" and args.transport != "eulerian":
-        tag += f"_{args.transport}"
     if getattr(args, "shore_fine", False):
         tag += "_fine"
     if args.engine == "core" and args.backend != "cpu":

@@ -74,6 +74,7 @@
 #include "core/WorldClock.h"
 #include "core/CampaignJournal.h"
 #include "core/NPCManager.h"
+#include "scene/IWorldEditor.h"
 #include "core/InteractionManager.h"
 #include "core/InteractionProfileManager.h"
 #include "core/InteractionHandler.h"
@@ -100,8 +101,26 @@
 #include "core/SceneManager.h"
 #include "core/GpuParticlePhysics.h"
 #include "core/DebrisRuntime.h"
-#include "core/WaterManager.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/matsim/MatSimLab.h"
+#include "core/voxfound/WorldFluid.h"
+#include "core/voxfound/FaceBuilderGpu.h"
+#include "core/voxfound/LodBuilderGpu.h"
+#include "core/voxfound/Preview.h"
+#include "core/voxfound/RegionEdit.h"
+#include "core/voxfound/EditHistory.h"
+#include "physics/VoxelOccupancyGrid.h"
+#include "core/MicroCanvas.h"
+#include <set>
+#include "core/WorldGenerator.h"
+#include "core/voxfound/BodyDraw.h"       // F5.3 bodies lab
+#include "core/voxfound/BodySim.h"
+#include "core/voxfound/BodySimGpu.h"   // F5.5b: the GPU solver live in the bodies lab
+#include "core/voxfound/BodyRest.h"
+#include "core/voxfound/FractureLab.h"
+#include "core/voxfound/VoxFoundWorld.h"
+#include "core/water/WadeDrag.h"
+#include "core/water/WaterReaders.h"
 #include "core/water/ShoreBand.h"
 #include "scene/NPCEntity.h"
 #include "scene/Entity.h"
@@ -117,12 +136,15 @@
 #include <array>
 #include <chrono>
 #include <thread>
+#include <atomic>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "core/SettlementBuildService.h"
 
 namespace Phyxel {
+
+class WorldGenerator;   // 51.4 step 2
 
 /// Editor mode — Edit for development workflow, Play for game testing.
 enum class EditorMode {
@@ -174,7 +196,7 @@ public:
     /// Point the free camera at `target` from `pos`.
     /// The camera is yaw/pitch driven and the free-cam controller re-syncs it
     /// from the InputManager every frame, so setting position alone (or a
-    /// look-at vector) is silently reverted — this converts to yaw/pitch AND
+    /// look-at vector) is silently reverted â€” this converts to yaw/pitch AND
     /// pushes them into the InputManager, which is what makes the move stick.
     void focusCameraOn(const glm::vec3& pos, const glm::vec3& target);
 
@@ -184,7 +206,7 @@ public:
     bool stageBestiaryHall(const glm::vec3& origin, float groundY, bool groundFromTerrain);
 
     /// Draw a floating nameplate over every staged creature. Always-on, so a
-    /// creature is identifiable without selecting it first — selection is for
+    /// creature is identifiable without selecting it first â€” selection is for
     /// isolating one, not for finding out what it is.
     void renderBestiaryNameplates();
 
@@ -235,6 +257,7 @@ public:
     Core::EngineAPIServer* getAPIServer() const { return apiServer.get(); }
     Graphics::CameraManager* getCameraManager() const { return cameraManager; }
     Core::NPCManager* getNPCManager() const { return npcManager.get(); }
+    VoxFoundWorld* getVoxFoundWorld() const { return vfw.get(); }   // D3-core
     Core::InteractionManager* getInteractionManager() const { return interactionManager.get(); }
     UI::DialogueSystem* getDialogueSystem() const { return dialogueSystem.get(); }
     Core::DynamicFurnitureManager* getDynamicFurnitureManager() const { return dynamicFurnitureManager.get(); }
@@ -261,7 +284,7 @@ private:
     // Project directory (set via --project flag for dev workflow)
     std::string projectDir_;
 
-    // Convenience aliases — non-owning pointers into EngineRuntime's subsystems.
+    // Convenience aliases â€” non-owning pointers into EngineRuntime's subsystems.
     // These are set in initialize() after runtime->initialize() succeeds.
     // Using raw pointers keeps existing code unchanged (same -> syntax).
     UI::WindowManager* windowManager = nullptr;
@@ -285,8 +308,12 @@ private:
     // (shared with shipped games); gpuParticlePhysics is a non-owning alias (null = disabled).
     std::unique_ptr<DebrisRuntime> debrisRuntime;
     GpuParticlePhysics* gpuParticlePhysics = nullptr;
-    std::unique_ptr<Core::WaterManager> waterManager;                  // CPU water cellular-automaton sim (retires per WaterCore.md sec. 9)
     std::unique_ptr<Core::Water::WaterCoreManager> waterCore;          // WaterCore active volumes (Phase B; docs/WaterCore.md)
+    std::unique_ptr<Core::MatSim::MatSimLab> matSimLab;                // MatSim lab box (docs/MaterialSimPlan.md), inert until create
+    // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world lives in phyxel_core (VoxFoundWorld);
+    // the editor keeps its HTTP dispatch. Host pointers are re-bound every frame (vfwBind).
+    std::unique_ptr<VoxFoundWorld> vfw;
+    void vfwBind();
     void applyWaterSpanEdit(int x, int y, int z, bool solid);          // Phase D2: edits never create water (docs/WaterCore.md 16.3)
     long m_waterHeldEdits = 0;                                          // Phase D2: edits held because a run reaches into a non-resident chunk
     // Phase G (docs/WaterCore.md 18.5): the shoreline band - solved water along the shore around the camera
@@ -294,7 +321,6 @@ private:
     Core::Water::ShoreBandParams shoreParams;
     bool m_shoreOn = false;
     glm::vec2 m_shoreLastTry{0.0f};                                      // where the last siting was attempted (retry after half a radius)
-    std::vector<std::pair<glm::ivec3, glm::ivec3>> m_waterMaskBoxes;  // live volumes + the band: columns the span grid / sheet leave alone
     bool siteShoreBand(std::string* err);                               // (re)site the band at the camera from the voxels + stored spans
     // G4 (docs/WaterCore.md 18.8): the fine band - 1/3 m columns near the camera, nested in the 1 m band
     std::unique_ptr<Core::Water::ShoreBand> fineBand;
@@ -315,6 +341,15 @@ private:
     std::vector<std::array<float, 8>> m_jetRows;     // t, bottom x y z, volume m^3, sum f, cells, isolated
     long m_jetFrames = 0;
     std::vector<const Core::Water::RippleLayer*> m_rippleLayers;   // 22: this frame's layers, fed to the renderer
+    std::vector<Core::Water::GpuSurfaceDraw> m_gpuSurfaceDraws;    // 29 S1: this frame's device-drawn surfaces, fed to the renderer
+    std::vector<const Core::Water::WaterSurfaceField*> m_surfaceFieldsWithSkin;   // 51.4 S3: this frame's fields then the far skin's
+    bool m_skinGenCacheOn = true;   // 51.16: the cache setting the source was made with (a change remakes it)
+    bool m_skinFarMPinned = false;  // W6.1: water_av_skin set far_m - it no longer follows the far terrain's reach (far_m_follow resumes)
+    const char* m_skinFarMSource = "default";   // W6.1: where far_m came from: "far_terrain", "default" (1024, no far terrain) or "api"
+    const WorldGenerator* m_skinGenFrom = nullptr; long m_skinGenResets = -1;     // 51.4 step 2: the generator the skin's source copies
+    std::unordered_map<uint64_t, uint64_t> m_residentColumns;                      // 51.4: chunk column -> residency stamp
+    uint64_t m_residentColumnsSeen = 0; bool m_residentColumnsValid = false;
+    void refreshResidentColumns();
     // 20 (M2): debris displaces water WHILE IT MOVES (hysteresis kDisplaceOnSpeed / kDisplaceOffSpeed). Measured
     // 2026-10-10: with every wet piece displacing, ten floaters never settled (9-10 awake for 20 s; displacement
     // off: 1-3 by 7-10 s, the signed-off 19.6 feel) - a slow body and the water drive each other through the
@@ -323,14 +358,97 @@ private:
     // cure is the two-way pressure force (20.6 v2, M4); until then a resting / bobbing body is carried by the
     // table law only, and a resting body does not raise the level (~2 mm per 1/3 m stone in a 4 x 4 m pond).
     static constexpr float kDisplaceOnSpeed = 0.6f, kDisplaceOffSpeed = 0.3f;   // m/s
-    std::unordered_map<uint64_t, bool> m_displacing;   // body id -> displacing now
+    // A10 (44.2 step 2): body id -> its stroke's decision (WaterDisplaceGate: idle, shoving, ripple only), and the last frame's counts
+    std::unordered_map<uint64_t, Core::Water::WaterDisplaceGate::State> m_displaceState;
+    struct DisplaceGateCounts { int kept = 0, admitted = 0, refusedSize = 0, refusedBudget = 0, rippleOnly = 0; } m_displaceGateLast;
+    struct DisplaceGateTotals { long admitted = 0, refusedSize = 0, refusedBudget = 0, maxShoving = 0; } m_displaceGateTotal;   // the session
+    Core::Water::WriteBackRecord m_lastAutoSleep;   // A11 (44.8): the last volume that slept by itself, echoed by water_av_list
     bool m_waterSolidsOn = true;     // 20 (M2): debris inside a volume's box displaces water (moving solids)
+    // 31 (M4, docs/WaterCore.md 31.2): debris inside a GPU volume is pushed by the water's PRESSURE over its faces (pressure windows);
+    // OFF = the table law everywhere (the A/B control)
+    bool m_pressureForceOn = true;   // ON since 2026-10-24 (owner: "that right one should be the default")
+    // 34 (A2h): debris DISPLACEMENT is the owner's opt-in (water_coupling {displace}), off by default - the ripple layer draws the
+    // splashes either way, and the slept-pond wake reads the moving bodies before this switch
+    bool m_displaceOn = Core::Water::WaterCoreManager::kDisplaceByDefault;
+    /// WaterCore 39.3 item 6: the longest frame (ms, the main loop's delta) since engine_timing last read it - a sampler can no longer
+    /// miss one slow frame between its reads. Written by the main thread, read and reset by the API thread.
+    std::atomic<double> m_frameMsMax{0.0};
+    void saveWaterMeta();            // 35 (A2c): world_meta water_bodies + water_slept, at every chunk save point
+    // A2i (WaterCore 47): the water core across world changes. Leaving: every live volume written back, then the records saved
+    // (before the chunks are). Changed: the water core and the editor's water state reset, then (restore) the new world's records.
+    void waterWorldLeaving();
+    void waterWorldChanged(const char* reason, bool restore);
+    // A world's water settings (def["water"]: seaLevel, core.realtime) + the body / flow / camera water readers. Every world load:
+    // the single-world game.json AND each world scene of a multi-scene game (58.6: the scene path skipped it - the water never
+    // stepped in a multi-scene game). A definition with no water block gets the defaults (realtime on).
+    void applyWorldWater(const nlohmann::json& def, const char* from);
+    // 58.6 (the owner: "loose pieces are part of a specific scene"): a scene's GPU debris saved into its world (world_meta
+    // debris_bodies) and removed when the scene is left; put back exactly when it is entered (and the record emptied - once).
+    // 58.6 follow-up (§58 goal item 5): the same rule on EVERY world change - a project switch, the editor scene (File > Open) and a
+    // definition load - not only a scene's. `reason` is echoed. Leaving writes a record only when there are pieces (an empty leave never
+    // wipes a world's record).
+    void debrisSceneLeaving(const char* reason = "scene");
+    void debrisSceneEntered(const char* reason = "scene");
+    // A definition load that REGENERATED chunks (world.regenerate, or a region the DB did not hold): the live pieces inside those chunks
+    // belonged to the terrain just replaced and are removed; every other piece stays (the same world). Returns the count removed.
+    uint32_t debrisRegeneratedChunks(const std::vector<glm::ivec3>& chunkCoords);
+    // both definition-load paths (the project's game.json and the API's load_game_definition): the region the loader generated, if any
+    void debrisAfterDefinitionLoad(const nlohmann::json& def, int chunksGenerated);
+    nlohmann::json m_debrisSceneLast;   // echoed by water_coupling.debris_scene
+    // A world's restored pieces wait here until their ground and water are there (a project switch streams its chunks in over the
+    // next frames: restored at once, the wood fell 36 cm into a basin whose water was not loaded yet, then bobbed and drifted 14-26
+    // cm). Each goes into the solver, exactly as recorded, once its chunk (and the one under it) is loaded, the record tiles have
+    // nothing pending, and both have held for kDebrisReadyHoldS; after kDebrisPendingMaxS it goes in regardless (logged).
+    std::vector<Core::DebrisBodyRecord> m_debrisPending;
+    std::vector<double> m_debrisReadySince;   // parallel: when the piece's ground first read ready (< 0 = not yet)
+    double m_debrisPendingSince = 0.0;
+    void debrisPendingTick();
+    static constexpr double kDebrisReadyHoldS = 0.3, kDebrisPendingMaxS = 30.0;
+    nlohmann::json m_worldWaterLast;   // the last apply, echoed by water_coupling.world_water
+    nlohmann::json m_waterWorldLast;   // the last change, echoed by water_coupling.world
+    nlohmann::json m_waterWorldLeft;   // the write-back of the world left, taken by the next change (null = none)
+    bool m_debrisWorldOffForTest = false;   // TEST ONLY (water_coupling test_debris_world_off): project / editor-scene / load as before (the red)
+    bool m_waterWorldResetOffForTest = false;   // TEST ONLY (water_coupling test_world_reset_off): both no-ops - before 47 (the red)
+    // A4 (WaterCore 48): wading. The characters' water hooks read the core (the run the feet are in).
+    float wadeDepthAt(const glm::vec3& probe) const;        // m of water above probe.y - 0.05 (the feet)
+    glm::vec3 wadeFlowAt(const glm::vec3& probe) const;     // m/s, the water's horizontal velocity there
+    // WaterCore 52 W4.1: the column every reader of water reads (CPU bodies, the camera, water_query): the new water - the awake
+    // volumes, else the record (the old CA water is deleted, 52 W4.3b). src (optional): "core" | "record" | "none".
+    bool readerColumn(int wx, int wz, Core::Water::WaterRunsAt& r, const char** src = nullptr) const;
+    mutable std::mutex m_waterReadMutex;   // the CPU-body readers run on the physics workers; see readerColumn
+    // WaterCore 54 (W5.1): a recorded river's current (the record holds none) - the generator's riverCurrentAt per column, cached
+    // (bounded: cleared at 65,536 columns and at a world change), and the knobs (water_av_river).
+    struct RiverCurrentCached { bool river = false; int order = 0; glm::vec2 dir{0.0f}; float slope = 0.0f; };
+    RiverCurrentCached riverCurrentColumn(int wx, int wz) const;
+    glm::vec2 recordCurrentAt(int wx, int wz, float top, float bottom) const;   // m/s (x, z); 0 off a river
+    mutable std::mutex m_riverCurrentMutex;
+    mutable std::unordered_map<int64_t, RiverCurrentCached> m_riverCurrentCache;
+    Core::Water::RiverKnobs m_riverKnobs;
+    std::function<float(const glm::vec3&, const glm::vec3&)> m_bodyWaterQuery;   // what VoxelDynamicsWorld::setWaterQuery was given
+    std::function<glm::vec3(const glm::vec3&)> m_bodyFlowQuery;                  // ... setWaterFlowQuery
+    std::function<float(const glm::vec3&)> m_cameraDepthQuery;                   // ... RenderCoordinator::setWaterDepthQuery
+    std::vector<Scene::AnimatedVoxelCharacter*> waterCharacters() const;   // the player, entities, NPCs (deduplicated)
+    bool m_waterCharactersOn = Core::Water::kWadeCharactersByDefault;   // water_coupling {characters}
+    std::unordered_map<const Scene::AnimatedVoxelCharacter*, uint32_t> m_waterCharIds;   // never reused (the solid hold's id)
+    uint32_t m_waterCharNextId = 1;
+    struct WaterCharStats { long fed = 0, limbs = 0, displacing = 0, rippling = 0, waking = 0; };
+    WaterCharStats m_waterCharLast, m_waterCharTotal;
+    uint32_t m_pressureTag = 0;      // the frame's window tag (written by the water calls, checked by the debris ticks)
     Core::Water::WaterCoreManager::SolidsFeed m_solidsFeed;   // the last frame's feed (water_coupling echo)
     bool m_waterExchangeOn = true;   // E2: debris -> water momentum only (the tiles stay) - a diagnostic split
     struct WaterKickStats { long blasts = 0; int volumes = 0; long faces = 0; long clamped = 0; float speed = 0.0f, reach = 0.0f; glm::vec3 centre{0.0f}; };
     WaterKickStats m_lastKick;
     struct WaterExchangeStats { long frames = 0, records = 0, applied = 0, outside = 0, dry = 0, clamped = 0; glm::vec3 lastTotal{0.0f}; double totalMagnitude = 0.0; };
     WaterExchangeStats m_exchangeStats;   // E2
+    // 26.30 step 3: the water's CPU per frame, by part. A3: bodies = the wet-body loops (boxes, ripple bodies, the displacement
+    // gate, the slept-pond wake), solids = setMovingSolids (rasterizing the displacing bodies), pressure = the M4 window asks,
+    // exchange = the momentum handed back to the water
+    struct WaterCpuMs { double total = 0, update = 0, follow = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0;
+                        double feedSurf = 0, feedSkin = 0, feedRipples = 0, shore = 0;
+                        long skinSummaries = 0, skinCells = 0, skinFieldsWalked = 0; double skinScan = 0, skinRead = 0, skinBuild = 0, skinFields = 0; } m_waterCpu;   // 58 item 1: feed by part; the shore bands; the skin's work   // 58 item 1: feed by part; the shore bands
+    WaterCpuMs m_waterCpuAtMax;   ///< 39.3 item 6: the parts of the frame whose water block was longest, since water_av_host_phases reset
+    Core::Water::WaterCoreManager::UpdateCpu m_waterUpdateAtMax;   ///< 58 item 1: that frame's update() split
+    uint32_t m_refusedNoWindow = 0;   // 33 (A2g): displacing bodies NOT rasterized this frame because they hold no pressure window
     long m_waterWakes = 0;                 // E2 (19.6): wake requests sent to sleeping debris over moving water
     Core::Water::BedQuery shoreBedQuery();                              // the micro-occupancy bed both bands use
     std::unique_ptr<Graphics::RenderCoordinator> renderCoordinator;    // Coordinates all rendering
@@ -365,14 +483,14 @@ private:
     std::unique_ptr<Core::Inventory> inventory;
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
-    Core::GameSubsystems m_sceneSubsystems; // persistent — SceneManager keeps a pointer to it
+    Core::GameSubsystems m_sceneSubsystems; // persistent â€” SceneManager keeps a pointer to it
     std::unique_ptr<Core::SnapshotManager> snapshotManager;
     std::unique_ptr<Core::PlacedObjectManager> placedObjectManager;
 
     // Combat
     std::unique_ptr<Core::CombatSystem> combatSystem;
 
-    // Axe tree-chopping — accumulates chop progress per tree (keyed by trunk
+    // Axe tree-chopping â€” accumulates chop progress per tree (keyed by trunk
     // base) and fires onTreeFelled once. Changes no voxels; the destruction
     // session owns topple/fall + gatherable-log drops (see ChopManager.h).
     Core::ChopManager m_chopManager;
@@ -409,7 +527,7 @@ private:
     float m_combatCamDistance  = 8.0f;   // default pulled-back tactical distance
 
     // S6 click picking: resolve a world-space ray (from the cursor or an HTTP
-    // test) into a player turn intent — nearest enemy combatant hit = attack
+    // test) into a player turn intent â€” nearest enemy combatant hit = attack
     // (move toward it if out of reach), otherwise the ground point = move.
     PendingPlayerIntent resolveCombatPick(const glm::vec3& origin, const glm::vec3& dir) const;
     void setPendingPlayerIntent(const PendingPlayerIntent& intent);
@@ -432,7 +550,7 @@ private:
     std::unique_ptr<Core::KinematicAnimator>     kinematicAnimator;
     std::unique_ptr<Core::DoorManager> doorManager;
     std::unique_ptr<Core::DynamicFurnitureManager> dynamicFurnitureManager;
-    // Coherent world-collapse fragments (docs/DestructionSystemV2.md §5.G) — owns + ticks
+    // Coherent world-collapse fragments (docs/DestructionSystemV2.md Â§5.G) â€” owns + ticks
     // physicalize'd slabs from apply_damage's coherent path. Deps set lazily at first use.
     Core::CoherentFragmentManager coherentFragmentManager;
 
@@ -449,7 +567,7 @@ private:
     // Called from the player's melee hit-frame when an axe is equipped: find the
     // tree voxel the swing lands on, accumulate chop progress, spawn wood-chip
     // + sound feedback, and (via ChopManager) fire onTreeFelled when the tree is
-    // chopped through. Changes no voxels — see m_chopManager / ChopManager.h.
+    // chopped through. Changes no voxels â€” see m_chopManager / ChopManager.h.
     // Blade-contact chop: computes the held axe head's world position and bites
     // the wood it touches (kerf carve + feedback). Called EVERY FRAME during a
     // swing (contact decides the moment, not a clip fraction); returns true when
@@ -457,7 +575,7 @@ private:
     bool tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, float yaw);
     bool m_swingBiteDone = false;   // one bite per swing latch
 
-    // Held weapons for combat NPCs — same template + grip orientation as the
+    // Held weapons for combat NPCs â€” same template + grip orientation as the
     // player's held item, but driven per-NPC from CombatBehavior::getWeaponId().
     // What each NPC holds (combat weapon, else a carried item such as a torch), with its
     // effects - the engine class the shipped game uses too (Core::NpcHeldItems).
@@ -474,7 +592,7 @@ private:
     std::unique_ptr<UI::SpeechBubbleManager> speechBubbleManager;
     std::unique_ptr<UI::DialogueTree> m_apiDialogueTree; // Keeps API-started dialogue trees alive
 
-    // Entities — the unique_ptrs own the objects; the raw pointers below are
+    // Entities â€” the unique_ptrs own the objects; the raw pointers below are
     // non-owning observers. If you add a new raw pointer here, you MUST also
     // null it in resetEditorScene() BEFORE entities.clear(), otherwise the
     // main loop will dereference a dangling pointer after a File > Open switch.
@@ -489,7 +607,7 @@ private:
     // Shared input->character->camera driver for the animated character (same
     // path the standalone games use). The active rig is derived from CameraMode
     // (V toggle) unless gameplayRigOverride_ names one explicitly (set by the
-    // Camera panel or the set_camera MCP tool — e.g. "overhead"/"isometric");
+    // Camera panel or the set_camera MCP tool â€” e.g. "overhead"/"isometric");
     // pressing V clears the override. See docs/CameraControlSystem.md.
     Core::GameplayCameraController cameraCtl_;
     std::string gameplayRigOverride_;
@@ -556,7 +674,7 @@ private:
     bool showClickActions = false;
     void renderClickActions();
 
-    // Item Equipper panel — GUI equip/give/spawn for registered items
+    // Item Equipper panel â€” GUI equip/give/spawn for registered items
     bool showItemEquipper = true;
     // `POST /api/debug/editor_panels {"tool_panels": false}`: hides EVERY floating ImGui tool
     // panel over the viewport (customizer, tuner, spawner, click actions, spell caster, item
@@ -589,9 +707,9 @@ private:
     Utils::Frustum cameraFrustum;
     // Render distance configuration - two-tier system.
     //
-    // ⚠️ THIS IS THE ONE THAT ACTUALLY GOVERNS IN THE EDITOR. EngineConfig::maxChunkRenderDistance,
+    // âš ï¸ THIS IS THE ONE THAT ACTUALLY GOVERNS IN THE EDITOR. EngineConfig::maxChunkRenderDistance,
     // WorldInitializer::maxChunkRenderDistance and GameSettings::renderDistance all exist and none
-    // of them feed this path — Application owns its own copy and pushes it to RenderCoordinator at
+    // of them feed this path â€” Application owns its own copy and pushes it to RenderCoordinator at
     // startup (Application.cpp:349). Changing those three and expecting the editor to follow is a
     // trap; it cost a whole measurement session on 2026-08-01, where a 192-unit far plane clipped
     // every far-terrain tile past 192u and the resulting "far terrain draws almost nothing" reading
@@ -600,8 +718,8 @@ private:
     // maxChunkRenderDistance IS the projection far plane
     // (RenderCoordinator: getProjectionMatrix(aspect, 0.1f, maxChunkRenderDistance)), so it must
     // reach past the outermost far tier or that tier is invisible no matter how it is configured.
-    // It bounds only what ALREADY-RESIDENT chunks are culled to — residency is
-    // ChunkManager::loadDistance — so raising it does NOT add near-field chunk cost.
+    // It bounds only what ALREADY-RESIDENT chunks are culled to â€” residency is
+    // ChunkManager::loadDistance â€” so raising it does NOT add near-field chunk cost.
     // Measured at 4096 on LodTest (Release): far terrain 9 -> 57 tiles drawn, 17k -> 71.6k
     // triangles, terrain to the horizon, 319 FPS.
     float maxChunkRenderDistance = 4096.0f; // Frustum culling distance == projection far plane
@@ -627,6 +745,7 @@ private:
     // Domain command registrations (CommandRegistry-based, replacing if-chain branches one
     // domain at a time). Called once during init.
     void registerWaterCommands();
+    void registerMatSimCommands();       // matsim_*: the MatSim lab (docs/MaterialSimPlan.md)
     void registerSettlementCommands();   // build_settlement: compose a settlement (subdivide+populate+build each)
     /// M0 (WorldForgeV2Plan §5 M0): THE one place the editor's services become build
     /// dependencies (build_settlement, worldforge_build, and - via structureDeps() -
@@ -651,7 +770,7 @@ private:
     Core::GameSubsystems buildGameSubsystems(); // Build subsystems struct for GameDefinitionLoader
     void initializeSceneManager();   // Wire SceneCallbacks and configure SceneManager
     // Keep the SceneManager's GameSubsystems pointers current (refreshed each frame
-    // before pumping transitions — systems can be recreated across project loads).
+    // before pumping transitions â€” systems can be recreated across project loads).
     void refreshSceneSubsystems();
     void renderScenePanel();         // Dockable ImGui panel for scene management
 
@@ -675,13 +794,6 @@ private:
     bool launcherActive_ = false;
     void onLauncherResult(const LauncherResult& result);
     void applyProjectSelection(const std::string& projectPath);
-
-    // Rebuild the grounded water render grid FROM CHUNK-RESIDENT SPANS (docs/Water.md §6 step 2,
-    // editor path). Chunks are the only source — the renderer draws what the world data holds, so
-    // saved water appears at boot with no command, and every writer (generation, ground_sync)
-    // renders through one derivation. No-op on baked/streaming worlds (their layer is the
-    // hydrology upload) and when no chunks are loaded. Returns the number of wet columns bound.
-    long rebuildGroundedWaterFromSpans();
 
     // Main menu bar
     void renderMainMenuBar();
@@ -709,7 +821,9 @@ private:
     // ============================================================================
     bool m_assetEditorMode = false;
     std::string m_assetEditorFile;                          // Full path to the .voxel template being edited
-    glm::ivec3 m_assetTemplateOrigin{13, 16, 13};          // World position where the template is placed
+    glm::ivec3 m_assetTemplateOrigin{13, 16, 13};
+    nlohmann::json m_assetEditorLastSpawn;   // D3-core part 3
+    nlohmann::json saveAssetTemplateGrid8();          // World position where the template is placed
     std::string m_assetEditorMaterial{"Wood"};              // Currently selected placement material
     bool m_assetRefCharVisible = false;                     // Whether the humanoid reference char is spawned
     Scene::AnimatedVoxelCharacter* m_assetRefChar = nullptr;// Non-owning pointer into entities list
@@ -783,7 +897,7 @@ private:
         float contactFrame1     = 0.0f;  // normalized time (0-1) when first foot contacts step 1
         float contactFrame2     = 0.0f;  // normalized time (0-1) when second foot contacts step 2
         std::string clipType;            // "locomotion"|"jump"|"stair"|"combat"|"transition" (empty = auto)
-        // Foot planting IK — how far above a surface the foot can be before IK activates,
+        // Foot planting IK â€” how far above a surface the foot can be before IK activates,
         // and how much the pelvis can shift to help the legs reach the IK target.
         // Defaults match 1 microcube (0.111 = 1/9) for subtle correction on flat terrain.
         // Stair clips typically need larger values (e.g. 0.333 / 0.222).
@@ -836,7 +950,7 @@ private:
     Scene::AnimatedVoxelCharacter* m_ieChar = nullptr;     // Non-owning pointer into entities list
     int m_ieSelectedPoint = 0;                             // Currently selected interaction point index
     InteractionPreviewState m_iePreviewState = InteractionPreviewState::None;
-    bool m_ieAutoPreview = false;                          // True when auto-preview (sit→wait→stand)
+    bool m_ieAutoPreview = false;                          // True when auto-preview (sitâ†’waitâ†’stand)
     float m_ieAutoTimer = 0.0f;                            // Timer for auto-preview idle wait
     bool m_ieCtrlSPrev = false;                            // Edge-detect Ctrl+S
     glm::vec3 m_ieCharRestPos{17.0f, 16.0f, 13.0f};       // Stand position for character when not previewing
@@ -893,7 +1007,7 @@ private:
     bool m_showBestiaryNameplates = true;
 
     // World Map panel (WorldForge minimap rendered in-engine): texture + the window it
-    // covers (for the hover→world-coordinate readout). Refresh-driven, never per frame.
+    // covers (for the hoverâ†’world-coordinate readout). Refresh-driven, never per frame.
     // Per-frame jitter trace (see the update-loop recorder + the "frame_trace" command).
     struct FrameTraceSample {
         uint64_t frame = 0;
@@ -902,8 +1016,14 @@ private:
         glm::vec3 camPos{0.0f};
         float camYaw = 0.0f;
         float dtMs = 0.0f;   // frame delta in ms - hitch spikes make orbits snap
+        // WaterCore D9 (the fps swings after a splash): where each frame's time went
+        float apiMs = 0.0f;          // the API drain at the top of this frame (commands run on the main thread)
+        float waterMs = 0.0f;        // the editor's water block this frame (m_waterCpu.total)
+        float waterUpdateMs = 0.0f;  // of which the manager's update (m_waterCpu.update)
+        float gpuMs = -1.0f;         // the GPU's whole command buffer, the last RESOLVED frame (a few frames behind)
     };
-    static constexpr size_t kFrameTraceLen = 240;
+    static constexpr size_t kFrameTraceLen = 8192;   // D9: ~20 s at 400 fps (was 240)
+    float m_frameApiMs = 0.0f;   // D9: this frame's API drain
     std::array<FrameTraceSample, kFrameTraceLen> m_frameTrace{};
     uint64_t m_frameTraceCounter = 0;
 
@@ -913,7 +1033,7 @@ private:
     int m_worldMapZoom = 0;              // 0 = region, 1 = 4x on camera, 2 = 16x on camera
     float m_worldMapX0 = 0.0f, m_worldMapZ0 = 0.0f, m_worldMapSize = 1.0f;
     // Fill `img` (px*px RGB) with the biome/water/road/site map for the given world
-    // window — the SAME renderer the worldforge_minimap API serves. False + *err when the
+    // window â€” the SAME renderer the worldforge_minimap API serves. False + *err when the
     // world has no hydrology bake.
     bool renderWorldMapImage(int px, float cx, float cz, float radius,
                              std::vector<unsigned char>& img, std::string* err);

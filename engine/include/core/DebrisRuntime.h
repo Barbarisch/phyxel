@@ -18,7 +18,7 @@ namespace Vulkan   { class VulkanDevice; }
 namespace Graphics { class RenderCoordinator; }
 namespace Physics  { class PhysicsWorld; }
 namespace Scene    { class AnimatedVoxelCharacter; }
-namespace Core     { class KinematicVoxelManager; struct SpellDefinition; class WaterManager; }
+namespace Core     { class KinematicVoxelManager; struct SpellDefinition; }
 
 // DebrisInteractionPlan Phase 5: everything a host (the editor's Application, or a shipped game)
 // does to run GPU debris, in ONE place - so the editor and shipped games run the same code path
@@ -143,36 +143,77 @@ public:
     // tiles over the occupancy window (solver_shared.h WATER_*): sim-region tiles every frame,
     // table/sea tiles once (nearest first, WATER_TILE_BUILD_BUDGET per frame) then refreshed in
     // rotation. A column with no tile reads the background (implicit sea level, or dry).
-    void setWaterSource(Core::WaterManager* water) { m_water = water; }
     static constexpr int WATER_TILE_BUILD_BUDGET   = 16;   // new static tiles per frame
     static constexpr int WATER_TILE_REFRESH_BUDGET = 4;    // old static tiles re-checked per frame
     struct WaterStats {
         bool ready = false; int tilesUploaded = 0, tilesCached = 0, tilesPending = 0;
         uint64_t overflow = 0; glm::ivec2 minChunk{0};
-        int volumeTiles = 0;   ///< E2: chunk columns under an active volume (rebuilt every frame)
+        int volumeTiles = 0;   ///< E2: chunk columns under an active volume
+        int volumeTilesKept = 0;   ///< 27.21: of those, kept this frame (the water there unchanged by its signature)
+        double gpuUpdateMs = 0.0, waterMs = 0.0, waterBuildMs = 0.0;   ///< 27.21: beginFrame's parts, last frame (ms)
+        int tilesBuilt = 0;   ///< 27.21: tiles built last frame (any kind)
+        uint64_t keptChecked = 0, keptMismatch = 0;   ///< 27.21 check (s_checkKeptWaterTiles): kept tiles rebuilt and compared; differing
     };
     const WaterStats& waterStats() const { return m_waterStats; }
 
-    /// One column's water: true + surface Y + flow (m/s) when wet (WaterManager::columnWater).
+    /// One column's water: true + surface Y + flow (m/s) when wet.
     using WaterColumnFn = std::function<bool(int wx, int wz, float& surfaceY, glm::vec2& flow)>;
+    /// WaterCore 37 (A2e): a column's two highest water runs (top-down; bottom WATER_NO_BOTTOM = reaches down without limit, top2
+    /// WATER_DRY = no second run; `more` = runs below the second, read dry) and the top run's flow - the tile cell
+    /// (solver_shared.h WATER_CELL_WORDS). A body reads the run it is in (phxWaterRunSurface), not the column's top.
+    struct WaterRuns {
+        float top1 = DebrisShared::WATER_DRY, bottom1 = DebrisShared::WATER_NO_BOTTOM;
+        float top2 = DebrisShared::WATER_DRY, bottom2 = DebrisShared::WATER_NO_BOTTOM;
+        uint32_t more = 0;
+        glm::vec2 flow{0.0f};
+    };
+    using WaterRunsFn = std::function<bool(int wx, int wz, WaterRuns& out)>;
+    /// A top-only source (the old water, a test's flat level) as runs: one run, no bottom - the old law exactly.
+    static WaterRunsFn runsOf(WaterColumnFn column);
     /// WaterCore E2 (docs/WaterCore.md 19): the active volumes are a water source AHEAD of the old one -
     /// a column a volume holds water in reads the volume's surface + surface velocity; tiles under a
     /// volume box are rebuilt every frame (the volume moves). `boxes` = WaterCoreManager::volumeBoxes().
-    void setVolumeWater(WaterColumnFn column, const std::vector<std::pair<glm::ivec3, glm::ivec3>>* boxes) { m_volumeColumn = std::move(column); m_volumeBoxes = boxes; }
+    /// 27.21: `signature` (optional) = what the column source reads over world columns [x0, x1] x [z0, z1] (0 = unknown); a tile under a
+    /// volume whose signature stands is kept, not rebuilt (64 sleeping 5 x 5 m ponds cost this ~5 ms a frame rebuilding still water).
+    /// It returns kNoVolumeWater (1) when the volume column source answers no column there - the tile then reads the fallback alone.
+    using WaterSignatureFn = std::function<uint64_t(int x0, int z0, int x1, int z1)>;
+    static constexpr uint64_t kNoVolumeWater = 1;
+    /// 27.21 measurement: every kept tile is ALSO rebuilt and compared byte for byte (keptMismatch counts any difference) - the cost
+    /// saving is off while it runs. water_av_debris_tiles {check}.
+    static inline bool s_checkKeptWaterTiles = false;
+    void resetKeptWaterTileCheck() { m_waterStats.keptChecked = 0; m_waterStats.keptMismatch = 0; }
+    void setVolumeWater(WaterRunsFn runs, const std::vector<std::pair<glm::ivec3, glm::ivec3>>* boxes, WaterSignatureFn signature = {}) {
+        m_volumeColumn = std::move(runs); m_volumeBoxes = boxes; m_volumeSignature = std::move(signature);
+    }
+    /// WaterCore 32.4 (A2b): drop the cached water tiles of these chunk columns (their record changed by residency) - a static tile is
+    /// otherwise only rebuilt in rotation (up to 256 frames). The tile loop rebuilds a missing tile within its build budget.
+    size_t invalidateWaterTiles(const std::vector<glm::ivec2>& chunkColumns) {
+        size_t n = 0;
+        for (const glm::ivec2& c : chunkColumns)
+            n += m_waterCache.erase((static_cast<uint64_t>(static_cast<uint32_t>(c.x)) << 32) | static_cast<uint32_t>(c.y));
+        m_waterTilesDropped += n;
+        return n;
+    }
+    uint64_t waterTilesDropped() const { return m_waterTilesDropped; }
+    /// WaterCore 47 (A2i): the world changed - every cached water tile is another world's
+    size_t invalidateAllWaterTiles() { const size_t n = m_waterCache.size(); m_waterCache.clear(); m_waterTilesDropped += n; return n; }
     /// The column source debris reads: the volume where it answers, else the fallback. Pure.
     static WaterColumnFn composeColumn(WaterColumnFn volume, WaterColumnFn fallback);
+    static WaterRunsFn composeRuns(WaterRunsFn volume, WaterRunsFn fallback);   ///< 37: the same, as runs
     /// E2: the water's share of wet debris' drag + current since the last call (from the GPU readback).
     std::vector<GpuParticlePhysics::WaterExchange> takeWaterExchange() { return m_gpu ? m_gpu->takeWaterExchange() : std::vector<GpuParticlePhysics::WaterExchange>{}; }
-    /// Build chunk column (chunkX, chunkZ)'s tile (WATER_TILE_CELLS^2 cells x 2 words: surface-Y
-    /// bits, packHalf2x16(flow)). Returns false - and leaves `out` empty - when every cell is just
-    /// the background (implicit sea at seaLevel with no flow, or dry), so it needs no tile.
-    static bool buildWaterTile(int chunkX, int chunkZ, const WaterColumnFn& column, bool implicitSea,
+    /// Build chunk column (chunkX, chunkZ)'s tile (WATER_TILE_CELLS^2 cells x WATER_CELL_WORDS words: top1, bottom1,
+    /// packHalf2x16(flow), top2, bottom2, more - WaterCore 37). Returns false - and leaves `out` empty - when every cell is just
+    /// the background (implicit sea at seaLevel with no flow and no bottom, or dry), so it needs no tile.
+    static bool buildWaterTile(int chunkX, int chunkZ, const WaterRunsFn& runs, bool implicitSea,
                                float seaLevel, std::vector<uint32_t>& out);
-    /// CPU mirror of solver_integrate's waterSurface() lookup (same phxWaterDirIndex /
-    /// phxWaterCellIndex): the surface over world column (x, z) through the directory + tiles.
+    static bool buildWaterTile(int chunkX, int chunkZ, const WaterColumnFn& column, bool implicitSea,
+                               float seaLevel, std::vector<uint32_t>& out) { return buildWaterTile(chunkX, chunkZ, runsOf(column), implicitSea, seaLevel, out); }
+    /// CPU mirror of solver_integrate's waterSurface() lookup (same phxWaterDirIndex / phxWaterCellIndex / phxWaterRunSurface):
+    /// the surface a body whose top is at `bodyTop` reads over world column (x, z). The default (+inf) = the column's top run.
     static float sampleWaterTiles(int x, int z, const glm::ivec2& dirMinChunk, const std::vector<uint32_t>& dir,
                                   const std::vector<uint32_t>& cells, bool implicitSea, float seaLevel,
-                                  glm::vec2* flow = nullptr);
+                                  glm::vec2* flow = nullptr, float bodyTop = 3.0e38f);
 
     // ---- Phase 6a: debris pushes back on characters -----------------------------------------------
     // The contacts' force on a character's limb boxes (read back two frames late) is applied to that
@@ -213,11 +254,12 @@ private:
     std::unordered_map<uint32_t, glm::vec3> m_pendingPush;   // owner id -> impulse (N*s)
     // Phase 6c
     void updateWater();
-    struct CachedWaterTile { bool background = true; std::vector<uint32_t> cells; uint64_t builtFrame = 0; };
-    Core::WaterManager* m_water = nullptr;
-    WaterColumnFn m_volumeColumn;                                              // E2
+    struct CachedWaterTile { bool background = true; std::vector<uint32_t> cells; uint64_t builtFrame = 0; uint64_t volumeSig = 0; };
+    WaterSignatureFn m_volumeSignature;                                        // 27.21
+    WaterRunsFn m_volumeColumn;                                                // E2 (37: runs)
     const std::vector<std::pair<glm::ivec3, glm::ivec3>>* m_volumeBoxes = nullptr;   // E2
     std::unordered_map<uint64_t, CachedWaterTile> m_waterCache;
+    uint64_t m_waterTilesDropped = 0;   // 32.4
     std::vector<int> m_waterOrder;           // directory slots, nearest the window centre first
     glm::ivec2 m_waterMinChunk{INT32_MIN, INT32_MIN};
     size_t     m_waterRefreshCursor = 0;

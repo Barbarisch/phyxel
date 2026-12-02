@@ -18,6 +18,8 @@
 // placeAndRegister so their registration/undo/navgrid behavior stays identical.
 // ============================================================================
 
+#include "core/MicroCanvas.h"
+#include <climits>
 #include <functional>
 #include <string>
 #include <vector>
@@ -32,6 +34,10 @@ class ChunkManager;
 class ObjectTemplateManager;
 
 namespace Core {
+
+/// canvasSink's seat argument when the caller names no level: the sink seats the shell at the MEDIAN ground top
+/// under the footprint (main's F8.3 rule).
+inline constexpr int kCanvasSinkNoSeat = INT_MIN;
 class PlacedObjectManager;
 struct PlacedObject;
 class LocationRegistry;
@@ -63,6 +69,18 @@ public:
         /// transition-trigger regions. Regen #16 of Ravenmere parked a barrel on the
         /// cellar trapdoor cell because the generator never heard of the trigger.
         std::vector<KeepClearBox> keepClear;
+        /// docs/VoxelFoundationPlan.md F7.11: when set, the shell is realized on the 1/8 m grid
+        /// (StructureGrid::foundation) and, after validate_realized, handed here instead of being placed
+        /// on the old grid -- place / furnish / emit do not run. Args: the canvas, story 0's walkable
+        /// floor (canvas cells), the footprint origin cube x / z, and the SEAT: the world 1/8 m voxel Y the canvas's
+        /// local y = 0 lands at, or kCanvasSinkNoSeat (the sink seats at the median ground top under the footprint,
+        /// main's rule). The forge gives a seat only when the program carries "pad_y". Returns the build's response.
+        std::function<nlohmann::json(const MicroCanvas& canvas, int floorTopCell, int originX, int originZ, int seatBaseEighth)> canvasSink;
+        /// F7.21b: with canvasSink, furnish the 1/8 m shell before it is handed over -- FurniturePlacer at perM 8
+        /// (F7.21a) with the 1/8 m furniture library (resources/templates_g8/furniture) painted into the canvas
+        /// (never over a shell cell). Items, lights, signage and nav are not in this stage yet (stated in the reply).
+        bool canvasFurnish = false;
+        bool canvasFixtureStub = false;   ///< F7.21e (tests): no fixture records (the red)
     };
 
     /// Full v2 build from build_structure params (expects footprint/stories/...;

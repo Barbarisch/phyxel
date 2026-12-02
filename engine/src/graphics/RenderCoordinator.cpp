@@ -1,16 +1,15 @@
 #include <chrono>
 #include "graphics/DepthConvention.h"
 #include "graphics/RenderCoordinator.h"
+#include "core/voxfound/LightOccupancyFromStore.h"
 #include "core/ItemEffectSystem.h"
 
 #include "utils/CapsuleOcclusion.h"   // G-147: camera-inside-own-body test
 
-#include "core/LodChunkMesh.h"
 #include "core/WorldConstants.h"   // kSeaLevelY — the shared sea-level datum for sky altitude
 #include "graphics/Atmosphere.h"   // THE scattering model: sun colour, sky fill, haze, moonlight
 #include "graphics/CelestialBody.h" // the sky's suns and moons, as data
 #include "core/WorldStorage.h"
-#include "core/LodPyramidService.h"
 #include "core/GpuParticlePhysics.h"
 #include "graphics/LightManager.h"
 #include "graphics/RaycastVisualizer.h"
@@ -19,9 +18,7 @@
 #include "graphics/Camera.h"
 #include "graphics/VfxRenderPipeline.h"
 #include "graphics/WaterRenderPipeline.h"
-#include "graphics/WaterCellRenderPipeline.h"
 #include "graphics/WaterSurfaceRenderPipeline.h"
-#include "core/WaterManager.h"
 #include "core/VfxSystem.h"
 #include "core/VfxDirector.h"
 #include "graphics/KinematicVoxelPipeline.h"
@@ -47,14 +44,14 @@
 #include "core/WorldGenerator.h"
 #include "core/HydrologyMap.h"
 #include "core/WaterProfile.h"   // v4 W1: per-body appearance profile + hydrology texture packing
-#include "core/Chunk.h"
-#include "core/Subcube.h"
 #include "core/TemplateLodChain.h"
+#include "core/voxfound/WorldReads.h"
 #include "graphics/FireEmitterManager.h"
 #include "core/MaterialRegistry.h"
 #include "core/Cube.h"
 #include "utils/CoordinateUtils.h"
 #include "utils/Frustum.h"
+#include "graphics/VoxFoundGrassCull.h"
 #include "graphics/KinematicCulling.h"
 #include "utils/Logger.h"
 #include "utils/GpuProfiler.h"
@@ -177,12 +174,7 @@ RenderCoordinator::RenderCoordinator(
     // interior in the structure library.
     // ⚠️ Reach is what decides the largest room that reads as SEALED (D8). Lowering it below the
     // biggest generated interior would make large halls read as lit.
-    ChunkRenderManager::setSkyVisibilityFn(
-        [this](const glm::vec3& worldPos, const glm::vec3& normal) -> float {
-            return m_lightOccupancy
-                 ? m_lightOccupancy->skyVisibility(worldPos, normal, /*reach*/ 16.0f, /*rays*/ 5)
-                 : 1.0f;
-        });
+    // (ChunkRenderManager::setSkyVisibilityFn -- the Chunk mesher's sky bake -- went with D4.)
 
 
     // M5.1 -- indirect-light probe field. Created BEFORE the descriptor update below so binding 13
@@ -296,23 +288,10 @@ RenderCoordinator::RenderCoordinator(
     waterPipeline->setReflectionTexture(
         postProcessor->getReflectionImageView(), postProcessor->getReflectionSampler());
 
-    // Per-cell water surface pipeline (renders the CPU sim's actual field — Phase 2).
-    waterCellPipeline = std::make_unique<WaterCellRenderPipeline>();
-    waterCellPipeline->initialize(
-        vulkanDevice->getDevice(),
-        vulkanDevice->getPhysicalDevice(),
-        postProcessor->getWaterRenderPass(),
-        vulkanDevice->getSwapChainExtent(),
-        vulkanDevice->getDescriptorSetLayout()
-    );
-
     // WaterSystemV3 Phase 1: point both water pipelines at the post-scene taps (half-res scene
     // colour copy for refraction, scene depth for thickness/absorption/soft shorelines). Must be
     // repeated after every swapchain resize — both images are recreated there.
     waterPipeline->setSceneTextures(
-        postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
-        postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
-    waterCellPipeline->setSceneTextures(
         postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
         postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
     // WaterCore Phase F: the simulated water's own surface mesh.
@@ -335,10 +314,10 @@ RenderCoordinator::RenderCoordinator(
     // Phase 4: let furniture/doors sample the baked light field so they darken indoors
     // and pick up glow/spell light (matches the static world + characters).
     if (kinematicPipeline) {
-        kinematicPipeline->setLightSampler([cm = chunkManager](const glm::vec3& wp) -> glm::vec4 {
-            if (!cm) return glm::vec4(1.0f);
-            auto bl = cm->sampleBakedLight(glm::ivec3(glm::floor(wp)));
-            return glm::vec4(bl.sky, bl.r, bl.g, bl.b) / 15.0f;
+        // It sampled today's Chunk baked light; D4 deleted the Chunk store. With no Chunk resident the sample was
+        // full sky and no block light, which is the constant kept here (D4 finding: no 1/8 m light feed yet).
+        kinematicPipeline->setLightSampler([](const glm::vec3&) -> glm::vec4 {
+            return glm::vec4(15.0f, 0.0f, 0.0f, 0.0f) / 15.0f;
         });
     }
 
@@ -382,6 +361,12 @@ RenderCoordinator::RenderCoordinator(
         foliagePipeline->initializeShadow(
             shadowMap->getRenderPass(),
             VkExtent2D{shadowMap->getWidth(), shadowMap->getHeight()});
+        // The 1/8 m world's leaf CELLS cast into the near cascade as well as the mid one; a caster pipeline bakes a
+        // static viewport, so the near one is built against the near map (rule R5, the grass lesson).
+        if (shadowMapNear)
+            foliagePipeline->initializeShadowNear(
+                shadowMapNear->getRenderPass(),
+                VkExtent2D{shadowMapNear->getWidth(), shadowMapNear->getHeight()});
     }
     if (foliagePipeline) {
         // Kinematic foliage (F3): felled trees keep their card canopy while falling.
@@ -596,65 +581,72 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
     bool extractedThisFrame = false;   // extraction is main-thread: at most one per frame
     for (auto& [uuid, e] : structureLod) {
         // ---- 1. Extract the structure's voxels once its chunks are resident. -----------
-        if (e.state == 0 && !extractedThisFrame) {
-            bool allResident = true;
-            Core::TemplateLodChain::MicroSoup soup;
-            std::unordered_map<std::string, uint16_t> matIds;
-            auto matId = [&](const std::string& m) -> uint16_t {
-                auto it = matIds.find(m);
-                if (it != matIds.end()) return it->second;
-                const uint16_t id = uint16_t(soup.materials.size());
-                soup.materials.push_back(m);
-                matIds.emplace(m, id);
-                return id;
-            };
-            for (int x = e.mn.x; x <= e.mx.x && allResident; ++x)
-                for (int y = e.mn.y; y <= e.mx.y && allResident; ++y)
-                    for (int z = e.mn.z; z <= e.mx.z && allResident; ++z) {
-                        const glm::ivec3 wp(x, y, z);
-                        Chunk* chunk = chunkManager->getChunkAtFast(wp);
-                        if (!chunk) { allResident = false; break; }
-                        const glm::ivec3 lp = wp - chunk->getWorldOrigin();
-                        const glm::ivec3 rel = wp - e.mn;   // structure-local voxel
-                        if (const Cube* c =
-                                static_cast<const Chunk*>(chunk)->getCubeAt(lp)) {
-                            const uint16_t m = matId(c->getMaterialName());
+        // D4 follow-up S6: from the SWITCHED world (today's Chunk cubes went with D4; until S6 every structure stayed
+        // in state 0 and a settlement beyond the region vanished). Each cube's 1/9 m micro cells (the chain's raster)
+        // take the 1/8 m voxel under their centre (the micro_cells rule, Application); materials are palette indices
+        // named "#<index>", resolved to textures through the preview's face table when the meshes are built.
+        const auto* reads = chunkManager->voxFoundReads();
+        if (e.state == 0 && !extractedThisFrame && m_structChunkSource) {
+            // S12: every chunk of the box from the source (resident, saved, or stored) -- no visit needed
+            struct Src { Core::VoxFound::BlockStore store; std::vector<std::string> names; };
+            std::map<std::tuple<int, int, int>, Src> srcs;
+            bool allKnown = true;
+            const glm::ivec3 c0 = glm::ivec3(glm::floor(glm::vec3(e.mn) / 32.0f)),
+                             c1 = glm::ivec3(glm::floor(glm::vec3(e.mx) / 32.0f));
+            for (int cx = c0.x; cx <= c1.x && allKnown; ++cx)
+                for (int cy = c0.y; cy <= c1.y && allKnown; ++cy)
+                    for (int cz = c0.z; cz <= c1.z && allKnown; ++cz) {
+                        Src s;
+                        allKnown = m_structChunkSource({cx, cy, cz}, s.store, s.names);
+                        if (allKnown) srcs.emplace(std::make_tuple(cx, cy, cz), std::move(s));
+                    }
+            if (allKnown) {
+                Core::TemplateLodChain::MicroSoup soup;
+                std::unordered_map<std::string, uint16_t> ids;
+                for (int x = e.mn.x; x <= e.mx.x; ++x)
+                    for (int y = e.mn.y; y <= e.mx.y; ++y)
+                        for (int z = e.mn.z; z <= e.mx.z; ++z) {
+                            const glm::ivec3 cube(x, y, z);
+                            const glm::ivec3 cc = glm::ivec3(glm::floor(glm::vec3(cube) / 32.0f));
+                            const Src& s = srcs.at(std::make_tuple(cc.x, cc.y, cc.z));
+                            const glm::ivec3 rel = cube - e.mn;
+                            const glm::ivec3 base = (cube - cc * 32) * 8;   // the cube's first voxel in its chunk store
                             for (int mx2 = 0; mx2 < 9; ++mx2)
                                 for (int my = 0; my < 9; ++my)
-                                    for (int mz = 0; mz < 9; ++mz)
-                                        soup.micros.push_back(
-                                            {rel * 9 + glm::ivec3(mx2, my, mz), m});
+                                    for (int mz = 0; mz < 9; ++mz) {
+                                        const glm::ivec3 v = base + glm::ivec3((mx2 * 8 + 4) / 9, (my * 8 + 4) / 9,
+                                                                               (mz * 8 + 4) / 9);
+                                        const uint8_t m = s.store.in(v) ? s.store.at(v) : 0;
+                                        if (!m || m >= s.names.size()) continue;
+                                        auto it = ids.find(s.names[m]);
+                                        if (it == ids.end()) {
+                                            it = ids.emplace(s.names[m], uint16_t(soup.materials.size())).first;
+                                            soup.materials.push_back(s.names[m]);
+                                        }
+                                        soup.micros.push_back({rel * 9 + glm::ivec3(mx2, my, mz), it->second});
+                                    }
                         }
-                        for (Subcube* s : chunk->getSubcubesAt(lp)) {
-                            if (!s) continue;
-                            const uint16_t m = matId(s->getMaterialName());
-                            const glm::ivec3 sp = s->getLocalPosition();
-                            for (int mx2 = 0; mx2 < 3; ++mx2)
-                                for (int my = 0; my < 3; ++my)
-                                    for (int mz = 0; mz < 3; ++mz)
-                                        soup.micros.push_back(
-                                            {rel * 9 + sp * 3 + glm::ivec3(mx2, my, mz), m});
-                        }
-                    }
-            if (allResident && !soup.micros.empty()) {
-                extractedThisFrame = true;
-                e.state = 1;
-                e.merged = s_proxyMeshMerge;   // snapshot: the build thread never reads the static
-                TreeLodMeshRegistry::MeshOptions meshOpt;
-                meshOpt.merge = e.merged;
-                e.job = std::async(std::launch::async, [soup = std::move(soup), meshOpt]() {
-                    const auto levels = Core::TemplateLodChain::buildFromSoup(
-                        soup, Core::TemplateLodChain::structureConfig());
-                    std::array<TreeLodMeshRegistry::CpuMesh,
-                               Core::TemplateLodChain::kLevelCount> out;
-                    const auto resolve = [](const std::string& mat, int face) -> uint16_t {
-                        return Core::MaterialRegistry::instance().getTextureIndex(mat, face);
-                    };
-                    for (size_t i = 0; i < out.size() && i < levels.size(); ++i)
-                        out[i] = TreeLodMeshRegistry::buildLevelMesh(
-                            levels[i], resolve, glm::vec3(-0.5f, 0.0f, -0.5f), meshOpt);
-                    return out;
-                });
+                if (!soup.micros.empty()) {
+                    extractedThisFrame = true;
+                    e.state = 1;
+                    e.merged = s_proxyMeshMerge;
+                    TreeLodMeshRegistry::MeshOptions meshOpt;
+                    meshOpt.merge = e.merged;
+                    e.job = std::async(std::launch::async, [soup = std::move(soup), meshOpt]() {
+                        const auto levels = Core::TemplateLodChain::buildFromSoup(
+                            soup, Core::TemplateLodChain::structureConfig());
+                        std::array<TreeLodMeshRegistry::CpuMesh, Core::TemplateLodChain::kLevelCount> out;
+                        const auto resolve = [](const std::string& mat, int face) -> uint16_t {
+                            return Core::MaterialRegistry::instance().getTextureIndex(mat, face);
+                        };
+                        for (size_t i = 0; i < out.size() && i < levels.size(); ++i)
+                            out[i] = TreeLodMeshRegistry::buildLevelMesh(levels[i], resolve,
+                                                                         glm::vec3(-0.5f, 0.0f, -0.5f), meshOpt);
+                        return out;
+                    });
+                } else {
+                    e.state = 3;   // resident and empty: nothing to draw (state 3 = no proxy)
+                }
             }
         }
         // ---- 2. Land finished builds (GPU upload, main thread). ------------------------
@@ -696,9 +688,10 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
         // The shader's smoothstep edge0 (pc.fadeIn.x); 0 = no pipeline = never skip.
         const float fadeGateEnd0 = treeLodPipeline ? treeLodPipeline->params().fadeNear0 : 0.0f;
         const auto gate = structureGateProbe(
-            e.mn, e.mx, cameraPos, fadeGateEnd, [this](const glm::ivec3& wp) {
-                const auto* c = chunkManager->getChunkAtFast(wp);
-                return c && c->getNumInstances() > 0;
+            e.mn, e.mx, cameraPos, fadeGateEnd, [this, reads](const glm::ivec3& p) {
+                // S6: the switched world draws a chunk while it is in the region (preview shown)
+                return reads && m_voxFoundPreview && m_voxFoundPreview->shown &&
+                       reads->hasChunk(glm::ivec3(glm::floor(glm::vec3(p) / 32.0f)));
             });
         const float target = (gate.votes == 0 || gate.ready) ? 1.0f : 0.0f;
         e.readiness += (target - e.readiness) * 0.06f;
@@ -738,6 +731,7 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
         else if (mainDrawInvisible)
             ++lastFrameStats.structureLodSkippedInvisible;
         if (!s_structureLodEnabled) continue;   // attribution: no casters either
+        if (!s_structureLodCasters) continue;   // S14 A/B: the far-cascade casters alone
         // Far-cascade caster: this structure at its coarsest BUILT level (single instance,
         // cheap) so distant settlements shade the terrain around them.
         for (int c = kStructLevels - 1; c >= 0; --c) {
@@ -809,10 +803,17 @@ RenderCoordinator::~RenderCoordinator() {
     // Explicit, not `= default`: the light-occupancy buffers must be released while the Vulkan
     // device is still alive.
     if (m_lightOccupancy) m_lightOccupancy->cleanup();
-    if (m_flipDebugBuffer != VK_NULL_HANDLE && vulkanDevice) {   // WaterCore Phase B2 debug draw buffer
-        vkUnmapMemory(vulkanDevice->getDevice(), m_flipDebugMemory);
-        vkDestroyBuffer(vulkanDevice->getDevice(), m_flipDebugBuffer, nullptr);
-        vkFreeMemory(vulkanDevice->getDevice(), m_flipDebugMemory, nullptr);
+    releaseVoxFoundBuffer();
+    releaseVoxFoundPoolStage();   // F2.17
+    releaseVoxFoundTexBuffer();
+    releaseVoxFoundCull();
+    releaseVoxFoundShadowCull();
+    releaseVoxFoundBodies();   // F5.3
+    if (m_matSimBuffer != VK_NULL_HANDLE && vulkanDevice) {   // MatSim P1b raw-cell view buffer
+        vkUnmapMemory(vulkanDevice->getDevice(), m_matSimMemory);
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_matSimBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_matSimMemory, nullptr);
+        m_matSimBuffer = VK_NULL_HANDLE; m_matSimMemory = VK_NULL_HANDLE; m_matSimMapped = nullptr;
     }
 }
 
@@ -874,9 +875,7 @@ void RenderCoordinator::updateLightOccupancy() {
     int budget = kChunksPerFrame;
 
     std::unordered_set<glm::ivec3, LightOccOriginHash> seen;
-    seen.reserve(chunkManager->chunkMap.size());
-
-    m_lightOccLoadedChunks = chunkManager->chunkMap.size();
+    m_lightOccLoadedChunks = 0;
     m_lightOccOutOfBox = 0;
 
     // Collect every changed chunk first, then let chooseRepackOrder spend the budget: EDITS to
@@ -884,33 +883,33 @@ void RenderCoordinator::updateLightOccupancy() {
     // packing as we went served chunks in hash order, so a just-blasted chunk could wait frames
     // behind newly streamed ones while GPU debris collided with its stale, still-solid cells.
     std::vector<RepackCandidate> changed;
-    std::vector<std::pair<Chunk*, uint32_t>> changedChunks;   // parallel to `changed`
-    for (auto& [coord, chunk] : chunkManager->chunkMap) {
-        if (!chunk) continue;
-        const glm::ivec3 origin = chunk->getWorldOrigin();
-        // Outside the covered box. NOT harmless: those chunks occlude no light, so a structure
-        // out there would light as if it had no walls. Counted so that shows up as a number here
-        // instead of as an unexplained bright interior.
-        if (PackedOccupancyPool::directoryIndex(origin, m_lightOccupancy->boxMinChunk()) < 0) {
-            ++m_lightOccOutOfBox;
-            continue;
+    if (voxFoundOccupancyActive()) {   // F7.3b: the new store's chunks instead of chunkMap
+        const std::vector<glm::ivec3> cs = m_voxFoundOcc->chunks();
+        m_lightOccLoadedChunks = cs.size();
+        std::vector<std::pair<glm::ivec3, uint32_t>> vfChanged;   // parallel to `changed`: chunk coord, revision
+        for (const glm::ivec3& c : cs) {
+            const glm::ivec3 origin = c * 32;
+            if (PackedOccupancyPool::directoryIndex(origin, m_lightOccupancy->boxMinChunk()) < 0) {
+                ++m_lightOccOutOfBox;
+                continue;
+            }
+            seen.insert(origin);
+            const uint32_t rev = m_voxFoundOcc->revisionOf(c);
+            const auto it = m_lightOccRevisions.find(origin);
+            if (it != m_lightOccRevisions.end() && it->second == rev) continue;
+            changed.push_back({origin, it != m_lightOccRevisions.end()});
+            vfChanged.push_back({c, rev});
         }
-        seen.insert(origin);
-
-        const uint32_t rev = chunk->getOccupancyGrid().revision();
-        const auto it = m_lightOccRevisions.find(origin);
-        if (it != m_lightOccRevisions.end() && it->second == rev) continue;   // unchanged
-        changed.push_back({origin, it != m_lightOccRevisions.end()});
-        changedChunks.push_back({chunk, rev});
+        const RepackPlan plan = chooseRepackOrder(changed, budget);
+        for (const size_t i : plan.order) {
+            if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
+                m_lightOccupancy->setChunk(changed[i].origin, Core::VoxFound::lightOccupancyOf(*st));
+            m_lightOccRevisions[changed[i].origin] = vfChanged[i].second;
+        }
+        m_lightOccEditBacklog = plan.editBacklog;
+        m_lightOccResidencyBacklog = plan.residencyBacklog;
     }
-    const RepackPlan plan = chooseRepackOrder(changed, budget);
-    for (const size_t i : plan.order) {
-        m_lightOccupancy->setChunk(changed[i].origin,
-                                   buildLightOccupancy(changedChunks[i].first->getOccupancyGrid()));
-        m_lightOccRevisions[changed[i].origin] = changedChunks[i].second;
-    }
-    m_lightOccEditBacklog      = plan.editBacklog;
-    m_lightOccResidencyBacklog = plan.residencyBacklog;
+    // (The feed from today's Chunk occupancy grids went with D4: the switched world's store is the only feed.)
 
     // Drop chunks that have unloaded. Without this their geometry would keep occluding light in
     // air the player can now walk through.
@@ -933,7 +932,7 @@ void RenderCoordinator::updateLightOccupancy() {
                                        m_lightOccupancy->ready());
 }
 
-void RenderCoordinator::drawSky(VkCommandBuffer cmd) {
+void RenderCoordinator::drawSky(VkCommandBuffer cmd, const glm::mat4* viewOverride) {
     if (!m_skyEnabled) return;
     if (!renderPipeline || renderPipeline->getSkyPipeline() == VK_NULL_HANDLE) return;
     if (!windowManager) return;
@@ -941,7 +940,7 @@ void RenderCoordinator::drawSky(VkCommandBuffer cmd) {
     // Camera basis in WORLD space, straight out of the view matrix. glm::lookAt stores the basis in
     // the ROWS of the rotation part, so right/up/-forward are read across the columns:
     //   view[0] = (right.x, up.x, -fwd.x, 0), view[1] = (right.y, ...), view[2] = (right.z, ...)
-    const glm::mat4& v = cachedViewMatrix;
+    const glm::mat4& v = viewOverride ? *viewOverride : cachedViewMatrix;   // S7: the reflected view in mirrors
     const glm::vec3 right   = glm::vec3(v[0][0], v[1][0], v[2][0]);
     const glm::vec3 up      = glm::vec3(v[0][1], v[1][1], v[2][1]);
     const glm::vec3 forward = -glm::vec3(v[0][2], v[1][2], v[2][2]);
@@ -1032,27 +1031,16 @@ bool RenderCoordinator::initUISystem() {
 
 void RenderCoordinator::setMaxChunkRenderDistance(float distance) {
     maxChunkRenderDistance = distance;
-    // The sea's wave zone has to outreach the far plane, or its taper is a ring of flattening water
-    // centred on the camera (a visible vortex from above). 1.35x gives the taper somewhere no one
-    // can see it, including into the screen corners where the diagonal FOV reaches furthest.
-    if (waterPipeline) waterPipeline->setWaveRadius(distance * 1.35f);
 }
 
 void RenderCoordinator::setWaves(float amplitude, float wavelength, float windDirectionRadians) {
     if (!waterPipeline) return;
-    const float oldDir = waterPipeline->windDirection();
     waterPipeline->setWaves(amplitude, wavelength, windDirectionRadians);
-    // v4 W3: wave energy is now FETCH-limited, and fetch depends on the wind HEADING — so changing
-    // direction changes every body's sea and the hydrology texture must be rebuilt. Before W3 the
-    // direction only rotated the swell in the vertex shader and no CPU state depended on it.
-    if (oldDir != waterPipeline->windDirection()) ++m_waterLookRevision;   // the span grid re-packs G/B/A (Phase D5)
 }
 
 void RenderCoordinator::setWindSpeed(float metresPerSecond) {
     if (!waterPipeline) return;
     waterPipeline->setWindSpeed(metresPerSecond);
-    // Speed drives both fetch-limited energy and Cox-Munk roughness, both packed into the span grid.
-    ++m_waterLookRevision;
 }
 
 float RenderCoordinator::windSpeed() const {
@@ -1068,180 +1056,7 @@ glm::vec3 RenderCoordinator::waveSettings() const {
 void RenderCoordinator::setWaterLook(bool active, float turbidity, float roughness) {
     m_waterLookActive = active;
     m_waterLookTurbidity = turbidity;
-    m_waterLookRoughness = roughness;
-    // The span grid re-packs its G/B/A from the override on its next rebuild (Phase D5: there is
-    // no bake upload to revert to - the reversion the camera-walk probe's self-test used to inject
-    // no longer exists; it injects a dry grid instead, see injectDrySpanGrid).
-    ++m_waterLookRevision;
-}
-
-void RenderCoordinator::uploadGroundedWaterGrid(const std::vector<float>& rgba, int cellsX,
-                                                int cellsZ, float originX, float originZ) {
-    if (!waterPipeline || !vulkanDevice || cellsX <= 0 || cellsZ <= 0) return;
-    if (rgba.size() < static_cast<size_t>(cellsX) * cellsZ * 4) return;   // short buffer: refuse
-    // Descriptor rewrite on a possibly in-flight set — same once-per-rebind idle the bake path
-    // takes. Grounded syncs are command-driven (world edit / explicit call), not per-frame.
-    vkDeviceWaitIdle(vulkanDevice->getDevice());
-    VkCommandBuffer oneShot = vulkanDevice->beginSingleTimeCommands();
-    // cellSize -1: one voxel per cell, NEGATIVE = grounded mode (off-grid is dry; see the header).
-    waterPipeline->recordHydrologyUpload(oneShot, rgba.data(), cellsX, cellsZ,
-                                         originX, originZ, -1.0f);
-    vulkanDevice->endSingleTimeCommands(oneShot);
-}
-
-void RenderCoordinator::injectDrySpanGrid(bool on) {
-    if (!waterPipeline || !vulkanDevice) return;
-    m_spanGridFrozen = on;
-    if (on) {
-        vkDeviceWaitIdle(vulkanDevice->getDevice());
-        VkCommandBuffer oneShot = vulkanDevice->beginSingleTimeCommands();
-        waterPipeline->recordHydrologyUpload(oneShot, nullptr, 0, 0, 0.0f, 0.0f, 0.0f);   // the 1x1 dry sentinel: nothing drawn
-        vulkanDevice->endSingleTimeCommands(oneShot);
-    } else {
-        ++m_waterLookRevision;   // forces the next rebuild
-        m_spanGridCooldown = 0;
-    }
-}
-
-void RenderCoordinator::updateSpanWaterGrid() {
-    // ── THE SANE BASELINE (user order 2026-08-04): where there is water in the world, the engine
-    // renders water — and nothing else renders any. ONE placement rule at every distance: chunk
-    // spans over resident chunks, off-grid DRY (the grounded shader mode). Coverage follows chunk
-    // RESIDENCY — exactly the rule terrain itself obeys — so water is visible precisely where its
-    // ground is visible, and the CONTENT at any world position is span truth regardless of the
-    // viewer (the camera invariant: residency picks what is shown, never what exists).
-    // The coarse bake no longer places any water on screen; it remains generation's connectivity
-    // hint only. Streaming baked worlds only — authored worlds keep their existing paths
-    // (grounded via water_ground_sync, or the implicit flat sea).
-    if (!waterPipeline || !chunkManager || !vulkanDevice) return;
-    const WorldGenerator* gen = chunkManager->getStreamingGenerator();
-    const Phyxel::HydrologyMap* hydro = gen ? gen->hydrology() : nullptr;
-    if (!hydro) return;
-    if (chunkManager->chunkMap.empty()) return;
-
-    // Rebuild when the RESIDENT SET changes (not its count: streaming swaps N chunks for N others
-    // along a walk and the count-keyed grid drew dry water over 5,120 columns - WaterRethink WP1
-    // step 6), when a runtime span writer bumped the span revision, or when an active volume was
-    // created/destroyed (its columns are masked out below). Rate-limited by the cooldown - a cost
-    // bound only (the fine-window lesson: a build-once grid captures an empty post-teleport chunk
-    // map as "all dry" forever).
-    if (m_spanGridFrozen) return;   // the probe's injected dry grid holds until restore
-    if (m_spanGridCooldown > 0) --m_spanGridCooldown;
-    const auto tKey0 = std::chrono::steady_clock::now();
-    const Core::SpanGridKey key = Core::makeSpanGridKey(chunkManager->chunkMap.begin(), chunkManager->chunkMap.end(),
-                                                        chunkManager->waterSpanRevision(), m_waterCoreBoxRevision, m_waterLookRevision);
-    const double keyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tKey0).count();
-    if (m_spanGridBuilt && key == m_spanGridKey) return;
-    if (m_spanGridCooldown > 0) return;
-    const size_t chunkCount = chunkManager->chunkMap.size();
-
-    // Bounds of resident chunks, clamped to a hard cap. ⚑No silent caps: if residency outruns the
-    // cap the excess is logged — those chunks' terrain renders with dry water, which is exactly
-    // the defect class, so the log line is the tripwire.
-    glm::ivec3 lo(INT_MAX), hi(INT_MIN);
-    for (const auto& [cc, chunk] : chunkManager->chunkMap) {
-        lo = glm::min(lo, cc); hi = glm::max(hi, cc);
-    }
-    constexpr int kMaxCells = 2048;                       // 2048² cols × 16 B = 64 MB ceiling
-    int minX = lo.x * 32, minZ = lo.z * 32;
-    int w = (hi.x - lo.x + 1) * 32, d = (hi.z - lo.z + 1) * 32;
-    if (w > kMaxCells) {
-        const int cx = minX + w / 2;
-        LOG_WARN("RenderCoordinator", "span water grid clamped in X ({} > {}): outer chunks render dry water", w, kMaxCells);
-        minX = cx - kMaxCells / 2; w = kMaxCells;
-    }
-    if (d > kMaxCells) {
-        const int cz = minZ + d / 2;
-        LOG_WARN("RenderCoordinator", "span water grid clamped in Z ({} > {}): outer chunks render dry water", d, kMaxCells);
-        minZ = cz - kMaxCells / 2; d = kMaxCells;
-    }
-
-    // The per-BODY look survives: the bake's coarse RGBA (level+energy+turbidity+roughness) is
-    // built once and its G/B/A are copied per column, so W2/W3 appearance is unchanged — only
-    // PLACEMENT (R and wet/dry) comes from the spans.
-    std::vector<float> coarse;
-    {
-        Phyxel::WaterLookOverride ovr;
-        ovr.active = m_waterLookActive; ovr.turbidity = m_waterLookTurbidity; ovr.roughness = m_waterLookRoughness;
-        Phyxel::WaterWind wind;
-        wind.speedMs = waterPipeline->windSpeed(); wind.dirRadians = waterPipeline->windDirection();
-        Phyxel::buildHydroUpload(*hydro, gen->waterBodies(), ovr, coarse, wind);
-    }
-    const float invCell = 1.0f / hydro->cellSize();
-    const int cw = hydro->cellsX(), ch = hydro->cellsZ();
-    const float cox = hydro->originX(), coz = hydro->originZ();
-
-    std::vector<float> rgba(static_cast<size_t>(w) * d * 4);
-    for (size_t i = 0; i < rgba.size(); i += 4) {
-        rgba[i] = -1e30f; rgba[i + 1] = 1.0f; rgba[i + 2] = 0.0f; rgba[i + 3] = 1.0f;
-    }
-    // Columns owned by a live active volume are the volume's to draw (its surface feed), not the
-    // grid's: drawing both is double water. Existence is unchanged - the spans stay in the chunk.
-    auto inVolume = [this](int wx, int wz) {
-        if (!m_waterCoreBoxes) return false;
-        for (const auto& b : *m_waterCoreBoxes)
-            if (wx >= b.first.x && wx <= b.second.x && wz >= b.first.z && wz <= b.second.z) return true;
-        return false;
-    };
-    long wet = 0, masked = 0;
-    for (const auto& [cc, chunk] : chunkManager->chunkMap) {
-        if (!chunk) continue;
-        const int bx = cc.x * 32, bz = cc.z * 32;
-        if (bx + 31 < minX || bx >= minX + w || bz + 31 < minZ || bz >= minZ + d) continue;
-        for (const auto& s : chunk->getWaterSpans()) {
-            const int gx = bx + s.x - minX, gz = bz + s.z - minZ;
-            if (gx < 0 || gx >= w || gz < 0 || gz >= d) continue;
-            if (inVolume(bx + s.x, bz + s.z)) { ++masked; continue; }
-            float* px = &rgba[(static_cast<size_t>(gz) * w + gx) * 4];
-            const float top = static_cast<float>(cc.y) * 32.0f + s.top;
-            if (px[0] < -1e5f) {
-                ++wet;
-                // Look from the coarse body cell under this column (neutral where the bake is dry).
-                const int ccx = static_cast<int>((static_cast<float>(bx + s.x) + 0.5f - cox) * invCell);
-                const int ccz = static_cast<int>((static_cast<float>(bz + s.z) + 0.5f - coz) * invCell);
-                if (ccx >= 0 && ccx < cw && ccz >= 0 && ccz < ch) {
-                    const float* cp = &coarse[(static_cast<size_t>(ccz) * cw + ccx) * 4];
-                    if (cp[0] > -1e5f) { px[1] = cp[1]; px[2] = cp[2]; px[3] = cp[3]; }
-                }
-            }
-            if (top > px[0]) px[0] = top;              // topmost clip wins
-        }
-    }
-
-    // G3: the per-body look, one texel per column beside the data texel (neutral = unset). Turbidity
-    // and roughness a body sets replace the derived B/A unless the W1 positive control is active.
-    std::vector<float> lookTex(static_cast<size_t>(w) * d * 4);
-    for (size_t i = 0; i < lookTex.size(); i += 4) { lookTex[i] = -1.0f; lookTex[i + 1] = -1.0f; lookTex[i + 2] = -1.0f; lookTex[i + 3] = 0.0f; }
-    long lookColumns = 0;
-    if (m_waterLookResolver) {
-        for (int gz = 0; gz < d; ++gz) for (int gx = 0; gx < w; ++gx) {
-            float* px = &rgba[(static_cast<size_t>(gz) * w + gx) * 4];
-            if (px[0] < -1e5f) continue;   // dry: nothing to look at
-            const Core::Water::WaterLook lk = m_waterLookResolver(minX + gx, minZ + gz, px[0]);
-            if (!lk.any()) continue;
-            const Core::Water::WaterLookPacked pk = Core::Water::packLook(lk);
-            float* lt = &lookTex[(static_cast<size_t>(gz) * w + gx) * 4];
-            lt[0] = pk.look0.x; lt[1] = pk.look0.y; lt[2] = pk.look0.z; lt[3] = pk.look0.w;
-            if (!m_waterLookActive) { if (lk.hasTurbidity()) px[2] = lk.turbidity; if (lk.hasRoughness()) px[3] = lk.roughness; }
-            ++lookColumns;
-        }
-    }
-
-    // Same swap discipline as the grounded path: the image size can change between rebuilds
-    // (residency bounds move), which recreates the image + rewrites the descriptor — idle first.
-    const auto tIdle0 = std::chrono::steady_clock::now();
-    vkDeviceWaitIdle(vulkanDevice->getDevice());   // measured and logged below; a per-frame-in-flight upload is the open perf item (16.4)
-    const double idleMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tIdle0).count();
-    VkCommandBuffer oneShot = vulkanDevice->beginSingleTimeCommands();
-    waterPipeline->recordHydrologyUpload(oneShot, rgba.data(), w, d,
-                                         static_cast<float>(minX), static_cast<float>(minZ), -1.0f, lookTex.data());
-    vulkanDevice->endSingleTimeCommands(oneShot);
-    m_spanGridKey = key; m_spanGridBuilt = true;
-    m_spanGridCooldown = 30;
-    char timing[96];
-    std::snprintf(timing, sizeof timing, "key %.3f ms, idle wait %.2f ms", keyMs, idleMs);   // LOG_* takes bare {} only
-    LOG_INFO("RenderCoordinator", "Span water grid: {}x{} at ({}, {}), {} wet columns, {} masked by volumes, {} with a body look, {} chunks ({})",
-             w, d, minX, minZ, wet, masked, lookColumns, chunkCount, timing);
+    m_waterLookRoughness = roughness;   // the underwater overlay's turbidity reads the override
 }
 
 glm::vec3 RenderCoordinator::waterLook() const {
@@ -1254,7 +1069,8 @@ glm::vec3 RenderCoordinator::waterLook() const {
 //   1. The SIM, whenever the camera is inside its region. It is the only thing that knows about
 //      lakes at any altitude AND is connectivity-gated — a sealed dry cavity below sea level reads
 //      DRY here, where a bare "camera.y < seaLevel" test would wrongly fog it.
-//   2. Sea level, as the fallback outside the region (the implicit ocean the flat plane draws).
+//   (2. Sea level, the old flat sheet's fallback - deleted with the sheet, WaterCore §55.2 W6.1b: a level with no water
+//    under it is the universal water level the owner's rule forbids.)
 //
 // Both fade over a short band at the surface so breaking through doesn't pop.
 float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
@@ -1266,21 +1082,8 @@ float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
     // long enough to read as a fade, short enough to feel immediate.
     const float BAND = 0.35f;
 
-    if (m_waterManager) {
-        // The submergence walk moved to WaterManager::sampleWater (small-scale Phase 4.1) so the
-        // camera fog, buoyancy and wading all read the SAME facts. Two deliberate upgrades over
-        // the old inline walk: sub-voxel floors raise the surface correctly, and outside the sim
-        // region a bound baked table answers per-body levels (the old code jumped straight to the
-        // flat sea level, wrong over an inland lake). The manager's implicit-sea flag mirrors
-        // m_waterEnabled (wired at world load).
-        const Core::WaterManager::WaterSample s = m_waterManager->sampleWater(eye);
-        depthBelow = s.depthBelow;
-        return glm::clamp(depthBelow / BAND, 0.0f, 1.0f);
-    }
-
-    if (m_waterEnabled) {   // implicit ocean when no manager exists at all
-        depthBelow = m_seaLevel - eye.y;
-        if (depthBelow <= 0.0f) { depthBelow = 0.0f; return 0.0f; }
+    if (m_waterDepthQuery) {   // 52 W4.1: the new water (the host's readers: the volumes, else the record)
+        depthBelow = std::max(0.0f, m_waterDepthQuery(eye));
         return glm::clamp(depthBelow / BAND, 0.0f, 1.0f);
     }
     return 0.0f;
@@ -1288,6 +1091,37 @@ float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
 
 void RenderCoordinator::render() {
     drawFrame();
+}
+
+void RenderCoordinator::refreshVoxFoundDrawn() {
+    const auto* pv = m_voxFoundPreview;
+    const uint64_t rev = pv ? pv->revision : ~0ull;
+    if (pv == m_vfDrawnPreview && rev == m_vfDrawnRevision) return;
+    m_vfDrawnPreview = pv;
+    m_vfDrawnRevision = rev;
+    m_vfDrawnChunks.clear();
+    m_vfDrawnColumns.clear();
+    if (!pv || !pv->shown) return;
+    constexpr int64_t kOff = 1ll << 20;
+    for (const auto& c : pv->chunks) {
+        if (c.faceCount == 0 && c.sprigCount == 0) continue;
+        m_vfDrawnChunks.insert((uint64_t(c.chunk.x + kOff) << 42) | (uint64_t(c.chunk.y + kOff) << 21) |
+                               uint64_t(c.chunk.z + kOff));
+        m_vfDrawnColumns.insert((uint64_t(int64_t(c.chunk.x) + (1ll << 30)) << 32) |
+                                uint64_t(int64_t(c.chunk.z) + (1ll << 30)));
+    }
+}
+
+bool RenderCoordinator::voxFoundChunkDrawn(const glm::ivec3& chunk) {
+    refreshVoxFoundDrawn();
+    constexpr int64_t kOff = 1ll << 20;
+    return m_vfDrawnChunks.count((uint64_t(chunk.x + kOff) << 42) | (uint64_t(chunk.y + kOff) << 21) |
+                                 uint64_t(chunk.z + kOff)) > 0;
+}
+
+bool RenderCoordinator::voxFoundColumnDrawn(int cx, int cz) {
+    refreshVoxFoundDrawn();
+    return m_vfDrawnColumns.count((uint64_t(int64_t(cx) + (1ll << 30)) << 32) | uint64_t(int64_t(cz) + (1ll << 30))) > 0;
 }
 
 void RenderCoordinator::updateVfx(float dt) {
@@ -1300,12 +1134,15 @@ void RenderCoordinator::updateVfx(float dt) {
     // own list at bake time) and let the fire manager reconcile flame tongues.
     // sync() only spawns/dismisses on change, so a steady fire costs ~nothing.
     if (fireEmitters && chunkManager) {
+        // Since D4 the embers are the switched world's: state=flaming voxels register at spawn
+        // (ChunkManager::addFlamingPoints); one burns while its 1 m cube still holds matter there (a lone micro
+        // can convert to no 1/8 m voxel under its own centre, so the cube is the test).
         std::vector<glm::vec3> flaming;
-        for (const auto& ch : chunkManager->chunks) {
-            if (!ch) continue;
-            const auto& fv = ch->getFlamingVoxels();
-            flaming.insert(flaming.end(), fv.begin(), fv.end());
+        for (const auto& p : chunkManager->flamingPoints()) {
+            const glm::ivec3 c(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)));
+            if (chunkManager->hasVoxelAt(c)) flaming.push_back(p);
         }
+        m_flamingBurning = flaming.size();
         fireEmitters->sync(flaming);
     }
 
@@ -1337,14 +1174,11 @@ void RenderCoordinator::updateVfx(float dt) {
             h = (h ^ b) * 1099511628211ull;
         };
         size_t count = 0;
-        for (const auto& ch : chunkManager->chunks) {
-            if (!ch) continue;
-            for (const auto& e : ch->getEmissiveLights()) {
-                mix(e.worldPos.x); mix(e.worldPos.y); mix(e.worldPos.z);
-                mix(e.color.r); mix(e.color.g); mix(e.color.b);
-                mix(e.intensity); mix(e.radius); mix(e.extent);
-                ++count;
-            }
+        for (const auto& e : m_voxFoundEmissive) {   // the switched world's (D4 follow-up; was today's Chunks')
+            mix(e.worldPos.x); mix(e.worldPos.y); mix(e.worldPos.z);
+            mix(e.color.r); mix(e.color.g); mix(e.color.b);
+            mix(e.intensity); mix(e.radius); mix(e.extent);
+            ++count;
         }
         const auto hashEnd = std::chrono::steady_clock::now();
         m_emitterStats.hashMs = std::chrono::duration<double, std::milli>(hashEnd - reconcileStart).count();
@@ -1353,13 +1187,10 @@ void RenderCoordinator::updateVfx(float dt) {
             for (int id : m_emissiveLightIds) lightManager.removeLight(id);
             m_emissiveLightIds.clear();
             m_emissiveLightIds.reserve(count);
-            for (const auto& ch : chunkManager->chunks) {
-                if (!ch) continue;
-                for (const auto& e : ch->getEmissiveLights()) {
-                    const int id = lightManager.addPointLight(LightSource::EmissiveVoxel, e.worldPos,
-                                                               e.color, e.intensity, e.radius, e.extent);
-                    if (id >= 0) m_emissiveLightIds.push_back(id);
-                }
+            for (const auto& e : m_voxFoundEmissive) {
+                const int id = lightManager.addPointLight(LightSource::EmissiveVoxel, e.worldPos, e.color, e.intensity,
+                                                           e.radius, e.extent);
+                if (id >= 0) m_emissiveLightIds.push_back(id);
             }
             m_emissiveLightHash = h;
             m_emitterStats.lastRebuildMs = std::chrono::duration<double, std::milli>(
@@ -1391,164 +1222,50 @@ size_t RenderCoordinator::renderStaticGeometry(StaticDrawPass pass) {
     } tierRestore{this, &tierStatsBefore, pass == StaticDrawPass::DepthPrepass};
 
     size_t renderedChunks = 0;
-
-    // Draw indexed cubes using chunk manager with proper culling
-    if (chunkManager && !chunkManager->chunks.empty()) {
-
-        // Compute camera position and frustum ONCE per frame (invariant across chunks). Needed by
-        // every pass: the draw loop's face-direction culling reads cameraPos.
-        glm::vec3 cameraPos = camera->getPosition();
-        glm::mat4 view = glm::lookAt(cameraPos, cameraPos + camera->getFront(), camera->getUp());
-        glm::mat4 viewProjection = cachedProjectionMatrix * view;
-
-        Utils::Frustum cameraFrustum;
-        cameraFrustum.extractFromMatrix(viewProjection, Utils::Frustum::ClipConvention::ReverseZeroToOne);
-
-      // The shading pass after a prepass reuses the prepass's culled list verbatim.
-      if (pass != StaticDrawPass::ShadeAfterPrepass) {
-        // LEVEL 1: Distance-based culling (sphere of influence)
-        // LEVEL 2: Frustum culling (camera view)
-        visibleChunkIndices.clear();  // Reuse preallocated member vector
-
-        for (size_t i = 0; i < chunkManager->chunks.size(); ++i) {
-            const Chunk* chunk = chunkManager->chunks[i].get();
-            
-            // Skip chunks with no static faces (already optimized)
-            if (chunk->getNumInstances() == 0) continue;
-            
-            // Get chunk bounding box
-            glm::vec3 minBounds = chunk->getMinBounds();
-            glm::vec3 maxBounds = chunk->getMaxBounds();
-            glm::vec3 chunkCenter = (minBounds + maxBounds) * 0.5f;
-            
-            // LEVEL 1: Chunk inclusion distance culling (broader range for chunk loading)
-            float distanceToCamera = glm::length(chunkCenter - cameraPos);
-            if (distanceToCamera > chunkInclusionDistance) {
-                continue; // Skip chunk - too far away even for loading
-            }
-            
-            // LEVEL 2: Frustum culling (uses actual render distance)
-            // Create AABB for frustum testing
-            Utils::AABB chunkAABB(minBounds, maxBounds);
-            
-            // Test chunk against frustum (this uses the shorter render distance in projection matrix)
-            if (!cameraFrustum.intersects(chunkAABB)) {
-                continue; // Skip chunk - not visible in camera view
-            }
-            
-            // Chunk passed both distance and frustum culling
-            visibleChunkIndices.push_back(i);
-        }
-
-        // LEVEL 2.5: Occlusion culling (chunk visibility graph) — removes
-        // frustum-visible chunks that are hidden behind solid chunks. ON by default
-        // (docs/LargeWorldScalePlan.md Phase 3); conservative, so no false holes.
-        if (m_occlusionCullingEnabled) {
-            CPU_PROFILE_SCOPE(&m_cpuTiming, "Occlusion BFS");
-            applyOcclusionCulling(cameraPos, cameraFrustum);
-        }
-      }   // culling (skipped by ShadeAfterPrepass)
-
-        // Render only the visible chunks
-        for (size_t chunkIndex : visibleChunkIndices) {
-            const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-            
-            // Bind this chunk's instance buffer
-            VkBuffer instanceBuffers[] = {chunk->getInstanceBuffer()};
-            VkDeviceSize instanceOffsets[] = {chunk->getInstanceBindOffset()};  // 4.3 A2: arena span offset (0 legacy)
-            vkCmdBindVertexBuffers(vulkanDevice->getCommandBuffer(currentFrame), 1, 1, instanceBuffers, instanceOffsets);
-            
-            // Set chunk origin as push constants for world positioning
-            glm::ivec3 worldOrigin = chunk->getWorldOrigin();
-            glm::vec3 chunkBaseOffset = camera->relativeTo(glm::dvec3(worldOrigin));  // camera-relative (docs/CameraRelativeRendering.md)
-            glm::vec3 chunkBaseAbs = glm::vec3(worldOrigin);  // exact absolute (varied-hash seed)
-
-            // Push constants with debug mode if enabled
-            if (debugModeEnabled) {
-                vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), chunkBaseOffset, debugVisualizationMode, chunkBaseAbs);
-            } else {
-                vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), chunkBaseOffset, chunkBaseAbs);
-            }
-
-            // Draw this chunk's static geometry
-            // LEVEL 3: Face culling already applied (only visible faces in buffer)
-            // LEVEL 4: Face-direction bucketing (Phase 3) — submit only the faceID
-            // ranges that can point toward the camera; the rest would be culled by the
-            // rasterizer anyway (a +X face is never visible from its -X side). Falls
-            // back to a full draw if the ranges are stale (chunk mid-remesh) or the
-            // debug view wants everything (debug pipeline may render two-sided).
-            namespace TR = TierRanges;
-            const auto& dirRanges = chunk->getFaceDirRanges();
-            const auto& tierOff = chunk->getDirTierOffsets();
-            const bool tiersValid = tierOff[TR::kBuckets] == chunk->getNumInstances();
-            const uint32_t tierMask = (s_tierMaskMain & 0x7u) | (1u << TR::kLodCell);
-            const bool dirCullOk = s_faceDirCull && !debugModeEnabled && dirRanges[6] == chunk->getNumInstances();
-            auto cameraFacingDirs = [&]() {
-                const glm::vec3 mn = chunk->getMinBounds();
-                const glm::vec3 mx = chunk->getMaxBounds();
-                uint32_t mask = 0;  // faceID order: 0=+Z 1=-Z 2=+X 3=-X 4=+Y 5=-Y
-                if (cameraPos.z > mn.z - 0.5f) mask |= 1u << 0;
-                if (cameraPos.z < mx.z + 0.5f) mask |= 1u << 1;
-                if (cameraPos.x > mn.x - 0.5f) mask |= 1u << 2;
-                if (cameraPos.x < mx.x + 0.5f) mask |= 1u << 3;
-                if (cameraPos.y > mn.y - 0.5f) mask |= 1u << 4;
-                if (cameraPos.y < mx.y + 0.5f) mask |= 1u << 5;
-                return mask;
-            };
-            // I5 per-view census: instances this pass submits, by tier.
-            auto tally = [&](uint32_t dirMask) {
-                for (uint32_t d = 0; d < 6; ++d)
-                    if ((dirMask >> d) & 1u)
-                        for (uint32_t t = 0; t < TR::kTiers; ++t)
-                            m_tierDrawStats.mainFaces[t] += tierOff[d * TR::kTiers + t + 1] - tierOff[d * TR::kTiers + t];
-            };
-
-            if (tierMask != TR::kAllTiers) {
-                // I6 attribution draw: only the unmasked tiers' runs. A chunk whose tier ranges are
-                // invalid (mid-remesh, LOD mesh) is SKIPPED, never drawn whole, so a masked tier
-                // can't leak into the measurement; the skip is counted.
-                if (!tiersValid) {
-                    ++m_tierDrawStats.maskedChunksSkipped;
-                } else {
-                    const uint32_t dirMask = dirCullOk ? cameraFacingDirs() : 0x3Fu;
-                    std::vector<TR::Run>& runs = m_tierRunScratch;
-                    TR::buildRuns(tierOff, dirMask, tierMask, runs);
-                    for (const auto& r : runs)
-                        vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), r.count, r.first);
-                    for (uint32_t d = 0; d < 6; ++d)
-                        if ((dirMask >> d) & 1u)
-                            for (uint32_t t = 0; t < TR::kTiers; ++t)
-                                if ((tierMask >> t) & 1u)
-                                    m_tierDrawStats.mainFaces[t] +=
-                                        tierOff[d * TR::kTiers + t + 1] - tierOff[d * TR::kTiers + t];
-                }
-            } else if (!dirCullOk) {
-                vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), chunk->getNumInstances());
-                if (tiersValid) tally(0x3Fu); else ++m_tierDrawStats.mainChunksUnattributed;
-            } else {
-                const uint32_t mask = cameraFacingDirs();
-                int d = 0;
-                while (d < 6) {
-                    if (!(mask & (1u << d))) { ++d; continue; }
-                    int e = d;
-                    while (e + 1 < 6 && (mask & (1u << (e + 1)))) ++e;
-                    const uint32_t first = dirRanges[d];
-                    const uint32_t count = dirRanges[e + 1] - first;
-                    if (count) vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), count, first);
-                    d = e + 1;
-                }
-                if (tiersValid) tally(mask); else ++m_tierDrawStats.mainChunksUnattributed;
-            }
-            renderedChunks++;
-        }
+    // F2.8 A/B (docs/VoxelFoundationPlan.md): today's world hidden. An empty visible list also hides the grass
+    // and leaf cards, which ride on it.
+    if (m_hideWorld) {
+        visibleChunkIndices.clear();
+        return 0;
     }
 
-    // C3.3: chunks that are NOT resident, served from the persisted pyramid. Drawn here so they
-    // share the bound pipeline, descriptor sets and index buffer with the resident chunks above
-    // -- their InstanceData is ordinary scaleLevel==3 LOD cells, so nothing else differs.
-    drawFarLodChunks(currentFrame);
+    // Draw indexed cubes using chunk manager with proper culling
+    // (Today's Chunk draw -- distance / frustum / occlusion cull, per-chunk instance buffers -- went with D4.
+    // visibleChunkIndices stays empty; the switched world draws in renderVoxFoundPreview.)
+    (void)pass;
 
     return renderedChunks;
+}
+
+void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks) {
+    if (!vulkanDevice) return;
+    if (m_vfGrassBuffer != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_vfGrassBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_vfGrassMemory, nullptr);
+        m_vfGrassBuffer = VK_NULL_HANDLE;
+        m_vfGrassMemory = VK_NULL_HANDLE;
+    }
+    m_vfGrass.clear();
+    m_vfGrassTotal = 0;
+    for (const auto& [o, v] : chunks) m_vfGrassTotal += v.size();
+    if (m_vfGrassTotal == 0) return;
+    const VkDeviceSize bytes = VkDeviceSize(m_vfGrassTotal) * sizeof(GrassInstanceData);
+    vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                               m_vfGrassBuffer, m_vfGrassMemory);
+    if (m_vfGrassBuffer == VK_NULL_HANDLE) return;
+    void* mapped = nullptr;
+    vkMapMemory(vulkanDevice->getDevice(), m_vfGrassMemory, 0, bytes, 0, &mapped);
+    auto* dst = static_cast<GrassInstanceData*>(mapped);
+    uint32_t at = 0;
+    for (const auto& [o, v] : chunks) {
+        if (v.empty()) continue;
+        std::memcpy(dst + at, v.data(), v.size() * sizeof(GrassInstanceData));
+        m_vfGrass.push_back({o, at, uint32_t(v.size())});
+        at += uint32_t(v.size());
+    }
+    vkUnmapMemory(vulkanDevice->getDevice(), m_vfGrassMemory);
 }
 
 void RenderCoordinator::renderGrass() {
@@ -1557,7 +1274,7 @@ void RenderCoordinator::renderGrass() {
     // to the grass radius so far terrain stays bare — the hard cost bound. No per-frame CPU beyond
     // assembling the small draw list; blades are GPU-expanded.
     if (!grassPipeline || !grassPipeline->params().enabled || !chunkManager) return;
-    if (visibleChunkIndices.empty()) return;
+    if (visibleChunkIndices.empty() && !(m_hideWorld && !m_vfGrass.empty())) return;   // F7.29
 
     const glm::vec3 cameraPos = camera->getPosition();
     // Cull whole chunks by center distance, padded by a chunk half-diagonal (~sqrt(3)*16) so a
@@ -1571,38 +1288,23 @@ void RenderCoordinator::renderGrass() {
                                                    screenSpaceLodScale()) + 27.8f;
     const float radiusSq = radius * radius;
 
+    (void)radiusSq;
     std::vector<GrassRenderPipeline::ChunkDraw> draws;
     draws.reserve(visibleChunkIndices.size());
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (!chunk || chunk->getGrassCount() == 0) continue;
-
-        // NO GRASS ON COARSENED CHUNKS. Grass instances are emitted during the FINE rebuild, at
-        // true per-voxel surface positions, and a LOD swap does not touch them. The coarse mesh's
-        // OR-occupancy rule puts its surface at or ABOVE the fine surface, so blades rooted at the
-        // real ground end up INSIDE the coarse blocks — grass vanishes into terrain, or z-fights
-        // its way out in patches. Skipping is correct rather than cosmetic: a coarsened chunk is
-        // one whose cells no longer earn their pixels, so per-blade detail on it is meaningless.
-        if (chunk->getLodLevel() != 0) continue;
-
-        // Clip by chunk-center distance (blades themselves fade to zero height near the edge).
-        glm::vec3 center = (chunk->getMinBounds() + chunk->getMaxBounds()) * 0.5f;
-        float distSq = glm::dot(center - cameraPos, center - cameraPos);
-        if (distSq > radiusSq) continue;
-
-        glm::ivec3 origin = chunk->getWorldOrigin();
-        // centerDist drives the pipeline's density LOD (blades/voxel fall off with distance, which
-        // is what makes a 320-unit radius affordable at near-field density).
-        // NEAREST-point distance, not centre. The pipeline uses this to shorten the draw, and that
-        // bound must never be tighter than the shader's own per-blade density test anywhere in the
-        // chunk — a blade at the near corner is up to a half-diagonal (27.7u) closer than the
-        // centre, and clipping it would put the chunk seam straight back.
-        constexpr float kChunkHalfDiagonal = 27.71f;   // sqrt(3) * 16
-        const float nearDist = std::max(0.0f, std::sqrt(distSq) - kChunkHalfDiagonal);
-        draws.push_back({ chunk->getGrassBuffer(), chunk->getGrassCount(),
-                          glm::vec3(origin.x, origin.y, origin.z),
-                          chunk->getGrassBindOffset(),
-                          nearDist });
+    if (m_hideWorld) {   // F7.29: the switched world's grass (its own buffer, per-chunk offsets)
+        // Merge miss 6a: distance AND the camera frustum, as main's chunk grass (which rode on the frustum-culled
+        // static-geometry list) -- distance alone drew every grass chunk behind the camera.
+        Utils::Frustum frustum;
+        const glm::mat4 view = glm::lookAt(cameraPos, cameraPos + camera->getFront(), camera->getUp());
+        frustum.extractFromMatrix(cachedProjectionMatrix * view, Utils::Frustum::ClipConvention::ReverseZeroToOne);
+        for (const auto& g : m_vfGrass) {
+            float centerDist = 0.0f;
+            if (!voxFoundGrassChunkInView(glm::vec3(g.origin), cameraPos, radius, &frustum, &centerDist)) continue;
+            constexpr float kChunkHalfDiagonal = 27.71f;
+            draws.push_back({m_vfGrassBuffer, g.count, glm::vec3(g.origin),
+                             VkDeviceSize(g.first) * sizeof(GrassInstanceData),
+                             std::max(0.0f, centerDist - kChunkHalfDiagonal)});
+        }
     }
     if (draws.empty()) return;
 
@@ -1634,12 +1336,18 @@ void RenderCoordinator::renderFarTerrain() {
         return;
     }
 
+    // 58 item 3: the streaming generation changed (a scene change: off, or another world's) - the far field built from the old
+    // snapshot is unconfigured (its tiles retired) and, if a generator is on now, configured again below
+    if (chunkManager && chunkManager->streamingGenerationEpoch() != m_farTerrainGenEpoch) {
+        m_farTerrainGenEpoch = chunkManager->streamingGenerationEpoch();
+        if (farTerrainManager->isConfigured()) farTerrainManager->unconfigure();
+    }
     // Auto-configure from the world's streaming generator the first time far terrain
     // is enabled on a procedural world (game.json wiring lands with the config phase).
     if (farTerrainManager->params().enabled && !farTerrainManager->isConfigured() &&
-        chunkManager && chunkManager->getStreamingGenerator()) {
+        chunkManager && chunkManager->isStreamingGenerationEnabled() && chunkManager->getStreamingGenerator()) {
         farTerrainManager->setChunkCoverageFn(
-            [cm = chunkManager](const glm::ivec2& minXZ, const glm::ivec2& maxXZ) {
+            [this](const glm::ivec2& minXZ, const glm::ivec2& maxXZ) {
                 // True iff EVERY 32x32 column in the rect actually RENDERS near-field
                 // geometry: some chunk there has uploaded faces (numInstances > 0). The
                 // contract must be "suppress only what the near field visibly draws" —
@@ -1654,31 +1362,14 @@ void RenderCoordinator::renderFarTerrain() {
                 const int cx1 = int(std::floor((maxXZ.x - 1) / 32.0f));
                 const int cz0 = int(std::floor(minXZ.y / 32.0f));
                 const int cz1 = int(std::floor((maxXZ.y - 1) / 32.0f));
-                for (int cz = cz0; cz <= cz1; ++cz) {
-                    for (int cx = cx0; cx <= cx1; ++cx) {
-                        bool rendered = false;
-                        for (int cy = -4; cy <= 12 && !rendered; ++cy) {
-                            const Chunk* c = cm->getChunkAtCoord(glm::ivec3(cx, cy, cz));
-                            if (c && c->getNumInstances() > 0) rendered = true;
-                        }
-                        if (!rendered) return false;
-                    }
-                }
+                // Since D4 the near field is the switched world's: a column renders when one of its region
+                // chunks has drawn faces (voxFoundColumnDrawn).
+                for (int cz = cz0; cz <= cz1; ++cz)
+                    for (int cx = cx0; cx <= cx1; ++cx)
+                        if (!voxFoundColumnDrawn(cx, cz)) return false;
                 return true;
             });
         farTerrainManager->configure(*chunkManager->getStreamingGenerator());
-    }
-    // M1 (plan 13.1): the mesher samples through a PRIVATE generator copy. Any Layer-0 rebuild on
-    // the live generator (recipe, type, heightmap, worldforge params) bumps its epoch; reconfigure
-    // and drop the resident tiles, exactly as the worldforge live-apply path does by hand, so the
-    // far field never keeps drawing a stale bake (the one-shot above only covered the first time).
-    if (farTerrainManager->isConfigured() && chunkManager && chunkManager->getStreamingGenerator() &&
-        farTerrainManager->configuredEpoch() != chunkManager->getStreamingGenerator()->layer0Epoch()) {
-        if (vulkanDevice) vkDeviceWaitIdle(vulkanDevice->getDevice());   // tile buffers may be in flight
-        farTerrainManager->configure(*chunkManager->getStreamingGenerator());
-        farTerrainManager->clearTiles();
-        LOG_INFO("FarTerrain", "Reconfigured far-terrain mesher: the generator's Layer-0 epoch moved (epoch {})",
-                 chunkManager->getStreamingGenerator()->layer0Epoch());
     }
 
     // Covered-tile suppression is gated to the guaranteed-complete interior of the
@@ -1760,9 +1451,10 @@ void RenderCoordinator::renderFarTerrain() {
         FarTreeResidencyMask mask;
         mask.originChunk = FarTreeResidencyMask::originFor(camChunk);
         mask.enabled = true;
-        for (const auto& [coord, chunk] : chunkManager->chunkMap) {
-            if (!chunk || chunk->getNumInstances() == 0) continue;
-            mask.set(coord.x, coord.z);
+        refreshVoxFoundDrawn();   // the switched world's drawn columns (today's Chunks' until D4)
+        for (const uint64_t k : m_vfDrawnColumns) {
+            const int cx = int(int64_t(k >> 32) - (1ll << 30)), cz = int(int64_t(k & 0xFFFFFFFFull) - (1ll << 30));
+            mask.set(cx, cz);
         }
         lastFrameStats.farTreeMaskResidentColumns = mask.residentCount();
         if (farTreePipeline) farTreePipeline->setResidencyMask(mask);
@@ -1798,9 +1490,8 @@ void RenderCoordinator::renderFarTerrain() {
                 ++votes;
                 bool any = false;
                 for (float y = t.aabbMin.y - 32.0f; y <= t.aabbMax.y + 31.0f && !any; y += 32.0f) {
-                    const Chunk* c = chunkManager->getChunkAtFast(
-                        glm::ivec3(int(qx[ix]), int(std::floor(y)), int(qz[iz])));
-                    any = c && c->getNumInstances() > 0;
+                    any = voxFoundChunkDrawn(glm::ivec3(int(std::floor(qx[ix] / 32.0f)), int(std::floor(y / 32.0f)),
+                                                        int(std::floor(qz[iz] / 32.0f))));
                 }
                 ready = any;
             }
@@ -1847,17 +1538,6 @@ void RenderCoordinator::renderFarTerrain() {
         if (!t.terrainHidden) {
             draws.push_back(t.draw);
             lastFrameStats.farTriangles += int(t.draw.indexCount / 3);
-        }
-        // M7-I6 (pm_chain771.txt): building massing - by DISTANCE only: where the tile's farthest corner lies at or
-        // beyond the placed-structure proxies' cull (tier 7, 1600 u). Nearer, the proxy or the building stands there.
-        if (t.massDraw.indexCount > 0) {
-            const glm::vec2 cxz(cameraPos.x, cameraPos.z);
-            const glm::vec2 fp((std::abs(cxz.x - t.aabbMin.x) > std::abs(cxz.x - t.aabbMax.x)) ? t.aabbMin.x : t.aabbMax.x,
-                               (std::abs(cxz.y - t.aabbMin.z) > std::abs(cxz.y - t.aabbMax.z)) ? t.aabbMin.z : t.aabbMax.z);
-            if (glm::length(fp - cxz) >= massingFromDist) {
-                draws.push_back(t.massDraw);
-                lastFrameStats.farTriangles += int(t.massDraw.indexCount / 3);
-            }
         }
         if (t.treeCount == 0 || t.treeBuffer == VK_NULL_HANDLE) continue;
         lastFrameStats.farTrees += int(t.treeCount);
@@ -1999,33 +1679,6 @@ void RenderCoordinator::renderFoliage() {
 
     std::vector<FoliageRenderPipeline::ChunkDraw> draws;
     draws.reserve(visibleChunkIndices.size());
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (!chunk || chunk->getFoliageCount() == 0) continue;
-
-        // NO LEAF CARDS ON COARSENED CHUNKS — and here this is a HANDOFF, not just a skip.
-        //
-        // Leaf voxels are `isBillboarded`: ChunkRenderManager deliberately omits their solid faces
-        // from the fine mesh and emits cards instead, so at level 0 a canopy is cards and nothing
-        // else. But `LodChunkMesh::volumeFromChunk` counts every visible cube/sub/microcube as
-        // coverage with no billboard exclusion, so from level 1 up the canopy becomes SOLID coarse
-        // cells of Leaf material. Without this gate both would draw at once: a solid green mass
-        // with cards layered over it.
-        //
-        // Including leaves in the coarse volume is the right call and this gate is what makes it
-        // safe — the solid mass IS the canopy's distant impostor, which is what the field does
-        // (billboards near, solid mass far). Excluding them instead would make forests evaporate
-        // into bare trunks at range. So: cards below the cut, mass above it, never both.
-        // Mirrors the same rule in renderGrass(). See docs/ContinuousLodPlan.md.
-        if (chunk->getLodLevel() != 0) continue;
-
-        glm::vec3 center = (chunk->getMinBounds() + chunk->getMaxBounds()) * 0.5f;
-        if (glm::dot(center - cameraPos, center - cameraPos) > radiusSq) continue;
-        glm::ivec3 origin = chunk->getWorldOrigin();
-        draws.push_back({ chunk->getFoliageBuffer(), chunk->getFoliageCount(),
-                          glm::vec3(origin.x, origin.y, origin.z),
-                          chunk->getFoliageBindOffset() });
-    }
     if (draws.empty()) return;
 
     foliagePipeline->render(vulkanDevice->getCommandBuffer(currentFrame),
@@ -2119,111 +1772,69 @@ bool RenderCoordinator::isGrassEnabled() const {
 }
 
 void RenderCoordinator::renderTransparentGeometryOIT(uint32_t frameIndex) {
-    // Re-renders visible chunks using the OIT pipeline (transparent fragments only).
-    // The transparent_voxel.frag shader discards non-transparent fragments,
-    // so opaque geometry is skipped automatically.
-    if (!chunkManager || visibleChunkIndices.empty()) return;
-
-    // Skip the expensive transparent geometry submission when no visible chunk
-    // actually contains a transparent voxel (cached per-chunk flag, refreshed on
-    // rebuildFaces). begin/endOITRenderPass in drawFrame still clear the OIT targets,
-    // so the post-process composite stays correct. This avoids re-submitting every
-    // visible face every frame for nothing — the common case (no glass in view).
-    bool anyVisibleTransparent = false;
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (chunk && chunk->getNumInstances() > 0 && chunk->hasTransparentVoxel()) {
-            anyVisibleTransparent = true;
-            break;
+    // D4 follow-up: the switched world's glass. Its face words carry the transparent bit (VoxFoundWorld
+    // voxFoundTransparentBit), so voxel.frag discarded those fragments in the opaque passes; here the visible ranges
+    // are drawn again through transparent_voxel.frag, which keeps exactly those (flags & 2). Level 0 only (the OIT
+    // shader has no LOD discard). Skipped when no material in the table is transparent (the common case) -- the
+    // pass's targets are still cleared and composited by drawFrame.
+    lastFrameStats.voxFoundOitFaces = 0;
+    lastFrameStats.voxFoundOitBodyFaces = 0;
+    // S9b: glass SHARDS (loose bodies) -- voxfound_body.vert keeps the transparent bit, so the opaque body pass
+    // discarded their glass fragments; here the bodies draw again through the OIT frag, which keeps exactly those
+    if (m_bodyFrameReady && m_voxFoundBodies && !m_voxFoundBodies->faces.empty() && m_voxFoundPreview &&
+        m_voxFoundTexBuffer != VK_NULL_HANDLE && camera) {
+        bool anyClear = false;
+        for (const uint32_t w : m_voxFoundPreview->faceTex)
+            if (w & (2u << 16)) { anyClear = true; break; }
+        if (anyClear && renderPipeline->ensureVoxFoundBodyOitPipeline()) {
+            VkCommandBuffer bc = vulkanDevice->getCommandBuffer(frameIndex);
+            vkCmdBindPipeline(bc, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundBodyOitPipeline());
+            vulkanDevice->bindVertexBuffers(frameIndex);
+            vulkanDevice->bindIndexBuffer(frameIndex);
+            vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getGraphicsLayout());
+            renderPipeline->bindVoxFoundFaceTex(bc, m_voxFoundTexBuffer, m_bodyPoseBuffer, false,
+                                                VkDeviceSize(frameIndex) * m_bodyPoseSlot * sizeof(Core::VoxFound::BodyPose));
+            const VkDeviceSize boff = VkDeviceSize(frameIndex) * m_bodyFaceCapacity * sizeof(Core::VoxFound::BodyFace);
+            vkCmdBindVertexBuffers(bc, 1, 1, &m_bodyFaceBuffer, &boff);
+            vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), glm::vec3(0.0f),
+                                        m_voxFoundBodies->mutate ? 1u : 0u, glm::vec3(0.0f), 0.0f);
+            const uint32_t nb = uint32_t(m_voxFoundBodies->faces.size());
+            vkCmdDrawIndexed(bc, 36u, nb, 0, 0, 0);
+            lastFrameStats.voxFoundOitBodyFaces = nb;
         }
     }
-    // PROBE (docs/GlassTransparency.md §7). Transmission alone cannot tell "the OIT pass
-    // never ran" from "it ran and the opaque pass's depth write occluded it" -- both read T ~ 0 and
-    // they need different fixes. Guessing between them is what produced two wrong glass fixes.
-    // TRACE level so it costs nothing shipped; raise the log level to read it.
-    // NOTE the << style: the _FMT macros are ostringstream-based, not printf. Passing a printf
-    // format string logs it verbatim with the arguments dropped, which is what this line did on
-    // its first attempt -- a probe that reports nothing while looking like it works.
-    LOG_TRACE_FMT("OIT", "transparent pass: "
-                  << (anyVisibleTransparent ? "SUBMITTING" : "SKIPPED (no visible chunk flagged)")
-                  << " (" << visibleChunkIndices.size() << " visible chunks)");
-    if (!anyVisibleTransparent) return;
-
+    if (!m_voxFoundPreview || !m_voxFoundPreview->shown || !camera || m_voxFoundTexBuffer == VK_NULL_HANDLE) return;
+    if (!m_voxFoundMapped && !m_voxFoundFacesDevice) return;
+    bool anyTransparent = false;
+    for (const uint32_t w : m_voxFoundPreview->faceTex)
+        if (w & (2u << 16)) { anyTransparent = true; break; }
+    if (!anyTransparent || !renderPipeline->ensureVoxFoundOitPipeline()) return;
     VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(frameIndex);
-
-    // Bind OIT pipeline
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getOITPipeline());
-
-    // Rebind cube vertex buffer at binding 0. Between the opaque pass and here, dynamic subcubes,
-    // entities, kinematic objects, and mirror geometry all rebind binding 0 to their own buffers.
-    // If we don't restore it, the OIT pass draws with the wrong geometry → invisible glass.
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundOitPipeline());
     vulkanDevice->bindVertexBuffers(frameIndex);
     vulkanDevice->bindIndexBuffer(frameIndex);
     vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getGraphicsLayout());
-
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (chunk->getNumInstances() == 0) continue;
-
-        VkBuffer instanceBuffers[] = {chunk->getInstanceBuffer()};
-        VkDeviceSize instanceOffsets[] = {chunk->getInstanceBindOffset()};  // 4.3 A2: arena span offset (0 legacy)
-        vkCmdBindVertexBuffers(cmd, 1, 1, instanceBuffers, instanceOffsets);
-
-        glm::ivec3 worldOrigin = chunk->getWorldOrigin();
-        glm::vec3 chunkBaseOffset = camera->relativeTo(glm::dvec3(worldOrigin));  // camera-relative (docs/CameraRelativeRendering.md)
-        vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), chunkBaseOffset, glm::vec3(worldOrigin));
-
-        // SIX indices, not 36 (GlassTransparency.md §1). Each instance is ONE face quad; the
-        // vertex shader folds the cube index buffer's corner IDs onto that quad, so of the 36
-        // indices exactly two 6-index groups form the full quad (one per winding) and the other
-        // four collapse to zero area. This pipeline culls NOTHING (cullMode NONE, "show both
-        // sides"), so the 36-index draw composited EVERY transparent surface TWICE -- and blending
-        // compounds per layer: a one-voxel pane (front + back surface) became four layers, T =
-        // (1-a)^4 instead of (1-a)^2. Measured: glass at material alpha 0.5 read T = 0.021.
-        // The first six indices are one full quad; with no culling its winding is irrelevant, so
-        // the face still shows from both sides, exactly once.
-        // NOT applicable to the shadow/reflection/mirror draws: those CULL, and need both windings
-        // so a face survives culling from either side (CLAUDE.md "M5 settled empirically").
-        vulkanDevice->drawIndexed(frameIndex, 6, chunk->getNumInstances());
+    renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer);
+    for (const auto& r : voxFoundVisibleRanges()) {
+        if (r.faceCount == 0) continue;
+        vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), camera->relativeTo(r.originMetres), 0u,
+                                    glm::vec3(r.originMetres));
+        const VkDeviceSize off = VkDeviceSize(r.firstFace) * sizeof(Core::VoxFound::PackedFace);
+        vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+        vulkanDevice->drawIndexed(frameIndex, vulkanDevice->chunkIndexCount(), r.faceCount, 0);
+        lastFrameStats.voxFoundOitFaces += r.faceCount;
     }
 }
 
 bool RenderCoordinator::scanForMirrorVoxels() {
-    if (!chunkManager) return false;
-
-    // Per-chunk mirror presence is cached and recomputed only when a chunk's
-    // contents change (Chunk::rebuildFaces). Here we just check the cached flag
-    // for each visible chunk — O(visibleChunks), not O(visibleChunks * 32768).
-    // (The old brute-force per-frame voxel scan cost ~46ms/frame; see git history.)
-    //
-    // visibleChunkIndices is LAST frame's cull result (renderStaticGeometry refills it
-    // later in this frame), and the streaming update may have unloaded chunks since —
-    // a camera teleport can shrink the list by hundreds, leaving stale out-of-range
-    // indices here. Worst case of an in-range-but-swapped index is one frame with a
-    // wrong mirror plane, which the next frame corrects.
-    const size_t numChunks = chunkManager->chunks.size();
-    for (size_t chunkIndex : visibleChunkIndices) {
-        if (chunkIndex >= numChunks) continue;
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (!chunk || chunk->getNumInstances() == 0) continue;
-        if (!chunk->hasMirrorVoxel()) continue;
-
-        glm::ivec3 origin = chunk->getWorldOrigin();
-        glm::ivec3 local  = chunk->getFirstMirrorLocal();
-        mirrorPlaneNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-        // Put the reflection plane on the VISIBLE +Z face of the mirror voxel (z = local+1.0),
-        // not the voxel center (z = local+0.5). The player sees the +Z face; computing the
-        // reflection about the center plane misregisters reflections by a half-voxel (objects
-        // don't line up with their reflections where they meet the mirror surface).
-        mirrorPlanePoint  = glm::vec3(origin.x + local.x + 0.5f,
-                                      origin.y + local.y + 0.5f,
-                                      origin.z + local.z + 0.5f) + mirrorPlaneNormal * 0.5f;
-        LOG_DEBUG("RenderCoordinator", "Mirror voxel found at ({},{},{}), plane normal ({},{},{})",
-            mirrorPlanePoint.x, mirrorPlanePoint.y, mirrorPlanePoint.z,
-            mirrorPlaneNormal.x, mirrorPlaneNormal.y, mirrorPlaneNormal.z);
-        return true;
-    }
-    return false;
+    // Today's Chunks flagged their first mirror voxel (normal fixed at +Z) until D4. Since S3 the plane is the
+    // switched world's (VoxFoundWorld: exposed Mirror faces, the dominant direction, their mean centre).
+    if (!m_vfMirror || !m_voxFoundPreview || !m_voxFoundPreview->shown || m_voxFoundTexBuffer == VK_NULL_HANDLE)
+        return false;
+    if (!renderPipeline->ensureVoxFoundMirrorPipelines()) return false;
+    mirrorPlanePoint = m_vfMirrorPoint;
+    mirrorPlaneNormal = m_vfMirrorNormal;
+    return true;
 }
 
 void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
@@ -2268,7 +1879,22 @@ void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
     // mirrors the image and (b) yields a det=+1 view that does NOT flip triangle winding.
     // mainView * reflMat is the exact reflected view: correct handedness, det=-1 so winding
     // flips as the reflectionScenePipeline's BACK_BIT culling expects.
-    glm::mat4 reflectedView = camera->getViewMatrix() * reflMat;
+    // CAMERA-RELATIVE (docs/CameraRelativeRendering.md; S3 found this): every GPU position is (world - camera) and the
+    // main view is rotation-only (cachedViewMatrix), so the reflection is taken about the plane in THAT space --
+    // N.(p_rel) + d_rel = 0 with d_rel = -N.(P0 - C). The old getViewMatrix() * reflMat mixed the absolute view with
+    // relative positions: the reflection target saw nothing and every mirror sampled black.
+    const float dRel = -glm::dot(N, mirrorPlanePoint - camPos);
+    glm::mat4 reflMatRel(1.0f);
+    reflMatRel[0][0] = 1.0f - 2.0f*N.x*N.x;  reflMatRel[1][0] = -2.0f*N.x*N.y;        reflMatRel[2][0] = -2.0f*N.x*N.z;        reflMatRel[3][0] = 2.0f*N.x*(-dRel);
+    reflMatRel[0][1] = -2.0f*N.x*N.y;         reflMatRel[1][1] = 1.0f - 2.0f*N.y*N.y;  reflMatRel[2][1] = -2.0f*N.y*N.z;        reflMatRel[3][1] = 2.0f*N.y*(-dRel);
+    reflMatRel[0][2] = -2.0f*N.x*N.z;         reflMatRel[1][2] = -2.0f*N.y*N.z;        reflMatRel[2][2] = 1.0f - 2.0f*N.z*N.z;  reflMatRel[3][2] = 2.0f*N.z*(-dRel);
+    glm::mat4 reflectedView = cachedViewMatrix * reflMatRel;
+    {   // S3: clip at the mirror -- keep only the viewer's side (the wall a mirror hangs on lies behind it, between
+        // the reflected eye and the scene; the old pass drew it and every wall mirror showed the wall's back)
+        glm::vec3 Nc = N;
+        if (glm::dot(Nc, camPos - mirrorPlanePoint) < 0.0f) Nc = -Nc;
+        vulkanDevice->setReflectionClipPlane(glm::vec4(Nc, -glm::dot(Nc, mirrorPlanePoint - camPos)));
+    }
     cachedReflectedViewProj = cachedProjectionMatrix * reflectedView;
 
     // Store reflected VP in the main UBO so mirror_voxel.frag can use it for projective texturing
@@ -2297,7 +1923,8 @@ void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
     // nothing. There is no far plane to preserve any more — that is the point.
     glm::mat4 clippedProj =
         DepthConvention::infiniteReverseZPerspective(glm::radians(45.0f), reflAspect, reflNear);
-    clippedProj[1][1] *= -1;  // Y-flip for Vulkan, matching cachedProjectionMatrix
+    // (S3) NO extra Y-flip: infiniteReverseZPerspective already applies Vulkan's (DepthConvention.h). The old
+    // "clippedProj[1][1] *= -1" flipped it back -- the reflection rendered upside down against the mirror's lookup.
 
     // Update the reflection-specific UBO with the reflected view matrix
     auto sunDir   = glm::vec3(0.0f, -1.0f, 0.0f); // Will be overridden by actual sun direction from last frame
@@ -2306,10 +1933,12 @@ void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
     vulkanDevice->updateReflectionUniformBuffer(frameIndex, reflectedView, clippedProj,
         glm::mat4(1.0f), // lightSpaceMatrix (shadows in reflection not critical)
         glm::vec3(0.0f, -1.0f, 0.5f), glm::vec3(1.0f, 0.95f, 0.8f),
-        0, 1.0f, 2.0f, reflCamPos);
+        0, 1.0f, 2.0f, reflCamPos - camPos);   // the reflected eye in camera-relative space
 
     // Render the scene from the reflected camera into the reflection framebuffer
     postProcessor->beginReflectionRenderPass(vulkanDevice->getCommandBuffer(frameIndex));
+    // S7: the sky first, seen along the REFLECTED view (the reflection used to clear to black where no geometry was)
+    drawSky(vulkanDevice->getCommandBuffer(frameIndex), &reflectedView);
 
     // Bind reflection scene pipeline (BACK_BIT culling — winding is flipped by camera reflection)
     vkCmdBindPipeline(vulkanDevice->getCommandBuffer(frameIndex),
@@ -2326,20 +1955,52 @@ void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
     // The per-chunk loop below rebinds binding 1 to each chunk's instance buffer.
     vulkanDevice->bindVertexBuffers(frameIndex);
 
-    // Draw visible chunks from reflected camera (mirror faces discarded by voxel.frag)
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (chunk->getNumInstances() == 0) continue;
+    // Draw the switched world from the reflected camera (S3; mirror faces discarded by voxel.frag): EVERY preview
+    // range -- the main view's frustum would drop what lies behind the camera, which is what a mirror shows.
+    if (m_voxFoundPreview && m_voxFoundPreview->shown && renderPipeline->getVoxFoundReflectionPipeline() != VK_NULL_HANDLE &&
+        m_voxFoundTexBuffer != VK_NULL_HANDLE && (m_voxFoundMapped || m_voxFoundFacesDevice)) {
+        VkCommandBuffer rcmd = vulkanDevice->getCommandBuffer(frameIndex);
+        vkCmdBindPipeline(rcmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundReflectionPipeline());
+        renderPipeline->bindVoxFoundFaceTex(rcmd, m_voxFoundTexBuffer);
+        for (const auto& r : m_voxFoundPreview->ranges()) {
+            if (r.faceCount == 0) continue;
+            vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), camera->relativeTo(r.originMetres),
+                                        0u, glm::vec3(r.originMetres));
+            const VkDeviceSize off = VkDeviceSize(r.firstFace) * sizeof(Core::VoxFound::PackedFace);
+            vkCmdBindVertexBuffers(rcmd, 1, 1, &m_voxFoundBuffer, &off);
+            vulkanDevice->drawIndexed(frameIndex, vulkanDevice->chunkIndexCount(), r.faceCount, 0);
+            lastFrameStats.reflectionDrawCalls++;
+        }
+    }
 
-        VkBuffer instanceBuffers[] = {chunk->getInstanceBuffer()};
-        VkDeviceSize instanceOffsets[] = {chunk->getInstanceBindOffset()};  // 4.3 A2: arena span offset (0 legacy)
-        vkCmdBindVertexBuffers(vulkanDevice->getCommandBuffer(frameIndex), 1, 1, instanceBuffers, instanceOffsets);
-
-        glm::ivec3 worldOrigin = chunk->getWorldOrigin();
-        glm::vec3 chunkBaseOffset = camera->relativeTo(glm::dvec3(worldOrigin));  // camera-relative (docs/CameraRelativeRendering.md)
-        vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), chunkBaseOffset, glm::vec3(worldOrigin));
-        vulkanDevice->drawIndexed(frameIndex, 36, chunk->getNumInstances());  // 36-index cube: OIT/reflection/mirror keep both windings
-        lastFrameStats.reflectionDrawCalls++;
+    // S11: the switched world's leaf cards (sprigs) and grass blades from the reflected camera -- their pipelines read
+    // the camera from set 0, so the reflection descriptor set is all they need (both draw double-sided)
+    if (m_voxFoundPreview && m_voxFoundPreview->shown && foliagePipeline && m_voxFoundSprigBuffer != VK_NULL_HANDLE) {
+        for (const auto& r : m_voxFoundPreview->ranges()) {
+            if (r.sprigCount == 0) continue;
+            foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(frameIndex),
+                                            vulkanDevice->getReflectionDescriptorSet(frameIndex), m_voxFoundSprigBuffer,
+                                            r.sprigCount, r.originMetres,
+                                            VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig), 0.0f, 0);
+            lastFrameStats.reflectionDrawCalls++;
+        }
+    }
+    if (grassPipeline && m_hideWorld && m_vfGrassBuffer != VK_NULL_HANDLE && !m_vfGrass.empty()) {
+        std::vector<GrassRenderPipeline::ChunkDraw> gdraws;
+        const glm::vec3 cp = camera->getPosition();
+        const float radius = effectiveVegetationRadius(grassPipeline->params().radius, screenSpaceLodScale()) + 27.8f;
+        for (const auto& g : m_vfGrass) {
+            const glm::vec3 center = glm::vec3(g.origin) + glm::vec3(16.0f);
+            const float dist = glm::length(center - cp);
+            if (dist > radius) continue;
+            gdraws.push_back({m_vfGrassBuffer, g.count, glm::vec3(g.origin), VkDeviceSize(g.first) * sizeof(GrassInstanceData),
+                              std::max(0.0f, dist - 27.71f)});
+        }
+        if (!gdraws.empty()) {
+            grassPipeline->render(vulkanDevice->getCommandBuffer(frameIndex),
+                                  vulkanDevice->getReflectionDescriptorSet(frameIndex), gdraws);
+            lastFrameStats.reflectionDrawCalls++;
+        }
     }
 
     // Draw instanced characters (player + animated NPCs) into the reflection target so they
@@ -2368,40 +2029,31 @@ void RenderCoordinator::renderReflectionPass(uint32_t frameIndex) {
 }
 
 void RenderCoordinator::renderMirrorGeometry(uint32_t frameIndex) {
-    if (!chunkManager || visibleChunkIndices.empty()) return;
+    // S3: the switched world's mirror faces (mirror_voxel_vf.frag keeps flags bit 10), sampling the reflection.
     lastFrameStats.mirrorGeomDrawCalls = 0;
-
+    if (!m_vfMirror || !m_voxFoundPreview || !m_voxFoundPreview->shown || !camera ||
+        renderPipeline->getVoxFoundMirrorPipeline() == VK_NULL_HANDLE || m_voxFoundTexBuffer == VK_NULL_HANDLE ||
+        (!m_voxFoundMapped && !m_voxFoundFacesDevice))
+        return;
     VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(frameIndex);
-
-    // Bind mirror pipeline (also binds reflection descriptor set at set 1)
-    renderPipeline->bindMirrorPipeline(cmd, frameIndex, renderPipeline->getMirrorReflectionDescriptorSet());
-
-    // Bind main descriptor set at set 0 (original view + atlas + lights)
-    vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getMirrorPipelineLayout());
-    vulkanDevice->bindIndexBuffer(frameIndex);
-
-    // Rebind the shared cube geometry to vertex binding 0. The mirror pass runs after the
-    // entity/kinematic/dynamic passes, which leave their own buffers bound at binding 0 (see
-    // the comment in renderScene). Without this the mirror faces pull cube vertices from a
-    // leftover buffer → torn coverage (visible triangle holes in the mirror surface).
-    // The per-chunk loop below rebinds binding 1 to each chunk's instance buffer.
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundMirrorPipeline());
     vulkanDevice->bindVertexBuffers(frameIndex);
-
-    for (size_t chunkIndex : visibleChunkIndices) {
-        const Chunk* chunk = chunkManager->chunks[chunkIndex].get();
-        if (chunk->getNumInstances() == 0) continue;
-
-        VkBuffer instanceBuffers[] = {chunk->getInstanceBuffer()};
-        VkDeviceSize instanceOffsets[] = {chunk->getInstanceBindOffset()};  // 4.3 A2: arena span offset (0 legacy)
-        vkCmdBindVertexBuffers(cmd, 1, 1, instanceBuffers, instanceOffsets);
-
-        glm::ivec3 worldOrigin = chunk->getWorldOrigin();
-        glm::vec3 chunkBaseOffset = camera->relativeTo(glm::dvec3(worldOrigin));  // camera-relative (docs/CameraRelativeRendering.md)
-        vulkanDevice->pushConstants(frameIndex, renderPipeline->getMirrorPipelineLayout(), chunkBaseOffset, glm::vec3(worldOrigin));
-        vulkanDevice->drawIndexed(frameIndex, 36, chunk->getNumInstances());  // 36-index cube: OIT/reflection/mirror keep both windings
+    vulkanDevice->bindIndexBuffer(frameIndex);
+    vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getGraphicsLayout());
+    renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer);
+    const VkDescriptorSet refl = renderPipeline->getMirrorReflectionDescriptorSet();
+    if (refl == VK_NULL_HANDLE) return;
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundMirrorLayout(), 2, 1, &refl,
+                            0, nullptr);
+    for (const auto& r : voxFoundVisibleRanges()) {
+        if (r.faceCount == 0) continue;
+        vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), camera->relativeTo(r.originMetres), 0u,
+                                    glm::vec3(r.originMetres));
+        const VkDeviceSize off = VkDeviceSize(r.firstFace) * sizeof(Core::VoxFound::PackedFace);
+        vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+        vulkanDevice->drawIndexed(frameIndex, vulkanDevice->chunkIndexCount(), r.faceCount, 0);
         lastFrameStats.mirrorGeomDrawCalls++;
     }
-    LOG_DEBUG("RenderCoordinator", "Mirror geometry pass: {} chunks drawn", lastFrameStats.mirrorGeomDrawCalls);
 }
 
 void RenderCoordinator::renderDynamicSubcubes() {
@@ -2437,179 +2089,1095 @@ void RenderCoordinator::renderDynamicSubcubes() {
 
         vkCmdDrawIndirect(cmd, m_gpuParticles->getIndirectDrawBuffer(), 0, 1, 16);
     }
-    renderFlipParticlesDebug();
+    renderMatSimDebug();
 }
 
-// WaterCore Phase B2 debug draw (docs/WaterCore.md §15.9): the FLIP particle list, uploaded once per
-// frame into a host-visible buffer in the DynamicSubcubeInstanceData stride, drawn as six faces per
-// particle with the same dynamic voxel pipeline the GPU debris uses (vertexID 0-5 per face, one
-// instance per face). Debug only: a particle is a cube of its cell size in the engine's water
-// material; the surface proper still comes from the cell feed. Same single-buffer map/memcpy
-// pattern as WaterCellRenderPipeline::render; the buffer is created on first use and sized for
-// kFlipDebugMaxParticles (the list is subsampled above that, never truncated to one corner).
-void RenderCoordinator::renderFlipParticlesDebug() {
-    if (!m_waterCoreParticles || m_waterCoreParticles->empty() || !dynamicRenderPipeline || !vulkanDevice) return;
-    const auto& list = *m_waterCoreParticles;
-    const size_t stride = std::max<size_t>(1, (list.size() + kFlipDebugMaxParticles - 1) / kFlipDebugMaxParticles);
-    const uint32_t particles = static_cast<uint32_t>(std::min<size_t>(kFlipDebugMaxParticles, (list.size() + stride - 1) / stride));
-    if (particles == 0) return;
-    const VkDeviceSize capacityBytes = static_cast<VkDeviceSize>(kFlipDebugMaxParticles) * 6 * sizeof(Phyxel::DynamicSubcubeInstanceData);
-    if (m_flipDebugBuffer == VK_NULL_HANDLE) {
+// MatSim P1b raw-cell view (docs/MaterialSimPlan.md 6a): the lab's exposed-face list, copied into
+// one host-visible buffer in the DynamicSubcubeInstanceData stride and drawn by the dynamic voxel
+// pipeline, as the old FLIP debug draw did (deleted, WaterCore.md 58.14). Debug only (P2's "blob" baseline); the lab
+// caps the list at kMatSimMaxFaces and reports the cut. One buffer, like the FLIP view, so a frame
+// still in flight can see the next frame's list (debug-view tearing, never a wrong sim state).
+void RenderCoordinator::renderMatSimDebug() {
+    if (!m_matSimFaces || m_matSimFaces->empty() || !dynamicRenderPipeline || !vulkanDevice) return;
+    constexpr size_t kMatSimMaxFaces = 393216;   // = MatSimLab::kMaxFaces
+    const uint32_t n = static_cast<uint32_t>(std::min(m_matSimFaces->size(), kMatSimMaxFaces));
+    const VkDeviceSize capacityBytes = static_cast<VkDeviceSize>(kMatSimMaxFaces) * sizeof(Phyxel::DynamicSubcubeInstanceData);
+    if (m_matSimBuffer == VK_NULL_HANDLE) {
         vulkanDevice->createBuffer(capacityBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                   m_flipDebugBuffer, m_flipDebugMemory);
-        vkMapMemory(vulkanDevice->getDevice(), m_flipDebugMemory, 0, capacityBytes, 0, &m_flipDebugMapped);
-    }
-    static const uint16_t texWater = Core::MaterialRegistry::instance().getTextureIndex("Ice", 0);   // the closest translucent-blue material the voxel shader has; Phase F brings water shading
-    auto* faces = static_cast<Phyxel::DynamicSubcubeInstanceData*>(m_flipDebugMapped);
-    uint32_t n = 0;
-    for (size_t i = 0; i < list.size() && n < particles; i += stride, ++n) {
-        const glm::vec4& p = list[i];
-        for (uint32_t f = 0; f < 6; ++f) {
-            Phyxel::DynamicSubcubeInstanceData& d = faces[n * 6 + f];
-            d.worldPosition = glm::vec3(p);
-            d.textureIndex = texWater; d.reserved1 = 0;
-            d.faceID = f;
-            d.scale = glm::vec3(p.w);
-            d.rotation = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-            d.localPosition = glm::ivec3(0);
-            d.reserved2 = 3u;   // full skylight
+                                   m_matSimBuffer, m_matSimMemory);
+        if (m_matSimBuffer == VK_NULL_HANDLE || m_matSimMemory == VK_NULL_HANDLE ||
+            vkMapMemory(vulkanDevice->getDevice(), m_matSimMemory, 0, capacityBytes, 0, &m_matSimMapped) != VK_SUCCESS) {
+            m_matSimMapped = nullptr;
+            return;   // no raw view (the lab keeps simulating); never maps or draws a null buffer
         }
     }
+    if (!m_matSimMapped) return;
+    std::memcpy(m_matSimMapped, m_matSimFaces->data(), size_t(n) * sizeof(Phyxel::DynamicSubcubeInstanceData));
     VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(currentFrame);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dynamicRenderPipeline->getGraphicsPipeline());
     vulkanDevice->bindVertexBuffers(currentFrame);
     VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 1, 1, &m_flipDebugBuffer, &off);
+    vkCmdBindVertexBuffers(cmd, 1, 1, &m_matSimBuffer, &off);
     vulkanDevice->bindIndexBuffer(currentFrame);
     vulkanDevice->bindDescriptorSets(currentFrame, dynamicRenderPipeline->getGraphicsLayout());
-    vkCmdDraw(cmd, 6, n * 6, 0, 0);
+    vkCmdDraw(cmd, 6, n, 0, 0);
 }
 
-// Occlusion culling via the per-chunk visibility graph ("cave culling"). BFS from
-// the camera chunk through air-connected, frustum-visible chunks; a fully solid
-// chunk has no connected faces and so blocks propagation, hiding everything behind
-// it. Frustum-visible chunks the BFS never reaches are occluded and removed from
-// visibleChunkIndices. Conservative by design (no directional/anti-wraparound
-// pruning yet): it can leave some occluded chunks in, but never culls a visible
-// one — so it cannot produce holes. Phase 1; flag-gated, OFF by default.
-void RenderCoordinator::applyOcclusionCulling(const glm::vec3& cameraPos,
-                                              const Utils::Frustum& cameraFrustum) {
-    m_lastOcclusionCulled = 0;
-    if (!chunkManager || visibleChunkIndices.size() < 2) return;
+void RenderCoordinator::releaseVoxFoundBuffer() {
+    if (m_voxFoundBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
+    vkDeviceWaitIdle(vulkanDevice->getDevice());
+    if (m_voxFoundMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundMemory);
+    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundBuffer, nullptr);
+    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundMemory, nullptr);
+    m_voxFoundBuffer = VK_NULL_HANDLE;
+    m_voxFoundMemory = VK_NULL_HANDLE;
+    m_voxFoundMapped = nullptr;
+    m_voxFoundCapacity = 0;
+    m_voxFoundRevision = UINT64_MAX;
+    m_voxFoundFacesDevice = false;   // F2.17
+    m_voxFoundPoolStats.deviceLocal = false;
+    releaseVoxFoundSprigBuffer();
+}
 
-    auto toCoord = [](const glm::vec3& p) -> glm::ivec3 {
-        return glm::ivec3(glm::floor(p / 32.0f));
-    };
-    auto packCoord = [](const glm::ivec3& c) -> int64_t {
-        return ((int64_t)(c.x + (1 << 20)) << 42)
-             | ((int64_t)(c.y + (1 << 20)) << 21)
-             |  (int64_t)(c.z + (1 << 20));
-    };
-    const glm::ivec3 dirVec[6] = {
-        {-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}
-    };
-
-    // Index the frustum-visible chunks by packed chunk coord. Reused scratch maps
-    // (.clear() keeps bucket arrays) so this hot path doesn't allocate every frame.
-    std::unordered_map<int64_t, size_t>& coordToIdx = m_occCoordToIdx;
-    coordToIdx.clear();
-    coordToIdx.reserve(visibleChunkIndices.size() * 2);
-    for (size_t idx : visibleChunkIndices) {
-        glm::ivec3 coord = toCoord(glm::vec3(chunkManager->chunks[idx]->getWorldOrigin()));
-        coordToIdx[packCoord(coord)] = idx;
+// ---- F2.17 (§4.6 item 10): the face pool ----------------------------------------------------------------------------
+bool RenderCoordinator::voxFoundPoolStage(size_t slot, VkDeviceSize bytes) {
+    if (m_voxFoundPoolStage.size() <= slot) m_voxFoundPoolStage.resize(slot + 1);
+    PoolStage& st = m_voxFoundPoolStage[slot];
+    if (st.bytes >= bytes && st.mapped) return true;
+    // this slot's previous frame has completed (its fence was waited before recording): safe to replace
+    if (st.buf != VK_NULL_HANDLE) {
+        if (st.mapped) vkUnmapMemory(vulkanDevice->getDevice(), st.mem);
+        vkDestroyBuffer(vulkanDevice->getDevice(), st.buf, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), st.mem, nullptr);
     }
-
-    // The walk is bounded to a NEAR-FIELD sphere, not the full inclusion distance:
-    // chunk-granularity occlusion only ever wins in interiors/caves near the camera,
-    // and the air volume inside a large-render-distance frustum is enormous — an
-    // unbounded air flood at 2048u view distance was a measured 360ms/frame (3 FPS).
-    // Chunks beyond the bound are simply KEPT (never occlusion-culled).
-    constexpr float kOcclusionMaxDist = 512.0f;
-    const float occlusionBound = std::min(chunkInclusionDistance, kOcclusionMaxDist);
-    // Hard budget on visited coords: if the walk still explodes (open vista at the
-    // bound), bail out and keep everything — occlusion is an optimization, never
-    // worth a frame hitch or a false hole.
-    constexpr size_t kMaxOcclusionNodes = 20000;
-
-    // BFS outward from the camera's chunk. entryFace = -1 for the seed (you can see
-    // out of your own chunk in any direction); thereafter sight must pass from the
-    // entry face to the exit face through the chunk's air (facesConnected).
-    glm::ivec3 camCoord = toCoord(cameraPos);
-    std::unordered_set<int64_t>& reached = m_occReached;
-    reached.clear();
-    reached.reserve(visibleChunkIndices.size() * 2);
-    std::queue<std::pair<glm::ivec3, int>> q;
-    reached.insert(packCoord(camCoord));
-    q.push({camCoord, -1});
-
-    // Early-exit target: once every frustum-visible chunk (within the bound) has been
-    // reached, further air-flooding cannot change the result. On open terrain this
-    // fires almost immediately (everything is reachable) — the flood only keeps
-    // going while some chunk remains unreached, which is exactly the cave/interior
-    // case where the walk is naturally small. Without this, the bounded air flood
-    // still cost ~4.7ms/frame in Debug for ZERO culling on open vistas.
-    // Only within-bound chunks participate in the exit count on BOTH sides — a
-    // beyond-bound chunk is kept unconditionally by the filter below, so counting
-    // one as "reached" would let the walk exit while a within-bound chunk was
-    // still unreached (a false hole).
-    std::unordered_set<int64_t> withinBound;
-    for (size_t idx : visibleChunkIndices) {
-        const Chunk* c = chunkManager->chunks[idx].get();
-        glm::vec3 ctr = (c->getMinBounds() + c->getMaxBounds()) * 0.5f;
-        if (glm::length(ctr - cameraPos) <= occlusionBound)
-            withinBound.insert(packCoord(toCoord(glm::vec3(c->getWorldOrigin()))));
+    st = PoolStage{};
+    VkDeviceSize cap = 1u << 20;
+    while (cap < bytes) cap *= 2;
+    vulkanDevice->createBuffer(cap, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, st.buf, st.mem);
+    if (st.buf == VK_NULL_HANDLE || vkMapMemory(vulkanDevice->getDevice(), st.mem, 0, cap, 0, &st.mapped) != VK_SUCCESS) {
+        st = PoolStage{};
+        return false;
     }
-    const size_t visibleInBound = withinBound.size();
-    size_t visibleReached = withinBound.count(packCoord(camCoord)) ? 1 : 0;
+    st.bytes = cap;
+    return true;
+}
 
-    bool budgetExceeded = false;
-    while (!q.empty()) {
-        if (visibleReached >= visibleInBound) break;  // everything visible is reachable — done
-        if (reached.size() > kMaxOcclusionNodes) { budgetExceeded = true; break; }
-        std::pair<glm::ivec3, int> node = q.front(); q.pop();
-        const glm::ivec3 coord = node.first;
-        const int entryFace = node.second;
-        const Chunk* ch = chunkManager->getChunkAtCoord(coord);
-        for (int d = 0; d < 6; ++d) {
-            if (entryFace >= 0 && ch && !ch->facesConnected(entryFace, d))
-                continue;                          // blocked through this chunk
-            glm::ivec3 ncoord = coord + dirVec[d];
-            int64_t key = packCoord(ncoord);
-            if (reached.count(key)) continue;
-            // Absent/air coords are pass-through (they can't occlude): the BFS must
-            // cross open sky between the camera and terrain, otherwise a camera two
-            // chunks above ground would cull the whole world. Bounded by the
-            // near-field sphere + frustum (see occlusionBound above).
-            if (!coordToIdx.count(key)) {
-                glm::vec3 nCenter = glm::vec3(ncoord * 32) + glm::vec3(16.0f);
-                if (glm::length(nCenter - cameraPos) > occlusionBound) continue;
-                Utils::AABB naabb(glm::vec3(ncoord * 32), glm::vec3(ncoord * 32) + glm::vec3(32.0f));
-                if (!cameraFrustum.intersects(naabb)) continue;
-            } else if (withinBound.count(key)) {
-                ++visibleReached;
+void RenderCoordinator::releaseVoxFoundPoolStage() {
+    if (!vulkanDevice) return;
+    for (PoolStage& st : m_voxFoundPoolStage) {
+        if (st.buf == VK_NULL_HANDLE) continue;
+        if (st.mapped) vkUnmapMemory(vulkanDevice->getDevice(), st.mem);
+        vkDestroyBuffer(vulkanDevice->getDevice(), st.buf, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), st.mem, nullptr);
+    }
+    m_voxFoundPoolStage.clear();
+}
+
+// Called at the start of the frame's command buffer, before the shadow pass (the first reader of the faces). Copies are
+// ordered after every earlier frame's reads by a barrier; queue order does the rest (no device wait). A pooled preview
+// one revision step ahead of what the device holds, in the same layout: only its dirty spans (faces, and the main cull
+// table in place when the compacted multidraw draws it); else the whole face list.
+void RenderCoordinator::recordVoxFoundPoolUpdate(VkCommandBuffer cmd) {
+    if (!m_voxFoundFacePool || !m_voxFoundPreview || !vulkanDevice || !renderPipeline) return;
+    const Core::VoxFound::Preview& pv = *m_voxFoundPreview;
+    if (pv.faces.empty()) return;
+    if (m_voxFoundFacesDevice && m_voxFoundRevision == pv.revision) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    const size_t slot = size_t(currentFrame);
+    const VkDevice dev = vulkanDevice->getDevice();
+    using Core::VoxFound::PackedFace;
+    const bool partial = pv.pooled && !pv.poolDirty.full && m_voxFoundFacesDevice &&
+                         m_voxFoundRevision == pv.poolBaseRevision && m_voxFoundPoolLayoutId == pv.poolLayoutId &&
+                         pv.faces.size() <= m_voxFoundCapacity;
+    std::vector<VkBufferCopy> copies;
+    VkDeviceSize bytes = 0;
+    if (partial) {
+        for (const auto& r : pv.poolDirty.faces) bytes += VkDeviceSize(r.count) * sizeof(PackedFace);
+        if (bytes && !voxFoundPoolStage(slot, bytes)) return;
+        VkDeviceSize at = 0;
+        for (const auto& r : pv.poolDirty.faces) {
+            if (r.count == 0 || size_t(r.first) + r.count > pv.faces.size()) continue;
+            const VkDeviceSize n = VkDeviceSize(r.count) * sizeof(PackedFace);
+            std::memcpy(static_cast<uint8_t*>(m_voxFoundPoolStage[slot].mapped) + at, pv.faces.data() + r.first,
+                        size_t(n));
+            copies.push_back({at, VkDeviceSize(r.first) * sizeof(PackedFace), n});
+            at += n;
+        }
+    } else {
+        // the whole list into a device-local buffer (made again, after a device wait, only when it grows)
+        if (!m_voxFoundFacesDevice || pv.faces.size() > m_voxFoundCapacity) {
+            releaseVoxFoundBuffer();
+            size_t cap = 1u << 16;
+            while (cap < pv.faces.size()) cap *= 2;
+            vulkanDevice->createBuffer(VkDeviceSize(cap) * sizeof(PackedFace),
+                                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_voxFoundBuffer, m_voxFoundMemory);
+            if (m_voxFoundBuffer == VK_NULL_HANDLE) return;
+            m_voxFoundCapacity = cap;
+            m_voxFoundFacesDevice = true;
+            m_voxFoundPoolStats.deviceLocal = true;
+        }
+        bytes = VkDeviceSize(pv.faces.size()) * sizeof(PackedFace);
+        if (!voxFoundPoolStage(slot, bytes)) return;
+        std::memcpy(m_voxFoundPoolStage[slot].mapped, pv.faces.data(), size_t(bytes));
+        copies.push_back({0, 0, bytes});
+    }
+    // earlier frames' vertex reads of these faces finish first; this frame's passes read after the copies
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                         nullptr, 0, nullptr);
+    if (!copies.empty())
+        vkCmdCopyBuffer(cmd, m_voxFoundPoolStage[slot].buf, m_voxFoundBuffer, uint32_t(copies.size()), copies.data());
+    VkMemoryBarrier mb{};
+    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &mb, 0, nullptr,
+                         0, nullptr);
+    // the main cull table, in place (its own full upload runs otherwise: the revision check in recordVoxFoundCull)
+    size_t slots = 0;
+    double clusterMs = 0.0;
+    if (partial && m_voxFoundCull && m_voxFoundCullRevision == pv.poolBaseRevision && m_voxFoundCull->canCompact() &&
+        pv.lodClusters.empty() && size_t(m_voxFoundMdiSolid) == m_voxFoundCullOrder.size()) {
+        const auto tc = std::chrono::steady_clock::now();
+        const auto& all = pv.dirClusters ? pv.clustersDir : pv.clusters;
+        const auto& ranges = pv.dirClusters ? pv.poolDirty.clustersDir : pv.poolDirty.clusters;
+        bool ok = all.size() == m_voxFoundCull->clusterCount() && m_voxFoundCullOrder.size() == all.size();
+        if (ok) m_voxFoundCull->beginUpdates(uint32_t(slot));   // this slot's previous frame has completed
+        for (size_t k = 0; ok && k < ranges.size(); ++k) {
+            const auto& r = ranges[k];
+            if (r.count == 0) continue;
+            if (size_t(r.first) + r.count > all.size()) { ok = false; break; }
+            std::vector<Core::VoxFound::ClusterCullGpu::Cluster> cl(r.count);
+            std::vector<glm::ivec4> origins(r.count);
+            for (uint32_t i = 0; i < r.count; ++i) {
+                const auto& c = all[r.first + i];
+                cl[i] = {c.lo, c.hi, c.firstFace, c.count, c.chunk, c.level, c.dir};
+                const glm::dvec3 o = c.chunk < pv.chunks.size() ? pv.chunks[c.chunk].originMetres : glm::dvec3(0.0);
+                origins[i] = glm::ivec4(glm::ivec3(glm::round(o)),
+                                        int(Core::VoxFound::lodFlagBits(int(c.level), pv.lodMaxLevel, 0) & ~(1u << 23)));
+                m_voxFoundCullOrder[r.first + i] = c;
             }
-            reached.insert(key);
-            q.push({ncoord, d ^ 1});               // entered neighbor via opposite face
+            std::string err;
+            ok = m_voxFoundCull->recordUpdate(cmd, uint32_t(slot), r.first, cl, &origins, &err);
+            if (!ok) LOG_ERROR("RenderCoordinator", "voxfound pool cull update: " + err);
+            slots += r.count;
+        }
+        if (ok) {
+            m_voxFoundCullRevision = pv.revision;
+            m_voxFoundOriginStale = true;   // the per-command origin table (uncompacted path) was not rewritten
+        }
+        clusterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tc).count();
+    }
+    m_voxFoundRevision = pv.revision;
+    m_voxFoundPoolLayoutId = pv.poolLayoutId;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    m_voxFoundUploadMs[0] = ms - clusterMs;
+    if (partial) m_voxFoundUploadMs[2] = clusterMs;
+    m_voxFoundPoolStats.lastKind = partial ? 2 : 1;
+    (partial ? m_voxFoundPoolStats.partial : m_voxFoundPoolStats.full) += 1;
+    m_voxFoundPoolStats.lastFaceBytes = size_t(bytes);
+    m_voxFoundPoolStats.lastClusterSlots = slots;
+    m_voxFoundPoolStats.lastMs = ms;
+}
+
+void RenderCoordinator::releaseVoxFoundTexBuffer() {
+    if (m_voxFoundTexBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
+    vkDeviceWaitIdle(vulkanDevice->getDevice());
+    if (m_voxFoundTexMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundTexMemory);
+    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundTexBuffer, nullptr);
+    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundTexMemory, nullptr);
+    m_voxFoundTexBuffer = VK_NULL_HANDLE;
+    m_voxFoundTexMemory = VK_NULL_HANDLE;
+    m_voxFoundTexMapped = nullptr;
+    m_voxFoundTexRevision = UINT64_MAX;
+    if (renderPipeline) renderPipeline->forgetVoxFoundSets();   // F2.16
+}
+
+void RenderCoordinator::releaseVoxFoundSprigBuffer() {
+    if (m_voxFoundSprigBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
+    vkDeviceWaitIdle(vulkanDevice->getDevice());
+    if (m_voxFoundSprigMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory);
+    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundSprigBuffer, nullptr);
+    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, nullptr);
+    m_voxFoundSprigBuffer = VK_NULL_HANDLE;
+    m_voxFoundSprigMemory = VK_NULL_HANDLE;
+    m_voxFoundSprigMapped = nullptr;
+    m_voxFoundSprigCapacity = 0;
+    m_voxFoundSprigRevision = UINT64_MAX;
+}
+
+// docs/VoxelFoundationPlan.md F2.9 (§4.6 item 3, per-chunk part): today's LEVEL 1 + 2 chunk test
+// (renderStaticGeometry) applied to the preview's chunk ranges -- inclusion distance from the chunk centre, then the
+// camera frustum against the chunk's 32 m box (records are chunk-relative 8-bit, so a range never leaves it).
+std::vector<Core::VoxFound::PreviewChunk> RenderCoordinator::voxFoundVisibleRanges() const {
+    std::vector<Core::VoxFound::PreviewChunk> all = m_voxFoundPreview->ranges();
+    if (!m_voxFoundChunkCull || !camera) return all;
+    const glm::vec3 cameraPos = camera->getPosition();
+    const glm::mat4 view = glm::lookAt(cameraPos, cameraPos + camera->getFront(), camera->getUp());
+    Utils::Frustum frustum;
+    frustum.extractFromMatrix(cachedProjectionMatrix * view, Utils::Frustum::ClipConvention::ReverseZeroToOne);
+    std::vector<Core::VoxFound::PreviewChunk> out;
+    out.reserve(all.size());
+    for (const auto& r : all) {
+        const glm::vec3 lo(r.originMetres), hi = lo + glm::vec3(32.0f);
+        if (glm::length((lo + hi) * 0.5f - cameraPos) > chunkInclusionDistance) continue;
+        if (!frustum.intersects(Utils::AABB(lo, hi))) continue;
+        out.push_back(r);
+    }
+    m_voxFoundRangesOccluded = 0;
+    // F2.10 (§4.6 item 4): today's occlusion walk (applyOcclusionCulling: same 512 m bound, same 20,000-node budget,
+    // absent / air chunks pass sight) over the preview's chunks, with connectivity from block solidity. Only for a
+    // region preview (its chunks have coordinates). Chunks beyond the bound are always kept.
+    if (m_voxFoundOcclusion && !m_voxFoundPreview->chunks.empty() && out.size() >= 2) {
+        constexpr float kOcclusionMaxDist = 512.0f;
+        const float bound = std::min(chunkInclusionDistance, kOcclusionMaxDist);
+        std::vector<Core::VoxFound::OccChunk> known;
+        known.reserve(all.size());
+        for (const auto& r : all) known.push_back({r.chunk, r.connect});
+        std::vector<glm::ivec3> cand;
+        std::vector<size_t> candIdx;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const glm::vec3 ctr = glm::vec3(out[i].originMetres) + glm::vec3(16.0f);
+            if (glm::length(ctr - cameraPos) > bound) continue;   // beyond the walk: kept
+            cand.push_back(out[i].chunk);
+            candIdx.push_back(i);
+        }
+        auto openSpace = [&](glm::ivec3 c) {
+            const glm::vec3 lo = glm::vec3(c * 32);
+            if (glm::length(lo + glm::vec3(16.0f) - cameraPos) > bound) return false;
+            return frustum.intersects(Utils::AABB(lo, lo + glm::vec3(32.0f)));
+        };
+        const glm::ivec3 camChunk(glm::floor(cameraPos / 32.0f));
+        bool over = false;
+        const std::vector<char> reached =
+            Core::VoxFound::occlusionReach(known, cand, camChunk, openSpace, 20000, &over);
+        if (!over) {
+            std::vector<char> drop(out.size(), 0);
+            for (size_t k = 0; k < cand.size(); ++k)
+                if (!reached[k]) drop[candIdx[k]] = 1;
+            std::vector<Core::VoxFound::PreviewChunk> kept;
+            kept.reserve(out.size());
+            for (size_t i = 0; i < out.size(); ++i)
+                if (!drop[i]) kept.push_back(out[i]);
+            m_voxFoundRangesOccluded = uint32_t(out.size() - kept.size());
+            out.swap(kept);
         }
     }
-    if (budgetExceeded) return;  // keep the full visible set — never trade holes/hitches for culling
+    return out;
+}
 
-    // Keep only frustum-visible chunks the BFS reached; chunks beyond the near-field
-    // occlusion bound are always kept (the walk never extends that far).
-    const size_t before = visibleChunkIndices.size();
-    std::vector<size_t>& kept = m_occKept;
-    kept.clear();
-    kept.reserve(before);
-    for (size_t idx : visibleChunkIndices) {
-        const Chunk* c = chunkManager->chunks[idx].get();
-        glm::vec3 center = (c->getMinBounds() + c->getMaxBounds()) * 0.5f;
-        if (glm::length(center - cameraPos) > occlusionBound) { kept.push_back(idx); continue; }
-        glm::ivec3 coord = toCoord(glm::vec3(c->getWorldOrigin()));
-        if (reached.count(packCoord(coord))) kept.push_back(idx);
+// docs/VoxelFoundationPlan.md F2.11 (§4.6 item 5 + item 3's per-block part): the GPU draw-building pass. Uploads the
+// preview's clusters when it changes (plus the per-command chunk-origin table voxfound_face_mdi.vert reads), sets this
+// frame slot's per-chunk mask from the CPU chunk decision (F2.9 distance + frustum, F2.10 occlusion), and records the
+// per-cluster frustum cull. Called before the scene render pass; renderVoxFoundPreview then draws ONE multidraw.
+void RenderCoordinator::releaseVoxFoundCull() {
+    if (vulkanDevice && m_voxFoundOriginBuffer != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundOriginBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundOriginMemory, nullptr);
     }
-    m_lastOcclusionCulled = static_cast<int>(before - kept.size());
-    visibleChunkIndices.swap(kept);
+    m_voxFoundOriginBuffer = VK_NULL_HANDLE;
+    m_voxFoundOriginMemory = VK_NULL_HANDLE;
+    if (vulkanDevice && m_voxFoundOriginLeafBuffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundOriginLeafBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundOriginLeafMemory, nullptr);
+    }
+    m_voxFoundOriginLeafBuffer = VK_NULL_HANDLE;
+    m_voxFoundOriginLeafMemory = VK_NULL_HANDLE;
+    if (renderPipeline) renderPipeline->forgetVoxFoundSets();   // F2.16: sets keyed on the freed handles
+    m_voxFoundCullOrder.clear();
+    m_voxFoundMdiSolid = 0;
+    m_voxFoundCull.reset();
+    m_voxFoundCullRevision = UINT64_MAX;
+}
+
+void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
+    m_voxFoundCullRecorded = false;
+    m_voxFoundCompactRecorded = false;
+    if (!m_voxFoundMdi || m_voxFoundCullFailed || !m_voxFoundPreview || !m_voxFoundPreview->shown ||
+        m_voxFoundPreview->clusters.empty() || !vulkanDevice || !camera || !renderPipeline)
+        return;
+    if (!vulkanDevice->supportsGpuDrivenSubmission() || !vulkanDevice->supportsShaderDrawParameters()) {
+        m_voxFoundCullFailed = true;
+        LOG_WARN("RenderCoordinator", "voxfound MDI: device lacks multidraw / gl_DrawID; per-chunk draws stay");
+        return;
+    }
+    const auto& pv = *m_voxFoundPreview;
+    if (!m_voxFoundCull) {
+        m_voxFoundCull = std::make_unique<Core::VoxFound::ClusterCullGpu>();
+        std::string err;
+        if (!m_voxFoundCull->init(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(), "shaders",
+                                  Vulkan::VulkanDevice::maxFramesInFlight(), &err)) {
+            LOG_ERROR("RenderCoordinator", "voxfound MDI: " + err);
+            m_voxFoundCull.reset();
+            m_voxFoundCullFailed = true;
+            return;
+        }
+    }
+    // F2.14: with the pyramid on the device, every level's clusters (the cull pass keeps level 0 only unless the
+    // level test is on); else level 0's
+    if (m_voxFoundCullRevision != pv.revision) {
+        // F2.14f: the leaf mass last (its own multidraw + pipeline) when its look is on
+        // F2.15: the per-direction clusters when asked for
+        const auto& all = pv.lodClusters.empty() ? (pv.dirClusters ? pv.clustersDir : pv.clusters)
+                                                 : (pv.dirClusters ? pv.lodClustersDir : pv.lodClusters);
+        m_voxFoundCullOrder.clear();
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto& c : all)
+                if ((pv.lodLeafLook && c.leafMass) == (pass == 1)) m_voxFoundCullOrder.push_back(c);
+        m_voxFoundMdiSolid = 0;
+        for (const auto& c : m_voxFoundCullOrder) m_voxFoundMdiSolid += (pv.lodLeafLook && c.leafMass) ? 0u : 1u;
+    }
+    // F2.17: a partial pool update rewrote the cull table but not the per-command origin table the uncompacted
+    // multidraw reads: that path takes a whole upload first
+    if (m_voxFoundOriginStale && !(pv.mdiCompact && m_voxFoundCull->canCompact() && vulkanDevice->supportsDrawIndirectCount()))
+        m_voxFoundCullRevision = UINT64_MAX;
+    const auto& srcClusters = m_voxFoundCullOrder;
+    const auto tCullUpload = std::chrono::steady_clock::now();   // F2.16
+    if (m_voxFoundCullRevision != pv.revision) {
+        std::vector<Core::VoxFound::ClusterCullGpu::Cluster> cl(srcClusters.size());
+        // F2.15f: the compaction table -- each cluster's origin word (the same as the per-command tables below)
+        Core::VoxFound::ClusterCullGpu::Compact compact;
+        compact.origins.resize(cl.size());
+        compact.solid = m_voxFoundMdiSolid;
+        for (size_t i = 0; i < cl.size(); ++i) {
+            const auto& c = srcClusters[i];
+            cl[i] = {c.lo, c.hi, c.firstFace, c.count, c.chunk, c.level, c.dir};
+            compact.origins[i] = glm::ivec4(glm::ivec3(glm::round(pv.chunks[c.chunk].originMetres)),
+                                            int(Core::VoxFound::lodFlagBits(int(c.level), pv.lodMaxLevel, 0) &
+                                                ~(1u << 23)));
+        }
+        std::string err;
+        if (!m_voxFoundCull->upload(cl, vulkanDevice->chunkIndexCount(), uint32_t(pv.chunks.size()),
+                                    vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), &err,
+                                    &compact)) {
+            LOG_ERROR("RenderCoordinator", "voxfound MDI upload: " + err);
+            m_voxFoundCullFailed = true;
+            return;
+        }
+        // per command: its chunk's origin in whole metres (exact), read through gl_DrawIDARB. Two tables: the solid
+        // multidraw's [0, solid) and the leaf-mass multidraw's [solid, n) (F2.14f; gl_DrawIDARB restarts at 0)
+        const uint32_t nSolid = m_voxFoundMdiSolid, nAll = uint32_t(cl.size());
+        // F2.16: the tables below are destroyed and made again, possibly with the same handle values: drop every
+        // set-1 write first (the device is idle here -- ClusterCullGpu::upload waited -- and this frame's main pass
+        // has not bound one yet)
+        if (renderPipeline) renderPipeline->forgetVoxFoundSets();
+        for (int t = 0; t < 2; ++t) {
+            VkBuffer& buf = t ? m_voxFoundOriginLeafBuffer : m_voxFoundOriginBuffer;
+            VkDeviceMemory& mem = t ? m_voxFoundOriginLeafMemory : m_voxFoundOriginMemory;
+            if (buf != VK_NULL_HANDLE) {
+                vkDestroyBuffer(vulkanDevice->getDevice(), buf, nullptr);
+                vkFreeMemory(vulkanDevice->getDevice(), mem, nullptr);
+                buf = VK_NULL_HANDLE;
+            }
+            const uint32_t from = t ? nSolid : 0u, to = t ? nAll : nSolid;
+            const VkDeviceSize bytes = std::max<VkDeviceSize>(16, VkDeviceSize(to - from) * sizeof(glm::ivec4));
+            vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, buf,
+                                       mem);
+            void* mapped = nullptr;
+            if (buf == VK_NULL_HANDLE || vkMapMemory(vulkanDevice->getDevice(), mem, 0, bytes, 0, &mapped) != VK_SUCCESS) {
+                m_voxFoundCullFailed = true;
+                return;
+            }
+            auto* o = static_cast<glm::ivec4*>(mapped);
+            // w = the command's level bits for voxel.frag (Mesher.h lodFlagBits without the on bit and the scale code,
+            // which the push constants add per frame)
+            for (uint32_t i = from; i < to; ++i)
+                o[i - from] = glm::ivec4(glm::ivec3(glm::round(pv.chunks[srcClusters[i].chunk].originMetres)),
+                                         int(Core::VoxFound::lodFlagBits(int(srcClusters[i].level), pv.lodMaxLevel, 0) &
+                                             ~(1u << 23)));
+            vkUnmapMemory(vulkanDevice->getDevice(), mem);
+        }
+        m_voxFoundCullRevision = pv.revision;
+        m_voxFoundOriginStale = false;   // F2.17
+        m_voxFoundUploadMs[2] =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tCullUpload).count();
+    }
+    // this frame's per-chunk decision (F2.9 + F2.10), by index into pv.chunks
+    std::vector<uint32_t> mask(pv.chunks.size(), 0u);
+    for (const auto& r : voxFoundVisibleRanges())
+        for (size_t i = 0; i < pv.chunks.size(); ++i)
+            if (pv.chunks[i].chunk == r.chunk) {
+                mask[i] = 1u;
+                break;
+            }
+    m_voxFoundCull->setChunkVisible(uint32_t(currentFrame), mask);
+    // the camera frustum in anchor space (the boxes are relative to pv.anchorMetres)
+    const glm::vec3 camRel = glm::vec3(glm::dvec3(camera->getPosition()) - pv.anchorMetres);
+    const glm::mat4 view = glm::lookAt(camRel, camRel + camera->getFront(), camera->getUp());
+    Utils::Frustum fr;
+    fr.extractFromMatrix(cachedProjectionMatrix * view, Utils::Frustum::ClipConvention::ReverseZeroToOne);
+    glm::vec4 planes[6];
+    for (int k = 0; k < 6; ++k) planes[k] = glm::vec4(fr.planes[size_t(k)].normal, fr.planes[size_t(k)].distance);
+    // F2.14: the level test, with the same quantized scale voxel.frag decodes
+    Core::VoxFound::ClusterCullGpu::LodCull lod;
+    const bool lodOn = pv.lodOn && !pv.lodClusters.empty();
+    if (lodOn) {
+        lod.cam = camRel;
+        lod.c = Core::VoxFound::lodScaleFromCode(voxFoundLodCode());
+        lod.maxLevel = pv.lodMaxLevel;
+    }
+    const bool dirCull = pv.dirClusters && pv.dirCull;   // F2.15
+    // F2.15f: append + merge the visible clusters, drawn with an indirect count
+    m_voxFoundCompactRecorded = pv.mdiCompact && m_voxFoundCull->canCompact() && vulkanDevice->supportsDrawIndirectCount();
+    m_voxFoundCull->record(cmd, uint32_t(currentFrame), planes, lodOn ? &lod : nullptr, dirCull ? &camRel : nullptr,
+                           false, m_voxFoundCompactRecorded);
+    m_voxFoundCullRecorded = true;
+}
+
+std::array<uint32_t, 3> RenderCoordinator::voxFoundCullStats() {
+    std::array<uint32_t, 3> s{0, 0, 0};
+    if (!m_voxFoundCull || m_voxFoundCull->clusterCount() == 0 || !vulkanDevice) return s;
+    // the commands are device-local: copy the last-submitted frame's slot back (debug route, waits for the queue)
+    const uint32_t slot = uint32_t((currentFrame + 1) % Vulkan::VulkanDevice::maxFramesInFlight());
+    std::vector<uint32_t> cmdv;
+    if (m_voxFoundCompactRecorded) {   // F2.15f: the appended commands [0, n0) and [solid, solid + n1)
+        std::vector<glm::ivec4> orig;
+        uint32_t n[2] = {0, 0};
+        if (!m_voxFoundCull->readCompact(vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), slot,
+                                         cmdv, orig, n, nullptr))
+            return s;
+        s[0] = m_voxFoundCull->clusterCount();
+        // per level: a command's level is its head cluster's (runs never cross a level)
+        std::unordered_map<uint32_t, uint32_t> levelOfFirst;
+        const bool lodTable = m_voxFoundPreview && !m_voxFoundPreview->lodClusters.empty();
+        if (lodTable)
+            for (const auto& c : m_voxFoundCullOrder) levelOfFirst[c.firstFace] = c.level;
+        m_voxFoundFacesByLevel.assign(size_t(lodTable ? m_voxFoundPreview->lodMaxLevel + 1 : 1), 0u);
+        const uint32_t solid = m_voxFoundCull->solidCount();
+        for (int pass = 0; pass < 2; ++pass)
+            for (uint32_t k = 0; k < n[pass]; ++k) {
+                const uint32_t* c = cmdv.data() + size_t(pass ? solid + k : k) * 5;
+                ++s[1];
+                s[2] += c[1];
+                const auto it = levelOfFirst.find(c[4]);
+                const size_t lv = it == levelOfFirst.end() ? 0 : std::min<size_t>(it->second, m_voxFoundFacesByLevel.size() - 1);
+                m_voxFoundFacesByLevel[lv] += c[1];
+            }
+        return s;
+    }
+    if (!m_voxFoundCull->readCommands(vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), slot,
+                                      cmdv, nullptr) || cmdv.empty())
+        return s;
+    const uint32_t* cmd = cmdv.data();
+    s[0] = m_voxFoundCull->clusterCount();
+    // F2.14: per level, from the cluster table the commands were built from (same order)
+    const auto* lodCl = m_voxFoundPreview && !m_voxFoundPreview->lodClusters.empty() &&
+                                m_voxFoundCullOrder.size() == s[0]
+                            ? &m_voxFoundCullOrder   // the order the commands were built in (F2.14f: leaf mass last)
+                            : nullptr;
+    m_voxFoundFacesByLevel.assign(size_t(lodCl ? m_voxFoundPreview->lodMaxLevel + 1 : 1), 0u);
+    for (uint32_t i = 0; i < s[0]; ++i)
+        if (cmd[i * 5 + 1]) {
+            ++s[1];
+            s[2] += cmd[i * 5 + 1];
+            const size_t k = lodCl ? std::min<size_t>((*lodCl)[i].level, m_voxFoundFacesByLevel.size() - 1) : 0;
+            m_voxFoundFacesByLevel[k] += cmd[i * 5 + 1];
+        }
+    return s;
+}
+
+// docs/VoxelFoundationPlan.md F2.12 (§4.6 item 6): shadow-caster culling of the preview. The per-chunk part is
+// today's caster test (renderShadowPass: chunk centre within the cascade's fitted radius + caster margin) plus the
+// light frustum, both done in the region's anchor frame (small floats; the light matrix maps CAMERA-RELATIVE world,
+// so its planes are moved to the anchor with VoxFound::clipPlanesZeroToOne). `pad` grows the 32 m box (sprig cards
+// overhang their chunk). Today's own light-frustum chunk test (s_shadowFrustumCull) is off by default and compares
+// ABSOLUTE chunk boxes with that camera-relative matrix -- not reused here.
+std::vector<Core::VoxFound::PreviewChunk> RenderCoordinator::voxFoundCasterRanges(const glm::mat4& lightSpaceMatrix,
+                                                                                   const glm::vec3& cullCenter,
+                                                                                   float reach, float pad) const {
+    std::vector<Core::VoxFound::PreviewChunk> all = m_voxFoundPreview->ranges();
+    if (!m_voxFoundShadowCull || !camera) return all;
+    const glm::dvec3 anchor = m_voxFoundPreview->anchorMetres;
+    glm::vec4 planes[6];
+    Core::VoxFound::clipPlanesZeroToOne(lightSpaceMatrix, glm::vec3(anchor - glm::dvec3(camera->getPosition())),
+                                        planes);
+    const glm::vec3 centre(glm::dvec3(cullCenter) - anchor);
+    std::vector<Core::VoxFound::PreviewChunk> out;
+    out.reserve(all.size());
+    for (const auto& r : all) {
+        const glm::vec3 lo(r.originMetres - anchor);
+        if (Core::VoxFound::casterBoxKept(lo - glm::vec3(pad), lo + glm::vec3(32.0f + pad), centre, reach + pad,
+                                          planes))
+            out.push_back(r);
+    }
+    return out;
+}
+
+void RenderCoordinator::releaseVoxFoundShadowCull() {
+    if (vulkanDevice && m_voxFoundShadowOriginBuffer != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundShadowOriginBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundShadowOriginMemory, nullptr);
+    }
+    m_voxFoundShadowOriginBuffer = VK_NULL_HANDLE;
+    m_voxFoundShadowOriginMemory = VK_NULL_HANDLE;
+    m_voxFoundShadowOriginBytes = 0;
+    m_voxFoundShadowCullGpu.reset();
+    m_voxFoundShadowCullRevision = UINT64_MAX;
+}
+
+// The per-cluster part: the cluster cull pass (F2.11) run once per cascade with the light frustum's planes, the
+// per-chunk decision above as its chunk mask, 36-index commands (M5). Recorded before the shadow render passes.
+void RenderCoordinator::recordVoxFoundShadowCull(VkCommandBuffer cmd, int cascade, const glm::mat4& lightSpaceMatrix,
+                                                 const glm::vec3& cullCenter, float reach) {
+    m_voxFoundShadowCullRecorded[cascade] = false;
+    if (!m_voxFoundShadowMdi || m_voxFoundShadowCullFailed || !m_voxFoundPreview || !m_voxFoundPreview->shown ||
+        !m_voxFoundPreview->castFaces || m_voxFoundPreview->clusters.empty() || !vulkanDevice || !camera)
+        return;
+    if (!vulkanDevice->supportsGpuDrivenSubmission() || !vulkanDevice->supportsShaderDrawParameters()) {
+        m_voxFoundShadowCullFailed = true;
+        return;
+    }
+    const auto& pv = *m_voxFoundPreview;
+    const uint32_t frames = uint32_t(Vulkan::VulkanDevice::maxFramesInFlight());
+    if (!m_voxFoundShadowCullGpu) {
+        m_voxFoundShadowCullGpu = std::make_unique<Core::VoxFound::ClusterCullGpu>();
+        std::string err;
+        if (!m_voxFoundShadowCullGpu->init(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(), "shaders",
+                                           frames * 2u, &err)) {
+            LOG_ERROR("RenderCoordinator", "voxfound shadow MDI: " + err);
+            m_voxFoundShadowCullGpu.reset();
+            m_voxFoundShadowCullFailed = true;
+            return;
+        }
+    }
+    // F2.15b: the per-direction clusters when the light test is on -- of the CLOSED casters (appended to the face
+    // buffer at casterBase) when built and asked for
+    // F2.15d: or the main faces' direction clusters PLUS the seam (the leaf-hidden faces near the canopy surface, at
+    // seamBase) -- the cheaper closure
+    const bool closed = pv.shadowDirCull && pv.shadowClosed && !pv.casterClustersDir.empty();
+    const bool seam = pv.shadowDirCull && !closed && pv.shadowSeam && !pv.seamClustersDir.empty();
+    const auto& baseClusters = closed ? pv.casterClustersDir : pv.shadowDirCull ? pv.clustersDir : pv.clusters;
+    const uint32_t firstOffset = closed ? pv.casterBase : 0u;
+    if (m_voxFoundShadowCullRevision != pv.revision) {
+        std::vector<Core::VoxFound::PreviewCluster> shadowClusters(baseClusters);
+        for (auto& c : shadowClusters) c.firstFace += firstOffset;
+        if (seam)
+            for (Core::VoxFound::PreviewCluster c : pv.seamClustersDir) {
+                c.firstFace += pv.seamBase;
+                shadowClusters.push_back(c);
+            }
+        std::vector<Core::VoxFound::ClusterCullGpu::Cluster> cl(shadowClusters.size());
+        for (size_t i = 0; i < cl.size(); ++i) {
+            const auto& c = shadowClusters[i];
+            cl[i] = {c.lo, c.hi, c.firstFace, c.count, c.chunk, 0u, c.dir};
+        }
+        std::string err;
+        if (!m_voxFoundShadowCullGpu->upload(cl, 36u, uint32_t(pv.chunks.size()), vulkanDevice->getGraphicsQueue(),
+                                             vulkanDevice->getGraphicsQueueFamily(), &err)) {
+            LOG_ERROR("RenderCoordinator", "voxfound shadow MDI upload: " + err);
+            m_voxFoundShadowCullFailed = true;
+            return;
+        }
+        // per command: its chunk's origin minus the anchor, whole metres (exact floats), read via gl_DrawIDARB
+        if (m_voxFoundShadowOriginBuffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundShadowOriginBuffer, nullptr);
+            vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundShadowOriginMemory, nullptr);
+            m_voxFoundShadowOriginBuffer = VK_NULL_HANDLE;
+        }
+        const VkDeviceSize bytes = std::max<VkDeviceSize>(16, VkDeviceSize(cl.size()) * sizeof(glm::vec4));
+        vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                   m_voxFoundShadowOriginBuffer, m_voxFoundShadowOriginMemory);
+        void* mapped = nullptr;
+        if (m_voxFoundShadowOriginBuffer == VK_NULL_HANDLE ||
+            vkMapMemory(vulkanDevice->getDevice(), m_voxFoundShadowOriginMemory, 0, bytes, 0, &mapped) != VK_SUCCESS) {
+            m_voxFoundShadowCullFailed = true;
+            return;
+        }
+        auto* o = static_cast<glm::vec4*>(mapped);
+        for (size_t i = 0; i < cl.size(); ++i)
+            o[i] = glm::vec4(glm::vec3(glm::round(pv.chunks[shadowClusters[i].chunk].originMetres - pv.anchorMetres)), 0.0f);
+        vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundShadowOriginMemory);
+        m_voxFoundShadowOriginBytes = bytes;
+        m_voxFoundShadowCullRevision = pv.revision;
+    }
+    const auto kept = voxFoundCasterRanges(lightSpaceMatrix, cullCenter, reach, 0.0f);
+    std::vector<uint32_t> mask(pv.chunks.size(), 0u);
+    for (const auto& r : kept)
+        for (size_t i = 0; i < pv.chunks.size(); ++i)
+            if (pv.chunks[i].chunk == r.chunk) {
+                mask[i] = 1u;
+                break;
+            }
+    const uint32_t slot = uint32_t(currentFrame) * 2u + uint32_t(cascade);
+    m_voxFoundShadowCullGpu->setChunkVisible(slot, mask);
+    glm::vec4 planes[6];
+    Core::VoxFound::clipPlanesZeroToOne(lightSpaceMatrix,
+                                        glm::vec3(pv.anchorMetres - glm::dvec3(camera->getPosition())), planes);
+    m_voxFoundShadowCullGpu->record(cmd, slot, planes, nullptr, pv.shadowDirCull ? &m_voxFoundToLight : nullptr, true);
+    m_voxFoundShadowCullRecorded[cascade] = true;
+}
+
+std::array<uint32_t, 3> RenderCoordinator::voxFoundShadowCullStats(int cascade) {
+    std::array<uint32_t, 3> s{m_voxFoundShadowRanges[cascade & 1], 0, 0};
+    if (!m_voxFoundShadowCullGpu || m_voxFoundShadowCullGpu->clusterCount() == 0 || !vulkanDevice) return s;
+    const uint32_t frame = uint32_t((currentFrame + 1) % Vulkan::VulkanDevice::maxFramesInFlight());
+    std::vector<uint32_t> cmdv;
+    if (!m_voxFoundShadowCullGpu->readCommands(vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(),
+                                               frame * 2u + uint32_t(cascade & 1), cmdv, nullptr) ||
+        cmdv.empty())
+        return s;
+    for (uint32_t i = 0; i < m_voxFoundShadowCullGpu->clusterCount(); ++i)
+        if (cmdv[i * 5 + 1]) {
+            ++s[1];
+            s[2] += cmdv[i * 5 + 1];
+        }
+    return s;
+}
+
+// docs/VoxelFoundationPlan.md F2.3: the preview's leaf sprigs, drawn as today's cutout leaf cards
+// (FoliageRenderPipeline::renderVoxFound). Same buffer policy as the faces.
+void RenderCoordinator::renderVoxFoundSprigs() {
+    m_voxFoundSprigsDrawn = 0;
+    if (!m_voxFoundPreview || !m_voxFoundPreview->shown || m_voxFoundPreview->sprigs.empty() || !foliagePipeline || !vulkanDevice) return;
+    const auto& sprigs = m_voxFoundPreview->sprigs;
+    if (sprigs.size() > m_voxFoundSprigCapacity) {
+        releaseVoxFoundSprigBuffer();
+        size_t cap = 1u << 14;
+        while (cap < sprigs.size()) cap *= 2;
+        const VkDeviceSize bytes = VkDeviceSize(cap) * sizeof(Core::VoxFound::PreviewSprig);
+        vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                   m_voxFoundSprigBuffer, m_voxFoundSprigMemory);
+        if (m_voxFoundSprigBuffer == VK_NULL_HANDLE || m_voxFoundSprigMemory == VK_NULL_HANDLE ||
+            vkMapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, 0, bytes, 0, &m_voxFoundSprigMapped) !=
+                VK_SUCCESS) {
+            m_voxFoundSprigMapped = nullptr;
+            return;
+        }
+        m_voxFoundSprigCapacity = cap;
+    }
+    if (!m_voxFoundSprigMapped) return;
+    if (m_voxFoundSprigRevision != m_voxFoundPreview->revision) {
+        const auto t0 = std::chrono::steady_clock::now();   // F2.16
+        std::memcpy(m_voxFoundSprigMapped, sprigs.data(), sprigs.size() * sizeof(Core::VoxFound::PreviewSprig));
+        m_voxFoundSprigRevision = m_voxFoundPreview->revision;
+        m_voxFoundUploadMs[1] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    // F2.8: one draw per chunk range, each at its own origin (records are chunk-relative)
+    // F2.14c: with lod_auto and a build's leaf mass (lod_sprig_level h), sprigs belong to the levels below h. A chunk
+    // whose lowest possible level (box + 2 m card overhang) is >= h keeps no sprig and is skipped; the rest dither per
+    // sprig in voxfound_foliage.vert (VoxFound::lodSprigFade).
+    const auto& pv = *m_voxFoundPreview;
+    const int handoff = (pv.lodOn && pv.lodSprigOn && pv.lodSprigLevel > 0 && pv.lodSprigLevel <= pv.lodMaxLevel)
+                            ? pv.lodSprigLevel : 0;
+    const float lodC = handoff ? Core::VoxFound::lodScaleFromCode(voxFoundLodCode()) : 0.0f;
+    const glm::dvec3 cam(camera->getPosition());
+    m_voxFoundSprigChunksHandedOff = 0;
+    for (const auto& r : voxFoundVisibleRanges()) {   // F2.9: per-chunk distance + frustum
+        if (r.sprigCount == 0) continue;
+        if (handoff) {
+            const glm::vec3 lo(r.originMetres - cam);
+            if (Core::VoxFound::lodLevelsForBox(lo - glm::vec3(2.0f), lo + glm::vec3(34.0f), glm::vec3(0.0f), lodC,
+                                                pv.lodMaxLevel).x >= handoff) {
+                ++m_voxFoundSprigChunksHandedOff;
+                continue;
+            }
+        }
+        foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
+                                        vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
+                                        r.sprigCount, r.originMetres,
+                                        VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC, handoff);
+        m_voxFoundSprigsDrawn += r.sprigCount;
+    }
+}
+
+// docs/VoxelFoundationPlan.md F2.2: the 1/8 m face preview — faces built by the GPU face builder, drawn by
+// voxfound_face.vert + voxel.frag (the static pipeline's state) in the main scene pass. One host-visible
+// buffer, re-filled only when the preview's revision moves (a debug view: a frame in flight may see the
+// next list for one frame; a regrow waits for the device first).
+// ---- docs/VoxelFoundationPlan.md F5.3: loose bodies, one transform each ----------------------------------------------
+void RenderCoordinator::releaseVoxFoundBodies() {
+    if (!vulkanDevice) return;
+    VkDevice dev = vulkanDevice->getDevice();
+    if (m_bodyFaceBuffer == VK_NULL_HANDLE && m_bodyPoseBuffer == VK_NULL_HANDLE) return;
+    vkDeviceWaitIdle(dev);
+    if (renderPipeline) renderPipeline->forgetVoxFoundSets();   // sets keyed on the freed handles (F2.16)
+    VkBuffer* bufs[2] = {&m_bodyFaceBuffer, &m_bodyPoseBuffer};
+    VkDeviceMemory* mems[2] = {&m_bodyFaceMemory, &m_bodyPoseMemory};
+    void** maps[2] = {&m_bodyFaceMapped, &m_bodyPoseMapped};
+    for (int i = 0; i < 2; ++i) {
+        if (*maps[i]) vkUnmapMemory(dev, *mems[i]);
+        if (*bufs[i] != VK_NULL_HANDLE) vkDestroyBuffer(dev, *bufs[i], nullptr);
+        if (*mems[i] != VK_NULL_HANDLE) vkFreeMemory(dev, *mems[i], nullptr);
+        *bufs[i] = VK_NULL_HANDLE;
+        *mems[i] = VK_NULL_HANDLE;
+        *maps[i] = nullptr;
+    }
+    m_bodyFaceCapacity = 0;
+    m_bodyFaceRevision = UINT64_MAX;
+    for (uint64_t& r : m_bodyFaceSlotRevision) r = UINT64_MAX;
+    m_bodyPoseSlot = 0;
+    ++m_bodyPoseGeneration;
+}
+
+// Once per frame, before the shadow pass: faces (only when the set of bodies changed) and this frame's poses, made
+// camera-relative here in double (BodyDraw.h relativePose), so the main pass and the casters read the same numbers.
+void RenderCoordinator::prepareVoxFoundBodies() {
+    m_bodyFrameReady = false;
+    m_voxFoundBodyStats.bodies = m_voxFoundBodyStats.faces = m_voxFoundBodyStats.drawnFaces = 0;
+    m_voxFoundBodyStats.castFaces[0] = m_voxFoundBodyStats.castFaces[1] = 0;
+    m_voxFoundBodyStats.draws = m_voxFoundBodyStats.castDraws[0] = m_voxFoundBodyStats.castDraws[1] = 0;
+    m_voxFoundBodyStats.keptCast[0] = m_voxFoundBodyStats.keptCast[1] = 0;
+    const auto* bl = m_voxFoundBodies;
+    if (!bl || !bl->shown || bl->faces.empty() || bl->poses.empty() || !vulkanDevice || !camera) return;
+    using Core::VoxFound::BodyFace;
+    using Core::VoxFound::BodyPose;
+    VkDevice dev = vulkanDevice->getDevice();
+    const VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (bl->faces.size() > m_bodyFaceCapacity || bl->poses.size() > m_bodyPoseSlot) {
+        size_t fc = std::max<size_t>(m_bodyFaceCapacity, size_t(1) << 12), pc = std::max<size_t>(m_bodyPoseSlot, 256);
+        while (fc < bl->faces.size()) fc *= 2;
+        while (pc < bl->poses.size()) pc *= 2;
+        releaseVoxFoundBodies();
+        vulkanDevice->createBuffer(VkDeviceSize(fc) * sizeof(BodyFace) * MAX_FRAMES_IN_FLIGHT,
+                                   VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hv, m_bodyFaceBuffer, m_bodyFaceMemory);
+        vulkanDevice->createBuffer(VkDeviceSize(pc) * sizeof(BodyPose) * MAX_FRAMES_IN_FLIGHT,
+                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hv, m_bodyPoseBuffer, m_bodyPoseMemory);
+        if (m_bodyFaceBuffer == VK_NULL_HANDLE || m_bodyPoseBuffer == VK_NULL_HANDLE ||
+            vkMapMemory(dev, m_bodyFaceMemory, 0, VK_WHOLE_SIZE, 0, &m_bodyFaceMapped) != VK_SUCCESS ||
+            vkMapMemory(dev, m_bodyPoseMemory, 0, VK_WHOLE_SIZE, 0, &m_bodyPoseMapped) != VK_SUCCESS) {
+            releaseVoxFoundBodies();
+            return;
+        }
+        m_bodyFaceCapacity = fc;
+        m_bodyPoseSlot = pc;
+    }
+    static_assert(MAX_FRAMES_IN_FLIGHT <= 8, "m_bodyFaceSlotRevision holds 8 slots");
+    if (m_bodyFaceSlotRevision[currentFrame] != bl->facesRevision) {
+        // F5.5c: this frame's own copy (its last reader, the frame MAX_FRAMES_IN_FLIGHT ago, has finished: the same
+        // guarantee the pose slot relies on) -- no device wait
+        const auto t0 = std::chrono::steady_clock::now();
+        std::memcpy(static_cast<BodyFace*>(m_bodyFaceMapped) + size_t(currentFrame) * m_bodyFaceCapacity,
+                    bl->faces.data(), bl->faces.size() * sizeof(BodyFace));
+        m_bodyFaceSlotRevision[currentFrame] = bl->facesRevision;
+        m_bodyFaceRevision = bl->facesRevision;
+        m_voxFoundBodyStats.faceUploadMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++m_voxFoundBodyStats.faceUploads;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const glm::dvec3 cam(camera->getPosition());
+    BodyPose* dst = static_cast<BodyPose*>(m_bodyPoseMapped) + size_t(currentFrame) * m_bodyPoseSlot;
+    m_bodyRel.resize(bl->poses.size());
+    for (size_t i = 0; i < bl->poses.size(); ++i) m_bodyRel[i] = Core::VoxFound::relativePose(bl->poses[i], cam);
+    std::memcpy(dst, m_bodyRel.data(), m_bodyRel.size() * sizeof(BodyPose));
+    m_voxFoundBodyStats.poseMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    m_voxFoundBodyStats.bodies = uint32_t(bl->poses.size());
+    m_voxFoundBodyStats.faces = uint32_t(bl->faces.size());
+    // F5.5b per-body cull (a cost knob): the main view's runs here; the casters' per cascade in castVoxFoundBodies.
+    // Without per-body ranges and sizes matching the poses, nothing is culled (one draw of every face, as F5.3).
+    const size_t n = bl->poses.size();
+    m_bodyCullOk = bl->cull && bl->first.size() == n && bl->count.size() == n && bl->halfM.size() == n;
+    m_voxFoundBodyStats.culled = m_bodyCullOk;
+    m_voxFoundBodyStats.cullMs = 0.0;
+    m_voxFoundBodyStats.keptMain = 0;
+    if (m_bodyCullOk) {
+        const auto c0 = std::chrono::steady_clock::now();
+        glm::vec4 planes[6];
+        const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), camera->getFront(), camera->getUp());   // as the UBO
+        Core::VoxFound::clipPlanesZeroToOne(cachedProjectionMatrix * view, glm::vec3(0.0f), planes);
+        uint32_t faces = 0;
+        m_voxFoundBodyStats.keptMain = bodyRuns(planes, m_bodyMainRuns, &faces);
+        m_voxFoundBodyStats.cullMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+    }
+    m_bodyFrameReady = true;
+}
+
+// F5.5b: the bodies whose grid box at this frame's pose is inside `planes` (camera-relative), as runs of consecutive
+// face ranges (bodies' faces are stored body after body). Returns the bodies kept; *faces = the faces in the runs.
+uint32_t RenderCoordinator::bodyRuns(const glm::vec4 planes[6], std::vector<BodyRun>& runs, uint32_t* faces) const {
+    const auto* bl = m_voxFoundBodies;
+    runs.clear();
+    uint32_t kept = 0, nf = 0;
+    for (size_t i = 0; i < m_bodyRel.size(); ++i) {
+        if (bl->count[i] == 0 || !Core::VoxFound::bodyKept(m_bodyRel[i], bl->halfM[i], planes)) continue;
+        ++kept;
+        nf += bl->count[i];
+        if (!runs.empty() && runs.back().first + runs.back().count == bl->first[i]) runs.back().count += bl->count[i];
+        else runs.push_back({bl->first[i], bl->count[i]});
+    }
+    *faces = nf;
+    return kept;
+}
+
+void RenderCoordinator::renderVoxFoundBodies() {
+    if (!m_bodyFrameReady || !renderPipeline || m_voxFoundTexBuffer == VK_NULL_HANDLE) return;
+    if (!renderPipeline->ensureVoxFoundBodyPipeline("shaders/voxfound_body.vert.spv")) return;
+    VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(currentFrame);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundBodyPipeline());
+    vulkanDevice->bindVertexBuffers(currentFrame);
+    vulkanDevice->bindIndexBuffer(currentFrame);
+    vulkanDevice->bindDescriptorSets(currentFrame, renderPipeline->getGraphicsLayout());
+    // set 1: the preview's texture table + this frame's pose slot
+    renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer, m_bodyPoseBuffer, false,
+                                        VkDeviceSize(currentFrame) * m_bodyPoseSlot * sizeof(Core::VoxFound::BodyPose));
+    const VkDeviceSize off = VkDeviceSize(currentFrame) * m_bodyFaceCapacity * sizeof(Core::VoxFound::BodyFace);
+    vkCmdBindVertexBuffers(cmd, 1, 1, &m_bodyFaceBuffer, &off);   // F5.5c: this frame's face copy
+    vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), glm::vec3(0.0f),
+                                m_voxFoundBodies->mutate ? 1u : 0u, glm::vec3(0.0f), 0.0f);
+    if (m_bodyCullOk) {   // F5.5b: one draw per run of kept bodies (firstInstance = the run's first face)
+        uint32_t n = 0;
+        for (const BodyRun& r : m_bodyMainRuns) {
+            vkCmdDrawIndexed(cmd, 36u, r.count, 0, 0, r.first);
+            n += r.count;
+        }
+        m_voxFoundBodyStats.drawnFaces = n;
+        m_voxFoundBodyStats.draws = uint32_t(m_bodyMainRuns.size());
+        return;
+    }
+    const uint32_t n = uint32_t(m_voxFoundBodies->faces.size());
+    vkCmdDrawIndexed(cmd, 36u, n, 0, 0, 0);
+    m_voxFoundBodyStats.drawnFaces = n;
+    m_voxFoundBodyStats.draws = 1;
+}
+
+void RenderCoordinator::castVoxFoundBodies(VkCommandBuffer cmd, ShadowMap& map, const glm::mat4& lightSpaceMatrix,
+                                           int slot) {
+    if (!m_bodyFrameReady || !m_voxFoundBodies->castShadows) return;
+    VkPipeline p = map.ensureVoxFoundBodyPipeline();
+    if (p == VK_NULL_HANDLE) return;
+    const VkDescriptorSet set = map.voxFoundBodySet(
+        m_bodyPoseBuffer, VkDeviceSize(m_bodyPoseSlot) * sizeof(Core::VoxFound::BodyPose) * MAX_FRAMES_IN_FLIGHT,
+        m_bodyPoseGeneration);
+    if (set == VK_NULL_HANDLE) return;
+    GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Bodies Shadow");
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, map.getPipelineLayout(), 0, 1, &set, 0, nullptr);
+    vulkanDevice->bindVertexBuffers(currentFrame);
+    vulkanDevice->bindIndexBuffer(currentFrame);
+    const VkDeviceSize off = VkDeviceSize(currentFrame) * m_bodyFaceCapacity * sizeof(Core::VoxFound::BodyFace);
+    vkCmdBindVertexBuffers(cmd, 1, 1, &m_bodyFaceBuffer, &off);   // F5.5c: this frame's face copy
+    struct {
+        glm::mat4 lightSpaceMatrix;
+        glm::vec3 chunkBaseOffset;
+        uint32_t useChunkDataSsbo;
+        uint32_t drawIndexBase;
+        uint32_t pad[3];
+        uint32_t clear[8];   // S9b: glass shards cast no shadow (voxfound_body_shadow.vert)
+    } pc{};
+    if (m_voxFoundPreview)
+        for (size_t m = 0; m < 256 && m * 6 < m_voxFoundPreview->faceTex.size(); ++m)
+            if (m_voxFoundPreview->faceTex[m * 6] & (2u << 16)) pc.clear[m >> 5] |= 1u << (m & 31);
+    pc.lightSpaceMatrix = lightSpaceMatrix;
+    pc.chunkBaseOffset = glm::vec3(0.0f);
+    pc.useChunkDataSsbo = 0u;
+    pc.drawIndexBase = uint32_t(size_t(currentFrame) * m_bodyPoseSlot);
+    vkCmdPushConstants(cmd, map.getPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
+    if (m_bodyCullOk) {   // F5.5b: the cascade's light frustum (6 planes, camera-relative like the matrix), no distance term
+        const auto c0 = std::chrono::steady_clock::now();
+        glm::vec4 planes[6];
+        Core::VoxFound::clipPlanesZeroToOne(lightSpaceMatrix, glm::vec3(0.0f), planes);
+        uint32_t faces = 0;
+        m_voxFoundBodyStats.keptCast[slot] = bodyRuns(planes, m_bodyCastRuns, &faces);
+        m_voxFoundBodyStats.cullMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+        for (const BodyRun& r : m_bodyCastRuns) vkCmdDrawIndexed(cmd, 36u, r.count, 0, 0, r.first);
+        m_voxFoundBodyStats.castFaces[slot] = faces;
+        m_voxFoundBodyStats.castDraws[slot] = uint32_t(m_bodyCastRuns.size());
+        return;
+    }
+    const uint32_t n = uint32_t(m_voxFoundBodies->faces.size());
+    vkCmdDrawIndexed(cmd, 36u, n, 0, 0, 0);
+    m_voxFoundBodyStats.castFaces[slot] = n;
+    m_voxFoundBodyStats.castDraws[slot] = 1;
+}
+
+void RenderCoordinator::renderVoxFoundPreview() {
+    m_voxFoundDrawn = 0;
+    if (!m_voxFoundPreview || !m_voxFoundPreview->shown || m_voxFoundPreview->faces.empty() || !renderPipeline || !vulkanDevice || !camera) return;
+    if (!renderPipeline->ensureVoxFoundPipeline("shaders/voxfound_face.vert.spv")) return;
+    const auto& faces = m_voxFoundPreview->faces;
+    if (m_voxFoundFacePool) {   // F2.17: recordVoxFoundPoolUpdate filled the device-local buffer this frame
+        if (!m_voxFoundFacesDevice || m_voxFoundRevision != m_voxFoundPreview->revision) return;
+    } else if (m_voxFoundFacesDevice) {
+        releaseVoxFoundBuffer();   // back to today's host-visible buffer (the A/B's off side)
+    }
+    if (!m_voxFoundFacePool && faces.size() > m_voxFoundCapacity) {
+        releaseVoxFoundBuffer();
+        size_t cap = 1u << 16;
+        while (cap < faces.size()) cap *= 2;
+        const VkDeviceSize bytes = VkDeviceSize(cap) * sizeof(Core::VoxFound::PackedFace);
+        vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                   m_voxFoundBuffer, m_voxFoundMemory);
+        if (m_voxFoundBuffer == VK_NULL_HANDLE || m_voxFoundMemory == VK_NULL_HANDLE ||
+            vkMapMemory(vulkanDevice->getDevice(), m_voxFoundMemory, 0, bytes, 0, &m_voxFoundMapped) != VK_SUCCESS) {
+            m_voxFoundMapped = nullptr;
+            return;
+        }
+        m_voxFoundCapacity = cap;
+    }
+    if (!m_voxFoundMapped && !m_voxFoundFacesDevice) return;
+    if (!m_voxFoundFacesDevice && m_voxFoundRevision != m_voxFoundPreview->revision) {
+        const auto t0 = std::chrono::steady_clock::now();   // F2.16
+        std::memcpy(m_voxFoundMapped, faces.data(), faces.size() * sizeof(Core::VoxFound::PackedFace));
+        m_voxFoundRevision = m_voxFoundPreview->revision;
+        m_voxFoundUploadMs[0] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    // F2.5 texture table (Preview.h faceTex): fixed size, made once, re-filled with the faces.
+    constexpr VkDeviceSize kTexBytes = Core::VoxFound::kFaceTexWords * sizeof(uint32_t);
+    if (m_voxFoundTexBuffer == VK_NULL_HANDLE) {
+        vulkanDevice->createBuffer(kTexBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                   m_voxFoundTexBuffer, m_voxFoundTexMemory);
+        if (m_voxFoundTexBuffer == VK_NULL_HANDLE || m_voxFoundTexMemory == VK_NULL_HANDLE ||
+            vkMapMemory(vulkanDevice->getDevice(), m_voxFoundTexMemory, 0, kTexBytes, 0, &m_voxFoundTexMapped) !=
+                VK_SUCCESS) {
+            m_voxFoundTexMapped = nullptr;
+            return;
+        }
+    }
+    if (!m_voxFoundTexMapped) return;
+    if (m_voxFoundTexRevision != m_voxFoundPreview->revision) {
+        const auto& t = m_voxFoundPreview->faceTex;
+        std::memset(m_voxFoundTexMapped, 0, size_t(kTexBytes));
+        std::memcpy(m_voxFoundTexMapped, t.data(),
+                    std::min(t.size(), Core::VoxFound::kFaceTexWords) * sizeof(uint32_t));
+        m_voxFoundTexRevision = m_voxFoundPreview->revision;
+    }
+    VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(currentFrame);
+    // F2.11: the GPU draw-building pass ran this frame -> ONE indirect multidraw over every cluster
+    if (m_voxFoundCullRecorded && m_voxFoundCull && m_voxFoundOriginBuffer != VK_NULL_HANDLE &&
+        renderPipeline->ensureVoxFoundMdiPipeline("shaders/voxfound_face_mdi.vert.spv")) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundMdiPipeline());
+        vulkanDevice->bindVertexBuffers(currentFrame);
+        vulkanDevice->bindIndexBuffer(currentFrame);
+        vulkanDevice->bindDescriptorSets(currentFrame, renderPipeline->getGraphicsLayout());
+        renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer, m_voxFoundOriginBuffer);
+        const VkDeviceSize off = 0;
+        vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+        // the camera split into whole metres + the rest (voxfound_face_mdi.vert): camFrac, camInt
+        const glm::dvec3 cam(camera->getPosition());
+        const glm::dvec3 camInt = glm::floor(cam);
+        // F2.14: debugMode carries the LOD on bit + this window's scale code; the level bits come per command
+        const uint32_t lodBits = m_voxFoundPreview->lodOn && !m_voxFoundPreview->lodClusters.empty()
+                                     ? (1u << 23) | (uint32_t(voxFoundLodCode()) << 24)
+                                     : 0u;
+        const float tj = voxFoundTjWord();   // F2.18
+        vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), glm::vec3(camInt - cam), lodBits,
+                                    glm::vec3(camInt), tj);
+        const uint32_t nAll = m_voxFoundCull->clusterCount(), nSolid = std::min(m_voxFoundMdiSolid, nAll);
+        const uint32_t slot = uint32_t(currentFrame);
+        if (m_voxFoundCompactRecorded) {   // F2.15f: the appended commands, their origins from the cull pass
+            renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer, m_voxFoundCull->drawOrigins(slot));
+            if (nSolid)
+                vulkanDevice->cmdDrawIndexedIndirectCount(cmd, m_voxFoundCull->compactCommands(slot), 0,
+                                                          m_voxFoundCull->counts(slot), 0, nSolid, 20);
+            if (nAll > nSolid && renderPipeline->ensureVoxFoundLeafPipelines("shaders/voxfound_leafmass.frag.spv")) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundLeafMdiPipeline());
+                renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer, m_voxFoundCull->drawOrigins(slot), true,
+                                                    VkDeviceSize(m_voxFoundCull->leafOriginBase()) * 16);
+                vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), glm::vec3(camInt - cam),
+                                            lodBits, glm::vec3(camInt), tj);
+                vulkanDevice->cmdDrawIndexedIndirectCount(cmd, m_voxFoundCull->compactCommands(slot),
+                                                          VkDeviceSize(nSolid) * 20,
+                                                          m_voxFoundCull->counts(slot), 4, nAll - nSolid, 20);
+            }
+            m_voxFoundDrawn = 0;
+            return;
+        }
+        if (nSolid) vkCmdDrawIndexedIndirect(cmd, m_voxFoundCull->commands(uint32_t(currentFrame)), 0, nSolid, 20);
+        // F2.14f: the leaf mass, its own pipeline (voxfound_leafmass.frag) and origin table
+        if (nAll > nSolid && m_voxFoundOriginLeafBuffer != VK_NULL_HANDLE &&
+            renderPipeline->ensureVoxFoundLeafPipelines("shaders/voxfound_leafmass.frag.spv")) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundLeafMdiPipeline());
+            renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer, m_voxFoundOriginLeafBuffer, true);
+            vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), glm::vec3(camInt - cam),
+                                        lodBits, glm::vec3(camInt), tj);
+            vkCmdDrawIndexedIndirect(cmd, m_voxFoundCull->commands(uint32_t(currentFrame)), VkDeviceSize(nSolid) * 20,
+                                     nAll - nSolid, 20);
+        }
+        m_voxFoundDrawn = 0;   // decided on the device; read back by voxFoundCullStats() (the stats route)
+        return;
+    }
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundPipeline());
+    vulkanDevice->bindVertexBuffers(currentFrame);
+    vulkanDevice->bindIndexBuffer(currentFrame);
+    vulkanDevice->bindDescriptorSets(currentFrame, renderPipeline->getGraphicsLayout());
+    renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer);
+    // F2.8: one draw per chunk range, each at its own origin (records are chunk-relative)
+    const auto visible = voxFoundVisibleRanges();   // F2.9: per-chunk distance + frustum
+    m_voxFoundRangesDrawn = uint32_t(visible.size());
+    m_voxFoundRangesCulled = uint32_t(m_voxFoundPreview->ranges().size() - visible.size());
+    const auto& pv = *m_voxFoundPreview;
+    const bool lodOn = pv.lodOn && !pv.lodFirst.empty() && pv.lodFirst[0].size() == pv.chunks.size();
+    m_voxFoundFacesByLevel.assign(size_t(std::max(1, lodOn ? pv.lodMaxLevel + 1 : 1)), 0u);
+    const int code = lodOn ? voxFoundLodCode() : 0;
+    const float c = Core::VoxFound::lodScaleFromCode(code);
+    const glm::dvec3 cam(camera->getPosition());
+    struct LeafDraw {   // F2.14f: drawn after every solid range
+        glm::dvec3 origin;
+        uint32_t first, count, bits;
+    };
+    std::vector<LeafDraw> leafDraws;
+    for (const auto& r : visible) {
+        // F2.14: the levels a fragment in this chunk's box may keep (cost bound only; voxel.frag decides per pixel)
+        size_t ci = pv.chunks.size();
+        if (lodOn)
+            for (size_t i = 0; i < pv.chunks.size(); ++i)
+                if (pv.chunks[i].chunk == r.chunk) { ci = i; break; }
+        glm::ivec2 levels(0, 0);
+        if (lodOn && ci < pv.chunks.size()) {
+            const glm::vec3 lo(r.originMetres - cam);
+            levels = Core::VoxFound::lodLevelsForBox(lo, lo + glm::vec3(32.0f), glm::vec3(0.0f), c, pv.lodMaxLevel);
+        }
+        for (int k = levels.x; k <= levels.y; ++k) {
+            const bool lodRange = lodOn && ci < pv.chunks.size();
+            const uint32_t first = lodRange ? pv.lodFirst[size_t(k)][ci] : r.firstFace;
+            const uint32_t count = lodRange ? pv.lodCount[size_t(k)][ci] : r.faceCount;
+            if (count == 0) continue;
+            // F2.14f: the range's leaf mass (its last faces) goes through its own pipeline when the look is on
+            uint32_t leaf = 0;
+            if (lodRange && pv.lodLeafLook && pv.lodSprigOn && size_t(k) < pv.levels.size() &&
+                ci < pv.lodLevelFor(size_t(k)).leafCount.size())
+                leaf = std::min(count, pv.lodLevelFor(size_t(k)).leafCount[ci]);
+            const uint32_t bits = lodRange ? Core::VoxFound::lodFlagBits(k, pv.lodMaxLevel, code) : 0u;
+            if (count > leaf) {
+                vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(),
+                                            camera->relativeTo(r.originMetres), bits, glm::vec3(r.originMetres));
+                const VkDeviceSize off = VkDeviceSize(first) * sizeof(Core::VoxFound::PackedFace);
+                vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+                vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), count - leaf, 0);
+            }
+            if (leaf) leafDraws.push_back({r.originMetres, first + count - leaf, leaf, bits});
+            m_voxFoundDrawn += count;
+            m_voxFoundFacesByLevel[size_t(k)] += count;
+        }
+    }
+    // F2.14f: every leaf-mass range AFTER every solid range, as the multidraw orders them (leaf clusters last): where
+    // two kept levels' coplanar faces tie in depth the first drawn wins, so the order must not depend on chunk order
+    if (!leafDraws.empty() && renderPipeline->ensureVoxFoundLeafPipelines("shaders/voxfound_leafmass.frag.spv")) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderPipeline->getVoxFoundLeafPipeline());
+        for (const LeafDraw& d : leafDraws) {
+            vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), camera->relativeTo(d.origin),
+                                        d.bits, glm::vec3(d.origin));
+            const VkDeviceSize off = VkDeviceSize(d.first) * sizeof(Core::VoxFound::PackedFace);
+            vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+            vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), d.count, 0);
+        }
+    }
+}
+
+float RenderCoordinator::voxFoundTjWord() const {   // F2.18
+    if (m_voxFoundTJunction == 0) return 0.0f;
+    if (m_voxFoundTJunction == 1) return -1.0f;
+    const float h = vulkanDevice ? float(vulkanDevice->getSwapChainExtent().height) : 900.0f;
+    return m_voxFoundTjPx * 2.0f / std::max(h, 1.0f);   // NDC units per y pixel x the margin in pixels
+}
+
+float RenderCoordinator::voxFoundFocalPx() const {
+    if (!windowManager) return 0.0f;
+    return 0.5f * float(windowManager->getHeight()) * std::abs(cachedProjectionMatrix[1][1]);
+}
+
+int RenderCoordinator::voxFoundLodCode() const {
+    return Core::VoxFound::lodScaleCode(m_voxFoundPreview ? m_voxFoundPreview->lodPxPerVoxel : 1.0f, voxFoundFocalPx());
 }
 
 // D1c: light-frustum cull the shadow pass. Default OFF — measured to give NO perf win (the fitted
@@ -2663,6 +3231,7 @@ bool  RenderCoordinator::s_farLodChunks = true;
 int   RenderCoordinator::s_farLodBudgetPerFrame = 4;
 bool  RenderCoordinator::s_treePerInstanceLevels = true;
 bool  RenderCoordinator::s_structureLodEnabled = true;
+bool  RenderCoordinator::s_structureLodCasters = true;
 float RenderCoordinator::s_structureLevelDist[5] = {360.0f, 500.0f, 700.0f, 900.0f, 1200.0f};
 bool  RenderCoordinator::s_structureLodSkipInvisible = true;
 bool  RenderCoordinator::s_proxyMeshMerge = false;   // A/B until gated (PerfProgram 17.2 step 3)
@@ -2696,6 +3265,9 @@ bool  RenderCoordinator::s_farShadowEnabled  = true;
 float RenderCoordinator::s_farShadowDistance = 1600.0f;
 int   RenderCoordinator::s_farShadowCadence  = 4;
 bool  RenderCoordinator::s_shadowQuadDraw    = false;   // M5 A/B — OFF until pixel-derived
+// The stepped shadow sun (docs/LightingPipeline.md section 3): < 0 = the derived step, atan(mid texel /
+// kShadowCasterMargin); 0 = off (the light follows the true sun every frame); > 0 = that many degrees.
+float RenderCoordinator::s_sunStepDeg        = 0.0f;    // OFF by default: measured 2026-12-02, the derived step (0.134 deg) latches 1.6-2.8 times a second and reads no better than the shimmer (sun-only change 1.54 % stepped vs 1.34 % off); a 3 deg step is still between latches but moves 4.6-6.1 % of the view in one frame every ~14 s
 
 // Fit one shadow volume to the camera's view frustum, capped at maxShadowDist. Bounding-SPHERE
 // fit (rotation-invariant → no shadow-edge shimmer as the camera turns), caster margin +
@@ -2737,7 +3309,7 @@ RenderCoordinator::ShadowFit RenderCoordinator::fitShadowVolume(
     for (auto& c : corners) radius = std::max(radius, glm::length(c - center));
     // Casters JUST outside the view must still be recorded (edge casters sliced in/out of
     // shadow as the camera moved without this margin).
-    const float kCasterMargin = 48.0f;
+    const float kCasterMargin = kShadowCasterMargin;
     radius = std::ceil(radius) + kCasterMargin;
 
     fit.cullCenterAbs = glm::vec3(glm::dvec3(center) + camWorld);
@@ -2844,157 +3416,7 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // commands select each chunk's slice via firstInstance. The per-chunk origin comes from the
     // SSBO indexed by gl_DrawIDARB, which is why this needs shaderDrawParameters (C2.0b) and
     // drawIndirectFirstInstance (C2.0). MID cascade only (the near pass's caster set is tiny).
-    if (cascade == kCascadeMid && s_gpuDrivenShadow && chunkManager && !chunkManager->chunks.empty() &&
-        vulkanDevice->supportsGpuDrivenSubmission() && map.getIndirectMapped(currentFrame)) {
-        Utils::Frustum lightFrustumG;
-        if (s_shadowFrustumCull) lightFrustumG.extractFromMatrix(lightSpaceMatrix, Utils::Frustum::ClipConvention::ForwardZeroToOne);
-
-        // Gather survivors grouped by arena buffer, preserving the legacy cull tests exactly.
-        std::unordered_map<VkBuffer, std::vector<const Chunk*>> byBuffer;
-        for (const auto& chunk : chunkManager->chunks) {
-            if (chunk->getNumInstances() == 0) continue;
-            glm::vec3 minB = chunk->getMinBounds(), maxB = chunk->getMaxBounds();
-            glm::vec3 centre = (minB + maxB) * 0.5f;
-            if (glm::length(centre - cullCenter) > cullRadius + 160.0f) continue;
-            if (s_shadowFrustumCull && !lightFrustumG.intersects(Utils::AABB(minB, maxB))) continue;
-            byBuffer[chunk->getInstanceBuffer()].push_back(chunk.get());
-        }
-
-        auto* cmds = static_cast<VkDrawIndexedIndirectCommand*>(map.getIndirectMapped(currentFrame));
-        std::vector<glm::vec4> origins;
-        origins.reserve(ShadowMap::kMaxChunkDataEntries);
-        uint32_t cmdCursor = 0;
-        int gpuDraws = 0;
-        long long gpuInstances = 0;
-        const uint32_t stride = static_cast<uint32_t>(sizeof(Phyxel::Vulkan::InstanceData));
-
-        // HARD GUARD (root-caused 2026-07-29): firstInstance addresses instances by STRIDE, so a
-        // chunk's arena span offset must be an exact multiple of sizeof(InstanceData). Arena spans
-        // are kAlignment=256-byte aligned (ChunkArenaAllocator.h:48) and the stride is 24 bytes;
-        // 256 % 24 == 16, so span offsets are generally NOT stride multiples and offset/stride
-        // TRUNCATES -- every chunk would read the wrong instances. Refuse and fall back rather
-        // than render silent garbage. Fix is in the allocator (align spans to lcm(256,24)=768) or
-        // by padding InstanceData to 32B; see docs/ContinuousLodPlan.md C2.1.
-        bool strideMisaligned = false;
-        for (auto& kv : byBuffer) {
-            if (strideMisaligned) break;
-            for (const Chunk* ch : kv.second) {
-                if (!spanIsStrideAddressable(ch->getInstanceBindOffset(), stride)) {
-                    static bool warned = false;
-                    if (!warned) {
-                        warned = true;
-                        LOG_WARN("RenderCoordinator",
-                                 "C2.1 GPU-driven shadow DISABLED: arena span offset " +
-                                 std::to_string(ch->getInstanceBindOffset()) +
-                                 " is not a multiple of the " + std::to_string(stride) +
-                                 "-byte instance stride, so firstInstance cannot address it. "
-                                 "Align arena spans to lcm(kAlignment, stride) first.");
-                    }
-                    strideMisaligned = true; break;
-                }
-            }
-        }
-
-      if (!strideMisaligned) {
-        struct Batch { VkBuffer buf; uint32_t first; uint32_t count; };
-        std::vector<Batch> batches;
-        namespace TR = TierRanges;
-        const uint32_t shadowTierMask = (s_tierMaskShadow & 0x7u) | (1u << TR::kLodCell);
-        uint64_t* tierTally = m_tierDrawStats.shadowFaces[cascade];
-        for (auto& kv : byBuffer) {
-            const uint32_t firstCmd = cmdCursor;
-            uint32_t n = 0;
-            for (const Chunk* ch : kv.second) {
-                if (cmdCursor >= ShadowMap::kMaxIndirectCommands ||
-                    origins.size() >= ShadowMap::kMaxChunkDataEntries) break;
-                const auto& tierOff = ch->getDirTierOffsets();
-                const bool tiersValid = tierOff[TR::kBuckets] == ch->getNumInstances();
-                const uint32_t base = static_cast<uint32_t>(ch->getInstanceBindOffset() / stride);
-                glm::ivec3 wo = ch->getWorldOrigin();
-                glm::vec3 rel = camera->relativeTo(glm::dvec3(wo));
-                auto emit = [&](uint32_t first, uint32_t count) {
-                    VkDrawIndexedIndirectCommand& c = cmds[cmdCursor];
-                    c.indexCount    = s_shadowQuadDraw ? 6u : 36u;   // M5 A/B (see the note above)
-                    c.instanceCount = count;
-                    c.firstIndex    = 0;
-                    c.vertexOffset  = 0;
-                    c.firstInstance = base + first;
-                    origins.emplace_back(rel.x, rel.y, rel.z, 0.0f);   // one origin per command (gl_DrawID)
-                    gpuInstances += count;
-                    ++cmdCursor; ++n;
-                };
-                if (shadowTierMask == TR::kAllTiers) {
-                    emit(0, ch->getNumInstances());
-                    if (tiersValid)
-                        for (uint32_t t = 0; t < TR::kTiers; ++t) tierTally[t] += ch->getTierFaces()[t];
-                } else if (!tiersValid) {
-                    ++m_tierDrawStats.maskedChunksSkipped;   // never drawn whole under a mask
-                } else {
-                    // I6: one indirect command per kept (direction, tier) run, so a masked tier's
-                    // vertex work disappears from the shadow pass too.
-                    TR::buildRuns(tierOff, 0x3Fu, shadowTierMask, m_tierRunScratch);
-                    for (const auto& r : m_tierRunScratch) {
-                        if (cmdCursor >= ShadowMap::kMaxIndirectCommands ||
-                            origins.size() >= ShadowMap::kMaxChunkDataEntries) {
-                            ++m_tierDrawStats.shadowCmdOverflow;   // reported: a masked run was dropped
-                            continue;
-                        }
-                        emit(r.first, r.count);
-                    }
-                    for (uint32_t t = 0; t < TR::kTiers; ++t)
-                        if ((shadowTierMask >> t) & 1u) tierTally[t] += ch->getTierFaces()[t];
-                }
-            }
-            if (n) batches.push_back({kv.first, firstCmd, n});
-        }
-        map.uploadChunkOrigins(currentFrame, origins.data(), static_cast<uint32_t>(origins.size()));
-
-        struct ShadowPushConstsG {
-            glm::mat4 lightSpaceMatrix;
-            glm::vec3 chunkBaseOffset;
-            uint32_t  useChunkDataSsbo;
-            uint32_t  drawIndexBase;
-        } pcG;
-        pcG.lightSpaceMatrix = lightSpaceMatrix;
-        pcG.chunkBaseOffset = glm::vec3(0.0f);
-        pcG.useChunkDataSsbo = 1u;      // read origins[drawIndexBase + gl_DrawIDARB]
-
-        for (const Batch& b : batches) {
-            // gl_DrawIDARB restarts at 0 for EVERY indirect call, so each batch must be told
-            // where its slice of `origins` begins. Push constants may be re-recorded between
-            // draws (unlike vertex bindings), which is what makes this legal.
-            pcG.drawIndexBase = b.first;
-            vkCmdPushConstants(commandBuffer, map.getPipelineLayout(),
-                               VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pcG), &pcG);
-            VkBuffer bufs[] = { b.buf };
-            VkDeviceSize offs[] = { 0 };   // firstInstance selects the span, not the bind offset
-            vkCmdBindVertexBuffers(commandBuffer, 1, 1, bufs, offs);
-            vkCmdDrawIndexedIndirect(commandBuffer, map.getIndirectBuffer(currentFrame),
-                                     b.first * sizeof(VkDrawIndexedIndirectCommand),
-                                     b.count, sizeof(VkDrawIndexedIndirectCommand));
-            ++gpuDraws;
-        }
-        if (cascade == kCascadeMid) {
-            gpuProfiler->endPipelineStats(commandBuffer, GpuProfiler::STATS_SLOT_SHADOW);
-            // Write the MEMBERS, not lastFrameStats: drawFrame() does `lastFrameStats = {}`
-            // after the shadow pass and repopulates from these, so direct writes here were
-            // discarded and the API reported stale legacy counts (which is why
-            // shadow_multidraw_calls read 0 even though this path was executing).
-            m_shadowChunksDrawn = static_cast<int>(cmdCursor);
-            m_shadowInstancesDrawn = gpuInstances;
-            m_shadowMultidrawCalls = gpuDraws;
-        }
-        if (cascade == kCascadeFar)
-            m_farShadowChunksDrawn = static_cast<int>(cmdCursor);
-        // 🐞 NO early return here (fixed 2026-08-06). The original C2.1 A/B block ended with
-        // endRenderPass+return, silently skipping the character/kinematic/dynamic/foliage
-        // caster sections below — invisible while the toggle was OFF-by-default and its
-        // pixel diffs ran vegetation-off, but a REAL regression (canopy dapple + character
-        // shadows gone from the mid map) the moment multidraw became the default. Fall
-        // through; the flag below skips only the legacy CHUNK loop.
-        chunksDrawnViaMultidraw = true;
-      }   // !strideMisaligned
-    }
+    // (C2.1 GPU-driven multidraw of today's Chunk arena buffers went with D4.)
 
     // Caster margin beyond the fitted sphere: the MID pass needs generous reach (tall
     // casters far outside the view can still shadow into it); the NEAR pass covers ~40 u
@@ -3007,77 +3429,8 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // approximates the terrain that chunks would write — while drawing ~900 chunks made
     // every 4th (cadence) frame's shadow pass spike to ~20 ms (measured: visible judder).
     // The far map's casters are the far field itself: tiles + tree/structure meshes below.
-    if (!chunksDrawnViaMultidraw && cascade != kCascadeFar &&
-        chunkManager && !chunkManager->chunks.empty()) {
-        for (const auto& chunk : chunkManager->chunks) {
-             if (chunk->getNumInstances() == 0) continue;
-
-             // Simple distance culling for shadows
-             glm::vec3 minBounds = chunk->getMinBounds();
-             glm::vec3 maxBounds = chunk->getMaxBounds();
-             glm::vec3 chunkCenter = (minBounds + maxBounds) * 0.5f;
-             if (glm::length(chunkCenter - cullCenter) > cullRadius + kCasterMargin) continue; // fitted sphere + chunk radius + caster margin
-
-             // D1c: tight light-frustum cull (skip chunks that can't project into the shadow map)
-             if (s_shadowFrustumCull && !lightFrustum.intersects(Utils::AABB(minBounds, maxBounds))) continue;
-
-             // Bind chunk instance buffer
-             VkBuffer instanceBuffers[] = {chunk->getInstanceBuffer()};
-             VkDeviceSize instanceOffsets[] = {chunk->getInstanceBindOffset()};  // 4.3 A2: arena span offset (0 legacy)
-             vkCmdBindVertexBuffers(commandBuffer, 1, 1, instanceBuffers, instanceOffsets);
-
-             // Push constants
-             struct ShadowPushConsts {
-                 glm::mat4 lightSpaceMatrix;
-                 glm::vec3 chunkBaseOffset;
-                 uint32_t  useChunkDataSsbo;   // C2.1: 0 = legacy origin from this push constant
-                 uint32_t  drawIndexBase;      // unused when useChunkDataSsbo == 0
-             } pushConsts;
-             pushConsts.useChunkDataSsbo = 0u;
-             pushConsts.drawIndexBase = 0u;
-
-             pushConsts.lightSpaceMatrix = lightSpaceMatrix;
-             glm::ivec3 worldOrigin = chunk->getWorldOrigin();
-             pushConsts.chunkBaseOffset = camera->relativeTo(glm::dvec3(worldOrigin));  // camera-relative
-
-             vkCmdPushConstants(commandBuffer, map.getPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pushConsts), &pushConsts);
-
-             // Draw
-             // M5 SETTLED EMPIRICALLY (2026-08-06, docs/evidence/m5_quad.png): the 6-index
-             // quad breaks the shadow pass — 4.785% of pixels differ vs a 0.022% control
-             // (dense pose, sun paused, vegetation off). MECHANISM: face quads are wound for
-             // the CAMERA-facing convention; the 36-index cube rasterizes both windings so
-             // light-back-facing quads survive this pipeline's VK_CULL_MODE_BACK_BIT, while
-             // a single-winding quad drops them from the depth map (missing casters = light
-             // leaks). 36 stays REQUIRED under back-cull. Possible future experiment: 6-index
-             // + CULL_NONE pipeline (would need its own acne/bias re-tune + pixel gate).
-             // (And do NOT direction-bucket here — see the note at the top of this function.)
-             namespace TR = TierRanges;
-             const uint32_t shadowTierMask = (s_tierMaskShadow & 0x7u) | (1u << TR::kLodCell);
-             const auto& tierOff = chunk->getDirTierOffsets();
-             const bool tiersValid = tierOff[TR::kBuckets] == chunk->getNumInstances();
-             uint64_t* tierTally = m_tierDrawStats.shadowFaces[cascade];
-             if (shadowTierMask == TR::kAllTiers) {
-                 vkCmdDrawIndexed(commandBuffer, s_shadowQuadDraw ? 6u : 36u,
-                                  chunk->getNumInstances(), 0, 0, 0);
-                 shadowInstances += chunk->getNumInstances();
-                 if (tiersValid)
-                     for (uint32_t t = 0; t < TR::kTiers; ++t) tierTally[t] += chunk->getTierFaces()[t];
-             } else if (!tiersValid) {
-                 ++m_tierDrawStats.maskedChunksSkipped;   // never drawn whole under a mask
-             } else {
-                 // I6: kept tiers only, ALL directions (tier runs, not direction culling).
-                 TR::buildRuns(tierOff, 0x3Fu, shadowTierMask, m_tierRunScratch);
-                 for (const auto& r : m_tierRunScratch) {
-                     vkCmdDrawIndexed(commandBuffer, s_shadowQuadDraw ? 6u : 36u, r.count, 0, 0, r.first);
-                     shadowInstances += r.count;
-                 }
-                 for (uint32_t t = 0; t < TR::kTiers; ++t)
-                     if ((shadowTierMask >> t) & 1u) tierTally[t] += chunk->getTierFaces()[t];
-             }
-             ++shadowChunks;
-        }
-    }
+    // (Today's Chunk shadow casters went with D4.)
+    (void)chunksDrawnViaMultidraw; (void)kCasterMargin;
     if (cascade == kCascadeMid && !chunksDrawnViaMultidraw) {
         gpuProfiler->endPipelineStats(commandBuffer, GpuProfiler::STATS_SLOT_SHADOW);
         // Stash in members — lastFrameStats is reset AFTER the shadow pass in drawFrame, so
@@ -3088,6 +3441,161 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     } else if (cascade == kCascadeNear) {
         m_nearShadowChunksDrawn = shadowChunks;
         m_nearShadowInstancesDrawn = shadowInstances;
+    }
+
+    // F2.4 (docs/VoxelFoundationPlan.md §4.6 item 6): the 1/8 m face preview casts into the mid and near
+    // cascades like chunks do (not far: chunks don't either). Same pipeline layout + state as the chunk casters,
+    // 36-index both-windings draw (M5). Uses the buffer the main pass uploaded (a debug view: the very first frame
+    // after a change casts the previous list).
+    // F5.3: loose bodies cast into the mid and near cascades like the preview's faces (no per-body light cull yet)
+    if (cascade != kCascadeFar) castVoxFoundBodies(commandBuffer, map, lightSpaceMatrix, cascade == kCascadeNear ? 1 : 0);
+    if (cascade != kCascadeFar) m_voxFoundShadowFaces[cascade == kCascadeNear ? 1 : 0] = 0;
+    if (cascade == kCascadeMid) m_voxFoundShadowSprigs = 0;
+    if (cascade == kCascadeNear) m_voxFoundShadowSprigsNear = 0;
+    if (cascade != kCascadeFar && m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundPreview->castFaces &&
+        m_voxFoundBuffer != VK_NULL_HANDLE && (m_voxFoundMapped || m_voxFoundFacesDevice) &&
+        m_voxFoundRevision == m_voxFoundPreview->revision && !m_voxFoundPreview->faces.empty() && camera) {
+        VkPipeline vp = map.ensureVoxFoundPipeline();
+        if (vp != VK_NULL_HANDLE) {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), commandBuffer, "VoxFound Shadow");
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vp);
+            if (map.getChunkDataSet(currentFrame) != VK_NULL_HANDLE) {
+                VkDescriptorSet set = map.getChunkDataSet(currentFrame);
+                vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, map.getPipelineLayout(), 0, 1,
+                                        &set, 0, nullptr);
+            }
+            vulkanDevice->bindVertexBuffers(currentFrame);
+            vulkanDevice->bindIndexBuffer(currentFrame);
+            struct {
+                glm::mat4 lightSpaceMatrix;
+                glm::vec3 chunkBaseOffset;
+                uint32_t useChunkDataSsbo;
+                uint32_t drawIndexBase;
+                uint32_t pad[3];
+                uint32_t clear[8];   // S5: the palette's transparent materials (the face table's flag), cast no shadow
+            } pc{};
+            static_assert(sizeof(pc) == 128, "voxfound_face_shadow.vert push constants");
+            pc.lightSpaceMatrix = lightSpaceMatrix;
+            pc.useChunkDataSsbo = 0u;
+            pc.drawIndexBase = 0u;
+            for (size_t m = 0; m < 256 && m * 6 < m_voxFoundPreview->faceTex.size(); ++m)
+                if (m_voxFoundPreview->faceTex[m * 6] & (2u << 16)) pc.clear[m >> 5] |= 1u << (m & 31);
+            uint32_t cast = 0;
+            const int ci = cascade == kCascadeNear ? 1 : 0;
+            // F2.12 (§4.6 item 6): today's per-chunk caster test + the light frustum (reach = fitted radius + the
+            // cascade's caster margin, as the chunk loop above)
+            const float reach = cullRadius + ((cascade == kCascadeNear) ? 48.0f : 160.0f);
+            const auto casters = voxFoundCasterRanges(lightSpaceMatrix, cullCenter, reach, 0.0f);
+            m_voxFoundShadowRanges[ci] = uint32_t(casters.size());
+            VkDescriptorSet originSet = VK_NULL_HANDLE;
+            if (m_voxFoundShadowCullRecorded[ci] && m_voxFoundShadowCullGpu && m_voxFoundShadowOriginBuffer != VK_NULL_HANDLE)
+                originSet = map.voxFoundOriginSet(m_voxFoundShadowOriginBuffer, m_voxFoundShadowOriginBytes,
+                                                m_voxFoundShadowCullRevision);
+            // F2.14 (§4.6 item 7): coarse casters. Each caster fragment keeps the level the CAMERA sees it at (the
+            // main view's test at the caster's own position), floored by the light's view: a level the shadow map
+            // cannot tell from 1/8 m (lodTexelFloor of this cascade's texel). Per-chunk draws, one level per draw;
+            // the per-cluster shadow multidraw is not LOD'd (it falls back to this path while lodCasters is on).
+            const auto& pv = *m_voxFoundPreview;
+            const bool lodCast = pv.lodOn && pv.lodCasters && !pv.lodFirst.empty() &&
+                                 pv.lodFirst[0].size() == pv.chunks.size();
+            VkPipeline lp = lodCast ? map.ensureVoxFoundLodPipeline() : VK_NULL_HANDLE;
+            for (auto& n : m_voxFoundShadowFacesByLevel[ci]) n = 0;
+            if (lp != VK_NULL_HANDLE) {
+                const int code = voxFoundLodCode();
+                const float c = Core::VoxFound::lodScaleFromCode(code);
+                ShadowMap::VoxFoundLodShadowPC lpc{};
+                lpc.lightSpaceMatrix = lightSpaceMatrix;
+                lpc.lodBits = Core::VoxFound::lodFlagBits(0, pv.lodMaxLevel, code);
+                std::memcpy(lpc.clear, pc.clear, sizeof(lpc.clear));   // S9: the same clear set as the plain casters
+                lpc.lodFloor = Core::VoxFound::lodTexelFloor(2.0f * cullRadius / float(std::max(1u, map.getWidth())));
+                m_voxFoundShadowFloor[ci] = lpc.lodFloor;
+                const glm::dvec3 cam(camera->getPosition());
+                // A chunk whose box allows ONE level keeps it at every fragment (every fragment keeps some level --
+                // LodCasterIsNeverCoarserThanTheSurfaceItShadows), so it needs no per-fragment test: it is drawn first
+                // with the plain caster pipeline (no discard, early depth on). Only band chunks pay for the test.
+                struct Item { const Core::VoxFound::PreviewChunk* r; size_t chi; glm::ivec2 levels; };
+                std::vector<Item> items;
+                items.reserve(casters.size());
+                for (const auto& r : casters) {
+                    size_t chi = pv.chunks.size();
+                    for (size_t i = 0; i < pv.chunks.size(); ++i)
+                        if (pv.chunks[i].chunk == r.chunk) { chi = i; break; }
+                    if (chi == pv.chunks.size()) continue;
+                    const glm::vec3 lo(r.originMetres - cam);
+                    items.push_back({&r, chi, Core::VoxFound::lodLevelsForBox(lo, lo + glm::vec3(32.0f), glm::vec3(0.0f),
+                                                                              c - Core::VoxFound::kLodCasterLag,
+                                                                              pv.lodMaxLevel, lpc.lodFloor)});
+                }
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vp);
+                if (map.getChunkDataSet(currentFrame) != VK_NULL_HANDLE) {
+                    VkDescriptorSet set = map.getChunkDataSet(currentFrame);
+                    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, map.getPipelineLayout(), 0, 1,
+                                            &set, 0, nullptr);
+                }
+                for (const auto& it : items) {
+                    if (it.levels.x != it.levels.y) continue;
+                    const int k = it.levels.x;
+                    const uint32_t count = pv.lodCount[size_t(k)][it.chi];
+                    if (count == 0) continue;
+                    const VkDeviceSize off = VkDeviceSize(pv.lodFirst[size_t(k)][it.chi]) * sizeof(Core::VoxFound::PackedFace);
+                    vkCmdBindVertexBuffers(commandBuffer, 1, 1, &m_voxFoundBuffer, &off);
+                    pc.chunkBaseOffset = camera->relativeTo(it.r->originMetres);
+                    vkCmdPushConstants(commandBuffer, map.getPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
+                    vkCmdDrawIndexed(commandBuffer, 36u, count, 0, 0, 0);
+                    cast += count;
+                    if (k < 8) m_voxFoundShadowFacesByLevel[ci][size_t(k)] += count;
+                }
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, lp);
+                if (map.getChunkDataSet(currentFrame) != VK_NULL_HANDLE) {
+                    VkDescriptorSet set = map.getChunkDataSet(currentFrame);
+                    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, map.getVoxFoundLodLayout(),
+                                            0, 1, &set, 0, nullptr);
+                }
+                for (const auto& it : items) {
+                    if (it.levels.x == it.levels.y) continue;
+                    const auto& r = *it.r;
+                    const size_t chi = it.chi;
+                    const glm::ivec2 levels = it.levels;
+                    for (int k = levels.x; k <= levels.y; ++k) {
+                        const uint32_t count = pv.lodCount[size_t(k)][chi];
+                        if (count == 0) continue;
+                        const VkDeviceSize off = VkDeviceSize(pv.lodFirst[size_t(k)][chi]) * sizeof(Core::VoxFound::PackedFace);
+                        vkCmdBindVertexBuffers(commandBuffer, 1, 1, &m_voxFoundBuffer, &off);
+                        lpc.chunkBaseOffset = camera->relativeTo(r.originMetres);
+                        lpc.level = uint32_t(k);
+                        vkCmdPushConstants(commandBuffer, map.getVoxFoundLodLayout(),
+                                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(lpc), &lpc);
+                        vkCmdDrawIndexed(commandBuffer, 36u, count, 0, 0, 0);
+                        cast += count;
+                        if (k < 8) m_voxFoundShadowFacesByLevel[ci][size_t(k)] += count;
+                    }
+                }
+            } else if (originSet != VK_NULL_HANDLE) {
+                // F2.12: per-cluster light-frustum cull (recorded before the pass) + ONE indirect multidraw
+                vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, map.getPipelineLayout(), 0, 1,
+                                        &originSet, 0, nullptr);
+                const VkDeviceSize off = 0;
+                vkCmdBindVertexBuffers(commandBuffer, 1, 1, &m_voxFoundBuffer, &off);
+                pc.chunkBaseOffset = glm::vec3(m_voxFoundPreview->anchorMetres - glm::dvec3(camera->getPosition()));
+                pc.useChunkDataSsbo = 1u;
+                vkCmdPushConstants(commandBuffer, map.getPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
+                vkCmdDrawIndexedIndirect(commandBuffer,
+                                         m_voxFoundShadowCullGpu->commands(uint32_t(currentFrame) * 2u + uint32_t(ci)),
+                                         0, m_voxFoundShadowCullGpu->clusterCount(), 20);
+                cast = 0;   // decided on the device; read back by voxFoundShadowCullStats()
+            } else {
+                for (const auto& r : casters) {   // F2.8: per chunk range
+                    if (r.faceCount == 0) continue;
+                    const VkDeviceSize off = VkDeviceSize(r.firstFace) * sizeof(Core::VoxFound::PackedFace);
+                    vkCmdBindVertexBuffers(commandBuffer, 1, 1, &m_voxFoundBuffer, &off);
+                    pc.chunkBaseOffset = camera->relativeTo(r.originMetres);
+                    vkCmdPushConstants(commandBuffer, map.getPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
+                    vkCmdDrawIndexed(commandBuffer, 36u, r.faceCount, 0, 0, 0);
+                    cast += r.faceCount;
+                }
+            }
+            m_voxFoundShadowFaces[ci] = cast;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -3176,7 +3684,8 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // cards; the vert projects with ubo.lightSpaceMatrix, which drawFrame updates every frame).
     // Same shadow-sphere culling as the static chunks above.
     // -------------------------------------------------------------------------
-    if (cascade == kCascadeMid && foliagePipeline && foliagePipeline->params().enabled && chunkManager) {
+    if (cascade != kCascadeFar && foliagePipeline && foliagePipeline->params().enabled && chunkManager) {
+      if (cascade == kCascadeMid && !m_hideWorld) {   // F2.8 A/B: today's world hidden (the preview's sprigs below still cast)
         // MID cascade only: foliage_shadow.vert projects with ubo.lightSpaceMatrix (the mid
         // matrix). Near receivers still get canopy shadows because they take
         // min(nearFactor, midFactor) — a mid-only caster can never vanish up close.
@@ -3187,19 +3696,45 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
         const float folRadius = foliagePipeline->params().radius + 27.8f;
         const float folRadiusSq = folRadius * folRadius;
         std::vector<FoliageRenderPipeline::ChunkDraw> foliageDraws;
-        for (const auto& chunk : chunkManager->chunks) {
-            if (!chunk || chunk->getFoliageCount() == 0) continue;
-            glm::vec3 chunkCenter = (chunk->getMinBounds() + chunk->getMaxBounds()) * 0.5f;
-            if (glm::length(chunkCenter - cullCenter) > cullRadius + 160.0f) continue;
-            if (glm::dot(chunkCenter - camPos, chunkCenter - camPos) > folRadiusSq) continue;
-            glm::ivec3 origin = chunk->getWorldOrigin();
-            foliageDraws.push_back({ chunk->getFoliageBuffer(), chunk->getFoliageCount(),
-                                     glm::vec3(origin.x, origin.y, origin.z),
-                                     chunk->getFoliageBindOffset() });
-        }
+        (void)camPos; (void)folRadiusSq;   // today's Chunk leaf cards (none since D4)
         m_shadowFoliageChunks = int(foliageDraws.size());
         foliagePipeline->renderShadow(commandBuffer,
                                       vulkanDevice->getDescriptorSet(currentFrame), foliageDraws);
+      }
+        // F2.4: the 1/8 m preview's sprigs cast the canopy shadows. Since 2026-12-02 (LightingPipeline.md section 9)
+        // the leaf CARDS never cast: each sprig's leaf CELL casts as a solid light-facing disc
+        // (voxfound_leafcell_shadow.vert) into the MID and the NEAR map. In the mid map the cards were sub-texel
+        // slivers that re-rasterised as the sun turned; in the near map they cost 1.27 ms for card-on-card flips.
+        if (m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundPreview->castSprigs && m_voxFoundSprigBuffer != VK_NULL_HANDLE &&
+            m_voxFoundSprigRevision == m_voxFoundPreview->revision && !m_voxFoundPreview->sprigs.empty()) {
+            const bool nearPass = cascade == kCascadeNear;
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), commandBuffer, nearPass ? "Leaf Shadow Near" : "Leaf Shadow Mid");
+            // F2.12: today's card caster rule (fitted radius + the cascade's caster margin, as the face casters above,
+            // and the foliage radius from the camera, as the card loop above) + the light frustum; the box grows 2 m
+            // because cards overhang their chunk.
+            std::vector<Core::VoxFound::PreviewChunk> sprigCasters;
+            if (m_voxFoundShadowCull && camera) {
+                const float folRadius = foliagePipeline->params().radius + 27.8f;
+                const glm::vec3 camPos = camera->getPosition();
+                for (const auto& r : voxFoundCasterRanges(lightSpaceMatrix, cullCenter,
+                                                          cullRadius + (nearPass ? 48.0f : 160.0f), 2.0f)) {
+                    const glm::vec3 ctr = glm::vec3(r.originMetres) + glm::vec3(16.0f);
+                    if (glm::dot(ctr - camPos, ctr - camPos) > folRadius * folRadius) continue;
+                    sprigCasters.push_back(r);
+                }
+            } else {
+                sprigCasters = m_voxFoundPreview->ranges();
+            }
+            for (const auto& r : sprigCasters) {   // F2.8: per chunk range
+                if (r.sprigCount == 0) continue;
+                const VkDeviceSize off = VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig);
+                foliagePipeline->renderShadowVoxFoundLeafCells(commandBuffer,
+                                                               vulkanDevice->getDescriptorSet(currentFrame),
+                                                               m_voxFoundSprigBuffer, r.sprigCount, r.originMetres,
+                                                               nearPass, off);
+                (nearPass ? m_voxFoundShadowSprigsNear : m_voxFoundShadowSprigs) += r.sprigCount;
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -3207,6 +3742,8 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // grass radius as the visible pass (a blade culled from view must not cast either) and
     // driven by the SAME per-chunk density LOD, so shadows track the blades exactly.
     // -------------------------------------------------------------------------
+    // Merge miss 6b: no `!m_hideWorld` here. F2.8 added it to keep a hidden today's world from casting; F7.29 then put
+    // the switched world's casters inside this block under `if (m_hideWorld)`, so they never ran (no grass shadow).
     if (cascade == kCascadeNear && grassPipeline && grassPipeline->params().enabled && chunkManager) {
         // NEAR cascade ONLY (docs/NearShadowCascade.md): a blade's 0.080 u shadow proxy is
         // 0.71 of a mid-map texel — sub-texel casters rasterize sporadically and the result
@@ -3221,17 +3758,15 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
             std::min(grassPipeline->params().radius, cullRadius + 8.0f);
         const float grassRadiusSq = grassRadius * grassRadius;
         std::vector<GrassRenderPipeline::ChunkDraw> grassDraws;
-        for (const auto& chunk : chunkManager->chunks) {
-            if (!chunk || chunk->getGrassCount() == 0) continue;
-            glm::vec3 chunkCenter = (chunk->getMinBounds() + chunk->getMaxBounds()) * 0.5f;
-            if (glm::length(chunkCenter - cullCenter) > cullRadius + 8.0f) continue;
-            const float dSq = glm::dot(chunkCenter - camPos, chunkCenter - camPos);
-            if (dSq > grassRadiusSq) continue;
-            glm::ivec3 origin = chunk->getWorldOrigin();
-            grassDraws.push_back({ chunk->getGrassBuffer(), chunk->getGrassCount(),
-                                   glm::vec3(origin.x, origin.y, origin.z),
-                                   chunk->getGrassBindOffset(), std::sqrt(dSq) });
-        }
+        if (m_hideWorld)   // F7.29: the switched world's grass casts too
+            for (const auto& g : m_vfGrass) {
+                const glm::vec3 c = glm::vec3(g.origin) + glm::vec3(16.0f);
+                if (glm::length(c - cullCenter) > cullRadius + 8.0f) continue;
+                const float dSq = glm::dot(c - camPos, c - camPos);
+                if (dSq > grassRadiusSq) continue;
+                grassDraws.push_back({m_vfGrassBuffer, g.count, glm::vec3(g.origin),
+                                      VkDeviceSize(g.first) * sizeof(GrassInstanceData), std::sqrt(dSq)});
+            }
         m_shadowGrassChunks = int(grassDraws.size());
         grassPipeline->renderShadow(commandBuffer,
                                     vulkanDevice->getDescriptorSet(currentFrame), grassDraws);
@@ -3270,40 +3805,9 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
 // Hysteresis: a chunk only changes level when the metric disagrees by a FULL level. Without it a
 // chunk hovering on a boundary re-meshes every frame, which costs far more than the LOD saves.
 int RenderCoordinator::updateChunkLod() {
-    if (!s_distanceDrivenLod || !chunkManager || !camera) return 0;
-
-    const auto view = Core::LodService::makeView(
-        vulkanDevice ? static_cast<float>(vulkanDevice->getSwapChainExtent().height) : 900.0f,
-        camera->getFovYDegrees());
-    const glm::vec3 camPos = camera->getPosition();
-    Core::SquashConfig cfg;
-
-    int rebuilt = 0;
-    for (const auto& chunk : chunkManager->chunks) {
-        if (!chunk || rebuilt >= s_lodRebuildBudgetPerFrame) break;
-        if (chunk->getNumInstances() == 0 && chunk->getLodLevel() == 0) continue;
-
-        const glm::vec3 centre = (chunk->getMinBounds() + chunk->getMaxBounds()) * 0.5f;
-        const float dist = glm::length(centre - camPos);
-        // baseCellSize 1.0 == one cube. s_lodMaxLevel caps the coarsest cell (see its definition:
-        // the fattening defect makes the ladder's top levels unsafe for isolated thin detail).
-        const int wanted = Core::LodService::levelForDistance(1.0f, dist, s_lodTargetPixels, view,
-                                                             s_lodMaxLevel);
-        const int current = chunk->getLodLevel();
-        if (wanted == current) continue;
-
-        if (wanted == 0) {
-            chunk->rebuildFaces();          // back to the real fine mesh (sub/micro + greedy merge)
-        } else {
-            std::vector<InstanceData> faces;
-            Core::LodChunkMesh::buildForLevel(*chunk, wanted, cfg, faces);
-            chunk->setLodFaces(std::move(faces), wanted);
-        }
-        chunk->updateVulkanBuffer();
-        ++rebuilt;
-    }
-    m_lodRebuiltLastFrame = rebuilt;
-    return rebuilt;
+    // Distance-driven LOD of today's Chunk meshes went with D4.
+    m_lodRebuiltLastFrame = 0;
+    return 0;
 }
 
 
@@ -3313,141 +3817,15 @@ int RenderCoordinator::updateChunkLod() {
 // ~1.28 MB a resident chunk costs, which is what breaks the R^2 wall.
 
 size_t RenderCoordinator::farLodInstanceCount() const {
-    size_t n = 0;
-    for (const auto& f : m_farLod) if (f) n += f->instanceCount;
-    return n;
+    return 0;   // the C3.3 far-chunk pyramid draw went with D4
 }
 
 int RenderCoordinator::updateFarLodChunks() {
-    // pm_chain778 / 783: entries replaced by a finer build are destroyed a few frames later - counted down FIRST, so
-    // they also go when the tier is off or there is no storage
-    for (auto& r : m_farLodRetired) --r.first;
-    m_farLodRetired.erase(std::remove_if(m_farLodRetired.begin(), m_farLodRetired.end(),
-        [](const std::pair<int, std::unique_ptr<FarLodChunk>>& r) { return r.first <= 0; }), m_farLodRetired.end());
-    if (!s_farLodChunks || !chunkManager || !camera) { m_farLod.clear(); return 0; }
-    Phyxel::WorldStorage* storage = chunkManager->getWorldStorage();
-    // Two sources: the persisted pyramid (storage, may be null on storage-less worlds) and the
-    // in-memory evicted-LOD cache (world-look A1/A2 — unsaved generated chunks). The cache feed
-    // is QUARANTINED default-off until the coarse-tree look is fixed (floating canopy cells) —
-    // see EvictedLodCache::s_evictionFeedEnabled.
-    Core::EvictedLodCache& evictedCache = chunkManager->getEvictedLodCache();
-    const bool useEvictedCache =
-        Core::EvictedLodCache::s_evictionFeedEnabled && evictedCache.chunkCount() > 0;
-    if (!storage && !useEvictedCache) return 0;
-
-    const glm::vec3 camPos = camera->getPosition();
-    const glm::ivec3 camChunk = glm::ivec3(glm::floor(camPos / 32.0f));
-
-    // pm_chain776.txt: the level this tier may pick is capped like every other distance LOD (s_lodMaxLevel exists
-    // because of the fattening defect), and an entry coarser than its distance now asks for is rebuilt (refine only).
-    const auto farView = Core::LodService::makeView(
-        vulkanDevice ? static_cast<float>(vulkanDevice->getSwapChainExtent().height) : 900.0f,
-        camera->getFovYDegrees());
-    const int farLevelCap = std::max(1, std::min(s_lodMaxLevel, Core::LodPyramidService::kMaxLevel));
-    const auto farLevelFor = [&](float dist) {
-        return std::max(1, Core::LodService::levelForDistance(1.0f, dist, s_lodTargetPixels, farView, farLevelCap));
-    };
-    // Evict every frame: a chunk that has just become RESIDENT must stop being drawn here
-    // immediately, or it double-draws against itself.
-    m_farLod.erase(std::remove_if(m_farLod.begin(), m_farLod.end(),
-        [&](const std::unique_ptr<FarLodChunk>& f) {
-            if (!f) return true;
-            if (chunkManager->getChunkAtCoord(f->chunkCoord) != nullptr) return true;
-            const glm::vec3 c = glm::vec3(f->worldOrigin) + glm::vec3(16.0f);
-            const float d = glm::length(c - camPos);
-            return d > chunkInclusionDistance;
-        }), m_farLod.end());
-
-
-    // Drive from the chunks that ACTUALLY have persisted geometry instead of probing a volume.
-    // The old version scanned a (2*reach+1)^3 box of speculative coordinates; with reach derived
-    // from chunkInclusionDistance that was 7.2M probes per frame (638 -> 2 FPS, measured), and
-    // capping reach at 12 to fix that silently dropped chunks past ~384 units -- 5 of 5 became
-    // 1 of 5 at one pose, and 5 of 7 at another. Iterating the stored set removes BOTH problems:
-    // the work is proportional to what exists (a handful of rows), and there is no reach cap, so
-    // coverage no longer depends on an arbitrary constant.
-    // Also rescan when the evicted cache changes: chunks evict while the camera sits still
-    // (streaming churn, teleports), and a crossing-keyed scan alone would never see them —
-    // the same stationary blind spot FarTerrainManager's maxDistance change has.
-    if (camChunk != m_farLodLastScanChunk || m_farLodScanIncomplete ||
-        (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision)) {
-        // pm_chain801: a finer level that would not load is tried again only when the camera has entered ANOTHER chunk -
-        // not on an incomplete scan or a cache change (that retried the same failing reads every frame)
-        // (chain 809: or when the eviction cache changed - a level that failed before it was cached must get its chance)
-        if (camChunk != m_farLodLastScanChunk || (useEvictedCache && evictedCache.revision() != m_farLodCacheRevision))
-            for (auto& f : m_farLod) if (f) f->noFinerThan = 0;
-        m_farLodLastScanChunk = camChunk;
-        m_farLodCacheRevision = evictedCache.revision();
-        m_farLodCandidates = storage ? storage->getChunksWithLodBlobs()
-                                     : std::vector<glm::ivec3>{};
-        // Duplicates with the storage set are harmless: the build loop's already-built check
-        // makes the second occurrence a no-op.
-        if (useEvictedCache) evictedCache.appendCoords(m_farLodCandidates);
-    }
-
-    const auto view = Core::LodService::makeView(
-        vulkanDevice ? static_cast<float>(vulkanDevice->getSwapChainExtent().height) : 900.0f,
-        camera->getFovYDegrees());
-
-    int built = 0;
-    for (const glm::ivec3& coord : m_farLodCandidates) {
-        if (built >= s_farLodBudgetPerFrame) break;
-        if (chunkManager->getChunkAtCoord(coord)) continue;      // resident chunks own themselves
-        FarLodChunk* existing = nullptr;
-        for (const auto& f : m_farLod) if (f && f->chunkCoord == coord) { existing = f.get(); break; }
-
-        const glm::vec3 centre = glm::vec3(coord * 32) + glm::vec3(16.0f);
-        const float dist = glm::length(centre - camPos);
-        if (dist > chunkInclusionDistance) continue;
-        const int level = farLevelFor(dist);
-        // pm_chain778.txt: REFINE on approach, atomically - the coarser entry stays drawn until the finer one is
-        // built (never coarsened on retreat; a finer level that would not load is not asked for again)
-        if (existing && (existing->level <= level || existing->noFinerThan >= level)) continue;
-
-        // Memory first: an entry stashed at eviction is at least as fresh as the DB row (the
-        // dirty-save runs before the eviction callback), and it costs no SQLite round-trip.
-        std::vector<InstanceData> faces;
-        if (!(useEvictedCache && evictedCache.facesForLevel(coord, level, faces)) &&
-            !(storage && Core::LodPyramidService::facesFromStorage(*storage, coord, level, faces))) {
-            if (existing) existing->noFinerThan = level;
-            continue;   // (chain 789 counted this as built - it made the scan "incomplete" every frame; undone at chain 801)
-        }
-        if (faces.empty()) { if (existing) existing->noFinerThan = level; continue; }
-
-        auto entry = std::make_unique<FarLodChunk>();
-        entry->chunkCoord = coord;
-        entry->worldOrigin = coord * 32;
-        entry->level = level;
-        entry->instanceCount = static_cast<uint32_t>(faces.size());
-        entry->buffer = std::make_unique<ChunkRenderBuffer>(vulkanDevice->getDevice(),
-                                                            vulkanDevice->getPhysicalDevice());
-        entry->buffer->createBuffer(faces);
-        if (existing) {   // swap: the coarser entry leaves the draw list now and is destroyed in a few frames
-            for (auto& f : m_farLod) if (f.get() == existing) { m_farLodRetired.emplace_back(4, std::move(f)); f = std::move(entry); break; }
-        } else {
-            m_farLod.push_back(std::move(entry));
-        }
-        ++built;
-    }
-    m_farLodScanIncomplete = (built >= s_farLodBudgetPerFrame);
-    return built;
+    return 0;   // C3.3 (today's persisted pyramid / evicted-LOD cache over Chunks) went with D4
 }
 
 void RenderCoordinator::drawFarLodChunks(uint32_t currentFrame) {
-    if (!s_farLodChunks || m_farLod.empty() || !camera || !vulkanDevice) return;
-    for (const auto& f : m_farLod) {
-        if (!f || !f->buffer || f->instanceCount == 0 ||
-            f->buffer->getBuffer() == VK_NULL_HANDLE) continue;
-        VkBuffer bufs[] = {f->buffer->getBuffer()};
-        VkDeviceSize offs[] = {0};
-        vkCmdBindVertexBuffers(vulkanDevice->getCommandBuffer(currentFrame), 1, 1, bufs, offs);
-        const glm::vec3 rel = camera->relativeTo(glm::dvec3(f->worldOrigin));
-        const glm::vec3 abs = glm::vec3(f->worldOrigin);
-        vulkanDevice->pushConstants(currentFrame, renderPipeline->getGraphicsLayout(), rel, abs);
-        // The faces are ordinary scaleLevel==3 LOD cells, identical to what a resident chunk
-        // emits, so they use the SAME pipeline -- no second shader path to keep in sync.
-        vulkanDevice->drawIndexed(currentFrame, vulkanDevice->chunkIndexCount(), f->instanceCount);
-    }
+    (void)currentFrame;   // C3.3 went with D4
 }
 
 void RenderCoordinator::drawFrame() {
@@ -3504,11 +3882,7 @@ void RenderCoordinator::drawFrame() {
             CPU_PROFILE_SCOPE(&m_cpuTiming, "Light Occupancy");
             updateLightOccupancy();
         }
-        // Nearest-to-camera first (G-181): the chunks the player is looking at mesh before the
-        // streamed surround that queued ahead of them.
-        if (camera) chunkManager->dirtyTracker().setFocus(camera->getPosition());
-        CPU_PROFILE_SCOPE(&m_cpuTiming, "Dirty Chunk Flush");   // includes the chunk re-meshing
-        chunkManager->updateDirtyChunks(kDirtyChunkBudgetMs);
+        (void)kDirtyChunkBudgetMs;   // the dirty-Chunk re-mesh flush went with D4
     }
 
     // Check if we need to recreate swapchain due to window resize
@@ -3548,13 +3922,6 @@ void RenderCoordinator::drawFrame() {
                 postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
                 postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
         }
-        if (waterCellPipeline) {
-            waterCellPipeline->recreatePipeline(postProcessor->getWaterRenderPass(),
-                                                vulkanDevice->getSwapChainExtent());
-            waterCellPipeline->setSceneTextures(
-                postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
-                postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
-        }
         if (waterSurfacePipeline) {
             waterSurfacePipeline->recreatePipeline(postProcessor->getWaterRenderPass(), vulkanDevice->getSwapChainExtent());
             waterSurfacePipeline->setSceneTextures(postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(), postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
@@ -3565,20 +3932,6 @@ void RenderCoordinator::drawFrame() {
         projectionMatrixNeedsUpdate = true;
         return; // Skip this frame — render cleanly on the next one
     }
-
-    // WATER LAYER: binding 3 must be valid before the first draw. The 1x1 dry sentinel draws
-    // NOTHING (Phase D5: the implicit flat sea and the bake-as-placement upload are deleted -
-    // they were the universal water level the user's rule forbids). Water on screen comes from
-    // the span grid (baked worlds) or the grounded grid (authored worlds) only.
-    if (waterPipeline && !waterPipeline->hydrologyBound()) {
-        vkDeviceWaitIdle(vulkanDevice->getDevice());
-        VkCommandBuffer oneShot = vulkanDevice->beginSingleTimeCommands();
-        waterPipeline->recordHydrologyUpload(oneShot, nullptr, 0, 0, 0.0f, 0.0f, 0.0f);
-        vulkanDevice->endSingleTimeCommands(oneShot);
-    }
-
-    // Span-derived water placement for baked worlds (the only placement; see the function).
-    updateSpanWaterGrid();
 
     // Wait for previous frame
     {
@@ -3629,13 +3982,6 @@ void RenderCoordinator::drawFrame() {
                 postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
                 postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
         }
-        if (waterCellPipeline) {
-            waterCellPipeline->recreatePipeline(postProcessor->getWaterRenderPass(),
-                                                vulkanDevice->getSwapChainExtent());
-            waterCellPipeline->setSceneTextures(
-                postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
-                postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
-        }
         if (waterSurfacePipeline) {
             waterSurfacePipeline->recreatePipeline(postProcessor->getWaterRenderPass(), vulkanDevice->getSwapChainExtent());
             waterSurfacePipeline->setSceneTextures(postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(), postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
@@ -3672,13 +4018,6 @@ void RenderCoordinator::drawFrame() {
                 postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
                 postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
         }
-        if (waterCellPipeline) {
-            waterCellPipeline->recreatePipeline(postProcessor->getWaterRenderPass(),
-                                                vulkanDevice->getSwapChainExtent());
-            waterCellPipeline->setSceneTextures(
-                postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(),
-                postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
-        }
         if (waterSurfacePipeline) {
             waterSurfacePipeline->recreatePipeline(postProcessor->getWaterRenderPass(), vulkanDevice->getSwapChainExtent());
             waterSurfacePipeline->setSceneTextures(postProcessor->getRefractionImageView(), postProcessor->getRefractionSampler(), postProcessor->getSceneDepthImageView(), postProcessor->getSceneDepthSampler());
@@ -3695,7 +4034,9 @@ void RenderCoordinator::drawFrame() {
     // Static chunk geometry is pre-built and doesn't change unless modified
     
     // Get chunk statistics for rendering
-    auto chunkStats = chunkManager->getPerformanceStats();
+    // Today's Chunk statistics went with D4: every count is 0.
+    struct { size_t totalCubes = 0, totalVertices = 0, totalVisibleFaces = 0, fullyOccludedCubes = 0,
+                    partiallyOccludedCubes = 0, totalHiddenFaces = 0; } chunkStats;
     
     // Prepare uniform buffer data (optimized)
     auto uboStart = std::chrono::high_resolution_clock::now();
@@ -3876,6 +4217,43 @@ void RenderCoordinator::drawFrame() {
         }
     }
 
+    // ---- THE STEPPED SHADOW SUN ---------------------------------------------------------------------------------
+    // The day cycle turns the sun continuously (0.3 deg/s at the default 1200 s day). A shadow map's texel grid is
+    // fixed to the light basis, so a continuously turning light re-rasterises every shadow edge every frame: the
+    // edges crawl. The direction that LIGHTS AND SHADOWS the world is therefore HELD, and re-latched to the true sun
+    // only when the true one has turned more than a step away from it. One direction feeds the three cascade fits,
+    // every caster pass (through those fits' matrices), ubo.sunDirection (the direct-light term, its bias and the
+    // terminator) and the probe pass's bounce sun -- they must agree, or the bias and the terminator separate from
+    // the shadow. The SKY keeps the true direction (m_skyBodies.directions: the dome's scattering, the sun disc, the
+    // ambient and haze colours) and so does sunColor.
+    // The step: the angle by which a caster kShadowCasterMargin (48 u) from its receiver -- the farthest caster the
+    // fit promises to record beside the view, fitShadowVolume -- moves its shadow by ONE mid texel
+    // (m_shadowTexelWorld, last frame's fit): atan(texel / 48). Nearer casters move less than a texel per latch.
+    {
+        const glm::vec3 trueSun = glm::normalize(sunDirection);
+        float stepDeg = s_sunStepDeg;
+        if (stepDeg < 0.0f)
+            stepDeg = m_shadowTexelWorld > 0.0f
+                          ? glm::degrees(std::atan(m_shadowTexelWorld / kShadowCasterMargin)) : 0.0f;
+        // atan2(|a x b|, a . b): acos of a dot this close to 1 has no resolution in float
+        float diffDeg = m_heldSunValid
+                            ? glm::degrees(std::atan2(glm::length(glm::cross(trueSun, m_heldSunDir)),
+                                                      glm::dot(trueSun, m_heldSunDir)))
+                            : 0.0f;
+        if (!m_heldSunValid || stepDeg <= 0.0f || diffDeg > stepDeg) {
+            if (m_heldSunValid && stepDeg > 0.0f) {
+                ++m_sunLatchCount;
+                m_farShadowFrameCounter = 0;   // the far cascade re-fits and re-records with the new direction now
+            }
+            m_heldSunDir = trueSun;
+            m_heldSunValid = true;
+            diffDeg = 0.0f;
+        }
+        m_sunHeldDiffDeg = diffDeg;
+        m_sunStepDegEffective = stepDeg;
+    }
+    const glm::vec3 lightSun = m_heldSunDir;   // every shadow / direct-light consumer below reads THIS, not sunDirection
+
     // Fit the shadow frustum to the camera's VIEW FRUSTUM (bounding-sphere fit), capped at a max
     // shadow distance. The shadow box is sized/positioned to cover exactly what the camera can
     // see, so any on-screen caster is — by construction — always inside the shadow map (panning
@@ -3896,7 +4274,8 @@ void RenderCoordinator::drawFrame() {
         const float kMaxShadowDist = std::min(maxChunkRenderDistance, s_shadowDistance);
         const ShadowFit fit = fitShadowVolume(
             kMaxShadowDist, float(shadowMap->getWidth() > 0 ? shadowMap->getWidth() : 8192),
-            camWorld, sunDirection);
+            camWorld, lightSun);
+        m_voxFoundToLight = -lightSun;   // F2.15b: the way the light TRAVELS, negated (the held direction)
         lightSpaceMatrix = fit.lightSpaceMatrix;
         shadowCullCenter = fit.cullCenterAbs;
         shadowCullRadius = fit.cullRadius;
@@ -3909,7 +4288,7 @@ void RenderCoordinator::drawFrame() {
             const ShadowFit fitN = fitShadowVolume(
                 nearDist,
                 float(shadowMapNear->getWidth() > 0 ? shadowMapNear->getWidth() : 4096),
-                camWorld, sunDirection);
+                camWorld, lightSun);
             m_nearLightSpaceMatrix = fitN.lightSpaceMatrix;
             m_nearShadowCullCenter = fitN.cullCenterAbs;
             m_nearShadowCullRadius = fitN.cullRadius;
@@ -3939,7 +4318,7 @@ void RenderCoordinator::drawFrame() {
                 const ShadowFit fitF = fitShadowVolume(
                     farDist,
                     float(shadowMapFar->getWidth() > 0 ? shadowMapFar->getWidth() : 4096),
-                    camWorld, sunDirection);
+                    camWorld, lightSun);
                 m_farLightSpaceMatrix = fitF.lightSpaceMatrix;
                 m_farShadowCullCenter = fitF.cullCenterAbs;
                 m_farShadowCullRadius = fitF.cullRadius;
@@ -3977,7 +4356,7 @@ void RenderCoordinator::drawFrame() {
     if (s_effectTimeFrozen) elapsedTime = s_effectTimeHeldAt;
     else s_effectTimeLast = elapsedTime;
     m_lastSunColor = sunColor;   // U1: same value the shaders get, for CPU-side consumers
-    vulkanDevice->updateUniformBuffer(currentFrame, view, proj, lightSpaceMatrix, sunDirection, sunColor, static_cast<uint32_t>(chunkStats.totalCubes), ambientLightStrength, emissiveMultiplier, cameraPos, elapsedTime);
+    vulkanDevice->updateUniformBuffer(currentFrame, view, proj, lightSpaceMatrix, lightSun, sunColor, static_cast<uint32_t>(chunkStats.totalCubes), ambientLightStrength, emissiveMultiplier, cameraPos, elapsedTime);
 
     // Camera-relative rendering: hand the true camera position to pipelines that push their
     // own world transforms, BEFORE any pass records draws this frame.
@@ -4108,12 +4487,25 @@ void RenderCoordinator::drawFrame() {
     // pass — previously the ONLY geometry class drawn with zero culling.
     buildKinematicVisibility(cachedProjectionMatrix * cachedViewMatrix, lightSpaceMatrix);
 
+    // F2.17 (§4.6 item 10): the preview's face pool -- copies before the first pass that reads the faces
+    recordVoxFoundPoolUpdate(cmd);
+
+    prepareVoxFoundBodies();   // F5.3: this frame's body poses, before the first pass that reads them
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Pass");
         CPU_PROFILE_SCOPE(&m_cpuTiming, "Shadow Pass");
         // Mid cascade (the original single map), then the near cascade (tight map whose
         // texels resolve blade-scale casters — docs/NearShadowCascade.md).
         // One scope per cascade so each one's cost is attributable (I1).
+        // F2.12 (§4.6 item 6): the preview's per-cascade cluster cull (compute, so before the shadow render passes).
+        m_voxFoundShadowCullRecorded[0] = m_voxFoundShadowCullRecorded[1] = false;
+        if (m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundShadowMdi) {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Shadow Cull");
+            recordVoxFoundShadowCull(cmd, 0, lightSpaceMatrix, shadowCullCenter, shadowCullRadius + 160.0f);
+            if (shadowMapNear && s_nearShadowEnabled)
+                recordVoxFoundShadowCull(cmd, 1, m_nearLightSpaceMatrix, m_nearShadowCullCenter,
+                                         m_nearShadowCullRadius + 48.0f);
+        }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Mid");
             renderShadowPass(cmd, *shadowMap, lightSpaceMatrix, shadowCullCenter,
@@ -4148,8 +4540,7 @@ void RenderCoordinator::drawFrame() {
     }
 
     // Record occlusion culling statistics from chunk manager
-    if (chunkManager && !chunkManager->chunks.empty()) {
-        // Reuse chunkStats cached at top of drawFrame()
+    if (false) {   // (today's Chunk stats, none since D4)
         performanceMonitor->getCurrentFrameTiming().fullyOccludedCubes = static_cast<int>(chunkStats.fullyOccludedCubes);
         performanceMonitor->getCurrentFrameTiming().partiallyOccludedCubes = static_cast<int>(chunkStats.partiallyOccludedCubes);
         performanceMonitor->getCurrentFrameTiming().totalHiddenFaces = static_cast<int>(chunkStats.totalHiddenFaces);
@@ -4167,7 +4558,7 @@ void RenderCoordinator::drawFrame() {
     // Reset per-frame stats
     lastFrameStats = {};
     lastFrameStats.visibleChunkCount = static_cast<int>(visibleChunkIndices.size());
-    if (chunkManager && !chunkManager->chunks.empty())
+    if (chunkManager)
         lastFrameStats.totalVisibleFaces = static_cast<int>(chunkStats.totalVisibleFaces);
     // D1 shadow-pass diagnosis (computed in renderShadowPass above, before this reset).
     lastFrameStats.shadowChunksDrawn = m_shadowChunksDrawn;
@@ -4205,7 +4596,13 @@ void RenderCoordinator::drawFrame() {
                                  glm::vec3(GiProbeField::gridFor(camera->getPosition())),
                                  m_lastAmbientColor,
                                  vulkanDevice->getOccupancyBox(),
-                                 sunDirection, m_lastSunColor);
+                                 m_heldSunValid ? m_heldSunDir : sunDirection, m_lastSunColor);   // the held sun
+    }
+
+    // F2.11: the 1/8 m preview's GPU draw-building pass (compute, so outside the render pass)
+    {
+        GPU_PROFILE_SCOPE(gpuProfiler.get(), vulkanDevice->getCommandBuffer(currentFrame), "VoxFound Cull");
+        recordVoxFoundCull(vulkanDevice->getCommandBuffer(currentFrame));
     }
 
     // Begin Scene Render Pass (Offscreen)
@@ -4260,8 +4657,10 @@ void RenderCoordinator::drawFrame() {
     // Bind descriptor sets (uniform buffers)
     vulkanDevice->bindDescriptorSets(currentFrame, renderPipeline->getGraphicsLayout());
     
-    // Draw using dual rendering system
-    if (chunkManager && !chunkManager->chunks.empty()) {
+    // Draw using dual rendering system. docs/VoxelFoundationPlan.md step 7: NOT gated on today's chunks -- a switched
+    // world (D2) has none, and this block also draws the 1/8 m world, characters, debris, grass and far terrain
+    // (renderStaticGeometry handles an empty chunk set itself). Gating it here drew a black world from D2 to D3-core.
+    if (chunkManager) {
         // Render static geometry first and capture how many chunks were actually rendered
         size_t actuallyRenderedChunks = 0;
         if (useDepthPrepass) {
@@ -4287,6 +4686,21 @@ void RenderCoordinator::drawFrame() {
             gpuProfiler->beginPipelineStats(cmd, GpuProfiler::STATS_SLOT_STATIC);
             actuallyRenderedChunks = renderStaticGeometry();
             gpuProfiler->endPipelineStats(cmd, GpuProfiler::STATS_SLOT_STATIC);
+        }
+
+        // F2.2 1/8 m face preview (debug; off unless the editor set one)
+        {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Preview");
+            renderVoxFoundPreview();
+        }
+        {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Bodies");   // F5.3
+            renderVoxFoundBodies();
+        }
+        // F2.3 its leaf sprigs as today's leaf cards (separate scope: card cost is measured on its own)
+        {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Sprigs");
+            renderVoxFoundSprigs();
         }
 
         // Grass blades on grass-topped terrain (opaque cutout; reuses the just-computed visible set)
@@ -4337,9 +4751,7 @@ void RenderCoordinator::drawFrame() {
         // Optional: Add culling statistics debug output
         static size_t lastRenderedChunks = 0;
         if (actuallyRenderedChunks != lastRenderedChunks) {
-            LOG_DEBUG_FMT("RenderCoordinator", "[CULLING] Total chunks: " << chunkManager->chunks.size() 
-                      << ", Rendered chunks: " << actuallyRenderedChunks 
-                      << " (Culled: " << (chunkManager->chunks.size() - actuallyRenderedChunks) << ")");
+            LOG_DEBUG_FMT("RenderCoordinator", "[CULLING] Rendered chunks: " << actuallyRenderedChunks);
             lastRenderedChunks = actuallyRenderedChunks;
         }
     } else {
@@ -4436,80 +4848,60 @@ void RenderCoordinator::drawFrame() {
     // render-pass-COMPATIBLE with this one (identical attachment formats/counts), so nothing is
     // rebuilt.
     // ---------------------------------------------------------------------------------------
-    const bool drawWaterPlane = m_waterEnabled && waterPipeline;
     using Core::Water::WaterCoreRenderMode;
-    const bool drawCoreCells  = waterCellPipeline && m_waterCoreMode == WaterCoreRenderMode::Cells && m_waterCoreCells && !m_waterCoreCells->empty();   // the A/B control (17.2 key 4)
     // Phase F: the mesh, rebuilt from the volumes' surface fields every frame (a pure function of them)
     bool drawCoreMesh = false;
     m_waterCoreMesh.clear(); m_waterCoreMeshMs = 0.0;
     const bool anyField = (m_waterCoreDroplets && !m_waterCoreDroplets->empty()) || (m_waterCoreFields && !m_waterCoreFields->empty()) || (m_waterShoreField && m_waterShoreField->nx > 0) || (m_waterFineField && m_waterFineField->nx > 0);
+    bool drawCoreTiles = false;
     if (waterSurfacePipeline && m_waterCoreMode == WaterCoreRenderMode::Mesh && anyField) {
         const auto tm0 = std::chrono::steady_clock::now();
-        if (m_waterCoreFields) for (const auto& f : *m_waterCoreFields) Core::Water::appendFieldToMesh(f, m_waterCoreMesh);   // G3: one draw range (look) per field
-        if (m_waterFineField && m_waterFineField->nx > 0) Core::Water::appendFieldToMesh(*m_waterFineField, m_waterCoreMesh);   // G4: the fine band (the 1 m band hides these columns)
-        if (m_waterShoreField && m_waterShoreField->nx > 0) Core::Water::appendFieldToMesh(*m_waterShoreField, m_waterCoreMesh);   // Phase G: the shore band
-        if (m_waterCoreDroplets) Core::Water::appendDropletsToMesh(*m_waterCoreDroplets, m_waterCoreMesh);   // 21: the droplet crown
+        if (m_waterTilesOn) {   // 26.30: tiles rebuilt only where the field changed, kept on the device; the droplets per frame
+            std::vector<const Core::Water::WaterSurfaceField*> fs;
+            if (m_waterCoreFields) for (const auto* f : *m_waterCoreFields) fs.push_back(f);
+            if (m_waterFineField && m_waterFineField->nx > 0) fs.push_back(m_waterFineField);
+            if (m_waterShoreField && m_waterShoreField->nx > 0) fs.push_back(m_waterShoreField);
+            m_waterTiler.update(fs);
+            if (m_waterCoreDroplets) Core::Water::appendDropletsToMesh(*m_waterCoreDroplets, m_waterCoreMesh);   // 21: the droplet crown
+            drawCoreTiles = true;
+        } else {
+            if (m_waterCoreFields) for (const auto* f : *m_waterCoreFields) Core::Water::appendFieldToMesh(*f, m_waterCoreMesh);   // G3: one draw range (look) per field
+            if (m_waterFineField && m_waterFineField->nx > 0) Core::Water::appendFieldToMesh(*m_waterFineField, m_waterCoreMesh);   // G4: the fine band (the 1 m band hides these columns)
+            if (m_waterShoreField && m_waterShoreField->nx > 0) Core::Water::appendFieldToMesh(*m_waterShoreField, m_waterCoreMesh);   // Phase G: the shore band
+            if (m_waterCoreDroplets) Core::Water::appendDropletsToMesh(*m_waterCoreDroplets, m_waterCoreMesh);   // 21: the droplet crown
+        }
         m_waterCoreMeshMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm0).count();
-        drawCoreMesh = !m_waterCoreMesh.indices.empty();
+        drawCoreMesh = drawCoreTiles || !m_waterCoreMesh.indices.empty();
+    } else if (m_waterTilesOn) {
+        m_waterTiler.clear();
     }
-    const bool drawWaterCells = (m_waterManager && waterCellPipeline &&
-                                 !m_waterManager->surfaceCells().empty()) || drawCoreCells;
-    if (drawWaterPlane || drawWaterCells || drawCoreMesh || m_uiSystem) {
+    // 29 S1: the surfaces the device made (the water's call wrote them, submitted before this frame on the same queue)
+    const bool drawGpuSurfaces = waterSurfacePipeline && waterSurfacePipeline->gpuSurfaceReady() && m_waterCoreMode == WaterCoreRenderMode::Mesh
+                                 && m_waterCoreGpuSurfaces && !m_waterCoreGpuSurfaces->empty();
+    drawCoreMesh = drawCoreMesh || drawGpuSurfaces;
+    if (drawCoreMesh || m_uiSystem || (waterPipeline && m_waterDepthQuery)) {   // the underwater fog needs the pass even with no surface in view
+        if (drawCoreTiles) waterSurfacePipeline->uploadTiles(vulkanDevice->getCommandBuffer(currentFrame), m_waterTiler, static_cast<uint32_t>(currentFrame));   // 26.30: outside any pass
+        if (drawGpuSurfaces) Graphics::WaterSurfaceRenderPipeline::gpuSurfaceBarrier(vulkanDevice->getCommandBuffer(currentFrame));   // 29 S1: outside any pass
         // Snapshot the scene colour for refraction BEFORE the pass begins (outside any pass).
-        if (drawWaterPlane || drawWaterCells || drawCoreMesh) {
+        if (drawCoreMesh) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterRefractCapture");
             postProcessor->captureRefraction(vulkanDevice->getCommandBuffer(currentFrame));
         }
-        // Ripple heightfield upload (small-scale plan Phase 3) — also outside any render pass.
-        // Skips the copy on unchanged frames; always refreshes the window push params.
-        if (drawWaterCells)
-            waterCellPipeline->updateRipple(vulkanDevice->getCommandBuffer(currentFrame),
-                                            static_cast<uint32_t>(currentFrame),
-                                            m_waterManager->ripple());
         postProcessor->beginWaterRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
 
-        if (drawWaterPlane) {
-            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water");
-            waterPipeline->render(
-                vulkanDevice->getCommandBuffer(currentFrame),
-                vulkanDevice->getDescriptorSet(currentFrame),
-                *camera,
-                cachedProjectionMatrix,
-                m_seaLevel,
-                2.0f * maxChunkRenderDistance,
-                vulkanDevice->getSwapChainExtent(),
-                m_waterReflectionActive
-            );
-        }
-        if (drawWaterCells) {
-            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterCells");
-            if (m_waterManager && !m_waterManager->surfaceCells().empty())
-                waterCellPipeline->render(
-                    vulkanDevice->getCommandBuffer(currentFrame),
-                    vulkanDevice->getDescriptorSet(currentFrame),
-                    *camera,
-                    cachedProjectionMatrix,
-                    m_waterManager->surfaceCells(),
-                    vulkanDevice->getSwapChainExtent()
-                );
-            if (drawCoreCells)
-                waterCellPipeline->render(
-                    vulkanDevice->getCommandBuffer(currentFrame),
-                    vulkanDevice->getDescriptorSet(currentFrame),
-                    *camera,
-                    cachedProjectionMatrix,
-                    *m_waterCoreCells,
-                    vulkanDevice->getSwapChainExtent()
-                );
-        }
         if (drawCoreMesh) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterSurface");
-            waterSurfacePipeline->render(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
+            if (drawCoreTiles)
+                waterSurfacePipeline->renderTiles(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterTiler, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
+            else
+                waterSurfacePipeline->render(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
+            if (drawGpuSurfaces)   // 29 S1
+                waterSurfacePipeline->renderGpuSurfaces(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, *m_waterCoreGpuSurfaces, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
         }
 
         // Underwater fog (WaterSystemV3 Phase 1 item 5) — AFTER the surfaces so it also fogs the
         // underside of the water above the camera, but BEFORE the HUD so the HUD stays readable.
-        if (drawWaterPlane) {
+        if (waterPipeline && m_waterDepthQuery) {   // 52 W4.1: any water the camera is in
             float depthBelow = 0.0f;
             const float submergence = cameraSubmergence(depthBelow);
             if (submergence > 0.0f) {
@@ -4974,15 +5366,11 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         // per-bone popping and sampling floor solids). Use a torso-height point ~1 cube
         // above the first active part. Phase 4: dynamic objects react to baked lighting.
         glm::vec4 charLight(1.0f); // default full-bright (no chunk manager / outside world)
-        if (chunkManager) {
-            for (const auto& p : charParts) {
-                if (!p.active) continue;
-                glm::ivec3 wp = glm::ivec3(glm::floor(p.worldPos + glm::vec3(0.0f, 1.0f, 0.0f)));
-                auto bl = chunkManager->sampleBakedLight(wp);
-                charLight = glm::vec4(bl.sky, bl.r, bl.g, bl.b) / 15.0f;
-                break;
-            }
-        }
+        // It sampled today's Chunk baked light (ChunkManager::sampleBakedLight). D4 deleted the Chunk store; with
+        // no Chunk resident that sample was open sky (15) and no block light -- kept as the constant.
+        if (chunkManager)
+            for (const auto& p : charParts)
+                if (p.active) { charLight = glm::vec4(15.0f, 0.0f, 0.0f, 0.0f) / 15.0f; break; }
 
         const size_t boneMark = m_charBoneTransforms.size();
 

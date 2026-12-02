@@ -223,6 +223,10 @@ struct UniformBufferObject {
     //   B: x = gustScale, y = aniso, z = windBase*strength, w = gustAmp*strength
     alignas(16) glm::vec4 windDebugA{1.0f, 0.0f, 0.0f, 0.0f};
     alignas(16) glm::vec4 windDebugB{0.020f, 2.2f, 0.0f, 0.0f};
+    // S3 (mirrors): the reflection pass's clip plane in CAMERA-RELATIVE space (xyz = normal toward the viewer's side,
+    // w = offset); voxel.frag discards fragments with dot(xyz, pos) + w < -0.01. (0,0,0,1) = no clip (every other
+    // pass). Trailing field: appended after the wind debug pair, both sides keep their prefixes.
+    alignas(16) glm::vec4 reflectClipPlane{0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 class VulkanDevice {
@@ -308,6 +312,8 @@ public:
     /// World-unit depth span of the fitted light volume (see UniformBufferObject::shadowDepthRange).
     void setShadowDepthRange(float r) { m_shadowDepthRange = (r > 1e-3f) ? r : 1.0f; }
     void setReflectedViewProj(uint32_t frameIndex, const glm::mat4& reflectedVP);
+    /// S3: the clip plane the next updateReflectionUniformBuffer writes (camera-relative; see reflectClipPlane)
+    void setReflectionClipPlane(const glm::vec4& plane) { m_reflectionClipPlane = plane; }
     /// Patch the grass displacer arrays in this frame's UBO (call AFTER updateUniformBuffer,
     /// which zero-fills them). displacers: xyz = camera-relative position, w = push radius;
     /// aux: x = strength envelope 0..1 (CPU-eased attack/release).
@@ -357,6 +363,11 @@ public:
     VkCommandBuffer  getComputeCommandBuffer(uint32_t frameIndex) const;
     uint32_t         getComputeQueueFamily() const { return computeQueueFamily; }
     bool             computeSharesGraphicsQueue() const { return computeQueueFamily == graphicsQueueFamily; }
+    // A queue in a compute-only family when the GPU has one (else the graphics queue): for synchronous compute jobs
+    // with private buffers (voxfound FaceBuilderGpu) whose fence must not wait behind queued frames (F2.16).
+    VkQueue          getAsyncComputeQueue() const { return asyncComputeQueue; }
+    uint32_t         getAsyncComputeQueueFamily() const { return asyncComputeQueueFamily; }
+    bool             hasDedicatedAsyncCompute() const { return asyncComputeQueueFamily != graphicsQueueFamily; }
     
     // Depth buffer management
         bool createDepthResources();
@@ -531,6 +542,8 @@ public:
         // so tile rotations stay world-stable while geometry stays precision-safe.
         void pushConstants(uint32_t frameIndex, VkPipelineLayout pipelineLayout, const glm::vec3& chunkBaseOffset, const glm::vec3& chunkBaseAbs);
         void pushConstants(uint32_t frameIndex, VkPipelineLayout pipelineLayout, const glm::vec3& chunkBaseOffset, uint32_t debugMode, const glm::vec3& chunkBaseAbs);
+        /// F2.18: the same + the range's last 4 bytes (offset 28; the voxfound T-junction word).
+        void pushConstants(uint32_t frameIndex, VkPipelineLayout pipelineLayout, const glm::vec3& chunkBaseOffset, uint32_t debugMode, const glm::vec3& chunkBaseAbs, float extra);
         void bindInstanceBufferWithOffset(uint32_t frameIndex, VkDeviceSize offset);
         void drawChunk(uint32_t frameIndex, VkPipelineLayout pipelineLayout, 
                       const glm::vec3& chunkBaseOffset, VkDeviceSize instanceOffset, uint32_t instanceCount);
@@ -598,6 +611,8 @@ private:
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     VkQueue presentQueue = VK_NULL_HANDLE;
     VkQueue computeQueue = VK_NULL_HANDLE;
+    VkQueue asyncComputeQueue = VK_NULL_HANDLE;
+    uint32_t asyncComputeQueueFamily = 0;
 
     // Compute resources
     uint32_t         computeQueueFamily = 0;
@@ -727,6 +742,8 @@ private:
     // Window resize handling
     bool framebufferResized = false;
     AtmosphereUniforms m_atmosphere{};  ///< see setAtmosphereUniforms
+    UniformBufferObject m_lastMainUbo{};
+    glm::vec4 m_reflectionClipPlane{0.0f, 0.0f, 0.0f, 1.0f};   ///< S3   ///< S3: this frame's main UBO; the reflection UBO starts from it
     glm::vec4 m_windDebugA{1.0f, 0.0f, 0.0f, 0.0f};  ///< see setWindDebugUniforms
     glm::vec4 m_windDebugB{0.020f, 2.2f, 0.0f, 0.0f};
     int  m_debugShadowMode = 0;   ///< shadow-only debug view (see setDebugShadowMode)
@@ -802,7 +819,8 @@ private:
     bool multiDrawIndirectSupported_ = false;
     bool drawIndirectFirstInstanceSupported_ = false;
     bool shaderDrawParametersAvailable_ = false;   ///< gl_DrawID (Vulkan 1.1 core)
-    bool drawIndirectCountAvailable_ = false;      ///< vkCmdDrawIndexedIndirectCount (1.2 core)
+    bool drawIndirectCountAvailable_ = false;      ///< vkCmdDrawIndexedIndirectCount (1.2 feature, enabled)
+    PFN_vkCmdDrawIndexedIndirectCount pfnCmdDrawIndexedIndirectCount_ = nullptr;
 
 public:
     /// C2 prerequisites. The plan assumed "portable Vulkan 1.2"; the instance was pinned to
@@ -810,10 +828,17 @@ public:
     /// be established before GPU-driven submission was even expressible.
     uint32_t getInstanceApiVersion() const { return instanceApiVersion_; }
     uint32_t getDeviceApiVersion() const { return deviceApiVersion_; }
+    static int maxFramesInFlight() { return MAX_FRAMES_IN_FLIGHT; }
     bool supportsMultiDrawIndirect() const { return multiDrawIndirectSupported_; }
     bool supportsDrawIndirectFirstInstance() const { return drawIndirectFirstInstanceSupported_; }
     bool supportsShaderDrawParameters() const { return shaderDrawParametersAvailable_; }
     bool supportsDrawIndirectCount() const { return drawIndirectCountAvailable_; }
+    /// F2.15f (docs/VoxelFoundationPlan.md): vkCmdDrawIndexedIndirectCount; a no-op without the feature.
+    void cmdDrawIndexedIndirectCount(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkBuffer countBuffer,
+                                     VkDeviceSize countOffset, uint32_t maxDrawCount, uint32_t stride) const {
+        if (pfnCmdDrawIndexedIndirectCount_)
+            pfnCmdDrawIndexedIndirectCount_(cmd, buffer, offset, countBuffer, countOffset, maxDrawCount, stride);
+    }
     /// True when every prerequisite for one-multidraw-per-region is present.
     bool supportsGpuDrivenSubmission() const {
         return multiDrawIndirectSupported_ && drawIndirectFirstInstanceSupported_ &&

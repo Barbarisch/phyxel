@@ -201,8 +201,607 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   (admin: restart winnat). Scripts in this workstream pick a free port from the ranges automatically.
   ⚠️ Never `taskkill /IM phyxel.exe` from a script: a stale backgrounded script's cleanup killed a later run's
   engine ("ENGINE DIED" with no crash report). Kill the PID the script launched (`$!`), nothing else.
+- **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the
+  laptop).**
+  - **The owner's north star (2026-11-03):** bring Noita's "every pixel is a simulated material" feel and physics into this
+    3D "every voxel is a material" engine, with GPU physics wherever possible and highly destructible worlds.
+  - **Read first, in order:**
+    1. [`docs/NoitaGapAnalysis.md`](NoitaGapAnalysis.md) — the engine audited against principles N1–N9, with a Tier 0–6
+       roadmap.
+    2. [`docs/MaterialSimPlan.md`](MaterialSimPlan.md) — the plan. Owner decisions are in §9a; the P1 design (READY after the
+       design-check) is in §6a.
+    3. [`docs/CollisionProxyPlan.md`](CollisionProxyPlan.md) — capped collision proxies for complex shapes.
+  - **Standing rules:**
+    - MatSim is developed **alongside WaterCore and must never interfere with it.** It only reads shared data (§2's
+      separation contract); the two are married later, at four seams.
+    - Cell size is **switchable live between 1, 1/3 and 1/9 m**, through an exact integer remap.
+    - Scaling is **"deferred, never skipped"**; coarse cells only as an owner-approved exception.
+    - Waves must **make sense in the world's shape**: refracted to the coast, never inside a solid.
+    - Measure on the laptop now and the 4090 later.
+    - **One heavy job at a time on the laptop**, since another session may be building or running.
+  - **Status 2026-11-03:** **P1 built.**
+    - **P1a:** the CPU reference cellular automaton (`engine/*/core/matsim/MatSimCore.*`) and 20 unit tests. See
+      `MaterialSimPlan.md` §6b.
+    - **P1b:** the GPU port (`MatSimGpu`, `shaders/matsim_{block,dilate}.comp`), which is bit-exact with the CPU over 9
+      integration tests (`tests/integration/MatSimGpuParityTest.cpp`, red by mutation). Also the `/api/matsim/<action>`
+      lab (`MatSimLab`), the raw-cell view, and a live rig (`tools/matsim_lab.py` on the `MatSimLab` project, port 8120).
+      See §6c.
+    - **Measured live:** ledger exact and live parity identical at 1, 1/3 and 1/9 m.
+    - **Two predictions failed:** the U-tube never levels (no pressure in the CA), and the dam-break front depends on the
+      cell size (46.7 / 4.5 / 0.81 m/s).
+    - **P1c (2026-11-04), the pressure rule** (§6d): a two-pointer head field (`shaders/matsim_pressure.comp`) and
+      pressure-driven flow. U-tubes and communicating vessels now level at every cell size, and the GPU is bit-exact. The
+      plan was re-audited against Noita's principles plus realism (§0b).
+    - **§6e (2026-11-04):** the CA's pressure rule is too slow at fine cell sizes, because its hole routing never converges.
+      Eight variants were measured, all reverted. P1c as committed stays.
+    - **§6f E1 (2026-11-04), MatSim's own particle fluid** (`MatSimParticles`, Position Based Fluids, CPU reference). The
+      U-tube levels in 1.1 s and sloshes at its theoretical period (4.35 s against 4.49 s), the same at 1/3 and 1/9 m.
+      The ledger is exact. Owner direction: MatSim is its own experiment, independent of WaterCore.
+    - **§6f (2026-11-05):** the resting churn was diagnosed. A divergence solve plus viscosity cuts it 4.5x. The dam-break
+      front runs 8.18 m/s at both 1/3 and 1/9 m.
+    - **§6g E2 (2026-11-05), the hybrid:** resting water is cells, moving water is particles, and a body is always all one or
+      all the other. Whole-body wake and settle, with a level deposit. A U-tube starting as cells wakes, sloshes, settles and
+      ends at 2.000 / 2.000 m; the ledger is exact. Tested at 1/3 m only. Limit: a disturbance wakes its whole body.
+    - **§6h (2026-11-05), GPU:** `MatSimParticlesGpu` + `shaders/matsim_pbf.comp` run the particle step on the device
+      (`MatSimParticles::setGpu`); it tracks the CPU (2e-6 cells after a frame) and reproduces the U-tube and dam break at
+      1/3 and 1/9 m; the 1/9 m frame drops from 4,000+ ms (CPU, Debug) to 7-12 ms. E2 now works at 1/9 m (all cells at 33.5 s,
+      level). At 1/9 m, 4 density iterations gained energy (bursts to 3.4 J/kg), so the default is now 8. The settle patch is now metric (1 m).
+      Negative control: `MATSIM_GPU_STUB=1` must make `MatSimParticlesGpuTest` fail.
+    - **§6i (2026-11-05), live L4:** `POST /api/matsim/create {"particles":"hybrid"}` runs E2 in the engine. The rig dam break
+      + U-tube at 1/3 and 1/9 m: front 71 / 79 % of Ritter, all cells again at ~33 s, arms 2.6000 / 2.6000 m, ledger exact.
+      Settle judges level by the top particle now (wall columns read 1-2 cells low by volume), tolerance 1.25 cells.
+      Start the engine from a shell with the uv Python dir on PATH (`launch_engine` died on python312.dll missing).
+      Videos at sim speed: `tools/matsim_hybrid_video.py --cpm 3|9` -> `docs/evidence/matsim_video/hybrid_{3,9}.mp4`.
+      Each frame = 2 API-stepped ticks + an engine screenshot. Read `view_faces_cut` (`tools/matsim_view_cut_probe.py`): the view cap (393,216 faces) silently
+      dropped 1/9 m particles until the particle faces were culled against neighbouring particle cells.
+    - **Live fps (2026-11-07, `tools/matsim_hybrid_fps.py`):** 1/3 m hybrid runs at real time, worst frame ~15 ms;
+      1/9 m is ~1 fps, sim at 0.067x. Report the worst frame per window, not `fps` (frames with no tick read ~700).
+      Ledge "specks" = a thin film lifted one particle per cell. Both quick fixes (`wakeContactMinFill`, `liftAtCentroid`)
+      are REJECTED as defaults: near-empty particles blew up or never settled on `DISABLED_LiveRigReplica`, though the
+      unit and GPU tests passed. Run the replica A/B on any wake or lift change.
+    - **Packing lift (2026-11-07), REJECTED as a default:** four knobs, all off (`packThinBelow`, `wakeContactMinSpeed`,
+      `absorbGroupMax`, `wakePressureMinFill`), each with a red-first test. All on at 1/3 m, the ledge still shows a
+      grid, now of bigger cubes (`docs/evidence/matsim_video/speckfix_ledge_old_vs_packed.png`). The replica settled
+      later (24 vs 16 s) with more slivers (692 vs 60). The lattice comes from the CA spreading films to a uniform depth;
+      the fix is a CA thin-film rule. See MaterialSimPlan 6i.
+    - **CA thin-film floor (2026-11-07), WORKS, default off:** `Config::filmFloor` (lab `film_floor`, host CA only). Water
+      on solid beads instead of spreading under the floor; slides never make sub-floor cells or split a falling cell
+      into one. At 0.25: replica slivers 60 -> 0 (settled 16 s both); live video settled 14.5 s (was 33 s) and the
+      ledge lattice is gone (`docs/evidence/matsim_video/filmfloor_ledge_old_vs_film.png`). Open: the wide U-tube at
+      1/3 m doesn't rest on 2/12 seeds with it, a pressure-rule head-field cycle the floor steers into (MaterialSimPlan 6j).
+    - **1/9 m (2026-11-08): the floor alone RE-WAKES the pool after rest** (live + 2/4 replica seeds; 0/4 without it):
+      ledge beads drip, one drip's contact lifts the whole ~58k-cell pool, ~1.2 s cycle. `absorbGroupMax` 4 (lab
+      `absorb_group_max`, video `--absorb`) stops it: 3/3 replica seeds and live (rest 31.7 s, 0 after). The pair is
+      the candidate; floor never ships without the guard. Owner idea logged: draw resting water as a smooth surface
+      (a look fix, not fps; at 1/9 m the frame is the sim, not the faces).
+    - **§6k (2026-11-08): the region-limited wake** (owner: "wake a small subset near the disturbance, with damping").
+      Lab `wake_radius_m` (0 = whole body, default) turns on a bundle of knobs, all default off: lift only the body within
+      R (whole columns), the CA sees particle cells as walls (`MatSimParticles::stepCells`, `MatSimCore::blockEmpty`),
+      contact wakes by *averaged* speed >= 0.5 m/s, a **sponge** damps particles within 2 cells of cell water (tau 0.1 s,
+      `sponge_tau`), the pressure trigger ignores voids under half a cell. 1/9 m drop into a 104,976-cell pool: **1,632
+      particles (control 105,003), all cells at 1.5 s, ledger exact**. Two settle bugs found on the way, fixed for all
+      modes (overwrote cell water; one-column spike over the head field); they also cured the control's re-wake cycle.
+      Then two EXACT skips made rest cheap: wake scans only changed bricks + particle bricks (`wakeSkipQuiet`, lab default
+      on; lockstep-equality test, mutation-checked), and the core skips the pressure pass after a quiet tick (under
+      `sleep`; dense==sleep incl. heads). 1/9 m at rest: ~300 ms -> <1 ms a tick. While anything moves, one changing
+      brick still cost the full-box pressure pass (~300 ms Debug) — fixed in §6l.
+      Diagnostics: `MatSimParticles.DISABLED_RegionalWakeTrace` (CPU), `MatSimParticlesGpuTest.DISABLED_PoolDropPhases`
+      (GPU, ledger per phase, `MATSIM_SPONGE`/`MATSIM_MINROOM`/`MATSIM_RADIUS`).
+    - **§6l (2026-11-08): the pressure pass only where its inputs changed** (`Config::pressureIncremental`, default on
+      under `sleep`; exact). Recompute bricks face-adjacent to a marked brick or to a brick whose head pointers name a
+      marked brick (`srcBricks_`, per-brick source lists rebuilt only when computed). Equality vs the full pass on 4 rigs
+      every tick; the mutation (pointer rule off) fails only on the long-pipe rig, which was added for that. 1/9 m drop
+      while particles fly: pass ~200 ms -> ~32 ms Debug (65/1,125 bricks). The trace showed the head field barely changes
+      (0-4 bricks a tick); the old cost was the un-skippable full pass. New never-resting rig: a pipe under head at 1/3 m.
+      Release: pass 24-29 -> 3.5-3.8 ms while particles fly. GPU particle step has a ~6 ms floor at 1/9 m (whole-box
+      cell upload each tick) regardless of particle count. The regional run's cost is now the 2-5 s tail: CA spreads a
+      0.26 mm deposit over the whole pool (CA 32-64 ms + wake 8-15 ms a tick, Release).
+      The GPU particle step's floor is dispatch latency (~40 dispatches + barriers a substep), not the upload.
+    - **6l: a hybrid box's CA can step on the device** (lab `hybrid_ca` cpu|gpu|auto; default auto when the device CA
+      exists and film_floor is 0: device when the last tick marked > 16 bricks). Parity-exact: lockstep test
+      `DeviceCaEqualsHostCaInTheHybrid` (300/300 frames, with a 2-tick control). 1/9 m levelling tail CA 32-64 -> 7-13 ms.
+    - **6l: the wake scan reads the cell array directly** (was `core.at()` ~49 ns a cell): levelling-tail wake
+      8.7-13.7 -> 2.8-5.0 ms Release, traces identical. Lab stats `last_wake` gives the phase split.
+    - **6l: the device CA skips a current upload** (`MatSimCore::generation()`, globally unique; `MatSimGpu` records it
+      at download, forgets it at step). The device step is 0.05 ms; the rest was transfer. Tail CA 5.6-7.1 -> 3.8-4.5 ms.
+      Lockstep test covers it (233 skips) + two mutations caught.
+    - **6l: download in place** (`MatSimCore::adoptSteppedFrom`, no allocation): host+adopt 2.6-3.0 -> 1.2 ms; tail CA 3.4-4.1 ms.
+      Tail tick now ~wake 4.2 + CA ~3.8 ms (was ~19 ms at the start of 6l's cost work).
+    - **6l: the wake scan on a persistent thread pool** (`wakeScanThreads`, exact: merged in scan order, lidded-holes rig
+      pins the order). Tail wake 4.2 -> 0.9 ms. **1/9 m levelling tail tick ~19 -> ~3.3 ms (Release).**
+    - **6l: the flood's host half** (`stats.last_step_split_ms`, `tools/matsim_flood_split.py`): the sponge's 125 reads/particle -> a
+      dilated mask over the particle box (305 -> 13 ms), the CA wall list's 27 IVec3/particle -> a deduped mask (137 -> 25);
+      exact (`HostMasksEqualTheReference`, `hostReference`, 2 mutations caught). 1/9 m flood at 257 k particles: tick ~845 -> ~270 ms
+      (Release). Left: GPU solver ~125 ms (unsorted gathers, 125 boundary reads, 3-5 substeps x 10 iterations), CA ~50, settle ~36,
+      wake ~37. Device time read 251 in the 'before' run, 124-129 after: unexplained variance.
+    - **6m PROPOSED (owner 2026-11-10): resolution by activity** -- MaterialSimPlan §6m. Near ring = particles (exist), wave ring =
+      column height field / shallow water (new; the CA's speed depends on cell size 46.7/4.5/0.81 m/s, so CA rings would seam),
+      rest = coarse cells. Relaxes R2 to a tolerance (owner decision). **Next: P0, the disturbance harness** (20x20x2 m pool,
+      D1-D4, uniform 1/9 reference vs 1/3 vs 1 m, probes + wave arrival + moving volume); kill if adaptivity can win < 2x.
+    - **VOXEL FOUNDATION PLAN (owner 2026-11-10)**, `docs/VoxelFoundationPlan.md`: decided ONE voxel size, **1/8 m (12.5 cm)**,
+      replacing cube/subcube/microcube; **voxel → block (8x8x8 = 1 m) → chunk (32x32x32 blocks = 32 m, same as today)**;
+      items on **item voxels** (1/64 m, replaces 1/81 m). GPU-first, uniform/detailed blocks, fracture along crack
+      patterns into pieces (bonds, part ids, anchoring, bodies with one transform, crumbs as powder). Retired terms:
+      cube/subcube/microcube (brushes of 1/2/4/8 voxels instead), MatSim "brick" = block, MatSim "cell" = voxel.
+      Content on thirds/ninths must convert (§7a: 177/238 templates, 43 fine items, structure generator's thirds).
+      §3.5a SCALE budget (owner review): floats per object never per voxel; dense storage impossible (10 GB at 256 m),
+      uniform blocks -> est 1-3 GB; block mip pyramid = LOD; face COUNT (not bytes) is the draw cost so cross-block
+      merging is required; generating 16.7 M voxels/chunk is the streaming limit; anchoring search bounded via the
+      block graph. Phases F0-F8 + FC. ALL DECIDED 2026-11-10: D6 resting pieces = hybrid (body near/recent, bake far
+      when over budget); D7 no collapse-under-weight in v1 (after fracture videos); D8 LOD variable with many steps
+      (~16 power-of-two levels 12.5 cm..4 km, chosen per region by screen size, cross-faded, budget controller; no
+      fixed detail radius). F0 DONE 2026-11-10: templates 229/238 not exact but 186 regenerate from generators
+      (`tools/voxel_foundation_inventory.py`); code ~4,500 sites / ~270 files assume 3|9 per m (real risk: ~1,000
+      structure sites in 1/9 units + nav gameplay numbers 17/9 m height, 4/9 m step); bare terrain measured 0.86-2.25
+      detailed blocks per column, 0.6-1.6 MB per chunk footprint (12-14x vs dense). Skeletons in engine/*/core/voxfound
+      + VoxFound*LabTest (fracture predictions RED until F4). 2026-11-11: OWNER: convert GENERATORS, not templates
+      (regenerate later). F1 CPU BlockStore GREEN (equal to dense ref incl. 200-batch brush churn). FC: generator map
+      in plan §7a.3 (tree_forge = metres, easy; MicroCanvas + ~300 structure sites in 1/9 units with no length type;
+      ProceduralTree ports the DEPRECATED gen_tree; Python furniture/items/doors are authored integer designs);
+      `tools/voxgrid.py` + `tree_forge.py --grid 8` -> `resources/templates_g8/nature` (legacy output byte-identical).
+      Flora cost measured: forests ~6 detailed blocks/column, ~3.9 MB per chunk footprint (upper bounds held; the
+      predicted lower bound 4/column failed on a sparse 10-tree footprint, 2.27). Undergrowth not yet on the grid.
+      GOTCHA: test binary runs in build/tests, so WorldGenerator's CWD-relative biomes.json is NOT loaded (built-in
+      biomes) unless the test calls loadBiomes(<repo>/resources/biomes.json); and running phyxel_tests.exe needs
+      python312.dll on PATH (uv: %APPDATA%\uv\python\cpython-3.12.13-windows-x86_64-none). FC step 3a DONE 2026-11-11:
+      `core/StructureGrid.h` (cells per metre as a VALUE: legacy 9 / foundation 8, one floorDiv, re-picked step-up
+      3/8 m, riser 2/8, agent 15/8 m, guard 8/8) + `realizeShell(program, style, grid)`: legacy byte-identical (20
+      ForgeParityDigests + 4 canvas digests unchanged); on 1/8 m the 20-case BuildingHarness gives the SAME verdict
+      per case (17 pass, 3 BAD fail their layer) and Roof/Trim/WindowInfill suites run on BOTH grids (38 green).
+      1/8 m canvas refuses C/S/M export (hearths: see below). gen_tree bushes RETIRED
+      (forge_bush_round/leafy_s/leafy_m sized to the old 5 m leaf mounds; biomes swapped; eye-checked). GOTCHA: the
+      MCP launch_asset_editor/launch_engine exit at once here (python312.dll not on PATH) and the MCP tools talk to
+      8090; launch phyxel.exe yourself with the uv python dir on PATH and `--port 8120`, drive it with curl
+      (/api/camera takes {"position":{"x","y","z"},"yaw","pitch"}; yaw 180 looks -x). FC step 4 furniture DONE
+      2026-11-11: `regen_furniture.py --grid 8` (designs stay in ninths; box EDGES map to the nearest 1/8 m edge,
+      fills and holes keep >= 1 cell, anchors measured on the emitted cells) -> resources/templates_g8/{furniture,
+      architecture}; legacy = the unmodified generator's output (digest pinned, tools/test_regen_furniture_grid.py).
+      Losses where details are 1/9 apart (tool rack 4->3 tools, keg hoops, forge coals) need re-design in metres.
+      GOTCHA: the COMMITTED furniture library is NOT its generator's output (metrics schema v1 vs v2; 6 templates
+      lack the interaction_point header, e.g. table_wood's surface point) -- logged, not regenerated. Offline eye
+      check without the engine: tools/grid_contact_sheet.py (isometric PIL; engine can't load grid 8). gen_door
+      --grid 8 (re-designed in metres; legacy output dir fixed to architecture/) and gen_items --grid 64 (authored
+      1/81 canvas RESAMPLED at emit: edge-mapped occupancy, nearest-centre content, no material+tint vanishes)
+      DONE, red-first tests tools/test_gen_{door,items}_grid.py; gen_seat_variants --grid 8 (fit-checked) -> FC STEP 4 COMPLETE. HEARTHS on 1/8 m DONE 2026-11-11:
+      HearthForge::bodyOf(type, grid) re-picks the 3 bodies from the canon METRES (fireplace 1.5x1.25x0.625,
+      forge 1.0x1.0x0.75, oven 1.625x1.375x1.375; same cube footprints), ridgeClearance(g) = smallest count >= 2 ft
+      (9: 6, 8: 5); legacy bodies byte-identical. FOUND + FIXED KI-5i (BuildKnownIssues.md): every piece not a whole
+      number of cubes deep floated off +x/+z walls (60/81 templates; wall_lantern 0.78 m) -- one rule now,
+      flushAnchorMicro, shared by microWorldPos / placedCubeSpan / HearthForge::poseOf; L4 live re-check OWED.
+      GOTCHA: run phyxel_tests.exe with the uv python dir on PATH (exit 0xC0000135 otherwise, no output); bash
+      heredocs with backticks die in this shell's eval -- write scripts with the Write tool.
+      F2.0 (2026-11-11): CPU reference mesher voxfound/Mesher (culled / greedy whole-area / greedy per 8-block,
+      coverageErrors exactness check). MEASURED (VoxelFoundationPlan §9a): 1/8 m bare terrain merges to 36-47x
+      today's 1 m cubes (predicted 3-10x -- falsified; smooth relief scales ~8^2, not 8); buildings 0.99x of 1/9 m.
+      F2 GATE (owner, 2026-11-11): a world that works today must still work on the new store -- same generated
+      scenes, same perf tier, whole frame + GPU memory + bytes/frame; if not, find why. Face count vs today is NOT a
+      gate (comparing face counts across voxel sizes is meaningless). Keep the face record compact (today 16 B,
+      chunk-relative 5+5+5-bit position). Every render optimization today has (hidden-face culling, merging,
+      frustum/occlusion culling, indirect draws, shadow caster culling, LOD tiers) must be rebuilt on blocks --
+      inventory + status in VoxelFoundationPlan §4.6. Debug endpoint POST /api/debug/micro_cells added (not yet exercised live).
+      F2.1 DONE (2026-11-11): GPU face builder voxfound/FaceBuilderGpu + shaders/voxfound_faces.comp, run merge
+      (meshRuns; parallel per slice row; fewer quads than greedy), 8 B PackedFace, exact vs CPU (integration test
+      VoxFoundFaceBuilderGpu, mutation-checked). 5.1 ms GPU per 256x160x256 window, naive kernel.
+      F2.2 FIRST LIGHT (2026-11-11): POST /api/debug/voxfound_preview draws an engine-generated 32x32 m area at
+      1/8 m (terrain + optional flora) through voxfound_face.vert + today's voxel.frag. Forest 80,552 faces =
+      0.32 ms GPU draw. Faces cast no shadows yet; ambient occupancy doesn't include them (no visible defect attributed to that yet —
+      the "dark trunk faces" claim was unmeasured, see plan §9a). Evidence
+      docs/evidence/voxfound_f22_*.png.
+      GOTCHAS (this build): MCP launch_engine fails silently here (python312 DLL not on PATH) -- start phyxel.exe
+      from PowerShell with the uv python dir on PATH; MCP tools talk to 8090, so call the 8120 HTTP API directly.
+      POST /api/camera does NOT move the render camera (status bar camera unchanged, no "Syncing Free Camera"
+      log, even with mode:"free") -- EXPLAINED 2026-11-13 (F2.8): launched without --project, the launcher stays
+      active and update() (which holds the camera sync) never runs. Launch with --project.
+      F2.3 LEAF CARDS (2026-11-12): leaves are NEVER drawn as voxels in this engine -- billboarded materials
+      (Leaf*) stay in the store/occupancy, emit no faces, and each exposed leaf cell becomes one 8 B card instance
+      (foliage.vert fans 5 cutout cards). F2.2 drew them as cubes (my mistake; the "dark slits" in the bush). Now:
+      CardSet-aware meshers + foliageSprigs (CPU) + FaceBuilderGpu 4th pass (axis-3 records), exact vs CPU,
+      mutation-checked; voxfound_foliage.vert + FoliageRenderPipeline::renderVoxFound draw them as today's cards.
+      Preview body: leaves "cards"|"voxels", sprigs_per_m2, templates [{name,x,z}]. A/B rig:
+      scratchpad f23_ab.py (today's grid-3 tree spawned beside the 1/8 m one). Today's real card density is NOT the
+      0.25 knob: micro leaves emit unthinned duplicate instances (oak: 4,536 instances / 3,847 distinct).
+      Remaining visible difference: new canopy flat pale (not in shadow map, not in ambient occupancy).
+      GOTCHAS: a build after a failed post-build (MSB3073) left phyxel_tests.exe with a NEW timestamp but STALE code
+      (stub results) -- delete the exe to force a relink when results look impossible. Bash `python` hangs (Store
+      stub) -- use PowerShell with the uv PATH. Unit tests also need the uv python dir on PATH.
+      F2.4 SHADOWS (2026-11-12): preview faces cast into mid+near (ShadowMap::ensureVoxFoundPipeline,
+      voxfound_face_shadow.vert), sprigs into mid (renderShadowVoxFound, voxfound_foliage_shadow.vert). Canopy
+      shading is ALL from sprig casting. Measured at the same pose relative to each trunk (f24_species.py):
+      kSprigsPerM2 = 4.5 matches today's oak + birch canopies (coverage, mean, p50). Preview body extras:
+      {"stats":true} (what each pass drew), {"cast":{"faces","sprigs"}}. Ambient occupancy still excludes the
+      preview (not needed for the canopy match; real fix = ambient over the new store, §4.4).
+      TRAP: an A/B pose BETWEEN two trees sees one lit side and one shadowed side -- compare trees only from the
+      same pose relative to each trunk. PowerShell 5.1 strips quotes in JSON args: f22_preview.py takes @file.
+      F2.5 (2026-11-12): draw instance = the 8 B PackedFace; texture word from a 256x6 table at set 1 of the
+      preview's own layout (set 0 untouched). 12 B vs 8 B build: 0 differing px (rec8_shot.py, leaves as voxels).
+      LAUNCH TRAP: phyxel.exe links python312 -- put the uv cpython-3.12.13 dir on PATH or it exits silently
+      (the MCP launch_engine did exactly that this session); the test exes' post-build steps fail the same way.
+      F2.6 (2026-11-12): uniform-block skip in the face builder (block pass + row jumps), exact, forest build
+      0.914 -> 0.391 ms device. Mutation lesson: a 7-layer block pass passed the first rig -- rigs for per-block
+      logic need lone voxels on block CORNERS (first and last layer).
+      Bash heredocs fail in this environment (cwd temp file error): write scripts to the scratchpad and run them.
+      F2.7 (2026-11-12): chunk borders. Mesher.h Neighbours (border solidity bits) + Edges (implicit from Outside
+      or Neighbours); subGrid/neighboursOf; GPU binding 4. ChunksAreInvisible (CPU + GPU, forest in 96^3 chunks):
+      chunked unit faces + sprigs == whole region. GPU TIMING TRAP: absolute ms swing several-fold between
+      sessions -- compare only on/off pairs from one run (or A/B kernels on the same exe by swapping the .spv).
+      F2.8 (2026-11-13): FIRST F2 GATE RUN. Region preview built chunk by chunk (forEachRegionChunk + Neighbours,
+      voxfound_preview {"region":...}); A/B switches hide_world / show_preview in ONE session. Scene = project
+      VoxFoundGate (C:\Users\jack\Documents\PhyxelProjects\VoxFoundGate, game.json = Perlin s7 forest, chunks
+      254..257 x 0..1 x 2..5; copy in docs/evidence/voxfound_f28_gate_game.json). Release, perf_harness 8 pairs x 5
+      poses: SAME TIER at all poses (B-A +0.75 / +0.65 ms at the 7 ms overview poses, -3.2..-4.7 ms at the 25-48 ms
+      ground poses). Leaf cards dominate both. The new faces cost more in main + shadow (no frustum / caster culling).
+      Fixed on the way: stampFlora ground came from the area's own clamped column (chunk-dependent trees);
+      GET /api/camera now reports the RENDER camera (was the input manager's).
+      !! LAUNCH TRAP (the real "/api/camera desync"): phyxel.exe WITHOUT --project sits on the project launcher and
+      update() NEVER RUNS (API + render work; camera sync, sim do not). Always launch perf/pose work with
+      --project <dir>. A load_definition camera applies because the loader sets the render camera directly.
+      Run GPU tests from build/ (cwd), or they skip silently (shader path relative; 0 passed, exit 0).
+      F2.9 (2026-11-13): §4.6 item 3 per-chunk part (today's distance + frustum test on preview chunk ranges,
+      {"chunk_cull":bool}). 0 px on/off; -0.57 / -0.85 ms at the ground poses, noise elsewhere. Prediction (-30-60%
+      face cost) WRONG: off-screen faces were already cheap; the cost is on-screen overdraw.
+      PIXEL-TEST TRAP: GI probes re-trace stochastically every frame -> 22-58% of pixels differ between two shots of
+      a still scene. For pixel equality: /api/debug/foliage {"windStrength":0} AND /api/debug/gi {"enabled":false},
+      control shot first (scratchpad f29_pix.py pattern).
+      F2.10 (2026-11-13): §4.6 item 4 -- today's occlusion walk on block-solidity connectivity
+      (Mesher.h blockFaceConnectivity / occlusionReach, {"occlusion":bool}). Red-first unit tests, 21/21. Gate forest:
+      0 occluded (predicted), 0 px, no measurable cost; its win needs caves/interiors (1/8 m generators can't yet).
+      Screenshot paths from /api/screenshot are relative to the ENGINE cwd (repo root) -- run rigs from there.
+      F2.11 (2026-11-13): §4.6 item 5 + item 3 per block. ClusterCullGpu + voxfound_cull.comp (one indirect command per
+      face cluster, GPU writes instanceCount) + voxfound_face_mdi.vert (origin per draw via gl_DrawIDARB). 0 px.
+      Per-block clusters (26k draws) measured WORSE (+0.2-1.0 ms); 4-block default is neutral. Fixed on the way:
+      host-visible buffers + a global pre-dispatch barrier made the cull pass ~1 ms (now 0.01 ms).
+      TRAP: VulkanDevice never enables the 1.2 drawIndirectCount FEATURE (only checks the version) -- don't call
+      vkCmdDrawIndexedIndirectCount without enabling it. Multi-line bash -c / heredocs fail here: use script files.
+      F2.12 (2026-11-13): §4.6 item 6 caster culling. Mesher.h clipPlanesZeroToOne / casterBoxKept (today's chunk
+      caster rule + light frustum, in the anchor frame). {"shadow_cull":bool} default ON: 0 px, -0.40 ms at
+      overview_south, noise elsewhere. {"shadow_mdi":bool} (per-cluster light frustum + one multidraw per cascade)
+      measured SLOWER (+0.09..+0.36 ms at 3/5 poses; 36-index per-command cost) -> default OFF. The near fit covers the
+      whole 128 m region from inside it, so ground poses still cast all 480k faces into both maps (volume, not culling).
+      TRAP: today's s_shadowFrustumCull (off) tests ABSOLUTE chunk boxes against the camera-relative light matrix.
+      PIXEL RIG: diff the VIEWPORT box (y 45-670, x 242-1196); the full frame differs in the status-bar counters.
+      F2.13 (2026-11-13): §4.6 item 7 first part -- the block LOD pyramid (Mesher.h LodGrid/lodBase/lodDown/
+      lodScaleFace), levels 1/8..1 m from each chunk's 1 m margin area (RegionChunk::area). Half-solid rule (no
+      fattening); material = own exposed voxels, else the AIR neighbours' surface (thin grass lies in the cell above),
+      else volume (a volume vote showed dirt on 39 % of the floor at 1 m vs 6 %). {"lod_levels":3} builds,
+      {"lod_draw":k} swaps without rebuild. Whole region: 1/4 m -3.2..-5.2 ms, 1/2 m -4.4..-6.8, 1 m -4.3..-6.5 (mostly
+      shadow casters). Up close coarse levels are blocky; 1 m loses thin trunks -> F2.14 gates.
+      F2.14 (2026-11-13): level by size on screen, PER FRAGMENT in voxel.frag (flags bits 16-31 = level/max/on/code;
+      L = log2(d) + log2(8P/f), Bayer 4x4 band 1/2 level, keep-slack 1/4 level so both levels draw where they meet).
+      Cost bound per cluster (cull pass, lo.w bits 24-27) / per chunk via lodLevelsForBox. {"lod_auto":true,"lod_px":P}.
+      Level 1 starts at f/(4P) (272 m at P=1 -> P=1 is a no-op in the gate region). Gates 0 holes / 0 fattening (score
+      with a margin -- a single threshold flags near-background pixels). P=8 -3.3/-3.5 ms from above, ground neutral,
+      canopy_close +0.9 (band overdraw). Default OFF until coarse casters.
+      F2.14b (2026-11-13): coarse casters ({"lod_casters":true}, default OFF): voxfound_face_shadow_lod.vert/.frag, own
+      layout; texel floor log2(8*texel) inert here (mid 0.113 m). Casters MUST lag the main view one level
+      (kLodCasterLag): without it a stipple of shadow dots on open ground (screen-pixel vs shadow-texel dither).
+      Single-level chunks go through the plain caster pipeline. Win only from above at P=8 (-1.2/-2.4 ms); +0.2..+1.2
+      elsewhere (band chunks draw two whole levels at 32 m bound granularity).
+      F2.14c (2026-11-14): sprig -> coarse leaf mass handoff (build {"lod_sprig_level":h}, runtime {"lod_sprig":bool};
+      default OFF). Sprig dither = vFade threshold 2(h+1/2-L) into foliage.frag (unchanged). No holes, but LOOKS FAIL:
+      the mass is the cutout leaf CARD texture on solid faces (darker, patterned; not shadows -- checked casters off);
+      whole frame only -0.2/-0.7 from above, +0.5..+0.7 at ground. Owed: a leaf-mass appearance matching the cards.
+      F2.14d (2026-11-14): levels 2/4/8/16 m from the REGION pyramid (each chunk's exact 1 m level pasted into one
+      region level, lodDown on the region; lodCut/lodPaste; test: chunkwise == whole, every channel). Build
+      {"lod_levels":<=7}, runtime {"lod_max":n}. 7 = max the 3-bit maxLevel flag holds (32 m+ needs a re-layout).
+      Look gate lodTopStats (view from above vs 1 m): top within 1/2 cell on the region. Coverage: P=8 0 px; P>=16
+      the region's cut edge shifts <= P/2 px (not "0 fattening"). TRAP: judge looks against a LEVEL-0 REFERENCE render,
+      not against "preview hidden" -- the card-cells-as-air fix covered "holes" that level 0 also shows (sprig gaps)
+      and was farther from level 0 at 9/10 points: reverted. Owed: coarse card cell holding the ground surface should
+      draw that ground (P=32 only here). Perf: no saving in a 128 m region (+0.1-0.2 ms at P=32).
+      F2.14e (2026-11-14): GPU level build (LodBuilderGpu, shaders/voxfound_lod.comp; build {"lod_gpu":bool}, default
+      true): exact vs CPU every channel (VoxFoundLodBuilderGpu), 0.58 ms per 272^3 chunk area; region level time
+      11.7 -> 2.4 s (host copies dominate), region request 38.5 -> 30.5 s (generation 23-25 s is now the cost).
+      F2.14f (2026-11-14): leaf-mass look = its OWN pipeline (voxfound_leafmass.frag, foliage.frag's card model);
+      {"lod_leaf_look":bool}. TRAP: a branch in voxel.frag cost every preview fragment ~0.5-1 ms (shared shader,
+      measured old/new sessions) -- never add branches to voxel.frag for a niche path. TRAP: two draw paths must draw
+      in the same order (coplanar kept levels tie in depth; first drawn wins) -- leaf mass last in both.
+      F2.14g (2026-11-14): two pyramids (solid + leaves, lodSplitCards; {"lod_split_cards"}, default OFF; A/B via
+      {"lod_card_ab":true} + {"lod_cards_split":bool}). Fixes hidden tops/Stone/holes at P=32 but shows canopy-interior
+      branches at P=8 (farther from level 0 at 8/10 points). Finding: those interior faces cut SPRIG overdraw 2-3.7 ms
+      at ground poses (early depth). TRAP: voxfound_preview with lod_* + show_preview in ONE call drops show_preview.
+      F2.14h (2026-11-14): leaf-fill knob (lodLeafMass, {"lod_leaf_fill":t}, {"lod_alt":{...}} + {"lod_alt_on"}): no
+      fill closes the canopy gap (sub-voxel shading, not outline) -> off. Whole-frame A/B VOID: a game (Wow.exe) shared
+      the GPU. TRAP: before any perf run check nvidia-smi --query-compute-apps for other GPU apps; the user games.
+      F2.15 (2026-11-14): item 8, face direction culling, main view: per-(cell, direction) clusters over the same face
+      buffer + a cull-pass test (faceGroupMayFaceCamera); {"dir_clusters"} / {"dir_cull"} default ON. 0 px,
+      -0.30..-0.45 ms at 4/5 poses; commands x4.6 cost +0.68 at forest_floor_open (neutral there).
+      F2.15b (2026-11-14): shadow casters by light direction ({"shadow_dir_cull"} with shadow_mdi; OFF): -0.85..-1.4 ms
+      but light LEAKS where leaves hide a trunk face (casters are not closed surfaces); closed casters
+      ({"closed_casters":true} build, {"shadow_closed"}) fix it but x2.31 faces, +1-2 ms.
+      F2.15d (2026-11-14): cheaper closures, both measured and OFF: entry seam ({"caster_seam_depth"}) barely helps
+      (canopy interiors have no cards); exit faces ({"caster_exit_reach"}, AWAY groups dir 6-11) exact only unbounded
+      (= all main faces), chunk-exact only R<=7 (8-voxel area margin) where it still leaks 127 px; R=24 -0.1..-0.5 ms.
+      Shadow light culling closed for now.
+      F2.15f (2026-11-15): item 8 DONE -- {"mdi_compact"} default ON: the cull pass appends only visible clusters,
+      merged (same chunk/level, contiguous faces, blocks of 8), IN CLUSTER ORDER (two dispatches), drawn with
+      vkCmdDrawIndexedIndirectCount (drawIndirectCount now enabled at device creation). -0.07..-0.23 ms at 4/5 poses.
+      TRAPS found: an atomic append scrambles draw order (+1 ms overdraw); merge block 32 costs the NEXT pass
+      (leaf cards) +5 ms at forest_floor_open (unexplained); compacted commands need their own buffer.
+      F2.16 (2026-11-15): item 9 built + EXACT ({"editable":true} region, {"edit":{...}}; 0 mismatches / 214 live
+      verified edits) but its cost goal is not met: CPU 1 m 4.5 ms (whole-width rows); device rows exact but the
+      synchronous readback waits 10-20 ms for an uncapped GPU -> CPU default, {"device":true} opt-in. Fixed: the
+      F2.15f set-1 descriptor cache keyed on recycled VkBuffer handles (device loss on revision changes -- use the
+      SDK's VK_LAYER_LUNARG_crash_diagnostic for device losses; validation hides races), and stale resident grids.
+      F2.17 (2026-11-15): item 10 DONE -- {"face_pool"} default ON: FacePool spans (ChunkArenaAllocator) per chunk,
+      device-local faces, edits copy only their spans + ClusterCullGpu::recordUpdate rewrites the cull table in place:
+      next-frame upload 9-14 -> 0.17 ms, whole frame -2.3..-3.8 ms (shadow casters no longer read host memory), 0 px.
+      TRAP found: staging replaced mid-frame destroyed the source of recorded copies (device lost) -> per-slot cursor.
+      Owed: CPU reassembly 2.5 ms/edit, pool 1.6x live, re-measure shadow MDI / light-direction culling on VRAM faces.
+      F2.18 (2026-11-15): T-junctions DONE -- {"tjunction":2} default ON: voxfound_face_mdi.vert grows each quad in
+      its own plane by 1/16 px on screen (+ exact vertex sums): crack px 532 -> 1 over 5 poses, whole frame neutral.
+      Metric: debug view 11 + isolated-pixel count, flora OFF (flora parts are ~1 px dots). Level 1 (exact sums) alone
+      did nothing. Not covered: mdi-off direct path, shadow casters (<= 2 leak px).
+      F2.19 (2026-11-15): F2 exit gate re-run. Whole frame new store faster at all 5 poses (-2.1/-2.1/-8.6/-7.1/
+      -9.4 ms); memory 1.2-1.7x; 11-13 MB/frame. Pixel diff found + fixed dirt contour stripes (buildTerrainArea
+      material layers; test TopVoxelOfEveryColumnIsTheSurfaceMaterial). Residual px = FC content gaps. Ground-pose
+      frame time in BOTH stores is GI probe ambient on leaf overdraw (sprigs 24 ms -> 1 ms with GI off).
+      Perf runs: GI ON is the default -- F2.18-era numbers were GI off. WoW can start mid-run: check after too.
+      F3 is broken into F3.1-F3.5 in VoxelFoundationPlan §9b. F3.1 (2026-11-16) edit cost: a 1 m brush 0.53 ms
+      median request to lists ready (p90 0.75; F2.17 path 7.1 ms same session; {"legacy":true} is the A/B), exact
+      (verify + 0 px). Lazy rows, flood skipped unless a blocking bit flips, assemble in place + sprig spans.
+      Edit timings vary up to 4x between sessions for the SAME work: always A/B in one session (ABBA).
+      F3.2a (2026-11-16): RegionEdit's store is the BlockStore (545.5 -> 62.9 MB, exact); 1 m edit 0.66 ms median
+      (gate 0.67 by 1.5 %): the brush writes voxel by voxel through set() + collapse (4 m +1.6 ms).
+      F3.2b (2026-11-16): brushes {"edit":{"brush":{"at","size"}}} + {"pick":{...}} (DDA, air blocks skipped),
+      whole-block writes, collapse(0.25) on the edit path. 1 m brush 0.50 ms, 1/2/4 voxels 0.19-0.24, pick 0.006.
+      F3.3 (2026-11-16): codec v3 'PXF3' (BlockStore::encodeV3/decodeV3), world.db voxfound_chunk_blobs,
+      {"save":true} / region build {"load_saved":true} / {"saved_clear":true} / {"store_hash":true}. Round trip
+      exact live (hashes, 0 px, byte-identical re-save). TRAP: never read several fields in one constructor call
+      (glm::ivec3(r.u16(), r.u16(), r.u16())) -- MSVC evaluates right to left.
+      F3.4 (2026-11-16): convertPxb2 + region build {"source":"world_db"} (a saved world through the new store).
+      Cubes exact; ninths by volume + "no material vanishes from a cell". Live on a COPY of CityBench_C25
+      (Documents/PhyxelProjects/CityBench_C25_F34 -- opening a world adds the voxfound_chunk_blobs table to its db).
+      Thin trims still lose volume (LogBirch -86 %); small leaf features draw bare (sprig density; FC).
+      F3.5 first run (2026-11-16): exact under 1,000 verified edits + 10 save/reload batches (0 mismatches, all
+      hashes equal, 0 px, byte-identical re-save). Edit cost on chunk borders 0.69 / 0.82 / 0.90 ms (face / edge /
+      corner, size 8) > 0.67: per-touched-chunk overhead. Script confounded size with kind (fix: draw independently).
+      F3.5a (2026-11-16): border edits re-plan a neighbour only on a flipped border bit, assemble only chunks whose
+      lists changed, plan through the direction groups -- exact (480 verified live); uncontended corner 1.00 -> 0.48,
+      edge 1.14 -> 0.72, interior 0.66: a full-block edit floods (0.35 ms), so the F3 line still fails for those.
+      F3.5b (2026-11-16): BlockConnectivity (labels + union-find, local 3x3x3 test on close) -- exact, connect
+      0.35 -> 0.003 ms, a one-block brush 0.28-0.36 ms median anywhere ({"legacy_connect":true} = A/B).
+      F3.5 second run (2026-11-16): exact (1,000 verified edits, 10 reloads, 0 px, byte-identical re-save); every
+      (size, kind) median <= 0.42 ms. F3 CLOSED.
+      F4.1 (2026-11-17): fractureReference() (voxfound/FractureLab) -- all 8 fracture-lab rig predictions pass, exact
+      vs the checker / deterministic / conserving / nested under 300 random hits; pictures f41_*.png (plan §9c).
+      F4.2 (2026-11-17): BlockSummary + findLoose (block graph first, voxels only in dirty blocks) -- exact under
+      400 random hits; on the engine-generated cottage the worst search is 8,558 nodes (8.3 % of 102,536 voxels).
+      Found: the generator's stair treads + guard are unbonded on both grids (StructurePipelineGaps 2026-11-17).
+      F4.3 (2026-11-17): the reference is integer arithmetic (planFracture host prelude); FractureGpu +
+      voxfound_fracture.comp equal it in every channel (18/18 rigs, 600/600 random hits, first run); 1.5-1.8 ms
+      device per break on a 131k-voxel wall, flat in pieces (whole-grid passes -- lever: the stressed box).
+      F4 CLOSED: exit test met; the owner reviewed the crack pictures ("cracks look good", 2026-11-17).
+      F5.1 (2026-11-17): extractBodies (voxfound/Bodies) -- loose pieces leave the world as bodies (grid, mass,
+      centre, inertia, the hit's momentum shared) + crumbs; exact voxel-for-voxel conservation, 1e-9 mass props,
+      momentum conserved (plan §9d).
+      F5.2a (2026-11-17): BodySimRef (voxfound/BodySim) -- the engine's AVBD on voxel bodies (full inertia,
+      symmetric voxel-on-voxel contacts, 26-neighbour exits, face-aligned samples, persistent capped manifolds,
+      soft body-body impact start, hard-contact pass); 11/11 rigs after 7 recorded run-1 fixes; R6 momentum MISSED
+      its 1e-6 prediction (4.7 % at 8 iterations). Owed: hard-contact fires per run (plan §9d).
+      F5.2b (2026-11-17): BodySimGpu + voxfound_bodies.comp -- every F5.2a rig passes on the GPU (first run),
+      within 0.33 mm of the reference on R1/R2/R4, bit-equal across runs; cost MISSED (8-19 ms / tick: a ~310-dispatch
+      floor; levers in plan §9d, owed to F5.5).
+      F5.3 (2026-11-18): bodies drawn with one transform (BodyDraw + voxfound_body.vert / _shadow.vert; one draw,
+      poses camera-relative per frame; varied tile from the REST frame via one voxel.frag line). Live route
+      POST /api/debug/voxfound_bodies on project VoxFoundBodies (tools/voxfound_f53_gate.py). At rest = the preview
+      path (15/185k px above a +-1 control floor); 947 bodies MISSED cost (1.19 ms main, 18.5 ms face build).
+      TRAP: launch_engine dies silently (no log) -- python312.dll not on PATH; prepend
+      C:\Users\jack\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none to PATH and Start-Process it.
+      F5.4 (2026-11-18): rest / bake-in hybrid (BodyRest: chooseBakes / planBake / applyBake / restPass;
+      BodySimRef::remove keeps warm starts). Conservation exact every tick (unit + live ledger). MISSED: near pop 40.8 %
+      of the box (leaning pieces resample to steps; tile re-chosen), rigid share 33 %, bake 38 / 677 ms at 916 bodies.
+      Live route keys "rest" / "bake_now"; harness tools/voxfound_f54_gate.py --api (run my engine on its own port).
+      F5.5 (exit stress 100 -> 1,000 bodies) IN PROGRESS, prediction docs/evidence/voxfound_f55_prediction.txt (the
+      budget proposal + order a / a2 / tunnelling / b / c / d). F5.5a done (2026-11-18): fused GPU solve, bit-equal,
+      cost choice by awake count; per-pass profile (BodySimGpu::setProfile) shows the cost is K_PAIRS + K_HARD_BODY
+      (serial voxel-corner narrowphase per body), 100 of 109 ms/tick at 1,025 bodies; a piece TUNNELS through the
+      ground at 1,025 (solver rule, owed). Ladder test VoxFoundBodySimGpu.F55aLadder (~5 min).
+      F5.5a2 done: narrowphase one workgroup per pair, BIT-EQUAL to the serial passes (setNarrowParallel(false) = the
+      control); 1,025 bodies 108.7 -> 10.4 ms/tick. Left at 1,025: solve 3.2, world 2.4, hard_apply 2.3 ms.
+      Tunnelling fixed: a corner that moved >= 1 voxel takes its contact from its swept path (BodySim.cpp sweep() /
+      shader sweepWorld, the same rule); the path wins over escape; a start a hair inside a surface keeps that surface.
+      F5.5a3 done: world test one workgroup per awake body (setWorldParallel(false) = control), bit-equal; 1,025
+      bodies 7.1 ms/tick (blast 0.74). Profile at 1,025: solve 3.68, hard_body 0.71, world 0.70, pairs 0.58, sort 0.24.
+      F5.5a4 done: primal per body on a 32-thread group (voxfound_bodies_primal.comp; indirect per colour, or one
+      workgroup when <= 128 awake -- the two forms bit-equal; NOT bit-equal to the serial primal, setPrimalParallel
+      (false) = control). 1,025 bodies 3.67 ms/tick, blast 0.48. Barrier lesson: the indirect stage only after the
+      args pass (on every barrier it doubled the asleep tick).
+      F5.5b done: the lab runs BodySimGpu by default ({"solver":"gpu"|"cpu"}); stepBegin/stepPoll (one submit, never
+      waited on, bit-equal to step+read); asleepTicks on the GPU (fixedProps.w); a bake reloads the GPU (7-21 ms);
+      per-body cull ({"cull":bool}, 0 px). Live gates: tools/voxfound_f55b_gate.py -- HOLD THE EFFECT CLOCKS
+      (/api/debug/effect_time) and compare the VIEWPORT box (the status bar prints FPS); status {"pen":false} for live
+      sampling (the CPU penetration measure stalls the frame for seconds at ~1,000 bodies). The VoxFoundBodies
+      project is a 43 ms forest before any body -- solver timing in CharacterTestbed (5.2 ms). Lab pad clamped per
+      axis (preview build limit 256). Body pass cost follows covered PIXELS, not faces.
+      F5.5c done: the bake levers. planBake's cell test asked once per cell (BakeParams::cellSet; exact), a sphere
+      grid per pass, RestParams::cap; the lab world is a RegionEdit on the engine's 32 m chunk grid
+      (areaRegionChunks; RegionEdit::applyCells per baked body; {"preview":"region"|"area"}); BodySimGpu::edit
+      (staged, recorded by the next command buffer, bit-equal to load; {"gpu_edit":bool}); the renderer keeps one body
+      face copy per frame in flight (no vkDeviceWaitIdle per bake). Live: the whole rest call <= 1.9 ms (F5.5b path
+      77-113 ms). Gates: tools/voxfound_f55c_gate.py (pixels | hitch [--control]). USE 127.0.0.1, NOT localhost (2 s
+      per call here). CHECK FOR OTHER GPU LOAD (World of Warcraft ran through F5.5c's live runs). An unexplained ~60 s
+      dt at a run's second frame shows in both paths. Region-vs-area preview differs by single edge pixels.
+      F5.5d done: the exit live (tools/voxfound_f55d_gate.py ladder | seq | pop ...). Conservation exact at every
+      rest call ({"ledger_every":true}); CPU per frame and the hitch within budget; OVER with levers left: every body
+      awake 13.5 ms per tick at 994 (7.7 at 110 -- does not follow the count; {"wake_all":true}), draw at the peak
+      1.45-1.75 ms, 45-57 ticks per second at 1,000 (steps found done 36-47 ms after submit, <= 4 ticks each). The
+      "60 s frame" was the lab's CPU penetration measure on every non-status request -- now only on status. gpu_timing
+      is a HISTORY of the last N frames: wait it out after a mode change (absent scopes are not zeros).
+      F5.5e done: the awake pile's tick profiled (F55eAwakePileProfile headless on the lab's grid; the lab's
+      {"profile":bool}; tools/voxfound_f55e_gate.py). The pile is the cost (headless = live; not WoW, not one tick per
+      submit, not the path); a settled pile has 4x a falling one's candidates, 80 % capped; world test leads (4.7 ms
+      at 994), broadphase 17-28 % (NOT the next lever); the biggest tenth of bodies alone costs 63-71 % of the tick:
+      each pass waits for its busiest bodies (a body's work in one workgroup / one thread).
+      F5.5f done: the world group split (BodySimGpu::setWorldSplit, profile-only diagnostic copies, bit-equal; lab
+      {"world_split":true}; gate --split). The item tests are 96-98 % of the world group, run TWICE per tick (count,
+      then write re-tests every item), the cap <= 5 %; the busiest body ~3,000 items on one 64-thread workgroup;
+      HARD_APPLY tests them a third time. (The uv python on PATH for the engine launch has no numpy: run the gates
+      from Bash.)
+      F5.5g done: each world item tested once (BodySimGpu::setWorldOnce, default on; kStage 48 staged candidates per
+      thread past the scratch, copied to the serial offset; bit-equal, a scramble red). World group -33-41 % headless,
+      -36-38 % live; the tick only -8 % (MISSED). kStage 16 MISSED: the fallback threads sit on the busiest bodies.
+      Measured on a GPU held at 94-100 % by another session's engine: 5 GPU suite device-time guards fail with the
+      lever on AND off -- re-run them on a quiet GPU. (PowerShell 5.1 Get-Content/Set-Content mangles UTF-8 and adds a
+      BOM: edit files with Python or the Edit tool.)
+      F5.5h done: a big body's world items over up to 16 workgroups (BodySimGpu::setWorldSpread, default on; passes
+      31-33 units / chunks / finish; bit-equal, scramble red, 0 fallback). Its cost was NOT measured clean: the GPU ran
+      ~25-40x slow (another session's engine; F5.5g's untouched pass 160-240 vs 4.3-6.6 ms), contended ratios world
+      -60-75 %, tick -31-43 %. F5.5f/g tests pin the spread off. The CPU suite's VoxFoundBodyRest.F55c... failure is a
+      wall-time guard. Before trusting any device time, run F5.5g's test as a control: its two-test world group should
+      be ~4-7 ms.
+      F5.5i done: F5.5h's "contention" was WRONG -- its shader's worldFinish `Cand t[4]` slowed EVERY pass of the
+      shared pipeline 25-40x (fixed: one Cand per thread per 64-item round, bit-equal). Clean: quiet suite 49/49 (the
+      five device-time guards pass again); world group 1.0-1.4 ms (<1/10 of the awake tick); live awake tick 6.0 / 7.1
+      / 10.8 ms vs F5.5e's 7.9 / 9.8 / 14.1. RULES: a shader change is measured first on an UNTOUCHED pass (F5.5g's
+      test is the control); before any device timing check `Get-Process phyxel` for OTHER engines AND keep checking
+      during the run (one started mid-session at 07:18 and was missed); the editor links python 3.12 -- put
+      %APPDATA%\uv\python\cpython-3.12.13-windows-x86_64-none first on PATH or it hangs at startup with no port.
+      F5.5j done: HARD_APPLY's items spread over chunks (setHardSpread, bit-equal; the third test stays -- reuse at the
+      post-solve pose is not bit-equal, a cull not provably safe): hard_apply -53-67 %, the tick -11-18 %; suite 50/50.
+      RULES: the tests load shaders/ from the repo root (NOT build/shaders); a new shader costs a DRIVER compile of
+      ~1 min uncached, and a fourth inlined worldItem / a run-time gMode at the world chunk loop made it > 5-10 min (the
+      test looks hung: one core busy, GPU idle) -- keep one worldItem site per mode and TIME the compile.
+      F5.5k done (a measure): setPairsSplit -- NARROW tests every pair corner twice (count, then write: 77-89 % of the
+      pairs group, about equal), BROAD 5 / 12 / 19 % (awake x bodies), the cap + emit 4-6 %; bit-equal; suite 51/51.
+      F5.5l done: setPairsOnce (NARROW stages its candidates in the count, bit-equal): the pairs group -37-43 %, the
+      tick -6-9 %; suite 52/52 on the re-run (first run 51/52: F55bGpuRestConservesAndReloads's one-sample reload
+      guard 21.3 ms vs 20 -- it runs within ~1 ms of its limit inside the suite).
+      RULE: a "quiet" watcher lists phyxel.exe, Wow.exe AND any phyxel_integration_tests.exe outside this checkout
+      (another session runs its suite on the same GPU; F5.5k/l's watchers missed it).
+      F5.5l's owed measures done: a quiet suite 52/52; the reload A/B (setPairsOnce off vs on, alone, 8 each)
+      16.67 vs 16.86 ms -- the lever does not move it; inside the suite it reads 1.5-3 ms higher either way (the
+      guard, <= 20, stays; a suite fail is read against this). VF_PAIRS_ONCE=0|1 env hook in that test.
+      F5.5m done (a measure): setPrimalSplit -- one primal iteration is sums 32-41 %, the shared tree 29-43 %, the
+      solve 11-24 %, the 32-slot dispatch floor <= 10 % (MISSED my >= 40 %).
+      F5.5n (a lean primal) REJECTED: slower +5-23 %, reverted. F5 CLOSED 2026-11-21 BY THE OWNER'S DECISION (broad
+      strokes first; scaling issues as they bite): ~8.1-8.8 ms per tick at ~1,000 awake vs the 2 ms proposal, MISSED.
+      F6.1 done: MatSim's Config::lattice 8 (1, 1/2, 1/4, 1/8 m; FULL nests by 8), occupancy from a VoxelGrid
+      (VoxFound::matSimOccupancy); every invariant + GPU parity on 1/8 m; the 1/9 lattice unchanged (default).
+      F6.2 done (CPU): VoxelGrid::fill + VoxFound::WorldFluid (a growing box around the fill, equal to one box over
+      the world once the head field is carried over on growth -- MatSim's pressure state persists across ticks).
+      F6.3 done (CPU): rubble per world material (MatSim id 64+m), crumbsToPowder; conservation exact, piles rest.
+      F6.4 done (CPU): WorldFluid hybrid (wake / PBF / settle / cell tick over the world box); all settle back, level.
+      F6.5 done (live, bodies lab): rubble + pour, ledger exact, drawn = the rule; MISSED cost (CPU reference on the
+      main thread: 4.1 ms/frame even quiet, 25-250 ms on the large wall) and water on an open floor (a 1 cm film, not
+      drawn). F6 DONE in broad strokes.
+      F7 started (plan 9f, section 7's order). F7.1 done: VoxFound::WorldReads + ChunkManager::setVoxFoundReads (the
+      four reads routed to the new store, old semantics on 1/8 m); nav works unchanged on it. WorldReads.Cost is RED
+      (typeAt 50-52 ns vs <= 50, the owner's call).
+      F7.2 done: VoxFound::WorldStore (fillBox / paint / paintCanvas(1/8 m) / fromRegion; reads()); a realized
+      building painted and walkable on the new store. Owed: part ids, interior carving, the other placers.
+      F7.3 done (functional): voxfound_preview world_switch -- draws the region (= F2.19's B, 0 px) and routes the
+      reads to it; nav works on it. OWED FIRST on a quiet GPU: D5 (perf_harness --ab docs/evidence/
+      voxfound_f73_ab_config.json, 8 x 240 x 5 poses, VoxFoundGate port 8120) and a quiet re-run of
+      VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild (3.38 vs <= 3 ms twice, contended).
+      F7.4 done: IWorldEditor + VoxelInteractionSystem::setWorldEditor (the switch sets the region's): break / place
+      edit the new store (8/2/1 voxel brushes), reads follow, 0.44-0.68 ms per action. FOUND: an edited hole renders
+      black (GI probes trace today's hidden chunks).
+      F7.3b done: the light occupancy from the new store when switched (VoxFound::lightOccupancyOf +
+      RenderCoordinator::setVoxFoundOccupancy); the switched ground's ambient was ~0 before (today's ground above it).
+      F7.3's owed measures done (quiet): the switch costs 0 on the GPU; F7.3b's occupancy +5.9-9.8 ms at the ground
+      poses (GI probes now trace the drawn ground; a lever if it bites); F55c's timing guard passes quiet.
+      F7.5 done: DamageSystem::setDestructionOverride -> the bodies lab's "world" rig on a window of the switched
+      region (fracture, bodies, rubble, bake), written in incrementally; ledger exact, drawn = simulated.
+      F7.6a done: save_world saves the switched region (codec v3), the switch loads it (load_saved:false skips) --
+      an edited world comes back hash-exact. MISSED save 208 ms / load 713 ms (31 chunks: all "edited" = differ from
+      the generator). The gate world.db holds F3.3's saved edits: gate comparisons with F2.19 pass load_saved:false.
+      F7.6b done: EditHistory -- switched region edits record box before/after; /api/undo|redo use it first; exact per
+      chunk hash, 20 deep, ~0.3 ms. Blasts not recorded.
+      F7.6c done: place/remove/subcube/fill/clear + GET voxel route to the region (cube = brush 8, subcube = brush 2,
+      units:voxel); exact counts, each call undoable. Not routed: batch place, copy/paste/named snapshots.
+      F7.6d done: editable regions build coarse levels 1..3, kept current by edits (dirty chunks refreshed one per
+      frame), assemble keeps the drawn LOD. MISSED ~200 ms per chunk refresh (recorded lever). Levels 4-7 owed.
+      F7.8 done: physics occupancy from the switched region (storeBoxes + grid overrides): characters / CPU bodies
+      collide with what is drawn (4,000/4,000 probes; pit, pillar, live edits).
+      F7.9a done: generation 1.4 -> 9.6 chunks/s (4 workers, exact); sprint budget 15/s MISSED (levers recorded).
+      F7.9b done: stream:true recentres the region on the camera; edits carried exactly (stream cache + F7.6a load);
+      streaming needs flora_window:"open". A shift = 4.5-7.2 s hitch (full rebuild).
+      F7.9c done: background incremental shifts (4-thread generation, one chunk prepared per frame, a one-frame swap);
+      exact vs a fresh build; sprint-speed walk stays on the world; worst slice 278 ms.
+      F7.10 done: spawn_template on the switched world paints the 1/8 m template (voxFoundPaintCells, undoable).
+      F7.11 done: build_structure v2 on the switched world (Deps::canvasSink: 1/8 m shell, seated, excavated, trees
+      cleared, one undoable edit). Furnish / emit / settlements not yet.
+      F7.12 done: settlement houses through the sink (4/4 exact, standable). Ground works (streets, paving, fences,
+      wells, pads) still old-grid.
+      F7.13 done: ChunkManager write hook -- StructureGenerator::place/removeVoxels + settlement clears write the region
+      (centre-sampled), today's world untouched. Owed: streets live, undo > 16 M, canopy sweep 37 s frame.
+      F7.14 done: tree-matter reads from the region (ChunkManager::setVoxFoundTreeCell): canopy sweep correct, job 41 -> 6.6 s.
+      F7.15 done: furnish:true = the whole pipeline with hooked writes (template stamps, clearRegion, vegetation
+      gate hooked; the footprint stage leaves today's placed objects alone); 20/20 plan, today untouched.
+      F7.16 done: game.json world.voxfound boots straight into the switched world (4.7 s); save/relaunch exact.
+      F7.17 done: the CA water sim's solids follow the switched world (switch + every region edit resync).
+      F7 exit: suites recorded (no regression from F7); step 7 BLOCKED (ports listed in the plan's F7 status).
+      F8 done (voxfound_f8_prediction.txt): 1,000 edits exact; 100 rapid breaks conserve exactly (two fixes);
+      a 12-house town exact and 12/12 standable (fixes: median seat + foundation; the switched world's own play
+      bounds -- today's clamped characters to its edge).
+      F8.4 done: a switched-world structure registry (saved with the world); a new structure clears those it overlaps.
+      The settle is unit-tested (core/voxfound/SettleRubble.h, VoxFoundSettleRubble; red = the open-only flood).
+      F7.18 / F7.19: water spans ported (the step-7 gate: today_stream_off; ChunkManager span store; region edits run
+      the span edit; edited spans saved / loaded).
+      STEP 7 STAGED (plan section 9f "Step 7, the deletion -- staged"): D1 DONE (typed worlds: generator + DB overlay;
+      DB-only: stored chunks; retired materials -> Default), D2 DONE (today's world never loads when switched: the
+      streaming manager's switch + the game-definition loader gated), D3a DONE (legacy templates convert);
+      GAP: the switched world is editor-only (packaged games / asset editor run on today's store) -> NEXT is the new
+      stage D3-core (move it into phyxel_core as VoxFoundWorld) BEFORE deleting writers; D3-core parts 1+2 DONE
+      (VoxFoundWorld in phyxel_core, hosted by the editor + GameShell; packaged games boot switched; two D2 regressions
+      fixed: black world, clamped player); part 3 DONE (asset / anim editors on a switched stage, grid-8 save) --
+      D3-scenes DONE (multi-scene games switched per scene, editor + standalone); D3b DONE (REORDERED: the opt-out
+      removed -- switched is the only world); D3c DONE (1/9 m writers + Subcube / Microcube classes deleted,
+      D3c-5 -8,896 lines, every gate held); D4 DONE (Chunk + its mesher / physics / codec / LOD / readers
+      deleted, -24,426 lines; ChunkManager = the switched world's host) -- STEP 7 COMPLETE. Owed features
+      with no 1/8 m feed: voxfound_f7_prediction.txt D4 RESULTS
+      D4 FOLLOW-UPS (2026-11-28, voxfound_f7_prediction.txt "D4 FOLLOW-UPS"): emissive lights + fire, residency
+      hold, validators, Python add/remove_cube, far terrain, chop contact+kerf, GLASS (clear set in the face
+      rule + OIT pass) all fed + live-checked. scripts/startup.py demo now skipped in projects (it moved the
+      boot region to the origin once Python linked again). S3-S6 (2026-11-28): mirrors (4 old mirror-pass
+      defects fixed: camera-relative reflection, reflection UBO, its descriptor set, Y-flip; clip plane),
+      glass casts no shadow, axe felling (per-tree notch + crown release), far terrain / far trees /
+      structure proxies on switched streaming worlds (the generator handed over). NOW NEXT: reflection
+      (S7-S13 done: sky, cards, grass in mirrors; glass shards; unvisited stand-ins; smoke fix proven; startup demo opt-in; unit suite green). F7 CLOSED 2026-11-28; integration carries only WaterCore's known two (owner: leave them, WaterCore workstream).
+      -- generation
+      writes only the new store, D3 the 1/9 m writers go, D4 the store + readers + opt-out go (61 files, 38 tests).
+      NEXT (owed, in order): the
+      step-7 ports ( 1/8 m furnisher (F7.21a the placer takes perM; F7.21b {"furnish":true} paints the 1/8 m library into
+      the shell on the sink path; F7.21c lights + F7.21d item props + F7.21e fixture records with seats
+      (registry-owned); F7.21f signage -- the 1/8 m furnisher COMPLETE; map: FurniturePlacer is pure, poses in 1/9 cells; StructureForge::run returns
+      before furnish on the sink path; g8 furniture readable only by loadGridTemplate); bridges DONE F7.23 (grading
+      F7.20); API units DONE F7.24 (batch / copy / paste / move / snapshots on the switched world), items' snap DONE F7.25 (the
+      LOD template chain: not used inside the region -- the far tier is a question for the switch), items / LOD
+      template units; nav units DONE F7.22 -- NavGraph cellsPerM 8 on the switched world); the global default ON
+      (F7.27: projects without world.voxfound boot switched; opt-out "voxfound":{"enabled":false}). OWED before the
+      deletion: (grass blades DONE F7.29; shadows / FPS were an early-capture artifact, withdrawn -- the switched
+      Emberwake runs 132 FPS vs today's 81; the pits were saved F8.1 test edits, closed; grass follows edits DONE F7.30) the
+      conversion cost (~2.2 min, 6.9 GB for 1,200 chunks).
+      (Big worlds now convert whole; the +12.5 % on converted 1/3 m content is quantization by construction.)
+      WAS: F5.5m (the primal split -- the primal leads live at every rung, 1.4-1.8 ms; at 994 pairs 1.6-1.7 and
+      hard_body 1.4-1.5 follow) as a measure before its lever, with its prediction BEFORE code. Owed: the reload
+      guard's margin in the suite; the uncached pipeline compile (~1 min); an overlapping pair must not sleep (a pair asleep 102 mm deep on the lab's wall);
+      the ticks per step cap; the plan cost (19.6 / 121 ms at 916); the CPU reference's remove (warm-start re-key,
+      5 ms); region-vs-area edge pixels.
+      Then item 8 (direction culling). (The depth prepass is NOT a plan item -- don't substitute it.)
+      Content: the 3 missing 1/8 m plant templates (fern, shrub_flat, tree_apple); spruce size.
+    - **Matter representation review rev 2 (2026-11-10)**, `docs/MatterRepresentationReview.md`: four read-only audits +
+      spot-checks. Finding: the C/S/M hierarchy's cost is STORAGE (cube 3 B vs microcube ~136 B heap object + string;
+      main-thread re-mesh 2-13 ms/chunk), not static rendering (good, measured). Moving matter: per-face records, only
+      debris GPU-resident (10 k cap), nothing moving in the occupancy pool. ~6 narrow read seams; 9 deep consumers.
+      Proposed: D1 measure, D2 dense fine storage behind existing accessors, D3 march the MatSim grid. AWAITING OWNER.
+    - **Then/also:** the GPU solver (sort particles by bin for coherent gathers; boundary reads), settle + wake at 257 k (host);
+      the 1/9 m tail is no longer the bottleneck; the moving phase is (particle step floor ~3.5 ms, the
+      whole-body wake's groups() 6 ms at 105k particles); fused particle kernels; download copy (~1.2 ms);
+      **live dam break filmed 2026-11-09** (`hybrid_9_wakeR1_caauto.mp4`): the whole rig moves, so R = 1 m only staggers the lift; about 260 k particles for about 20 s, step about 400 ms/tick; settling (cells back only at about 23 s and 33 s although calm at about 20 s) is that scene's lever; the
+      floor+absorb pair at 1/3 m, the pressure-rule cycle.
+    - ⚠️ GPU MatSim tests find `shaders/*.spv` relative to the working directory: run them from the repo root.
+    - ⚠️ In a fresh clone, put uv's `cpython-3.12` folder on PATH, or `phyxel.exe` exits silently (`python312.dll`).
+    - ⚠️ Launch the lab engine with `--port 8120`. `--project` alone came up on 8090, the port reserved on this laptop.
+  - **On a fresh checkout:** `git worktree add ../phyxel-matsim feat/matsim-lab`, or a plain checkout of the branch. Then
+    `git submodule update --init external/glm external/imgui`.
+
 - **▶ WATER CORE — ACTIVE (branch `feat/water-rethink`, pushed after every commit).** The design of record AND
-  build ledger is [`docs/WaterCore.md`](WaterCore.md); **read its §0a first** (where things stand, what is next).
+  build ledger is [`docs/WaterCore.md`](WaterCore.md); **read its §30 then §0a first** (where things stand, what is next).
+  **§30 is the plan of record:** track A (small-body physics, §30.4) is the current track. Work outside it gets a row in the
+  drift log (§30.5) before it is built.
+  **2026-10-24: aesthetics first** - the moonshot look, then fitted into the 30/60/120 fps tiers
+  ([`PerformanceTiers.md`](PerformanceTiers.md), engine-wide); the old "2 ms water budget" is superseded.
   As of 2026-10-11: the small still pond is built on a 3-D Eulerian core (CPU reference + GPU default), with debris
   coupling, moving solids, droplets, a ripple layer, pond friction and size-dependent stone drag; the owner signed off
   the pond feel (2026-10-09) and the ripples (2026-10-11). **Next: §25 Phase H, small flowing water (a creek in a
@@ -1453,7 +2052,7 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   - **GPU port** = `shaders/water_flow.comp` (gather formulation, opt-in via `water_gpu`
     command). Works + conserves mass, but **NOT yet a perf win** (synchronous per-step readback);
     CPU is the reference path.
-  - **Render** = `WaterRenderPipeline` (flat implicit sea plane, procedural sky/sun reflection)
+  - **Render** = `WaterRenderPipeline` (flat implicit sea plane - DELETED 2026-11-16, WaterCore §55.2; the class keeps the underwater fog + sea state)
     + `WaterCellRenderPipeline` (per-cell instanced surface; **sloped seamless tops** via a
     shared corner-height grid, **side faces + vertical waterfall curtains**, depth-darkened
     translucency). Mist = soft `VfxSystem` bursts at detected waterfall lips (`WaterManager::

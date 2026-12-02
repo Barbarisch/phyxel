@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:10,000
+BEFORE: the edge blend OFF - the shore band's west side edge, close
+seen across the seam: 0 of 5 crossings | brightness 2.57 (control 1.49), ripple detail 0.83 (control 0.74), line 0.56 (control 1.31)

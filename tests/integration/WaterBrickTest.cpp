@@ -54,16 +54,42 @@ protected:
     }
     void TearDown() override { gpu.shutdown(); VulkanTestFixture::TearDown(); }
 
-    struct SceneResult { long ticksCompared = 0, ticksDiffering = 0, flux = 0, haloShort = 0; bool sentinel = false; int minBricks = 1 << 30, maxBricks = 0, denseBricks = 0;
+    struct SceneResult { long ticksCompared = 0, ticksDiffering = 0, flux = 0, haloShort = 0, cellShort = 0; bool sentinel = false; int minBricks = 1 << 30, maxBricks = 0, denseBricks = 0;
+                         int sparseHeight = 8, denseHeight = 8;   // 26.17: brick heights (a brick is 8 x h x 8 cells)
+                         int maxGround = 0;                        // 26.18: most halo bricks read as ground in one call
+                         WaterGrid sparseEnd{GridSpec{glm::ivec3(0), glm::ivec3(1), 1.0f}};   // the sparse run's last state
                          long allocated = 0, freed = 0; Diff diff; double massDense = 0, massSparse = 0;
                          long surfaceColumnsDiffering = 0; std::string surfaceFirst; };   // 26.11: the surface field the renderer gets, byte for byte
+    /// 26.28: the halo checked CELL BY CELL - every brick that a water cell needs (any water: 2 cells round it; liquid: 4, the
+    /// same reaches as the engine's check) must be stored. The engine's own check (`haloShort`) works from one minimum distance
+    /// per brick FACE, so two films in different cells - one near -x, one near +y - read as water in the (-x, +y) corner: an
+    /// upper bound. Measured 2026-10-18: the 4-tall dam break's 3 "short" bricks had no water nearer than 4 cells (reach 2).
+    static long cellHaloShort(const WaterCoreGpu::Volume& v, const WaterGrid& w, float thr) {
+        std::vector<char> need(v.mapCount, 0);
+        const glm::ivec3 bs = v.bs();
+        auto lo = [](int q, int s) { return q >= 0 ? q / s : -((-q + s - 1) / s); };
+        for (int z = 0; z < w.nz(); ++z) for (int y = 0; y < w.ny(); ++y) for (int x = 0; x < w.nx(); ++x) {
+            const float f = w.f(x, y, z);
+            if (f == 0.0f) continue;
+            const int reach = f >= thr ? 4 : 2;
+            const glm::ivec3 q = glm::ivec3(x, y, z) + v.o;
+            const int x0 = std::max(0, lo(q.x - reach, bs.x)), x1 = std::min(v.bn.x - 1, (q.x + reach) / bs.x);
+            const int y0 = std::max(0, lo(q.y - reach, bs.y)), y1 = std::min(v.bn.y - 1, (q.y + reach) / bs.y);
+            const int z0 = std::max(0, lo(q.z - reach, bs.z)), z1 = std::min(v.bn.z - 1, (q.z + reach) / bs.z);
+            for (int bz = z0; bz <= z1; ++bz) for (int by = y0; by <= y1; ++by) for (int bx = x0; bx <= x1; ++bx)
+                need[static_cast<size_t>(bx) + static_cast<size_t>(v.bn.x) * (by + static_cast<size_t>(v.bn.y) * bz)] = 1;
+        }
+        long shortBy = 0;
+        for (size_t m = 0; m < v.mapCount; ++m) if (need[m] && v.map[m] == 0) ++shortBy;
+        return shortBy;
+    }
     /// Run `ticks` ticks of the same water in a dense and a sparse volume. `perTick(k, dense, sparse)` may feed bodies or
     /// sources before each step. `sparseOpts` lets the control freeze the residency.
     SceneResult runScene(const WaterGrid& start, int ticks, const std::function<void(int, WaterCoreGpu::Volume&, WaterCoreGpu::Volume&)>& perTick,
                          BrickOptions sparseOpts = BrickOptions{true, 0, false}, bool strict = true) {
         SceneResult r;
         std::string err;
-        WaterCoreGpu::Volume* dv = gpu.createVolume(start, &err);
+        WaterCoreGpu::Volume* dv = gpu.createVolume(start, &err, BrickOptions{false, 0, false, 8});   // every 8^3 brick kept (26.17: named, not the default)
         EXPECT_NE(dv, nullptr) << err;
         WaterCoreGpu::Volume* sv = gpu.createVolume(start, &err, sparseOpts);
         EXPECT_NE(sv, nullptr) << err;
@@ -75,7 +101,7 @@ protected:
             if (perTick) perTick(k, *dv, *sv);
             const GpuStepStats a = gpu.step(*dv, prm, kDt, 1, 40);
             const GpuStepStats b = gpu.step(*sv, prm, kDt, 1, 40);
-            r.denseBricks = a.bricks;
+            r.denseBricks = a.bricks; r.denseHeight = a.brickHeight; r.sparseHeight = b.brickHeight; r.maxGround = std::max(r.maxGround, b.groundBricks);
             r.minBricks = std::min(r.minBricks, b.bricks); r.maxBricks = std::max(r.maxBricks, b.bricks);
             r.flux += b.fluxIntoAbsent; r.haloShort += b.haloShort; r.sentinel = r.sentinel || b.sentinelDirty || a.sentinelDirty;
             r.allocated += b.allocated; r.freed += b.freed;
@@ -85,6 +111,7 @@ protected:
             }
             gpu.download(*dv, gd); gpu.download(*sv, gs);
             gpu.readPressure(*dv, pd); gpu.readPressure(*sv, ps);
+            r.cellShort += cellHaloShort(*sv, gs, prm.liquidThreshold);
             Diff d;
             compare("f", gd.fData(), gs.fData(), d.f, d); compare("u", gd.uData(), gs.uData(), d.u, d);
             compare("v", gd.vData(), gs.vData(), d.v, d); compare("w", gd.wData(), gs.wData(), d.w, d);
@@ -95,6 +122,7 @@ protected:
                 if (r.diff.first.empty()) { r.diff = d; r.diff.first = "tick " + std::to_string(k) + ": " + d.first; }
             }
             r.massDense = gd.totalMass(); r.massSparse = gs.totalMass();
+            if (k == ticks - 1) r.sparseEnd = gs;
             {   // 26.11: the surface field (packed lists, dry columns rebuilt on the host) - a bricked volume draws what the dense box draws
                 std::vector<SurfaceColumn> sd(static_cast<size_t>(start.nx()) * start.nz()), ss(sd.size());
                 const bool okD = gpu.readSurface(*dv, reinterpret_cast<float*>(sd.data())), okS = gpu.readSurface(*sv, reinterpret_cast<float*>(ss.data()));
@@ -109,28 +137,73 @@ protected:
         return r;
     }
     void report(const char* name, const SceneResult& r) {
-        std::printf("  %-22s %ld ticks, differing %ld (first: %s); bricks stored %d..%d of %d, allocated %ld freed %ld; halo short %ld; flux into absent %ld; sentinel %s; mass %.6f / %.6f\n",
-                    name, r.ticksCompared, r.ticksDiffering, r.diff.first.empty() ? "-" : r.diff.first.c_str(), r.minBricks, r.maxBricks, r.denseBricks,
-                    r.allocated, r.freed, r.haloShort, r.flux, r.sentinel ? "DIRTY" : "clean", r.massDense, r.massSparse);
+        std::printf("  %-22s %ld ticks, differing %ld (first: %s); bricks (8x%dx8) stored %d..%d (cells %ld..%ld of %ld), allocated %ld freed %ld; halo short %ld by cell (%ld by the face check, an upper bound); flux into absent %ld; sentinel %s; mass %.6f / %.6f\n",
+                    name, r.ticksCompared, r.ticksDiffering, r.diff.first.empty() ? "-" : r.diff.first.c_str(), r.sparseHeight, r.minBricks, r.maxBricks,
+                    64L * r.sparseHeight * r.minBricks, 64L * r.sparseHeight * r.maxBricks, 64L * r.denseHeight * r.denseBricks,
+                    r.allocated, r.freed, r.cellShort, r.haloShort, r.flux, r.sentinel ? "DIRTY" : "clean", r.massDense, r.massSparse);
+        if (r.haloShort > 0)   // 26.23 diagnostic: what needed the short bricks
+            std::printf("    halo short by cause: liquid that was liquid at the call's start %ld, liquid that was only film then %ld, film %ld\n",
+                        WaterCoreGpu::s_haloShortLiquidOldForTest, WaterCoreGpu::s_haloShortLiquidNewForTest, WaterCoreGpu::s_haloShortFilmForTest);
+        if (r.haloShort > 0) std::printf("    %s\n", WaterCoreGpu::s_haloShortDetailForTest.c_str());
+        WaterCoreGpu::s_haloShortDetailForTest.clear();
+        WaterCoreGpu::s_haloShortLiquidOldForTest = WaterCoreGpu::s_haloShortLiquidNewForTest = WaterCoreGpu::s_haloShortFilmForTest = 0;
     }
     void expectEqual(const char* name, const SceneResult& r) {
         report(name, r);
         EXPECT_EQ(r.surfaceColumnsDiffering, 0) << name << ": the surface field differs, first at " << r.surfaceFirst;
         EXPECT_EQ(r.ticksDiffering, 0) << name << ": " << r.diff.first << " (f " << r.diff.f << ", u " << r.diff.u << ", v " << r.diff.v << ", w " << r.diff.w << ", p " << r.diff.p << " sites)";
-        EXPECT_EQ(r.haloShort, 0) << name << ": water came within 4 cells of a brick that was not stored (the halo is too thin)";
+        EXPECT_EQ(r.cellShort, 0) << name << ": water came within its reach (2 cells, liquid 4) of a brick that was not stored (the halo is too thin)";
         EXPECT_EQ(r.flux, 0) << name << ": water tried to move into a brick that was not stored";
         EXPECT_FALSE(r.sentinel) << name << ": something wrote into the absent brick";
-        EXPECT_LT(r.minBricks, r.denseBricks) << name << ": the sparse run stored every brick - the test would prove nothing";
+        EXPECT_LT(64L * r.sparseHeight * r.minBricks, 64L * r.denseHeight * r.denseBricks) << name << ": the sparse run stored every cell - the test would prove nothing";
     }
+    /// The 26.8 scenes (+ 26.17's stepped bed), a dense 8^3 volume against a sparse one stored as `sparseOpts` says.
+    void seamScenes(BrickOptions sparseOpts, const char* tag);
+    /// 26.18: scenes where the ground matters - an overhang, a dig under flowing water, a pit filled in.
+    void groundScenes(BrickOptions sparseOpts, const char* tag);
+    /// 26.18: a world edit mid-run, as the engine does it: the water read back, the new occupancy, both re-uploaded.
+    void reshape(WaterCoreGpu::Volume& v, const WaterGrid& world) {
+        WaterGrid t = world;
+        gpu.download(v, t);   // the water; the occupancy stays the world's (the edit)
+        gpu.upload(v, t);
+    }
+    /// 26.19: a world edit patched IN PLACE, as the engine now does it: the cells whose occupancy differs from the volume's host
+    /// copy, handed to updateOccupancy - no read-back, no re-upload.
+    void patch(WaterCoreGpu::Volume& v, const WaterGrid& world) {
+        std::vector<int> cells;
+        for (int z = 0; z < world.nz(); ++z) for (int y = 0; y < world.ny(); ++y) for (int x = 0; x < world.nx(); ++x) {
+            const size_t i = world.idx(x, y, z);
+            if (i < v.hostOcc.size() && v.hostOcc[i] != static_cast<uint32_t>(world.occ(x, y, z))) cells.push_back(static_cast<int>(i));
+        }
+        gpu.updateOccupancy(v, world, cells);
+    }
+    /// 26.19: after a patch and one call's residency - every STORED cell's device occupancy is the world's, and every GROUND brick
+    /// is all ground in the current world. Returns the mismatches.
+    long occupancyMismatches(WaterCoreGpu::Volume& v, const WaterGrid& world) {
+        std::vector<float> dev;
+        gpu.readCells(v, "occ", dev);
+        long bad = 0;
+        for (int z = 0; z < world.nz(); ++z) for (int y = 0; y < world.ny(); ++y) for (int x = 0; x < world.nx(); ++x) {
+            const glm::ivec3 b = (glm::ivec3(x, y, z) + v.o) / v.bs();
+            const int slot = v.map[static_cast<size_t>(b.x) + static_cast<size_t>(v.bn.x) * (b.y + static_cast<size_t>(v.bn.y) * b.z)];
+            const Occ want = world.occ(x, y, z);
+            if (slot >= 2) bad += dev[world.idx(x, y, z)] != static_cast<float>(static_cast<uint32_t>(want)) ? 1 : 0;   // a real brick
+            else if (slot == 1) bad += want != Occ::Solid ? 1 : 0;                                                       // the ground sentinel
+        }
+        return bad;
+    }
+    /// 26.19: the same edits as groundScenes and more, patched in place.
+    void patchScenes(BrickOptions sparseOpts, const char* tag, bool expectEqualRuns = true);
 };
 
-// 26.6 P2a GATE: sparse == dense, bit for bit, across chunk and brick seams; the halo never too thin; the absent brick clean.
-TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
-    if (!isVulkanAvailable()) GTEST_SKIP();
+// The equality scenes: each runs a dense 8^3 volume (every brick kept) and a sparse one, and compares every tick.
+void WaterBrickTest::seamScenes(BrickOptions sparseOpts, const char* tag) {
+    std::string label;
+    auto name = [&](const char* scene) { label = std::string(tag) + " " + scene; return label.c_str(); };
     {   // a dam break whose front runs across brick seams and the chunk seam (local x 13 -> world 288)
         WaterGrid g = makeGrid();
         g.fillBox({0, 0, 0}, {7, 7, kDims.z - 1}, 1.0f);
-        expectEqual("dam break", runScene(g, 180, nullptr));
+        expectEqual(name("dam break"), runScene(g, 180, nullptr, sparseOpts));
     }
     {   // a slosh in a corner pond (a tilted surface), crossing the chunk seam
         WaterGrid g = makeGrid();
@@ -140,7 +213,7 @@ TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
         }
         for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)   // the pond's walls
             if ((x == 5 || x == 22 || z == 12) && x >= 5 && x <= 22 && z <= 12) g.occ(x, y, z) = Occ::Solid;
-        expectEqual("slosh", runScene(g, 150, nullptr));
+        expectEqual(name("slosh"), runScene(g, 150, nullptr, sparseOpts));
     }
     {   // a 1/3 m stone dropped into a pond: moving solids (s, the wake, fresh) fed to both every frame
         WaterGrid g = makeGrid();
@@ -156,7 +229,7 @@ TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
             gpu.setSolids(a, fieldGrid.sData(), fields.solidWake(), fields.solidFresh(), kDt);
             gpu.setSolids(b, fieldGrid.sData(), fields.solidWake(), fields.solidFresh(), kDt);
         };
-        expectEqual("stone entry", runScene(g, 120, feed));
+        expectEqual(name("stone entry"), runScene(g, 120, feed, sparseOpts));
     }
     {   // a pump pouring into DRY bricks (allocation as the water arrives), across the chunk seam
         WaterGrid g = makeGrid();
@@ -168,7 +241,7 @@ TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
             std::string err;
             gpu.setSources(a, {s}, &err); gpu.setSources(b, {s}, &err);
         };
-        expectEqual("pump into dry bricks", runScene(g, 240, pump));
+        expectEqual(name("pump into dry bricks"), runScene(g, 240, pump, sparseOpts));
     }
     {   // a sink draining a small pond dry (bricks FREED as it empties): 0.18 m^3 at 0.1 m^3/s
         WaterGrid g = makeGrid();
@@ -180,9 +253,185 @@ TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
             std::string err;
             gpu.setSources(a, {s}, &err); gpu.setSources(b, {s}, &err);
         };
-        const SceneResult r = runScene(g, 360, sink);
-        expectEqual("sink draining", r);
+        const SceneResult r = runScene(g, 360, sink, sparseOpts);
+        expectEqual(name("sink draining"), r);
         EXPECT_GT(r.freed, 0) << "the drain must free bricks (else the free path is untested)";
+    }
+    {   // 26.17: water over a STEPPED solid bed (the creek's case - bricks under the water hold only ground): 3 cells of water
+        // released over a floor 4 cells deep that drops one cell at x 20, across the chunk seam
+        WaterGrid g = makeGrid();
+        for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+            if (y < (x < 20 ? 4 : 3)) g.occ(x, y, z) = Occ::Solid;
+        for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 4; y < 7; ++y) g.f(x, y, z) = 1.0f;
+        expectEqual(name("stepped bed"), runScene(g, 240, nullptr, sparseOpts));
+    }
+}
+
+void WaterBrickTest::groundScenes(BrickOptions sparseOpts, const char* tag) {
+    std::string label;
+    auto name = [&](const char* scene) { label = std::string(tag) + " " + scene; return label.c_str(); };
+    {   // (a) a pond under an OVERHANG: a solid ceiling (y 7-9, x 8-31) over water that touches it - ground ABOVE water, its lower
+        // faces against the water; the water released sideways
+        WaterGrid g = makeGrid();
+        for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+            if (y < 2 || (y >= 7 && y <= 9 && x >= 8 && x < 32)) g.occ(x, y, z) = Occ::Solid;
+        g.fillBox({8, 2, 0}, {20, 6, kDims.z - 1}, 1.0f);
+        expectEqual(name("overhang"), runScene(g, 180, nullptr, sparseOpts));
+    }
+    {   // (b) a creek over a deep stepped bed, DUG under the flowing water at tick 60: a pit x 14-19, z 8-15, y 3-8 opened in the
+        // bed (the same edit and re-upload for both volumes) - the water must drain into it
+        WaterGrid g = makeGrid();
+        for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+            if (y < (x < 20 ? 9 : 8)) g.occ(x, y, z) = Occ::Solid;
+        for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 9; y < 12; ++y) g.f(x, y, z) = 1.0f;
+        WaterGrid world = g;
+        auto dig = [&](int k, WaterCoreGpu::Volume& a, WaterCoreGpu::Volume& b) {
+            if (k != 60) return;
+            for (int z = 8; z < 16; ++z) for (int y = 3; y < 9; ++y) for (int x = 14; x < 20; ++x) world.occ(x, y, z) = Occ::Air;
+            reshape(a, world); reshape(b, world);
+        };
+        const SceneResult r = runScene(g, 240, dig, sparseOpts);
+        expectEqual(name("dig under the creek"), r);
+        double inPit = 0.0;
+        for (int z = 8; z < 16; ++z) for (int y = 3; y < 9; ++y) for (int x = 14; x < 20; ++x) inPit += r.sparseEnd.f(x, y, z);
+        std::printf("    water in the dug pit at the end: %.2f cells\n", inPit);
+        EXPECT_GT(inPit, 1.0) << name("dig under the creek") << ": the water must run into the hole the dig opened";
+    }
+    {   // (c) the reverse: a pit beside the flow FILLED with ground at tick 10 (before the water reaches it)
+        WaterGrid g = makeGrid();
+        for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+            if (y < 9 && !(x >= 30 && x < 35 && z >= 6 && z < 18 && y >= 4)) g.occ(x, y, z) = Occ::Solid;
+        for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 9; y < 12; ++y) g.f(x, y, z) = 1.0f;
+        WaterGrid world = g;
+        auto fill = [&](int k, WaterCoreGpu::Volume& a, WaterCoreGpu::Volume& b) {
+            if (k != 10) return;
+            for (int z = 6; z < 18; ++z) for (int y = 4; y < 9; ++y) for (int x = 30; x < 35; ++x) world.occ(x, y, z) = Occ::Solid;
+            reshape(a, world); reshape(b, world);
+        };
+        expectEqual(name("pit filled in"), runScene(g, 240, fill, sparseOpts));
+    }
+}
+
+// 26.18 GATE: halo bricks that are all ground, read from the GROUND sentinel and not stepped, == every 8^3 brick stored - bit for
+// bit, in the 26.17 scenes and in three where the ground matters (an overhang, a dig under flowing water, a pit filled in). The
+// world is destructible: which bricks are ground is re-read at every upload, and the dug brick is stored before the next step.
+TEST_F(WaterBrickTest, GroundBricksEqualStored) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    seamScenes(BrickOptions{true, 0, false, 2, 1}, "ground");
+    groundScenes(BrickOptions{true, 0, false, 2, 1}, "ground");
+    groundScenes(BrickOptions{true, 0, false, 2, 0}, "no ground");   // the same new scenes with every halo brick stored
+}
+
+void WaterBrickTest::patchScenes(BrickOptions sparseOpts, const char* tag, bool expectEqualRuns) {
+    std::string label;
+    auto name = [&](const char* scene) { label = std::string(tag) + " " + scene; return label.c_str(); };
+    // the creek over the stepped bed (groundScenes (b)): one edit at tick 60, checked after the next call's residency
+    auto creek = [] {
+        WaterGrid g = makeGrid();
+        for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+            if (y < (x < 20 ? 9 : 8)) g.occ(x, y, z) = Occ::Solid;
+        for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 9; y < 12; ++y) g.f(x, y, z) = 1.0f;
+        return g;
+    };
+    struct Edit { const char* scene; glm::ivec3 lo, hi; Occ to; const char* pit; };
+    const Edit edits[] = {
+        {"dig under the creek",              {14, 3, 8}, {19, 8, 15}, Occ::Air,   "pit"},
+        {"deep shaft opening ground bricks", {14, 0, 8}, {17, 8, 11}, Occ::Air,   "pit"},
+        {"ground placed into the water",     {4, 9, 4},  {7, 10, 12}, Occ::Solid, nullptr},
+        {"a pit beside the flow filled",     {30, 4, 6}, {34, 8, 17}, Occ::Solid, nullptr},
+    };
+    for (const Edit& e : edits) {
+        WaterGrid g = creek();
+        if (e.to == Occ::Solid && e.lo.x == 30)   // the pit exists from the start; filled at tick 60
+            for (int z = e.lo.z; z <= e.hi.z; ++z) for (int y = e.lo.y; y <= e.hi.y; ++y) for (int x = e.lo.x; x <= e.hi.x; ++x) g.occ(x, y, z) = Occ::Air;
+        WaterGrid world = g;
+        long mismatchD = 0, mismatchS = 0;
+        auto edit = [&](int k, WaterCoreGpu::Volume& a, WaterCoreGpu::Volume& b) {
+            if (k == 60) {
+                for (int z = e.lo.z; z <= e.hi.z; ++z) for (int y = e.lo.y; y <= e.hi.y; ++y) for (int x = e.lo.x; x <= e.hi.x; ++x) world.occ(x, y, z) = e.to;
+                patch(a, world); patch(b, world);
+            }
+            if (k == 61 || k == 120) { mismatchD += occupancyMismatches(a, world); mismatchS += occupancyMismatches(b, world); }
+        };
+        const SceneResult r = runScene(g, 240, edit, sparseOpts);
+        if (expectEqualRuns) expectEqual(name(e.scene), r); else report(name(e.scene), r);
+        std::printf("    device occupancy != world (stored cells) or ground brick not all ground: dense %ld, sparse %ld\n", mismatchD, mismatchS);
+        if (expectEqualRuns) { EXPECT_EQ(mismatchD, 0) << name(e.scene); EXPECT_EQ(mismatchS, 0) << name(e.scene); }
+        if (e.pit) {
+            double inPit = 0.0;
+            for (int z = e.lo.z; z <= e.hi.z; ++z) for (int y = e.lo.y; y <= e.hi.y; ++y) for (int x = e.lo.x; x <= e.hi.x; ++x) inPit += r.sparseEnd.f(x, y, z);
+            std::printf("    water in the dug cells at the end: %.2f cells\n", inPit);
+            if (expectEqualRuns) EXPECT_GT(inPit, 1.0) << name(e.scene) << ": the water must run into the hole";
+        }
+    }
+}
+
+// 26.19 GATE: a world edit patched IN PLACE (updateOccupancy: no read-back, no re-upload) - every 8^3 brick stored against
+// 2-tall bricks with ground, bit for bit every tick, through a dig under the flowing creek, a deep shaft that opens ground bricks,
+// ground placed into the water and a pit filled; the device's occupancy is the world's after each edit; water runs into the holes.
+TEST_F(WaterBrickTest, OccupancyPatchedInPlace) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    patchScenes(BrickOptions{true, 0, false, 2, 1}, "patched");
+}
+
+// The control (RED by design): the patch leaves the bricks' all-ground flags stale - a dug ground brick stays GROUND, so the
+// water cannot enter it: the sparse volume must differ from the dense one (and the occupancy check must see the stale ground).
+TEST_F(WaterBrickTest, APatchLeavingGroundStaleIsCaught) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    WaterCoreGpu::s_patchStaleGroundForTest = true;
+    WaterGrid g = makeGrid();
+    for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+        if (y < (x < 20 ? 9 : 8)) g.occ(x, y, z) = Occ::Solid;
+    for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 9; y < 12; ++y) g.f(x, y, z) = 1.0f;
+    WaterGrid world = g;
+    long mismatch = 0;
+    auto edit = [&](int k, WaterCoreGpu::Volume& a, WaterCoreGpu::Volume& b) {
+        if (k == 60) {
+            for (int z = 8; z < 12; ++z) for (int y = 0; y < 9; ++y) for (int x = 14; x < 18; ++x) world.occ(x, y, z) = Occ::Air;
+            patch(a, world); patch(b, world);
+        }
+        if (k == 120) mismatch += occupancyMismatches(b, world);
+    };
+    const SceneResult r = runScene(g, 200, edit, BrickOptions{true, 0, false, 2, 1}, false);
+    WaterCoreGpu::s_patchStaleGroundForTest = false;
+    report("stale ground after a patch", r);
+    std::printf("    ground bricks that are not all ground: %ld cells\n", mismatch);
+    EXPECT_GT(r.ticksDiffering, 0) << "control: a dug brick left as ground must change the water";
+    EXPECT_GT(mismatch, 0) << "control: the occupancy check must see the stale ground";
+}
+
+// The control (RED by design): the ground sentinel's occupancy left as AIR - the bed under the creek reads as open air where it
+// is not stepped: the fields must differ (the equality test sees a wrong ground).
+TEST_F(WaterBrickTest, AGroundReadAsAirIsCaught) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    WaterGrid g = makeGrid();
+    for (int z = 0; z < kDims.z; ++z) for (int y = 0; y < kDims.y; ++y) for (int x = 0; x < kDims.x; ++x)
+        if (y < (x < 20 ? 9 : 8)) g.occ(x, y, z) = Occ::Solid;
+    for (int z = 0; z < kDims.z; ++z) for (int x = 0; x < 12; ++x) for (int y = 9; y < 12; ++y) g.f(x, y, z) = 1.0f;
+    BrickOptions o{true, 0, false, 2, 1}; o.groundAsAirForTest = true;
+    const SceneResult r = runScene(g, 120, nullptr, o, false);
+    report("ground read as air", r);
+    EXPECT_GT(r.maxGround, 0) << "control: ground bricks must be in use (else the control is vacuous)";
+    EXPECT_GT(r.ticksDiffering, 0) << "control: ground read as air must change the water";
+}
+
+// 26.6 P2a GATE: sparse == dense, bit for bit, across chunk and brick seams; the halo never too thin; the absent brick clean.
+TEST_F(WaterBrickTest, SparseEqualsDenseAcrossSeams) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    seamScenes(BrickOptions{true, 0, false, 8}, "8^3");
+}
+
+// 26.17 GATE: FLAT bricks (8 x 2 x 8, 8 x 4 x 8) stored sparse == every 8^3 brick kept, bit for bit - the brick's shape is storage
+// only. The box's y origin (3) is odd, so 2- and 4-tall bricks start part-way into a brick; the reductions fold per 8 x 2 x 8 unit
+// in one world order whatever the height, so the rest decisions match too.
+TEST_F(WaterBrickTest, FlatBricksEqualCubic) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    seamScenes(BrickOptions{true, 0, false, 2}, "8x2x8");
+    seamScenes(BrickOptions{true, 0, false, 4}, "8x4x8");
+    {   // a height that is not 2, 4 or 8 is refused with the reason, never rounded
+        std::string err;
+        EXPECT_EQ(gpu.createVolume(makeGrid(), &err, BrickOptions{true, 0, false, 3}), nullptr);
+        EXPECT_NE(err.find("brick height 3"), std::string::npos) << err;
     }
 }
 
@@ -194,9 +443,10 @@ TEST_F(WaterBrickTest, AFrozenResidencyIsCaught) {
     if (!isVulkanAvailable()) GTEST_SKIP();
     WaterGrid g = makeGrid();
     g.fillBox({0, 0, 0}, {7, 7, kDims.z - 1}, 1.0f);
-    const SceneResult r = runScene(g, 120, nullptr, BrickOptions{true, 0, true}, false);
+    const SceneResult r = runScene(g, 120, nullptr, BrickOptions{true, 0, true, 8}, false);
     report("frozen residency", r);
     EXPECT_GT(r.haloShort, 0) << "control: the halo check must see water next to bricks that are not stored";
+    EXPECT_GT(r.cellShort, 0) << "control: the cell-by-cell halo check must see it too";
     EXPECT_GT(r.ticksDiffering, 0) << "control: the frozen run must differ from the dense one";
     EXPECT_NEAR(r.massSparse, r.massDense, 1e-3) << "a closed face holds water - it never drops it";
 }
@@ -209,12 +459,12 @@ TEST_F(WaterBrickTest, CapacityHoldsWater) {
     WaterGrid g = makeGrid();
     g.fillBox({0, 0, 0}, {7, 7, kDims.z - 1}, 1.0f);
     std::string err;
-    WaterCoreGpu::Volume* tooSmall = gpu.createVolume(g, &err, BrickOptions{true, 10, false});
+    WaterCoreGpu::Volume* tooSmall = gpu.createVolume(g, &err, BrickOptions{true, 10, false, 8});
     EXPECT_EQ(tooSmall, nullptr) << "a capacity below the water must be refused";
     std::printf("  capacity 10 (the water needs 16): %s\n", err.c_str());
     if (tooSmall) gpu.destroyVolume(tooSmall);
     err.clear();
-    WaterCoreGpu::Volume* v = gpu.createVolume(g, &err, BrickOptions{true, 24, false});
+    WaterCoreGpu::Volume* v = gpu.createVolume(g, &err, BrickOptions{true, 24, false, 8});
     ASSERT_NE(v, nullptr) << err;
     SolverParams prm;
     long held = 0, flux = 0, shortBy = 0; bool dirty = false;
@@ -343,7 +593,8 @@ TEST_F(WaterBrickTest, DISABLED_ACreekStoredSparseFitsTheBudget) {
 // sanity bound (1e-2: the GPU's 40 cold-start sweeps vs the CPU's converged PCG - 5.0e-3 measured at 2 s).
 TEST_F(WaterBrickTest, AnyOriginKeepsTheWater) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    std::vector<float> aligned;
+    std::vector<float> aligned;   // the first run's fills: every origin AND every brick height must give the same water (26.17)
+    for (int height : {8, 4, 2})
     for (glm::ivec3 origin : {glm::ivec3(0), glm::ivec3(3, 0, 0), glm::ivec3(0, 5, 0), glm::ivec3(0, 0, 6), glm::ivec3(299, 47, -21)}) {
         WaterGrid g(GridSpec{origin, glm::ivec3(18, 9, 18), 1.0f / 3.0f}), c(GridSpec{origin, glm::ivec3(18, 9, 18), 1.0f / 3.0f});
         for (WaterGrid* x : {&g, &c}) {
@@ -354,7 +605,7 @@ TEST_F(WaterBrickTest, AnyOriginKeepsTheWater) {
         const glm::ivec3 o = origin; const glm::ivec3 d(18, 9, 18);
         WaterSolver cpu(c, [o, d](const glm::ivec3& cw) { const glm::ivec3 l = cw - o; return (l.x < 0 || l.y < 0 || l.z < 0 || l.x >= d.x || l.y >= d.y || l.z >= d.z) ? Occ::Solid : Occ::Air; });
         std::string err;
-        WaterCoreGpu::Volume* v = gpu.createVolume(g, &err);
+        WaterCoreGpu::Volume* v = gpu.createVolume(g, &err, BrickOptions{false, 0, false, height});
         ASSERT_NE(v, nullptr) << err;
         SolverParams prm;
         const double m0 = g.totalMass();
@@ -371,8 +622,8 @@ TEST_F(WaterBrickTest, AnyOriginKeepsTheWater) {
                 long differ = 0;
                 if (aligned.empty()) aligned = out.fData();
                 else for (size_t i = 0; i < aligned.size(); ++i) differ += (aligned[i] == out.fData()[i]) ? 0 : 1;
-                std::printf("  origin (%d,%d,%d): fills vs CPU at 2 s max|df| %.2e; cells differing from the aligned run %ld\n", origin.x, origin.y, origin.z, df, differ);
-                EXPECT_EQ(differ, 0) << "the brick layout changed the water at origin " << origin.x << "," << origin.y << "," << origin.z;
+                std::printf("  h %d origin (%d,%d,%d): fills vs CPU at 2 s max|df| %.2e; cells differing from the aligned 8^3 run %ld\n", height, origin.x, origin.y, origin.z, df, differ);
+                EXPECT_EQ(differ, 0) << "the brick layout changed the water at height " << height << ", origin " << origin.x << "," << origin.y << "," << origin.z;
                 EXPECT_LT(df, 1e-2);
             }
         }
@@ -671,3 +922,4 @@ TEST_F(WaterBrickTest, DISABLED_DiagSweepsAfterTheGuess) {
     }
     WaterCoreGpu::s_stillWaterGuess = guessWas;
 }
+

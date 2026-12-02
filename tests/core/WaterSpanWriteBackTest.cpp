@@ -3,7 +3,10 @@
 #include "core/water/WaterSpanWriteBack.h"
 
 #include <cmath>
+#include <algorithm>
+#include <cstdio>
 #include <map>
+#include <set>
 #include <vector>
 
 // WaterCore Phase D slice D1 (docs/WaterCore.md 16.2): the pure clip/assemble/merge half of the
@@ -20,7 +23,7 @@ ColumnRun run(float lo, float hi) { ColumnRun r; r.bottomY = lo; r.topY = hi; r.
 TEST(WaterSpanWriteBackTest, ClipAcrossAVerticalBorderAndReassemble) {
     // one run 20.5 .. 40.25 in column (35, 7): chunk (1, 0, 0) holds 20.5..32, chunk (1, 1, 0) holds 32..40.25
     WorldSpan s; s.x = 35; s.z = 7; s.bottomY = 20.5f; s.topY = 40.25f;
-    std::map<int, std::vector<Chunk::WaterSpanLocal>> clips;
+    std::map<int, std::vector<WaterSpanLocal>> clips;
     clipSpansToChunks({s}, 1, 0, 0, 1, clips);
     ASSERT_EQ(clips.size(), 2u);
     ASSERT_EQ(clips[0].size(), 1u);
@@ -28,7 +31,7 @@ TEST(WaterSpanWriteBackTest, ClipAcrossAVerticalBorderAndReassemble) {
     EXPECT_EQ(clips[0][0].x, 3); EXPECT_EQ(clips[0][0].z, 7);
     EXPECT_FLOAT_EQ(clips[0][0].bottom, 20.5f); EXPECT_FLOAT_EQ(clips[0][0].top, 32.0f) << "continues above";
     EXPECT_FLOAT_EQ(clips[1][0].bottom, 0.0f);  EXPECT_FLOAT_EQ(clips[1][0].top, 8.25f);
-    std::map<int, const std::vector<Chunk::WaterSpanLocal>*> chunks{{0, &clips[0]}, {1, &clips[1]}};
+    std::map<int, const std::vector<WaterSpanLocal>*> chunks{{0, &clips[0]}, {1, &clips[1]}};
     const auto back = assembleColumnSpans(chunks, 1, 0);
     ASSERT_EQ(back.size(), 1u) << "the two clips are one run again";
     EXPECT_EQ(back[0].x, 35); EXPECT_EQ(back[0].z, 7);
@@ -51,7 +54,7 @@ TEST(WaterSpanWriteBackTest, MergeReplacesOnlyTheBoxRange) {
 }
 
 TEST(WaterSpanWriteBackTest, DrainedChunkIsClearedNotKept) {
-    std::map<int, std::vector<Chunk::WaterSpanLocal>> clips;
+    std::map<int, std::vector<WaterSpanLocal>> clips;
     clipSpansToChunks({}, 0, 0, 0, 2, clips);
     ASSERT_EQ(clips.size(), 3u) << "every chunk of the range is present so the caller clears it";
     for (auto& [cy, l] : clips) EXPECT_TRUE(l.empty());
@@ -81,11 +84,11 @@ TEST(WaterCoreSeamTest, WriteBackIdenticalAcrossChunkSeams) {
         cols.push_back(c);
     }
     // write: per chunk column, merge into (empty) existing spans, clip to the chunks the box crosses
-    std::map<std::pair<int, int>, std::map<int, std::vector<Chunk::WaterSpanLocal>>> stored;   // (cx,cz) -> cy -> spans
+    std::map<std::pair<int, int>, std::map<int, std::vector<WaterSpanLocal>>> stored;   // (cx,cz) -> cy -> spans
     for (const auto& c : cols) {
         const int cx = c.x / 32, cz = c.z / 32;
         auto& chunkCol = stored[{cx, cz}];
-        std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
+        std::map<int, const std::vector<WaterSpanLocal>*> have;
         for (auto& [cy, l] : chunkCol) have[cy] = &l;
         auto world = assembleColumnSpans(have, cx, cz);
         // keep other columns, replace this one
@@ -93,7 +96,7 @@ TEST(WaterCoreSeamTest, WriteBackIdenticalAcrossChunkSeams) {
         for (const auto& w : world) if (!(w.x == c.x && w.z == c.z)) others.push_back(w);
         auto merged = mergeColumnRuns(world, c.x, c.z, 28.0f, 37.0f, c.runs);
         others.insert(others.end(), merged.begin(), merged.end());
-        std::map<int, std::vector<Chunk::WaterSpanLocal>> clips;
+        std::map<int, std::vector<WaterSpanLocal>> clips;
         clipSpansToChunks(others, cx, cz, 0, 1, clips);
         chunkCol = clips;
     }
@@ -108,13 +111,85 @@ TEST(WaterCoreSeamTest, WriteBackIdenticalAcrossChunkSeams) {
     // read back per chunk column and compare with the world-space runs
     for (const auto& c : cols) {
         const int cx = c.x / 32, cz = c.z / 32;
-        std::map<int, const std::vector<Chunk::WaterSpanLocal>*> have;
+        std::map<int, const std::vector<WaterSpanLocal>*> have;
         for (auto& [cy, l] : stored[{cx, cz}]) have[cy] = &l;
         const auto world = assembleColumnSpans(have, cx, cz);
         int found = 0;
         for (const auto& w : world) if (w.x == c.x && w.z == c.z) { ++found; EXPECT_FLOAT_EQ(w.bottomY, c.runs[0].bottomY); EXPECT_FLOAT_EQ(w.topY, c.runs[0].topY) << "column " << c.x; }
         EXPECT_EQ(found, 1) << "column " << c.x << "," << c.z;
     }
+}
+
+// 58 item 1 (no stutter): the record's span writer cost 4.7-5.6 ms per 8 m tile live (and the same in every tile wake): each
+// written column was merged against the WHOLE chunk column's assembled spans (cols x spans) and all of it re-clipped. The writer is
+// now writeRunsIntoChunkColumn; this pins (a) it writes exactly what the old path wrote and (b) its work is linear in the chunk
+// column's spans - RED before the rewrite (the old path visits ~65x them for a 64-column tile).
+namespace {
+using Locals = std::vector<::Phyxel::WaterSpanLocal>;   // merge: the free type (D4)
+// the old path, kept as the reference
+std::map<int, Locals> referenceWrite(const std::map<int, const Locals*>& have, int cx, int cz, const std::vector<const ColumnRuns*>& cols, float yLo, float yHi) {
+    std::vector<WorldSpan> world = assembleColumnSpans(have, cx, cz), result;
+    std::set<std::pair<int, int>> written;
+    for (const ColumnRuns* c : cols) written.insert({c->x, c->z});
+    for (const auto& w : world) if (!written.count({w.x, w.z})) result.push_back(w);
+    for (const ColumnRuns* c : cols) { auto m = mergeColumnRuns(world, c->x, c->z, yLo, yHi, c->runs); result.insert(result.end(), m.begin(), m.end()); }
+    std::map<int, Locals> clips;
+    clipSpansToChunks(result, cx, cz, have.begin()->first, have.rbegin()->first, clips);
+    return clips;
+}
+}  // namespace
+
+TEST(WaterSpanWriteBackTest, ATileWriteTouchesOnlyItsColumnsAndWritesWhatTheOldPathWrote) {
+    const int cx = 2, cz = -1;
+    // a lake over the whole chunk column: every column wet from 40.1 to 75.37 (crosses cy 1 / 2); every 3rd column a second,
+    // perched run 90.2-93.4 (cy 2); cy 0 and 3 resident and dry
+    std::map<int, Locals> store;
+    for (int cy = 0; cy <= 3; ++cy) store[cy];
+    std::vector<WorldSpan> lake;
+    for (int x = 0; x < 32; ++x) for (int z = 0; z < 32; ++z) {
+        WorldSpan w; w.x = cx * 32 + x; w.z = cz * 32 + z; w.bottomY = 40.1f; w.topY = 75.37f; lake.push_back(w);
+        if ((x + z) % 3 == 0) { w.bottomY = 90.2f; w.topY = 93.4f; lake.push_back(w); }
+    }
+    { std::map<int, Locals> c; clipSpansToChunks(lake, cx, cz, 0, 3, c); for (auto& [cy, l] : c) store[cy] = l; }
+    long total = 0; for (const auto& [cy, l] : store) total += static_cast<long>(l.size());
+    // the write: one 8 m tile (local x, z 8..15), the band [38, 80) - new levels, two columns drained, one column with two runs
+    const float yLo = 38.0f, yHi = 80.0f;
+    std::vector<ColumnRuns> runs;
+    for (int x = 8; x < 16; ++x) for (int z = 8; z < 16; ++z) {
+        ColumnRuns c; c.x = cx * 32 + x; c.z = cz * 32 + z;
+        if (!(x == 9 && (z == 9 || z == 10))) c.runs.push_back(run(40.1f, 74.0f + 0.1f * static_cast<float>(x - 8)));
+        if (x == 12 && z == 12) c.runs.push_back(run(76.0f, 78.5f));
+        runs.push_back(c);
+    }
+    std::vector<const ColumnRuns*> cols; for (const auto& c : runs) cols.push_back(&c);
+    long writtenSpans = 0;
+    for (const auto& [cy, l] : store) for (const auto& sp : l) if (sp.x >= 8 && sp.x < 16 && sp.z >= 8 && sp.z < 16) ++writtenSpans;
+    std::map<int, const Locals*> have; for (auto& [cy, l] : store) have[cy] = &l;
+    const std::map<int, Locals> ref = referenceWrite(have, cx, cz, cols, yLo, yHi);
+    std::map<int, Locals> out; ChunkColumnWriteStats st;
+    writeRunsIntoChunkColumn(have, cx, cz, cols, yLo, yHi, out, &st);
+    // the store after the write (unchanged chunks keep their list) against the reference's lists
+    int differ = 0, changedRef = 0; float worst = 0.0f;
+    for (const auto& [cy, l] : store) {
+        const Locals& got = out.count(cy) ? out.at(cy) : l;
+        const Locals& want = ref.count(cy) ? ref.at(cy) : l;
+        bool chg = want.size() != l.size();
+        for (size_t i = 0; !chg && i < l.size(); ++i) chg = std::abs(want[i].top - l[i].top) > 1e-4f || std::abs(want[i].bottom - l[i].bottom) > 1e-4f || want[i].x != l[i].x || want[i].z != l[i].z;
+        changedRef += chg ? 1 : 0;
+        if (got.size() != want.size()) { ++differ; continue; }
+        for (size_t i = 0; i < got.size(); ++i) {
+            if (got[i].x != want[i].x || got[i].z != want[i].z) { ++differ; break; }
+            worst = std::max({worst, std::abs(got[i].bottom - want[i].bottom), std::abs(got[i].top - want[i].top)});
+        }
+    }
+    std::printf("[spans] chunk column: %ld spans, the tile's %ld; written: %ld spans visited, %d chunks changed (the reference changed %d); "
+                "%d chunks differ from the old path, worst %.6f m\n", total, writtenSpans, st.spansVisited, st.chunksChanged, changedRef, differ, worst);
+    EXPECT_EQ(differ, 0);
+    EXPECT_LE(worst, 1e-4f);
+    EXPECT_EQ(st.chunksChanged, changedRef) << "only the chunks whose list changed are written";
+    EXPECT_GT(changedRef, 0) << "the control: the write changes something";
+    // the cost: one pass over the chunk column's spans plus the tile's own a few times - not the tile's columns times all of them
+    EXPECT_LE(st.spansVisited, total + 8 * writtenSpans) << "the writer's work grew with columns x spans";
 }
 
 }  // namespace
