@@ -55,13 +55,13 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 3 | Ripples (near) | The simulated surface's small waves, drawn on the water near the viewer | **SIGNED OFF** (2026-10-11, §22.12) | none recorded | `water_core_e/facet_fix_before_after.mp4` |
 | 4 | Wading, scene changes | A character slows in water and pushes a bow wave; water stays with its own world across scene loads | **SIGNED OFF** (2026-11-28, 58.6) | none recorded | `water_core_m4/sweep_a4_wade_v2_side_by_side.mp4` |
 | 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **a level step inside a patch** where its awake water meets its sleeping water (27-34 mm, a dark stepped line - 58.15; open, §59) | `water_core_m4/s4_splash_flyout.mp4` |
-| 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). Built, not signed off: a run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone) | **water walls at the shore** on the 1/8 m terrain (the sea's side face drawn down to sand that sits below sea level - next step); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w58_slab_side_by_side.mp4` |
+| 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). Built, not signed off: a run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone) | the shore's water walls fixed by §60 (built, not signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w58_slab_side_by_side.mp4` |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
 | 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed | `water_core_m4/w53_clip.mp4` |
-| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"); the water walls of row 6 at the waterline | `water_core_m4/w62b_clip.mp4` |
+| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish") | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
-| 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | **OPEN** - not done | generation decides wet / dry per 1 m cube column: water walls at shores (row 6) | none |
+| 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | Built, not signed off (§60, 2026-12-01) | the sea now reaches further up beaches whose 1/8 m sand is under sea level (a look call); stored spans keep their old floors until rewritten | `water_core_m4/w60_walls_side_by_side.mp4` |
 
 **Evidence (2026-12-01, the owner's OK):** the water evidence folders keep only the clips this table points to and the ones the owner
 signed off (28 files); the ~1,742 others - every older clip or image this plan cites - were removed from the branch and live in git
@@ -16354,7 +16354,7 @@ Sources: [GDC Vault - Open World water (Photon)](https://gdcvault.com/play/10288
 [Napier - fluid in a voxel engine](https://www.napier.ac.uk/research-and-innovation/research-search/outputs/integrating-real-time-fluid-simulation-with-a-voxel-engine),
 [Planet Coaster 2 water deep dive](https://gamedeveloper.com/programming/deep-dive-crafting-detailed-and-dynamic-water-in-planet-coaster-2).
 
-## 60. Water on the 1/8 m terrain (§0a row 12) - the design step (2026-12-01). Status: DESIGN, the owner approved it 2026-12-01 ("Yes, build it"); building
+## 60. Water on the 1/8 m terrain (§0a row 12) - the design step (2026-12-01). Status: BUILT, not signed off (the owner approved the design 2026-12-01)
 
 **What is wrong, in plain words.** The terrain is built at 1/8 m from a smooth ground height; water generation still decides wet or
 dry, and where a column's water starts, from the old whole-cube ground. A column's cube ground is `floor(bedHeight) + 1`; the 1/8 m
@@ -16398,6 +16398,40 @@ rule already handles that).
 **Cost.** Generation only: 64 ground evaluations per wet 1 m column at chunk generation (the earlier attempt's timing is in its
 gate: 4.4 s for the whole test including the 1/8 grid, Release) - measured in the build step, the whole frame reported.
 **Not changed:** the level, the bake, the record's format, the patches' solver.
+
+**BUILT (2026-12-01; the owner: "Yes, build it"). Status: BUILT, not signed off.**
+- **One ground function** (`engine/include/core/ContinuousGround.h`): the 1/8 m terrain's ground height and its solid top. Unit
+  `WaterGeneratedContainment.TheWatersGroundIsTheTerrainsGround` (Coast's recipe, chunk column (4, 21), every 1/8 m sub-column against
+  buildTerrainArea's grid): **0 of 65,536 differ**. (58.18's failed copy differed by up to 0.5 m; the rule was never wrong - its
+  neighbour lookups were.)
+- **Generation** (`WorldGenerator::waterSpansForBlock`): where a column's 1/8 m ground can dip under its whole cube (a lower bound
+  from its 3 x 3 neighbours first; the exact 8 x 8 only there), the column's ground is its lowest sub-column's: the flood reads it
+  (the column holds the body's water when that sand is under the level) and its span's floor is that sand (`WaterSpan::floorY`;
+  the chunk store and the far skin read `waterFloor()`). With 58.18's level rule the record fills exactly the air under the level.
+  `kGeneratedWaterVersion` 1 -> 2. TEST ONLY `WorldGenerator::s_waterOnCubeGroundForTest` (the red).
+- **Gate:** `WaterGeneratedContainment.NoWaterWallsAtAShoreOnTheEighthMetreGround` (Coast's beach chunk, the reference grid): RED
+  (wet / dry from the cube) **32 wall columns** - a dry column beside a wet one, its sand up to **0.500 m** under that water;
+  the 1/8 m ground: **0 walls**, 0 spans with sand pockets left under their floor, 0 spans on sand wholly above the level.
+- **What it changes that the owner sees:** the beach chunk's wet columns **288 -> 598**. The 1/8 m terrain puts this beach's sand
+  0-0.5 m UNDER the sea where the old cubes rounded it up to it, so the sea now reaches further up the beach (at x 130.5 the
+  water's edge moved from z 694 to z 688), as a thin sheet over the sand - the shoreline the terrain has, not the cubes'.
+- **Live (Release):** Coast at the clip pose: no water face above the sand along the shore; the record along x 130.5 16.00 m in every
+  wet column. RiverCarve: the deep lake's record **90.0 m at all 120 points**; a woken patch over its whole box (1,586 columns, 30
+  more than before - the shore's new wet columns) **90.0 m at the wake and 90.0 m 30 s later**, its water steady, none dried
+  (`tools/water_patch_sink_map.py`).
+- **Clip:** `w60_walls_side_by_side.mp4` (Coast, the band off, 1.8 m over the waterline; left: before - the build of 58.18, the
+  walls; right: this build). Tool `tools/water_walls_clip.py`.
+- **The far skin's sampled source** (`sampledWaterRuns`, one column per 4 m cell) read the cube ground too and disagreed with
+  generation on the drowned beach (`WaterSkinGeneratorTest.TheSampledSummaryAgreesWithTheGeneratedOne`: 122 cells differ, 72 away
+  from a shore, against <= 105 / 0) - it reads the same ground now: **4 cells differ (0.19 %), 0 away from a shore**, the levels
+  equal. Its cost: per point the first build sampled the terrain 256 times (70 ms a chunk column); the 3 x 3 columns sampled once:
+  **5.1 ms** a chunk column.
+- **Cost (Release, measured):** one chunk column's generated water spans, a fresh generator with its bake made: **2,103 ms with the
+  cube rule -> 2,374 ms** (+271 ms, +13 %) - the 256-column margin's sampling, which both do, is most of it. Generation only; no
+  per-frame cost. Not measured: streaming time in a live world.
+- **Suites (Release):** unit `*Water*:ShoreReach*` **339 / 339**; integration `*Water*:*Scene*` **131 / 131**.
+- **Not done here (logged):** stored spans (edited chunks, patch write-backs made before) keep their old floors until rewritten;
+  river carve spans keep their own floor.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 

@@ -198,6 +198,9 @@ public:
     // Pure function of world (x,z) + seed/params, so it's seam-free and reusable by the
     // flora decoration pass (which lives outside WorldGenerator).
     ColumnSample sampleSurface(int worldX, int worldZ) { return sampleColumn(worldX, worldZ); }
+    /// WaterCore.md §60 TEST ONLY: water decides wet / dry from the whole-cube ground (the rule before - the red: a column whose
+    /// 1/8 m sand is under the water called dry, its wet neighbour's side face drawn down to it: the water walls).
+    static inline bool s_waterOnCubeGroundForTest = false;
     /// The layer material at world metre worldY of a sampled column (same rule chunk generation uses).
     /// Public for VoxelFoundationPlan's storage lab, which samples the terrain at 1/8 m.
     std::string columnMaterialAt(int worldY, const ColumnSample& col) const { return materialForColumn(worldY, col); }

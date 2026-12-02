@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:08,000
+BEFORE: wet / dry from the whole 1 m cube
+the water's side faces drawn down to the lower 1/8 m sand - water walls

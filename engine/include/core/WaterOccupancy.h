@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cmath>
 #include <functional>
+#include <limits>
 #include <vector>
 
 namespace Phyxel {
@@ -33,6 +35,11 @@ struct WaterSpan {
     // cell, so a settled simulation round-trips into storage without being quantised to whole
     // voxels — and a lake surface at 148.9 stays at 148.9 rather than snapping to 148 or 149.
     float topY = 0.0f;
+
+    // WaterCore.md §60: where the water's FLOOR is when it is not the whole-voxel bottom - generation's water on the voxel
+    // foundation's 1/8 m ground (ContinuousGround.h), whose lowest point can lie under the old cube. NaN = bottomY.
+    float floorY = std::numeric_limits<float>::quiet_NaN();
+    float waterFloor() const { return std::isnan(floorY) ? static_cast<float>(bottomY) : floorY; }
 
     bool valid() const { return topY > static_cast<float>(bottomY); }
     float depth() const { return topY - static_cast<float>(bottomY); }

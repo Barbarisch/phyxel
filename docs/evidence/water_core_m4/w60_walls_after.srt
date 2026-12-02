@@ -1,0 +1,4 @@
+1
+00:00:00,000 --> 00:00:08,000
+AFTER: the water reads the 1/8 m terrain (WaterCore 60)
+no column with sand under the sea left dry - no water walls

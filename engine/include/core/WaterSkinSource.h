@@ -31,7 +31,7 @@ void sampledWaterRuns(WorldGenerator& gen, const glm::ivec2& colChunk, std::vect
 /// 51.16: BUMP THIS with any change to what generatedWaterRuns returns for a given recipe (the hydrology bake, the carve, the river
 /// stage, the spans...). The far skin's per-world summary cache is keyed by it: a change without the bump leaves cached summaries of
 /// the OLD water, caught only where the load's verification samples (WaterSkin::kGenCacheVerify columns).
-constexpr uint32_t kGeneratedWaterVersion = 1;   // 1 = 51.14 (level rivers) as of 2026-11-13
+constexpr uint32_t kGeneratedWaterVersion = 2;   // 1 = 51.14 (level rivers) as of 2026-11-13; 2 = §60 (water on the 1/8 m ground)
 /// The cache key: FNV-1a 64 of the generator's own recipe JSON (makeRecipe: seed, type, flags, biomes...), kGeneratedWaterVersion
 /// and the summary file format.
 uint64_t generatedWaterCacheKey(const WorldGenerator& gen);
