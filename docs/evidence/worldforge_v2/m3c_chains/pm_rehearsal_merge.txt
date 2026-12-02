@@ -604,3 +604,29 @@ in m5b_red_green.txt): PARTIAL, PARTIAL, PARTIAL - improved, none PASS.
   Also: a boot does not clear the in-memory registry (world A's lights can show in world B and be saved into it -
   read from code, not tested); the packaged-game host leaks a refused site's lights; the editor's mid-job
   snapshot extension has never run live.
+
+ONE BUILDING PATH (written 2026-12-02 15:17; a delegated agent, six builds; committed LOCALLY on the rehearsal branch as 5e7c0ca8;
+I read the red, green and final run summaries and the editor run's sum and gate line in the kept logs; NOT audited):
+  Main's shell-sink logic is extracted into code a headless test can build (CanvasPlacer); the editor's sink is a
+  thin call into it and the test world has the same sink. One ordering change on failure paths: everything is
+  decided before anything is written.
+  THE EDITOR RUN AFTER THE EXTRACTION: built, gate 10 of 10, 44 objects, the box's sum 6d5720300dfe73ed - the known
+  sum, so the extraction did not change what is built.
+  RESIDENCY ON THE SINK PATH: asked once before the first write, for the shell, the foundation fill, the excavation
+  box, the tree clearing and the overlap clearing. Three new refusal tests, RED on the build without the question
+  (the placer wrote 736 / 98,304 / 1,985 voxels it should not have), GREEN with it; a fourth test RED -> GREEN for
+  a boot that forgets the last world's registry.
+  THE HEADLESS GATE'S THREE ANSWERS: a DATA RACE IN THE TEST FIXTURE - a one-entry chunk cache in plain members read
+  by the nav graph's worker threads. Made thread-local: the same hamlet three times in one process now gives
+  16/0, 16/0, 16/0 on the sink path. (The engine was not at fault; the editor has no such cache.)
+  THE SEVEN LIVE-SITE TESTS ON THE SINK PATH, no expected value changed: 3 pass (a runtime host realizes a site
+  without an editor; a refused lazy site leaves nothing behind; a site built again is the same world), 4 FAIL:
+   - HamletThreeBuildsFromItsMap: its gate passes 16/0; it fails counting fixtures under the old category name and
+     on room goal boxes - the sink writes no building record carrying rooms (the stub named since the first compile).
+   - TheLabHamletsBuildLeavesItsCreekChannel and ABuiltHamletIsNavigable...: the LAB HAMLET IS REFUSED HEADLESS,
+     9 walkable / 1 blocked (the longhouse's street -> door, a gap of 1 micro) WHERE THE EDITOR GIVES 10 OF 10 ON THE
+     SAME SITE. An open disagreement between two runs of one pipeline on one world. Not investigated.
+   - the legacy control (no sink): gate blocked 7 of 24 - that path is not the one that runs.
+  59 live-site tests have still not run on the sink path. The full suite has not been re-run since three fix passes.
+  Also open: a paint failure after the overlap clears is not undone; a scene save clears the registry without
+  removing its lights; the packaged game's scaffold edit for light removal is not compiled.
