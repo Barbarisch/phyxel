@@ -532,3 +532,23 @@ failed names in the kept log myself, not the assertions):
   cube -> +512 voxels, +1 subcube -> +8, +1 microcube -> +1), "no dirty chunk" -> "the voxel sum equals the sum
   before".
   A hamlet rig costs about 27 s to generate and 30-60 s to build: the live-site file will not fit a short loop.
+
+THE FAILURES TRIAGED (written 2026-12-02 12:57; a delegated agent; no engine file changed; committed on the rehearsal branch;
+I have not read its probes): NONE OF THE FIVE IS A MERGE MISTAKE - my heading "a likely merge regression" was wrong.
+  - VERSION-1 PLANS: the tests built their "version-1 world" from the default new-world recipe, and MAIN's new-world
+    recipe now turns on four water flags; one of them (the bake floods the terrain) moves the plan - 17,710 of
+    65,536 bake cells differ on the Mountains seed. A STORED version-1 recipe has none of the four keys and reads
+    them false, and with them false both pinned hashes come back exactly. The two tests now build the world that
+    way (the FIXTURE changed, marked; no expected value changed) and pass. NOT SHOWN: a real pre-merge world.db
+    loaded and re-planned. WHAT IS TRUE AND STANDS: a NEW world made on the merged tree gets a different WorldForge
+    plan than this branch gave the same seed - main's design.
+  - The barrow test: main itself deleted generation from the definition loader; the counter it reads is never
+    incremented anywhere on main. Read from code, not run on main (no main test binary here). It needs porting or
+    retiring, on main.
+  - The hairpin cliffs (15) and the river lips (6) are THIS BRANCH'S OWN STANDING REDS with the same numbers -
+    plan rows O5 and O4, on hold - not regressions.
+  So the suite without the live-site tests stands at: 3 of main's own failures, 2 of this branch's standing reds,
+  1 test of main's that cannot pass on main's own loader. The neighbours' filter after the change: 90 ran, 89
+  passed, the barrow test failing. The full suite was NOT re-run.
+  Also read, not exercised: main's road raster stores 16-bit segment indices beside this branch's 32-bit ones - a
+  plan with more than 65,535 segments would truncate.
