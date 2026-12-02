@@ -3206,3 +3206,19 @@ VERDICT: FAIL
 6. Misstatements: "13 s"; "under 2 ms a call" is a rule, not a bound; "the budget holds" rests on a weak F.
 Most important defect: run 70's "navigation follows the player" is inferred from one accepted walk with no control arm and no direct evidence that the drain ran; and the budget test cannot fail on a budget far too large.
 ==== end of the thirty-first audit ====
+
+=== 32nd AUDIT (2026-12-02 13:32) - the rehearsal's undo of a refused site, the doubled lights, the early write (solution-auditor, read only; it re-ran the tests itself) ===
+CLAIM 1 (refused site undone): VERDICT: PARTIAL
+ - its own run of SettlementMapLiveSiteTest.ARefusedLazySiteLeavesNothingBehind passed in 2m03s ("undone: 846271 voxels written back in 5 of 64 snapshot chunks"); the test's sum is over every resident chunk of the store, position and material - it would catch writes outside the box; the red was the old stub.
+ - IT DOES NOT PROVE THE SHIPPED RESTORE: the fixture's restoreBox() is a test-only restore (WorldStore::paint); the editor's is voxFoundSiteSnapshotRestore (RegionEdit::loadChunk). The test proves the realizer's undo ordering and snapshot timing against a stand-in. The shipped restore is covered by run U1 alone.
+ - the test asserts nothing about lights, item props, fixtures, registry entries or locations (only placed.list().size()==0); that part rests on U1 alone.
+ - U1's before-sum was taken in the same session before the build (real); one run; the sum covers the box only; the forced refusal goes through the real gate and undoSite; voxels_not_undone is measured, not hard-coded.
+ - chunks that become resident during the job are not snapshotted (counted, not undone).
+CLAIM 2 (lights no longer double): VERDICT: PARTIAL
+ - the mechanism is real (load_calls 11, load_skipped 10; 17 lights after restart, none twice).
+ - LOSS RISK: the once-per-world flag is set BEFORE the database / meta is checked - a first call with no world store or before the meta exists means the registry is never read for that world; the flag resets only at boot and scene save.
+ - no test of a scene change or project switch; positions compared by count, not as a set; the red (27) was not re-run on the same procedure.
+CLAIM 3 (residency asked before the first write): VERDICT: FAIL
+ - the "0 writes" is PRINTED, not asserted (StructureGroundingTest.cpp ~177, "REPORTED, not asserted").
+ - the early check covers shell voxels only - not the tree clearing (region +/-16, scanTop+48), the pad cut and fill, or the substructure dig; and it runs on the planned seat - if the seat differs the structure is rebuilt and not re-checked.
+MISSING, to move these: a test or run that exercises voxFoundSiteSnapshotRestore itself with lights / props / fixtures / registry counts and a mid-job stream shift; a registry test across a scene or project switch and with the store absent at first call, positions compared as a set; an ASSERTION of zero writes on the refused build, with an overhang or vegetation clearing crossing into an absent chunk.

@@ -580,3 +580,11 @@ the restart's console and the frame myself; NOT yet audited):
   or in the fixture; the editor's four runs gave one answer each time (10 of 10).
   NOT RUN: a site cancelled mid-job; a stream shift during a job; a save during a job later refused (would leave the
   site in the database); water spans after a restore; the packaged-game host (it removes no lights); the full suite.
+
+THE 32nd AUDIT of the section above (raw in docs/evidence/worldforge_v2/m5b_red_green.txt): PARTIAL, PARTIAL, FAIL.
+  What I had written too strongly: "the pinned test red -> green" - the test runs a STAND-IN restore, not the
+  editor's; "a refused structure build no longer writes first" - only the shell's cells are checked early, the
+  zero is printed, not asserted. And a new risk in the lights change: the read-once flag is set before the store
+  is checked, so a first call without a store would lose a world's lights and structures for good.
+  The rehearsal branch's last commit is LOCAL ONLY: the repository's pre-push hook refused it (an API surface
+  changed without its docs); the hook's skip tag not used.
