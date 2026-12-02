@@ -3222,3 +3222,18 @@ CLAIM 3 (residency asked before the first write): VERDICT: FAIL
  - the "0 writes" is PRINTED, not asserted (StructureGroundingTest.cpp ~177, "REPORTED, not asserted").
  - the early check covers shell voxels only - not the tree clearing (region +/-16, scanTop+48), the pad cut and fill, or the substructure dig; and it runs on the planned seat - if the seat differs the structure is rebuilt and not re-checked.
 MISSING, to move these: a test or run that exercises voxFoundSiteSnapshotRestore itself with lights / props / fixtures / registry counts and a mid-job stream shift; a registry test across a scene or project switch and with the store absent at first call, positions compared as a set; an ASSERTION of zero writes on the refused build, with an overhang or vegetation clearing crossing into an absent chunk.
+
+=== 33rd AUDIT (2026-12-02 14:20) - re-audit of the rehearsal at 529b416b (solution-auditor, read only; it ran StructureGroundingTest.*:VoxFoundSiteSnapshotTest.* itself: 9/9 passed; it did not run the live-site test) ===
+CLAIM 3 (refused build writes nothing): PARTIAL, leaning PASS for the old stagePlace path.
+ - every write of stagePlace comes after the question; the asked sets are the very lists written; the oy != plannedOy branch re-asks; furnish / emit run only after a non-refused place; the two new tests isolate a non-shell write and assert on the whole-store sum and the rig's counters; their reds are real.
+ - weakness: the 3 new asserts in PlacementIntoUngeneratedTerrainIsRefused have no red.
+ - THE BIG ONE: on the CANVAS-SINK path (the switched world, F7.11/F7.12) stagePlace never runs - the stage loop returns after canvasSink at validate_realized - and ungeneratedWritesRefusal is not called there. No test covers it. "A refused structure build writes nothing" is proven only for the path WITHOUT a sink.
+ - a placement failure after the shell clear is not asserted undone.
+CLAIM 2 (registry read once per database): PARTIAL.
+ - the test runs the shipped code and compares a multiset of positions; U2's console line is a count, not a comparison against an expected multiset.
+ - LIVE BUG, read from the code, not tested: voxFoundBoot resets the gate but does NOT clear the in-memory registry; booting world B that has no registry meta after world A leaves A's entries in memory - A's lights shown in B and saved into B's registry. Same-path re-attach unfixed (admitted).
+CLAIM 1 (refused site undone): PARTIAL, improved.
+ - TheBoxIsWrittenBackThroughLoadChunk... builds a real RegionEdit and calls the same host function the editor wires; it is falsifiable (skipping a chunk or a material would fail it); it would not catch wrong redraw / occupancy / LOD bookkeeping or the real stream cache wiring.
+ - the live test's write-back is still WorldStore::paint; the editor run U1 exercises the real path but with 0 chunks added on arrival - the editor's extend() wiring was never exercised live; item-prop removal not asserted headless; the mid-job arm writes the voxel itself.
+ - the packaged-game host sets no removePointLight: a refused site there leaks its lights.
+RESIDUAL: no residency question and no test on the canvas-sink path; no assertion that a failure after the shell clear restores; the editor's mid-job extend not exercised live; the packaged host; the boot-leaves-registry and same-path cases.

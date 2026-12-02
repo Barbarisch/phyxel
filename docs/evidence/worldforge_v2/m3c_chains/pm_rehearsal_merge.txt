@@ -588,3 +588,19 @@ THE 32nd AUDIT of the section above (raw in docs/evidence/worldforge_v2/m5b_red_
   is checked, so a first call without a store would lose a world's lights and structures for good.
   The rehearsal branch's last commit is LOCAL ONLY: the repository's pre-push hook refused it (an API surface
   changed without its docs); the hook's skip tag not used.
+
+THE FIX PASS AND THE 33rd AUDIT (written 2026-12-02 14:20; the pass committed LOCALLY on the rehearsal branch as 529b416b; the audit raw
+in m5b_red_green.txt): PARTIAL, PARTIAL, PARTIAL - improved, none PASS.
+  What the pass did: the structure stage asks residency for every write before the first (two new tests, real reds);
+  the registry's read-once decision keyed by database and never made without a store (a test, a real red); the
+  site snapshot as shared code run by editor and tests, extended as chunks arrive; lights, locations and records
+  asserted in the live test - which found that lights planned through one seam never reached the realizer (16 made,
+  16 left), now removed.
+  WHAT THE AUDIT FOUND THAT MATTERS MOST: the residency question was added to the stage that the SHELL-SINK PATH NEVER
+  RUNS. The path this rehearsal actually builds by - main's sink - has no such question and no test. I had asked
+  for the fix on the path the failing test exercised, and the test exercises the path the editor does not use.
+  That is the same gap as the live-site tests: THE HEADLESS FIXTURE AND THE EDITOR BUILD BY DIFFERENT PATHS, so
+  tests keep proving the one that does not run.
+  Also: a boot does not clear the in-memory registry (world A's lights can show in world B and be saved into it -
+  read from code, not tested); the packaged-game host leaks a refused site's lights; the editor's mid-job
+  snapshot extension has never run live.
