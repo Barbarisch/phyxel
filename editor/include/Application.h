@@ -442,6 +442,7 @@ private:
     // exchange = the momentum handed back to the water
     struct WaterCpuMs { double total = 0, update = 0, follow = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0;
                         double feedSurf = 0, feedSkin = 0, feedRipples = 0, shore = 0;
+                        double followRiver = 0, followShore = 0, feedEdge = 0;   // §0a row 8: the river's frame, by part
                         long skinSummaries = 0, skinCells = 0, skinFieldsWalked = 0; double skinScan = 0, skinRead = 0, skinBuild = 0, skinFields = 0; } m_waterCpu;   // 58 item 1: feed by part; the shore bands; the skin's work   // 58 item 1: feed by part; the shore bands
     WaterCpuMs m_waterCpuAtMax;   ///< 39.3 item 6: the parts of the frame whose water block was longest, since water_av_host_phases reset
     Core::Water::WaterCoreManager::UpdateCpu m_waterUpdateAtMax;   ///< 58 item 1: that frame's update() split

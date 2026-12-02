@@ -481,6 +481,8 @@ public:
         return false;
     }
     const AvRecord* find(int id) const;
+    /// §0a row 8: is volume id live - no record built (find() sums the whole grid: ~6 ms a frame on the river reach)
+    bool has(int id) const;
 
     /// Step one volume `ticks` times (explicit, simulation time).
     bool step(int id, int ticks, float dt, AvRecord* out);

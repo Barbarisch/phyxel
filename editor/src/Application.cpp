@@ -4103,6 +4103,7 @@ void Application::update(float deltaTime) {
             refreshResidentColumns();   // 51.4: once a frame (the record cache and the far skin read it)
             // 54.3 (W5.2b): a simulated reach follows the viewer along a river (throttled inside; water_av_river_follow)
             { const auto t = WClock::now(); waterCore->followRiver(waterCore->viewPoint(), glfwGetTime());
+              m_waterCpu.followRiver = wms(t);
               // 55.4 (W6.2a): the shore band follows the viewer along a beach, its sea edge driven by the swell the renderer has
               // (water_waves) on the renderer's clock (handed to the band's next call: A4)
               if (const auto* wp = renderCoordinator ? renderCoordinator->waterRenderPipeline() : nullptr) {
@@ -4111,7 +4112,7 @@ void Application::update(float deltaTime) {
                   waterCore->setSeaSwell(sw); waterCore->setSeaSwellTime(waveT);
                   renderCoordinator->setWaterSeaSwell(sw, waveT);
               }
-              waterCore->followShore(waterCore->viewPoint(), glfwGetTime());
+              { const auto ts = WClock::now(); waterCore->followShore(waterCore->viewPoint(), glfwGetTime()); m_waterCpu.followShore = wms(ts); }
               m_waterCpu.follow = wms(t); }
             { const auto t = WClock::now(); waterCore->update(std::min(deltaTime, 0.05f)); m_waterCpu.update = wms(t); }
             debrisPendingTick();   // 58.6 follow-up: restored pieces go in once their ground and water are there
@@ -4175,7 +4176,9 @@ void Application::update(float deltaTime) {
                 Graphics::WaterSurfaceRenderPipeline::s_riverLayer = waterCore->riverRippleLayer();   // the river sparkle's drawn gain (58 item 4)
                 renderCoordinator->setWaterCoreRipples(&m_rippleLayers, waterCore->rippleStats().smooth);
                 renderCoordinator->setWaterCoreRippleFade(waterCore->rippleFade());   // L2 (43.2): the ripples' fade by distance
-                renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
+                { const auto te = WClock::now();
+                  renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
+                  m_waterCpu.feedEdge = wms(te); }
                 if (!m_watchPoints.empty() && m_watchRows.size() < 20000) {   // water_av_watch: every frame
                     std::vector<float> row;
                     row.push_back(static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_watchT0));
@@ -14850,7 +14853,9 @@ void Application::registerWaterCommands() {
                 tiles["holes_deferred"] = gs->holesDeferred; tiles["oldest_wait_frames"] = gs->oldestWaitFrames;   // 27.27: the upload order
             }
         }
-        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"follow", m_waterCpu.follow}, {"feed", m_waterCpu.feed}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
+        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"follow", m_waterCpu.follow}, {"feed", m_waterCpu.feed},
+                                 {"follow_river", m_waterCpu.followRiver}, {"follow_shore", m_waterCpu.followShore}, {"feed_surf", m_waterCpu.feedSurf},
+                                 {"feed_skin", m_waterCpu.feedSkin}, {"feed_ripples", m_waterCpu.feedRipples}, {"feed_edge", m_waterCpu.feedEdge}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
         if (waterCore) { const auto& u = waterCore->updateCpu(); tiles["water_cpu_ms"]["in_update"] = {{"occupancy", u.occupancy}, {"step", u.step}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep},
                                                                                        {"step_call", u.stepCall}, {"births", u.births}, {"r_collect", u.rCollect}, {"r_mask", u.rMask}, {"r_layer", u.rLayer}, {"r_submit", u.rSubmit}}; }
         r = {{"mode", Core::Water::waterCoreRenderModeName(renderCoordinator->waterCoreRenderMode())}, {"tiles", tiles},

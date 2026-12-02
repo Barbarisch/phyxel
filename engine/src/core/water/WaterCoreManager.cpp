@@ -308,6 +308,11 @@ const AvRecord* WaterCoreManager::find(int id) const {
     return nullptr;
 }
 
+bool WaterCoreManager::has(int id) const {
+    for (const auto& av : m_avs) if (av->id == id) return true;
+    return false;
+}
+
 Occ WaterCoreManager::sampleOccupancy(const Av& av, const glm::ivec3& cellLocal) const {
     if (!m_state) return Occ::Air;
     // World extent of the cell in micro units (9 per voxel). A cell coarser than a micro cell is
@@ -829,7 +834,7 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
         const bool near = WaterLocality::horizontalDistanceToBox(m_view, glm::vec2(lo.x, lo.z), glm::vec2(hi.x + 1, hi.z + 1)) <= L.memoryM;
         const auto tf = std::chrono::steady_clock::now();
         int handle = 0;
-        if (av->gpuVol && m_gpu && find(id) && !L.testKeepMemoryOff && L.memoryM > 0.0f && L.memoryCapMb > 0.0f && near) {
+        if (av->gpuVol && m_gpu && has(id) && !L.testKeepMemoryOff && L.memoryM > 0.0f && L.memoryCapMb > 0.0f && near) {
             handle = m_gpu->keepVolume(av->gpuVol);   // 0 = not keepable (it was destroyed as before)
             av->gpuVol = nullptr;
         }
@@ -1322,7 +1327,7 @@ void WaterCoreManager::releaseFollowReach() {
 
 void WaterCoreManager::followRiver(const glm::vec3& viewer, double nowS) {
     RiverFollowState& s = m_followState;
-    if (s.id && !find(s.id)) s.id = 0;   // released elsewhere (the API, a world change)
+    if (s.id && !has(s.id)) s.id = 0;   // released elsewhere (the API, a world change)
     if (!m_follow.on) { releaseFollowReach(); return; }
     if (nowS - s.lastCheckS < static_cast<double>(m_follow.checkS)) return;
     s.lastCheckS = nowS;
@@ -1524,7 +1529,7 @@ void WaterCoreManager::releaseShoreBand() {
 
 void WaterCoreManager::followShore(const glm::vec3& viewer, double nowS) {
     ShoreFollowState& s = m_shoreState;
-    if (s.id && !find(s.id)) s.id = 0;   // released elsewhere
+    if (s.id && !has(s.id)) s.id = 0;   // released elsewhere
     if (!m_shoreFollow.on) { releaseShoreBand(); return; }
     if (nowS - s.lastCheckS < static_cast<double>(m_shoreFollow.checkS)) return;
     s.lastCheckS = nowS;

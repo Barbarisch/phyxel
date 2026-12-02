@@ -57,7 +57,7 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **a level step inside a patch** where its awake water meets its sleeping water (27-34 mm, a dark stepped line - 58.15; open, §59) | `water_core_m4/s4_splash_flyout.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
-| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - not measured yet) | `water_core_m4/w53_clip.mp4` |
+| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; an intermittent ~7 fps state, cause open) | `water_core_m4/w53_clip.mp4` |
 | 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
@@ -16449,6 +16449,44 @@ and a still per stop (`*_still.png`). What each stop shows, and what is wrong in
 | 2 lake (RiverCarve, 15 s + 8 s) | three blocks dropped on the generated lake: a patch wakes round them, the blocks float; the second take is after the patch slept back into the stored lake (54 s after the drop) | **while the patch is awake, straight-edged, stair-stepped lines cross the water round the splash** - geometric wave fronts that read as fake; **after it slept, a faint straight line still crosses the lake** on the left; a Windows busy cursor (a blue ring) shows mid-frame in the second take |
 | 3 river (RiverFallOn, 14 s) | three blocks dropped in the river drift downstream toward the camera | **the river is covered in square white speckles** (the sparkle the owner flagged in 58.5), reading as fake; **a straight line crosses the river mid-frame** at ~13 s; the valley is in the hill's shadow, so the whole shot is dim (brightest of three directions tried: mean luma 49 / 255) |
 | 4 sea (Coast, 12 s) | the beach with the shore band on: the swash runs up the sand and back; no water face stands above the sand | **the swash's foam is drawn as blocky white squares**; **a straight bright cyan line** runs along the band's edge where it meets the drawn sea (the band edges of §0a row 9); a straight dark line along the horizon |
+
+## 62. The river's frame rate (§0a row 8) - measured (2026-12-01). Status: one cost removed (built, suites in Release); the rest OPEN - a plan for the owner
+
+The owner on `w53_clip.mp4`: *"still has the shitty shitty fps"*. Measured in **Release** on WaterBench_RiverFallOn, the demo tour's river
+pose (camera still, the reach following the viewer as shipped). Tools: `tools/water_river_frame.py` (0.1 s samples, medians, spikes),
+`tools/water_river_series.py` (a run from launch: frame, water step and the reach's GPU state every few seconds), the existing
+`water_av_host_phases` profiler. (`w53_clip.mp4` itself was recorded in Debug - its frame rate is not the Release number.)
+
+**The steady frame (every run):** CPU frame median 18-20 ms (~50 fps), GPU frame ~14.5 ms; the water's CPU block ~15-17 ms of it:
+
+| part (ms a frame, median) | before 62.1 | after 62.1 | what it is |
+|---|---|---|---|
+| follow (the reach following the viewer) | **5.98** | **0.00** | 62.1, fixed |
+| water step: waiting on the GPU fence (`collect.1 fence wait`) | ~1-8 | ~8 | the CPU blocks on the PREVIOUS frame's water call, which the GPU runs behind the frame's rendering - so the CPU frame becomes GPU frame + CPU work |
+| ripples: the river layer (`ripples.3`) | ~3.3 | ~3.3 | a CPU loop over every ripple cell of the reach's window each frame (velocity + bed-shear forcing) |
+| feed: the far skin (`feed_skin`) | ~4.8 | ~4.6 | the far skin's inputs rebuilt every frame (the record tiles' list, the boxes, the revision hash) - its own timers read < 1.5 ms, the rest is outside them |
+| feed: edge profiles | 0.40 | 0.40 | |
+
+**62.1 (built):** `followRiver` / `followShore` asked `find(id)` every frame - before their half-second throttle - only to know the reach
+still existed; `find()` builds a full `AvRecord`, which sums the whole 7.0 M-cell grid (`totalMass`, `kineticEnergy`). A new
+`WaterCoreManager::has(id)` answers that with no record; the sleep path's keep-memory test uses it too. No behaviour change (an existence
+test either way). The follow went 5.98 -> 0.00 ms a frame; the whole frame only ~1-2 ms faster, because the CPU then waits longer on the GPU
+fence (the frame is bound by the GPU wait, not by this work).
+
+**The bad state (seen 3 runs of 7, cause NOT found):** the frame twice went to 110-320 ms (**~7 fps**) and once stayed there from minute 4
+of a 6-minute run. In it the reach ran 3 ticks a frame and its GPU time went from ~2.4 to 50-125 ms a frame, the render GPU frame from
+14 to 40-75 ms, at full clock with 6 of 24 GB in use (no throttling, no memory pressure). It always came with the reach's water spreading
+into ~5 more columns (567-569 -> 574-577 awake, ground bricks 2,804 -> 3,680) - but one run reached 3,764 ground bricks at a normal
+2.3 ms a tick, so the extra bricks alone do not cause it. Not reproduced in four launches after 22:37 (35+ minutes). Open; a run that
+catches it with the per-stage timing on is the next measurement.
+
+**The plan (for the owner - changes how the water steps, so not built without an OK):**
+1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
+   (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
+   `collect.1 fence wait` > 5 ms at the river pose today; green < 0.5 ms with the reach's mass books and the patch tests unchanged.
+2. The river ripple layer's forcing on the GPU (or at the ripple tick's own rate, not every frame): ~3.3 ms.
+3. The far skin's inputs only when something changed (its revisions already say when): ~4 ms.
+4. Catch the 7 fps state with the stage timing on before changing anything for it.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
