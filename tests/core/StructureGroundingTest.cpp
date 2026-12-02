@@ -176,8 +176,7 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
         std::string where;
         for (const auto& k : world.absentWrites)
             where += " (" + std::to_string(std::get<0>(k)) + "," + std::to_string(std::get<1>(k)) + "," + std::to_string(std::get<2>(k)) + ")";
-        std::printf("[ PORT(voxfound) ] the refused build tried to write into %zu chunk(s) that are not resident:%s (pad chunk (%d,%d,%d)); voxels refused by the rig %lld, voxels it changed in the resident pad chunk %lld
-",
+        std::printf("[ PORT(voxfound) ] the refused build tried to write into %zu chunk(s) that are not resident:%s (pad chunk (%d,%d,%d)); voxels refused by the rig %lld, voxels it changed in the resident pad chunk %lld\n",
                     world.absentWrites.size(), where.c_str(), cc.x, cc.y, cc.z, world.droppedOutside, world.voxelsWritten + world.voxelsCleared);
     }
 

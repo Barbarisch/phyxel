@@ -296,6 +296,10 @@ TEST(RouteFieldTest, RealizedRoadsAreStepWalkable) {
 TEST(RouteFieldTest, VersionOneKeepsTheLegacyEnvelope) {
     WorldGenerator gen(WorldGenerator::GenerationType::Mountains, 424242u);
     WorldRecipe r = gen.makeRecipe();
+    // PORT(voxfound): an EXISTING version-1 world is one stored before main's hydrology flags (WaterCore 51.12 / 51.13 /
+    // 51.14 / 58.5) - its recipe has none of the four keys, so they read false. makeRecipe() is a NEW world and sets all
+    // four on main, which bakes different lakes and so a different plan; the pinned plan is the stored world's.
+    r.carveDrainsBasins = false; r.bakeFloodsTerrain = false; r.levelRivers = false; r.fallingRiverStage = false;
     r.worldforge.enabled = true;
     r.worldforge.siteCount = 8;
     r.worldforge.regionRadius = 2048.0f;

@@ -232,9 +232,25 @@ TEST(WorldForgeStressTest, PlanHashIgnoresTheEarthworkCensus) {
 }
 
 TEST(WorldForgeStressTest, VersionOnePlanHashesArePinned) {
+    // PORT(voxfound): an EXISTING version-1 world is one stored before main's hydrology flags (WaterCore 51.12 / 51.13 /
+    // 51.14 / 58.5) - its recipe has none of the four keys, so they read false. makeRecipe() (makeForgeWorld) is a NEW
+    // world and sets all four on main, which bakes different lakes and so a different plan; the pinned plans are the
+    // stored worlds'. Same worlds as makeForgeWorld otherwise.
+    auto makeStoredV1World = [](WorldGenerator::GenerationType type, uint32_t seed, int siteCount, float regionRadius,
+                                float minSpacing) {
+        WorldGenerator gen(type, seed);
+        WorldRecipe r = gen.makeRecipe();
+        r.carveDrainsBasins = false; r.bakeFloodsTerrain = false; r.levelRivers = false; r.fallingRiverStage = false;
+        r.worldforge.enabled = true;
+        r.worldforge.siteCount = siteCount;
+        r.worldforge.regionRadius = regionRadius;
+        r.worldforge.minSpacing = minSpacing;
+        gen.applyRecipe(r);
+        return gen;
+    };
     {
-        WorldGenerator gen = makeForgeWorld(WorldGenerator::GenerationType::Perlin, 20260816,
-                                            8, 2048.0f, 400.0f);
+        WorldGenerator gen = makeStoredV1World(WorldGenerator::GenerationType::Perlin, 20260816,
+                                               8, 2048.0f, 400.0f);
         ASSERT_NE(gen.worldForge(), nullptr);
         const WorldForgePlan& plan = *gen.worldForge();
         std::cout << "[D10 plan] Perlin 20260816: " << plan.sites().size() << " sites, "
@@ -246,8 +262,8 @@ TEST(WorldForgeStressTest, VersionOnePlanHashesArePinned) {
             << "the version-1 Perlin plan moved (D10: existing worlds keep their plan)";
     }
     {
-        WorldGenerator gen = makeForgeWorld(WorldGenerator::GenerationType::Mountains, 424242,
-                                            8, 2048.0f, 400.0f);
+        WorldGenerator gen = makeStoredV1World(WorldGenerator::GenerationType::Mountains, 424242,
+                                               8, 2048.0f, 400.0f);
         ASSERT_NE(gen.worldForge(), nullptr);
         const WorldForgePlan& plan = *gen.worldForge();
         std::cout << "[D10 plan] Mountains 424242: " << plan.sites().size() << " sites, "
