@@ -58,7 +58,7 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
 | 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; an intermittent ~7 fps state, cause open) | `water_core_m4/w53_clip.mp4` |
-| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") | `water_core_m4/w62b_clip.mp4` |
+| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") - diagnosed §63: the far skin's 4 m cells drawn from ~48 m, and terrain cracks seen through the water; today's clip `w63_band_today.mp4` | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
 | 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | **SIGNED OFF** (2026-12-01, on `w60_walls_side_by_side.mp4`: "looks good now") | the sea now reaches further up beaches whose 1/8 m sand is under sea level (a look call); stored spans keep their old floors until rewritten | `water_core_m4/w60_walls_side_by_side.mp4` |
@@ -16487,6 +16487,31 @@ catches it with the per-stage timing on is the next measurement.
 2. The river ripple layer's forcing on the GPU (or at the ripple tick's own rate, not every frame): ~3.3 ms.
 3. The far skin's inputs only when something changed (its revisions already say when): ~4 ms.
 4. Catch the 7 fps state with the stage timing on before changing anything for it.
+
+## 63. The shore band's "weird edges" (§0a row 9) - what draws each one (2026-12-02). Status: DIAGNOSED, nothing fixed; decisions for the owner
+
+The owner on `w62b_clip.mp4`: *"shows some weird edges still"*. That clip predates §60; the same walk remade on today's Release build:
+**`w63_band_today.mp4`** (`tools/water_w62_clip.py --tag w63_band_today`, WaterBench_Coast). The water walls are gone. Still seen, plainly:
+straight white dashes in rows on the water and a straight white bar near the sand (5 s); a diagonal strip of dark dotted squares in a
+grid across the water (14 s); from 30 m up (19 s): large flat bright-turquoise patches with stair-stepped square edges beside the
+darker water, a dark channel of square steps, a long trail of dark dots down the creek bed, straight white wedges on the sand.
+
+**What draws each one** (`tools/water_band_layers.py`: the 30 m pose x 190 y 48 z 668, one still per water layer switched off, then
+every water layer off at once):
+
+| seen | drawn by | proof |
+|---|---|---|
+| the big flat turquoise patches with 4 m stair-step edges | **the far skin** (its 4 m level-0 cells), drawn from ~48 m (the record tiles' radius) - flatter and brighter than the near water | gone with `water_av_skin on:false` (`w63_shore_skin_off.png`) |
+| blocky rectangles round the creek | the far skin again, where the record tiles do not draw | `water_av_record_draw on:false` shows them |
+| rows of black dots on the sand; the dark dotted trail on the creek bed; straight white wedges on the sand; dark squares at the creek's head | **the TERRAIN**, not water - cracks / specks at the 1/8 m terrain's step edges (the open "T-junction cracks at greedy-merge borders" and "sub-pixel speckle" in CLAUDE.md), seen THROUGH the clear shallow water at eye height | all still there with every water layer off (`w63_shore_all_water_off.png`) |
+
+The shore band itself (`water_av_shore_follow on:false`) and the drawn swell (`water_sea_draw on:false`) changed nothing at this pose.
+Shipped look at the pose: `w63_shore_shipped.png`.
+
+**Decisions for the owner:** (1) the far skin should not draw this near / this differently - its cells within ~100 m match the near
+water's look and resolution, or the record tiles reach further (cost to measure); (2) the terrain cracks are a terrain-renderer defect
+(the voxel foundation), outside the water core - fix there, as its own step; (3) the clear shallow water shows the bed's defects
+exactly - a look call.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
