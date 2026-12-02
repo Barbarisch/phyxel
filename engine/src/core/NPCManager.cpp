@@ -561,28 +561,11 @@ void NPCManager::buildNavGrid() {
     //      never converged); as a cube-rounded overlay it sealed doorways instead.
     {
         ChunkManager* cm = m_chunkManager;
+        // docs/TreeSystemPlan.md §3.10: the shared live reads (what COLLIDES) + this graph's non-voxel overlay
         m_navGraph = std::make_unique<NavGraph>(
-            CellFillFunc([this, cm](const glm::ivec3& p) -> CellFill {
-                const int ob = navObstacleFill(p);
-                if (ob == 2) return CellFill::Solid;
-                switch (cm->getVoxelTypeAt(p)) {
-                    case VoxelLocation::CUBE:  return CellFill::Solid;
-                    case VoxelLocation::EMPTY: return ob == 1 ? CellFill::Partial : CellFill::Empty;
-                    default:                   return CellFill::Partial;
-                }
-            }),
-            MicroQueryFunc([this, cm](const glm::ivec3& micro) {
-                // F7.22: on the switched world the graph runs at 8 cells per metre and reads the 1/8 m voxels
-                // directly (fetched per call: the reads are replaced at every stream shift); the non-voxel overlay
-                // stays a 1/9 m raster, sampled at the 1/9 cell holding this voxel's centre (stated)
-                if (m_navGraph && m_navGraph->cellsPerM() == 8)
-                    if (const auto* reads = cm->voxFoundReads()) {
-                        auto to9 = [](int v) { return static_cast<int>(std::floor((v + 0.5) * 9.0 / 8.0)); };
-                        return reads->voxel(micro) != 0 ||
-                               navObstacleMicro(glm::ivec3(to9(micro.x), to9(micro.y), to9(micro.z)));
-                    }
-                return cm->occupiedMicro(micro) || navObstacleMicro(micro);
-            }));
+            liveNavCellFill(cm, [this](const glm::ivec3& p) { return navObstacleFill(p); }),
+            liveNavMicro(cm, [this] { return m_navGraph ? m_navGraph->cellsPerM() : NavGraph::MICRO; },
+                         [this](const glm::ivec3& m) { return navObstacleMicro(m); }));
         m_navGraph->setCellsPerM(cm->voxFoundReads() ? 8 : NavGraph::MICRO);   // F7.22
     }
     {

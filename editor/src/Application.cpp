@@ -12,6 +12,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include <unistd.h>
 #endif
 #include "Application.h"
+#include "core/voxfound/Collides.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
@@ -8119,7 +8120,7 @@ static bool handleNavGridQueryCommand(
             const int sx = cmd.params.value("x", 0), sy = cmd.params.value("y", 0), sz = cmd.params.value("z", 0);
             const int radiusCells = cmd.params.value("radius", 6);
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
-                return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));   // §3.10
             };
             Core::AgentBox box;
             Core::TraversalProbe probe(occ, box);
@@ -8320,7 +8321,8 @@ static bool handlePlacedObjectCommand(
             auto logCount = [vfw](int x, int y, int z) -> int {
                 if (!vfw) return 0;
                 const auto c = vfw->cubeContent(glm::ivec3(x, y, z));
-                const auto it = c.byMaterial.find("Log");
+                static const std::string kFencePostMaterial = "Log";   // the structure fence's post material (not flora)
+                const auto it = c.byMaterial.find(kFencePostMaterial);
                 return it == c.byMaterial.end() ? 0 : static_cast<int>((it->second * 729 + 256) / 512);
             };
             std::vector<Core::FencePost> fencePosts;
@@ -8554,7 +8556,7 @@ static bool handlePlacedObjectCommand(
                     isGhost = (wallCells > 0 && wallHits == 0);
                 } else {
                     // Legacy record (no plan): NON-FLORA evidence in the box (a tree overlapping it is not a building).
-                    auto isFlora = [](const std::string& mat) { return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0; };
+                    auto isFlora = [](const std::string& mat) { return Core::VoxFound::isTreeMatter(mat); };   // §3.10
                     int evidence = 0;
                     for (int x = o.boundingMin.x; x <= o.boundingMax.x && evidence < 8; ++x)
                         for (int y = o.boundingMin.y; y <= o.boundingMax.y && evidence < 8; ++y)
@@ -9771,10 +9773,8 @@ void Application::updateHeldItem() {
 bool Application::tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, float yaw) {
     if (!heldDef || !chunkManager || !animatedCharacter) return false;
 
-    auto isTrunk = [](const std::string& m) { return m.rfind("Log", 0) == 0; };
-    auto isFlora = [](const std::string& m) {
-        return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
-    };
+    auto isTrunk = [](const std::string& m) { return Core::VoxFound::isFloraWood(m); };   // §3.10: by category
+    auto isFlora = [](const std::string& m) { return Core::VoxFound::isTreeMatter(m); };   // §3.10: tree matter
 
     // The bite point is the AXE HEAD's actual world position at the hit frame â€”
     // the held axe is a live kinematic object riding the hand bone, so the blade

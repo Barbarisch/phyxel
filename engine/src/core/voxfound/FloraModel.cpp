@@ -589,6 +589,16 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     const int ds = r.decayStage;
     std::string logMat = fp.logMat == "enchanted_log" ? "enchanted_bark" : fp.logMat;
     if (ds >= 5) logMat = "LogWeathered";
+    // §3.10 (phase 2b): limbs thinner than kTwigR are TWIG -- the bark's passable twin (same texture layers, textureOf).
+    // A twig never overwrites log (drawn without `over`), so every cell any thick limb covers stays solid.
+    static const std::pair<const char*, const char*> kTwigOf[] = {
+        {"Log", "Twig"}, {"LogBirch", "TwigBirch"}, {"LogSpruce", "TwigSpruce"}, {"LogPine", "TwigPine"},
+        {"LogJungle", "TwigJungle"}, {"LogRedwood", "TwigRedwood"}, {"LogWeathered", "TwigWeathered"},
+        {"enchanted_bark", "TwigEnchanted"}};
+    std::string twigMat;
+    for (const auto& [l, t] : kTwigOf)
+        if (logMat == l) twigMat = t;
+    constexpr double kTwigR = 0.1;   // ART-DIRECTION: the raster-floor class (1-2 voxel limbs a body would snag on)
     std::string leafMat = r.leafMatOverride.empty() ? fp.leafMat : r.leafMatOverride;
     if (ds == 1 && !leafMat.empty()) leafMat = "LeafAutumn";
     const double Hs = heightAt(s, tStage);
@@ -647,7 +657,9 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
             const double cut = ds >= 7 ? stumpY : snapY;
             if (tip.y > cut) continue;
         }
-        b.cap(nodes[p].pos, tip, rad[p], rad[i], logMat);
+        const bool twig = !twigMat.empty() && !nodes[i].root && std::max(rad[p], rad[i]) < kTwigR;
+        if (twig) b.cap(nodes[p].pos, tip, rad[p], rad[i], twigMat, false);
+        else b.cap(nodes[p].pos, tip, rad[p], rad[i], logMat);
     }
     // shrub stool: the stem bases joined at the ground
     if (s.form == GrowthForm::Shrub)
@@ -678,7 +690,7 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     std::vector<glm::ivec3> seeds;
     for (size_t i = 0; i < nodes.size(); ++i)
         if (nodes[i].parent < 0 && keep[i]) seeds.push_back(glm::ivec3(glm::floor(nodes[i].pos * 8.0)));
-    ForgedPlant out = b.finish(true, seeds, {logMat, "LogWeathered"});
+    ForgedPlant out = b.finish(true, seeds, {logMat, "LogWeathered", twigMat, "TwigWeathered"});
     out.nodes = nodes.size();
     return out;
 }

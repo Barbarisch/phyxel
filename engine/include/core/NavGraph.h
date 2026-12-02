@@ -113,6 +113,13 @@ struct NavAgentProfile {
     int  maxFallMicro() const { return maxFallY * 9; }
 };
 
+/// docs/TreeSystemPlan.md §3.10: the LIVE graph's voxel reads -- shared by NavGraph(ChunkManager*) and NPCManager's
+/// graph (the one NPCs, PathService and click-to-move walk), so both read what COLLIDES. `obstacleFill` (0 none, 1
+/// partial, 2 solid) / `obstacleMicro`: the non-voxel overlay (props, furniture); `perM`: the graph's cells per metre.
+CellFillFunc liveNavCellFill(ChunkManager* cm, std::function<int(const glm::ivec3&)> obstacleFill = {});
+MicroQueryFunc liveNavMicro(ChunkManager* cm, std::function<int()> perM,
+                            std::function<bool(const glm::ivec3&)> obstacleMicro = {});
+
 class NavGraph {
 public:
     static constexpr int MIN_SCAN_Y   = -64;  ///< lowest Y scanned per column.

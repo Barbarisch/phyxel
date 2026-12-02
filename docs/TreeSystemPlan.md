@@ -20,11 +20,9 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 2b (next). Phase 2a DONE** -- committed after four solution audits (the fourth CONFIRMED with
-conditions, all addressed); flora tests 51/51 (`p2a_green.txt`, binary 2026-12-02 10:09). **New worlds default to
-pool-v1 until phase 2d** (decision below); forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a
-DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from the data: **28 m**.
-`feat/worldforge-v2` had NOT merged to origin/main before 2a (origin/main still b751a1af): no rebase (§8).
+**Current phase: 2c (next). Phase 2b DONE** -- passable plant matter, two audits (findings fixed, reds recorded);
+Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
+2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
 - **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraPlan.*:FloraModel.*:FloraForge.*`
   51/51 (`docs/evidence/flora/p2a_green.txt`, every test named). Full unit suite 2026-12-01 (after the second audit's
@@ -248,8 +246,96 @@ DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from the data: 
     own (`docs/VoxFoundMerge.md`): `RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains` (89/28624, identical)
     and `VoxFoundBridge8.PiersReachTheGroundOnALongSpan` ("the fixture has no pier columns").
     `CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader`: its `chunksGenerated == 9` assertion
-    cannot pass at HEAD either (`GameDefinitionLoader` never assigns `chunksGenerated`); its y 17 assertion (measured
-    18) is **NOT yet shown to be pre-existing** -- run it on a HEAD build before calling the suite green.
+    cannot pass at HEAD either (`GameDefinitionLoader` never assigns `chunksGenerated`); its y 17 assertion fails the
+    same way BEFORE 2a: run on a build of 4cb87dc0 (2026-12-02 10:23): chunksGenerated 0, character at y 18 --
+    **pre-existing, not a flora regression.** All three failures predate this branch's 2a work.
+- **Phase 2b design (decided before coding; §3.10 is the spec):**
+  - **One field, one predicate.** `materials.json` gains `"flora": wood | twig | leaf | herb | fungus | aquatic |
+    succulent` (`MaterialDef::flora`); `MaterialDef::passable()` = leaf, twig, herb, fungus or aquatic (§3.10's list;
+    wood and succulent stay solid). Fruit is `leaf` (it hangs in the crown). `glow_green` / `glow_blue` are NOT
+    flora: they are general emissive materials also used in structures; the glow bush's leaves stay solid until 2d
+    gives flora glow its own leaf materials (recorded open).
+  - **One table:** `collidesTable(palette)` (voxfound, the `emitterMaterials` shape): 1 = the id collides (non-air,
+    not passable). Read by: `storeBoxes` (the CPU physics occupancy, incl. its uniform-block path), `WorldReads`
+    (`collidesTypeAt` / `collidesAt` / `collidesMicro`, which NavGraph's three paths use through ChunkManager), the
+    CPU body world (`GridView`), and the GPU body world upload (passable cells uploaded as air -- no shader change).
+    "Exists" (`hasVoxelAt`, raycasts, picking, mesher, light occupancy) is untouched.
+  - **Twig materials** (one per bark: Twig, TwigBirch, TwigSpruce, TwigPine, TwigJungle, TwigRedwood, TwigWeathered,
+    TwigEnchanted) carry `"textureOf": "<its log>"`: they REUSE the log's texture layers (no new atlas layers -- 8
+    aliases of 1024 px materials would otherwise cost ~70 MB of VRAM). The model draws a segment as twig when its
+    drawn radius is below 0.1 m (ART-DIRECTION: the 0.09 m raster floor class, i.e. the 1-2 voxel limbs a body
+    would otherwise snag on). The model's output changes -> `kFloraGeneratorVersion` 2.
+  - **Prefix sites -> the category** via `MaterialRegistry` helpers (`floraOf(name)`, `isFloraWood`, `isFlora`), and a
+    unit test greps `engine/` and `editor/` for `rfind("Log"` / `rfind("Leaf"`-style plant tests.
+- **Phase 2b as built (evidence: `p2b_red.txt`, `p2b_red_nav.txt`, `p2b_red_twig.txt`, `p2b_green.txt`, Rig F
+  `p2b_rig_f.txt` / red `p2b_rig_f_red_stub.txt` / runs `p2b_rig_f_run1..3.txt`):**
+  - Consumers wired to the one table: `storeBoxes` (+ its uniform-block path) -> VoxFoundWorld's physics grids (the
+    character, SpawnGate, overlap tests); `WorldReads::collidesTypeAt / collidesVoxel / collidesMicro` (a live source:
+    the palette's table, rebuilt when it grows) -> `ChunkManager::collidesTypeAt / collidesAt / collidesMicro` ->
+    NavGraph's three paths AND NavGrid (found by re-grep: a second nav grid read `hasVoxelAt`); CPU bodies (world
+    `GridView` with the materials' `passable`); GPU bodies (passable world cells uploaded as air, load + edit). The
+    body lab's palette materials now pick wood by category (it used `name.find("Log")`).
+  - Prefix sites converted (re-grep found the plan's list + `FloraForge::isWoodName` + `Application.cpp:8323`):
+    chop (wood vs foliage), tree-cell test, structure seating, settlements, the legacy-record check, the axe chop, the
+    LOD trunk test, the fragment collision skip (now `isPassable`). `Application.cpp:8323` counts fence posts of the
+    STRUCTURE material `Log` -- not a plant test: kept exact, via a named constant. `FloraForge::isWoodName` matches
+    the generators' own emitted wood (an explicit list, registry-free for the CLI). Python tools in `tools/` still
+    test by prefix (offline template analysis; OPEN, phase 6 deletes most of them).
+  - `MaterialRegistry::getTextureCount()` = the layers actually assigned (it was materials x 6, wrong with aliases).
+  - The model draws limbs with both radii < 0.1 m as twig (never over log): oak 3,488 twig / 258,936 log cells at
+    half lifespan; `kFloraGeneratorVersion` 2. `.voxel` output now carries `# origin x y z` (rigs anchor by stem).
+  - **Rig F (L4, live, my engine on 8471):** ground measured at 16.5 m (not 16.0 as the 1b rig assumed). The player
+    walks through a fern patch (263 fern voxels swept, feet stay at 16.5), a hazel's leaves (600) and a reed bed
+    (794), and a pure-Leaf wall (fill API control); an oak trunk stops it at 7.81, a Stone pillar at 9.71 (face 10 -
+    half-width 0.25). Red (`PHYXEL_FLORA_PASSABLE_STUB=1`, the old rule): bush stops at 7.86, reeds 8.29, leaf wall
+    9.73, the ferns are stepped ONTO (feet 17.125). Rig history, recorded: run 1 predicted the pillar at <= 9.7
+    (forgot the half-width) and walked the bush lane 1.2 m off its stem, where its LOG limbs (solid by design) block;
+    run 2 (1.8 m) still met one log voxel after the stamp's voxel rounding -- a pure-leaf wall then proved leaves
+    pass; run 3 measured ferns only above the step height (0 swept) -> the feet-height metric.
+  - OPEN: glow-bush leaves (`glow_green` / `glow_blue`) stay solid until 2d gives flora glow its own leaf materials;
+    GPU debris still rests on leaves (the accepted §3.10 v1 limit).
+  - Rig F's trunk lane: the oak's ROOT wood stops the player at x 7.81 with its feet up on it (17.75) -- the trunk
+    system (roots + bole) is solid; the stop is not at the bole's face.
+- **Phase-2b solution audit: NOT CONFIRMED (10 findings), fixed; reds `p2b_red_audit.txt` (binary 12:28):**
+  1. the graph NPCs WALK (NPCManager's: NPCs, PathService, click-to-move) built its own reads and still read "exists";
+     my nav test exercised `NavGraph(ChunkManager*)`, which production never builds -> ONE shared pair
+     `liveNavCellFill` / `liveNavMicro` (NavGraph.h) used by both; `LiveNpcNavReadsPathThroughLeaves` (red);
+  2. the walkability probes (settlement gate, doorsteps, `/api/walk/probe`) read "exists" -> `walkOccupiedMicro`
+     (what collides); `WalkProbesReadWhatCollides` (red);
+  3. data race: physics workers / NavGraph build threads rebuilt the shared collides table -> the tables are rebuilt
+     where the palette CHANGES (main thread: an edit's append, a region's replace) and published with
+     `std::atomic_store`; readers only `atomic_load`. NOT shown red (a race is not deterministic) -- code reading;
+  4. "tree matter" (structure seating, the tree-cell flood, settlement clearing, legacy records, the axe) had widened
+     to every plant -> `isTreeMatter` = wood | twig | leaf, the old Log*/Leaf* meaning by category (red); the tree-cell
+     test also rebuilt its table per CELL -> it reads the published table;
+  5. the character's limb block (`checkSegmentVoxelOverlap`) read "exists" -> `collidesAt`. NOT shown red (no headless
+     limb rig) -- code reading;
+  6. **decision:** props that use leaf materials as decoration (the barony column's ivy, a bookshelf's plants) are
+     passable there too -- they ARE plant matter; a prop that needs solid green must use a non-flora material;
+  7. the grep test also matches substring helpers (`has(n, "Log")`), equality with a plant-family name, and every
+     plant family (Twig, Fern, Reed, Mushroom, Cactus) -- no hits in engine/ or editor/;
+  8. OPEN coverage: the GPU body upload of passable cells and the body lab's palette mapping have no test (GPU
+     tests need Vulkan); no real raycast / pick / light-occupancy test of leaves (only `WorldReads::hasVoxelAt` /
+     `occupiedMicro`);
+  9. `TwigEnchanted` carries the bark's masked emission (`emissiveStrength` 1.5 / 0.6): its cells feed the point
+     lights as the bark did (red);
+  10. `MaterialRegistry::addMaterial` (runtime) resolves `textureOf` (it gave an alias unbacked slots) (red).
+- **Phase-2b second audit: NOT CONFIRMED (all 10 fixes verified; 6 more), fixed; reds `p2b_red_audit2.txt`:**
+  1. the widened prefix grep was never shown red -> `PrefixGrepCatchesTheForms` runs the pattern on sample lines
+     (`has(m.name, "Leaf")`, `has(palette[m], ..)`, `compare(0, 3, "Log")`, `rfind("Leaf", 0u)`: red), then any
+     receiver / compare / 0u are matched; exact-name lookups (`materials["Leaf"]`, LOG tags) are not;
+  2. standing / ground reads now take what COLLIDES: TacticalSpace `groundHeight` / `isStandable` (red: the hedge's
+     leaf top read as ground, 19 vs 16), item snap-to-ground, transition-marker seating, the MMO camera's wall test.
+     **Decision:** line-of-sight reads (TacticalSpace, Patrol, BehaviorTree) keep "exists" -- leaves block sight;
+  3. nav build cost MEASURED (`CollidingNavBuildCostIsBounded`, bound <= 2x): 1.07x before, 0.98x after the tables
+     moved to plain atomic pointers (every published table kept alive: bounded by the palette) and the colliding
+     block scan exits at its first mixed answer;
+  4. chop: solid plant matter (wood, twig, cactus) is choppable; passable plant matter is foliage feedback (it took
+     cacti as foliage). Not shown red (no headless chop rig) -- code reading;
+  5. a runtime `addMaterial` gets real layers in its class and `getTextureCount` counts them;
+  6. Rig F re-run on the FINAL build (green `p2b_rig_f.txt`) and its stub red re-run too (`p2b_rig_f_red_stub.txt`).
+  `WorldReads.Cost` (subVoxelFloor ns bound, untouched by 2b) failed once at 2,047 > 2,000 ns while another
+  session's tests loaded the machine; it passes 3/3 alone -- a load-sensitive timing test, recorded.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

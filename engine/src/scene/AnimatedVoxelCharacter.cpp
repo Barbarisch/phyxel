@@ -5918,7 +5918,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
                 for (int y = yMin; y <= yMax && !hit; ++y)
                     for (int z = zMin; z <= zMax && !hit; ++z) {
                         const glm::ivec3 wp(x, y, z);
-                        if (m_chunkManager->hasVoxelAt(wp) && !treeMatterCell(wp))
+                        if (m_chunkManager->collidesAt(wp) && !treeMatterCell(wp))   // §3.10: what collides
                             hit = true;
                     }
 

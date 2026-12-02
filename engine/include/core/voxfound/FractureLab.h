@@ -35,6 +35,7 @@ struct FractureMaterial {
     float partBondScale = 0.3f;               // a bond between two parts is this strong vs within a part
     float density = 1000.0f;                  // kg / m^3 (F5.1: body mass, centre, inertia)
     float friction = 0.5f;                    // Coulomb mu (F5.2; the engine material table)
+    bool passable = false;                    // docs/TreeSystemPlan.md §3.10: the WORLD's cells of it do not collide
 };
 
 struct Hit {

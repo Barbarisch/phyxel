@@ -24,7 +24,7 @@
 
 namespace Phyxel::Core::VoxFound {
 
-constexpr int kFloraGeneratorVersion = 1;
+constexpr int kFloraGeneratorVersion = 2;   // 2: twig material (phase 2b)
 
 struct SkelNode {
     glm::dvec3 pos{0.0};          // metres, stem base at the origin

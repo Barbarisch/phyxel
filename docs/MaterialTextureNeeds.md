@@ -4,7 +4,7 @@
 > don't have, record it HERE. The user plans to overhaul the texture system for more detailed,
 > better-looking results (explicitly *not* Minecraft-style flat blocks), so this list feeds that.
 
-## Current materials (123, from `resources/materials.json` — verified 2026-12-01; up from 19 when
+## Current materials (131, from `resources/materials.json` — verified 2026-12-02 (+8 Twig aliases, phase 2b); up from 19 when
 this doc was first written)
 **2026-12-01 (TreeSystemPlan phase 2a):** 15 flora materials appended — Fern, FlowerPurple, FlowerWhite, MushroomStem,
 MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered, enchanted_bark

@@ -1,4 +1,5 @@
 #include "core/CoherentFragmentManager.h"
+#include "core/voxfound/Collides.h"
 #include "core/CoherentFragmentService.h"
 #include "core/KinematicVoxelManager.h"
 #include "core/MaterialRegistry.h"
@@ -175,7 +176,7 @@ void CoherentFragmentManager::tryImpactFracture(size_t index, Physics::VoxelRigi
         for (const auto& v : part) {
             pmin = glm::min(pmin, v.localPos);
             pmax = glm::max(pmax, v.localPos);
-            if (v.materialName.rfind("Leaf", 0) == 0) continue;   // leaves: no collision
+            if (Core::VoxFound::isPassable(v.materialName)) continue;   // §3.10: passable plant matter: no collision
             const glm::ivec3 c(glm::floor(v.localPos));
             const int64_t key = (int64_t(c.x + 4096) << 42) ^ (int64_t(c.y + 4096) << 21) ^ int64_t(c.z + 4096);
             if (seenCell.insert(key).second) {

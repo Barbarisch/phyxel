@@ -551,7 +551,9 @@ TEST(FloraModel, SeedlingToSkeletonIsContinuous) {
                     for (int y = 0; y < p.dim.y; ++y)
                         for (int z = 0; z < p.dim.z; ++z) {
                             const uint8_t m = p.mat[p.idx({x, y, z})];
-                            if (m && p.palette[m].rfind("Log", 0) == 0) w.insert({x + p.origin.x, y + p.origin.y, z + p.origin.z});
+                            // wood = log or twig (phase 2b: thin limbs are twig, still wood)
+                            if (m && (p.palette[m].rfind("Log", 0) == 0 || p.palette[m].rfind("Twig", 0) == 0))
+                                w.insert({x + p.origin.x, y + p.origin.y, z + p.origin.z});
                         }
                 return w;
             };
@@ -594,5 +596,36 @@ TEST(FloraModel, NoLiveNodeHasADeadParent) {
                 EXPECT_LT(rmax, 0.5f * heightAt(s, sk->stageAges.back()) + 1.0f) << s.id << " seed " << seed << " stage " << st;
             }
         }
+    }
+}
+
+// docs/TreeSystemPlan.md §3.10 (phase 2b): limbs drawn thinner than 0.1 m are TWIG (passable: a character walks through
+// a crown's outer twigs, a body does not snag on them), drawn with the bark's texture; trunks and limbs stay solid log.
+// A twig never overwrites log: every cell any thick limb covers stays log (no holes at junctions).
+TEST(FloraModel, ThinLimbsAreTwigThickWoodStaysLog) {
+    for (const char* id : {"oak", "birch", "scots_pine"}) {
+        const FloraSpecies* s = table().find(id);
+        ASSERT_NE(s, nullptr);
+        PlantRequest r;
+        r.species = s;
+        r.seed = 3;
+        r.age = 0.5 * s->maxLifespanYr;
+        const ForgedPlant p = floraPlant(r);
+        size_t twig = 0, log = 0;
+        for (size_t i = 0; i < p.mat.size(); ++i) {
+            if (!p.mat[i]) continue;
+            const std::string& n = p.palette[p.mat[i]];
+            twig += n.rfind("Twig", 0) == 0;
+            log += n.rfind("Twig", 0) != 0 && (n.find("Log") != std::string::npos || n == "enchanted_bark");
+        }
+        std::printf("[twig] %s: %zu twig cells, %zu log cells\n", id, twig, log);
+        EXPECT_GT(twig, 0u) << id << ": no twig at all";
+        EXPECT_GT(log, twig / 50) << id << ": the trunk must stay log";
+        // the trunk base (stem cell, y = 0 row at the origin) is log
+        const glm::ivec3 stem = -p.origin;
+        ASSERT_TRUE(stem.x >= 0 && stem.y >= 0 && stem.z >= 0 && stem.x < p.dim.x && stem.z < p.dim.z);
+        const uint8_t m = p.mat[p.idx(stem)];
+        ASSERT_NE(m, 0);
+        EXPECT_EQ(p.palette[m].rfind("Twig", 0), std::string::npos) << id << ": the stem base drew as twig";
     }
 }

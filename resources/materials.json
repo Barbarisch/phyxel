@@ -314,6 +314,7 @@
     {
       "name": "Log",
       "category": "material",
+      "flora": "wood",
       "description": "Oak log bark (all faces)",
       "physics": {
         "mass": 0.7,
@@ -346,6 +347,7 @@
     {
       "name": "LogHeartwood",
       "category": "material",
+      "flora": "wood",
       "description": "Raw cut oak \u2014 the inside of a chopped trunk (end grain top/bottom, long grain sides)",
       "resolution": 1024,
       "physics": {
@@ -627,6 +629,7 @@
     {
       "name": "Leaf",
       "category": "material",
+      "flora": "leaf",
       "description": "Light oak leaf foliage for trees and bushes",
       "physics": {
         "mass": 0.1,
@@ -773,6 +776,7 @@
     {
       "name": "LogBirch",
       "category": "material",
+      "flora": "wood",
       "description": "Pale birch log with dark streak bands",
       "physics": {
         "mass": 0.7,
@@ -805,6 +809,7 @@
     {
       "name": "LogSpruce",
       "category": "material",
+      "flora": "wood",
       "description": "Dark spruce log bark",
       "physics": {
         "mass": 0.7,
@@ -837,6 +842,7 @@
     {
       "name": "LeafBirch",
       "category": "material",
+      "flora": "leaf",
       "description": "Light yellow-green birch foliage",
       "physics": {
         "mass": 0.1,
@@ -869,6 +875,7 @@
     {
       "name": "LeafSpruce",
       "category": "material",
+      "flora": "leaf",
       "description": "Dark blue-green spruce needles",
       "physics": {
         "mass": 0.1,
@@ -901,6 +908,7 @@
     {
       "name": "LeafJungle",
       "category": "material",
+      "flora": "leaf",
       "description": "Vivid jungle canopy foliage",
       "physics": {
         "mass": 0.1,
@@ -933,6 +941,7 @@
     {
       "name": "LeafAutumn",
       "category": "material",
+      "flora": "leaf",
       "description": "Orange autumn foliage",
       "physics": {
         "mass": 0.1,
@@ -3033,6 +3042,7 @@
     {
       "name": "enchanted_log",
       "category": "material",
+      "flora": "wood",
       "description": "Enchanted oak log - bark with glowing green cracks (masked emissive)",
       "resolution": 1024,
       "emissiveStrength": 1.5,
@@ -3099,6 +3109,7 @@
     {
       "name": "LogPine",
       "category": "material",
+      "flora": "wood",
       "description": "Scaly-plate pine bark",
       "physics": {
         "mass": 0.7,
@@ -3131,6 +3142,7 @@
     {
       "name": "LogJungle",
       "category": "material",
+      "flora": "wood",
       "description": "Smooth green-grey tropical bole",
       "physics": {
         "mass": 0.7,
@@ -3163,6 +3175,7 @@
     {
       "name": "LogPalm",
       "category": "material",
+      "flora": "wood",
       "description": "Pale fibrous palm trunk",
       "physics": {
         "mass": 0.7,
@@ -3195,6 +3208,7 @@
     {
       "name": "LogRedwood",
       "category": "material",
+      "flora": "wood",
       "description": "Deep-furrowed warm redwood bark",
       "physics": {
         "mass": 0.7,
@@ -3387,6 +3401,7 @@
     {
       "name": "Fern",
       "category": "material",
+      "flora": "herb",
       "description": "Fern fronds (flora: herb; leaf physics, re-coloured leaf_jungle)",
       "physics": {
         "mass": 0.1,
@@ -3419,6 +3434,7 @@
     {
       "name": "FlowerPurple",
       "category": "material",
+      "flora": "herb",
       "description": "Purple flower spike (flora: herb)",
       "physics": {
         "mass": 0.1,
@@ -3450,6 +3466,7 @@
     {
       "name": "FlowerWhite",
       "category": "material",
+      "flora": "herb",
       "description": "White flower (flora: herb / aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3481,6 +3498,7 @@
     {
       "name": "MushroomStem",
       "category": "material",
+      "flora": "fungus",
       "description": "Mushroom stem (flora: fungus)",
       "physics": {
         "mass": 0.1,
@@ -3512,6 +3530,7 @@
     {
       "name": "MushroomCap",
       "category": "material",
+      "flora": "fungus",
       "description": "Red spotted mushroom cap (flora: fungus; procedural)",
       "physics": {
         "mass": 0.1,
@@ -3543,6 +3562,7 @@
     {
       "name": "Cactus",
       "category": "material",
+      "flora": "succulent",
       "description": "Ribbed columnar / barrel cactus with spines (flora: succulent; procedural)",
       "physics": {
         "mass": 0.7,
@@ -3574,6 +3594,7 @@
     {
       "name": "CactusPad",
       "category": "material",
+      "flora": "succulent",
       "description": "Prickly-pear pad with areoles (flora: succulent; procedural)",
       "physics": {
         "mass": 0.7,
@@ -3605,6 +3626,7 @@
     {
       "name": "Reed",
       "category": "material",
+      "flora": "aquatic",
       "description": "Reed / cattail stalks (flora: aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3636,6 +3658,7 @@
     {
       "name": "CattailHead",
       "category": "material",
+      "flora": "aquatic",
       "description": "Cattail seed head (flora: aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3667,6 +3690,7 @@
     {
       "name": "LilyPad",
       "category": "material",
+      "flora": "aquatic",
       "description": "Water-lily pad (flora: aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3699,6 +3723,7 @@
     {
       "name": "Pondweed",
       "category": "material",
+      "flora": "aquatic",
       "description": "Pondweed fronds and lily stems (flora: aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3730,6 +3755,7 @@
     {
       "name": "Kelp",
       "category": "material",
+      "flora": "aquatic",
       "description": "Giant kelp fronds (flora: aquatic)",
       "physics": {
         "mass": 0.1,
@@ -3761,6 +3787,7 @@
     {
       "name": "Fruit",
       "category": "material",
+      "flora": "leaf",
       "description": "Fruit cluster (flora: tree fruit, visual only)",
       "physics": {
         "mass": 0.1,
@@ -3792,6 +3819,7 @@
     {
       "name": "LogWeathered",
       "category": "material",
+      "flora": "wood",
       "description": "Weathered grey snag wood, bark sloughing (flora: wood, decay stage >= 5)",
       "physics": {
         "mass": 0.7,
@@ -3824,6 +3852,7 @@
     {
       "name": "enchanted_bark",
       "category": "material",
+      "flora": "wood",
       "description": "Enchanted tree bark - glowing cracks (flora: wood, floraGlow: lights per plant, not per block; same textures as enchanted_log)",
       "resolution": 1024,
       "emissiveStrength": 1.5,
@@ -3855,6 +3884,216 @@
         "bottom": "enchanted_log_bottom.png"
       },
       "floraGlow": true
+    },
+    {
+      "name": "Twig",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "Log",
+      "description": "Thin limbs of Log (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.55,
+          0.38,
+          0.18
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      }
+    },
+    {
+      "name": "TwigBirch",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogBirch",
+      "description": "Thin limbs of LogBirch (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.82,
+          0.8,
+          0.72
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.493
+      }
+    },
+    {
+      "name": "TwigSpruce",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogSpruce",
+      "description": "Thin limbs of LogSpruce (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.3,
+          0.21,
+          0.12
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 2.222
+      }
+    },
+    {
+      "name": "TwigPine",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogPine",
+      "description": "Thin limbs of LogPine (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.6,
+          0.45,
+          0.35
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 2.0
+      }
+    },
+    {
+      "name": "TwigJungle",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogJungle",
+      "description": "Thin limbs of LogJungle (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.55,
+          0.55,
+          0.45
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.25
+      }
+    },
+    {
+      "name": "TwigRedwood",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogRedwood",
+      "description": "Thin limbs of LogRedwood (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.55,
+          0.35,
+          0.22
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 2.381
+      }
+    },
+    {
+      "name": "TwigWeathered",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "LogWeathered",
+      "description": "Thin limbs of LogWeathered (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 512,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.59,
+          0.57,
+          0.54
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      }
+    },
+    {
+      "name": "TwigEnchanted",
+      "category": "material",
+      "flora": "twig",
+      "textureOf": "enchanted_bark",
+      "emissiveStrength": 1.5,
+      "emissiveThreshold": 0.6,
+      "description": "Thin limbs of enchanted_bark (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
+      "resolution": 1024,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.35,
+          1.0,
+          0.45
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      }
     }
   ]
 }

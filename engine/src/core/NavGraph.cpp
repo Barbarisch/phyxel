@@ -35,22 +35,41 @@ inline int dirIndex(int dx, int dz) {
 } // namespace
 
 NavGraph::NavGraph(ChunkManager* chunkManager) : m_chunkManager(chunkManager) {
-    // The live world is sub-cube: classify by cube type, sample Partial cubes at 1/9 m.
+    // The live world is sub-cube: classify by cube type, sample Partial cubes at 1/9 m (or 1/8 m on the switched world).
     if (m_chunkManager) {
-        m_fillFunc = [cm = m_chunkManager](const glm::ivec3& cube) -> CellFill {
-            switch (cm->getVoxelTypeAt(cube)) {
-                case VoxelLocation::EMPTY: return CellFill::Empty;
-                case VoxelLocation::CUBE:  return CellFill::Solid;
-                default:                   return CellFill::Partial;
-            }
-        };
-        m_microFunc = [this, cm = m_chunkManager](const glm::ivec3& micro) -> bool {
-            if (m_perM != MICRO)   // F7.22: the switched world's own 1/8 m voxels
-                if (const auto* r = cm->voxFoundReads()) return r->voxel(micro) != 0;
-            return cm->occupiedMicro(micro);
-        };
+        m_fillFunc = liveNavCellFill(m_chunkManager);
+        m_microFunc = liveNavMicro(m_chunkManager, [this] { return m_perM; });
     }
 }
+
+CellFillFunc liveNavCellFill(ChunkManager* cm, std::function<int(const glm::ivec3&)> obstacleFill) {
+    return [cm, obstacleFill](const glm::ivec3& cube) -> CellFill {
+        const int ob = obstacleFill ? obstacleFill(cube) : 0;
+        if (ob == 2) return CellFill::Solid;
+        switch (cm->collidesTypeAt(cube)) {   // §3.10: a block full of leaves is Empty, a trunk Solid
+            case VoxelLocation::CUBE:  return CellFill::Solid;
+            case VoxelLocation::EMPTY: return ob == 1 ? CellFill::Partial : CellFill::Empty;
+            default:                   return CellFill::Partial;
+        }
+    };
+}
+
+MicroQueryFunc liveNavMicro(ChunkManager* cm, std::function<int()> perM,
+                            std::function<bool(const glm::ivec3&)> obstacleMicro) {
+    return [cm, perM, obstacleMicro](const glm::ivec3& micro) -> bool {
+        // F7.22: on the switched world the graph runs at 8 cells per metre and reads the 1/8 m voxels directly
+        // (fetched per call: the reads are replaced at every stream shift); the non-voxel overlay stays a 1/9 m
+        // raster, sampled at the 1/9 cell holding this voxel's centre (stated)
+        if (perM && perM() == 8)
+            if (const auto* r = cm->voxFoundReads()) {
+                auto to9 = [](int v) { return static_cast<int>(std::floor((v + 0.5) * 9.0 / 8.0)); };
+                return r->collidesVoxel(micro) ||   // §3.10
+                       (obstacleMicro && obstacleMicro(glm::ivec3(to9(micro.x), to9(micro.y), to9(micro.z))));
+            }
+        return cm->collidesMicro(micro) || (obstacleMicro && obstacleMicro(micro));   // §3.10
+    };
+}
+
 NavGraph::NavGraph(VoxelQueryFunc queryFunc) : m_queryFunc(std::move(queryFunc)) {}
 NavGraph::NavGraph(CellFillFunc fill, MicroQueryFunc micro)
     : m_fillFunc(std::move(fill)), m_microFunc(std::move(micro)) {}
@@ -68,7 +87,7 @@ int64_t NavGraph::packCell(const glm::ivec3& c) {
 
 bool NavGraph::hasVoxel(const glm::ivec3& p) const {
     if (m_queryFunc) return m_queryFunc(p);
-    if (m_chunkManager) return m_chunkManager->hasVoxelAt(p);
+    if (m_chunkManager) return m_chunkManager->collidesAt(p);   // §3.10: what collides
     return false;
 }
 

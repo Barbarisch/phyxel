@@ -175,6 +175,9 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   Old worlds (no `flora` key in the recipe) stay `pool-v1`, byte-identical (`FloraPlan.PoolV1StampingIsByteIdentical`).
   NEW worlds also default to `pool-v1` until phase 2d (per-plant far tiers) flips `kFloraNewWorldDefault`; a game
   definition gets the new flora with `"world": {"floraGenerator": "forge-v2"}`.
+  Phase 2b (passable plant matter): materials carry `"flora"`; leaves / twigs / herbs / fungi / aquatics do not collide
+  (physics occupancy, CPU+GPU bodies, NavGraph + NavGrid) but still exist (raycast, pick, render, light). Never test
+  plant materials by name prefix -- `core/voxfound/Collides.h`. `PHYXEL_FLORA_PASSABLE_STUB=1` = the old rule (A/B).
   ⚠️ Run its engine on `--port 8471` in that clone; never on 8090.
 
 - **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the

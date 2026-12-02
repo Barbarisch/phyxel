@@ -255,7 +255,7 @@ void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubs
             if (subsystems.chunkManager) {
                 const int mx = m.position.x * 9 + 4, mz = m.position.z * 9 + 4;
                 for (int my = (m.position.y + 2) * 9; my >= (m.position.y - 2) * 9; --my)
-                    if (subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }
+                    if (subsystems.chunkManager->collidesMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }   // §3.10
             }
             if (topMicro != INT_MIN)
                 id = subsystems.placedObjectManager->placeTemplateMicro(

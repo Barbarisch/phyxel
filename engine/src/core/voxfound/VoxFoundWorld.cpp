@@ -37,6 +37,7 @@
 #include "core/RpgItem.h"
 #include "core/DamageSystem.h"
 #include "core/DamageStage.h"
+#include "core/voxfound/Collides.h"
 #include "utils/GpuProfiler.h"
 #include "scene/VoxelInteractionSystem.h"
 #include "scene/AnimatedVoxelCharacter.h"
@@ -948,10 +949,10 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                         const glm::ivec3 c(cube.x >> 5, cube.y >> 5, cube.z >> 5);
                         const Core::VoxFound::BlockStore* st = voxFoundEdit.chunkStore(c);
                         if (!st) return false;
-                        auto veg = [this](uint8_t m) {
-                            return m && m < voxFoundPalette.size() &&
-                                   (voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0);
-                        };
+                        // §3.10: TREE matter by category (was a Leaf* / Log* name prefix: missed enchanted_log), from
+                        // the table rebuilt when the palette changes (never per cell)
+                        const std::vector<uint8_t>* plant = voxFoundTreeMatter.load(std::memory_order_acquire);
+                        auto veg = [&plant](uint8_t m) { return plant && m < plant->size() && (*plant)[m]; };
                         const glm::ivec3 b(cube.x & 31, cube.y & 31, cube.z & 31);   // the cube's block in the chunk
                         uint8_t u = 0;
                         if (st->uniformBlock(b, u)) return veg(u);
@@ -995,6 +996,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     voxFoundDamageStub);
                 voxFoundWorldReads = std::make_unique<WorldReads>(
                     [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); }, voxFoundEdit.chunkCoords());
+                voxFoundWorldReads->setCollidesSource([this] { return voxFoundCollidesNow(); });   // §3.10
                 if (chunkManager && !voxFoundWorldSwitchStub) chunkManager->setVoxFoundReads(voxFoundWorldReads.get());
                 // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
                 if (chunkManager && !voxFoundBoundsStub) {   // F8.3b: the switched world's play bounds
@@ -1349,6 +1351,7 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
             return -1;
         }
         voxFoundPalette.push_back(name);
+        voxFoundFloraTablesRefresh();   // §3.10: the appended material's collides / tree-matter entries
         voxFoundLeafTex.resize(voxFoundPalette.size(), 0);
         for (int f = 0; f < 6; ++f) {
             const uint16_t t = Core::MaterialRegistry::instance().getTextureIndex(name, f);
@@ -1878,7 +1881,7 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
     // objects the old vegetation gate removes (found live: the first seat landed on a canopy 20 m up)
     std::vector<char> vegetation(256, 0);
     for (size_t m = 1; m < voxFoundPalette.size() && m < 256; ++m)
-        vegetation[m] = voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0;
+        vegetation[m] = Core::VoxFound::isTreeMatter(voxFoundPalette[m]) ? 1 : 0;   // §3.10: tree matter, by category
     // F8.4: registered structures this one's footprint overlaps are cleared first (no stacking -- the old pipeline's
     // rule): air over each one's box from its floor surface up (its slab / foundation stay)
     nlohmann::json overlapsCleared = nlohmann::json::array();
@@ -2748,9 +2751,10 @@ void VoxFoundWorld::voxFoundPhysSwitch(bool on) {
         g->setExternalQuery([this, i](const glm::vec3& mn, const glm::vec3& mx, std::vector<Physics::OccupiedBox>& out) {
             if (i >= voxFoundEdit.chunkCount()) return;
             const auto& ch = voxFoundEdit.chunk(i);
+            const std::vector<uint8_t>* collides = voxFoundCollidesNow();   // §3.10: passable plant matter emits no box
             Core::VoxFound::storeBoxes(ch.store, ch.originVoxel, mn, mx, [&](glm::vec3 lo, glm::vec3 hi) {
                 out.push_back({(lo + hi) * 0.5f, (hi - lo) * 0.5f});
-            });
+            }, collides);
         });
         vw->setGridOverride(c, g.get());
         voxFoundPhysGrids.push_back(std::move(g));
@@ -3040,12 +3044,29 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
     renderCoordinator->setVoxFoundEmissiveLights(std::move(lights));
 }
 
+// §3.10: the palette's tables are rebuilt where the palette CHANGES (the main thread: an edit appends, a region load
+// replaces) and published atomically; readers (physics workers, NavGraph build threads, the tree-cell test) only load.
+void VoxFoundWorld::voxFoundFloraTablesRefresh() {
+    auto c = std::make_shared<const std::vector<uint8_t>>(Core::VoxFound::collidesTable(voxFoundPalette));
+    auto t = std::make_shared<const std::vector<uint8_t>>(
+        Core::VoxFound::floraTable(voxFoundPalette, &Core::VoxFound::isTreeMatter));
+    voxFoundTablesKeep.push_back(c);
+    voxFoundTablesKeep.push_back(t);
+    voxFoundCollides.store(c.get(), std::memory_order_release);   // null before the first palette: all collide
+    voxFoundTreeMatter.store(t.get(), std::memory_order_release);
+}
+
 nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::vec3& fwdIn, float depthM, bool release) {
     using namespace Core::VoxFound;
     nlohmann::json r = {{"contact", false}};
     if (!voxFoundWorldReads || voxFoundEdit.empty()) return {{"contact", false}, {"error", "no switched world"}};
-    auto isLog = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Log", 0) == 0; };
-    auto isLeaf = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Leaf", 0) == 0; };
+    // §3.10: by category -- wood (incl. twig) is choppable, any other plant matter is foliage feedback (the name prefixes
+    // missed enchanted_log: an enchanted oak chopped as leaves only, red in §7.3)
+    auto solidPlant = [](const std::string& n) { return isFloraWood(n) || floraOf(n) == "succulent"; };
+    const auto woodT = floraTable(voxFoundPalette, +solidPlant);
+    const auto softT = floraTable(voxFoundPalette, &isPassable);
+    auto isLog = [&](uint8_t m) { return m < woodT.size() && woodT[m]; };   // wood, twig, cactus: the blade bites
+    auto isLeaf = [&](uint8_t m) { return m < softT.size() && softT[m] && !isLog(m); };   // passable: feedback only
     const float vm = 1.0f / float(kVoxelsPerM);
     const glm::ivec3 bv(glm::floor(blade * float(kVoxelsPerM)));
     // contact: the nearest Log voxel centre within 0.3 m of the blade (the blade bites wood whenever it reaches wood,
@@ -3983,6 +4004,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             if (f == 0) leafTex[m] = t;
         }
     voxFoundPalette = palette;   // F2.16: edits look materials up here (and may append)
+    voxFoundFloraTablesRefresh();   // §3.10: a replaced palette publishes its tables
     voxFoundLeafTex = leafTex;
     voxFoundPreview.sprigs.resize(sprigRecs.size());
     for (size_t i = 0; i < sprigRecs.size(); ++i) {   // as the single-area preview: leaf texture face 0, full sky

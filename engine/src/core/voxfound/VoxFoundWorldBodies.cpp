@@ -60,6 +60,7 @@
 //    material in the lab). The ledger then counts rubble units / 256 instead of the crumbs; water is reported apart.
 
 #include "core/voxfound/VoxFoundWorld.h"
+#include "core/voxfound/Collides.h"
 
 #include <algorithm>
 #include <chrono>
@@ -721,10 +722,11 @@ void VoxFoundWorld::handleVoxFoundBodies(const Core::APICommand& cmd, nlohmann::
             for (size_t i = 1; i < voxFoundPalette.size(); ++i) {
                 const std::string& n = voxFoundPalette[i];
                 FractureMaterial fm = lm[kStone];
-                if (has(n, "Log") || has(n, "Wood") || has(n, "Plank")) fm = lm[kWood];
+                if (isFloraWood(n) || has(n, "Wood") || has(n, "Plank")) fm = lm[kWood];   // §3.10: trunks by category
                 else if (has(n, "Glass")) fm = lm[kGlass];
                 else if (has(n, "Brick")) fm = lm[kBricks];
                 fm.name = n;
+                fm.passable = isPassable(n);   // §3.10: a body falls through the world's leaves
                 mats[i] = fm;
             }
             glm::vec3 d(0.0f, -1.0f, 0.0f);

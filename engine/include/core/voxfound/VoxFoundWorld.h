@@ -169,6 +169,15 @@ public:
     Core::VoxFound::Preview voxFoundPreview;                           // F2.2 what the renderer draws (setVoxFoundPreview)
     Core::VoxFound::RegionEdit voxFoundEdit;                           // F2.16 editable region store ({"editable":true})
     std::vector<std::string> voxFoundPalette;                          // F2.16 the region palette (edits may append)
+    // docs/TreeSystemPlan.md §3.10: the palette's collides table (physics occupancy, the colliding reads), rebuilt
+    // when the palette grows or is replaced
+    // published lock-free (plain atomic pointers); every published table is kept alive here (at most one per palette
+    // size: bounded), so a reader's pointer never dangles
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> voxFoundTablesKeep;
+    std::atomic<const std::vector<uint8_t>*> voxFoundCollides{nullptr};
+    std::atomic<const std::vector<uint8_t>*> voxFoundTreeMatter{nullptr};
+    void voxFoundFloraTablesRefresh();
+    const std::vector<uint8_t>* voxFoundCollidesNow() const { return voxFoundCollides.load(std::memory_order_acquire); }
     std::vector<uint16_t> voxFoundLeafTex;                             // F2.16 sprig texture per palette material
     // F7.3: the world switch -- the region drawn AND ChunkManager's reads routed to its stores (WorldReads)
     std::unique_ptr<Core::VoxFound::WorldReads> voxFoundWorldReads;

@@ -51,4 +51,43 @@ bool WorldReads::occupiedMicro(glm::ivec3 micro) const {
     return voxel({v(micro.x), v(micro.y), v(micro.z)}) != 0;
 }
 
+// docs/TreeSystemPlan.md §3.10: the COLLIDING reads -- passable plant matter is air here, nowhere else
+namespace {
+bool collidesId(uint8_t m, const std::vector<uint8_t>* t) { return m && (!t || m >= t->size() || (*t)[m]); }
+}  // namespace
+
+VoxelLocation::Type WorldReads::collidesTypeAt(glm::ivec3 cube) const {
+    if (!m_collidesOf) return typeAt(cube);
+    const std::vector<uint8_t>* table = m_collidesOf();
+    const glm::ivec3 c = wrDiv(cube, kBlocksPerChunk);
+    const BlockStore* s = m_storeOf(c);
+    if (!s) return VoxelLocation::EMPTY;
+    const glm::ivec3 b = cube - c * kBlocksPerChunk;
+    if (s->blockSolidCount(b) == 0) return VoxelLocation::EMPTY;
+    uint8_t u = 0;
+    if (s->uniformBlock(b, u)) return collidesId(u, table) ? VoxelLocation::CUBE : VoxelLocation::EMPTY;
+    // early exit: a block with both a colliding and a non-colliding voxel is SUBDIVIDED (most surface blocks answer
+    // within a few reads)
+    const glm::ivec3 o = b * 8;
+    bool any = false, none = false;
+    for (int x = 0; x < 8; ++x)
+        for (int y = 0; y < 8; ++y)
+            for (int z = 0; z < 8; ++z) {
+                (collidesId(s->at(o + glm::ivec3(x, y, z)), table) ? any : none) = true;
+                if (any && none) return VoxelLocation::SUBDIVIDED;
+            }
+    return any ? VoxelLocation::CUBE : VoxelLocation::EMPTY;
+}
+
+bool WorldReads::collidesVoxel(glm::ivec3 v) const {
+    const uint8_t m = voxel(v);
+    if (!m_collidesOf) return m != 0;
+    return collidesId(m, m_collidesOf());
+}
+
+bool WorldReads::collidesMicro(glm::ivec3 micro) const {
+    auto v = [](int m) { return wrDiv(16 * m + 8, 18); };
+    return collidesVoxel({v(micro.x), v(micro.y), v(micro.z)});
+}
+
 }  // namespace Phyxel::Core::VoxFound

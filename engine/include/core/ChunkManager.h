@@ -275,6 +275,13 @@ public:
     /// Sub-voxel floor height at a world voxel as a fraction of the voxel, NEGATIVE if fully solid. Empty reads 0.
     float subVoxelFloor(const glm::ivec3& worldPos) const;
     VoxelLocation::Type getVoxelTypeAt(const glm::ivec3& worldPos) const;
+    /// docs/TreeSystemPlan.md §3.10: what COLLIDES (navigation): passable plant matter reads as air.
+    VoxelLocation::Type collidesTypeAt(const glm::ivec3& worldPos) const;
+    bool collidesAt(const glm::ivec3& worldPos) const { return collidesTypeAt(worldPos) != VoxelLocation::EMPTY; }
+    bool collidesMicro(const glm::ivec3& micro) const;
+    /// The walkability probes' occupancy (TraversalProbe: settlement gate, doorsteps, /api/walk/probe): what a
+    /// character collides with -- passable plant matter is not an obstacle and not ground (§3.10).
+    bool walkOccupiedMicro(const glm::ivec3& micro) const { return collidesMicro(micro); }
     /// Static occupancy at world MICRO coords (cube*9 + 0..8) -- the NavGraph's Partial-cube sampler.
     bool occupiedMicro(const glm::ivec3& micro) const;
     /// docs/VoxelFoundationPlan.md F7.1: the switched world's reads. Not owned; must outlive its use.

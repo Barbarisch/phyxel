@@ -330,7 +330,17 @@ void addFronds(Rng& rng, const ForgeParams& p, std::vector<ForgeNode>& nodes, st
 }
 
 // enchanted_bark: the model's glowing enchanted-oak bark (phase 2a); the forge itself never emits it
-bool isWoodName(const std::string& n) { return n.rfind("Log", 0) == 0 || n == "enchanted_log" || n == "enchanted_bark"; }
+// the wood the forge (and the model) EMIT -- the generators' own vocabulary, not a material-name prefix test (§3.10);
+// a registry-free list so the CLI and the parity tests run without materials.json
+bool isWoodName(const std::string& n) {
+    static const char* const kWood[] = {"Log", "LogBirch", "LogSpruce", "LogPine", "LogJungle", "LogPalm", "LogRedwood",
+                                        "LogWeathered", "enchanted_log", "enchanted_bark", "Twig", "TwigBirch",
+                                        "TwigSpruce", "TwigPine", "TwigJungle", "TwigRedwood", "TwigWeathered",
+                                        "TwigEnchanted"};
+    for (const char* w : kWood)
+        if (n == w) return true;
+    return false;
+}
 
 }  // namespace
 
@@ -476,6 +486,9 @@ std::string forgeToVoxelText(const ForgedPlant& p, const std::vector<std::string
     std::ostringstream o;
     o << "# grid: 8\n";
     for (const auto& h : header) o << h << "\n";
+    // the plant's cell (0,0,0) offset: the stem cell sits at file cell (-origin) -- where rigs anchor a model plant on
+    // the ground (docs/TreeSystemPlan.md §2.3)
+    o << "# origin " << p.origin.x << " " << p.origin.y << " " << p.origin.z << "\n";
     std::vector<uint8_t> left = p.mat;
     auto L = [&](int x, int y, int z) -> uint8_t {
         if (x < 0 || y < 0 || z < 0 || x >= p.dim.x || y >= p.dim.y || z >= p.dim.z) return 0;
