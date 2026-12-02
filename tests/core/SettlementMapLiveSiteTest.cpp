@@ -4168,16 +4168,58 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
     d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
     d.jobs = &jobs;
+    // The 32nd audit (gap 1c): the rig had no light store and no location registry, so nothing was asked about a
+    // refused site's lights or locations. A counting light store at the Host seam (ids as a light manager hands them
+    // out; the set of live lights by id) and a real LocationRegistry.
+    std::map<int, glm::vec3> lightsLive;
+    int lightsMade = 0, lightRemoveCalls = 0, nextLightId = 100;
+    d.host.settlement.addPointLight = [&](const glm::vec3& p, const glm::vec3&, float, float) {
+        lightsLive[nextLightId] = p;
+        ++lightsMade;
+        return nextLightId++;
+    };
+    d.host.removePointLight = [&](int id) { ++lightRemoveCalls; return lightsLive.erase(id) > 0; };
+    LocationRegistry locations;
+    d.host.locations = &locations;
+    d.host.settlement.locations = &locations;
     // the REAL plan, and one unit at the end that marks a route blocked: the build runs whole, then the gate's verdict refuses it
-    d.planSettlement = [settle = d.host.settlement](const nlohmann::json& params) {
+    // (the 32nd audit: planned with the settlement deps the REALIZER hands over - planSettlementWith - as the editor's
+    // own forced refusal does; the older seam planned with this test's copy of the host's deps, whose lights the
+    // realizer never hears of)
+    const auto planThenBlock = [](const nlohmann::json& params, const SettlementBuildService::Deps& settle) {
         SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
         if (p.ok() && p.walkability)
             p.units.push_back({"test: one route blocked", [w = p.walkability] { if (w->is_object()) (*w)["blocked"] = w->value("blocked", 0) + 1; }});
         return p;
     };
+    d.planSettlementWith = planThenBlock;
     WorldForgeLazyRealizer lazy(d);
     glm::ivec3 mn, mx;
     ASSERT_TRUE(WorldForgeLazyRealizer::siteResident(rig.cm, *rig.gen, *rig.site, d, &mn, &mx));
+    // The 32nd audit (gap 1b): one chunk of the hold box that the residency question does NOT ask about (the question
+    // asks each sampled column's SURFACE chunk; the box also holds the chunk rows under and over them) has not arrived
+    // when the job starts - so the snapshot taken at the start cannot hold it - and arrives before the job's first
+    // unit runs. The snapshot must keep it as it arrives, and a write into it must be undone with the rest. The
+    // lowest such chunk is taken (deep ground: the write below cannot disturb the build). The sum "before" is taken
+    // with every chunk shown.
+    const auto sumBeforeAll = rig.w.sumAll();
+    glm::ivec3 late(INT_MIN);
+    {
+        std::vector<glm::ivec3> inBox;
+        for (const glm::ivec3& c : rig.w.residentChunks()) {
+            const glm::ivec3 o = c * 32;
+            if (o.x <= mx.x && o.x + 31 >= mn.x && o.y <= mx.y && o.y + 31 >= mn.y && o.z <= mx.z && o.z + 31 >= mn.z) inBox.push_back(c);
+        }
+        std::sort(inBox.begin(), inBox.end(), [](const glm::ivec3& a, const glm::ivec3& b) { return a.y != b.y ? a.y < b.y : a.x != b.x ? a.x < b.x : a.z < b.z; });
+        for (const glm::ivec3& c : inBox) {
+            rig.w.hideChunk(c);
+            if (WorldForgeLazyRealizer::siteResident(rig.cm, *rig.gen, *rig.site, d, nullptr, nullptr)) { late = c; break; }
+            rig.w.unhideChunk(c);   // the residency question asks about this one: without it the job could not start
+        }
+    }
+    const bool lateArm = late.x != INT_MIN;
+    bool lateShown = false;
+    size_t lateWritten = 0;
     // PORT(voxfound): was the Chunks of cm.chunkMap touching the box; now the resident chunks of the rig's store.
     const auto boxChunks = [&] {
         int n = 0;
@@ -4192,11 +4234,23 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     // the build had changed (they re-generate). Chunks cannot be dropped and re-generated on main's store, so the
     // property is asked of the world itself: the rig's voxel sum after the refusal equals the sum before the build
     // ("leaves nothing behind"). dirtyChunks() now answers 0 when the sums are equal, 1 when they are not.
-    const auto sumBefore = rig.w.sumAll();
+    // (the 32nd audit: the sum before is the one taken with EVERY chunk shown - the late chunk is shown again before
+    // the sum after is read)
+    const auto sumBefore = sumBeforeAll;
     const auto dirtyChunks = [&] { return rig.w.sumAll() == sumBefore ? 0 : 1; };
-    size_t objectsPeak = 0; int loops = 0;
+    size_t objectsPeak = 0, locationsPeak = 0; int loops = 0;
     for (; loops < 200000; ++loops) {
-        lazy.update(); jobs.tick(1);
+        lazy.update();
+        // the late chunk arrives when the job has just been started (the snapshot was taken in that update) and before
+        // its first unit runs; then one voxel is written into it through the world's write hook - THE TEST'S OWN
+        // write, standing for a job unit's (whether the hamlet's units reach this chunk is not relied on)
+        if (lateArm && !lateShown && lazy.status().value("active_site", -1) >= 0) {
+            rig.w.unhideChunk(late);
+            lateShown = true;
+            lateWritten = rig.cm.voxFoundWrite()({{late * 256 + glm::ivec3(128, 128, 128), std::string("Bricks")}}, "audit32: a write into the chunk that arrived mid-job");
+        }
+        jobs.tick(1);
+        locationsPeak = std::max(locationsPeak, locations.getAllLocations().size());
         objectsPeak = std::max(objectsPeak, rig.placed.list().size());
         const nlohmann::json st = lazy.status();
         if (st.value("active_site", -1) < 0 && !st["outcomes"].empty()) break;
@@ -4215,6 +4269,34 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     // PORT(voxfound): was EXPECT_LT(boxChunks(), chunksBefore) - "the changed chunks were dropped": the mechanism of the old undo, with no counterpart on a store that cannot drop a chunk. NOT asserted; the sum equality above carries the property.
     EXPECT_EQ(after.value("holds", -1), 0);
     EXPECT_EQ(lazy.status()["started"].size(), 1u);
+    // ---- the 32nd audit, gap 1c: lights, records of every category, locations ----
+    const nlohmann::json oc = after["outcomes"].empty() ? nlohmann::json::object() : after["outcomes"][0];
+    std::map<std::string, int> recordsLeft;
+    for (const auto& o : rig.placed.list()) ++recordsLeft[o.category];
+    std::printf("[ audit 32 ] lights made %d, live after the undo %zu (remove calls %d; the outcome: lights_made %d, removed_lights %d); locations at the peak %zu, left %zu (outcome removed_locations %d); record categories left %zu; outcome forgotten_objects %d, removed_fixtures %d, removed_item_props %d; snapshot chunks %d of which kept on arrival %d (late chunk arm %s, shown mid-job %s), restored chunks %d, voxels %lld, left region %d, changed outside %d\n",
+                lightsMade, lightsLive.size(), lightRemoveCalls, oc.value("lights_made", -1), oc.value("removed_lights", -1), locationsPeak, locations.getAllLocations().size(),
+                oc.value("removed_locations", -1), recordsLeft.size(), oc.value("forgotten_objects", -1), oc.value("removed_fixtures", -1), oc.value("removed_item_props", -1),
+                oc.value("snapshot_chunks", -1), oc.value("snapshot_chunks_added_on_arrival", -1), lateArm ? "ON" : "OFF", lateShown ? "yes" : "no",
+                oc.value("restored_chunks", -1), oc.value("restored_voxels", -1LL), oc.value("chunks_left_region", -1), oc.value("chunks_changed_outside_snapshot", -1));
+    EXPECT_GT(lightsMade, 0) << "the build made no light - the light assertions below read nothing";
+    EXPECT_EQ(lightsLive.size(), 0u) << "a refused site's point lights were kept";
+    EXPECT_EQ(oc.value("lights_made", -1), lightsMade) << "the realizer did not hear of every light its site's build made";
+    EXPECT_EQ(oc.value("removed_lights", -1), lightsMade);
+    EXPECT_FALSE(oc.value("lights_not_removed", false));
+    EXPECT_TRUE(recordsLeft.empty()) << "records left by category: " << nlohmann::json(recordsLeft).dump();
+    EXPECT_GT(locationsPeak, 0u) << "the build registered no location - the location assertion below reads nothing";
+    EXPECT_EQ(locations.getAllLocations().size(), 0u) << "a refused site's locations were kept";
+    EXPECT_FALSE(oc.value("voxels_not_undone", true));
+    EXPECT_EQ(oc.value("chunks_left_region", -1), 0);
+    EXPECT_EQ(oc.value("chunks_changed_outside_snapshot", -1), 0) << "the job changed a chunk the snapshot does not hold";
+    // ---- gap 1b: the chunk that arrived mid-job ----
+    EXPECT_TRUE(lateArm) << "rig: no chunk of the hold box lies outside the residency question - the arrival arm did not run";
+    if (lateArm) {
+        EXPECT_TRUE(lateShown);
+        EXPECT_EQ(lateWritten, 1u) << "rig: the write into the arrived chunk changed nothing";
+        EXPECT_EQ(oc.value("snapshot_chunks_added_on_arrival", -1), 1) << "the chunk that entered the box during the job was not kept";
+        EXPECT_EQ(oc.value("snapshot_chunks", -1), chunksBefore + 1) << "restored set != box set: the snapshot must hold every chunk of the box that was ever resident during the job";
+    }
 }
 
 // M6-8-0 (docs/evidence/worldforge_v2/m3c_chains/pm_chain665.txt): a site's map planned from the generator's fields

@@ -8,6 +8,7 @@
 // same-named pointers the host binds. Hosted by the editor (Application) and, next, by GameShell.
 #include <functional>
 #include "core/voxfound/WorldReads.h"
+#include "core/voxfound/SiteSnapshot.h"
 #include "core/voxfound/EmissiveLights.h"
 #include <array>
 #include <chrono>
@@ -219,9 +220,9 @@ public:
     nlohmann::json voxFoundSettleRubble();                       // F8.2: a world rig's rubble into whole voxels
     // F8.4: the switched world's structures (box in world voxels, floor surface voxel) -- a new one clears those it
     // overlaps; saved in world_meta "voxfound_structures"
-    struct VoxFoundStructure { glm::ivec3 lo{0}, hi{0}; int floor = 0; int id = 0; nlohmann::json lights = nlohmann::json::array();
-                               nlohmann::json props = nlohmann::json::array();       // F7.21d: its item props' ids
-                               nlohmann::json fixtures = nlohmann::json::array(); };  // F7.21e: its fixture records' ids
+    // (the 32nd audit: the record, the registry's read and the site snapshot live in core/voxfound/SiteSnapshot.h, where
+    // a test can run them; lights F7.21c, item props' ids F7.21d, fixture records' ids F7.21e)
+    using VoxFoundStructure = Core::VoxFound::StructureRecord;
     void voxFoundStructureAttachLights(int structureId, const nlohmann::json& lights);   // F7.21c
     std::vector<VoxFoundStructure> voxFoundStructures;
     int voxFoundStructureNext = 1;
@@ -231,20 +232,16 @@ public:
     /// Rehearsal (defect: point lights doubled on restart): the registry is read from world_meta ONCE per world. Every
     /// stream shift switches the world off and on again, and each switch-on used to read the registry again - adding
     /// every saved structure's lights a second time and replacing the in-memory registry (entries made since the last
-    /// save were lost). Reset where a new world begins (voxFoundBoot, sceneSave).
-    bool voxFoundStructuresRestored = false;
-    size_t voxFoundStructuresLoadCalls = 0, voxFoundStructuresLoadSkipped = 0;
+    /// save were lost). The 32nd audit: decided per DATABASE and only once a store is attached
+    /// (Core::VoxFound::RegistryReadGate - a first ask without a store used to mean the registry was never read);
+    /// forgotten where a new world begins (voxFoundBoot, sceneSave), and a different database is read without a reset.
+    Core::VoxFound::RegistryReadGate voxFoundStructuresGate;
     // Rehearsal (a refused site's undo; ChunkManager::VoxFoundBoxUndo): the box's chunks as the region held them
-    // before the site's job, their "edited" marks, and the structure registry's ids.
-    struct VoxFoundSiteSnapshot {
-        struct Kept { Core::VoxFound::BlockStore store; bool edited = false; };
-        bool taken = false;
-        std::map<std::tuple<int, int, int>, Kept> chunks;
-        std::set<std::tuple<int, int, int>> editedBefore;   // every chunk already edited (region + stream cache)
-        std::set<int> structureIds;
-        int structureNext = 1;
-        size_t bytes = 0;
-    } voxFoundSiteSnapshot;
+    // before the site's job (and, the 32nd audit, each chunk of the box that ENTERS the region during the job, as it
+    // arrives), their "edited" marks, and the structure registry's ids. The logic is Core::VoxFound::SiteSnapshot.
+    using VoxFoundSiteSnapshot = Core::VoxFound::SiteSnapshot;
+    VoxFoundSiteSnapshot voxFoundSiteSnapshot;
+    Core::VoxFound::SiteSnapshotHost voxFoundSiteSnapshotHost(bool* anyWritten);
     int voxFoundSiteSnapshotTake(const glm::ivec3& minCube, const glm::ivec3& maxCube);
     ChunkManager::VoxFoundBoxUndoStats voxFoundSiteSnapshotRestore();
     bool voxFoundBoundsStub = false;

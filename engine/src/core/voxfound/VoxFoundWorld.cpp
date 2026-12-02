@@ -578,8 +578,11 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         if (cmd.params.value("struct_registry", false)) {   // F8.4
             response = voxFoundStructuresJson();
             response["count"] = voxFoundStructures.size();
-            response["load_calls"] = voxFoundStructuresLoadCalls;       // rehearsal: the registry is read once per world
-            response["load_skipped"] = voxFoundStructuresLoadSkipped;
+            response["load_calls"] = voxFoundStructuresGate.calls;       // rehearsal: the registry is read once per database
+            response["load_skipped"] = voxFoundStructuresGate.skipped;
+            response["load_no_store"] = voxFoundStructuresGate.noStore;   // asks made with no database attached (nothing decided)
+            response["load_database"] = voxFoundStructuresGate.database();
+            response["site_snapshot_arrivals"] = voxFoundSiteSnapshot.arrivals;
             response["site_snapshot_taken"] = voxFoundSiteSnapshot.taken;
             return;
         }
@@ -868,6 +871,15 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 if (voxFoundSwitchLoadSaved) voxFoundStructuresLoad();   // F8.4
                 voxFoundSpansLoadPending = voxFoundSwitchLoadSaved && !voxFoundSpansRestored;   // F7.19: once per switch-on (not per stream shift)
                 loadReport["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            }
+            // The 32nd audit (gap 1b): this is where a stream shift's chunks ARRIVE (both shift paths end in this
+            // switch-on) and where their saved / cached voxels were just loaded. A chunk of a held site's box that
+            // was not resident when the snapshot was taken is kept NOW, before any job unit can write into it.
+            if (on && voxFoundSiteSnapshot.taken) {
+                const int added = voxFoundSiteSnapshot.extend(voxFoundSiteSnapshotHost(nullptr));
+                if (added)
+                    LOG_INFO_FMT("VoxFound", "site snapshot: " << added << " chunk(s) of the held box entered the region during the job and were kept as they arrived ("
+                                 << voxFoundSiteSnapshot.chunks.size() << " kept in all)");
             }
             voxFoundPhysSwitch(on);   // F7.8: the physics occupancy follows the switch
             // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
@@ -2152,7 +2164,7 @@ void VoxFoundWorld::voxFoundBoot() {
     }
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the last world's streamed-out chunks
-    voxFoundStructuresRestored = false;   // rehearsal: a new world reads its own structure registry (once)
+    voxFoundStructuresGate.reset();   // rehearsal: a new world reads its own structure registry (once)
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     voxFoundFocusGen.reset();     // S14's focus surface sampler is a copy of the LAST world's generator
     voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
@@ -2484,56 +2496,32 @@ nlohmann::json VoxFoundWorld::voxFoundStructuresJson() const {
 }
 void VoxFoundWorld::voxFoundStructuresLoad() {
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
-    ++voxFoundStructuresLoadCalls;
-    // Rehearsal (defect: point lights doubled on restart): ONCE per world. This runs at every switch-on, and every
+    // Rehearsal (defect: point lights doubled on restart): ONCE per database. This runs at every switch-on, and every
     // stream shift is a switch-off + switch-on; each further read added every saved structure's lights again (17 -> 27
     // after one shift) and replaced the in-memory registry by the last save's.
-    if (voxFoundStructuresRestored) {
-        ++voxFoundStructuresLoadSkipped;
-        return;
+    // The 32nd audit: WHEN it is read is Core::VoxFound::RegistryReadGate's (nothing is decided while no database is
+    // attached; another database is read again), and the read itself is loadStructureRegistryOnce - both in
+    // core/voxfound/SiteSnapshot.h, run by VoxFoundSiteSnapshotTest. Here: the database and the light store.
+    using namespace Core::VoxFound;
+    std::function<int(const glm::vec3&, const glm::vec3&, float, float)> addLight;
+    std::function<bool(int)> removeLight;
+    if (renderCoordinator) {
+        addLight = [this](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {
+            return renderCoordinator->getLightManager().addPointLight(Graphics::LightSource::Fixture, p, c, intensity, radius);
+        };
+        removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
     }
-    voxFoundStructuresRestored = true;
-    if (!ws || !ws->hasMeta("voxfound_structures")) return;
-    try {
-        const nlohmann::json j = nlohmann::json::parse(ws->getMeta("voxfound_structures"));
-        // the entries being replaced give their lights back first (a registry read over a live one must not leave them)
-        size_t replacedLights = 0;
-        if (renderCoordinator)
-            for (const auto& old : voxFoundStructures)
-                for (const auto& l : old.lights)
-                    if (l.is_object() && l.value("id", -1) >= 0 && renderCoordinator->getLightManager().removeLight(l["id"].get<int>()))
-                        ++replacedLights;
-        const size_t replaced = voxFoundStructures.size();
-        voxFoundStructures.clear();
-        for (const auto& e : j.at("structures")) {
-            VoxFoundStructure s;
-            s.id = e.at("id").get<int>();
-            s.lo = {e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>()};
-            s.hi = {e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>()};
-            s.floor = e.at("floor").get<int>();
-            if (e.contains("lights") && renderCoordinator)   // F7.21c: re-registered (light ids are per session)
-                for (const auto& l : e["lights"]) {
-                    nlohmann::json r = l;
-                    const auto& p = l["pos"];
-                    const auto& c = l["color"];
-                    r["id"] = renderCoordinator->getLightManager().addPointLight(
-                        Graphics::LightSource::Fixture, glm::vec3(p[0].get<float>(), p[1].get<float>(), p[2].get<float>()),
-                        glm::vec3(c[0].get<float>(), c[1].get<float>(), c[2].get<float>()), l.value("intensity", 1.0f),
-                        l.value("radius", 1.0f));
-                    s.lights.push_back(r);
-                }
-            if (e.contains("props")) s.props = e["props"];   // F7.21d: placed-object ids (the props persist themselves)
-            if (e.contains("fixtures")) s.fixtures = e["fixtures"];   // F7.21e
-            voxFoundStructures.push_back(s);
-        }
-        voxFoundStructureNext = j.value("next", int(voxFoundStructures.size()) + 1);
-        size_t lights = 0;
-        for (const auto& s : voxFoundStructures) lights += s.lights.size();
-        LOG_INFO_FMT("VoxFound", "structure registry read from world.db: " << voxFoundStructures.size() << " structures, " << lights
-                     << " lights registered (replaced " << replaced << " in-memory entries, " << replacedLights << " of their lights removed)");
-    } catch (const std::exception& e) {
-        LOG_WARN("VoxFound", std::string("voxfound_structures not read: ") + e.what());
-    }
+    const RegistryLoadReport rep = loadStructureRegistryOnce(
+        voxFoundStructuresGate, ws != nullptr, ws ? ws->getDbPath() : std::string(),
+        [ws] { return ws->hasMeta("voxfound_structures"); }, [ws] { return ws->getMeta("voxfound_structures"); },
+        voxFoundStructures, voxFoundStructureNext, addLight, removeLight);
+    if (rep.read)
+        LOG_INFO_FMT("VoxFound", "structure registry read from world.db: " << rep.structures << " structures, " << rep.lights
+                     << " lights registered (replaced " << rep.replaced << " in-memory entries, " << rep.replacedLightsRemoved << " of their lights removed)");
+    else if (!rep.error.empty())
+        LOG_WARN("VoxFound", std::string("voxfound_structures not read: ") + rep.error);
+    else if (rep.decision == RegistryReadGate::Decision::NoStore)
+        LOG_WARN("VoxFound", "structure registry: asked with no world database attached - nothing decided, it is asked again at the next switch-on");
 }
 
 // Rehearsal (a refused site's undo; ChunkManager::VoxFoundBoxUndo). Main offers no "regenerate this box" call on the
@@ -2541,102 +2529,47 @@ void VoxFoundWorld::voxFoundStructuresLoad() {
 // box is kept as it stood: a copy of each resident chunk's BlockStore (the store's own compact form - uniform blocks
 // stay one entry) with its "edited" mark, and the structure registry's ids. Restore writes each kept store back
 // through RegionEdit::loadChunk - the exact incremental rebuild a loaded save goes through - and puts the mark back.
-int VoxFoundWorld::voxFoundSiteSnapshotTake(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+// The 32nd audit: WHAT is kept, when, and what is written back is Core::VoxFound::SiteSnapshot
+// (core/voxfound/SiteSnapshot.h, run by VoxFoundSiteSnapshotTest over a real RegionEdit through the same
+// regionEditSnapshotHost); here is the wiring - this world's region, stream cache and palette, and the bookkeeping
+// a written-back chunk needs (occupancy, LOD, the face builder's resident copy).
+Core::VoxFound::SiteSnapshotHost VoxFoundWorld::voxFoundSiteSnapshotHost(bool* anyWritten) {
     using namespace Core::VoxFound;
+    return regionEditSnapshotHost(
+        voxFoundEdit, voxFoundStreamCache, voxFoundPalette,
+        [this, anyWritten](size_t i, const RegionEdit::Stats& st) {
+            if (anyWritten) *anyWritten = true;
+            std::vector<size_t> rebuilt = st.rebuilt;
+            if (std::find(rebuilt.begin(), rebuilt.end(), i) == rebuilt.end()) rebuilt.push_back(i);
+            voxFoundOccBump(rebuilt);
+            voxFoundLodMark(st);
+            if (voxFoundBuilder)
+                for (size_t r : rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(r));
+        },
+        [](const std::string& msg) { LOG_WARN("VoxFound", msg); });
+}
+
+int VoxFoundWorld::voxFoundSiteSnapshotTake(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     if (voxFoundEdit.empty()) return 0;
-    const auto fd = [](int v) { return v >= 0 ? v / kChunkM : -((-v + kChunkM - 1) / kChunkM); };
-    const glm::ivec3 lo(fd(minCube.x), fd(minCube.y), fd(minCube.z)), hi(fd(maxCube.x), fd(maxCube.y), fd(maxCube.z));
-    VoxFoundSiteSnapshot& s = voxFoundSiteSnapshot;
-    for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
-        const auto& c = voxFoundEdit.chunk(i);
-        if (c.edited) s.editedBefore.insert({c.chunk.x, c.chunk.y, c.chunk.z});
-        if (glm::any(glm::lessThan(c.chunk, lo)) || glm::any(glm::greaterThan(c.chunk, hi))) continue;
-        VoxFoundSiteSnapshot::Kept k;
-        k.store = c.store;
-        k.edited = c.edited;
-        s.bytes += k.store.memoryBytes();
-        s.chunks.emplace(std::make_tuple(c.chunk.x, c.chunk.y, c.chunk.z), std::move(k));
-    }
-    for (const auto& kv : voxFoundStreamCache) s.editedBefore.insert(kv.first);
-    for (const auto& st : voxFoundStructures) s.structureIds.insert(st.id);
-    s.structureNext = voxFoundStructureNext;
-    s.taken = true;
-    return static_cast<int>(s.chunks.size());
+    return voxFoundSiteSnapshot.take(voxFoundSiteSnapshotHost(nullptr), minCube, maxCube, voxFoundStructures, voxFoundStructureNext);
 }
 
 ChunkManager::VoxFoundBoxUndoStats VoxFoundWorld::voxFoundSiteSnapshotRestore() {
-    using namespace Core::VoxFound;
-    ChunkManager::VoxFoundBoxUndoStats out;
     VoxFoundSiteSnapshot& s = voxFoundSiteSnapshot;
-    if (!s.taken) return out;
-    out.ran = true;
-    out.chunksSnapshotted = static_cast<int>(s.chunks.size());
-    out.snapshotBytes = s.bytes;
+    if (!s.taken) return ChunkManager::VoxFoundBoxUndoStats{};
     bool any = false;
-    for (auto& [key, kept] : s.chunks) {
-        const glm::ivec3 cc(std::get<0>(key), std::get<1>(key), std::get<2>(key));
-        const int i = voxFoundEdit.indexOf(cc);
-        if (i < 0) {
-            // the chunk left the region while the job ran (a stream shift): its copy in the stream cache is put right
-            // - gone when the chunk was the generator's before the job (it is generated again when it returns), the
-            // kept voxels when it was already edited
-            ++out.chunksLeftRegion;
-            if (!kept.edited) {
-                voxFoundStreamCache.erase(key);
-            } else {
-                std::string err;
-                std::vector<uint8_t> blob = kept.store.encodeV3(voxFoundPalette, &err);
-                if (!blob.empty()) voxFoundStreamCache[key] = std::move(blob);
-                else LOG_WARN_FMT("VoxFound", "site undo: chunk " << cc.x << "," << cc.y << "," << cc.z << " left the region and its kept copy could not be encoded: " << err);
-            }
-            continue;
-        }
-        const RegionEdit::Stats st = voxFoundEdit.loadChunk(size_t(i), kept.store);
-        voxFoundEdit.setEdited(size_t(i), kept.edited);   // loadChunk marks it edited; it is what it was
-        if (st.voxelsChanged == 0) continue;
-        any = true;
-        ++out.chunksRestored;
-        out.voxelsRestored += static_cast<long long>(st.voxelsChanged);
-        std::vector<size_t> rebuilt = st.rebuilt;
-        if (std::find(rebuilt.begin(), rebuilt.end(), size_t(i)) == rebuilt.end()) rebuilt.push_back(size_t(i));
-        voxFoundOccBump(rebuilt);
-        voxFoundLodMark(st);
-        if (voxFoundBuilder)
-            for (size_t r : rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(r));
-    }
+    ChunkManager::VoxFoundBoxUndoStats out = s.restoreVoxels(voxFoundSiteSnapshotHost(&any));
     if (any) voxFoundAssemble(voxFoundLeafTex);
-    // what changed since the snapshot and is NOT in it: counted, not undone
-    for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
-        const auto& c = voxFoundEdit.chunk(i);
-        const auto key = std::make_tuple(c.chunk.x, c.chunk.y, c.chunk.z);
-        if (c.edited && !s.editedBefore.count(key) && !s.chunks.count(key)) ++out.chunksChangedOutside;
-    }
-    for (const auto& kv : voxFoundStreamCache)
-        if (!s.editedBefore.count(kv.first) && !s.chunks.count(kv.first)) ++out.chunksChangedOutside;
     // the edit history holds the site's edits: an undo / redo of one would write part of the site back
     voxFoundHistory.clear();
     // the structure registry: every entry made since the snapshot goes, with whatever it still owns
-    std::vector<VoxFoundStructure> keep;
-    for (const auto& st : voxFoundStructures) {
-        if (s.structureIds.count(st.id)) {
-            keep.push_back(st);
-            continue;
-        }
-        ++out.structuresRemoved;
-        if (renderCoordinator)
-            for (const auto& l : st.lights)
-                if (l.is_object() && l.value("id", -1) >= 0 && renderCoordinator->getLightManager().removeLight(l["id"].get<int>()))
-                    ++out.structureLightsRemoved;
-        if (itemPropManager)
-            for (const auto& p : st.props)
-                if (p.is_string() && itemPropManager->removeProp(p.get<std::string>())) ++out.structurePropsRemoved;
-        if (placedObjectManager)
-            for (const auto& f : st.fixtures)
-                if (f.is_string() && placedObjectManager->remove(f.get<std::string>())) ++out.structureFixturesRemoved;
-    }
-    voxFoundStructures.swap(keep);
-    voxFoundStructureNext = s.structureNext;
+    std::function<bool(int)> removeLight;
+    std::function<bool(const std::string&)> removeProp, removeFixture;
+    if (renderCoordinator) removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
+    if (itemPropManager) removeProp = [this](const std::string& id) { return itemPropManager->removeProp(id); };
+    if (placedObjectManager) removeFixture = [this](const std::string& id) { return placedObjectManager->remove(id); };
+    s.trimStructures(voxFoundStructures, voxFoundStructureNext, removeLight, removeProp, removeFixture, out);
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     return out;
 }
@@ -4411,7 +4344,7 @@ void VoxFoundWorld::sceneSave() {
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the leaving scene's chunks
     voxFoundStructures.clear();    // its registry (saved with it; the next scene loads its own)
-    voxFoundStructuresRestored = false;   // rehearsal: ... once
+    voxFoundStructuresGate.reset();   // rehearsal: ... once
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     voxFoundOverlayDb = false;
     voxFoundHistory.clear();

@@ -136,6 +136,11 @@ public:
         /// the orchestrator's settlement-planning seam, passed through (null = SettlementBuildService::plan); a test
         /// wraps the real plan with it
         std::function<SettlementBuildService::Plan(const nlohmann::json& params)> planSettlement;
+        /// The same seam, handed the settlement deps the realizer built for THIS job (the 32nd audit). A wrapper that
+        /// plans with them keeps everything the realizer hooked in - the point lights it notes so a refused site's
+        /// undo can hand them back; a wrapper on planSettlement that plans with its own copy of the host's deps does
+        /// not (its lights are made but never removed). Preferred over planSettlement when both are set.
+        std::function<SettlementBuildService::Plan(const nlohmann::json& params, const SettlementBuildService::Deps& settle)> planSettlementWith;
         /// the ledger's store when the world has none of its own, given by the host (null = the realizer's own
         /// in-memory one); a host with a commanded build of its own hands BOTH the same store
         std::function<std::string()> loadLedger;

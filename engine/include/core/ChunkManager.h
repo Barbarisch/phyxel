@@ -306,6 +306,7 @@ public:
         int chunksRestored = 0;            ///< of them, chunks whose voxels differed and were written back
         int chunksLeftRegion = 0;          ///< of them, chunks no longer resident (their kept copy was put right instead)
         int chunksChangedOutside = 0;      ///< chunks changed since the snapshot that it does NOT hold (NOT undone)
+        int chunksAddedOnArrival = 0;      ///< of chunksSnapshotted, chunks kept when they ENTERED the box during the job
         long long voxelsRestored = 0;      ///< voxels written back
         int structuresRemoved = 0;         ///< structure-registry entries made since the snapshot, removed
         int structureLightsRemoved = 0;    ///< lights those entries still owned, removed with them

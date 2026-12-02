@@ -37,6 +37,7 @@
 
 #include "core/ChunkManager.h"
 #include "core/WorldGenerator.h"
+#include "core/voxfound/SiteSnapshot.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/WorldStore.h"
 
@@ -83,7 +84,10 @@ public:
         return true;
     }
     void unhideChunk(const glm::ivec3& chunk) {
-        if (m_hidden.erase({chunk.x, chunk.y, chunk.z})) refresh();
+        if (!m_hidden.erase({chunk.x, chunk.y, chunk.z})) return;
+        refresh();
+        // a chunk ARRIVES: where the editor's switch-on asks the snapshot to keep the box's new chunks (SiteSnapshot::extend)
+        if (m_snapshot.taken) snapshotArrivals += m_snapshot.extend(snapshotHost());
     }
     /// The chunks (absent or hidden) a write or a clear was refused for.
     std::set<std::tuple<int, int, int>> absentWrites;
@@ -126,62 +130,88 @@ public:
         });
         cm.setVoxFoundMaterialAt([this](const glm::ivec3& v) -> std::string { return materialAt(v); });
         // The undo of a box (ChunkManager::VoxFoundBoxUndo - the seam the lazy realizer's undo of a refused site asks).
-        // THE SAME SEAM AS THE EDITOR'S, NOT THE SAME WRITE: VoxFoundWorld keeps each chunk's BlockStore and writes it
-        // back through RegionEdit::loadChunk; WorldStore has no whole-chunk write, so this keeps the same copies and
-        // writes back every voxel that differs through WorldStore::paint. No structure registry here (none exists).
+        // THE SAME SNAPSHOT CODE AS THE EDITOR'S (the 32nd audit; Core::VoxFound::SiteSnapshot: which chunks are kept
+        // and when, the marks, what is written back, the counts), over this store through snapshotHost() below. ONE
+        // DIFFERENCE REMAINS AND IS THE HOST'S: the editor's host writes a kept chunk back with RegionEdit::loadChunk
+        // (regionEditSnapshotHost - exercised on a real RegionEdit by VoxFoundSiteSnapshotTest); WorldStore has no
+        // whole-chunk write, so this host's writeChunk paints every voxel that differs (WorldStore::paint). No
+        // structure registry here (none exists).
         ChunkManager::VoxFoundBoxUndo undo;
-        undo.take = [this](const glm::ivec3& minCube, const glm::ivec3& maxCube) { return snapshotBox(minCube, maxCube); };
-        undo.restore = [this] { return restoreBox(); };
-        undo.drop = [this] { m_snapshot.clear(); m_snapshotTaken = false; ++snapshotsDropped; };
+        undo.take = [this](const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+            ++snapshotsTaken;
+            snapshotArrivals = 0;
+            return m_snapshot.take(snapshotHost(), minCube, maxCube, {}, 1);
+        };
+        undo.restore = [this] {
+            const ChunkManager::VoxFoundBoxUndoStats out = m_snapshot.restoreVoxels(snapshotHost());
+            if (out.ran) ++snapshotsRestored;
+            m_snapshot.clear();
+            return out;
+        };
+        undo.drop = [this] { m_snapshot.clear(); ++snapshotsDropped; };
         cm.setVoxFoundBoxUndo(std::move(undo));
     }
 
     // ---- the box undo (see install) ---------------------------------------------------------------------------------
-    int snapshotsTaken = 0, snapshotsRestored = 0, snapshotsDropped = 0;
-    int snapshotBox(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
-        m_snapshot.clear();
-        const glm::ivec3 lo = fdiv(minCube, kChunkCubes), hi = fdiv(maxCube, kChunkCubes);
-        for (const glm::ivec3& c : residentChunks()) {
-            if (c.x < lo.x || c.y < lo.y || c.z < lo.z || c.x > hi.x || c.y > hi.y || c.z > hi.z) continue;
-            m_snapshot.emplace(std::make_tuple(c.x, c.y, c.z), *store.chunkStore(c));
-        }
-        m_snapshotTaken = true;
-        ++snapshotsTaken;
-        return static_cast<int>(m_snapshot.size());
-    }
-    ChunkManager::VoxFoundBoxUndoStats restoreBox() {
-        ChunkManager::VoxFoundBoxUndoStats out;
-        if (!m_snapshotTaken) return out;
-        out.ran = true;
-        out.chunksSnapshotted = static_cast<int>(m_snapshot.size());
-        std::vector<std::pair<glm::ivec3, std::string>> cells;
-        for (const auto& [key, kept] : m_snapshot) {
+    int snapshotsTaken = 0, snapshotsRestored = 0, snapshotsDropped = 0, snapshotArrivals = 0;
+    const Core::VoxFound::SiteSnapshot& snapshot() const { return m_snapshot; }
+    /// This store as Core::VoxFound::SiteSnapshot sees one. Resident = not hidden; a HIDDEN chunk is "gone from the
+    /// region" (its voxels stay in the store, as an edited chunk's stay in the editor's stream cache), and "edited" is
+    /// "a write, a clear or a fill changed it" (m_edited).
+    Core::VoxFound::SiteSnapshotHost snapshotHost() {
+        using Core::VoxFound::BlockStore;
+        using Core::VoxFound::ChunkKey;
+        auto list = std::make_shared<std::vector<glm::ivec3>>(residentChunks());
+        Core::VoxFound::SiteSnapshotHost h;
+        h.chunkCount = [list] { return list->size(); };
+        h.chunkCoord = [list](size_t i) { return (*list)[i]; };
+        h.chunkStore = [this, list](size_t i) { return store.chunkStore((*list)[i]); };
+        h.chunkEdited = [this, list](size_t i) { return m_edited.count(Core::VoxFound::chunkKey((*list)[i])) > 0; };
+        h.indexOf = [list](const glm::ivec3& c) {
+            for (size_t i = 0; i < list->size(); ++i) if ((*list)[i] == c) return static_cast<int>(i);
+            return -1;
+        };
+        h.writeChunk = [this, list](size_t i, const BlockStore& kept) { return paintBack((*list)[i], kept); };
+        h.setEdited = [this, list](size_t i, bool e) { setEditedMark((*list)[i], e); };
+        h.awayKeys = [this] {
+            std::vector<ChunkKey> keys;
+            for (const auto& k : m_hidden) if (m_edited.count(k)) keys.push_back(k);
+            return keys;
+        };
+        h.putAway = [this](const ChunkKey& key, const BlockStore& kept, bool keptEdited) {
             const glm::ivec3 c(std::get<0>(key), std::get<1>(key), std::get<2>(key));
-            const Core::VoxFound::BlockStore* cur = store.chunkStore(c);
-            if (!cur) { ++out.chunksLeftRegion; continue; }
-            out.snapshotBytes += kept.memoryBytes();
-            const size_t before = cells.size();
-            const glm::ivec3 nb = kept.dim() / kBlockVoxels;
-            for (int bx = 0; bx < nb.x; ++bx) for (int by = 0; by < nb.y; ++by) for (int bz = 0; bz < nb.z; ++bz) {
-                const glm::ivec3 b(bx, by, bz);
-                uint8_t us = 0, uc = 0;
-                if (kept.uniformBlock(b, us) && cur->uniformBlock(b, uc) && us == uc) continue;
-                for (int x = 0; x < kBlockVoxels; ++x) for (int y = 0; y < kBlockVoxels; ++y) for (int z = 0; z < kBlockVoxels; ++z) {
-                    const glm::ivec3 p = b * kBlockVoxels + glm::ivec3(x, y, z);
-                    const uint8_t want = kept.at(p);
-                    if (cur->at(p) == want) continue;
-                    cells.push_back({c * kCV + p, want ? store.palette()[want] : std::string("air")});   // the palette only grows: a kept id still names its material
-                }
+            if (!store.chunkStore(c)) return;
+            paintBack(c, kept);   // the hidden chunk's voxels ARE its away copy
+            setEditedMark(c, keptEdited);
+        };
+        return h;
+    }
+    /// Writes `kept` over chunk c of the store (hidden or not) by painting every voxel that differs; returns them.
+    size_t paintBack(const glm::ivec3& c, const Core::VoxFound::BlockStore& kept) {
+        const Core::VoxFound::BlockStore* cur = store.chunkStore(c);
+        if (!cur) return 0;
+        std::vector<std::pair<glm::ivec3, std::string>> cells;
+        const glm::ivec3 nb = kept.dim() / kBlockVoxels;
+        for (int bx = 0; bx < nb.x; ++bx) for (int by = 0; by < nb.y; ++by) for (int bz = 0; bz < nb.z; ++bz) {
+            const glm::ivec3 b(bx, by, bz);
+            uint8_t us = 0, uc = 0;
+            if (kept.uniformBlock(b, us) && cur->uniformBlock(b, uc) && us == uc) continue;
+            for (int x = 0; x < kBlockVoxels; ++x) for (int y = 0; y < kBlockVoxels; ++y) for (int z = 0; z < kBlockVoxels; ++z) {
+                const glm::ivec3 p = b * kBlockVoxels + glm::ivec3(x, y, z);
+                const uint8_t want = kept.at(p);
+                if (cur->at(p) == want) continue;
+                cells.push_back({c * kCV + p, want ? store.palette()[want] : std::string("air")});   // the palette only grows: a kept id still names its material
             }
-            if (cells.size() > before) ++out.chunksRestored;
         }
         std::string err;
-        if (!cells.empty() && !store.paint(cells, &err)) out.ran = false;   // nothing written (reported as not undone)
-        else out.voxelsRestored = static_cast<long long>(cells.size());
-        m_snapshot.clear();
-        m_snapshotTaken = false;
-        ++snapshotsRestored;
-        return out;
+        if (cells.empty() || !store.paint(cells, &err)) return 0;   // (a refused paint writes nothing)
+        m_lastValid = false;
+        return cells.size();
+    }
+    bool editedMark(const glm::ivec3& c) const { return m_edited.count(Core::VoxFound::chunkKey(c)) > 0; }
+    void setEditedMark(const glm::ivec3& c, bool e) {
+        if (e) m_edited.insert(Core::VoxFound::chunkKey(c));
+        else m_edited.erase(Core::VoxFound::chunkKey(c));
     }
 
     // ---- the batched write (world 1/8 m voxels, material names; "" / "air" erases) ---------------------------------
@@ -194,7 +224,7 @@ public:
             if (!hasChunk(c)) { ++droppedOutside; absentWrites.insert({c.x, c.y, c.z}); continue; }
             const std::string was = store.materialAt(p);   // (resident: checked above)
             const std::string now = (name == "air") ? std::string() : name;
-            if (was != now) { ++changed; touchedChunks.insert({c.x, c.y, c.z}); }
+            if (was != now) { ++changed; touchedChunks.insert({c.x, c.y, c.z}); m_edited.insert({c.x, c.y, c.z}); }
             in.push_back({p, name});
         }
         std::string err;
@@ -210,6 +240,7 @@ public:
         if (was > 0) {
             store.fillBox(cube * 8, cube * 8 + 7, "air");
             touchedChunks.insert({c.x, c.y, c.z});
+            m_edited.insert({c.x, c.y, c.z});
         }
         return was;
     }
@@ -219,6 +250,7 @@ public:
         if (!hasChunk(c)) { droppedOutside += 512; absentWrites.insert({c.x, c.y, c.z}); return; }
         store.fillBox(cube * 8, cube * 8 + 7, material);
         touchedChunks.insert({c.x, c.y, c.z});
+        m_edited.insert({c.x, c.y, c.z});
     }
 
     // ---- reads ------------------------------------------------------------------------------------------------------
@@ -320,8 +352,9 @@ private:
     static constexpr int kCV = Core::VoxFound::WorldReads::kChunkVoxels;
     static constexpr int kChunkCubes = Core::VoxFound::kChunkM;            // 1 m cubes along an engine chunk
     static constexpr int kBlockVoxels = Core::VoxFound::kBlock;            // 1/8 m voxels along a block
-    std::map<std::tuple<int, int, int>, Core::VoxFound::BlockStore> m_snapshot;   // the box undo's kept chunks
-    bool m_snapshotTaken = false;
+    std::set<std::tuple<int, int, int>> m_hidden;
+    Core::VoxFound::SiteSnapshot m_snapshot;                 // the box undo (the editor's own snapshot code)
+    std::set<std::tuple<int, int, int>> m_edited;            // chunks a write / clear / fill changed ("differs from the generator")
     template <class F>
     void forEachVoxelOfCube(const glm::ivec3& cube, F&& f) const {
         const glm::ivec3 c = fdiv(cube, 32);
@@ -356,7 +389,6 @@ private:
             residentChunks());
         if (m_cm) m_cm->setVoxFoundReads(m_reads.get());
     }
-    std::set<std::tuple<int, int, int>> m_hidden;
     mutable glm::ivec3 m_lastChunk{0};
     mutable const Core::VoxFound::BlockStore* m_lastStore = nullptr;
     mutable bool m_lastValid = false;

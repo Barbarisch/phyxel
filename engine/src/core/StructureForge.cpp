@@ -1272,59 +1272,53 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
                     {"vegetation_cells", static_cast<int>(vegSeeds.size())}};
             return rep;
         }
-        // ORDER (rehearsal, defect 3): the RESIDENCY refusal before the FIRST WRITE. It ran only in the placement tail
-        // (placeAndRegisterImpl), after this stage had already cleared the trees, cut and refilled the pad, dug the
-        // substructure and cleared every cell of the shell - StructureGroundingTest measured a refused build that had
-        // changed 49,152 voxels of the resident pad chunk and tried to write air into 3 chunks that are not resident.
-        // The shell's world cells depend only on where it will be seated, and that is known here from reads alone.
-        if (!tops.empty()) plannedOy = padLevelOf() + 1 - sunkDepthOf();
-        ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, plannedOy, oz));
-        structurePlanned = true;
-        if (nlohmann::json refusal = detail::ungeneratedTargetRefusal(chunkManager, ctx.structure); !refusal.is_null()) {
-            rep.action = StageReport::Action::Refused;
-            rep.refusal = std::move(refusal);
-            return rep;
-        }
+        // ORDER (rehearsal, defect 3; the 32nd audit's gap 3): the RESIDENCY refusal before the FIRST WRITE, asked of
+        // EVERYTHING this stage and the placement tail write. It ran only in the placement tail (placeAndRegisterImpl),
+        // after this stage had already cleared the trees, cut and refilled the pad, dug the substructure and cleared
+        // every cell of the shell - StructureGroundingTest measured a refused build that had changed 49,152 voxels of
+        // the resident pad chunk and tried to write air into 3 chunks that are not resident. The first repair asked
+        // early, but of the shell's cells only. Every write below is a function of READS made above (the terrain tops,
+        // the tree cells) and of the realized shell, so each write's cells are derived FIRST, the question is asked of
+        // all of them, and only then is anything written - from the very lists the question was asked of:
+        //   vegetation_clearing  the cells the tree flood EXAMINED (cleared cells and their 6-neighbours inside the
+        //                        flood's own bounds: a neighbour in a chunk that is not there is where the tree may
+        //                        go on - clearing would stop at the chunk's face and leave half a tree to arrive)
+        //   pad_cut / pad_fill   the footprint columns between each terrain top and the pad level
+        //   substructure_dig     the footprint box from the sunk seat up to the pad level
+        //   shell                the realized structure's cells at the seat (the P2 clear and the placement write
+        //                        exactly these cells)
+        std::vector<glm::ivec3> vegClear, vegAsked;
         if (!vegSeeds.empty()) {
             const glm::ivec3 lo(ox - 16, 0, oz - 16);
             const glm::ivec3 hi(ox + W + 16, scanTop + 48, oz + D + 16);
             static constexpr size_t kMaxVegFlood = 60000;   // runaway-forest backstop
             std::set<std::array<int, 3>> seen;
-            std::vector<glm::ivec3> frontier, toClear;
+            std::vector<glm::ivec3> frontier;
             auto push = [&](const glm::ivec3& p) {
                 if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y ||
                     p.z < lo.z || p.z > hi.z) return;
                 if (!seen.insert({p.x, p.y, p.z}).second) return;
+                vegAsked.push_back(p);
                 if (!DamageSystem::isTreeMatterCell(chunkManager, p)) return;
                 frontier.push_back(p);
-                toClear.push_back(p);
+                vegClear.push_back(p);
             };
             for (const auto& s : vegSeeds) push(s);
-            while (!frontier.empty() && toClear.size() < kMaxVegFlood) {
+            while (!frontier.empty() && vegClear.size() < kMaxVegFlood) {
                 const glm::ivec3 p = frontier.back();
                 frontier.pop_back();
                 static const glm::ivec3 N6[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
                                                  {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
                 for (const auto& d : N6) push(p + d);
             }
-            // Bulk-clear per chunk (cube AND subdivision content — canopy cells
-            // are often subcube/micro-only, which removeCube alone leaves behind).
-            if (chunkManager->voxFoundWrite()) {   // F7.15: the switched world's tree cells, cleared there (air)
-                std::vector<std::pair<glm::ivec3, std::string>> voxels;
-                for (const auto& p : toClear)
-                    for (int k = 0; k < 512; ++k)
-                        voxels.push_back({p * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
-                chunkManager->voxFoundWrite()(voxels, "vegetation_gate");
-            }
-            LOG_INFO_FMT("StructureBuild", "vegetation gate: cleared " << toClear.size()
-                         << " tree cells from the lot (" << vegSeeds.size()
-                         << " seeds in footprint)");
-            ctx.response["vegetation_cleared_cells"] = static_cast<int>(toClear.size());
         }
+        int padLevel = reqY - 1;
+        std::vector<glm::ivec3> cut;          // terrain above the pad -> remove
+        StructureResult fill;                 // terrain below the pad -> add (Dirt)
+        std::vector<glm::ivec3> dig;          // what the substructure displaces -> remove
+        int subDepth = 0;
         if (!tops.empty()) {
-            const int padLevel = padLevelOf();
-            std::vector<glm::ivec3> cut;          // terrain above the pad -> remove
-            StructureResult fill;                 // terrain below the pad -> add (Dirt)
+            padLevel = padLevelOf();
             for (size_t i = 0; i < tops.size(); ++i) {
                 const glm::ivec2 cl = cells[i];
                 for (int y = padLevel + 1; y <= tops[i]; ++y)
@@ -1349,6 +1343,59 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
                 clearToDirt(padLevel);
                 if (tops[i] < padLevel) clearToDirt(tops[i]);
             }
+            plannedOy = padLevel + 1;    // foundation bottom rests on the flat pad
+            // SEAT THE SUBSTRUCTURE BELOW GRADE (#34). A foundation belongs IN the
+            // ground, not stacked on top of it: dig out what it displaces and let the
+            // ground floor land at the surface, so only the floor layer reads above
+            // grade. This was applied to basements only, which is why every crawlspace
+            // building sat on a visible plinth like a model on a base.
+            //
+            // Same geometry for both substructures — the difference is semantic (a
+            // cellar is occupiable, a crawlspace is not), and a "slab" has zero
+            // substructure height so it is untouched.
+            subDepth = sunkDepthOf();
+            if (subDepth > 0) {
+                plannedOy = padLevel + 1 - subDepth;            // ground floor stays at grade
+                for (int x = ox; x < ox + W; ++x)
+                    for (int z = oz; z < oz + D; ++z)
+                        for (int y = plannedOy; y <= padLevel; ++y)
+                            dig.push_back(glm::ivec3(x, y, z));
+            }
+        }
+        ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, plannedOy, oz));
+        structurePlanned = true;
+        {
+            std::vector<glm::ivec3> fillCells, shellCells;
+            fillCells.reserve(fill.voxels.size());
+            for (const auto& v : fill.voxels) fillCells.push_back(v.position);
+            shellCells.reserve(ctx.structure.voxels.size());
+            for (const auto& v : ctx.structure.voxels) shellCells.push_back(v.position);
+            const std::vector<detail::WriteExtent> writes = {
+                {"vegetation_clearing", &vegAsked}, {"pad_cut", &cut}, {"pad_fill", &fillCells},
+                {"substructure_dig", &dig}, {"shell", &shellCells}};
+            if (nlohmann::json refusal = detail::ungeneratedWritesRefusal(chunkManager, writes); !refusal.is_null()) {
+                rep.action = StageReport::Action::Refused;
+                rep.refusal = std::move(refusal);
+                return rep;
+            }
+        }
+        // ---- the writes: nothing above this line has changed the world ----
+        if (!vegSeeds.empty()) {
+            // Bulk-clear per chunk (cube AND subdivision content — canopy cells
+            // are often subcube/micro-only, which removeCube alone leaves behind).
+            if (chunkManager->voxFoundWrite()) {   // F7.15: the switched world's tree cells, cleared there (air)
+                std::vector<std::pair<glm::ivec3, std::string>> voxels;
+                for (const auto& p : vegClear)
+                    for (int k = 0; k < 512; ++k)
+                        voxels.push_back({p * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
+                chunkManager->voxFoundWrite()(voxels, "vegetation_gate");
+            }
+            LOG_INFO_FMT("StructureBuild", "vegetation gate: cleared " << vegClear.size()
+                         << " tree cells from the lot (" << vegSeeds.size()
+                         << " seeds in footprint)");
+            ctx.response["vegetation_cleared_cells"] = static_cast<int>(vegClear.size());
+        }
+        if (!tops.empty()) {
             // No explicit physics rebuild: removeVoxels/place END their bulk ops with
             // buildInitialCollisionShapes per touched chunk — the SAME rebuild an explicit
             // buildChunkPhysicsInRegion would repeat (measured: the redundant pass cost
@@ -1359,35 +1406,29 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
             LOG_INFO_FMT("StructureBuild", "prepare_pad: leveled footprint to y=" << padLevel
                          << (ctx.params.contains("pad_y") ? " (requested)" : " (median of the terrain tops)")
                          << " (cut " << cut.size() << ", fill " << fill.voxels.size() << ")");
-
-            // SEAT THE SUBSTRUCTURE BELOW GRADE (#34). A foundation belongs IN the
-            // ground, not stacked on top of it: dig out what it displaces and let the
-            // ground floor land at the surface, so only the floor layer reads above
-            // grade. This was applied to basements only, which is why every crawlspace
-            // building sat on a visible plinth like a model on a base.
-            //
-            // Same geometry for both substructures — the difference is semantic (a
-            // cellar is occupiable, a crawlspace is not), and a "slab" has zero
-            // substructure height so it is untouched.
-            if (const int subDepth = sunkDepthOf(); subDepth > 0) {
-                const int depth = subDepth;                     // substructure height (cubes)
-                ctx.oy = padLevel + 1 - depth;                  // ground floor stays at grade
-                std::vector<glm::ivec3> dig;
-                for (int x = ox; x < ox + W; ++x)
-                    for (int z = oz; z < oz + D; ++z)
-                        for (int y = ctx.oy; y <= padLevel; ++y)
-                            dig.push_back(glm::ivec3(x, y, z));
+            if (subDepth > 0) {
+                ctx.oy = padLevel + 1 - subDepth;               // ground floor stays at grade
                 StructureGenerator::removeVoxels(chunkManager, dig);   // bulk-end rebuilds collision
                 LOG_INFO_FMT("StructureBuild", "excavate_substructure: sank the "
-                             << ctx.program.substructure << " " << depth
+                             << ctx.program.substructure << " " << subDepth
                              << " cubes below grade (" << dig.size() << " voxels dug)");
             }
         }
     }
     ctx.msPad = ctx.pc.lap();
     const int oy = ctx.oy;
-    if (!structurePlanned || oy != plannedOy)   // (the early realization stands when the seat is the one it assumed)
+    if (!structurePlanned || oy != plannedOy) {
+        // The seat is NOT the one the residency question was asked for (the seat and the question now come from the
+        // same derivation, so this cannot happen today - kept so that a later change to the seat cannot write
+        // un-asked cells): the shell is realized at the real seat and the question is asked AGAIN before its cells
+        // are cleared and written.
         ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, oy, oz));
+        if (nlohmann::json refusal = detail::ungeneratedTargetRefusal(chunkManager, ctx.structure); !refusal.is_null()) {
+            rep.action = StageReport::Action::Refused;
+            rep.refusal = std::move(refusal);
+            return rep;
+        }
+    }
     if (ctx.structure.voxels.empty()) {
         rep.action = StageReport::Action::Refused;
         rep.refusal = {{"error", "Failed to generate structure (unknown type or invalid params)"}};

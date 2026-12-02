@@ -179,6 +179,11 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
         std::printf("[ PORT(voxfound) ] the refused build tried to write into %zu chunk(s) that are not resident:%s (pad chunk (%d,%d,%d)); voxels refused by the rig %lld, voxels it changed in the resident pad chunk %lld\n",
                     world.absentWrites.size(), where.c_str(), cc.x, cc.y, cc.z, world.droppedOutside, world.voxelsWritten + world.voxelsCleared);
     }
+    // The 32nd audit (gap 3b): the line above was only PRINTED. A refused build writes NOTHING - asserted: no write
+    // attempted into a chunk that is not resident, and not one voxel changed in the chunks that are.
+    EXPECT_EQ(world.absentWrites.size(), 0u) << "the refused build tried to write into chunks that are not resident";
+    EXPECT_EQ(world.droppedOutside, 0) << "voxels the refused build tried to write into chunks that are not resident";
+    EXPECT_EQ(world.voxelsWritten + world.voxelsCleared, 0) << "voxels the refused build changed in the resident pad chunk";
 
     // CONTROL: the same lot in a NON-streaming world. The upper chunk is air by definition
     // there (nothing would ever be generated), so the build must still succeed.
@@ -195,6 +200,128 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
     dryDeps.chunkManager = &dry;
     const auto ok = StructureBuildService::buildV2(params, dryDeps);
     EXPECT_FALSE(ok.contains("error")) << "control: a bounded world's air chunk is a legitimate target: " << ok.dump().substr(0, 300);
+}
+
+// ============================================================================
+// The 32nd audit, gap 3: "a refused structure build must write NOTHING" - the early residency question covered the
+// SHELL's cells only. The place stage also clears trees (a flood from the footprint's tree cells), cuts and fills the
+// pad and digs the substructure. In the two cases below the SHELL lies wholly in resident chunks and only another
+// write reaches a chunk that is not there (and where the generator would put terrain).
+// RED on the shell-only question: both builds go ahead (no refusal) and write.
+// ============================================================================
+namespace {
+// The lot of PlacementIntoUngeneratedTerrainIsRefused: an 8x6 footprint whose GENERATED surface lies inside chunk
+// row y=1 (world y 36..62) in every column; x and z are multiples of 32 (the lot starts at its chunk's corner).
+glm::ivec2 hillLot(WorldGenerator& gen) {
+    for (int x = 64; x < 4096; x += 32)
+        for (int z = 64; z < 4096; z += 32) {
+            bool all = true;
+            for (int fx = 0; fx < 8 && all; ++fx)
+                for (int fz = 0; fz < 6 && all; ++fz) {
+                    const int sy = gen.sampleSurface(x + fx, z + fz).surfaceY;
+                    all = (sy >= 36 && sy <= 62);
+                }
+            if (all) return {x, z};
+        }
+    return {-1, -1};
+}
+bool namesWrite(const nlohmann::json& res, const char* name) {
+    if (!res.contains("writes")) return false;
+    for (const auto& w : res["writes"]) if (w.is_string() && w.get<std::string>() == name) return true;
+    return false;
+}
+} // namespace
+
+// (i) THE TREE CLEARING. A trunk lies on the pad from inside the footprint to the west face of the lot's chunk; the
+// chunk to the west is not resident. The flood that clears the lot's trees follows the trunk to that face and asks
+// the cell beyond it - in a chunk that is not there, where the tree may go on. The footprint stands 4 cubes clear of
+// the chunk's west and south faces and the chunk row above is resident, so every cell of the shell is resident.
+TEST(StructureGroundingTest, ARefusedBuildWhoseTreeClearingReachesAnAbsentChunkWritesNothing) {
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    cm.configureStreamingGeneration(true, WorldGenerator::GenerationType::Perlin, 20260816);
+    WorldGenerator* gen = cm.getStreamingGenerator();
+    ASSERT_NE(gen, nullptr);
+    const glm::ivec2 hill = hillLot(*gen);
+    ASSERT_GE(hill.x, 0) << "rig precondition: no lot";
+    const glm::ivec3 cc = Phyxel::Utils::CoordinateUtils::worldToChunkCoord(glm::ivec3(hill.x, 0, hill.y));
+    const int ox = hill.x + 4, oz = hill.y + 4;
+    Phyxel::Testing::VoxFoundTestWorld world;
+    world.flatPad(glm::ivec2(hill.x, hill.y), glm::ivec2(hill.x, hill.y), 28, 1, "Stone");   // rows 0 and 1 resident
+    for (int x = hill.x; x <= ox + 1; ++x) world.fillCube(glm::ivec3(x, 29, oz + 2), "Log");   // the trunk, on the pad
+    world.install(cm);
+    const glm::ivec3 west(cc.x - 1, 0, cc.z);
+    ASSERT_FALSE(world.hasChunk(west)) << "rig: the chunk to the west must not be resident";
+    ASSERT_TRUE(world.hasChunk(glm::ivec3(cc.x, 1, cc.z))) << "rig: the chunk row above the pad must be resident (the shell's)";
+    ASSERT_GE(gen->sampleSurface(hill.x - 1, oz + 2).surfaceY, 0) << "rig: the generator must put terrain in the chunk to the west";
+    ASSERT_EQ(world.cubeVoxelsOf(glm::ivec3(ox, 29, oz + 2), "Log"), 512) << "rig: the trunk is not in the footprint";
+    const auto sumBefore = world.sumAll();
+
+    nlohmann::json params = croftParams(ox, oz);
+    params["position"]["y"] = 29;
+    StructureBuildService::Deps deps;
+    deps.chunkManager = &cm;
+    const auto res = StructureBuildService::buildV2(params, deps);
+    std::printf("[ audit 32 ] tree clearing over an absent chunk: %s; absent chunks written to %zu, voxels refused by the rig %lld, voxels changed in resident chunks %lld, the world's sum %s\n",
+                res.dump().substr(0, 260).c_str(), world.absentWrites.size(), world.droppedOutside, world.voxelsWritten + world.voxelsCleared,
+                world.sumAll() == sumBefore ? "unchanged" : "CHANGED");
+    ASSERT_TRUE(res.contains("error")) << "the build went ahead although its tree clearing reaches a chunk that is not there: " << res.dump().substr(0, 300);
+    EXPECT_NE(res.value("error", std::string()).find("un-generated"), std::string::npos) << res.dump().substr(0, 300);
+    EXPECT_TRUE(namesWrite(res, "vegetation_clearing")) << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "shell")) << "rig: the shell itself reaches an absent chunk - this case must be a NON-shell write only: " << res.dump().substr(0, 400);
+    EXPECT_EQ(world.absentWrites.size(), 0u);
+    EXPECT_EQ(world.droppedOutside, 0);
+    EXPECT_EQ(world.voxelsWritten + world.voxelsCleared, 0) << "the refused build changed voxels in resident chunks";
+    EXPECT_TRUE(world.sumAll() == sumBefore) << "the world after the refused build is not the world before it";
+    EXPECT_EQ(world.cubeVoxelsOf(glm::ivec3(ox, 29, oz + 2), "Log"), 512) << "the refused build cleared the trunk";
+}
+
+// (ii) THE PAD FILL. The ground stands at y=28 (chunk row 0, resident); the caller asks for the pad at y=70 (chunk
+// row 2, resident, air); chunk row 1 between them is NOT resident and the generator puts terrain there (the lot's
+// generated surface is at y 36..62). The fill is a column of Dirt from y=29 to y=70 under the footprint - through
+// row 1. The shell stands on the pad, at y >= 71, wholly in row 2.
+TEST(StructureGroundingTest, ARefusedBuildWhosePadFillCrossesAnAbsentChunkWritesNothing) {
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    cm.configureStreamingGeneration(true, WorldGenerator::GenerationType::Perlin, 20260816);
+    WorldGenerator* gen = cm.getStreamingGenerator();
+    ASSERT_NE(gen, nullptr);
+    const glm::ivec2 hill = hillLot(*gen);
+    ASSERT_GE(hill.x, 0) << "rig precondition: no lot";
+    const glm::ivec3 cc = Phyxel::Utils::CoordinateUtils::worldToChunkCoord(glm::ivec3(hill.x, 0, hill.y));
+    const int ox = hill.x + 4, oz = hill.y + 4;
+    Phyxel::Testing::VoxFoundTestWorld world;
+    world.flatPad(glm::ivec2(hill.x, hill.y), glm::ivec2(hill.x, hill.y), 28, 0, "Stone");   // row 0 only
+    {
+        const glm::ivec3 v = glm::ivec3(cc.x, 2, cc.z) * 256 + glm::ivec3(0, 255, 0);
+        world.store.fillBox(v, v, "air");   // row 2 resident (air), as flatPad makes a row resident
+    }
+    world.install(cm);
+    ASSERT_FALSE(world.hasChunk(glm::ivec3(cc.x, 1, cc.z))) << "rig: chunk row 1 must not be resident";
+    ASSERT_TRUE(world.hasChunk(glm::ivec3(cc.x, 2, cc.z))) << "rig: chunk row 2 must be resident (the shell's)";
+    ASSERT_GE(gen->sampleSurface(ox, oz).surfaceY, 32) << "rig: the generator must put terrain in chunk row 1 under the footprint";
+    const auto sumBefore = world.sumAll();
+
+    nlohmann::json params = croftParams(ox, oz);
+    params["position"]["y"] = 29;
+    params["pad_y"] = 70;
+    StructureBuildService::Deps deps;
+    deps.chunkManager = &cm;
+    const auto res = StructureBuildService::buildV2(params, deps);
+    std::string where;
+    for (const auto& k : world.absentWrites)
+        where += " (" + std::to_string(std::get<0>(k)) + "," + std::to_string(std::get<1>(k)) + "," + std::to_string(std::get<2>(k)) + ")";
+    std::printf("[ audit 32 ] pad fill through an absent chunk row: %s; absent chunks written to %zu:%s, voxels refused by the rig %lld, voxels changed in resident chunks %lld, the world's sum %s\n",
+                res.dump().substr(0, 260).c_str(), world.absentWrites.size(), where.c_str(), world.droppedOutside, world.voxelsWritten + world.voxelsCleared,
+                world.sumAll() == sumBefore ? "unchanged" : "CHANGED");
+    ASSERT_TRUE(res.contains("error")) << "the build went ahead although its pad fill crosses a chunk that is not there: " << res.dump().substr(0, 300);
+    EXPECT_NE(res.value("error", std::string()).find("un-generated"), std::string::npos) << res.dump().substr(0, 300);
+    EXPECT_TRUE(namesWrite(res, "pad_fill")) << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "shell")) << "rig: the shell itself reaches an absent chunk - this case must be a NON-shell write only: " << res.dump().substr(0, 400);
+    EXPECT_EQ(world.absentWrites.size(), 0u);
+    EXPECT_EQ(world.droppedOutside, 0);
+    EXPECT_EQ(world.voxelsWritten + world.voxelsCleared, 0) << "the refused build changed voxels in resident chunks";
+    EXPECT_TRUE(world.sumAll() == sumBefore) << "the world after the refused build is not the world before it";
 }
 
 // M0: the forge's room-program load is a hard dependency too (StructureForge ignored the

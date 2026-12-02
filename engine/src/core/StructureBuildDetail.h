@@ -62,6 +62,17 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
 // refilled and the shell's cells cleared), and by the tail itself (other callers). Defined in StructureBuildService.cpp.
 nlohmann::json ungeneratedTargetRefusal(ChunkManager* chunkManager, const StructureResult& structure);
 
+// The same question asked of SEVERAL writes at once (the 32nd audit, gap 3: the place stage asked it of the shell's
+// cells only, and then cleared trees, cut and filled the pad and dug the substructure). Each write is named and given
+// as the world cubes it writes or may write; each is judged over its OWN extent (the generator is asked under that
+// write's columns). The refusal is ungeneratedTargetRefusal's, with "writes": the names of the writes that reach an
+// un-generated chunk. READ-ONLY. Defined in StructureBuildService.cpp.
+struct WriteExtent {
+    const char* name = "";
+    const std::vector<glm::ivec3>* cells = nullptr;
+};
+nlohmann::json ungeneratedWritesRefusal(ChunkManager* chunkManager, const std::vector<WriteExtent>& writes);
+
 // A structure's location markers (its front door among them): snapped to standable ground
 // (StructureBuildService::snapToStandable over chunkManager->hasVoxelAt, never into the XZ box
 // [bboxMin, bboxMax] - WORLD CUBES), registered in `registry` when one is given, and reported as the

@@ -567,6 +567,7 @@ void WorldForgeLazyRealizer::undoSite(nlohmann::json& outcome) {
         outcome["restored_voxels"] = st.voxelsRestored;
         outcome["chunks_left_region"] = st.chunksLeftRegion;
         outcome["chunks_changed_outside_snapshot"] = st.chunksChangedOutside;
+        outcome["snapshot_chunks_added_on_arrival"] = st.chunksAddedOnArrival;   // the 32nd audit: kept as they entered the box mid-job
         outcome["removed_structures"] = st.structuresRemoved;
         outcome["structure_leftovers_removed"] = {{"lights", st.structureLightsRemoved}, {"props", st.structurePropsRemoved}, {"fixtures", st.structureFixturesRemoved}};
         if (!st.ran) LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its voxels (the box snapshot was gone when the restore was asked)");
@@ -690,7 +691,10 @@ void WorldForgeLazyRealizer::update() {
                 return id;
             };
         m_snapshotChunks = cm->voxFoundBoxUndo().take ? cm->voxFoundBoxUndo().take(mn, mx) : -1;
-        if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
+        // (the 32nd audit: planSettlementWith is handed THIS job's settlement deps - the light-noting wrapper above
+        // included; a plan made through the older seam with the host's own copy makes lights the undo never hears of)
+        if (m_deps.planSettlementWith) deps.planSettlement = [with = m_deps.planSettlementWith, settle = deps.settlement](const nlohmann::json& params) { return with(params, settle); };
+        else if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
         else if (m_deps.debugRefuseNext && m_deps.debugRefuseNext()) {   // REHEARSAL-DIAG: the whole build, then one route marked blocked
             LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: REHEARSAL-DIAG debug_refuse_next - site " << site.id << " will be built whole and then refused");
             deps.planSettlement = [settle = deps.settlement](const nlohmann::json& params) {
