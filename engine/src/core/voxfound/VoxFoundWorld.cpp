@@ -2588,7 +2588,7 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
                     const std::string dir = "resources/templates_g8/nature";
                     for (size_t k; (k = next.fetch_add(1)) < raw->entering.size();) {
                         raw->areas[k] = buildTerrainArea(g, raw->entering[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-                        if (flora) stampFlora(raw->areas[k], g, dir, 24, nullptr);
+                        if (flora) stampFlora(raw->areas[k], g, dir, -1, nullptr);   // §3.7: the recipe's margin
                     }
                 } catch (const std::exception& e) {
                     std::lock_guard<std::mutex> lk(errMu);

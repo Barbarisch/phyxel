@@ -64,6 +64,7 @@ std::vector<glm::ivec3> WorldStorage::legacyChunkCoords() { return {}; }
 bool WorldStorage::setMeta(const std::string& key, const std::string& value) { return false; }
 std::string WorldStorage::getMeta(const std::string& key) const { return ""; }
 bool WorldStorage::hasMeta(const std::string& key) const { return false; }
+bool WorldStorage::hasSavedChunks() const { return false; }
 
 } // namespace Phyxel
 
@@ -1062,6 +1063,19 @@ bool WorldStorage::hasMeta(const std::string& key) const {
     bool found = sqlite3_step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     return found;
+}
+
+bool WorldStorage::hasSavedChunks() const {
+    if (!db) return false;
+    for (const char* sql : {"SELECT 1 FROM chunks LIMIT 1;", "SELECT 1 FROM chunk_blobs LIMIT 1;",
+                            "SELECT 1 FROM voxfound_chunk_blobs LIMIT 1;"}) {
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) continue;
+        const bool found = sqlite3_step(stmt) == SQLITE_ROW;
+        sqlite3_finalize(stmt);
+        if (found) return true;
+    }
+    return false;
 }
 
 } // namespace Phyxel

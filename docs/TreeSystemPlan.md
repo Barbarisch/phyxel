@@ -20,17 +20,15 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 1b — WAITING AT THE 1b OWNER STOP.** The model is built; FloraForge + FloraModel 29/29 (Release);
-two solution audits (the second's 3 findings fixed, each red first). Evidence: `docs/evidence/flora/p1b_sheet_pairs.png`
-(forge vs model at one stated pose), `p1b_sheet_oak_ages.png`, `p1b_sheet_oak_decay.png`, `p1b_sheet_leaves.png` +
-`p1b_leaves_ab.txt` (1- vs 2-cell leaves, faces + FPS), `phyxel_floraforge --report-s` (trunk factor s).
-Phase 1a DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from the data: **28 m**.
+**Current phase: 2b (next). Phase 2a DONE** -- committed after four solution audits (the fourth CONFIRMED with
+conditions, all addressed); flora tests 51/51 (`p2a_green.txt`, binary 2026-12-02 10:09). **New worlds default to
+pool-v1 until phase 2d** (decision below); forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a
+DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from the data: **28 m**.
+`feat/worldforge-v2` had NOT merged to origin/main before 2a (origin/main still b751a1af): no rebase (§8).
 
-- **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraForge.*:FloraModel.*` 29/29
-  (`docs/evidence/flora/p1ab_green.txt`). Reds: `PHYXEL_FLORAFORGE_STUB=1` fails 6/7 FloraForge tests (the cache test's
-  red is `p1a_red_cache_oldcode.txt`); `PHYXEL_FLORAMODEL_STUB=1` fails all 22 FloraModel tests (`p1b_red_stub.txt`);
-  audit reds `p1b_red_audit.txt`, `p1b_red_forks_sticky.txt`, `p1b_red_reaudit.txt`, `p1b_red_stranded.txt`;
-  `FloraForge.ParityDetectsPortingFaults`. Phase 0: `python tools/test_tree_growth_data.py` 7/7.
+- **Last green test:** `build/tests/Release/phyxel_tests.exe --gtest_filter=FloraPlan.*:FloraModel.*:FloraForge.*`
+  51/51 (`docs/evidence/flora/p2a_green.txt`, every test named). Full unit suite 2026-12-01 (after the second audit's
+  fixes): 4,457 pass, 3 fail -- see "Full unit suite (OPEN items)" below.
 - **Build environment (this clone):** configure once with `-DPYTHON_EXECUTABLE=<uv cpython-3.12.10>/python.exe`
   (pybind11 otherwise finds a broken `~/.local/bin/python3` shim); run tests with that Python dir on PATH. The e2e
   target's post-build gtest discovery fails here (unrelated); an empty `worlds/` dir is needed for its copy step.
@@ -125,6 +123,133 @@ Phase 1a DONE (audited). Phase 0 DONE (owner accepted 2026-11-30). Margin from t
   - Decay renders the death-age shape minus parts (subtractive, tested); materials introduced (added to
     materials.json in 2a): Fern, FlowerPurple, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead,
     LilyPad, Pondweed, Kelp, LogWeathered, enchanted_bark.
+- **Decisions taken (phase 2a):**
+  - **Recipe pin**: the recipe JSON gets a `flora` object `{generator, regrowth, growth{mode, yearsPerDay,
+    maxDaysPerStep}, species, map}` written ONLY when the generator is not `pool-v1`. A recipe with no `flora` key is
+    `pool-v1` (every existing world; byte-identical stamping, pinned by a frozen-biomes digest test). A NEW world
+    snapshots `resources/tree_growth.json` and `resources/flora_species_map.json` into its recipe text, so editing
+    those files later never changes an existing world (same rule as biomes, §3.8).
+  - **`resources/flora_species_map.json`** (new): biome flora entries still name templates; the map turns a template
+    into (species, leaf material). Dead templates (`tree_dead*`) become a DEAD state of a live species chosen per biome
+    (Desert/Savanna acacia, Tundra/Snow spruce, else oak), aged `lifespan + deadYearsFraction·lifespan`,
+    `deadYearsFraction` in [0, 0.6] (ART-DIRECTION). Glow template variants keep their leaf material via `leafMat`.
+  - **Stand age** (§3.5): value noise over 160 m cells (ART-DIRECTION), mapped into each layer's `standAge` range as a
+    FRACTION of the species' lifespan; defaults canopy [0.05, 0.6], understory [0.2, 1.0]; per-biome overrides in
+    `biomes.json` `flora.standAge` (EnchantedForest giants [0.3, 0.95]). All ART-DIRECTION.
+  - **Symmetric spacing** (§3.5): a candidate survives if it is the hash-maximum among candidates within
+    R = clamp(0.9·crownRadius(age), 0.6·spacing, 2.5·spacing) of EITHER plant (max of the two radii); the search
+    window is the largest spacing in the recipe × 2.5, so placement stays order-independent and chunk-free (equality
+    test). Factors ART-DIRECTION.
+  - **Margin function**: `pool-v1` keeps 24 m (unchanged); `forge-v2` = min(32, ceil(table margin)) = 28 m.
+  - **Stamping** is stem-anchored: the plant's origin (its stem base) goes to the column centre at ground top; the
+    life state is evaluated at T = 0 (the growth counter arrives in phase 3); Gone/Unborn plants stamp nothing and are
+    counted (`FloraStampStats.gone`). Plants are cached by `species|seed|age|decay|leafMat`.
+  - **Cacti and understory are FORGE-ONLY additions** in `flora_species_map.json` `biomeAdditions` (Desert layer 0:
+    saguaro, prickly_pear, barrel_cactus, weight 3 each; Forest layer 1: bracken 3, foxglove 1, fly_agaric 1; Plains
+    layer 1: foxglove 1; Jungle layer 1: bracken 2 -- ART-DIRECTION weights). They were first added to `biomes.json`,
+    whose bands an OLD pool-v1 world with an item-less recipe still reads (audit finding 1, red
+    `PoolV1RecipeWithoutItemsKeepsThePre2aBands`): `biomes.json` items are now byte-equal to pre-2a (only `standAge`
+    added, which pool-v1 never reads).
+  - **Textures for the 15 new materials are generated, not fetched** (`tools/gen_flora_textures.py`): recolours of
+    CC0 textures already in the repo + procedural cactus/pad/cap/fruit; `fetch_cc0_textures.py` was NOT run because
+    its User-Agent carries a personal contact. Photo replacements are listed as WANTED in `MaterialTextureNeeds.md`.
+  - **Model fix found by 2a's region test (red `p2a_red_orphans.txt`, test `FloraModel.NoLiveNodeHasADeadParent`):**
+    when a crown limb out-reached the pre-grown bole, the bole lost the main axis and was pruned, but the leader kept
+    extending from its dead tip -> live wood on dead wood -> orphaned pipe sums -> a 9,716 m branch radius ->
+    `bad_alloc` (acacia seed 5). The leader now continues from the highest live main-axis node. (A "bole-first" axis
+    rule was tried and rejected: it pruned the crowns the approved 1b look depends on -- `SizeFollowsTheGrowthCurves`
+    went red.)
+  - **Phase-2a solution audit: NOT CONFIRMED, 12 findings, all fixed, each red first** (`p2a_red_audit.txt`, binary
+    built 11:05 on the stubbed API; green `p2a_green.txt`):
+    1. item-less pool-v1 recipes read the shipped bands -> forge-only additions (above);
+    2. a world.db with saved chunks but no recipe pinned forge-v2 -> `WorldStorage::hasSavedChunks()` (legacy rows,
+       blobs, voxfound blobs) feeding the loader's rule (finally `floraGeneratorForNewWorld`, second audit #1);
+    3. planning cost (red: 1,806 ms per chunk + margin, 213x pool) -> candidates memoized per `planFlora` call
+       (`FloraPlanMemoScope`, thread-local, pure function so results cannot change) and a cheap first pass (a winner
+       inside MY radius rejects without its candidate). **Budget decision:** forge-v2 planning of a chunk + margin <=
+       1.5x the terrain build of that chunk, measured in the same test (pool-v1 does a fraction of the work and is no
+       yardstick; my first bound of 4x pool was arbitrary). Measured 62.6 ms plan vs 64.0 ms terrain (0.98x); cold plant
+       GENERATION is the real cost (~1.2 s for the chunk's 60 plants, cached across chunks);
+    4. margin and straddles: `MarginCoversEveryPlantsReach` (every species, 3 ages, 3-8 seeds: worst redwood 26.41 m
+       <= 28 m) and the equality test now includes redwood, kapok, elder_oak, enchanted_oak (asserted present);
+    5. the plant and skeleton caches are keyed by the species TABLE's content hash (FNV-1a), not only its version;
+    6. the recipe pins `flora.generatorVersion`; a mismatch warns (`floraVersionMismatch()`), it never drops flora;
+    7. **ground footprint gate:** 50 plants had ground-level stem wood (flare, root spurs) on river / water columns
+       (red); the planner keeps the disc `floraGroundRadiusM(species, age)` (flared trunk + live root spurs + shrub
+       stems, conservative) off river / road / seabed / bake-water columns. Tested on the GENERATED plants against
+       `waterSpanAt` + carved channels in 4 river windows (926 river columns, 190 plants, 0 bad).
+       `waterSpanAt` itself is not used by the gate: it builds chunk spans per call (38 s per chunk, measured);
+    8. a live / dead plant that generates nothing is counted `empty` (a failure), not `gone`; under two voxels tall is
+       `gone` by design;
+    9. a forge-v2 recipe whose table / map does not load means flora OFF (`floraOff()`), never pool-v1; the broken
+       table also THREW out of `applyRecipe` (red) -- `loadText` now catches; unparseable snapshots are kept as strings;
+    10. stamping loops over the plant/area intersection only;
+    11. a table margin over 32 m is refused at apply (flora OFF, logged);
+    12. text: the bad_alloc was seen in `NewWorldsStampEveryPlannedPlant` (acacia age 104.6; CLI repro seed 5); the
+        orphan red shows 2,400 failures over 13 species; the equality ages are clamped to maxLifespan (dead plants come
+        from the dead items).
+  - **Second solution audit (9 findings; reds `p2a_red_audit2.txt`, binary 12:40):**
+    1. the loader's first-recipe rule had no test through production code -> ONE pure rule
+       `floraGeneratorForNewWorld(requested, hasSavedChunks)` (WorldRecipe.h; its first form took a `persistent` flag, dropped by the third audit) used by the loader, and
+       `LoaderPinsTheFloraGeneratorOfANewRecipe` runs the REAL `GameDefinitionLoader::load` on a real world.db (fresh ->
+       forge-v2; holding a chunk -> pool-v1 with no flora block; definition asks pool-v1 -> pool-v1).
+       `makeRecipeForWorld` deleted;
+    2. `floraGroundRadiusM` was proven only near rivers -> gate-free `GroundRadiusBoundsEveryPlantsLowestMetreWood`
+       (every non-aquatic species x 3-6 ages x 2-4 decay stages x 1-3 seeds, 1,464 plants): red 17 over (hazel low
+       limbs 2.60 > 2.50 m; prickly-pear pads 0.53 > 0.35 m) -> shrubs and succulents bound by their crown radius;
+    3. **far tier (OPEN, phase 2d):** `FarTerrainMesher::planTrees` runs `planFlora` per far tile; forge-v2 planning
+       is ~9x pool-v1's per area, and impostors still come from `templateName` (forge-only items such as saguaro get
+       none; aged / dead / gone plants get the fixed template impostor). Phase 2d owns both (far tiers per plant);
+       measured cost in the 2d entry when it lands;
+    4. "each red first" overstated: `MarginCoversEveryPlantsReach` passed on the red binary (a guard: worst 26.41 m),
+       findings 8 and 10 of the first audit have no red (8: an empty generation never occurred; 10: a pure loop bound);
+    5. malformed input: a non-numeric `standAge` threw inside the biome parse and dropped the flora block (forge-v2
+       -> pool-v1), short arrays in the species map were read past their end (undefined behaviour) -> every pair is
+       checked (`standAgePair`, `numPair`); `MalformedFloraInputIsRefusedNotMisread`. **NOT shown red:** the test was
+       left out of the red run because its map half is undefined behaviour on the old code (could crash the run);
+       the defect is the audit's code reading, not a captured failure;
+    6. pool-v1 recipes gained `standAge` (red) -> `pinFloraPoolV1()` clears every forge-only key; a pool-v1 recipe is
+       the pre-2a JSON again (no water-cache invalidation for old worlds);
+    7. no oracle for the memoized two-pass planner -> `MemoizedPlannerEqualsTheReference` against the plain
+       single-pass, unmemoized planner (`floraPlanReferenceModeForTest`). The region test's plan count rose 400 -> 439
+       between the red and green binaries because the forge-only `biomeAdditions` now join the test's rewritten
+       layers (they were in `biomes.json` items before, which the test replaced);
+    8. **OPEN (phase 5):** the editor's VoxFound region preview (`VoxFoundWorld.cpp:3535`) applies a recipe only from a
+       DB, so an inline world that asks for forge-v2 previews as pool-v1;
+    9. docs refreshed (this section).
+  - **New worlds default to pool-v1 until phase 2d** (decision, third audit; replaces "inline worlds keep pool-v1",
+    which keyed on "has no world.db" -- every engine host opens one, so it only ever fired in unit tests). Reason:
+    before 2d's per-plant far tiers, a forge-v2 world draws far trees from the old templates (seedlings / dead / gone
+    plants as full-size impostors, forge-only species such as saguaro with none) and plans each far tile ~9x slower.
+    `floraGeneratorForNewWorld(requested, hasSavedChunks)` (WorldRecipe.h): saved chunks -> pool-v1 always; else the
+    game definition's `world.floraGenerator` if given; else `kFloraNewWorldDefault` = "pool-v1". **Phase 2d flips the
+    default to forge-v2** (its exit). forge-v2 is fully usable now by asking for it; `WorldGenerator::makeRecipe()`
+    (the raw generator API) still pins forge-v2. Tested through the real loader (`LoaderPinsTheFloraGeneratorOfANewRecipe`,
+    red `p2a_red_audit3.txt`). Unaffected: existing DBs keep their stored recipe.
+  - **Third solution audit (NOT CONFIRMED, narrowly; reds `p2a_red_audit3.txt`, binary 13:31):**
+    1. a malformed recipe `flora` block half-parsed (e.g. `growth:"x"` left forge-v2 with no snapshot) and apply then
+       read TODAY's global species files (red); a forge-v2 recipe without a `species` snapshot did the same (red) ->
+       the flora block is parsed first and on its own (malformed -> `floraInvalid`), and apply refuses any forge-v2
+       recipe without both snapshots: flora OFF, never the global files;
+    2. the inline-world rule did not hold at runtime -> the new-world default above;
+    3. the second audit's #1 had NO red (its failing assertion was my broken `"flora": {` substring check, which
+       matched each biome's own block; the generator assertions passed on the red binary): it is a coverage addition;
+    4. the far tier: accepted as above (default pool-v1 until 2d);
+    5. barrow y 18: still OPEN (below);
+    6. the oracle now asserts it compares the forge-v2 planner;
+    7. `standAgePair` accepts only finite 0 <= lo <= hi (red: `[-0.5, 0.8]` and `[0.8, 0.2]` were kept).
+  - **Fourth solution audit: CONFIRMED with conditions** (reds `p2a_red_audit4.txt`): a malformed flora block is now
+    kept VERBATIM through `fromJson`/`toJson` (a rewrite such as `worldforge_apply` destroyed valid snapshots); an
+    unknown generator name is flora OFF (it silently ran pool-v1); the "species missing, map present" case is now
+    tested from a fresh recipe; stale comments fixed. **Exit-criterion scope:** "missing goes to 0" holds for forge-v2
+    worlds (what a definition asking for forge-v2 gets, and the raw `makeRecipe()`); a DEFAULT new world is pool-v1
+    until phase 2d flips the default, which delivers it for default worlds.
+  - **Full unit suite (OPEN items):** 2026-12-01 after the second audit's fixes: 4,457 pass, 3 fail. Two are main's
+    own (`docs/VoxFoundMerge.md`): `RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains` (89/28624, identical)
+    and `VoxFoundBridge8.PiersReachTheGroundOnALongSpan` ("the fixture has no pier columns").
+    `CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader`: its `chunksGenerated == 9` assertion
+    cannot pass at HEAD either (`GameDefinitionLoader` never assigns `chunksGenerated`); its y 17 assertion (measured
+    18) is **NOT yet shown to be pre-existing** -- run it on a HEAD build before calling the suite green.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

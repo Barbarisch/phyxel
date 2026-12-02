@@ -572,3 +572,27 @@ TEST(FloraModel, DeadSeedlingSnapsAndStumps) {
     EXPECT_LT(h6, h0);
     EXPECT_LE(h7, h6);
 }
+
+// No live node hangs off dead wood, at any stage (red: acacia seed 5 -- the pre-grown bole fell off the recomputed
+// axis, was pruned, and kept growing from its dead tip; the pipe scale then exploded to a 9,716 m branch radius).
+TEST(FloraModel, NoLiveNodeHasADeadParent) {
+    for (const auto& s : table().all()) {
+        if (s.form != GrowthForm::Tree && s.form != GrowthForm::Shrub) continue;
+        for (uint64_t seed = 1; seed <= 12; ++seed) {
+            const auto sk = plantSkeleton(s, seed);
+            for (size_t st = 0; st < sk->stageAges.size(); ++st) {
+                const double t = sk->stageAges[st];
+                int orphans = 0;
+                float rmax = 0;
+                for (size_t i = 0; i < sk->nodes.size(); ++i) {
+                    if (!sk->aliveAt(i, t)) continue;
+                    const int p = sk->nodes[i].parent;
+                    if (p >= 0 && !sk->aliveAt(size_t(p), t)) ++orphans;
+                    rmax = std::max(rmax, sk->radius[st][i]);
+                }
+                EXPECT_EQ(orphans, 0) << s.id << " seed " << seed << " stage " << st;
+                EXPECT_LT(rmax, 0.5f * heightAt(s, sk->stageAges.back()) + 1.0f) << s.id << " seed " << seed << " stage " << st;
+            }
+        }
+    }
+}

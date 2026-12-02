@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <map>
@@ -40,6 +41,32 @@ bool speciesForgeParams(const FloraSpecies& s, double H, ForgeParams& out) {
     r.height = std::max(0.25, H / std::max(0.1, s.forgeHeightOverParam));
     r.tier = "forest";
     return forgeParams(r, out);
+}
+
+double floraGroundRadiusM(const FloraSpecies& s, double ageYr) {
+    const double H = std::max(heightAt(s, ageYr), 0.3);
+    ForgeParams fp;
+    const bool ok = speciesForgeParams(s, H, fp);
+    const double R = std::max(trunkR(s, ageYr), kRMin);
+    double flare = ok ? std::max(1.0, fp.rootFlare) : 1.0;
+    double r = R * flare;
+    if (isTreeLike(s.form)) {
+        // root spurs are laid out at the FINAL size; spur node j is alive once the plant reaches (j+1)/n of that height
+        const double Hf = std::max(heightAt(s, stageAges(s).back()), 0.3);
+        ForgeParams ff;
+        if (speciesForgeParams(s, Hf, ff)) {
+            flare = std::max(flare, ff.rootFlare);
+            const int alive = std::min(ff.rootLenMax, int(std::floor(ff.rootLenMax * H / Hf)) + 1);
+            // each spur step moves (dir + wobble) x step x spread, |dir + wobble| <= 1 + 0.25 sqrt 2
+            r = std::max(r, alive * ff.step * ff.rootSpread * 1.36 + R * flare * 0.85);
+        }
+    }
+    if (s.form == GrowthForm::Shrub) r += 0.4;   // stems up to 0.4 m from the first (ART-DIRECTION in the skeleton)
+    // a shrub has no bole (limbs to the ground) and a succulent's pads / arms tilt out from its base: their lowest
+    // metre spreads to the crown (red: hazel 2.60 m > 2.50, prickly pear pads 0.53 m > 0.35 --
+    // FloraPlan.GroundRadiusBoundsEveryPlantsLowestMetreWood)
+    if (s.form == GrowthForm::Shrub || s.form == GrowthForm::Succulent) r = std::max(r, crownRadiusAt(s, ageYr));
+    return r + 0.25;                             // raster floor + the capsule's half-cell
 }
 
 double autoTrunkStylization(const FloraSpecies& s) {
@@ -157,7 +184,16 @@ std::shared_ptr<const PlantSkeleton> growPlantSkeleton(const FloraSpecies& s, ui
         // ---- the leader (tree): the forge's pre-grown bole, extended to the forge crown base of this size
         if (!shrub) {
             const double leadTo = fp.crownCenter.y - fp.canopyH;
-            while (nodes[size_t(leaderTip)].pos.y < leadTo - fp.step) {
+            // The pre-grown bole can lose the main axis to a crown limb that out-reaches it, and is then pruned; the
+            // leader continues from the highest live main-axis node, never from the dead tip (red: acacia seed 5 grew
+            // a live bole off pruned wood -> orphaned pipe sums -> a 9,716 m branch radius -> bad_alloc)
+            if (nodes[size_t(leaderTip)].death <= t) {
+                int best = -1;
+                for (size_t i = 0; i < nodes.size(); ++i)
+                    if (nodes[i].trunk && nodes[i].death > t && !nodes[i].root && (best < 0 || nodes[i].pos.y > nodes[size_t(best)].pos.y)) best = int(i);
+                if (best >= 0) leaderTip = best;
+            }
+            while (nodes[size_t(leaderTip)].death > t && nodes[size_t(leaderTip)].pos.y < leadTo - fp.step) {
                 dvx = dvx * 0.82 + rng.uniform(-fp.crook, fp.crook) * fp.step * 0.5;
                 dvz = dvz * 0.82 + rng.uniform(-fp.crook, fp.crook) * fp.step * 0.5;
                 SkelNode nd;
@@ -407,7 +443,7 @@ std::shared_ptr<const PlantSkeleton> plantSkeleton(const FloraSpecies& s, uint64
     static std::deque<std::pair<std::string, uint64_t>> order;
     // keyed by (species, seed, generator version, species-table version): node ids are stable per that key (§2.3)
     const auto key = std::make_pair(s.id + ":v" + std::to_string(kFloraGeneratorVersion) + ":t" +
-                                        std::to_string(s.tableVersion), seed);
+                                        std::to_string(s.tableVersion) + ":h" + std::to_string(s.tableHash), seed);
     std::shared_ptr<Slot> slot;
     {
         std::unique_lock<std::mutex> lk(mu);
@@ -553,7 +589,7 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
     const int ds = r.decayStage;
     std::string logMat = fp.logMat == "enchanted_log" ? "enchanted_bark" : fp.logMat;
     if (ds >= 5) logMat = "LogWeathered";
-    std::string leafMat = fp.leafMat;
+    std::string leafMat = r.leafMatOverride.empty() ? fp.leafMat : r.leafMatOverride;
     if (ds == 1 && !leafMat.empty()) leafMat = "LeafAutumn";
     const double Hs = heightAt(s, tStage);
     const double R = std::max(trunkR(s, tStage), kRMin);

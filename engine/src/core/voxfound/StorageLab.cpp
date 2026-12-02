@@ -6,6 +6,9 @@
 #include <thread>
 #include <unordered_map>
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/FloraForge.h"
+#include "core/voxfound/FloraModel.h"
+#include "core/voxfound/FloraSpecies.h"
 
 #include <array>
 #include <chrono>
@@ -380,6 +383,7 @@ GridTemplate loadCsmTemplate(const std::string& path, CsmTemplateStats* stats) {
 FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string& dir, int marginM,
                            const glm::ivec4* window) {
     FloraStampStats st;
+    if (marginM < 0) marginM = gen.floraMarginMeters();
     const glm::ivec3 oM = a.originVoxel / kVoxelsPerM;
     const glm::ivec3 szM = a.grid.dim / kVoxelsPerM;
     auto plan = gen.planFlora(oM.x - marginM, oM.z - marginM, oM.x + szM.x - 1 + marginM,
@@ -423,6 +427,64 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
         if (window && (p.worldX < window->x || p.worldZ < window->y || p.worldX > window->z || p.worldZ > window->w))
             continue;
         ++st.placements;
+        if (p.forge) {
+            // docs/TreeSystemPlan.md phase 2a: the age-aware model, at the plant's life state at G = 0 (the growth
+            // counter arrives in phase 3; T = G + tOffset). Generated through the process-wide single-flight cache, so
+            // the several chunks a plant overlaps share one generation.
+            const FloraSpeciesTable* table = gen.floraSpecies();
+            const FloraSpecies* sp = table ? table->find(p.species) : nullptr;
+            if (!sp) {
+                ++st.missing;
+                if (std::find(st.missingNames.begin(), st.missingNames.end(), p.species) == st.missingNames.end())
+                    st.missingNames.push_back(p.species);
+                continue;
+            }
+            PlantClock clock;
+            clock.cellSeed = p.cellSeed;
+            clock.age0 = p.age0;
+            clock.regrowth = gen.floraRegrowth();
+            const PlantLife life = plantLifeAt(*sp, clock, 0.0);
+            if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
+            char key[256];
+            std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s", p.species.c_str(),
+                          (unsigned long long)sp->tableHash, (unsigned long long)life.seed, life.age, life.decayStage,
+                          p.leafMat.c_str());
+            const auto plant = FloraCache::global().get(key, [&] {
+                PlantRequest r;
+                r.species = sp;
+                r.seed = life.seed;
+                r.age = life.age;
+                r.decayStage = life.decayStage;
+                r.leafMatOverride = p.leafMat;
+                return floraPlant(r);
+            });
+            if (!plant->cells) {
+                // under two voxels tall draws nothing by design (phase 1b); anything else empty is a generator failure
+                if (heightAt(*sp, life.age) >= 2.0 / kVoxelsPerM) ++st.empty;
+                else ++st.gone;
+                continue;
+            }
+            ++st.stamped;
+            ++st.stampedByName[p.species];
+            // stem-anchored (§2.3): plant cell (0, 0, 0) is the stem base, on the ground at the column centre
+            const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
+            const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
+            const glm::ivec3 base = glm::ivec3(cx, groundTop(cx, cz), cz) + plant->origin;
+            std::vector<uint8_t> ids(plant->palette.size(), 0);
+            for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
+            // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)
+            const glm::ivec3 lo = glm::max(glm::ivec3(0), -base), hi = glm::min(plant->dim, a.grid.dim - base);
+            for (int x = lo.x; x < hi.x; ++x)
+                for (int y = lo.y; y < hi.y; ++y)
+                    for (int z = lo.z; z < hi.z; ++z) {
+                        const uint8_t m = plant->mat[plant->idx({x, y, z})];
+                        if (!m) continue;
+                        const glm::ivec3 q = base + glm::ivec3(x, y, z);
+                        a.grid.mat[a.grid.idx(q)] = ids[m];
+                        ++st.cellsWritten;
+                    }
+            continue;
+        }
         if (p.procedural) {  // in-engine ProceduralTree (a port of the deprecated gen_tree.py): not on the grid yet
             ++st.procedural;
             continue;
@@ -490,7 +552,7 @@ RegionBuild forEachRegionChunk(
         Slot s;
         try {
             s.area = buildTerrainArea(g, order[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-            if (floraDir) s.flora = stampFlora(s.area, g, *floraDir, 24, plantWindow);
+            if (floraDir) s.flora = stampFlora(s.area, g, *floraDir, -1, plantWindow);
             const glm::ivec3 off(kVoxelsPerM);
             s.grid = subGrid(s.area.grid, off, inner);
             s.border = neighboursOf(s.area.grid, off, inner, Outside::Air);  // the margin covers every border voxel

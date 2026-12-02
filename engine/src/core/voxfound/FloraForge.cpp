@@ -329,7 +329,8 @@ void addFronds(Rng& rng, const ForgeParams& p, std::vector<ForgeNode>& nodes, st
     }
 }
 
-bool isWoodName(const std::string& n) { return n.rfind("Log", 0) == 0 || n == "enchanted_log"; }
+// enchanted_bark: the model's glowing enchanted-oak bark (phase 2a); the forge itself never emits it
+bool isWoodName(const std::string& n) { return n.rfind("Log", 0) == 0 || n == "enchanted_log" || n == "enchanted_bark"; }
 
 }  // namespace
 

@@ -4,8 +4,14 @@
 > don't have, record it HERE. The user plans to overhaul the texture system for more detailed,
 > better-looking results (explicitly *not* Minecraft-style flat blocks), so this list feeds that.
 
-## Current materials (102, from `resources/materials.json` — verified 2026-07-21; up from 19 when
+## Current materials (123, from `resources/materials.json` — verified 2026-12-01; up from 19 when
 this doc was first written)
+**2026-12-01 (TreeSystemPlan phase 2a):** 15 flora materials appended — Fern, FlowerPurple, FlowerWhite, MushroomStem,
+MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered, enchanted_bark
+(`floraGlow`). Their 84 PNGs come from `tools/gen_flora_textures.py`: luminance recolours of CC0 textures already in
+the repo plus procedural cactus/pad/mushroom-cap/fruit (provenance `resources/textures/source/FLORA_TEXTURES.json`).
+WANTED: photo-sourced CC0 replacements for these (not fetched: `fetch_cc0_textures.py` sends a personal contact in
+its User-Agent, so it was not run from the agent session).
 The atlas has grown substantially since this doc's original terrain/exterior-only snapshot: the
 period roofing family (below), biome log/leaf variants, `StoneTiles`, `WoodWalnut` (dark stained
 furniture wood), `Linen`/`Wool` (first cloth materials), `rug_oriental` (a real projected rug

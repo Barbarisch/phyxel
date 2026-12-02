@@ -24,6 +24,8 @@ class FlowField;
 struct MapCoarseData;
 class WorldForgePlan;
 namespace Core::Water { struct ColumnRuns; }
+namespace Core::VoxFound { class FloraSpeciesTable; }
+struct FloraSpeciesMapData;   // voxfound/FloraPlan.h
 
 /**
  * @brief World generation interface for procedural world creation
@@ -93,6 +95,9 @@ public:
         std::string mode = "pool";       // "pool" | "procedural"
         float fullness = 0.85f;
         std::vector<std::pair<std::string, int>> items;  // (template/type, weight)
+        // forge-v2 stand age (docs/TreeSystemPlan.md §3.5): [min, max] as fractions of the picked species' maxLifespan;
+        // -1 = the default for the layer (resources/flora_species_map.json)
+        float ageMin = -1.0f, ageMax = -1.0f;
     };
 
     // A biome's material rules, selected by climate (temperature + moisture). Data-driven
@@ -127,6 +132,7 @@ public:
         // first is a tree TYPE (oak/birch/bush/spruce/acacia/dead). These flat fields ARE flora
         // "layer 0" — the biome's primary vegetation band.
         std::vector<std::pair<std::string, int>> flora;
+        float floraAgeMin = -1.0f, floraAgeMax = -1.0f;   // layer 0 stand age (forge-v2; see FloraLayer)
         // Additional flora bands with their OWN spacing/density, each placed by an independent
         // local-maxima pass. Lets one biome carry e.g. sparse giants (spacing 24-32) over a dense
         // understory (spacing 4-6) — the enchanted-forest requirement. Empty = single-layer (legacy).
@@ -395,7 +401,31 @@ public:
         int worldZ = 0;
         bool procedural = false;    // generate fresh (vs stamp a pooled template)
         float fullness = 0.85f;     // canopy density for procedural generation
+        // forge-v2 (docs/TreeSystemPlan.md §3): the plant model's inputs. species = a tree_growth.json id; cellSeed =
+        // hash(planting cell, layer, world seed) (generation k's seed is floraHash(cellSeed, k)); age0 = its age at
+        // G = 0 from the stand-age field; leafMat = a look override (glow bush variants) or empty.
+        bool forge = false;
+        std::string species;
+        std::string leafMat;
+        uint64_t cellSeed = 0;
+        float age0 = 0.0f;
+        int cellX = 0, cellZ = 0, layer = 0;
     };
+
+    /// docs/TreeSystemPlan.md §3.8: true when this world's recipe pins the forge-v2 flora generator (the age-aware
+    /// model); false = pool-v1 (static templates, today's placement exactly).
+    bool floraForgeV2() const { return m_floraForgeV2; }
+    bool floraRegrowth() const { return m_floraRegrowth; }
+    /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
+    /// silent fall-back to pool-v1, which would put other plants in the world)
+    bool floraOff() const { return m_floraOff; }
+    /// the recipe's flora generator version differs from this build's kFloraGeneratorVersion (logged at apply)
+    bool floraVersionMismatch() const { return m_floraVersionMismatch; }
+    /// The species table the world generates with (its recipe's snapshot; forge-v2 only, else null).
+    const Core::VoxFound::FloraSpeciesTable* floraSpecies() const { return m_floraTable.get(); }
+    /// §3.7: the planning margin around an area (m): the largest stem-to-crown reach at maxLifespan over the world's
+    /// species (tree_growth.json margin_m, hard cap 32 m); pool-v1 keeps 24.
+    int floraMarginMeters() const;
 
     // Deterministically scatter biome-appropriate flora across a world-column rectangle
     // [colMinX,colMaxX] x [colMinZ,colMaxZ] (inclusive, world coords). `edgeInset` columns are
@@ -573,6 +603,25 @@ private:
     // Plan one plant for a candidate cell in a given flora layer (0 = the biome's flat flora
     // fields; 1+ index into Biome::extraFloraLayers). Each layer places independently.
     bool floraCellLayer(int cellX, int cellZ, int layerIdx, FloraPlacement& out);
+    // forge-v2 planning (docs/TreeSystemPlan.md §3.5, defined in voxfound/FloraPlan.cpp): species pick, stand age and
+    // the SYMMETRIC age-dependent spacing; the same physical gates as pool (floraSiteGated).
+    bool floraCellLayerForge(int cellX, int cellZ, int layerIdx, FloraPlacement& out);
+    // The physical surface gates shared by both planners: true = no plant on this column (sea / lake bed, Stone cliff,
+    // alpine Snow, carved river bed, WorldForge road + shoulder).
+    bool floraSiteGated(int jx, int jz, const ColumnSample& col);
+    void makeFloraRecipe(WorldRecipe& r) const;          // voxfound/FloraPlan.cpp
+    void applyFloraRecipe(const WorldRecipe& r);
+    bool m_floraForgeV2 = false;
+    bool m_floraRegrowth = true;
+    bool m_floraOff = false;
+    bool m_floraVersionMismatch = false;
+    bool m_floraApplied = false;      // applyFloraRecipe ran: makeRecipe mirrors THIS world's flora pin, never the files
+    std::shared_ptr<const WorldRecipe> m_floraAppliedRecipe; // its flora fields (generator, regrowth, growth, snapshots, version)
+    // forge-v2 ground footprint gate: river / road / water / seabed (the stem column's full gate is floraSiteGated)
+    bool floraFootprintGated(int x, int z);
+    std::shared_ptr<const Core::VoxFound::FloraSpeciesTable> m_floraTable;   // forge-v2 (the recipe's snapshot)
+    std::shared_ptr<const FloraSpeciesMapData> m_floraMap;              // forge-v2 template -> species map
+    std::string m_floraResourceDir = "resources";   // where loadBiomes found biomes.json (tree_growth.json beside it)
 
     // Plan one fauna herd anchor for a candidate cell (fauna-salted local-maxima test on the
     // shared kFloraGrid, using the biome's faunaSpacing/faunaDensity/fauna pool).

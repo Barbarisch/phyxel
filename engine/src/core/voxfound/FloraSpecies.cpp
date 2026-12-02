@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <regex>
 
 #include <nlohmann/json.hpp>
@@ -85,15 +86,34 @@ bool FloraSpeciesTable::load(const std::string& path, std::string* err) {
         if (err) *err = "cannot open " + path;
         return false;
     }
+    const std::string text((std::istreambuf_iterator<char>(f)), {});
+    return loadText(text, err);
+}
+
+bool FloraSpeciesTable::loadText(const std::string& text, std::string* err) {
+    try {
+        return loadTextUnguarded(text, err);
+    } catch (const std::exception& e) {   // a well-formed JSON that is not a species table (wrong types, a string...)
+        if (err) *err = std::string("not a species table: ") + e.what();
+        m_species.clear();
+        return false;
+    }
+}
+
+bool FloraSpeciesTable::loadTextUnguarded(const std::string& text, std::string* err) {
+    if (modelStub()) return false;
     json d;
     try {
-        d = json::parse(f);
+        d = json::parse(text);
+        m_text = text;
     } catch (const std::exception& e) {
         if (err) *err = std::string("parse error: ") + e.what();
         return false;
     }
     m_species.clear();
     m_version = d.value("version", 0);
+    m_hash = 1469598103934665603ull;
+    for (unsigned char c : text) { m_hash ^= c; m_hash *= 1099511628211ull; }
     m_margin = val(d, "margin_m", 24.0);
     const json& sp = d["species"];
     // oak's cm-per-m ratio: the donor for species with no DBH data (owner-accepted proposal, phase 0)
@@ -183,6 +203,7 @@ bool FloraSpeciesTable::load(const std::string& path, std::string* err) {
             if (hA > 0) s.dbhPerHeight = dcm / hA;
         }
         s.tableVersion = m_version;
+        s.tableHash = m_hash;
         if (id == "oak") donorRatio = s.dbhPerHeight;
         m_species.push_back(std::move(s));
     }

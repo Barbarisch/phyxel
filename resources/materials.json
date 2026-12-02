@@ -3383,6 +3383,478 @@
         "bottom": "snowgrass_bottom.png"
       },
       "varied": false
+    },
+    {
+      "name": "Fern",
+      "category": "material",
+      "description": "Fern fronds (flora: herb; leaf physics, re-coloured leaf_jungle)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.27,
+          0.5,
+          0.2
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "fern_side_n.png",
+        "side_s": "fern_side_s.png",
+        "side_e": "fern_side_e.png",
+        "side_w": "fern_side_w.png",
+        "top": "fern_top.png",
+        "bottom": "fern_bottom.png"
+      },
+      "billboarded": true
+    },
+    {
+      "name": "FlowerPurple",
+      "category": "material",
+      "description": "Purple flower spike (flora: herb)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.59,
+          0.27,
+          0.67
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "flower_purple_side_n.png",
+        "side_s": "flower_purple_side_s.png",
+        "side_e": "flower_purple_side_e.png",
+        "side_w": "flower_purple_side_w.png",
+        "top": "flower_purple_top.png",
+        "bottom": "flower_purple_bottom.png"
+      }
+    },
+    {
+      "name": "FlowerWhite",
+      "category": "material",
+      "description": "White flower (flora: herb / aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.93,
+          0.91,
+          0.86
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "flower_white_side_n.png",
+        "side_s": "flower_white_side_s.png",
+        "side_e": "flower_white_side_e.png",
+        "side_w": "flower_white_side_w.png",
+        "top": "flower_white_top.png",
+        "bottom": "flower_white_bottom.png"
+      }
+    },
+    {
+      "name": "MushroomStem",
+      "category": "material",
+      "description": "Mushroom stem (flora: fungus)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.91,
+          0.87,
+          0.78
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "mushroom_stem_side_n.png",
+        "side_s": "mushroom_stem_side_s.png",
+        "side_e": "mushroom_stem_side_e.png",
+        "side_w": "mushroom_stem_side_w.png",
+        "top": "mushroom_stem_top.png",
+        "bottom": "mushroom_stem_bottom.png"
+      }
+    },
+    {
+      "name": "MushroomCap",
+      "category": "material",
+      "description": "Red spotted mushroom cap (flora: fungus; procedural)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.77,
+          0.14,
+          0.12
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "mushroom_cap_side_n.png",
+        "side_s": "mushroom_cap_side_s.png",
+        "side_e": "mushroom_cap_side_e.png",
+        "side_w": "mushroom_cap_side_w.png",
+        "top": "mushroom_cap_top.png",
+        "bottom": "mushroom_cap_bottom.png"
+      }
+    },
+    {
+      "name": "Cactus",
+      "category": "material",
+      "description": "Ribbed columnar / barrel cactus with spines (flora: succulent; procedural)",
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.23,
+          0.46,
+          0.24
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      },
+      "textures": {
+        "side_n": "cactus_side_n.png",
+        "side_s": "cactus_side_s.png",
+        "side_e": "cactus_side_e.png",
+        "side_w": "cactus_side_w.png",
+        "top": "cactus_top.png",
+        "bottom": "cactus_bottom.png"
+      }
+    },
+    {
+      "name": "CactusPad",
+      "category": "material",
+      "description": "Prickly-pear pad with areoles (flora: succulent; procedural)",
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.36,
+          0.55,
+          0.27
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      },
+      "textures": {
+        "side_n": "cactus_pad_side_n.png",
+        "side_s": "cactus_pad_side_s.png",
+        "side_e": "cactus_pad_side_e.png",
+        "side_w": "cactus_pad_side_w.png",
+        "top": "cactus_pad_top.png",
+        "bottom": "cactus_pad_bottom.png"
+      }
+    },
+    {
+      "name": "Reed",
+      "category": "material",
+      "description": "Reed / cattail stalks (flora: aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.59,
+          0.59,
+          0.32
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "reed_side_n.png",
+        "side_s": "reed_side_s.png",
+        "side_e": "reed_side_e.png",
+        "side_w": "reed_side_w.png",
+        "top": "reed_top.png",
+        "bottom": "reed_bottom.png"
+      }
+    },
+    {
+      "name": "CattailHead",
+      "category": "material",
+      "description": "Cattail seed head (flora: aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.38,
+          0.24,
+          0.14
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "cattail_head_side_n.png",
+        "side_s": "cattail_head_side_s.png",
+        "side_e": "cattail_head_side_e.png",
+        "side_w": "cattail_head_side_w.png",
+        "top": "cattail_head_top.png",
+        "bottom": "cattail_head_bottom.png"
+      }
+    },
+    {
+      "name": "LilyPad",
+      "category": "material",
+      "description": "Water-lily pad (flora: aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.18,
+          0.4,
+          0.16
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "lily_pad_side_n.png",
+        "side_s": "lily_pad_side_s.png",
+        "side_e": "lily_pad_side_e.png",
+        "side_w": "lily_pad_side_w.png",
+        "top": "lily_pad_top.png",
+        "bottom": "lily_pad_bottom.png"
+      },
+      "billboarded": true
+    },
+    {
+      "name": "Pondweed",
+      "category": "material",
+      "description": "Pondweed fronds and lily stems (flora: aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.27,
+          0.38,
+          0.17
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "pondweed_side_n.png",
+        "side_s": "pondweed_side_s.png",
+        "side_e": "pondweed_side_e.png",
+        "side_w": "pondweed_side_w.png",
+        "top": "pondweed_top.png",
+        "bottom": "pondweed_bottom.png"
+      }
+    },
+    {
+      "name": "Kelp",
+      "category": "material",
+      "description": "Giant kelp fronds (flora: aquatic)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.41,
+          0.36,
+          0.16
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "kelp_side_n.png",
+        "side_s": "kelp_side_s.png",
+        "side_e": "kelp_side_e.png",
+        "side_w": "kelp_side_w.png",
+        "top": "kelp_top.png",
+        "bottom": "kelp_bottom.png"
+      }
+    },
+    {
+      "name": "Fruit",
+      "category": "material",
+      "description": "Fruit cluster (flora: tree fruit, visual only)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [
+          0.75,
+          0.16,
+          0.14
+        ],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      },
+      "textures": {
+        "side_n": "fruit_side_n.png",
+        "side_s": "fruit_side_s.png",
+        "side_e": "fruit_side_e.png",
+        "side_w": "fruit_side_w.png",
+        "top": "fruit_top.png",
+        "bottom": "fruit_bottom.png"
+      }
+    },
+    {
+      "name": "LogWeathered",
+      "category": "material",
+      "description": "Weathered grey snag wood, bark sloughing (flora: wood, decay stage >= 5)",
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.59,
+          0.57,
+          0.54
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      },
+      "textures": {
+        "side_n": "log_weathered_side_n.png",
+        "side_s": "log_weathered_side_s.png",
+        "side_e": "log_weathered_side_e.png",
+        "side_w": "log_weathered_side_w.png",
+        "top": "log_weathered_top.png",
+        "bottom": "log_weathered_bottom.png"
+      },
+      "resolution": 512
+    },
+    {
+      "name": "enchanted_bark",
+      "category": "material",
+      "description": "Enchanted tree bark - glowing cracks (flora: wood, floraGlow: lights per plant, not per block; same textures as enchanted_log)",
+      "resolution": 1024,
+      "emissiveStrength": 1.5,
+      "emissiveThreshold": 0.6,
+      "physics": {
+        "mass": 0.7,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "linearDamping": 0.2,
+        "angularDamping": 0.3,
+        "breakForceMultiplier": 0.8,
+        "bondStrength": 0.6,
+        "angularVelocityScale": 1.2,
+        "colorTint": [
+          0.35,
+          1.0,
+          0.45
+        ],
+        "metallic": 0.0,
+        "roughness": 0.85,
+        "buoyancy": 1.429
+      },
+      "textures": {
+        "side_n": "enchanted_log_side_n.png",
+        "side_s": "enchanted_log_side_s.png",
+        "side_e": "enchanted_log_side_e.png",
+        "side_w": "enchanted_log_side_w.png",
+        "top": "enchanted_log_top.png",
+        "bottom": "enchanted_log_bottom.png"
+      },
+      "floraGlow": true
     }
   ]
 }

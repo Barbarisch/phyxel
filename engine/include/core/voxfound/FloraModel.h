@@ -67,6 +67,7 @@ struct PlantRequest {
     /// Test hook (§7.2 wood nesting at the voxel level): when >= 0, draw only the WOOD of nodes also alive at this later
     /// age (no leaves, no fruit). Those voxels must be a subset of the wood at that age.
     double onlyNodesAliveAt = -1;
+    std::string leafMatOverride;  // a look variant's leaf material (e.g. glow_green), empty = the species'
 };
 
 /// The voxels of the plant at the request's age and decay stage (origin = stem base / bed at cell (0, 0, 0)).
@@ -83,5 +84,9 @@ PlantShape plantShapeAt(const FloraSpecies& s, uint64_t seed, double age);
 /// Stylization factor s (§2.2) that makes the species' trunk at its forge library size match today's forge trunk:
 /// forge trunk_r(h_lib) / R_grounded(age at H_lib). Used when tree_growth.json leaves s unset (phase-1b owner stop).
 double autoTrunkStylization(const FloraSpecies& s);
+/// The radius (m, from the stem column's centre) within which the plant at `ageYr` can have ground-level stem wood:
+/// the flared trunk, the root spurs alive at that age, shrub stems. Conservative; checked against generated plants by
+/// FloraPlan.ForgeV2GroundWoodNeverOnAGatedColumn. The planner keeps that disc off river / road / water columns.
+double floraGroundRadiusM(const FloraSpecies& s, double ageYr);
 
 }  // namespace Phyxel::Core::VoxFound

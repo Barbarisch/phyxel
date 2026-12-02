@@ -106,6 +106,8 @@ public:
     bool setMeta(const std::string& key, const std::string& value);
     std::string getMeta(const std::string& key) const;   // "" if absent
     bool hasMeta(const std::string& key) const;
+    /// any generated chunk saved in any chunk table (legacy rows, blobs, voxfound blobs) -- a world, not a fresh DB
+    bool hasSavedChunks() const;
     
 private:
     sqlite3* db = nullptr;

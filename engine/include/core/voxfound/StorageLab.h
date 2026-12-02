@@ -105,13 +105,18 @@ std::vector<uint8_t> encodePxb2FromRows(const V1ChunkRows& rows, Pxb2Counts* cou
 /// base on the area's ground at that column, clipped to the area. Like today's stamp, tree cells overwrite.
 struct FloraStampStats {
     size_t placements = 0, stamped = 0, procedural = 0, missing = 0, cellsWritten = 0;
+    size_t gone = 0;   // forge-v2: planned cells whose plant is gone / not yet born at G (nothing to draw)
+    size_t empty = 0;  // forge-v2: a LIVE / dead plant whose generation came back empty (a generator failure)
     std::map<std::string, int> stampedByName;
     std::vector<std::string> missingNames;
 };
 /// `plantWindow` (optional; x = min X, y = min Z, z = max X, w = max Z, world columns, inclusive): only plants whose
 /// column lies inside are stamped -- planFlora(rect, inset) on a bounded world is exactly the plants inside the inset
 /// rect, so this reproduces today's bounded decoration (GameDefinitionLoader: decorateFlora, inset 8) chunk by chunk.
-FloraStampStats stampFlora(VoxelArea& area, WorldGenerator& gen, const std::string& templateDir, int marginM = 24,
+/// marginM < 0 (the default) = gen.floraMarginMeters() (§3.7: pool-v1 24 m; forge-v2 from the species table).
+/// forge-v2 worlds (gen.floraForgeV2()) generate each plant with the age-aware model (core/voxfound/FloraModel) at its
+/// life state at G = 0, anchored on the stem base (docs/TreeSystemPlan.md §2.3); pool-v1 stamps templates as before.
+FloraStampStats stampFlora(VoxelArea& area, WorldGenerator& gen, const std::string& templateDir, int marginM = -1,
                            const glm::ivec4* plantWindow = nullptr);
 
 /// F2.8: a region of whole 32 m engine chunks at 1/8 m, generated ONE CHUNK AT A TIME (each chunk is

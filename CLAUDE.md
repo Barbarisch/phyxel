@@ -262,7 +262,7 @@ Use the `/visual-test` skill — it handles the full lifecycle (build check → 
 
 ## Materials
 
-Data-driven from `resources/materials.json` (102 materials — the table below is the core subset;
+Data-driven from `resources/materials.json` (123 materials — the table below is the core subset;
 roofing/finish/state materials live in the JSON). Names are **case-sensitive**; an unknown name
 renders as a magenta missing-texture checkerboard. Confirm live with the `list_materials` MCP
 tool. (Cork and Rubber no longer exist.) CC0 photo sources + asset IDs:
@@ -312,6 +312,8 @@ where it breaks pattern continuity at voxel edges.
 | glow_blue    | 1.0  | 0.5      | 0.5         | Emissive blue |
 | glow_green   | 1.0  | 0.5      | 0.5         | Emissive green |
 | Mirror       | 2.5  | 0.4      | 0.1         | Reflective (mirror pass) |
+| Fern, FlowerPurple, FlowerWhite, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered | default | default | default | **Flora materials** (TreeSystemPlan 2a, 2026-12-01): herbs/fungi/succulents/aquatics/fruit + weathered dead wood. Textures by `tools/gen_flora_textures.py` (repo-CC0 recolours + procedural; provenance `resources/textures/source/FLORA_TEXTURES.json`) |
+| enchanted_bark | default | default | default | Glowing bark of `enchanted_oak` (`floraGlow: true`; copy of `enchanted_log`, 1024px) |
 
 Textures are authored per-face per-material (source PNGs in `resources/textures/source/`) and packed
 into a **mixed-resolution `sampler2DArray`** (512px terrain / 1024px detail objects, BC7-compressed) —

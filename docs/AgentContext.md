@@ -168,6 +168,15 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
 
 ## Current workstreams & roadmap (update me at session end)
 
+- **▶ FLORA — one age-aware plant generator (branch `feat/tree-unification`, clone `phyxel-trees`).** Spec of record
+  and resume point: the Progress section at the top of [`docs/TreeSystemPlan.md`](TreeSystemPlan.md). Phases 0, 1a,
+  1b done (owner-approved); 2a (recipe pin `flora.generator` = `pool-v1` | `forge-v2`, procedural stem-anchored
+  stamping, symmetric age spacing, stand age, dead trees as a state, cacti, 15 flora materials) green 2026-12-01.
+  Old worlds (no `flora` key in the recipe) stay `pool-v1`, byte-identical (`FloraPlan.PoolV1StampingIsByteIdentical`).
+  NEW worlds also default to `pool-v1` until phase 2d (per-plant far tiers) flips `kFloraNewWorldDefault`; a game
+  definition gets the new flora with `"world": {"floraGenerator": "forge-v2"}`.
+  ⚠️ Run its engine on `--port 8471` in that clone; never on 8090.
+
 - **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the
   laptop).**
   - **The owner's north star (2026-11-03):** bring Noita's "every pixel is a simulated material" feel and physics into this

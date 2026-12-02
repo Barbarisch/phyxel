@@ -1,4 +1,5 @@
 #include "core/WorldGenerator.h"
+#include "core/voxfound/FloraPlan.h"
 #include <chrono>
 #include <atomic>
 #include <thread>
@@ -1644,8 +1645,37 @@ std::string WorldGenerator::materialForColumn(int worldY, const ColumnSample& co
     return b.deepMaterial;
 }
 
+bool WorldGenerator::floraSiteGated(int jx, int jz, const ColumnSample& col) {
+    // Physical surface gate (P1): flora follows the surfaced material, not just the biome, so trees
+    // don't grow on the seabed, bare-rock cliffs, or snow above the treeline. The lapse-rate override
+    // stamps "Snow" (pure alpine snowpack) on ANY column above the treeline -- including the Snow
+    // biome's own high ground -- and that blocks flora. The Snow biome's lower ground is "SnowGrass"
+    // (snow-dusted soil), which is NOT gated, so boreal conifers still grow there. sampleColumn
+    // already applied the override to col.surfaceMat. (docs/TerrainGenerationV2.md §P1)
+    if (col.surfaceY < static_cast<int>(terrainParams.seaLevelY)) return true; // seabed / underwater (per-world sea level)
+    if (col.surfaceMat == "Stone") return true;                                // cliff (slope override; no biome surfaces Stone)
+    if (col.surfaceMat == "Snow") return true;                                 // alpine permanent-snow cap (above treeline)
+    // P2: no trees in a carved river channel, nor on land that sits below a lake/sea surface (the
+    // water runtime will flood it). Keeps flora off the water line. (docs/TerrainGenerationV2.md §P2)
+    if (col.riverOrder > 0) return true;                                       // carved riverbed
+    // WorldForge road gate (M1): no trunks on the road or its 2-column shoulder — the road
+    // corridor stays clear by CONSTRUCTION (canopy overhang past the shoulder is fine).
+    if (col.roadClass > 0) return true;
+    if (m_worldForge) {
+        const WorldForgePlan::RoadHit rh =
+            m_worldForge->roadAt(static_cast<float>(jx), static_cast<float>(jz));
+        if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls) + 2.0f) return true;
+    }
+    if (m_hydro) {
+        const float wl = m_hydro->waterLevelAt(static_cast<float>(jx), static_cast<float>(jz));
+        if (wl > HydrologyMap::NO_WATER * 0.5f && static_cast<float>(col.surfaceY) < wl) return true;  // under lake/sea
+    }
+    return false;
+}
+
 bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement& out) {
-    if (m_biomes.empty()) return false;
+    if (m_biomes.empty() || m_floraOff) return false;   // floraOff: a forge-v2 recipe that cannot load (§3.7, §3.8)
+    if (m_floraForgeV2) return floraCellLayerForge(cx, cz, layerIdx, out);   // docs/TreeSystemPlan.md §3.5
     auto hashu = [](int a, int b, uint32_t salt) -> uint32_t {
         uint32_t h = static_cast<uint32_t>(a) * 374761393u + static_cast<uint32_t>(b) * 668265263u
                    + salt * 2246822519u;
@@ -1664,30 +1694,7 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
     ColumnSample col = sampleColumn(jx, jz);
     const Biome& biome = m_biomes[col.biomeIndex];
 
-    // Physical surface gate (P1): flora follows the surfaced material, not just the biome, so trees
-    // don't grow on the seabed, bare-rock cliffs, or snow above the treeline. The lapse-rate override
-    // stamps "Snow" (pure alpine snowpack) on ANY column above the treeline -- including the Snow
-    // biome's own high ground -- and that blocks flora. The Snow biome's lower ground is "SnowGrass"
-    // (snow-dusted soil), which is NOT gated, so boreal conifers still grow there. sampleColumn
-    // already applied the override to col.surfaceMat. (docs/TerrainGenerationV2.md §P1)
-    if (col.surfaceY < static_cast<int>(terrainParams.seaLevelY)) return false; // seabed / underwater (per-world sea level)
-    if (col.surfaceMat == "Stone") return false;                                // cliff (slope override; no biome surfaces Stone)
-    if (col.surfaceMat == "Snow") return false;                                 // alpine permanent-snow cap (above treeline)
-    // P2: no trees in a carved river channel, nor on land that sits below a lake/sea surface (the
-    // water runtime will flood it). Keeps flora off the water line. (docs/TerrainGenerationV2.md §P2)
-    if (col.riverOrder > 0) return false;                                       // carved riverbed
-    // WorldForge road gate (M1): no trunks on the road or its 2-column shoulder — the road
-    // corridor stays clear by CONSTRUCTION (canopy overhang past the shoulder is fine).
-    if (col.roadClass > 0) return false;
-    if (m_worldForge) {
-        const WorldForgePlan::RoadHit rh =
-            m_worldForge->roadAt(static_cast<float>(jx), static_cast<float>(jz));
-        if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls) + 2.0f) return false;
-    }
-    if (m_hydro) {
-        const float wl = m_hydro->waterLevelAt(static_cast<float>(jx), static_cast<float>(jz));
-        if (wl > HydrologyMap::NO_WATER * 0.5f && static_cast<float>(col.surfaceY) < wl) return false;  // under lake/sea
-    }
+    if (floraSiteGated(jx, jz, col)) return false;   // the shared physical gates (P1, P2, WorldForge road)
 
     // Resolve this layer's config: layer 0 = the biome's flat flora fields, 1+ = extraFloraLayers.
     float density; int spacingRaw; std::string mode; float fullness;
@@ -1735,6 +1742,7 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
 
 std::vector<WorldGenerator::FloraPlacement>
 WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset) {
+    FloraPlanMemoScope floraMemo;   // forge-v2 cell candidates, memoized for this call only
     std::vector<FloraPlacement> out;
     if (m_biomes.empty() || !isHeightBased()) return out;
 
@@ -1872,10 +1880,12 @@ WorldRecipe WorldGenerator::makeRecipe() const {
         bt.floraFullness = b.floraFullness;
         bt.floraDensity = b.floraDensity;
         bt.floraSpacing = b.floraSpacing;
+        bt.floraAgeMin = b.floraAgeMin; bt.floraAgeMax = b.floraAgeMax;
         for (const auto& f : b.flora) bt.flora.push_back({f.first, f.second});
         for (const auto& L : b.extraFloraLayers) {
             WorldRecipe::FloraLayerTune lt;
             lt.density = L.density; lt.spacing = L.spacing; lt.mode = L.mode; lt.fullness = L.fullness;
+            lt.ageMin = L.ageMin; lt.ageMax = L.ageMax;
             for (const auto& f : L.items) lt.items.push_back({f.first, f.second});
             bt.extraLayers.push_back(std::move(lt));
         }
@@ -1891,6 +1901,7 @@ WorldRecipe WorldGenerator::makeRecipe() const {
     r.bakeMinStride = m_bakeMinStride;
     r.levelRivers = true;   // 51.14: new worlds' rivers hold level water
     r.fallingRiverStage = true;   // 58.5: new worlds' rivers fall downstream
+    makeFloraRecipe(r);           // docs/TreeSystemPlan.md §3.8: new worlds pin forge-v2 + snapshot the species table
     return r;
 }
 
@@ -1961,6 +1972,7 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
             b.floraFullness = bt.floraFullness;
             b.floraDensity = bt.floraDensity;
             b.floraSpacing = bt.floraSpacing;
+            if (bt.floraAgeMin >= 0.0f) { b.floraAgeMin = bt.floraAgeMin; b.floraAgeMax = bt.floraAgeMax; }
             if (!bt.flora.empty()) {
                 b.flora.clear();
                 for (const auto& f : bt.flora) b.flora.emplace_back(f.templateName, f.weight);
@@ -1975,6 +1987,7 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
                 for (const auto& lt : bt.extraLayers) {
                     FloraLayer L;
                     L.density = lt.density; L.spacing = lt.spacing; L.mode = lt.mode; L.fullness = lt.fullness;
+                    L.ageMin = lt.ageMin; L.ageMax = lt.ageMax;
                     for (const auto& f : lt.items) L.items.emplace_back(f.templateName, f.weight);
                     if (!L.items.empty()) b.extraFloraLayers.push_back(std::move(L));
                 }
@@ -1982,6 +1995,7 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
             break;
         }
     }
+    applyFloraRecipe(recipe);   // docs/TreeSystemPlan.md §3.8: the flora generator pin + species snapshot
     // A recipe may reshape the continentalness → base-elevation spline (coastline/plateau profile).
     // Empty → keep the current (default) spline so existing worlds are unaffected.
     if (!recipe.heightSpline.empty()) {
@@ -1998,6 +2012,10 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
 }
 
 bool WorldGenerator::loadBiomes(const std::string& path) {
+    {   // forge-v2 reads tree_growth.json + flora_species_map.json from beside biomes.json (tests run from build/tests)
+        const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+        if (std::filesystem::exists(dir / "tree_growth.json")) m_floraResourceDir = dir.string();
+    }
     std::ifstream file(path);
     if (!file.is_open()) return false;
     json root;
@@ -2045,6 +2063,7 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
                     if (!tmpl.empty() && weight > 0) biome.flora.emplace_back(std::move(tmpl), weight);
                 }
             }
+            WorldRecipe::standAgePair(f, biome.floraAgeMin, biome.floraAgeMax);   // forge-v2 (§3.5); malformed: ignored
         }
         // Optional additional flora bands, each with its own spacing/density (sparse giants over a
         // dense understory). Backward-compatible: absent = single-layer biome.
@@ -2061,6 +2080,7 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
                         int weight = it.value("weight", 1);
                         if (!tmpl.empty() && weight > 0) L.items.emplace_back(std::move(tmpl), weight);
                     }
+                WorldRecipe::standAgePair(lj, L.ageMin, L.ageMax);
                 if (!L.items.empty()) biome.extraFloraLayers.push_back(std::move(L));
             }
         }

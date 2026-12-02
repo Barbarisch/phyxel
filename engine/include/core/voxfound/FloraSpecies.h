@@ -49,21 +49,29 @@ struct FloraSpecies {
     // form-specific grounded sizes
     std::map<std::string, double> extra;            // e.g. arm_onset_height_m, pad_length_m, cap_diameter_m
     int tableVersion = 0;                           // resources/tree_growth.json "version" (keys the skeleton cache)
+    uint64_t tableHash = 0;                         // FNV-1a of the table text: two snapshots never share cached plants
 };
 
 class FloraSpeciesTable {
 public:
     /// Loads resources/tree_growth.json. False + `err` on a missing/malformed file.
     bool load(const std::string& path, std::string* err = nullptr);
+    /// The same, from the JSON text (a world recipe's species snapshot, §3.8).
+    bool loadText(const std::string& jsonText, std::string* err = nullptr);
+    const std::string& text() const { return m_text; }   // the JSON it was loaded from
     const FloraSpecies* find(const std::string& id) const;
     const std::vector<FloraSpecies>& all() const { return m_species; }
     double marginM() const { return m_margin; }
     int version() const { return m_version; }
+    uint64_t contentHash() const { return m_hash; }
     static const FloraSpeciesTable& global();   // resources/tree_growth.json, loaded once (empty on failure)
 private:
+    bool loadTextUnguarded(const std::string& jsonText, std::string* err);
     std::vector<FloraSpecies> m_species;
+    std::string m_text;
     double m_margin = 24;
     int m_version = 0;
+    uint64_t m_hash = 0;
 };
 
 // ---------------------------------------------------------------------------------------------- size vs age
