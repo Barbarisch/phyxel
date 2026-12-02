@@ -290,7 +290,7 @@ echo Compiling voxel-foundation face builder (docs/VoxelFoundationPlan.md F2.1).
 %GLSLANG% -V -I. shaders\voxfound_face_shadow_lod.vert -o shaders\voxfound_face_shadow_lod.vert.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\voxfound_face_shadow_lod.frag -o shaders\voxfound_face_shadow_lod.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\voxfound_leafmass.frag -o shaders\voxfound_leafmass.frag.spv || goto :shader_error
-%GLSLANG% -V -I. shaders\voxfound_foliage_shadow.vert -o shaders\voxfound_foliage_shadow.vert.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\voxfound_leafcell_shadow.vert -o shaders\voxfound_leafcell_shadow.vert.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\voxfound_body.vert -o shaders\voxfound_body.vert.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\voxfound_body_shadow.vert -o shaders\voxfound_body_shadow.vert.spv || goto :shader_error
 echo Compiling water surface mesh shaders...

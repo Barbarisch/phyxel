@@ -361,6 +361,12 @@ RenderCoordinator::RenderCoordinator(
         foliagePipeline->initializeShadow(
             shadowMap->getRenderPass(),
             VkExtent2D{shadowMap->getWidth(), shadowMap->getHeight()});
+        // The 1/8 m world's leaf CELLS cast into the near cascade as well as the mid one; a caster pipeline bakes a
+        // static viewport, so the near one is built against the near map (rule R5, the grass lesson).
+        if (shadowMapNear)
+            foliagePipeline->initializeShadowNear(
+                shadowMapNear->getRenderPass(),
+                VkExtent2D{shadowMapNear->getWidth(), shadowMapNear->getHeight()});
     }
     if (foliagePipeline) {
         // Kinematic foliage (F3): felled trees keep their card canopy while falling.
@@ -3311,6 +3317,9 @@ bool  RenderCoordinator::s_farShadowEnabled  = true;
 float RenderCoordinator::s_farShadowDistance = 1600.0f;
 int   RenderCoordinator::s_farShadowCadence  = 4;
 bool  RenderCoordinator::s_shadowQuadDraw    = false;   // M5 A/B — OFF until pixel-derived
+// The stepped shadow sun (docs/LightingPipeline.md section 3): < 0 = the derived step, atan(mid texel /
+// kShadowCasterMargin); 0 = off (the light follows the true sun every frame); > 0 = that many degrees.
+float RenderCoordinator::s_sunStepDeg        = 1.0f;    // LOOK constant, measured 2026-12-02 (docs/LightingPipeline.md s9): with the sun advancing ONE FRAME's worth per capture, 1.52 % of the view's pixels flip EVERY frame unstepped (every shadow edge re-quantises when the light basis turns at all) and 0.00 % stepped; the price is one frame of ~4.4 % change per latch, every ~3.3 s at noon on a 1200 s day. 0 = off; -1 = the texel-derived 0.134 deg (latches 1.6-2.8 times a second)
 
 // Fit one shadow volume to the camera's view frustum, capped at maxShadowDist. Bounding-SPHERE
 // fit (rotation-invariant → no shadow-edge shimmer as the camera turns), caster margin +
@@ -3352,7 +3361,7 @@ RenderCoordinator::ShadowFit RenderCoordinator::fitShadowVolume(
     for (auto& c : corners) radius = std::max(radius, glm::length(c - center));
     // Casters JUST outside the view must still be recorded (edge casters sliced in/out of
     // shadow as the camera moved without this margin).
-    const float kCasterMargin = 48.0f;
+    const float kCasterMargin = kShadowCasterMargin;
     radius = std::ceil(radius) + kCasterMargin;
 
     fit.cullCenterAbs = glm::vec3(glm::dvec3(center) + camWorld);
@@ -3494,6 +3503,7 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     if (cascade != kCascadeFar) castVoxFoundBodies(commandBuffer, map, lightSpaceMatrix, cascade == kCascadeNear ? 1 : 0);
     if (cascade != kCascadeFar) m_voxFoundShadowFaces[cascade == kCascadeNear ? 1 : 0] = 0;
     if (cascade == kCascadeMid) m_voxFoundShadowSprigs = 0;
+    if (cascade == kCascadeNear) m_voxFoundShadowSprigsNear = 0;
     if (cascade != kCascadeFar && m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundPreview->castFaces &&
         m_voxFoundBuffer != VK_NULL_HANDLE && (m_voxFoundMapped || m_voxFoundFacesDevice) &&
         m_voxFoundRevision == m_voxFoundPreview->revision && !m_voxFoundPreview->faces.empty() && camera) {
@@ -3726,8 +3736,8 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // cards; the vert projects with ubo.lightSpaceMatrix, which drawFrame updates every frame).
     // Same shadow-sphere culling as the static chunks above.
     // -------------------------------------------------------------------------
-    if (cascade == kCascadeMid && foliagePipeline && foliagePipeline->params().enabled && chunkManager) {
-      if (!m_hideWorld) {   // F2.8 A/B: today's world hidden (the preview's sprigs below still cast)
+    if (cascade != kCascadeFar && foliagePipeline && foliagePipeline->params().enabled && chunkManager) {
+      if (cascade == kCascadeMid && !m_hideWorld) {   // F2.8 A/B: today's world hidden (the preview's sprigs below still cast)
         // MID cascade only: foliage_shadow.vert projects with ubo.lightSpaceMatrix (the mid
         // matrix). Near receivers still get canopy shadows because they take
         // min(nearFactor, midFactor) — a mid-only caster can never vanish up close.
@@ -3743,16 +3753,23 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
         foliagePipeline->renderShadow(commandBuffer,
                                       vulkanDevice->getDescriptorSet(currentFrame), foliageDraws);
       }
-        // F2.4: the 1/8 m preview's sprigs cast canopy shadows exactly like today's cards (same cascade).
+        // F2.4: the 1/8 m preview's sprigs cast the canopy shadows. Since 2026-12-02 (LightingPipeline.md section 9)
+        // the leaf CARDS never cast: each sprig's leaf CELL casts as a solid light-facing disc
+        // (voxfound_leafcell_shadow.vert) into the MID and the NEAR map. In the mid map the cards were sub-texel
+        // slivers that re-rasterised as the sun turned; in the near map they cost 1.27 ms for card-on-card flips.
         if (m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundPreview->castSprigs && m_voxFoundSprigBuffer != VK_NULL_HANDLE &&
             m_voxFoundSprigRevision == m_voxFoundPreview->revision && !m_voxFoundPreview->sprigs.empty()) {
-            // F2.12: today's card caster rule (fitted radius + 160, and the foliage radius from the camera, as the
-            // card loop above) + the light frustum; the box grows 2 m because cards overhang their chunk.
+            const bool nearPass = cascade == kCascadeNear;
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), commandBuffer, nearPass ? "Leaf Shadow Near" : "Leaf Shadow Mid");
+            // F2.12: today's card caster rule (fitted radius + the cascade's caster margin, as the face casters above,
+            // and the foliage radius from the camera, as the card loop above) + the light frustum; the box grows 2 m
+            // because cards overhang their chunk.
             std::vector<Core::VoxFound::PreviewChunk> sprigCasters;
             if (m_voxFoundShadowCull && camera) {
                 const float folRadius = foliagePipeline->params().radius + 27.8f;
                 const glm::vec3 camPos = camera->getPosition();
-                for (const auto& r : voxFoundCasterRanges(lightSpaceMatrix, cullCenter, cullRadius + 160.0f, 2.0f)) {
+                for (const auto& r : voxFoundCasterRanges(lightSpaceMatrix, cullCenter,
+                                                          cullRadius + (nearPass ? 48.0f : 160.0f), 2.0f)) {
                     const glm::vec3 ctr = glm::vec3(r.originMetres) + glm::vec3(16.0f);
                     if (glm::dot(ctr - camPos, ctr - camPos) > folRadius * folRadius) continue;
                     sprigCasters.push_back(r);
@@ -3762,11 +3779,12 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
             }
             for (const auto& r : sprigCasters) {   // F2.8: per chunk range
                 if (r.sprigCount == 0) continue;
-                foliagePipeline->renderShadowVoxFound(commandBuffer, vulkanDevice->getDescriptorSet(currentFrame),
-                                                      m_voxFoundSprigBuffer, r.sprigCount, r.originMetres,
-                                                      VkDeviceSize(r.firstSprig) *
-                                                          sizeof(Core::VoxFound::PreviewSprig));
-                m_voxFoundShadowSprigs += r.sprigCount;
+                const VkDeviceSize off = VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig);
+                foliagePipeline->renderShadowVoxFoundLeafCells(commandBuffer,
+                                                               vulkanDevice->getDescriptorSet(currentFrame),
+                                                               m_voxFoundSprigBuffer, r.sprigCount, r.originMetres,
+                                                               nearPass, off);
+                (nearPass ? m_voxFoundShadowSprigsNear : m_voxFoundShadowSprigs) += r.sprigCount;
             }
         }
     }
@@ -4251,6 +4269,43 @@ void RenderCoordinator::drawFrame() {
         }
     }
 
+    // ---- THE STEPPED SHADOW SUN ---------------------------------------------------------------------------------
+    // The day cycle turns the sun continuously (0.3 deg/s at the default 1200 s day). A shadow map's texel grid is
+    // fixed to the light basis, so a continuously turning light re-rasterises every shadow edge every frame: the
+    // edges crawl. The direction that LIGHTS AND SHADOWS the world is therefore HELD, and re-latched to the true sun
+    // only when the true one has turned more than a step away from it. One direction feeds the three cascade fits,
+    // every caster pass (through those fits' matrices), ubo.sunDirection (the direct-light term, its bias and the
+    // terminator) and the probe pass's bounce sun -- they must agree, or the bias and the terminator separate from
+    // the shadow. The SKY keeps the true direction (m_skyBodies.directions: the dome's scattering, the sun disc, the
+    // ambient and haze colours) and so does sunColor.
+    // The step: the angle by which a caster kShadowCasterMargin (48 u) from its receiver -- the farthest caster the
+    // fit promises to record beside the view, fitShadowVolume -- moves its shadow by ONE mid texel
+    // (m_shadowTexelWorld, last frame's fit): atan(texel / 48). Nearer casters move less than a texel per latch.
+    {
+        const glm::vec3 trueSun = glm::normalize(sunDirection);
+        float stepDeg = s_sunStepDeg;
+        if (stepDeg < 0.0f)
+            stepDeg = m_shadowTexelWorld > 0.0f
+                          ? glm::degrees(std::atan(m_shadowTexelWorld / kShadowCasterMargin)) : 0.0f;
+        // atan2(|a x b|, a . b): acos of a dot this close to 1 has no resolution in float
+        float diffDeg = m_heldSunValid
+                            ? glm::degrees(std::atan2(glm::length(glm::cross(trueSun, m_heldSunDir)),
+                                                      glm::dot(trueSun, m_heldSunDir)))
+                            : 0.0f;
+        if (!m_heldSunValid || stepDeg <= 0.0f || diffDeg > stepDeg) {
+            if (m_heldSunValid && stepDeg > 0.0f) {
+                ++m_sunLatchCount;
+                m_farShadowFrameCounter = 0;   // the far cascade re-fits and re-records with the new direction now
+            }
+            m_heldSunDir = trueSun;
+            m_heldSunValid = true;
+            diffDeg = 0.0f;
+        }
+        m_sunHeldDiffDeg = diffDeg;
+        m_sunStepDegEffective = stepDeg;
+    }
+    const glm::vec3 lightSun = m_heldSunDir;   // every shadow / direct-light consumer below reads THIS, not sunDirection
+
     // Fit the shadow frustum to the camera's VIEW FRUSTUM (bounding-sphere fit), capped at a max
     // shadow distance. The shadow box is sized/positioned to cover exactly what the camera can
     // see, so any on-screen caster is — by construction — always inside the shadow map (panning
@@ -4271,8 +4326,8 @@ void RenderCoordinator::drawFrame() {
         const float kMaxShadowDist = std::min(maxChunkRenderDistance, s_shadowDistance);
         const ShadowFit fit = fitShadowVolume(
             kMaxShadowDist, float(shadowMap->getWidth() > 0 ? shadowMap->getWidth() : 8192),
-            camWorld, sunDirection);
-        m_voxFoundToLight = -glm::normalize(sunDirection);   // F2.15b: sunDirection is the way the light TRAVELS
+            camWorld, lightSun);
+        m_voxFoundToLight = -lightSun;   // F2.15b: the way the light TRAVELS, negated (the held direction)
         lightSpaceMatrix = fit.lightSpaceMatrix;
         shadowCullCenter = fit.cullCenterAbs;
         shadowCullRadius = fit.cullRadius;
@@ -4285,7 +4340,7 @@ void RenderCoordinator::drawFrame() {
             const ShadowFit fitN = fitShadowVolume(
                 nearDist,
                 float(shadowMapNear->getWidth() > 0 ? shadowMapNear->getWidth() : 4096),
-                camWorld, sunDirection);
+                camWorld, lightSun);
             m_nearLightSpaceMatrix = fitN.lightSpaceMatrix;
             m_nearShadowCullCenter = fitN.cullCenterAbs;
             m_nearShadowCullRadius = fitN.cullRadius;
@@ -4315,7 +4370,7 @@ void RenderCoordinator::drawFrame() {
                 const ShadowFit fitF = fitShadowVolume(
                     farDist,
                     float(shadowMapFar->getWidth() > 0 ? shadowMapFar->getWidth() : 4096),
-                    camWorld, sunDirection);
+                    camWorld, lightSun);
                 m_farLightSpaceMatrix = fitF.lightSpaceMatrix;
                 m_farShadowCullCenter = fitF.cullCenterAbs;
                 m_farShadowCullRadius = fitF.cullRadius;
@@ -4353,7 +4408,7 @@ void RenderCoordinator::drawFrame() {
     if (s_effectTimeFrozen) elapsedTime = s_effectTimeHeldAt;
     else s_effectTimeLast = elapsedTime;
     m_lastSunColor = sunColor;   // U1: same value the shaders get, for CPU-side consumers
-    vulkanDevice->updateUniformBuffer(currentFrame, view, proj, lightSpaceMatrix, sunDirection, sunColor, static_cast<uint32_t>(chunkStats.totalCubes), ambientLightStrength, emissiveMultiplier, cameraPos, elapsedTime);
+    vulkanDevice->updateUniformBuffer(currentFrame, view, proj, lightSpaceMatrix, lightSun, sunColor, static_cast<uint32_t>(chunkStats.totalCubes), ambientLightStrength, emissiveMultiplier, cameraPos, elapsedTime);
 
     // Camera-relative rendering: hand the true camera position to pipelines that push their
     // own world transforms, BEFORE any pass records draws this frame.
@@ -4593,7 +4648,7 @@ void RenderCoordinator::drawFrame() {
                                  glm::vec3(GiProbeField::gridFor(camera->getPosition())),
                                  m_lastAmbientColor,
                                  vulkanDevice->getOccupancyBox(),
-                                 sunDirection, m_lastSunColor);
+                                 m_heldSunValid ? m_heldSunDir : sunDirection, m_lastSunColor);   // the held sun
     }
 
     // F2.11: the 1/8 m preview's GPU draw-building pass (compute, so outside the render pass)

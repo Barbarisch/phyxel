@@ -446,14 +446,14 @@
       "sources": "05a437f5e3c37c321fbaa4e8257e4e8692de51a2d876567c1d94553dbf0de724",
       "spv_present": true
     },
-    "voxfound_foliage_shadow.vert": {
-      "built": true,
-      "sources": "6f93d3b4aefe4d53cd277bef37068628ae8b031fe9771857fbc934d82b7f5c1f",
-      "spv_present": true
-    },
     "voxfound_fracture.comp": {
       "built": true,
       "sources": "be047df0cf58d57497c93153820d18bc014bb0db0f03b6e7f7cf68d7fc9294e3",
+      "spv_present": true
+    },
+    "voxfound_leafcell_shadow.vert": {
+      "built": true,
+      "sources": "2ca0a4956c39fd9415261f5f61bfb79a8f001dc66e9e209ade3aaf0aa8889c6d",
       "spv_present": true
     },
     "voxfound_leafmass.frag": {

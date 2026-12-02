@@ -309,6 +309,18 @@ public:
     static bool  s_farShadowEnabled;
     static float s_farShadowDistance;
     static int   s_farShadowCadence;
+    /// The caster margin of every cascade fit (fitShadowVolume): casters up to this far outside the fitted view volume
+    /// are still recorded. Also the reference caster distance of the stepped shadow sun below.
+    static constexpr float kShadowCasterMargin = 48.0f;
+    /// The stepped shadow sun: the direction that lights and shadows the world is held and re-latched to the true sun
+    /// only when the true one has turned more than this many degrees from it. < 0 (default) = derived each frame:
+    /// atan(mid texel / kShadowCasterMargin), the turn that moves the shadow of a caster 48 u from its receiver by one
+    /// mid texel; 0 = off (follow the true sun every frame). POST /api/debug/shadow {"sun_step_deg": N}.
+    static float s_sunStepDeg;
+    /// The stepped sun's state: the step in use (degrees), the held-vs-true angle now, latches since start.
+    float sunStepDegEffective() const { return m_sunStepDegEffective; }
+    float sunHeldDiffDeg() const { return m_sunHeldDiffDeg; }
+    uint64_t sunLatchCount() const { return m_sunLatchCount; }
     /// M5 (docs/ContinuousLodPlan.md §7b): draw shadow chunks with the 6-index quad instead
     /// of the 36-index cube. The recorded front-cull justification for 36 was FALSE (the
     /// chunk shadow pipeline back-culls); D1's ~1.1% pixel break had an unknown cause. This
@@ -723,10 +735,13 @@ public:
     std::array<double, 3> voxFoundUploadMs() const { return m_voxFoundUploadMs; }
     float voxFoundFocalPx() const;   // focal length in pixels of this window (0.5 * height * proj[1][1])
     int voxFoundLodCode() const;     // VoxFound::lodScaleCode(the preview's pixels per voxel, voxFoundFocalPx())
-    /// F2.4 shadow casters drawn by the last shadow passes: mid faces, near faces, mid sprigs.
+    /// F2.4 shadow casters drawn by the last shadow passes: mid faces, near faces, mid sprigs (their leaf CELLS, as
+    /// solid discs, since 2026-12-01).
     std::array<uint32_t, 3> voxFoundShadowCasters() const {
         return {m_voxFoundShadowFaces[0], m_voxFoundShadowFaces[1], m_voxFoundShadowSprigs};
     }
+    /// Sprig cells cast into the NEAR map by the last near shadow pass (the same discs as mid; cards never cast).
+    uint32_t voxFoundShadowSprigsNear() const { return m_voxFoundShadowSprigsNear; }
     /// F2.14 coarse casters: faces cast per level [mid, near][level 0-3] and each cascade's texel floor (last pass).
     std::array<std::array<uint32_t, 8>, 2> voxFoundShadowFacesByLevel() const { return m_voxFoundShadowFacesByLevel; }
     std::array<float, 2> voxFoundShadowFloor() const { return {m_voxFoundShadowFloor[0], m_voxFoundShadowFloor[1]}; }
@@ -1179,6 +1194,12 @@ private:
     float      m_farFitDepthRange = 1.0f;
     float      m_farFitDist = 0.0f;
     bool       m_farFitValid = false;
+    // The stepped shadow sun (s_sunStepDeg): the held light-travel direction and its bookkeeping.
+    glm::vec3  m_heldSunDir{0.0f, -1.0f, 0.0f};
+    bool       m_heldSunValid = false;
+    float      m_sunHeldDiffDeg = 0.0f;
+    float      m_sunStepDegEffective = 0.0f;
+    uint64_t   m_sunLatchCount = 0;
     bool       m_farRenderThisFrame = false;
     std::unique_ptr<PostProcessor> postProcessor;
     std::unique_ptr<GpuProfiler> gpuProfiler;
@@ -1696,7 +1717,8 @@ private:
     std::array<std::array<uint32_t, 8>, 2> m_voxFoundShadowFacesByLevel{};   // F2.14 coarse casters
     float          m_voxFoundShadowFloor[2] = {0.0f, 0.0f};        // F2.14 lodTexelFloor per cascade
     uint32_t       m_voxFoundSprigChunksHandedOff = 0;             // F2.14c
-    uint32_t       m_voxFoundShadowSprigs = 0;
+    uint32_t       m_voxFoundShadowSprigs = 0;            // sprig cells cast into the MID map (as discs)
+    uint32_t       m_voxFoundShadowSprigsNear = 0;        // sprig cells cast into the NEAR map (as discs)
     // F2.12 (§4.6 item 6): shadow-caster culling
     bool           m_voxFoundShadowCull = true;
     bool           m_voxFoundShadowMdi = false;   // measured slower (F2.12): selectable, off

@@ -1104,6 +1104,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             response = {{"faces_drawn", renderCoordinator->voxFoundPreviewFacesDrawn()},
                         {"sprigs_drawn", renderCoordinator->voxFoundPreviewSprigsDrawn()},
                         {"shadow_faces_mid", sc[0]}, {"shadow_faces_near", sc[1]}, {"shadow_sprigs_mid", sc[2]},
+                        {"shadow_sprigs_near", renderCoordinator->voxFoundShadowSprigsNear()},
                         {"ranges_drawn", renderCoordinator->voxFoundRangesDrawn()},
                         {"ranges_culled", renderCoordinator->voxFoundRangesCulled()},
                         {"chunk_cull", renderCoordinator->voxFoundChunkCull()},

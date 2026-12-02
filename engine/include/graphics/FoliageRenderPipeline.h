@@ -81,10 +81,17 @@ public:
     void renderVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
                         const glm::dvec3& originAbs, VkDeviceSize bufferOffset = 0, float lodC = 0.0f,
                         int lodHandoff = 0);
-    /// F2.4: the same sprigs into the (mid) shadow map — renderShadow's twin (voxfound_foliage_shadow.vert).
+    /// The near shadow map (docs/NearShadowCascade.md), for the leaf-cell caster's near pipeline. Caster pipelines bake
+    /// a static viewport (LightingPipeline.md rule R5), so each cascade's caster is built against its own map.
+    /// Call after initializeShadow. Without it the leaf cells cast into the mid map only.
+    void initializeShadowNear(VkRenderPass nearShadowRenderPass, VkExtent2D nearShadowExtent);
+    /// The 1/8 m sprigs' canopy shadow: each sprig's leaf CELL as one solid light-facing disc, radius cardSize, pushed
+    /// cardSize away from the light (voxfound_leafcell_shadow.vert, no fragment stage). nearCascade selects the map
+    /// and matrix (a specialization constant; one pipeline per cascade). The leaf CARDS never cast (since 2026-12-02:
+    /// sub-texel slivers in the mid map, and in the near map 1.27 ms for card-on-card flips in the canopy).
     /// F2.8: `bufferOffset` (bytes) selects one chunk's slice of a shared buffer.
-    void renderShadowVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
-                              const glm::dvec3& originAbs, VkDeviceSize bufferOffset = 0);
+    void renderShadowVoxFoundLeafCells(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
+                                       const glm::dvec3& originAbs, bool nearCascade, VkDeviceSize bufferOffset = 0);
 
     // ---- KINEMATIC foliage (F3): leaf cards riding moving coherent fragments ----
     // A felled tree's canopy stays card-rendered while it falls: instances live in a
@@ -125,11 +132,17 @@ private:
     VkRenderPass     m_renderPass = VK_NULL_HANDLE;       // kept for the lazy pipeline
     VkDescriptorSetLayout m_uboLayout = VK_NULL_HANDLE;
     VkExtent2D       m_extent{0, 0};
-    VkPipeline       m_voxFoundShadowPipeline = VK_NULL_HANDLE;  // F2.4 (lazy)
-    bool             m_voxFoundShadowFailed   = false;
+    VkPipeline       m_voxFoundLeafCellShadowPipeline[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};  // [mid, near] (lazy)
+    bool             m_voxFoundLeafCellShadowFailed[2]   = {false, false};
     VkRenderPass     m_shadowRenderPass = VK_NULL_HANDLE;        // kept for lazy shadow pipelines
     VkExtent2D       m_shadowExtent{0, 0};
-    bool createShadowPipeline(const char* vertSpv, VkPipeline* outPipeline);
+    VkRenderPass     m_nearShadowRenderPass = VK_NULL_HANDLE;    // the near map (initializeShadowNear)
+    VkExtent2D       m_nearShadowExtent{0, 0};
+    /// fragSpv == nullptr: depth-only with no fragment stage. renderPass/extent: the map the pipeline renders into.
+    /// cascadeSpec >= 0: the vertex stage's specialization constant 0 (0 = mid matrix, 1 = near matrix).
+    bool createShadowPipeline(const char* vertSpv, VkPipeline* outPipeline, VkRenderPass renderPass, VkExtent2D extent,
+                              const char* fragSpv = "foliage_shadow.frag.spv", int cascadeSpec = -1);
+    void pushVoxFoundShadow(VkCommandBuffer cmd, const glm::dvec3& originAbs);
     Params           m_params;
     glm::vec3        m_cameraWorld{0.0f};   // per-frame camera position (camera-relative rendering)
 

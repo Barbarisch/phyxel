@@ -65,9 +65,12 @@ void FoliageRenderPipeline::cleanup() {
     if (m_voxFoundPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundPipeline, nullptr);
     m_voxFoundPipeline = VK_NULL_HANDLE;
     m_voxFoundFailed   = false;
-    if (m_voxFoundShadowPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundShadowPipeline, nullptr);
-    m_voxFoundShadowPipeline = VK_NULL_HANDLE;
-    m_voxFoundShadowFailed   = false;
+    for (int i = 0; i < 2; ++i) {
+        if (m_voxFoundLeafCellShadowPipeline[i] != VK_NULL_HANDLE)
+            vkDestroyPipeline(m_device, m_voxFoundLeafCellShadowPipeline[i], nullptr);
+        m_voxFoundLeafCellShadowPipeline[i] = VK_NULL_HANDLE;
+        m_voxFoundLeafCellShadowFailed[i]   = false;
+    }
     if (m_pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
     if (m_kinPipeline       != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_kinPipeline, nullptr);
     if (m_kinPipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, m_kinPipelineLayout, nullptr);
@@ -244,35 +247,53 @@ void FoliageRenderPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D e
 bool FoliageRenderPipeline::initializeShadow(VkRenderPass shadowRenderPass, VkExtent2D shadowExtent) {
     m_shadowRenderPass = shadowRenderPass;
     m_shadowExtent     = shadowExtent;
-    return createShadowPipeline("foliage_shadow.vert.spv", &m_shadowPipeline);
+    return createShadowPipeline("foliage_shadow.vert.spv", &m_shadowPipeline, m_shadowRenderPass, m_shadowExtent);
 }
 
-bool FoliageRenderPipeline::createShadowPipeline(const char* vertSpv, VkPipeline* outPipeline) {
-    const VkRenderPass shadowRenderPass = m_shadowRenderPass;
-    const VkExtent2D shadowExtent = m_shadowExtent;
+void FoliageRenderPipeline::initializeShadowNear(VkRenderPass nearShadowRenderPass, VkExtent2D nearShadowExtent) {
+    m_nearShadowRenderPass = nearShadowRenderPass;
+    m_nearShadowExtent     = nearShadowExtent;
+}
+
+bool FoliageRenderPipeline::createShadowPipeline(const char* vertSpv, VkPipeline* outPipeline,
+                                                 VkRenderPass shadowRenderPass, VkExtent2D shadowExtent,
+                                                 const char* fragSpv, int cascadeSpec) {
     if (m_device == VK_NULL_HANDLE || m_pipelineLayout == VK_NULL_HANDLE || shadowRenderPass == VK_NULL_HANDLE) {
         LOG_ERROR("FoliageRenderPipeline", "shadow pipeline requested before initialize()/initializeShadow()");
         return false;
     }
     try {
         auto vertCode = readShaderFile(Core::AssetManager::instance().resolveShader(vertSpv));
-        auto fragCode = readShaderFile(Core::AssetManager::instance().resolveShader("foliage_shadow.frag.spv"));
+        // fragSpv == nullptr: a solid depth-only caster (no cutout to test), vertex stage alone
+        std::vector<char> fragCode;
+        if (fragSpv) fragCode = readShaderFile(Core::AssetManager::instance().resolveShader(fragSpv));
 
-        VkShaderModule vertModule, fragModule;
+        VkShaderModule vertModule = VK_NULL_HANDLE, fragModule = VK_NULL_HANDLE;
         VkShaderModuleCreateInfo smInfo{};
         smInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         smInfo.codeSize = vertCode.size();
         smInfo.pCode    = reinterpret_cast<const uint32_t*>(vertCode.data());
         vkCreateShaderModule(m_device, &smInfo, nullptr, &vertModule);
-        smInfo.codeSize = fragCode.size();
-        smInfo.pCode    = reinterpret_cast<const uint32_t*>(fragCode.data());
-        vkCreateShaderModule(m_device, &smInfo, nullptr, &fragModule);
+        if (fragSpv) {
+            smInfo.codeSize = fragCode.size();
+            smInfo.pCode    = reinterpret_cast<const uint32_t*>(fragCode.data());
+            vkCreateShaderModule(m_device, &smInfo, nullptr, &fragModule);
+        }
 
         VkPipelineShaderStageCreateInfo stages[2]{};
         stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
         stages[0].module = vertModule;
         stages[0].pName  = "main";
+        // The cascade a shared caster shader projects into (constant_id 0): which light matrix it reads
+        const int32_t specValue = cascadeSpec;
+        const VkSpecializationMapEntry specEntry{0, 0, sizeof(int32_t)};
+        VkSpecializationInfo specInfo{};
+        specInfo.mapEntryCount = 1;
+        specInfo.pMapEntries   = &specEntry;
+        specInfo.dataSize      = sizeof(int32_t);
+        specInfo.pData         = &specValue;
+        if (cascadeSpec >= 0) stages[0].pSpecializationInfo = &specInfo;
         stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
         stages[1].module = fragModule;
@@ -329,7 +350,7 @@ bool FoliageRenderPipeline::createShadowPipeline(const char* vertSpv, VkPipeline
 
         VkGraphicsPipelineCreateInfo pipelineInfo{};
         pipelineInfo.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        pipelineInfo.stageCount          = 2;
+        pipelineInfo.stageCount          = fragSpv ? 2u : 1u;
         pipelineInfo.pStages             = stages;
         pipelineInfo.pVertexInputState   = &vertexInput;
         pipelineInfo.pInputAssemblyState = &inputAssembly;
@@ -344,7 +365,7 @@ bool FoliageRenderPipeline::createShadowPipeline(const char* vertSpv, VkPipeline
         VkResult res = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo,
                                                  nullptr, outPipeline);
         vkDestroyShaderModule(m_device, vertModule, nullptr);
-        vkDestroyShaderModule(m_device, fragModule, nullptr);
+        if (fragModule != VK_NULL_HANDLE) vkDestroyShaderModule(m_device, fragModule, nullptr);
         if (res != VK_SUCCESS) {
             throw std::runtime_error(std::string("failed to create foliage shadow pipeline from ") + vertSpv);
         }
@@ -353,25 +374,39 @@ bool FoliageRenderPipeline::createShadowPipeline(const char* vertSpv, VkPipeline
         *outPipeline = VK_NULL_HANDLE;
         return false;
     }
-    LOG_INFO("FoliageRenderPipeline", "Shadow caster initialized ({})", vertSpv);
+    LOG_INFO("FoliageRenderPipeline", "Shadow caster initialized ({}, {}x{})", vertSpv, shadowExtent.width,
+             shadowExtent.height);
     return true;
 }
 
-// docs/VoxelFoundationPlan.md F2.4 — the 1/8 m sprigs' canopy shadows: renderShadow's twin for one buffer,
-// voxfound_foliage_shadow.vert (position decode only). Mid cascade, like today's foliage.
-void FoliageRenderPipeline::renderShadowVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer,
-                                                 uint32_t count, const glm::dvec3& originAbs,
-                                                 VkDeviceSize bufferOffset) {
-    if (!m_params.enabled || buffer == VK_NULL_HANDLE || count == 0 || m_shadowPipeline == VK_NULL_HANDLE) return;
-    if (m_voxFoundShadowPipeline == VK_NULL_HANDLE) {
-        if (m_voxFoundShadowFailed) return;
-        if (!createShadowPipeline("voxfound_foliage_shadow.vert.spv", &m_voxFoundShadowPipeline)) {
-            m_voxFoundShadowFailed = true;
+// docs/VoxelFoundationPlan.md F2.4 — the 1/8 m sprigs' canopy shadows. Since 2026-12-02 the leaf CARDS never cast
+// (their caster, voxfound_foliage_shadow.vert, is deleted): each sprig's leaf CELL casts as one solid light-facing disc
+// (voxfound_leafcell_shadow.vert: an octagon fan of 6 triangles, radius cardSize, pushed cardSize away from the light;
+// no fragment stage) into the mid AND the near map. One pipeline per cascade: built against that cascade's map (static
+// viewport, rule R5) with the shader's cascade constant selecting the light matrix.
+void FoliageRenderPipeline::renderShadowVoxFoundLeafCells(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer,
+                                                          uint32_t count, const glm::dvec3& originAbs, bool nearCascade,
+                                                          VkDeviceSize bufferOffset) {
+    const int ci = nearCascade ? 1 : 0;
+    const VkRenderPass pass = nearCascade ? m_nearShadowRenderPass : m_shadowRenderPass;
+    if (!m_params.enabled || buffer == VK_NULL_HANDLE || count == 0 || pass == VK_NULL_HANDLE) return;
+    if (m_voxFoundLeafCellShadowPipeline[ci] == VK_NULL_HANDLE) {
+        if (m_voxFoundLeafCellShadowFailed[ci]) return;
+        if (!createShadowPipeline("voxfound_leafcell_shadow.vert.spv", &m_voxFoundLeafCellShadowPipeline[ci], pass,
+                                  nearCascade ? m_nearShadowExtent : m_shadowExtent, nullptr, ci)) {
+            m_voxFoundLeafCellShadowFailed[ci] = true;
             return;
         }
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_voxFoundShadowPipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_voxFoundLeafCellShadowPipeline[ci]);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &uboSet, 0, nullptr);
+    pushVoxFoundShadow(cmd, originAbs);
+    VkDeviceSize offset = bufferOffset;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
+    vkCmdDraw(cmd, 18u, count, 0, 0);
+}
+
+void FoliageRenderPipeline::pushVoxFoundShadow(VkCommandBuffer cmd, const glm::dvec3& originAbs) {
     FoliagePush pc{};
     pc.cardSize      = m_params.cardSize;
     pc.windStrength  = m_params.windStrength;
@@ -390,9 +425,6 @@ void FoliageRenderPipeline::renderShadowVoxFound(VkCommandBuffer cmd, VkDescript
     pc.absBaseY = float(originAbs.y);
     pc.absBaseZ = float(originAbs.z);
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(FoliagePush), &pc);
-    VkDeviceSize offset = bufferOffset;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
-    vkCmdDraw(cmd, 6u * m_params.cardsPerVoxel, count, 0, 0);
 }
 
 

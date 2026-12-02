@@ -81,6 +81,17 @@ radius (post reverse-Z it is no longer the far plane, but it still bounds what d
 `EngineConfig` / `WorldInitializer` / `GameSettings` copies are inert. game.json
 `world.renderDistance` overrides. See `Application.h` comment block at the declaration.
 
+### Shadow casters of the 1/8 m world's canopies (2026-12-02) — not a distance tier
+
+Leaf cards never cast. Each sprig's leaf CELL casts as a solid light-facing disc of radius `cardSize`, inset `cardSize`
+(`voxfound_leafcell_shadow.vert`), the SAME shape in the near (40 u) and mid (420 u) cascades; far cascade = nothing
+(unchanged). So nothing switches at the 40 u near boundary: inside it the same silhouette is sampled from the near map at
+0.0195 u a texel instead of 0.1125 u, through the near map's own 12 % border fade. Captures at 33 u and 45 u from one bush
+show the same shadow outline before and after the change (shadow-only view, 2.1 % / 3.0 % of pixels differ in shadow
+state); a camera walked across the boundary has NOT been measured for a pop. Chunks stay invisible: both passes draw the
+same per-chunk sprig ranges, culled by the fitted sphere + the cascade's caster margin (48 u near / 160 u mid), which
+bounds cost only. Numbers and cost: `LightingPipeline.md` §9, 2026-12-02.
+
 ## Standing rules for touching any tier
 
 1. **Fades are dither discards, never geometry scaling** (user-settled; tiers 5/6/7).

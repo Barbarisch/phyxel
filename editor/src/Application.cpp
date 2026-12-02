@@ -16581,6 +16581,11 @@ void Application::registerEffectsCommands() {
         if (cmd.params.contains("far_cadence"))
             Graphics::RenderCoordinator::s_farShadowCadence =
                 std::clamp(cmd.params["far_cadence"].get<int>(), 1, 60);
+        // The stepped shadow sun: degrees the true sun may turn from the held light direction before it is
+        // re-latched. 0 = off (follow the sun every frame); negative = the derived default (one mid texel at 48 u).
+        if (cmd.params.contains("sun_step_deg"))
+            Graphics::RenderCoordinator::s_sunStepDeg =
+                std::min(cmd.params["sun_step_deg"].get<float>(), 30.0f);
         // M5: 6-index quad in the shadow chunk draws (A/B â€” pixel-derive, don't guess).
         if (cmd.params.contains("quad"))
             Graphics::RenderCoordinator::s_shadowQuadDraw = cmd.params["quad"].get<bool>();
@@ -16651,6 +16656,10 @@ void Application::registerEffectsCommands() {
             r["shadow_foliage_chunks"] = fs.shadowFoliageChunks;
             // World size of one shadow texel â€” drives the grass blade width clamp.
             r["shadow_texel_world"] = renderCoordinator->getShadowTexelWorld();
+            r["sun_step_deg"] = Graphics::RenderCoordinator::s_sunStepDeg;   // the setting (< 0 = derived)
+            r["sun_step_deg_effective"] = renderCoordinator->sunStepDegEffective();
+            r["sun_held_diff_deg"] = renderCoordinator->sunHeldDiffDeg();
+            r["sun_latches"] = renderCoordinator->sunLatchCount();
         }
     });
 
