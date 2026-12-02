@@ -552,3 +552,31 @@ I have not read its probes): NONE OF THE FIVE IS A MERGE MISTAKE - my heading "a
   passed, the barrow test failing. The full suite was NOT re-run.
   Also read, not exercised: main's road raster stores 16-bit segment indices beside this branch's 32-bit ones - a
   plan with more than 65,535 segments would truncate.
+
+THE REFUSED SITE'S UNDO, THE DOUBLED LIGHTS, THE EARLY WRITE (written 2026-12-02 13:28; a delegated agent, predictions first, two builds;
+committed on the rehearsal branch; evidence docs/evidence/worldforge_v2/rehearsal/undo/; I read the outcome json,
+the restart's console and the frame myself; NOT yet audited):
+  1. UNDO. Main has no "regenerate this box" call, so the realizer takes a SNAPSHOT of the hold box's resident chunks
+     before a job and writes it back on refusal through the path a loaded save uses; lights, item props, fixture
+     records, structure-registry entries and locations are removed through their own managers.
+     THE TEST: SettlementMapLiveSiteTest.ARefusedLazySiteLeavesNothingBehind - red on the old binary (line 4214),
+     green on the new one, twice ("undone: 846271 voxels written back in 5 of 64 snapshot chunks").
+     RUN U1, the editor, a refusal forced after a full build (a marked debug switch): the box's voxel sum
+     7db351f9e5256630 before and after, 98,837,704 voxels; restored 437,320 voxels in 5 of 18 chunks; removed 10
+     lights, 21 item props, 23 fixtures, 4 registry entries, 4 locations; objects 0. The frame (read by me): bare
+     grass and trees where the hamlet stood, no building, no fence.
+     The cost: the snapshot was 16.6 MB for the hamlet; the restore clears the edit history (the player's own undo
+     entries with it).
+  2. THE LIGHTS. One writer run again and again: main's structure registry is re-read at every stream shift and
+     re-added every saved building's lights. Now read once per world. RUN U2 (build, save, restart): 17 lights
+     built, 17 after the restart with no position held twice; 44 objects; the box's sum 6d5720300dfe73ed both times.
+     THIS DEFECT IS MAIN'S OWN (a furnished structure on a streaming world doubles its lights on every shift) - it
+     should go to main whatever becomes of the rehearsal.
+  3. THE EARLY WRITE. A structure build asked residency only after it had cleared, cut and refilled its pad: a
+     refused build changed 49,152 voxels and attempted 9,095,168 more into absent chunks. The question is now asked
+     before the first write; the print reads 0 and 0.
+  A FINDING NOT ADDRESSED: the HEADLESS fixture's residents'-graph gate is NOT REPEATABLE - 3 of 17, 5 of 19, 2 of 16
+  routes blocked on identical build log lines. A gate that gives three answers on one world is a defect in the gate
+  or in the fixture; the editor's four runs gave one answer each time (10 of 10).
+  NOT RUN: a site cancelled mid-job; a stream shift during a job; a save during a job later refused (would leave the
+  site in the database); water spans after a restore; the packaged-game host (it removes no lights); the full suite.

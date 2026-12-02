@@ -1,0 +1,25 @@
+REHEARSAL U - predictions, written 2026-12-02 before the first build and before any run.
+Mechanism: a per-chunk BlockStore snapshot of the site's box taken by the realizer before the job, restored through
+RegionEdit::loadChunk on refusal (main has no regenerate-a-box call); lights by ids collected at creation; item props by
+their records; the sink's structure registry by ids.
+TEST  ARefusedLazySiteLeavesNothingBehind goes green on the first build that links: 70 %
+      (risk: the build writes outside the box's chunks; the fixture's restore differs from the editor's)
+U1    outcome status "refused", voxels_not_undone false: 85 %
+U1    S1 == S0 (voxel sum of the box after the refusal equals the sum before the build): 70 %
+      (risk: a write outside the snapshot's chunks is invisible to the box sum; trees cleared above the box)
+U1    placed objects after the refusal 0: 90 %; item props 0: 85 %
+U1    point lights after == the count before the build (7 expected if run R11's 17 = 7 + 10): 75 %
+U1    structure registry entries after 0 (4 made, 4 removed): 85 %
+U1    the frame shows bare ground, no houses: 70 % (risk: grass instances / coarse LOD not refreshed)
+U2    cause of the doubling is VoxFoundWorld::voxFoundStructuresLoad running on every stream shift's switch-on
+      (not a second writer class): 85 %
+U2    L_restart == L_built after the fix: 75 %; L_built == 17: 80 %
+U2    objects after restart 44: 90 %; sum 6d5720300dfe73ed in both sessions: 75 %
+DEFECT 3 is an ordering slip (a write attempted before the residency check): 40 %
+
+OUTCOMES (written after the runs, 2026-12-02 13:27; exe 13:13:xx build 2)
+TEST green on the first linked build (2 runs): HELD. U1 refused / voxels_not_undone false: HELD. S1 == S0 (7db351f9e5256630, 98,837,704): HELD.
+objects 0, props 21 removed: HELD. lights after == before: HELD, but the count before was 0, not 7 (my "7" was wrong: the other 7 of 17 come with the built hamlet).
+registry 0 (4 removed): HELD. frame bare ground: HELD. U2 cause = the registry read on every stream shift's switch-on: HELD (load_calls 11, 10 skipped in the build session).
+L_restart 17 == L_built 17: HELD. objects 44, sum 6d5720300dfe73ed both sessions: HELD.
+DEFECT 3 an ordering slip (40 %): it WAS one (I leaned against it) - fixed.
