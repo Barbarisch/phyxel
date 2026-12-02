@@ -42,77 +42,34 @@
 
 ---
 
-## 0a. Where things stand, and the plan (rewritten 2026-11-14; the 2026-10-19 page is in git history, its log is Appendix A)
+## 0a. Where the water stands (rewritten 2026-12-01; the earlier page is in git history, its 2026-10-19 log is Appendix A)
 
 **The goal.** Water in the world that behaves physically where the player can touch it and looks right everywhere, from a
-puddle to an ocean; the moonshot look first, then fitted into the performance tiers (§30, `PerformanceTiers.md`).
+puddle to an ocean. **Nothing below is done unless the owner signed it off.** "Built" = in the code, not signed off.
+All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-foundation merge (b751a1af) and holds none of it.
 
-**The owner, 2026-11-14:** *"we should prioritize getting the core aspects of the plan done. we have been working on this for a
-month. we keep drilling down into little details and rabbit holes. lets get back to reality."* So: **the core path first, one
-step at a time, each step ending in something the owner can see; no new side investigations.** A defect that blocks the current
-step is fixed at its cause and logged (§30.5); anything else found on the way is logged in one line and left.
+| # | Feature | What it is, in plain words | Status | Known defects today | The one clip |
+|---|---|---|---|---|---|
+| 1 | Pond | Small water simulated cell by cell (1/9 m): blasts shove it, debris falls in, it sloshes and settles flat; a pond that sleeps is still drawn as water | **SIGNED OFF** (2026-10-09 .. 10-30: §19.8, §26, the partial wake 26.31-26.35, §32) | none recorded | `water_core_m4/s32_look_side_by_side.mp4` |
+| 2 | Splashes and floaters | A drop throws droplets; wood floats, rides the current, comes to rest | **SIGNED OFF** (2026-10-09 / 10-17; droplets cosmetic 51.11) | none recorded | `water_core_h1/current_floats_pond.mp4` |
+| 3 | Ripples (near) | The simulated surface's small waves, drawn on the water near the viewer | **SIGNED OFF** (2026-10-11, §22.12) | none recorded | `water_core_e/facet_fix_before_after.mp4` |
+| 4 | Wading, scene changes | A character slows in water and pushes a bow wave; water stays with its own world across scene loads | **SIGNED OFF** (2026-11-28, 58.6) | none recorded | `water_core_m4/sweep_a4_wade_v2_side_by_side.mp4` |
+| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **a level step inside a patch** where its awake water meets its sleeping water (27-34 mm, a dark stepped line - 58.15; open, §59) | `water_core_m4/s4_splash_flyout.mp4` |
+| 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). Built, not signed off: a run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone) | **water walls at the shore** on the 1/8 m terrain (the sea's side face drawn down to sand that sits below sea level - next step); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w58_slab_side_by_side.mp4` |
+| 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
+| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed | `water_core_m4/w53_clip.mp4` |
+| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"); the water walls of row 6 at the waterline | `water_core_m4/w62b_clip.mp4` |
+| 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
+| 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
+| 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | **OPEN** - not done | generation decides wet / dry per 1 m cube column: water walls at shores (row 6) | none |
 
-**Done, signed off by the owner:**
-- Small water (§19-§26): the pond - blasts, debris, floaters, ripples, the creek as pond water, the dam.
-- Water at scale (§51, replaces W1-W3): near the camera a simulated PATCH, the rest of the near/middle distance the RECORD
-  drawn as the pond surface, far away a cheap SKIN; a splash costs the same in any size of lake; the fly-in / fly-out with no
-  holes (51.7c). Generated worlds: lakes in their basins with no wall of water, rivers level in their channels (51.12-51.14);
-  splash droplets cosmetic (51.11).
+**Evidence (2026-12-01, the owner's OK):** the water evidence folders keep only the clips this table points to and the ones the owner
+signed off (28 files); the ~1,742 others - every older clip or image this plan cites - were removed from the branch and live in git
+history (`git log --diff-filter=D -- docs/evidence/`).
 
-**Built, not signed off:** of the small-body items of §32-§49 only the tall-cell floor (A5, §49) - wading (A4, §48) and scene
-changes (A2i, §47) SIGNED OFF 2026-11-28 (58.6) - the rest were signed off on 2026-10-30 (46.1; this line said otherwise until §56.1). The bake stored per world
-(51.17 item 3). All in the sign-off sweep's sheet (§56.1).
-
-**The order of work (owner, 2026-11-14; replaces §30.0's 2026-11-01 order):**
-1. **W4 - the world on the new water (§52).** Every reader of water - floating bodies, currents, wading, debris, the camera's
-   underwater test - reads the new water; the old CA water (`WaterManager`, `WaterSimulation`, `RippleField`, the cell
-   renderer) leaves the engine by the §9 delete ledger. Ends with one water system.
-2. **D9's splash stutter, bounded** (§30.5): a splash freezes ~0.15 s and stutters ~0.3 s (D9 measured). One step to find and
-   cut the largest part; then stop and show the owner.
-3. **W5 - rivers at scale:** generated rivers that FLOW (near reaches simulated, fed and drained from the record; far reaches drawn
-   with flow). **§54: W5.1 (the record carries its current) and W5.2a (a near reach simulated) BUILT, not signed off; the seam's
-   cause - the record's river rising downstream - the owner's call (54.2); W5.2b (the reach follows the player; the water core
-   steps in play) BUILT, not signed off (54.3); W5.3 (one ripple layer over the river near the viewer - no line at a reach's
-   edge, no wait at a swap) BUILT, not signed off (54.4; the owner: "definitly looks better").**
-4. **W6 - shores and the open sea:** the sea as recorded water to the horizon, a simulated band at the shore near the player.
-   **§55: step 0 MEASURED (what draws the sea today); W6.1 (the sea drawn as far as the land) BUILT, not signed off
-   (`w61_clip.mp4`, 55.1); W6.1b (the old sea sheet deleted) DONE (55.2); W6.2 (the shore band near the player) step 0
-   MEASURED (55.3): today's core carries a swell at 1/9 m; on generated (full-cube) shores its swash matches the column solver's
-   within 5 %; the owner: "build band now" (the fine-slope run-up shortfall a known limit). W6.2a (the band) BUILT, tests
-   green (55.4: the swash swings 0-9 m on the shelf, the band follows 100 %, the sea goes back at its still level, books 1e-5 m^3;
-   L4 on Coast: the sea named by generation's rule, the release rule fixed (the record exact along a 100 m walk), +2.25 ms a frame
-   standing / +9.3 ms walking, each swap one 100-200 ms frame - OPEN; the band's sea 3.2 cm under the swell - OPEN). **The owner
-   (2026-11-18, on `w62_clip.mp4`): "the water movement itself isnt bad, but the harsh edges it creates between the short water and
-   the greater ocean is terrible and jarring. there is obvious gaps and different water heights ... that water movement needs to
-   blend into greater body of water."** W6.2b (the band blends into the sea: the sea drawn with the band's own swell, the ring
-   pinned at the call's end) BUILT, not signed off (55.5: the band's edge vs the sea beside it 0.9 cm worst in the rig, was 40 cm;
-   no measurable frame cost; the surf zone at the band's side edges 16 cm - OPEN). The owner's one clip for W6.2: `w62b_clip.mp4`.**
-5. **(§58, 2026-11-20: the owner's verdicts - W6.1 SIGNED OFF; the rest rejected or not signed off; §58's order replaces items
-   5-6 below: 1 no stutter, 2 no hole, 3 the clips remade, 4 rivers, 5 the band's edges, 6 a far ripple approximation, 7 track B
-   with the agent's references.)** **The sign-off sweep:** short clips of every built-not-signed-off item, the owner keeps or rejects each. **§56: the sheet READY
-   (56.1); the two missing clips made (`sweep_a4_wade_side_by_side.mp4`, `sweep_a2i_scenes.mp4`); found and FIXED: the far skin
-   re-read every summary after any write by the core - ~30 s at ~55 fps after each pond slept or removed on a small world (56.3);
-   logged, not water: debris and the grass layer cross a scene change (56.4).** **58.13 (2026-11-29): the edge blend clips
-   REJECTED by the owner (seams still seen); the next goal: delete the unused flip mode and its test, fix the tall-cell ripple's
-   cause, redo the edge blend measured by what is seen.** **58.14-58.16 (2026-11-29): flip deleted; tall cells' cause found (one
-   sideways speed under a floor too high for a stone's 2-4 m waves) - band 0.5 -> 1.1 m, the gate passes in 2 / 3 / 4 m ponds; edges
-   measured by what is SEEN (`water_seam_seen.py`): the patch's line is a partial-wake level step - removed by an opt-in level rule
-   (OFF by default: it fights the disc); the river's seam is the ripple layer's WINDOW edge - the far ripple now carries the river's own roughness past it; the band's side edge not
-   seen from close. Built, not signed off.** **58.17: the owner SIGNED OFF the far ripple and the edge blend - ON by default; the
-   shore slab: the waterline step FIXED (a 2 m ramp, not signed off); the record standing up to 0.44 m above the sea on a partly
-   sandy shore (since the voxel foundation) FOUND, its fix REVERTED (deep lakes drew low) - a design step; level step + ice: §59.** **58.18: a second fix (the floor on the
-   sand) fixed the record but sank a woken patch 20 cm - reverted; the design: a run's top is the water's LEVEL - BUILT (the owner's go): the beach record at the sea, 16.00 m; the deep lake
-   90.0 m; a woken patch at 90.0 m over its whole box; not signed off (`w58_slab_side_by_side.mp4`).**
-6. **Then track B - the moonshot look** (§30.1), with track C (the tier tables) alongside. **Track B waits on the owner's inputs
-   (30.1: reference games or footage, which parts matter most). §57: track C step 1's realistic play scene BUILT and measured
-   (wading a 60 m lake 0.8 m deep with wood thrown in: 205-323 fps, the water ~1.2-2.8 ms CPU and ~1.7-2.2 ms GPU a call); 30.2's
-   worst case, the 2 m lake and a visible stone, 150-300 fps for ~10 s and asleep by 20 s (57.6); FOUND: a 255-264 ms frame
-   each time a lake's patch goes back to the record (57.6); 57.7 split it and fixed its largest part (the record tiles read
-   occupancy per micro cell: 180 -> 50 ms) - the frame is now 116-124 ms, spread over five parts; 57.8 BUILT the spread
-   hand-over (/design-check READY): the patch keeps drawing while its record tiles are built 4 a frame and its buffers freed
-   paced - the frame 128-131 -> 51-52 ms (predicted <= 45: missed; the rest is the write-back, the GPU read ~20 ms logged as H3),
-   0 holes / 0 doubles every frame; a ~55-63 ms frame 0.5 s before the sleep and the wake frame 141-163 ms logged, not split;
-   two defects logged (57.4). Track C step 1 DONE; step 2 (the fit) next on track C.**
+**The work now (owner's goal, 2026-12-01):** this table agreed; the evidence folders cut to what it points to; row 12 designed
+(owner's OK before code) and built; then one demo tour of the water in its final state (a pond, a lake patch, a river, the sea at a
+beach). Track B (the moonshot look) and track C (the tier tables, §57) wait.
 
 **Standing rules:** no voxel ever floats up as if gravity were off, in any run, control or demo included (owner 2026-10-25; only a
 material made to do that could, and none exists); small bodies first; one water model - the pond's - for everything simulated (a second kind of water needs
@@ -16396,6 +16353,51 @@ Sources: [GDC Vault - Open World water (Photon)](https://gdcvault.com/play/10288
 [Stava et al. 2008](https://www.cs.purdue.edu/homes/bbenes/papers/Stava08SCA.pdf),
 [Napier - fluid in a voxel engine](https://www.napier.ac.uk/research-and-innovation/research-search/outputs/integrating-real-time-fluid-simulation-with-a-voxel-engine),
 [Planet Coaster 2 water deep dive](https://gamedeveloper.com/programming/deep-dive-crafting-detailed-and-dynamic-water-in-planet-coaster-2).
+
+## 60. Water on the 1/8 m terrain (§0a row 12) - the design step (2026-12-01). Status: DESIGN, the owner approved it 2026-12-01 ("Yes, build it"); building
+
+**What is wrong, in plain words.** The terrain is built at 1/8 m from a smooth ground height; water generation still decides wet or
+dry, and where a column's water starts, from the old whole-cube ground. A column's cube ground is `floor(bedHeight) + 1`; the 1/8 m
+terrain's ground is about `bedHeight + 0.5`, bilinear between column centres. Where the bed's fraction is under one half the real
+sand is up to 0.5 m LOWER than the cube rule thinks: the column is called dry although its sand is under the sea, and the wet column
+beside it draws its side face from the sea level down to that sand - **a wall of water standing beside lower sand** (the owner:
+"water walls above coast voxels"). Where the fraction is over one half the sand is higher than the cube, inside the run (58.18's level
+rule already handles that).
+
+**The change.**
+1. **One ground function, used by the terrain AND the water.** The 1/8 m ground (the bilinear height, the "solid below h + 0.5"
+   rule, road grading, bridge piers) moves out of StorageLab into one shared function; `buildTerrainArea` calls it, and so does water
+   generation. Pinned by an equality test: for every 1/8 m sub-column of a chunk, the function's ground top equals the solid top in
+   `buildTerrainArea`'s grid (the attempt of 58.18 failed exactly here - a second copy of the rule disagreed with the grid by up to
+   0.5 m; this makes a second copy impossible).
+2. **Generation decides wet / dry from that ground.** A 1 m column holds the body's water if ANY of its 8 x 8 sub-columns' ground
+   is under the body's level by at least 5 mm (today: the whole cube under it). Its run's floor is the LOWEST sub-column ground; its
+   top the body's level. With 58.18's level rule (a run's water is the air under its top) the record then fills exactly the air under
+   the sea - between the sand bumps, up the beach to the true waterline - and stops where the sand rises above the sea. No column
+   whose sand is under the sea is left dry, so no face is drawn down to it.
+3. **Where the flood reads the ground.** The level itself (the bake's lakes, the sea, the flood between columns) is unchanged; only
+   the per-column containment and floor read the 1/8 ground. Rivers' carved spans: the same rule for their floor; their stage
+   unchanged.
+4. **The record and the patches need no new rule.** The record pours by 58.18's level rule; a patch's cells read the world's own
+   occupancy (1/9 m from the 1/8 m store) and write back by the level rule; both already meet the 1/8 sand. The record tile and the
+   skin read the new spans like any other.
+5. **Old worlds.** Generated water is regenerated each load; `kGeneratedWaterVersion` 2 rebuilds the far skin's cached summaries.
+   Spans a world has STORED (written back by a patch, edited chunks) keep their whole-cube floors until a patch writes them again.
+
+**Tests (red first).**
+- Unit, `WaterGeneratedContainment` on Coast's own recipe, chunk column (4, 21) - the beach in the clips: count **wall columns** = a
+  dry 1 m column (no span) beside a wet one whose own lowest ground (buildTerrainArea's grid) is under the sea by > 1 cm. RED (today's
+  rule, a test switch): predicted many (the clip shows them along the whole beach); green: 0. And: no span's floor above its column's
+  lowest ground (no pocket left out); no span in a column whose every sub-column is above the sea (no water on dry sand).
+- The ground-function equality test (item 1): 0 sub-columns differ over a whole chunk, on Coast and on RiverCarve's lake.
+- The water suites in Release, unchanged gates.
+- Live (Release): Coast at the clips' pose, the band off - the beach clip remade: no water face above the sand along the shore;
+  RiverCarve's deep lake still 90.0 m and a woken patch's whole-box median at the level.
+
+**The test world.** Coast's own recipe (the clips' beach) for the unit; chunk column (4, 21) is one chunk column of the real bench.
+**Cost.** Generation only: 64 ground evaluations per wet 1 m column at chunk generation (the earlier attempt's timing is in its
+gate: 4.4 s for the whole test including the 1/8 grid, Release) - measured in the build step, the whole frame reported.
+**Not changed:** the level, the bake, the record's format, the patches' solver.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 

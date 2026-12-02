@@ -1,4 +1,0 @@
-1
-00:00:00,000 --> 00:00:09,000
-EDGE BLEND OFF - a simulated reach of the river, the record's river flowing in (58.5)
-step at the edge: max 36.05 mm, median 36.05 mm over 2 crossings | 6-22 fps
