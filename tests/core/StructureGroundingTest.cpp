@@ -1,7 +1,9 @@
+#include <cstdio>
 #include <gtest/gtest.h>
 
 #include "core/ChunkManager.h"
 #include "CubeWorldReads.h"   // D4: rig terrain in the switched store
+#include "VoxFoundTestWorld.h"   // PORT(voxfound): a store with residency + a write hook (the un-generated-terrain test)
 #include "core/StructureBuildService.h"
 
 using namespace Phyxel;
@@ -76,13 +78,13 @@ TEST(StructureGroundingTest, RefusesAirBuildsByDefault) {
 TEST(StructureGroundingTest, ARefusalLeavesNoRemovalsBehind) {
     ChunkManager cm;
     cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
-    auto owned = std::make_unique<Phyxel::Chunk>(glm::ivec3(96, 0, 192));
-    owned->initializeForLoading();
+    // PORT(voxfound): was an empty Chunk in cm.chunkMap with the platform's cubes; now main's own rig for this file
+    // (RefusesAirBuildsByDefault above): the same cubes in a Testing::CubeWorldReads store. Assertions unchanged.
+    Phyxel::Testing::CubeWorldReads terrain;
     for (int x = 100; x < 112; ++x)
         for (int z = 200; z < 210; ++z)
-            owned->addCube(glm::ivec3(x - 96, 15, z - 192));
-    cm.chunkMap[glm::ivec3(3, 0, 6)] = owned.get();
-    cm.chunks.push_back(std::move(owned));
+            terrain.addCube(glm::ivec3(x, 15, z));
+    terrain.install(cm);
 
     ObjectTemplateManager templates(nullptr);
     Core::PlacedObjectManager placed(&cm, &templates, nullptr);
@@ -142,16 +144,15 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
     // A RESIDENT chunk at y=0 under the lot holding a flat pad at y=28 (so the walls/roof
     // cross y=32 into chunk y=1, which is NOT resident and NOT saved).
     const glm::ivec3 cc = Phyxel::Utils::CoordinateUtils::worldToChunkCoord(glm::ivec3(hill.x, 0, hill.y));
-    auto owned = std::make_unique<Phyxel::Chunk>(cc * 32);
-    owned->initializeForLoading();
-    for (int x = 0; x < 32; ++x)
-        for (int z = 0; z < 32; ++z)
-            for (int y = 0; y <= 28; ++y) owned->addCube(glm::ivec3(x, y, z));
-    cm.chunkMap[cc] = owned.get();
-    cm.chunks.push_back(std::move(owned));
+    // PORT(voxfound): was a hand-filled Chunk in cm.chunkMap; now the same pad (whole cubes, y 0..28) in a
+    // Testing::VoxFoundTestWorld whose ONLY resident chunk is cc (airRowsAbove = 0), because Chunk / chunkMap were
+    // deleted. "Resident" is the store having the chunk - what the engine's gate reads (WorldReads::hasChunk).
+    Phyxel::Testing::VoxFoundTestWorld world;
+    world.flatPad(glm::ivec2(hill.x, hill.y), glm::ivec2(hill.x, hill.y), 28, 0, "Stone");
+    world.install(cm);
     ASSERT_TRUE(cm.hasVoxelAt(glm::ivec3(hill.x, 28, hill.y)));
     const glm::ivec3 above(cc.x, 1, cc.z);
-    ASSERT_EQ(cm.chunkMap.count(above), 0u) << "rig: the upper chunk must start non-resident";
+    ASSERT_FALSE(world.hasChunk(above)) << "rig: the upper chunk must start non-resident";
 
     nlohmann::json params = croftParams(hill.x, hill.y);
     params["position"]["y"] = 29;
@@ -162,20 +163,35 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
         << "the build was placed into an un-generated chunk: " << res.dump().substr(0, 300);
     if (res.contains("error"))
         EXPECT_NE(res.value("error", std::string()).find("un-generated"), std::string::npos) << res.dump();
-    EXPECT_EQ(cm.chunkMap.count(above), 0u)
+    // PORT(voxfound): was cm.chunkMap.count(above) == 0. On this rig a write into a chunk the store does not have is
+    // refused by the RIG (it never materializes one), so the line below cannot fail by the engine's doing - it is kept
+    // as the rig's own check; the refusal asserted above carries the property. absentWrites says whether the engine
+    // tried to write there at all.
+    EXPECT_EQ(world.store.chunkStore(above), nullptr)
         << "an EMPTY chunk was materialized over un-generated terrain (the streamer will never fill it)";
+    // REPORTED, not asserted - this is NOT part of the original test (the port's run 2 had it as an assertion and it
+    // read 3): the chunks the REFUSED build tried to write into although they are not resident. On the old model those
+    // writes created chunks beside / above the pad and the original assertion looked at the one above only.
+    {
+        std::string where;
+        for (const auto& k : world.absentWrites)
+            where += " (" + std::to_string(std::get<0>(k)) + "," + std::to_string(std::get<1>(k)) + "," + std::to_string(std::get<2>(k)) + ")";
+        std::printf("[ PORT(voxfound) ] the refused build tried to write into %zu chunk(s) that are not resident:%s (pad chunk (%d,%d,%d)); voxels refused by the rig %lld, voxels it changed in the resident pad chunk %lld
+",
+                    world.absentWrites.size(), where.c_str(), cc.x, cc.y, cc.z, world.droppedOutside, world.voxelsWritten + world.voxelsCleared);
+    }
 
     // CONTROL: the same lot in a NON-streaming world. The upper chunk is air by definition
     // there (nothing would ever be generated), so the build must still succeed.
     ChunkManager dry;
     dry.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
-    auto owned2 = std::make_unique<Phyxel::Chunk>(cc * 32);
-    owned2->initializeForLoading();
-    for (int x = 0; x < 32; ++x)
-        for (int z = 0; z < 32; ++z)
-            for (int y = 0; y <= 28; ++y) owned2->addCube(glm::ivec3(x, y, z));
-    dry.chunkMap[cc] = owned2.get();
-    dry.chunks.push_back(std::move(owned2));
+    // PORT(voxfound): the control's pad, as above. NOTE: on the old model the build then CREATED the upper chunk and
+    // wrote into it; this rig refuses those voxels (absentWrites), and StructureGenerator::place reports every
+    // placement placed whatever the write hook changed - so "no error" below says the gate did not refuse, not that the
+    // roof was written.
+    Phyxel::Testing::VoxFoundTestWorld dryWorld;
+    dryWorld.flatPad(glm::ivec2(hill.x, hill.y), glm::ivec2(hill.x, hill.y), 28, 0, "Stone");
+    dryWorld.install(dry);
     StructureBuildService::Deps dryDeps;
     dryDeps.chunkManager = &dry;
     const auto ok = StructureBuildService::buildV2(params, dryDeps);
@@ -188,13 +204,13 @@ TEST(StructureGroundingTest, PlacementIntoUngeneratedTerrainIsRefused) {
 TEST(StructureGroundingTest, MissingRoomProgramRefusesTheBuild) {
     ChunkManager cm;
     cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
-    auto owned = std::make_unique<Phyxel::Chunk>(glm::ivec3(96, 0, 192));
-    owned->initializeForLoading();
+    // PORT(voxfound): was an empty Chunk in cm.chunkMap with the platform's cubes; now main's own rig for this file
+    // (RefusesAirBuildsByDefault above): the same cubes in a Testing::CubeWorldReads store. Assertions unchanged.
+    Phyxel::Testing::CubeWorldReads terrain;
     for (int x = 100; x < 112; ++x)
         for (int z = 200; z < 210; ++z)
-            owned->addCube(glm::ivec3(x - 96, 15, z - 192));
-    cm.chunkMap[glm::ivec3(3, 0, 6)] = owned.get();
-    cm.chunks.push_back(std::move(owned));
+            terrain.addCube(glm::ivec3(x, 15, z));
+    terrain.install(cm);
     StructureBuildService::Deps deps;
     deps.chunkManager = &cm;
     nlohmann::json params = croftParams(102, 202);

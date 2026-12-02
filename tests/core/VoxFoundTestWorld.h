@@ -1,0 +1,306 @@
+#pragma once
+// PORT(voxfound) -- the rehearsal merge's shared headless test world (tests only; nothing in the engine uses it).
+//
+// WHY IT EXISTS: main's surviving headless rig, Testing::CubeWorldReads (CubeWorldReads.h), routes ChunkManager's READS
+// to hand-filled whole cubes and carries no material names, no generated terrain and no write path. The WorldForge /
+// settlement tests need a ChunkManager whose voxfound hooks are ALL live over a GENERATED region: reads, the batched
+// write (voxFoundWrite), the whole-cube clear (voxFoundClearBoxes), the tree-cell read and the material-name read.
+// Main has no such headless fixture (in the editor these hooks are set by VoxFoundWorld's world_switch, which needs the
+// editor's Application). This one stands them on main's PUBLIC store class, Core::VoxFound::WorldStore:
+//   terrain (+ flora)  WorldStore::fromRegion  (forEachRegionChunk - the generation path the switched world uses)
+//   reads              a WorldReads over the store's chunks (ChunkManager::setVoxFoundReads)
+//   writes             WorldStore::paint       (setVoxFoundWrite)
+//   whole-cube clears  WorldStore::fillBox air (setVoxFoundClearBoxes)
+//   tree cell          a Leaf* / Log* voxel in the cube's block (VoxFoundWorld's rule, setVoxFoundTreeCell)
+//   material name      WorldStore::materialAt  (setVoxFoundMaterialAt)
+//
+// WHERE IT DIFFERS FROM THE EDITOR'S VoxFoundWorld (stated, not hidden):
+//   - no RegionEdit, no edit history / undo, no mesh, no physics occupancy, no streaming: the region is whatever
+//     generate() was asked for and it never changes shape;
+//   - a write or clear that lands in a chunk the store does not have (or one a test has HIDDEN, see hideChunk) is
+//     REFUSED and counted (droppedOutside, absentWrites); the old chunk manager created a chunk on such a write;
+//   - an unknown material name is added to the palette (WorldStore::materialId); the editor writes it as air + a warning;
+//   - buildings reach this world through StructureGenerator's placements (ninths bridged to eighths by
+//     PlacementToVoxels) and NOT through the editor's shell sink (StructureBuildService::Deps::canvasSink), unless a
+//     test wires a sink itself.
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "core/ChunkManager.h"
+#include "core/WorldGenerator.h"
+#include "core/voxfound/WorldReads.h"
+#include "core/voxfound/WorldStore.h"
+
+namespace Phyxel::Testing {
+
+class VoxFoundTestWorld {
+public:
+    static int fdiv(int a, int n) { return a >= 0 ? a / n : -((-a + n - 1) / n); }
+    static glm::ivec3 fdiv(const glm::ivec3& a, int n) { return {fdiv(a.x, n), fdiv(a.y, n), fdiv(a.z, n)}; }
+
+    Core::VoxFound::WorldStore store;
+    long long droppedOutside = 0;   // voxels written / cleared into a chunk the store does not have
+    long long voxelsWritten = 0;    // voxels the write hook changed
+    long long voxelsCleared = 0;    // voxels the clear hook changed
+    /// The engine chunks a write or a clear changed since the last clearTouched() (the rig's stand-in for the old
+    /// model's per-chunk "dirty" flag - a statement about THIS rig's hooks, not about main's save path).
+    std::set<std::tuple<int, int, int>> touchedChunks;
+    void clearTouched() { touchedChunks.clear(); }
+
+    /// Generated terrain (+ flora from floraDir, the 1/8 m template library) for engine chunks [lo, hi].
+    bool generate(WorldGenerator& gen, const glm::ivec3& chunkLo, const glm::ivec3& chunkHi, const std::string* floraDir,
+                  std::string* err = nullptr) {
+        const bool ok = store.fromRegion(gen, chunkLo, chunkHi, floraDir, err);
+        refresh();
+        return ok;
+    }
+    /// Resident = the store has the chunk and no test has hidden it.
+    bool hasChunk(const glm::ivec3& chunk) const {
+        return store.chunkStore(chunk) != nullptr && !m_hidden.count({chunk.x, chunk.y, chunk.z});
+    }
+    size_t chunkCount() const { return residentChunks().size(); }
+    std::vector<glm::ivec3> residentChunks() const {
+        std::vector<glm::ivec3> out;
+        for (const glm::ivec3& c : store.chunks()) if (!m_hidden.count({c.x, c.y, c.z})) out.push_back(c);
+        return out;
+    }
+    /// "This chunk has not arrived": the reads answer air for it, the chunk list omits it, writes into it are refused
+    /// and noted in absentWrites. Its voxels stay in the store and come back with unhideChunk. false if it was not
+    /// resident.
+    bool hideChunk(const glm::ivec3& chunk) {
+        if (!hasChunk(chunk)) return false;
+        m_hidden.insert({chunk.x, chunk.y, chunk.z});
+        refresh();
+        return true;
+    }
+    void unhideChunk(const glm::ivec3& chunk) {
+        if (m_hidden.erase({chunk.x, chunk.y, chunk.z})) refresh();
+    }
+    /// The chunks (absent or hidden) a write or a clear was refused for.
+    std::set<std::tuple<int, int, int>> absentWrites;
+
+    /// A hand-made flat pad, no generator: every engine chunk column touching the cube rectangle [xzLo, xzHi] is solid
+    /// `material` from y = 0 to topY (whole cubes), and the chunk rows 0..airRowsAbove of those columns are resident
+    /// (air above the pad).
+    void flatPad(const glm::ivec2& xzLo, const glm::ivec2& xzHi, int topY, int airRowsAbove, const std::string& material) {
+        for (int cx = fdiv(xzLo.x, 32); cx <= fdiv(xzHi.x, 32); ++cx)
+            for (int cz = fdiv(xzLo.y, 32); cz <= fdiv(xzHi.y, 32); ++cz) {
+                store.fillBox(glm::ivec3(cx * 32, 0, cz * 32) * 8, glm::ivec3(cx * 32 + 31, topY, cz * 32 + 31) * 8 + 7, material);
+                for (int cy = 0; cy <= airRowsAbove; ++cy) {
+                    const glm::ivec3 v = glm::ivec3(cx, cy, cz) * kCV + glm::ivec3(0, kCV - 1, 0);   // an air voxel of the chunk (above topY in row 0)
+                    store.fillBox(v, v, "air");   // makes the chunk resident
+                }
+            }
+        refresh();
+    }
+
+    /// Route every voxfound hook of `cm` here.
+    void install(ChunkManager& cm) {
+        m_cm = &cm;
+        refresh();
+        cm.setVoxFoundWrite([this](const std::vector<std::pair<glm::ivec3, std::string>>& vox, const std::string&) -> size_t {
+            return write(vox);
+        });
+        cm.setVoxFoundClearBoxes([this](const std::vector<std::pair<glm::ivec3, glm::ivec3>>& boxes, const std::string&) -> size_t {
+            // VoxFoundWorld's rule: each box names one cube COLUMN (its x, z) over the cube rows its y range touches,
+            // and the whole cubes are cleared.
+            size_t changed = 0;
+            for (const auto& [a, b] : boxes)
+                for (int y = a.y >> 3; y <= b.y >> 3; ++y) changed += static_cast<size_t>(clearCube(glm::ivec3(a.x >> 3, y, a.z >> 3)));
+            voxelsCleared += static_cast<long long>(changed);
+            return changed;
+        });
+        cm.setVoxFoundTreeCell([this](const glm::ivec3& cube) -> bool {
+            bool tree = false;
+            forEachVoxelOfCube(cube, [&](const std::string& m) { if (isTreeMatter(m)) tree = true; });
+            return tree;
+        });
+        cm.setVoxFoundMaterialAt([this](const glm::ivec3& v) -> std::string { return materialAt(v); });
+    }
+
+    // ---- the batched write (world 1/8 m voxels, material names; "" / "air" erases) ---------------------------------
+    size_t write(const std::vector<std::pair<glm::ivec3, std::string>>& vox) {
+        std::vector<std::pair<glm::ivec3, std::string>> in;
+        in.reserve(vox.size());
+        size_t changed = 0;
+        for (const auto& [p, name] : vox) {
+            const glm::ivec3 c = fdiv(p, kCV);
+            if (!hasChunk(c)) { ++droppedOutside; absentWrites.insert({c.x, c.y, c.z}); continue; }
+            const std::string was = store.materialAt(p);   // (resident: checked above)
+            const std::string now = (name == "air") ? std::string() : name;
+            if (was != now) { ++changed; touchedChunks.insert({c.x, c.y, c.z}); }
+            in.push_back({p, name});
+        }
+        std::string err;
+        if (!in.empty() && !store.paint(in, &err)) return 0;   // palette overflow: nothing written
+        voxelsWritten += static_cast<long long>(changed);
+        return changed;
+    }
+    /// Clears the whole 1 m cube; returns the voxels that were solid.
+    int clearCube(const glm::ivec3& cube) {
+        const glm::ivec3 c = fdiv(cube, 32);
+        if (!hasChunk(c)) { droppedOutside += 512; absentWrites.insert({c.x, c.y, c.z}); return 0; }
+        const int was = cubeVoxels(cube);
+        if (was > 0) {
+            store.fillBox(cube * 8, cube * 8 + 7, "air");
+            touchedChunks.insert({c.x, c.y, c.z});
+        }
+        return was;
+    }
+    /// Fills the whole 1 m cube with one material.
+    void fillCube(const glm::ivec3& cube, const std::string& material) {
+        const glm::ivec3 c = fdiv(cube, 32);
+        if (!hasChunk(c)) { droppedOutside += 512; absentWrites.insert({c.x, c.y, c.z}); return; }
+        store.fillBox(cube * 8, cube * 8 + 7, material);
+        touchedChunks.insert({c.x, c.y, c.z});
+    }
+
+    // ---- reads ------------------------------------------------------------------------------------------------------
+    static bool isTreeMatter(const std::string& m) { return m.rfind("Leaf", 0) == 0 || m.rfind("Log", 0) == 0; }
+    /// The 1/8 m voxel under the centre of 1/9 m micro cell m (WorldReads::occupiedMicro's sampling: voxel = m * 8 / 9).
+    static glm::ivec3 voxelOfMicro(const glm::ivec3& m) { return {fdiv(m.x * 8 + 4, 9), fdiv(m.y * 8 + 4, 9), fdiv(m.z * 8 + 4, 9)}; }
+    bool solidMicro(int mx, int my, int mz) const { return m_reads && m_reads->occupiedMicro(glm::ivec3(mx, my, mz)); }
+    /// The material name under the centre of a 1/9 m micro cell ("" = air / no chunk).
+    std::string microMaterial(int mx, int my, int mz) const { return materialAt(voxelOfMicro(glm::ivec3(mx, my, mz))); }
+    /// The material name of world 1/8 m voxel v ("" = air, no chunk, or a hidden chunk).
+    std::string materialAt(const glm::ivec3& v) const {
+        const glm::ivec3 c = fdiv(v, kCV);
+        const Core::VoxFound::BlockStore* st = residentStore(c);
+        if (!st) return std::string();
+        const uint8_t m = st->at(v - c * kCV);
+        return m ? store.palette()[m] : std::string();
+    }
+    /// Solid 1/8 m voxels in the 1 m cube (0..512).
+    int cubeVoxels(const glm::ivec3& cube) const {
+        int n = 0;
+        forEachVoxelOfCube(cube, [&](const std::string&) { ++n; });
+        return n;
+    }
+    /// The old model's "a whole Cube stands here": all 512 voxels solid.
+    bool cubeFull(const glm::ivec3& cube) const { return cubeVoxels(cube) == 512; }
+    /// (solid voxels, solid voxels that are not tree matter) of the cube.
+    std::pair<int, int> cubeCounts(const glm::ivec3& cube) const {
+        std::pair<int, int> r{0, 0};
+        forEachVoxelOfCube(cube, [&](const std::string& m) { ++r.first; if (!isTreeMatter(m)) ++r.second; });
+        return r;
+    }
+    /// The material names present in the cube (optionally without tree matter).
+    std::set<std::string> cubeMaterials(const glm::ivec3& cube, bool skipTree = false) const {
+        std::set<std::string> r;
+        forEachVoxelOfCube(cube, [&](const std::string& m) { if (!skipTree || !isTreeMatter(m)) r.insert(m); });
+        return r;
+    }
+    /// Solid voxels of the cube per material name.
+    std::map<std::string, int> cubeMaterialCounts(const glm::ivec3& cube) const {
+        std::map<std::string, int> r;
+        forEachVoxelOfCube(cube, [&](const std::string& m) { ++r[m]; });
+        return r;
+    }
+    /// Solid voxels of the cube whose material is `material`.
+    int cubeVoxelsOf(const glm::ivec3& cube, const std::string& material) const {
+        int n = 0;
+        forEachVoxelOfCube(cube, [&](const std::string& m) { if (m == material) ++n; });
+        return n;
+    }
+    /// The material of a FULL cube (the old Cube::getMaterialName): its majority material; "" when the cube is not full.
+    std::string fullCubeMaterial(const glm::ivec3& cube) const {
+        std::map<std::string, int> count;
+        int n = 0;
+        forEachVoxelOfCube(cube, [&](const std::string& m) { ++count[m]; ++n; });
+        if (n != 512) return std::string();
+        std::string best; int bestN = 0;
+        for (const auto& kv : count) if (kv.second > bestN) { best = kv.first; bestN = kv.second; }
+        return best;
+    }
+
+    /// A position-and-material sum over every solid voxel of the store (order-free), with the voxel count.
+    struct Sum {
+        uint64_t sum = 0; long long voxels = 0;
+        bool operator==(const Sum& o) const { return sum == o.sum && voxels == o.voxels; }
+    };
+    Sum sumAll() const {
+        Sum s;
+        const auto mix = [](uint64_t h) { h ^= h >> 30; h *= 0xbf58476d1ce4e5b9ULL; h ^= h >> 27; h *= 0x94d049bb133111ebULL; h ^= h >> 31; return h; };
+        std::vector<uint64_t> nameHash;
+        for (const std::string& name : store.palette()) {
+            uint64_t h = 0xcbf29ce484222325ULL;
+            for (unsigned char c : name) { h ^= c; h *= 0x100000001b3ULL; }
+            nameHash.push_back(h);
+        }
+        for (const glm::ivec3& c : residentChunks()) {
+            const Core::VoxFound::BlockStore* st = store.chunkStore(c);
+            if (!st) continue;
+            const glm::ivec3 base = c * kCV;
+            for (int bx = 0; bx < 32; ++bx) for (int by = 0; by < 32; ++by) for (int bz = 0; bz < 32; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t u = 0;
+                if (st->uniformBlock(b, u) && u == 0) continue;
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    const uint8_t m = st->at(p);
+                    if (!m) continue;
+                    const glm::ivec3 w = base + p;
+                    uint64_t h = mix(0x9e3779b97f4a7c15ULL);
+                    for (const int v : {w.x, w.y, w.z}) h = mix(h ^ static_cast<uint64_t>(static_cast<int64_t>(v)));
+                    s.sum += mix(h ^ nameHash[m]);
+                    ++s.voxels;
+                }
+            }
+        }
+        return s;
+    }
+
+private:
+    static constexpr int kCV = Core::VoxFound::WorldReads::kChunkVoxels;
+    template <class F>
+    void forEachVoxelOfCube(const glm::ivec3& cube, F&& f) const {
+        const glm::ivec3 c = fdiv(cube, 32);
+        const Core::VoxFound::BlockStore* st = residentStore(c);
+        if (!st) return;
+        const glm::ivec3 b = cube - c * 32;
+        const std::vector<std::string>& pal = store.palette();
+        uint8_t u = 0;
+        if (st->uniformBlock(b, u)) {
+            if (u) for (int k = 0; k < 512; ++k) f(pal[u]);
+            return;
+        }
+        for (int k = 0; k < 512; ++k) {
+            const uint8_t m = st->at(b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7));
+            if (m) f(pal[m]);
+        }
+    }
+    // The resident store of a chunk, with the last answer remembered: the settlement pipeline's ground scan asks the
+    // material hook for up to 64 voxels a cube layer, column after column. (In the first run of the ported live-site
+    // file a hamlet's plan took 19.5 s; that this lookup was the cost is a GUESS, not measured.) refresh() forgets it.
+    const Core::VoxFound::BlockStore* residentStore(const glm::ivec3& c) const {
+        if (m_lastValid && c == m_lastChunk) return m_lastStore;
+        m_lastChunk = c;
+        m_lastStore = hasChunk(c) ? store.chunkStore(c) : nullptr;
+        m_lastValid = true;
+        return m_lastStore;
+    }
+    void refresh() {
+        m_lastValid = false;
+        m_reads = std::make_unique<Core::VoxFound::WorldReads>(
+            [this](glm::ivec3 c) -> const Core::VoxFound::BlockStore* { return residentStore(c); },
+            residentChunks());
+        if (m_cm) m_cm->setVoxFoundReads(m_reads.get());
+    }
+    std::set<std::tuple<int, int, int>> m_hidden;
+    mutable glm::ivec3 m_lastChunk{0};
+    mutable const Core::VoxFound::BlockStore* m_lastStore = nullptr;
+    mutable bool m_lastValid = false;
+    std::unique_ptr<Core::VoxFound::WorldReads> m_reads;
+    ChunkManager* m_cm = nullptr;
+};
+
+}  // namespace Phyxel::Testing

@@ -1,3 +1,4 @@
+#include "VoxFoundTestWorld.h"   // PORT(voxfound): the pad's store
 #include <gtest/gtest.h>
 
 #include <fstream>
@@ -322,22 +323,17 @@ TEST(StructureLocationsTest, DeterministicAndOriginRelative) {
 namespace {
 // A flat pad: 2 x 2 x 2 resident chunks, the lower row solid to y 15 (a building at y 16 and its roof stay inside
 // resident chunks - the M0 placement rule refuses a target chunk that is not resident).
+// PORT(voxfound): was eight hand-made Chunks in cm.chunkMap; now the same pad (whole cubes, y 0..15, chunks x / z 0..1,
+// chunk rows y 0..1 resident) in a Testing::VoxFoundTestWorld with every voxfound hook installed, because Chunk and
+// chunkMap were deleted on main. The buildings reach it through StructureGenerator's placements (ninths bridged to
+// eighths) - not through the editor's shell sink.
 struct PadWorld {
+    Phyxel::Testing::VoxFoundTestWorld world;   // before cm: it outlives the hooks
     Phyxel::ChunkManager cm;
     PadWorld() {
         cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
-        for (int cx = 0; cx < 2; ++cx)
-            for (int cy = 0; cy < 2; ++cy)
-                for (int cz = 0; cz < 2; ++cz) {
-                    auto owned = std::make_unique<Phyxel::Chunk>(glm::ivec3(cx, cy, cz) * 32);
-                    owned->initializeForLoading();
-                    if (cy == 0)
-                        for (int x = 0; x < 32; ++x)
-                            for (int z = 0; z < 32; ++z)
-                                for (int y = 0; y < 16; ++y) owned->addCube(glm::ivec3(x, y, z));
-                    cm.chunkMap[glm::ivec3(cx, cy, cz)] = owned.get();
-                    cm.chunks.push_back(std::move(owned));
-                }
+        world.flatPad(glm::ivec2(0, 0), glm::ivec2(63, 63), 15, 1, "Stone");
+        world.install(cm);
     }
 };
 // chain 85: every typology refused "no_stories" - a direct v2 build names its stories (the settlement realizer

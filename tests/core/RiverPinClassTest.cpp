@@ -1,13 +1,19 @@
 #include <gtest/gtest.h>
 
+// PORT-TODO(voxfound): the whole file tested Core::WaterManager (the old CA water runtime), deleted on main (W4.3b;
+// the water runtime is core/water/WaterCore*). The include, the rig and the test body are kept below, uncompiled.
+#if 0   // PORT-TODO(voxfound): WaterManager.h was deleted on main
 #include "core/WaterManager.h"
+#endif
 
 #include <functional>
 #include <memory>
 
 #include <glm/glm.hpp>
 
+#if 0   // PORT-TODO(voxfound)
 using Phyxel::Core::WaterManager;
+#endif
 
 // ============================================================================
 // M2b-2 (docs/WorldForgeV2Plan.md, M2 engineering design): the water runtime's river-vs-creek
@@ -21,6 +27,7 @@ using Phyxel::Core::WaterManager;
 // query. Red on the committed code: the class query is stored and ignored, so the creek case
 // yields no water.
 // ============================================================================
+#if 0   // PORT-TODO(voxfound): the rig (a WaterManager with a river / order / class query)
 namespace {
 
 float ribbonMassWith(bool bindClass, bool carved) {
@@ -35,12 +42,22 @@ float ribbonMassWith(bool bindClass, bool carved) {
 }
 
 }  // namespace
+#endif
 
-TEST(RiverPinClassTest, TheClassNotTheOrderDecidesTheCreekRibbon) {
+// PORT-TODO(voxfound): DISABLED. It asserted that the water runtime's river-versus-creek split follows the generator's
+// CLASS query (WaterManager::setRiverClassQuery), not the Strahler order: an order-3 stream with a 0.3 u carve gets no
+// water under the legacy rule and as a carved river, and the creek ribbon (mass >= 0.15) as a creek. WaterManager and
+// with it this branch's river-class query were deleted on main; pm_rehearsal_merge.txt records "my river-class query has
+// no counterpart". It needs: the class brought to main's WaterCore (which reads rivers from the bake's reaches), then a
+// test on WaterCore's own rig.
+TEST(RiverPinClassTest, DISABLED_TheClassNotTheOrderDecidesTheCreekRibbon) {
+#if 0   // PORT-TODO(voxfound): the original body
     // Control 1 (legacy, no class bound): order 3 with a 0.3 carve pins nothing — today's rule.
     EXPECT_FLOAT_EQ(ribbonMassWith(false, false), 0.0f) << "legacy order>=3 rule changed";
     // Control 2 (class = carved river): the full pin needs carve >= 0.5, so still nothing.
     EXPECT_FLOAT_EQ(ribbonMassWith(true, true), 0.0f) << "a carved river's shallow edge must stay unpinned";
     // The case: class = creek → the fractional ribbon (min(carve, MIN_HOLD) >= 0.15).
     EXPECT_GE(ribbonMassWith(true, false), 0.15f) << "an order-3 creek got no ribbon: the class is ignored";
+#endif
+    FAIL() << "PORT-TODO(voxfound): not ported - see the comment above this test";
 }

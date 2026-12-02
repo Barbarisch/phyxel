@@ -3,6 +3,7 @@
 #include "core/NavGrid.h"
 #include "core/NavGraph.h"
 #include "core/ChunkManager.h"
+#include "CubeWorldReads.h"   // PORT(voxfound): the rig stands in main's switched store (D4), not in Chunks
 #include "core/NPCManager.h"
 #include "core/PathService.h"
 
@@ -34,36 +35,37 @@ namespace {
 constexpr int kFarChunkX = 40;                    // chunk coordinate: world x 1280..1311
 constexpr int kFarX = kFarChunkX * 32;
 
-// A headless chunk manager with hand-inserted chunks (the NavGraphMicroTest fixture's
-// way). Each chunk: ground cubes at y = 15 (stand at 16). The chunk at the origin can
-// carry the "site": a cube wall at local x = 10, y 16..18, the full depth but for a gap
-// at z = 15, and a one-cell trench (no ground) at x = 20, z 5..10 - a wall for near-wall
-// flags, a gap for the graph to thread, a trench for jump links.
+// A headless chunk manager whose terrain stands in main's switched store (the NavGraphMicroTest
+// fixture's way after D4: Testing::CubeWorldReads, one 1/8 m BlockStore per engine chunk, a full
+// 8^3 block per old cube, routed through setVoxFoundReads). Each chunk: ground cubes at y = 15
+// (stand at 16). The chunk at the origin can carry the "site": a cube wall at local x = 10,
+// y 16..18, the full depth but for a gap at z = 15, and a one-cell trench (no ground) at x = 20,
+// z 5..10 - a wall for near-wall flags, a gap for the graph to thread, a trench for jump links.
+// PORT(voxfound): was Phyxel::Chunk objects pushed into cm.chunkMap / cm.chunks, now whole-cube
+// blocks in a CubeWorldReads store, because Chunk and chunkMap were deleted on main. The geometry
+// (whole 1 m cubes at the same cells) and every assertion are unchanged.
 struct RegionWorld {
     ChunkManager cm;
-    std::vector<Phyxel::Chunk*> raw;
+    Phyxel::Testing::CubeWorldReads store;
 
     explicit RegionWorld(const std::vector<int>& chunkXs, bool siteAtOrigin = true) {
         cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
         for (int cx : chunkXs) {
-            auto owned = std::make_unique<Phyxel::Chunk>(glm::ivec3(cx * 32, 0, 0));
-            owned->initializeForLoading();
             const bool site = siteAtOrigin && cx == 0;
             for (int x = 0; x < 32; ++x)
                 for (int z = 0; z < 32; ++z) {
                     if (site && x == 20 && z >= 5 && z <= 10) continue;   // trench
-                    owned->addCube(glm::ivec3(x, 15, z));
+                    store.addCube(glm::ivec3(cx * 32 + x, 15, z));
                 }
-            if (site) addWall(owned.get());
-            raw.push_back(owned.get());
-            cm.chunkMap[glm::ivec3(cx, 0, 0)] = owned.get();
-            cm.chunks.push_back(std::move(owned));
+            if (site) addWall(*this);
         }
+        store.install(cm);
     }
-    static void addWall(Phyxel::Chunk* c) {
+    // The site's wall, in the chunk at the origin (world cube coordinates = its local ones).
+    static void addWall(RegionWorld& w) {
         for (int z = 0; z < 32; ++z) {
             if (z == 15) continue;                                         // the gap
-            for (int y = 16; y <= 18; ++y) c->addCube(glm::ivec3(10, y, z));
+            for (int y = 16; y <= 18; ++y) w.store.addCube(glm::ivec3(10, y, z));
         }
     }
 };
@@ -262,8 +264,8 @@ TEST(NavRegionRefreshTest, B2_RefreshOverStaleNavigationEqualsFull) {
     for (const auto& n : before.nodes) if (n.x == 10 && n.z != 15) crossedAtZ5 = true;
     EXPECT_TRUE(crossedAtZ5) << "with no wall the path crosses x = 10 away from z = 15";
 
-    RegionWorld::addWall(w.raw[0]);                           // the world changes
-    for (int z = 5; z <= 10; ++z) w.raw[0]->removeCube(glm::ivec3(20, 15, z));   // and a trench opens
+    RegionWorld::addWall(w);                                  // the world changes
+    for (int z = 5; z <= 10; ++z) w.store.removeCube(glm::ivec3(20, 15, z));   // and a trench opens
 
     regional.refreshNavRegion(kSiteMin, kSiteMax);
 
@@ -340,13 +342,10 @@ int drainFocus(NPCManager& npc, size_t* mostPerCall = nullptr, size_t* leastPerC
 
 // Put one more flat chunk into a RegionWorld after its construction (a chunk that streams in later).
 void addFlatChunk(RegionWorld& w, int cx) {
-    auto owned = std::make_unique<Phyxel::Chunk>(glm::ivec3(cx * 32, 0, 0));
-    owned->initializeForLoading();
+    // PORT(voxfound): was a Chunk pushed into cm.chunkMap, now cubes added to the installed store
+    // (each add re-installs the reads, so the chunk becomes "loaded" for the manager).
     for (int x = 0; x < 32; ++x)
-        for (int z = 0; z < 32; ++z) owned->addCube(glm::ivec3(x, 15, z));
-    w.raw.push_back(owned.get());
-    w.cm.chunkMap[glm::ivec3(cx, 0, 0)] = owned.get();
-    w.cm.chunks.push_back(std::move(owned));
+        for (int z = 0; z < 32; ++z) w.store.addCube(glm::ivec3(cx * 32 + x, 15, z));
 }
 
 const glm::vec3 kFarA(kFarX + 5.5f, 16.0f, 15.5f), kFarB(kFarX + 15.5f, 16.0f, 15.5f);

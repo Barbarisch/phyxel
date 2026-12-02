@@ -438,7 +438,19 @@ TEST(EarthworkTest, SteepHillsidesBesideShallowCutsAreBanked) {
 // road-side subcube column is empty; the band is ceil(0.67 h) columns thick; the rock column's
 // face is Stone. And the chunking contract: the chunk's top solid at every section column equals
 // the column sampler's surface (a coping column tops at surfaceY + 2/3).
-TEST(EarthworkTest, WallVoxelsAreCoursedCobbleWithACopingAndRockIsStone) {
+// PORT-TODO(voxfound): DISABLED. It asserted, on the voxels generateChunk EMITTED beside a walled road cut: (1) every
+// wall column is whole Cobblestone cubes from the grade to the wall top; (2) the top course is a 2/3-high SUBCUBE coping
+// whose road-side subcube column is empty and whose far-side one is present; (3) the wall band is ceil(0.67 h) columns
+// thick; (4) the rock face's top cube is Stone; (5) the chunk's top solid micro cell equals the column sampler's
+// surface ((surfaceY + 1) * 9, a coping column surfaceY * 9 + 6). WorldGenerator::generateChunk, Chunk, Cube and
+// Subcube were deleted on main; the wall's coping course was emitted ONLY by generateChunk and was dropped with it in
+// the merge (pm_rehearsal_merge.txt, "DROPPED with generateChunk ... the wall's coping course (M4b-4)"), and main's
+// 1/8 m terrain takes a column's top from the continuous graded height, not from (surfaceY + 1) cubes. It needs: the
+// retaining wall, its coping and the rock face re-stamped on main's column path (engine work), then this test
+// re-expressed in 1/8 m voxels (a 2/3 m coping is 5.33 voxels - the course height has to be decided, not converted).
+// The original body is kept below, uncompiled.
+TEST(EarthworkTest, DISABLED_WallVoxelsAreCoursedCobbleWithACopingAndRockIsStone) {
+#if 0   // PORT-TODO(voxfound): the original body (uses the deleted Chunk / Cube / subcube reads)
     WorldGenerator& g = mountainsWorld();
     const WorldForgePlan* box = g.worldForge();
     ASSERT_TRUE(box && g.corridors());
@@ -500,6 +512,8 @@ TEST(EarthworkTest, WallVoxelsAreCoursedCobbleWithACopingAndRockIsStone) {
     EXPECT_GT(rockCols, 0);
     EXPECT_EQ(badRock, 0) << "a rock face whose top voxel is not Stone";
     EXPECT_EQ(seamDiff, 0) << "the chunk's emitted top differs from the column sampler (chunking changed the answer)";
+#endif
+    FAIL() << "PORT-TODO(voxfound): not ported - see the comment above this test";
 }
 
 // The plan's earthwork census against the EMITTED terrain (audit 2026-10-28: the census was only
