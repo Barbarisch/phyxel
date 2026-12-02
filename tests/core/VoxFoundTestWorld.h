@@ -20,10 +20,17 @@
 //   - a write or clear that lands in a chunk the store does not have (or one a test has HIDDEN, see hideChunk) is
 //     REFUSED and counted (droppedOutside, absentWrites); the old chunk manager created a chunk on such a write;
 //   - an unknown material name is added to the palette (WorldStore::materialId); the editor writes it as air + a warning;
-//   - buildings reach this world through StructureGenerator's placements (ninths bridged to eighths by
-//     PlacementToVoxels) and NOT through the editor's shell sink (StructureBuildService::Deps::canvasSink), unless a
-//     test wires a sink itself.
+//   - BUILDINGS (the 33rd audit: one building path). wireSink(deps) gives a build the editor's shell SINK
+//     (StructureBuildService::Deps::canvasSink + canvasFurnish, and for a settlement canvasBuilt): the SAME placer the
+//     editor's VoxFoundWorld::voxFoundPlaceCanvas calls (Core::VoxFound::placeCanvas, core/voxfound/CanvasPlacer.h) over
+//     this store through canvasHost(), with a structure registry (structures), a minimal light store (lights) and the
+//     residency question of the chunk manager this world is installed on. What is the HOST's and differs: the paint is
+//     WorldStore::paint (no undo history, no mesh / occupancy / LOD bookkeeping), a cell in a chunk that is not
+//     resident is dropped and counted (the editor: clipped outside its region box), and any material name is taken.
+//     WITHOUT wireSink a build goes the old way: StructureGenerator's placements, ninths bridged to eighths by
+//     PlacementToVoxels through the write hook (the legacy path; no seat, no registry).
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -35,8 +42,17 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
+
+#include <nlohmann/json.hpp>
+
 #include "core/ChunkManager.h"
+#include "core/MicroCanvas.h"
+#include "core/PlacedObjectManager.h"
+#include "core/SettlementBuildService.h"
+#include "core/StructureBuildService.h"
 #include "core/WorldGenerator.h"
+#include "core/voxfound/CanvasPlacer.h"
 #include "core/voxfound/SiteSnapshot.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/WorldStore.h"
@@ -134,17 +150,20 @@ public:
         // and when, the marks, what is written back, the counts), over this store through snapshotHost() below. ONE
         // DIFFERENCE REMAINS AND IS THE HOST'S: the editor's host writes a kept chunk back with RegionEdit::loadChunk
         // (regionEditSnapshotHost - exercised on a real RegionEdit by VoxFoundSiteSnapshotTest); WorldStore has no
-        // whole-chunk write, so this host's writeChunk paints every voxel that differs (WorldStore::paint). No
-        // structure registry here (none exists).
+        // whole-chunk write, so this host's writeChunk paints every voxel that differs (WorldStore::paint). The
+        // structure registry is the sink's (structures; empty when no build went through wireSink): its ids are kept
+        // at take and every later entry goes at restore with its lights / props / fixture records, as in the editor
+        // (VoxFoundWorld::voxFoundSiteSnapshotRestore).
         ChunkManager::VoxFoundBoxUndo undo;
         undo.take = [this](const glm::ivec3& minCube, const glm::ivec3& maxCube) {
             ++snapshotsTaken;
             snapshotArrivals = 0;
-            return m_snapshot.take(snapshotHost(), minCube, maxCube, {}, 1);
+            return m_snapshot.take(snapshotHost(), minCube, maxCube, structures, structureNext);
         };
         undo.restore = [this] {
-            const ChunkManager::VoxFoundBoxUndoStats out = m_snapshot.restoreVoxels(snapshotHost());
+            ChunkManager::VoxFoundBoxUndoStats out = m_snapshot.restoreVoxels(snapshotHost());
             if (out.ran) ++snapshotsRestored;
+            m_snapshot.trimStructures(structures, structureNext, [this](int id) { return removeLight(id); }, removeProp, removeFixture, out);
             m_snapshot.clear();
             return out;
         };
@@ -205,13 +224,90 @@ public:
         }
         std::string err;
         if (cells.empty() || !store.paint(cells, &err)) return 0;   // (a refused paint writes nothing)
-        m_lastValid = false;
+        forgetLast();
         return cells.size();
     }
     bool editedMark(const glm::ivec3& c) const { return m_edited.count(Core::VoxFound::chunkKey(c)) > 0; }
     void setEditedMark(const glm::ivec3& c, bool e) {
         if (e) m_edited.insert(Core::VoxFound::chunkKey(c));
         else m_edited.erase(Core::VoxFound::chunkKey(c));
+    }
+
+    // ---- the canvas SINK (the 33rd audit: one building path; see the header comment) --------------------------------
+    std::vector<Core::VoxFound::StructureRecord> structures;   // the sink's structure registry (the editor's voxFoundStructures)
+    int structureNext = 1;
+    std::set<std::tuple<int, int, int>> lastCanvasCells;       // the last placed shell's cells (the editor's struct_check set)
+    nlohmann::json canvasLog = nlohmann::json::array();        // every sink reply (without the samples)
+    int canvasPainted = 0, canvasRefused = 0;
+    /// a minimal light store (ids as a light manager hands them out)
+    std::map<int, glm::vec3> lights;
+    int lightNext = 1, lightsAdded = 0, lightsRemoved = 0;
+    int addLight(const glm::vec3& p) { lights[lightNext] = p; ++lightsAdded; return lightNext++; }
+    bool removeLight(int id) { if (!lights.erase(id)) return false; ++lightsRemoved; return true; }
+    /// what an overlapped / undone structure's props and fixture records leave through (set by wireSink; null = no store)
+    std::function<bool(const std::string&)> removeProp, removeFixture;
+
+    /// The palette id at world voxel v (0 = air, no chunk, or a hidden chunk).
+    uint8_t voxelId(const glm::ivec3& v) const {
+        const glm::ivec3 c = fdiv(v, kCV);
+        const Core::VoxFound::BlockStore* st = residentStore(c);
+        return st ? st->at(v - c * kCV) : uint8_t(0);
+    }
+    /// This store as Core::VoxFound::placeCanvas sees one.
+    Core::VoxFound::CanvasPlacerHost canvasHost() {
+        Core::VoxFound::CanvasPlacerHost h;
+        h.voxelAt = [this](const glm::ivec3& v) { return voxelId(v); };
+        h.materialId = [this](const std::string& name, std::string* err) {
+            const int m = store.materialId(name);
+            if (m < 0 && err) *err = "palette full";
+            return m;
+        };
+        h.isVegetation = [this](uint8_t m) { return m != 0 && m < store.palette().size() && Core::VoxFound::isTreeMatterName(store.palette()[m]); };
+        h.paintCells = [this](const std::string&, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) { return paintIds(cells); };
+        if (m_cm) h.refuseWrites = Core::VoxFound::chunkManagerWritesRefusal(m_cm);   // the editor's question, on this world's chunk manager
+        h.removeLight = [this](int id) { return removeLight(id); };
+        h.removeProp = removeProp;
+        h.removeFixture = removeFixture;
+        return h;
+    }
+    /// The host's paint: the listed cells through write() (a cell in a chunk that is not resident is dropped and
+    /// counted), then read back. The reply's keys are the editor's voxFoundPaintCells' that the placer reads.
+    nlohmann::json paintIds(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+        std::vector<std::pair<glm::ivec3, std::string>> vox;
+        vox.reserve(cells.size());
+        for (const auto& [p, m] : cells) vox.push_back({p, m ? store.palette()[m] : std::string("air")});
+        const size_t changed = write(vox);
+        forgetLast();
+        size_t bad = 0, clipped = 0;
+        for (const auto& [p, m] : cells) {
+            if (!hasChunk(fdiv(p, kCV))) { ++clipped; continue; }
+            if (voxelId(p) != m) ++bad;
+        }
+        return {{"voxels_changed", changed}, {"verify_bad", bad}, {"verify_samples", nlohmann::json::array()},
+                {"cells", cells.size()}, {"clipped_outside_region", clipped}, {"error", std::string()}};
+    }
+    /// THE SINK: Core::VoxFound::placeCanvas (the editor's placer) over this store.
+    nlohmann::json placeCanvas(const Core::MicroCanvas& canvas, int floorTopCell, int originXM, int originZM, int seatBaseEighth) {
+        Core::VoxFound::CanvasPlacement placed =
+            Core::VoxFound::placeCanvas(canvasHost(), structures, structureNext, canvas, floorTopCell, originXM, originZM, seatBaseEighth);
+        if (placed.painted) {
+            ++canvasPainted;
+            lastCanvasCells = std::move(placed.shellCells);
+            nlohmann::json logged = placed.reply;
+            logged.erase("verify_samples");
+            canvasLog.push_back(logged);
+        } else {
+            ++canvasRefused;
+        }
+        return placed.reply;
+    }
+    /// Gives a build the sink, the 1/8 m furnish and (when it has none) this world's light store - the editor's
+    /// makeSettlementBuildDeps wiring. `placed` = the record store fixture records leave through when their structure
+    /// is cleared or undone (default: the deps' own).
+    void wireSink(Core::StructureBuildService::Deps& d, Core::PlacedObjectManager* placed = nullptr) { wireSinkCommon(d, placed); }
+    void wireSink(Core::SettlementBuildService::Deps& d, Core::PlacedObjectManager* placed = nullptr) {
+        wireSinkCommon(d, placed);
+        d.canvasBuilt = [this](const nlohmann::json& reply) { Core::VoxFound::attachFurnishToStructure(structures, reply); };
     }
 
     // ---- the batched write (world 1/8 m voxels, material names; "" / "air" erases) ---------------------------------
@@ -349,6 +445,16 @@ public:
     }
 
 private:
+    template <class Deps>
+    void wireSinkCommon(Deps& d, Core::PlacedObjectManager* placed) {
+        d.canvasSink = [this](const Core::MicroCanvas& c, int floorTop, int ox, int oz, int seatBaseEighth) {
+            return placeCanvas(c, floorTop, ox, oz, seatBaseEighth);
+        };
+        d.canvasFurnish = true;
+        if (!d.addPointLight) d.addPointLight = [this](const glm::vec3& p, const glm::vec3&, float, float) { return addLight(p); };
+        if (!placed) placed = d.placedObjects;
+        if (placed) removeFixture = [placed](const std::string& id) { return placed->remove(id); };
+    }
     static constexpr int kCV = Core::VoxFound::WorldReads::kChunkVoxels;
     static constexpr int kChunkCubes = Core::VoxFound::kChunkM;            // 1 m cubes along an engine chunk
     static constexpr int kBlockVoxels = Core::VoxFound::kBlock;            // 1/8 m voxels along a block
@@ -376,22 +482,32 @@ private:
     // material hook for up to 64 voxels a cube layer, column after column. (In the first run of the ported live-site
     // file a hamlet's plan took 19.5 s; that this lookup was the cost is a GUESS, not measured.) refresh() forgets it.
     const Core::VoxFound::BlockStore* residentStore(const glm::ivec3& c) const {
-        if (m_lastValid && c == m_lastChunk) return m_lastStore;
-        m_lastChunk = c;
-        m_lastStore = hasChunk(c) ? store.chunkStore(c) : nullptr;
-        m_lastValid = true;
-        return m_lastStore;
+        // PER THREAD (the 33rd audit's pass: the gate gave different answers on one world). This answer used to be kept
+        // in three members of the world; NavGraph::buildRegion reads the world from several worker threads at once
+        // (the settlement gate's residents' graph), so one thread's "last chunk" was handed to another with a
+        // different chunk's store - a column read from the wrong chunk, a different graph on every build.
+        struct Last { const VoxFoundTestWorld* owner = nullptr; unsigned long long stamp = 0; glm::ivec3 chunk{0}; const Core::VoxFound::BlockStore* found = nullptr; };
+        static thread_local Last last;
+        const unsigned long long stamp = m_stamp.load(std::memory_order_acquire);
+        if (last.owner == this && last.stamp == stamp && last.chunk == c) return last.found;
+        last.owner = this;
+        last.stamp = stamp;
+        last.chunk = c;
+        last.found = hasChunk(c) ? store.chunkStore(c) : nullptr;
+        return last.found;
     }
     void refresh() {
-        m_lastValid = false;
+        forgetLast();
         m_reads = std::make_unique<Core::VoxFound::WorldReads>(
             [this](glm::ivec3 c) -> const Core::VoxFound::BlockStore* { return residentStore(c); },
             residentChunks());
         if (m_cm) m_cm->setVoxFoundReads(m_reads.get());
     }
-    mutable glm::ivec3 m_lastChunk{0};
-    mutable const Core::VoxFound::BlockStore* m_lastStore = nullptr;
-    mutable bool m_lastValid = false;
+    // every remembered answer of residentStore() carries the stamp it was made under; a new stamp (unique in the
+    // process, so a later world at this address is never mistaken for this one) forgets them all
+    static unsigned long long nextStamp() { static std::atomic<unsigned long long> n{1}; return n.fetch_add(1); }
+    void forgetLast() const { m_stamp.store(nextStamp(), std::memory_order_release); }
+    mutable std::atomic<unsigned long long> m_stamp{nextStamp()};
     std::unique_ptr<Core::VoxFound::WorldReads> m_reads;
     ChunkManager* m_cm = nullptr;
 };

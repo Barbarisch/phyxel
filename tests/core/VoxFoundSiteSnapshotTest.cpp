@@ -183,6 +183,57 @@ TEST(VoxFoundSiteSnapshotTest, TheRegistryIsReadOncePerDatabaseAndAnAskWithoutAS
                 gate.noStore, lights.added, lights.removed, lights.live.size());
 }
 
+// The 33rd audit (read from the code, never tested): a BOOT reset the gate but left the registry in memory. Step 6
+// above is the gate's own rule - a database with no registry is "absent" and nothing in memory is touched - so world B
+// with NO saved registry, booted after world A, kept A's structures and A's lights (shown in B, saved into B).
+// What a boot does to the registry is Core::VoxFound::forgetStructureRegistry (VoxFoundWorld::voxFoundBoot calls it).
+// RED while it only resets the gate: A's 2 structures and 3 lights are still there after B's boot.
+TEST(VoxFoundSiteSnapshotTest, ABootForgetsTheLastWorldsRegistryAndGivesItsLightsBack) {
+    RegistryReadGate gate;
+    std::vector<StructureRecord> structures;
+    int next = 1;
+    FakeLights lights;
+    const std::multiset<Pos> lightsA = {Pos{1.5f, 20.0f, 3.5f}, Pos{4.5f, 20.0f, 3.5f}, Pos{101.5f, 22.0f, 9.5f}};
+    const std::string metaA = registryMeta({{1, {Pos{1.5f, 20.0f, 3.5f}, Pos{4.5f, 20.0f, 3.5f}}}, {2, {Pos{101.5f, 22.0f, 9.5f}}}}, 3);
+    const std::multiset<Pos> lightsB = {Pos{-7.5f, 30.0f, -2.5f}};
+    const std::string metaB = registryMeta({{5, {Pos{-7.5f, 30.0f, -2.5f}}}}, 6);
+    const auto load = [&](const std::string& db, bool hasMeta, const std::string& meta) {
+        return loadStructureRegistryOnce(gate, true, db, [hasMeta] { return hasMeta; }, [meta] { return meta; }, structures, next, lights.add(), lights.remove());
+    };
+    // world A: 2 structures, 3 lights
+    RegistryLoadReport rep = load("worlds/a.db", true, metaA);
+    ASSERT_TRUE(rep.read) << rep.error;
+    ASSERT_EQ(structures.size(), 2u);
+    ASSERT_TRUE(lights.positions() == lightsA);
+
+    // THE BOOT of world B, whose database holds NO registry
+    const RegistryForgetReport forgot = forgetStructureRegistry(gate, structures, next, lights.remove());
+    EXPECT_FALSE(gate.decided()) << "the boot left the gate decided";
+    rep = load("worlds/b.db", false, "");
+    EXPECT_EQ(rep.decision, RegistryReadGate::Decision::Absent);
+    std::printf("[ audit 33 ] boot into a world with no registry: the boot forgot %zu structures and removed %zu lights; after it the registry holds %zu structures, %zu lights live, next id %d\n",
+                forgot.structures, forgot.lightsRemoved, structures.size(), lights.live.size(), next);
+    EXPECT_EQ(structures.size(), 0u) << "world A's structures are in world B's registry";
+    EXPECT_EQ(lights.live.size(), 0u) << "world A's lights are lit in world B";
+    EXPECT_EQ(next, 1) << "world B's structure ids go on from world A's";
+    EXPECT_EQ(forgot.structures, 2u);
+    EXPECT_EQ(forgot.lightsRemoved, 3u);
+
+    // and a boot into a world that HAS a registry: only that world's (each light once)
+    load("worlds/a.db", true, metaA);   // (world A again, in memory)
+    gate.reset();
+    load("worlds/a.db", true, metaA);
+    ASSERT_TRUE(lights.positions() == lightsA) << "rig: world A is not in memory";
+    forgetStructureRegistry(gate, structures, next, lights.remove());
+    rep = load("worlds/b.db", true, metaB);
+    EXPECT_EQ(rep.decision, RegistryReadGate::Decision::Read);
+    ASSERT_EQ(structures.size(), 1u);
+    EXPECT_EQ(structures[0].id, 5);
+    EXPECT_EQ(next, 6);
+    EXPECT_TRUE(lights.positions() == lightsB) << "the live lights are not world B's alone (" << lights.live.size() << " live)";
+    expectRegistryOwnsExactlyTheLiveLights(structures, lights, "after the boot into world B");
+}
+
 // ---- gap 1: the snapshot over a real RegionEdit ------------------------------------------------------------------------
 namespace {
 

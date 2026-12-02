@@ -142,6 +142,29 @@ inline RegistryLoadReport loadStructureRegistryOnce(
     return rep;
 }
 
+struct RegistryForgetReport {
+    size_t structures = 0;      ///< in-memory entries that went
+    size_t lightsRemoved = 0;   ///< of their lights, the ones the light store gave back
+};
+
+/// A NEW WORLD BEGINS (a boot). The 33rd audit: the boot reset the gate but left the registry in memory, so a world
+/// with NO saved registry booted after another kept the previous world's entries (the gate answers Absent and reads
+/// nothing) - their lights shown in it and saved into it. What a boot does to the registry is this function, called by
+/// VoxFoundWorld::voxFoundBoot and run by VoxFoundSiteSnapshotTest.
+inline RegistryForgetReport forgetStructureRegistry(RegistryReadGate& gate, std::vector<StructureRecord>& structures, int& next,
+                                                    const std::function<bool(int id)>& removeLight) {
+    RegistryForgetReport rep;
+    rep.structures = structures.size();
+    if (removeLight)
+        for (const auto& st : structures)
+            for (const auto& l : st.lights)
+                if (l.is_object() && l.value("id", -1) >= 0 && removeLight(l["id"].get<int>())) ++rep.lightsRemoved;
+    structures.clear();
+    next = 1;   // a new world's ids start again (a saved registry sets its own "next" when it is read)
+    gate.reset();
+    return rep;
+}
+
 // ---- the box snapshot --------------------------------------------------------------------------------------------------
 
 using ChunkKey = std::tuple<int, int, int>;

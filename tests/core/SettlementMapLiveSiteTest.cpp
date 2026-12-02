@@ -173,10 +173,15 @@ struct LiveSiteRig {
     // cm.chunkMap / cm.chunks; now main's 1/8 m WorldStore behind every voxfound hook of the chunk manager
     // (Testing::VoxFoundTestWorld, tests/core/VoxFoundTestWorld.h - its header states where it differs from the
     // editor's VoxFoundWorld). Declared before cm so it outlives the hooks that point at it.
-    // WHAT THIS RIG IS NOT: the editor's route. A building here is written by StructureGenerator's 1/9 placements
-    // bridged to 1/8 m voxels (PlacementToVoxels) through the write hook; the editor hands each shell to main's
-    // canvas SINK (StructureBuildService::Deps::canvasSink), which no headless class offers.
+    // THE BUILDING PATH (the 33rd audit): the EDITOR's - each shell handed to main's canvas SINK
+    // (StructureBuildService::Deps::canvasSink), which the test world now offers (VoxFoundTestWorld::wireSink: the same
+    // Core::VoxFound::placeCanvas the editor calls, the 1/8 m furnish, the doorway repair, the sink's locations).
+    // sink() below wires it into every settlement build of this rig. legacyPlacePath = true keeps the OLD path
+    // (StructureGenerator's 1/9 placements bridged to 1/8 m voxels through the write hook; no seat) - set only by the
+    // tests that say so.
     Phyxel::Testing::VoxFoundTestWorld w;
+    bool legacyPlacePath = false;
+    void sink(SettlementBuildService::Deps& d) { if (!legacyPlacePath) w.wireSink(d, &placed); }
     ChunkManager cm;
     // the template manager spawns into THIS chunk manager (RemoveKeepsWallTest's rig); chain 77 built it on a null
     // one and both arms died with an access violation at the first furnished croft
@@ -434,6 +439,8 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
     deps.chunkManager = &rig.cm;
     deps.templates = &rig.templates;
     deps.placedObjects = &rig.placed;
+    rig.sink(deps);   // the 33rd audit: the editor's building path (the sink), unless the rig says legacyPlacePath
+    std::printf("[ sink ] this build goes %s\n", deps.canvasSink ? "through the canvas SINK (the editor's path)" : "the LEGACY place path (no sink)");
     const auto t0 = std::chrono::steady_clock::now();
     auto plan = SettlementBuildService::plan(params, deps);
     nlohmann::json out;
@@ -601,6 +608,7 @@ int layMicroFloor(LiveSiteRig& rig, const glm::ivec3& at, const std::function<st
 // 10 / 10). The rig reproduces the live world only if this arm passes headless too.
 TEST(SettlementMapLiveSiteTest, TheLegacyControlBuildsHamletThree) {
     LiveSiteRig rig;
+    rig.legacyPlacePath = true;   // the 33rd audit: this CONTROL keeps the old place path (no sink) - see the report of that pass
     ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
     pinTheRecord(rig);
     const auto out = realize(rig, /*legacyLayout=*/true);
@@ -2092,6 +2100,7 @@ std::printf("[ M5d-3 ] (recorded only) %s: %s | street end seated %d, from %s to
 // and the leave route still finds it sealing a road - the measurement distinguishes the two walls.
 TEST(SettlementMapLiveSiteTest, TheLegacyCityWallIsStillTheRectangle) {
     LiveSiteRig rig;
+    rig.legacyPlacePath = true;   // the 33rd audit: this CONTROL keeps the old place path (no sink)
     ASSERT_TRUE(rig.setUpTier("town", 48)) << rig.why;
     nlohmann::json ov; ov["tier"] = "city";
     const auto out = realize(rig, /*legacyLayout=*/true, ov);
@@ -4100,7 +4109,7 @@ TEST(SettlementMapLiveSiteTest, ASiteIsRealizedWhenItsGroundIsThere) {
     const auto depsFor = [](LiveSiteRig& rig, MainThreadJobs& jobs) {
         WorldForgeLazyRealizer::Deps d;
         d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
-        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed; rig.sink(d.host.settlement);
         d.jobs = &jobs;
         return d;
     };
@@ -4166,7 +4175,7 @@ TEST(SettlementMapLiveSiteTest, ARefusedLazySiteLeavesNothingBehind) {
     MainThreadJobs jobs;
     WorldForgeLazyRealizer::Deps d;
     d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
-    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed; rig.sink(d.host.settlement);
     d.jobs = &jobs;
     // The 32nd audit (gap 1c): the rig had no light store and no location registry, so nothing was asked about a
     // refused site's lights or locations. A counting light store at the Host seam (ids as a light manager hands them
@@ -4483,7 +4492,7 @@ int runningWorldforgeJobs(const MainThreadJobs& jobs) {
 WorldForgeLazyRealizer::Deps lazyDepsFor(LiveSiteRig& rig, MainThreadJobs& jobs, std::shared_ptr<std::string> ledger) {
     WorldForgeLazyRealizer::Deps d;
     d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
-    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+    d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed; rig.sink(d.host.settlement);
     d.jobs = &jobs;
     d.loadLedger = [ledger] { return *ledger; };
     d.saveLedger = [ledger](const std::string& s) { *ledger = s; };
@@ -4622,7 +4631,7 @@ TEST(SettlementMapLiveSiteTest, ALazilyBuiltSiteIsCheckpointedInItsDatabase) {
         MainThreadJobs jobs;
         WorldForgeLazyRealizer::Deps d;
         d.host.chunkManager = &rig.cm; d.host.generator = rig.gen; d.host.placedObjects = &rig.placed;
-        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed;
+        d.host.settlement.chunkManager = &rig.cm; d.host.settlement.templates = &rig.templates; d.host.settlement.placedObjects = &rig.placed; rig.sink(d.host.settlement);
         d.jobs = &jobs;
         WorldForgeLazyRealizer lazy(d);
         int loops = 0; std::vector<glm::ivec3> changed;
@@ -5577,6 +5586,7 @@ TEST(SettlementMapLiveSiteTest, ARuntimeHostRealizesASiteWithoutAnEditor) {
     ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
     WorldForgeRuntimeHost::Parts parts;
     parts.chunkManager = &rig.cm; parts.templates = &rig.templates; parts.placedObjects = &rig.placed;
+    rig.sink(parts.extras);   // the 33rd audit: the editor's building path
     parts.generator = [&rig] { return rig.gen; };
     WorldForgeRuntimeHost host(std::move(parts));
     nlohmann::json r;
@@ -6142,3 +6152,32 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
     EXPECT_EQ(notFound, 0) << "a front door cannot be reached from another on the live graph (O73)";
 }
 
+
+// The 33rd audit's pass (one building path): THE GATE'S REPEATABILITY. The headless gate gave three different answers
+// (3 / 17, 5 / 19, 2 / 16 walkable / blocked) for one hamlet built three times on the old place path. A DIAGNOSTIC
+// (prints, asserts only that each build ran): the SAME hamlet on three fresh rigs in one process - the gate's counts,
+// the store's position-and-material sum after the build and the record count, so a difference can be put on the
+// WORLD (the sums differ) or on the GATE alone (the sums agree, the counts do not).
+namespace {
+void gateOfTheSameHamletThreeTimes(bool legacyPlacePath) {
+    for (int n = 0; n < 3; ++n) {
+        LiveSiteRig rig;
+        rig.legacyPlacePath = legacyPlacePath;
+        ASSERT_TRUE(rig.setUp(3, 24)) << rig.why;
+        const auto before = rig.w.sumAll();
+        const auto out = realize(rig, /*legacyLayout=*/false);
+        ASSERT_FALSE(out.contains("plan_error")) << out.dump().substr(0, 400);
+        const auto after = rig.w.sumAll();
+        std::string blocked;
+        for (const auto& f : out.value("lot_failures", nlohmann::json::array())) blocked += " | " + f.dump().substr(0, 160);
+        std::printf("[ gate x3 ] %s path, build %d: gate %s, walkable %d, blocked %d, skipped %d, doors %d, built %d, queued %d, lot failures %zu; "
+                    "store before %016llx (%lld voxels), after %016llx (%lld voxels); records %zu, registry entries %zu, sink painted %d refused %d%s\n",
+                    legacyPlacePath ? "LEGACY" : "SINK", n + 1, out.value("gate", std::string("?")).c_str(), out.value("walkable", -1), out.value("blocked", -1),
+                    out.value("skipped", -1), out.value("doors", -1), out.value("built", -1), out.value("queued", -1), out["lot_failures"].size(),
+                    static_cast<unsigned long long>(before.sum), before.voxels, static_cast<unsigned long long>(after.sum), after.voxels,
+                    rig.placed.getAllObjects().size(), rig.w.structures.size(), rig.w.canvasPainted, rig.w.canvasRefused, blocked.c_str());
+    }
+}
+}  // namespace
+TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheGateOfOneHamletBuiltThreeTimesThroughTheSink) { gateOfTheSameHamletThreeTimes(false); }
+TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheGateOfOneHamletBuiltThreeTimesOnTheLegacyPath) { gateOfTheSameHamletThreeTimes(true); }

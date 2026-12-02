@@ -13,6 +13,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #endif
 #include "Application.h"
 #include "core/voxfound/WorldReads.h"
+#include "core/voxfound/CanvasPlacer.h"
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
 #include "core/PerfCapture.h"
@@ -15103,17 +15104,9 @@ Core::SettlementBuildService::Deps Application::makeSettlementBuildDeps() {
         deps.canvasFurnish = true;
         // the same hand-over the build_structure route does after buildV2 (F7.21c-e): the sink's structure registry
         // owns the building's lights, item props and fixture records (saved / restored / cleared with it)
+        // (the 33rd audit: the attach itself is Core::VoxFound::attachFurnishToStructure - the headless test world's too)
         deps.canvasBuilt = [this](const nlohmann::json& reply) {
-            if (!vfw || !reply.is_object() || !reply.contains("structure_id") || !reply.contains("furnish_grid8")) return;
-            const int sid = reply["structure_id"].get<int>();
-            vfw->voxFoundStructureAttachLights(sid, reply["furnish_grid8"].value("lights", nlohmann::json::array()));
-            for (auto& s : vfw->voxFoundStructures)
-                if (s.id == sid) {
-                    for (const auto& p : reply["furnish_grid8"].value("props", nlohmann::json::array()))
-                        if (!p.value("id", std::string()).empty()) s.props.push_back(p["id"]);
-                    for (const auto& f : reply["furnish_grid8"].value("fixtures", nlohmann::json::array()))
-                        if (!f.value("id", std::string()).empty()) s.fixtures.push_back(f["id"]);
-                }
+            if (vfw) Core::VoxFound::attachFurnishToStructure(vfw->voxFoundStructures, reply);
         };
     }
     return deps;

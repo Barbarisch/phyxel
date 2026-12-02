@@ -67,6 +67,7 @@ nlohmann::json WorldForgeRuntimeHost::setLazy(const nlohmann::json& params) {
             d.host.generator = g;
             d.host.placedObjects = m_parts.placedObjects;
             d.host.locations = m_parts.locations;
+            d.host.removePointLight = m_parts.removePointLight;   // null = the realizer's loud warning stays
             d.host.settlement = m_parts.extras;
             d.host.settlement.chunkManager = m_parts.chunkManager;
             d.host.settlement.placedObjects = m_parts.placedObjects;

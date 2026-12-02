@@ -34,6 +34,10 @@ public:
         std::function<WorldGenerator*()> generator;
         /// whatever else the game can give a settlement build (npcs, lights, item props); the four above are set by the host
         SettlementBuildService::Deps extras;
+        /// the light store's removal (the pair of extras.addPointLight): a refused lazy site's point lights are handed
+        /// back through it. Null = the game has no light store in reach; a refused site that made lights then says so
+        /// loudly ("lights_not_removed", the realizer's warning). The 33rd audit: this host used to set none at all.
+        std::function<bool(int lightId)> removePointLight;
     };
     explicit WorldForgeRuntimeHost(Parts parts);
     ~WorldForgeRuntimeHost();

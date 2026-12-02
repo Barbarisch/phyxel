@@ -3,6 +3,7 @@
 #endif
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
+#include "core/voxfound/CanvasPlacer.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/BootConfig.h"
 #include "core/voxfound/BlastEnergy.h"
@@ -1900,196 +1901,36 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     return r;
 }
 
-// F7.11: a realized 1/8 m shell on the switched world. Seated: story 0's walkable floor surface = the highest solid
-// region voxel under the footprint + 1; excavated: the canvas box's air cells above the floor that are solid in the
-// region become air (terrain bumps, trees); painted with the canvas's solid cells -- all ONE voxFoundPaintCells edit.
-// SEAT (rehearsal, run R3): seatBaseEighth != Core::kCanvasSinkNoSeat puts the canvas's local y = 0 at that world
-// voxel Y instead (the caller's level - a settlement's pad); the median is still measured and reported. The ground
-// work below then runs against the REAL ground at the given seat:
-//  - seat ABOVE the ground in a column: the foundation fill raises Dirt from that column's ground top to the shell's
-//    lowest cell there (the old path's pad fill); the excavation finds nothing to cut.
-//  - seat BELOW the ground in a column: the foundation loop is empty there; shell cells replace the ground they
-//    land in; the excavation airs every region solid in the canvas BOX from the floor surface up that the canvas
-//    does not paint (the old path's pad cut, but bounded by the canvas box: ground higher than the roof's top row
-//    stays, and ground beside the box stands as a cut face). Ground under the floor surface that no shell cell
-//    replaces (inside a crawlspace's walls) stays.
+// F7.11: a realized 1/8 m shell on the switched world - the canvas SINK.
+// The 33rd audit (one building path): WHAT the sink does - overlap clears, the seat, the foundation, the tree
+// clearing, the excavation, the shell, the registry entry, and the residency question asked before the first write -
+// is Core::VoxFound::placeCanvas (core/voxfound/CanvasPlacer.h), run by the headless test world too
+// (tests/core/VoxFoundTestWorld.h, CanvasPlacerTest). Here is the wiring: this world's region reads, palette, the
+// one-edit paint (undo history, incremental rebuild, occupancy, LOD, drawn lists), the stores an overlapped structure's
+// lights / props / fixture records leave, the struct_check cell set and the placement log.
 nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canvas, int floorTopCell, int ox, int oz,
                                                   int seatBaseEighth) {
     using namespace Core::VoxFound;
-    if (canvas.cellsPerM() != kVoxelsPerM) return {{"success", false}, {"error", "canvas is not 1/8 m"}};
-    const std::vector<glm::ivec3> occ = canvas.occupiedCells();
-    if (occ.empty()) return {{"success", false}, {"error", "empty canvas"}};
-    glm::ivec3 clo(std::numeric_limits<int>::max()), chi(std::numeric_limits<int>::min());
-    for (const glm::ivec3& c : occ) clo = glm::min(clo, c), chi = glm::max(chi, c);
-    const int ox8 = ox * kVoxelsPerM, oz8 = oz * kVoxelsPerM;
-    // tree matter (the flora's Leaf* / Log* voxels) is not ground: the region's trees are voxels, not the placed
-    // objects the old vegetation gate removes (found live: the first seat landed on a canopy 20 m up)
-    std::vector<char> vegetation(256, 0);
-    for (size_t m = 1; m < voxFoundPalette.size() && m < 256; ++m)
-        vegetation[m] = voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0;
-    // F8.4: registered structures this one's footprint overlaps are cleared first (no stacking -- the old pipeline's
-    // rule): air over each one's box from its floor surface up (its slab / foundation stay)
-    nlohmann::json overlapsCleared = nlohmann::json::array();
-    if (!voxFoundOverlapStub) {
-        const int fx0 = ox8 + clo.x, fx1 = ox8 + chi.x, fz0 = oz8 + clo.z, fz1 = oz8 + chi.z;
-        std::vector<VoxFoundStructure> keep;
-        for (const auto& st : voxFoundStructures) {
-            const bool overlap = st.lo.x <= fx1 && st.hi.x >= fx0 && st.lo.z <= fz1 && st.hi.z >= fz0;
-            if (!overlap) {
-                keep.push_back(st);
-                continue;
-            }
-            std::vector<std::pair<glm::ivec3, uint8_t>> air;
-            for (int x = st.lo.x; x <= st.hi.x; ++x)
-                for (int y = st.floor; y <= st.hi.y; ++y)
-                    for (int z = st.lo.z; z <= st.hi.z; ++z)
-                        if (voxFoundEdit.voxelAt({x, y, z})) air.push_back({{x, y, z}, uint8_t(0)});
-            const nlohmann::json cr = voxFoundPaintCells("clear_overlapping_structure", air);
-            size_t lightsRemoved = 0;   // F7.21c: its lights go with it
-            if (renderCoordinator)
-                for (const auto& l : st.lights)
-                    if (l.value("id", -1) >= 0 && renderCoordinator->getLightManager().removeLight(l["id"].get<int>()))
-                        ++lightsRemoved;
-            size_t propsRemoved = 0;   // F7.21d: and its item props
-            if (itemPropManager)
-                for (const auto& p : st.props)
-                    if (itemPropManager->removeProp(p.get<std::string>())) ++propsRemoved;
-            size_t fixturesRemoved = 0;   // F7.21e: and its fixture records (they own no voxels)
-            if (placedObjectManager)
-                for (const auto& f : st.fixtures)
-                    if (placedObjectManager->remove(f.get<std::string>())) ++fixturesRemoved;
-            overlapsCleared.push_back({{"id", st.id}, {"voxels", cr.value("voxels_changed", size_t(0))},
-                                       {"lights_removed", lightsRemoved}, {"props_removed", propsRemoved},
-                                       {"fixtures_removed", fixturesRemoved}});
-        }
-        voxFoundStructures.swap(keep);
+    CanvasPlacerHost h;
+    h.voxelAt = [this](const glm::ivec3& p) { return voxFoundEdit.voxelAt(p); };
+    h.materialId = [this](const std::string& name, std::string* err) { return voxFoundMaterial(name, err); };
+    h.isVegetation = [this](uint8_t m) { return m < voxFoundPalette.size() && isTreeMatterName(voxFoundPalette[m]); };
+    h.paintCells = [this](const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+        return voxFoundPaintCells(label, cells);
+    };
+    h.refuseWrites = chunkManagerWritesRefusal(chunkManager);
+    if (renderCoordinator) h.removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
+    if (itemPropManager) h.removeProp = [this](const std::string& id) { return itemPropManager->removeProp(id); };
+    if (placedObjectManager) h.removeFixture = [this](const std::string& id) { return placedObjectManager->remove(id); };
+    h.clearOverlaps = !voxFoundOverlapStub;
+    CanvasPlacement placed = placeCanvas(h, voxFoundStructures, voxFoundStructureNext, canvas, floorTopCell, ox, oz, seatBaseEighth);
+    if (placed.painted) {
+        voxFoundLastCanvasCells = std::move(placed.shellCells);
+        nlohmann::json logged = placed.reply;   // F7.12: kept for struct_log (without the bulky samples)
+        logged.erase("verify_samples");
+        voxFoundCanvasLog.push_back(logged);
     }
-    // F8.3: the floor seats at the MEDIAN ground top under the footprint (the old pipeline's pad level,
-    // StructureGenerator::planPadLevel) -- the highest top floated houses 10 m over a slope; each column is then filled
-    // up to the shell's lowest cell (a foundation) and cut above the floor (the excavation below)
-    std::map<std::pair<int, int>, int> colTop;
-    std::set<std::pair<int, int>> cols;
-    for (const glm::ivec3& c : occ) cols.insert({c.x, c.z});
-    std::vector<int> tops;
-    for (const auto& [x, z] : cols)
-        for (int y = 160 * kVoxelsPerM; y > -64 * kVoxelsPerM; --y) {   // the region's column, from 160 m down
-            const uint8_t m = voxFoundEdit.voxelAt({ox8 + x, y, oz8 + z});
-            if (m && !vegetation[m]) {
-                colTop[{x, z}] = y;
-                tops.push_back(y);
-                break;
-            }
-        }
-    if (tops.empty()) return {{"success", false}, {"error", "no ground under the footprint"}};
-    std::nth_element(tops.begin(), tops.begin() + tops.size() / 2, tops.end());
-    const int groundTop = tops[tops.size() / 2];
-    const bool seatGiven = seatBaseEighth != Core::kCanvasSinkNoSeat;
-    const int medianBase = groundTop + 1 - floorTopCell;   // main's rule: the floor surface on the median ground top
-    const glm::ivec3 origin(ox8, seatGiven ? seatBaseEighth : medianBase, oz8);
-    const int floorY = origin.y + floorTopCell;   // story 0's walkable surface (== groundTop + 1 with no seat)
-    std::vector<std::pair<glm::ivec3, uint8_t>> cells;
-    voxFoundLastCanvasCells.clear();
-    std::map<std::string, uint8_t> ids;
-    for (const glm::ivec3& c : occ) {
-        const std::string name = canvas.materialAt(c.x, c.y, c.z);
-        auto it = ids.find(name);
-        if (it == ids.end()) {
-            std::string err;
-            const int m = voxFoundMaterial(name, &err);
-            if (m < 0) return {{"success", false}, {"error", err}};
-            it = ids.emplace(name, uint8_t(m)).first;
-        }
-        cells.push_back({origin + c, it->second});
-        voxFoundLastCanvasCells.insert({origin.x + c.x, origin.y + c.y, origin.z + c.z});
-    }
-    size_t foundation = 0;   // F8.3: each footprint column filled from its ground to the shell's lowest cell
-    // RULE (rehearsal run r5): only a column that holds the shell's BASE is founded - one whose lowest canvas cell is at
-    // or below the floor (floorTopCell, canvas-local). A column whose lowest cell is above the floor holds an overhang
-    // only (an eave, a jetty): it gets no Dirt under it (the fill stood a Dirt wall under every roof overhang).
-    size_t foundationOverhangSkipped = 0;   // such columns, left unfounded
-    {
-        std::string ferr;
-        const int dirt = voxFoundMaterial("Dirt", &ferr);
-        std::map<std::pair<int, int>, int> colLow;   // the shell's lowest cell per column (world voxel)
-        for (const glm::ivec3& c : occ) {
-            auto it = colLow.find({c.x, c.z});
-            const int y = origin.y + c.y;
-            if (it == colLow.end() || y < it->second) colLow[{c.x, c.z}] = y;
-        }
-        for (const auto& [xz, low] : colLow) {
-            if (low > floorY) { ++foundationOverhangSkipped; continue; }   // an overhang column: no base, no foundation
-            auto t = colTop.find(xz);
-            if (t == colTop.end() || dirt < 0) continue;
-            for (int y = t->second + 1; y < low; ++y) {
-                const glm::ivec3 w(ox8 + xz.first, y, oz8 + xz.second);
-                if (voxFoundLastCanvasCells.count({w.x, w.y, w.z})) continue;
-                cells.push_back({w, uint8_t(dirt)});
-                ++foundation;
-            }
-        }
-    }
-    size_t clearedTrees = 0;   // tree matter in the footprint columns from the floor up (above the canvas box too)
-    for (int x = clo.x; x <= chi.x; ++x)
-        for (int z = clo.z; z <= chi.z; ++z)
-            for (int y = groundTop + 1; y < 160 * kVoxelsPerM; ++y) {
-                const glm::ivec3 w(ox8 + x, y, oz8 + z);
-                const uint8_t m = voxFoundEdit.voxelAt(w);
-                if (!m || !vegetation[m] || voxFoundLastCanvasCells.count({w.x, w.y, w.z})) continue;
-                if (y - origin.y >= std::max(clo.y, floorTopCell) && y - origin.y <= chi.y) continue;   // the box pass
-                cells.push_back({w, uint8_t(0)});
-                ++clearedTrees;
-            }
-    size_t excavated = 0;   // the canvas box above the floor: region solids the canvas does not paint
-    for (int x = clo.x; x <= chi.x; ++x)
-        for (int y = std::max(clo.y, floorTopCell); y <= chi.y; ++y)
-            for (int z = clo.z; z <= chi.z; ++z) {
-                const glm::ivec3 w = origin + glm::ivec3(x, y, z);
-                if (voxFoundLastCanvasCells.count({w.x, w.y, w.z}) || !voxFoundEdit.voxelAt(w)) continue;
-                cells.push_back({w, uint8_t(0)});
-                ++excavated;
-            }
-    {   // F8.3: one decision per cell, the first wins (the shell, then the foundation, then the clears)
-        std::set<std::tuple<int, int, int>> seen;
-        std::vector<std::pair<glm::ivec3, uint8_t>> once;
-        once.reserve(cells.size());
-        for (const auto& c : cells)
-            if (seen.insert({c.first.x, c.first.y, c.first.z}).second) once.push_back(c);
-        cells.swap(once);
-    }
-    nlohmann::json r = voxFoundPaintCells("build_structure", cells);
-    r["success"] = r.value("error", std::string()).empty() && r.value("verify_bad", size_t(1)) == 0;
-    if (r.value("error", std::string()).empty()) r.erase("error");   // F7.12: callers read any "error" key as a refusal
-    r["world"] = "voxfound";
-    r["canvas_cells"] = occ.size();
-    r["excavated"] = excavated;
-    r["cleared_tree_voxels"] = clearedTrees;
-    r["foundation_voxels"] = foundation;   // F8.3
-    r["foundation_columns_skipped_as_overhang"] = foundationOverhangSkipped;
-    r["overlaps_cleared"] = overlapsCleared;   // F8.4
-    if (r.value("success", false)) {   // F8.4: registered
-        VoxFoundStructure st;
-        st.lo = origin + clo;
-        st.hi = origin + chi;
-        st.floor = floorY;
-        st.id = voxFoundStructureNext++;
-        voxFoundStructures.push_back(st);
-        r["structure_id"] = st.id;
-    }
-    r["floor_y_voxel"] = floorY;
-    r["origin"] = {origin.x, origin.y, origin.z};
-    r["seat_given"] = seatGiven;
-    r["seat_base_eighth"] = origin.y;            // the canvas's local y = 0 (the seat used)
-    r["median_base_eighth"] = medianBase;        // where the median rule would have put it
-    r["median_ground_top_eighth"] = groundTop;   // the median ground top under the footprint
-    r["median_floor_y_voxel"] = groundTop + 1;   // the floor surface the median rule would have given
-    LOG_INFO_FMT("StructureBuild", "canvas sink seat: " << (seatGiven ? "GIVEN" : "not given (median)") << ", base " << origin.y
-                 << " eighths = " << (origin.y / 8.0) << " m, median ground top " << groundTop << " eighths (median base "
-                 << medianBase << "), floor top " << floorY << " eighths = " << (floorY / 8.0) << " m, foundation " << foundation
-                 << " voxels (" << foundationOverhangSkipped << " overhang columns skipped), excavated " << excavated);
-    nlohmann::json logged = r;   // F7.12: kept for struct_log (without the bulky samples)
-    logged.erase("verify_samples");
-    voxFoundCanvasLog.push_back(logged);
-    return r;
+    return placed.reply;
 }
 
 // F7.16: game.json world.voxfound = the switched world as a boot mode (read at project load, startup or runtime)
@@ -2164,9 +2005,18 @@ void VoxFoundWorld::voxFoundBoot() {
     }
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the last world's streamed-out chunks
-    voxFoundStructuresGate.reset();   // rehearsal: a new world reads its own structure registry (once)
+    {   // rehearsal: a new world reads its own structure registry (once) - and the last world's entries do not stay in
+        // memory (the 33rd audit; Core::VoxFound::forgetStructureRegistry, run by VoxFoundSiteSnapshotTest)
+        std::function<bool(int)> removeLight;
+        if (renderCoordinator) removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
+        const Core::VoxFound::RegistryForgetReport forgot =
+            Core::VoxFound::forgetStructureRegistry(voxFoundStructuresGate, voxFoundStructures, voxFoundStructureNext, removeLight);
+        if (forgot.structures)
+            LOG_INFO_FMT("VoxFound", "boot: the last world's structure registry forgotten - " << forgot.structures << " entries, "
+                         << forgot.lightsRemoved << " of their lights removed");
+    }
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
-    voxFoundFocusGen.reset();     // S14's focus surface sampler is a copy of the LAST world's generator
+    voxFoundFocusGen.reset();    // S14's focus surface sampler is a copy of the LAST world's generator
     voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
     const nlohmann::json& w = voxFoundBootConfig;
     const nlohmann::json& v = w["voxfound"];

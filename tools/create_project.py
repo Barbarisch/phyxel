@@ -1180,6 +1180,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     return renderCoordinator_ ? renderCoordinator_->getLightManager().addPointLight(
                                                     Phyxel::Graphics::LightSource::Fixture, p, c, intensity, radius) : -1;
                 }};
+                // the 33rd audit: and their removal - a refused lazy site hands its lights back (the editor's wiring)
+                wfParts.removePointLight = [this](int id) {{
+                    return renderCoordinator_ && renderCoordinator_->getLightManager().removeLight(id);
+                }};
                 worldForgeHost_ = std::make_unique<Phyxel::Core::WorldForgeRuntimeHost>(std::move(wfParts));
                 if (worldForgeHost_->loadWorldRecords()) itemProps_->rebuildFromPlacedObjects();
                 engine.setWorldForgeHost(worldForgeHost_.get());

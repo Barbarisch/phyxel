@@ -1,0 +1,341 @@
+// The 33rd audit's structural gap (rehearsal, worldforge-v2 on main): ONE BUILDING PATH, run by the editor and by the
+// tests. Core::VoxFound::placeCanvas (core/voxfound/CanvasPlacer.h) is the canvas SINK's logic taken out of
+// VoxFoundWorld::voxFoundPlaceCanvas; here it runs over the headless test world (Testing::VoxFoundTestWorld's
+// canvasHost: reads and the paint over WorldStore, the residency question of the chunk manager the world is
+// installed on - the editor's question).
+//   (i)   the seat: the floor stands at the median ground top / at the given seat - MEASURED in the store;
+//   (ii)  the residency question on the sink path: a canvas whose shell / foundation fill / excavation box crosses a
+//         chunk that is not there (and where the generator would put terrain) is refused and writes NOTHING;
+//   (iii) an overhang column gets no Dirt under it.
+// WHAT IS NOT RUN HERE: the editor's host (RegionEdit, undo history, mesh / occupancy / LOD bookkeeping) and the
+// forge's furnish - the live-site tests build whole settlements through this sink.
+// THE RIG: as StructureGroundingTest.PlacementIntoUngeneratedTerrainIsRefused's - a streaming world (Perlin, seed
+// 20260816), a lot at a chunk's corner whose GENERATED surface lies inside chunk row 1 (y 36..62) in every column, and a
+// hand-made flat Stone pad whose top cube is y = 28 (chunk row 0). The canvases are test shapes (a slab, four walls, an eave), not architecture.
+
+#include <climits>
+#include <cstdio>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "VoxFoundTestWorld.h"
+#include "core/ChunkManager.h"
+#include "core/MicroCanvas.h"
+#include "core/StructureBuildService.h"
+#include "core/voxfound/CanvasPlacer.h"
+#include "core/voxfound/StorageLab.h"
+#include "core/voxfound/WorldReads.h"
+
+using namespace Phyxel;
+
+namespace {
+
+constexpr int kV = Core::VoxFound::kVoxelsPerM;                       // voxels per metre
+constexpr int kChunkV = Core::VoxFound::WorldReads::kChunkVoxels;     // voxels along an engine chunk
+constexpr int kChunkCubes = Core::VoxFound::kChunkM;                  // cubes along an engine chunk
+constexpr int kPadTopCube = 28;                                       // the pad's top cube (chunk row 0)
+constexpr int kGroundTop = (kPadTopCube + 1) * kV - 1;                // its top voxel
+constexpr int kSlab = 2;                                              // the test hut's floor slab, voxels
+constexpr int kHutW = 3 * kV, kHutD = 2 * kV, kWallH = 2 * kV;        // the test hut: 3 m x 2 m, walls 2 m
+constexpr int kEave = 2;                                              // the eave's overhang, voxels
+constexpr int kLotW = 16, kLotD = 12;                                 // the lot (cubes) whose generated surface is in chunk row 1
+
+// A slab (Wood, local y 0 .. kSlab - 1) and four walls (Bricks) on it, its min corner at canvas (at, 0, at).
+// floorTopCell = kSlab: the first air cell over the floor.
+void addHut(Core::MicroCanvas& c, int at) {
+    c.fillMicroBox(at, 0, at, kHutW, kSlab, kHutD, "Wood");
+    c.fillMicroBox(at, kSlab, at, kHutW, kWallH, 1, "Bricks");
+    c.fillMicroBox(at, kSlab, at + kHutD - 1, kHutW, kWallH, 1, "Bricks");
+    c.fillMicroBox(at, kSlab, at, 1, kWallH, kHutD, "Bricks");
+    c.fillMicroBox(at + kHutW - 1, kSlab, at, 1, kWallH, kHutD, "Bricks");
+}
+
+struct PlacerRig {
+    Testing::VoxFoundTestWorld world;   // before cm: it outlives the hooks that point at it
+    ChunkManager cm;
+    WorldGenerator* gen = nullptr;
+    glm::ivec2 hill{-1, -1};
+    glm::ivec3 cc{0};
+    std::string why;
+
+    // The pad under the lot's chunk column (and the column to the west when westToo), chunk rows 0..airRowsAbove resident.
+    bool setUp(int airRowsAbove, bool westToo = false) {
+        cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        cm.configureStreamingGeneration(true, WorldGenerator::GenerationType::Perlin, 20260816);
+        gen = cm.getStreamingGenerator();
+        if (!gen) { why = "no streaming generator"; return false; }
+        for (int x = 64; x < 4096 && hill.x < 0; x += kChunkCubes)
+            for (int z = 64; z < 4096; z += kChunkCubes) {
+                bool all = true;
+                for (int fx = 0; fx < kLotW && all; ++fx)
+                    for (int fz = 0; fz < kLotD && all; ++fz) {
+                        const int sy = gen->sampleSurface(x + fx, z + fz).surfaceY;
+                        all = (sy >= 36 && sy <= 62);
+                    }
+                if (all) { hill = {x, z}; break; }
+            }
+        if (hill.x < 0) { why = "no lot with a generated surface inside chunk row 1"; return false; }
+        cc = Testing::VoxFoundTestWorld::fdiv(glm::ivec3(hill.x, 0, hill.y), kChunkCubes);
+        world.flatPad(glm::ivec2(hill.x - (westToo ? 1 : 0), hill.y), glm::ivec2(hill.x, hill.y), kPadTopCube, airRowsAbove, "Stone");
+        world.install(cm);
+        return true;
+    }
+    nlohmann::json place(const Core::MicroCanvas& c, int ox, int oz, int seat = Core::kCanvasSinkNoSeat) {
+        return world.placeCanvas(c, kSlab, ox, oz, seat);
+    }
+    int count(const glm::ivec3& lo, const glm::ivec3& hi, const std::string& material) const {
+        int n = 0;
+        for (int x = lo.x; x <= hi.x; ++x) for (int y = lo.y; y <= hi.y; ++y) for (int z = lo.z; z <= hi.z; ++z)
+            if (world.materialAt(glm::ivec3(x, y, z)) == material) ++n;
+        return n;
+    }
+    int solids(const glm::ivec3& lo, const glm::ivec3& hi) const {
+        int n = 0;
+        for (int x = lo.x; x <= hi.x; ++x) for (int y = lo.y; y <= hi.y; ++y) for (int z = lo.z; z <= hi.z; ++z)
+            if (!world.materialAt(glm::ivec3(x, y, z)).empty()) ++n;
+        return n;
+    }
+};
+
+bool namesWrite(const nlohmann::json& res, const char* name) {
+    if (!res.contains("writes")) return false;
+    for (const auto& w : res["writes"]) if (w.is_string() && w.get<std::string>() == name) return true;
+    return false;
+}
+
+// A refused canvas: the refusal's shape, and NOTHING written - no write attempted into a chunk that is not there, not
+// one voxel changed in those that are, the whole store's sum unchanged, no registry entry.
+void expectRefusedAndUntouched(const char* tag, PlacerRig& rig, const nlohmann::json& res, const Testing::VoxFoundTestWorld::Sum& before) {
+    const auto after = rig.world.sumAll();
+    std::printf("[ sink residency ] %s: %s; chunks not there written to %zu, voxels the rig refused %lld, voxels changed in resident chunks %lld, the store's sum %s (%lld -> %lld voxels), registry entries %zu\n",
+                tag, res.dump().substr(0, 300).c_str(), rig.world.absentWrites.size(), rig.world.droppedOutside,
+                rig.world.voxelsWritten + rig.world.voxelsCleared, after == before ? "unchanged" : "CHANGED", before.voxels, after.voxels,
+                rig.world.structures.size());
+    EXPECT_TRUE(res.contains("error")) << tag << ": the canvas was placed although a write of it reaches a chunk that is not there: " << res.dump().substr(0, 300);
+    EXPECT_FALSE(res.value("success", true)) << tag;
+    if (res.contains("error")) EXPECT_NE(res.value("error", std::string()).find("un-generated"), std::string::npos) << res.dump().substr(0, 300);
+    EXPECT_EQ(rig.world.absentWrites.size(), 0u) << tag << ": a write was attempted into a chunk that is not there";
+    EXPECT_EQ(rig.world.droppedOutside, 0) << tag << ": voxels written into a chunk that is not there";
+    EXPECT_EQ(rig.world.voxelsWritten + rig.world.voxelsCleared, 0) << tag << ": the refused canvas changed voxels in resident chunks";
+    EXPECT_TRUE(after == before) << tag << ": the world after the refused canvas is not the world before it";
+    EXPECT_EQ(rig.world.structures.size(), 0u) << tag << ": the refused canvas is in the structure registry";
+}
+
+}  // namespace
+
+// (i) NO SEAT GIVEN: the floor surface stands on the MEDIAN ground top under the footprint. A third of the footprint
+// stands a metre higher (two cubes on the pad): the median is the pad, and the bump inside the canvas box is cut.
+TEST(CanvasPlacerTest, ACanvasWithNoSeatStandsItsFloorOnTheMedianGroundTop) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    for (int z = oz; z < oz + kHutD / kV; ++z) rig.world.fillCube(glm::ivec3(ox, kPadTopCube + 1, z), "Stone");   // the bump: 1 m of the 3 m
+    Core::MicroCanvas hut(kV);
+    addHut(hut, 0);
+    const nlohmann::json res = rig.place(hut, ox, oz);
+    ASSERT_TRUE(res.value("success", false)) << res.dump().substr(0, 400);
+    const int floorY = kGroundTop + 1;   // the first air voxel over the floor
+    const int x0 = ox * kV, z0 = oz * kV, xm = x0 + kHutW / 2, zm = z0 + kHutD / 2;
+    std::printf("[ sink seat ] no seat: reply floor_y_voxel %d, median ground top %d, excavated %d, foundation %d; measured at the middle column: y %d '%s', y %d '%s', y %d '%s', y %d '%s'\n",
+                res.value("floor_y_voxel", INT_MIN), res.value("median_ground_top_eighth", INT_MIN), res.value("excavated", -1), res.value("foundation_voxels", -1),
+                floorY - kSlab - 1, rig.world.materialAt({xm, floorY - kSlab - 1, zm}).c_str(), floorY - kSlab, rig.world.materialAt({xm, floorY - kSlab, zm}).c_str(),
+                floorY - 1, rig.world.materialAt({xm, floorY - 1, zm}).c_str(), floorY, rig.world.materialAt({xm, floorY, zm}).c_str());
+    // MEASURED: the slab's two layers, the pad under it, air over it
+    EXPECT_EQ(rig.count({x0, floorY - kSlab, z0}, {x0 + kHutW - 1, floorY - 1, z0 + kHutD - 1}, "Wood"), kHutW * kHutD * kSlab) << "the slab is not where the median puts it";
+    EXPECT_EQ(rig.world.materialAt({xm, floorY - kSlab - 1, zm}), "Stone") << "the pad under the slab";
+    EXPECT_EQ(rig.world.materialAt({xm, floorY, zm}), "") << "the first voxel over the floor is not air";
+    EXPECT_EQ(rig.count({x0, floorY - 1 - kSlab - kV, z0}, {x0 + kHutW - 1, floorY + kWallH + kV, z0 + kHutD - 1}, "Wood"), kHutW * kHutD * kSlab) << "floor voxels at another height";
+    // the walls: from the floor surface, kWallH high
+    EXPECT_EQ(rig.world.materialAt({x0, floorY, zm}), "Bricks");
+    EXPECT_EQ(rig.world.materialAt({x0, floorY + kWallH - 1, zm}), "Bricks");
+    EXPECT_EQ(rig.world.materialAt({x0, floorY + kWallH, zm}), "");
+    // the bump inside the box is cut: nothing of it stands inside the walls
+    EXPECT_EQ(rig.solids({x0 + 1, floorY, z0 + 1}, {x0 + kHutW - 2, floorY + kWallH - 1, z0 + kHutD - 2}), 0) << "ground left standing inside the walls";
+    EXPECT_EQ(rig.count({x0, floorY, z0}, {x0 + kHutW - 1, floorY + kWallH - 1, z0 + kHutD - 1}, "Stone"), 0) << "the bump was not cut out of the canvas box";
+    EXPECT_GT(res.value("excavated", 0), 0);
+    // what the reply says is what was measured
+    EXPECT_EQ(res.value("floor_y_voxel", INT_MIN), floorY);
+    EXPECT_EQ(res.value("median_ground_top_eighth", INT_MIN), kGroundTop);
+    EXPECT_FALSE(res.value("seat_given", true));
+    EXPECT_EQ(res.value("foundation_voxels", -1), 0);
+    ASSERT_EQ(rig.world.structures.size(), 1u);
+    EXPECT_EQ(rig.world.structures[0].floor, floorY);
+    EXPECT_EQ(rig.world.structures[0].lo, glm::ivec3(x0, floorY - kSlab, z0));
+}
+
+// (i) A SEAT GIVEN: the canvas's local y = 0 stands at that world voxel - here a metre above the ground: the slab is
+// measured there, and every column (each holds the slab = the shell's base) is founded with Dirt down to the ground.
+TEST(CanvasPlacerTest, ACanvasGivenASeatStandsThereOnAFoundation) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    Core::MicroCanvas hut(kV);
+    addHut(hut, 0);
+    const int seat = kGroundTop + 1 + kV;
+    const nlohmann::json res = rig.place(hut, ox, oz, seat);
+    ASSERT_TRUE(res.value("success", false)) << res.dump().substr(0, 400);
+    const int x0 = ox * kV, z0 = oz * kV, floorY = seat + kSlab;
+    const int wood = rig.count({x0, seat, z0}, {x0 + kHutW - 1, seat + kSlab - 1, z0 + kHutD - 1}, "Wood");
+    const int woodAll = rig.count({x0, kGroundTop - kV, z0}, {x0 + kHutW - 1, floorY + kWallH + kV, z0 + kHutD - 1}, "Wood");
+    const int dirt = rig.count({x0, kGroundTop + 1, z0}, {x0 + kHutW - 1, seat - 1, z0 + kHutD - 1}, "Dirt");
+    const int dirtAll = rig.count({x0 - kV, kGroundTop - kV, z0 - kV}, {x0 + kHutW - 1 + kV, floorY + kWallH + kV, z0 + kHutD - 1 + kV}, "Dirt");
+    std::printf("[ sink seat ] seat %d given: reply floor_y_voxel %d, seat_base %d, median base %d, foundation %d; measured: slab voxels at the seat %d (of %d anywhere), Dirt between ground and seat %d (of %d anywhere near)\n",
+                seat, res.value("floor_y_voxel", INT_MIN), res.value("seat_base_eighth", INT_MIN), res.value("median_base_eighth", INT_MIN),
+                res.value("foundation_voxels", -1), wood, woodAll, dirt, dirtAll);
+    EXPECT_EQ(wood, kHutW * kHutD * kSlab) << "the slab is not at the given seat";
+    EXPECT_EQ(woodAll, wood) << "floor voxels at another height";
+    EXPECT_EQ(dirt, kHutW * kHutD * kV) << "the foundation does not fill every column from the ground to the seat";
+    EXPECT_EQ(dirtAll, dirt) << "Dirt outside the footprint's columns";
+    EXPECT_EQ(rig.world.materialAt({x0 + kHutW / 2, floorY, z0 + kHutD / 2}), "");
+    EXPECT_EQ(rig.world.materialAt({x0 + kHutW / 2, kGroundTop, z0 + kHutD / 2}), "Stone") << "the ground under the foundation";
+    EXPECT_TRUE(res.value("seat_given", false));
+    EXPECT_EQ(res.value("seat_base_eighth", INT_MIN), seat);
+    EXPECT_EQ(res.value("floor_y_voxel", INT_MIN), floorY);
+    EXPECT_EQ(res.value("median_base_eighth", INT_MIN), kGroundTop + 1 - kSlab) << "the median is still measured and reported";
+    EXPECT_EQ(res.value("foundation_voxels", -1), dirt);
+}
+
+// (iii) THE OVERHANG RULE (rehearsal run r5): a column whose lowest canvas cell is above the floor holds an overhang
+// only - an eave here, kEave voxels out on every side at the walls' top - and gets no Dirt under it.
+TEST(CanvasPlacerTest, AnOverhangColumnGetsNoDirtUnderIt) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    Core::MicroCanvas hut(kV);
+    addHut(hut, kEave);
+    hut.fillMicroBox(0, kSlab + kWallH, 0, kHutW + 2 * kEave, 1, kHutD + 2 * kEave, "Wood");   // the roof slab with its eave
+    const int seat = kGroundTop + 1 + kV;   // a metre above the ground: every founded column gets kV of Dirt
+    const nlohmann::json res = rig.place(hut, ox, oz, seat);
+    ASSERT_TRUE(res.value("success", false)) << res.dump().substr(0, 400);
+    const int x0 = ox * kV, z0 = oz * kV, roofY = seat + kSlab + kWallH;
+    int overhangColumns = 0, overhangDirt = 0, overhangSolidsUnder = 0, baseColumns = 0, baseDirt = 0, roofMissing = 0;
+    for (int x = 0; x < kHutW + 2 * kEave; ++x)
+        for (int z = 0; z < kHutD + 2 * kEave; ++z) {
+            const bool base = x >= kEave && x < kEave + kHutW && z >= kEave && z < kEave + kHutD;
+            const glm::ivec3 lo(x0 + x, kGroundTop + 1, z0 + z), hi(x0 + x, roofY - 1, z0 + z);
+            if (rig.world.materialAt({x0 + x, roofY, z0 + z}) != "Wood") ++roofMissing;
+            if (base) { ++baseColumns; baseDirt += rig.count(lo, hi, "Dirt"); }
+            else { ++overhangColumns; overhangDirt += rig.count(lo, hi, "Dirt"); overhangSolidsUnder += rig.solids(lo, hi); }
+        }
+    std::printf("[ sink overhang ] %d overhang columns: Dirt under them %d, solids of any kind under them %d; %d base columns: Dirt %d; roof cells missing %d; reply: foundation %d, columns skipped as overhang %d\n",
+                overhangColumns, overhangDirt, overhangSolidsUnder, baseColumns, baseDirt, roofMissing, res.value("foundation_voxels", -1),
+                res.value("foundation_columns_skipped_as_overhang", -1));
+    EXPECT_EQ(overhangColumns, (kHutW + 2 * kEave) * (kHutD + 2 * kEave) - kHutW * kHutD);
+    EXPECT_EQ(roofMissing, 0) << "rig: the eave was not painted";
+    EXPECT_EQ(overhangDirt, 0) << "Dirt stands under an overhang column";
+    EXPECT_EQ(overhangSolidsUnder, 0) << "something stands between the ground and the eave";
+    EXPECT_EQ(baseDirt, baseColumns * kV) << "a column holding the shell's base is not founded";
+    EXPECT_EQ(res.value("foundation_columns_skipped_as_overhang", -1), overhangColumns);
+    EXPECT_EQ(res.value("foundation_voxels", -1), baseDirt);
+}
+
+// (ii a) THE SHELL crosses into a chunk that is not there: the hut stands a metre over the lot's west chunk face; the
+// chunk to the west (row 0) has not arrived, and the generator puts terrain there. CONTROL: the chunk arrives - built.
+TEST(CanvasPlacerTest, ACanvasWhoseShellCrossesAnAbsentChunkIsRefusedAndWritesNothing) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1, /*westToo=*/true)) << rig.why;
+    const glm::ivec3 west(rig.cc.x - 1, 0, rig.cc.z);
+    ASSERT_TRUE(rig.world.hideChunk(west)) << "rig: the chunk to the west was not there to hide";
+    const int ox = rig.hill.x - 1, oz = rig.hill.y + 2;
+    ASSERT_GE(rig.gen->sampleSurface(ox, oz).surfaceY, 0) << "rig: the generator must put terrain in the chunk to the west";
+    Core::MicroCanvas hut(kV);
+    addHut(hut, 0);
+    const auto before = rig.world.sumAll();
+    const nlohmann::json res = rig.place(hut, ox, oz);
+    expectRefusedAndUntouched("shell", rig, res, before);
+    EXPECT_TRUE(namesWrite(res, "shell")) << res.dump().substr(0, 400);
+    // CONTROL
+    rig.world.unhideChunk(west);
+    const nlohmann::json built = rig.place(hut, ox, oz);
+    EXPECT_TRUE(built.value("success", false)) << "CONTROL: with the chunk there the same canvas must be placed: " << built.dump().substr(0, 300);
+    EXPECT_GT(built.value("voxels_changed", 0), 0);
+    EXPECT_EQ(rig.world.structures.size(), 1u);
+}
+
+// (ii b) THE FOUNDATION FILL crosses a chunk that is not there, the shell does not: the ground is in chunk row 0, the
+// seat is given at 70 m (row 2, resident, air), row 1 between them has not arrived and the generator puts terrain there
+// (the lot's generated surface is at y 36..62). The fill is a column of Dirt from the ground to the seat - through row 1.
+TEST(CanvasPlacerTest, ACanvasWhoseFoundationFillCrossesAnAbsentChunkIsRefusedAndWritesNothing) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(2)) << rig.why;
+    const glm::ivec3 mid(rig.cc.x, 1, rig.cc.z);
+    ASSERT_TRUE(rig.world.hideChunk(mid)) << "rig: chunk row 1 was not there to hide";
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    Core::MicroCanvas hut(kV);
+    addHut(hut, 0);
+    const int seat = 70 * kV;
+    ASSERT_GE(seat, 2 * kChunkV) << "rig: the seat must be in chunk row 2";
+    ASSERT_LT(seat + kSlab + kWallH, 3 * kChunkV);
+    const auto before = rig.world.sumAll();
+    const nlohmann::json res = rig.place(hut, ox, oz, seat);
+    expectRefusedAndUntouched("foundation", rig, res, before);
+    EXPECT_TRUE(namesWrite(res, "foundation")) << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "shell")) << "rig: the shell itself reaches the absent chunk - this case must be a NON-shell write: " << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "excavation")) << res.dump().substr(0, 400);
+    // CONTROL
+    rig.world.unhideChunk(mid);
+    const nlohmann::json built = rig.place(hut, ox, oz, seat);
+    EXPECT_TRUE(built.value("success", false)) << "CONTROL: with the chunk there the same canvas must be placed: " << built.dump().substr(0, 300);
+    EXPECT_EQ(built.value("foundation_voxels", -1), kHutW * kHutD * (seat - (kGroundTop + 1)));
+}
+
+// (ii c) THE EXCAVATION BOX crosses a chunk that is not there, the shell and the foundation do not: the hut stands on
+// the pad (row 0) and one cell of the canvas hangs in row 2, over the slab - so the canvas BOX runs through row 1, which
+// has not arrived and where the generator puts terrain. The excavation airs every region solid in the box that the
+// canvas does not paint: in a chunk that is not there it reads air and cuts nothing, and the terrain arrives uncut.
+TEST(CanvasPlacerTest, ACanvasWhoseExcavationBoxCrossesAnAbsentChunkIsRefusedAndWritesNothing) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(2)) << rig.why;
+    const glm::ivec3 mid(rig.cc.x, 1, rig.cc.z);
+    ASSERT_TRUE(rig.world.hideChunk(mid)) << "rig: chunk row 1 was not there to hide";
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    Core::MicroCanvas hut(kV);
+    addHut(hut, 0);
+    const int originY = kGroundTop + 1 - kSlab;                 // the median rule's seat on the flat pad
+    const int high = 2 * kChunkV + kV - originY;                // canvas-local: a metre into chunk row 2
+    ASSERT_LT(originY + kSlab + kWallH, kChunkV) << "rig: the hut must stand wholly in chunk row 0";
+    hut.setMicroCell(kHutW / 2, high, kHutD / 2, "Wood");       // over the slab: its column holds the base, no fill of its own
+    const auto before = rig.world.sumAll();
+    const nlohmann::json res = rig.place(hut, ox, oz);
+    expectRefusedAndUntouched("excavation", rig, res, before);
+    EXPECT_TRUE(namesWrite(res, "excavation")) << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "shell")) << "rig: the shell itself reaches the absent chunk: " << res.dump().substr(0, 400);
+    EXPECT_FALSE(namesWrite(res, "foundation")) << res.dump().substr(0, 400);
+    // CONTROL
+    rig.world.unhideChunk(mid);
+    const nlohmann::json built = rig.place(hut, ox, oz);
+    EXPECT_TRUE(built.value("success", false)) << "CONTROL: with the chunk there the same canvas must be placed: " << built.dump().substr(0, 300);
+    EXPECT_EQ(rig.world.materialAt({ox * kV + kHutW / 2, originY + high, oz * kV + kHutD / 2}), "Wood");
+}
+
+// THE FIXTURE'S SINK THROUGH THE FORGE: a croft built by StructureBuildService::buildV2 with the test world's sink goes
+// forge -> sink (this placer) -> the sink's locations, as in the editor - not the old place stage.
+TEST(CanvasPlacerTest, AForgedCroftReachesTheTestWorldThroughTheSink) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    nlohmann::json params = {{"schema", "v2"}, {"type", "house"}, {"typology", "croft"}, {"style", "timber_cottage"},
+                             {"position", {{"x", rig.hill.x + 4}, {"y", kPadTopCube + 1}, {"z", rig.hill.y + 4}}},
+                             {"footprint", nlohmann::json::array({8, 6})}, {"substructure", "slab"},
+                             {"stories", nlohmann::json::array({nlohmann::json{{"height", 3}}})}};
+    Core::StructureBuildService::Deps deps;
+    deps.chunkManager = &rig.cm;
+    rig.world.wireSink(deps);
+    const auto before = rig.world.sumAll();
+    const nlohmann::json res = Core::StructureBuildService::buildV2(params, deps);
+    const auto after = rig.world.sumAll();
+    std::string stages;
+    for (const auto& g : res.value("gates", nlohmann::json::array())) stages += " " + g.value("stage", std::string("?")) + ":" + g.value("outcome", std::string("?"));
+    std::printf("[ sink forge ] croft: success %d, world '%s', structure_id %d, floor_y_voxel %d, canvas cells %d, voxels changed %d, locations %zu; store %lld -> %lld voxels; sink painted %d refused %d; gates:%s%s\n",
+                res.value("success", false) ? 1 : 0, res.value("world", std::string("?")).c_str(), res.value("structure_id", -1), res.value("floor_y_voxel", INT_MIN),
+                res.value("canvas_cells", -1), res.value("voxels_changed", -1), res.value("locations", nlohmann::json::array()).size(), before.voxels, after.voxels,
+                rig.world.canvasPainted, rig.world.canvasRefused, stages.c_str(), res.contains("error") ? (" ERROR " + res.value("error", std::string())).c_str() : "");
+    ASSERT_FALSE(res.contains("error")) << res.dump().substr(0, 400);
+    EXPECT_TRUE(res.value("success", false));
+    EXPECT_EQ(res.value("world", std::string()), "voxfound") << "the build did not go through the sink";
+    EXPECT_EQ(rig.world.canvasPainted, 1);
+    ASSERT_EQ(rig.world.structures.size(), 1u);
+    EXPECT_EQ(rig.world.structures[0].floor, kGroundTop + 1) << "the croft's floor surface is not on the pad";
+    EXPECT_GT(after.voxels, before.voxels);
+    EXPECT_FALSE(res.value("locations", nlohmann::json::array()).empty()) << "the sink path reported no front door";
+}
