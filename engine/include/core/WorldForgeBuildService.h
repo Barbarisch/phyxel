@@ -98,6 +98,10 @@ public:
         /// VoxFoundWorld::handleVoxFoundSave + its water records). Null = the checkpoint saves object records and
         /// locations WITHOUT voxels, and says so in the log.
         std::function<void()> saveVoxels;
+        /// Rehearsal (a refused site's undo): removes one point light by the id the settlement's addPointLight hook
+        /// returned (the editor: LightManager::removeLight). The lazy realizer collects every id its site's build
+        /// was given and hands them back here on a refusal. Null = a refused site's lights stay (the outcome says so).
+        std::function<bool(int lightId)> removePointLight;
     };
     static Deps hostDeps(const Host& host);
 
@@ -136,6 +140,9 @@ public:
         /// in-memory one); a host with a commanded build of its own hands BOTH the same store
         std::function<std::string()> loadLedger;
         std::function<void(const std::string&)> saveLedger;
+        /// REHEARSAL-DIAG: asked once when a site is about to start; true = that site's build runs WHOLE and one route
+        /// is then marked blocked, so the gate refuses it (the test's own device, for a live refusal). Null = never.
+        std::function<bool()> debugRefuseNext;
     };
     explicit WorldForgeLazyRealizer(Deps deps) : m_deps(std::move(deps)) {}
     /// the audit of M6 (pm_chain675.txt): a realizer destroyed while its job runs cancels the job, undoes the site as
@@ -165,6 +172,11 @@ private:
     /// what existed when the active job began: an undo removes only what did not (the audit of M6-7a)
     std::vector<std::string> m_preObjects, m_preLocations;
     std::vector<glm::ivec3> m_preDirtyChunks;   ///< chunk origins of the box already changed before the job
+    /// rehearsal (the undo on the switched world): the point-light ids the active site's build was given (SHARED with
+    /// the job's addPointLight wrapper, never `this`), and how many chunks the box snapshot took (-1 = no snapshot)
+    std::shared_ptr<std::vector<int>> m_siteLights = std::make_shared<std::vector<int>>();
+    int m_snapshotChunks = -1;
+    void dropSnapshot();
     std::vector<int> m_knownBuilt;              ///< sites seen "built" in the ledger (a built site stays built)
     std::unordered_map<int, int> m_centreY;     ///< each site's centre surface height, asked once
     unsigned m_calls = 0;

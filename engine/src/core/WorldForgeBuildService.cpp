@@ -4,6 +4,7 @@
 #include "core/ChunkManager.h"
 #include "core/WorldGenerator.h"
 #include "core/PlacedObjectManager.h"
+#include "core/ItemPropManager.h"       // rehearsal: a refused site's item props go through the prop manager's removal
 #include "core/LocationRegistry.h"
 #include "core/StreamingFocus.h"
 #include "core/SettlementMap.h"
@@ -11,6 +12,7 @@
 #include "core/voxfound/WorldReads.h"   // rehearsal merge: residency on the switched world
 #include "utils/CoordinateUtils.h"
 #include <optional>
+#include <unordered_set>
 
 #include <algorithm>
 #include <climits>
@@ -507,16 +509,75 @@ void WorldForgeLazyRealizer::undoSite(nlohmann::json& outcome) {
     ChunkManager* cm = m_deps.host.chunkManager;
     if (!cm) return;
     int kept = 0;
-    /* PORT-TODO(voxfound): the undo of a refused / cancelled site's VOXELS. The branch dropped every chunk of the held
-       box that the job had changed (ChunkStreamingManager::discardChunksInBox; chunks the player had changed before
-       the job were kept and counted) so the ground regenerated clean. Main's streaming manager holds no chunks and
-       the store has no per-chunk "changed" mark reachable from here. Needs: a way to return a box of the switched
-       world to its generated / last-saved state (VoxFoundWorld's edit history or a region re-generate). Until then
-       the site's voxels STAY IN THE WORLD (not saved by this path: a refused site is not checkpointed) and the
-       outcome says so. */
+    // THE SITE'S POINT LIGHTS: every id the build's addPointLight hook returned (collected at creation), handed back
+    // to the host's light store.
+    {
+        const std::vector<int> made = m_siteLights ? *m_siteLights : std::vector<int>();
+        int removed = 0;
+        if (m_deps.host.removePointLight)
+            for (const int id : made) removed += m_deps.host.removePointLight(id) ? 1 : 0;
+        outcome["lights_made"] = made.size();
+        outcome["removed_lights"] = removed;
+        if (!made.empty() && !m_deps.host.removePointLight) {
+            outcome["lights_not_removed"] = true;
+            LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its " << made.size() << " point lights (the host gave no Host::removePointLight)");
+        }
+        if (m_siteLights) m_siteLights->clear();
+    }
+    // THE SITE'S ITEM PROPS: each has a category "item" record the job made; the prop manager's own removal takes the
+    // prop, its kinematic object and the record together. Before the records are forgotten below.
+    {
+        int props = 0, propsLeft = 0, fixtures = 0;
+        if (PlacedObjectManager* pom = m_deps.host.placedObjects) {
+            const std::unordered_set<std::string> pre(m_preObjects.begin(), m_preObjects.end());
+            std::vector<std::string> items, fixtureIds;
+            for (const auto& o : pom->list()) {
+                if (pre.count(o.id)) continue;
+                if (o.category == "item") items.push_back(o.id);
+                else if (o.category == "fixture") fixtureIds.push_back(o.id);
+            }
+            ItemPropManager* ipm = m_deps.host.settlement.itemProps;
+            for (const auto& id : items) {
+                if (ipm && ipm->removeProp(id)) ++props;
+                else ++propsLeft;   // no prop manager, or it does not know the record: the record alone is forgotten below
+            }
+            // a FIXTURE record owns no voxels (PlacedObjectManager::remove clears none for it), so its own removal is
+            // safe here and runs the manager's pre-remove hook (whatever a subsystem derived from the record goes too)
+            for (const auto& id : fixtureIds) fixtures += pom->remove(id) ? 1 : 0;
+        }
+        outcome["removed_item_props"] = props;
+        outcome["removed_fixtures"] = fixtures;
+        if (propsLeft) outcome["item_records_without_a_prop"] = propsLeft;
+    }
+    // THE SITE'S VOXELS (rehearsal; was the PORT-TODO stub that left them). The branch dropped every chunk of the held
+    // box the job had changed (ChunkStreamingManager::discardChunksInBox) so the ground regenerated. The switched world
+    // cannot regenerate a box on demand, so the box was SNAPSHOT before the job (ChunkManager::VoxFoundBoxUndo::take,
+    // in update()) and is written back here - cuts, clears, terraces, buildings and furniture alike, and the chunks the
+    // player had already changed come back as the player left them (so none is "kept dirty"). The store's own
+    // structure registry goes back with it. No snapshot (a host whose store offers none) = the voxels STAY and the
+    // outcome says so.
     outcome["discarded_chunks"] = 0;
-    outcome["voxels_not_undone"] = true;
-    LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its voxels (no chunk discard on the switched world) - records and locations only");
+    const ChunkManager::VoxFoundBoxUndo& boxUndo = cm->voxFoundBoxUndo();
+    if (m_snapshotChunks >= 0 && boxUndo.restore) {
+        const ChunkManager::VoxFoundBoxUndoStats st = boxUndo.restore();
+        outcome["voxels_not_undone"] = !st.ran;
+        outcome["snapshot_chunks"] = st.chunksSnapshotted;
+        outcome["snapshot_bytes"] = st.snapshotBytes;
+        outcome["restored_chunks"] = st.chunksRestored;
+        outcome["restored_voxels"] = st.voxelsRestored;
+        outcome["chunks_left_region"] = st.chunksLeftRegion;
+        outcome["chunks_changed_outside_snapshot"] = st.chunksChangedOutside;
+        outcome["removed_structures"] = st.structuresRemoved;
+        outcome["structure_leftovers_removed"] = {{"lights", st.structureLightsRemoved}, {"props", st.structurePropsRemoved}, {"fixtures", st.structureFixturesRemoved}};
+        if (!st.ran) LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its voxels (the box snapshot was gone when the restore was asked)");
+        else LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone: " << st.voxelsRestored << " voxels written back in " << st.chunksRestored << " of "
+                          << st.chunksSnapshotted << " snapshot chunks (" << st.chunksLeftRegion << " had left the region, " << st.chunksChangedOutside
+                          << " chunks changed OUTSIDE the snapshot and were not undone), " << st.structuresRemoved << " structure-registry entries removed");
+    } else {
+        outcome["voxels_not_undone"] = true;
+        LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " undone WITHOUT its voxels (the world offers no box snapshot: ChunkManager::voxFoundBoxUndo is unset) - lights, props, records and locations only");
+    }
+    m_snapshotChunks = -1;
     outcome["kept_dirty_chunks"] = kept;
     outcome["forgotten_objects"] = m_deps.host.placedObjects ? m_deps.host.placedObjects->forgetRecordsNotIn(m_preObjects) : size_t(0);
     int removedLocations = 0;
@@ -527,6 +588,13 @@ void WorldForgeLazyRealizer::undoSite(nlohmann::json& outcome) {
         for (const auto& id : ids) removedLocations += loc->removeLocation(id) ? 1 : 0;
     }
     outcome["removed_locations"] = removedLocations;
+}
+
+void WorldForgeLazyRealizer::dropSnapshot() {
+    if (m_snapshotChunks < 0) return;
+    m_snapshotChunks = -1;
+    ChunkManager* cm = m_deps.host.chunkManager;
+    if (cm && cm->voxFoundBoxUndo().drop) cm->voxFoundBoxUndo().drop();
 }
 
 WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
@@ -550,6 +618,7 @@ WorldForgeLazyRealizer::~WorldForgeLazyRealizer() {
             LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: destroyed while site " << m_activeSite << " was being realized - job cancelled, site undone: " << outcome.dump());
         }
     }
+    dropSnapshot();   // a built site's (or one never undone): the box snapshot does not outlive the realizer
     if (cm) lazyHoldClear(*cm, kLazyHolder);
 }
 
@@ -574,6 +643,8 @@ void WorldForgeLazyRealizer::update() {
         // M6-7a (the owner's ruling of 2026-10-14: a refused site is NOT checkpointed) + its audit: a site that was
         // ATTEMPTED and did not end "built" is undone; a residency or plan-time refusal wrote nothing and drops nothing.
         if (outcome.value("status", std::string()) != "built" && attempted) undoSite(outcome);
+        dropSnapshot();   // built, or refused before anything was written: the snapshot is not needed
+        if (m_siteLights) m_siteLights->clear();
         lazyHoldClear(*cm, kLazyHolder);
         LOG_INFO_FMT("WorldForge", "[WORLDFORGE] lazy: site " << m_activeSite << " " << outcome.value("status", std::string("?"))
                      << (outcome.value("error", std::string()).empty() ? "" : ": ") << outcome.value("error", std::string()));
@@ -605,12 +676,30 @@ void WorldForgeLazyRealizer::update() {
         m_preObjects.clear(); m_preLocations.clear(); m_preDirtyChunks.clear();
         if (m_deps.host.placedObjects) for (const auto& o : m_deps.host.placedObjects->list()) m_preObjects.push_back(o.id);
         if (m_deps.host.locations) for (const auto& kv : m_deps.host.locations->getAllLocations()) m_preLocations.push_back(kv.first);
-        /* PORT-TODO(voxfound): m_preDirtyChunks - the box's chunks already changed before the job (so an undo keeps
-           the player's own edits). The store has no per-chunk "changed since generated" mark reachable through the
-           chunk manager; the list stays empty, and undoSite discards no voxels at all (see there). */
+        // m_preDirtyChunks stays empty on the switched world: the undo no longer discards chunks, it writes back the
+        // box snapshot taken below - which holds the chunks the player had already changed as the player left them.
         lazyHoldSet(*cm, kLazyHolder, mn, mx);
         m_holdMin = mn; m_holdMax = mx;
+        // rehearsal (the undo on the switched world): every point light the site's build makes is noted as it is made
+        // (the wrapper shares the list, never `this`), and the box is snapshot before the first unit runs
+        m_siteLights = std::make_shared<std::vector<int>>();
+        if (auto inner = deps.settlement.addPointLight)
+            deps.settlement.addPointLight = [inner, ids = m_siteLights](const glm::vec3& p, const glm::vec3& c, float intensity, float radius) {
+                const int id = inner(p, c, intensity, radius);
+                if (id >= 0) ids->push_back(id);
+                return id;
+            };
+        m_snapshotChunks = cm->voxFoundBoxUndo().take ? cm->voxFoundBoxUndo().take(mn, mx) : -1;
         if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
+        else if (m_deps.debugRefuseNext && m_deps.debugRefuseNext()) {   // REHEARSAL-DIAG: the whole build, then one route marked blocked
+            LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: REHEARSAL-DIAG debug_refuse_next - site " << site.id << " will be built whole and then refused");
+            deps.planSettlement = [settle = deps.settlement](const nlohmann::json& params) {
+                SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
+                if (p.ok() && p.walkability)
+                    p.units.push_back({"REHEARSAL-DIAG: one route marked blocked", [w = p.walkability] { if (w->is_object()) (*w)["blocked"] = w->value("blocked", 0) + 1; }});
+                return p;
+            };
+        }
         // O53 (pm_chain681.txt): the save paths skip held chunks, and the orchestrator checkpoints a BUILT site from
         // inside its job - so the hold is released at that moment (the site is built; the hold's work is over)
         if (deps.checkpointWorld)

@@ -578,6 +578,9 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         if (cmd.params.value("struct_registry", false)) {   // F8.4
             response = voxFoundStructuresJson();
             response["count"] = voxFoundStructures.size();
+            response["load_calls"] = voxFoundStructuresLoadCalls;       // rehearsal: the registry is read once per world
+            response["load_skipped"] = voxFoundStructuresLoadSkipped;
+            response["site_snapshot_taken"] = voxFoundSiteSnapshot.taken;
             return;
         }
         if (cmd.params.contains("bounds_stub")) {   // F8.3b (tests): the switched world's play bounds not set (the red)
@@ -971,6 +974,17 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     });
                 else
                     chunkManager->setVoxFoundMaterialAt(nullptr);
+                // rehearsal: a refused site's undo (the snapshot lives in this object, so it survives a stream shift's
+                // switch-off + switch-on between take and restore)
+                if (on) {
+                    ChunkManager::VoxFoundBoxUndo undo;
+                    undo.take = [this](const glm::ivec3& a, const glm::ivec3& b) { return voxFoundSiteSnapshotTake(a, b); };
+                    undo.restore = [this] { return voxFoundSiteSnapshotRestore(); };
+                    undo.drop = [this] { voxFoundSiteSnapshot = VoxFoundSiteSnapshot{}; };
+                    chunkManager->setVoxFoundBoxUndo(std::move(undo));
+                } else {
+                    chunkManager->setVoxFoundBoxUndo({});
+                }
             }
             if (on) {
                 voxFoundWorldEditor = makeRegionWorldEditor(*this);   // F7.4
@@ -2138,7 +2152,9 @@ void VoxFoundWorld::voxFoundBoot() {
     }
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the last world's streamed-out chunks
-    voxFoundFocusGen.reset();      // S14's focus surface sampler is a copy of the LAST world's generator
+    voxFoundStructuresRestored = false;   // rehearsal: a new world reads its own structure registry (once)
+    voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
+    voxFoundFocusGen.reset();     // S14's focus surface sampler is a copy of the LAST world's generator
     voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
     const nlohmann::json& w = voxFoundBootConfig;
     const nlohmann::json& v = w["voxfound"];
@@ -2468,9 +2484,26 @@ nlohmann::json VoxFoundWorld::voxFoundStructuresJson() const {
 }
 void VoxFoundWorld::voxFoundStructuresLoad() {
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    ++voxFoundStructuresLoadCalls;
+    // Rehearsal (defect: point lights doubled on restart): ONCE per world. This runs at every switch-on, and every
+    // stream shift is a switch-off + switch-on; each further read added every saved structure's lights again (17 -> 27
+    // after one shift) and replaced the in-memory registry by the last save's.
+    if (voxFoundStructuresRestored) {
+        ++voxFoundStructuresLoadSkipped;
+        return;
+    }
+    voxFoundStructuresRestored = true;
     if (!ws || !ws->hasMeta("voxfound_structures")) return;
     try {
         const nlohmann::json j = nlohmann::json::parse(ws->getMeta("voxfound_structures"));
+        // the entries being replaced give their lights back first (a registry read over a live one must not leave them)
+        size_t replacedLights = 0;
+        if (renderCoordinator)
+            for (const auto& old : voxFoundStructures)
+                for (const auto& l : old.lights)
+                    if (l.is_object() && l.value("id", -1) >= 0 && renderCoordinator->getLightManager().removeLight(l["id"].get<int>()))
+                        ++replacedLights;
+        const size_t replaced = voxFoundStructures.size();
         voxFoundStructures.clear();
         for (const auto& e : j.at("structures")) {
             VoxFoundStructure s;
@@ -2494,9 +2527,118 @@ void VoxFoundWorld::voxFoundStructuresLoad() {
             voxFoundStructures.push_back(s);
         }
         voxFoundStructureNext = j.value("next", int(voxFoundStructures.size()) + 1);
+        size_t lights = 0;
+        for (const auto& s : voxFoundStructures) lights += s.lights.size();
+        LOG_INFO_FMT("VoxFound", "structure registry read from world.db: " << voxFoundStructures.size() << " structures, " << lights
+                     << " lights registered (replaced " << replaced << " in-memory entries, " << replacedLights << " of their lights removed)");
     } catch (const std::exception& e) {
         LOG_WARN("VoxFound", std::string("voxfound_structures not read: ") + e.what());
     }
+}
+
+// Rehearsal (a refused site's undo; ChunkManager::VoxFoundBoxUndo). Main offers no "regenerate this box" call on the
+// switched world (the region's chunks are generated only as they ENTER it, off-thread, by the stream shift), so the
+// box is kept as it stood: a copy of each resident chunk's BlockStore (the store's own compact form - uniform blocks
+// stay one entry) with its "edited" mark, and the structure registry's ids. Restore writes each kept store back
+// through RegionEdit::loadChunk - the exact incremental rebuild a loaded save goes through - and puts the mark back.
+int VoxFoundWorld::voxFoundSiteSnapshotTake(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+    using namespace Core::VoxFound;
+    voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
+    if (voxFoundEdit.empty()) return 0;
+    const auto fd = [](int v) { return v >= 0 ? v / kChunkM : -((-v + kChunkM - 1) / kChunkM); };
+    const glm::ivec3 lo(fd(minCube.x), fd(minCube.y), fd(minCube.z)), hi(fd(maxCube.x), fd(maxCube.y), fd(maxCube.z));
+    VoxFoundSiteSnapshot& s = voxFoundSiteSnapshot;
+    for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
+        const auto& c = voxFoundEdit.chunk(i);
+        if (c.edited) s.editedBefore.insert({c.chunk.x, c.chunk.y, c.chunk.z});
+        if (glm::any(glm::lessThan(c.chunk, lo)) || glm::any(glm::greaterThan(c.chunk, hi))) continue;
+        VoxFoundSiteSnapshot::Kept k;
+        k.store = c.store;
+        k.edited = c.edited;
+        s.bytes += k.store.memoryBytes();
+        s.chunks.emplace(std::make_tuple(c.chunk.x, c.chunk.y, c.chunk.z), std::move(k));
+    }
+    for (const auto& kv : voxFoundStreamCache) s.editedBefore.insert(kv.first);
+    for (const auto& st : voxFoundStructures) s.structureIds.insert(st.id);
+    s.structureNext = voxFoundStructureNext;
+    s.taken = true;
+    return static_cast<int>(s.chunks.size());
+}
+
+ChunkManager::VoxFoundBoxUndoStats VoxFoundWorld::voxFoundSiteSnapshotRestore() {
+    using namespace Core::VoxFound;
+    ChunkManager::VoxFoundBoxUndoStats out;
+    VoxFoundSiteSnapshot& s = voxFoundSiteSnapshot;
+    if (!s.taken) return out;
+    out.ran = true;
+    out.chunksSnapshotted = static_cast<int>(s.chunks.size());
+    out.snapshotBytes = s.bytes;
+    bool any = false;
+    for (auto& [key, kept] : s.chunks) {
+        const glm::ivec3 cc(std::get<0>(key), std::get<1>(key), std::get<2>(key));
+        const int i = voxFoundEdit.indexOf(cc);
+        if (i < 0) {
+            // the chunk left the region while the job ran (a stream shift): its copy in the stream cache is put right
+            // - gone when the chunk was the generator's before the job (it is generated again when it returns), the
+            // kept voxels when it was already edited
+            ++out.chunksLeftRegion;
+            if (!kept.edited) {
+                voxFoundStreamCache.erase(key);
+            } else {
+                std::string err;
+                std::vector<uint8_t> blob = kept.store.encodeV3(voxFoundPalette, &err);
+                if (!blob.empty()) voxFoundStreamCache[key] = std::move(blob);
+                else LOG_WARN_FMT("VoxFound", "site undo: chunk " << cc.x << "," << cc.y << "," << cc.z << " left the region and its kept copy could not be encoded: " << err);
+            }
+            continue;
+        }
+        const RegionEdit::Stats st = voxFoundEdit.loadChunk(size_t(i), kept.store);
+        voxFoundEdit.setEdited(size_t(i), kept.edited);   // loadChunk marks it edited; it is what it was
+        if (st.voxelsChanged == 0) continue;
+        any = true;
+        ++out.chunksRestored;
+        out.voxelsRestored += static_cast<long long>(st.voxelsChanged);
+        std::vector<size_t> rebuilt = st.rebuilt;
+        if (std::find(rebuilt.begin(), rebuilt.end(), size_t(i)) == rebuilt.end()) rebuilt.push_back(size_t(i));
+        voxFoundOccBump(rebuilt);
+        voxFoundLodMark(st);
+        if (voxFoundBuilder)
+            for (size_t r : rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(r));
+    }
+    if (any) voxFoundAssemble(voxFoundLeafTex);
+    // what changed since the snapshot and is NOT in it: counted, not undone
+    for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
+        const auto& c = voxFoundEdit.chunk(i);
+        const auto key = std::make_tuple(c.chunk.x, c.chunk.y, c.chunk.z);
+        if (c.edited && !s.editedBefore.count(key) && !s.chunks.count(key)) ++out.chunksChangedOutside;
+    }
+    for (const auto& kv : voxFoundStreamCache)
+        if (!s.editedBefore.count(kv.first) && !s.chunks.count(kv.first)) ++out.chunksChangedOutside;
+    // the edit history holds the site's edits: an undo / redo of one would write part of the site back
+    voxFoundHistory.clear();
+    // the structure registry: every entry made since the snapshot goes, with whatever it still owns
+    std::vector<VoxFoundStructure> keep;
+    for (const auto& st : voxFoundStructures) {
+        if (s.structureIds.count(st.id)) {
+            keep.push_back(st);
+            continue;
+        }
+        ++out.structuresRemoved;
+        if (renderCoordinator)
+            for (const auto& l : st.lights)
+                if (l.is_object() && l.value("id", -1) >= 0 && renderCoordinator->getLightManager().removeLight(l["id"].get<int>()))
+                    ++out.structureLightsRemoved;
+        if (itemPropManager)
+            for (const auto& p : st.props)
+                if (p.is_string() && itemPropManager->removeProp(p.get<std::string>())) ++out.structurePropsRemoved;
+        if (placedObjectManager)
+            for (const auto& f : st.fixtures)
+                if (f.is_string() && placedObjectManager->remove(f.get<std::string>())) ++out.structureFixturesRemoved;
+    }
+    voxFoundStructures.swap(keep);
+    voxFoundStructureNext = s.structureNext;
+    voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
+    return out;
 }
 
 // F7.9b: the switched world streams. A shift keeps every edited region chunk (codec v3, F3.3) in voxFoundStreamCache,
@@ -4269,6 +4411,8 @@ void VoxFoundWorld::sceneSave() {
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the leaving scene's chunks
     voxFoundStructures.clear();    // its registry (saved with it; the next scene loads its own)
+    voxFoundStructuresRestored = false;   // rehearsal: ... once
+    voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     voxFoundOverlayDb = false;
     voxFoundHistory.clear();
     voxFoundSceneLog.push_back({{"save", saved}, {"off", off}});

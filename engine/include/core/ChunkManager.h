@@ -295,6 +295,31 @@ public:
     void setVoxFoundTreeCell(VoxFoundTreeCellFn fn) { m_voxFoundTreeCell = std::move(fn); }
     const VoxFoundTreeCellFn& voxFoundTreeCell() const { return m_voxFoundTreeCell; }
     const VoxFoundWriteFn& voxFoundWrite() const { return m_voxFoundWrite; }
+    /// Rehearsal (worldforge-v2 on main): the UNDO of a box of the switched world - what the old model's "discard
+    /// the site's chunks so they regenerate" became. The store cannot regenerate a box on demand, so the box is
+    /// SNAPSHOT before a site's job (take: every resident chunk touching the inclusive cube box, as the store holds
+    /// it, and what the store's own structure registry holds) and written back on a refusal (restore) or forgotten
+    /// when the site is built (drop). One snapshot at a time (the lazy realizer builds one site at a time).
+    struct VoxFoundBoxUndoStats {
+        bool ran = false;                  ///< a snapshot existed and was written back
+        int chunksSnapshotted = 0;         ///< chunks the snapshot held
+        int chunksRestored = 0;            ///< of them, chunks whose voxels differed and were written back
+        int chunksLeftRegion = 0;          ///< of them, chunks no longer resident (their kept copy was put right instead)
+        int chunksChangedOutside = 0;      ///< chunks changed since the snapshot that it does NOT hold (NOT undone)
+        long long voxelsRestored = 0;      ///< voxels written back
+        int structuresRemoved = 0;         ///< structure-registry entries made since the snapshot, removed
+        int structureLightsRemoved = 0;    ///< lights those entries still owned, removed with them
+        int structurePropsRemoved = 0;     ///< item props those entries still owned, removed with them
+        int structureFixturesRemoved = 0;  ///< fixture records those entries still owned, removed with them
+        size_t snapshotBytes = 0;          ///< what the snapshot cost in memory
+    };
+    struct VoxFoundBoxUndo {
+        std::function<int(const glm::ivec3& minCube, const glm::ivec3& maxCube)> take;   ///< returns chunks snapshotted
+        std::function<VoxFoundBoxUndoStats()> restore;
+        std::function<void()> drop;
+    };
+    void setVoxFoundBoxUndo(VoxFoundBoxUndo u) { m_voxFoundBoxUndo = std::move(u); }
+    const VoxFoundBoxUndo& voxFoundBoxUndo() const { return m_voxFoundBoxUndo; }
     /// Rehearsal merge (worldforge-v2 on main): the MATERIAL NAME read of the switched world. Main exposed occupancy
     /// only; the settlement pipeline needs to tell ground from tree matter and to recognise a material in a cell.
     /// The hook answers for ONE world 1/8 m voxel: its material name, "" for air or a chunk the store does not have.
@@ -331,6 +356,7 @@ public:
 private:
     const Core::VoxFound::WorldReads* m_voxFoundReads = nullptr;
     VoxFoundWriteFn m_voxFoundWrite;   // F7.13
+    VoxFoundBoxUndo m_voxFoundBoxUndo;   // rehearsal: a refused site's undo (see VoxFoundBoxUndo)
     std::vector<glm::vec3> m_flamingPoints;   // D4 follow-up: state=flaming voxels' world centres (see addFlamingPoints)
     VoxFoundClearBoxesFn m_voxFoundClearBoxes;
     VoxFoundTreeCellFn m_voxFoundTreeCell;   // F7.14

@@ -125,6 +125,63 @@ public:
             return tree;
         });
         cm.setVoxFoundMaterialAt([this](const glm::ivec3& v) -> std::string { return materialAt(v); });
+        // The undo of a box (ChunkManager::VoxFoundBoxUndo - the seam the lazy realizer's undo of a refused site asks).
+        // THE SAME SEAM AS THE EDITOR'S, NOT THE SAME WRITE: VoxFoundWorld keeps each chunk's BlockStore and writes it
+        // back through RegionEdit::loadChunk; WorldStore has no whole-chunk write, so this keeps the same copies and
+        // writes back every voxel that differs through WorldStore::paint. No structure registry here (none exists).
+        ChunkManager::VoxFoundBoxUndo undo;
+        undo.take = [this](const glm::ivec3& minCube, const glm::ivec3& maxCube) { return snapshotBox(minCube, maxCube); };
+        undo.restore = [this] { return restoreBox(); };
+        undo.drop = [this] { m_snapshot.clear(); m_snapshotTaken = false; ++snapshotsDropped; };
+        cm.setVoxFoundBoxUndo(std::move(undo));
+    }
+
+    // ---- the box undo (see install) ---------------------------------------------------------------------------------
+    int snapshotsTaken = 0, snapshotsRestored = 0, snapshotsDropped = 0;
+    int snapshotBox(const glm::ivec3& minCube, const glm::ivec3& maxCube) {
+        m_snapshot.clear();
+        const glm::ivec3 lo = fdiv(minCube, kChunkCubes), hi = fdiv(maxCube, kChunkCubes);
+        for (const glm::ivec3& c : residentChunks()) {
+            if (c.x < lo.x || c.y < lo.y || c.z < lo.z || c.x > hi.x || c.y > hi.y || c.z > hi.z) continue;
+            m_snapshot.emplace(std::make_tuple(c.x, c.y, c.z), *store.chunkStore(c));
+        }
+        m_snapshotTaken = true;
+        ++snapshotsTaken;
+        return static_cast<int>(m_snapshot.size());
+    }
+    ChunkManager::VoxFoundBoxUndoStats restoreBox() {
+        ChunkManager::VoxFoundBoxUndoStats out;
+        if (!m_snapshotTaken) return out;
+        out.ran = true;
+        out.chunksSnapshotted = static_cast<int>(m_snapshot.size());
+        std::vector<std::pair<glm::ivec3, std::string>> cells;
+        for (const auto& [key, kept] : m_snapshot) {
+            const glm::ivec3 c(std::get<0>(key), std::get<1>(key), std::get<2>(key));
+            const Core::VoxFound::BlockStore* cur = store.chunkStore(c);
+            if (!cur) { ++out.chunksLeftRegion; continue; }
+            out.snapshotBytes += kept.memoryBytes();
+            const size_t before = cells.size();
+            const glm::ivec3 nb = kept.dim() / kBlockVoxels;
+            for (int bx = 0; bx < nb.x; ++bx) for (int by = 0; by < nb.y; ++by) for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t us = 0, uc = 0;
+                if (kept.uniformBlock(b, us) && cur->uniformBlock(b, uc) && us == uc) continue;
+                for (int x = 0; x < kBlockVoxels; ++x) for (int y = 0; y < kBlockVoxels; ++y) for (int z = 0; z < kBlockVoxels; ++z) {
+                    const glm::ivec3 p = b * kBlockVoxels + glm::ivec3(x, y, z);
+                    const uint8_t want = kept.at(p);
+                    if (cur->at(p) == want) continue;
+                    cells.push_back({c * kCV + p, want ? store.palette()[want] : std::string("air")});   // the palette only grows: a kept id still names its material
+                }
+            }
+            if (cells.size() > before) ++out.chunksRestored;
+        }
+        std::string err;
+        if (!cells.empty() && !store.paint(cells, &err)) out.ran = false;   // nothing written (reported as not undone)
+        else out.voxelsRestored = static_cast<long long>(cells.size());
+        m_snapshot.clear();
+        m_snapshotTaken = false;
+        ++snapshotsRestored;
+        return out;
     }
 
     // ---- the batched write (world 1/8 m voxels, material names; "" / "air" erases) ---------------------------------
@@ -261,6 +318,10 @@ public:
 
 private:
     static constexpr int kCV = Core::VoxFound::WorldReads::kChunkVoxels;
+    static constexpr int kChunkCubes = Core::VoxFound::kChunkM;            // 1 m cubes along an engine chunk
+    static constexpr int kBlockVoxels = Core::VoxFound::kBlock;            // 1/8 m voxels along a block
+    std::map<std::tuple<int, int, int>, Core::VoxFound::BlockStore> m_snapshot;   // the box undo's kept chunks
+    bool m_snapshotTaken = false;
     template <class F>
     void forEachVoxelOfCube(const glm::ivec3& cube, F&& f) const {
         const glm::ivec3 c = fdiv(cube, 32);

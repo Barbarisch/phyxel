@@ -15482,6 +15482,11 @@ void Application::registerWorldForgeCommands() {
     reg.on("worldforge_lazy", [this, streamingGen, noGen](const Core::APICommand& cmd, nlohmann::json& r) {
         Phyxel::WorldGenerator* g = streamingGen();
         if (!g) return noGen(r);
+        // REHEARSAL-DIAG: {"debug_refuse_next": true} - the NEXT site the lazy realizer starts is built whole and then
+        // refused (one route marked blocked after the build), so the undo of a refused site can be measured live.
+        static const std::shared_ptr<bool> debugRefuseNext = std::make_shared<bool>(false);
+        if (cmd.params.contains("debug_refuse_next") && cmd.params["debug_refuse_next"].is_boolean())
+            *debugRefuseNext = cmd.params["debug_refuse_next"].get<bool>();
         if (cmd.params.contains("enabled") && cmd.params["enabled"].is_boolean()) {
             if (!cmd.params["enabled"].get<bool>()) {
                 worldForgeLazy.reset();
@@ -15501,6 +15506,10 @@ void Application::registerWorldForgeCommands() {
                     if (vfw) { nlohmann::json saved; vfw->handleVoxFoundSave(saved); }
                     saveWaterMeta();
                 };
+                // Rehearsal (a refused site's undo): the lights its build registered go back through the light manager
+                if (renderCoordinator)
+                    d.host.removePointLight = [this](int id) { return renderCoordinator && renderCoordinator->getLightManager().removeLight(id); };
+                d.debugRefuseNext = [flag = debugRefuseNext] { const bool on = *flag; *flag = false; return on; };   // REHEARSAL-DIAG
                 d.jobs = mainThreadJobs.get();
                 d.marginU = std::clamp(cmd.params.value("margin_u", d.marginU), 0, 96);            // 0 = the rect alone; 96 = three chunks
                 d.sampleStride = std::clamp(cmd.params.value("sample_stride", d.sampleStride), 1, 32);   // never coarser than a chunk
@@ -15508,6 +15517,7 @@ void Application::registerWorldForgeCommands() {
             }
         }
         r = worldForgeLazy ? worldForgeLazy->status() : nlohmann::json::object();
+        r["debug_refuse_next"] = *debugRefuseNext;   // REHEARSAL-DIAG
         r["enabled"] = worldForgeLazy != nullptr;
         r["success"] = true;
     });

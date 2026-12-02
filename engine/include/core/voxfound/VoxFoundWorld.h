@@ -228,6 +228,25 @@ public:
     bool voxFoundOverlapStub = false;
     nlohmann::json voxFoundStructuresJson() const;
     void voxFoundStructuresLoad();
+    /// Rehearsal (defect: point lights doubled on restart): the registry is read from world_meta ONCE per world. Every
+    /// stream shift switches the world off and on again, and each switch-on used to read the registry again - adding
+    /// every saved structure's lights a second time and replacing the in-memory registry (entries made since the last
+    /// save were lost). Reset where a new world begins (voxFoundBoot, sceneSave).
+    bool voxFoundStructuresRestored = false;
+    size_t voxFoundStructuresLoadCalls = 0, voxFoundStructuresLoadSkipped = 0;
+    // Rehearsal (a refused site's undo; ChunkManager::VoxFoundBoxUndo): the box's chunks as the region held them
+    // before the site's job, their "edited" marks, and the structure registry's ids.
+    struct VoxFoundSiteSnapshot {
+        struct Kept { Core::VoxFound::BlockStore store; bool edited = false; };
+        bool taken = false;
+        std::map<std::tuple<int, int, int>, Kept> chunks;
+        std::set<std::tuple<int, int, int>> editedBefore;   // every chunk already edited (region + stream cache)
+        std::set<int> structureIds;
+        int structureNext = 1;
+        size_t bytes = 0;
+    } voxFoundSiteSnapshot;
+    int voxFoundSiteSnapshotTake(const glm::ivec3& minCube, const glm::ivec3& maxCube);
+    ChunkManager::VoxFoundBoxUndoStats voxFoundSiteSnapshotRestore();
     bool voxFoundBoundsStub = false;
     // F7.18: the water span store (step-7 port 1)
     bool voxFoundTodayStreamOff = false;   // the step-7 gate: today's streaming off while switched

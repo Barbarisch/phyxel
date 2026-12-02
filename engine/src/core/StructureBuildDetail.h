@@ -54,6 +54,14 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
                                   const StructureBuildService::Deps& deps,
                                   const nlohmann::json& planMeta, bool doSnapshot);
 
+// The residency refusal (M0, WorldForgeV2Plan section 5): in a STREAMING world, a structure voxel whose chunk is not
+// resident, not saved, and where the generator would put terrain under the structure's columns. Returns the refusal
+// ({"success": false, "error": "placement into un-generated terrain: ...", "ungenerated_chunks", "placed": 0}) or a
+// null json when every target chunk is a legitimate target. READ-ONLY. Asked twice: by the place stage BEFORE its
+// first write (rehearsal, defect 3 - the check used to run only here in the tail, after the pad had been cut and
+// refilled and the shell's cells cleared), and by the tail itself (other callers). Defined in StructureBuildService.cpp.
+nlohmann::json ungeneratedTargetRefusal(ChunkManager* chunkManager, const StructureResult& structure);
+
 // A structure's location markers (its front door among them): snapped to standable ground
 // (StructureBuildService::snapToStandable over chunkManager->hasVoxelAt, never into the XZ box
 // [bboxMin, bboxMax] - WORLD CUBES), registered in `registry` when one is given, and reported as the

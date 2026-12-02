@@ -122,6 +122,9 @@ public:
     /// incremental rebuild (block by block where they differ; the neighbours' border planes follow) and marks it
     /// edited.
     Stats loadChunk(size_t i, const BlockStore& saved);
+    /// Rehearsal (a refused site's undo): chunk i's "differs from the generator" mark, put back to what it was when a
+    /// snapshot of the chunk was taken (loadChunk always sets it).
+    void setEdited(size_t i, bool edited) { if (i < m_chunks.size()) m_chunks[i].edited = edited; }
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
     /// F7.6d: the chunks whose voxels lie within `margin` voxels of the box [lo, hi] (none for an empty box)

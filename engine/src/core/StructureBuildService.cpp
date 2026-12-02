@@ -152,6 +152,43 @@ nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locati
 // location + placed-object registration (+ assembly_plan metadata), grass
 // clearing under the footprint, navgrid rebuild. (PhaseClock/PlaceOutcome live
 // in StructureBuildDetail.h, shared with StructureForge.cpp.)
+nlohmann::json ungeneratedTargetRefusal(ChunkManager* chunkManager, const StructureResult& structure) {
+    if (!chunkManager || !chunkManager->isStreamingGenerationEnabled()) return nullptr;
+    glm::ivec3 smin(INT_MAX), smax(INT_MIN);
+    for (const auto& v : structure.voxels) {
+        smin = glm::min(smin, v.position);
+        smax = glm::max(smax, v.position);
+    }
+    WorldGenerator* gen = chunkManager->getStreamingGenerator();
+    WorldStorage* ws = chunkManager->getWorldStorage();
+    std::unordered_set<glm::ivec3, ChunkCoordHash> targets;
+    for (const auto& v : structure.voxels)
+        targets.insert(Utils::CoordinateUtils::worldToChunkCoord(v.position));
+    nlohmann::json ungenerated = nlohmann::json::array();
+    for (const auto& cc : targets) {
+        // PORTED (voxfound): resident = the switched world's store has the chunk (WorldReads::hasChunk)
+        if (const VoxFound::WorldReads* reads = chunkManager->voxFoundReads(); reads && reads->hasChunk(cc)) continue;
+        if (ws && ws->chunkExists(cc)) continue;               // saved: ensureChunkAt LOADS it
+        bool terrain = (gen == nullptr);                       // no generator: cannot prove air
+        if (gen) {
+            const glm::ivec3 o = cc * 32;
+            for (int x = std::max(o.x, smin.x); x <= std::min(o.x + 31, smax.x) && !terrain; ++x)
+                for (int z = std::max(o.z, smin.z); z <= std::min(o.z + 31, smax.z) && !terrain; ++z)
+                    if (gen->sampleSurface(x, z).surfaceY >= o.y) terrain = true;
+        }
+        if (terrain) ungenerated.push_back({{"cx", cc.x}, {"cy", cc.y}, {"cz", cc.z}});
+    }
+    if (ungenerated.empty()) return nullptr;
+    LOG_WARN_FMT("StructureBuild", "REFUSING placement: " << ungenerated.size()
+                 << " target chunk(s) are un-generated terrain (would materialize empty)");
+    return {{"success", false},
+            {"error", "placement into un-generated terrain: " +
+                      std::to_string(ungenerated.size()) +
+                      " target chunk(s) are not resident, not saved, and the generator "
+                      "would put terrain there - stream the site in first"},
+            {"ungenerated_chunks", ungenerated}, {"placed", 0}};
+}
+
 PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohmann::json& params,
                                   const StructureBuildService::Deps& deps,
                                   const nlohmann::json& planMeta, bool doSnapshot) {
@@ -175,37 +212,9 @@ PlaceOutcome placeAndRegisterImpl(const StructureResult& structure, const nlohma
     // (the "structures on thin air" family). The grounding gate covers the footprint's own
     // chunk; this covers every chunk a wall or roof reaches. A chunk the generator would
     // leave as pure air under the structure's columns is a legitimate target.
-    if (chunkManager && chunkManager->isStreamingGenerationEnabled()) {
-        WorldGenerator* gen = chunkManager->getStreamingGenerator();
-        WorldStorage* ws = chunkManager->getWorldStorage();
-        std::unordered_set<glm::ivec3, ChunkCoordHash> targets;
-        for (const auto& v : structure.voxels)
-            targets.insert(Utils::CoordinateUtils::worldToChunkCoord(v.position));
-        nlohmann::json ungenerated = nlohmann::json::array();
-        for (const auto& cc : targets) {
-            // PORTED (voxfound): resident = the switched world's store has the chunk (WorldReads::hasChunk)
-            if (const VoxFound::WorldReads* reads = chunkManager->voxFoundReads(); reads && reads->hasChunk(cc)) continue;
-            if (ws && ws->chunkExists(cc)) continue;               // saved: ensureChunkAt LOADS it
-            bool terrain = (gen == nullptr);                       // no generator: cannot prove air
-            if (gen) {
-                const glm::ivec3 o = cc * 32;
-                for (int x = std::max(o.x, out.smin.x); x <= std::min(o.x + 31, out.smax.x) && !terrain; ++x)
-                    for (int z = std::max(o.z, out.smin.z); z <= std::min(o.z + 31, out.smax.z) && !terrain; ++z)
-                        if (gen->sampleSurface(x, z).surfaceY >= o.y) terrain = true;
-            }
-            if (terrain) ungenerated.push_back({{"cx", cc.x}, {"cy", cc.y}, {"cz", cc.z}});
-        }
-        if (!ungenerated.empty()) {
-            out.response = {{"success", false},
-                            {"error", "placement into un-generated terrain: " +
-                                      std::to_string(ungenerated.size()) +
-                                      " target chunk(s) are not resident, not saved, and the generator "
-                                      "would put terrain there - stream the site in first"},
-                            {"ungenerated_chunks", ungenerated}, {"placed", 0}};
-            LOG_WARN_FMT("StructureBuild", "REFUSING placement: " << ungenerated.size()
-                         << " target chunk(s) are un-generated terrain (would materialize empty)");
-            return out;
-        }
+    if (nlohmann::json refusal = ungeneratedTargetRefusal(chunkManager, structure); !refusal.is_null()) {
+        out.response = std::move(refusal);
+        return out;
     }
 
     PhaseClock pc;

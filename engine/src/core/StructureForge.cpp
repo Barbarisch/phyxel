@@ -1193,6 +1193,8 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
     // foundation on it. Replaces bare median-seating.
     int W = std::max(ctx.program.footprintW, 1), D = std::max(ctx.program.footprintD, 1);
     ctx.oy = reqY;
+    bool structurePlanned = false;   // rehearsal, defect 3: the shell realized early (for the residency refusal) at plannedOy
+    int plannedOy = reqY;
     {
         std::vector<int> tops;
         std::vector<glm::ivec2> cells;
@@ -1238,19 +1240,52 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
         // as WHOLE trees — flooded outward from the footprint cells so the
         // trunk/canopy overhanging the lot goes too, never a half-tree fused
         // into a wall. {"keep_vegetation": true} refuses the build instead.
+        // The pad level and the substructure's depth, each derived in ONE place (read-only: the terrain tops read
+        // above, the request, the realized shell) - the early residency check below and the writes further down ask these.
+        const auto padLevelOf = [&] {
+            // M5b-1 (chain 103): a caller that knows the level the building must stand at - the settlement
+            // realizer seating a lot at the way it fronts - passes "pad_y"; otherwise the median of the
+            // footprint's terrain tops (minimum cut + fill).
+            return ctx.params.contains("pad_y") && ctx.params["pad_y"].is_number_integer()
+                       ? ctx.params["pad_y"].get<int>()
+                       : StructureGenerator::planPadLevel(tops);
+        };
+        const auto sunkDepthOf = [&] {
+            // Depth comes from what the realizer BUILT: the foundation course's top,
+            // recorded per-cell in the plan. crawlHeightCubes is 0 for a crawlspace -
+            // it measures an occupiable void, not the masonry course - so keying off
+            // it sank basements only and left every crawlspace building on a plinth.
+            int subDepth = ctx.shell.crawlHeightCubes;
+            for (const auto& f : ctx.shell.plan.foundation)
+                subDepth = std::max(subDepth, f.topY);
+            return (subDepth > 0 && (ctx.program.substructure == "basement" || ctx.program.substructure == "crawlspace")) ? subDepth : 0;
+        };
+        if (!vegSeeds.empty() && params.value("keep_vegetation", false)) {
+            LOG_WARN_FMT("StructureBuild", "REFUSING build at (" << ox << "," << oz
+                         << "): " << vegSeeds.size()
+                         << " tree cells in the footprint (keep_vegetation)");
+            rep.action = StageReport::Action::Refused;
+            rep.refusal = {{"error", "vegetation in footprint: " +
+                              std::to_string(vegSeeds.size()) +
+                              " tree cells - refused (keep_vegetation is set); "
+                              "move the build or drop keep_vegetation"},
+                    {"vegetation_cells", static_cast<int>(vegSeeds.size())}};
+            return rep;
+        }
+        // ORDER (rehearsal, defect 3): the RESIDENCY refusal before the FIRST WRITE. It ran only in the placement tail
+        // (placeAndRegisterImpl), after this stage had already cleared the trees, cut and refilled the pad, dug the
+        // substructure and cleared every cell of the shell - StructureGroundingTest measured a refused build that had
+        // changed 49,152 voxels of the resident pad chunk and tried to write air into 3 chunks that are not resident.
+        // The shell's world cells depend only on where it will be seated, and that is known here from reads alone.
+        if (!tops.empty()) plannedOy = padLevelOf() + 1 - sunkDepthOf();
+        ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, plannedOy, oz));
+        structurePlanned = true;
+        if (nlohmann::json refusal = detail::ungeneratedTargetRefusal(chunkManager, ctx.structure); !refusal.is_null()) {
+            rep.action = StageReport::Action::Refused;
+            rep.refusal = std::move(refusal);
+            return rep;
+        }
         if (!vegSeeds.empty()) {
-            if (params.value("keep_vegetation", false)) {
-                LOG_WARN_FMT("StructureBuild", "REFUSING build at (" << ox << "," << oz
-                             << "): " << vegSeeds.size()
-                             << " tree cells in the footprint (keep_vegetation)");
-                rep.action = StageReport::Action::Refused;
-                rep.refusal = {{"error", "vegetation in footprint: " +
-                                  std::to_string(vegSeeds.size()) +
-                                  " tree cells - refused (keep_vegetation is set); "
-                                  "move the build or drop keep_vegetation"},
-                        {"vegetation_cells", static_cast<int>(vegSeeds.size())}};
-                return rep;
-            }
             const glm::ivec3 lo(ox - 16, 0, oz - 16);
             const glm::ivec3 hi(ox + W + 16, scanTop + 48, oz + D + 16);
             static constexpr size_t kMaxVegFlood = 60000;   // runaway-forest backstop
@@ -1287,12 +1322,7 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
             ctx.response["vegetation_cleared_cells"] = static_cast<int>(toClear.size());
         }
         if (!tops.empty()) {
-            // M5b-1 (chain 103): a caller that knows the level the building must stand at - the settlement
-            // realizer seating a lot at the way it fronts - passes "pad_y"; otherwise the median of the
-            // footprint's terrain tops (minimum cut + fill).
-            const int padLevel = ctx.params.contains("pad_y") && ctx.params["pad_y"].is_number_integer()
-                                     ? ctx.params["pad_y"].get<int>()
-                                     : StructureGenerator::planPadLevel(tops);
+            const int padLevel = padLevelOf();
             std::vector<glm::ivec3> cut;          // terrain above the pad -> remove
             StructureResult fill;                 // terrain below the pad -> add (Dirt)
             for (size_t i = 0; i < tops.size(); ++i) {
@@ -1339,15 +1369,7 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
             // Same geometry for both substructures — the difference is semantic (a
             // cellar is occupiable, a crawlspace is not), and a "slab" has zero
             // substructure height so it is untouched.
-            // Depth comes from what the realizer BUILT: the foundation course's top,
-            // recorded per-cell in the plan. crawlHeightCubes is 0 for a crawlspace —
-            // it measures an occupiable void, not the masonry course — so keying off
-            // it sank basements only and left every crawlspace building on a plinth.
-            int subDepth = ctx.shell.crawlHeightCubes;
-            for (const auto& f : ctx.shell.plan.foundation)
-                subDepth = std::max(subDepth, f.topY);
-            if (subDepth > 0 && (ctx.program.substructure == "basement" ||
-                                 ctx.program.substructure == "crawlspace")) {
+            if (const int subDepth = sunkDepthOf(); subDepth > 0) {
                 const int depth = subDepth;                     // substructure height (cubes)
                 ctx.oy = padLevel + 1 - depth;                  // ground floor stays at grade
                 std::vector<glm::ivec3> dig;
@@ -1364,7 +1386,8 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
     }
     ctx.msPad = ctx.pc.lap();
     const int oy = ctx.oy;
-    ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, oy, oz));
+    if (!structurePlanned || oy != plannedOy)   // (the early realization stands when the seat is the one it assumed)
+        ctx.structure = StructureRealizer::toStructureResult(ctx.shell, glm::ivec3(ox, oy, oz));
     if (ctx.structure.voxels.empty()) {
         rep.action = StageReport::Action::Refused;
         rep.refusal = {{"error", "Failed to generate structure (unknown type or invalid params)"}};
