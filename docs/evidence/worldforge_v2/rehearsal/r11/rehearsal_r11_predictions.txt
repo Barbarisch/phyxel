@@ -1,0 +1,12 @@
+REHEARSAL R11 PREDICTIONS (written 2026-12-02 before any run; exe build/editor/Release/phyxel.exe dated Dec 2 09:42 - NEWER than R10's exe of Dec 1 14:20:52)
+A1. Run A outcome is BUILT with gate 10 of 10: 80%.
+A2. Run A voxel sum equals R10's 6d5720300dfe73ed (and 99115802 voxels): 45% (the exe was rebuilt since R10; arrival timing may change which chunks are present in the box).
+A3. Run A object count equals 44 (23 fixture + 21 item): 65%.
+B1. After restart, before lazy, the hamlet is there with the same voxel sum as end of run A: 50% (chunks may not be streamed around the default camera; sum may be over fewer chunks).
+B2. After restart placed objects reload at the same count as A (no loss): 70%.
+B3. With lazy enabled + focus on the site, NO second build is attempted (ledger says already built): 60%.
+B4. No doubled objects/props/lights after B's lazy phase: 60%; item props or lights doubled or lost on reload (before any rebuild): 35% that something differs from A.
+B5. Sum after lazy in B equals sum at end of A: 50%.
+C1. Run C (from the east) outcome BUILT 10 of 10: 75%.
+C2. Run C voxel sum equals run A's: 50%.
+C3. Run C object count equals run A's: 65%.

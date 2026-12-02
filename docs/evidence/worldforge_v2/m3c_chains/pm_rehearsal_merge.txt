@@ -476,3 +476,25 @@ RESULT, RUN R10 (written 2026-12-01 14:24; by the delegated agent - predictions 
     forgets records and removes locations only.
 THE REHEARSAL IS PAUSED HERE: the owner interrupted with a shadow defect (jittery, low-resolution shadows). The
   worktree keeps the staged, uncommitted merge with every change above.
+
+THE REHEARSAL RESUMED (written 2026-12-02 10:26). The merge is now COMMITTED on its own branch, rehearsal/worldforge-v2-on-main
+(67540079, pushed) - not for merging anywhere. It also carries the tree-shadow change of fix/tree-shadow-jitter.
+RUNS R11 A / B / C (a delegated agent, NO code changed, predictions first; exe of 2026-12-02 09:42:49 - NOT run R10's
+  binary; evidence docs/evidence/worldforge_v2/rehearsal/r11/; I read the three voxel sums in the kept json myself):
+  A, REPEAT (fresh database, from the west): built, gate 10 of 10, 44 objects (23 fixture + 21 item), voxel sum
+     6d5720300dfe73ed over 99,115,802 voxels - EQUAL TO RUN R10's, on a different binary; 122 of 123 build log
+     lines identical, the last identical as far as R10's copy was kept.
+  C, SECOND ARRIVAL ORDER (fresh database, from the east): built, 10 of 10, 44 objects, the SAME SUM; the build's
+     log lines differ in 0 lines; the object records equal one for one.
+  B, RESTART on A's saved database: the 44 objects load; with the realizer on and the focus on the site NO second
+     build is attempted (no job, no realize line); after the ground streams in the box reads the SAME SUM; objects
+     not doubled.
+     A DEFECT: POINT LIGHTS DOUBLE ON RESTART - 17 after the build, 27 after the restart (10 of the furnish's lights
+     present twice at one position). The log says "Structure lights restored from world.db: 0". Cause not
+     investigated.
+     Before the ground streams, the box reads 0 chunks and a zero sum - a restart's site exists only once its
+     region streams (expected of a streaming world; noted because the sum instrument reads zero there).
+  The save call saved 5 chunks.
+  WHAT THIS IS: three runs agreeing with the fourth - one hamlet, two arrival orders, two binaries, one restart -
+  one voxel sum. WHAT IT IS NOT: a test (nothing in the test target runs any of this), an audit, more than one
+  site, a town, the packaged game, a body walking.

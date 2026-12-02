@@ -1,0 +1,33 @@
+total 2732
+drwxr-xr-x 1 reaper 197121       0 Dec  2 10:11 .
+drwxr-xr-x 1 reaper 197121       0 Dec  1 12:57 ..
+-rw-r--r-- 1 reaper 197121    8192 Dec  2 10:11 default.db
+-rw-r--r-- 1 reaper 197121   32768 Dec  2 10:11 default.db-shm
+-rw-r--r-- 1 reaper 197121 2694880 Dec  2 10:13 default.db-wal
+-rw-r--r-- 1 reaper 197121   55468 Dec  2 10:12 default.db.watergen
+api up after ~6s
+=== READS B before 10:14:35
+lazy: {"enabled":false,"success":true}
+sum: {"chunks_missing":36,"chunks_present":0,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"0000000000000000","voxel_m":0.125,"voxels":0}
+placed: n= 44 keys= ['count', 'objects'] {('fixture',): 23, ('item',): 21} distinct ids 44
+wfstatus: {"applied":true,"enabled":true,"ledger":{"planHash":9055894318058997290,"sites":[{"buildings":4,"error":"","id":0,"lotFailures":0,"lots":[{"lot":0,"plot":0,"reason":"","status":"realized","typology":"longhouse"},{"lot":1,"plot":1,"reason":"","status":"realized","typology":"croft"},{"lot":2,"plot":2,"reason":"","status":"realized","typology":"croft"},{"lot":3,"plot":3,"reason":"","status":"realized","typology":"croft"}],"map":{"areas":[],"bake_ms":32.49300003051758,"buildable_fraction":0.973437488079071,"dropped_lots":0,"entry_node":2,"era":"medieval","ford_note":"9 cells of fordable creek are not forded: the ramp a ford needs there is longer than the ground to the site's edge","lots":[{"door
+jobs: {"count":0,"jobs":[]}
+lights: {'ambient_strength': 1.0, 'max_point_lights': 32, 'max_spot_lights': 16, 'point_light_count': 11, 'point_lights': 11, 'spot_light_count': 0, 'spot_lights': 0}
+--- log lines
+[31m[10:13:50.700] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=00000223D91D0F90) — characters will fall through all terrain. Check chunk grid registration on this load path.[0m
+enable: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+focus: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1200,"z":-1040}
+=== READS B after 10:15:38
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+sum: {"chunks_missing":18,"chunks_present":18,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"6d5720300dfe73ed","voxel_m":0.125,"voxels":99115802}
+placed: n= 44 keys= ['count', 'objects'] {('fixture',): 23, ('item',): 21} distinct ids 44
+wfstatus: {"applied":true,"enabled":true,"ledger":{"planHash":9055894318058997290,"sites":[{"buildings":4,"error":"","id":0,"lotFailures":0,"lots":[{"lot":0,"plot":0,"reason":"","status":"realized","typology":"longhouse"},{"lot":1,"plot":1,"reason":"","status":"realized","typology":"croft"},{"lot":2,"plot":2,"reason":"","status":"realized","typology":"croft"},{"lot":3,"plot":3,"reason":"","status":"realized","typology":"croft"}],"map":{"areas":[],"bake_ms":32.49300003051758,"buildable_fraction":0.973437488079071,"dropped_lots":0,"entry_node":2,"era":"medieval","ford_note":"9 cells of fordable creek are not forded: the ramp a ford needs there is longer than the ground to the site's edge","lots":[{"door
+jobs: {"count":0,"jobs":[]}
+lights: {'ambient_strength': 1.0, 'max_point_lights': 32, 'max_spot_lights': 16, 'point_light_count': 27, 'point_lights': 27, 'spot_light_count': 0, 'spot_lights': 0}
+--- log lines
+[31m[10:13:50.700] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=00000223D91D0F90) — characters will fall through all terrain. Check chunk grid registration on this load path.[0m
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261202_101558_327.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1606047 Dec  2 10:15 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_r11B_hamlet.png
+killed 43132
+remaining mine: []

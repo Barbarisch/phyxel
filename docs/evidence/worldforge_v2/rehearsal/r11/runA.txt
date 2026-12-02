@@ -1,0 +1,47 @@
+total 4
+drwxr-xr-x 1 reaper 197121 0 Dec  2 10:11 .
+drwxr-xr-x 1 reaper 197121 0 Dec  1 12:57 ..
+api up after ~9s
+enable: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+focus -1500: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":48,"x":-1500,"z":-1040}
+focus -1470: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":46,"x":-1470,"z":-1040}
+focus -1440: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":45,"x":-1440,"z":-1040}
+focus -1410: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":43,"x":-1410,"z":-1040}
+focus -1380: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":41,"x":-1380,"z":-1040}
+focus -1350: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":40,"x":-1350,"z":-1040}
+focus -1320: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1320,"z":-1040}
+focus -1290: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1290,"z":-1040}
+focus -1260: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":36,"x":-1260,"z":-1040}
+focus -1230: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":35,"x":-1230,"z":-1040}
+focus -1200: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1200,"z":-1040}
+outcome after ~15s poll
+=== READS A end 10:13:15
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+sum: {"chunks_missing":18,"chunks_present":18,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"6d5720300dfe73ed","voxel_m":0.125,"voxels":99115802}
+placed: n= 44 keys= ['count', 'objects'] {('item',): 21, ('fixture',): 23} distinct ids 44
+wfstatus: {"applied":true,"enabled":true,"ledger":{"planHash":9055894318058997290,"sites":[{"buildings":4,"error":"","id":0,"lotFailures":0,"lots":[{"lot":0,"plot":0,"reason":"","status":"realized","typology":"longhouse"},{"lot":1,"plot":1,"reason":"","status":"realized","typology":"croft"},{"lot":2,"plot":2,"reason":"","status":"realized","typology":"croft"},{"lot":3,"plot":3,"reason":"","status":"realized","typology":"croft"}],"map":{"areas":[],"bake_ms":32.49300003051758,"buildable_fraction":0.973437488079071,"dropped_lots":0,"entry_node":2,"era":"medieval","ford_note":"9 cells of fordable creek are not forded: the ramp a ford needs there is longer than the ground to the site's edge","lots":[{"door
+jobs: {"count":1,"jobs":[{"elapsed_seconds":16.752,"id":1000000,"label":"worldforge: 1 sites","main_thread":true,"message":"complete","progress":1.0,"result":{"plan_hash":"9055894318058997290","sites":[{"buildings":4,"id":0,"lot_failures":0,"residents":0,"status":"built","tier":"hamlet"}],"success":true},"slowest_unit":["site 0: nav rebuild",1398.6293],"state":"complete","type":"worldforge_build","unit_times":[["site 0: residency",0.0086],["site 0: planning",6.5201],["site 0: restoring ground under flora",103.0754],["site 0: clearing parcels",1.3098],["site 0: terracing parcel 1/4",314.713],["site 0: terracing parcel 2/4",45.7845],["site 0: terracing parcel 3/4",6.1967],["site 0: terracing parcel 4/4",267.2833],["site 0: grading + paving ways",633.2071],["site 0: building 1/4",562.2554],["site 0: building 2/4",468.6023],["site 0: building 3/4",377.49],["site 0: building 4/4",445.7955],["site 0
+lights: {'ambient_strength': 1.0, 'max_point_lights': 32, 'max_spot_lights': 16, 'point_light_count': 17, 'point_lights': 17, 'spot_light_count': 0, 'spot_lights': 0}
+--- log lines
+[31m[10:11:34.341] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=000001E4C289E830) — characters will fall through all terrain. Check chunk grid registration on this load path.[0m
+[32m[10:13:04.401] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)[0m
+[32m[10:13:06.496] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)[0m
+[32m[10:13:07.025] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)[0m
+[32m[10:13:07.452] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)[0m
+[32m[10:13:07.961] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+[32m[10:13:09.685] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)[0m
+[32m[10:13:11.109] [INFO] [PlacedObjectManager] Saved 44 placed objects to database[0m
+[32m[10:13:11.109] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures[0m
+[32m[10:13:11.118] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built[0m
+SAVE: {"mode":"dirty","success":true,"voxfound":{"bytes":867586,"chunks":[{"blob_hash":"12984650333144579898","bytes":158288,"chunk":[-39,1,-33],"encode_ms":1.7243,"store_bytes":2060936},{"blob_hash":"3628369564844840173","bytes":143703,"chunk":[-38,1,-34],"encode_ms":1.4979,"store_bytes":1328164},{"blob_hash":"3454193327371785394","bytes":189026,"chunk":[-38,1,-33],"encode_ms":1.8713,"store_bytes":2340508},{"blob_hash":"15491029252811929381","bytes":197762,"chunk":[-37,1,-34],"encode_ms":1.7331,"store_bytes":1477432},{"blob_hash":"17024754234620392342","bytes":178807,"chunk":[-37,1,-33],"encode_ms":1.8653,"store_bytes":1665816}],"codec":"PXF3 v1","encode_ms":8.6919,"region_chunks":32,"saved_chunks":5,"saved_from_stream_cache":0,"wall_ms":12.4214,"write_ms":2.3963}}
+[32m[10:13:11.109] [INFO] [PlacedObjectManager] Saved 44 placed objects to database[0m
+[32m[10:13:21.915] [INFO] [PlacedObjectManager] Saved 44 placed objects to database[0m
+killed 33096
+remaining mine: []
+total 2892
+drwxr-xr-x 1 reaper 197121       0 Dec  2 10:13 .
+drwxr-xr-x 1 reaper 197121       0 Dec  2 10:13 ..
+-rw-r--r-- 1 reaper 197121    8192 Dec  2 10:11 default.db
+-rw-r--r-- 1 reaper 197121   32768 Dec  2 10:11 default.db-shm
+-rw-r--r-- 1 reaper 197121 2694880 Dec  2 10:13 default.db-wal
+-rw-r--r-- 1 reaper 197121   55468 Dec  2 10:12 default.db.watergen
