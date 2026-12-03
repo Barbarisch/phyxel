@@ -16591,6 +16591,22 @@ rejected and rebuilt). Red control `WaterSkin::s_deepestThicknessForTest`. `ASki
 the uniform 1 m control 1.0000 either way. The skin's 21 tests pass. **Not yet seen on screen:** the L4 measure at the beach waits for
 a quiet GPU (62.4), and step 2 (the band) is built only if that measure still shows a seam.
 
+**64.2 (2026-12-02) - step 1 SEEN: it moved the seam, it did not remove it.** `tools/water_skin_seam_shot.py` (engine screenshots - a
+locked PC still captures), WaterBench_Coast, the §63 30 m pose, `w64_skin_on.png` / `w64_skin_off.png`. Mean colour of the band just
+past the record tiles' edge (rows 300-370) against just before it (rows 390-460):
+
+| | past the edge | before the edge |
+|---|---|---|
+| before 64.1 (`w63_shore_shipped.png`) | 145 / 182 / 175 - bright turquoise | 180 / 192 / 183 |
+| after 64.1 | **224 / 223 / 215** | 179 / 192 / 183 |
+| skin off (bare sand) | 227 / 223 / 215 | 179 / 191 / 182 |
+
+Past the edge the shallow water now reads as **bare sand** (within 3 levels of the skin switched off), while the near water at a
+similar depth just before the edge has a teal tint - a straight line at ~48 m still, the other way round. The far turquoise water
+with 4 m stair edges further out is unchanged. So the skin and the record tiles do not shade the same water the same way even at the
+same thickness - the next question is what else differs in the skin's draw (its look, its level, the refraction it reads), before
+step 2 (the band). Not signed off; the owner decides whether 64.1 stays.
+
 **Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
 tiles. M is the knob; no tier changes an outcome.
 
