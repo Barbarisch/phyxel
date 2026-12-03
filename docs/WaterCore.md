@@ -16518,6 +16518,15 @@ the games (`nvidia-smi` 3 %, no other GPU program, logged per sample from here).
 **Next:** the same hunt UNLOCKED with the engine window in front (needs the owner at the machine), and a timing of the frame's own
 acquire / present / fence-wait (`/api/debug/cpu_timing` drawFrame scopes) in the slow frames - to name what holds the queue.
 
+**62.6 (2026-12-03) - 62.5's "quiet GPU" was NOT quiet; every caught drop had another program on the GPU.** From 62.5 on the hunt
+logged the other GPU processes in every sample (`gpu_others`). Re-read: `EndarSpireGame.exe` was running in EVERY run that caught the
+drop - hunt8 run 1, hunt9 run 1, hunt10 runs 3 and 4 (6 and 5 slow samples, all with it running). It was idle when each run's start
+check read the GPU (3-5 %), so the runs were called quiet. The one run with NO other GPU program (hunt10 run 2, unlocked, the engine in
+front) had **0 slow samples in 7 minutes**. The window / lock theory is dead (hunt10: slow with the engine in front, unlocked). The
+stutter-log test (`tools/water_river_stutter_log_test.py`) ran beside the game and is void. Not yet PROVEN either way: a clean set of
+launches with no other GPU program at all, then the same with the game started, is the test. **Rule: a run is quiet only if no
+other GPU program appears in ANY of its samples, not just at its start.**
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
