@@ -708,3 +708,29 @@ gate lines of the first and last runs and the regression set's summary in the ke
   butcher, a bakery lot with no standing place.
   OPEN: the three assertions; a doorstep unit's clear above is still a no-op (a fence across an approach is not
   cleared); terraces counting tree cells; parcel clearing; later pads under eaves; the other rigs' recipes.
+
+THE VILLAGE AND THE TOWN PASS THEIR TESTS HEADLESS; THE LAB HAMLET RE-PINNED (written 2026-12-03 14:14; a delegated agent, seven builds;
+committed LOCALLY on the rehearsal branch as c70639f9; I read the regression runs' summaries, the final editor run's
+sum and gate line, and the final frame; NOT audited):
+  THE EDITOR ON THE CHANGED CODE: the lab hamlet built, "10 walkable, 0 blocked", 48 objects, and its box sum EQUAL to
+  the rig's - twice (after the village pass: d219d8fbb7427ed7; on the final code: a5bc7a10d27638e6 / 99,087,968),
+  the same after save and restart, 17 lights, nothing doubled. The pinned test was re-pinned each time ONLY on that
+  equality. The frame (read by me): the four houses, fences and ways among the trees, figures standing at doors.
+  THE VILLAGE TEST'S LAST THREE ASSERTIONS, 6 / 7 of 10 / 3 -> 0 / 10 of 10 / 0:
+   - the map's threshold now comes from the shell's own floor on the grid it will be built on (a 5-ninth floor is
+     built as 4 eighths) - the seat-offset test (wrong 3 of 3 in the census) passes;
+   - THE NINE-ON-EIGHT RELATION, MEASURED EXHAUSTIVELY: placing drops nothing; micro indices 4 and 5 read back as each
+     other on every axis; erasing drops index 4; a column filled to row 4 reads its top at row 5. It cannot be
+     one-to-one. The relation now lives in ONE header, and a paving plan is STATED AS IT WILL STAND on voxels (one
+     surface per voxel column; a surface on the shared row stated one row up). Spur read-back: 0 of 620 columns off
+     (136 of 648 before).
+  THE TOWN, 73 / 3 -> 75 walkable / 0 blocked, and its test passes: two blocks went with the village's fixes; the
+  third - a bakery lot with "no standing place" - was a seat hint taken from a cut bank's sliver, not the cell's own
+  ground. AND A FOURTH DEFECT NOBODY HAD NAMED: the town reported 24 built while one of them, the general store, had
+  been AIRED FROM ITS FLOOR UP with its props and record when the neighbouring croft was built - the placer's
+  no-stacking test compared whole canvas boxes, and two eaves met by one row. Now the footprint is compared.
+  Regression: 11 of 11 live tests, 84 of 84 unit tests in the named sets.
+  STILL RED: the town's market test (2 unpaved cells under planks, 9 unpaved columns, a door on a cliff, 9 hollow
+  faces). OPEN: a neighbour's eave inside a new building's box is still aired by the excavation; no dedicated test
+  for the footprint rule or the seat hint; the city, the creek city, the Roman town not run since the census; the
+  full live-site census not repeated.
