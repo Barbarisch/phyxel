@@ -653,3 +653,33 @@ lines; NOT audited):
   same counts, no light position twice, the same sum.
   NOT RUN: removing a building record in the editor; a forced refusal with records; the packaged host (no remover);
   the other 59 live-site tests; the full suite.
+
+THE WORLD'S EQUALITY AND THE CENSUS (written 2026-12-03 12:14; a delegated agent, three builds; committed LOCALLY on the rehearsal
+branch; I read the census's summary counts in the kept log; NOT audited; another worktree's builds, tests and a
+4.8 GB engine ran alongside throughout; the harness killed the run's wrapper shell for low memory once - the test
+process survived and finished):
+  WHY THE TEST WORLD WAS NOT THE EDITOR'S: a RIG GAP - the rig's recipe was blank where the editor's first load stores
+  the default new-world recipe, which turns the creek carve on. The difference was all in the creek beds: 43,366
+  voxels Gravel in the editor and Grass in the rig, over 187 columns - flora was never it. With the rig's lab recipe
+  corrected, the box sums EQUAL the editor's before a build (7db351f9e5256630) and after one through the sink
+  (6d5720300dfe73ed), and a test now pins both. ONLY THE LAB RIG is corrected: every other live-site rig still
+  generates without the creek carve and, but one, without flora - their worlds are not what the editor would make.
+  THE CREEK TEST'S "RAISED" COLUMNS, dumped: the roof, AND under it a sliver of one croft's stone wall and Dirt
+  foundation standing in two CHANNEL columns. Not only a scan artefact - a house's corner is in the creek. The
+  test's expectation left as it is. And with flora on, the same test shows the terrace unit counting tree cells as
+  ground to cut (cut 836, fill 74 where 0 and 0 were asserted) - the editor's log shows the same lines.
+  THE CENSUS OF THE LIVE-SITE TESTS on the merged tree (100.7 minutes): 56 RAN, 24 PASSED, 32 FAILED, 14 disabled.
+  Every failure with its first assertion is in docs/evidence/worldforge_v2/rehearsal/census/live_site_failed.txt.
+  By apparent cause (the agent's grouping, not investigated):
+   - 8 still on the old path, not on the sink.
+   - 13 REAL REFUSALS ON THE LARGER TIERS: SMALL HAMLETS PASS THEIR GATE ON THE SINK; EVERY VILLAGE, TOWN AND CITY GATE
+     IS BLOCKED - door-spur risers over the step limit (5 to 9 of them), no standing place at a door, an unpaved
+     market, towers that cannot be entered. e.g. the first village 33 walkable / 4 blocked; the town 70 / 6; the
+     walled city 78 / 13; the Roman town 48 / 6.
+   - 4 on a number in the test (a seat offset; 54 objects where 77).
+   - 5 on a facility gone or changed on main (holds; chunks saved; flora pits; the gully rule; a map planned from
+     the generator alone differing between two calls for the creek city).
+   - 2 other.
+  THE REST OF THE SUITE: 4,703 ran, 4,684 passed, 6 failed (the three of main's own, this branch's two standing reds,
+  the barrow test), 13 skipped, 52 disabled; nothing newly failing.
+  WHAT THE CENSUS SAYS: the port builds a HAMLET. It does not build a village, a town or a city.
