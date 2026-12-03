@@ -58,6 +58,24 @@ void setBridgeStub(bool on);
 /// measures water depth over (the terrain's bilinear groundOf rule, as buildTerrainArea builds it).
 int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ);
 
+/// docs/TreeSystemPlan.md §3.1 (phase 3.3): the PLAYER-EDIT LAYER. A saved chunk of a forge-v2 world stores its voxels
+/// diffed against the generated base it was composed from: a voxel equal to the base is written as the palette sentinel
+/// kGenSentinel ("take the generated value"), so plants keep growing under a saved edit. A legacy blob has no sentinel
+/// and composes to exactly its old full-snapshot meaning. ONE composition point: every chunk-blob encode / decode in the
+/// engine goes through encodeEditLayer / composeChunk (a grep test pins it).
+constexpr const char* kGenSentinel = "@gen";
+/// `current` and `base` share `palette` (world material ids). base null = a full snapshot (today's blob).
+std::vector<uint8_t> encodeEditLayer(const BlockStore& current, const BlockStore* base,
+                                     const std::vector<std::string>& palette, std::string* err = nullptr);
+/// Decodes a blob into `out` / `names` (the blob's local palette). Sentinel voxels take the base's value (`base` with
+/// ids into `basePalette`; base names are appended to `names` as needed); the sentinel's own name becomes "air" (never
+/// a material). A blob with sentinels and no base fails with `err`.
+bool composeChunk(const uint8_t* data, size_t size, const BlockStore* base, const std::vector<std::string>& basePalette,
+                  BlockStore& out, std::vector<std::string>& names, std::string* err = nullptr);
+/// The generated base of engine chunk `chunk` (terrain + flora over the chunk and a 1 m margin, as forEachRegionChunk
+/// builds it): a 256^3 store with ids into `names` (the area's palette). `floraDir` null = bare terrain.
+BlockStore generateChunkBase(WorldGenerator& gen, glm::ivec3 chunk, const std::string* floraDir, std::vector<std::string>& names);
+
 /// A template on the foundation grid (`# grid: N` + B/V lines, written by tools/voxgrid.py, e.g.
 /// tree_forge.py --grid 8). Cells are rebased to 0; bounds in cells.
 struct GridTemplate {

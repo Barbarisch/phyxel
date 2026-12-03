@@ -1592,4 +1592,97 @@ int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ) {
     return groundTopAbsAt(gen, float(worldX) + off, float(worldZ) + off);
 }
 
+std::vector<uint8_t> encodeEditLayer(const BlockStore& current, const BlockStore* base,
+                                     const std::vector<std::string>& palette, std::string* err) {
+    if (!base) return current.encodeV3(palette, err);   // a full snapshot (pool-v1 worlds, no base known)
+    if (base->dim() != current.dim()) {
+        if (err) *err = "edit layer: base and chunk dims differ";
+        return {};
+    }
+    if (palette.size() >= 256) {
+        if (err) *err = "edit layer: no palette slot left for the @gen sentinel";
+        return {};
+    }
+    const uint8_t gen = uint8_t(palette.size());
+    std::vector<std::string> pal = palette;
+    pal.push_back(kGenSentinel);
+    BlockStore layer = current;
+    const glm::ivec3 nb = current.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uc = 0, ub = 0;
+                if (current.uniformBlock(b, uc) && base->uniformBlock(b, ub)) {
+                    if (uc == ub) layer.fillBlock(b, gen);   // the whole block is the generator's
+                    continue;
+                }
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    if (current.at(p) == base->at(p)) layer.set(p, gen);
+                }
+            }
+    layer.collapse();
+    return layer.encodeV3(pal, err);
+}
+
+bool composeChunk(const uint8_t* data, size_t size, const BlockStore* base, const std::vector<std::string>& basePalette,
+                  BlockStore& out, std::vector<std::string>& names, std::string* err) {
+    if (!BlockStore::decodeV3(data, size, out, names, err)) return false;
+    int g = -1;
+    for (size_t k = 0; k < names.size(); ++k)
+        if (names[k] == kGenSentinel) g = int(k);
+    if (g < 0) return true;   // a legacy (full-snapshot) blob: exactly its old meaning
+    if (!base || base->dim() != out.dim()) {
+        if (err) *err = "edit layer blob without its generated base";
+        return false;
+    }
+    std::vector<int> mapBase(basePalette.size(), -1);   // base id -> names index (appended as needed)
+    auto nameOf = [&](uint8_t b) -> int {
+        if (b == 0) return 0;   // air is index 0 in every palette (the codec writes its name as "")
+        if (b >= mapBase.size()) return -1;
+        if (mapBase[b] >= 0) return mapBase[b];
+        const std::string& n = basePalette[b];
+        for (size_t k = 0; k < names.size(); ++k)
+            if (int(k) != g && names[k] == n) return mapBase[b] = int(k);
+        if (names.size() >= 256) return -1;
+        names.push_back(n);
+        return mapBase[b] = int(names.size() - 1);
+    };
+    const glm::ivec3 nb = out.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uo = 0, ub = 0;
+                if (out.uniformBlock(b, uo)) {
+                    if (uo != uint8_t(g)) continue;
+                    if (base->uniformBlock(b, ub)) {
+                        const int m = nameOf(ub);
+                        if (m < 0) { if (err) *err = "edit layer: palette overflow"; return false; }
+                        out.fillBlock(b, uint8_t(m));
+                        continue;
+                    }
+                }
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    if (out.at(p) != uint8_t(g)) continue;
+                    const int m = nameOf(base->at(p));
+                    if (m < 0) { if (err) *err = "edit layer: palette overflow"; return false; }
+                    out.set(p, uint8_t(m));
+                }
+            }
+    out.collapse();
+    names[size_t(g)] = "air";   // the sentinel never reaches a material lookup
+    return true;
+}
+
+BlockStore generateChunkBase(WorldGenerator& gen, glm::ivec3 chunk, const std::string* floraDir,
+                             std::vector<std::string>& names) {
+    VoxelArea a = buildTerrainArea(gen, chunk * kChunkM - 1, glm::ivec3(kChunkM + 2));
+    if (floraDir) stampFlora(a, gen, *floraDir);
+    names = a.palette;
+    return BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), glm::ivec3(kChunkM * kVoxelsPerM)));
+}
+
 }  // namespace Phyxel::Core::VoxFound

@@ -513,6 +513,24 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     flora_plants table. 143 flora / far / storage / LOD tests green. **Not in 3.2:** record mutation (the API, 3.5),
     notch / sever / fell / leaf-cluster effects on the voxels (3.4), the far tier's private generator gets records only
     at construction (phase 4 refresh).
+  - **3.3 the player-edit layer (green):** `kGenSentinel` "@gen"; `encodeEditLayer(current, base, palette)` /
+    `composeChunk(blob, base, basePalette)` / `generateChunkBase(gen, chunk, floraDir)` (StorageLab). ONE composition
+    point: save, the stream shift, the stream swap, the load and the structure proxies all go through the pair (a
+    non-resident proxy chunk's base is generated on demand). `RegionEdit::Chunk::base`: a copy of the store taken just
+    before its first change (an edit, or a saved blob's load over the freshly generated chunk) -- the base each encode
+    diffs against, so stream-out never regenerates a chunk on the main thread. **Decisions:** (1) only forge-v2 worlds
+    save the edit layer (their plants change with time); pool-v1 keeps the full snapshot, byte-for-byte as before;
+    (2) the codec names palette entry 0 (air) "" -- composeChunk maps the base's air to index 0 and renames the
+    sentinel's slot "air" (the engine's material lookup takes both as air). Tests `FloraEditLayer.*`
+    (`p3_edit_layer.txt`): the grep test (red: the rule applied to pre-3.3 VoxFoundWorld.cpp finds 5 calls,
+    `p3_red_edit_grep.txt`); legacy blobs compose to their old meaning with or without a base; an edited chunk
+    round-trips (601 B vs a 3,620 B snapshot); **equality (b)**: a kapok straddling chunks 255 | 256, chunk 255 edited
+    (a dug pit) and saved at G = 0, G advanced 40 years -- the edit layer composed over the base generated at G = 40
+    equals the chunk generated at G = 40 with the same edit (0 voxels differ; 169,272 changed by the advance); CONTROL:
+    today's full-snapshot save differs by 165,176 (the tree frozen). Blobs 319 B vs 158 KB. 296 flora / VoxFound /
+    storage / LOD tests green except main's VoxFoundBridge8.PiersReachTheGroundOnALongSpan (identical message).
+    **Not in 3.3:** the generator write path (re-stamps after a stage / record change: phase 4's runtime path, the
+    record mutations of 3.4 / 3.5 apply to chunks generated afterwards until then); undo / snapshots across a stage.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

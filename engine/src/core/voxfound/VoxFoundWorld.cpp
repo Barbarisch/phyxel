@@ -1390,7 +1390,9 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
         if (!c.edited) continue;
         std::string err;
         const auto t0 = std::chrono::steady_clock::now();
-        const std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        // §3.1 (3.3): a forge-v2 world saves the EDIT LAYER (diffed against the chunk's generated base); pool-v1 the
+        // full snapshot as before
+        const std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);
         const auto t1 = std::chrono::steady_clock::now();
         if (blob.empty()) {
             response = {{"error", err}, {"chunk", {c.chunk.x, c.chunk.y, c.chunk.z}}};
@@ -1462,7 +1464,9 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
         std::vector<std::string> names;
         std::string err;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!BlockStore::decodeV3(blob.data(), blob.size(), saved, names, &err)) {
+        // §3.1 (3.3): compose the blob over the chunk as just generated (at today's G and records): @gen voxels take
+        // the generated value, so plants keep growing under a saved edit; a legacy blob is its old full snapshot
+        if (!composeChunk(blob.data(), blob.size(), &voxFoundEdit.chunk(i).store, voxFoundPalette, saved, names, &err)) {
             errors.push_back({{"chunk", {cc.x, cc.y, cc.z}}, {"error", err}});
             continue;
         }
@@ -2370,7 +2374,17 @@ bool VoxFoundWorld::voxFoundChunkForProxy(const glm::ivec3& cc, Core::VoxFound::
     auto cit = voxFoundStreamCache.find({cc.x, cc.y, cc.z});
     if (cit != voxFoundStreamCache.end()) blob = cit->second;
     else if (ws && ws->getDb()) ws->loadVoxFoundBlob(cc, blob);
-    if (!blob.empty()) return BlockStore::decodeV3(blob.data(), blob.size(), out, names, nullptr);
+    if (!blob.empty()) {
+        // §3.1 (3.3): an edit-layer blob needs its generated base -- generated here for a non-resident chunk
+        std::string err;
+        if (composeChunk(blob.data(), blob.size(), nullptr, {}, out, names, &err)) return true;
+        if (!voxFoundRegionGen) return false;
+        WorldGenerator g(*voxFoundRegionGen);
+        std::vector<std::string> baseNames;
+        const std::string dir = "resources/templates_g8/nature";
+        const BlockStore base = generateChunkBase(g, cc, voxFoundRegionRequest.value("flora", false) ? &dir : nullptr, baseNames);
+        return composeChunk(blob.data(), blob.size(), &base, baseNames, out, names, nullptr);
+    }
     if (ws && ws->getDb() && ws->readChunkBlob(cc, blob) && !blob.empty())
         return convertPxb2(blob.data(), blob.size(), out, names, nullptr, nullptr);
     return false;
@@ -2482,7 +2496,7 @@ nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
         const auto& c = voxFoundEdit.chunk(i);
         if (!c.edited) continue;
         std::string err;
-        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);   // §3.1
         if (blob.empty()) return {{"error", "encode: " + err}};
         voxFoundStreamCache[{c.chunk.x, c.chunk.y, c.chunk.z}] = std::move(blob);
         ++cached;
@@ -2694,7 +2708,7 @@ nlohmann::json VoxFoundWorld::voxFoundStreamSwap() {
         const bool leaving = glm::any(glm::lessThan(c.chunk, job.lo)) || glm::any(glm::greaterThan(c.chunk, job.hi));
         if (!leaving || !c.edited) continue;
         std::string err;
-        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);   // §3.1
         if (!blob.empty()) voxFoundStreamCache[{c.chunk.x, c.chunk.y, c.chunk.z}] = std::move(blob), ++kept;
     }
     Core::APICommand cmd;
@@ -2993,6 +3007,11 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
     if (clearFirst) voxFoundFloraLights.clear();
     for (const auto& l : lights) voxFoundFloraLights[{l.ownerChunk.x, l.ownerChunk.y, l.ownerChunk.z}].push_back(l);
     ++voxFoundFloraLightsRev;
+}
+
+const Core::VoxFound::BlockStore* VoxFoundWorld::voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const {
+    // §3.1 (3.3): the edit layer applies to forge-v2 worlds (plants change with time); pool-v1 keeps full snapshots
+    return (voxFoundRegionGen && voxFoundRegionGen->floraForgeV2()) ? c.base.get() : nullptr;
 }
 
 void VoxFoundWorld::voxFoundGrowthLoad(const WorldRecipe* recipe) {

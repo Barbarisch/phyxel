@@ -357,6 +357,8 @@ public:
     Core::VoxFound::FloraGrowthClock voxFoundGrowth;
     bool voxFoundGrowthLoaded = false;
     void voxFoundGrowthLoad(const WorldRecipe* recipe);
+    /// §3.1 (3.3): the base an edited chunk's edit layer is diffed against (forge-v2 worlds), null = a full snapshot.
+    const Core::VoxFound::BlockStore* voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const;
     /// §3.3 (phase 3.2): the plant records (world.db flora_plants), loaded with G; generators get an immutable snapshot
     /// (voxFoundFloraRecordsSnapshot), republished whenever a record changes (phase 3.5's API).
     Core::VoxFound::FloraRecordIndex voxFoundFloraRecords;

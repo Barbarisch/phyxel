@@ -38,6 +38,10 @@ public:
         bool connStale = false;     // F3.5b: a legacy flood changed `blocking` behind `conn`
         FaceConnect connect{};
         bool edited = false;   // F3.3: an edit or a load changed its voxels (it differs from the generator: saved)
+        /// docs/TreeSystemPlan.md §3.1 (phase 3.3): the GENERATED base this chunk's edits are diffed against (the
+        /// edit layer) -- a copy of the store taken just before its first change (an edit, or a saved blob's load over
+        /// the freshly generated chunk). Null until the chunk is first changed.
+        std::shared_ptr<const BlockStore> base;
     };
     struct Stats {
         size_t chunksEdited = 0, chunksRebuilt = 0, voxelsChanged = 0;

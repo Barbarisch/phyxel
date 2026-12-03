@@ -1,0 +1,6 @@
+rule: no encodeV3( / decodeV3( call outside encodeEditLayer / composeChunk -- applied to VoxFoundWorld.cpp at HEAD (2c9b229f, before 3.3):
+1393:        const std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+1465:        if (!BlockStore::decodeV3(blob.data(), blob.size(), saved, names, &err)) {
+2373:    if (!blob.empty()) return BlockStore::decodeV3(blob.data(), blob.size(), out, names, nullptr);
+2485:        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+2697:        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);

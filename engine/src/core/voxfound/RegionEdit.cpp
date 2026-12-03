@@ -400,6 +400,9 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                     if (source && !fromSource) continue;
                     if (!inside && !materialAt && sLo == bl && sHi == bl + 7 &&
                         (!fromSource || source->uniformBlock({bx, by, bz}, srcUniform))) {
+                        uint8_t cur = 0;   // §3.1 edit layer: the base, before the first change
+                        if (!c.base && !(c.store.uniformBlock({bx, by, bz}, cur) && cur == (fromSource ? srcUniform : material)))
+                            c.base = std::make_shared<const BlockStore>(c.store);
                         const int n = c.store.fillBlock({bx, by, bz}, fromSource ? srcUniform : material);
                         if (n) {
                             st.voxelsChanged += size_t(n);
@@ -418,6 +421,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                                                      : materialAt ? (*materialAt)(c.originVoxel + p)
                                                                   : material;
                                 if (c.store.at(p) == want) continue;
+                                if (!c.base) c.base = std::make_shared<const BlockStore>(c.store);   // §3.1 edit layer
                                 c.store.set(p, want);
                                 ++st.voxelsChanged;
                                 eLo = glm::min(eLo, p);
