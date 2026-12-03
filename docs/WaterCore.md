@@ -57,7 +57,7 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **a level step inside a patch** where its awake water meets its sleeping water (27-34 mm, a dark stepped line - 58.15; open, §59) | `water_core_m4/s4_splash_flyout.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
-| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; an intermittent ~7 fps state that happens with NO river simulation too - outside the water core, §62.3) | `water_core_m4/w53_clip.mp4` |
+| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; an intermittent ~7 fps state: the CPU waiting on the water's fence while the shared queue is held, cause open, §62.5) | `water_core_m4/w53_clip.mp4` |
 | 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") - diagnosed §63: the far skin's 4 m cells drawn from ~48 m, and terrain cracks seen through the water; today's clip `w63_band_today.mp4` | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
@@ -16502,6 +16502,22 @@ ours by one factor, on and off - the shape every bad episode had, the river-off 
 stopped, the other GPU processes) before and after, and is void if another program loads the GPU.** The hunt is to be re-run on a quiet
 GPU before anything in the engine is changed for the drop.
 
+**62.5 (2026-12-02, night) - on a quiet GPU the drop still happens: 62.4's game theory was WRONG as the whole cause.** The owner closed
+the games (`nvidia-smi` 3 %, no other GPU program, logged per sample from here). Caught 15-54 s after launch in 3 of 3 rounds:
+- **The CPU waits 100-120 ms a frame on the water call's fence** (`collect.1 fence wait`, `vkWaitForFences` with no timeout,
+  `WaterCoreGpu::finishCall`). In one catch the GPU was 100 % busy (every pass inflated); in another (`water_river_reach_off_test.py`)
+  the GPU was **0-22 % busy** and the reach's own device time NORMAL (1.9 ms a tick) - the fence was late with the GPU idle: the work
+  was waiting in the queue, not running.
+- **The water submits to the same queue as the frame's drawing** (`m_queue`), so anything that holds the drawing (a swapchain acquire
+  / present held back) holds the water's fence too, and the CPU waits for both.
+- **The "3 ticks, 3,675 ground bricks" mode is an EFFECT:** slow frames give 3-tick calls (the fixed tick), and a 3-tick call's halo
+  maps more ground bricks. It ended the moment the frames recovered; releasing and re-making the reach mid-episode came back normal.
+- **Candidate (not proven):** the engine window not being shown - the PC was LOCKED (the foreground window "Windows Default Lock
+  Screen") through the last round: 15 normal and 3 slow samples while locked, so locking alone does not cause it, and no unlocked
+  run with the engine in front exists to compare. Minimised, the engine stops drawing altogether (no stall to see).
+**Next:** the same hunt UNLOCKED with the engine window in front (needs the owner at the machine), and a timing of the frame's own
+acquire / present / fence-wait (`/api/debug/cpu_timing` drawFrame scopes) in the slow frames - to name what holds the queue.
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
@@ -16535,7 +16551,7 @@ water's look and resolution, or the record tiles reach further (cost to measure)
 (the voxel foundation), outside the water core - fix there, as its own step; (3) the clear shallow water shows the bed's defects
 exactly - a look call.
 
-## 64. The near water -> far skin hand-over (§63 decision 1) - design (2026-12-02). Status: DESIGN, waiting for the owner's OK
+## 64. The near water -> far skin hand-over (§63 decision 1) - design (2026-12-02). Status: the owner approved (2026-12-02); step 1 (the mean depth) BUILT, unit-tested, not seen on screen; step 2 (the band) after the L4 measure
 
 The owner (2026-12-02), on the skin's flat turquoise squares from ~48 m: *"i thought we had figured out some kind of blend like we did
 for lakes"*. The lake blend (58.11) blends a LIVE volume's edge into the record; nothing blends the record tiles' edge (the draw radius,
@@ -16565,6 +16581,15 @@ draw each column's own thickness, so the near water shows the sand through and t
 - (b) L4 on a QUIET GPU (62.4's rule), WaterBench_Coast at the §63 pose: the seam tool across the 48 m hand-over -
   brightness / colour difference against the control (58.15's method) today vs designed; the skin-off control.
 - (c) the record's books unchanged to the bit; 51.5's `TheFlyInToASplashAndOutHasNoHolesAndTheBooksExact` still green.
+
+**64.1 (2026-12-02) - step 1 BUILT: the mean depth.** The owner: *"yes, build it"*. `SkinCell::depthUm` - the wet columns' thickness
+summed in MICROMETRES (an integer: the first build summed floats and `TheSummaryIsTheSamePerChunkAndWhole` caught it - 102 of 1,024 cells
+differed in the last bits between the per-chunk and the whole-region pass, the sum's order; an integer sum is order-free, 0 differ);
+the skin column's drawn bottom = its top - depthUm / wet (the top unchanged); the generator cache format 1 -> 2 (an old file is
+rejected and rebuilt). Red control `WaterSkin::s_deepestThicknessForTest`. `ASkinCellIsDrawnAtItsColumnsMeanDepth` (a 10 cm lake with a
+2 m pit in every 4 x 4): deepest rule 2.0000 m on all 1,120 skin columns (RED), mean 0.2188 m (designed 0.21875), level unchanged;
+the uniform 1 m control 1.0000 either way. The skin's 21 tests pass. **Not yet seen on screen:** the L4 measure at the beach waits for
+a quiet GPU (62.4), and step 2 (the band) is built only if that measure still shows a seam.
 
 **Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
 tiles. M is the knob; no tier changes an outcome.

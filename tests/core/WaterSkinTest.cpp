@@ -39,6 +39,7 @@ namespace {
 struct AnalyticRecord {
     std::function<bool(int, int)> wet;
     std::function<float(int, int)> top = [](int, int) { return 1.0f; };
+    std::function<float(int, int)> bottom = [](int, int) { return 0.0f; };   // §64: a bed (0 = the tests before §64)
     long reads = 0;
     void install(WaterCoreManager& mgr) {
         mgr.setSpanIo(
@@ -49,7 +50,7 @@ struct AnalyticRecord {
                 const float yLo = static_cast<float>(lo.y), yHi = static_cast<float>(hi.y + 1);
                 for (int z = lo.z; z <= hi.z; ++z) for (int x = lo.x; x <= hi.x; ++x) {
                     if (!wet(x, z)) continue;
-                    ColumnRun r; r.bottomY = std::max(0.0f, yLo); r.topY = std::min(top(x, z), yHi);
+                    ColumnRun r; r.bottomY = std::max(bottom(x, z), yLo); r.topY = std::min(top(x, z), yHi);
                     if (r.topY <= r.bottomY) continue;
                     r.mass = static_cast<double>(r.topY - r.bottomY);
                     ColumnRuns c; c.x = x; c.z = z; c.runs.push_back(r);
@@ -338,6 +339,52 @@ TEST(WaterSkinTest, ASkinCellIsFlatAtItsOwnLevel) {
     EXPECT_GT(ro, 0);   // the control measures the defect
     EXPECT_GT(quads, 50);
     EXPECT_EQ(offLevel, 0);
+}
+
+// §64 (the owner, 2026-12-02: the skin's flat bright squares past ~48 m): the shader takes a run's thickness as the absorption floor,
+// and a skin cell kept its DEEPEST column's bottom - a shallow beach with one deep column in a 4 m cell was coloured as all deep.
+// Prediction: a lake 10 cm deep over sand with one 2 m column in every 4 x 4 (a creek's pits): every wet skin column, at every level,
+// drawn at the lake's level (1.000) with a thickness of the cells' MEAN depth, (15 x 0.10 + 2.00) / 16 = 0.21875 m, within 1 mm.
+// RED (s_deepestThicknessForTest, today's rule): 2.0 m everywhere. Control: a uniform 1 m lake draws 1 m either way.
+TEST(WaterSkinTest, ASkinCellIsDrawnAtItsColumnsMeanDepth) {
+    SkinSettingsGuard guard;
+    WaterCoreManager::s_locality.drawM = 48.0f;
+    WaterCoreManager::s_recordDraw.on = true;
+    WaterCoreManager::s_skin.on = true;
+    struct Off { ~Off() { WaterSkin::s_deepestThicknessForTest = false; } } off;
+    auto measure = [](bool deepest, bool pits, long& n, float& minT, float& maxT, float& worstTop) {
+        WaterSkin::s_deepestThicknessForTest = deepest;
+        WaterCoreManager mgr(ground);
+        AnalyticRecord rec;
+        rec.wet = [](int x, int z) { return x >= 96 && x < 352 && z >= -128 && z < 128; };
+        if (pits) rec.bottom = [](int x, int z) { return ((x & 3) == 0 && (z & 3) == 0) ? -1.0f : 0.9f; };
+        rec.install(mgr);
+        mgr.setViewPoint(glm::vec3(0.0f, 20.0f, 0.0f));
+        settle(mgr);
+        n = 0; minT = 1e30f; maxT = -1e30f; worstTop = 0.0f;
+        for (const WaterSurfaceField* f : mgr.skinFields())
+            for (const SurfaceColumn& c : f->cols) {
+                if (c.runs < 0.5f) continue;
+                ++n;
+                const float t = c.top[0] - c.bottom[0];
+                minT = std::min(minT, t); maxT = std::max(maxT, t); worstTop = std::max(worstTop, std::abs(c.top[0] - 1.0f));
+            }
+    };
+    long n; float lo, hi, top;
+    measure(true, true, n, lo, hi, top);
+    std::printf("[skin 64] deepest column (red control): %ld wet skin columns, thickness %.4f..%.4f m, level off by %.4f m\n", n, lo, hi, top);
+    EXPECT_GT(n, 0);
+    EXPECT_GT(hi, 1.9f);   // the control measures the defect
+    measure(false, true, n, lo, hi, top);
+    std::printf("[skin 64] mean depth:                   %ld wet skin columns, thickness %.4f..%.4f m, level off by %.4f m\n", n, lo, hi, top);
+    EXPECT_GT(n, 100);
+    EXPECT_NEAR(lo, 0.21875f, 1e-3f);
+    EXPECT_NEAR(hi, 0.21875f, 1e-3f);
+    EXPECT_LT(top, 1e-4f);   // the drawn level unchanged
+    measure(false, false, n, lo, hi, top);   // control: a uniform 1 m lake
+    std::printf("[skin 64] control, uniform 1 m lake:    %ld wet skin columns, thickness %.4f..%.4f m\n", n, lo, hi);
+    EXPECT_NEAR(lo, 1.0f, 1e-4f);
+    EXPECT_NEAR(hi, 1.0f, 1e-4f);
 }
 
 // 51.4d: a record tile over DEEP water wakes only its top into the scratch grid. Live (WaterBench_RiverCarve) tiles over ~60 m of

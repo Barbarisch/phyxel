@@ -36,11 +36,13 @@ constexpr int kSkinCellsPerChunk = 8;    ///< 32 / 4
 struct SkinCell {
     int wet = 0;
     float top = -1e30f, bottom = 1e30f;
+    int64_t depthUm = 0;   ///< §64: the wet columns' water thickness summed in MICROMETRES (drawn as the mean, not the deepest column);
+                           ///< an integer so the sum is the same in any order - per chunk or whole (TheSummaryIsTheSamePerChunkAndWhole)
     int x0 = 0, z0 = 0, x1 = -1, z1 = -1;   ///< the wet columns' extent (world columns, inclusive; x1 < x0 when dry)
     uint16_t cols = 0;   ///< 51.6: a 4 m cell's wet columns, bit (x mod 4) + 4 (z mod 4) (0 in the 8-32 m aggregates)
     uint16_t sub = 0;    ///< 51.6: WaterSkin::aggregate's answer - the cell's 4 x 4 sub-cells (each a quarter of its side) at least half wet
     bool operator==(const SkinCell& o) const {
-        return wet == o.wet && top == o.top && bottom == o.bottom && cols == o.cols
+        return wet == o.wet && top == o.top && bottom == o.bottom && depthUm == o.depthUm && cols == o.cols
                && (wet == 0 || (x0 == o.x0 && z0 == o.z0 && x1 == o.x1 && z1 == o.z1));
     }
 };
@@ -71,6 +73,8 @@ public:
     static inline bool s_wholeCellsForTest = false;
     static inline bool s_maskInRangeForTest = false;
     static inline bool s_rectShoreForTest = false;
+    /// §64 red control: a skin column's drawn thickness from the cell's DEEPEST column (the rule before §64), not its mean depth
+    static inline bool s_deepestThicknessForTest = false;
     static inline bool s_volumeBoxMaskForTest = false;   ///< TEST ONLY: 51.7's red control - a cell masked when its centre is in a box (S3)     ///< TEST ONLY: 51.6's red control - the shore by the wet rectangle alone (S3)   ///< TEST ONLY: 51.5's red control - mask the tiles in range (S3), not the drawn ones   ///< TEST ONLY: the red control - a cell drawn whole when half its AREA is wet
     struct Stats {
         int levels = 0, fields = 0, wetCells = 0, ringCells = 0;

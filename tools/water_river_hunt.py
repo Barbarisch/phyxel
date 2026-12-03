@@ -39,6 +39,31 @@ def profile(api):
     return out
 
 
+def gpu_others():
+    """62.4: the GPU's utilisation and every OTHER process on it (a game sharing the GPU voids the numbers)"""
+    try:
+        u = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,clocks.sm", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10).stdout.strip()
+        apps = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=10).stdout
+        heavy = [l.split()[-3].split("\\")[-1] for l in apps.splitlines() if ("C+G" in l or " C " in l) and any(g in l.lower() for g in ("game", "wow", ".exe")) and "phyxel" not in l.lower()]
+        desk = {"explorer.exe", "lockapp.exe", "firefox.exe", "signal.exe", "crossdeviceresume.exe", "startmenuexperiencehost.exe", "searchhost.exe",
+                "shellexperiencehost.exe", "msedgewebview2.exe", "logioptionsmgr.exe", "chrome.exe", "logioverlay.exe", "applicationframehost.exe",
+                "textinputhost.exe", "discord.exe", "windowsterminal.exe", "phoneexperiencehost.exe", "steamwebhelper.exe", "shellhost.exe",
+                "ring.exe", "systemsettings.exe"}
+        return {"util_clock": u, "procs": sorted({h for h in heavy if h.lower() not in desk and not h.startswith("...")})}
+    except Exception as e: return {"error": str(e)}
+
+
+def window_state():
+    """62.5: the foreground window's title and whether the engine window is minimised / visible (a covered window may throttle the queue)"""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        fg = u.GetForegroundWindow(); buf = ctypes.create_unicode_buffer(256); u.GetWindowTextW(fg, buf, 256)
+        eng = u.FindWindowW(None, "WaterBench_RiverCarve")
+        return {"fg": buf.value[:40], "engine_fg": bool(eng) and eng == fg, "engine_iconic": bool(u.IsIconic(eng)) if eng else None}
+    except Exception as e: return {"error": str(e)}
+
+
 def load(api):
     try:
         d = api.get("/api/debug/load_state")
@@ -71,11 +96,11 @@ def main():
         reach = next((v for v in ebc.volumes(api) if v.get("is_reach")), {})
         row = {"t": round(time.time() - t0, 1), "cpu": round(et.get("cpuFrameTime") or 0, 1), "gpu": round(et.get("gpu_frame_ms") or 0, 1),
                "frames": frames, "scopes": scopes(api), "phases": ph, "reach": {k: reach.get(k) for k in RKEYS},
-               "profile": profile(api), "load": load(api)}
+               "profile": profile(api), "load": load(api), "gpu_state": gpu_others(), "window": window_state()}
         rows.append(row)
         print(row["t"], "cpu", row["cpu"], "gpu", row["gpu"], "awake", row["reach"].get("awake_columns"), "ground", row["reach"].get("gpu_ground_bricks"),
               "ticks", row["reach"].get("gpu_ticks"), "dev", row["reach"].get("gpu_device_ms"), "load", row["load"],
-              "top", sorted(((v, k) for k, v in row["profile"].items() if isinstance(v, float) and k.count("/") >= 2), reverse=True)[:3], flush=True)
+              "gpu%", row["gpu_state"].get("util_clock"), "win", row["window"], "top", sorted(((v, k) for k, v in row["profile"].items() if isinstance(v, float) and k.count("/") >= 2), reverse=True)[:3], flush=True)
         pathlib.Path(a.out + ".json").write_text(json.dumps(rows))
         run = run + 1 if row["cpu"] > a.bad_ms else 0
         if run >= a.hold:
