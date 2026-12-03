@@ -954,6 +954,10 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
                          << " seeds in footprint)");
             ctx.response["vegetation_cleared_cells"] = static_cast<int>(toClear.size());
         }
+        // §3.2 (TreeSystemPlan 3.4b): the lot's plants also go through their RECORDS (felled + noRegrow), so a
+        // regenerated chunk never grows them back -- the voxel clear above stays for resident chunks until phase 4
+        if (!params.value("keep_vegetation", false) && chunkManager->floraLotClear())
+            ctx.response["flora_plants_felled"] = chunkManager->floraLotClear()(ox, oz, ox + W - 1, oz + D - 1);
         if (!tops.empty()) {
             const int padLevel = StructureGenerator::planPadLevel(tops);
             std::vector<glm::ivec3> cut;          // terrain above the pad -> remove

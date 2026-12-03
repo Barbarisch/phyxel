@@ -30,6 +30,10 @@ FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const
     // §3.2: breaking any voxel of a herb, fungus or aquatic plant kills it
     if (s.form == GrowthForm::Herb || s.form == GrowthForm::Fungus || s.form == GrowthForm::Aquatic) {
         kill(d.cause);
+        if (d.kind == "fell") {   // a fell also removes what is drawn (a dead herb otherwise stands wilted until it decays)
+            rec.felled = true;
+            rec.cutHeight = std::max(d.height, 0.0);
+        }
     } else if (d.kind == "stunt") {
         if (!dead) stunt();
     } else if (d.kind == "kill") {

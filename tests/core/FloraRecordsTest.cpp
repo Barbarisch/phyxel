@@ -219,3 +219,28 @@ TEST(FloraRecords, PersistThroughTheFloraPlantsTable) {
         EXPECT_EQ(b->toJson(), r.toJson());
     }
 }
+
+// §7.1 (d): two generator copies on two threads produce identical plants -- a region stamped concurrently by two
+// copies (records + G set) equals, voxel for voxel. A guard: the plant cache, the skeleton cache and the record
+// snapshot are shared between copies (no red: it never diverged; written to catch a future data race).
+#include <thread>
+TEST(FloraRecords, TwoGeneratorCopiesOnTwoThreadsStampIdentically) {
+    World w;
+    const std::string dir = repoRootR() + "/resources/templates_g8/nature";
+    auto idx = std::make_shared<FloraRecordIndex>();
+    const auto p = w.tree();
+    ASSERT_FALSE(p.species.empty());
+    FloraRecord r = recordOf(p);
+    r.tOffset = 30;
+    idx->upsert(r);
+    w.gen.setFloraRecords(idx);
+    w.gen.setFloraGrowthG(25.0);
+    WorldGenerator a = w.gen, b = w.gen;
+    VoxelArea va, vb;
+    std::thread ta([&] { va = buildTerrainArea(a, w.cLo * kChunkM, (w.cHi - w.cLo + 1) * kChunkM); stampFlora(va, a, dir); });
+    std::thread tb([&] { vb = buildTerrainArea(b, w.cLo * kChunkM, (w.cHi - w.cLo + 1) * kChunkM); stampFlora(vb, b, dir); });
+    ta.join();
+    tb.join();
+    ASSERT_EQ(va.grid.mat.size(), vb.grid.mat.size());
+    EXPECT_EQ(differing(va, vb), 0u);
+}

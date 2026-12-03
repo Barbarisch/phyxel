@@ -366,6 +366,9 @@ public:
     /// §4 (phase 3.5): the flora API (preview, state, damage, plant, growth, place_plant, stand_age) on this world --
     /// the editor's /api/flora/* routes and the Python flora module both call it. Main thread.
     nlohmann::json handleFloraApi(const std::string& action, const nlohmann::json& params);
+    /// §3.2 (phase 3.4b): a chop swing / release recorded on the plant (notch fraction, or felled at the band height)
+    nlohmann::json voxFoundFloraChopRecord(const glm::vec3& contact, float bandY, const glm::vec3& toward, double fraction,
+                                           bool felled);
     WorldRecipe voxFoundFloraRecipe;   // the world's recipe as loaded with G (stand-age overrides, growth params)
     bool voxFoundFloraRecipeLoaded = false;
     void voxFoundGrowthTick();

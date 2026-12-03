@@ -150,3 +150,50 @@ TEST(FloraApi, GrowthPlaceAndStandAgeEchoAndTakeEffect) {
     std::printf("[api] G %.1f, regional %zu plants, stand_age changed %zu\n", w.gen.floraGrowthG(),
                 g["plants_advanced"].get<size_t>(), sa["plants_changed"].get<size_t>());
 }
+
+// §3.2 (phase 3.4b): a structure build removes plants through their RECORDS -- every plant whose crown intersects the
+// lot is recorded felled (cut at the ground) with noRegrow; regenerating the region leaves no plant matter standing
+// over the lot, and a plant far outside is untouched.
+#include "core/voxfound/StorageLab.h"
+#include "core/voxfound/Collides.h"
+#include "core/MaterialRegistry.h"
+TEST(FloraApi, ClearLotFellsTheLotsPlantsWithNoRegrow) {
+    ApiWorld w;
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(repoRootA() + "/resources/materials.json"));
+    const auto p = w.tree();
+    ASSERT_FALSE(p.species.empty());
+    const int x0 = p.worldX - 3, z0 = p.worldZ - 3, x1 = p.worldX + 3, z1 = p.worldZ + 3;
+    const json r = w.call("clear_lot", {{"x0", x0}, {"z0", z0}, {"x1", x1}, {"z1", z1}, {"cause", "structure"}});
+    ASSERT_FALSE(r.contains("error")) << r.dump();
+    EXPECT_GE(r["plants_felled"].get<size_t>(), 1u);
+    const json s = w.call("state", {{"x", p.worldX + 0.5}, {"z", p.worldZ + 0.5}});
+    EXPECT_EQ(s["felled"], true);
+    EXPECT_EQ(s["noRegrow"], true);
+    EXPECT_EQ(s["cause"], "structure");
+    // the region regenerated: no tree matter above 0.5 m over the lot
+    const std::string dir = repoRootA() + "/resources/templates_g8/nature";
+    const int cy = int(std::floor(w.gen.sampleSurface(p.worldX, p.worldZ).bedHeight / kChunkM));
+    std::vector<std::string> names;
+    const glm::ivec3 ch(p.worldX >= 0 ? p.worldX / kChunkM : -((-p.worldX + kChunkM - 1) / kChunkM), cy,
+                        p.worldZ >= 0 ? p.worldZ / kChunkM : -((-p.worldZ + kChunkM - 1) / kChunkM));
+    const BlockStore base = generateChunkBase(w.gen, ch, &dir, names);
+    const int ground = floraStemGroundVoxelY(w.gen, p.worldX, p.worldZ);
+    size_t standing = 0;
+    for (int x = x0 * 8; x <= x1 * 8 + 7; ++x)
+        for (int z = z0 * 8; z <= z1 * 8 + 7; ++z)
+            for (int y = ground + 4; y < ground + 256; ++y) {
+                const glm::ivec3 local = glm::ivec3(x, y, z) - ch * (kChunkM * kVoxelsPerM);
+                if (!base.in(local)) continue;
+                if (isTreeMatter(names[base.at(local)])) {
+                    if (standing < 6) {   // where the remaining plant matter is, and the plant the API finds there
+                        const json st = w.call("state", {{"x", x / 8.0}, {"z", z / 8.0}});
+                        std::printf("[clear_lot] left: %s at voxel (%d,%d,%d) -> plant %s\n", names[base.at(local)].c_str(), x, y, z,
+                                    st.dump().substr(0, 160).c_str());
+                    }
+                    ++standing;
+                }
+            }
+    std::printf("[clear_lot] %zu plants felled; tree matter left above 0.5 m over the lot: %zu voxels\n",
+                r["plants_felled"].get<size_t>(), standing);
+    EXPECT_EQ(standing, 0u);
+}

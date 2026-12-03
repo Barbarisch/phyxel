@@ -902,6 +902,15 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     });
                 else
                     chunkManager->setVoxFoundWrite(nullptr);
+                // §3.2 (TreeSystemPlan 3.4b): structure lots remove their plants through the records (felled, noRegrow)
+                if (on)
+                    chunkManager->setFloraLotClear([this](int x0, int z0, int x1, int z1) -> int {
+                        const nlohmann::json r = handleFloraApi("clear_lot", {{"x0", x0}, {"z0", z0}, {"x1", x1}, {"z1", z1},
+                                                                              {"cause", "structure"}});
+                        return r.contains("error") ? 0 : int(r.value("plants_felled", size_t(0)));
+                    });
+                else
+                    chunkManager->setFloraLotClear(nullptr);
                 if (on && !voxFoundWriterStub)   // F7.13: whole-cube clears as boxes (RegionEdit::applyBox), one assemble
                     chunkManager->setVoxFoundClearBoxes([this](const std::vector<std::pair<glm::ivec3, glm::ivec3>>& boxes,
                                                                const std::string& label) -> size_t {
@@ -3010,6 +3019,27 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
     ++voxFoundFloraLightsRev;
 }
 
+nlohmann::json VoxFoundWorld::voxFoundFloraChopRecord(const glm::vec3& contact, float bandY, const glm::vec3& toward,
+                                                      double fraction, bool felled) {
+    // the plant the contact belongs to (the flora API's "at (x, z)": the nearest stem within 2 m); its stem ground
+    const nlohmann::json st = handleFloraApi("state", {{"x", contact.x}, {"z", contact.z}});
+    if (st.contains("error")) return {{"recorded", false}, {"reason", st["error"]}};
+    const int sx = st.value("x", 0), sz = st.value("z", 0);
+    const double ground = voxFoundRegionGen ? double(Core::VoxFound::floraStemGroundVoxelY(*voxFoundRegionGen, sx, sz)) /
+                                                  Core::VoxFound::kVoxelsPerM
+                                            : 0.0;
+    nlohmann::json q = {{"x", sx + 0.5}, {"z", sz + 0.5}, {"cause", "chop"}, {"height", std::max(0.0, double(bandY) - ground)}};
+    if (felled) q["kind"] = "fell";
+    else {
+        q["kind"] = "notch";
+        q["notch_fraction"] = fraction;
+        q["dir"] = std::atan2(double(toward.z), double(toward.x));
+    }
+    nlohmann::json out = handleFloraApi("damage", q);
+    out["recorded"] = !out.contains("error");
+    return out;
+}
+
 nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nlohmann::json& params) {
     using namespace Core::VoxFound;
     if (!voxFoundRegionGen) return {{"error", "flora api: no streaming VoxFound world (load a region with editable:true)"}};
@@ -3270,6 +3300,18 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
         severed = !any;
     }
     r["severed"] = severed;
+    {   // §3.2 (phase 3.4b): the notch goes through the plant's RECORD (fraction = footprint columns cut through in
+        // the band; facing the chopper) -- a notch stunts, at the kill fraction it kills (the voxels are the edit layer)
+        size_t cut = 0;
+        for (const auto& [x, z] : foot) {
+            bool any = false;
+            for (int y = bandLo; y <= bandHi && !any; ++y) any = isLog(voxFoundEdit.voxelAt({x, y, z}));
+            cut += !any;
+        }
+        const double frac = foot.empty() ? 0.0 : std::max(double(cut) / double(foot.size()), 0.01);
+        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(hit) * vm, (float(notch->bandY) + 0.5f) * vm, -fwd,
+                                                    severed ? 1.0 : frac, false);
+    }
     if (!severed) {   // where the notch's front now is (the next swing's target; a player steps around the trunk)
         float best = 1e30f;
         glm::ivec3 fv(0);
@@ -3323,6 +3365,8 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
     const bool ok = voxFoundWorldBreak((lo + hi) * 0.5f, (extent + 2.0f) * 0.25f, 0.02f, fwd, &rep);
     r["release"] = {{"ok", ok}, {"bodies", rep.value("bodies", -1)}, {"error", rep.value("error", std::string())},
                     {"window_m", std::clamp(std::ceil(std::max(8.0f, extent + 2.0f)), 2.0f, 32.0f)}};
+    // §3.2 (3.4b): a released crown = the plant FELLED at the band (its record keeps the cut height for the stump)
+    if (ok) r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(hit) * vm, (float(bandLo) + 0.5f) * vm, -fwd, 1.0, true);
     if (extent + 2.0f > 32.0f) r["release"]["clipped"] = "crown taller / wider than the 32 m break window";
     return r;
 }

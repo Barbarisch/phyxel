@@ -565,6 +565,25 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     pre-3.5 binary answers 404 (`p3_red_api.txt`); green -- preview / state / damage / growth on port 8471 against a
     real hazel (`p3_green_api_live.txt`). **Not done:** the standalone GameShell host's routes (`GameApiService`), the
     Python functions not run live (compiled; same function as the routes).
+  - **3.4b damage routing through records + equality (d) (green):**
+    - **Chop:** each swing of `voxFoundChop` records a NOTCH on the plant (fraction = the footprint columns cut through in
+      the band, height above its stem ground, facing the chopper; a severed cut records fraction 1 -> dead); a
+      released crown records the plant FELLED at the band (`voxFoundFloraChopRecord` -> the flora API). The voxels
+      themselves stay the edit layer, consistent with the record on reload (both show the kerf / no crown).
+    - **Structures:** `clear_lot` (flora API, core) records every plant whose STAGE VOXELS intersect the lot (a 2 x
+      crown + 2 m pre-filter, then the plant drawn as the stamp draws it, its record's damage included) as felled at the
+      ground with noRegrow, cause "structure"; StructureForge calls it through `ChunkManager::floraLotClear` (set by
+      VoxFoundWorld) after its vegetation gate. **Decision:** the existing voxel clear stays (resident chunks re-stamp
+      from records only in phase 4). Found on the way: a felled herb / fungus / aquatic was only killed -- it stood
+      wilted on the lot until it decayed -> a fell on any form records felled (rule test extended).
+    - Tests: `FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow` (red: the envelope test left 199 voxels standing,
+      `p3_red_lot_envelope.txt`; the exact test still left them -- the herb rule -- then green: 10 plants felled, 0 plant
+      voxels above 0.5 m over the lot, `p3_green_lot.txt`); **equality (d)** `TwoGeneratorCopiesOnTwoThreadsStampIdentically`
+      (a guard: two copies with records + G stamp a region concurrently, identical; no red -- it never diverged).
+    - **Not routed (recorded):** the B-key break's cut-through vs chip split (breaks stay edit-layer voxels; a chip does not
+      stunt yet); falling debris from the plant's regenerated voxels (release still floods the crown); settlement
+      clearing (`FloraSweep`) audited: it edits the cube grid only, not the 1/8 m world -- untouched. The chop and
+      clear_lot routing have no live run.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

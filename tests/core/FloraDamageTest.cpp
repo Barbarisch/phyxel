@@ -111,6 +111,8 @@ TEST(FloraDamage, RulesFollowTheDamageTable) {
         FloraRecord f = base;
         f.species = "male_fern";
         EXPECT_EQ(apply(*fern, f, {"stunt", "trample"}).record.state, "dead") << "herb / fungus / aquatic: any damage kills";
+        FloraDamage fl{"fell", "structure"};
+        EXPECT_TRUE(apply(*fern, f, fl).record.felled) << "a felled herb is gone, not a wilted standing herb";
     }
     EXPECT_FALSE(apply(*oak, base, {"burn", "x"}).ok) << "an unknown kind is refused";
     {

@@ -299,6 +299,72 @@ json standAge(FloraApiContext& c, const json& p) {
             {"overrides", c.recipe->floraStandAgeOverrides.size()}, {"restamp", "phase 4"}};
 }
 
+json clearLot(FloraApiContext& c, const json& p) {
+    for (const char* k : {"x0", "z0", "x1", "z1"})
+        if (!p.contains(k)) return refuse(std::string("clear_lot: ") + k + " is required");
+    const int x0 = std::min(p["x0"].get<int>(), p["x1"].get<int>()), x1 = std::max(p["x0"].get<int>(), p["x1"].get<int>());
+    const int z0 = std::min(p["z0"].get<int>(), p["z1"].get<int>()), z1 = std::max(p["z0"].get<int>(), p["z1"].get<int>());
+    if (int64_t(x1 - x0 + 1) * int64_t(z1 - z0 + 1) > 1024LL * 1024LL) return refuse("clear_lot: lot over 1024 x 1024 m");
+    const std::string cause = p.value("cause", std::string("structure"));
+    // the plants whose crown can reach the lot: stems within the flora margin cap (32 m) of it
+    constexpr int kReachM = 32;
+    size_t felled = 0;
+    json sample = json::array();
+    for (const auto& pl : c.gen->planFlora(x0 - kReachM, z0 - kReachM, x1 + kReachM, z1 + kReachM, 0)) {
+        if (!pl.forge) continue;
+        const FloraSpecies* sp = c.gen->floraSpecies()->find(pl.species);
+        PlantLife life;
+        if (!sp || !c.gen->floraLifeOf(pl, life) || life.state == LifeState::Gone || life.state == LifeState::Unborn) continue;
+        // a cheap pre-filter (2 x the crown envelope + 2 m: the forge's crowns scatter past the envelope, measured up to
+        // 1.26 x in 2d.1), then the EXACT test (§3.2 "plants whose stage voxels intersect the lot"): the plant drawn as
+        // the stamp draws it (its record's damage included), any voxel column inside the lot
+        const double reach = 2.0 * std::max(crownRadiusAt(*sp, life.age), floraGroundRadiusM(*sp, life.age)) + 2.0;
+        const double cx = pl.worldX + 0.5, cz = pl.worldZ + 0.5;
+        const double dx = std::max({double(x0) - cx, 0.0, cx - double(x1 + 1)});
+        const double dz = std::max({double(z0) - cz, 0.0, cz - double(z1 + 1)});
+        if (dx * dx + dz * dz > reach * reach) continue;
+        FloraRecord rec = recordFor(c, pl);
+        {
+            PlantRequest req;
+            req.species = sp;
+            req.seed = life.seed;
+            req.age = life.age;
+            req.decayStage = life.decayStage;
+            req.leafMatOverride = pl.leafMat;
+            req.waterDepthM = pl.waterDepth;
+            req.severed = rec.severed;
+            req.removedLeafClusters = rec.removedLeafClusters;
+            if (rec.felled) req.cutHeightM = rec.cutHeight;
+            if (rec.notch.has) req.notch = {true, rec.notch.height, rec.notch.dir, rec.notch.fraction};
+            const ForgedPlant plant = floraPlant(req);
+            const int vx0 = x0 * 8, vx1 = (x1 + 1) * 8 - 1, vz0 = z0 * 8, vz1 = (z1 + 1) * 8 - 1;
+            const int sx = pl.worldX * 8 + 4, sz = pl.worldZ * 8 + 4;   // the stem voxel column (the stamp's anchor)
+            bool hits = false;
+            for (int x = 0; x < plant.dim.x && !hits; ++x)
+                for (int z = 0; z < plant.dim.z && !hits; ++z) {
+                    const int wx = sx + x + plant.origin.x, wz = sz + z + plant.origin.z;
+                    if (wx < vx0 || wx > vx1 || wz < vz0 || wz > vz1) continue;
+                    for (int y = 0; y < plant.dim.y && !hits; ++y) hits = plant.mat[plant.idx({x, y, z})] != 0;
+                }
+            if (!hits) continue;
+        }
+        if (rec.felled && rec.noRegrow) continue;
+        FloraDamage d;
+        d.kind = "fell";
+        d.cause = cause;
+        d.height = 0.0;   // the lot is built on: nothing of the plant remains, not even a stump
+        const auto res = applyFloraDamage(*sp, rec, d, c.gen->floraGrowthG() + rec.tOffset, life.age);
+        if (!res.ok) continue;
+        FloraRecord out = res.record;
+        out.noRegrow = true;   // §3.2: a structure lot never regrows its plants
+        store(c, out);
+        ++felled;
+        if (sample.size() < 20) sample.push_back({{"x", pl.worldX}, {"z", pl.worldZ}, {"species", pl.species}});
+    }
+    if (felled) publish(c);
+    return {{"plants_felled", felled}, {"sample", sample}, {"restamp", "phase 4"}};
+}
+
 }  // namespace
 
 json floraApi(FloraApiContext& c, const std::string& action, const json& params) {
@@ -317,6 +383,7 @@ json floraApi(FloraApiContext& c, const std::string& action, const json& params)
         if (action == "growth") return growth(c, params);
         if (action == "place_plant") return placePlant(c, params);
         if (action == "stand_age") return standAge(c, params);
+        if (action == "clear_lot") return clearLot(c, params);
     } catch (const std::exception& e) {
         return refuse(action + ": malformed request (" + e.what() + ")");
     }

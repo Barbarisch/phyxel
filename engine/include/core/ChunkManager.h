@@ -292,6 +292,11 @@ public:
     using VoxFoundWriteFn =
         std::function<size_t(const std::vector<std::pair<glm::ivec3, std::string>>& voxels, const std::string& label)>;
     void setVoxFoundWrite(VoxFoundWriteFn fn) { m_voxFoundWrite = std::move(fn); }
+    /// docs/TreeSystemPlan.md §3.2 (phase 3.4b): a structure lot's plants removed through their RECORDS (felled +
+    /// noRegrow) -- set by VoxFoundWorld (the flora API's clear_lot); returns the plants recorded. Empty = no flora world.
+    using FloraLotClearFn = std::function<int(int x0, int z0, int x1, int z1)>;
+    void setFloraLotClear(FloraLotClearFn fn) { m_floraLotClear = std::move(fn); }
+    const FloraLotClearFn& floraLotClear() const { return m_floraLotClear; }
     /// F7.13: whole-cube clears as boxes (world 1/8 m voxels, inclusive).
     using VoxFoundClearBoxesFn =
         std::function<size_t(const std::vector<std::pair<glm::ivec3, glm::ivec3>>& boxes, const std::string& label)>;
@@ -321,6 +326,7 @@ public:
 private:
     const Core::VoxFound::WorldReads* m_voxFoundReads = nullptr;
     VoxFoundWriteFn m_voxFoundWrite;   // F7.13
+    FloraLotClearFn m_floraLotClear;   // §3.2 (3.4b)
     std::vector<glm::vec3> m_flamingPoints;   // D4 follow-up: state=flaming voxels' world centres (see addFlamingPoints)
     VoxFoundClearBoxesFn m_voxFoundClearBoxes;
     VoxFoundTreeCellFn m_voxFoundTreeCell;   // F7.14
