@@ -683,3 +683,28 @@ process survived and finished):
   THE REST OF THE SUITE: 4,703 ran, 4,684 passed, 6 failed (the three of main's own, this branch's two standing reds,
   the barrow test), 13 skipped, 52 disabled; nothing newly failing.
   WHAT THE CENSUS SAYS: the port builds a HAMLET. It does not build a village, a town or a city.
+
+THE FIRST VILLAGE (written 2026-12-03 13:11; a delegated agent, six builds; committed LOCALLY on the rehearsal branch; I read the
+gate lines of the first and last runs and the regression set's summary in the kept logs; NOT audited; no editor run):
+  THE VILLAGE'S GATE: "33 walkable, 4 blocked" with 5 door-spur risers over the step -> "34 walkable, 0 blocked", 0 risers.
+  THREE MEASURED CAUSES, each fixed at its source:
+   1. THE MAP WAS PLANNED ON WHOLE CUBES. The planner took the ground as (cube + 1) x 9 while the ways' paving reads
+      it per micro column: the map's way level and the stamp differed at 9 of 10 seats, by 4 under to 9 over. The
+      map's ground is now the terrain function's own top voxel - no chunk read - pinned by a test (0 of 65,536
+      columns differ on five areas). After: 0 pads differ, 0 way levels differ, 0 risers. This is the "map planned
+      on cube-granular ground" item carried since run R8.
+   2. A door approach the map states straight was bypassed by a dogleg spur along the frontage. Where the map states
+      the approach, the spur now stays straight.
+   3. THE NINE-ON-EIGHT COLUMN SHARING AGAIN: the paving's side restore wrote a bank into paved columns, because nine
+      micro columns sit on eight voxel columns and two of them share one. A side column sharing its voxel column
+      with a paved one is no longer put back.
+  The village test itself is STILL RED on three map-agreement assertions (the gate passes): a style's floor of 5
+  ninths is built as 4 eighths, so three thresholds stand 1 ninth off the map's; and three approach cells read a
+  neighbour's voxel column. Three of the four village tests pass.
+  THE LAB HAMLET'S PINNED SUM TEST IS RED, as it should be: what is built changed (d219d8fbb7427ed7 / 99,088,005
+  voxels in the rig, where 6d5720300dfe73ed / 99,115,802 was pinned against the editor). Not re-pinned: the editor
+  has not been run on this code.
+  THE TOWN, one run, not worked on: 73 walkable / 3 blocked (was 70 / 6) - a 5-micro step at a croft, a pinch at the
+  butcher, a bakery lot with no standing place.
+  OPEN: the three assertions; a doorstep unit's clear above is still a no-op (a fence across an approach is not
+  cleared); terraces counting tree cells; parcel clearing; later pads under eaves; the other rigs' recipes.
