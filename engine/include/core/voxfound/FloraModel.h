@@ -89,4 +89,15 @@ double autoTrunkStylization(const FloraSpecies& s);
 /// FloraPlan.ForgeV2GroundWoodNeverOnAGatedColumn. The planner keeps that disc off river / road / water columns.
 double floraGroundRadiusM(const FloraSpecies& s, double ageYr);
 
+/// docs/TreeSystemPlan.md §3.12 (phase 2d.3): a glowing plant's lights -- registered per PLANT, never per block.
+/// At most species.glow.maxLights, at the centroids of the plant's glowing cells (its glow part: wood or leaf cells of a
+/// floraGlow material) clustered from seeds picked by the plant's own RNG stream; positions in metres from the
+/// instance origin (the stem column's centre, on the ground). Intensity = glow.strength x growth (height over half the
+/// species' final height, clamped [0.25, 1]) x decay fade (kFloraGlowDecayFade); none once that fade is 0 or the plant
+/// draws no glowing cell. Sorted (y, x, z). Reads plant categories from the MaterialRegistry.
+struct PlantGlowLight { glm::vec3 pos{0.0f}; glm::vec3 color{1.0f}; float intensity = 0; float radius = 0; };
+constexpr double kFloraGlowDecayFade[8] = {1.0, 0.8, 0.6, 0.4, 0.2, 0.0, 0.0, 0.0};   // ART-DIRECTION, by decay stage
+std::vector<PlantGlowLight> plantGlowLights(const FloraSpecies& s, const ForgedPlant& plant, uint64_t seed, double age,
+                                            int decayStage);
+
 }  // namespace Phyxel::Core::VoxFound

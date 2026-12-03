@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <map>
 #include <string>
+
+#include <glm/glm.hpp>
 #include <vector>
 
 namespace Phyxel::Core::VoxFound {
@@ -47,6 +49,8 @@ struct FloraSpecies {
     double depthMinM = 0, depthMaxM = 0;
     std::string flow;                               // "still" | "still_or_slow" | "any" | ""
     double maxDistanceToWaterM = 0;                 // §3.11 riparian band (willow, alder): 0 = no water relation
+    // §3.12 glow (ART-DIRECTION): a species property. maxLights 0 = the species does not glow.
+    struct Glow { glm::vec3 color{1.0f}; double strength = 0; std::string part; int maxLights = 0; } glow;
     // form-specific grounded sizes
     std::map<std::string, double> extra;            // e.g. arm_onset_height_m, pad_length_m, cap_diameter_m
     int tableVersion = 0;                           // resources/tree_growth.json "version" (keys the skeleton cache)

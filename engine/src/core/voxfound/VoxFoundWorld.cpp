@@ -2577,6 +2577,7 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
                 for (int z = job->lo.z; z <= job->hi.z; ++z)
                     if (voxFoundEdit.indexOf({x, y, z}) < 0) job->entering.push_back({x, y, z});
         job->areas.resize(job->entering.size());
+        job->lights.resize(job->entering.size());
         job->start = std::chrono::steady_clock::now();
         const bool flora = voxFoundRegionRequest.value("flora", false);
         auto* raw = job.get();
@@ -2591,7 +2592,11 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
                     const std::string dir = "resources/templates_g8/nature";
                     for (size_t k; (k = next.fetch_add(1)) < raw->entering.size();) {
                         raw->areas[k] = buildTerrainArea(g, raw->entering[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-                        if (flora) stampFlora(raw->areas[k], g, dir, -1, nullptr);   // §3.7: the recipe's margin
+                        if (flora) {   // §3.7: the recipe's margin; §3.12: this chunk owns its stems' glow lights
+                            const int N = kChunkM * kVoxelsPerM;
+                            const std::pair<glm::ivec3, glm::ivec3> owner{raw->entering[k] * N, raw->entering[k] * N + (N - 1)};
+                            raw->lights[k] = stampFlora(raw->areas[k], g, dir, -1, nullptr, &owner).lights;
+                        }
                     }
                 } catch (const std::exception& e) {
                     std::lock_guard<std::mutex> lk(errMu);
@@ -2618,6 +2623,11 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
     const auto t0 = std::chrono::steady_clock::now();
     if (job.prepared < job.entering.size()) {   // one entering chunk per frame
         const size_t k = job.prepared++;
+        {   // §3.12: the entering chunk's owned glow lights (replacing any it held before it left)
+            const glm::ivec3 ec = job.entering[k];
+            voxFoundFloraLights[{ec.x, ec.y, ec.z}] = job.lights[k];
+            ++voxFoundFloraLightsRev;
+        }
         VoxelArea& a = job.areas[k];
         uint8_t remap[256] = {};
         for (size_t m = 1; m < a.palette.size() && m < 256; ++m) {
@@ -2975,8 +2985,30 @@ void VoxFoundWorld::voxFoundAssemble(const std::vector<uint16_t>& leafTex, const
     voxFoundEdit.assemble(voxFoundPreview, leafTex, changed);
 }
 
+void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::FloraStampStats::PlantLight>& lights,
+                                           bool clearFirst) {
+    if (clearFirst) voxFoundFloraLights.clear();
+    for (const auto& l : lights) voxFoundFloraLights[{l.ownerChunk.x, l.ownerChunk.y, l.ownerChunk.z}].push_back(l);
+    ++voxFoundFloraLightsRev;
+}
+
 void VoxFoundWorld::voxFoundEmissiveTick() {
     if (!renderCoordinator) return;
+    {   // §3.12 (2d.3): flora glow -- per plant, owned by the stem's chunk, through RenderCoordinator's own flora path
+        const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
+        if (!up && !voxFoundFloraLights.empty()) { voxFoundFloraLights.clear(); ++voxFoundFloraLightsRev; }
+        for (auto it = voxFoundFloraLights.begin(); it != voxFoundFloraLights.end();)   // owner chunk left: lights go
+            if (voxFoundEdit.indexOf({it->first[0], it->first[1], it->first[2]}) < 0) {
+                it = voxFoundFloraLights.erase(it);
+                ++voxFoundFloraLightsRev;
+            } else ++it;
+        if (voxFoundFloraLightsRev != voxFoundFloraLightsSent) {
+            std::vector<Core::VoxFound::FloraStampStats::PlantLight> all;
+            for (const auto& [k, v] : voxFoundFloraLights) all.insert(all.end(), v.begin(), v.end());
+            renderCoordinator->setFloraLights(std::move(all));
+            voxFoundFloraLightsSent = voxFoundFloraLightsRev;
+        }
+    }
     const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
     const uint64_t rev = up ? voxFoundPreview.revision : ~0ull - 1;
     if (rev == voxFoundEmissiveRevision) return;
@@ -3945,6 +3977,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
         rb = forEachRegionChunk(gen, lo, hi, flora ? &floraDir : nullptr, onChunk, bounded ? &window : nullptr,
                                 std::clamp(cmd.params.value("gen_threads", 4), 1, 32));   // 4: measured fastest (F7.9a)
         setTerrainLegacy(false);
+        voxFoundFloraLightsSet(rb.flora.lights, true);   // §3.12: a fresh region's glow lights (one owner per plant)
     }
     if (!err.empty()) {
         response = {{"error", err}};

@@ -428,6 +428,29 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     forge-v2 built 14 bucket mesh sets (oak 95,944 tris in 2.4 s off-thread), 72 mesh draws, 0 card draws, no errors;
     the pool-v1 control at the same pose built none. The screenshot is a smoke check (near and far mixed), not a
     tier-isolating capture.
+  - **2d.3 flora glow (green):** species `glow {color, strength, part, max_lights}` (tree_growth.json, ART-DIRECTION)
+    parsed into `FloraSpecies::glow`; `MaterialDef::floraGlow` parsed; the per-block emitter scan SKIPS floraGlow
+    materials (`enchanted_bark`, `TwigEnchanted`, and the new `LeafGlowGreen` / `LeafGlowBlue` -- passable flora leaves
+    aliasing glow_green / glow_blue's textures; the glow-bush look variants now use them, closing the 2b open item
+    "glow-bush leaves stay solid"; 133 materials). `plantGlowLights` (FloraModel.h): at most `maxLights` lights at the
+    centroids of the plant's glowing cells of its glow part, clustered (8 Lloyd steps) from seeds of the plant's own
+    RNG; intensity = strength x growth (height over half the final height, clamped [0.25, 1]) x
+    `kFloraGlowDecayFade` {1, .8, .6, .4, .2, 0, 0, 0} (ART-DIRECTION); radius 4 + 2 x cluster extent, <= 16 m.
+    Registration: `stampFlora(..., lightOwner)` returns the lights of the plants whose STEM BASE voxel lies in the owner
+    box -- each chunk owns its stems, so a plant split across chunks registers once; the streaming worker and
+    `forEachRegionChunk` pass each chunk's own box; VoxFoundWorld keeps lights by owner chunk (pruned when the chunk
+    leaves) and hands them to `RenderCoordinator::setFloraLights` -- its OWN path, keyed (plantId = floraHash(cellSeed,
+    generation), index): known keys `updatePointLight` in place (stable ids), new keys add (`LightSource::Flora`),
+    missing keys are removed. Tests `FloraGlow.*`: g1 red under `PHYXEL_FLORA_GLOW_STUB=1` (the old per-block rule:
+    worst enchanted oak 1,800 lights) -> 4 (`p2d_red_glow_stub.txt`, `p2d_green_glow.txt`); g2 whole region = chunk by
+    chunk (78 lights, 36 glowing plants), and its in-test CONTROL (owner = the chunk's area incl. margin) double-registers
+    12 -- the owner rule is what keeps one; g3 enchanted oak 6.0 / 4.8 / 3.6 / 2.4 / 1.2 / 0 by decay stage, glow bush
+    2.0 then 0 (its leaves wilt to a non-glowing material at decay 1). **g3 has no captured red** (the per-plant fade
+    is a new function; nothing to compare). **Not covered:** a chopped / edited glowing plant keeps its lights until
+    phase 3's records (the lights come from the plan + stamp); WorldStore's offline save and the single-area lab path do
+    not collect lights; g4 (stable ids across a runtime stage change) is phase 4. **Live check NOT done:**
+    `tools/flora_2d_glow_live.py` (find an enchanted oak by flora_plan, read /api/debug/light_stats by source) was
+    stopped by the host for low system memory during its search, before any result -- open.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

@@ -1,0 +1,46 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraGlow.*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraGlow
+[ RUN      ] FloraGlow.EnchantedOakRegistersAtMostMaxLights
+[32m[11:15:42.373] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g1] worst lights per enchanted oak 1800 (per-block scan 1796); plant lights over 9 oaks 36
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGlowTest.cpp(109): error: Expected: (worst) <= (size_t(oak->glow.maxLights)), actual: 1800 vs 4
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGlowTest.cpp(110): error: Expected equality of these values:
+  worstBlock
+    Which is: 1796
+  0u
+    Which is: 0
+the per-block emitter scan must skip floraGlow materials
+
+[  FAILED  ] FloraGlow.EnchantedOakRegistersAtMostMaxLights (1055 ms)
+[ RUN      ] FloraGlow.LightsRegisterOncePerPlantAcrossChunks
+[32m[11:15:43.429] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[11:15:43.432] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[11:15:43.667] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[11:15:43.667] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[11:15:43.668] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[11:15:51.318] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[11:15:51.319] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.51016 s[0m
+[32m[11:15:51.319] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[11:15:51.319] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[11:15:51.319] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[g2] whole region: 78 lights from 36 glowing plants (stamped 275); chunk by chunk: 78 lights
+[g2] control (owned by chunk area incl. margin): 90 lights (12 duplicates)
+[       OK ] FloraGlow.LightsRegisterOncePerPlantAcrossChunks (18756 ms)
+[ RUN      ] FloraGlow.IntensityFadesThroughDecay
+[32m[11:16:02.186] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g3] enchanted_oak total intensity by decay stage: 0:6.000 1:4.800 2:3.600 3:2.400 4:1.200 5:0.000 6:0.000 7:0.000 8:0.000 
+[g3] glow_bush total intensity by decay stage: 0:2.000 1:0.000 2:0.000 3:0.000 4:0.000 5:0.000 6:0.000 7:0.000 8:0.000 
+[       OK ] FloraGlow.IntensityFadesThroughDecay (561 ms)
+[----------] 3 tests from FloraGlow (20373 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (20374 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraGlow.EnchantedOakRegistersAtMostMaxLights
+
+ 1 FAILED TEST

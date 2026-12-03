@@ -11,6 +11,8 @@
 #include <mutex>
 
 #include "FloraForgeInternal.h"
+#include "core/MaterialRegistry.h"
+#include "core/voxfound/Collides.h"
 
 namespace Phyxel::Core::VoxFound {
 
@@ -1018,6 +1020,78 @@ PlantShape plantShapeAt(const FloraSpecies& s, uint64_t seed, double age) {
             if (sk->aliveAt(i, sk->stageAges[size_t(st)])) ++sh.nodesAlive;
     }
     return sh;
+}
+
+std::vector<PlantGlowLight> plantGlowLights(const FloraSpecies& s, const ForgedPlant& plant, uint64_t seed, double age,
+                                            int decayStage) {
+    std::vector<PlantGlowLight> out;
+    if (s.glow.maxLights <= 0 || s.glow.strength <= 0 || !plant.cells || decayStage < 0) return out;
+    const double fade = decayStage >= 8 ? 0.0 : kFloraGlowDecayFade[decayStage];
+    if (fade <= 0) return out;
+    // the glow part's cells: a floraGlow material of the species' part (wood = wood + twig; leaf)
+    auto& reg = MaterialRegistry::instance();
+    std::vector<uint8_t> glowing(plant.palette.size(), 0);
+    for (size_t m = 1; m < plant.palette.size(); ++m) {
+        const MaterialDef* md = reg.getMaterial(plant.palette[m]);
+        if (!md || !md->floraGlow) continue;
+        const bool part = s.glow.part == "leaf" ? isFloraLeaf(plant.palette[m]) : isFloraWood(plant.palette[m]);
+        glowing[m] = part ? 1 : 0;
+    }
+    std::vector<glm::dvec3> cells;
+    for (int x = 0; x < plant.dim.x; ++x)
+        for (int y = 0; y < plant.dim.y; ++y)
+            for (int z = 0; z < plant.dim.z; ++z) {
+                const uint8_t m = plant.mat[plant.idx({x, y, z})];
+                if (m && glowing[m]) cells.push_back((glm::dvec3(glm::ivec3(x, y, z) + plant.origin) + 0.5) / 8.0);
+            }
+    if (cells.empty()) return out;
+    // K clusters: one per ~256 glowing cells (a 1 m block's worth at a third full), at most maxLights
+    const size_t K = std::min<size_t>(size_t(s.glow.maxLights), std::max<size_t>(1, cells.size() / 256));
+    std::vector<glm::dvec3> ctr;
+    for (size_t k = 0; k < K; ++k)   // seeds from the plant's own RNG stream (distinct cells)
+        ctr.push_back(cells[size_t(floraHash(seed, 0x6107u + k) % cells.size())]);
+    std::vector<size_t> owner(cells.size(), 0);
+    for (int it = 0; it < 8; ++it) {   // Lloyd iterations: deterministic for a given plant
+        std::vector<glm::dvec3> sum(K, glm::dvec3(0));
+        std::vector<size_t> n(K, 0);
+        for (size_t c = 0; c < cells.size(); ++c) {
+            size_t best = 0;
+            double bd = 1e300;
+            for (size_t k = 0; k < K; ++k) {
+                const glm::dvec3 d = cells[c] - ctr[k];
+                const double dd = glm::dot(d, d);
+                if (dd < bd) { bd = dd; best = k; }
+            }
+            owner[c] = best;
+            sum[best] += cells[c];
+            ++n[best];
+        }
+        for (size_t k = 0; k < K; ++k)
+            if (n[k]) ctr[k] = sum[k] / double(n[k]);
+    }
+    const double hFinal = std::max(heightAt(s, s.maxLifespanYr), 0.1);
+    const double growth = std::clamp(heightAt(s, age) / (0.5 * hFinal), 0.25, 1.0);
+    std::vector<double> ext(K, 0.0);
+    std::vector<size_t> cnt(K, 0);
+    for (size_t c = 0; c < cells.size(); ++c) {
+        ext[owner[c]] = std::max(ext[owner[c]], glm::length(cells[c] - ctr[owner[c]]));
+        ++cnt[owner[c]];
+    }
+    for (size_t k = 0; k < K; ++k) {
+        if (!cnt[k]) continue;
+        PlantGlowLight l;
+        l.pos = glm::vec3(ctr[k]);
+        l.color = s.glow.color;
+        l.intensity = float(s.glow.strength * growth * fade);
+        l.radius = float(std::clamp(4.0 + 2.0 * ext[k], 4.0, 16.0));   // ART-DIRECTION: reach past the cluster
+        out.push_back(l);
+    }
+    std::sort(out.begin(), out.end(), [](const PlantGlowLight& a, const PlantGlowLight& b) {
+        if (a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
+        if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
+        return a.pos.z < b.pos.z;
+    });
+    return out;
 }
 
 }  // namespace Phyxel::Core::VoxFound

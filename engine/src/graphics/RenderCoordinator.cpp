@@ -741,6 +741,34 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
     }
 }
 
+void RenderCoordinator::setFloraLights(std::vector<Core::VoxFound::FloraStampStats::PlantLight> lights) {
+    std::map<std::pair<uint64_t, int>, int> next;
+    for (const auto& l : lights) {
+        const std::pair<uint64_t, int> k{l.plantId, l.index};
+        if (next.count(k)) continue;   // one owner per plant: a duplicate key would be a registration bug -- keep one
+        PointLight pl;
+        pl.position = l.worldPos;
+        pl.color = l.color;
+        pl.intensity = l.intensity;
+        pl.radius = l.radius;
+        const auto it = m_floraLightIds.find(k);
+        if (it != m_floraLightIds.end()) {
+            pl.id = it->second;
+            const PointLight* cur = lightManager.getPointLight(it->second);
+            if (!cur || cur->position != pl.position || cur->color != pl.color || cur->intensity != pl.intensity ||
+                cur->radius != pl.radius)
+                lightManager.updatePointLight(it->second, pl);   // same id: a stage change moves / dims, never re-adds
+            next[k] = it->second;
+            m_floraLightIds.erase(it);
+        } else {
+            const int id = lightManager.addPointLight(LightSource::Flora, pl);
+            if (id >= 0) next[k] = id;
+        }
+    }
+    for (const auto& [k, id] : m_floraLightIds) lightManager.removeLight(id);
+    m_floraLightIds = std::move(next);
+}
+
 std::vector<RenderCoordinator::StructureLodInfo> RenderCoordinator::structureLodReport() const {
     std::vector<StructureLodInfo> out;
     out.reserve(structureLod.size());

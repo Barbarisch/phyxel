@@ -187,6 +187,19 @@ bool FloraSpeciesTable::loadTextUnguarded(const std::string& text, std::string* 
         s.depthMinM = val(o, "depth_min_m", 0.0);
         s.depthMaxM = val(o, "depth_max_m", 0.0);
         s.maxDistanceToWaterM = val(o, "max_distance_to_water_m", 0.0);
+        if (o.contains("glow") && o["glow"].is_object()) {   // §3.12 (phase 2d.3)
+            const json& g = o["glow"];
+            s.glow.strength = val(g, "strength", 0.0);
+            s.glow.maxLights = int(val(g, "max_lights", 0.0));
+            const json* c = g.contains("color") ? &g["color"] : nullptr;
+            if (c && c->is_object() && c->contains("value")) c = &(*c)["value"];
+            if (c && c->is_array() && c->size() == 3 && (*c)[0].is_number() && (*c)[1].is_number() && (*c)[2].is_number())
+                s.glow.color = glm::vec3((*c)[0].get<float>(), (*c)[1].get<float>(), (*c)[2].get<float>());
+            const json* pt = g.contains("part") ? &g["part"] : nullptr;
+            if (pt && pt->is_object() && pt->contains("value")) pt = &(*pt)["value"];
+            if (pt && pt->is_string()) s.glow.part = pt->get<std::string>();
+            if (s.glow.strength <= 0 || s.glow.maxLights < 0) s.glow.maxLights = 0;
+        }
         if (o.contains("flow") && o["flow"]["value"].is_string()) s.flow = o["flow"]["value"];
         for (const auto& [k, v] : o.items()) {
             const double x = val(o, k.c_str(), std::nan(""));

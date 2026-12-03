@@ -262,7 +262,7 @@ Use the `/visual-test` skill — it handles the full lifecycle (build check → 
 
 ## Materials
 
-Data-driven from `resources/materials.json` (131 materials — the table below is the core subset;
+Data-driven from `resources/materials.json` (133 materials — the table below is the core subset;
 roofing/finish/state materials live in the JSON). Names are **case-sensitive**; an unknown name
 renders as a magenta missing-texture checkerboard. Confirm live with the `list_materials` MCP
 tool. (Cork and Rubber no longer exist.) CC0 photo sources + asset IDs:
@@ -314,7 +314,13 @@ where it breaks pattern continuity at voxel edges.
 | Mirror       | 2.5  | 0.4      | 0.1         | Reflective (mirror pass) |
 | Fern, FlowerPurple, FlowerWhite, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered | default | default | default | **Flora materials** (TreeSystemPlan 2a, 2026-12-01): herbs/fungi/succulents/aquatics/fruit + weathered dead wood. Textures by `tools/gen_flora_textures.py` (repo-CC0 recolours + procedural; provenance `resources/textures/source/FLORA_TEXTURES.json`) |
 | enchanted_bark | default | default | default | Glowing bark of `enchanted_oak` (`floraGlow: true`; copy of `enchanted_log`, 1024px) |
+| LeafGlowGreen, LeafGlowBlue | as Leaf | as Leaf | as Leaf | **Glowing foliage** of the glow-bush looks (TreeSystemPlan 2d.3): `flora: leaf` (passable), `floraGlow: true`, `"textureOf": "glow_green"/"glow_blue"` (no atlas layers of their own). Replaces the general `glow_*` emissives on plants (those stay for structures). |
 | Twig, TwigBirch, TwigSpruce, TwigPine, TwigJungle, TwigRedwood, TwigWeathered, TwigEnchanted | as its log | as its log | as its log | **Passable thin limbs** (TreeSystemPlan 2b): `"textureOf": "<log>"` reuses the log's texture layers (no atlas layers of their own) |
+
+**Flora glow (`"floraGlow": true`, TreeSystemPlan §3.12, phase 2d.3):** a plant's glowing material (`enchanted_bark`,
+`TwigEnchanted`, `LeafGlowGreen`, `LeafGlowBlue`). Its light is registered PER PLANT (at most the species'
+`glow.maxLights`, stable ids, `LightSource::Flora`), so the per-block emitter scan skips it -- chopped glowing debris
+emits nothing. `enchanted_log` (building material) keeps one light per block.
 
 **Plant category (`"flora"`, TreeSystemPlan §3.10, phase 2b):** `wood | twig | leaf | herb | fungus | aquatic | succulent`.
 `MaterialDef::passable()` (leaf, twig, herb, fungus, aquatic) = does not collide for physics occupancy, bodies and

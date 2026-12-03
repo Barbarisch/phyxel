@@ -293,6 +293,7 @@ public:
         glm::ivec3 lo{0}, hi{0};
         std::vector<glm::ivec3> entering;
         std::vector<Core::VoxFound::VoxelArea> areas;
+        std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;   // §3.12: per entering chunk
         std::vector<Core::VoxFound::RegionEdit::Chunk> ready;
         std::thread worker;
         std::atomic<bool> done{false};
@@ -342,6 +343,11 @@ public:
     /// D4 follow-up (U3.2 on the switched world): the region's emissive lights, recomputed when the drawn revision
     /// changes (throttled to 4 Hz) and handed to the renderer. Reports the last scan's cost.
     void voxFoundEmissiveTick();
+    /// docs/TreeSystemPlan.md §3.12 (2d.3): flora glow lights by owner chunk (the chunk holding the plant's stem base);
+    /// pruned to the resident chunks and handed to RenderCoordinator::setFloraLights (its own path, stable ids).
+    std::map<std::array<int, 3>, std::vector<Core::VoxFound::FloraStampStats::PlantLight>> voxFoundFloraLights;
+    uint64_t voxFoundFloraLightsRev = 0, voxFoundFloraLightsSent = ~0ull;
+    void voxFoundFloraLightsSet(const std::vector<Core::VoxFound::FloraStampStats::PlantLight>& lights, bool clearFirst);
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.
     bool voxFoundChunkForProxy(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names);

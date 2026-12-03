@@ -94,6 +94,9 @@ struct MaterialDef {
     std::string flora;
     /// Reuse another material's texture layers (no layers of its own): twig materials share their bark's.
     std::string textureOf;
+    /// docs/TreeSystemPlan.md §3.12 (phase 2d.3): a plant's glowing material. Its light comes from the plant's own
+    /// registration (at most glow.maxLights per plant), so the per-block emitter scan SKIPS it.
+    bool floraGlow = false;
     /// "Does not collide" (§3.10): physics occupancy, bodies and navigation let it through; it still EXISTS for
     /// raycasts, picking, rendering and the light occupancy. Leaves, twigs, herbs, fungi, aquatic plants.
     bool passable() const {

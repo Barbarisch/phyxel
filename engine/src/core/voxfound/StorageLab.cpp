@@ -394,7 +394,7 @@ GridTemplate loadCsmTemplate(const std::string& path, CsmTemplateStats* stats) {
 }
 
 FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string& dir, int marginM,
-                           const glm::ivec4* window) {
+                           const glm::ivec4* window, const std::pair<glm::ivec3, glm::ivec3>* lightOwner) {
     FloraStampStats st;
     if (marginM < 0) marginM = gen.floraMarginMeters();
     const glm::ivec3 oM = a.originVoxel / kVoxelsPerM;
@@ -475,8 +475,22 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
             const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
             // the ONE stem ground (floraStemGroundVoxelY), shared with the planned-water adapter's depth
-            const glm::ivec3 base = glm::ivec3(cx, floraStemGroundVoxelY(gen, p.worldX, p.worldZ) - a.originVoxel.y, cz) +
-                                    plant->origin;
+            const int stemY = floraStemGroundVoxelY(gen, p.worldX, p.worldZ);
+            const glm::ivec3 base = glm::ivec3(cx, stemY - a.originVoxel.y, cz) + plant->origin;
+            // §3.12 (2d.3): a glowing plant's lights, produced only by the area that owns its stem base voxel
+            if (lightOwner && sp->glow.maxLights > 0) {
+                const glm::ivec3 stem(p.worldX * kVoxelsPerM + kVoxelsPerM / 2, stemY, p.worldZ * kVoxelsPerM + kVoxelsPerM / 2);
+                if (glm::all(glm::greaterThanEqual(stem, lightOwner->first)) && glm::all(glm::lessThanEqual(stem, lightOwner->second))) {
+                    const auto gl = plantGlowLights(*sp, *plant, life.seed, life.age, life.decayStage);
+                    const glm::vec3 origin(float(p.worldX) + 0.5f, float(stemY) / kVoxelsPerM, float(p.worldZ) + 0.5f);
+                    const int N = kChunkM * kVoxelsPerM;
+                    auto fdiv = [N](int a) { return a >= 0 ? a / N : -((-a + N - 1) / N); };
+                    const glm::ivec3 owner(fdiv(stem.x), fdiv(stem.y), fdiv(stem.z));
+                    for (size_t k = 0; k < gl.size(); ++k)
+                        st.lights.push_back({floraHash(p.cellSeed, uint64_t(life.generation)), int(k), origin + gl[k].pos,
+                                             gl[k].color, gl[k].intensity, gl[k].radius, owner});
+                }
+            }
             std::vector<uint8_t> ids(plant->palette.size(), 0);
             for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
             // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)
@@ -559,7 +573,12 @@ RegionBuild forEachRegionChunk(
         Slot s;
         try {
             s.area = buildTerrainArea(g, order[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-            if (floraDir) s.flora = stampFlora(s.area, g, *floraDir, -1, plantWindow);
+            if (floraDir) {
+                // §3.12 (2d.3): the chunk proper owns the glow lights of the plants whose stem base it holds
+                const int N = kChunkM * kVoxelsPerM;
+                const std::pair<glm::ivec3, glm::ivec3> owner{order[k] * N, order[k] * N + (N - 1)};
+                s.flora = stampFlora(s.area, g, *floraDir, -1, plantWindow, &owner);
+            }
             const glm::ivec3 off(kVoxelsPerM);
             s.grid = subGrid(s.area.grid, off, inner);
             s.border = neighboursOf(s.area.grid, off, inner, Outside::Air);  // the margin covers every border voxel
@@ -620,6 +639,7 @@ RegionBuild forEachRegionChunk(
                     rb.flora.missing += f.missing;
                     rb.flora.cellsWritten += f.cellsWritten;
                     for (const auto& [n, k] : f.stampedByName) rb.flora.stampedByName[n] += k;
+                    rb.flora.lights.insert(rb.flora.lights.end(), f.lights.begin(), f.lights.end());   // one owner each
                     for (const auto& n : f.missingNames)
                         if (std::find(rb.flora.missingNames.begin(), rb.flora.missingNames.end(), n) ==
                             rb.flora.missingNames.end())

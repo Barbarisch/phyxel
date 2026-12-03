@@ -4072,6 +4072,7 @@
       "category": "material",
       "flora": "twig",
       "textureOf": "enchanted_bark",
+      "floraGlow": true,
       "emissiveStrength": 1.5,
       "emissiveThreshold": 0.6,
       "description": "Thin limbs of enchanted_bark (flora: twig, passable; reuses its texture layers -- TreeSystemPlan 2b)",
@@ -4093,6 +4094,52 @@
         "metallic": 0.0,
         "roughness": 0.85,
         "buoyancy": 1.429
+      }
+    },
+    {
+      "name": "LeafGlowGreen",
+      "category": "material",
+      "flora": "leaf",
+      "textureOf": "glow_green",
+      "floraGlow": true,
+      "emissive": true,
+      "description": "Glowing green foliage (glow bush look variant; flora: leaf, passable, floraGlow: lights per plant -- TreeSystemPlan 2d.3; reuses glow_green's texture layers)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [0.3, 1.0, 0.4],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
+      }
+    },
+    {
+      "name": "LeafGlowBlue",
+      "category": "material",
+      "flora": "leaf",
+      "textureOf": "glow_blue",
+      "floraGlow": true,
+      "emissive": true,
+      "description": "Glowing blue foliage (glow bush look variant; flora: leaf, passable, floraGlow: lights per plant -- TreeSystemPlan 2d.3; reuses glow_blue's texture layers)",
+      "physics": {
+        "mass": 0.1,
+        "friction": 0.3,
+        "restitution": 0.1,
+        "linearDamping": 0.6,
+        "angularDamping": 0.6,
+        "breakForceMultiplier": 0.2,
+        "bondStrength": 0.2,
+        "angularVelocityScale": 3.0,
+        "colorTint": [0.25, 0.45, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.9,
+        "buoyancy": 2.0
       }
     }
   ]

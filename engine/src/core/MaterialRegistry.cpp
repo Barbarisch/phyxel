@@ -136,6 +136,7 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
         def.emissiveThreshold = matJson.value("emissiveThreshold", 0.55f);
         def.flora = matJson.value("flora", std::string());
         def.textureOf = matJson.value("textureOf", std::string());
+        def.floraGlow = matJson.value("floraGlow", false);
 
         if (def.name.empty()) {
             LOG_WARN("MaterialRegistry", "Skipping material with empty name");
@@ -193,6 +194,7 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
         if (mat.resolution != 512) matJson["resolution"] = mat.resolution;
         if (!mat.flora.empty()) matJson["flora"] = mat.flora;
         if (!mat.textureOf.empty()) matJson["textureOf"] = mat.textureOf;
+        if (mat.floraGlow) matJson["floraGlow"] = true;
         // Always serialize physics: LOAD reads a "physics" block for ANY material (loadFromJson only
         // checks matJson.contains("physics"), not the category), so SAVE must be symmetric — the old
         // `if (hasPhysics())` [category=="material"] gate silently dropped the physics of non-"material"

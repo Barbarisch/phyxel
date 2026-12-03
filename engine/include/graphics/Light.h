@@ -22,6 +22,7 @@ enum class LightSource : uint8_t {
     Vfx,                ///< transient VFX lights (projectiles, beams, fields, bursts)
     Api,                ///< HTTP/MCP add_point_light / add_spot_light, and tests
     Editor,             ///< the editor's lighting panel
+    Flora,              ///< glowing plants: <= glow.maxLights per PLANT, stable ids (docs/TreeSystemPlan.md §3.12)
     Count
 };
 
@@ -33,6 +34,7 @@ inline const char* lightSourceName(LightSource s) {
         case LightSource::Vfx: return "vfx";
         case LightSource::Api: return "api";
         case LightSource::Editor: return "editor";
+        case LightSource::Flora: return "flora";
         default: return "invalid";
     }
 }

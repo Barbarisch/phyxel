@@ -16,8 +16,8 @@
   "forge_enchanted_oak": "enchanted_oak", "forge_enchanted_oak_s": "enchanted_oak",
   "forge_bush_s": "hazel", "forge_bush_m": "hazel", "forge_bush_round": "hazel",
   "forge_bush_leafy_s": "hazel", "forge_bush_leafy_m": "hazel",
-  "forge_bush_glow_green": {"species": "glow_bush", "leafMat": "glow_green"},
-  "forge_bush_glow_blue": {"species": "glow_bush", "leafMat": "glow_blue"},
+  "forge_bush_glow_green": {"species": "glow_bush", "leafMat": "LeafGlowGreen"},
+  "forge_bush_glow_blue": {"species": "glow_bush", "leafMat": "LeafGlowBlue"},
   "fern": "male_fern", "bush_flower": "foxglove", "shrub_flat": "hazel", "shrub_round": "hazel",
   "tree_apple": "apple"
  },

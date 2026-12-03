@@ -1,6 +1,9 @@
 #pragma once
 
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/StorageLab.h"
+#include <map>
+#include <utility>
 #include "core/Types.h"
 #include "core/LodService.h"
 #include "core/WorldConstants.h"
@@ -110,6 +113,13 @@ public:
     /// D4 follow-up (U3.2): the switched world's emissive lights (VoxFoundWorld::voxFoundEmissiveTick); reconciled
     /// into LightManager by updateVfx on change.
     void setVoxFoundEmissiveLights(std::vector<Core::VoxFound::EmissiveLight> l) { m_voxFoundEmissive = std::move(l); }
+    /// docs/TreeSystemPlan.md §3.12 (2d.3): the flora glow lights -- their OWN registration path (not the emissive set,
+    /// which is removed and re-added on change). Keyed (plantId, index): a known key UPDATES its light in place
+    /// (updatePointLight: the id is stable), a new key adds one (LightSource::Flora), a missing key is removed.
+    void setFloraLights(std::vector<Core::VoxFound::FloraStampStats::PlantLight> lights);
+    size_t floraLightCount() const { return m_floraLightIds.size(); }
+    /// the (plantId, index) -> LightManager id map (stability checks, phase 4 g4)
+    const std::map<std::pair<uint64_t, int>, int>& floraLightIds() const { return m_floraLightIds; }
     /// S12: a structure proxy's voxels by chunk, from wherever they live (VoxFoundWorld: resident store, the stream
     /// cache / saved switched blob, the DB's stored chunk). false = stored nowhere yet (the structure waits).
     using StructureChunkSource =
@@ -973,6 +983,7 @@ private:
     bool m_giEnabled = true;    // THE ambient source since G-141 (2026-09-17); POST /api/debug/gi is the kill switch
 
     std::vector<int> m_emissiveLightIds;
+    std::map<std::pair<uint64_t, int>, int> m_floraLightIds;   // §3.12 (2d.3)
     size_t           m_emissiveLightHash = 0;
 public:
     /// CPU cost of the emissive-voxel light reconcile in updateVfx (I3, light_stats cpu_ms). The
