@@ -16664,8 +16664,16 @@ GPU does not change it). Pixels brighter / darker than their 5 x 5 median by > 4
 - **The rows of black dots are the SAND TEXTURE** (`w65_shaded_zoom_texture_dots.png`): almost none in the flat view (314), 3,812 in
   the shaded one, unchanged with the shadows off - the Sand photo's dark specks repeat on every small 1/8 m face, so they line up
   in rows. The creek bed's dotted trail is mostly the same texture over its many small step faces.
-**Next (design, for the owner's OK):** find which faces the 1/8 m mesher drops at those steps (a small test world: one sand step
-across a chunk border, the face list checked), and the sand texture's repetition on 1/8 m faces (a look call).
+**Next (design, for the owner's OK):** superseded by 65.2 - not dropped faces; the far terrain showing through. The sand texture's
+repetition on 1/8 m faces stays a look call.
+
+**65.2 (2026-12-03) - the "holes" are the FAR TERRAIN poking up through the near terrain.** Up close (x 197, z 686 -> 700, the shore
+strip the wedges project onto; terrain surface y 15) in the flat view the near terrain is uniform white and each wedge is BEIGE - the
+far-terrain layer's colour - a stepped sliver with a dark edge line. `/api/debug/far_terrain {"enabled": false}` at the same pose:
+the wedge, its edge line and the dark squares at the creek's head all go (tinted pixels in the near band 3,510 -> 1,492, back to
+3,510 when re-enabled; `w65_far_terrain_on_off.png`, `tools/terrain_far_poke_check.py`). Not a hole in the 1/8 m mesh: the coarse
+far-terrain tiles sit ABOVE the detailed ground at these shoreline steps where they should be hidden under it or not drawn. An LOD
+tier defect (`docs/LodTierLedger.md`, the far-terrain row) - its fix is a tier change (the ledger's standing rules), for the owner's OK.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
