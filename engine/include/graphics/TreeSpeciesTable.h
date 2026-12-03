@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace Phyxel {
 namespace Graphics {
@@ -62,20 +63,33 @@ inline const TreeSpecies* treeSpeciesTable(size_t& count) {
 
 /// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 species (tree_growth.json id) -> far species row, or -1 for a
 /// species with no far tier (shrubs, herbs, fungi, aquatics). Families share their template rows (the 6-bit id space).
-inline int farRowForFloraSpecies(const std::string& species) {
+inline const std::pair<const char*, const char*>* floraFarRowMap(size_t& count) {
     static const std::pair<const char*, const char*> kMap[] = {
         {"oak", "forge_oak"}, {"birch", "forge_birch"}, {"spruce", "forge_spruce"}, {"scots_pine", "forge_pine"},
         {"fir", "forge_fir"}, {"acacia", "forge_acacia"}, {"kapok", "forge_jungle"}, {"coconut_palm", "forge_palm"},
         {"redwood", "forge_redwood"}, {"elder_oak", "forge_elder_oak"}, {"enchanted_oak", "forge_enchanted"},
         {"apple", "tree_apple"}, {"maple", "flora:maple"}, {"willow", "flora:willow"}, {"alder", "flora:alder"},
         {"saguaro", "flora:saguaro"}, {"barrel_cactus", "flora:barrel_cactus"}, {"prickly_pear", "flora:prickly_pear"}};
-    size_t n = 0;
+    count = sizeof(kMap) / sizeof(kMap[0]);
+    return kMap;
+}
+inline int farRowForFloraSpecies(const std::string& species) {
+    size_t m = 0, n = 0;
+    const auto* map = floraFarRowMap(m);
     const TreeSpecies* rows = treeSpeciesTable(n);
-    for (const auto& [sp, prefix] : kMap)
-        if (species == sp)
+    for (size_t k = 0; k < m; ++k)
+        if (species == map[k].first)
             for (size_t i = 0; i < n; ++i)
-                if (std::string(rows[i].prefix) == prefix) return int(i);
+                if (std::string(rows[i].prefix) == map[k].second) return int(i);
     return -1;
+}
+/// The inverse: the forge-v2 species whose far instances use row `row` (each forge species has its own row), or "".
+inline std::string floraSpeciesForFarRow(int row) {
+    size_t m = 0;
+    const auto* map = floraFarRowMap(m);
+    for (size_t k = 0; k < m; ++k)
+        if (farRowForFloraSpecies(map[k].first) == row) return map[k].first;
+    return {};
 }
 
 /// Template name -> species id, or -1 for non-tree flora (bush/fern/shrub/flower).

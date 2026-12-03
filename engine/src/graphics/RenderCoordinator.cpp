@@ -1580,23 +1580,25 @@ void RenderCoordinator::renderFarTerrain() {
                 const glm::vec2 band(li <= 1 ? 0.0f : s_treeMeshLevelDist[li - 2],
                                      li >= 5 ? 3.0e8f : s_treeMeshLevelDist[li - 1]);
                 for (const auto& range : t.treeRanges) {
-                    const auto* gl = treeLodMeshes->level(int(range.speciesId), li);
+                    const auto* gl = treeLodMeshes->level(int(range.speciesId), int(range.bucket), li);
+                    // 2d.2: a forge-v2 bucket mesh is normalized -- baseHeight -1 tells the shaders to scale it by each
+                    // instance's own height / canopyR; template meshes keep the card height (unused, drawn unscaled)
+                    const float meshBase = range.bucket ? -1.0f : speciesRows[range.speciesId % speciesN].height;
                     if (gl) {
                         meshDraws.push_back({gl->vertexBuffer, gl->indexBuffer, gl->indexCount,
                                              t.treeBuffer, range.first, range.count,
-                                             t.draw.origin,
-                                             speciesRows[range.speciesId % speciesN].height,
+                                             t.draw.origin, meshBase,
                                              minFade, band});
                         ++lastFrameStats.farTreeMeshDrawsByLevel[li];
                         // Far-cascade caster: same instances at the COARSEST level, once per
                         // range (guarded so split tiles don't duplicate their casters).
                         if (li == liNear) {
                             if (const auto* gl5 =
-                                    treeLodMeshes->level(int(range.speciesId), 5)) {
+                                    treeLodMeshes->level(int(range.speciesId), int(range.bucket), 5)) {
                                 m_cachedTreeMeshDraws.push_back(
                                     {gl5->vertexBuffer, gl5->indexBuffer, gl5->indexCount,
                                      t.treeBuffer, range.first, range.count, t.draw.origin,
-                                     speciesRows[range.speciesId % speciesN].height, 0.0f});
+                                     meshBase, 0.0f});
                             }
                         }
                     } else if (li == liNear) {
@@ -1613,7 +1615,7 @@ void RenderCoordinator::renderFarTerrain() {
             // Annuli count instances once per tile (draw splitting must not double-count
             // the deadzone metric).
             for (const auto& range : t.treeRanges)
-                if (treeLodMeshes->level(int(range.speciesId), liNear))
+                if (treeLodMeshes->level(int(range.speciesId), int(range.bucket), liNear))
                     spreadAnnuli(lastFrameStats.farTreeMeshAnnuli, range.count,
                                  tileDMin, tileDMax);
         } else {

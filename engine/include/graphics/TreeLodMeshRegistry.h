@@ -20,6 +20,7 @@
 namespace Phyxel {
 
 class VoxelTemplate;
+namespace Core::VoxFound { struct FloraSpecies; }
 
 namespace Graphics {
 
@@ -77,6 +78,14 @@ public:
     /// The stamp-parity anchor for a template (see buildLevelMesh doc).
     static glm::vec3 stampAnchorFor(const VoxelTemplate& t);
 
+    /// docs/TreeSystemPlan.md §3.6 (phase 2d.2): a forge-v2 species' far mesh for one bucket (FarFloraBuckets.h), every
+    /// chain level -- the plant model's representative individual at the bucket's age, resampled onto the micro grid
+    /// the chain works in, meshed relative to the instance origin (the stem column's centre, as the stamp anchors it),
+    /// then NORMALIZED: x and z divided by the species' crown radius and y by its height at that age (the envelope the
+    /// instance's canopyR / height come from). Empty when the plant draws nothing.
+    static std::array<CpuMesh, Core::TemplateLodChain::kLevelCount> buildFloraBucketMeshes(
+        const Core::VoxFound::FloraSpecies& s, int bucket, const FarMaterialResolver& resolveTex);
+
     struct GpuLevel {
         VkBuffer       vertexBuffer = VK_NULL_HANDLE;
         VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
@@ -103,7 +112,9 @@ public:
     /// set lands (building a big template takes real time: doing it here froze the UI for
     /// whole seconds when a zoom-out pulled several new species into view at once —
     /// user-reported "huge lag spikes").
-    const GpuLevel* level(int speciesId, int levelIdx);
+    const GpuLevel* level(int speciesId, int levelIdx) { return level(speciesId, 0, levelIdx); }
+    /// 2d.2: the mesh of (species, bucket); bucket 0 = the species' template mesh (pool-v1), 1..5 = forge-v2 buckets.
+    const GpuLevel* level(int speciesId, int bucket, int levelIdx);
 
     /// Main-thread pump: uploads finished CPU mesh sets to the GPU (bounded per call).
     /// Call once per frame.

@@ -408,6 +408,26 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     count neither way (10: the cut reads the envelope, the stamp can fall either side). **Thin:** only 2 dead plants
     in the sample; one crown outlier at 1.26. `EveryTreePalmAndSucculentSpeciesHasAFarRow` covers forge-only species
     (none of the 8 tiles is desert).
+  - **2d.2 far mesh library per (species, bucket) (green):** `FarFloraBuckets.h` -- buckets 1 young (< 0.15 of the
+    max lifespan), 2 mid (< 0.375), 3 mature (< 0.7), 4 old, 5 dead-bare (decay >= 2) (ART-DIRECTION boundaries);
+    representative = the bucket's middle age (decay 3 for dead-bare), seed FNV(species). `buildFloraBucketMeshes`
+    resamples the model's 1/8 m cells onto the chain's 1/9 micro grid, builds the chain (`buildFromSoup`, treeConfig),
+    meshes relative to the instance origin (the stem column centre, as the stamp anchors it) and NORMALIZES by the
+    species envelope at the representative age; the instance scales by ITS envelope (the same functions: the ratio is
+    exact). Runs keyed (species, bucket) in the instance's former pad word; `baseHeight < 0` = normalized
+    (far_tree_mesh.vert + far_tree_mesh_shadow.vert, .spv + manifest regenerated); pool-v1 and structure proxies keep
+    baseHeight >= 0 (unscaled, byte-unchanged path). Mesh species table = the process-wide `tree_growth.json`
+    (decision: a world's recipe snapshot differs only if the file changed after the world was made; each instance's own
+    envelope still sizes it). Found + fixed on the way: (a) the LOD chain's trunk rescue reads plant categories, and a
+    saguaro's column is `succulent`, not wood -> succulent stems are rescued too (red: saguaro buckets 2-5 at 0.445 of
+    their height); (b) `TemplateLodChainTest.TrunkSurvivesEveryLevel` relied on an earlier test loading the material
+    table (red run alone since 2b) -> it loads materials.json. Evidence `p2d_far_mesh.txt`: silhouette IoU (XY, 0.25 m
+    px, chain level 1, 20 forge trees vs their near stamps) NEW 0.680 vs OLD (unscaled family template) 0.206; pool-v1
+    baseline (a template vs its own far mesh) 0.829 -- the bucket mesh is a different individual, by design. Live
+    (`tools/flora_2d_far_live.py`, Release, port 8471, pose (300,150,120) yaw 0 pitch -12; `p2d_far_live.txt`):
+    forge-v2 built 14 bucket mesh sets (oak 95,944 tris in 2.4 s off-thread), 72 mesh draws, 0 card draws, no errors;
+    the pool-v1 control at the same pose built none. The screenshot is a smoke check (near and far mixed), not a
+    tier-isolating capture.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

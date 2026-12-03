@@ -14,7 +14,7 @@ namespace Graphics {
 /// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 placement's far instance -- its far row, its own height and crown at
 /// its life state, the bare shape class once its leaves are gone. False = no far instance (not a tree / palm /
 /// succulent, gone, unborn, or under kFarFloraMinHeightM).
-struct FarFloraSize { int row = -1; double heightM = 0, crownM = 0; uint32_t shapeClass = 0; };
+struct FarFloraSize { int row = -1; double heightM = 0, crownM = 0; uint32_t shapeClass = 0; int bucket = 0; };
 bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
                   FarFloraSize& out);
 

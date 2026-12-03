@@ -1,6 +1,7 @@
 #include "graphics/FarTerrainMesher.h"
 #include "core/WorldForgePlan.h"
 #include "graphics/TreeSpeciesTable.h"
+#include "graphics/FarFloraBuckets.h"
 #include "core/WorldGenerator.h"
 #include "core/voxfound/FloraSpecies.h"
 
@@ -401,6 +402,7 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     size_t n = 0;
     out.shapeClass = treeSpeciesTable(n)[size_t(out.row)].shapeClass;
     if (life.decayStage >= 2) out.shapeClass = 3;   // leaves gone: the bare silhouette
+    out.bucket = floraFarBucketOf(*sp, life.age, life.decayStage);   // 2d.2: the far mesh bucket
     return true;
 }
 
@@ -469,6 +471,7 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
         t.height  = forge ? float(fs.heightM) : a.height;
         t.canopyR = forge ? float(fs.crownM) : a.canopyR;
         t.packed  = packFarTree(forge ? fs.shapeClass : a.shapeClass, uint32_t(sid), a.r, a.g, a.b);
+        t.bucket  = forge ? uint32_t(fs.bucket) : 0u;
         mesh.trees.push_back(t);
     }
 
@@ -478,14 +481,16 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
               [](const FarTreeInstance& a, const FarTreeInstance& b) {
                   const uint32_t sa = farTreeSpecies(a.packed), sb = farTreeSpecies(b.packed);
                   if (sa != sb) return sa < sb;
+                  if (a.bucket != b.bucket) return a.bucket < b.bucket;   // 2d.2: runs keyed (species, bucket)
                   if (a.localZ != b.localZ) return a.localZ < b.localZ;
                   return a.localX < b.localX;
               });
     for (size_t i = 0; i < mesh.trees.size();) {
         const uint32_t sid = farTreeSpecies(mesh.trees[i].packed);
+        const uint32_t bk = mesh.trees[i].bucket;
         size_t j = i;
-        while (j < mesh.trees.size() && farTreeSpecies(mesh.trees[j].packed) == sid) ++j;
-        mesh.treeRanges.push_back({uint16_t(sid), uint32_t(i), uint32_t(j - i)});
+        while (j < mesh.trees.size() && farTreeSpecies(mesh.trees[j].packed) == sid && mesh.trees[j].bucket == bk) ++j;
+        mesh.treeRanges.push_back({uint16_t(sid), uint16_t(bk), uint32_t(i), uint32_t(j - i)});
         i = j;
     }
 }

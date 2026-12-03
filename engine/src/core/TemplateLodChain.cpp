@@ -50,7 +50,10 @@ std::vector<TemplateLodChain::Level> buildCore(
 
     std::vector<uint8_t> isTrunk(matTable.size(), 0);
     for (size_t i = 0; i < matTable.size(); ++i)
-        if (Core::VoxFound::isFloraWood(matTable[i])) isTrunk[i] = 1;   // §3.10: by category
+        // §3.10: by category. A succulent's body IS its stem (a saguaro's column), so it is rescued like a trunk:
+        // without it the thin column lost every coverage contest and far saguaros were cut to ~45% of their
+        // height (docs/TreeSystemPlan.md 2d.2, FarFloraMesh.BucketMeshesAreNormalized)
+        if (Core::VoxFound::isFloraWood(matTable[i]) || Core::VoxFound::floraOf(matTable[i]) == "succulent") isTrunk[i] = 1;
 
     // Exposure (computed ONCE on the input raster): a micro with any of its 6 face
     // neighbors empty is part of the subject's visible surface. Cells carrying exposed
