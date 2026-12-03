@@ -112,6 +112,35 @@ TEST(VoxFoundStorageLab, TopVoxelOfEveryColumnIsTheSurfaceMaterial) {
     }
 }
 
+// Rehearsal merge (the village's map levels): terrainTopVoxel - the terrain function asked for ONE voxel column with
+// no area built - is the top solid voxel buildTerrainArea emits in that column, for every column of every area
+// (areas at positive, negative and far origins: the function works in world voxels, the area in its own).
+TEST(VoxFoundStorageLab, TerrainTopVoxelIsTheAreasTopVoxel) {
+    for (const Named& n : kAreas) {
+        WorldGenerator gen(n.type, n.seed);
+        const VoxelArea a = surfaceArea(gen, n.x, n.z);
+        std::map<std::pair<int, int>, float> memo;
+        const std::function<float(int, int)> groundOfMetre = [&](int mx, int mz) {
+            const auto it = memo.find({mx, mz});
+            if (it != memo.end()) return it->second;
+            return memo.emplace(std::make_pair(mx, mz), terrainGroundAtMetre(gen, mx, mz)).first->second;
+        };
+        size_t wrong = 0, columns = 0;
+        for (int vx = 0; vx < a.grid.dim.x; ++vx)
+            for (int vz = 0; vz < a.grid.dim.z; ++vz) {
+                int top = -1;
+                for (int vy = a.grid.dim.y - 1; vy >= 0; --vy)
+                    if (a.grid.mat[a.grid.idx({vx, vy, vz})] != 0) { top = vy; break; }
+                ASSERT_GE(top, 0);
+                ++columns;
+                if (terrainTopVoxel(groundOfMetre, a.originVoxel.x + vx, a.originVoxel.z + vz) != a.originVoxel.y + top) ++wrong;
+            }
+        std::printf("[storage lab] %s: terrainTopVoxel differs from the area's top voxel in %zu of %zu columns\n", n.name, wrong, columns);
+        EXPECT_GT(columns, 0u) << n.name;
+        EXPECT_EQ(wrong, 0u) << n.name;
+    }
+}
+
 TEST(VoxFoundStorageLab, MeasuredBlockStatisticsOnGeneratedTerrain) {
     for (const Named& n : kAreas) {
         WorldGenerator gen(n.type, n.seed);

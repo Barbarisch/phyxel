@@ -57,6 +57,7 @@ struct PavingPlan {
     int  spursAtTheOldCap = 0;             ///< O39 (k): door spurs the 4-micro-a-cell grade did not fit, planned at the old cap (2 micro a column)
     int  spursByALongerRun = 0;        ///< O39 (g2): of the spurs the grade did not fit at the nearest street column, those joined by a dogleg (a graded run along the frontage, a level piece across) at the ways' grade
     int  spurLongestRunColumns = 0;        ///< O39 (g2): the longest such run, micro columns (Manhattan)
+    int  spursStraightOnAStatedApproach = 0;   ///< rehearsal: of the spurs the grade did not fit, those kept STRAIGHT because the caller states their levels (planDoorSpurs' levelsStated)
     std::vector<std::string> spursAtTheOldCapNotes;   ///< O39 (g2): one line a spur left at the old cap - the door, the street, why no dogleg fitted
     long fordPinnedCols = 0;               ///< D73 (a): way columns inside a ford cell, set to the ground there
     int  spursFailed = 0;                 ///< door spurs too steep (surfaced, not silent)
@@ -112,11 +113,16 @@ PavingPlan planWayPaving(const std::vector<WayRibbon>& ways,
 /// column is re-emitted). Doors already on a street column or within halfWidth+1 of one are
 /// trivially connected (their threshold cell is paved, counted as a planned spur). Columns
 /// inside a building-footprint interior are never paved. Deterministic.
+/// Rehearsal merge: `levelsStated[i]` (empty = none) says the CALLER states the levels of door i's approach (a map
+/// lot: the cells straight out of the door are treads the map gives levels to, and the caller sets the spur's
+/// columns in them afterwards). Such a spur is never sent round by a dogleg nor left at the old cap for being
+/// steeper than the ways' grade: it stays the straight band to the nearest street column, cut to grade.
 PavingPlan planDoorSpurs(const std::vector<DoorAnchor>& doors,
                          const std::vector<glm::ivec4>& buildingFootprints,  // (x, z, w, d) world cubes
                          const std::vector<glm::ivec4>& streetColumns,       // (x, startRow, z, surface) micro
                          const std::function<int(int, int)>& groundMicroAt,
-                         const AgentBox& box, const std::string& material);
+                         const AgentBox& box, const std::string& material,
+                         const std::vector<bool>& levelsStated = {});
 
 /// The DOORSTEPS (the realizer's "doorsteps" unit, M5b-1 chain 98): a stoop of steps from a door's threshold down
 /// to the ground outside it, one cell per step along the door's outward normal. `groundFeet[k]` is the standing

@@ -52,6 +52,16 @@ void setTerrainLegacy(bool on);
 void setRoadGradeStub(bool on);
 /// F7.23 (tests): true = WorldForge bridges (deck / parapet / piers) not stamped into the 1/8 m terrain -- the red.
 void setBridgeStub(bool on);
+/// Rehearsal merge (the village's map: its way levels were planned on "(surfaceY + 1)" in whole metres while the
+/// chunks hold the ground at 1/8 m). The TERRAIN FUNCTION's own answer, with no chunk: the continuous ground of one
+/// metre column as buildTerrainArea interpolates it (the graded height on a graded road column, else bedHeight) ...
+float terrainGroundAtMetre(WorldGenerator& gen, int metreX, int metreZ);
+/// ... and the absolute index (world y, in voxels) of the TOP SOLID terrain voxel of the voxel column (voxelX, voxelZ)
+/// (world, in voxels) - buildTerrainArea's rule exactly: the ground is bilinear between metre column centres and a
+/// voxel is solid when its centre lies below it + 0.5. `groundOfMetre(metreX, metreZ)` answers terrainGroundAtMetre
+/// (the caller memoizes: a generator sample is the full column). Flora, bridges and anything built are not in it.
+/// Pinned against buildTerrainArea by VoxFoundStorageLab.TerrainTopVoxelIsTheAreasTopVoxel.
+int terrainTopVoxel(const std::function<float(int, int)>& groundOfMetre, int voxelX, int voxelZ);
 
 /// A template on the foundation grid (`# grid: N` + B/V lines, written by tools/voxgrid.py, e.g.
 /// tree_forge.py --grid 8). Cells are rebased to 0; bounds in cells.

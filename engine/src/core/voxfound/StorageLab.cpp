@@ -63,6 +63,30 @@ void setTerrainLegacy(bool on) { g_terrainLegacy = on; }
 void setRoadGradeStub(bool on) { g_roadGradeStub = on; }
 void setBridgeStub(bool on) { g_bridgeStub = on; }
 
+float terrainGroundAtMetre(WorldGenerator& gen, int metreX, int metreZ) { return groundOf(gen.sampleSurface(metreX, metreZ)); }
+
+int terrainTopVoxel(const std::function<float(int, int)>& groundOfMetre, int voxelX, int voxelZ) {
+    // buildTerrainArea: wx = (v + 0.5) / kVoxelsPerM, fx = wx - 0.5, ix = floor(fx), tx = fx - ix. In integers (the
+    // floats there are exact: multiples of 1 / (2 kVoxelsPerM) at world magnitudes): fx = (2 v + 1 - kVoxelsPerM) / (2 kVoxelsPerM).
+    static constexpr int kHalfSteps = 2 * kVoxelsPerM;
+    const auto split = [](int v, int& i, float& t) {
+        const int n = 2 * v + 1 - kVoxelsPerM;
+        i = n >= 0 ? n / kHalfSteps : -((-n + kHalfSteps - 1) / kHalfSteps);
+        t = float(n - i * kHalfSteps) / float(kHalfSteps);
+    };
+    int ix = 0, iz = 0;
+    float tx = 0.0f, tz = 0.0f;
+    split(voxelX, ix, tx);
+    split(voxelZ, iz, tz);
+    const float h00 = groundOfMetre(ix, iz), h10 = groundOfMetre(ix + 1, iz);
+    const float h01 = groundOfMetre(ix, iz + 1), h11 = groundOfMetre(ix + 1, iz + 1);
+    const float h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    int topAbs = int(std::floor((h + 0.5f) * kVoxelsPerM - 0.5f));   // the last voxel whose centre is below h + 0.5
+    while ((float(topAbs) + 0.5f) / kVoxelsPerM >= h + 0.5f) --topAbs;
+    while ((float(topAbs + 1) + 0.5f) / kVoxelsPerM < h + 0.5f) ++topAbs;
+    return topAbs;
+}
+
 VoxelArea buildTerrainAreaReference(WorldGenerator& gen, glm::ivec3 o, glm::ivec3 sz) {
     VoxelArea a;
     a.originVoxel = o * kVoxelsPerM;

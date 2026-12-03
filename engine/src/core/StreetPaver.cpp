@@ -395,7 +395,8 @@ PavingPlan planDoorSpurs(const std::vector<DoorAnchor>& doors,
                          const std::vector<glm::ivec4>& buildingFootprints,
                          const std::vector<glm::ivec4>& streetColumns,
                          const std::function<int(int, int)>& groundMicroAt,
-                         const AgentBox& box, const std::string& material) {
+                         const AgentBox& box, const std::string& material,
+                         const std::vector<bool>& levelsStated) {
     PavingPlan plan;
     plan.material = material;
     if (doors.empty() || streetColumns.empty()) return plan;
@@ -446,6 +447,11 @@ PavingPlan planDoorSpurs(const std::vector<DoorAnchor>& doors,
         }
         if (bestDist < 0) continue;
         if (bestDist <= box.halfWidthMicro + 1 || street.count(colKey(d.x, d.z))) {
+            // REHEARSAL, OPEN (measured on the first village, run 0, not fixed): this "spur" is ONE micro column. The
+            // walker is 2 * halfWidthMicro + 1 wide; where the way beside the door is a cutting the columns round it
+            // keep the bank (the longhouse of run 0: door column 1 off the way's edge, SnowGrass to 900 at
+            // (-71231..-71229, -89451..-89446) over a way at 896). A walker's square was tried and taken out again:
+            // after the map's ground was corrected no door of the village comes this way, so nothing showed it working.
             if (!street.count(colKey(d.x, d.z)))
                 cols.emplace(colKey(d.x, d.z), groundMicroAt(d.x, d.z));   // pave the threshold cell
             ++plan.spursPlanned;
@@ -460,6 +466,17 @@ PavingPlan planDoorSpurs(const std::vector<DoorAnchor>& doors,
         // (chain 522) a spur is never CUT to grade: its start is the door's threshold and its end the street's surface,
         // and lowering either leaves a riser there. Where the gentle grade does not fit, the spur is planned at the old
         // cap as before (walked by the gate's probe; steeper than the residents' graph takes) or refused with its numbers.
+        // Rehearsal merge (the first village, runs 1 and 2: the blacksmith @-7882,-9930 - threshold 894, the way 887 at
+        // its second cell out; the map states the approach [890, 887] STRAIGHT out of the door, the spur could not drop
+        // 7 micro at the ways' grade in that run and went round by a dogleg 16 columns along the frontage; the cell
+        // the map calls the way's stood a bank at 900 and neither gate could reach it). Where the caller states the
+        // approach's levels the spur's own grade decides nothing - its columns there take the stated levels - so
+        // the spur stays the straight band, cut to grade; the riser audit reads what that leaves.
+        if (spur.ok && spur.reason.rfind("cut to grade", 0) == 0 && di < levelsStated.size() && levelsStated[di]) {
+            ++plan.spursPlanned; ++plan.spursStraightOnAStatedApproach;
+            stampSpur(spur);
+            continue;
+        }
         if (spur.ok && spur.reason.rfind("cut to grade", 0) == 0) { deferred.push_back({di, bestDist, gx, gz, gS}); continue; }
         if (!spur.ok) {
             ++plan.spursFailed;

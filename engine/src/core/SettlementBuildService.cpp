@@ -48,6 +48,7 @@
 #include "scene/behaviors/ScheduledBehavior.h"
 #include "utils/Logger.h"
 #include "core/voxfound/WorldReads.h"   // rehearsal merge: residency (hasChunk) for the ported scans
+#include "core/voxfound/StorageLab.h"   // rehearsal merge: kVoxelsPerM, the terrain function's top voxel (the map's ground)
 
 namespace Phyxel {
 namespace Core {
@@ -109,12 +110,29 @@ int settlementTopScanBelow(ChunkManager* cm, int oy, int wx, int wz, bool floraB
 // columns (the door spurs, run r7). Run r8 (c): the WAYS' paving reads it too, per column of the ways - there the cap
 // is the row just under the cube-granular ground's top face (the sky-side bound the cube scan already found), so a
 // read scans only the part-filled top cell (at most a cell's rows where the ground is found in it); measured and logged.
+// The two grids these reads cross, NAMED (rehearsal merge, the village): the settlement works in micro cells -
+// kMicroPerCell to the side of a cube cell - and the world's own voxels are VoxFound::kVoxelsPerM to the same side.
+constexpr int kMicroPerCell = 9;
+// The world voxel under the CENTRE of micro cell m (WorldReads::occupiedMicro's stated sampling), exactly in
+// integers: floor((m + 1/2) * kVoxelsPerM / kMicroPerCell).
+static int voxelUnderMicroCentre(int m) {
+    const int n = 2 * VoxFound::kVoxelsPerM * m + VoxFound::kVoxelsPerM, d = 2 * kMicroPerCell;
+    return n >= 0 ? n / d : -((-n + d - 1) / d);
+}
+// Its inverse for a column's top: the HIGHEST micro cell whose centre lies in voxel v or under it - the top micro row
+// occupiedMicro answers "solid" for when v is the column's top solid voxel. (2 kVoxelsPerM m + kVoxelsPerM <
+// 2 kMicroPerCell (v + 1), in integers.)
+static int topMicroUnderVoxelTop(int v) {
+    const int n = 2 * kMicroPerCell * (v + 1) - VoxFound::kVoxelsPerM - 1, d = 2 * VoxFound::kVoxelsPerM;
+    return n >= 0 ? n / d : -((-n + d - 1) / d);
+}
+
 static int groundTopMicroBelow(const ChunkManager* cm, int mx, int mz, int capMicroY, int floorMicroY) {
     if (!cm) return INT_MIN;
     const bool canName = cm->hasVoxFoundMaterialAt();
     // the voxel occupiedMicro samples for a micro cell (WorldReads::occupiedMicro's stated rule: the one under the
     // cell's centre) - needed only to NAME what answered; the same expression the doorsteps' clearGroundAbove uses
-    const auto underCentre = [](int m) { const int n = 16 * m + 8; return n >= 0 ? n / 18 : -((-n + 17) / 18); };
+    const auto underCentre = [](int m) { return voxelUnderMicroCentre(m); };
     for (int my = capMicroY; my >= floorMicroY; --my) {
         if (!cm->occupiedMicro(glm::ivec3(mx, my, mz))) continue;
         if (!canName) return my;
@@ -302,6 +320,19 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
         if (sidesOut) for (const auto& e : *sidesOut) earlier.emplace(std::make_pair(e.x, e.z), e.ground);
         std::set<std::pair<int, int>> paved;
         for (const auto& c : pave.columns) paved.insert({c.x, c.z});
+        // Rehearsal merge (the first village, run 4: the blacksmith's approach - two micro columns, x index 4 and 5 of
+        // the cell, standing 10 or more micro over the spur's band on the row where the way's edge begins; the
+        // residents' graph held no crossing out of that cell; the read-back of run 1 showed spur columns planned at
+        // 886 standing at 890 in SnowGrass). Where the world's own grid is coarser than the micro columns, two of
+        // them answer from ONE world voxel column (kMicroPerCell columns on VoxFound::kVoxelsPerM voxels: the cell's
+        // centre column and the one after it). A side column that shares its voxel column with a column THIS plan
+        // paves is not a side: putting it back to the ground it had writes the bank into the paved column's voxels.
+        // It is left out - not put back, not recorded for the later passes - and the paving owns the voxel column.
+        // Only on a world that IS that grid (the switched world's reads); elsewhere every micro column is its own.
+        std::set<std::pair<int, int>> pavedVoxelCols;
+        const bool sharedGrid = chunkManager->voxFoundReads() != nullptr;
+        if (sharedGrid) for (const auto& c : pave.columns) pavedVoxelCols.insert({voxelUnderMicroCentre(c.x), voxelUnderMicroCentre(c.z)});
+        long sideSharedWithPaved = 0;
         for (const auto& [cbx, cbz] : clearedCols) {
             std::string mat = "Dirt";
             // PORTED (voxfound): the top ground cell's material by the chunk manager's cube rule (topmost voxel layer's
@@ -310,6 +341,7 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
             for (int dz = 0; dz < 9; ++dz) for (int dx = 0; dx < 9; ++dx) {
                 const int mx = cbx * 9 + dx, mz = cbz * 9 + dz;
                 if (paved.count({mx, mz})) continue;
+                if (sharedGrid && pavedVoxelCols.count({voxelUnderMicroCentre(mx), voxelUnderMicroCentre(mz)})) { ++sideSharedWithPaved; continue; }
                 // per micro column: the cube terrain's top, then any micro standing on it (a side an earlier pass put back)
                 // the column's ground: the cube terrain's top, or the height THIS BUILD recorded for it in an earlier pass (a
                 // side it put back) - never what merely stands on it (chain 581: 13 columns of the creek city were rebuilt
@@ -321,6 +353,9 @@ static PavingApply applyPavingPlan(ChunkManager* chunkManager, const Core::Pavin
                 sideCols.push_back({mx, mz, g, mat});
             }
         }
+        if (sideSharedWithPaved > 0)
+            LOG_INFO_FMT("Settlement", "paving: " << sideSharedWithPaved << " side column(s) share their world voxel column with a paved column of this plan - not put back as ground (of "
+                         << sideCols.size() + static_cast<size_t>(sideSharedWithPaved) << " side columns over " << clearedCols.size() << " cells)");
     }
     int bandCleared = 0;
     if (kPavingBandClearOnTheSwitchedWorld && chunkManager->voxFoundWrite() && !bandCells.empty()) {
@@ -705,6 +740,49 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const auto col = mapGen->sampleSurface(ox + x, oz + z);
                     return col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0);
                 };
+                // Rehearsal merge (the first village, run 0: 9 of 11 seats "DISAGREE" - the map's way level 4 under to 9
+                // over the paving stamp's; three door approaches imposed at the map's level stood 5 / 5 / 7 micro off
+                // the way beside them - "cannot be reached"; 5 spur risers, worst 7). THE CAUSE: the planner graded its
+                // ways over "(surfaceY + 1) x kMicroPerCell" - whole cubes - while the chunks of this world hold the
+                // ground at kVoxelsPerM to the metre, part-way up (or one voxel layer into the cell over) the cube the
+                // sample names, and the realizer's ways unit reads it per micro column (run r8 (c)). THE GROUND OF THE
+                // MAP IS NOW THE TERRAIN FUNCTION'S OWN, at the world's resolution and with no chunk read (a map
+                // planned from the generator alone stays the map planned with the chunks):
+                //   groundMicroAt  a micro column's first free row = the micro row over the top solid voxel
+                //                  (VoxFound::terrainTopVoxel - buildTerrainArea's rule) of the voxel under its centre,
+                //                  the sampling groundTopMicroBelow / occupiedMicro read the chunks by;
+                //   gradeHeightAt  a cell's top cube = the highest cell any of its voxel columns reaches - what the
+                //                  realizer's terrace unit reads (settlementTopScan: the top cell holding any ground).
+                // Only where the world IS that grid: a chunk manager with the switched world's reads, or a map-only
+                // plan (the generator's bake). The generator's samples are memoized (the full column each).
+                if (mapOnly || (chunkManager && chunkManager->voxFoundReads())) {
+                    auto metreMemo = std::make_shared<std::unordered_map<long long, float>>();
+                    const std::function<float(int, int)> groundOfMetre = [mapGen, metreMemo](int mx, int mz) -> float {
+                        const long long k = (static_cast<long long>(mx) << 32) ^ static_cast<long long>(static_cast<uint32_t>(mz));
+                        if (const auto it = metreMemo->find(k); it != metreMemo->end()) return it->second;
+                        const float h = VoxFound::terrainGroundAtMetre(*mapGen, mx, mz);
+                        metreMemo->emplace(k, h);
+                        return h;
+                    };
+                    auto topMemo = std::make_shared<std::unordered_map<long long, int>>();
+                    const std::function<int(int, int)> topVoxel = [groundOfMetre, topMemo](int vx, int vz) -> int {
+                        const long long k = (static_cast<long long>(vx) << 32) ^ static_cast<long long>(static_cast<uint32_t>(vz));
+                        if (const auto it = topMemo->find(k); it != topMemo->end()) return it->second;
+                        const int t = VoxFound::terrainTopVoxel(groundOfMetre, vx, vz);
+                        topMemo->emplace(k, t);
+                        return t;
+                    };
+                    mi.groundMicroAt = [topVoxel, ox, oz](int mx, int mz) {
+                        return topMicroUnderVoxelTop(topVoxel(voxelUnderMicroCentre(ox * kMicroPerCell + mx), voxelUnderMicroCentre(oz * kMicroPerCell + mz))) + 1;
+                    };
+                    mi.gradeHeightAt = [topVoxel, ox, oz](int x, int z) {
+                        const int vx0 = (ox + x) * VoxFound::kVoxelsPerM, vz0 = (oz + z) * VoxFound::kVoxelsPerM;
+                        int top = INT_MIN;
+                        for (int dz = 0; dz < VoxFound::kVoxelsPerM; ++dz)
+                            for (int dx = 0; dx < VoxFound::kVoxelsPerM; ++dx) top = std::max(top, topVoxel(vx0 + dx, vz0 + dz));
+                        return top >= 0 ? top / VoxFound::kVoxelsPerM : -((-top + VoxFound::kVoxelsPerM - 1) / VoxFound::kVoxelsPerM);
+                    };
+                }
                 // M5d-1b (chain 253): the world's road, for the wall's gates - the plan's own index, not the full column
                 if (const WorldForgePlan* wfp = mapGen->worldForge()) {
                     // the audit of M5d-1b: segments dropped at the raster's cap are invisible to roadAt - a road among
@@ -2195,6 +2273,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // the pad-to-street drop (M0 L4 town: 3 of 5 spurs "too steep"; F7: 0 of 8).
             std::vector<Core::DoorAnchor> doors;
             std::vector<glm::ivec2> doorOut;   // run r8 (a): each door's outward step (outside cell - wall cell), for the half cell at the wall
+            std::vector<bool> doorLevelsStated;   // the village: the map states the levels of this door's approach
             for (const auto& fd : *sharedFrontDoors) {
                 const auto da = fd.hasDoor ? SettlementBuildService::doorApproachAt(fd.door, fd.normal)   // M5b-1: the forge's door
                                            : settlementDoorApproach(chunkManager, abox, fd.marker, fd.foot, fd.thresholdMicro);
@@ -2203,6 +2282,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // not at the ground the pad left behind - the pad is seated at the way, the ground outside is not
                 doors.push_back({mx, mz, fd.thresholdMicro - 1});
                 doorOut.push_back(da.outside - da.wall);
+                // the map states this door's approach (the cell outside it is one of an approach's cells): the spur's
+                // columns in those cells take the map's levels below, so the planner keeps it straight (StreetPaver.h)
+                doorLevelsStated.push_back(approachLevel->count({da.outside.x, da.outside.y}) > 0);
             }
             const std::vector<glm::ivec4> streetStamp = *sharedStamp;   // copy: the applier appends
             // Run r7: the spurs' GROUND is the micro-column read (groundTopMicroBelow), not "(top cell + 1) * 9" - on the
@@ -2241,7 +2323,10 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return g;
             };
             Core::PavingPlan pave = Core::planDoorSpurs(doors, bFoot, streetStamp, spurGround,
-                                                        abox, tierStreetMat);
+                                                        abox, tierStreetMat, doorLevelsStated);
+            (*pathsJsonP)["spurs_straight_on_a_stated_approach"] = pave.spursStraightOnAStatedApproach;
+            LOG_INFO_FMT("Settlement", "door spurs: " << pave.spursStraightOnAStatedApproach << " kept straight on an approach the map states (the ways' grade did not fit them), "
+                         << pave.spursByALongerRun << " by a longer run, " << pave.spursAtTheOldCap << " at the old cap");
             {   // the record: how far the micro-column ground stands from the cube-granular one under the planned columns
                 int under = 0, over = 0, same = 0, worstUnder = 0;
                 for (const auto& c : pave.columns) {
@@ -2387,6 +2472,26 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
                                      pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get(),
                                      /*buildingBlind=*/true, oy);   // laid after the buildings: no eave read as ground
+            {   // REHEARSAL-DIAG (the village, run 0: the longhouse's door column, planned cut to 895, read SnowGrass to 900
+                // at the gate). After the apply, from the world: every planned spur column whose top solid micro row
+                // (read down from its surface + one walker height) is NOT its planned surface, by what stands there.
+                int notAt = 0, over = 0, underS = 0, worstOver = 0, shown = 0;
+                std::string list;
+                for (const auto& c : pave.columns) {
+                    const int t = groundTopMicroBelow(chunkManager, c.x, c.z, c.surface + kAgentHeightMicro, spurScanFloor);
+                    if (t == c.surface) continue;
+                    ++notAt;
+                    if (t > c.surface) { ++over; worstOver = std::max(worstOver, t - c.surface); } else ++underS;
+                    if (shown < 12 && t != INT_MIN) {
+                        ++shown;
+                        const std::string m = chunkManager->voxFoundMaterialAt(glm::ivec3(voxelUnderMicroCentre(c.x), voxelUnderMicroCentre(t), voxelUnderMicroCentre(c.z)));
+                        list += " (" + std::to_string(c.x) + "," + std::to_string(c.z) + ") planned " + std::to_string(c.surface) + (c.cut ? " cut" : "") + " stands " + std::to_string(t) + " " + m + ";";
+                    }
+                }
+                (*pathsJsonP)["spur_columns_not_at_their_surface"] = notAt;
+                LOG_INFO_FMT("Settlement", "REHEARSAL-DIAG door spurs read back: of " << pave.columns.size() << " planned columns " << notAt << " do not stand at their planned surface ("
+                             << over << " over it, worst " << worstOver << " micro; " << underS << " under it or empty):" << list);
+            }
             LOG_INFO_FMT("Settlement", "door spurs: " << pave.spursPlanned << " planned from "
                          << doors.size() << " realized doors, " << pave.spursFailed << " too steep, "
                          << ap.placedMicros << " micros over " << pave.columns.size() << " columns, "
@@ -4337,6 +4442,42 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                     prevIn = ci; prevOut = co;
                                 }
                                 LOG_WARN_FMT("Settlement", "walkability:   " << label << " - along the straight line from the hub, where the graph's answer changes:" << trace);
+                            }
+                            {   // REHEARSAL-DIAG (the village, run 3: the walker's probe WALKS between the asked cell and the hub
+                                // and the graph does not). What the GRAPH holds: the surfaces of the asked cell and its four
+                                // neighbours, each with its four crossings (the neighbour's feet it joins, - = none); and what
+                                // STANDS: the standing offset of every micro column of the 3 x 3 cells against the asked feet.
+                                const int feetA = static_cast<int>(std::lround(a.y * 9.0f));
+                                static const int kGX[5] = {0, 1, -1, 0, 0}, kGZ[5] = {0, 0, 0, 1, -1};
+                                static const int kEX[4] = {1, -1, 0, 0}, kEZ[4] = {0, 0, 1, -1};   // NavSurface::edge order: +x, -x, +z, -z
+                                for (int n = 0; n < 5; ++n) {
+                                    const int gx = cell.x + kGX[n], gz = cell.y + kGZ[n];
+                                    std::string s;
+                                    for (const auto& sf : graph.columnSurfaces(gx, gz)) {
+                                        if (std::abs(sf.floorTopMicro - feetA) > 45) continue;
+                                        s += " [feet " + std::to_string(sf.floorTopMicro) + " headroom " + std::to_string(sf.headroomMicro) + " ->";
+                                        for (int d = 0; d < 4; ++d) {
+                                            const auto& nc = graph.columnSurfaces(gx + kEX[d], gz + kEZ[d]);
+                                            s += (d == 0 ? " +x " : d == 1 ? " -x " : d == 2 ? " +z " : " -z ");
+                                            s += (sf.edge[d] >= 0 && sf.edge[d] < static_cast<int>(nc.size())) ? std::to_string(nc[static_cast<size_t>(sf.edge[d])].floorTopMicro) + "/slack " + std::to_string(sf.slack[d]) : std::string("-");
+                                        }
+                                        s += "]";
+                                    }
+                                    LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | graph cell (" << gx << "," << gz << ")" << (n == 0 ? " ASKED" : "") << ":" << (s.empty() ? " no surface within 45 micro of the asked feet" : s));
+                                }
+                                LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | standing offsets against feet " << feetA << " over the 3 x 3 cells, x " << (cell.x - 1) * kMicroPerCell << ".." << (cell.x + 2) * kMicroPerCell - 1
+                                             << " left to right, z " << (cell.y + 2) * kMicroPerCell - 1 << " down to " << (cell.y - 1) * kMicroPerCell << " (. at the feet, 1-9 above, # more, a-i below, _ more, blank none within 30 under the head):");
+                                for (int mz = (cell.y + 2) * kMicroPerCell - 1; mz >= (cell.y - 1) * kMicroPerCell; --mz) {
+                                    std::string row;
+                                    for (int mx = (cell.x - 1) * kMicroPerCell; mx < (cell.x + 2) * kMicroPerCell; ++mx) {
+                                        int top = INT_MIN;
+                                        for (int my = feetA + kAgentHeightMicro; my > feetA - 30; --my) if (occ(mx, my, mz)) { top = my; break; }
+                                        const int dlt = top == INT_MIN ? INT_MIN : top + 1 - feetA;
+                                        row += dlt == INT_MIN ? ' ' : dlt == 0 ? '.' : (dlt > 0 ? (dlt <= 9 ? static_cast<char>('0' + dlt) : '#') : (dlt >= -9 ? static_cast<char>('a' - 1 - dlt) : '_'));
+                                        if ((mx + 1) % kMicroPerCell == 0) row += '|';
+                                    }
+                                    LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | z " << mz << " " << row << ((mz % kMicroPerCell == 0) ? "  <- cell edge" : ""));
+                                }
                             }
                         }
                         if (navGateBlocks) routesJ.push_back({{"label", label + (in ? ": cannot be left (nav graph)" : ": cannot be reached (nav graph)")}, {"walkable", false}, {"nav_graph", true}});

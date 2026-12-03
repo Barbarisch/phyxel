@@ -89,6 +89,14 @@ struct SettlementMapInput {
     /// and the growth read that; the terraces and the ways' grading read THIS (null = heightAt). Must answer
     /// outside the site rect.
     std::function<int(int, int)> gradeHeightAt;
+    /// Rehearsal merge (the first village: 9 of 11 seats "DISAGREE", the map's way level up to 9 micro off the paving
+    /// stamp's, door approaches imposed at the map's level 5 and 7 micro off the way beside them). LOCAL MICRO column
+    /// (mx, mz) -> the first free micro row over the ground AS EMITTED, where the world's ground does not stand on
+    /// whole cubes (the 1/8 m world: part-way up its top cell). The ways' grading reads THIS for every cell no terrace
+    /// of the plan has changed (a terraced cell is whole cubes: its top face); null = "(the cell's top cube + 1) x 9",
+    /// as before. It must be the ground the realizer's ways unit reads from the chunks, per micro column, and must
+    /// answer outside the site rect.
+    std::function<int(int, int)> groundMicroAt;
     /// M5b-2 (D44 a, D50-D52 PROPOSED): every lot's PARCEL is conquered inside its rect - the front block (the
     /// frontage edge through the footprint's back row, the rect's full width) unconditionally, the back yard by a
     /// Dijkstra from it with step cost 1 + parcelSlopeWeight * g^2 (g the directional gradient over a 13-cube

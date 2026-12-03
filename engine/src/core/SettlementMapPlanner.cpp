@@ -1757,7 +1757,14 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             }
         }
         map.terraceChannelCellsLeftOut = channelCellsLeftOut;   // pm_chain815: transient - so a run can show the rule was at work
-        const std::function<int(int, int)> groundMicro = [&groundAt, fl9, oX, oZ](int mx, int mz) { return (groundAt(fl9(mx) - oX, fl9(mz) - oZ) + 1) * 9; };
+        // Rehearsal merge: where the input states the ground per micro column (SettlementMapInput::groundMicroAt - a
+        // world whose ground stands part-way up its top cell) a cell NO terrace changed is read there; a terraced
+        // cell is whole cubes (the realizer's terrace unit cuts and fills cells) and keeps its top face.
+        const std::function<int(int, int)> groundMicro = [&groundAt, &terraced, &in, &key, fl9, oX, oZ](int mx, int mz) {
+            const int cx = fl9(mx) - oX, cz = fl9(mz) - oZ;
+            if (in.groundMicroAt && !terraced.count(key(cx, cz))) return in.groundMicroAt(mx - oX * 9, mz - oZ * 9);
+            return (groundAt(cx, cz) + 1) * 9;
+        };
         const PavingPlan pave = planWayPaving(ribbons, groundMicro, in.agent, std::string());
         std::unordered_map<long long, int> surf;
         surf.reserve(pave.columns.size());
