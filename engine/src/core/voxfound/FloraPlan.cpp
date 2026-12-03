@@ -323,6 +323,37 @@ PlannedWaterColumn WorldGenerator::plannedWaterAt(int x, int z) {
 }
 
 // ------------------------------------------------------------------------------------------- planner (§3.5)
+uint64_t WorldGenerator::floraFarLayerMask() const {
+    if (!m_floraForgeV2 || !m_floraTable || !m_floraMap) return ~0ull;
+    const FloraSpeciesTable& table = *m_floraTable;
+    const FloraSpeciesMapData& map = *m_floraMap;
+    auto far = [&](const std::vector<std::pair<std::string, int>>& items, const std::string& biome) {
+        for (const auto& [item, w] : items) {
+            if (w <= 0) continue;
+            bool dead = false;
+            const FloraSpecies* s = table.find(map.resolve(item, biome, dead).species);
+            if (s && (s->form == Core::VoxFound::GrowthForm::Tree || s->form == Core::VoxFound::GrowthForm::Palm || s->form == Core::VoxFound::GrowthForm::Succulent))
+                return true;
+        }
+        return false;
+    };
+    uint64_t mask = 0;
+    for (const auto& b : m_biomes) {
+        const int layers = 1 + int(b.extraFloraLayers.size());
+        for (int L = 0; L < layers && L < 63; ++L) {
+            const auto& items = L == 0 ? b.flora : b.extraFloraLayers[size_t(L - 1)].items;
+            bool hit = far(items, b.name);
+            if (const auto* add = map.additionsFor(b.name, L); add && !hit) hit = far(*add, b.name);
+            if (hit) mask |= 1ull << L;
+        }
+    }
+    for (const auto& [item, w] : map.aquatic.items)   // aquatic species are never far forms today; kept general
+        if (const FloraSpecies* s = table.find(item);
+            s && (s->form == Core::VoxFound::GrowthForm::Tree || s->form == Core::VoxFound::GrowthForm::Palm || s->form == Core::VoxFound::GrowthForm::Succulent))
+            mask |= 1ull << kLayerMaskAquaticBit;
+    return mask;
+}
+
 bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlacement& out) {
     if (!m_floraTable || !m_floraMap) return false;
     const FloraSpeciesTable& table = *m_floraTable;

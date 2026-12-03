@@ -1746,7 +1746,7 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
 }
 
 std::vector<WorldGenerator::FloraPlacement>
-WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset) {
+WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset, uint64_t layerMask) {
     // forge-v2 cell candidates and the window's planned water, for this call only
     FloraPlanMemoScope floraMemo(colMinX + edgeInset, colMinZ + edgeInset, colMaxX - edgeInset, colMaxZ - edgeInset);
     std::vector<FloraPlacement> out;
@@ -1768,6 +1768,7 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
             for (int layer = 0; layer < maxLayers + (aquaticLayer ? 1 : 0); ++layer) {
                 FloraPlacement p;
                 const int L = layer < maxLayers ? layer : kAquaticLayer;   // §3.9: forge-v2's water plants, last
+                if (!((layerMask >> (layer < maxLayers ? std::min(layer, 62) : kLayerMaskAquaticBit)) & 1ull)) continue;
                 if (floraCellLayer(cx, cz, L, p) && p.worldX >= x0 && p.worldX <= x1 &&
                     p.worldZ >= z0 && p.worldZ <= z1)
                     out.push_back(std::move(p));

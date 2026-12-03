@@ -436,10 +436,11 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
     };
 
     const glm::ivec2 o = mesh.originXZ;
+    // 2d.4: only the layers that can hold a far-visible plant (forge-v2; pool-v1 keeps every layer)
     const auto placements = m_generator->planFlora(o.x, o.y,
                                                    o.x + mesh.tileSize - 1,
                                                    o.y + mesh.tileSize - 1,
-                                                   /*edgeInset=*/0);
+                                                   /*edgeInset=*/0, m_generator->floraFarLayerMask());
     size_t speciesCount = 0;
     const TreeSpecies* species = treeSpeciesTable(speciesCount);
 

@@ -21,11 +21,34 @@ PlannedWaterBlock plannedWaterForBlock(WorldGenerator& gen, int minX, int minZ, 
     // ONE block query over the request enlarged by the reach (the distance search); kWaterBlockMargin untouched
     constexpr int R = kFloraWaterReach;
     const int ex = minX - R, ez = minZ - R, ew = b.w + 2 * R, ed = b.d + 2 * R;
+    std::vector<WaterSpan> spans(size_t(ew) * size_t(ed));
+    std::vector<uint8_t> has(size_t(ew) * size_t(ed), 0), flowing(size_t(ew) * size_t(ed), 0);
+    if (size_t(ew) * size_t(ed) > size_t(kFloraWaterDirectAboveM) * size_t(kFloraWaterDirectAboveM)) {
+        // a LARGE window (the far tier's tiles): direct waterSpansForBlock sub-blocks of at most kFloraWaterSubBlockM --
+        // nothing else computes water out there, and a cold chunk tile pays the generator's whole water padding alone
+        // (3.6 s for a 128 m far tile, measured: docs/TreeSystemPlan.md 2d.4). Each sub-block's padded area fits the
+        // column cache. The answers equal the tiles' (FloraWater.LargeWindowsEqualTheTiledAnswer).
+        constexpr int S = kFloraWaterSubBlockM;
+        std::vector<WaterSpan> ss;
+        std::vector<uint8_t> sh, sf;
+        for (int bz = 0; bz < ed; bz += S)
+            for (int bx = 0; bx < ew; bx += S) {
+                const int w = std::min(S, ew - bx), d = std::min(S, ed - bz);
+                gen.waterSpansForBlock(ex + bx, ez + bz, w, d, ss, sh, &sf);
+                for (int z = 0; z < d; ++z)
+                    for (int x = 0; x < w; ++x) {
+                        const size_t s = size_t(z) * size_t(w) + size_t(x);
+                        if (s >= sh.size() || !sh[s]) continue;
+                        const size_t di = size_t(bz + z) * size_t(ew) + size_t(bx + x);
+                        spans[di] = ss[s];
+                        has[di] = 1;
+                        flowing[di] = s < sf.size() ? sf[s] : 0;
+                    }
+            }
+    } else {
     // composed from the generator's MEMOIZED chunk tiles (waterColumnSpans: the same 32x32 requests chunk generation
     // makes, the request size the column cache is sized for). One big waterSpansForBlock thrashed that cache: 2.5 s
     // per planning window, measured (docs/TreeSystemPlan.md Progress, 2c). Equal answers: the block is seam-free.
-    std::vector<WaterSpan> spans(size_t(ew) * size_t(ed));
-    std::vector<uint8_t> has(size_t(ew) * size_t(ed), 0), flowing(size_t(ew) * size_t(ed), 0);
     auto fdiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
     for (int cz = fdiv(ez, 32); cz <= fdiv(ez + ed - 1, 32); ++cz)
         for (int cx = fdiv(ex, 32); cx <= fdiv(ex + ew - 1, 32); ++cx) {
@@ -35,14 +58,15 @@ PlannedWaterBlock plannedWaterForBlock(WorldGenerator& gen, int minX, int minZ, 
                 for (int lz = 0; lz < 32; ++lz) {
                     const int gx = cx * 32 + lx - ex, gz = cz * 32 + lz - ez;
                     if (gx < 0 || gz < 0 || gx >= ew || gz >= ed) continue;
-                    const size_t s = size_t(lx) * 32 + size_t(lz), d = size_t(gz) * size_t(ew) + size_t(gx);
+                    const size_t s = size_t(lx) * 32 + size_t(lz), di = size_t(gz) * size_t(ew) + size_t(gx);
                     if (s < tile->has.size() && tile->has[s]) {
-                        spans[d] = tile->spans[s];
-                        has[d] = 1;
-                        flowing[d] = s < tile->flowing.size() ? tile->flowing[s] : 0;
+                        spans[di] = tile->spans[s];
+                        has[di] = 1;
+                        flowing[di] = s < tile->flowing.size() ? tile->flowing[s] : 0;
                     }
                 }
         }
+    }
     auto wetAt = [&](int x, int z) {   // enlarged-block coordinates
         const size_t i = size_t(z) * size_t(ew) + size_t(x);
         return has[i] && spans[i].valid();

@@ -451,6 +451,18 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     not collect lights; g4 (stable ids across a runtime stage change) is phase 4. **Live check NOT done:**
     `tools/flora_2d_glow_live.py` (find an enchanted oak by flora_plan, read /api/debug/light_stats by source) was
     stopped by the host for low system memory during its search, before any result -- open.
+  - **2d.4 far-tier planning cost and the default flip -- DEFERRED, owner decision pending:** measured
+    (`FarFloraSize.FarTilePlanningCostForgeVsPool`, Release, 3 far tiles each, `p2d_far_cost.txt`): forge-v2 vs pool-v1
+    per far tile, first build: step 2 (128 m) 3.2 s vs 0.20 s (16x), step 4 (256 m) 9.7 s vs 0.44 s (22x), step 8
+    (512 m) 22.9 s vs 0.32 s (72x) -- after two fixes: (a) `planFlora(..., layerMask)` + `floraFarLayerMask()`: the far
+    tier plans only layers that can hold a tree / palm / succulent (no measurable gain alone); (b) windows over 160 m
+    read water as direct 112 m `waterSpansForBlock` sub-blocks instead of cold chunk tiles (512 m: 62 -> 23 s;
+    `LargeWindowsEqualTheTiledAnswer`: 952 wet columns, 0 differ). Water is ~95 % of it (water stubbed: 128 m 0.12 s,
+    512 m 1.9 s): the generator's water spans need ~256 m of terrain context per query, and out in the far tier nothing
+    has computed it. **The flip (`kFloraNewWorldDefault` -> forge-v2, §3.8 "new worlds write forge-v2") is held at
+    pool-v1** until the owner chooses: (1) flip now and accept slow far-tier fill-in for new worlds; (2) a cheaper far
+    water rule (the hydrology bake level vs the bed) -- far placements could then differ from near ones on some shore
+    columns; (3) cache the far tiers' water in the world DB; (4) keep pool-v1 the default until a later phase.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

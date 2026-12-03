@@ -347,3 +347,33 @@ TEST(FloraWater, DepthIsOverTheBuiltGroundAtTheStem) {
     ASSERT_GT(wet, 20);
     EXPECT_EQ(bad, 0) << why;
 }
+
+// 2d.4: a LARGE window (the far tier's) reads water as direct waterSpansForBlock sub-blocks; small windows compose the
+// memoized chunk tiles. The two paths must give the same answer for every column (wet, surface, depth, flowing, distance).
+TEST(FloraWater, LargeWindowsEqualTheTiledAnswer) {
+    const std::string root = repoRoot();
+    ASSERT_FALSE(root.empty());
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    const int x0 = 960 - 100, z0 = 1152 - 100, n = 200;   // around the adapter test's river
+    ASSERT_GT((n + 2 * kFloraWaterReach), kFloraWaterDirectAboveM) << "the large window must take the direct path";
+    const PlannedWaterBlock big = plannedWaterForBlock(gen, x0, z0, n, n);
+    int wet = 0, bad = 0;
+    std::string why;
+    for (int bz = 0; bz < n; bz += 50)
+        for (int bx = 0; bx < n; bx += 50) {
+            const PlannedWaterBlock small = plannedWaterForBlock(gen, x0 + bx, z0 + bz, 50, 50);   // tiled path
+            for (int z = z0 + bz; z < z0 + bz + 50; ++z)
+                for (int x = x0 + bx; x < x0 + bx + 50; ++x) {
+                    const PlannedWaterColumn& a = big.at(x, z);
+                    const PlannedWaterColumn& b = small.at(x, z);
+                    wet += a.hasWater;
+                    if (a.hasWater != b.hasWater || a.flowing != b.flowing || std::abs(a.surfaceY - b.surfaceY) > 1e-4f ||
+                        std::abs(a.depth - b.depth) > 1e-4f || std::abs(a.distanceToWater - b.distanceToWater) > 1e-4f)
+                        if (bad++ < 4) why += "(" + std::to_string(x) + "," + std::to_string(z) + "); ";
+                }
+        }
+    std::printf("[large window] %dx%d: %d wet columns, %d differ from the tiled path\n", n, n, wet, bad);
+    ASSERT_GT(wet, 100);
+    EXPECT_EQ(bad, 0) << why;
+}

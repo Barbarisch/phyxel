@@ -11,6 +11,10 @@ namespace Core::VoxFound { struct FloraSpecies; }
 /// How far the adapter searches for water around a column (m). Bounds the block enlargement: a 32 m chunk + the 28-32 m
 /// flora margin + this reach stays inside the column cache (WorldGenerator.h kColumnCacheMax). <= 24 by construction.
 constexpr int kFloraWaterReach = 16;
+/// 2d.4: windows (the request enlarged by the reach) over this side read water as direct sub-blocks of
+/// kFloraWaterSubBlockM (the far tier's tiles); smaller ones compose the generator's memoized chunk tiles.
+constexpr int kFloraWaterDirectAboveM = 160;
+constexpr int kFloraWaterSubBlockM = 112;
 /// an aquatic plant needs at least one voxel (1/8 m) of water over the ground (decision, phase 2c)
 constexpr float kFloraMinWaterDepthM = 1.0f / 8.0f;
 static_assert(kFloraWaterReach <= 24, "kFloraWaterReach > 24 m outgrows the column cache that waterSpansForBlock "

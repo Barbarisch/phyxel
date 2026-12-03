@@ -439,7 +439,13 @@ public:
     // [colMinX,colMaxX] x [colMinZ,colMaxZ] (inclusive, world coords). `edgeInset` columns are
     // skipped at the rectangle border so footprints don't spill past a fixed region's edge.
     std::vector<FloraPlacement> planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ,
-                                          int edgeInset = 8);
+                                          int edgeInset = 8, uint64_t layerMask = ~0ull);
+    /// docs/TreeSystemPlan.md 2d.4: planFlora's `layerMask` -- bit L = layer L, bit 63 = the aquatic layer. Layers plan
+    /// independently (a cell never reads another cell's result), so a mask only drops whole layers' plants.
+    static constexpr int kLayerMaskAquaticBit = 63;
+    /// The layers that can hold a far-visible plant (a tree / palm / succulent species, alive or dead, in any biome --
+    /// items, forge-only additions and dead templates resolved): the far tier plans only these. pool-v1: every layer.
+    uint64_t floraFarLayerMask() const;
 
     // A planned herd anchor: which animal rig, and the surface column it stands on. The
     // runtime FaunaSpawner turns these into wandering NPCs. Kept NPC-subsystem-agnostic so
