@@ -734,3 +734,11 @@ sum and gate line, and the final frame; NOT audited):
   faces). OPEN: a neighbour's eave inside a new building's box is still aired by the excavation; no dedicated test
   for the footprint rule or the seat hint; the city, the creek city, the Roman town not run since the census; the
   full live-site census not repeated.
+
+THE 34th AUDIT of the three sections above (raw in m5b_red_green.txt): PASS with caveats (no test was loosened to get
+the village and town green), PARTIAL, PARTIAL, FAIL.
+  CORRECTIONS TO WHAT I WROTE: "the relation now lives in ONE header" is false - four other places still state it;
+  "0 of 620 columns off" is a log line no test asserts; "the village and the town pass" holds on a world WITHOUT the
+  creek carve and WITHOUT trees, which the editor would not generate, and NO EDITOR HAS BUILT A VILLAGE OR A TOWN on
+  the new world; the placer's footprint rule still airs a neighbour at eave contact and lets a new eave pass through
+  an old wall, with no test of its own.
