@@ -16607,6 +16607,15 @@ with 4 m stair edges further out is unchanged. So the skin and the record tiles 
 same thickness - the next question is what else differs in the skin's draw (its look, its level, the refraction it reads), before
 step 2 (the band). Not signed off; the owner decides whether 64.1 stays.
 
+**64.3 (2026-12-02) - what the band past the edge IS.** The water debug views at the same pose (engine screenshots, tonemap curve 0):
+debug 4 (thickness) past the edge reads the SAME with the skin on and off (249 / 249 / 250 both) - after 64.1 the skin draws nothing
+there; what shows is the terrain, a raised flat of sand. Before 64.1 the skin drew that flat bright turquoise. Only the drawn thickness
+changed, so the skin's cells over the flat hold a FILM: wet by the 1 mm rule, a mean depth of millimetres - the thin sheet §60 left
+over the beach (the "drowned beach" look call, still the owner's). The record tiles draw the same film before the edge with a tint
+(their thickness reads 2 m+ at this grazing view, debug 4 white). So at this beach the hand-over seam and the film are one question:
+whether the film is water that should be drawn (then the skin must draw it as the record tiles do), or the §60 sheet should not be
+there at all (then neither draws it). Asked of the owner before step 2.
+
 **Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
 tiles. M is the knob; no tier changes an outcome.
 
