@@ -582,7 +582,9 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
       (a guard: two copies with records + G stamp a region concurrently, identical; no red -- it never diverged).
     - **Not routed (recorded):** the B-key break's cut-through vs chip split (breaks stay edit-layer voxels; a chip does not
       stunt yet); falling debris from the plant's regenerated voxels (release still floods the crown); settlement
-      clearing (`FloraSweep`) audited: it edits the cube grid only, not the 1/8 m world -- untouched. The chop and
+      clearing audited (`SettlementBuildService.cpp:1270-1310`): the orphaned-canopy sweep (`FloraSweep`) finds cells but
+      clears none on the 1/8 m world (`cleared = 0` since D4); a settlement's buildings place through StructureForge, so
+      they now go through clear_lot -- the sweep is untouched. The chop and
       clear_lot routing have no live run.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
