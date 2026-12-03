@@ -379,7 +379,7 @@ float treeHash01(int wx, int wz, uint32_t salt) {
 } // namespace
 
 bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
-                  FarFloraSize& out) {
+                  FarFloraSize& out, double gen_floraG) {
     using namespace Core::VoxFound;
     const FloraSpecies* sp = table.find(p.species);
     if (!sp) return false;
@@ -391,7 +391,7 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     clock.cellSeed = p.cellSeed;
     clock.age0 = p.age0;
     clock.regrowth = regrowth;
-    const PlantLife life = plantLifeAt(*sp, clock, 0.0);
+    const PlantLife life = plantLifeAt(*sp, clock, gen_floraG);   // §3.4: the stamp's T
     if (life.state == LifeState::Gone || life.state == LifeState::Unborn || life.decayStage >= 8) return false;
     // a succulent collapses from decay 4 (FloraModel: a slumped heap, gone at 7): nothing standing to see far away
     if (sp->form == GrowthForm::Succulent && life.decayStage >= 4) return false;
@@ -452,7 +452,7 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
         // docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant's far instance is ITS OWN size at its life state
         FarFloraSize fs;
         const bool forge = p.forge && floraTable;
-        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs)) continue;
+        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG())) continue;
         const int sid = forge ? fs.row : treeSpeciesFor(p.templateName);
         if (sid < 0) continue;
         if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;

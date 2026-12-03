@@ -419,6 +419,10 @@ public:
     /// model); false = pool-v1 (static templates, today's placement exactly).
     bool floraForgeV2() const { return m_floraForgeV2; }
     bool floraRegrowth() const { return m_floraRegrowth; }
+    /// docs/TreeSystemPlan.md §3.4 (phase 3): the world's growth counter G (years) -- plants are stamped at their life
+    /// state at T = G + tOffset (records: phase 3b). Set by the host from its FloraGrowthClock; copies carry it.
+    double floraGrowthG() const { return m_floraG; }
+    void setFloraGrowthG(double g) { m_floraG = g > 0 ? g : 0.0; }
     /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
     /// silent fall-back to pool-v1, which would put other plants in the world)
     bool floraOff() const { return m_floraOff; }
@@ -632,6 +636,7 @@ private:
     void applyFloraRecipe(const WorldRecipe& r);
     bool m_floraForgeV2 = false;
     bool m_floraRegrowth = true;
+    double m_floraG = 0.0;   // §3.4 growth counter (setFloraGrowthG)
     bool m_floraWaterDirect = false;   // 2d.4 (setFloraWaterDirect)
     bool m_floraOff = false;
     bool m_floraVersionMismatch = false;

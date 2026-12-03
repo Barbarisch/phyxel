@@ -29,6 +29,8 @@
 #include "ui/WindowManager.h"
 #include "input/InputManager.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/FloraGrowth.h"
+#include "core/WorldRecipe.h"
 #include "core/FaunaSpawner.h"
 #include "core/ResidentSpawner.h"
 #include "core/ObjectTemplateManager.h"
@@ -348,6 +350,13 @@ public:
     std::map<std::array<int, 3>, std::vector<Core::VoxFound::FloraStampStats::PlantLight>> voxFoundFloraLights;
     uint64_t voxFoundFloraLightsRev = 0, voxFoundFloraLightsSent = ~0ull;
     void voxFoundFloraLightsSet(const std::vector<Core::VoxFound::FloraStampStats::PlantLight>& lights, bool clearFirst);
+    /// docs/TreeSystemPlan.md §3.4 (phase 3): the world's growth counter G (world_meta "flora_growth"), its mode from the
+    /// recipe's flora.growth; observed once per frame (the DayNightCycle day number); applied to the region generator
+    /// (every stream job copies it). Resident chunks are NOT re-stamped when G moves -- that is phase 4's runtime path.
+    Core::VoxFound::FloraGrowthClock voxFoundGrowth;
+    bool voxFoundGrowthLoaded = false;
+    void voxFoundGrowthLoad(const WorldRecipe* recipe);
+    void voxFoundGrowthTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.
     bool voxFoundChunkForProxy(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names);

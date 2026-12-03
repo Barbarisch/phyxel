@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 2d (next). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 3 (in progress; 2d code done, its default flip awaits the owner). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -484,6 +484,19 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     (`setFloraWaterDirect`) set only on FarTerrainMesher's private copy (chunk planning back to 72 ms, 1.15x terrain);
     and saguaro's snapped bucket normalized to 0.45 -> a succulent collapses from decay 4 (the model's heap), so it gets
     no far instance (decision).
+- **Phase 3 -- increments (decisions + evidence):**
+  - **3.1 growth counter G (green):** `FloraGrowthClock` (`core/voxfound/FloraGrowth.{h,cpp}`, pure): G (years), the clock
+    mode's day high-water mark, a tick id; frozen / clock / scripted from the recipe's `flora.growth`; clamps with
+    their reasons (advance [0, 10,000]; yearsPerDay >= 0; maxDaysPerStep >= 1 -- a bigger jump counts that many days and
+    the mark moves on: dropped days are gone, not owed, logged). `WorldGenerator::floraGrowthG` -- the stamp and the far
+    tier compute life at T = G (records add tOffset in 3.2). VoxFoundWorld: restored from `world_meta flora_growth` at
+    the region load (with the recipe's params), saved with the world, observes the DayNightCycle day once per frame,
+    applies G to the region generator (every stream job copies it). Tests `FloraGrowth.*`: the six clock tests red on a
+    stub (`p3_red_growth.txt`); the stamp reads G -- under `PHYXEL_FLORA_GROWTH_STUB=1` (T = 0) G = 0 and G = 120 stamp
+    identically (`p3_red_growth_stamp.txt`), green: 17.2 M voxels differ and at G = 120 the region chunk by chunk equals
+    the whole (`p3_green_growth.txt`). **Not in 3.1 (phase 4 by the plan):** resident chunks and the far tier's private
+    generator are not re-stamped when G moves -- a G change shows in chunks generated afterwards; the FloraSystem
+    for the standalone GameShell host; the per-tick stream capture.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

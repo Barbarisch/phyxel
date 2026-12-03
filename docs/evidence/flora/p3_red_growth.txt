@@ -1,0 +1,112 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraGrowth.*
+[==========] Running 6 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 6 tests from FloraGrowth
+[ RUN      ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(17): error: Value of: s.changed
+  Actual: false
+Expected: true
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(18): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  12.5
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(19): error: Expected equality of these values:
+  c.tick()
+    Which is: 0
+  1u
+    Which is: 1
+
+[  FAILED  ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance (1 ms)
+[ RUN      ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(27): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  2.0
+    Which is: 2
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(30): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  2.0
+    Which is: 2
+winding back and replaying never counts twice
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(32): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  2.5
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(33): error: Expected equality of these values:
+  c.dayMark()
+    Which is: 0
+  15
+
+[  FAILED  ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark (0 ms)
+[ RUN      ] FloraGrowth.ClockClampsABigJump
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(41): error: Expected equality of these values:
+  s.daysCounted
+    Which is: 0
+  100
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(42): error: Expected equality of these values:
+  s.daysClamped
+    Which is: 0
+  900
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(43): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  100.0
+    Which is: 100
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(44): error: Expected equality of these values:
+  c.dayMark()
+    Which is: 0
+  1000
+the mark moves to the observed day: the dropped days are gone, not owed
+
+[  FAILED  ] FloraGrowth.ClockClampsABigJump (0 ms)
+[ RUN      ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(56): error: Expected equality of these values:
+  c.G()
+    Which is: 0
+  FloraGrowthClock::kMaxAdvanceYears
+    Which is: 10000
+
+[  FAILED  ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped (0 ms)
+[ RUN      ] FloraGrowth.ParamsAreClamped
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(62): error: Expected equality of these values:
+  c.params().yearsPerDay
+    Which is: -3
+  0.0
+    Which is: 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(63): error: Expected equality of these values:
+  c.params().maxDaysPerStep
+    Which is: 0
+  1
+
+[  FAILED  ] FloraGrowth.ParamsAreClamped (0 ms)
+[ RUN      ] FloraGrowth.PersistsAndRestores
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(73): error: Value of: b.fromJson(a.toJson())
+  Actual: false
+Expected: true
+
+[  FAILED  ] FloraGrowth.PersistsAndRestores (0 ms)
+[----------] 6 tests from FloraGrowth (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 6 tests from 1 test suite ran. (1 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 6 tests, listed below:
+[  FAILED  ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance
+[  FAILED  ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark
+[  FAILED  ] FloraGrowth.ClockClampsABigJump
+[  FAILED  ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped
+[  FAILED  ] FloraGrowth.ParamsAreClamped
+[  FAILED  ] FloraGrowth.PersistsAndRestores
+
+ 6 FAILED TESTS

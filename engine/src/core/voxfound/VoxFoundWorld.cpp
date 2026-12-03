@@ -1411,6 +1411,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
                         {"store_bytes", c.store.memoryBytes()}, {"encode_ms", ms(t0, t1)}});
     }
     ws->setMeta("voxfound_structures", voxFoundStructuresJson().dump());   // F8.4: the structure registry
+    if (voxFoundGrowthLoaded) ws->setMeta("flora_growth", voxFoundGrowth.toJson());   // §3.4: the growth counter
     if (chunkManager && chunkManager->voxFoundSpansOn()) {   // F7.19: the store's edited water spans
         nlohmann::json sp = nlohmann::json::array();
         for (const auto& [cc, l] : chunkManager->voxFoundEditedSpans()) {
@@ -2994,6 +2995,31 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
     ++voxFoundFloraLightsRev;
 }
 
+void VoxFoundWorld::voxFoundGrowthLoad(const WorldRecipe* recipe) {
+    Core::VoxFound::FloraGrowthParams p;
+    if (recipe) {
+        p.mode = recipe->floraGrowthMode;
+        p.yearsPerDay = recipe->floraYearsPerDay;
+        p.maxDaysPerStep = recipe->floraMaxDaysPerStep;
+    }
+    if (!voxFoundGrowthLoaded) {   // once per world: G and the day mark from world_meta (absent = a new world, G = 0)
+        auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+        if (ws && ws->hasMeta("flora_growth") && !voxFoundGrowth.fromJson(ws->getMeta("flora_growth")))
+            LOG_WARN("VoxFound", "flora_growth unreadable -- G starts at 0 (the stored value is kept until a save)");
+        voxFoundGrowthLoaded = true;
+    }
+    voxFoundGrowth.setParams(p);
+}
+
+void VoxFoundWorld::voxFoundGrowthTick() {
+    if (!voxFoundGrowthLoaded || !renderCoordinator) return;
+    const auto s = voxFoundGrowth.observeDay(renderCoordinator->getDayNightCycle().getDayNumber());
+    if (s.daysClamped > 0)
+        LOG_WARN_FMT("VoxFound", "flora growth: a jump of " << (s.daysCounted + s.daysClamped) << " days counted "
+                     << s.daysCounted << " (maxDaysPerStep)");
+    if (s.changed && voxFoundRegionGen) voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
+}
+
 void VoxFoundWorld::voxFoundEmissiveTick() {
     if (!renderCoordinator) return;
     {   // §3.12 (2d.3): flora glow -- per plant, owned by the stem's chunk, through RenderCoordinator's own flora path
@@ -3587,10 +3613,13 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     std::string recipeUsed = "biomes.json";
     if (cmd.params.value("recipe", std::string("world")) == "world" && chunkManager) {
         if (WorldStorage* st = chunkManager->getWorldStorage(); st && st->hasMeta("recipe")) {
-            gen.applyRecipe(WorldRecipe::fromJson(st->getMeta("recipe")));
+            const WorldRecipe rec = WorldRecipe::fromJson(st->getMeta("recipe"));
+            gen.applyRecipe(rec);
             recipeUsed = "world.db";
+            voxFoundGrowthLoad(&rec);   // §3.4: the world's G and its mode
         }
     }
+    gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
     const bool flora = cmd.params.value("flora", false);
     const std::string floraDir = "resources/templates_g8/nature";
     // "flora_window":"bounded" (default) plants what today's bounded static region plants (decorateFlora over the
@@ -4169,7 +4198,8 @@ void VoxFoundWorld::tick(float dt) {
         s_lastResident = resident;
     }
     { ScopedTimer t(profiler, "VF Grass Refresh"); voxFoundGrassRefreshTick(); }   // F7.30
-    { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }   // D4 follow-up: glow voxels are lights (U3.2)
+    { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }
+    voxFoundGrowthTick();   // §3.4: the growth counter observes the day   // D4 follow-up: glow voxels are lights (U3.2)
     // S10 (tests only): PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES delays the boot -- a slow cold start, on demand (the D4
     // packaging smoke failure: the API answered before the boot drew anything)
     static const int kBootDelay = [] { const char* e = std::getenv("PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES"); return e ? std::max(0, std::atoi(e)) : 0; }();

@@ -1,0 +1,34 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraGrowth.*
+[==========] Running 7 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 7 tests from FloraGrowth
+[ RUN      ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance
+[       OK ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance (0 ms)
+[ RUN      ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark
+[       OK ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark (0 ms)
+[ RUN      ] FloraGrowth.ClockClampsABigJump
+[       OK ] FloraGrowth.ClockClampsABigJump (0 ms)
+[ RUN      ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped
+[       OK ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped (0 ms)
+[ RUN      ] FloraGrowth.ParamsAreClamped
+[       OK ] FloraGrowth.ParamsAreClamped (0 ms)
+[ RUN      ] FloraGrowth.PersistsAndRestores
+[       OK ] FloraGrowth.PersistsAndRestores (0 ms)
+[ RUN      ] FloraGrowth.StampsAtTheGrowthCounterAndChunksStillEqualTheWhole
+[32m[13:12:00.149] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:12:00.387] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:12:00.387] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:12:00.387] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:12:08.114] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:12:08.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.58668 s[0m
+[32m[13:12:08.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:12:08.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:12:08.115] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[growth] voxels differing between G = 0 and G = 120: 17201483
+[       OK ] FloraGrowth.StampsAtTheGrowthCounterAndChunksStillEqualTheWhole (28273 ms)
+[----------] 7 tests from FloraGrowth (28274 ms total)
+
+[----------] Global test environment tear-down
+[==========] 7 tests from 1 test suite ran. (28274 ms total)
+[  PASSED  ] 7 tests.
