@@ -16535,6 +16535,57 @@ water's look and resolution, or the record tiles reach further (cost to measure)
 (the voxel foundation), outside the water core - fix there, as its own step; (3) the clear shallow water shows the bed's defects
 exactly - a look call.
 
+## 64. The near water -> far skin hand-over (§63 decision 1) - design (2026-12-02). Status: DESIGN, waiting for the owner's OK
+
+The owner (2026-12-02), on the skin's flat turquoise squares from ~48 m: *"i thought we had figured out some kind of blend like we did
+for lakes"*. The lake blend (58.11) blends a LIVE volume's edge into the record; nothing blends the record tiles' edge (the draw radius,
+48 m) into the skin. 51.5 / 51.6 fixed that seam for HOLES and for the SHORE's outline, never for how the water LOOKS across it.
+
+**Cause (read in the code, not yet measured on screen):** a skin cell keeps the HIGHEST top and the DEEPEST bottom of its columns
+(`WaterSkin.cpp` `addColumn` / `merge`: `cell.top = max`, `cell.bottom = min`), and the water shader takes a run's thickness as the
+ABSORPTION FLOOR (`water_surface.frag`: `inp.minThickness = fragDepth`). So a 4 m skin cell that is 10 cm of water over sand with one
+2 m creek column is coloured as 2 m of water everywhere - and the coarser levels (8-64 m cells) merge wider still. The record tiles
+draw each column's own thickness, so the near water shows the sand through and the skin does not: the colour seam at 48 m, and the
+"flat bright turquoise" the owner saw.
+
+**Design (draw only - the record, the books and where water is are untouched):**
+1. **The skin's thickness is its columns' mean depth, not the deepest column's.** Each summary cell already sums `depth` (the wet
+   columns' run thickness); the cell keeps `depthSum` and `wet`, a level aggregates both, and the skin column hands the shader
+   `meanDepth = depthSum / wet` as its run's thickness (its drawn top unchanged). Per sub-cell (51.6's 4 x 4 mask) when the cell is
+   mixed, so a beach cell's shallow quarter is drawn shallow.
+2. **A hand-over band**, like 58.11's: over the last M m inside the record tiles' radius (M default 8 m), the record's drawn thickness
+   eases toward the skin cell's mean at that point (smoothstep), so the two meet with the same colour at the seam; the record's
+   level never moves (the levels already agree - both are the record). M = 0 turns it off.
+3. **Chunk independence:** the mean is a function of the columns' record (world state) and the cell lattice (world position);
+   no chunk enters. Test: a cell's mean the same built from any chunk column order.
+
+**Tests (red first):**
+- (a) unit, `WaterSkin`: a 4 m cell of 15 columns at 0.10 m and one at 2.0 m -> today's drawn thickness 2.0 m (RED); designed 0.22 m;
+  the cell's drawn top unchanged; a fully wet uniform lake's cells byte-identical to today.
+- (b) L4 on a QUIET GPU (62.4's rule), WaterBench_Coast at the §63 pose: the seam tool across the 48 m hand-over -
+  brightness / colour difference against the control (58.15's method) today vs designed; the skin-off control.
+- (c) the record's books unchanged to the bit; 51.5's `TheFlyInToASplashAndOutHasNoHolesAndTheBooksExact` still green.
+
+**Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
+tiles. M is the knob; no tier changes an outcome.
+
+## 65. The terrain cracks seen through the water (§63 decision 2) - the diagnosis step (2026-12-02). Status: PLAN, waiting for a quiet GPU
+
+The owner chose to fix them now, as their own step (design first). What is known: at the §63 pose with every water layer off, rows of
+black dots on the sand, a dark dotted trail along the creek bed, straight white wedges, dark squares at the creek's head. F2.18
+(VoxelFoundationPlan) fixed the 1/8 m terrain's T-junction sky leaks in the main view by growing each quad 1/16 px (532 -> 1 crack px
+over 5 poses) - and says what it does NOT cover: the shadow casters, and the per-chunk draw path when mdi is off.
+
+**Three candidate causes, each with its own switch, measured before any design:**
+| candidate | what it would look like | switch |
+|---|---|---|
+| T-junction leaks beyond the 1/16 px growth (grazing view over a large flat beach) | bright (sky) pixels on edges | `voxfound_preview {"tjunction":0|2, "tj_px": 1/16 -> 1/4 -> 1}` |
+| shadow-map leaks / acne at the 1/8 m step edges (F2.18 left the casters as they were) | DARK dots in rows along the steps | `/api/debug/shadow` near/far off |
+| missing or mis-wound riser faces between 1/8 m levels | wedge-shaped bright slivers along a step | debug view 11 (flat grey per fragment) + a sky-pixel count |
+**Method:** the §63 pose and two lower grazing poses, water off, flora off, debug view 11 and the shaded frame, one switch at a time,
+the crack pixel count (F2.18's measure) per capture; controls = the same pose straight down (a T-junction leak vanishes there). Then the
+design for whichever candidate the counts name, with its own red test, for the owner's OK.
+
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
 **Was: "0a. Where things stand, and what is next (2026-10-14)"**
