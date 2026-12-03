@@ -183,7 +183,12 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   `floraStemGroundVoxelY`, shared with the stamp); an `aquatic` layer in `flora_species_map.json`; no sea-level gate.
   Live Rig E (`tools/flora_2c_rig_e.py`) is recorded FAIL with open flora-scoped items -- see the plan's Progress.
   Locate live water with the ENGINE (`water_find_river`, `water_table_level`), never a bare `WorldGenerator` (no recipe:
-  a different world). ⚠️ Run its engine on `--port 8471` in that clone; never on 8090.
+  a different world). Phase 3 (2026-12-03): growth counter G (`world_meta flora_growth`), plant records
+  (world.db `flora_plants`, `WorldGenerator::floraLifeOf` = the one life source), the `@gen` edit layer
+  (`encodeEditLayer` / `composeChunk` = the only codec entry points), damage through records (`applyFloraDamage`),
+  and the flora API `POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age}` (MCP `flora_*`, Python
+  `phyxel.flora.*`). Re-stamping resident chunks on a record / G change is phase 4. ⚠️ Run its engine on
+  `--port 8471` in that clone; never on 8090.
 
 - **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the
   laptop).**

@@ -76,6 +76,7 @@
 #include "core/WorldForgeLedger.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldRecipe.h"
+#include "core/voxfound/FloraApi.h"
 #include "core/HydrologyMap.h"
 #include "core/WaterProfile.h"
 #include "core/WaterOccupancy.h"
@@ -3009,6 +3010,26 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
     ++voxFoundFloraLightsRev;
 }
 
+nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nlohmann::json& params) {
+    using namespace Core::VoxFound;
+    if (!voxFoundRegionGen) return {{"error", "flora api: no streaming VoxFound world (load a region with editable:true)"}};
+    auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+    FloraApiContext c;
+    c.gen = voxFoundRegionGen.get();
+    c.records = &voxFoundFloraRecords;
+    c.growth = &voxFoundGrowth;
+    c.recipe = voxFoundFloraRecipeLoaded ? &voxFoundFloraRecipe : nullptr;
+    c.saveRecord = [ws](const FloraRecord& r) {
+        if (ws) ws->saveFloraRecord(r.key.placed ? 1 : 0, r.key.a, r.key.b, r.key.c, r.toJson().dump());
+    };
+    c.saveRecipe = [ws](const WorldRecipe& r) { if (ws) ws->setMeta("recipe", r.toJson()); };
+    c.saveGrowth = [this, ws] { if (ws) ws->setMeta("flora_growth", voxFoundGrowth.toJson()); };
+    c.recordsChanged = [this] {   // every later stream job copies the region generator: it now holds the new snapshot
+        voxFoundFloraRecordsSnapshot = std::make_shared<const FloraRecordIndex>(voxFoundFloraRecords);
+    };
+    return floraApi(c, action, params);
+}
+
 const Core::VoxFound::BlockStore* VoxFoundWorld::voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const {
     // §3.1 (3.3): the edit layer applies to forge-v2 worlds (plants change with time); pool-v1 keeps full snapshots
     return (voxFoundRegionGen && voxFoundRegionGen->floraForgeV2()) ? c.base.get() : nullptr;
@@ -3649,6 +3670,8 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             gen.applyRecipe(rec);
             recipeUsed = "world.db";
             voxFoundGrowthLoad(&rec);   // §3.4: the world's G and its mode
+            voxFoundFloraRecipe = rec;   // §4: the flora API edits (stand-age overrides, growth params) and saves it
+            voxFoundFloraRecipeLoaded = true;
         }
     }
     gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G

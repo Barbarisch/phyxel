@@ -363,6 +363,11 @@ public:
     /// (voxFoundFloraRecordsSnapshot), republished whenever a record changes (phase 3.5's API).
     Core::VoxFound::FloraRecordIndex voxFoundFloraRecords;
     std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundFloraRecordsSnapshot;
+    /// §4 (phase 3.5): the flora API (preview, state, damage, plant, growth, place_plant, stand_age) on this world --
+    /// the editor's /api/flora/* routes and the Python flora module both call it. Main thread.
+    nlohmann::json handleFloraApi(const std::string& action, const nlohmann::json& params);
+    WorldRecipe voxFoundFloraRecipe;   // the world's recipe as loaded with G (stand-age overrides, growth params)
+    bool voxFoundFloraRecipeLoaded = false;
     void voxFoundGrowthTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.

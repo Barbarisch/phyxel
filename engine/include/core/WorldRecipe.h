@@ -106,6 +106,10 @@ struct WorldRecipe {
     bool floraInvalid = false;                   // the recipe's flora block did not parse: flora OFF
     std::string floraRawJson;                    // that block VERBATIM: toJson writes it back (a rewrite never destroys it)
     int floraGeneratorVersion = 0;               // kFloraGeneratorVersion the world was made with (forge-v2)
+    /// docs/TreeSystemPlan.md §4 (phase 3.5) "paint stand age": rectangles (world metres, inclusive) whose implicit
+    /// plants take their age at G = 0 from [minYears, maxYears] (the plant's own hash picks within it); later wins.
+    struct FloraStandAgeOverride { int x0 = 0, z0 = 0, x1 = 0, z1 = 0; float minYears = 0, maxYears = 0; };
+    std::vector<FloraStandAgeOverride> floraStandAgeOverrides;
 
     /// pool-v1: no flora block and no forge-only stand ages -- a pool-v1 recipe is the pre-2a JSON
     void pinFloraPoolV1() {
@@ -113,6 +117,7 @@ struct WorldRecipe {
         floraSpeciesJson.clear();
         floraSpeciesMapJson.clear();
         floraGeneratorVersion = 0;
+        floraStandAgeOverrides.clear();
         for (auto& b : biomes) {
             b.floraAgeMin = b.floraAgeMax = -1.0f;
             for (auto& L : b.extraLayers) L.ageMin = L.ageMax = -1.0f;
@@ -170,6 +175,11 @@ struct WorldRecipe {
                                  {"growth", {{"mode", floraGrowthMode}, {"yearsPerDay", floraYearsPerDay},
                                              {"maxDaysPerStep", floraMaxDaysPerStep}}}};
             if (floraGeneratorVersion > 0) fl["generatorVersion"] = floraGeneratorVersion;
+            if (!floraStandAgeOverrides.empty()) {
+                nlohmann::json ov = nlohmann::json::array();
+                for (const auto& o : floraStandAgeOverrides) ov.push_back({o.x0, o.z0, o.x1, o.z1, o.minYears, o.maxYears});
+                fl["standAgeOverrides"] = ov;
+            }
             // an unparseable snapshot is kept as a STRING (never dropped: dropping it made apply read the global file)
             if (!floraSpeciesJson.empty()) {
                 try { fl["species"] = nlohmann::json::parse(floraSpeciesJson); } catch (...) { fl["species"] = floraSpeciesJson; }
@@ -216,6 +226,12 @@ struct WorldRecipe {
                         r.floraMaxDaysPerStep = fl["growth"].value("maxDaysPerStep", 3650);
                     }
                     r.floraGeneratorVersion = fl.value("generatorVersion", 0);
+                    if (fl.contains("standAgeOverrides"))
+                        for (const auto& o : fl.at("standAgeOverrides")) {
+                            if (!o.is_array() || o.size() != 6) throw std::runtime_error("standAgeOverrides entry");
+                            r.floraStandAgeOverrides.push_back({o[0].get<int>(), o[1].get<int>(), o[2].get<int>(),
+                                                                o[3].get<int>(), o[4].get<float>(), o[5].get<float>()});
+                        }
                     if (fl.contains("species"))
                         r.floraSpeciesJson = fl["species"].is_string() ? fl["species"].get<std::string>() : fl["species"].dump();
                     if (fl.contains("map"))

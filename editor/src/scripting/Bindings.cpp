@@ -226,6 +226,21 @@ PYBIND11_EMBEDDED_MODULE(phyxel, m) {
             c.setAnimationPositionOffset(name, glm::vec3(x, y, z));
         }, "Set position offset for an animation");
 
+    // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API, the same functions the /api/flora/* routes call.
+    // phyxel.flora.<action>(**fields) -> dict (fields and returns: the §4 table).
+    auto flora = m.def_submodule("flora", "Flora: preview, state, damage, plant, growth, place_plant, stand_age");
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age"}) {
+        const std::string action = a;
+        flora.def(a, [action](py::kwargs kw) -> py::object {
+            auto json = py::module_::import("json");
+            const std::string body = py::str(json.attr("dumps")(kw));
+            nlohmann::json r = nlohmann::json{{"error", "no app / VoxFound world"}};
+            if (g_appInstance && g_appInstance->getVoxFoundWorld())
+                r = g_appInstance->getVoxFoundWorld()->handleFloraApi(action, nlohmann::json::parse(body));
+            return json.attr("loads")(r.dump());
+        }, (std::string("flora ") + a + " (keyword fields as the /api/flora route)").c_str());
+    }
+
     // Global function to get app
     m.def("get_app", []() { return g_appInstance; }, py::return_value_policy::reference);
 

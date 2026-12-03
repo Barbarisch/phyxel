@@ -204,6 +204,7 @@ void WorldGenerator::makeFloraRecipe(WorldRecipe& r) const {
         r.floraSpeciesJson = a.floraSpeciesJson;
         r.floraSpeciesMapJson = a.floraSpeciesMapJson;
         r.floraGeneratorVersion = a.floraGeneratorVersion;
+        r.floraStandAgeOverrides = a.floraStandAgeOverrides;
         if (r.floraGenerator != "forge-v2") r.pinFloraPoolV1();
         return;
     }
@@ -324,6 +325,12 @@ PlannedWaterColumn WorldGenerator::plannedWaterAt(int x, int z) {
 }
 
 // ------------------------------------------------------------------------------------------- planner (§3.5)
+void WorldGenerator::setFloraStandAgeOverrides(const WorldRecipe& withOverrides) {
+    auto r = std::make_shared<WorldRecipe>(m_floraAppliedRecipe ? *m_floraAppliedRecipe : WorldRecipe{});
+    r->floraStandAgeOverrides = withOverrides.floraStandAgeOverrides;
+    m_floraAppliedRecipe = r;
+}
+
 const Core::VoxFound::FloraRecord* WorldGenerator::floraRecordOf(const FloraPlacement& p) const {
     using namespace Core::VoxFound;
     if (!m_floraRecords) return nullptr;
@@ -458,6 +465,13 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
             const float frac = ageLo + (ageHi - ageLo) * f;
             const float jit = 0.85f + 0.3f * float(Core::VoxFound::floraHash01(c.cellSeed, 0xA6Eu));
             c.age0 = float(sp->maxLifespanYr) * std::clamp(frac * jit, 0.0f, 1.0f);
+            // §4 paint stand age: an override rectangle holding the site sets the age range (years; later wins)
+            if (m_floraAppliedRecipe)
+                for (const auto& o : m_floraAppliedRecipe->floraStandAgeOverrides)
+                    if (c.jx >= o.x0 && c.jx <= o.x1 && c.jz >= o.z0 && c.jz <= o.z1)
+                        c.age0 = std::clamp(o.minYears + (o.maxYears - o.minYears) *
+                                                float(Core::VoxFound::floraHash01(c.cellSeed, 0x5A6Eu)),
+                                            0.0f, float(sp->maxLifespanYr));
             const double life0 = Core::VoxFound::lifespanOf(*sp, Core::VoxFound::floraHash(c.cellSeed, 0));
             if (c.dead) {
                 // a dead tree (§2.7): dead for a hashed part of its decay time

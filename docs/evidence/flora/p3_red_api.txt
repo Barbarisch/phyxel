@@ -1,0 +1,3 @@
+red (phyxel.exe built 14:49 from 3.4a code, before the 3.5 routes):
+POST /api/flora/state: HTTP 404 (route absent)
+POST /api/flora/preview: HTTP 404 (route absent)

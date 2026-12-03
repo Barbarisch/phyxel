@@ -16517,6 +16517,14 @@ void Application::registerEffectsCommands() {
     // Tree-LOD harness support: the deterministic flora plan near a coordinate â€” the SAME
     // planFlora both near stamping and the far tiers consume, so a harness can aim its
     // camera ladder at a real tree instead of guessing from screenshots.
+    // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API -- one handler per action, all through
+    // VoxFoundWorld::handleFloraApi (the Python flora module calls the same function)
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age"}) {
+        const std::string action = a;
+        reg.on("flora_" + action, [this, action](const Core::APICommand& cmd, nlohmann::json& r) {
+            r = vfw ? vfw->handleFloraApi(action, cmd.params) : nlohmann::json{{"error", "no VoxFound world"}};
+        });
+    }
     reg.on("flora_plan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         auto* gen = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (!gen) { r = {{"error", "no streaming generator (world.streaming required)"}}; return; }

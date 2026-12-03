@@ -547,6 +547,24 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     and the region chunk by chunk equals the whole. 138 flora / far / LOD tests green. **Not in 3.4a (-> 3.4b / 3.5):**
     the engine entry point (`killPlant` / `damagePlant` with persistence), routing the B-key break, the chop notch /
     release and structure builds through records, falling debris from the plant's regenerated voxels.
+  - **3.5 the engine-side API, Python and MCP (green):** `floraApi(context, action, params)`
+    (`core/voxfound/FloraApi.{h,cpp}`, host-independent): preview, state, damage, plant, growth, place_plant, stand_age
+    -- the §4 fields and returns, every clamp with its reason at the clamp. VoxFoundWorld::handleFloraApi binds it to the
+    world (region generator, record index, growth clock, recipe; persisted through `flora_plants`, `world_meta recipe`
+    and `flora_growth`). Wiring: `reg.on("flora_<action>")` (Application), `POST /api/flora/<action>`
+    (EngineAPIServer), MCP tools `flora_preview / _state / _damage / _plant / _growth / _place_plant / _stand_age`,
+    Python `phyxel.flora.<action>(**fields)`. **Decisions:** a plant "at (x, z)" = the nearest stem within 2 m
+    (ART-DIRECTION picking slop); place_plant spacing = 0.9 x the species' crown radius at that age, layer 0 for tree /
+    palm / succulent, 1 otherwise; stand_age is a recipe override rectangle (`flora.standAgeOverrides`, the planner
+    re-derives age0 inside it, clamped to each species' maxLifespan; dead-tree items keep their dead age); a regional
+    advance records every plant in the rectangle (refused over 4096 x 4096 m). Every mutating response says
+    `"restamp": "phase 4"` (resident chunks show it after phase 4's generator write path). Tests `FloraApi.*`
+    (`p3_green_api.txt`): echo + effect for all seven actions (set_age refused after a notch, rate clamped, kill reads
+    back dead with its cause, place_plant names the blocking tree then accepts with force and joins the plan, regional
+    advance writes tOffset, stand_age moves 77 plants into the range and round-trips the recipe). Live: red -- the
+    pre-3.5 binary answers 404 (`p3_red_api.txt`); green -- preview / state / damage / growth on port 8471 against a
+    real hazel (`p3_green_api_live.txt`). **Not done:** the standalone GameShell host's routes (`GameApiService`), the
+    Python functions not run live (compiled; same function as the routes).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

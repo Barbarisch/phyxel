@@ -434,6 +434,9 @@ public:
     bool floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const;
     /// §3.3: the placement's record (null = an implicit plant).
     const Core::VoxFound::FloraRecord* floraRecordOf(const FloraPlacement& p) const;
+    /// §4 paint stand age (phase 3.5): takes `withOverrides.floraStandAgeOverrides` as the applied recipe's override
+    /// list (the host persists the recipe). Planning is memoized per call only, so nothing else needs clearing.
+    void setFloraStandAgeOverrides(const WorldRecipe& withOverrides);
     /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
     /// silent fall-back to pool-v1, which would put other plants in the world)
     bool floraOff() const { return m_floraOff; }

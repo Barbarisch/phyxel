@@ -3903,6 +3903,58 @@ async def list_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {
                 "x1": {"type": "integer"}, "z1": {"type": "integer"}, "x2": {"type": "integer"}, "z2": {"type": "integer"}}},
         ),
+        # docs/TreeSystemPlan.md §4 (phase 3.5): the flora API (fields and returns: the §4 table)
+        Tool(
+            name="flora_preview",
+            description="Flora model preview (no world change): height, crown radius, trunk diameter (m), node + voxel count, stage, life state, decay stage, generator version for {species, seed, age (years), state alive|dead, years_dead}.",
+            inputSchema={"type": "object", "properties": {
+                "species": {"type": "string"}, "seed": {"type": "integer"}, "age": {"type": "number"},
+                "state": {"type": "string"}, "years_dead": {"type": "number"}}, "required": ["species"]},
+        ),
+        Tool(
+            name="flora_state",
+            description="The plant at world (x, z) m (nearest stem within 2 m): form, species, seed, generation, age0, g0, rate, pinned, tOffset, T, age, stage, life state, decay stage, cause, felled, cut height, severed count, stunted stage, noRegrow, recorded, placed.",
+            inputSchema={"type": "object", "properties": {"x": {"type": "number"}, "z": {"type": "number"}}, "required": ["x", "z"]},
+        ),
+        Tool(
+            name="flora_damage",
+            description="Damage the plant at (x, z) through its record: kind stunt|kill|notch|sever|fell|leaf, cause, notch_fraction (0-1), height (m), dir (rad), node (sever / leaf). Returns life state before -> after, the record, decay stage. Resident chunks re-stamp in phase 4.",
+            inputSchema={"type": "object", "properties": {
+                "x": {"type": "number"}, "z": {"type": "number"}, "kind": {"type": "string"}, "cause": {"type": "string"},
+                "notch_fraction": {"type": "number"}, "height": {"type": "number"}, "dir": {"type": "number"},
+                "node": {"type": "integer"}}, "required": ["x", "z", "kind"]},
+        ),
+        Tool(
+            name="flora_plant",
+            description="Edit the plant at (x, z): set_age (years; refused for damaged / non-alive plants), rate (0-100), pinned. Returns the record after.",
+            inputSchema={"type": "object", "properties": {
+                "x": {"type": "number"}, "z": {"type": "number"}, "set_age": {"type": "number"},
+                "rate": {"type": "number"}, "pinned": {"type": "boolean"}}, "required": ["x", "z"]},
+        ),
+        Tool(
+            name="flora_growth",
+            description="Growth counter G: mode frozen|clock|scripted, years_per_day, max_days_per_step, advance_years (0-10000; with x0,z0,x1,z1 a REGIONAL advance via tOffset). Returns mode, rate, G, plants advanced.",
+            inputSchema={"type": "object", "properties": {
+                "mode": {"type": "string"}, "years_per_day": {"type": "number"}, "max_days_per_step": {"type": "integer"},
+                "advance_years": {"type": "number"}, "x0": {"type": "integer"}, "z0": {"type": "integer"},
+                "x1": {"type": "integer"}, "z1": {"type": "integer"}}},
+        ),
+        Tool(
+            name="flora_place_plant",
+            description="Place a plant (forge-v2 worlds): species, age (years), x, z (m), seed, rate, pinned, force. Refused within the species' spacing of another plant in its layer (the blocking plant is returned) unless force.",
+            inputSchema={"type": "object", "properties": {
+                "species": {"type": "string"}, "age": {"type": "number"}, "x": {"type": "number"}, "z": {"type": "number"},
+                "seed": {"type": "integer"}, "rate": {"type": "number"}, "pinned": {"type": "boolean"},
+                "force": {"type": "boolean"}}, "required": ["species", "x", "z"]},
+        ),
+        Tool(
+            name="flora_stand_age",
+            description="Paint stand age: rectangle x0,z0,x1,z1 (m), age_min, age_max (years); implicit plants inside re-derive their age, recorded plants only with include_recorded. Stored in the world recipe.",
+            inputSchema={"type": "object", "properties": {
+                "x0": {"type": "integer"}, "z0": {"type": "integer"}, "x1": {"type": "integer"}, "z1": {"type": "integer"},
+                "age_min": {"type": "number"}, "age_max": {"type": "number"}, "include_recorded": {"type": "boolean"}},
+                "required": ["x0", "z0", "x1", "z1", "age_min", "age_max"]},
+        ),
         Tool(
             name="water_validate",
             description="L2 bake-vs-terrain rim-leak check over a world-XZ rect: rim, rim_leaks, worst leak, wet, unloaded. A zero is NOT a pass unless unloaded == 0 and wet > 0.",
@@ -6179,6 +6231,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         if "min_y" in args:
             params["min_y"] = str(args["min_y"])
         return await api_get("/api/world/terrain_height", params)
+
+    # --- Flora (docs/TreeSystemPlan.md §4): POST /api/flora/<action> with the args as the body ---
+    elif name in ("flora_preview", "flora_state", "flora_damage", "flora_plant", "flora_growth",
+                  "flora_place_plant", "flora_stand_age"):
+        return await api_post("/api/flora/" + name[len("flora_"):], dict(args), timeout=120)
 
     # --- Water (every water debug route is POST /api/debug/<name> with the args as the body) ---
     elif name in ("water_stats", "water_spans_stored",
