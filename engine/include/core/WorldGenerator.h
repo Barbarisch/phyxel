@@ -25,7 +25,7 @@ class FlowField;
 struct MapCoarseData;
 class WorldForgePlan;
 namespace Core::Water { struct ColumnRuns; }
-namespace Core::VoxFound { class FloraSpeciesTable; }
+namespace Core::VoxFound { class FloraSpeciesTable; class FloraRecordIndex; struct PlantLife; }
 struct FloraSpeciesMapData;   // voxfound/FloraPlan.h
 
 /**
@@ -413,6 +413,7 @@ public:
         float age0 = 0.0f;
         int cellX = 0, cellZ = 0, layer = 0;
         float waterDepth = 0.0f;    // §3.9: aquatic plants -- the planned water's depth over the bed
+        bool placed = false;        // §3.3: a PLACED plant's record (keyed by position), not a plan cell
     };
 
     /// docs/TreeSystemPlan.md §3.8: true when this world's recipe pins the forge-v2 flora generator (the age-aware
@@ -423,6 +424,14 @@ public:
     /// state at T = G + tOffset (records: phase 3b). Set by the host from its FloraGrowthClock; copies carry it.
     double floraGrowthG() const { return m_floraG; }
     void setFloraGrowthG(double g) { m_floraG = g > 0 ? g : 0.0; }
+    /// §3.3 (phase 3.2): the plant records -- an immutable snapshot shared by every copy (the host swaps the pointer
+    /// when records change). Null = no records (every plant implicit).
+    void setFloraRecords(std::shared_ptr<const Core::VoxFound::FloraRecordIndex> r) { m_floraRecords = std::move(r); }
+    const Core::VoxFound::FloraRecordIndex* floraRecords() const { return m_floraRecords.get(); }
+    /// §3.3 / §3.4: a forge placement's life state at its effective time T = G + tOffset, its record applied (age0, g0,
+    /// rate / pinned, explicit death, stunting, noRegrow) -- the ONE source the stamp and the far tier use. False when
+    /// the species is unknown.
+    bool floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const;
     /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
     /// silent fall-back to pool-v1, which would put other plants in the world)
     bool floraOff() const { return m_floraOff; }
@@ -637,6 +646,7 @@ private:
     bool m_floraForgeV2 = false;
     bool m_floraRegrowth = true;
     double m_floraG = 0.0;   // §3.4 growth counter (setFloraGrowthG)
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_floraRecords;   // §3.3 (setFloraRecords)
     bool m_floraWaterDirect = false;   // 2d.4 (setFloraWaterDirect)
     bool m_floraOff = false;
     bool m_floraVersionMismatch = false;

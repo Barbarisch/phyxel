@@ -1,4 +1,5 @@
 #include "core/WorldGenerator.h"
+#include "core/voxfound/FloraRecords.h"
 #include "core/voxfound/FloraPlan.h"
 #include <chrono>
 #include <atomic>
@@ -1775,6 +1776,26 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
             }
         }
     }
+    // §3.3 (phase 3.2): PLACED plants (records keyed by position) join the plan of the window that holds their stem
+    if (m_floraForgeV2 && m_floraRecords)
+        for (const auto* r : m_floraRecords->query(x0, z0, x1, z1)) {
+            if (!r->placed || !((layerMask >> std::min(std::max(r->layer, 0), 62)) & 1ull)) continue;
+            FloraPlacement p;
+            p.templateName = r->species;
+            p.worldX = r->worldX;
+            p.worldZ = r->worldZ;
+            p.surfaceY = sampleColumn(r->worldX, r->worldZ).surfaceY;
+            p.forge = true;
+            p.species = r->species;
+            p.leafMat = r->leafMat;
+            p.cellSeed = r->seed;
+            p.age0 = float(r->age0);
+            p.cellX = r->worldX;
+            p.cellZ = r->worldZ;
+            p.layer = r->layer;
+            p.placed = true;
+            out.push_back(std::move(p));
+        }
     LOG_DEBUG_FMT("WorldGenerator", "planFlora: " << out.size() << " plants over ["
                   << x0 << ".." << x1 << "]x[" << z0 << ".." << z1 << "]");
     return out;

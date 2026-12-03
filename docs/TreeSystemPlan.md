@@ -497,6 +497,22 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     the whole (`p3_green_growth.txt`). **Not in 3.1 (phase 4 by the plan):** resident chunks and the far tier's private
     generator are not re-stamped when G moves -- a G change shows in chunks generated afterwards; the FloraSystem
     for the standalone GameShell host; the per-tick stream capture.
+  - **3.2 plant records (green):** `FloraRecord` / `FloraRecordIndex` (`core/voxfound/FloraRecords.{h,cpp}`): the §3.3
+    fields, keyed (planting cell, layer) or position for placed plants, JSON with the 64-bit seed as a string, a 64 m
+    bucket grid for rectangle queries. world.db table `flora_plants` (placed, a, b, c, record JSON) --
+    `WorldStorage::saveFloraRecord / deleteFloraRecord / loadFloraRecords`. **One life source:**
+    `WorldGenerator::floraLifeOf(placement)` applies the record (seed, age0, g0, rate -- 0 when pinned --, explicit
+    death at tDeath, stunting at stuntedAge, noRegrow) at T = G + tOffset; the stamp and the far tier both call it.
+    Placed records join `planFlora` in the window holding their stem (forge-v2 only, layer mask respected). Generators
+    hold an IMMUTABLE shared snapshot (copies on worker threads stay safe; the host republishes on change).
+    VoxFoundWorld loads the records with G at the region load (malformed rows skipped and counted). Tests
+    `FloraRecords.*` (`p3_red_records.txt`: the record ignored -> the dead record stays alive, pin / tOffset change
+    nothing, the placed plant is missing, 0 voxels differ; `p3_green_records.txt`): a dead record turns the 107-year
+    kapok dead at decay 6; pinned keeps its age when G moves 60; tOffset 15 ages only its plant; a dead record + a
+    placed oak change 3.1 M voxels and the region chunk by chunk still equals the whole; records round-trip the
+    flora_plants table. 143 flora / far / storage / LOD tests green. **Not in 3.2:** record mutation (the API, 3.5),
+    notch / sever / fell / leaf-cluster effects on the voxels (3.4), the far tier's private generator gets records only
+    at construction (phase 4 refresh).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

@@ -3006,6 +3006,19 @@ void VoxFoundWorld::voxFoundGrowthLoad(const WorldRecipe* recipe) {
         auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
         if (ws && ws->hasMeta("flora_growth") && !voxFoundGrowth.fromJson(ws->getMeta("flora_growth")))
             LOG_WARN("VoxFound", "flora_growth unreadable -- G starts at 0 (the stored value is kept until a save)");
+        // §3.3: the plant records; a malformed row is skipped and reported (never silently reinterpreted)
+        voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
+        if (ws) {
+            size_t bad = 0;
+            for (const auto& row : ws->loadFloraRecords()) {
+                Core::VoxFound::FloraRecord rec;
+                const auto j = nlohmann::json::parse(row, nullptr, false);
+                if (!j.is_discarded() && Core::VoxFound::FloraRecord::fromJson(j, rec)) voxFoundFloraRecords.upsert(rec);
+                else ++bad;
+            }
+            if (bad) LOG_WARN_FMT("VoxFound", "flora_plants: " << bad << " unreadable record rows skipped");
+        }
+        voxFoundFloraRecordsSnapshot = std::make_shared<const Core::VoxFound::FloraRecordIndex>(voxFoundFloraRecords);
         voxFoundGrowthLoaded = true;
     }
     voxFoundGrowth.setParams(p);
@@ -3620,6 +3633,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
         }
     }
     gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
+    gen.setFloraRecords(voxFoundFloraRecordsSnapshot);   // §3.3: plants that differ from the plan
     const bool flora = cmd.params.value("flora", false);
     const std::string floraDir = "resources/templates_g8/nature";
     // "flora_window":"bounded" (default) plants what today's bounded static region plants (decorateFlora over the

@@ -30,6 +30,7 @@
 #include "input/InputManager.h"
 #include "core/ChunkManager.h"
 #include "core/voxfound/FloraGrowth.h"
+#include "core/voxfound/FloraRecords.h"
 #include "core/WorldRecipe.h"
 #include "core/FaunaSpawner.h"
 #include "core/ResidentSpawner.h"
@@ -356,6 +357,10 @@ public:
     Core::VoxFound::FloraGrowthClock voxFoundGrowth;
     bool voxFoundGrowthLoaded = false;
     void voxFoundGrowthLoad(const WorldRecipe* recipe);
+    /// §3.3 (phase 3.2): the plant records (world.db flora_plants), loaded with G; generators get an immutable snapshot
+    /// (voxFoundFloraRecordsSnapshot), republished whenever a record changes (phase 3.5's API).
+    Core::VoxFound::FloraRecordIndex voxFoundFloraRecords;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundFloraRecordsSnapshot;
     void voxFoundGrowthTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.

@@ -379,7 +379,7 @@ float treeHash01(int wx, int wz, uint32_t salt) {
 } // namespace
 
 bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
-                  FarFloraSize& out, double gen_floraG) {
+                  FarFloraSize& out, double gen_floraG, const WorldGenerator* gen) {
     using namespace Core::VoxFound;
     const FloraSpecies* sp = table.find(p.species);
     if (!sp) return false;
@@ -387,11 +387,16 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     out.row = farRowForFloraSpecies(p.species);
     if (out.row < 0) return false;
     // the life state the stamp uses (StorageLab stampFlora: G = 0 until phase 4's growth counter)
-    PlantClock clock;
-    clock.cellSeed = p.cellSeed;
-    clock.age0 = p.age0;
-    clock.regrowth = regrowth;
-    const PlantLife life = plantLifeAt(*sp, clock, gen_floraG);   // §3.4: the stamp's T
+    PlantLife life;
+    if (gen) {
+        if (!gen->floraLifeOf(p, life)) return false;   // §3.3 / §3.4: the stamp's own life (records, T = G + tOffset)
+    } else {
+        PlantClock clock;
+        clock.cellSeed = p.cellSeed;
+        clock.age0 = p.age0;
+        clock.regrowth = regrowth;
+        life = plantLifeAt(*sp, clock, gen_floraG);
+    }
     if (life.state == LifeState::Gone || life.state == LifeState::Unborn || life.decayStage >= 8) return false;
     // a succulent collapses from decay 4 (FloraModel: a slumped heap, gone at 7): nothing standing to see far away
     if (sp->form == GrowthForm::Succulent && life.decayStage >= 4) return false;
@@ -452,7 +457,8 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
         // docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant's far instance is ITS OWN size at its life state
         FarFloraSize fs;
         const bool forge = p.forge && floraTable;
-        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG())) continue;
+        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG(),
+                                   m_generator.get())) continue;
         const int sid = forge ? fs.row : treeSpeciesFor(p.templateName);
         if (sid < 0) continue;
         if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;

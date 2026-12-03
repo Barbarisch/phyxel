@@ -1,6 +1,7 @@
 // docs/TreeSystemPlan.md §3.5 / §3.7 / §3.8 (phase 2a): the forge-v2 flora planner (a WorldGenerator member defined
 // here so WorldGenerator.cpp stays small, §8), the species map, the stand-age field, recipe make/apply, the margin.
 #include "core/voxfound/FloraPlan.h"
+#include "core/voxfound/FloraRecords.h"
 
 #include <algorithm>
 #include <atomic>
@@ -323,6 +324,35 @@ PlannedWaterColumn WorldGenerator::plannedWaterAt(int x, int z) {
 }
 
 // ------------------------------------------------------------------------------------------- planner (§3.5)
+bool WorldGenerator::floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const {
+    using namespace Core::VoxFound;
+    const FloraSpecies* sp = m_floraTable ? m_floraTable->find(p.species) : nullptr;
+    if (!sp) return false;
+    PlantClock clock;
+    clock.cellSeed = p.cellSeed;
+    clock.age0 = p.age0;
+    clock.regrowth = m_floraRegrowth;
+    // §3.4: T = G + tOffset. Negative control: PHYXEL_FLORA_GROWTH_STUB=1 computes every life at T = 0 (3.1's red)
+    static const bool kGrowthStub = std::getenv("PHYXEL_FLORA_GROWTH_STUB") != nullptr;
+    double T = kGrowthStub ? 0.0 : m_floraG;
+    // §3.3: the plant's record, when it differs from the plan
+    const FloraRecord* rec = m_floraRecords ? m_floraRecords->find(p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ)
+                                                                             : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer))
+                                            : nullptr;
+    if (rec) {
+        clock.cellSeed = rec->seed;
+        clock.age0 = rec->age0;
+        clock.g0 = rec->g0;
+        clock.rate = rec->pinned ? 0.0 : rec->rate;   // pinned = rate 0 (the age never moves)
+        clock.noRegrow = rec->noRegrow;
+        if (rec->state == "dead") { clock.killed = true; clock.tDeath = rec->tDeath; }
+        if (rec->state == "stunted") { clock.stunted = true; clock.stuntAge = std::max(rec->stuntedAge, 0.0); }
+        if (!kGrowthStub) T += rec->tOffset;
+    }
+    out = plantLifeAt(*sp, clock, T);
+    return true;
+}
+
 uint64_t WorldGenerator::floraFarLayerMask() const {
     if (!m_floraForgeV2 || !m_floraTable || !m_floraMap) return ~0ull;
     const FloraSpeciesTable& table = *m_floraTable;

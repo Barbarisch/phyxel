@@ -443,13 +443,9 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                     st.missingNames.push_back(p.species);
                 continue;
             }
-            PlantClock clock;
-            clock.cellSeed = p.cellSeed;
-            clock.age0 = p.age0;
-            clock.regrowth = gen.floraRegrowth();
-            // §3.4: T = G (+ tOffset: records). Negative control: PHYXEL_FLORA_GROWTH_STUB=1 stamps at T = 0 (the red)
-            static const bool kGrowthStub = std::getenv("PHYXEL_FLORA_GROWTH_STUB") != nullptr;
-            const PlantLife life = plantLifeAt(*sp, clock, kGrowthStub ? 0.0 : gen.floraGrowthG());
+            // §3.3 / §3.4: the life at T = G + tOffset with the plant's record applied (ONE source: floraLifeOf)
+            PlantLife life;
+            if (!gen.floraLifeOf(p, life)) { ++st.missing; continue; }
             if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
             char key[256];
             std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s|%.4f", p.species.c_str(),

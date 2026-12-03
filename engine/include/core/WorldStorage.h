@@ -104,6 +104,12 @@ public:
     // self-contained (seed, biome layout, extremeness, flora config). See
     // docs/WorldModel.md. Value is plain text or a JSON blob.
     bool setMeta(const std::string& key, const std::string& value);
+    /// docs/TreeSystemPlan.md §3.3 (phase 3.2): table flora_plants -- one row per plant record, keyed (placed, a, b, c),
+    /// the record as JSON text (FloraRecord::toJson). A plant equal to the plan has no row.
+    bool saveFloraRecord(int placed, int a, int b, int c, const std::string& json);
+    bool deleteFloraRecord(int placed, int a, int b, int c);
+    /// Every row's JSON, in key order.
+    std::vector<std::string> loadFloraRecords() const;
     std::string getMeta(const std::string& key) const;   // "" if absent
     bool hasMeta(const std::string& key) const;
     /// any generated chunk saved in any chunk table (legacy rows, blobs, voxfound blobs) -- a world, not a fresh DB

@@ -16,7 +16,8 @@ namespace Graphics {
 /// succulent, gone, unborn, or under kFarFloraMinHeightM).
 struct FarFloraSize { int row = -1; double heightM = 0, crownM = 0; uint32_t shapeClass = 0; int bucket = 0; };
 bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
-                  FarFloraSize& out, double growthG = 0.0);   // growthG: the world's G (§3.4), as the stamp uses
+                  FarFloraSize& out, double growthG = 0.0,   // growthG: the world's G (§3.4), as the stamp uses
+                  const WorldGenerator* gen = nullptr);      // given: the life comes from gen->floraLifeOf (records)
 
 /// Pure-CPU far-terrain tile mesher: samples WorldGenerator::sampleSurface over a
 /// 64x64 column grid and emits blocky quantized columns — greedy-merged top faces,

@@ -62,6 +62,9 @@ bool WorldStorage::migrateLegacyChunks() { return false; }
 bool WorldStorage::readLegacyRows(const glm::ivec3&, Core::VoxFound::V1ChunkRows&) { return false; }
 std::vector<glm::ivec3> WorldStorage::legacyChunkCoords() { return {}; }
 bool WorldStorage::setMeta(const std::string& key, const std::string& value) { return false; }
+bool WorldStorage::saveFloraRecord(int, int, int, int, const std::string&) { return false; }
+bool WorldStorage::deleteFloraRecord(int, int, int, int) { return false; }
+std::vector<std::string> WorldStorage::loadFloraRecords() const { return {}; }
 std::string WorldStorage::getMeta(const std::string& key) const { return ""; }
 bool WorldStorage::hasMeta(const std::string& key) const { return false; }
 bool WorldStorage::hasSavedChunks() const { return false; }
@@ -228,6 +231,16 @@ bool WorldStorage::createTables() {
         CREATE TABLE IF NOT EXISTS world_meta (
             key TEXT PRIMARY KEY,
             value TEXT
+        );
+
+        -- docs/TreeSystemPlan.md §3.3: plant records (plants that differ from the flora plan).
+        CREATE TABLE IF NOT EXISTS flora_plants (
+            placed INTEGER NOT NULL,
+            a INTEGER NOT NULL,
+            b INTEGER NOT NULL,
+            c INTEGER NOT NULL,
+            record TEXT NOT NULL,
+            PRIMARY KEY (placed, a, b, c)
         );
 
         -- Storage v2: one palette+RLE blob per chunk (ChunkBlobCodec).
@@ -1037,6 +1050,49 @@ bool WorldStorage::setMeta(const std::string& key, const std::string& value) {
     bool ok = sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);
     return ok;
+}
+
+bool WorldStorage::saveFloraRecord(int placed, int a, int b, int c, const std::string& json) {
+    if (!db) return false;
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql = "INSERT INTO flora_plants(placed,a,b,c,record) VALUES(?,?,?,?,?) "
+                      "ON CONFLICT(placed,a,b,c) DO UPDATE SET record=excluded.record;";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_int(stmt, 1, placed);
+    sqlite3_bind_int(stmt, 2, a);
+    sqlite3_bind_int(stmt, 3, b);
+    sqlite3_bind_int(stmt, 4, c);
+    sqlite3_bind_text(stmt, 5, json.c_str(), -1, SQLITE_TRANSIENT);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool WorldStorage::deleteFloraRecord(int placed, int a, int b, int c) {
+    if (!db) return false;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "DELETE FROM flora_plants WHERE placed=? AND a=? AND b=? AND c=?;", -1, &stmt, nullptr) !=
+        SQLITE_OK)
+        return false;
+    sqlite3_bind_int(stmt, 1, placed);
+    sqlite3_bind_int(stmt, 2, a);
+    sqlite3_bind_int(stmt, 3, b);
+    sqlite3_bind_int(stmt, 4, c);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+std::vector<std::string> WorldStorage::loadFloraRecords() const {
+    std::vector<std::string> out;
+    if (!db) return out;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT record FROM flora_plants ORDER BY placed, a, b, c;", -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    while (sqlite3_step(stmt) == SQLITE_ROW)
+        if (const unsigned char* txt = sqlite3_column_text(stmt, 0)) out.emplace_back(reinterpret_cast<const char*>(txt));
+    sqlite3_finalize(stmt);
+    return out;
 }
 
 std::string WorldStorage::getMeta(const std::string& key) const {
