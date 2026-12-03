@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <memory>
 #include <unordered_map>
 
 #include <nlohmann/json.hpp>
@@ -67,6 +68,17 @@ bool FloraSpeciesMapData::parse(const std::string& jsonText, std::string* err) {
                 x.items.emplace_back(it[0].get<std::string>(), it[1].get<int>());
             }
             additions.push_back(std::move(x));
+        }
+        aquatic = AquaticLayer{};
+        if (d.contains("aquatic")) {
+            const json& a = d["aquatic"];
+            aquatic.spacing = a.value("spacing", 0);
+            aquatic.density = a.value("density", 0.0f);
+            for (const auto& it : a.value("items", json::array())) {
+                if (!it.is_array() || it.size() != 2 || !it[0].is_string() || !it[1].is_number_integer())
+                    throw std::runtime_error("aquatic items must be [species, weight]");
+                aquatic.items.emplace_back(it[0].get<std::string>(), it[1].get<int>());
+            }
         }
         const json sa = d.value("standAgeDefault", json::object());
         if (sa.contains("layer0")) numPair(sa["layer0"], layer0AgeLo, layer0AgeHi, "standAgeDefault.layer0");
@@ -128,6 +140,7 @@ struct Cand {
     bool dead = false;
     float age0 = 0, radius = 0;
     uint64_t cellSeed = 0;
+    float waterDepth = 0;   // the aquatic layer: the planned water's depth at the site
 };
 
 struct CellKey {
@@ -141,12 +154,22 @@ struct CellKeyHash {
 };
 struct Memo {
     std::unordered_map<CellKey, Cand, CellKeyHash> cells;
+    bool hasWindow = false;
+    int x0 = 0, z0 = 0, x1 = -1, z1 = -1;
+    std::unique_ptr<PlannedWaterBlock> water;                     // the window's planned water (lazy)
+    std::unordered_map<int64_t, PlannedWaterColumn> waterFallback;  // columns outside it (rare)
 };
 thread_local Memo* t_memo = nullptr;
 }  // namespace
 
 FloraPlanMemoScope::FloraPlanMemoScope() {
     if (!t_memo) { t_memo = new Memo(); m_owner = true; }   // an outer scope owns it (nested calls share one memo)
+}
+FloraPlanMemoScope::FloraPlanMemoScope(int x0, int z0, int x1, int z1) : FloraPlanMemoScope() {
+    if (m_owner) {
+        t_memo->hasWindow = true;
+        t_memo->x0 = x0; t_memo->z0 = z0; t_memo->x1 = x1; t_memo->z1 = z1;
+    }
 }
 FloraPlanMemoScope::~FloraPlanMemoScope() {
     if (!m_owner) return;
@@ -262,20 +285,41 @@ int WorldGenerator::floraMarginMeters() const {
 }
 
 bool WorldGenerator::floraFootprintGated(int x, int z) {
+    if (plannedWaterAt(x, z).hasWater) return true;   // §3.9: water read only through the planned-water adapter
     const ColumnSample col = sampleColumn(x, z);
-    if (col.surfaceY < static_cast<int>(terrainParams.seaLevelY)) return true;   // seabed
     if (col.riverOrder > 0 || col.roadClass > 0) return true;                    // river bed, road (+ shoulder)
     if (m_worldForge) {
         const WorldForgePlan::RoadHit rh = m_worldForge->roadAt(static_cast<float>(x), static_cast<float>(z));
         if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls)) return true;   // the road itself
     }
-    if (m_hydro) {
-        const float wl = m_hydro->waterLevelAt(static_cast<float>(x), static_cast<float>(z));
-        if (wl > HydrologyMap::NO_WATER * 0.5f && static_cast<float>(col.surfaceY) < wl) return true;   // lake / sea
-    }
     // NOT waterSpanAt: it builds a chunk's spans per call (38 s per chunk of planning, measured); the bake's levels and
     // the carved channels above cover it -- FloraPlan.ForgeV2GroundWoodNeverOnAGatedColumn checks against waterSpanAt
     return false;
+}
+
+// ------------------------------------------------------------------------------------------- planned water (§3.9)
+// The planning window's block covers every column the planner asks about: the window, the aquatic layer's search
+// window and the ground footprints (kPlanWaterPad). A column outside it (a direct floraCellLayer call) gets a small
+// block of its own -- the same answer (the adapter is seam-free: FloraWater.AdapterMatchesTheAuthoritativeWater).
+namespace { constexpr int kPlanWaterPad = 32; }
+
+PlannedWaterColumn WorldGenerator::plannedWaterAt(int x, int z) {
+    if (m_plannedWaterTest) return m_plannedWaterTest(x, z);
+    if (t_memo && t_memo->hasWindow) {
+        if (!t_memo->water) {
+            const int x0 = t_memo->x0 - kPlanWaterPad, z0 = t_memo->z0 - kPlanWaterPad;
+            t_memo->water = std::make_unique<PlannedWaterBlock>(plannedWaterForBlock(
+                *this, x0, z0, t_memo->x1 + kPlanWaterPad - x0 + 1, t_memo->z1 + kPlanWaterPad - z0 + 1));
+        }
+        if (t_memo->water->contains(x, z)) return t_memo->water->at(x, z);
+        const int64_t k = int64_t((uint64_t(uint32_t(x)) << 32) | uint64_t(uint32_t(z)));   // no signed shift (audit 2c #6)
+        auto it = t_memo->waterFallback.find(k);
+        if (it != t_memo->waterFallback.end()) return it->second;
+        const PlannedWaterColumn c = plannedWaterForBlock(*this, x, z, 1, 1).at(x, z);
+        t_memo->waterFallback.emplace(k, c);
+        return c;
+    }
+    return plannedWaterForBlock(*this, x, z, 1, 1).at(x, z);
 }
 
 // ------------------------------------------------------------------------------------------- planner (§3.5)
@@ -298,7 +342,18 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
         c.biome = biome.name;
         const std::vector<std::pair<std::string, int>>* items;
         float ageLo, ageHi;
-        if (layerIdx == 0) {
+        std::vector<std::pair<std::string, int>> fitting;   // the aquatic layer: the items whose water rules fit
+        if (layerIdx == kAquaticLayer) {
+            c.density = map.aquatic.density; c.spacing = map.aquatic.spacing;
+            const PlannedWaterColumn w = plannedWaterAt(c.jx, c.jz);
+            c.waterDepth = w.depth;
+            if (w.hasWater)
+                for (const auto& it : map.aquatic.items)
+                    if (const FloraSpecies* s = table.find(it.first); s && floraWaterFits(*s, w)) fitting.push_back(it);
+            items = &fitting;
+            ageLo = map.understoryAgeLo;
+            ageHi = map.understoryAgeHi;
+        } else if (layerIdx == 0) {
             c.density = biome.floraDensity; c.spacing = biome.floraSpacing; items = &biome.flora;
             ageLo = biome.floraAgeMin >= 0 ? biome.floraAgeMin : map.layer0AgeLo;
             ageHi = biome.floraAgeMax >= 0 ? biome.floraAgeMax : map.layer0AgeHi;
@@ -311,7 +366,8 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
             ageHi = L.ageMax >= 0 ? L.ageMax : map.understoryAgeHi;
         }
         c.spacing = std::max(2, c.spacing);
-        const std::vector<std::pair<std::string, int>>* extra = map.additionsFor(biome.name, layerIdx);
+        const std::vector<std::pair<std::string, int>>* extra =
+            layerIdx == kAquaticLayer ? nullptr : map.additionsFor(biome.name, layerIdx);
         if ((items->empty() && !extra) || c.density <= 0.0f) return c;
         // weighted pick (the pool planner's hash) over the biome's items + the map's forge-only additions
         int total = 0;
@@ -369,8 +425,20 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
     const Cand me = cand(cx, cz);
     if (!me.ok) return false;
     {
+        // §3.11: forge-v2's site gate -- today's gate SET (no cliff Stone, alpine Snow, road), with water read ONLY
+        // through the planned-water adapter (no sea level, no baked lake); each species' own water relation decides
         const ColumnSample col = sampleColumn(me.jx, me.jz);
-        if (floraSiteGated(me.jx, me.jz, col)) return false;   // the shared physical gates
+        const FloraSpecies* sp = table.find(me.species);
+        const PlannedWaterColumn w = plannedWaterAt(me.jx, me.jz);
+        if (col.roadClass > 0) return false;
+        if (m_worldForge) {
+            const WorldForgePlan::RoadHit rh = m_worldForge->roadAt(float(me.jx), float(me.jz));
+            if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls) + 2.0f) return false;
+        }
+        if (layerIdx != kAquaticLayer) {
+            if (col.surfaceMat == "Stone" || col.surfaceMat == "Snow" || col.riverOrder > 0) return false;
+        }
+        if (sp && !floraWaterFits(*sp, w)) return false;   // land: no water (+ riparian band); aquatic: depth + flow
     }
     // SYMMETRIC age-dependent spacing (§3.5): A and B compete when their distance <= max(R_A, R_B); the higher
     // priority wins (ties: the pool planner's order). The search window is the largest possible radius.
@@ -379,7 +447,8 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
     // the search window: the largest radius ANY biome's layer can produce (so a neighbour in a sparser biome that can
     // reach this cell is always looked at -- the rule stays symmetric across biome borders)
     int maxSpacing = 2;
-    for (const auto& b : m_biomes) {
+    if (layerIdx == kAquaticLayer) maxSpacing = std::max(maxSpacing, map.aquatic.spacing);
+    else for (const auto& b : m_biomes) {
         if (layerIdx == 0) maxSpacing = std::max(maxSpacing, b.floraSpacing);
         else if (layerIdx - 1 < int(b.extraFloraLayers.size()))
             maxSpacing = std::max(maxSpacing, b.extraFloraLayers[size_t(layerIdx - 1)].spacing);
@@ -429,7 +498,7 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
     if (u01(hash2(me.jx, me.jz, seed ^ (0xC3u + lsalt))) >= me.density) return false;
     // ground footprint (§3.11): the stem column passed the full gate above; the plant's ground-level wood (flared
     // trunk, root spurs, shrub stems) must not stand in a river, on a road or in water either
-    if (const FloraSpecies* sp = table.find(me.species)) {
+    if (const FloraSpecies* sp = layerIdx == kAquaticLayer ? nullptr : table.find(me.species)) {
         const double gr = Core::VoxFound::floraGroundRadiusM(*sp, std::min<double>(me.age0, sp->maxLifespanYr));
         const double reach = gr + 0.75;   // a wood cell within gr of the stem centre lies in a column whose centre is
         const int ri = int(std::ceil(reach));   // within gr + sqrt(2)/2
@@ -450,6 +519,7 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
     out.cellX = cx;
     out.cellZ = cz;
     out.layer = layerIdx;
+    out.waterDepth = me.waterDepth;
     return true;
 }
 

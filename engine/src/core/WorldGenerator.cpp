@@ -820,10 +820,11 @@ WorldGenerator::waterSpansForChunkColumn(const glm::ivec2& colChunk) {
 
     auto fresh = std::make_shared<ChunkColumnSpans>();
     std::vector<WaterSpan> blockSpans;
-    std::vector<uint8_t> blockHas;
-    waterSpansForBlock(colChunk.x * 32, colChunk.y * 32, 32, 32, blockSpans, blockHas);
+    std::vector<uint8_t> blockHas, blockFlowing;
+    waterSpansForBlock(colChunk.x * 32, colChunk.y * 32, 32, 32, blockSpans, blockHas, &blockFlowing);
     fresh->spans.resize(32 * 32);
     fresh->has.assign(32 * 32, 0);
+    fresh->flowing.assign(32 * 32, 0);
     // waterSpansForBlock is row-major (index = z*32 + x); re-index to the ColumnSample order
     // (x*32 + z) so every per-column consumer walks the same layout.
     for (int z = 0; z < 32; ++z)
@@ -833,6 +834,7 @@ WorldGenerator::waterSpansForChunkColumn(const glm::ivec2& colChunk) {
             if (src < blockHas.size() && blockHas[src]) {
                 fresh->spans[dst] = blockSpans[src];
                 fresh->has[dst] = 1;
+                fresh->flowing[dst] = blockFlowing[src];
             }
         }
 
@@ -958,10 +960,12 @@ bool WorldGenerator::waterSpanAt(int worldX, int worldZ, WaterSpan& out) {
 static constexpr int kWaterBlockMargin = kWaterExtentSteps;
 
 void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
-                                        std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan) {
-    if (w <= 0 || d <= 0) { spans.clear(); hasSpan.clear(); return; }
+                                        std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan,
+                                        std::vector<uint8_t>* flowing) {
+    if (w <= 0 || d <= 0) { spans.clear(); hasSpan.clear(); if (flowing) flowing->clear(); return; }
     spans.assign(static_cast<size_t>(w) * d, WaterSpan{});
     hasSpan.assign(static_cast<size_t>(w) * d, 0);
+    if (flowing) flowing->assign(static_cast<size_t>(w) * d, 0);
     if (generationType == GenerationType::Flat || !m_hydro) return;   // same exemptions as waterSpanAt
 
     // Sample the padded area ONCE. This is the entire cost of the function and the reason it is
@@ -1033,6 +1037,7 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
             // per-column representation allows and the flat 128 m grid could not. Orders 1-2
             // (creek shelves at 2/3) need a float bottom in WaterSpan and stay a logged gap.
             if (river[src]) {
+                if (flowing) (*flowing)[dst] = 1;   // §3.9: the same river[] decision, exposed (spans unchanged)
                 WaterSpan rs; rs.bottomY = surf[src] + 1; rs.topY = static_cast<float>(rs.bottomY) + rdepth[src];
                 if (m_levelRivers && rstage[src] > -1e29f) rs.topY = rstage[src];   // 51.14: the level stage
                 if (rs.depth() >= kMinSpanDepthFwd) { spans[dst] = rs; hasSpan[dst] = 1; }
@@ -1742,7 +1747,8 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
 
 std::vector<WorldGenerator::FloraPlacement>
 WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset) {
-    FloraPlanMemoScope floraMemo;   // forge-v2 cell candidates, memoized for this call only
+    // forge-v2 cell candidates and the window's planned water, for this call only
+    FloraPlanMemoScope floraMemo(colMinX + edgeInset, colMinZ + edgeInset, colMaxX - edgeInset, colMaxZ - edgeInset);
     std::vector<FloraPlacement> out;
     if (m_biomes.empty() || !isHeightBased()) return out;
 
@@ -1755,12 +1761,14 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
     for (const auto& b : m_biomes)
         maxLayers = std::max(maxLayers, 1 + static_cast<int>(b.extraFloraLayers.size()));
 
+    const bool aquaticLayer = m_floraForgeV2 && m_floraMap && m_floraMap->aquatic.spacing > 0;
     auto floordiv = [](int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); };
     for (int cz = floordiv(z0, kFloraGrid); cz <= floordiv(z1, kFloraGrid); ++cz) {
         for (int cx = floordiv(x0, kFloraGrid); cx <= floordiv(x1, kFloraGrid); ++cx) {
-            for (int layer = 0; layer < maxLayers; ++layer) {
+            for (int layer = 0; layer < maxLayers + (aquaticLayer ? 1 : 0); ++layer) {
                 FloraPlacement p;
-                if (floraCellLayer(cx, cz, layer, p) && p.worldX >= x0 && p.worldX <= x1 &&
+                const int L = layer < maxLayers ? layer : kAquaticLayer;   // §3.9: forge-v2's water plants, last
+                if (floraCellLayer(cx, cz, L, p) && p.worldX >= x0 && p.worldX <= x1 &&
                     p.worldZ >= z0 && p.worldZ <= z1)
                     out.push_back(std::move(p));
             }

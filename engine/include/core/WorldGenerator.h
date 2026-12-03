@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/voxfound/PlannedWater.h"
 #include <glm/glm.hpp>
 #include <climits>
 #include <functional>
@@ -276,7 +277,8 @@ public:
     // overlap in the padding region see the same terrain and the same seeds, so they agree on their
     // shared shoreline. Shrink the margin and shorelines tear at chunk borders.
     void waterSpansForBlock(int minX, int minZ, int w, int d,
-                            std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan);
+                            std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan,
+                            std::vector<uint8_t>* flowing = nullptr);   // docs/TreeSystemPlan.md §3.9: river columns
 
     // Layer-0 from an imported drawn map (docs/TerrainGenerationV2.md P4): drive base
     // elevation from a heightmap instead of noise. Rebuilds the coarse model to sample the
@@ -410,6 +412,7 @@ public:
         uint64_t cellSeed = 0;
         float age0 = 0.0f;
         int cellX = 0, cellZ = 0, layer = 0;
+        float waterDepth = 0.0f;    // §3.9: aquatic plants -- the planned water's depth over the bed
     };
 
     /// docs/TreeSystemPlan.md §3.8: true when this world's recipe pins the forge-v2 flora generator (the age-aware
@@ -421,6 +424,11 @@ public:
     bool floraOff() const { return m_floraOff; }
     /// the recipe's flora generator version differs from this build's kFloraGeneratorVersion (logged at apply)
     bool floraVersionMismatch() const { return m_floraVersionMismatch; }
+    /// docs/TreeSystemPlan.md §3.9 test hook (Rig E): answer the planned water from `fn` instead of the adapter (empty =
+    /// the adapter). The planner's water then comes only from here.
+    void setPlannedWaterForTest(std::function<PlannedWaterColumn(int x, int z)> fn) { m_plannedWaterTest = std::move(fn); }
+    /// The aquatic flora layer's index in planFlora (forge-v2 worlds whose species map declares one).
+    static constexpr int kAquaticLayer = 64;
     /// The species table the world generates with (its recipe's snapshot; forge-v2 only, else null).
     const Core::VoxFound::FloraSpeciesTable* floraSpecies() const { return m_floraTable.get(); }
     /// §3.7: the planning margin around an area (m): the largest stem-to-crown reach at maxLifespan over the world's
@@ -560,6 +568,7 @@ private:
     struct ChunkColumnSpans {
         std::vector<WaterSpan> spans;   // world-space Y
         std::vector<uint8_t>   has;
+        std::vector<uint8_t>   flowing; // docs/TreeSystemPlan.md §3.9: a carved river column (x*32 + z, as the rest)
     };
     std::shared_ptr<const ChunkColumnSpans> waterSpansForChunkColumn(const glm::ivec2& colChunk);
 public:
@@ -619,6 +628,8 @@ private:
     std::shared_ptr<const WorldRecipe> m_floraAppliedRecipe; // its flora fields (generator, regrowth, growth, snapshots, version)
     // forge-v2 ground footprint gate: river / road / water / seabed (the stem column's full gate is floraSiteGated)
     bool floraFootprintGated(int x, int z);
+    std::function<PlannedWaterColumn(int, int)> m_plannedWaterTest;
+    PlannedWaterColumn plannedWaterAt(int x, int z);   // the planning window's block (memo), else a one-column block
     std::shared_ptr<const Core::VoxFound::FloraSpeciesTable> m_floraTable;   // forge-v2 (the recipe's snapshot)
     std::shared_ptr<const FloraSpeciesMapData> m_floraMap;              // forge-v2 template -> species map
     std::string m_floraResourceDir = "resources";   // where loadBiomes found biomes.json (tree_growth.json beside it)

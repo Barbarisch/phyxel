@@ -25,6 +25,10 @@ struct FloraSpeciesMapData {
     /// forge-v2-only items appended to a biome layer's weighted pick (layer 0 = the biome's own flora)
     struct Addition { std::string biome; int layer = 0; std::vector<std::pair<std::string, int>> items; };
     std::vector<Addition> additions;
+    /// §3.9 the aquatic layer (forge-v2 only): its own spacing / density; each cell picks among the items whose water
+    /// rules fit its column (floraWaterFits), by the items' weights
+    struct AquaticLayer { int spacing = 0; float density = 0.0f; std::vector<std::pair<std::string, int>> items; };
+    AquaticLayer aquatic;
     const std::vector<std::pair<std::string, int>>* additionsFor(const std::string& biome, int layer) const;
     std::string text;
     bool parse(const std::string& jsonText, std::string* err = nullptr);
@@ -37,6 +41,8 @@ struct FloraSpeciesMapData {
 /// of times). Scoped to the call: no state survives it.
 struct FloraPlanMemoScope {
     FloraPlanMemoScope();
+    /// the planning window (columns, inclusive): the planned water is fetched ONCE for it (enlarged), §3.9
+    FloraPlanMemoScope(int x0, int z0, int x1, int z1);
     ~FloraPlanMemoScope();
     FloraPlanMemoScope(const FloraPlanMemoScope&) = delete;
     FloraPlanMemoScope& operator=(const FloraPlanMemoScope&) = delete;

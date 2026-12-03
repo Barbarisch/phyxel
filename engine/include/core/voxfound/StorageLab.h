@@ -52,6 +52,10 @@ void setTerrainLegacy(bool on);
 void setRoadGradeStub(bool on);
 /// F7.23 (tests): true = WorldForge bridges (deck / parapet / piers) not stamped into the 1/8 m terrain -- the red.
 void setBridgeStub(bool on);
+/// docs/TreeSystemPlan.md 2c: the absolute 1/8 m voxel y of the first AIR above the terrain at a plant's stem voxel
+/// column (worldX*8 + 4, worldZ*8 + 4) -- the ONE ground the stamp anchors a stem on and the planned-water adapter
+/// measures water depth over (the terrain's bilinear groundOf rule, as buildTerrainArea builds it).
+int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ);
 
 /// A template on the foundation grid (`# grid: N` + B/V lines, written by tools/voxgrid.py, e.g.
 /// tree_forge.py --grid 8). Cells are rebased to 0; bounds in cells.

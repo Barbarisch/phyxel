@@ -1,0 +1,101 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraWater.*
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from FloraWater
+[ RUN      ] FloraWater.RigEPlacesWaterPlantsByTheirRules
+[32m[13:36:29.650] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:36:29.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:36:29.889] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:36:29.889] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:36:36.686] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:36:36.687] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.65679 s[0m
+[32m[13:36:36.687] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:36:36.687] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:36:36.687] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[rig E] aquatic: | land: foxglove 1 hazel 1 oak 1
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(108): error: Expected equality of these values:
+  bad
+    Which is: 3
+  0
+foxglove at (16,2) (a land plant) in water; hazel at (9,6) (a land plant) in water; oak at (20,13) (a land plant) in water; 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(109): error: Expected: (aquatic["common_reed"] + aquatic["cattail"]) > (0), actual: 0 vs 0
+no reeds / cattails in the bowl
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(110): error: Expected: (aquatic["water_lily"]) > (0), actual: 0 vs 0
+no lilies in the bowl
+
+[32m[13:36:36.701] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:36:36.701] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:36:36.709] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[  FAILED  ] FloraWater.RigEPlacesWaterPlantsByTheirRules (7072 ms)
+[ RUN      ] FloraWater.AquaticShapesSitRelativeToTheSurface
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(145): error: The difference between top and depth is 0.17500000000000004, which exceeds 1.0 / 8.0 + 1e-6, where
+top evaluates to 1.375,
+depth evaluates to 1.2, and
+1.0 / 8.0 + 1e-6 evaluates to 0.125001.
+lily pads not at the surface (top 1.375)
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(145): error: The difference between top and depth is 0.17499999999999982, which exceeds 1.0 / 8.0 + 1e-6, where
+top evaluates to 2.375,
+depth evaluates to 2.2000000000000002, and
+1.0 / 8.0 + 1e-6 evaluates to 0.125001.
+lily pads not at the surface (top 2.375)
+
+[  FAILED  ] FloraWater.AquaticShapesSitRelativeToTheSurface (4 ms)
+[ RUN      ] FloraWater.WaterFitsFollowsTheSpeciesRules
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(161): error: Value of: floraWaterFits(*t.find("water_lily"), flowing)
+  Actual: true
+Expected: false
+lilies need still water
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(162): error: Value of: floraWaterFits(*t.find("water_lily"), deep)
+  Actual: true
+Expected: false
+lily band max 2.5 m
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(163): error: Value of: floraWaterFits(*t.find("water_lily"), shore)
+  Actual: true
+Expected: false
+an aquatic on land
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(165): error: Value of: floraWaterFits(*t.find("oak"), still)
+  Actual: true
+Expected: false
+a land plant in water
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(168): error: Value of: floraWaterFits(*t.find("willow"), upland)
+  Actual: true
+Expected: false
+willow is riparian (<= 8 m)
+
+[  FAILED  ] FloraWater.WaterFitsFollowsTheSpeciesRules (3 ms)
+[ RUN      ] FloraWater.AdapterMatchesTheAuthoritativeWater
+[32m[13:36:36.729] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:36:36.730] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[adapter] window 48x48 at (936,1128): 0 wet columns, 0 flowing
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(223): error: Expected: (wet) > (20), actual: 0 vs 20
+the window must contain water (negative control)
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(224): error: Expected: (flow) > (0), actual: 0 vs 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(225): error: Expected equality of these values:
+  bad
+    Which is: 341
+  0
+(952,1128) water mismatch; (953,1128) water mismatch; (954,1128) water mismatch; (952,1129) water mismatch; 
+
+[  FAILED  ] FloraWater.AdapterMatchesTheAuthoritativeWater (349869 ms)
+[----------] 4 tests from FloraWater (356949 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (356949 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 4 tests, listed below:
+[  FAILED  ] FloraWater.RigEPlacesWaterPlantsByTheirRules
+[  FAILED  ] FloraWater.AquaticShapesSitRelativeToTheSurface
+[  FAILED  ] FloraWater.WaterFitsFollowsTheSpeciesRules
+[  FAILED  ] FloraWater.AdapterMatchesTheAuthoritativeWater
+
+ 4 FAILED TESTS

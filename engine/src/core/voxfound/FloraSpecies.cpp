@@ -186,6 +186,7 @@ bool FloraSpeciesTable::loadTextUnguarded(const std::string& text, std::string* 
         s.crownReachAtMaxM = val(o, "crown_reach_at_max_m", 0.0);
         s.depthMinM = val(o, "depth_min_m", 0.0);
         s.depthMaxM = val(o, "depth_max_m", 0.0);
+        s.maxDistanceToWaterM = val(o, "max_distance_to_water_m", 0.0);
         if (o.contains("flow") && o["flow"]["value"].is_string()) s.flow = o["flow"]["value"];
         for (const auto& [k, v] : o.items()) {
             const double x = val(o, k.c_str(), std::nan(""));

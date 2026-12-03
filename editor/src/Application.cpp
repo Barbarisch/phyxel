@@ -16528,7 +16528,9 @@ void Application::registerEffectsCommands() {
         for (const auto& p : plan) {
             trees.push_back({{"template", p.templateName}, {"x", p.worldX},
                              {"y", p.surfaceY}, {"z", p.worldZ},
-                             {"procedural", p.procedural}});
+                             {"procedural", p.procedural},
+                             // forge-v2 (docs/TreeSystemPlan.md 2c): the species + the planned water depth it grows in
+                             {"species", p.species}, {"water_depth", p.waterDepth}});
         }
         r = {{"success", true}, {"count", plan.size()}, {"trees", trees}};
     });

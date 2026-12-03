@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 2c (next). Phase 2b DONE** -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 2d (next). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -336,6 +336,62 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
   6. Rig F re-run on the FINAL build (green `p2b_rig_f.txt`) and its stub red re-run too (`p2b_rig_f_red_stub.txt`).
   `WorldReads.Cost` (subVoxelFloor ns bound, untouched by 2b) failed once at 2,047 > 2,000 ns while another
   session's tests loaded the machine; it passes 3/3 alone -- a load-sensitive timing test, recorded.
+- **Phase 2c (water plants) -- decisions and evidence so far (reds `p2c_red.txt`, green `p2c_green.txt`):**
+  - **The adapter** (`core/voxfound/PlannedWater.{h,cpp}`): `plannedWaterForBlock(gen, minX, minZ, w, d)` -> per column
+    `{hasWater, surfaceY, depth, flowing, distanceToWater}`; `kFloraWaterReach` 16 m (static_assert <= 24).
+    `waterSpansForBlock` gained the optional `flowing` output (its existing `river[]`: spans unchanged for every caller),
+    carried into the generator's memoized chunk record (`ChunkColumnSpans::flowing`). **The block is COMPOSED from
+    those memoized 32x32 chunk tiles** -- the request size the column cache is sized for: one big `waterSpansForBlock`
+    thrashed that cache (2.5 s per planning window, measured; the plan's "one block query" is kept as one adapter call,
+    built from the engine's own chunk water). Distance: an exact two-pass transform (per row, then per column).
+    Planning cost after: 74 ms vs a 64.6 ms terrain build (1.15x, bound 1.5x); a fresh generator's first window pays
+    ~3.3 s to warm the water / column caches -- in the engine those are the chunk's own water spans, already computed.
+  - **Seam-free / authoritative** (`AdapterMatchesTheAuthoritativeWater`): per column equal to `waterSpanAt` and the
+    carved-river flag over a river window (305 wet, 305 flowing), exact distances, two overlapping windows agree.
+  - **Rules** (`floraWaterFits`, §3.11): aquatic -> water, depth within `[depth_min_m, depth_max_m]`, flow ("still"
+    and "still_or_slow" = still only: the planned water knows still and flowing, not slow -- decision); land -> no
+    water, and within `max_distance_to_water_m` when the species has one (willow, alder: riparian 8 m). forge-v2's site
+    gate reads water ONLY through the adapter (no sea level, no baked lake); Stone, Snow, river beds and roads stay
+    gated for land plants; the ground-footprint gate reads the adapter too.
+  - **The aquatic layer** (`flora_species_map.json` `aquatic`: spacing 2, density 0.7, reed 4 / cattail 3 / lily 3 /
+    pondweed 3 / kelp 1 -- ART-DIRECTION): each water cell picks by weight among the items whose rules fit its column;
+    placements carry the water depth, the model draws at it (`PlantRequest::waterDepthM`).
+  - **Rig E (unit)**: the bowl (0 -> 2.5 m, still) + a flowing strip grow cattail 2 / reed 8 / pondweed 16 / lily 6,
+    no kelp (needs >= 7 m), no land plant in water; the dry control grows only land plants (red on the stubs: 3 land
+    plants in the bowl, no aquatics). Lily pads: a one-voxel layer resting on the water's top cell -- the test checks the
+    pad's BOTTOM face within one voxel of the surface (the first assertion took its top: my error, not the model's).
+  - Equality with water plants: `AquaticRegionChunksEqualTheRegionGeneratedWhole` (a 2x2 region over a river) --
+    a coverage addition (on 2a code there were no aquatic plants: its `aquatic > 0` assertion would fail).
+  - **Depth is measured over the ground the stem stands on (decision, found by live Rig E + audit 2c #1):**
+    `depth = span top - floraStemGroundVoxelY / 8` -- ONE function (StorageLab.h) that the stamp anchors every forge
+    stem with and the adapter measures water over (the terrain's bilinear rule at the stem voxel column x*8+4). The
+    span's `depth()` is a whole-metre bottom (live: a 0.82 m span over ground 4 cm below its top, pondweed planned there;
+    reds `p2c_red_depth.txt`, `p2c_rig_e_live_river_red_bedheight.txt`); a first fix used a column-centre rule that was
+    a voxel off on 23 of 221 sloped wet columns (red `p2c_red_stem_ground.txt`). Pinned against the BUILT terrain
+    (buildTerrainArea's voxels): `DepthIsOverTheBuiltGroundAtTheStem`. An aquatic needs >= one voxel (1/8 m) of water
+    (`kFloraMinWaterDepthM`; reed / cattail / pondweed have no grounded minimum).
+  - **Land rules on placed plants:** `RigEPlacesWaterPlantsByTheirRules` also plans a wider window: 89 land plants, none
+    in water. **Riparian (willow, alder) is NOT exercised by the planner** (0 placed in this biome); only the rule
+    function is tested (`WaterFitsFollowsTheSpeciesRules`) -- open.
+  - **Live Rig E: RESULT FAIL, recorded, not hidden** (`tools/flora_2c_rig_e.py`, Release, port 8471;
+    `p2c_rig_e_live_river.txt`, run on the column-centre version, before the stem-ground fix). Engine's own seed-7 river
+    at (1024,-448), found with `water_find_river` -- no seed 1..24 has a lake AND a river near the origin (decision: a
+    river spot). Control (flora off) vs forge-v2, same square: unloaded 0, rim_leaks 0 in both; stored water record
+    IDENTICAL (261 spans, 333.3 m total depth); land plants dry 33/33. Aquatics: 22 planned, 13 fit their water by the
+    rig's estimate, 11 stamped (10 in band, 1 cattail whose read-back ground 19.875 sits 0.05 m above the record top
+    19.825 while the plan measured 0.32 m); of the 11 not stamped, 8 sit where the read-back ground is at/above the
+    record top, 3 "other" (pondweed planned 1.32 m deep where the read-back ground implies ~0.45 m). **Open, flora-
+    scoped:** the rig reads ground per 1 m CUBE (one solid count), not at the stem column, so it cannot separate a
+    planner ground error from its own estimate -- the stem-ground fix may close some of these; a stem-column read-back
+    is needed to re-run it honestly. The record-vs-terrain disagreement in non-carving river columns (water spans over
+    ground that is above them) belongs to the water system: recorded, not changed. "Water missing only in plant cells":
+    the record is per 1 m column and unchanged by plants (identical spans); displacement happens only where the water
+    core simulates a patch -- not measured live (§3.9 limit). `water_validate`'s `wet` counts bake-level columns.
+  - Audit 2c (solution-auditor, 7 findings): #1 stem ground (fixed, red first); #2 this Progress overclaimed the live
+    rig (corrected here); #3 vacuous land checks (fixed); #4 `kPlanWaterPad` 32 not shown to cover the competition
+    radius -- cost only, fallback gives the same answer; #5 land plants also read `riverOrder > 0` outside the adapter
+    (kept: it covers order 1-2 creeks with no spans) and bridge-pier columns keep their water in the adapter (an
+    aquatic could be planned in a pier -- open); #6 signed shift in the fallback key (fixed); #7 evidence order fine.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

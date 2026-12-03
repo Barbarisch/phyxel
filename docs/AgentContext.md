@@ -178,7 +178,12 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   Phase 2b (passable plant matter): materials carry `"flora"`; leaves / twigs / herbs / fungi / aquatics do not collide
   (physics occupancy, CPU+GPU bodies, NavGraph + NavGrid) but still exist (raycast, pick, render, light). Never test
   plant materials by name prefix -- `core/voxfound/Collides.h`. `PHYXEL_FLORA_PASSABLE_STUB=1` = the old rule (A/B).
-  ⚠️ Run its engine on `--port 8471` in that clone; never on 8090.
+  Phase 2c (water plants, 2026-12-03): forge-v2 reads water ONLY through `core/voxfound/PlannedWater.h`
+  (`plannedWaterForBlock`, composed from the generator's memoized chunk water tiles; depth over the stem ground
+  `floraStemGroundVoxelY`, shared with the stamp); an `aquatic` layer in `flora_species_map.json`; no sea-level gate.
+  Live Rig E (`tools/flora_2c_rig_e.py`) is recorded FAIL with open flora-scoped items -- see the plan's Progress.
+  Locate live water with the ENGINE (`water_find_river`, `water_table_level`), never a bare `WorldGenerator` (no recipe:
+  a different world). ⚠️ Run its engine on `--port 8471` in that clone; never on 8090.
 
 - **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the
   laptop).**

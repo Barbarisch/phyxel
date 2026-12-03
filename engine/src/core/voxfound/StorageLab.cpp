@@ -38,6 +38,19 @@ std::atomic<bool> g_roadGradeStub{false};   // F7.20 (tests): the graded height 
 inline float groundOf(const WorldGenerator::ColumnSample& c) {
     return (c.graded && !g_roadGradeStub.load()) ? c.gradedHeight : c.bedHeight;
 }
+/// The terrain's first-air voxel (absolute) at a voxel column whose centre is world (wx, wz) -- buildTerrainArea's
+/// bilinear ground and "centre below h + 0.5" rule.
+int groundTopAbsAt(WorldGenerator& gen, float wx, float wz) {
+    const int ix = int(std::floor(wx - 0.5f)), iz = int(std::floor(wz - 0.5f));
+    const float tx = (wx - 0.5f) - float(ix), tz = (wz - 0.5f) - float(iz);
+    const float h00 = groundOf(gen.sampleSurface(ix, iz)), h10 = groundOf(gen.sampleSurface(ix + 1, iz));
+    const float h01 = groundOf(gen.sampleSurface(ix, iz + 1)), h11 = groundOf(gen.sampleSurface(ix + 1, iz + 1));
+    const float h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    int vyAbs = int(std::floor((h + 0.5f) * kVoxelsPerM - 0.5f)) - 1;   // first voxel whose centre is at or above h + 0.5
+    while ((float(vyAbs) + 0.5f) / kVoxelsPerM < h + 0.5f) ++vyAbs;
+    while ((float(vyAbs - 1) + 0.5f) / kVoxelsPerM >= h + 0.5f) --vyAbs;
+    return vyAbs;
+}
 std::atomic<bool> g_bridgeStub{false};   // F7.23 (tests): bridges not stamped (the red)
 /// F7.23: a WorldForge bridge in one 1/8 m voxel column, as generateChunk emits it in cubes -- the plank deck fills metre
 /// deckY (Wood), the parapet the lower 2/3 of metre deckY + 1 on rail columns (WoodPlanks; centre sampling: 5 of 8
@@ -412,16 +425,7 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
     // rooted outside the area (or under another canopy) sat at a height that depended on the area.
     auto groundTop = [&](int vx, int vz) {
         const float wx = float(oM.x) + (vx + 0.5f) / kVoxelsPerM, wz = float(oM.z) + (vz + 0.5f) / kVoxelsPerM;
-        const int ix = int(std::floor(wx - 0.5f)), iz = int(std::floor(wz - 0.5f));
-        const float tx = (wx - 0.5f) - float(ix), tz = (wz - 0.5f) - float(iz);
-        const float h00 = groundOf(gen.sampleSurface(ix, iz)), h10 = groundOf(gen.sampleSurface(ix + 1, iz));
-        const float h01 = groundOf(gen.sampleSurface(ix, iz + 1)), h11 = groundOf(gen.sampleSurface(ix + 1, iz + 1));
-        const float h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-        // first voxel (absolute) whose centre is at or above h + 0.5
-        int vyAbs = int(std::floor((h + 0.5f) * kVoxelsPerM - 0.5f)) - 1;
-        while ((float(vyAbs) + 0.5f) / kVoxelsPerM < h + 0.5f) ++vyAbs;
-        while ((float(vyAbs - 1) + 0.5f) / kVoxelsPerM >= h + 0.5f) --vyAbs;
-        return vyAbs - a.originVoxel.y;
+        return groundTopAbsAt(gen, wx, wz) - a.originVoxel.y;
     };
     for (const auto& p : plan) {
         if (window && (p.worldX < window->x || p.worldZ < window->y || p.worldX > window->z || p.worldZ > window->w))
@@ -446,9 +450,9 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             const PlantLife life = plantLifeAt(*sp, clock, 0.0);
             if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
             char key[256];
-            std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s", p.species.c_str(),
+            std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s|%.4f", p.species.c_str(),
                           (unsigned long long)sp->tableHash, (unsigned long long)life.seed, life.age, life.decayStage,
-                          p.leafMat.c_str());
+                          p.leafMat.c_str(), p.waterDepth);
             const auto plant = FloraCache::global().get(key, [&] {
                 PlantRequest r;
                 r.species = sp;
@@ -456,6 +460,7 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                 r.age = life.age;
                 r.decayStage = life.decayStage;
                 r.leafMatOverride = p.leafMat;
+                r.waterDepthM = p.waterDepth;   // §3.9: aquatic plants at the planned water's depth
                 return floraPlant(r);
             });
             if (!plant->cells) {
@@ -469,7 +474,9 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             // stem-anchored (§2.3): plant cell (0, 0, 0) is the stem base, on the ground at the column centre
             const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
             const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
-            const glm::ivec3 base = glm::ivec3(cx, groundTop(cx, cz), cz) + plant->origin;
+            // the ONE stem ground (floraStemGroundVoxelY), shared with the planned-water adapter's depth
+            const glm::ivec3 base = glm::ivec3(cx, floraStemGroundVoxelY(gen, p.worldX, p.worldZ) - a.originVoxel.y, cz) +
+                                    plant->origin;
             std::vector<uint8_t> ids(plant->palette.size(), 0);
             for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
             // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)
@@ -1559,6 +1566,12 @@ size_t compareToReference(const BlockStore& s, const VoxelGrid& ref, std::string
     }
     if (why) *why = msg;
     return bad;
+}
+
+int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ) {
+    // the stem voxel column (worldX*8 + 4, worldZ*8 + 4): its centre is world (worldX + 4.5/8, worldZ + 4.5/8)
+    const float off = (float(kVoxelsPerM / 2) + 0.5f) / kVoxelsPerM;
+    return groundTopAbsAt(gen, float(worldX) + off, float(worldZ) + off);
 }
 
 }  // namespace Phyxel::Core::VoxFound
