@@ -356,8 +356,9 @@ TEST(FloraWater, LargeWindowsEqualTheTiledAnswer) {
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
     const int x0 = 960 - 100, z0 = 1152 - 100, n = 200;   // around the adapter test's river
-    ASSERT_GT((n + 2 * kFloraWaterReach), kFloraWaterDirectAboveM) << "the large window must take the direct path";
-    const PlannedWaterBlock big = plannedWaterForBlock(gen, x0, z0, n, n);
+    WorldGenerator far = gen;   // the far tier's mode (FarTerrainMesher sets it on its own copy)
+    far.setFloraWaterDirect(true);
+    const PlannedWaterBlock big = plannedWaterForBlock(far, x0, z0, n, n);
     int wet = 0, bad = 0;
     std::string why;
     for (int bz = 0; bz < n; bz += 50)

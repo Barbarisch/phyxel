@@ -23,8 +23,10 @@ PlannedWaterBlock plannedWaterForBlock(WorldGenerator& gen, int minX, int minZ, 
     const int ex = minX - R, ez = minZ - R, ew = b.w + 2 * R, ed = b.d + 2 * R;
     std::vector<WaterSpan> spans(size_t(ew) * size_t(ed));
     std::vector<uint8_t> has(size_t(ew) * size_t(ed), 0), flowing(size_t(ew) * size_t(ed), 0);
-    if (size_t(ew) * size_t(ed) > size_t(kFloraWaterDirectAboveM) * size_t(kFloraWaterDirectAboveM)) {
-        // a LARGE window (the far tier's tiles): direct waterSpansForBlock sub-blocks of at most kFloraWaterSubBlockM --
+    if (gen.floraWaterDirect()) {
+        // the FAR tier's generator (FarTerrainMesher sets it on its private copy): direct waterSpansForBlock sub-blocks
+        // of at most kFloraWaterSubBlockM -- a size threshold also caught chunk planning windows (~190 m with the flora
+        // margin) and made them cold (2.7 s, audit-fix run) --
         // nothing else computes water out there, and a cold chunk tile pays the generator's whole water padding alone
         // (3.6 s for a 128 m far tile, measured: docs/TreeSystemPlan.md 2d.4). Each sub-block's padded area fits the
         // column cache. The answers equal the tiles' (FloraWater.LargeWindowsEqualTheTiledAnswer).

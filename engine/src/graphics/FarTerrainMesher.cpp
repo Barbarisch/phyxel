@@ -13,7 +13,9 @@ namespace Graphics {
 
 FarTerrainMesher::FarTerrainMesher(std::unique_ptr<WorldGenerator> generator,
                                    FarMaterialResolver resolver)
-    : m_generator(std::move(generator)), m_resolveTex(std::move(resolver)) {}
+    : m_generator(std::move(generator)), m_resolveTex(std::move(resolver)) {
+    if (m_generator) m_generator->setFloraWaterDirect(true);   // 2d.4: far tiles read water as direct sub-blocks
+}
 
 FarTerrainMesher::~FarTerrainMesher() = default;
 
@@ -391,11 +393,11 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     clock.regrowth = regrowth;
     const PlantLife life = plantLifeAt(*sp, clock, 0.0);
     if (life.state == LifeState::Gone || life.state == LifeState::Unborn || life.decayStage >= 8) return false;
+    // a succulent collapses from decay 4 (FloraModel: a slumped heap, gone at 7): nothing standing to see far away
+    if (sp->form == GrowthForm::Succulent && life.decayStage >= 4) return false;
     // the species envelope at that age (the far tier has no skeleton): decay snaps the top as the model does
     // (FloraModel: stage 6 at the skeleton's snapFrac ~0.65, stage 7 a stump)
-    double h = heightAt(*sp, life.age);
-    if (life.decayStage >= 6) h *= 0.65;
-    if (life.decayStage >= 7) h = std::min(h, 1.0);
+    const double h = floraFarHeight(*sp, life.age, life.decayStage);   // shared with the bucket mesh normalization
     if (h < kFarFloraMinHeightM) return false;
     out.heightM = h;
     out.crownM = crownRadiusAt(*sp, life.age);

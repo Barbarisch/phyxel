@@ -446,6 +446,10 @@ public:
     /// The layers that can hold a far-visible plant (a tree / palm / succulent species, alive or dead, in any biome --
     /// items, forge-only additions and dead templates resolved): the far tier plans only these. pool-v1: every layer.
     uint64_t floraFarLayerMask() const;
+    /// 2d.4: the far tier's water mode -- plannedWaterForBlock reads direct waterSpansForBlock sub-blocks instead of the
+    /// memoized chunk tiles (nothing else computes water out there). Set only on FarTerrainMesher's private copy.
+    void setFloraWaterDirect(bool on) { m_floraWaterDirect = on; }
+    bool floraWaterDirect() const { return m_floraWaterDirect; }
 
     // A planned herd anchor: which animal rig, and the surface column it stands on. The
     // runtime FaunaSpawner turns these into wandering NPCs. Kept NPC-subsystem-agnostic so
@@ -628,6 +632,7 @@ private:
     void applyFloraRecipe(const WorldRecipe& r);
     bool m_floraForgeV2 = false;
     bool m_floraRegrowth = true;
+    bool m_floraWaterDirect = false;   // 2d.4 (setFloraWaterDirect)
     bool m_floraOff = false;
     bool m_floraVersionMismatch = false;
     bool m_floraApplied = false;      // applyFloraRecipe ran: makeRecipe mirrors THIS world's flora pin, never the files

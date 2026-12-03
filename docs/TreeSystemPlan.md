@@ -463,6 +463,27 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     pool-v1** until the owner chooses: (1) flip now and accept slow far-tier fill-in for new worlds; (2) a cheaper far
     water rule (the hydrology bake level vs the bed) -- far placements could then differ from near ones on some shore
     columns; (3) cache the far tiers' water in the world DB; (4) keep pool-v1 the default until a later phase.
+  - **Audit 2d (solution-auditor, 9 findings):**
+    1. BLOCKER -- streamed chunks lost their glow lights: they were stored at PREPARE, but the chunk joins voxFoundEdit
+       only at the swap and the per-frame prune dropped them -> applied after `insertChunk` in the swap. **Fixed by
+       code reading; no red captured** (the wiring needs a live engine; the live glow check is still open);
+    2. a non-generator region load kept the previous region's lights -> every region load clears them;
+    3. dead-bare instances of SNAPPED trees (decay >= 6) scaled a full bare crown to 65 % -> a sixth bucket
+       (dead-snapped, representative at decay 6) and one `floraFarHeight` for the instance and the normalization;
+    4. the far layer mask now folds layers >= 62 onto bit 62 as planFlora does;
+    5. a flora light removed from outside (API / editor) is re-created on the next reconcile;
+    6. the LodTierLedger row-6 sentence was stale -> fixed;
+    7. `p2d_far_cost.txt` includes a temporary probe's output that is not in the committed test (test-only);
+    8. coverage: no saguaro / maple / willow / alder in the far size or silhouette samples (forge-only species are
+       covered by the row-existence test only); the 2d.2 "red" is an in-test comparison against the old path;
+    9. a stem whose chunk lies outside the streaming Y window while its canopy is inside draws with no lights (never
+       duplicated) -- recorded.
+    Fix-up run (`p2d_green_suites.txt`, 234 flora / far / LOD / light tests green): the first audit-fix build failed two
+    tests caused by today's changes -- the 160 m size threshold also caught CHUNK planning windows (~190 m with the
+    flora margin; ForgeV2PlanningCostIsBounded 2.7 s) -> the direct-water path is a generator MODE
+    (`setFloraWaterDirect`) set only on FarTerrainMesher's private copy (chunk planning back to 72 ms, 1.15x terrain);
+    and saguaro's snapped bucket normalized to 0.45 -> a succulent collapses from decay 4 (the model's heap), so it gets
+    no far instance (decision).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

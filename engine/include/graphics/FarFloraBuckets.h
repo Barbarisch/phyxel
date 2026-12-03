@@ -13,11 +13,22 @@
 
 namespace Phyxel::Graphics {
 
-constexpr int kFloraFarBuckets = 5;
+constexpr int kFloraFarBuckets = 6;   // 6: dead-snapped (decay >= 6), audit 2d #3
+
+/// The far height of a plant at (age, decay): the species envelope, decay 6 snapping the top at the model's default
+/// snapFrac (0.65), decay 7 a <= 1 m stump. ONE function for the instance's height (farFloraSize) and the bucket mesh's
+/// normalization, so their ratio is exact for every bucket (the individual's own snap fraction varies around 0.65).
+inline double floraFarHeight(const Core::VoxFound::FloraSpecies& s, double age, int decayStage) {
+    double h = Core::VoxFound::heightAt(s, age);
+    if (decayStage >= 6) h *= 0.65;
+    if (decayStage >= 7) h = h < 1.0 ? h : 1.0;
+    return h;
+}
 
 /// ART-DIRECTION boundaries, as fractions of the species' maximum lifespan: young < 0.15, mid < 0.375, mature < 0.7,
 /// old after; dead-bare once the leaves are gone (decay stage >= 2).
 inline int floraFarBucketOf(const Core::VoxFound::FloraSpecies& s, double age, int decayStage) {
+    if (decayStage >= 6) return 6;   // snapped: its own mesh (a full bare crown squashed to 65 % was wrong)
     if (decayStage >= 2) return 5;
     const double f = s.maxLifespanYr > 0 ? age / s.maxLifespanYr : 1.0;
     if (f < 0.15) return 1;
@@ -29,10 +40,10 @@ inline int floraFarBucketOf(const Core::VoxFound::FloraSpecies& s, double age, i
 /// The bucket's representative individual: the bucket's middle age, decay 3 (bare, still standing) for dead-bare.
 struct FloraFarBucketRef { double age = 0; int decayStage = 0; };
 inline FloraFarBucketRef floraFarBucketRef(const Core::VoxFound::FloraSpecies& s, int bucket) {
-    static const double kMid[] = {0.0, 0.075, 0.26, 0.54, 0.85, 0.54};
+    static const double kMid[] = {0.0, 0.075, 0.26, 0.54, 0.85, 0.54, 0.54};
     FloraFarBucketRef r;
-    r.age = kMid[bucket < 0 || bucket > 5 ? 3 : bucket] * s.maxLifespanYr;
-    r.decayStage = bucket == 5 ? 3 : 0;
+    r.age = kMid[bucket < 0 || bucket > 6 ? 3 : bucket] * s.maxLifespanYr;
+    r.decayStage = bucket == 5 ? 3 : bucket == 6 ? 6 : 0;
     return r;
 }
 

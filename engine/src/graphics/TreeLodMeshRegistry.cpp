@@ -297,7 +297,7 @@ std::array<TreeLodMeshRegistry::CpuMesh, Core::TemplateLodChain::kLevelCount> Tr
     using namespace Core::VoxFound;
     std::array<CpuMesh, Core::TemplateLodChain::kLevelCount> out;
     const FloraFarBucketRef ref = floraFarBucketRef(s, bucket);
-    const double H = heightAt(s, ref.age), R = crownRadiusAt(s, ref.age);
+    const double H = floraFarHeight(s, ref.age, ref.decayStage), R = crownRadiusAt(s, ref.age);   // as the instance
     if (H <= 0 || R <= 0) return out;
     PlantRequest req;
     req.species = &s;

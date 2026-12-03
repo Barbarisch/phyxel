@@ -129,6 +129,8 @@ TEST(FarFloraMesh, BucketMeshesAreNormalized) {
         for (int b = 1; b <= kFloraFarBuckets; ++b) {
             // a bucket whose representative is under the far cut is never drawn (farFloraSize gives no instance)
             if (heightAt(*s, floraFarBucketRef(*s, b).age) < kFarFloraMinHeightM) continue;
+            // a collapsing succulent (decay >= 4: the dead buckets) has no far instance (farFloraSize)
+            if (s->form == GrowthForm::Succulent && b >= 5) continue;
             const auto levels = TreeLodMeshRegistry::buildFloraBucketMeshes(*s, b, kTex);
             const auto& m = levels[1];
             if (m.vertices.empty()) continue;   // a bucket that draws nothing (e.g. a seedling cactus) stays on cards

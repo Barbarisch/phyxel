@@ -340,11 +340,11 @@ uint64_t WorldGenerator::floraFarLayerMask() const {
     uint64_t mask = 0;
     for (const auto& b : m_biomes) {
         const int layers = 1 + int(b.extraFloraLayers.size());
-        for (int L = 0; L < layers && L < 63; ++L) {
+        for (int L = 0; L < layers; ++L) {   // planFlora folds layers >= 62 onto bit 62 (audit 2d #4): the same here
             const auto& items = L == 0 ? b.flora : b.extraFloraLayers[size_t(L - 1)].items;
             bool hit = far(items, b.name);
             if (const auto* add = map.additionsFor(b.name, L); add && !hit) hit = far(*add, b.name);
-            if (hit) mask |= 1ull << L;
+            if (hit) mask |= 1ull << std::min(L, 62);
         }
     }
     for (const auto& [item, w] : map.aquatic.items)   // aquatic species are never far forms today; kept general

@@ -2623,11 +2623,6 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
     const auto t0 = std::chrono::steady_clock::now();
     if (job.prepared < job.entering.size()) {   // one entering chunk per frame
         const size_t k = job.prepared++;
-        {   // §3.12: the entering chunk's owned glow lights (replacing any it held before it left)
-            const glm::ivec3 ec = job.entering[k];
-            voxFoundFloraLights[{ec.x, ec.y, ec.z}] = job.lights[k];
-            ++voxFoundFloraLightsRev;
-        }
         VoxelArea& a = job.areas[k];
         uint8_t remap[256] = {};
         for (size_t m = 1; m < a.palette.size() && m < 256; ++m) {
@@ -2709,6 +2704,13 @@ nlohmann::json VoxFoundWorld::voxFoundStreamSwap() {
     voxFoundStreamSwapping = false;
     voxFoundEdit.rebox(job.lo, job.hi);
     for (auto& c : job.ready) voxFoundEdit.insertChunk(std::move(c));
+    // §3.12 (audit 2d #1): the entering chunks' owned glow lights, applied only NOW that the chunks are resident -- the
+    // per-frame prune drops any owner chunk voxFoundEdit does not hold, so storing them at prepare lost them all
+    for (size_t k = 0; k < job.entering.size() && k < job.lights.size(); ++k) {
+        const glm::ivec3 ec = job.entering[k];
+        voxFoundFloraLights[{ec.x, ec.y, ec.z}] = std::move(job.lights[k]);
+    }
+    ++voxFoundFloraLightsRev;
     if (voxFoundOverlayDb) voxFoundOverlayStored(job.entering);   // D1b: stored chunks entering the region
     if (voxFoundBuilder) voxFoundBuilder->dropResident();
     // the preview: one entry per chunk in the store's order; level 0 only (coarse levels dropped: stated)
@@ -3704,6 +3706,8 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     voxFoundLodMaxChunkMs = voxFoundLodLastSelectMs = voxFoundLodSumChunkMs = 0.0;
     voxFoundLodRefreshed = 0;
     voxFoundEdit.clear();
+    voxFoundFloraLights.clear();   // §3.12 (audit 2d #2): every region load replaces the chunks -- and their glow lights
+    ++voxFoundFloraLightsRev;
     if (voxFoundBuilder) voxFoundBuilder->dropResident();   // F2.16: resident grids of the old region
     if (editable) voxFoundEdit.begin(lo, hi, clusterBlocks, dirOctant, sprigThreshold24(sprigsPerM2, kVoxelsPerM));
     std::vector<std::vector<Preview::Level>> sets(size_t(nVariants), std::vector<Preview::Level>(size_t(lodLevels) + 1));

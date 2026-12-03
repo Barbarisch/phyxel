@@ -751,7 +751,11 @@ void RenderCoordinator::setFloraLights(std::vector<Core::VoxFound::FloraStampSta
         pl.color = l.color;
         pl.intensity = l.intensity;
         pl.radius = l.radius;
-        const auto it = m_floraLightIds.find(k);
+        auto it = m_floraLightIds.find(k);
+        if (it != m_floraLightIds.end() && !lightManager.getPointLight(it->second)) {   // removed from outside (API /
+            m_floraLightIds.erase(it);                                                  // editor): add it again
+            it = m_floraLightIds.end();
+        }
         if (it != m_floraLightIds.end()) {
             pl.id = it->second;
             const PointLight* cur = lightManager.getPointLight(it->second);
