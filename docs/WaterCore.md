@@ -16494,6 +16494,14 @@ itself (seconds to minutes); no one switch cures it (`tools/water_river_bad_togg
 (`--follow-off`): caught at 105 s, CPU frame 140-270 ms**, GPU mostly normal (14-15 ms, twice ~40), the water's phases flat, the
 terrain pass doubled (4.7 -> 9.1 ms). A stall outside the water core (terrain streaming / remeshing the first suspect, not proven).
 
+**62.4 (2026-12-02, evening) - other programs on the GPU.** The last hunt round (frame profile + load state per sample) ran slow from
+launch (GPU frame ~33 ms, not 14; every stage ~2x), far terrain fully loaded. With NO engine running, `nvidia-smi` then read the GPU
+56 % busy, with `Wow.exe` (3.6 GB) and `EndarSpireGame.exe` (4.3 GB) running beside browsers. A game sharing the GPU slows every pass of
+ours by one factor, on and off - the shape every bad episode had, the river-off control included. Not proven for the morning episodes
+(what else ran then was not recorded). **Rule from here: a frame-rate measurement records `nvidia-smi` (utilisation with the engine
+stopped, the other GPU processes) before and after, and is void if another program loads the GPU.** The hunt is to be re-run on a quiet
+GPU before anything in the engine is changed for the drop.
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's

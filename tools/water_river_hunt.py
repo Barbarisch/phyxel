@@ -26,6 +26,27 @@ def phases(api):
     return {k: round(v["ms_per_frame"], 3) for k, v in (r.get("phases") or {}).items() if v.get("ms_per_frame", 0) >= 0.1}, r.get("frames")
 
 
+def profile(api):
+    """the last frame's main-thread tree (frame_profile), flattened to the parts >= 0.5 ms"""
+    out = {}
+    def walk(n, path):
+        for c in n.get("children", []) or []:
+            k = path + "/" + c.get("name", "?")
+            if (c.get("durationMs") or 0) >= 0.5: out[k] = round(c["durationMs"], 2)
+            walk(c, k)
+    try: walk(api.get("/api/debug/frame_profile").get("profile") or {}, "")
+    except Exception as e: out["error"] = str(e)
+    return out
+
+
+def load(api):
+    try:
+        d = api.get("/api/debug/load_state")
+        return {"far_pending": (d.get("far_terrain") or {}).get("tiles_pending"), "far_resident": (d.get("far_terrain") or {}).get("tiles_resident"),
+                **{k: v for k, v in (d.get("chunks") or {}).items() if v}, "trees_pending": (d.get("tree_meshes") or {}).get("species_builds_pending")}
+    except Exception as e: return {"error": str(e)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -49,10 +70,12 @@ def main():
         ph, frames = phases(api)
         reach = next((v for v in ebc.volumes(api) if v.get("is_reach")), {})
         row = {"t": round(time.time() - t0, 1), "cpu": round(et.get("cpuFrameTime") or 0, 1), "gpu": round(et.get("gpu_frame_ms") or 0, 1),
-               "frames": frames, "scopes": scopes(api), "phases": ph, "reach": {k: reach.get(k) for k in RKEYS}}
+               "frames": frames, "scopes": scopes(api), "phases": ph, "reach": {k: reach.get(k) for k in RKEYS},
+               "profile": profile(api), "load": load(api)}
         rows.append(row)
         print(row["t"], "cpu", row["cpu"], "gpu", row["gpu"], "awake", row["reach"].get("awake_columns"), "ground", row["reach"].get("gpu_ground_bricks"),
-              "ticks", row["reach"].get("gpu_ticks"), "dev", row["reach"].get("gpu_device_ms"), flush=True)
+              "ticks", row["reach"].get("gpu_ticks"), "dev", row["reach"].get("gpu_device_ms"), "load", row["load"],
+              "top", sorted(((v, k) for k, v in row["profile"].items() if isinstance(v, float) and k.count("/") >= 2), reverse=True)[:3], flush=True)
         pathlib.Path(a.out + ".json").write_text(json.dumps(rows))
         run = run + 1 if row["cpu"] > a.bad_ms else 0
         if run >= a.hold:
