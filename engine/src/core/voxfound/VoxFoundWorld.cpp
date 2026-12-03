@@ -1922,7 +1922,9 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
     if (renderCoordinator) h.removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
     if (itemPropManager) h.removeProp = [this](const std::string& id) { return itemPropManager->removeProp(id); };
     if (placedObjectManager) h.removeFixture = [this](const std::string& id) { return placedObjectManager->remove(id); };
+    if (placedObjectManager) h.removeRecord = [this](int id) { return placedObjectManager->removeSinkStructureRecord(id); };   // PORT(voxfound): the building record
     h.clearOverlaps = !voxFoundOverlapStub;
+    voxFoundWireStructureRemover();
     CanvasPlacement placed = placeCanvas(h, voxFoundStructures, voxFoundStructureNext, canvas, floorTopCell, ox, oz, seatBaseEighth);
     if (placed.painted) {
         voxFoundLastCanvasCells = std::move(placed.shellCells);
@@ -2180,6 +2182,34 @@ void VoxFoundWorld::voxFoundSpanEdit(const Core::VoxFound::RegionEdit::Stats& st
         }
 }
 
+// PORT(voxfound) THE BUILDING RECORD (rehearsal): a sink-built building's placed-object record (category "structure",
+// PlacedObjectManager::kSinkStructureKey = its entry here) is removed THROUGH THIS STORE - Core::VoxFound::removeStructure
+// (core/voxfound/CanvasPlacer.h, run by the headless test world too): air over the entry's box from its floor surface
+// up as ONE edit (undo history, incremental rebuild, occupancy, LOD, drawn lists - voxFoundPaintCells), its lights,
+// item props and fixture records, the entry. Refused while a chunk of the box is not in the region.
+bool VoxFoundWorld::voxFoundRemoveStructure(int structureId) {
+    using namespace Core::VoxFound;
+    if (!voxFoundWorldReads) {
+        LOG_WARN_FMT("VoxFound", "structure " << structureId << " not removed: the switched world is off");
+        return false;
+    }
+    CanvasPlacerHost h;
+    h.voxelAt = [this](const glm::ivec3& p) { return voxFoundEdit.voxelAt(p); };
+    h.paintCells = [this](const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+        return voxFoundPaintCells(label, cells);
+    };
+    h.hasChunk = [this](const glm::ivec3& c) { return voxFoundEdit.indexOf(c) >= 0; };
+    if (renderCoordinator) h.removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
+    if (itemPropManager) h.removeProp = [this](const std::string& id) { return itemPropManager->removeProp(id); };
+    if (placedObjectManager) h.removeFixture = [this](const std::string& id) { return placedObjectManager->remove(id); };
+    const nlohmann::json r = removeStructure(h, voxFoundStructures, structureId);
+    if (!r.value("success", false)) LOG_WARN("VoxFound", r.value("error", std::string("structure not removed")));
+    return r.value("success", false);
+}
+void VoxFoundWorld::voxFoundWireStructureRemover() {
+    if (placedObjectManager) placedObjectManager->setSinkStructureRemover([this](int id) { return voxFoundRemoveStructure(id); });
+}
+
 // F7.21c: a furnished structure's lights (the forge registered them after the sink) belong to its registry entry
 void VoxFoundWorld::voxFoundStructureAttachLights(int structureId, const nlohmann::json& lights) {
     for (auto& s : voxFoundStructures)
@@ -2345,6 +2375,7 @@ nlohmann::json VoxFoundWorld::voxFoundStructuresJson() const {
     return {{"next", voxFoundStructureNext}, {"structures", a}};
 }
 void VoxFoundWorld::voxFoundStructuresLoad() {
+    voxFoundWireStructureRemover();   // PORT(voxfound): a loaded world's building records are removed through this store too
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
     // Rehearsal (defect: point lights doubled on restart): ONCE per database. This runs at every switch-on, and every
     // stream shift is a switch-off + switch-on; each further read added every saved structure's lights again (17 -> 27
@@ -2419,7 +2450,9 @@ ChunkManager::VoxFoundBoxUndoStats VoxFoundWorld::voxFoundSiteSnapshotRestore() 
     if (renderCoordinator) removeLight = [this](int id) { return renderCoordinator->getLightManager().removeLight(id); };
     if (itemPropManager) removeProp = [this](const std::string& id) { return itemPropManager->removeProp(id); };
     if (placedObjectManager) removeFixture = [this](const std::string& id) { return placedObjectManager->remove(id); };
-    s.trimStructures(voxFoundStructures, voxFoundStructureNext, removeLight, removeProp, removeFixture, out);
+    std::function<bool(int)> removeRecord;   // PORT(voxfound): each dropped entry's placed-object record (the record only)
+    if (placedObjectManager) removeRecord = [this](int id) { return placedObjectManager->removeSinkStructureRecord(id); };
+    s.trimStructures(voxFoundStructures, voxFoundStructureNext, removeLight, removeProp, removeFixture, out, removeRecord);
     voxFoundSiteSnapshot = VoxFoundSiteSnapshot{};
     return out;
 }

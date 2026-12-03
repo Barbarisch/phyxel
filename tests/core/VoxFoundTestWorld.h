@@ -163,7 +163,7 @@ public:
         undo.restore = [this] {
             ChunkManager::VoxFoundBoxUndoStats out = m_snapshot.restoreVoxels(snapshotHost());
             if (out.ran) ++snapshotsRestored;
-            m_snapshot.trimStructures(structures, structureNext, [this](int id) { return removeLight(id); }, removeProp, removeFixture, out);
+            m_snapshot.trimStructures(structures, structureNext, [this](int id) { return removeLight(id); }, removeProp, removeFixture, out, removeRecord);
             m_snapshot.clear();
             return out;
         };
@@ -246,6 +246,21 @@ public:
     bool removeLight(int id) { if (!lights.erase(id)) return false; ++lightsRemoved; return true; }
     /// what an overlapped / undone structure's props and fixture records leave through (set by wireSink; null = no store)
     std::function<bool(const std::string&)> removeProp, removeFixture;
+    /// PORT(voxfound) the building record: what takes a dropped registry entry's placed-object record (the record
+    /// only; set by wireSink - PlacedObjectManager::removeSinkStructureRecord, as the editor's host)
+    std::function<bool(int)> removeRecord;
+    int structuresRemovedThroughTheStore = 0, structureRemovalsRefused = 0;
+    nlohmann::json lastStructureRemoval;
+    /// The remover wireSink hands the placed-object manager (the editor: VoxFoundWorld::voxFoundRemoveStructure): the
+    /// SAME Core::VoxFound::removeStructure over this store.
+    bool removeStructure(int id) {
+        Core::VoxFound::CanvasPlacerHost h = canvasHost();
+        h.hasChunk = [this](const glm::ivec3& c) { return hasChunk(c); };
+        lastStructureRemoval = Core::VoxFound::removeStructure(h, structures, id);
+        const bool ok = lastStructureRemoval.value("success", false);
+        ++(ok ? structuresRemovedThroughTheStore : structureRemovalsRefused);
+        return ok;
+    }
 
     /// The palette id at world voxel v (0 = air, no chunk, or a hidden chunk).
     uint8_t voxelId(const glm::ivec3& v) const {
@@ -268,6 +283,7 @@ public:
         h.removeLight = [this](int id) { return removeLight(id); };
         h.removeProp = removeProp;
         h.removeFixture = removeFixture;
+        h.removeRecord = removeRecord;
         return h;
     }
     /// The host's paint: the listed cells through write() (a cell in a chunk that is not resident is dropped and
@@ -454,6 +470,12 @@ private:
         if (!d.addPointLight) d.addPointLight = [this](const glm::vec3& p, const glm::vec3&, float, float) { return addLight(p); };
         if (!placed) placed = d.placedObjects;
         if (placed) removeFixture = [placed](const std::string& id) { return placed->remove(id); };
+        // PORT(voxfound) the building record: the registry drops a record with its entry; a record's own removal
+        // clears through this store (the editor's wiring: VoxFoundWorld::voxFoundPlaceCanvas / voxFoundWireStructureRemover)
+        if (placed) {
+            removeRecord = [placed](int id) { return placed->removeSinkStructureRecord(id); };
+            placed->setSinkStructureRemover([this](int id) { return removeStructure(id); });
+        }
     }
     static constexpr int kCV = Core::VoxFound::WorldReads::kChunkVoxels;
     static constexpr int kChunkCubes = Core::VoxFound::kChunkM;            // 1 m cubes along an engine chunk

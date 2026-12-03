@@ -339,3 +339,130 @@ TEST(CanvasPlacerTest, AForgedCroftReachesTheTestWorldThroughTheSink) {
     EXPECT_GT(after.voxels, before.voxels);
     EXPECT_FALSE(res.value("locations", nlohmann::json::array()).empty()) << "the sink path reported no front door";
 }
+
+// PORT(voxfound) THE BUILDING RECORD ON THE SINK PATH (rehearsal). A building placed through the sink has ONE
+// placed-object record (category "structure": its world cube box, its typology and rooms, the id of its entry in the
+// store's structure registry) and ONE registry entry; the voxels are the entry's.
+//   (a) one build -> one record, linked to the one entry, its box the entry's box in cubes, its rooms on it;
+//   (b) the same croft built AGAIN on the same ground (an overlap): still one record and one entry - the old pair went
+//       together, with the old building's fixture records;
+//   (c) remove(record) with a chunk of the building's box not in the world is REFUSED: record, entry and voxels stay;
+//   (d) remove(record) with no remover set is REFUSED;
+//   (e) remove(record) clears THROUGH THE STORE: no solid voxel left in the entry's box from its floor surface up, no
+//       entry, no record, no fixture record; a second remove finds nothing.
+// NOT A RED-BEFORE-GREEN: none of this existed before this pass (the red is HamletThreeBuildsFromItsMap's goal boxes).
+TEST(CanvasPlacerTest, ASinkBuiltBuildingHasOneRecordAndItsRemovalGoesThroughTheStore) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    Core::PlacedObjectManager placed{&rig.cm, nullptr, nullptr};
+    const nlohmann::json params = {{"schema", "v2"}, {"type", "house"}, {"typology", "croft"}, {"style", "timber_cottage"},
+                                   {"position", {{"x", rig.hill.x + 4}, {"y", kPadTopCube + 1}, {"z", rig.hill.y + 4}}},
+                                   {"footprint", nlohmann::json::array({8, 6})}, {"substructure", "slab"},
+                                   {"stories", nlohmann::json::array({nlohmann::json{{"height", 3}}})}};
+    Core::StructureBuildService::Deps deps;
+    deps.chunkManager = &rig.cm;
+    deps.placedObjects = &placed;
+    rig.world.wireSink(deps, &placed);
+    const auto count = [&](const char* category) {
+        int n = 0;
+        for (const auto& kv : placed.getAllObjects()) if (kv.second.category == category) ++n;
+        return n;
+    };
+    const auto theRecord = [&]() -> const Core::PlacedObject* {
+        for (const auto& kv : placed.getAllObjects()) if (kv.second.category == "structure") return &kv.second;
+        return nullptr;
+    };
+    const auto solidsFromTheFloorUp = [&](const Core::VoxFound::StructureRecord& st) {
+        return rig.solids(glm::ivec3(st.lo.x, st.floor, st.lo.z), st.hi);
+    };
+    const auto fd8 = [](const glm::ivec3& v) { return Testing::VoxFoundTestWorld::fdiv(v, kV); };
+
+    // (a)
+    const auto bare = rig.world.sumAll();
+    nlohmann::json res = Core::StructureBuildService::buildV2(params, deps);
+    ASSERT_FALSE(res.contains("error")) << res.dump().substr(0, 400);
+    ASSERT_TRUE(res.value("success", false));
+    Core::VoxFound::attachFurnishToStructure(rig.world.structures, res);   // the hand-over a build_structure route does after buildV2
+    ASSERT_EQ(rig.world.structures.size(), 1u);
+    const Core::VoxFound::StructureRecord first = rig.world.structures[0];
+    const int fixturesOfOne = count("fixture");
+    std::printf("[ record ] (a) one build: structure records %d, fixture records %d, registry entries %zu (id %d, %zu fixtures attached); reply object_id '%s' structure_id %d\n",
+                count("structure"), fixturesOfOne, rig.world.structures.size(), first.id, first.fixtures.size(),
+                res.value("object_id", std::string("(none)")).c_str(), res.value("structure_id", -1));
+    ASSERT_EQ(count("structure"), 1) << "a sink-built building must have exactly one placed-object record";
+    const Core::PlacedObject* rec = theRecord();
+    ASSERT_NE(rec, nullptr);
+    EXPECT_EQ(res.value("object_id", std::string()), rec->id);
+    EXPECT_EQ(res.value("object_uuid", std::string()), rec->uuid);
+    EXPECT_EQ(rec->templateName, "house") << "the record's type is the type the caller named";
+    ASSERT_TRUE(rec->metadata.contains(Core::PlacedObjectManager::kSinkStructureKey));
+    EXPECT_EQ(rec->metadata[Core::PlacedObjectManager::kSinkStructureKey].get<int>(), first.id) << "the record does not name its registry entry";
+    EXPECT_EQ(rec->boundingMin, fd8(first.lo)) << "the record's box is not the entry's box in cubes";
+    EXPECT_EQ(rec->boundingMax, fd8(first.hi));
+    EXPECT_EQ(rec->position.x, rig.hill.x + 4);
+    EXPECT_EQ(rec->position.z, rig.hill.y + 4);
+    const nlohmann::json building = rec->metadata.value("building", nlohmann::json::object());
+    EXPECT_EQ(building.value("typology", std::string()), "croft");
+    EXPECT_FALSE(building.value("rooms", nlohmann::json::array()).empty()) << "the record carries no rooms";
+    EXPECT_EQ(building.value("rooms", nlohmann::json::array()), res.value("rooms", nlohmann::json::array())) << "the record's rooms are not the reply's";
+    EXPECT_GT(fixturesOfOne, 0) << "rig: the croft was not furnished - (b) and (e) would read no fixture record";
+    EXPECT_EQ(static_cast<int>(first.fixtures.size()), fixturesOfOne);
+
+    // (b)
+    const std::string firstRecordId = rec->id;
+    res = Core::StructureBuildService::buildV2(params, deps);
+    ASSERT_TRUE(res.value("success", false)) << res.dump().substr(0, 400);
+    Core::VoxFound::attachFurnishToStructure(rig.world.structures, res);
+    std::printf("[ record ] (b) built again on the same ground: structure records %d, fixture records %d, registry entries %zu; overlaps cleared %s\n",
+                count("structure"), count("fixture"), rig.world.structures.size(), res.value("overlaps_cleared", nlohmann::json::array()).dump().c_str());
+    ASSERT_EQ(rig.world.structures.size(), 1u);
+    EXPECT_EQ(count("structure"), 1) << "the overlapped building's record did not go with its registry entry";
+    EXPECT_EQ(count("fixture"), fixturesOfOne) << "the overlapped building's fixture records did not go with it";
+    EXPECT_EQ(placed.get(firstRecordId), nullptr) << "the first building's record is still there";
+    rec = theRecord();
+    ASSERT_NE(rec, nullptr);
+    const Core::VoxFound::StructureRecord second = rig.world.structures[0];
+    EXPECT_EQ(rec->metadata[Core::PlacedObjectManager::kSinkStructureKey].get<int>(), second.id);
+    const std::string recordId = rec->id;
+    const int standing = solidsFromTheFloorUp(second);
+    ASSERT_GT(standing, 0) << "rig: nothing stands in the entry's box";
+
+    // (c) a chunk of the box is not in the world
+    const glm::ivec3 topChunk = Testing::VoxFoundTestWorld::fdiv(second.hi, kChunkV);
+    const auto built = rig.world.sumAll();
+    ASSERT_TRUE(rig.world.hideChunk(topChunk));
+    EXPECT_FALSE(placed.remove(recordId)) << "the record was removed although a chunk of its building is not in the world";
+    ASSERT_TRUE(rig.world.lastStructureRemoval.is_object());
+    std::printf("[ record ] (c) removal with chunk (%d,%d,%d) hidden: %s\n", topChunk.x, topChunk.y, topChunk.z, rig.world.lastStructureRemoval.dump().substr(0, 300).c_str());
+    rig.world.unhideChunk(topChunk);
+    EXPECT_NE(placed.get(recordId), nullptr) << "the refused removal took the record";
+    EXPECT_EQ(rig.world.structures.size(), 1u) << "the refused removal took the registry entry";
+    EXPECT_EQ(count("fixture"), fixturesOfOne) << "the refused removal took fixture records";
+    EXPECT_TRUE(rig.world.sumAll() == built) << "the refused removal changed the world";
+    EXPECT_EQ(rig.world.structureRemovalsRefused, 1);
+
+    // (d) no remover: refused
+    placed.setSinkStructureRemover(nullptr);
+    EXPECT_FALSE(placed.remove(recordId)) << "the record was removed with no store to clear its voxels";
+    EXPECT_NE(placed.get(recordId), nullptr);
+    EXPECT_TRUE(rig.world.sumAll() == built);
+    rig.world.wireSink(deps, &placed);   // the remover again
+
+    // (e)
+    EXPECT_TRUE(placed.remove(recordId));
+    const int left = solidsFromTheFloorUp(second);
+    const auto after = rig.world.sumAll();
+    std::printf("[ record ] (e) removed: %s; solid voxels in the entry's box from its floor surface up %d -> %d; registry entries %zu; structure records %d, fixture records %d; "
+                "the store %lld voxels bare, %lld built, %lld after the removal (what lies under the floor surface stays)\n",
+                rig.world.lastStructureRemoval.dump().substr(0, 260).c_str(), standing, left, rig.world.structures.size(), count("structure"), count("fixture"),
+                bare.voxels, built.voxels, after.voxels);
+    EXPECT_EQ(left, 0) << "the removed building left voxels standing above its floor surface";
+    EXPECT_EQ(rig.world.lastStructureRemoval.value("voxels", -1), standing) << "the removal did not air every standing voxel of the box";
+    EXPECT_EQ(rig.world.structures.size(), 0u) << "the registry entry outlived its record";
+    EXPECT_EQ(count("structure"), 0);
+    EXPECT_EQ(count("fixture"), 0) << "the removed building's fixture records are still there";
+    EXPECT_EQ(rig.world.structuresRemovedThroughTheStore, 1);
+    EXPECT_EQ(after.voxels, built.voxels - standing) << "the removal changed voxels outside the entry's box";
+    EXPECT_FALSE(placed.remove(recordId)) << "a second removal found something";
+    EXPECT_EQ(rig.world.structuresRemovedThroughTheStore, 1) << "the store was asked to clear the building twice";
+}

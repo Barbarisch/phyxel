@@ -428,10 +428,33 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
                                  << lm.doorWall.x << ", " << lm.doorWall.y << ") n (" << lm.doorNormal.x << ", " << lm.doorNormal.y
                                  << "), floor top " << floorTopEighth << " eighths = " << floorTopNinth << " ninths, front '"
                                  << ctx.program.front << "'");
+                // PORT(voxfound) THE BUILDING'S RECORD (rehearsal; was the stub "no registerStructure record on the sink
+                // path"). ONE placed-object record per sink-built building, as the old stagePlace / placeAndRegisterImpl
+                // made: category "structure", the type the caller named, position = the footprint origin at the floor's
+                // cube (the rooms' rects are local to it), the shell's world CUBE box (bmin / bmax above), and the old
+                // path's "building" metadata (typology, period, function, style, rooms). The voxels are NOT this record's:
+                // they belong to the sink's registry entry ("structure_id"), whose id the record carries under
+                // PlacedObjectManager::kSinkStructureKey - remove() of the record clears through the 1/8 m store by that
+                // entry, and the registry drops the record when it drops the entry (PlacedObjectManager.h, CanvasPlacer.h).
+                if (ctx.deps.placedObjects && out.contains("structure_id")) {
+                    const std::string oid = ctx.deps.placedObjects->registerStructure(
+                        ctx.params.value("type", std::string("structure")), glm::ivec3(ctx.ox, floorCube, ctx.oz), 0, bmin, bmax,
+                        ctx.params.value("parent_id", std::string()));
+                    if (!oid.empty()) {
+                        ctx.deps.placedObjects->setMetadata(oid, "building",
+                            {{"typology", ctx.typ}, {"period", ctx.params.value("period", std::string("medieval"))},
+                             {"function", ctx.program.function}, {"style", ctx.program.style}, {"rooms", out["rooms"]}});
+                        ctx.deps.placedObjects->setMetadata(oid, PlacedObjectManager::kSinkStructureKey, out["structure_id"]);
+                        out["object_id"] = oid;
+                        if (const auto* po = ctx.deps.placedObjects->get(oid)) out["object_uuid"] = po->uuid;
+                    } else {
+                        LOG_WARN_FMT("StructureBuild", "canvas sink: structure " << out["structure_id"].get<int>()
+                                     << " has NO placed-object record (registerStructure refused - an unknown parent_id?)");
+                    }
+                }
                 /* PORT-TODO(voxfound): still NOT produced on the canvas-sink path (the old stagePlace /
-                   placeAndRegisterImpl did each): "object_id" / "object_uuid" (no PlacedObjectManager::registerStructure
-                   record - the sink keeps its own "structure_id"), the "assembly_plan" and "building" metadata on that
-                   record, the pushUndo snapshot, deps.npcs->onRegionChanged (nav rebuild over the shell's box),
+                   placeAndRegisterImpl did each): the "assembly_plan" metadata on the building's record,
+                   the pushUndo snapshot, deps.npcs->onRegionChanged (nav rebuild over the shell's box),
                    "placed" / "failed" / "voxels_generated" under those names, "timings_ms" (stageEmit). The pad: a given
                    pad_y now seats the canvas (see THE SEAT above; the reply's "seat_given" / "median_base_eighth");
                    position.y alone (no pad_y) is still ignored, and the old path's bare-earth pad top (grass under the

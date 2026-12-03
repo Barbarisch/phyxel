@@ -224,6 +224,10 @@ public:
     // a test can run them; lights F7.21c, item props' ids F7.21d, fixture records' ids F7.21e)
     using VoxFoundStructure = Core::VoxFound::StructureRecord;
     void voxFoundStructureAttachLights(int structureId, const nlohmann::json& lights);   // F7.21c
+    /// PORT(voxfound) the building record: registry entry `structureId` removed through this store (the remover of
+    /// PlacedObjectManager::remove for a sink-built building's record); false = refused, nothing changed.
+    bool voxFoundRemoveStructure(int structureId);
+    void voxFoundWireStructureRemover();   ///< hands the above to the placed-object manager (idempotent)
     std::vector<VoxFoundStructure> voxFoundStructures;
     int voxFoundStructureNext = 1;
     bool voxFoundOverlapStub = false;

@@ -304,9 +304,13 @@ public:
 
     /// The registry: every entry made since the snapshot goes, with whatever it still owns (null remover = that
     /// store is not there; nothing of the kind is counted).
+    /// PORT(voxfound) the building record: removeRecord(entry id) takes the entry's placed-object RECORD with it (the
+    /// record only - the voxels were written back by restoreVoxels; PlacedObjectManager::removeSinkStructureRecord).
+    /// Not counted in `out` (the lazy realizer forgets the job's records itself and counts them).
     void trimStructures(std::vector<StructureRecord>& structures, int& next, const std::function<bool(int)>& removeLight,
                         const std::function<bool(const std::string&)>& removeProp,
-                        const std::function<bool(const std::string&)>& removeFixture, ChunkManager::VoxFoundBoxUndoStats& out) const {
+                        const std::function<bool(const std::string&)>& removeFixture, ChunkManager::VoxFoundBoxUndoStats& out,
+                        const std::function<bool(int)>& removeRecord = nullptr) const {
         if (!taken) return;
         std::vector<StructureRecord> keepList;
         for (const auto& st : structures) {
@@ -324,6 +328,7 @@ public:
             if (removeFixture)
                 for (const auto& f : st.fixtures)
                     if (f.is_string() && removeFixture(f.get<std::string>())) ++out.structureFixturesRemoved;
+            if (removeRecord) removeRecord(st.id);
         }
         structures.swap(keepList);
         next = structureNext;

@@ -909,7 +909,57 @@ InteractionPoint PlacedObjectManager::makeItemPickupPoint(const PlacedObject& ob
     return pickup;
 }
 
+namespace {
+// PORT(voxfound): the store's registry id a sink-built building's record carries (-1 = not such a record)
+int sinkStructureIdOf(const PlacedObject& obj) {
+    if (obj.category != "structure" || !obj.metadata.is_object()) return -1;
+    const auto it = obj.metadata.find(PlacedObjectManager::kSinkStructureKey);
+    return (it != obj.metadata.end() && it->is_number_integer()) ? it->get<int>() : -1;
+}
+}  // namespace
+
+bool PlacedObjectManager::removeSinkStructureRecord(int structureId) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto it = m_objects.begin(); it != m_objects.end(); ++it) {
+        if (sinkStructureIdOf(it->second) != structureId) continue;
+        if (m_preRemove) m_preRemove(it->first, it->second);
+        LOG_INFO_FMT("PlacedObjectManager", "Removed the record of sink structure " << structureId << " ('" << it->first
+                     << "'; the record only - its voxels are the store's registry entry's)");
+        m_uuidToId.erase(it->second.uuid);
+        m_objects.erase(it);
+        return true;
+    }
+    return false;
+}
+
 bool PlacedObjectManager::remove(const std::string& idOrUuid) {
+    // PORT(voxfound): a sink-built building's voxels, lights, props and fixture records are its registry entry's - the
+    // store clears them BEFORE the record goes, outside the lock (the remover removes fixture records through remove()).
+    {
+        int sinkStructure = -1;
+        SinkStructureRemover remover;
+        std::string recordId;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            const auto it = m_objects.find(resolveIdLocked(idOrUuid));
+            if (it == m_objects.end()) return false;
+            sinkStructure = sinkStructureIdOf(it->second);
+            remover = m_sinkStructureRemover;
+            recordId = it->first;
+        }
+        if (sinkStructure >= 0) {
+            if (!remover) {
+                LOG_WARN_FMT("PlacedObjectManager", "'" << recordId << "' is the record of sink structure " << sinkStructure
+                             << " and no remover is set for the store that holds its voxels - NOT removed");
+                return false;
+            }
+            if (!remover(sinkStructure)) {
+                LOG_WARN_FMT("PlacedObjectManager", "'" << recordId << "': the store refused to clear sink structure "
+                             << sinkStructure << " - NOT removed");
+                return false;
+            }
+        }
+    }
     std::lock_guard<std::mutex> lock(m_mutex);
 
     const std::string id = resolveIdLocked(idOrUuid);
@@ -941,7 +991,13 @@ bool PlacedObjectManager::remove(const std::string& idOrUuid) {
         const PlacedObject& obj = removeIt->second;
         // Item props are never baked into chunks — clearing their bbox would
         // carve air out of whatever terrain the prop rests on.
-        if (obj.category != "item" && obj.category != "fixture") {   // F7.21e: a fixture owns no voxels
+        if (sinkStructureIdOf(obj) >= 0) {
+            // PORT(voxfound): its voxels were the registry entry's (cleared above when this is the object asked for; a
+            // sink structure that goes as a CHILD of another object keeps its voxels and its entry - said here)
+            if (removeId == id) LOG_INFO_FMT("PlacedObjectManager", "Removed '" << removeId << "' (a sink structure: the store cleared its voxels)");
+            else LOG_WARN_FMT("PlacedObjectManager", "Removed the record '" << removeId << "' of a sink structure as a child of '" << id
+                              << "' - its voxels and its registry entry STAY");
+        } else if (obj.category != "item" && obj.category != "fixture") {   // F7.21e: a fixture owns no voxels
             // ERASE AT THE RESOLUTION IT WAS PLACED AT. A micro-placed fixture is
             // undone by re-rasterizing its template at the recorded pose and removing
             // exactly those cells. Falling back to clearRegion deletes whole CUBES

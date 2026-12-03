@@ -289,7 +289,33 @@ public:
                             const glm::ivec3& bboxMin, const glm::ivec3& bboxMax);
 
     /// Remove a placed object: clears its voxels and deletes the registry entry.
+    /// A SINK-BUILT BUILDING's record (category "structure" carrying kSinkStructureKey - see below) is removed through
+    /// the store that owns its voxels: the SinkStructureRemover is asked first (outside the registry lock); when it
+    /// refuses, or none is set, NOTHING is removed and false is returned (a record gone with its voxels standing is
+    /// the ghost this rule exists to prevent). The bbox clear is never run for such a record.
     bool remove(const std::string& id);
+
+    /// PORT(voxfound) -- THE BUILDING RECORD ON THE CANVAS-SINK PATH (rehearsal, worldforge-v2 on main).
+    /// A building placed through the canvas sink (StructureBuildService::Deps::canvasSink) has ONE record here
+    /// (registerStructure by StructureForge's sink branch: its world CUBE box, its typology and rooms under metadata
+    /// "building") and ONE entry in the store's structure registry (Core::VoxFound::StructureRecord: the voxel box,
+    /// the floor, its lights / item props / fixture records). The record carries the entry's id under this metadata
+    /// key; the VOXELS are the registry entry's, never this record's:
+    ///   remove(record)                  -> the remover below clears the entry's voxels through the 1/8 m store, takes
+    ///                                      its lights / props / fixture records and drops the entry; then the record goes;
+    ///   the registry drops an entry     -> removeSinkStructureRecord(id): the record alone goes (an overlapped
+    ///   (an overlap clear, a site undo)    building's voxels are cleared by the placer, an undone site's by its snapshot).
+    static constexpr const char* kSinkStructureKey = "voxfound_structure_id";
+    /// Clears registry entry `structureId` (voxels, lights, props, fixture records, the entry). true = done, or no
+    /// such entry is left; false = refused (nothing was changed). It is called WITHOUT the registry lock held and may
+    /// call back into this manager (remove() of the entry's fixture records) - but must not remove the record itself.
+    using SinkStructureRemover = std::function<bool(int structureId)>;
+    void setSinkStructureRemover(SinkStructureRemover r) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_sinkStructureRemover = std::move(r);
+    }
+    /// The record of sink structure `structureId` goes - the RECORD ONLY (no voxel, no remover). false = none found.
+    bool removeSinkStructureRecord(int structureId);
 
     /// Move a placed object to a new position (re-voxelizes).
     bool move(const std::string& id, const glm::ivec3& newPosition);
@@ -444,6 +470,7 @@ private:
     SnapshotManager* m_snapshotManager;
 
     PreRemoveCallback m_preRemove;
+    SinkStructureRemover m_sinkStructureRemover;   // PORT(voxfound): see kSinkStructureKey
 
     mutable std::mutex m_mutex;
     std::unordered_map<std::string, PlacedObject> m_objects;

@@ -488,7 +488,13 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
     out["doors"] = walk.value("doors", -1);    // -1: the gate result carries no door count (chain 74)
     out["built"] = walk.value("built", -1);
     size_t fixtures = 0;
-    for (const auto& [id, o] : rig.placed.getAllObjects()) if (o.category == "template") ++fixtures;
+    // PORT(voxfound): a category RENAME on the new world's building path. The old place path records a furnished piece
+    // as category "template" (PlacedObjectManager::placeTemplateMicro - it stamps the piece's voxels); main's 1/8 m
+    // furnish on the canvas-SINK path paints the piece into the shell and records it as category "fixture"
+    // (PlacedObjectManager::registerFixture, called by StructureForge.cpp's sink branch, F7.21e). The count asked is
+    // the same - the furnished pieces on record - under the name the path that built this rig gives them.
+    const char* const fixtureCategory = deps.canvasSink ? "fixture" : "template";
+    for (const auto& [id, o] : rig.placed.getAllObjects()) if (o.category == fixtureCategory) ++fixtures;
     out["fixtures"] = fixtures;
     // every "door -> room" route's recorded goal box against roomGoalBox on the building's OWN rooms (the placed
     // structure whose bbox holds the route's start; its "building" metadata carries the rooms, building-local)
@@ -582,6 +588,31 @@ void pinTheRecord(const LiveSiteRig& rig) {
     ASSERT_EQ(rig.site->depth, 44);
 }
 
+
+// THE OPEN DISAGREEMENT (the lab hamlet: the editor's gate 10 of 10, the headless gate 9 of 10). The editor's box of
+// that site ({"min":[-1244,11,-1080],"max":[-1156,101,-1000]}, world cubes) summed by the editor's own function
+// (WorldForgeRuntimeHost::voxelSum: kind 0, voxel coordinates, material NAME) on the rig's chunk manager, so a
+// headless number can be laid beside an editor one. Prints; asserts nothing.
+nlohmann::json labBoxSum(LiveSiteRig& rig, const char* when, bool perChunk = false) {
+    const glm::ivec3 mn(-1244, 11, -1080), mx(-1156, 101, -1000);
+    const nlohmann::json s = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx);
+    std::printf("[ labsum ] %s: sum %s over %lld voxels, chunks present %d missing %d (flora %s)\n", when, s.value("sum", std::string("?")).c_str(),
+                s.value("voxels", -1LL), s.value("chunks_present", -1), s.value("chunks_missing", -1), rig.flora ? "ON" : "off");
+    if (perChunk)
+        for (int cx = floorDiv32(mn.x); cx <= floorDiv32(mx.x); ++cx) for (int cy = floorDiv32(mn.y); cy <= floorDiv32(mx.y); ++cy) for (int cz = floorDiv32(mn.z); cz <= floorDiv32(mx.z); ++cz) {
+            const nlohmann::json c = WorldForgeRuntimeHost::voxelSum(rig.cm, glm::max(mn, glm::ivec3(cx, cy, cz) * 32), glm::min(mx, glm::ivec3(cx, cy, cz) * 32 + 31));
+            std::printf("[ labsum ]   %s chunk (%d,%d,%d): present %d sum %s voxels %lld\n", when, cx, cy, cz, c.value("chunks_present", -1), c.value("sum", std::string("?")).c_str(), c.value("voxels", -1LL));
+        }
+    return s;
+}
+void labObjects(LiveSiteRig& rig, const char* when) {
+    std::map<std::string, int> byCategory;
+    for (const auto& [id, o] : rig.placed.getAllObjects()) ++byCategory[o.category];
+    std::string cats;
+    for (const auto& kv : byCategory) cats += " " + kv.first + ":" + std::to_string(kv.second);
+    std::printf("[ labsum ] %s: placed objects %zu (%s ), registry entries %zu, sink painted %d refused %d, lights %zu\n", when,
+                rig.placed.getAllObjects().size(), cats.c_str(), rig.w.structures.size(), rig.w.canvasPainted, rig.w.canvasRefused, rig.w.lights.size());
+}
 
 // PORT(voxfound): the chunk-model fixture of this file, restated on the rig's store.
 // A 1/9 m thick floor of 81 microcubes (sub y 0, micro y 0) laid in cube `at` through StructureGenerator::place - the
@@ -5794,6 +5825,13 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
     WorldForgeBuildService::Host host;
     host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
     host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    // THE OPEN DISAGREEMENT, its cause: this build was never given the SINK. The one-building-path pass wired
+    // rig.sink() into the builds of this file one by one and missed this test and the next, so the lab hamlet went by
+    // the OLD place path here ("prepare_pad", "FurniturePlacer: engine placed", no "canvas sink" line in the run's
+    // log) and was compared with the editor's sink build as if both were one pipeline.
+    rig.sink(host.settlement);
+    std::printf("[ sink ] this build goes %s\n", host.settlement.canvasSink ? "through the canvas SINK (the editor's path)" : "the LEGACY place path (no sink)");
+    labBoxSum(rig, "before the build");
     WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
     auto ledger = std::make_shared<std::string>();
     deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
@@ -5811,6 +5849,8 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
     for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) { status = e.status; buildings = e.buildings; why = e.error; }
     const long cut = terrace && terrace->is_object() ? terrace->value("cut", -1L) : -1L, fill = terrace && terrace->is_object() ? terrace->value("fill", -1L) : -1L;
     const std::string gate = walk && walk->is_object() ? SettlementBuildService::gateOutcome(*walk, false).value("gate", std::string("?")) : std::string("no record");
+    labBoxSum(rig, "after the build");
+    labObjects(rig, "after the build");
     std::set<std::pair<int, int>> fordSet;
     if (paths && paths->is_object() && paths->contains("ford_cell_list"))
         for (const auto& c : (*paths)["ford_cell_list"]) if (c.is_array() && c.size() == 2) fordSet.insert({c[0].get<int>(), c[1].get<int>()});
@@ -6014,6 +6054,9 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
     host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
     host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
     host.settlement.npcs = &npc;
+    rig.sink(host.settlement);   // the open disagreement: this build had no sink either (see TheLabHamletsBuildLeavesItsCreekChannel)
+    std::printf("[ sink ] this build goes %s\n", host.settlement.canvasSink ? "through the canvas SINK (the editor's path)" : "the LEGACY place path (no sink)");
+    labBoxSum(rig, "before the build");
     WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
     auto ledger = std::make_shared<std::string>();
     deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
@@ -6029,6 +6072,8 @@ TEST(SettlementMapLiveSiteTest, ABuiltHamletIsNavigableThroughTheSettlementsOwnN
     for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
     std::string status;
     for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) status = e.status;
+    labBoxSum(rig, "after the build");
+    labObjects(rig, "after the build");
     ASSERT_EQ(status, "built");
     ASSERT_NE(npc.getNavGrid(), nullptr) << "the settlement's nav unit left no navigation grid";
     ASSERT_NE(npc.getNavGraph(), nullptr) << "the settlement's nav unit left no surface graph";
@@ -6180,4 +6225,40 @@ void gateOfTheSameHamletThreeTimes(bool legacyPlacePath) {
 }
 }  // namespace
 TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheGateOfOneHamletBuiltThreeTimesThroughTheSink) { gateOfTheSameHamletThreeTimes(false); }
+// THE OPEN DISAGREEMENT, the WORLD question (a DIAGNOSTIC: prints, asserts only that each build ran): the lab hamlet's
+// box summed as the editor sums it, before and after a build through the sink, on a rig WITHOUT flora (the two lab
+// tests' rig) and on one WITH it (the editor's world has its trees) - per chunk before the build, so a difference
+// from an editor reading can be put on a chunk.
+TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheLabHamletsBoxSumsThroughTheSink) {
+    for (const bool flora : {false, true}) {
+        LiveSiteRig rig;
+        rig.flora = flora;
+        rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+        rig.recipeFn = [] {
+            WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
+            r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
+            return r;
+        };
+        ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
+        ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+        labBoxSum(rig, flora ? "FLORA rig, before the build" : "bare rig, before the build", /*perChunk=*/true);
+        WorldForgeBuildService::Host host;
+        host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+        host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        rig.sink(host.settlement);
+        WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+        auto ledger = std::make_shared<std::string>();
+        deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
+        deps.maxResidencyPolls = 200;
+        MainThreadJobs jobs; nlohmann::json immediate;
+        const auto id = WorldForgeBuildService::start(jobs, deps, {0}, immediate);
+        for (int i = 0; i < 200000; ++i) { jobs.tick(1); const auto st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+        std::string status = "?", why;
+        for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) { status = e.status; why = e.error; }
+        std::printf("[ labsum ] %s: site 0 %s%s%s\n", flora ? "FLORA rig" : "bare rig", status.c_str(), why.empty() ? "" : ": ", why.substr(0, 200).c_str());
+        labBoxSum(rig, flora ? "FLORA rig, after the build" : "bare rig, after the build", /*perChunk=*/true);
+        labObjects(rig, flora ? "FLORA rig, after the build" : "bare rig, after the build");
+        EXPECT_NE(status, "?") << "the build left no ledger row";
+    }
+}
 TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheGateOfOneHamletBuiltThreeTimesOnTheLegacyPath) { gateOfTheSameHamletThreeTimes(true); }

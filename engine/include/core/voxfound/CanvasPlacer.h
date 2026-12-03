@@ -67,6 +67,11 @@ struct CanvasPlacerHost {
     /// what an overlapped structure owns goes with it (null = that store is not there)
     std::function<bool(int id)> removeLight;
     std::function<bool(const std::string& id)> removeProp, removeFixture;
+    /// PORT(voxfound) the building record: the placed-object RECORD of registry entry `structureId` goes with the entry
+    /// (the record only - PlacedObjectManager::removeSinkStructureRecord; null = no record store)
+    std::function<bool(int structureId)> removeRecord;
+    /// is this engine chunk in the world now? (removeStructure asks it of every chunk its box touches; null = not asked)
+    std::function<bool(const glm::ivec3& chunk)> hasChunk;
     /// F8.4: registered structures the footprint overlaps are cleared first (false = the editor's overlap stub)
     bool clearOverlaps = true;
 };
@@ -95,6 +100,17 @@ std::function<nlohmann::json(const std::vector<CanvasWrite>&)> chunkManagerWrite
 /// A furnished building's lights, item props and fixture records (the forge's "furnish_grid8" on the sink's reply)
 /// join its registry entry ("structure_id"): saved, restored and cleared with it. Returns the ids attached.
 size_t attachFurnishToStructure(std::vector<StructureRecord>& structures, const nlohmann::json& reply);
+
+/// PORT(voxfound) the building record: REMOVES registry entry `id` THROUGH THE STORE - what
+/// PlacedObjectManager::remove of a sink-built building's record asks (PlacedObjectManager::SinkStructureRemover).
+/// The placer's own overlap rule, for one entry: air over its box from its floor surface up (ONE paint,
+/// "remove_structure"), its lights / item props / fixture records removed, the entry dropped. As with an overlap
+/// clear, what lies UNDER the floor surface stays (the slab's lower cells and the Dirt foundation: the entry does not
+/// say which cells under its floor were the building's and which the ground's).
+/// REFUSED, nothing changed ("success" false, "error"): a chunk the box touches from the floor up is not in the world
+/// (host.hasChunk) - its voxels would read as air here and stand again when the chunk returns; or the paint failed.
+/// No such entry: "success" true, "found" false. The placed-object record is NOT touched (the caller is its removal).
+nlohmann::json removeStructure(const CanvasPlacerHost& host, std::vector<StructureRecord>& structures, int id);
 
 }  // namespace VoxFound
 }  // namespace Core

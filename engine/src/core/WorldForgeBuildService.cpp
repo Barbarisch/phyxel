@@ -252,13 +252,9 @@ void queuePlanAndBuild(const std::shared_ptr<BuildState>& s) {
             // O67 (pm_chain736.txt): each realized lot's BUILT extent - the structure the build registered on the lot's
             // footprint (its own bounding box; nothing is measured from voxels) - so a far massing box can be as tall
             // as the building. A lot with no registered structure gets no "bounds".
-            /* PORT-TODO(voxfound): on the canvas-sink path no building registers a category "structure" record
-               (StructureForge.cpp, the PORT-TODO after the sink's locations), so the loop below finds none and no lot row
-               gets "bounds" (M7's far massing then has no height for the lot). What it needs: either a
-               PlacedObjectManager::registerStructure record per sink-built building (world CUBE box of the shell, the
-               typology as its type, "assembly_plan" / "building" metadata, and a remove() that clears through the
-               1/8 m store instead of the old chunk path), or this loop reading the sink's own registry
-               (VoxFoundWorld::voxFoundStructures: lo / hi in 1/8 m voxels, floor, id) through a host callback. */
+            // PORT(voxfound): on the canvas-sink path each building registers its category "structure" record too
+            // (StructureForge.cpp, "THE BUILDING'S RECORD": the shell's world CUBE box), so this loop reads the same
+            // thing on both building paths.
             if (s->deps.settlement.placedObjects && plan->map.is_object() && e.lots.is_array()) {
                 const SettlementMap smap = SettlementMap::fromJson(plan->map);
                 const auto objects = s->deps.settlement.placedObjects->list();

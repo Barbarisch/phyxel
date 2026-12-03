@@ -261,9 +261,11 @@ CanvasPlacement placeCanvas(const CanvasPlacerHost& host, std::vector<StructureR
         if (host.removeFixture)
             for (const auto& f : o.st.fixtures)
                 if (host.removeFixture(f.get<std::string>())) ++fixturesRemoved;
+        // PORT(voxfound): and its placed-object record (the record only: its voxels were aired just above)
+        const bool recordRemoved = host.removeRecord && host.removeRecord(o.st.id);
         overlapsCleared.push_back({{"id", o.st.id}, {"voxels", cr.value("voxels_changed", size_t(0))},
                                    {"lights_removed", lightsRemoved}, {"props_removed", propsRemoved},
-                                   {"fixtures_removed", fixturesRemoved}});
+                                   {"fixtures_removed", fixturesRemoved}, {"record_removed", recordRemoved}});
     }
     if (host.clearOverlaps) structures.swap(keep);
     nlohmann::json r = host.paintCells("build_structure", cells);
@@ -336,6 +338,57 @@ size_t attachFurnishToStructure(std::vector<StructureRecord>& structures, const 
         break;
     }
     return attached;
+}
+
+nlohmann::json removeStructure(const CanvasPlacerHost& host, std::vector<StructureRecord>& structures, int id) {
+    const auto find = [&] { return std::find_if(structures.begin(), structures.end(), [id](const StructureRecord& s) { return s.id == id; }); };
+    auto it = find();
+    if (it == structures.end()) return {{"success", true}, {"found", false}, {"id", id}};
+    const StructureRecord st = *it;   // a copy: the removers below may reach the registry
+    // every chunk the box touches from the floor up must be in the world (see the header)
+    if (host.hasChunk) {
+        const int cv = kChunkM * kVoxelsPerM;
+        const auto chunkOf = [cv](int v) { return v >= 0 ? v / cv : -((-v + cv - 1) / cv); };
+        nlohmann::json absent = nlohmann::json::array();
+        for (int cx = chunkOf(st.lo.x); cx <= chunkOf(st.hi.x); ++cx)
+            for (int cy = chunkOf(st.floor); cy <= chunkOf(st.hi.y); ++cy)
+                for (int cz = chunkOf(st.lo.z); cz <= chunkOf(st.hi.z); ++cz)
+                    if (!host.hasChunk({cx, cy, cz})) absent.push_back({cx, cy, cz});
+        if (!absent.empty())
+            return {{"success", false}, {"found", true}, {"id", id}, {"absent_chunks", absent},
+                    {"error", "structure " + std::to_string(id) + " not removed: " + std::to_string(absent.size()) +
+                              " chunk(s) of its box are not in the world now (its voxels there would be left standing)"}};
+    }
+    std::vector<std::pair<glm::ivec3, uint8_t>> air;
+    for (int x = st.lo.x; x <= st.hi.x; ++x)
+        for (int y = st.floor; y <= st.hi.y; ++y)
+            for (int z = st.lo.z; z <= st.hi.z; ++z)
+                if (host.voxelAt({x, y, z})) air.push_back({{x, y, z}, uint8_t(0)});
+    size_t voxels = 0;
+    if (!air.empty()) {
+        const nlohmann::json pr = host.paintCells("remove_structure", air);
+        const std::string err = pr.value("error", std::string());
+        if (!err.empty())
+            return {{"success", false}, {"found", true}, {"id", id}, {"error", "structure " + std::to_string(id) + " not removed: " + err}};
+        voxels = pr.value("voxels_changed", size_t(0));
+    }
+    size_t lightsRemoved = 0, propsRemoved = 0, fixturesRemoved = 0;
+    if (host.removeLight)
+        for (const auto& l : st.lights)
+            if (l.is_object() && l.value("id", -1) >= 0 && host.removeLight(l["id"].get<int>())) ++lightsRemoved;
+    if (host.removeProp)
+        for (const auto& p : st.props)
+            if (p.is_string() && host.removeProp(p.get<std::string>())) ++propsRemoved;
+    if (host.removeFixture)
+        for (const auto& f : st.fixtures)
+            if (f.is_string() && host.removeFixture(f.get<std::string>())) ++fixturesRemoved;
+    it = find();   // (found again: a remover may have changed the list)
+    if (it != structures.end()) structures.erase(it);
+    LOG_INFO_FMT("StructureBuild", "structure " << id << " removed through the store: " << voxels << " voxels aired from its floor surface up ("
+                 << air.size() << " asked), " << lightsRemoved << " lights, " << propsRemoved << " item props, " << fixturesRemoved
+                 << " fixture records; what lies under its floor surface stays");
+    return {{"success", true}, {"found", true}, {"id", id}, {"voxels", voxels}, {"cells_asked", air.size()},
+            {"lights_removed", lightsRemoved}, {"props_removed", propsRemoved}, {"fixtures_removed", fixturesRemoved}};
 }
 
 }  // namespace VoxFound
