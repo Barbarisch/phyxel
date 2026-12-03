@@ -639,6 +639,17 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
             }
         }
     }
+    // §3.2 (phase 3.4): a severed node's subtree is gone (the part beyond the cut fell as debris)
+    for (int sv : r.severed) {
+        if (sv < 0 || size_t(sv) >= nodes.size()) continue;
+        std::vector<int> stack{sv};
+        while (!stack.empty()) {
+            const int q = stack.back();
+            stack.pop_back();
+            keep[size_t(q)] = 0;
+            for (int c : nodes[size_t(q)].children) stack.push_back(c);
+        }
+    }
     // bounds
     glm::dvec3 mn(1e300), mx(-1e300);
     const double leafReach = fp.leafR * 1.15 + 2.0 * leafRes / 8.0 + 0.25;
@@ -675,6 +686,9 @@ ForgedPlant treePlant(const FloraSpecies& s, const PlantRequest& r) {
             bool hasLiveChild = false;
             for (int c : nodes[i].children) if (keep[size_t(c)] && !nodes[size_t(c)].root) { hasLiveChild = true; break; }
             if (hasLiveChild && nodeHash01(r.seed, i, 0x1EAFu) > fp.leafDensity) continue;
+            // §3.2: a removed leaf cluster (broken leaves follow the node, so the hole follows growth)
+            if (std::find(r.removedLeafClusters.begin(), r.removedLeafClusters.end(), int(i)) != r.removedLeafClusters.end())
+                continue;
             const double lr = fp.leafR * (0.7 + 0.45 * nodeHash01(r.seed, i, 0x1EA2u));
             b.sph(nodes[i].pos, lr, leafRes, leafMat, false);
         }
@@ -978,6 +992,61 @@ ForgedPlant aquaticPlant(const FloraSpecies& s, const PlantRequest& r) {
 
 }  // namespace
 
+// §3.2 (phase 3.4): the record's cuts on the drawn plant, any form. Fell: every cell at or above the cut height goes
+// (the stump remains). Notch: a wedge from the stem at the notch height (+- kNotchHalfCells, ART-DIRECTION), on the side
+// facing `dir`, to `fraction` of the stem's diameter measured in that band (the axis = the band's cells within 2 m of
+// the stem column) -- a fraction < 1 always leaves a hinge, so the crown stays connected.
+static void applyRecordedCuts(ForgedPlant& p, const PlantRequest& r) {
+    constexpr int kNotchHalfCells = 2;
+    auto cellAt = [&](int x, int y, int z) -> uint8_t& { return p.mat[p.idx({x, y, z})]; };
+    if (r.cutHeightM >= 0) {
+        const int cut = int(std::ceil(r.cutHeightM * 8.0));
+        for (int x = 0; x < p.dim.x; ++x)
+            for (int y = std::max(0, cut - p.origin.y); y < p.dim.y; ++y)
+                for (int z = 0; z < p.dim.z; ++z) cellAt(x, y, z) = 0;
+    }
+    if (r.notch.has && r.notch.fraction > 0) {
+        const int yc = int(std::floor(r.notch.height * 8.0));
+        const int y0 = yc - kNotchHalfCells - p.origin.y, y1 = yc + kNotchHalfCells - p.origin.y;
+        double sx = 0, sz = 0;
+        int n = 0;
+        for (int x = 0; x < p.dim.x; ++x)
+            for (int y = std::max(0, y0); y < std::min(p.dim.y, y1); ++y)
+                for (int z = 0; z < p.dim.z; ++z) {
+                    if (!cellAt(x, y, z)) continue;
+                    const double cx = x + p.origin.x + 0.5, cz = z + p.origin.z + 0.5;
+                    if (cx * cx + cz * cz > 16.0 * 16.0) continue;   // 2 m of the stem column
+                    sx += cx; sz += cz; ++n;
+                }
+        if (n) {
+            const double ax = sx / n, az = sz / n;
+            double R = 0;
+            for (int x = 0; x < p.dim.x; ++x)
+                for (int y = std::max(0, y0); y < std::min(p.dim.y, y1); ++y)
+                    for (int z = 0; z < p.dim.z; ++z) {
+                        if (!cellAt(x, y, z)) continue;
+                        const double dx = x + p.origin.x + 0.5 - ax, dz = z + p.origin.z + 0.5 - az;
+                        if ((x + p.origin.x + 0.5) * (x + p.origin.x + 0.5) + (z + p.origin.z + 0.5) * (z + p.origin.z + 0.5) > 256.0) continue;
+                        R = std::max(R, std::sqrt(dx * dx + dz * dz));
+                    }
+            const double ux = std::cos(r.notch.dir), uz = std::sin(r.notch.dir);
+            const double f = std::min(r.notch.fraction, 0.95);   // the hinge: a notch never severs the stem by itself
+            const double keepBelow = R * (1.0 - 2.0 * f);        // carve cells deeper than this along dir
+            for (int x = 0; x < p.dim.x; ++x)
+                for (int y = std::max(0, y0); y < std::min(p.dim.y, y1); ++y)
+                    for (int z = 0; z < p.dim.z; ++z) {
+                        if (!cellAt(x, y, z)) continue;
+                        const double dx = x + p.origin.x + 0.5 - ax, dz = z + p.origin.z + 0.5 - az;
+                        if (dx * dx + dz * dz > (R + 0.5) * (R + 0.5)) continue;
+                        if (dx * ux + dz * uz > keepBelow) cellAt(x, y, z) = 0;
+                    }
+        }
+    }
+    size_t cells = 0;
+    for (uint8_t m : p.mat) cells += m != 0;
+    p.cells = cells;
+}
+
 ForgedPlant floraPlant(const PlantRequest& r) {
     // Negative control: PHYXEL_FLORAMODEL_STUB=1 returns nothing (every FloraModel voxel test must fail).
     static const bool stub = [] {
@@ -994,16 +1063,18 @@ ForgedPlant floraPlant(const PlantRequest& r) {
         if (s.depthMaxM > 0 && r.waterDepthM > s.depthMaxM) return {};
         if (s.depthMinM > 0 && r.waterDepthM < s.depthMinM) return {};
     }
+    ForgedPlant out;
     switch (s.form) {
         case GrowthForm::Tree:
-        case GrowthForm::Shrub: return treePlant(s, r);
-        case GrowthForm::Palm: return palmPlant(s, r);
-        case GrowthForm::Herb: return r.decayStage >= 2 ? ForgedPlant{} : herbPlant(s, r);
-        case GrowthForm::Fungus: return r.decayStage >= 2 ? ForgedPlant{} : fungusPlant(s, r);
-        case GrowthForm::Succulent: return succulentPlant(s, r);
-        case GrowthForm::Aquatic: return r.decayStage >= 2 ? ForgedPlant{} : aquaticPlant(s, r);
+        case GrowthForm::Shrub: out = treePlant(s, r); break;
+        case GrowthForm::Palm: out = palmPlant(s, r); break;
+        case GrowthForm::Herb: out = r.decayStage >= 2 ? ForgedPlant{} : herbPlant(s, r); break;
+        case GrowthForm::Fungus: out = r.decayStage >= 2 ? ForgedPlant{} : fungusPlant(s, r); break;
+        case GrowthForm::Succulent: out = succulentPlant(s, r); break;
+        case GrowthForm::Aquatic: out = r.decayStage >= 2 ? ForgedPlant{} : aquaticPlant(s, r); break;
     }
-    return {};
+    if (out.cells && (r.cutHeightM >= 0 || r.notch.has)) applyRecordedCuts(out, r);
+    return out;
 }
 
 PlantShape plantShapeAt(const FloraSpecies& s, uint64_t seed, double age) {

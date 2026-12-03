@@ -25,7 +25,7 @@ class FlowField;
 struct MapCoarseData;
 class WorldForgePlan;
 namespace Core::Water { struct ColumnRuns; }
-namespace Core::VoxFound { class FloraSpeciesTable; class FloraRecordIndex; struct PlantLife; }
+namespace Core::VoxFound { class FloraSpeciesTable; class FloraRecordIndex; struct PlantLife; struct FloraRecord; }
 struct FloraSpeciesMapData;   // voxfound/FloraPlan.h
 
 /**
@@ -432,6 +432,8 @@ public:
     /// rate / pinned, explicit death, stunting, noRegrow) -- the ONE source the stamp and the far tier use. False when
     /// the species is unknown.
     bool floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const;
+    /// §3.3: the placement's record (null = an implicit plant).
+    const Core::VoxFound::FloraRecord* floraRecordOf(const FloraPlacement& p) const;
     /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
     /// silent fall-back to pool-v1, which would put other plants in the world)
     bool floraOff() const { return m_floraOff; }

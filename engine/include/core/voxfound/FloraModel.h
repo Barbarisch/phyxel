@@ -68,6 +68,11 @@ struct PlantRequest {
     /// age (no leaves, no fruit). Those voxels must be a subset of the wood at that age.
     double onlyNodesAliveAt = -1;
     std::string leafMatOverride;  // a look variant's leaf material (e.g. glow_green), empty = the species'
+    // §3.2 (phase 3.4): the plant's recorded damage
+    std::vector<int> severed;            // skeleton node ids cut through: each node's subtree is gone (trees, shrubs)
+    std::vector<int> removedLeafClusters;// skeleton node ids whose leaf cluster is gone (trees, shrubs)
+    double cutHeightM = -1;              // felled: only the stump below this height remains (any form); -1 = standing
+    struct Notch { bool has = false; double height = 0, dir = 0, fraction = 0; } notch;   // a chop notch (any form)
 };
 
 /// The voxels of the plant at the request's age and decay stage (origin = stem base / bed at cell (0, 0, 0)).

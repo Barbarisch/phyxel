@@ -324,6 +324,13 @@ PlannedWaterColumn WorldGenerator::plannedWaterAt(int x, int z) {
 }
 
 // ------------------------------------------------------------------------------------------- planner (§3.5)
+const Core::VoxFound::FloraRecord* WorldGenerator::floraRecordOf(const FloraPlacement& p) const {
+    using namespace Core::VoxFound;
+    if (!m_floraRecords) return nullptr;
+    return m_floraRecords->find(p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ)
+                                         : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer));
+}
+
 bool WorldGenerator::floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const {
     using namespace Core::VoxFound;
     const FloraSpecies* sp = m_floraTable ? m_floraTable->find(p.species) : nullptr;
@@ -336,9 +343,7 @@ bool WorldGenerator::floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantL
     static const bool kGrowthStub = std::getenv("PHYXEL_FLORA_GROWTH_STUB") != nullptr;
     double T = kGrowthStub ? 0.0 : m_floraG;
     // §3.3: the plant's record, when it differs from the plan
-    const FloraRecord* rec = m_floraRecords ? m_floraRecords->find(p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ)
-                                                                             : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer))
-                                            : nullptr;
+    const FloraRecord* rec = floraRecordOf(p);
     if (rec) {
         clock.cellSeed = rec->seed;
         clock.age0 = rec->age0;

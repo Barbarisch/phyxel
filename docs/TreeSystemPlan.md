@@ -531,6 +531,22 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     storage / LOD tests green except main's VoxFoundBridge8.PiersReachTheGroundOnALongSpan (identical message).
     **Not in 3.3:** the generator write path (re-stamps after a stage / record change: phase 4's runtime path, the
     record mutations of 3.4 / 3.5 apply to chunks generated afterwards until then); undo / snapshots across a stage.
+  - **3.4a damage through the record -- rules + model + stamp (green):** `applyFloraDamage` (`core/voxfound/FloraDamage.{h,cpp}`,
+    pure): stunt / kill / notch / sever / fell / leaf on a plant's record (the implicit record for an unrecorded plant);
+    herb / fungus / aquatic: any damage kills; any notch stunts, a notch at the species' notchKillFraction or a full
+    ring (girdling) kills, cause "chop"; fell = felled + cut height + dead; a dead plant keeps its first death; sever /
+    leaf node lists kept sorted (the plant cache key never depends on order). The model draws the recorded damage:
+    `PlantRequest` severed (the node's subtree dropped, trees / shrubs), removedLeafClusters (the node's leaf sphere
+    skipped), cutHeightM (felled: every cell at or above the cut cleared, any form) and the notch (a wedge on the side
+    facing `dir`, +- 2 cells around its height -- ART-DIRECTION --, to the fraction of the stem diameter measured in that
+    band; clamped to 0.95 so a notch alone always leaves a hinge). The stamp passes a plant's record damage into the
+    request and the plant cache key. Tests `FloraDamage.*` (red on stubs: `p3_red_damage.txt`; green
+    `p3_green_damage.txt`): the rule table; fell leaves only cells below 1 m; a severed branch is a strict subset;
+    removed leaf clusters drop leaves and never add wood; a 0.5 notch at 1 m removes 1,696 cells, none outside the band
+    or on the far side; **equality (c)**: a severed and a notched tree near the 255 | 256 border change 104,563 voxels
+    and the region chunk by chunk equals the whole. 138 flora / far / LOD tests green. **Not in 3.4a (-> 3.4b / 3.5):**
+    the engine entry point (`killPlant` / `damagePlant` with persistence), routing the B-key break, the chop notch /
+    release and structure builds through records, falling debris from the plant's regenerated voxels.
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

@@ -9,6 +9,7 @@
 #include "core/voxfound/FloraForge.h"
 #include "core/voxfound/FloraModel.h"
 #include "core/voxfound/FloraSpecies.h"
+#include "core/voxfound/FloraRecords.h"
 
 #include <array>
 #include <chrono>
@@ -447,11 +448,22 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             PlantLife life;
             if (!gen.floraLifeOf(p, life)) { ++st.missing; continue; }
             if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
+            // §3.2 (phase 3.4): the plant's recorded damage (sever / leaf clusters / notch / fell) -- part of the key
+            const FloraRecord* rec = gen.floraRecordOf(p);
+            std::string dmg;
+            if (rec && (rec->felled || rec->notch.has || !rec->severed.empty() || !rec->removedLeafClusters.empty())) {
+                char d[160];
+                std::snprintf(d, sizeof d, "|f%d:%.4f|n%d:%.4f:%.4f:%.4f|", rec->felled ? 1 : 0, rec->cutHeight,
+                              rec->notch.has ? 1 : 0, rec->notch.height, rec->notch.dir, rec->notch.fraction);
+                dmg = d;
+                for (int v : rec->severed) dmg += "s" + std::to_string(v);
+                for (int v : rec->removedLeafClusters) dmg += "l" + std::to_string(v);
+            }
             char key[256];
             std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s|%.4f", p.species.c_str(),
                           (unsigned long long)sp->tableHash, (unsigned long long)life.seed, life.age, life.decayStage,
                           p.leafMat.c_str(), p.waterDepth);
-            const auto plant = FloraCache::global().get(key, [&] {
+            const auto plant = FloraCache::global().get(std::string(key) + dmg, [&] {
                 PlantRequest r;
                 r.species = sp;
                 r.seed = life.seed;
@@ -459,6 +471,12 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                 r.decayStage = life.decayStage;
                 r.leafMatOverride = p.leafMat;
                 r.waterDepthM = p.waterDepth;   // §3.9: aquatic plants at the planned water's depth
+                if (rec) {   // §3.2: the recorded damage, drawn by the model
+                    r.severed = rec->severed;
+                    r.removedLeafClusters = rec->removedLeafClusters;
+                    if (rec->felled) r.cutHeightM = rec->cutHeight;
+                    if (rec->notch.has) r.notch = {true, rec->notch.height, rec->notch.dir, rec->notch.fraction};
+                }
                 return floraPlant(r);
             });
             if (!plant->cells) {
