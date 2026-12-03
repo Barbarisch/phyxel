@@ -1,14 +1,22 @@
 #pragma once
 
+#include "core/WorldGenerator.h"
 #include "graphics/FarTerrainTypes.h"
 #include <memory>
 #include <mutex>
 #include <vector>
 
-namespace Phyxel { class WorldGenerator; }
+namespace Phyxel::Core::VoxFound { class FloraSpeciesTable; }
 
 namespace Phyxel {
 namespace Graphics {
+
+/// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 placement's far instance -- its far row, its own height and crown at
+/// its life state, the bare shape class once its leaves are gone. False = no far instance (not a tree / palm /
+/// succulent, gone, unborn, or under kFarFloraMinHeightM).
+struct FarFloraSize { int row = -1; double heightM = 0, crownM = 0; uint32_t shapeClass = 0; };
+bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
+                  FarFloraSize& out);
 
 /// Pure-CPU far-terrain tile mesher: samples WorldGenerator::sampleSurface over a
 /// 64x64 column grid and emits blocky quantized columns — greedy-merged top faces,

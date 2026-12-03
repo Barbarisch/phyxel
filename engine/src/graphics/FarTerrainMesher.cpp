@@ -2,6 +2,7 @@
 #include "core/WorldForgePlan.h"
 #include "graphics/TreeSpeciesTable.h"
 #include "core/WorldGenerator.h"
+#include "core/voxfound/FloraSpecies.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -374,6 +375,35 @@ float treeHash01(int wx, int wz, uint32_t salt) {
 
 } // namespace
 
+bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
+                  FarFloraSize& out) {
+    using namespace Core::VoxFound;
+    const FloraSpecies* sp = table.find(p.species);
+    if (!sp) return false;
+    if (sp->form != GrowthForm::Tree && sp->form != GrowthForm::Palm && sp->form != GrowthForm::Succulent) return false;
+    out.row = farRowForFloraSpecies(p.species);
+    if (out.row < 0) return false;
+    // the life state the stamp uses (StorageLab stampFlora: G = 0 until phase 4's growth counter)
+    PlantClock clock;
+    clock.cellSeed = p.cellSeed;
+    clock.age0 = p.age0;
+    clock.regrowth = regrowth;
+    const PlantLife life = plantLifeAt(*sp, clock, 0.0);
+    if (life.state == LifeState::Gone || life.state == LifeState::Unborn || life.decayStage >= 8) return false;
+    // the species envelope at that age (the far tier has no skeleton): decay snaps the top as the model does
+    // (FloraModel: stage 6 at the skeleton's snapFrac ~0.65, stage 7 a stump)
+    double h = heightAt(*sp, life.age);
+    if (life.decayStage >= 6) h *= 0.65;
+    if (life.decayStage >= 7) h = std::min(h, 1.0);
+    if (h < kFarFloraMinHeightM) return false;
+    out.heightM = h;
+    out.crownM = crownRadiusAt(*sp, life.age);
+    size_t n = 0;
+    out.shapeClass = treeSpeciesTable(n)[size_t(out.row)].shapeClass;
+    if (life.decayStage >= 2) out.shapeClass = 3;   // leaves gone: the bare silhouette
+    return true;
+}
+
 void FarTerrainMesher::setTreeExclusions(std::vector<glm::vec4> rects) {
     std::lock_guard<std::mutex> lock(m_exclusionMutex);
     m_treeExclusions = std::move(rects);
@@ -412,8 +442,13 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
     const TreeSpecies* species = treeSpeciesTable(speciesCount);
 
     mesh.trees.reserve(placements.size() / 2);
+    const Core::VoxFound::FloraSpeciesTable* floraTable = m_generator->floraSpecies();
     for (const auto& p : placements) {
-        const int sid = treeSpeciesFor(p.templateName);
+        // docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant's far instance is ITS OWN size at its life state
+        FarFloraSize fs;
+        const bool forge = p.forge && floraTable;
+        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs)) continue;
+        const int sid = forge ? fs.row : treeSpeciesFor(p.templateName);
         if (sid < 0) continue;
         if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;
         if (excluded(p.worldX, p.worldZ)) continue;
@@ -431,9 +466,9 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
         t.localX  = float(p.worldX - o.x) + 0.5f;
         t.localZ  = float(p.worldZ - o.y) + 0.5f;
         t.worldY  = baseY;
-        t.height  = a.height;
-        t.canopyR = a.canopyR;
-        t.packed  = packFarTree(a.shapeClass, uint32_t(sid), a.r, a.g, a.b);
+        t.height  = forge ? float(fs.heightM) : a.height;
+        t.canopyR = forge ? float(fs.crownM) : a.canopyR;
+        t.packed  = packFarTree(forge ? fs.shapeClass : a.shapeClass, uint32_t(sid), a.r, a.g, a.b);
         mesh.trees.push_back(t);
     }
 

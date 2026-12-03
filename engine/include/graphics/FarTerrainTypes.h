@@ -60,6 +60,11 @@ struct FarTreeInstance {
     uint32_t _pad = 0;      ///< keep 4-float + 2-uint = 32B stride, GPU-friendly
 };
 
+/// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant gets a far instance when it is a tree, palm or succulent at
+/// least this tall at its life state (ART-DIRECTION: shorter plants are a few pixels beyond the resident band, as the
+/// bushes / ferns the far tier has always skipped).
+constexpr double kFarFloraMinHeightM = 2.0;
+
 inline uint32_t packFarTree(uint32_t shapeClass, uint32_t speciesId,
                             uint8_t r, uint8_t g, uint8_t b) {
     return (shapeClass & 0x3u) | ((speciesId & 0x3Fu) << 2) |

@@ -392,6 +392,22 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     radius -- cost only, fallback gives the same answer; #5 land plants also read `riverOrder > 0` outside the adapter
     (kept: it covers order 1-2 creeks with no spans) and bridge-pier columns keep their water in the adapter (an
     aquatic could be planned in a pier -- open); #6 signed shift in the fallback key (fixed); #7 evidence order fine.
+- **Phase 2d -- increments (decisions + evidence):**
+  - **2d.1 far sizes per plant (green):** `farFloraSize` (FarTerrainMesher.h) -- a forge-v2 placement's far instance at
+    the stamp's own life state (`plantLifeAt(..., G = 0)`): species envelope height / crown (`heightAt`,
+    `crownRadiusAt`; the far tier has no skeleton -- growing one per far plant is unaffordable), decay 6 snaps the top
+    at 0.65 (the model's default snapFrac), decay 7 a <= 1 m stump; decay >= 2 (leaves gone) -> bare shape class 3; gone
+    / unborn -> no instance. Far forms: tree, palm, succulent at >= `kFarFloraMinHeightM` 2 m (ART-DIRECTION: shorter
+    plants are a few pixels past the resident band, as the bushes / ferns the far tier always skipped). Rows:
+    `farRowForFloraSpecies` maps species to template-family rows; 6 rows appended (maple, willow, alder, saguaro,
+    barrel cactus, prickly pear; 26 of 64 ids). Test `FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState`
+    (8 far tiles of seed 7, 234 far-visible plants against the near stamp's VOXELS): red `p2d_red_far_size.txt`
+    (constants: height err median 0.69 / p90 0.78, crown 0.72 / 0.78, 13 extra instances), green
+    `p2d_green_far_size.txt` (height 0.064 / 0.136, crown 0.084 / 0.147, 0 missing, 0 extra; bounds written before
+    the fix: 0.10 / 0.20 height, 0.25 / 0.45 crown). Plants whose stamped height is within 0.5 m of the 2 m cut
+    count neither way (10: the cut reads the envelope, the stamp can fall either side). **Thin:** only 2 dead plants
+    in the sample; one crown outlier at 1.26. `EveryTreePalmAndSucculentSpeciesHasAFarRow` covers forge-only species
+    (none of the 8 tiles is desert).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---
