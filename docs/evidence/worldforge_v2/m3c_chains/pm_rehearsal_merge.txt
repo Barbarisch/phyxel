@@ -630,3 +630,26 @@ I read the red, green and final run summaries and the editor run's sum and gate 
   59 live-site tests have still not run on the sink path. The full suite has not been re-run since three fix passes.
   Also open: a paint failure after the overlap clears is not undone; a scene save clears the registry without
   removing its lights; the packaged game's scaffold edit for light removal is not compiled.
+
+THE DISAGREEMENT AND THE BUILDING RECORD (written 2026-12-03 09:10; a delegated agent, cut off overnight and resumed; one build;
+committed LOCALLY on the rehearsal branch; I read the test summary and the editor console's gate, sum and object
+lines; NOT audited):
+  THE DISAGREEMENT WAS A RIG SLIP: the two lab-hamlet tests had not been wired to the sink - they still built by the
+  old path, and the "9 of 10" was that path's answer. Through the sink the headless gate reads "10 walkable, 0
+  blocked", four times. The editor's answer stands; "same pipeline, same sink" in my last entry was false.
+  BUT THE TEST WORLD IS NOT THE EDITOR'S WORLD, and that is OPEN: over the hamlet's box the editor's ground before a
+  build sums 7db351f9e5256630 (98,837,704 voxels); the rig with flora c41f1a46383ab58d (+1,636 voxels); the rig
+  without flora - what the two tests use - 97,621,805 voxels. After the build, of 36 chunks: the bottom row equal;
+  all nine of the surface row differ in sum, eight of them with EQUAL voxel counts (so something other than
+  occupancy differs - a material, unproven), one with 1,629 more voxels in the rig. Not resolved.
+  THE BUILDING RECORD: one placed-object record per sink-built building (typology, rooms, its cube box, the id of
+  main's registry entry), the voxels owned by the registry entry alone; removing the record goes through the 1/8 m
+  store and is refused if the box is not resident; the registry dropping an entry drops the record. Limit: the
+  slab and foundation under the floor stay, as main's own overlap rule leaves them. A new test (no red - new code).
+  THE SEVEN LIVE-SITE TESTS: 5 pass, 2 fail - the creek-channel test on "2 columns raised" at a croft's corner
+  (likely its overhang read by the top scan, NOT measured), and the legacy no-sink control (gate blocked 7 of 24).
+  THE EDITOR RUN: built, 10 of 10, objects 48 (21 items, 23 fixtures, 4 structures - was 44), the box's sum
+  6d5720300dfe73ed unchanged, 17 lights, the four ledger lots now carry bounds; after save and after restart the
+  same counts, no light position twice, the same sum.
+  NOT RUN: removing a building record in the editor; a forced refusal with records; the packaged host (no remover);
+  the other 59 live-site tests; the full suite.
