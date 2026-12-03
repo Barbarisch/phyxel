@@ -15324,7 +15324,7 @@ void Application::registerWorldForgeCommands() {
         };
         glm::ivec3 mn, mx;
         if (!chunkManager || !v3("min", mn) || !v3("max", mx)) { r = {{"error", "min and max are [x, y, z]"}}; return; }
-        r = Core::WorldForgeRuntimeHost::voxelSum(*chunkManager, mn, mx);
+        r = Core::WorldForgeRuntimeHost::voxelSum(*chunkManager, mn, mx, cmd.params);   // REHEARSAL-DIAG: the optional by_material / cells keys
     });
 
     reg.on("worldforge_status", [this, streamingGen, noGen](const Core::APICommand&,

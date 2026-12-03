@@ -1,6 +1,7 @@
 #include "core/WorldForgeRuntimeHost.h"
 
 #include <algorithm>
+#include <map>   // REHEARSAL-DIAG (voxelSum's by_material)
 
 #include <cstdio>
 
@@ -110,7 +111,14 @@ void WorldForgeRuntimeHost::tick() {
 // Keys: success, sum, voxels, voxel_m, material_names, chunks_present, chunks_missing, min, max.
 // GONE: cubes, subcubes, microcubes (no such things in the store). A sum taken here is NOT comparable with one
 // taken on the old model.
-nlohmann::json WorldForgeRuntimeHost::voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx) {
+nlohmann::json WorldForgeRuntimeHost::voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx, const nlohmann::json& diag) {
+    // REHEARSAL-DIAG: the optional per-material read and the cell list (see the header)
+    const bool diagByMaterial = diag.is_object() && diag.value("by_material", false);
+    const bool diagCells = diag.is_object() && diag.contains("cells") && diag["cells"].is_object();
+    const long long diagCellLimit = diagCells ? diag["cells"].value("limit", 0LL) : 0LL;
+    const std::string diagCellMaterial = diagCells ? diag["cells"].value("material", std::string()) : std::string();
+    std::string diagName[256]; long long diagCount[256] = {}; uint64_t diagSum[256] = {};
+    nlohmann::json diagCellList = nlohmann::json::array(); long long diagCellsMatched = 0;
     const auto mix = [](uint64_t h) { h ^= h >> 30; h *= 0xbf58476d1ce4e5b9ULL; h ^= h >> 27; h *= 0x94d049bb133111ebULL; h ^= h >> 31; return h; };
     const auto strH = [](const std::string& s2) { uint64_t h = 0xcbf29ce484222325ULL; for (unsigned char c : s2) { h ^= c; h *= 0x100000001b3ULL; } return h; };
     const auto fd = [](int v) { return v >= 0 ? v / 32 : -((-v + 31) / 32); };
@@ -130,18 +138,34 @@ nlohmann::json WorldForgeRuntimeHost::voxelSum(ChunkManager& cm, const glm::ivec
                 const glm::ivec3 v = cube * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
                 const uint8_t m = reads->voxel(v);
                 if (!m) continue;
-                if (!nameKnown[m]) { nameHash[m] = strH(named ? cm.voxFoundMaterialAt(v) : std::string()); nameKnown[m] = true; }
+                if (!nameKnown[m]) { diagName[m] = named ? cm.voxFoundMaterialAt(v) : std::string(); nameHash[m] = strH(diagName[m]); nameKnown[m] = true; }
                 uint64_t h = kind0;
                 for (const int c : {v.x, v.y, v.z}) h = mix(h ^ static_cast<uint64_t>(static_cast<int64_t>(c)));
                 sum += mix(h ^ nameHash[m]);
                 ++voxels;
+                if (diagByMaterial) { ++diagCount[m]; diagSum[m] += mix(h ^ nameHash[m]); }   // REHEARSAL-DIAG
+                if (diagCells && (diagCellMaterial.empty() || diagCellMaterial == diagName[m])) {   // REHEARSAL-DIAG
+                    if (diagCellsMatched++ < diagCellLimit) diagCellList.push_back({v.x, v.y, v.z, diagName[m]});
+                }
             }
         }
     }
     char hex[24]; std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(sum));
-    return {{"success", true}, {"sum", std::string(hex)}, {"voxels", voxels}, {"voxel_m", 0.125}, {"material_names", named},
+    nlohmann::json reply = {{"success", true}, {"sum", std::string(hex)}, {"voxels", voxels}, {"voxel_m", 0.125}, {"material_names", named},
             {"chunks_present", present}, {"chunks_missing", missing},
             {"min", {mn.x, mn.y, mn.z}}, {"max", {mx.x, mx.y, mx.z}}};
+    if (diagByMaterial) {   // REHEARSAL-DIAG: two palette ids of one name are added together
+        std::map<std::string, std::pair<long long, uint64_t>> byName;
+        for (int m = 1; m < 256; ++m) if (diagCount[m]) { auto& e = byName[diagName[m]]; e.first += diagCount[m]; e.second += diagSum[m]; }
+        nlohmann::json bm = nlohmann::json::object();
+        for (const auto& kv : byName) {
+            char mh[24]; std::snprintf(mh, sizeof(mh), "%016llx", static_cast<unsigned long long>(kv.second.second));
+            bm[kv.first] = {{"count", kv.second.first}, {"sum", std::string(mh)}};
+        }
+        reply["by_material"] = bm;
+    }
+    if (diagCells) { reply["cells"] = diagCellList; reply["cells_matched"] = diagCellsMatched; }   // REHEARSAL-DIAG
+    return reply;
 }
 
 bool WorldForgeRuntimeHost::handle(const std::string& action, const nlohmann::json& params, nlohmann::json& r) {
@@ -154,7 +178,7 @@ bool WorldForgeRuntimeHost::handle(const std::string& action, const nlohmann::js
         };
         glm::ivec3 mn, mx;
         if (!v3("min", mn) || !v3("max", mx)) { r = {{"error", "min and max are [x, y, z]"}}; return true; }
-        r = voxelSum(*m_parts.chunkManager, mn, mx);
+        r = voxelSum(*m_parts.chunkManager, mn, mx, params);   // REHEARSAL-DIAG: params carries the optional diag keys
         return true;
     }
     if (action == "list_placed_objects") {

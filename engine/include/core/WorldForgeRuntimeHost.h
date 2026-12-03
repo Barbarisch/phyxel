@@ -64,7 +64,10 @@ public:
     /// [min, max] (world CUBES, inclusive) - the voxel's world coordinates and its material name - with the count
     /// ("voxels") and how much of the box is resident. The same code answers in the editor and in a game, so two
     /// builds of one site can be compared by their VOXELS. (The keys cubes / subcubes / microcubes are gone.)
-    static nlohmann::json voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx);
+    /// REHEARSAL-DIAG: `diag` (optional, the request's own params) adds, when it carries "by_material": true, a
+    /// "by_material" object {name: {"count", "sum"}} and, when it carries "cells": {"limit": N, "material": name?},
+    /// the first N solid voxels of the box as [x, y, z, name] ("cells") with the number matched ("cells_matched").
+    static nlohmann::json voxelSum(ChunkManager& cm, const glm::ivec3& mn, const glm::ivec3& mx, const nlohmann::json& diag = nlohmann::json());
 
 private:
     WorldGenerator* generator() const;
