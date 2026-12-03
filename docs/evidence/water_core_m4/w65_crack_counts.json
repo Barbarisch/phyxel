@@ -1,0 +1,26 @@
+{
+ "v11_tjunction_shipped_1_16px": {
+  "bright": 920,
+  "dark": 314
+ },
+ "v11_tjunction_off": {
+  "bright": 920,
+  "dark": 314
+ },
+ "v11_tjunction_quarter_px": {
+  "bright": 920,
+  "dark": 310
+ },
+ "v11_tjunction_1px": {
+  "bright": 920,
+  "dark": 307
+ },
+ "shaded_shadows_on": {
+  "bright": 1122,
+  "dark": 3812
+ },
+ "shaded_shadows_off": {
+  "bright": 1073,
+  "dark": 3922
+ }
+}

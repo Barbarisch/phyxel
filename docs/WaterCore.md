@@ -16628,7 +16628,7 @@ there at all (then neither draws it). Asked of the owner before step 2.
 **Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
 tiles. M is the knob; no tier changes an outcome.
 
-## 65. The terrain cracks seen through the water (§63 decision 2) - the diagnosis step (2026-12-02). Status: PLAN, waiting for a quiet GPU
+## 65. The terrain cracks seen through the water (§63 decision 2) - the diagnosis step (2026-12-02). Status: DIAGNOSED 2026-12-03 (65.1); the fix's design next, for the owner's OK
 
 The owner chose to fix them now, as their own step (design first). What is known: at the §63 pose with every water layer off, rows of
 black dots on the sand, a dark dotted trail along the creek bed, straight white wedges, dark squares at the creek's head. F2.18
@@ -16644,6 +16644,28 @@ over 5 poses) - and says what it does NOT cover: the shadow casters, and the per
 **Method:** the §63 pose and two lower grazing poses, water off, flora off, debug view 11 and the shaded frame, one switch at a time,
 the crack pixel count (F2.18's measure) per capture; controls = the same pose straight down (a T-junction leak vanishes there). Then the
 design for whichever candidate the counts name, with its own red test, for the owner's OK.
+
+**65.1 (2026-12-03) - measured: two different things, neither a T-junction or a shadow.** `tools/terrain_crack_diag.py`
+(WaterBench_Coast, the §63 30 m pose, every water layer off, engine screenshots - a pixel count, not a timing, so another program on the
+GPU does not change it). Pixels brighter / darker than their 5 x 5 median by > 40, over the terrain below the horizon band
+(`w65_crack_counts.json`):
+
+| capture | bright (see-through) | dark |
+|---|---|---|
+| debug view 11, T-junction fix as shipped (1/16 px) | 920 | 314 |
+| the T-junction fix OFF | 920 | 314 |
+| the quads grown 1/4 px / 1 px | 920 / 920 | 310 / 307 |
+| shaded, shadows on | 1,122 | 3,812 |
+| shaded, shadows OFF | 1,073 | 3,922 |
+
+- **The white wedges are HOLES in the 1/8 m terrain mesh** (`w65_flatgrey_terrain_holes.png`): in the flat view the near terrain is
+  white and each wedge shows the FAR terrain layer's beige through a gap along a step, ending at a thin dark vertical line. Unchanged
+  by the T-junction growth (even at 1 px) and by the shadows - missing faces, most likely the risers of 1/8 m steps.
+- **The rows of black dots are the SAND TEXTURE** (`w65_shaded_zoom_texture_dots.png`): almost none in the flat view (314), 3,812 in
+  the shaded one, unchanged with the shadows off - the Sand photo's dark specks repeat on every small 1/8 m face, so they line up
+  in rows. The creek bed's dotted trail is mostly the same texture over its many small step faces.
+**Next (design, for the owner's OK):** find which faces the 1/8 m mesher drops at those steps (a small test world: one sand step
+across a chunk border, the face list checked), and the sand texture's repetition on 1/8 m faces (a look call).
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
