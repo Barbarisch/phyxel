@@ -16675,6 +16675,23 @@ the wedge, its edge line and the dark squares at the creek's head all go (tinted
 far-terrain tiles sit ABOVE the detailed ground at these shoreline steps where they should be hidden under it or not drawn. An LOD
 tier defect (`docs/LodTierLedger.md`, the far-terrain row) - its fix is a tier change (the ledger's standing rules), for the owner's OK.
 
+**65.3 (2026-12-03) - the cause, read in the code, and the fix's design (for the owner's OK).** `FarTerrainMesher` sets each far cell's
+top from the MINIMUM whole-cube surface over its footprint (`sampleSurface(...).surfaceY`, an integer; exact for the near rings of
+step 2 / 4), and draws it as a depth-arbitrated underlay 0.5 u below (LodTierLedger row 4). The near ground since the voxel
+foundation is the 1/8 m ground (`continuousGroundAt` / `continuousSolidTop`, §60): bilinear between the metre centres, so at a step it
+dips up to ~half a metre below the whole cube's top. Where it dips more than the 0.5 u bias, the far cell is above it and shows - the
+wedges along the shore's steps.
+**Design:** the far mesher's minimum reads the SAME ground the near terrain draws - for the near rings (step <= 4, the ones that can
+meet resident chunks) the minimum over the footprint of `continuousSolidTop(continuousGroundAt(...))` at the 1/8 m sub-columns
+(the shared header, equality-tested at 0 of 65,536 against `buildTerrainArea`, §60), quantized DOWN as today. A pure function of world
+position (the generator's heights), seam-free as today (corner samples shared). Far rings keep the 5-point integer rule (they never
+meet residency). Draw only: no chunk, mass or walkability changes.
+**Red test first:** `FarTerrainMesherTest` - a tile over a stepped strip (the Coast shore's recipe, or a synthetic 1 m step): every
+near-ring cell's drawn top - 0.5 <= the lowest 1/8 m solid top under its footprint; today that fails on the step cells (the count
+printed). L4: `tools/terrain_far_poke_check.py` at the shore pose - the tinted wedge pixels in the near band with the far terrain ON
+equal to OFF (today 3,510 vs 1,492). Cost: the near rings' exact scan reads 64x more sub-columns (step 2: 4 -> 256 per cell) - measure
+the tile build time; the sub-column scan can be the 8 x 8 lower bound §60 already uses.
+
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
 **Was: "0a. Where things stand, and what is next (2026-10-14)"**
