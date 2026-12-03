@@ -1,6 +1,7 @@
 #include "core/StructureRealizer.h"
 #include "core/HearthForge.h"
 #include "core/StairPlanner.h"
+#include "core/voxfound/MicroVoxelRelation.h"   // rehearsal merge: a foundation-grid level as the micro level read
 #include "utils/Logger.h"
 
 #include <algorithm>
@@ -69,6 +70,19 @@ int StructureRealizer::thicknessMicro(double cubes) {
 int StructureRealizer::thresholdAbovePadMicro(const StyleProfile& style, const std::string& substructure) {
     const int crawlH = (substructure == "crawlspace") ? 1 : (substructure == "basement") ? 3 : 0;   // as realize()
     return 9 + crawlH * 9 + thicknessMicro(style.thicknessOf("floor", 0.333));
+}
+
+int StructureRealizer::floorThicknessCells(const StyleProfile& style, const StructureGrid& g) {
+    return std::max(1, std::min(g.m(style.thicknessOf("floor", 0.333)), g.cubes(1)));
+}
+
+int StructureRealizer::thresholdAbovePadMicro(const StyleProfile& style, const std::string& substructure, const StructureGrid& g) {
+    if (g.isLegacy()) return thresholdAbovePadMicro(style, substructure);
+    static_assert(StructureGrid::foundation().perM == VoxFound::kVoxelsPerMetre, "the foundation grid is the world's voxel grid");
+    const int crawlH = (substructure == "crawlspace") ? 1 : (substructure == "basement") ? 3 : 0;   // as realizeShell
+    // the shell's floor top over the pad cube's base, in the grid's cells: the origin one cube up, the crawlspace, the floor
+    const int cells = g.cubes(1 + crawlH) + floorThicknessCells(style, g);
+    return VoxFound::microLevelOverVoxelLevel(cells);
 }
 
 namespace {
@@ -182,7 +196,7 @@ StructureRealizer::ShellResult StructureRealizer::realizeShell(const BuildingPro
     const int extT   = thick(style.thicknessOf("exterior_wall", 0.333));
     const int intT   = thick(style.thicknessOf("interior_wall", 0.222));
     const int foundT = thick(style.thicknessOf("foundation_wall", 0.667));
-    const int floorT = thick(style.thicknessOf("floor", 0.333));
+    const int floorT = floorThicknessCells(style, g);   // (= thick(the style's floor): the one derivation, shared with the seat's threshold)
     const int ceilT  = thick(style.thicknessOf("ceiling", 0.222));
 
     // ---- pass 0/1: substructure level ----

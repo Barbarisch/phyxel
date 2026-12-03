@@ -78,6 +78,18 @@ public:
     /// the substructure, so a caller that must MEET the threshold (the settlement seat, the map's pad level) never
     /// measures it from a building already built. Pinned against realize() by StructureRealizerTest.
     static int thresholdAbovePadMicro(const StyleProfile& style, const std::string& substructure);
+
+    /// Rehearsal merge (the first village: three thresholds stood 1 ninth under the map's): the same statement for
+    /// the grid the shell will be REALIZED on. `grid` = legacy: the function above. `grid` = foundation (the canvas
+    /// sink's 1/8 m shell): the shell's own floor top on that grid - one cube over the pad, the crawlspace, and
+    /// floorThicknessCells (a 0.5 floor is 4 eighths, not 5 ninths) - stated as the micro level its readers find
+    /// (VoxFound::microLevelOverVoxelLevel, the rule the sink's "floor_top_micro" is reported by). Still micro
+    /// (1/9 m) above the pad cube's base; pinned against realizeShell on both grids by StructureRealizerTest.
+    static int thresholdAbovePadMicro(const StyleProfile& style, const std::string& substructure, const StructureGrid& grid);
+
+    /// The ground floor's thickness in `grid`'s cells, as realizeShell builds it (nearest cell count to the style's
+    /// "floor" thickness, clamped to [1, one metre]). The ONE derivation: realizeShell and thresholdAbovePadMicro.
+    static int floorThicknessCells(const StyleProfile& style, const StructureGrid& grid);
 };
 
 } // namespace Core

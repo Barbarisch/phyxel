@@ -1,4 +1,5 @@
 #include "core/StreetPaver.h"
+#include "core/voxfound/MicroVoxelRelation.h"
 
 #include <climits>
 #include <algorithm>
@@ -679,6 +680,26 @@ std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& g
         if (drop > stepUpMicro && drop <= 2 * stepUpMicro) target[static_cast<size_t>(kw)] = level - stepUpMicro;
     }
     return target;
+}
+
+void statePavingAsBuiltOnVoxels(PavingPlan& plan) {
+    for (auto& c : plan.columns) c.surface = VoxFound::microTopAsBuilt(c.surface);
+    // one statement per voxel column: the first column of each in (z, x) order
+    std::unordered_map<long long, size_t> first;
+    first.reserve(plan.columns.size());
+    for (size_t i = 0; i < plan.columns.size(); ++i) {
+        const PavedColumn& c = plan.columns[i];
+        const long long k = colKey(VoxFound::voxelUnderMicroCentre(c.x), VoxFound::voxelUnderMicroCentre(c.z));
+        const auto it = first.find(k);
+        if (it == first.end()) { first.emplace(k, i); continue; }
+        const PavedColumn& f = plan.columns[it->second];
+        if (c.z < f.z || (c.z == f.z && c.x < f.x)) it->second = i;
+    }
+    for (auto& c : plan.columns) {
+        const PavedColumn& f = plan.columns[first.at(colKey(VoxFound::voxelUnderMicroCentre(c.x), VoxFound::voxelUnderMicroCentre(c.z)))];
+        c.surface = f.surface;
+        c.cut = f.cut;
+    }
 }
 
 SweepPlan planStreetSweep(const std::vector<glm::ivec3>& band, const std::vector<glm::ivec4>& footprints,

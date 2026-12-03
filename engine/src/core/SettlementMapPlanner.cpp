@@ -16,6 +16,7 @@
 #include "core/SettlementLayout.h"   // pickBuildingVariant (the lot's style, D49)
 #include "core/SiteAnalysis.h"
 #include "core/StreetPaver.h"        // planWayPaving, padCubeForStreet (the lot's seat, M5b-1a)
+#include "core/voxfound/MicroVoxelRelation.h"   // rehearsal merge: a stated level as it stands on the voxel world
 #include "core/TowerForge.h"         // planTower, muralTowerSpec (the wall's towers, M5d-3)
 #include "core/TownWall.h"           // towerFootprintCells
 
@@ -1765,7 +1766,8 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             if (in.groundMicroAt && !terraced.count(key(cx, cz))) return in.groundMicroAt(mx - oX * 9, mz - oZ * 9);
             return (groundAt(cx, cz) + 1) * 9;
         };
-        const PavingPlan pave = planWayPaving(ribbons, groundMicro, in.agent, std::string());
+        PavingPlan pave = planWayPaving(ribbons, groundMicro, in.agent, std::string());
+        if (in.levelsStandOnVoxels) statePavingAsBuiltOnVoxels(pave);   // as the realizer's ways unit does: the plan as it will stand
         std::unordered_map<long long, int> surf;
         surf.reserve(pave.columns.size());
         for (const auto& c : pave.columns) {
@@ -1817,7 +1819,8 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                 }
                 for (const auto& c : taken) fords.push_back({c.first, c.second});
             }
-            const PavingPlan benchPave = (plazas.empty() && fords.empty()) ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas, fords);
+            PavingPlan benchPave = (plazas.empty() && fords.empty()) ? pave : planWayPaving(ribbons, groundMicro, in.agent, std::string(), plazas, fords);
+            if (in.levelsStandOnVoxels) statePavingAsBuiltOnVoxels(benchPave);   // (idempotent on the first plan)
             std::map<std::pair<int, int>, int> lowest;
             for (const auto& c : benchPave.columns) {
                 const int cx = fl9(c.x) - oX, cz = fl9(c.z) - oZ;
@@ -1890,7 +1893,9 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                     const std::vector<int> levels = planDoorstepLevels(l.threshold, ground, paved, kStepUp);
                     for (int i = 0; i <= kw; ++i) {
                         const size_t si = static_cast<size_t>(i);
-                        l.approach.push_back({l.doorX + n.x * (i + 1), l.doorZ + n.y * (i + 1), levels[si] != INT_MIN ? levels[si] : ground[si]});
+                        // a tread's level as it will stand on the voxel world (the doorsteps unit states its own the same way)
+                        const int tread = (levels[si] != INT_MIN && in.levelsStandOnVoxels) ? VoxFound::microFeetAsBuilt(levels[si]) : levels[si];
+                        l.approach.push_back({l.doorX + n.x * (i + 1), l.doorZ + n.y * (i + 1), tread != INT_MIN ? tread : ground[si]});
                     }
                     l.hasApproach = true;
                 }

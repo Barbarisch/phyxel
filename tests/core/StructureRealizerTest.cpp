@@ -536,6 +536,38 @@ TEST(StructureRealizerTest, ThresholdAbovePadIsWhatRealizeBuilds) {
     EXPECT_GE(seen.size(), 3u) << "the shipped styles and substructures gave fewer than three distinct thresholds - the pin does not vary";
 }
 
+// Rehearsal merge (the first village: lots 0, 5, 7 stood 1 ninth under the map's threshold). The seat's and the map's
+// offset for a shell realized on the FOUNDATION grid (the canvas sink's 1/8 m shell) must be what THAT shell builds,
+// stated as the micro level its readers find: the lowest 1/9 m cell whose centre is at or above the floor's top (the
+// rule the sink reports "floor_top_micro" by; computed here by its definition, not by the function under test).
+// Every shipped style x {slab, crawlspace}. RED before the grid overload existed: stone_keep's 0.5 floor is 4 eighths
+// -> 13, where the legacy function says 14 (5 ninths).
+TEST(StructureRealizerTest, ThresholdAbovePadOnTheFoundationGridIsWhatThatShellBuilds) {
+    StyleProfileRegistry reg;
+    ASSERT_TRUE(reg.loadFromFile("resources/structure_styles.json")) << "the shipped styles did not load (run from the repo root)";
+    const StructureGrid g = StructureGrid::foundation();
+    int differsFromLegacy = 0;
+    for (const auto& name : reg.styles()) {
+        for (const char* sub : {"slab", "crawlspace"}) {
+            auto j = nlohmann::json::parse(kCottage);
+            j["style"] = name; j["substructure"] = sub;
+            const auto r = StructureRealizer::realizeShell(BuildingProgram::fromJson(j), *reg.get(name), g);
+            ASSERT_TRUE(r.ok) << name << " / " << sub << ": " << r.error;
+            const int cells = r.floorTopMicro + g.cubes(1);   // the shell's floor top over the pad cube's base, grid cells
+            int ninth = 0;   // the lowest ninth n with (n + 1/2) / 9 >= cells / perM
+            while ((2 * ninth + 1) * g.perM < 2 * StructureGrid::legacy().perM * cells) ++ninth;
+            const int predicted = StructureRealizer::thresholdAbovePadMicro(*reg.get(name), sub, g);
+            const int legacy = StructureRealizer::thresholdAbovePadMicro(*reg.get(name), sub);
+            std::printf("[ threshold ] %s / %s on the foundation grid: floor top %d cells above the pad's base -> %d ninths; the function %d (legacy grid %d)\n",
+                        name.c_str(), sub, cells, ninth, predicted, legacy);
+            EXPECT_EQ(predicted, ninth) << name << " / " << sub;
+            EXPECT_EQ(StructureRealizer::thresholdAbovePadMicro(*reg.get(name), sub, StructureGrid::legacy()), legacy);
+            if (predicted != legacy) ++differsFromLegacy;
+        }
+    }
+    EXPECT_GT(differsFromLegacy, 0) << "no shipped style builds another threshold on the foundation grid - the pin does not vary";
+}
+
 // M5f-3b (docs/evidence/worldforge_v2/m3c_chains/pm_chain628.txt): a typology may declare its entrance's width and its
 // storeys' height. The shipped croft's program as a FIXTURE with entrance_width 3 and story_height 4, autofilled and
 // realized. RED (the autofill as it stood): every exterior door is 1 wide and the storey is the caller's 3.

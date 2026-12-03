@@ -10,6 +10,8 @@
 
 #include <glm/glm.hpp>
 
+#include "core/voxfound/MicroVoxelRelation.h"
+
 namespace Phyxel::Core::VoxFound {
 
 /// level: 0 cube, 1 subcube (sub = 0..2 per axis), 2 microcube (micro = 0..2 inside the subcube).
@@ -37,7 +39,9 @@ inline void placementVoxelsImpl(glm::ivec3 cube, int level, glm::ivec3 sub, glm:
         v1[k] = floorDiv(2 * (lo[k] + size) - 10, 18);
         // no voxel centre inside the box on this axis (a microcube at index 4 of 9 in its cube: [32, 40) units holds
         // neither 31.5 nor 40.5): the voxel under the box's OWN centre (lo + size / 2 units = (2 lo + size) half-units)
-        if (coverEmptyAxis && v0[k] > v1[k]) v0[k] = v1[k] = floorDiv(2 * lo[k] + size, 18);
+        // (only a microcube can hold none: lo / size is then its world micro index, and the voxel is the one
+        // WorldReads::occupiedMicro samples for it - the SAME function, MicroVoxelRelation.h; = floor((2 lo + size) / 18))
+        if (coverEmptyAxis && v0[k] > v1[k]) v0[k] = v1[k] = voxelUnderMicroCentre(floorDiv(lo[k], size));
     }
     for (int x = v0.x; x <= v1.x; ++x)
         for (int y = v0.y; y <= v1.y; ++y)

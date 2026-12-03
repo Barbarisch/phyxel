@@ -97,6 +97,10 @@ struct SettlementMapInput {
     /// as before. It must be the ground the realizer's ways unit reads from the chunks, per micro column, and must
     /// answer outside the site rect.
     std::function<int(int, int)> groundMicroAt;
+    /// Rehearsal merge (the first village, lots 1, 3, 8): the world the map is realized on is the 1/8 m voxel world -
+    /// every level the map states (the ways' paving, a lot's way level, the cells of a door's approach) is stated as
+    /// it WILL STAND there (statePavingAsBuiltOnVoxels, VoxFound::microFeetAsBuilt). Set with groundMicroAt.
+    bool levelsStandOnVoxels = false;
     /// M5b-2 (D44 a, D50-D52 PROPOSED): every lot's PARCEL is conquered inside its rect - the front block (the
     /// frontage edge through the footprint's back row, the rect's full width) unconditionally, the back yard by a
     /// Dijkstra from it with step cost 1 + parcelSlopeWeight * g^2 (g the directional gradient over a 13-cube

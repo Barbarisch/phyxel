@@ -1,4 +1,5 @@
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/MicroVoxelRelation.h"
 #include <mutex>
 #include "core/StructureGrid.h"
 #include "core/StructureForge.h"
@@ -403,7 +404,7 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
                 auto floorDiv = [](int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); };
                 const glm::ivec3 o8(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
                 const int floorTopEighth = o8.y + ctx.shell.floorTopMicro;
-                const int floorTopNinth = floorDiv(9 * floorTopEighth - 4 + 7, 8);
+                const int floorTopNinth = VoxFound::microLevelOverVoxelLevel(floorTopEighth);   // the rule above, from its one place (MicroVoxelRelation.h)
                 const int floorCube = floorDiv(floorTopEighth, 8);   // the world cube holding the standing level
                 // the shell's box in world cubes (the snap never lands inside it - the old path's smin / smax)
                 glm::ivec3 clo(INT_MAX), chi(INT_MIN);

@@ -149,6 +149,19 @@ int padCubeForStreet(int wayFeetMicro, int thresholdAbovePadMicro, int stepUpMic
 std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& groundFeet, const std::vector<bool>& paved,
                                     int stepUpMicro);
 
+/// Rehearsal merge (the first village, lots 1, 3, 8: approach cells stood a micro or more off the map's). A paving
+/// plan is written in 1/9 m micro columns and rows; on a world of 1/8 m voxels nine of them stand on eight, so a
+/// plan can state what cannot stand (core/voxfound/MicroVoxelRelation.h). This restates the plan AS IT WILL STAND,
+/// in place, so that the plan, the stamp taken from it, the settlement map planned from it and the world read back
+/// are one statement:
+///   Y    every column's surface becomes the top row that reads solid once the column is filled to it
+///        (microTopAsBuilt: a surface on the row that shares its voxel with the row above reads one row higher);
+///   X/Z  columns that answer from ONE voxel column carry ONE surface (and cut flag): that of the first of them in
+///        (z, x) order - the voxel column's owner where the plan holds it (microColumnOwner: the cell's centre
+///        column, the one every reader of a cell's standing level samples).
+/// Idempotent. Counts (level / fill / cut) are left as planned. Call ONLY for a world that is that grid.
+void statePavingAsBuiltOnVoxels(PavingPlan& plan);
+
 /// The late STREET SWEEP's selection (M0 row "street sweep protects cells owned by placed objects", register O9): of
 /// the road band's cube cells, the ones the sweep clears. Never a cell inside a building's footprint (x, z, w, d in
 /// cubes, any height - chain 103: a setback-0 doorway cube), never a cell inside a placed object's cube AABB

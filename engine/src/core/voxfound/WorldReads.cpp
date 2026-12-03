@@ -1,5 +1,6 @@
 // docs/VoxelFoundationPlan.md F7.1 -- see WorldReads.h.
 #include "core/voxfound/WorldReads.h"
+#include "core/voxfound/MicroVoxelRelation.h"
 
 namespace Phyxel::Core::VoxFound {
 
@@ -47,7 +48,8 @@ uint8_t WorldReads::voxel(glm::ivec3 v) const {
 
 bool WorldReads::occupiedMicro(glm::ivec3 micro) const {
     // the voxel under the micro cell's centre: floor((m + 0.5) / 9 * 8) = floor((16 m + 8) / 18), exactly in integers
-    auto v = [](int m) { return wrDiv(16 * m + 8, 18); };
+    // (stated once, in MicroVoxelRelation.h - the lone micro cell's WRITE and every planner take the same function)
+    auto v = [](int m) { return voxelUnderMicroCentre(m); };
     return voxel({v(micro.x), v(micro.y), v(micro.z)}) != 0;
 }
 

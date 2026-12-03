@@ -535,7 +535,18 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
         for (const auto& [id, o] : rig.placed.getAllObjects())
             if (o.category == "structure" && cx >= o.boundingMin.x && cx <= o.boundingMax.x && cz >= o.boundingMin.z && cz <= o.boundingMax.z) bld = &o;
         ++goalChecked;
-        if (!bld) { std::printf("[ M5a-1 ]   goal box of '%s': no placed structure holds its start (%d,%d)\n", label.c_str(), cx, cz); ++goalWrong; continue; }
+        if (!bld) {
+            std::printf("[ M5a-1 ]   goal box of '%s': no placed structure holds its start (%d,%d)\n", label.c_str(), cx, cz); ++goalWrong;
+            // REHEARSAL-DIAG (the town's general store, 2 wrong): the structure records standing near the start
+            constexpr int kNear = 12;
+            for (const auto& [id2, o2] : rig.placed.getAllObjects())
+                if (o2.category == "structure" && cx >= o2.boundingMin.x - kNear && cx <= o2.boundingMax.x + kNear && cz >= o2.boundingMin.z - kNear && cz <= o2.boundingMax.z + kNear)
+                    std::printf("[ M5a-1 ]     near it: structure %s type %s at (%d,%d,%d) bbox (%d,%d,%d)..(%d,%d,%d)\n", o2.id.c_str(), o2.templateName.c_str(),
+                                static_cast<int>(o2.position.x), static_cast<int>(o2.position.y), static_cast<int>(o2.position.z),
+                                static_cast<int>(o2.boundingMin.x), static_cast<int>(o2.boundingMin.y), static_cast<int>(o2.boundingMin.z),
+                                static_cast<int>(o2.boundingMax.x), static_cast<int>(o2.boundingMax.y), static_cast<int>(o2.boundingMax.z));
+            continue;
+        }
         const auto& g = r["goal_box"];
         const glm::ivec3 lo(g[0].get<int>(), g[1].get<int>(), g[2].get<int>()), hi(g[3].get<int>(), g[4].get<int>(), g[5].get<int>());
         bool matched = false;
@@ -6330,8 +6341,20 @@ TEST(SettlementMapLiveSiteTest, TheLabRigWithFloraIsTheEditorsWorldBeforeAndAfte
     for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == 0) status = e.status;
     EXPECT_EQ(status, "built");
     const nlohmann::json b = labBoxSum(rig, "the flora rig after the build");
-    EXPECT_EQ(b.value("voxels", -1LL), 99115802LL) << "the hamlet built headless is not the editor's hamlet";
-    EXPECT_EQ(b.value("sum", std::string("?")), "6d5720300dfe73ed") << "the hamlet built headless is not the editor's hamlet (positions or material names differ)";
+    // PORT(voxfound): RE-PINNED 2026-12-03 from 6d5720300dfe73ed / 99,115,802 to the editor's own sum on the code that
+    // (1) plans the settlement map on the terrain's top voxel (not whole cubes), (2) keeps a door spur straight at an
+    // approach the map states, (3) leaves out a restored side column that shares its voxel column with a paved one.
+    // On that code the editor (scratch pin1/run.txt, 13:16: fresh db, lazy build from the west) and the rig both gave
+    // d219d8fbb7427ed7 over 99,088,005 voxels. RE-PINNED AGAIN the same day, after three more changes to what is
+    // built: (4) a paving plan is stated as it will stand on the voxel world (one surface per voxel column, a
+    // surface on the row that reads one higher stated there) and the half cell at a door leaves the spur's start
+    // column its own world column, (5) the seat's threshold offset is the 1/8 m shell's, (6) the sink's no-stacking
+    // test uses the new shell's footprint. The editor run that gives THIS value: scratch pin2/run.txt (13:51, the
+    // same session shape) - built, gate 10 walkable / 0 blocked, box sum a5bc7a10d27638e6 over 99,087,968 voxels
+    // after the build, after the save and after a restart; the rig gave the same sum BEFORE this value was written
+    // here (scratch rehearsal_pin_labrig_final.txt, red against the earlier pin). rig == editor is the condition.
+    EXPECT_EQ(b.value("voxels", -1LL), 99087968LL) << "the hamlet built headless is not the editor's hamlet";
+    EXPECT_EQ(b.value("sum", std::string("?")), "a5bc7a10d27638e6") << "the hamlet built headless is not the editor's hamlet (positions or material names differ)";
 }
 // REHEARSAL-DIAG (the census pass, Part 1: the test world is not the editor's world). The lab world BEFORE any build,
 // read by the editor's own function with its diag keys. Environment: REHEARSAL_DIAG_REQ = a JSON file holding a LIST of

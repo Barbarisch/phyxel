@@ -49,6 +49,7 @@
 #include "utils/Logger.h"
 #include "core/voxfound/WorldReads.h"   // rehearsal merge: residency (hasChunk) for the ported scans
 #include "core/voxfound/StorageLab.h"   // rehearsal merge: kVoxelsPerM, the terrain function's top voxel (the map's ground)
+#include "core/voxfound/MicroVoxelRelation.h"   // rehearsal merge: the ONE statement of micro cells on world voxels
 
 namespace Phyxel {
 namespace Core {
@@ -112,20 +113,12 @@ int settlementTopScanBelow(ChunkManager* cm, int oy, int wx, int wz, bool floraB
 // read scans only the part-filled top cell (at most a cell's rows where the ground is found in it); measured and logged.
 // The two grids these reads cross, NAMED (rehearsal merge, the village): the settlement works in micro cells -
 // kMicroPerCell to the side of a cube cell - and the world's own voxels are VoxFound::kVoxelsPerM to the same side.
-constexpr int kMicroPerCell = 9;
-// The world voxel under the CENTRE of micro cell m (WorldReads::occupiedMicro's stated sampling), exactly in
-// integers: floor((m + 1/2) * kVoxelsPerM / kMicroPerCell).
-static int voxelUnderMicroCentre(int m) {
-    const int n = 2 * VoxFound::kVoxelsPerM * m + VoxFound::kVoxelsPerM, d = 2 * kMicroPerCell;
-    return n >= 0 ? n / d : -((-n + d - 1) / d);
-}
-// Its inverse for a column's top: the HIGHEST micro cell whose centre lies in voxel v or under it - the top micro row
-// occupiedMicro answers "solid" for when v is the column's top solid voxel. (2 kVoxelsPerM m + kVoxelsPerM <
-// 2 kMicroPerCell (v + 1), in integers.)
-static int topMicroUnderVoxelTop(int v) {
-    const int n = 2 * kMicroPerCell * (v + 1) - VoxFound::kVoxelsPerM - 1, d = 2 * VoxFound::kVoxelsPerM;
-    return n >= 0 ? n / d : -((-n + d - 1) / d);
-}
+constexpr int kMicroPerCell = VoxFound::kMicroPerMetre;
+static_assert(VoxFound::kVoxelsPerMetre == VoxFound::kVoxelsPerM, "MicroVoxelRelation.h states the store's own grid");
+// The world voxel under the CENTRE of micro cell m (WorldReads::occupiedMicro's stated sampling) and its inverse for
+// a column's top: stated ONCE, in core/voxfound/MicroVoxelRelation.h (they were defined here until the village pass).
+using VoxFound::voxelUnderMicroCentre;
+using VoxFound::topMicroUnderVoxelTop;
 
 static int groundTopMicroBelow(const ChunkManager* cm, int mx, int mz, int capMicroY, int floorMicroY) {
     if (!cm) return INT_MIN;
@@ -775,6 +768,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     mi.groundMicroAt = [topVoxel, ox, oz](int mx, int mz) {
                         return topMicroUnderVoxelTop(topVoxel(voxelUnderMicroCentre(ox * kMicroPerCell + mx), voxelUnderMicroCentre(oz * kMicroPerCell + mz))) + 1;
                     };
+                    mi.levelsStandOnVoxels = true;   // the map's levels are stated as they will stand on this grid
                     mi.gradeHeightAt = [topVoxel, ox, oz](int x, int z) {
                         const int vx0 = (ox + x) * VoxFound::kVoxelsPerM, vz0 = (oz + z) * VoxFound::kVoxelsPerM;
                         int top = INT_MIN;
@@ -865,7 +859,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 mapStyleReg.loadFromFile("resources/structure_styles.json");
                 for (const auto& sn : styles) {
                     const Core::StyleProfile* sp = mapStyleReg.get(sn);
-                    mi.thresholdAbovePad[sn] = Core::StructureRealizer::thresholdAbovePadMicro(sp ? *sp : Core::StyleProfile{}, "slab");
+                    // rehearsal merge (the first village: lots 0, 5, 7 - the forge's threshold stood 1 ninth under the
+                    // map's): the offset of the grid the shell WILL be realized on - the canvas sink's 1/8 m shell where
+                    // this build (or, for a map-only bake, the host that realizes it) goes through the sink
+                    mi.thresholdAbovePad[sn] = Core::StructureRealizer::thresholdAbovePadMicro(
+                        sp ? *sp : Core::StyleProfile{}, "slab", (canvasSink || mapOnly) ? Core::StructureGrid::foundation() : Core::StructureGrid::legacy());
                 }
             }
             if (p.value("map_water_check", false) && mi.waterAt && chunkManager && terrain) {   // (also run below the legacy branch)
@@ -1159,7 +1157,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             styleReg.loadFromFile("resources/structure_styles.json");
             for (const auto& sn : styles) {
                 const Core::StyleProfile* sp = styleReg.get(sn);
-                (*sharedPadOffset)[sn] = Core::StructureRealizer::thresholdAbovePadMicro(sp ? *sp : Core::StyleProfile{}, "slab");
+                // rehearsal merge: on the grid the forge realizes the shell on (StructureForge::stageRealize: the
+                // foundation grid exactly when the build goes through the canvas sink) - "threshold - pad * 9" was 13
+                // where this said 14 for a 0.5 floor (4 eighths, not 5 ninths)
+                (*sharedPadOffset)[sn] = Core::StructureRealizer::thresholdAbovePadMicro(
+                    sp ? *sp : Core::StyleProfile{}, "slab", canvasSink ? Core::StructureGrid::foundation() : Core::StructureGrid::legacy());
             }
         }
         // Road-band cells (world coords, walkable headroom over the paving) recorded by
@@ -2044,6 +2046,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 };
             const auto wayPlanT0 = std::chrono::steady_clock::now();
             Core::PavingPlan pave = Core::planWayPaving(mapRibbons, planGround, abox, tierStreetMat, mapPlazas, *fordCells);
+            // rehearsal merge (the first village, lots 1, 3, 8): the plan AS IT WILL STAND on the voxel world - before
+            // the stamp, the seats and the spurs read it (the map's planner restates its own plan the same way)
+            if (chunkManager && chunkManager->voxFoundReads()) Core::statePavingAsBuiltOnVoxels(pave);
             const double wayPlanMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wayPlanT0).count();
             // the eighth audit (C): paved columns the plan does NOT flag as cut whose LIVE ground stands above their surface
             long buriedNonCut = 0;
@@ -2231,8 +2236,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // M0: NO spurs here. The spurs run in the "door spurs" unit AFTER the buildings,
             // from each REALIZED front door (a refused lot records no door -> no spur).
             const std::vector<Core::DoorAnchor> doors;
-            const Core::PavingPlan pave = Core::planStreetPaving(
+            Core::PavingPlan pave = Core::planStreetPaving(
                 streets, glm::ivec2(ox, oz), doors, bFoot, groundMicro, abox, paveMat);
+            if (chunkManager->voxFoundReads()) Core::statePavingAsBuiltOnVoxels(pave);   // rehearsal merge: as the ways unit
             const PavingApply ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
                                                    pavedCols, *sharedRoadBand, *sharedStamp, paveMat, sharedSides.get());
             const long placedMicros = ap.placedMicros;
@@ -2324,6 +2330,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             };
             Core::PavingPlan pave = Core::planDoorSpurs(doors, bFoot, streetStamp, spurGround,
                                                         abox, tierStreetMat, doorLevelsStated);
+            const bool spursOnVoxels = chunkManager && chunkManager->voxFoundReads();
+            if (spursOnVoxels) Core::statePavingAsBuiltOnVoxels(pave);   // rehearsal merge: the plan as it will stand (again after the half cell below)
             (*pathsJsonP)["spurs_straight_on_a_stated_approach"] = pave.spursStraightOnAStatedApproach;
             LOG_INFO_FMT("Settlement", "door spurs: " << pave.spursStraightOnAStatedApproach << " kept straight on an approach the map states (the ways' grade did not fit them), "
                          << pave.spursByALongerRun << " by a longer run, " << pave.spursAtTheOldCap << " at the old cap");
@@ -2382,6 +2390,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     return false;
                 };
                 int stubDoors = 0, stubCols = 0, stubKept = 0, stubNoSpur = 0, stubWorstRiser = 0, stubFill = 0, stubLevel = 0, stubCut = 0;
+                int stubSharedWithStart = 0;   // rows left to the spur's start column (they are its own world column)
                 std::string stubNotes;
                 for (size_t di = 0; di < doors.size(); ++di) {
                     const glm::ivec2 n = doorOut[di];
@@ -2393,12 +2402,26 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const int T = doors[di].surfaceY;   // the threshold's surface (standing level less one)
                     int level = T, added = 0, worst = 0, prev = T;
                     std::string levels;
-                    for (int i = 0; i < kHalfCell; ++i) {   // i = 0 at the wall face, kHalfCell - 1 beside the spur's start column
-                        const int reach = step * (kHalfCell - i);   // what the risers still to come (the spur's start included) can take
+                    // Rehearsal merge (the first village, lots 1 and 3: the cell outside the door stood at the
+                    // THRESHOLD, 894, where the map states 890). On the voxel world the column next to the spur's start
+                    // column can answer from the start column's OWN voxel column (nine micro columns on eight voxel
+                    // columns: the cell's centre column and the one after it) - paving it at the tread's level raised
+                    // the start column itself. The half cell's columns are the ones that are NOT the start column's
+                    // world column; the risers are spread over those that remain (one fewer on that side of a cell).
+                    const int startAlong = n.x != 0 ? doors[di].x : doors[di].z;
+                    std::vector<int> back;   // columns back from the spur's start column toward the wall, the wall face first
+                    for (int j = kHalfCell; j >= 1; --j) {
+                        const int along = startAlong - (n.x != 0 ? n.x : n.y) * j;
+                        if (spursOnVoxels && voxelUnderMicroCentre(along) == voxelUnderMicroCentre(startAlong)) { ++stubSharedWithStart; continue; }
+                        back.push_back(j);
+                    }
+                    const int backN = static_cast<int>(back.size());
+                    for (int i = 0; i < backN; ++i) {   // i = 0 at the wall face, backN - 1 beside the spur's start column
+                        const int reach = step * (backN - i);   // what the risers still to come (the spur's start included) can take
                         level = std::clamp(level, s0 - reach, s0 + reach);
                         worst = std::max(worst, std::abs(level - prev)); prev = level;
                         levels += (i ? "," : "") + std::to_string(level);
-                        const int j = kHalfCell - i;   // columns back from the spur's start column toward the wall
+                        const int j = back[static_cast<size_t>(i)];
                         for (int o = -abox.halfWidthMicro; o <= abox.halfWidthMicro; ++o) {
                             const int cx = doors[di].x - n.x * j + (n.y != 0 ? o : 0), cz = doors[di].z - n.y * j + (n.x != 0 ? o : 0);
                             if (planned.count({cx, cz}) || wayS.count({cx, cz})) { ++stubKept; continue; }
@@ -2424,7 +2447,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (a.z != b.z) return a.z < b.z;
                     return a.x < b.x;
                 });
-                LOG_INFO_FMT("Settlement", "door spurs: the half cell at the door - " << stubCols << " columns paved from the wall face for " << stubDoors << " of " << doors.size()
+                if (spursOnVoxels) Core::statePavingAsBuiltOnVoxels(pave);   // the half cell's columns too: one statement per world column
+                (*pathsJsonP)["spur_door_half_cell_rows_left_to_the_start_column"] = stubSharedWithStart;
+                LOG_INFO_FMT("Settlement", "door spurs: the half cell at the door - " << stubSharedWithStart << " row(s) left to the spur's start column (its own world column); " << stubCols << " columns paved from the wall face for " << stubDoors << " of " << doors.size()
                              << " doors (" << stubFill << " fill, " << stubLevel << " level, " << stubCut << " cut; " << stubKept << " already the spur's or the way's, "
                              << stubNoSpur << " door(s) without a spur start), worst riser " << stubWorstRiser << " micro against a step-up of " << step << ":" << stubNotes);
                 (*pathsJsonP)["spur_door_half_cell_columns"] = stubCols;
@@ -3639,7 +3664,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // stop one layer early). approachMicrosCleared now counts 1/8 m VOXELS removed, not micros.
                 const Core::VoxFound::WorldReads* reads = chunkManager->voxFoundReads();
                 if (!reads || !chunkManager->hasVoxFoundMaterialAt() || !chunkManager->voxFoundWrite()) return;
-                auto underCentre = [](int m) { const int n = 16 * m + 8; return n >= 0 ? n / 18 : -((-n + 17) / 18); };
+                auto underCentre = [](int m) { return voxelUnderMicroCentre(m); };   // (MicroVoxelRelation.h)
                 std::set<std::tuple<int, int, int>> taken;
                 std::vector<std::pair<glm::ivec3, std::string>> air;
                 for (int my = fromMicro; my < limitMicro; ++my) {
@@ -3727,6 +3752,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // threshold down to the way (<= 4 a cell, never above the threshold: the lintel); a cell above its
                 // level is CUT, below it FILLED; the way's cells are anchors (one sill on its edge at most)
                 std::vector<int> fills = Core::planDoorstepLevels(threshold, groundFeet, pavedCell, kStepUpMicro);
+                // rehearsal merge: a tread's level as it will STAND on the voxel world (the map states its own the same way)
+                if (chunkManager->voxFoundReads())
+                    for (int& f : fills) if (f != INT_MIN) f = VoxFound::microFeetAsBuilt(f);
                 const Core::MapLot* stepLot = nullptr; int stepRec = -1;
                 if (fd.hasDoor && approachesP) {   // increment D: what was read here against the map's approach
                     for (size_t li = 0; li < stepLots->size(); ++li) {
@@ -3918,6 +3946,20 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (probe.fits(mx, y, mz) && probe.supported(mx, y, mz)) return y;
                 return INT_MIN;
             };
+            // Rehearsal merge (the town, lot 11 - a bakery whose asked cell had "no standing place"; measured: the cell
+            // is a way's edge under a cut bank, the cell's top cell holds the bank's sliver 4 m over the paving, the hint
+            // was that cell's top face and the seat is sought within 40 micro under it at the CENTRE column - whose own
+            // top, the paving, stands 44 under). THE HINT FOR A CELL'S STANDING PLACE where no level is known: the first
+            // free row over the CENTRE column's own ground (the micro-column read, tree-blind, from the cell's top cell
+            // down) - the column seatFeet stands the walker on - not the top face of a cell another column fills.
+            // On a world of whole cubes the two are one and the cell's top face is kept.
+            auto cellSeatHint = [&](int cx, int cz) {
+                const int cellTopFace = (terrainTopAt(cx, cz) + 1) * kMicroPerCell;
+                if (!chunkManager->voxFoundReads()) return cellTopFace;
+                const int centre = kMicroPerCell / 2;   // the cell's centre column, as topBelow / seatFeet
+                const int colTop = groundTopMicroBelow(chunkManager, cx * kMicroPerCell + centre, cz * kMicroPerCell + centre, cellTopFace - 1, 0);
+                return colTop != INT_MIN ? colTop + 1 : cellTopFace;
+            };
             nlohmann::json routesJ = nlohmann::json::array();
             std::vector<std::string> rehearsalDiagLines; bool rehearsalDiagAnyBlocked = false;   // REHEARSAL-DIAG (temporary)
             int walkable = 0, blocked = 0, skipped = 0;
@@ -4062,7 +4104,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (sdBlocked) rehearsalDiagAnyBlocked = true;
                     auto& DL = rehearsalDiagLines;
                     const std::string T = std::string(sdBlocked ? "BLOCKED " : "PASS ") + tag + " | ";
-                    auto vox8 = [](int m) { const int a = 16 * m + 8; return a >= 0 ? a / 18 : -((-a + 17) / 18); };
+                    auto vox8 = [](int m) { return voxelUnderMicroCentre(m); };   // (MicroVoxelRelation.h)
                     auto matAt = [&](int x, int y, int z) { return chunkManager->voxFoundMaterialAt(glm::ivec3(vox8(x), vox8(y), vox8(z))); };
                     const int yLo = std::min(in.from.y, in.to.y) - 6, yHi = std::max(in.from.y, in.to.y) + 22;
                     const glm::ivec2 nrm = da.normal, tan(std::abs(da.normal.y), std::abs(da.normal.x));
@@ -4183,8 +4225,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const bool placed = orr.placed;
                     const glm::ivec2 a = orr.a, b = orr.b;
                     const std::string label = orr.label;
-                    const int fi = placed ? seatFeet(a.x, a.y, (terrainTopAt(a.x, a.y) + 1) * 9) : INT_MIN;
-                    const int fo = placed ? seatFeet(b.x, b.y, (terrainTopAt(b.x, b.y) + 1) * 9) : INT_MIN;
+                    const int fi = placed ? seatFeet(a.x, a.y, cellSeatHint(a.x, a.y)) : INT_MIN;
+                    const int fo = placed ? seatFeet(b.x, b.y, cellSeatHint(b.x, b.y)) : INT_MIN;
                     if (fi == INT_MIN || fo == INT_MIN) {
                         LOG_WARN_FMT("Settlement", "walkability: " << label << " has no walkable end on " << (placed ? "one side (an end does not seat)" : "one side of the wall along the road")
                                      << " - NOT walked, counted skipped");
@@ -4244,7 +4286,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             if (sharedMarket->present) {
                 const auto& mk = *sharedMarket;
                 const auto walkOne = [&](const glm::ivec2& a, const glm::ivec2& b, const std::string& label, bool counts) {
-                    const int fa = seatFeet(a.x, a.y, (terrainTopAt(a.x, a.y) + 1) * 9), fb = seatFeet(b.x, b.y, (terrainTopAt(b.x, b.y) + 1) * 9);
+                    const int fa = seatFeet(a.x, a.y, cellSeatHint(a.x, a.y)), fb = seatFeet(b.x, b.y, cellSeatHint(b.x, b.y));
                     nlohmann::json j = {{"label", label}, {counts ? "market" : "market_stall", true}};
                     if (!counts) j["recorded_only"] = true;
                     bool ok = false;
@@ -4284,7 +4326,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // M5d-3 (D66 PROPOSED): every tower built on the map's wall WORKS from the ground at its door - on foot, both ways
             int towerRoutes = 0, towerBlocked = 0, towerUnplaced = 0, towerStreetRoutes = 0, towerStreetReached = 0;
             for (const auto& tw : *sharedWallTowers) {
-                const int fo = seatFeet(tw.out.x, tw.out.y, (terrainTopAt(tw.out.x, tw.out.y) + 1) * 9);
+                const int fo = seatFeet(tw.out.x, tw.out.y, cellSeatHint(tw.out.x, tw.out.y));
                 if (fo == INT_MIN) {
                     // the audit of M5d-3 (defect 1): a tower nobody can stand in front of is a tower that cannot be used -
                     // BLOCKED (it refuses the build), not skipped
@@ -4324,7 +4366,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 }
                 if (tw.hasStreet) {   // RECORDED ONLY (D66): is the tower's door reached from the nearest way? Not counted walkable or blocked.
                     ++towerStreetRoutes;
-                    const int fs = seatFeet(tw.street.x, tw.street.y, (terrainTopAt(tw.street.x, tw.street.y) + 1) * 9);
+                    const int fs = seatFeet(tw.street.x, tw.street.y, cellSeatHint(tw.street.x, tw.street.y));
                     bool reached = false;
                     int sReachedStart = -1, sReachedGoal = -1;
                     glm::ivec3 sPinchFrom(0), sPinchTo(0);
@@ -4373,7 +4415,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 const Core::NavAgentProfile navAgent{};
                 graph.buildRegion(glm::ivec2(navSite.x - 8, navSite.y - 8), glm::ivec2(navSite.x + navSite.z + 8, navSite.y + navSite.w + 8), navAgent);
                 const auto standAt = [&](const glm::ivec2& c, glm::vec3& out) {
-                    const int f = seatFeet(c.x, c.y, (terrainTopAt(c.x, c.y) + 1) * 9);
+                    const int f = seatFeet(c.x, c.y, cellSeatHint(c.x, c.y));
                     if (f == INT_MIN) return false;
                     out = glm::vec3(static_cast<float>(c.x) + 0.5f, static_cast<float>(f) / 9.0f, static_cast<float>(c.y) + 0.5f);
                     return true;
@@ -4402,7 +4444,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         // what stands there: the feet at the asked cell and at its 8 neighbours, and the hub's (chain 500)
                         std::string ring;
                         for (int dz = 1; dz >= -1; --dz) for (int dx = -1; dx <= 1; ++dx) {
-                            const int f = seatFeet(cell.x + dx, cell.y + dz, (terrainTopAt(cell.x + dx, cell.y + dz) + 1) * 9);
+                            const int f = seatFeet(cell.x + dx, cell.y + dz, cellSeatHint(cell.x + dx, cell.y + dz));
                             ring += " " + (f == INT_MIN ? std::string("-") : std::to_string(f));
                         }
                         LOG_WARN_FMT("Settlement", "walkability: BLOCKED on the residents' graph - " << label << " at (" << cell.x << "," << cell.y << ") "

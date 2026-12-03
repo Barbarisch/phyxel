@@ -77,7 +77,18 @@ CanvasPlacement placeCanvas(const CanvasPlacerHost& host, std::vector<StructureR
         return host.voxelAt(p);
     };
     if (host.clearOverlaps) {
-        const int fx0 = ox8 + clo.x, fx1 = ox8 + chi.x, fz0 = oz8 + clo.z, fz1 = oz8 + chi.z;
+        // Rehearsal merge (the town: 24 buildings reported built, 23 standing - a general store was aired from its
+        // floor up, its props and its record removed, when the croft on the next lot was built: the two canvases'
+        // boxes met by one row, EAVE to EAVE, across the gap between the lots). "No stacking" is the old pipeline's
+        // rule (StructureForge::stageFootprint): the NEW building's FOOTPRINT against what stands - not its eaves.
+        // The footprint here = the shell's extent on its floor's top row (the row under the walkable surface: the
+        // floor and the walls' feet; no eave, no chimney cap); a canvas with nothing on that row keeps its whole box.
+        glm::ivec3 flo(std::numeric_limits<int>::max()), fhi(std::numeric_limits<int>::min());
+        bool anyOnTheFloorRow = false;
+        for (const glm::ivec3& c : occ)
+            if (c.y == floorTopCell - 1) { flo = glm::min(flo, c); fhi = glm::max(fhi, c); anyOnTheFloorRow = true; }
+        if (!anyOnTheFloorRow) { flo = clo; fhi = chi; }
+        const int fx0 = ox8 + flo.x, fx1 = ox8 + fhi.x, fz0 = oz8 + flo.z, fz1 = oz8 + fhi.z;
         for (const auto& st : structures) {
             const bool overlap = st.lo.x <= fx1 && st.hi.x >= fx0 && st.lo.z <= fz1 && st.hi.z >= fz0;
             if (!overlap) {
