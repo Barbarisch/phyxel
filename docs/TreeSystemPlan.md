@@ -605,6 +605,19 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     - 133 flora / far / edit-layer tests pass (p4_green_audit5.txt). Live: Rig C / D / g4 run 3 PASS on all 13
       assertions incl. the stage-6 top (oak 2's box above 1 m == its pre-placement oak-material baseline 14,352 at
       stage 6) (p4_rig_cd_run3.txt, p4_audit5_console.txt).
+  - **4.7 live stress, first run (2026-12-04) -- FAIL, a real cost finding.** `tools/flora_4_stress.py` (Perlin seed 7
+    forest, one launch). S1 (+25 y over the 32 resident chunks): the re-stamp changed 160 plants / 12.5 M voxels;
+    worker 40-59 s (off-thread, acceptable), but the main-thread APPLY took 35 s over 4,069 frames, max 307 ms, p50 frame
+    206 ms (p4_stress_run2_restamps.txt). Cause: in dense foliage a 1,024-cell slice costs 100-300 ms and slicing has a
+    ~20-40x per-voxel overhead vs a whole plant (1.2 us / voxel whole; 20-50 us sliced). The incremental main-thread
+    apply cannot meet any frame budget in a real forest. S2-S4 of that run are INVALID (they waited behind S1; S3 used a
+    stale build height; S4's resident-chunk field is not the switched world's) -- the rig needs those fixed.
+    Only 160 plants are resident in 32 chunks: "1,000 plants at once" needs a bigger region or several.
+    **DECISION (2026-12-04): re-stamps move to a CHUNK-SWAP design** -- the worker builds each changed chunk COMPLETE
+    (old/new generation, recompose over a snapshot of the store + edit-layer base, faces by the CPU reference mesher
+    that the GPU builder must equal exactly) and the main thread swaps every changed chunk in ONE frame (atomic for
+    every plant, a superset of "atomic per plant"); a chunk the player edited during the job falls back to the
+    incremental path. Reason: the measured main-thread cost above.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Phase 4 live STRESS (docs/TreeSystemPlan.md §7.5) in ONE engine launch (owner 2026-12-04: short test loop).
+Release engine, port 8471, project FloraStressLab (created here: Perlin seed 7, streaming, a fresh forge-v2 DB -- the
+generator's own forest around x 8180, z 120, the area the unit tests use). Frames come from the engine's recorder
+(/api/debug/record: per-frame frame_ms), voxels are read back per 1 m cube, the re-stamp from restamp_last.
+
+PREDICTIONS (written before the run):
+ S1 1,000 mixed-age plants changing stage at once: a global +25 y over the resident forest. The re-stamp lands
+    (every plant) with NO frame of its own above the 4 ms budget -- EXPECTED TO FAIL (4.2 measured 21-29 ms slices);
+    reported with the real numbers.
+ S2 a glowing forest: 40 enchanted oaks: the uploaded point lights never exceed the renderer's budget at any sample,
+    and +30 y keeps the light ids (>= 80 % of the ids seen before are seen after; the renderer picks a subset).
+ S3 a structure in an old forest (stand age 400 over its lot): the engine's StructureForge build (hall_house 16 x 7) leaves
+    no plant voxel inside the footprint, and +100 y later still none (no regrowth on the lot).
+ S4 a streaming flight through old-growth giants (stand age 400-600 over a 600 m strip): a 25 m/s camera path, cold
+    then warm. Reported: max / p99 frame ms and resident chunks; PASS = the flight completes and streaming keeps
+    up (no stall: the path progress reaches 1 and resident chunks never drop to 0).
+Provenance: every plant is the engine's forge-v2 generator; the building is StructureForge (POST /api/structure/build).
+"""
+import json
+import os
+import shutil
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora_4_rig_a as A  # noqa: E402
+
+call = A.call
+PROJ = os.path.join(os.path.expanduser("~"), "Documents", "PhyxelProjects", "FloraStressLab")
+CX, CZ = 8180, 120
+LOG, RES = [], {}
+
+
+def say(s):
+    print(s, flush=True)
+    LOG.append(s)
+
+
+def setup():
+    A.setup()   # FloraGrowthLab as the template (code, resources); then a Perlin streaming copy
+    if os.path.isdir(PROJ):
+        shutil.rmtree(PROJ)
+    shutil.copytree(A.PROJ, PROJ)
+    g = json.load(open(os.path.join(PROJ, "game.json"), encoding="utf-8"))
+    g["name"] = "FloraStressLab"
+    g["description"] = "TreeSystemPlan §7.5 live stress: Perlin seed 7 streaming forest; written by tools/flora_4_stress.py"
+    g["world"] = {"type": "Perlin", "seed": 7, "streaming": True, "loadRadius": 5, "unloadRadius": 8}
+    g["camera"] = {"position": {"x": CX, "y": 80, "z": CZ + 40}, "yaw": -90, "pitch": -20}
+    json.dump(g, open(os.path.join(PROJ, "game.json"), "w", encoding="utf-8"), indent=1)
+    for f in ("default.db", "default.db-wal", "default.db-shm"):
+        p = os.path.join(PROJ, "worlds", f)
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def launch():
+    A.PROJ = PROJ
+    return A.launch()
+
+
+def wait(timeout=240):
+    t0 = time.time()
+    st = {}
+    while time.time() - t0 < timeout:
+        time.sleep(1.0)
+        st = call("POST", "/api/flora/growth", {})
+        if st.get("restamp_pending") is False:
+            return True, st.get("restamp_last")
+    return False, {"TIMEOUT": True, "pending": st.get("restamp_pending")}
+
+
+def surface(x, z):
+    for y in range(220, -40, -1):
+        v = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {})
+        mats = v.get("materials") or {}
+        if any(m in A.TERRAIN for m in mats):
+            return y
+    return None
+
+
+def record(fn, max_frames=6000):
+    call("POST", "/api/debug/record", {"start": True, "max_frames": max_frames})
+    fn()
+    call("POST", "/api/debug/record", {"stop": True})
+    rows = []
+    frm = 0
+    while True:
+        d = call("GET", f"/api/debug/record?from={frm}&count=500", timeout=60)
+        chunk = d.get("rows") if isinstance(d.get("rows"), list) else []
+        if not chunk:
+            break
+        rows += chunk
+        frm += len(chunk)
+        if len(chunk) < 500:
+            break
+    ms = sorted(r.get("frame_ms", 0) for r in rows)
+    p = lambda q: ms[min(len(ms) - 1, int(q * len(ms)))] if ms else None
+    return rows, {"frames": len(ms), "max_ms": ms[-1] if ms else None, "p99_ms": p(0.99), "p50_ms": p(0.5)}
+
+
+def plant_vox(x0, x1, z0, z1, y0, y1):
+    n = 0
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            for y in range(y0, y1):
+                mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("materials") or {}
+                n += sum(c for m, c in mats.items() if m not in A.TERRAIN and m not in ("", "air"))
+    return n
+
+
+def flora_ids():
+    L = call("GET", "/api/lights")
+    return L.get("point_light_count", 0), L.get("max_point_lights", 32), {pl["id"] for pl in L.get("point_lights", [])}
+
+
+def main():
+    tag = sys.argv[1] if len(sys.argv) > 1 else "run"
+    LOG.append(__doc__.split("PREDICTIONS")[1].split("Provenance")[0])
+    setup()
+    proc = launch()
+    try:
+        time.sleep(40)
+        wait()
+        call("POST", "/api/flora/growth", {"mode": "scripted"})
+        gy = surface(CX, CZ)
+        say(f"surface at ({CX}, {CZ}): {gy}")
+        # ---- S1 ----
+        res = {}
+        def s1():
+            call("POST", "/api/flora/growth", {"advance_years": 25})
+            res["ok"], res["last"] = wait()
+        rows, st = record(s1)
+        last = res["last"] if isinstance(res["last"], dict) else {}
+        RES["S1 re-stamp landed"] = bool(res["ok"])
+        RES["S1 every frame <= 4 ms (expected FAIL)"] = (st["max_ms"] or 1e9) <= 4.0
+        say(f"S1 +25 y: plants {last.get('plants')}, voxels {last.get('voxels_changed')}, re-stamp frames {last.get('frames')}, "
+            f"max re-stamp frame {last.get('max_frame_ms')} ms; recorder: {st}; first row keys "
+            f"{sorted(rows[0].keys()) if rows else None}")
+        # ---- S2 ----
+        n = 0
+        for i in range(8):
+            for j in range(5):
+                r = call("POST", "/api/flora/place_plant", {"species": "enchanted_oak", "age": 60, "x": CX - 20 + i * 5 + 0.5,
+                                                            "z": CZ - 10 + j * 5 + 0.5, "force": True})
+                n += "error" not in r
+        wait()
+        time.sleep(3)
+        before, worst, budget = set(), 0, 32
+        for _ in range(10):
+            c, budget, ids = flora_ids()
+            worst = max(worst, c)
+            before |= ids
+            time.sleep(0.5)
+        call("POST", "/api/flora/growth", {"advance_years": 30, "x0": CX - 22, "z0": CZ - 12, "x1": CX + 22, "z1": CZ + 12})
+        wait()
+        time.sleep(3)
+        after = set()
+        for _ in range(10):
+            c, budget, ids = flora_ids()
+            worst = max(worst, c)
+            after |= ids
+            time.sleep(0.5)
+        overlap = len(before & after) / max(1, len(before))
+        RES["S2 lights within budget at every sample"] = worst <= budget
+        RES["S2 light ids kept across +30 y (>= 80 %)"] = overlap >= 0.8 and bool(before)
+        say(f"S2 {n} enchanted oaks: max uploaded lights {worst} / budget {budget}; ids before {len(before)}, after "
+            f"{len(after)}, kept {overlap:.0%}")
+        # ---- S3 ----
+        lot = {"x0": 8126, "z0": 60, "x1": 8150, "z1": 78}
+        call("POST", "/api/flora/stand_age", {**lot, "age_min": 400, "age_max": 400})
+        wait()
+        fx, fz, fy = 8130, 66, 28
+        before3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        b = call("POST", "/api/structure/build", {"schema": "v2", "type": "house", "typology": "hall_house",
+                                                  "footprint": [16, 7], "stories": 1, "position": {"x": fx, "y": fy, "z": fz}},
+                 timeout=300)
+        if "async_id" in b:
+            for _ in range(1200):
+                s = call("GET", f"/api/async/{b['async_id']}")
+                if s.get("status") == "complete" or "error" in s:
+                    b = s
+                    break
+                time.sleep(0.25)
+        wait()
+        after3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        call("POST", "/api/flora/growth", {"advance_years": 100, "x0": lot["x0"], "z0": lot["z0"], "x1": lot["x1"], "z1": lot["z1"]})
+        wait()
+        later3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        RES["S3 no plant voxel in the footprint after the build"] = b.get("success", False) and after3 == 0
+        RES["S3 none regrowing +100 y"] = later3 == 0
+        say(f"S3 build {json.dumps({k: b.get(k) for k in ('success', 'error', 'refused_at', 'voxels_changed')})}: plant voxels "
+            f"in the footprint before {before3}, after {after3}, +100 y {later3}")
+        # ---- S4 ----
+        call("POST", "/api/flora/stand_age", {"x0": CX - 40, "z0": CZ, "x1": CX + 40, "z1": CZ + 600, "age_min": 400, "age_max": 600})
+        wait(timeout=600)
+        sy = (gy or 60) + 25
+        wps = [{"x": CX, "y": sy, "z": CZ, "yaw": 90, "pitch": -10}, {"x": CX, "y": sy, "z": CZ + 600, "yaw": 90, "pitch": -10}]
+        for run in ("cold", "warm"):
+            def fly():
+                call("POST", "/api/camera/path", {"waypoints": wps, "speed_u_per_s": 25, "loop": False, "stream_follow": True})
+                for _ in range(120):
+                    time.sleep(1)
+                    s = call("GET", "/api/camera/path")
+                    if not s.get("active", s.get("running", True)) or s.get("progress", 0) >= 1:
+                        break
+            rows, st = record(fly)
+            prog = max((r.get("path_progress", 0) or 0) for r in rows) if rows else 0
+            resid = [(r.get("streaming") or {}).get("resident_chunks", 0) for r in rows]
+            RES[f"S4 {run} flight completes, streaming never empty"] = prog >= 0.99 and (min(resid) if resid else 0) > 0
+            say(f"S4 {run}: {st}; path progress {prog:.2f}; resident chunks min {min(resid) if resid else None} max "
+                f"{max(resid) if resid else None}")
+            wps = list(reversed(wps))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except Exception:
+            proc.kill()
+    say("RESULTS: " + json.dumps(RES, indent=1))
+    with open(os.path.join(A.REPO, "docs", "evidence", "flora", f"p4_stress_{tag}.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(LOG) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
