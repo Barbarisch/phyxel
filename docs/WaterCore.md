@@ -16715,6 +16715,46 @@ sea), the sand texture's dot rows, the creek bed's dotted texture.
 skin - not a film-covered sand flat; the beach question asked of the owner (water or dry past 48 m) rested on that misreading and is
 withdrawn.
 
+## 66. The level step inside a lake patch - a frozen edge that passes LEVEL without waking (design, 2026-12-03). Status: DESIGN, waiting for the owner's OK
+
+**What the owner sees:** straight, stair-stepped dark lines across a lake around a splash while its patch is awake, and a faint line
+left after it sleeps (§61 demo, lake stop; §0a row 5's "level step inside a patch", 2-34 mm; the edge blend's open item, row 11).
+**Cause (58.15, measured):** the partial wake freezes each 1 m brick column when ITS OWN water is quiet; a frozen column is a WALL to
+the awake ones. The awake water settles at a level a few mm off the frozen water's (a filled hole: 34 mm; a splash: 2-10 mm), both
+sides are quiet, and the wall holds the step for ever - its face drawn dark, stepped because the awake set is made of 1 m columns.
+58.15's cure (wake the frozen side on a level step) removes the step but wakes most of the lake on every splash - against the
+signed-off rule "a splash costs the same in any lake" (51 S1) - so it ships OFF.
+
+**Design - level crosses the wall; the wall stays asleep.**
+1. **Where:** every face between an AWAKE column and a FROZEN (non-recorded) column of the same volume, both CLEAN (58.15's level
+   reading: every unit under the top one full - no ground or shore in it; a column without a clean level exchanges nothing).
+2. **What moves:** per water tick, volume q = c x (L_awake - L_frozen) x face width x dt, both directions, with c chosen so a step
+   halves in ~2 s (the speed of the settle band, 50.6f; a slow creep, not a wave - no new waves are made). Capped per tick by what the
+   giving side has above its floor and the room on the taking side.
+3. **Booked exactly:** the awake side's top cells lose / gain q through the solver's own source / sink path (as a pump's, so the
+   mass ledger counts it); the frozen side's KEPT water (its stored units) gains / loses the same q at its top - written into its
+   bricks in place, its column staying frozen (no wake, no stepping, no new GPU slots). The books per call: sum of q both sides = 0
+   to the bit (doubles on the host, as the record's).
+4. **The frozen side spreads it on:** a frozen column whose level was moved re-levels with ITS frozen neighbours by the same rule
+   (frozen <-> frozen faces, the same c) - so a step spreads out across the frozen ring as a slope of millimetres instead of a wall,
+   with no column ever woken. At the patch's box edge the edge blend (58.11) already meets the record.
+5. **Cost bound kept:** no column wakes, the disc (51 S1) is untouched, no pool growth; the work is one pass over the patch's
+   awake/frozen and frozen/frozen faces per call on the host (thousands of faces) plus a small write per moved frozen column.
+6. **Chunk independence:** world-aligned brick columns and the volume's own water only.
+
+**Tests (red first):**
+- (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push) with the level rule OFF and this exchange ON: the
+  sharpest neighbouring step after 20 s 21.86 mm today (RED) -> < 2 mm; the broad step falls too; mass exact to the bit.
+- (b) the cost gates that sank 58.15 stay green with the exchange ON: `ASplashPatchsPoolNeverGrows`, `APatchSleepsWithoutAHole`, and
+  `ASplashCostsTheSameInAnySizeOfLake` (51 S1's acceptance: awake columns and GPU time, 30 vs 60 m lake).
+- (c) control: a pond with no step - the exchange moves 0 (q = 0 within float noise), the frame unchanged.
+- L4: the demo's lake stop remade (`tools/water_demo_tour.py --stop lake`), measured across the patch with `water_seam_seen.py`
+  (58.16's method: the line's own pixels vs its sides vs a control), before / after side by side for the owner.
+
+**Open questions for the build:** how the frozen bricks' units are written in place on the GPU (a small compute pass over the moved
+columns vs a host write + upload of those bricks - measured, the cheaper one); whether a frozen column that keeps receiving level ever
+needs to wake (the design says never; a test asserts the awake count).
+
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
 **Was: "0a. Where things stand, and what is next (2026-10-14)"**
