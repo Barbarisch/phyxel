@@ -1005,6 +1005,14 @@ static void applyRecordedCuts(ForgedPlant& p, const PlantRequest& r) {
             for (int y = std::max(0, cut - p.origin.y); y < p.dim.y; ++y)
                 for (int z = 0; z < p.dim.z; ++z) cellAt(x, y, z) = 0;
     }
+    // §3.2: "A notched dead tree loses everything above its notch at decay stage 6, as a decay step" -- removed, no
+    // debris (decay never spawns debris). The notch band itself goes with it: nothing stands at or above the notch.
+    if (r.notch.has && r.notch.fraction > 0 && r.decayStage >= 6) {
+        const int cut = int(std::floor(r.notch.height * 8.0));
+        for (int x = 0; x < p.dim.x; ++x)
+            for (int y = std::max(0, cut - p.origin.y); y < p.dim.y; ++y)
+                for (int z = 0; z < p.dim.z; ++z) cellAt(x, y, z) = 0;
+    }
     if (r.notch.has && r.notch.fraction > 0) {
         const int yc = int(std::floor(r.notch.height * 8.0));
         const int y0 = yc - kNotchHalfCells - p.origin.y, y1 = yc + kNotchHalfCells - p.origin.y;

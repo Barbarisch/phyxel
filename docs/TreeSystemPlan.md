@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps 2026-12-04; next: solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule 2026-12-04; next: solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -557,13 +557,31 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     entities in the registry count. (b) A stand-age override change bumps `voxFoundFloraStandRev` (part of the key) and
     the old-state generator gets the APPLIED overrides (the API writes the new ones into the region generator at once).
     Recorded open: the far tier does not yet receive stand-age overrides (its generator keeps the configure-time recipe).
-    - Live Rig B (`tools/flora_4_rig_b.py`, one launch, Release, FloraGrowthLab, voxels read back): RED on the pre-change
+    - Live rig `tools/flora_4_rig_b.py` (NOT the spec's Rig B "seam" -- a contested-edit / stand-age / deferral rig; the
+      spec's Rig B is still open), one launch, Release, FloraGrowthLab, voxels read back): RED on the pre-change
       binary (p4_rig_b_red*.txt): (1) PASS -- a stone cube on a 30-year oak's trunk kept 512/512 through +50 y with
       edits_kept 4 (the CONTESTED edit Rig A lacked); (2) FAIL -- stand_age caused no re-stamp (key unchanged, fern patch
       4,031 -> 4,031); (3) FAIL -- an oak placed on a standing character landed at once. GREEN (p4_rig_b_green*.txt):
       (1) 512/512, edits_kept 4; (2) re-stamp key moved, 202 voxels changed, patch 4,031 -> 3,987, control cube 512/512;
       (3) did not land in 15 s while the character stood there (656 deferral frames), landed after it moved (1,024 oak
       voxels at the spot).
+  - **4.5 Rigs C, D, g4 live + the stage-6 notch rule (2026-12-04).** `tools/flora_4_rig_cd.py`, two launches (the
+    second = Rig C's reload), Release, voxels read back, predictions in the script. Run 1 (p4_rig_cd_first.txt) found
+    RIG flaws (D's plants placed before C's clock moved G 11 y; a regrown oak's crown entered oak 1's box; the fungus
+    "seed" read the record's fixed seed) and one ENGINE gap: §3.2 "a notched dead tree loses everything above its
+    notch at decay stage 6" was not implemented. Red first: `FloraDamage.ANotchedDeadTreeLosesItsTopAtDecayStage6`
+    (189,495 cells above the notch at stage 6; p4_red_notch6.txt) -> `applyRecordedCuts` clears every cell at or
+    above the notch from decay stage 6 (no debris) -> green (stage 6: 0, stump 26,703 cells; p4_green_notch6.txt).
+    Run 2 (p4_rig_cd_run2*.txt): Rig C all six steps PASS (frozen 10 days: identical; clock +10 days: ages +10, pinned
+    0; wind back 5 / forward 5: identical; +1 day: +1; scripted +25 y over the hazel's rectangle: only the hazel;
+    mode switch at the same G: no re-stamp, identical; save + quit + relaunch: identical). g4 PASS (the enchanted oak's
+    4 light ids identical across +30 y, positions moved with the crown). Rig D: oak 1 (notch 0.3) stunted and
+    voxel-identical at all 11 steps; oak 2 (notch 0.8) dead at once, decay 1 -> 3 -> 4 -> 5 -> 6 never back, voxels
+    never up, then regrew as generation 1; the fungus cycled dead / alive across generations 0 -> 1,146; the pinned
+    control identical. One assertion FAILED on MEASUREMENT: at stage 6 the box counted 14,352 voxels above 1 m -- the
+    same count as right after oak 2 regrew as a 1-year seedling (< 1 m), i.e. neighbouring plants; the rig now takes a
+    pre-placement baseline (run 3 pending). Still open: the structure-lot "never regrows" check (needs a real structure
+    build: clear_lot is internal), the spec's Rig B (seam), the per-generation seed is not exposed by /api/flora/state.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

@@ -309,3 +309,33 @@ TEST(FloraDamage, DamageBelongsToTheGenerationItWasRecordedOn) {
                 herb.species.c_str(), l0.generation, G, plant);
     EXPECT_GT(plant, 0u) << "the regrown generation must not inherit the felled cut";
 }
+
+// §3.2: "A notched dead tree loses everything above its notch at decay stage 6, as a decay step: the voxels are
+// removed. No debris is spawned by decay." Stages 1-5 keep the snag above the notch (whatever decay itself leaves);
+// from stage 6 no cell stands at or above the notch. Found missing by live Rig D (phase 4, 2026-12-04).
+TEST(FloraDamage, ANotchedDeadTreeLosesItsTopAtDecayStage6) {
+    FloraSpeciesTable t;
+    ASSERT_TRUE(t.load(repoRootD() + "/resources/tree_growth.json"));
+    const FloraSpecies* oak = t.find("oak");
+    ASSERT_NE(oak, nullptr);
+    const double notchM = 1.0;
+    const int notchCell = int(std::floor(notchM * 8.0));
+    int aboveAt5 = -1, aboveAt6 = -1, aboveAt7 = -1, below6 = 0;
+    for (int stage : {5, 6, 7}) {
+        PlantRequest r;
+        r.species = oak; r.seed = 3; r.age = 0.3 * oak->maxLifespanYr;
+        r.decayStage = stage;
+        r.notch = {true, notchM, 0.0, 0.8};
+        const CellSet c = cellsOf(floraPlant(r));
+        int above = 0, below = 0;
+        for (const auto& [x, y, z] : c) (y >= notchCell ? above : below)++;
+        (stage == 5 ? aboveAt5 : stage == 6 ? aboveAt6 : aboveAt7) = above;
+        if (stage == 6) below6 = below;
+    }
+    std::printf("[notch decay] cells at/above the 1 m notch: stage 5 %d, stage 6 %d, stage 7 %d; below at 6: %d\n",
+                aboveAt5, aboveAt6, aboveAt7, below6);
+    EXPECT_GT(aboveAt5, 0) << "before stage 6 the snag still stands above the notch";
+    EXPECT_EQ(aboveAt6, 0) << "stage 6: everything above the notch is gone";
+    EXPECT_EQ(aboveAt7, 0);
+    EXPECT_GT(below6, 0) << "the stump below the notch remains";
+}
