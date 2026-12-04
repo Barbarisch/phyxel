@@ -303,10 +303,9 @@ struct WorldRecipe {
     }
 };
 
-/// The flora generator a NEW world gets when its definition does not ask. pool-v1 until phase 2d (far tiers per plant)
-/// lands: before it, forge-v2 worlds draw far trees from the old templates (seedlings / dead / gone plants as full-size
-/// impostors, forge-only species with none) -- docs/TreeSystemPlan.md Progress, phase-2a decisions. Phase 2d flips it.
-inline constexpr const char* kFloraNewWorldDefault = "pool-v1";
+/// The flora generator a NEW world gets when its definition does not ask: forge-v2, the standard (owner decision
+/// 2026-12-04, docs/TreeSystemPlan.md Progress -- far tiers per plant landed in 2d; the far fill-in cost is accepted).
+inline constexpr const char* kFloraNewWorldDefault = "forge-v2";
 
 /// docs/TreeSystemPlan.md §3.8: the flora generator of a world's FIRST recipe. `requested`: the game definition's
 /// world.floraGenerator ("" = the default). `hasSavedChunks`: the world.db already holds generated chunks (a world made

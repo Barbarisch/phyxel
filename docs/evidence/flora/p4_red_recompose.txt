@@ -1,0 +1,135 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.*:FloraPlan.Loader*
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraPlan
+[ RUN      ] FloraPlan.LoaderPinsTheFloraGeneratorOfANewRecipe
+[32m[09:50:32.151] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[09:50:32.156] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.163] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.163] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.163] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[09:50:32.164] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.170] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[09:50:32.173] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.173] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.173] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[09:50:32.176] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.176] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[09:50:32.176] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[09:50:32.176] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[09:50:32.181] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.184] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[09:50:32.185] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.191] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.191] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.191] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[09:50:32.191] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.197] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[09:50:32.200] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.200] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.200] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[09:50:32.203] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.203] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[09:50:32.203] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[09:50:32.203] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[09:50:32.206] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.210] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.216] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.219] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.219] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[09:50:32.219] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.221] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.221] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.221] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[09:50:32.221] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.223] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[09:50:32.225] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[09:50:32.225] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.225] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.225] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[09:50:32.225] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.225] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[09:50:32.225] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[09:50:32.225] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[09:50:32.227] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.229] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.234] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.237] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.237] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[09:50:32.238] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.239] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.239] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.239] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[09:50:32.240] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.242] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[09:50:32.243] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[09:50:32.243] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.243] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.244] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[09:50:32.244] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.244] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[09:50:32.244] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[09:50:32.244] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[09:50:32.246] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[09:50:32.247] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[09:50:32.248] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.254] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[09:50:32.254] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[09:50:32.254] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[09:50:32.254] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.256] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[09:50:32.257] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[09:50:32.257] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.257] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.257] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[09:50:32.257] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:50:32.257] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[09:50:32.257] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[09:50:32.257] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[09:50:32.260] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[       OK ] FloraPlan.LoaderPinsTheFloraGeneratorOfANewRecipe (110 ms)
+[----------] 1 test from FloraPlan (110 ms total)
+
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes
+[32m[09:50:32.261] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:50:32.569] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:50:32.569] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:50:32.569] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:50:43.522] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:50:43.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 10.777 s[0m
+[32m[09:50:43.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:50:43.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:50:43.523] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 12263; the 40-year tick changed 158867 voxels; resident recomposed vs expected: 12263 differ (edits lost 12263); streamed-after-tick vs resident: 14059770 differ
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(126): error: Expected equality of these values:
+  lostEdits
+    Which is: 12263
+  0u
+    Which is: 0
+a re-stamp never loses a player edit
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(127): error: Expected equality of these values:
+  residentBad
+    Which is: 12263
+  0u
+    Which is: 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(128): error: Expected equality of these values:
+  streamedVsResident
+    Which is: 14059770
+  0u
+    Which is: 0
+equality (e): streamed after the tick == resident through it
+
+[  FAILED  ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes (31830 ms)
+[----------] 1 test from FloraRuntime (31830 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 2 test suites ran. (31941 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes
+
+ 1 FAILED TEST

@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (next; phase 3 done 2026-12-04 -- awaiting the owner's scope answer before starting). 2d code done, its default flip awaits the owner. Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path green 2026-12-04; next 4.2 apply speed for big plants, stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -484,6 +484,36 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     (`setFloraWaterDirect`) set only on FarTerrainMesher's private copy (chunk planning back to 72 ms, 1.15x terrain);
     and saguaro's snapped bucket normalized to 0.45 -> a succulent collapses from decay 4 (the model's heap), so it gets
     no far instance (decision).
+- **Phase 4 -- increments (decisions + evidence):**
+  - **4.1 the generator write path (2026-12-04).** When G's tick or the records' revision moves past what the resident
+    chunks show (`voxFoundFloraAppliedKey`), worker threads generate every resident chunk at the OLD state
+    (`voxFoundAppliedG` / `voxFoundAppliedRecords`, kept because the API and the growth tick write the NEW state into
+    the region generator at once, so streamed chunks enter new) and at the NEW one; `restampDiff` attributes each
+    changed voxel to its plant (`FloraStampStats::placed`, stamp order: the new owner, else the old one -- a plant that
+    shrank leaves air or the terrain it covered). The main thread applies WHOLE PLANTS per frame within
+    `voxFoundRegenBudgetMs` = 4 ms (ENGINEERING CHOICE; at least one plant per frame, never split) through
+    `RegionEdit::applyGenerated`: a voxel the player changed (store != base) is kept, every other is written through
+    the exact incremental rebuild, NOT as a player edit (`edited` unchanged; an edited chunk's base takes the new
+    value voxel by voxel, so the edit layer is exactly the player's voxels at every moment, also between two plants).
+    Lights are replaced when the last plant lands. Decision: a voxel two plants contest (A's old, B's new) lands with
+    B -- a one-voxel, one-frame difference, not a seam.
+    - Red-before-green (unit, Release): `FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes` --
+      red on a stub (12,263 edits lost; p4_red_recompose.txt), green: 13,799 edits kept, the 40-year tick changes
+      158,867 voxels, streamed-after-the-tick == resident (equality (e), 0 differ; p4_green_recompose.txt).
+      `FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant` -- red with attribution off (158,867 orphan
+      voxels; p4_red_restamp.txt), then 73 orphans (terrain a plant stopped covering -> old-owner fallback), green:
+      16 plants, 0 orphan, 0 misattributed, plant-by-plant == recomposed (p4_green_restamp.txt).
+    - Live Rig A (Release, port 8471, FloraGrowthLab = FloraLab's flat streaming world, new DB, `tools/flora_4_rig_a.py`,
+      voxels read back per material via `/api/world/voxel` -- which now reports every material of the cube): oak placed
+      at 5 y, G advanced so it is 10/20/40/80: plant voxels 21,556 / 24,714 / 33,912 / 100,211 / 266,303 (rises every
+      step, PASS); CONTROL pinned birch 54,596 at every step (PASS); empty box: the world's own ferns grow
+      (the first run's control drift was those ferns inside the old birch box -- moved). p4_rig_a.txt.
+    - Measured frame cost (log "flora re-stamp:"): all-at-once (first version) 315-1,055 ms in one frame; per plant:
+      41-102 plants over 7-51 frames, max frame 5-17 ms at small steps BUT **122 / 290 ms** at the 40 / 80-year steps --
+      one large oak (~500 k voxels) is atomic and its incremental rebuild is slow. OPEN (4.2): apply speed.
+    - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
+      next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
+      invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.
 - **Phase 3 -- increments (decisions + evidence):**
   - **3.1 growth counter G (green):** `FloraGrowthClock` (`core/voxfound/FloraGrowth.{h,cpp}`, pure): G (years), the clock
     mode's day high-water mark, a tick id; frozen / clock / scripted from the recipe's `flora.growth`; clamps with
@@ -617,6 +647,11 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     `p3_red_audit_generation.txt` (a bracken felled in generation 0 shows 0 plant voxels once generation 2+ is alive at
     G = 76.5); green `p3_green_audit.txt` (152 flora / far / storage / LOD tests; the regrown bracken 71 voxels). #1 / #3 / #6 / #7 / #8: fixed by code
     reading (no unit-reachable red: they need the editor host or a live world).
+- **OWNER DECISION 2026-12-04 (the 2d.4 default flip):** "i dont care what happens to old test worlds with old flora.
+  what we are developing now is the new standard." -> new worlds default to **forge-v2** (`kFloraNewWorldDefault`),
+  accepting the measured far-tier fill-in cost (2d.4: 3.0 / 9.5 / 22 s per 128 / 256 / 512 m far tile, a background
+  worker). pool-v1 byte-identity is no longer a constraint: phase 6 may remove the pool-v1 flora path outright instead
+  of preserving it (an existing DB with old flora keeps loading until then).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

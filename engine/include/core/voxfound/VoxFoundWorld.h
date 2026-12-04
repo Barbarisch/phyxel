@@ -379,6 +379,41 @@ public:
     void voxFoundFloraReset();
     void voxFoundFloraSave(WorldStorage* ws);
     void voxFoundGrowthTick();
+    /// docs/TreeSystemPlan.md §3.4 / phase 4: the RE-STAMP. When G's tick or the records' revision moves past what the
+    /// resident chunks were built at, worker threads generate every resident chunk at the OLD and the NEW state (copies
+    /// of the region generator) and attribute each changed voxel to its plant (restampDiff). The main thread then applies
+    /// WHOLE PLANTS per frame within a time budget (atomic per plant: all of a plant's voxels, in every chunk it touches,
+    /// change in one frame) through RegionEdit::applyGenerated (player edits kept), with the refreshes an edit
+    /// triggers; the flora lights are replaced when the last plant lands (stable ids, g4).
+    struct VoxFoundRegenJob {
+        uint64_t key = 0;
+        double g = 0;                                                     // the state it applies
+        std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
+        std::vector<glm::ivec3> chunks;
+        std::vector<std::vector<Core::VoxFound::RestampGroup>> groups;   // per chunk; materials in names[k]
+        std::vector<std::vector<std::string>> names;
+        std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;
+        // main thread, after the worker: the plants in apply order, each with its cells in the WORLD palette
+        std::vector<std::pair<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>>> plants;
+        size_t nextPlant = 0, frames = 0, voxels = 0, kept = 0;
+        double maxFrameMs = 0, applyMs = 0;
+        bool prepared = false;
+        std::thread worker;
+        std::atomic<bool> done{false};
+        std::string error;
+        double genMs = 0;
+        ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
+    };
+    std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
+    uint64_t voxFoundFloraAppliedKey = 0;   // the (tick, records revision) the resident chunks are built at
+    // ... and that state itself: the API and the growth tick write the NEW state into voxFoundRegionGen at once (so
+    // streamed chunks come in new); the re-stamp regenerates the OLD state from these to attribute what changed
+    double voxFoundAppliedG = 0;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundAppliedRecords;
+    nlohmann::json voxFoundRegenLast;       // the last re-stamp's report (load_state / flora debug)
+    double voxFoundRegenBudgetMs = 4.0;     // per-frame apply budget (whole plants; at least one plant per frame)
+    uint64_t voxFoundFloraKey() const { return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision(); }
+    void voxFoundRegenTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.
     bool voxFoundChunkForProxy(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names);

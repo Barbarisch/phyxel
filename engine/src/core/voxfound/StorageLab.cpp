@@ -498,6 +498,7 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                                              gl[k].color, gl[k].intensity, gl[k].radius, owner});
                 }
             }
+            st.placed.push_back({p.cellSeed, plant, base});   // phase 4: the owner of its voxels (stamp order)
             std::vector<uint8_t> ids(plant->palette.size(), 0);
             for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
             // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)
@@ -1714,6 +1715,87 @@ bool floraRequestFor(const WorldGenerator& gen, const WorldGenerator::FloraPlace
         if (rec->notch.has) r.notch = {true, rec->notch.height, rec->notch.dir, rec->notch.fraction};
     }
     return true;
+}
+
+BlockStore recomposeOverBase(const BlockStore& current, const BlockStore* oldBase, const BlockStore& newBase) {
+    if (!oldBase || oldBase->dim() != current.dim() || newBase.dim() != current.dim()) return newBase;   // never edited
+    BlockStore out = newBase;
+    const glm::ivec3 nb = current.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uc = 0, uo = 0;
+                if (current.uniformBlock(b, uc) && oldBase->uniformBlock(b, uo) && uc == uo) continue;   // untouched block
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    const uint8_t c = current.at(p);
+                    if (c != oldBase->at(p)) out.set(p, c);   // the player's voxel (the edit layer) wins
+                }
+            }
+    out.collapse();
+    return out;
+}
+
+std::vector<RestampGroup> restampDiff(const VoxelArea& oldA, const std::vector<FloraStampStats::Placed>& oldP,
+                                      const VoxelArea& newA, const std::vector<FloraStampStats::Placed>& newP,
+                                      glm::ivec3 lo, glm::ivec3 size) {
+    std::vector<RestampGroup> out;
+    if (oldA.grid.dim != newA.grid.dim || oldA.originVoxel != newA.originVoxel) return out;
+    // the old palette's ids in the new palette's terms (by name; a name the new area lacks never compares equal)
+    std::vector<int> o2n(oldA.palette.size(), -1);
+    o2n[0] = 0;
+    for (size_t k = 1; k < oldA.palette.size(); ++k)
+        for (size_t m = 1; m < newA.palette.size(); ++m)
+            if (oldA.palette[k] == newA.palette[m]) { o2n[k] = int(m); break; }
+    // the owner of area voxel q among `ps`: the LAST plant in stamp order with a solid cell there (stamping overwrites)
+    struct Box { glm::ivec3 lo, hi; };
+    auto boxes = [](const std::vector<FloraStampStats::Placed>& ps) {
+        std::vector<Box> b;
+        b.reserve(ps.size());
+        for (const auto& p : ps) b.push_back({p.base, p.base + p.plant->dim - 1});
+        return b;
+    };
+    const std::vector<Box> ob = boxes(oldP), nb = boxes(newP);
+    auto owner = [](const std::vector<FloraStampStats::Placed>& ps, const std::vector<Box>& bs, const std::vector<int>& cand,
+                    glm::ivec3 q) -> uint64_t {
+        for (auto it = cand.rbegin(); it != cand.rend(); ++it) {
+            const auto& b = bs[size_t(*it)];
+            if (glm::any(glm::lessThan(q, b.lo)) || glm::any(glm::greaterThan(q, b.hi))) continue;
+            const ForgedPlant& pl = *ps[size_t(*it)].plant;
+            if (pl.mat[pl.idx(q - b.lo)]) return ps[size_t(*it)].key;
+        }
+        return 0;
+    };
+    std::map<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>> groups;
+    const glm::ivec3 hi = glm::min(lo + size, oldA.grid.dim);
+    // per 8^3 block: the candidate plants whose boxes touch it (stamp order kept)
+    for (int bx = lo.x; bx < hi.x; bx += 8)
+        for (int by = lo.y; by < hi.y; by += 8)
+            for (int bz = lo.z; bz < hi.z; bz += 8) {
+                const glm::ivec3 bl(bx, by, bz), bh = glm::min(bl + 7, hi - 1);
+                std::vector<int> oc, nc;
+                for (size_t k = 0; k < ob.size(); ++k)
+                    if (glm::all(glm::lessThanEqual(ob[k].lo, bh)) && glm::all(glm::greaterThanEqual(ob[k].hi, bl))) oc.push_back(int(k));
+                for (size_t k = 0; k < nb.size(); ++k)
+                    if (glm::all(glm::lessThanEqual(nb[k].lo, bh)) && glm::all(glm::greaterThanEqual(nb[k].hi, bl))) nc.push_back(int(k));
+                for (int x = bl.x; x <= bh.x; ++x)
+                    for (int y = bl.y; y <= bh.y; ++y)
+                        for (int z = bl.z; z <= bh.z; ++z) {
+                            const glm::ivec3 q(x, y, z);
+                            const size_t ix = oldA.grid.idx(q);
+                            const uint8_t om = oldA.grid.mat[ix], nm = newA.grid.mat[ix];
+                            if (o2n[om] == int(nm)) continue;
+                            // the new owner; when no plant owns the new voxel (air, or the terrain a plant no longer
+                            // covers -- roots / a stem base sunk in the ground) the plant that owned the old one
+                            uint64_t who = nm ? owner(newP, nb, nc, q) : 0;
+                            if (!who) who = owner(oldP, ob, oc, q);
+                            groups[who].push_back({oldA.originVoxel + q, nm});
+                        }
+            }
+    out.reserve(groups.size());
+    for (auto& [k, cells] : groups) out.push_back({k, std::move(cells)});
+    return out;
 }
 
 }  // namespace Phyxel::Core::VoxFound

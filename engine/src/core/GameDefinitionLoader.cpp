@@ -496,7 +496,7 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     {
         // docs/TreeSystemPlan.md §3.8: the flora generator of a NEW recipe -- floraGeneratorForNewWorld: a DB that
         // already holds chunks stays pool-v1; else the definition's "floraGenerator" ("forge-v2" | "pool-v1"); else
-        // kFloraNewWorldDefault (pool-v1 until phase 2d's per-plant far tiers, then forge-v2)
+        // kFloraNewWorldDefault (forge-v2: the standard, owner 2026-12-04)
         const bool persistent = sub.chunkManager && sub.chunkManager->getWorldStorage() &&
                                 !sub.chunkManager->getWorldStorage()->getDbPath().empty() &&
                                 sub.chunkManager->getWorldStorage()->getDbPath() != ":memory:";

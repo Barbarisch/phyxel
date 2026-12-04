@@ -2997,6 +2997,12 @@ nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
         const std::string name = best < voxFoundPalette.size() ? voxFoundPalette[best] : std::string();
         r["material"] = name;
         vf["material"] = name;
+        // TreeSystemPlan phase 4 (rig read-back): every material's voxel count in the cube, not only the majority --
+        // a cube holding trunk AND ground read as one of them, hiding plant voxels from the rigs
+        nlohmann::json mats = nlohmann::json::object();
+        for (size_t m = 1; m < count.size(); ++m)
+            if (count[m] && m < voxFoundPalette.size()) mats[voxFoundPalette[m]] = count[m];
+        vf["materials"] = mats;
     }
     r["voxfound"] = vf;
     return r;
@@ -3021,6 +3027,10 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
 }
 
 void VoxFoundWorld::voxFoundFloraReset() {
+    voxFoundRegenJob.reset();   // joins: a re-stamp of the last world never lands in the next
+    voxFoundFloraAppliedKey = 0;
+    voxFoundAppliedG = 0;
+    voxFoundAppliedRecords.reset();
     voxFoundGrowthLoaded = false;
     voxFoundGrowth = Core::VoxFound::FloraGrowthClock{};
     voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
@@ -3140,6 +3150,135 @@ void VoxFoundWorld::voxFoundGrowthTick() {
         LOG_WARN_FMT("VoxFound", "flora growth: a jump of " << (s.daysCounted + s.daysClamped) << " days counted "
                      << s.daysCounted << " (maxDaysPerStep)");
     if (s.changed && voxFoundRegionGen) voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
+}
+
+void VoxFoundWorld::voxFoundRegenTick() {
+    using namespace Core::VoxFound;
+    if (voxFoundRegenJob) {
+        VoxFoundRegenJob& job = *voxFoundRegenJob;
+        if (!job.done) return;
+        if (job.worker.joinable()) job.worker.join();
+        const auto t0 = std::chrono::steady_clock::now();
+        if (!job.prepared) {   // gather each plant's cells from every chunk, in the world palette
+            job.prepared = true;
+            std::map<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>> byPlant;
+            for (size_t k = 0; k < job.chunks.size() && job.error.empty(); ++k) {
+                std::vector<int> map(job.names[k].size(), 0);
+                for (size_t m = 1; m < job.names[k].size(); ++m) {
+                    std::string err;
+                    map[m] = voxFoundMaterial(job.names[k][m], &err);
+                    if (map[m] < 0) { job.error = "re-stamp: material " + job.names[k][m] + ": " + err; break; }
+                }
+                for (auto& g : job.groups[k]) {
+                    auto& dst = byPlant[g.plant];
+                    for (const auto& [p, m] : g.cells) dst.push_back({p, uint8_t(map[m])});
+                }
+            }
+            job.groups.clear();
+            for (auto& [k, cells] : byPlant) job.plants.push_back({k, std::move(cells)});
+        }
+        // whole plants until the budget is spent (at least one per frame -- a plant is never split across frames)
+        std::vector<size_t> changed;
+        while (job.error.empty() && job.nextPlant < job.plants.size()) {
+            size_t kept = 0;
+            const RegionEdit::Stats st = voxFoundEdit.applyGenerated(job.plants[job.nextPlant].second, &kept);
+            job.plants[job.nextPlant].second.clear();
+            job.plants[job.nextPlant].second.shrink_to_fit();
+            ++job.nextPlant;
+            job.voxels += st.voxelsChanged;
+            job.kept += kept;
+            if (st.voxelsChanged) {
+                changed.insert(changed.end(), st.rebuilt.begin(), st.rebuilt.end());
+                voxFoundLodMark(st);   // F7.6d: the coarse levels of the changed region
+            }
+            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= voxFoundRegenBudgetMs)
+                break;
+        }
+        if (!changed.empty()) {
+            std::sort(changed.begin(), changed.end());
+            changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+            voxFoundOccBump(changed);           // F7.6a: the switched light occupancy repacks the changed chunks
+            voxFoundAssemble(voxFoundLeafTex);  // the drawn lists
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++job.frames;
+        job.applyMs += ms;
+        job.maxFrameMs = std::max(job.maxFrameMs, ms);
+        if (job.error.empty() && job.nextPlant < job.plants.size()) return;   // more plants next frame
+        if (job.error.empty()) {   // the last plant landed: the lights of the new state (stable ids per plant)
+            for (size_t k = 0; k < job.chunks.size(); ++k) {
+                if (voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
+                const glm::ivec3 c = job.chunks[k];
+                voxFoundFloraLights[{c.x, c.y, c.z}] = std::move(job.lights[k]);
+            }
+            ++voxFoundFloraLightsRev;
+            voxFoundFloraAppliedKey = job.key;
+            voxFoundAppliedG = job.g;
+            voxFoundAppliedRecords = job.records;
+        }
+        voxFoundRegenLast = {{"key", job.key}, {"chunks", job.chunks.size()}, {"plants", job.plants.size()},
+                             {"voxels_changed", job.voxels}, {"edits_kept", job.kept}, {"frames", job.frames},
+                             {"gen_ms", job.genMs}, {"apply_ms", job.applyMs}, {"max_frame_ms", job.maxFrameMs},
+                             {"budget_ms", voxFoundRegenBudgetMs}, {"error", job.error}};
+        LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
+        voxFoundRegenJob.reset();
+        return;
+    }
+    if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
+    const uint64_t key = voxFoundFloraKey();
+    if (key == voxFoundFloraAppliedKey) return;
+    // start: copies of the region generator at the state the chunks show (old) and at today's G / records (new)
+    voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
+    voxFoundRegionGen->setFloraRecords(voxFoundFloraRecordsSnapshot);
+    auto newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
+    auto oldGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
+    oldGen->setFloraGrowthG(voxFoundAppliedG);
+    oldGen->setFloraRecords(voxFoundAppliedRecords);
+    auto job = std::make_unique<VoxFoundRegenJob>();
+    job->key = key;
+    job->g = voxFoundGrowth.G();
+    job->records = voxFoundFloraRecordsSnapshot;
+    job->chunks = voxFoundEdit.chunkCoords();
+    job->groups.resize(job->chunks.size());
+    job->names.resize(job->chunks.size());
+    job->lights.resize(job->chunks.size());
+    const bool flora = voxFoundRegionRequest.value("flora", false);
+    auto* raw = job.get();
+    job->worker = std::thread([raw, flora, oldGen, newGen]() {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::atomic<size_t> next{0};
+        std::mutex errMu;
+        auto work = [&]() {
+            WorldGenerator go(*oldGen), gn(*newGen);
+            try {
+                const std::string dir = "resources/templates_g8/nature";
+                const int N = kChunkM * kVoxelsPerM;
+                for (size_t k; (k = next.fetch_add(1)) < raw->chunks.size();) {
+                    const glm::ivec3 c = raw->chunks[k];
+                    VoxelArea ao = buildTerrainArea(go, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
+                    VoxelArea an = buildTerrainArea(gn, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
+                    FloraStampStats so, sn;
+                    if (flora) {
+                        const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
+                        so = stampFlora(ao, go, dir, -1, nullptr, nullptr);
+                        sn = stampFlora(an, gn, dir, -1, nullptr, &owner);
+                        raw->lights[k] = std::move(sn.lights);
+                    }
+                    raw->groups[k] = restampDiff(ao, so.placed, an, sn.placed, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
+                    raw->names[k] = an.palette;
+                }
+            } catch (const std::exception& e) {
+                std::lock_guard<std::mutex> lk(errMu);
+                raw->error = e.what();
+            }
+        };
+        std::vector<std::thread> ts;
+        for (int t = 0; t < 4; ++t) ts.emplace_back(work);
+        for (auto& t : ts) t.join();
+        raw->genMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        raw->done = true;
+    });
+    voxFoundRegenJob = std::move(job);
 }
 
 void VoxFoundWorld::voxFoundEmissiveTick() {
@@ -3769,6 +3908,9 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     }
     gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
     gen.setFloraRecords(voxFoundFloraRecordsSnapshot);   // §3.3: plants that differ from the plan
+    voxFoundFloraAppliedKey = voxFoundFloraKey();        // phase 4: this region is built at today's G / records
+    voxFoundAppliedG = voxFoundGrowth.G();
+    voxFoundAppliedRecords = voxFoundFloraRecordsSnapshot;
     const bool flora = cmd.params.value("flora", false);
     const std::string floraDir = "resources/templates_g8/nature";
     // "flora_window":"bounded" (default) plants what today's bounded static region plants (decorateFlora over the
@@ -4348,7 +4490,8 @@ void VoxFoundWorld::tick(float dt) {
     }
     { ScopedTimer t(profiler, "VF Grass Refresh"); voxFoundGrassRefreshTick(); }   // F7.30
     { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }
-    voxFoundGrowthTick();   // §3.4: the growth counter observes the day   // D4 follow-up: glow voxels are lights (U3.2)
+    voxFoundGrowthTick();   // §3.4: the growth counter observes the day
+    voxFoundRegenTick();    // phase 4: re-stamp resident chunks when G / the records moved   // D4 follow-up: glow voxels are lights (U3.2)
     // S10 (tests only): PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES delays the boot -- a slow cold start, on demand (the D4
     // packaging smoke failure: the API answered before the boot drew anything)
     static const int kBootDelay = [] { const char* e = std::getenv("PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES"); return e ? std::max(0, std::atoi(e)) : 0; }();

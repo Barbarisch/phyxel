@@ -1,6 +1,7 @@
 #include "core/voxfound/RegionEdit.h"
 
 #include <algorithm>
+#include <map>
 #include <chrono>
 #include <limits>
 
@@ -246,6 +247,38 @@ RegionEdit::Stats RegionEdit::loadChunk(size_t i, const BlockStore& saved) {
     return total;
 }
 
+RegionEdit::Stats RegionEdit::applyGenerated(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells, size_t* kept,
+                                             FaceBuilderGpu* gpu) {
+    auto fdiv = [](int a) { return a >= 0 ? a / kN : -((-a + kN - 1) / kN); };
+    std::vector<std::pair<glm::ivec3, uint8_t>> write;
+    write.reserve(cells.size());
+    size_t keptN = 0;
+    std::map<int, std::shared_ptr<BlockStore>> baseW;   // copy-on-write of each touched edited chunk's base
+    for (const auto& [p, m] : cells) {
+        const int i = index(glm::ivec3(fdiv(p.x), fdiv(p.y), fdiv(p.z)));
+        if (i < 0) continue;   // not resident: it is generated at the new state when it streams in
+        Chunk& c = m_chunks[size_t(i)];
+        const glm::ivec3 l = p - c.originVoxel;
+        if (c.base) {
+            if (c.store.at(l) != c.base->at(l)) { ++keptN; continue; }   // the player's voxel wins (§3.1)
+            auto it = baseW.find(i);
+            if (it == baseW.end()) {
+                auto w = std::make_shared<BlockStore>(*c.base);   // never mutate a base a save may still hold
+                it = baseW.emplace(i, w).first;
+                c.base = w;
+            }
+            it->second->set(l, m);   // the generated value moves under the kept edit layer
+        }
+        write.push_back({p, m});
+    }
+    for (auto& [i, w] : baseW) w->collapse();
+    if (kept) *kept = keptN;
+    m_generatorWrite = true;
+    const Stats st = applyCells(write, gpu);
+    m_generatorWrite = false;
+    return st;
+}
+
 std::vector<size_t> RegionEdit::chunksNear(glm::ivec3 lo, glm::ivec3 hi, int margin) const {   // F7.6d
     std::vector<size_t> out;
     if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) return out;
@@ -404,7 +437,8 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                     if (!inside && !materialAt && sLo == bl && sHi == bl + 7 &&
                         (!fromSource || source->uniformBlock({bx, by, bz}, srcUniform))) {
                         uint8_t cur = 0;   // §3.1 edit layer: the base, before the first change
-                        if (!c.base && !(c.store.uniformBlock({bx, by, bz}, cur) && cur == (fromSource ? srcUniform : material)))
+                        if (!m_generatorWrite && !c.base &&
+                            !(c.store.uniformBlock({bx, by, bz}, cur) && cur == (fromSource ? srcUniform : material)))
                             c.base = std::make_shared<const BlockStore>(c.store);
                         const int n = c.store.fillBlock({bx, by, bz}, fromSource ? srcUniform : material);
                         if (n) {
@@ -424,7 +458,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                                                      : materialAt ? (*materialAt)(c.originVoxel + p)
                                                                   : material;
                                 if (c.store.at(p) == want) continue;
-                                if (!c.base) c.base = std::make_shared<const BlockStore>(c.store);   // §3.1 edit layer
+                                if (!c.base && !m_generatorWrite) c.base = std::make_shared<const BlockStore>(c.store);   // §3.1 edit layer
                                 c.store.set(p, want);
                                 ++st.voxelsChanged;
                                 eLo = glm::min(eLo, p);
@@ -433,7 +467,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                 }
         if (eLo.x > eHi.x) continue;
         voxelEdited[i] = 1;
-        c.edited = true;   // F3.3: differs from the generator now (saved by {"save":true})
+        if (!m_generatorWrite) c.edited = true;   // F3.3: differs from the generator now (saved by {"save":true})
         vLo[i] = eLo;
         vHi[i] = eHi;
         grow(i, eLo, eHi);

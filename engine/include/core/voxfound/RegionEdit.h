@@ -126,6 +126,13 @@ public:
     /// incremental rebuild (block by block where they differ; the neighbours' border planes follow) and marks it
     /// edited.
     Stats loadChunk(size_t i, const BlockStore& saved);
+    /// docs/TreeSystemPlan.md phase 4: the GENERATOR write path -- generated voxels (world 1/8 m, region palette) that
+    /// changed because G / the records moved. A voxel the player changed (its chunk has a base and store != base there)
+    /// is kept; every other one is written, through the same exact incremental rebuild as an edit, but it is NOT a
+    /// player edit: `edited` is unchanged and an edited chunk's base takes the new generated value (so the edit layer
+    /// stays exactly the player's voxels at every moment, even between two plants of one re-stamp). kept = cells skipped.
+    Stats applyGenerated(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells, size_t* kept = nullptr,
+                         FaceBuilderGpu* gpu = nullptr);
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
     /// F7.6d: the chunks whose voxels lie within `margin` voxels of the box [lo, hi] (none for an empty box)
@@ -164,6 +171,7 @@ private:
                     const std::function<uint8_t(glm::ivec3)>* materialAt = nullptr);   // F5.5c: per voxel
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
+    bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)
     int m_clusterBlocks = 4;
     bool m_octant = true;
     uint32_t m_threshold24 = 0;

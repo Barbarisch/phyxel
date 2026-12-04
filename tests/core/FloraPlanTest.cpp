@@ -597,7 +597,7 @@ TEST(FloraPlan, LoaderPinsTheFloraGeneratorOfANewRecipe) {
     const nlohmann::json flat = {{"type", "Flat"}, {"seed", 13},
                                  {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"to", {{"x", 0}, {"y", 0}, {"z", 0}}}};
     // until phase 2d (far tiers per plant) a new world defaults to pool-v1; it asks for forge-v2 explicitly
-    EXPECT_EQ(floraGeneratorOf(loaderRecipe(flat, false)), "pool-v1") << "new worlds stay pool-v1: the flip waits on the far tier's water cost (2d.4, owner)";
+    EXPECT_EQ(floraGeneratorOf(loaderRecipe(flat, false)), "forge-v2") << "new worlds default to forge-v2 (owner, 2026-12-04)";
     nlohmann::json askForge = flat;
     askForge["floraGenerator"] = "forge-v2";
     EXPECT_EQ(floraGeneratorOf(loaderRecipe(askForge, false)), "forge-v2") << "the definition asked for forge-v2";
@@ -611,7 +611,7 @@ TEST(FloraPlan, LoaderPinsTheFloraGeneratorOfANewRecipe) {
     askPool["floraGenerator"] = "pool-v1";
     EXPECT_EQ(floraGeneratorOf(loaderRecipe(askPool, false)), "pool-v1") << "the definition asked for pool-v1";
     // the pure rule behind it (no world.db: inline worlds stay pool-v1 unless asked)
-    EXPECT_EQ(floraGeneratorForNewWorld("", false), "pool-v1") << "default flip deferred (2d.4): owner decision pending";
+    EXPECT_EQ(floraGeneratorForNewWorld("", false), "forge-v2") << "the new-world default (owner, 2026-12-04)";
     EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", false), "forge-v2");
     EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", true), "pool-v1") << "saved pool-v1 chunks win";
 }
