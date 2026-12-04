@@ -15,7 +15,10 @@
 
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
+#include "core/voxfound/EditHistory.h"
 #include "core/voxfound/FloraForge.h"
+#include "core/voxfound/Mesher.h"
+#include "core/voxfound/RegionEdit.h"
 #include "core/voxfound/FloraSpecies.h"
 #include "core/voxfound/StorageLab.h"
 
@@ -146,20 +149,25 @@ TEST(FloraRuntime, RestampDiffAttributesEveryChangedVoxelToItsPlant) {
     const int N = kChunkM * kVoxelsPerM;
     const int g0v = floraStemGroundVoxelY(gen, 8180, 120);
     const glm::ivec3 A(255, g0v >= 0 ? g0v / N : -((-g0v + N - 1) / N), 3);
+    // fast-test-loop (owner 2026-12-04): an 18 m box at the chunk's centre, not the whole 34 m chunk area -- the
+    // property (attribution) is per voxel; the box still holds several plants and the chunk's stone-column edit
+    constexpr int kBoxM = 16;
+    const glm::ivec3 boxO = A * kChunkM + glm::ivec3(8, 0, 8);
     auto stamp = [&](double G, FloraStampStats& st) {
         gen.setFloraGrowthG(G);
-        VoxelArea a = buildTerrainArea(gen, A * kChunkM - 1, glm::ivec3(kChunkM + 2));
+        VoxelArea a = buildTerrainArea(gen, boxO - 1, glm::ivec3(kBoxM + 2, kChunkM + 2, kBoxM + 2));
         st = stampFlora(a, gen, dir);
         return a;
     };
     FloraStampStats s0, s1;
     const VoxelArea a0 = stamp(0.0, s0), a1 = stamp(40.0, s1);
     ASSERT_GT(s1.placed.size(), 0u);
-    const auto groups = restampDiff(a0, s0.placed, a1, s1.placed, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
-    // the chunk stores in one palette
+    const glm::ivec3 innerN(kBoxM * kVoxelsPerM, N, kBoxM * kVoxelsPerM);
+    const auto groups = restampDiff(a0, s0.placed, a1, s1.placed, glm::ivec3(kVoxelsPerM), innerN);
+    // the box stores in one palette
     std::vector<std::string> pal{"air"};
     auto inner = [&](const VoxelArea& a) {
-        return remap(BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), glm::ivec3(N))), a.palette, pal);
+        return remap(BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), innerN)), a.palette, pal);
     };
     const BlockStore base0 = inner(a0), base1 = inner(a1);
     std::vector<uint8_t> n2w(a1.palette.size(), 0);   // a1 palette -> pal
@@ -169,8 +177,8 @@ TEST(FloraRuntime, RestampDiffAttributesEveryChangedVoxelToItsPlant) {
     BlockStore cur = base0;
     const uint8_t stone = [&] { pal.push_back("Stone"); return uint8_t(pal.size() - 1); }();
     size_t edits = 0;
-    for (int x = 120; x < 136; ++x)
-        for (int z = 120; z < 136; ++z)
+    for (int x = 56; x < 72; ++x)
+        for (int z = 56; z < 72; ++z)
             for (int y = 0; y < N; ++y)
                 if (cur.at({x, y, z}) && cur.at({x, y, z}) != stone) { cur.set({x, y, z}, stone); ++edits; }
     // apply plant by plant; attribution checked against the plants' own grids
@@ -196,7 +204,7 @@ TEST(FloraRuntime, RestampDiffAttributesEveryChangedVoxelToItsPlant) {
             if (g.plant == 0) ++orphan;
             else if (!solidIn(newP.count(g.plant) ? newP[g.plant] : nullptr, q) &&
                      !solidIn(oldP.count(g.plant) ? oldP[g.plant] : nullptr, q)) ++misattributed;   // its voxel, old or new
-            const glm::ivec3 l = p - A * N;
+            const glm::ivec3 l = p - boxO * kVoxelsPerM;
             if (cur.at(l) != base0.at(l)) continue;   // the player's voxel
             out.set(l, n2w[m]);
         }
@@ -206,10 +214,144 @@ TEST(FloraRuntime, RestampDiffAttributesEveryChangedVoxelToItsPlant) {
     std::printf("[restamp] %zu plants stamped at G=40; diff: %zu groups (%zu plants), %zu voxels; orphan %zu, "
                 "misattributed %zu; edits %zu; plant-by-plant vs recomposed: %zu differ\n",
                 s1.placed.size(), groups.size(), plants, cells, orphan, misattributed, edits, bad);
-    ASSERT_GT(cells, 1000u);
+    ASSERT_GT(cells, 500u);
     EXPECT_GT(plants, 1u) << "the tick changes several plants";
     EXPECT_FALSE(repeated) << "one group per plant (atomic: a plant's voxels land together)";
     EXPECT_EQ(orphan, 0u) << "G changes plants only: every changed voxel belongs to a plant";
     EXPECT_EQ(misattributed, 0u);
     EXPECT_EQ(bad, 0u) << "plant-by-plant ends at the recomposed chunk";
+}
+
+// audit 4 (phase 4): the ENGINE write path itself -- RegionEdit::applyGenerated in slices over a real RegionEdit, with a
+// player edit recorded in an EditHistory. After EVERY slice the edit layer (store != base) is exactly the player's
+// voxels; a chunk never edited stays unedited with no base; a player voxel equal to the new generated value dissolves;
+// an undo after the re-stamp restores today's plant (no pre-growth voxel comes back as an edit).
+TEST(FloraRuntime, ApplyGeneratedKeepsTheEditLayerExactSliceBySlice) {
+    constexpr int N = 256;
+    const uint8_t kDirt = 1, kLeaf = 4, kStone = 6, kLog = 5;
+    // the generated world at the OLD and NEW state: flat ground + a "plant" (log column + leaf ball) that grows
+    auto gen = [&](glm::ivec3 w, int leafR, int logH) -> uint8_t {
+        if (w.y < 100) return kDirt;
+        const glm::ivec3 stem(N - 4, 100, 128);   // the stem stands near chunk 0's +x border: the crown spans both
+        if (w.x == stem.x && w.z == stem.z && w.y < 100 + logH) return kLog;
+        const glm::ivec3 c(stem.x, 100 + logH, stem.z);
+        const glm::ivec3 d = w - c;
+        return d.x * d.x + d.y * d.y + d.z * d.z <= leafR * leafR ? kLeaf : 0;
+    };
+    auto oldGen = [&](glm::ivec3 w) { return gen(w, 6, 10); };
+    auto newGen = [&](glm::ivec3 w) { return gen(w, 11, 18); };
+    CardSet cards;
+    cards.set(kLeaf);
+    std::vector<RegionChunk> rcs(2);
+    for (int c = 0; c < 2; ++c) {
+        RegionChunk& rc = rcs[size_t(c)];
+        rc.chunk = {c, 0, 0};
+        rc.originVoxel = {c * N, 0, 0};
+        rc.grid.resize({N, N, N});
+        for (int x = 0; x < N; ++x)
+            for (int y = 90; y < 140; ++y)
+                for (int z = 100; z < 160; ++z) rc.grid.set({x, y, z}, oldGen(rc.originVoxel + glm::ivec3(x, y, z)));
+        for (int x = 0; x < N; ++x)
+            for (int y = 0; y < 90; ++y)
+                for (int z = 0; z < N; ++z) rc.grid.set({x, y, z}, kDirt);
+        for (int x = 0; x < N; ++x)
+            for (int y = 90; y < 100; ++y)
+                for (int z = 0; z < N; ++z) rc.grid.set({x, y, z}, kDirt);
+        rc.border.resize({N, N, N}, false);
+    }
+    RegionEdit edit;
+    edit.begin({0, 0, 0}, {1, 0, 0}, 4, true, 1u << 23);
+    edit.setMaterialSets(cards, cards);
+    for (int c = 0; c < 2; ++c) {
+        const Edges e(rcs[size_t(c)].border);
+        std::vector<PackedFace> faces;   // the level-0 faces, as the mesher test's packedRuns
+        for (const Quad& q : meshRuns(rcs[size_t(c)].grid, e, &cards)) faces.push_back(packFace(q));
+        edit.addChunk(rcs[size_t(c)], faces);
+    }
+    rcs.clear();
+    // the PLAYER (chunk 0 only): a stone box through the old crown + a dug hole in leaves the new crown also leaves air
+    EditHistory hist;
+    const auto read = [&](glm::ivec3 p) { return edit.voxelAt(p); };
+    // over the stem: the old crown's leaves where the new trunk rises (leaf -> log) and air the new crown fills
+    const glm::ivec3 sLo(N - 7, 106, 124), sHi(N - 1, 117, 132);
+    size_t boxChanges = 0;   // the box must hold voxels the re-stamp changes, or the undo check proves nothing
+    EditHistory::forEach(sLo, sHi, [&](glm::ivec3 w) { boxChanges += oldGen(w) != newGen(w); });
+    ASSERT_GT(boxChanges, 20u);
+    ASSERT_TRUE(hist.begin("stone", sLo, sHi, read));
+    edit.apply(sLo, sHi, [](glm::ivec3) { return true; }, kStone);
+    hist.commit(read);
+    // a leaf voxel of the old crown that is OUTSIDE the new crown -> the player digs it; the new generated value is air
+    glm::ivec3 dug(-1);
+    for (int y = 100; y < 140 && dug.x < 0; ++y)
+        for (int x = N - 12; x < N && dug.x < 0; ++x)
+            for (int z = 120; z < 136 && dug.x < 0; ++z)
+                if (oldGen({x, y, z}) == kLeaf && newGen({x, y, z}) == 0) dug = {x, y, z};
+    ASSERT_GE(dug.x, 0) << "the test world has a leaf the new crown drops";
+    edit.apply(dug, dug, [](glm::ivec3) { return true; }, 0);
+    auto isPlayer = [&](glm::ivec3 w) {   // what the player wrote, as it stands
+        if (glm::all(glm::greaterThanEqual(w, sLo)) && glm::all(glm::lessThanEqual(w, sHi))) return true;
+        return w == dug;
+    };
+    // the re-stamp's cells: every voxel whose generated value changes (old -> new), applied in 300-cell slices
+    std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+    for (int x = 0; x < 2 * N; ++x)
+        for (int y = 95; y < 140; ++y)
+            for (int z = 100; z < 160; ++z)
+                if (oldGen({x, y, z}) != newGen({x, y, z})) cells.push_back({{x, y, z}, newGen({x, y, z})});
+    ASSERT_GT(cells.size(), 2000u);
+    size_t layerBad = 0, slices = 0, kept = 0;
+    for (size_t s = 0; s < cells.size(); s += 300) {
+        const std::vector<std::pair<glm::ivec3, uint8_t>> slice(cells.begin() + s, cells.begin() + std::min(cells.size(), s + 300));
+        size_t k = 0;
+        std::vector<RegionEdit::GenWrite> written;
+        edit.applyGenerated(slice, &k, nullptr, &written);
+        for (const auto& w : written) hist.regenerated(w.p, w.from, w.to);
+        kept += k;
+        ++slices;
+        // the edit layer of chunk 0 after this slice: store != base exactly at the player's surviving voxels
+        const auto& c0 = edit.chunk(size_t(edit.indexOf({0, 0, 0})));
+        ASSERT_TRUE(c0.base);
+        for (int x = N - 16; x < N; ++x)
+            for (int y = 100; y < 122; ++y)
+                for (int z = 116; z < 136; ++z) {
+                    const glm::ivec3 w(x, y, z);
+                    const bool layer = c0.store.at(w) != c0.base->at(w);
+                    const bool want = isPlayer(w) && !(w == dug && s + 300 >= cells.size() && newGen(w) == 0);
+                    if (w == dug) continue;   // checked after the last slice (it dissolves when its slice lands)
+                    layerBad += layer != want;
+                }
+    }
+    edit.endGenerated();
+    const auto& c0 = edit.chunk(size_t(edit.indexOf({0, 0, 0})));
+    const auto& c1 = edit.chunk(size_t(edit.indexOf({1, 0, 0})));
+    size_t wrong = 0;   // final: store = player's value at the stone box, else the NEW generated world
+    for (int c = 0; c < 2; ++c)
+        for (int x = 0; x < N; ++x)
+            for (int y = 95; y < 140; ++y)
+                for (int z = 100; z < 160; ++z) {
+                    const glm::ivec3 w(c * N + x, y, z);
+                    const uint8_t want = (glm::all(glm::greaterThanEqual(w, sLo)) && glm::all(glm::lessThanEqual(w, sHi))) ? kStone : newGen(w);
+                    wrong += edit.voxelAt(w) != want;
+                }
+    const bool dissolved = c0.store.at(dug) == c0.base->at(dug);
+    // undo the stone box: today's plant comes back, not the old crown -- and no voxel of the box stays an edit
+    const auto undoCells = hist.undo(read);
+    edit.applyCells(undoCells);
+    size_t afterUndoBad = 0, afterUndoLayer = 0;
+    EditHistory::forEach(sLo, sHi, [&](glm::ivec3 w) {
+        afterUndoBad += edit.voxelAt(w) != newGen(w);
+        afterUndoLayer += c0.store.at(w) != c0.base->at(w);
+    });
+    std::printf("[apply generated] %zu cells in %zu slices; edit-layer mismatches over all slices %zu; kept %zu; final "
+                "wrong %zu; dug voxel dissolved: %s; chunk 1 edited %d base %d; after undo: %zu voxels not today's plant, "
+                "%zu still edits\n",
+                cells.size(), slices, layerBad, kept, wrong, dissolved ? "yes" : "NO", int(c1.edited), int(bool(c1.base)),
+                afterUndoBad, afterUndoLayer);
+    EXPECT_EQ(layerBad, 0u) << "the edit layer is exactly the player's voxels after every slice";
+    EXPECT_EQ(wrong, 0u);
+    EXPECT_TRUE(dissolved) << "a player voxel equal to the new generated value stops being an edit";
+    EXPECT_FALSE(c1.edited) << "a chunk the player never edited is not marked edited by the generator";
+    EXPECT_FALSE(bool(c1.base));
+    EXPECT_EQ(afterUndoBad, 0u) << "undo after a re-stamp restores today's plant";
+    EXPECT_EQ(afterUndoLayer, 0u) << "... and leaves no pre-growth voxel as an edit";
 }

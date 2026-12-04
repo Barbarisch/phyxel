@@ -31,6 +31,7 @@ The game must be running (phyxel.exe) for tools to work.
 import json
 import sys
 import os
+import re
 import logging
 import subprocess
 import asyncio
@@ -2620,7 +2621,8 @@ async def list_tools() -> list[Tool]:
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Build configuration (default: Debug)"},
                     "reconfigure": {"type": "boolean", "description": "Run cmake configure before build (default: false)"},
                     "background": {"type": "boolean", "description": "Start the build and return immediately; poll build_status for progress/result (default: false)"},
-                    "timeout": {"type": "integer", "description": "Max seconds for a foreground build before the process tree is killed (default: 1800)"}
+                    "timeout": {"type": "integer", "description": "Max seconds for a foreground build before the process tree is killed (default: 1800)"},
+                    "targets": {"type": "array", "items": {"type": "string"}, "description": "Build only these CMake targets (e.g. [\"phyxel_tests\"] or [\"phyxel\"]); default: everything"}
                 }
             }
         ),
@@ -6770,13 +6772,23 @@ _BUILD_META: dict = {}  # {config, log_path, pid}
 _DEFAULT_BUILD_TIMEOUT = 1800  # 30 min; a full reconfigure+build can exceed the old 300s cap
 
 
-def _build_command(config: str, reconfigure: bool, build_exists: bool) -> str:
-    """Compose the configure(+)build command line, run via `cmd /c`."""
+_TARGET_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _build_command(config: str, reconfigure: bool, build_exists: bool, targets=None) -> str:
+    """Compose the configure(+)build command line, run via `cmd /c`. targets (optional): build only these CMake
+    targets (e.g. ["phyxel_tests"] for unit tests, ["phyxel"] for the editor exe) -- a full build also links the
+    integration / stress / e2e / sample-game executables. --parallel: MSBuild builds projects concurrently."""
     cmake = _get_cmake()
     steps = []
     if reconfigure or not build_exists:
         steps.append(f'"{cmake}" -B build -S .')
-    steps.append(f'"{cmake}" --build build --config {config}')
+    tgt = ""
+    if targets:
+        names = [str(x) for x in targets if _TARGET_RE.match(str(x))]
+        if names:
+            tgt = " --target " + " ".join(names)
+    steps.append(f'"{cmake}" --build build --config {config}{tgt} --parallel')
     return " && ".join(steps)
 
 
@@ -6830,7 +6842,7 @@ async def _build_project(args: dict) -> dict:
     background = bool(args.get("background", False))
     timeout = int(args.get("timeout", _DEFAULT_BUILD_TIMEOUT))
     build_dir = PROJECT_ROOT / "build"
-    cmdline = _build_command(config, reconfigure, build_dir.exists())
+    cmdline = _build_command(config, reconfigure, build_dir.exists(), args.get("targets"))
 
     if background:
         if _BUILD_PROC is not None and _BUILD_PROC.poll() is None:

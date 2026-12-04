@@ -59,6 +59,7 @@ void FarTerrainManager::configure(const WorldGenerator& generator) {
     m_mesher = std::make_unique<FarTerrainMesher>(std::move(gen), std::move(resolver));
 
     m_mesher->setTreeExclusions(m_treeExclusions);   // zones wired before configure() apply
+    if (m_floraStateSet) m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch);   // phase 4
 
     m_hasRefreshed = false;  // force a wanted-set refresh on the next update()
     if (m_params.threaded) {
@@ -90,6 +91,60 @@ void FarTerrainManager::setTreeExclusions(std::vector<glm::vec4> rects) {
              m_treeExclusions.size());
 }
 
+void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records) {
+    if (m_floraStateSet && g == m_floraG && records == m_floraRecords) return;
+    m_floraStateSet = true;
+    m_floraG = g;
+    m_floraRecords = std::move(records);
+    ++m_floraEpoch;
+    if (!m_mesher) return;
+    m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch);
+    size_t n = 0;
+    for (const auto& [key, tile] : m_tiles)
+        if (tile.floraPlan) { requestTreeReplan(key, tile); ++n; }
+    LOG_INFO("FarTerrain", "flora state G={:.3f} epoch {}: {} resident tiles re-plan their trees", m_floraG, m_floraEpoch, n);
+}
+
+void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& tile) {
+    TileRequest req;
+    req.key = key;
+    req.step = tile.step;
+    req.dist = 0.0f;
+    req.treesOnly = true;
+    req.yBias = tile.treeYBias;
+    req.plan = tile.floraPlan;
+    {
+        std::lock_guard<std::mutex> lock(m_requestMutex);
+        m_requests.push_front(req);   // cheap (no terrain): ahead of whole-tile builds
+    }
+    m_requestCv.notify_one();
+}
+
+bool FarTerrainManager::swapTrees(const FarTileKey& key, const FarTileMesh& mesh) {
+    auto it = m_tiles.find(key);
+    if (it == m_tiles.end()) return false;   // evicted while re-planning
+    GpuTile& tile = it->second;
+    GpuTile old;   // the old tree buffer, retired frame-deferred (a frame in flight may still draw it)
+    old.treeBuffer = tile.treeBuffer;
+    old.treeMemory = tile.treeMemory;
+    tile.treeBuffer = VK_NULL_HANDLE;
+    tile.treeMemory = VK_NULL_HANDLE;
+    tile.treeCount = 0;
+    tile.treeMaxHeight = 0.0f;
+    tile.treeRanges.clear();
+    if (old.treeBuffer != VK_NULL_HANDLE) retireTile(old);
+    if (!mesh.trees.empty() &&
+        createHostBuffer(mesh.trees.size() * sizeof(FarTreeInstance), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                         mesh.trees.data(), tile.treeBuffer, tile.treeMemory)) {
+        tile.treeCount = uint32_t(mesh.trees.size());
+        tile.treeRanges = mesh.treeRanges;
+        for (const auto& t : mesh.trees) tile.treeMaxHeight = std::max(tile.treeMaxHeight, t.height);
+    }
+    tile.floraEpoch = mesh.floraEpoch;
+    ++m_floraReplans;
+    return true;
+}
+
 void FarTerrainManager::stopWorker() {
     if (!m_worker.joinable()) return;
     m_stopWorker = true;
@@ -112,7 +167,8 @@ void FarTerrainManager::workerLoop() {
         // silently (no crash dump) — catch and log; the tile is simply re-requested on
         // a later refresh.
         try {
-            FarTileMesh mesh = m_mesher->buildTile(req.key, req.step);
+            FarTileMesh mesh = req.treesOnly ? m_mesher->rebuildTrees(req.key, req.step, req.yBias, req.plan)
+                                             : m_mesher->buildTile(req.key, req.step);
             std::lock_guard<std::mutex> lock(m_resultMutex);
             m_results.push_back(std::move(mesh));
         } catch (const std::exception& e) {
@@ -223,7 +279,13 @@ void FarTerrainManager::refreshWantedSet(const glm::vec3& cameraPos) {
     for (const auto& r : missing) m_pending.insert(r.key);
     {
         std::lock_guard<std::mutex> lock(m_requestMutex);
+        // phase 4: queued trees-only re-plans of resident tiles survive the refresh (else a tile could keep the old
+        // growth stage until the next flora change)
+        std::deque<TileRequest> keep;
+        for (const auto& r : m_requests)
+            if (r.treesOnly) keep.push_back(r);
         m_requests.assign(missing.begin(), missing.end());
+        m_requests.insert(m_requests.begin(), keep.begin(), keep.end());
     }
     m_requestCv.notify_all();
 
@@ -279,6 +341,10 @@ void FarTerrainManager::drainResults() {
         // reconstructs the key exactly, negatives included.
         const int ts = std::max(1, mesh.tileSize);
         FarTileKey key{mesh.ring, mesh.originXZ.x / ts, mesh.originXZ.y / ts};
+        if (mesh.treesOnly) {   // phase 4: a resident tile's trees at the new flora state
+            if (swapTrees(key, mesh)) changed = true;
+            continue;
+        }
         m_pending.erase(key);
         if (!m_wanted.count(key)) continue;          // superseded while meshing
         if (m_tiles.count(key)) continue;            // already resident
@@ -303,7 +369,12 @@ void FarTerrainManager::drainResults() {
                 if (m_chunkCoverage(minXZ, maxXZ)) m_terrainHidden.insert(key);
             }
         }
-        if (uploadTile(key, mesh)) changed = true;
+        if (uploadTile(key, mesh)) {
+            changed = true;
+            // phase 4: built before the last flora change landed in the mesher -> its trees re-plan now
+            const GpuTile& t = m_tiles.at(key);
+            if (t.floraPlan && t.floraEpoch < m_floraEpoch) requestTreeReplan(key, t);
+        }
     }
     if (changed) rebuildDrawList();
 }
@@ -484,6 +555,10 @@ bool FarTerrainManager::uploadTile(const FarTileKey& key, const FarTileMesh& mes
         }
     }
 
+    tile.floraPlan = mesh.floraPlan;   // phase 4
+    tile.treeYBias = mesh.treeYBias;
+    tile.step = mesh.step;
+    tile.floraEpoch = mesh.floraEpoch;
     m_tiles.emplace(key, tile);
     return true;
 }

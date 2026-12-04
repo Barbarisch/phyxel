@@ -1,0 +1,234 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraRefresh.*:FloraRuntime.*:FarFlora*:FloraEditLayer*:FloraApi*:FloraRecords*:FloraDamage*:FloraGrowth*:VoxFoundMesher.RegionEdit*
+[==========] Running 37 tests from 10 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from FloraApi
+[ RUN      ] FloraApi.PreviewEchoesThePlant
+[32m[12:49:38.252] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:49:38.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[12:49:38.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[12:49:38.487] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:49:45.443] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[12:49:45.444] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.81561 s[0m
+[32m[12:49:45.444] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[12:49:45.444] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[12:49:45.444] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PreviewEchoesThePlant (7208 ms)
+[ RUN      ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect
+[32m[12:49:45.460] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:49:45.461] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:49:45.467] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect (6248 ms)
+[ RUN      ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect
+[32m[12:49:51.709] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:49:51.709] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:49:51.720] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[       OK ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect (5874 ms)
+[ RUN      ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+[32m[12:49:57.584] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:49:57.584] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:49:57.592] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:49:57.594] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 0 voxels
+[       OK ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow (14008 ms)
+[ RUN      ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten
+[32m[12:50:11.592] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:50:11.593] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:50:11.600] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten (78225 ms)
+[----------] 5 tests from FloraApi (111565 ms total)
+
+[----------] 4 tests from FloraDamage
+[ RUN      ] FloraDamage.RulesFollowTheDamageTable
+[       OK ] FloraDamage.RulesFollowTheDamageTable (2 ms)
+[ RUN      ] FloraDamage.TheModelDrawsTheRecordedDamage
+[damage] oak age 300: 1564309 cells; notch removed 1696 (outside band 0, wrong side 0)
+[       OK ] FloraDamage.TheModelDrawsTheRecordedDamage (1715 ms)
+[ RUN      ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole
+[32m[12:51:31.536] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:51:31.537] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:51:31.544] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage (c)] voxels changed by the severed + notched records: 104563; chunk vs whole: 0 differ
+[       OK ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole (29376 ms)
+[ RUN      ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn
+[32m[12:52:00.914] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[12:52:00.914] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:52:00.915] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:52:00.922] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage gen] bracken felled in generation 0; at G 76.5 generation 2+ alive: 71 plant voxels at its stem
+[       OK ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn (9061 ms)
+[----------] 4 tests from FloraDamage (40156 ms total)
+
+[----------] 4 tests from FloraEditLayer
+[ RUN      ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair
+[       OK ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair (1444 ms)
+[ RUN      ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning
+[       OK ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning (12 ms)
+[ RUN      ] FloraEditLayer.EditLayerRoundTripsAndIsSmall
+[edit layer] layer 601 B, full snapshot 3620 B
+[       OK ] FloraEditLayer.EditLayerRoundTripsAndIsSmall (10 ms)
+[ RUN      ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree
+[32m[12:52:11.442] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:52:11.442] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:52:11.449] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[edit layer (b)] kapok at (8191,63) straddles 255|256; the edit removed 6528 of its voxels in A; the 40-year advance changed 165176 voxels in A; A (edit layer) vs whole: 0 differ; B vs whole: 0 differ; full snapshot (control): 165176 differ; blobs 465 / 158492 B
+[       OK ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree (42009 ms)
+[----------] 4 tests from FloraEditLayer (43477 ms total)
+
+[----------] 8 tests from FloraGrowth
+[ RUN      ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance
+[       OK ] FloraGrowth.FrozenMovesOnlyOnAnExplicitAdvance (0 ms)
+[ RUN      ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark
+[       OK ] FloraGrowth.ClockCountsOnlyNewDaysAboveTheHighWaterMark (0 ms)
+[ RUN      ] FloraGrowth.ClockClampsABigJump
+[       OK ] FloraGrowth.ClockClampsABigJump (0 ms)
+[ RUN      ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped
+[       OK ] FloraGrowth.ScriptedMovesOnlyOnAdvanceAndAdvanceIsClamped (0 ms)
+[ RUN      ] FloraGrowth.ParamsAreClamped
+[       OK ] FloraGrowth.ParamsAreClamped (0 ms)
+[ RUN      ] FloraGrowth.PersistsAndRestores
+[       OK ] FloraGrowth.PersistsAndRestores (0 ms)
+[ RUN      ] FloraGrowth.StampsAtTheGrowthCounterAndChunksStillEqualTheWhole
+[32m[12:52:53.451] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:52:53.451] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:52:53.460] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[growth] voxels differing between G = 0 and G = 120: 17201483
+[       OK ] FloraGrowth.StampsAtTheGrowthCounterAndChunksStillEqualTheWhole (17942 ms)
+[ RUN      ] FloraGrowth.ANewSessionContinuesFromItsOwnDayOne
+[       OK ] FloraGrowth.ANewSessionContinuesFromItsOwnDayOne (0 ms)
+[----------] 8 tests from FloraGrowth (17942 ms total)
+
+[----------] 6 tests from FloraRecords
+[ RUN      ] FloraRecords.JsonRoundTripsAndRefusesMalformed
+[       OK ] FloraRecords.JsonRoundTripsAndRefusesMalformed (0 ms)
+[ RUN      ] FloraRecords.IndexQueriesByRectangle
+[       OK ] FloraRecords.IndexQueriesByRectangle (0 ms)
+[ RUN      ] FloraRecords.TheRecordDecidesThePlantsLife
+[32m[12:53:11.394] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:53:11.394] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:53:11.401] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] kapok at (8182,116): implicit age 106.9, dead record -> dead decay 6
+[       OK ] FloraRecords.TheRecordDecidesThePlantsLife (2055 ms)
+[ RUN      ] FloraRecords.RecordsAndPlacedPlantsStampAndChunksStillEqualTheWhole
+[32m[12:53:13.449] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:53:13.449] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:53:13.457] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] voxels changed by a dead record + a placed oak: 3101148
+[       OK ] FloraRecords.RecordsAndPlacedPlantsStampAndChunksStillEqualTheWhole (28681 ms)
+[ RUN      ] FloraRecords.PersistThroughTheFloraPlantsTable
+[32m[12:53:42.130] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: :memory:[0m
+[32m[12:53:42.131] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[12:53:42.131] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[       OK ] FloraRecords.PersistThroughTheFloraPlantsTable (1 ms)
+[ RUN      ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically
+[32m[12:53:42.132] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:53:42.132] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:53:42.139] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically (12687 ms)
+[----------] 6 tests from FloraRecords (43425 ms total)
+
+[----------] 3 tests from FloraRuntime
+[ RUN      ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes
+[32m[12:53:54.820] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:53:54.820] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:53:54.828] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 13799; the 40-year tick changed 158867 voxels; resident recomposed vs expected: 0 differ (edits lost 0); streamed-after-tick vs resident: 0 differ
+[       OK ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes (15929 ms)
+[ RUN      ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant
+[32m[12:54:10.749] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:54:10.750] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:54:10.757] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[restamp] 91 plants stamped at G=40; diff: 5 groups (5 plants), 45803 voxels; orphan 0, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+[       OK ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant (10331 ms)
+[ RUN      ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[       OK ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice (4740 ms)
+[----------] 3 tests from FloraRuntime (31001 ms total)
+
+[----------] 1 test from VoxFoundMesher
+[ RUN      ] VoxFoundMesher.RegionEditAssemblesOnlyWhatChanged
+[f32a store] RegionEdit 5.08 MB for 2 chunks (dense voxels alone 32.00 MB)
+[f31 assemble] sprig spans re-placed 1 times
+[f31 assemble] 39 partial steps: 579.0 KB written per step (the whole image is 1587.0 KB)
+[       OK ] VoxFoundMesher.RegionEditAssemblesOnlyWhatChanged (5126 ms)
+[----------] 1 test from VoxFoundMesher (5126 ms total)
+
+[----------] 2 tests from FarFloraMesh
+[ RUN      ] FarFloraMesh.BucketMeshesAreNormalized
+[32m[12:54:30.949] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FarFloraMesh.BucketMeshesAreNormalized (10191 ms)
+[ RUN      ] FarFloraMesh.SilhouetteMatchesTheNearStampBetterThanTheTemplate
+[32m[12:54:41.140] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[12:54:41.141] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:54:41.141] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:54:41.148] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:54:44.561] [INFO] [ObjectTemplateManager] Loaded template: tree_apple with 0 cubes, 22 subcubes, 0 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:54:44.597] [INFO] [ObjectTemplateManager] Loaded template: forge_oak_m with 10 cubes, 5289 subcubes, 14261 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:54:46.489] [INFO] [ObjectTemplateManager] Loaded template: forge_birch_m with 8 cubes, 3491 subcubes, 9307 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:54:46.598] [INFO] [ObjectTemplateManager] Loaded template: forge_palm_m with 0 cubes, 128 subcubes, 1125 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:54:46.712] [INFO] [ObjectTemplateManager] Loaded template: forge_acacia_m with 9 cubes, 4028 subcubes, 5562 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:54:46.989] [INFO] [ObjectTemplateManager] Loaded template: forge_jungle_m with 31 cubes, 7400 subcubes, 10866 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:55:00.704] [INFO] [ObjectTemplateManager] Loaded template: forge_fir_m with 4 cubes, 1236 subcubes, 3206 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[12:55:01.335] [INFO] [ObjectTemplateManager] Loaded template: forge_pine_m with 5 cubes, 2571 subcubes, 4883 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[far mesh] 20 trees: apple age 40 decay 0 bucket 2: new 0.51 old 0.26; oak age 322 decay 0 bucket 2: new 0.77 old 0.16; oak age 272 decay 0 bucket 2: new 0.79 old 0.14; oak age 291 decay 0 bucket 2: new 0.82 old 0.13; apple age 29 decay 0 bucket 2: new 0.71 old 0.30; birch age 49 decay 0 bucket 2: new 0.68 old 0.51; coconut_palm age 49 decay 0 bucket 3: new 0.53 old 0.16; apple age 27 decay 0 bucket 2: new 0.54 old 0.34; acacia age 265 decay 0 bucket 3: new 0.47 old 0.47; acacia age 237 decay 0 bucket 2: new 0.61 old 0.63; kapok age 97 decay 0 bucket 3: new 0.66 old 0.10; kapok age 88 decay 0 bucket 3: new 0.61 old 0.14; acacia age 208 decay 0 bucket 2: new 0.60 old 0.70; coconut_palm age 34 decay 0 bucket 2: new 0.47 old 0.18; coconut_palm age 35 decay 0 bucket 2: new 0.44 old 0.21; kapok age 89 decay 0 bucket 3: new 0.78 old 0.10; fir age 165 decay 0 bucket 2: new 0.74 old 0.13; scots_pine age 204 decay 0 bucket 2: new 0.75 old 0.22; scots_pine age 231 decay 0 bucket 2: new 0.79 old 0.22; fir age 199 decay 0 bucket 2: new 0.75 old 0.13; 
+[far mesh] silhouette IoU median: NEW 0.680, OLD (template, unscaled) 0.206, POOL-v1 baseline 0.829 (8 templates)
+[       OK ] FarFloraMesh.SilhouetteMatchesTheNearStampBetterThanTheTemplate (27548 ms)
+[----------] 2 tests from FarFloraMesh (37739 ms total)
+
+[----------] 1 test from FarFloraRefresh
+[ RUN      ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState
+[32m[12:55:08.688] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:55:08.688] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:55:08.696] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:55:08.696] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:55:08.697] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:55:08.703] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:55:11.870] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:55:11.870] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:55:11.877] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 15 (0 identical to G=0); from scratch at G=60: 15; equal: yes; placed oak present: yes; epoch 1
+[       OK ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState (6441 ms)
+[----------] 1 test from FarFloraRefresh (6441 ms total)
+
+[----------] 3 tests from FarFloraSize
+[ RUN      ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState
+[32m[12:55:15.130] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:55:15.130] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:55:15.137] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far size] eligible 234, matched 234, extra far instances 0, dead-not-bare 0, within 0.5 m of the 2 m cut 10
+[far size] height rel. error median 0.064 p90 0.136 max 0.205 | crown median 0.084 p90 0.147 max 1.256
+[far size] missing by species: 
+[far size] matched by species: acacia 36; apple 16; birch 10; coconut_palm 17; fir 5; kapok 59; oak 80; scots_pine 6; spruce 5; 
+[far size] dead (decay >= 2) far plants checked: 2
+[       OK ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState (72775 ms)
+[ RUN      ] FarFloraSize.EveryTreePalmAndSucculentSpeciesHasAFarRow
+[       OK ] FarFloraSize.EveryTreePalmAndSucculentSpeciesHasAFarRow (3 ms)
+[ RUN      ] FarFloraSize.FarTilePlanningCostForgeVsPool
+[32m[12:56:27.909] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:56:27.909] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:56:27.915] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:56:28.479] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:56:28.479] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:56:28.486] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 2 (tile 128 m): pool-v1 140.4 ms/tile (129 trees), forge-v2 3077.4 ms/tile (54 trees), 21.9x
+[32m[12:56:40.855] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:56:40.856] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:56:40.861] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:56:42.621] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:56:42.621] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:56:42.628] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 4 (tile 256 m): pool-v1 438.5 ms/tile (315 trees), forge-v2 9584.1 ms/tile (138 trees), 21.9x
+[32m[12:57:21.263] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:57:21.264] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:57:21.269] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:57:22.577] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:57:22.577] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:57:22.585] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 8 (tile 512 m): pool-v1 319.8 ms/tile (655 trees), forge-v2 23099.3 ms/tile (326 trees), 72.2x
+[       OK ] FarFloraSize.FarTilePlanningCostForgeVsPool (148536 ms)
+[----------] 3 tests from FarFloraSize (221315 ms total)
+
+[----------] Global test environment tear-down
+[==========] 37 tests from 10 test suites ran. (558194 ms total)
+[  PASSED  ] 37 tests.

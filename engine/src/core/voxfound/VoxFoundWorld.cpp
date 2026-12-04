@@ -2495,6 +2495,7 @@ void VoxFoundWorld::voxFoundStructuresLoad() {
 // build. Bodies in flight (the F7.5 world rig) are not carried across a shift.
 nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
     using namespace Core::VoxFound;
+    if (voxFoundRegenApplying()) voxFoundRegenCancel();   // audit 4 #3: an explicit shift wins over a landing re-stamp
     if (voxFoundRegionRequest.is_null() || !voxFoundRegionRequest.contains("region"))
         return {{"error", "no editable region request to shift"}};
     const auto t0 = std::chrono::steady_clock::now();
@@ -2545,6 +2546,9 @@ nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
 
 void VoxFoundWorld::voxFoundStreamTick() {
     if (!voxFoundStreamOn || voxFoundStreamStub || !voxFoundWorldReads || !camera || voxFoundRegionRequest.is_null()) return;
+    // audit 4 #2: a re-stamp being applied writes chunks by index and shows plants whole at plant boundaries -- the
+    // region is not re-boxed (no swap, no new shift) until it lands. Measured: an 80-year oak stand lands in ~6.5 s.
+    if (voxFoundRegenApplying()) return;
     if (voxFoundStreamJob) {   // F7.9c: a background shift in flight finishes first
         voxFoundStreamBgTick(voxFoundStreamJob->lo);
         return;
@@ -3027,7 +3031,7 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
 }
 
 void VoxFoundWorld::voxFoundFloraReset() {
-    voxFoundRegenJob.reset();   // joins: a re-stamp of the last world never lands in the next
+    voxFoundRegenCancel();   // joins: a re-stamp of the last world never lands in the next
     voxFoundFloraAppliedKey = 0;
     voxFoundAppliedG = 0;
     voxFoundAppliedRecords.reset();
@@ -3103,7 +3107,14 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     c.recordsChanged = [this] {   // every later stream job copies the region generator: it now holds the new snapshot
         voxFoundFloraRecordsSnapshot = std::make_shared<const FloraRecordIndex>(voxFoundFloraRecords);
     };
-    return floraApi(c, action, params);
+    nlohmann::json out = floraApi(c, action, params);
+    // phase 4: the re-stamp's state on every flora response (rigs read it instead of the log): pending = the resident
+    // chunks do not show today's G / records yet
+    if (out.is_object() && !out.contains("error")) {
+        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr;
+        out["restamp_last"] = voxFoundRegenLast;
+    }
+    return out;
 }
 
 const Core::VoxFound::BlockStore* VoxFoundWorld::voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const {
@@ -3152,6 +3163,12 @@ void VoxFoundWorld::voxFoundGrowthTick() {
     if (s.changed && voxFoundRegionGen) voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
 }
 
+void VoxFoundWorld::voxFoundRegenCancel() {
+    if (!voxFoundRegenJob) return;
+    voxFoundRegenJob.reset();   // joins
+    voxFoundEdit.endGenerated();
+}
+
 void VoxFoundWorld::voxFoundRegenTick() {
     using namespace Core::VoxFound;
     if (voxFoundRegenJob) {
@@ -3171,7 +3188,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
         }
         // slices of plants until the budget is spent (at least one slice per frame). A plant may take several frames to
         // WRITE, but the drawn lists are assembled only at a plant boundary, so it changes on screen in one frame.
-        std::vector<size_t>& changed = job.pendingChanged;
+        std::vector<glm::ivec3>& changed = job.pendingChanged;
         while (job.error.empty() && job.nextPlant < job.plants.size()) {
             auto& cellsAll = job.plants[job.nextPlant].second;
             const size_t from = job.nextCell, to = std::min(cellsAll.size(), from + voxFoundRegenSliceCells);
@@ -3179,12 +3196,14 @@ void VoxFoundWorld::voxFoundRegenTick() {
             for (auto& c : slice) c.second = job.idMap[c.second];   // job palette -> world ids
             size_t kept = 0;
             const auto p0 = std::chrono::steady_clock::now();
-            const RegionEdit::Stats st = voxFoundEdit.applyGenerated(slice, &kept);
+            std::vector<RegionEdit::GenWrite> written;
+            const RegionEdit::Stats st = voxFoundEdit.applyGenerated(slice, &kept, nullptr, &written);
+            for (const auto& w : written) voxFoundHistory.regenerated(w.p, w.from, w.to);   // audit 4 #5
             const double sliceMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
             job.voxels += st.voxelsChanged;
             job.kept += kept;
             if (st.voxelsChanged) {
-                changed.insert(changed.end(), st.rebuilt.begin(), st.rebuilt.end());
+                for (size_t i : st.rebuilt) changed.push_back(voxFoundEdit.chunk(i).originVoxel / (kChunkM * kVoxelsPerM));
                 voxFoundLodMark(st);   // F7.6d: the coarse levels of the changed region
             }
             if (sliceMs > job.worstPlantMs) {   // the slowest SLICE's cost split (4.2 measurement)
@@ -3204,10 +3223,15 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 break;
         }
         if (job.nextCell == 0 && !changed.empty()) {   // at a plant boundary: show everything written so far
-            std::sort(changed.begin(), changed.end());
-            changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+            std::vector<size_t> idx;   // audit 4 #2: kept as coordinates, resolved now
+            for (const glm::ivec3& c : changed) {
+                const int i = voxFoundEdit.indexOf(c);
+                if (i >= 0) idx.push_back(size_t(i));
+            }
+            std::sort(idx.begin(), idx.end());
+            idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
             const auto o0 = std::chrono::steady_clock::now();
-            voxFoundOccBump(changed);           // F7.6a: the switched light occupancy repacks the changed chunks
+            voxFoundOccBump(idx);               // F7.6a: the switched light occupancy repacks the changed chunks
             const auto o1 = std::chrono::steady_clock::now();
             voxFoundAssemble(voxFoundLeafTex);  // the drawn lists
             const auto o2 = std::chrono::steady_clock::now();
@@ -3224,6 +3248,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
         job.applyMs += ms;
         job.maxFrameMs = std::max(job.maxFrameMs, ms);
         if (job.error.empty() && job.nextPlant < job.plants.size()) return;   // more plants next frame
+        voxFoundEdit.endGenerated();
         if (job.error.empty()) {   // the last plant landed: the lights of the new state (stable ids per plant)
             for (size_t k = 0; k < job.chunks.size(); ++k) {
                 if (voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
@@ -3234,6 +3259,11 @@ void VoxFoundWorld::voxFoundRegenTick() {
             voxFoundFloraAppliedKey = job.key;
             voxFoundAppliedG = job.g;
             voxFoundAppliedRecords = job.records;
+        } else {
+            // audit 4 #4: a failed re-stamp is not retried at the same key (it would regenerate every resident chunk
+            // every frame, forever); the next G / records change tries again, diffing from the last APPLIED state
+            voxFoundFloraAppliedKey = job.key;
+            LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
         }
         voxFoundRegenLast = {{"key", job.key}, {"chunks", job.chunks.size()}, {"plants", job.plants.size()},
                              {"voxels_changed", job.voxels}, {"edits_kept", job.kept}, {"frames", job.frames},
@@ -3263,8 +3293,20 @@ void VoxFoundWorld::voxFoundRegenTick() {
     job->names.resize(job->chunks.size());
     job->lights.resize(job->chunks.size());
     const bool flora = voxFoundRegionRequest.value("flora", false);
+    // audit 4 #1: a BOUNDED region (the default) plants only inside its 8-column inset (handleVoxFoundRegion) -- the
+    // re-stamp plants exactly what the build planted
+    bool windowed = false;
+    glm::ivec4 window(0);
+    if (voxFoundRegionRequest.value("flora_window", std::string("bounded")) == "bounded" && voxFoundRegionRequest.contains("region")) {
+        const auto& rg = voxFoundRegionRequest["region"];
+        const glm::ivec3 a(rg["from"][0].get<int>(), rg["from"][1].get<int>(), rg["from"][2].get<int>());
+        const glm::ivec3 b(rg["to"][0].get<int>(), rg["to"][1].get<int>(), rg["to"][2].get<int>());
+        const glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b);
+        window = glm::ivec4(lo.x * kChunkM + 8, lo.z * kChunkM + 8, (hi.x + 1) * kChunkM - 1 - 8, (hi.z + 1) * kChunkM - 1 - 8);
+        windowed = true;
+    }
     auto* raw = job.get();
-    job->worker = std::thread([raw, flora, oldGen, newGen]() {
+    job->worker = std::thread([raw, flora, oldGen, newGen, windowed, window]() {
         const auto t0 = std::chrono::steady_clock::now();
         std::atomic<size_t> next{0};
         std::mutex errMu;
@@ -3280,8 +3322,9 @@ void VoxFoundWorld::voxFoundRegenTick() {
                     FloraStampStats so, sn;
                     if (flora) {
                         const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
-                        so = stampFlora(ao, go, dir, -1, nullptr, nullptr);
-                        sn = stampFlora(an, gn, dir, -1, nullptr, &owner);
+                        const glm::ivec4* win = windowed ? &window : nullptr;
+                        so = stampFlora(ao, go, dir, -1, win, nullptr);
+                        sn = stampFlora(an, gn, dir, -1, win, &owner);
                         raw->lights[k] = std::move(sn.lights);
                     }
                     raw->groups[k] = restampDiff(ao, so.placed, an, sn.placed, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
@@ -3306,6 +3349,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 for (size_t m = 1; m < raw->names[k].size(); ++m) {
                     auto it = ids.find(raw->names[k][m]);
                     if (it == ids.end()) {
+                        if (raw->jobNames.size() >= 256) { raw->error = "re-stamp: more than 255 materials"; break; }
                         it = ids.emplace(raw->names[k][m], uint8_t(raw->jobNames.size())).first;
                         raw->jobNames.push_back(raw->names[k][m]);
                     }
@@ -3350,6 +3394,12 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
             renderCoordinator->setFloraLights(std::move(all));
             voxFoundFloraLightsSent = voxFoundFloraLightsRev;
         }
+        // phase 4 (far-bucket invalidation): the far tier plans its trees at the state the near field SHOWS (the
+        // applied G / records -- so a re-stamp still landing never leaves far trees ahead of near ones). No-op unless
+        // it changed.
+        if (voxFoundGrowthLoaded)
+            if (auto* farTier = renderCoordinator->getFarTerrainManager())
+                farTier->setFloraState(voxFoundAppliedG, voxFoundAppliedRecords);
     }
     const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
     const uint64_t rev = up ? voxFoundPreview.revision : ~0ull - 1;
@@ -3959,6 +4009,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             voxFoundFloraRecipeLoaded = true;
         }
     }
+    voxFoundRegenCancel();   // audit 4 #3: the region is rebuilt whole at today's state -- a running re-stamp is moot
     gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
     gen.setFloraRecords(voxFoundFloraRecordsSnapshot);   // §3.3: plants that differ from the plan
     voxFoundFloraAppliedKey = voxFoundFloraKey();        // phase 4: this region is built at today's G / records

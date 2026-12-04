@@ -427,6 +427,9 @@ public:
     /// §3.3 (phase 3.2): the plant records -- an immutable snapshot shared by every copy (the host swaps the pointer
     /// when records change). Null = no records (every plant implicit).
     void setFloraRecords(std::shared_ptr<const Core::VoxFound::FloraRecordIndex> r) { m_floraRecords = std::move(r); }
+    /// §3.3: the PLACED plants (records) whose stem lies in [x0..x1] x [z0..z1] on the layers of layerMask, appended
+    /// to `out` exactly as planFlora joins them (phase 4: the far tier re-plans them without the generated cells).
+    void appendPlacedFlora(int x0, int z0, int x1, int z1, uint64_t layerMask, std::vector<FloraPlacement>& out);
     const Core::VoxFound::FloraRecordIndex* floraRecords() const { return m_floraRecords.get(); }
     /// §3.3 / §3.4: a forge placement's life state at its effective time T = G + tOffset, its record applied (age0, g0,
     /// rate / pinned, explicit death, stunting, noRegrow) -- the ONE source the stamp and the far tier use. False when

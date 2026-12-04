@@ -399,7 +399,7 @@ public:
         std::vector<std::string> jobNames{"air"};
         std::vector<uint8_t> idMap;
         size_t nextPlant = 0, nextCell = 0, frames = 0, voxels = 0, kept = 0, heldFrames = 0;
-        std::vector<size_t> pendingChanged;   // chunks rebuilt since the last assemble (a plant still landing)
+        std::vector<glm::ivec3> pendingChanged;   // chunks (coords) rebuilt since the last assemble (a plant still landing)
         double maxFrameMs = 0, applyMs = 0;
         nlohmann::json worstPlant;   // the slowest plant's cost split (4.2 measurement)
         double worstPlantMs = 0;
@@ -425,6 +425,11 @@ public:
     size_t voxFoundRegenSliceCells = 1024;
     uint64_t voxFoundFloraKey() const { return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision(); }
     void voxFoundRegenTick();
+    /// audit 4 #2/#3: a re-stamp being APPLIED (worker done, plants landing) -- the region must not be re-boxed under it
+    bool voxFoundRegenApplying() const { return voxFoundRegenJob && voxFoundRegenJob->done; }
+    /// Cancels a running re-stamp (joins its worker). Plants half-written stay as they are; the applied state is unchanged,
+    /// so the next re-stamp diffs from it again and converges (writes of the new value over itself are no-ops).
+    void voxFoundRegenCancel();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.
     bool voxFoundChunkForProxy(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names);

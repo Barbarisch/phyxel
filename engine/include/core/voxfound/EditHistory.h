@@ -75,6 +75,22 @@ public:
     bool canRedo() const { return !m_redo.empty(); }
     size_t undoDepth() const { return m_undo.size(); }
     size_t redoDepth() const { return m_redo.size(); }
+    /// docs/TreeSystemPlan.md phase 4 (audit 4 #5): the GENERATOR rewrote voxel p from `from` to `to` (a re-stamp; only
+    /// voxels the player had not changed). In every recorded box, a before / after value equal to the old generated
+    /// value becomes the new one -- so an undo restores today's plant, never resurrects the pre-growth voxels as edits.
+    void regenerated(glm::ivec3 p, uint8_t from, uint8_t to) {
+        auto fix = [&](std::deque<Entry>& st) {
+            for (Entry& e : st) {
+                if (glm::any(glm::lessThan(p, e.lo)) || glm::any(glm::greaterThan(p, e.hi))) continue;
+                const glm::ivec3 s = e.hi - e.lo + 1, d = p - e.lo;
+                const size_t i = size_t(d.z) + size_t(s.z) * (size_t(d.y) + size_t(s.y) * size_t(d.x));   // capture order
+                if (i < e.before.size() && e.before[i] == from) e.before[i] = to;
+                if (i < e.after.size() && e.after[i] == from) e.after[i] = to;
+            }
+        };
+        fix(m_undo);
+        fix(m_redo);
+    }
     const std::deque<Entry>& undoStack() const { return m_undo; }
     const std::deque<Entry>& redoStack() const { return m_redo; }
     void clear() { m_undo.clear(); m_redo.clear(); m_hasPending = false; }

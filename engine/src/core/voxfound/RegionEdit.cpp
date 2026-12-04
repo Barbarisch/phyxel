@@ -270,35 +270,50 @@ RegionEdit::Stats RegionEdit::loadChunk(size_t i, const BlockStore& saved) {
 }
 
 RegionEdit::Stats RegionEdit::applyGenerated(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells, size_t* kept,
-                                             FaceBuilderGpu* gpu) {
+                                             FaceBuilderGpu* gpu, std::vector<GenWrite>* written) {
     auto fdiv = [](int a) { return a >= 0 ? a / kN : -((-a + kN - 1) / kN); };
     std::vector<std::pair<glm::ivec3, uint8_t>> write;
     write.reserve(cells.size());
     size_t keptN = 0;
-    std::map<int, std::shared_ptr<BlockStore>> baseW;   // copy-on-write of each touched edited chunk's base
     for (const auto& [p, m] : cells) {
-        const int i = index(glm::ivec3(fdiv(p.x), fdiv(p.y), fdiv(p.z)));
+        const glm::ivec3 cc(fdiv(p.x), fdiv(p.y), fdiv(p.z));
+        const int i = index(cc);
         if (i < 0) continue;   // not resident: it is generated at the new state when it streams in
         Chunk& c = m_chunks[size_t(i)];
         const glm::ivec3 l = p - c.originVoxel;
-        if (c.base) {
-            if (c.store.at(l) != c.base->at(l)) { ++keptN; continue; }   // the player's voxel wins (§3.1)
-            auto it = baseW.find(i);
-            if (it == baseW.end()) {
-                auto w = std::make_shared<BlockStore>(*c.base);   // never mutate a base a save may still hold
-                it = baseW.emplace(i, w).first;
+        const uint8_t cur = c.store.at(l);
+        BlockStore* bw = nullptr;
+        if (c.base) {   // the writable copy of this chunk's base, made once per re-stamp (never one a save still holds)
+            auto& w = m_genBaseW[{cc.x, cc.y, cc.z}];
+            if (!w || c.base.get() != w.get() || w.use_count() > 2) {
+                w = std::make_shared<BlockStore>(*c.base);
                 c.base = w;
             }
-            it->second->set(l, m);   // the generated value moves under the kept edit layer
+            bw = w.get();
         }
+        if (bw && cur != bw->at(l)) {   // the player's voxel (§3.1): kept; the generated value still moves UNDER it
+            const uint8_t from = bw->at(l);
+            bw->set(l, m);   // (equal to the player's voxel: it dissolves into the base)
+            if (cur != m) ++keptN;
+            if (written) written->push_back({p, from, m});   // the undo history's before-values follow (audit 4 #5)
+            continue;
+        }
+        if (bw) bw->set(l, m);   // the generated value moves under the edit layer
+        if (cur == m) continue;
         write.push_back({p, m});
+        if (written) written->push_back({p, cur, m});
     }
-    for (auto& [i, w] : baseW) w->collapse();
     if (kept) *kept = keptN;
     m_generatorWrite = true;
     const Stats st = applyCells(write, gpu);
     m_generatorWrite = false;
     return st;
+}
+
+void RegionEdit::endGenerated() {
+    for (auto& [k, w] : m_genBaseW)
+        if (w) w->collapse();
+    m_genBaseW.clear();
 }
 
 std::vector<size_t> RegionEdit::chunksNear(glm::ivec3 lo, glm::ivec3 hi, int margin) const {   // F7.6d

@@ -1,0 +1,14 @@
+[restamp] 91 plants stamped at G=40; diff: 5 groups (5 plants), 45803 voxels; orphan 0, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 15 (0 identical to G=0); from scratch at G=60: 15; equal: yes; placed oak present: yes; epoch 1
+[  PASSED  ] 37 tests.
+[       OK ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes (15929 ms)
+[       OK ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant (10331 ms)
+[       OK ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice (4740 ms)
+player edit: stone cube at (18,20,16) [ground 16]: {"assemble_bytes": 40112, "assemble_ms": 0.0359, "blocks_filled": 1, "brush": "box", "brush_size": 0, "chunks_changed": 1, "chunks_edited": 1, "chunks_rebuilt":
+oak age 5 (state age 5.0): oak plant voxels 21556; pinned birch 54596 {"Fruit": 4, "LeafBirch": 38509, "LogBirch": 15554, "TwigBirch": 529}; empty box 158 {"Fern": 158}; player stone 512/512; re-stamp: {"apply_ms": 137.4193, "budget_ms": 4.0, "chunks": 32, "edits_kept": 0, "error": "", "frames": 23, "gen_ms": 3403.1947, "held_frames": 22, "key": 2, "max_frame_ms": 15.8644, "plants": 1, "slice_cells": 1024, "voxels_ch
+oak age 20 (state age 20.0): oak plant voxels 33912; pinned birch 54596 {"Fruit": 4, "LeafBirch": 38509, "LogBirch": 15554, "TwigBirch": 529}; empty box 33 {"Fern": 33}; player stone 512/512; re-stamp: {"apply_ms": 144.3342, "budget_ms": 4.0, "chunks": 32, "edits_kept": 0, "error": "", "frames": 29, "gen_ms": 2128.8115, "held_frames": 20, "key": 4294967298, "max_frame_ms": 7.2591, "plants": 53, "slice_cells": 1024, "
+oak age 80 (state age 80.0): oak plant voxels 266303; pinned birch 54596 {"Fruit": 4, "LeafBirch": 38509, "LogBirch": 15554, "TwigBirch": 529}; empty box 208 {"Fern": 144, "Leaf": 64}; player stone 512/512; re-stamp: {"apply_ms": 2742.7645000000016, "budget_ms": 4.0, "chunks": 32, "edits_kept": 0, "error": "", "frames": 448, "gen_ms": 2143.7691, "held_frames": 426, "key": 8589934594, "max_frame_ms": 21.0777, "plants"
+RESULT: PASS oak [21556, 33912, 266303] birch [54596, 54596, 54596] player stone [512, 512, 512]
+
+[exited with code 0]

@@ -1777,6 +1777,13 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
         }
     }
     // §3.3 (phase 3.2): PLACED plants (records keyed by position) join the plan of the window that holds their stem
+    appendPlacedFlora(x0, z0, x1, z1, layerMask, out);
+    LOG_DEBUG_FMT("WorldGenerator", "planFlora: " << out.size() << " plants over ["
+                  << x0 << ".." << x1 << "]x[" << z0 << ".." << z1 << "]");
+    return out;
+}
+
+void WorldGenerator::appendPlacedFlora(int x0, int z0, int x1, int z1, uint64_t layerMask, std::vector<FloraPlacement>& out) {
     if (m_floraForgeV2 && m_floraRecords)
         for (const auto* r : m_floraRecords->query(x0, z0, x1, z1)) {
             if (!r->placed || !((layerMask >> std::min(std::max(r->layer, 0), 62)) & 1ull)) continue;
@@ -1796,9 +1803,6 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
             p.placed = true;
             out.push_back(std::move(p));
         }
-    LOG_DEBUG_FMT("WorldGenerator", "planFlora: " << out.size() << " plants over ["
-                  << x0 << ".." << x1 << "]x[" << z0 << ".." << z1 << "]");
-    return out;
 }
 
 bool WorldGenerator::faunaCell(int cx, int cz, FaunaPlacement& out) {

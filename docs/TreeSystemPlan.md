@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) 2026-12-04; next: stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation 2026-12-04; next: stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -523,6 +523,33 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     frames). Result: max frame **1,055 -> 29 ms** at the 80-year step (937,467 voxels over 391 frames, mean 6.3 ms;
     40-year step max 22 ms), Rig A still PASS (p4_restamp_frames.txt). OPEN: the worst 1,024-cell slices still cost
     21-29 ms (faces ~15-21 ms) -- over the 4 ms budget; the 30 fps tier holds, 60 does not during a big re-stamp.
+  - **4.3 audit 4 fixes + far-tier invalidation (2026-12-04).** solution-auditor on 4.1/4.2 (9 findings + 5 proof gaps).
+    Fixed: #1 the re-stamp stamps with the region's flora window (bounded regions plant only the 8-column inset, as
+    their build did); #2 changed chunks kept as COORDINATES and the stream tick waits while a re-stamp is being applied
+    (decision: streaming pauses for the landing, measured ~7 s at an 80-year oak step) -- an explicit shift cancels it;
+    #3 a region rebuild cancels a running re-stamp (`voxFoundRegenCancel`; half-written plants converge on the next one,
+    which diffs from the unchanged applied state); #4 a failed re-stamp records its key (no endless retry) + LOG_ERROR;
+    #5 the undo history follows every generated-value change (`EditHistory::regenerated`), also UNDER kept player
+    voxels; #6 a player voxel equal to the new generated value dissolves into the base; #7 one writable base copy per
+    chunk per re-stamp (`endGenerated`), not per slice; #9 the job palette refuses > 255 names. Recorded, not fixed:
+    #8 (a player edit's own assemble during a landing shows a half-written plant; physics sees it), #9 key collision
+    at 2^32 record revisions. Far tier: see LodTierLedger tier 5 (trees re-plan alone on a flora-state change).
+    - Red-before-green: `FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice` drives the REAL
+      `RegionEdit::applyGenerated` in 300-cell slices with a player edit in an `EditHistory` -- red with the fixes
+      stubbed (dug voxel not dissolved; undo resurrected 286 pre-growth voxels), then red again on the real code (286:
+      kept player voxels did not move the base / history -> fixed), green: edit layer exact after all 18 slices, 0 wrong,
+      dissolved, never-edited chunk stays unedited with no base, undo restores today's plant with 0 edits left.
+      `FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState` -- red with the state hand-off cut (17 trees
+      identical to G = 0, placed oak missing), green: re-plan == a tile built from scratch at G = 60 (15 trees), placed
+      oak present. 37 flora / far / edit-layer tests pass (p4_red_audit4.txt, p4_green_audit4.txt).
+    - Live Rig A (now 3 steps, re-stamp state read from the API: `restamp_pending` / `restamp_last` on flora responses):
+      PASS, oak 21,556 / 33,912 / 266,303, pinned birch 54,596 x3, a player 1 m stone cube 512/512 at every step. HONEST
+      GAP: `edits_kept` = 0 -- the cube sat where no plant grew, so the live run did not contest it; the unit test does.
+      Next rig run puts the cube on the trunk.
+    - The first frame cost after 4.3 (80-year step): max 21 ms over 448 frames (4.2's figures hold).
+    - Test-loop speed (owner 2026-12-04, "this is taking soooooo long"): `build_project` gained `targets` + `--parallel`
+      (active once the MCP server is reconnected); reds now test-first; the attribution test uses an 18 m box (10 s,
+      was 14-79 s); Rig A 3 steps.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

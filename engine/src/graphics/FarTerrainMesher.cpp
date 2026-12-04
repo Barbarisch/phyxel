@@ -78,6 +78,7 @@ struct QuadEmitter {
 } // namespace
 
 FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
+    syncFloraState();   // phase 4: trees at the newest flora state
     const int N = kColumns;
     const int G = N + 2;  // sampled grid side: columns -1..N per axis
 
@@ -423,6 +424,38 @@ void FarTerrainMesher::setTreeExclusions(std::vector<glm::vec4> rects) {
     m_treeExclusions = std::move(rects);
 }
 
+void FarTerrainMesher::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> rec, uint64_t epoch) {
+    std::lock_guard<std::mutex> lock(m_exclusionMutex);
+    m_floraPending = true;
+    m_pendingG = g;
+    m_pendingRecords = std::move(rec);
+    m_pendingEpoch = epoch;
+}
+
+void FarTerrainMesher::syncFloraState() {
+    std::lock_guard<std::mutex> lock(m_exclusionMutex);
+    if (!m_floraPending) return;
+    m_floraPending = false;
+    m_generator->setFloraGrowthG(m_pendingG);
+    m_generator->setFloraRecords(m_pendingRecords);
+    m_floraEpoch = m_pendingEpoch;
+}
+
+FarTileMesh FarTerrainMesher::rebuildTrees(const FarTileKey& key, int step, float yBias, std::shared_ptr<const FarFloraPlan> plan) {
+    syncFloraState();
+    FarTileMesh mesh;
+    mesh.ring = key.ring;
+    mesh.step = step;
+    mesh.tileSize = kColumns * step;
+    mesh.originXZ = glm::ivec2(key.x, key.z) * mesh.tileSize;
+    mesh.treesOnly = true;
+    mesh.treeYBias = yBias;
+    mesh.floraEpoch = m_floraEpoch;
+    mesh.floraPlan = plan;
+    if (plan) treesFromPlan(mesh, *plan, yBias);
+    return mesh;
+}
+
 void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
     if (mesh.step > kTreeMaxStep) return;
 
@@ -449,16 +482,60 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
 
     const glm::ivec2 o = mesh.originXZ;
     // 2d.4: only the layers that can hold a far-visible plant (forge-v2; pool-v1 keeps every layer)
-    const auto placements = m_generator->planFlora(o.x, o.y,
-                                                   o.x + mesh.tileSize - 1,
-                                                   o.y + mesh.tileSize - 1,
-                                                   /*edgeInset=*/0, m_generator->floraFarLayerMask());
+    auto placements = m_generator->planFlora(o.x, o.y, o.x + mesh.tileSize - 1, o.y + mesh.tileSize - 1,
+                                             /*edgeInset=*/0, m_generator->floraFarLayerMask());
+    // phase 4: the GENERATED plan, filtered by what never changes with G (ring thinning, structure footprints) and
+    // without the placed plants (they come from the records at every re-plan) -- kept with the tile
+    auto plan = std::make_shared<FarFloraPlan>();
+    plan->cells.reserve(placements.size());
+    for (auto& p : placements) {
+        if (p.placed) continue;
+        if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;
+        if (excluded(p.worldX, p.worldZ)) continue;
+        plan->cells.push_back(std::move(p));
+    }
+    mesh.floraPlan = plan;
+    mesh.treeYBias = yBias;
+    mesh.floraEpoch = m_floraEpoch;
+    treesFromPlan(mesh, *plan, yBias);
+}
+
+void FarTerrainMesher::treesFromPlan(FarTileMesh& mesh, const FarFloraPlan& plan, float yBias) {
+    const glm::ivec2 o = mesh.originXZ;
+    const float keep = (mesh.step <= 2) ? 1.0f : (mesh.step <= 4 ? 0.55f : 0.30f);
+    std::vector<glm::vec4> exclusions;
+    {
+        std::lock_guard<std::mutex> lock(m_exclusionMutex);
+        exclusions = m_treeExclusions;
+    }
+    // the generated plan + the PLACED plants of the records (§3.3), filtered as the plan was
+    std::vector<const WorldGenerator::FloraPlacement*> all;
+    all.reserve(plan.cells.size() + 8);
+    for (const auto& p : plan.cells) all.push_back(&p);
+    std::vector<WorldGenerator::FloraPlacement> placed;
+    {
+        std::vector<WorldGenerator::FloraPlacement> rec;
+        m_generator->appendPlacedFlora(o.x, o.y, o.x + mesh.tileSize - 1, o.y + mesh.tileSize - 1,
+                                       m_generator->floraFarLayerMask(), rec);
+        for (auto& p : rec) {
+            if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;
+            bool ex = false;
+            for (const auto& r : exclusions)
+                ex |= float(p.worldX) >= r.x && float(p.worldX) <= r.z && float(p.worldZ) >= r.y && float(p.worldZ) <= r.w;
+            if (!ex) placed.push_back(std::move(p));
+        }
+    }
+    for (const auto& p : placed) all.push_back(&p);
+
     size_t speciesCount = 0;
     const TreeSpecies* species = treeSpeciesTable(speciesCount);
 
-    mesh.trees.reserve(placements.size() / 2);
+    mesh.trees.clear();
+    mesh.treeRanges.clear();
+    mesh.trees.reserve(all.size() / 2);
     const Core::VoxFound::FloraSpeciesTable* floraTable = m_generator->floraSpecies();
-    for (const auto& p : placements) {
+    for (const WorldGenerator::FloraPlacement* pp : all) {
+        const auto& p = *pp;
         // docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant's far instance is ITS OWN size at its life state
         FarFloraSize fs;
         const bool forge = p.forge && floraTable;
@@ -466,8 +543,6 @@ void FarTerrainMesher::planTrees(FarTileMesh& mesh, float yBias) {
                                    m_generator.get())) continue;
         const int sid = forge ? fs.row : treeSpeciesFor(p.templateName);
         if (sid < 0) continue;
-        if (treeHash01(p.worldX, p.worldZ, 0xA11CE) >= keep) continue;
-        if (excluded(p.worldX, p.worldZ)) continue;
         const TreeSpecies& a = species[size_t(sid)];
 
         // Anchor on the tile's QUANTIZED, biased surface — the impostor stands on the far

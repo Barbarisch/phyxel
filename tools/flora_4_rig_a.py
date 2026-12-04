@@ -7,7 +7,8 @@ itself), a NEW world (forge-v2, the default since 2026-12-04), engine build/edit
   - growth (scripted): advance G so the oak is 10, 20, 40, 80 years old; after each step wait for the engine's re-stamp
     (log "flora re-stamp:") and READ THE VOXELS BACK (/api/world/voxel per 1 m cube): plant voxels around each stem.
 PREDICTION (written before the run): the oak's plant voxel count rises at every step (a living oak only grows);
-the pinned birch's count is identical at every step (a pin holds the age).
+the pinned birch's count is identical at every step (a pin holds the age); a player's 1 m stone cube placed in the
+oak's future crown keeps all 512 Stone voxels at every step (re-stamps never overwrite player edits).
 Provenance: every plant is the engine's forge-v2 model drawn by the generator write path (no hand-placed voxels).
 """
 import json
@@ -94,47 +95,75 @@ def plant_voxels(cx, cz, r, y0, y1, by=None):
     return n
 
 
-def wait_restamp(since, timeout=180):
+def wait_restamp(since=None, timeout=90):
+    """Polls the engine until the resident chunks show today's G / records (audit 4: the log capture missed re-stamps).
+    On a timeout returns the last response's keys + pending flag, so a missing field is visible, not a silent wait."""
     t0 = time.time()
+    st = {}
     while time.time() - t0 < timeout:
-        time.sleep(2.0)
-        txt = open(LOG, encoding="utf-8", errors="replace").read()[since:] if os.path.exists(LOG) else ""
-        lines = [l for l in txt.splitlines() if "flora re-stamp:" in l]
-        if lines:
-            return lines[-1].strip()
+        time.sleep(1.0)
+        st = call("POST", "/api/flora/growth", {})
+        if st.get("restamp_pending") is False:
+            return st.get("restamp_last")
+    return {"TIMEOUT": True, "keys": sorted(st.keys()), "pending": st.get("restamp_pending")}
+
+
+def ground_y(x, z):
+    """The first 1 m cube from above holding terrain at column (x, z) (read back)."""
+    for y in range(60, 0, -1):
+        mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("materials") or {}
+        if any(m in TERRAIN for m in mats):
+            return y
     return None
+
+
+def stone_in(x, y, z):
+    mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("materials") or {}
+    return mats.get("Stone", 0)
 
 
 def main():
     setup()
-    log = ["PREDICTION: the oak's plant voxels rise at every step; the pinned birch's count is identical at every step"]
+    log = ["PREDICTION: the oak's plant voxels rise at every step; the pinned birch's count is identical at every step; "
+           "the player's stone cube keeps 512 Stone voxels at every step"]
     say = lambda s: (print(s, flush=True), log.append(s))
     proc = launch()
     try:
         time.sleep(15)
         say("place oak:   " + json.dumps(call("POST", "/api/flora/place_plant", {"species": "oak", "age": 5, "x": 16.5, "z": 16.5, "force": True}))[:200])
         say("place birch: " + json.dumps(call("POST", "/api/flora/place_plant", {"species": "birch", "age": 30, "x": 3.5, "z": 28.5, "pinned": True, "force": True}))[:200])
-        say("growth mode: " + json.dumps(call("POST", "/api/flora/growth", {"mode": "scripted"})))
+        say("growth mode: " + json.dumps(call("POST", "/api/flora/growth", {"mode": "scripted"}))[:200])
+        # the PLAYER (audit 4: Rig A had no edit in play): a 1 m stone cube where the oak's crown will grow, 2 m east of
+        # the stem, 4 m above the ground -- it must survive every re-stamp untouched (512 Stone voxels)
+        wait_restamp()
+        gy = ground_y(16, 16)
+        ex, ey, ez = 18, gy + 4, 16
+        e = call("POST", "/api/debug/voxfound_preview",
+                 {"edit": {"lo": [ex * 8, ey * 8, ez * 8], "hi": [ex * 8 + 7, ey * 8 + 7, ez * 8 + 7], "material": "Stone"}})
+        say(f"player edit: stone cube at ({ex},{ey},{ez}) [ground {gy}]: " + json.dumps(e)[:160])
         oakAge = 5
         rows = []
-        for target in (5, 10, 20, 40, 80):
+        for target in (5, 20, 80):   # fast-test-loop: 3 steps (was 5)
             since = os.path.getsize(LOG) if os.path.exists(LOG) else 0
             if target > oakAge:
                 call("POST", "/api/flora/growth", {"advance_years": target - oakAge})
                 oakAge = target
-            line = wait_restamp(since)
+            line = wait_restamp()
             st = call("POST", "/api/flora/state", {"x": 16.5, "z": 16.5})
             oak = plant_voxels(16, 16, 7, 16, 40)
             bm = {}
             birch = plant_voxels(3, 28, 3, 16, 34, bm)
             em = {}
             empty = plant_voxels(28, 4, 2, 16, 26, em)   # a THIRD control: no plant placed there
-            rows.append((target, oak, birch))
-            say(f"oak age {target} (state age {st.get('age')}): oak plant voxels {oak}; pinned birch {birch} {json.dumps(bm, sort_keys=True)}; empty box {empty} {json.dumps(em)}; re-stamp: {line}")
+            stone = stone_in(ex, ey, ez)
+            rows.append((target, oak, birch, stone))
+            say(f"oak age {target} (state age {st.get('age')}): oak plant voxels {oak}; pinned birch {birch} {json.dumps(bm, sort_keys=True)}; empty box {empty} {json.dumps(em)}; player stone {stone}/512; re-stamp: {json.dumps(line)}")
         oaks = [r[1] for r in rows]
         birches = [r[2] for r in rows]
-        ok = all(b > a for a, b in zip(oaks, oaks[1:])) and len(set(birches)) == 1 and oaks[0] > 0 and birches[0] > 0
-        say("RESULT: " + ("PASS" if ok else "FAIL") + f" oak {oaks} birch {birches}")
+        stones = [r[3] for r in rows]
+        ok = (all(b > a for a, b in zip(oaks, oaks[1:])) and len(set(birches)) == 1 and oaks[0] > 0 and birches[0] > 0
+              and all(s == 512 for s in stones))
+        say("RESULT: " + ("PASS" if ok else "FAIL") + f" oak {oaks} birch {birches} player stone {stones}")
     finally:
         proc.terminate()
         try:

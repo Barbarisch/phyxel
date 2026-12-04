@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <functional>
@@ -84,6 +86,10 @@ struct TreeSpeciesRange {
 };
 
 /// CPU-side mesh for one far-terrain tile, ready for GPU upload.
+/// docs/TreeSystemPlan.md phase 4: a far tile's GENERATED flora plan (the kept, unexcluded placements; G- and
+/// record-independent), kept with the resident tile so a growth / record change re-plans its trees alone.
+struct FarFloraPlan;
+
 struct FarTileMesh {
     std::vector<FarVertex> vertices;
     std::vector<uint32_t>  indices;
@@ -95,6 +101,11 @@ struct FarTileMesh {
     int   tileSize = 0;             ///< world units per side (= columns * step)
     float minY = 0.0f;              ///< world-space Y bounds (frustum-cull AABB)
     float maxY = 0.0f;
+    // phase 4: the far flora refresh
+    std::shared_ptr<const FarFloraPlan> floraPlan;   ///< null beyond tree range / pool-v1
+    float treeYBias = 0.0f;
+    bool treesOnly = false;          ///< a trees-only re-plan of a resident tile (no terrain)
+    uint64_t floraEpoch = 0;         ///< the flora state (G, records) its trees were planned at
 };
 
 /// Resolves a material name + faceID to a packed atlas texture index. Injectable so the
