@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule 2026-12-04; next: solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress 2026-12-04; next: live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -582,6 +582,29 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     same count as right after oak 2 regrew as a 1-year seedling (< 1 m), i.e. neighbouring plants; the rig now takes a
     pre-placement baseline (run 3 pending). Still open: the structure-lot "never regrows" check (needs a real structure
     build: clear_lot is internal), the spec's Rig B (seam), the per-generation seed is not exposed by /api/flora/state.
+  - **4.6 audit 5 fixes + unit stress (2026-12-04).** solution-auditor on 4.3-4.5: 2 blockers, 8 should-fix, nits.
+    CORRECTION: the 4.5 commit headline said "live Rigs C / D / g4" while its run 2 recorded RESULT: FAIL (one
+    measurement assertion) -- the passing run is run 3 below. Fixed: B1 a job WAITING on deferred plants no longer
+    pauses streaming (the pause is only while a plant is half-written) and a newer G / records / stand state
+    supersedes it (cancel; the next job diffs from the applied state); B2 `FarTerrainManager::unconfigure` drops the
+    flora state (red: state survived; green); #3 far re-plans de-duplicated per tile, a records-only change re-plans
+    only tiles holding a changed record, re-plans queue after missing tiles; #4 the non-threaded fallback runs
+    trees-only re-plans; #5 re-enabling re-queues stale tiles; #6 the far tier applies the stage-6 notch rule (red: 12 /
+    30 stage-6 samples drew a snag above the notch; green 0; control: a snag at all 30 earlier samples); #7 the
+    deferral test uses each plant's solid-cell box first (computed once); #8 a region rebuild / shift of the same world
+    keeps the API's unsaved stand-age overrides and generates with them; #9 `floraPlanBytes()` logged on every flora
+    state change (not yet measured on a big far field); #10 the undo history follows a slice in one batch; nit: the
+    re-stamp key is a mixed hash. Recorded, not fixed: a character walking into a plant mid-slices; the stage-6 cut
+    is a plane (drooping limbs rooted above the notch can float).
+    - Unit stress (§7.5): `FloraDamage.StressAThousandSeverFellCyclesOnOneTree` found a REAL bug -- a re-fell above
+      the stump raised the cut 889 times (trunk regrown between the cuts; the drawn plant gained voxels 9 times) ->
+      the lowest cut wins -> green: 1,000 cycles in 690 ms, 0 grew, 0 raised, 0 duplicate list entries.
+      `FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween`: 100 save / grow / load cycles, every reload ==
+      the resident box (equality (e) at every cycle), 0 of 1,722 player voxels lost (plants changed in 25 cycles --
+      old slow plants in the 8 m box; 143 s, excluded from quick runs by the *Stress* name).
+    - 133 flora / far / edit-layer tests pass (p4_green_audit5.txt). Live: Rig C / D / g4 run 3 PASS on all 13
+      assertions incl. the stage-6 top (oak 2's box above 1 m == its pre-placement oak-material baseline 14,352 at
+      stage 6) (p4_rig_cd_run3.txt, p4_audit5_console.txt).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

@@ -3201,6 +3201,14 @@ void VoxFoundWorld::voxFoundRegenTick() {
         // slices of plants until the budget is spent (at least one slice per frame). A plant may take several frames to
         // WRITE, but the drawn lists are assembled only at a plant boundary, so it changes on screen in one frame.
         std::vector<glm::ivec3>& changed = job.pendingChanged;
+        // audit 5 B1: a job WAITING on deferred plants is superseded by a newer G / records / stand state (cancelled; the
+        // next re-stamp diffs from the unchanged applied state -- landed plants are no-ops, the deferred ones retry)
+        if (job.waiting && job.nextCell == 0 && voxFoundFloraKey() != job.key) {
+            LOG_INFO("VoxFound", "flora re-stamp superseded while " + std::to_string(job.plants.size() - job.nextPlant) +
+                                 " plant(s) waited on a character");
+            voxFoundRegenCancel();
+            return;
+        }
         // §3.4 solid-only deferral: a plant about to START whose changed SOLID voxels (collides) would land inside a
         // character is moved to the back of the queue; passable plant matter never defers (§3.10). When every plant
         // left is deferred, the landing waits (frames counted) until the character moves.
@@ -3209,8 +3217,27 @@ void VoxFoundWorld::voxFoundRegenTick() {
             for (const auto& [mn, mx] : characterBoxes())
                 chars.push_back({glm::ivec3(glm::floor(mn * float(kVoxelsPerM))), glm::ivec3(glm::floor(mx * float(kVoxelsPerM)))});
         const std::vector<uint8_t>* collides = voxFoundCollidesNow();
-        auto blocked = [&](const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+        if (job.solidBox.size() != job.plants.size())
+            job.solidBox.assign(job.plants.size(), {glm::ivec3(1), glm::ivec3(0)});   // lo > hi = not computed
+        auto blocked = [&](size_t pi) {
             if (chars.empty()) return false;
+            const auto& cells = job.plants[pi].second;
+            auto& box = job.solidBox[pi];
+            if (box.first.x > box.second.x) {   // audit 5 #7: the solid cells' box, once per plant (not every frame)
+                box = {glm::ivec3(std::numeric_limits<int>::max()), glm::ivec3(std::numeric_limits<int>::min())};
+                for (const auto& [p, m] : cells) {
+                    const uint8_t wid = m < job.idMap.size() ? job.idMap[m] : 0;
+                    if (!wid || (collides && wid < collides->size() && !(*collides)[wid])) continue;
+                    box.first = glm::min(box.first, p);
+                    box.second = glm::max(box.second, p);
+                }
+                if (box.first.x > box.second.x) box = {glm::ivec3(0), glm::ivec3(-1)};   // no solid cell: never blocks
+            }
+            if (box.first.x > box.second.x) return false;
+            bool touches = false;
+            for (const auto& [lo, hi] : chars)
+                touches |= glm::all(glm::lessThanEqual(lo, box.second)) && glm::all(glm::greaterThanEqual(hi, box.first));
+            if (!touches) return false;
             for (const auto& [p, m] : cells) {
                 const uint8_t wid = m < job.idMap.size() ? job.idMap[m] : 0;
                 if (!wid || (collides && wid < collides->size() && !(*collides)[wid])) continue;   // air / passable
@@ -3220,11 +3247,13 @@ void VoxFoundWorld::voxFoundRegenTick() {
             return false;
         };
         size_t deferredInARow = 0;
+        job.waiting = false;
         while (job.error.empty() && job.nextPlant < job.plants.size()) {
-            if (job.nextCell == 0 && blocked(job.plants[job.nextPlant].second)) {
+            if (job.nextCell == 0 && blocked(job.nextPlant)) {
                 ++job.deferrals;
-                if (++deferredInARow >= job.plants.size() - job.nextPlant) { ++job.deferWaitFrames; break; }   // all wait
+                if (++deferredInARow >= job.plants.size() - job.nextPlant) { ++job.deferWaitFrames; job.waiting = true; break; }
                 std::rotate(job.plants.begin() + long(job.nextPlant), job.plants.begin() + long(job.nextPlant) + 1, job.plants.end());
+                std::rotate(job.solidBox.begin() + long(job.nextPlant), job.solidBox.begin() + long(job.nextPlant) + 1, job.solidBox.end());
                 continue;
             }
             deferredInARow = 0;
@@ -3236,7 +3265,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
             const auto p0 = std::chrono::steady_clock::now();
             std::vector<RegionEdit::GenWrite> written;
             const RegionEdit::Stats st = voxFoundEdit.applyGenerated(slice, &kept, nullptr, &written);
-            for (const auto& w : written) voxFoundHistory.regenerated(w.p, w.from, w.to);   // audit 4 #5
+            voxFoundHistory.regeneratedBatch(written);   // audit 4 #5 / audit 5 #10: one pass per slice
             const double sliceMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
             job.voxels += st.voxelsChanged;
             job.kept += kept;
@@ -4050,8 +4079,12 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             const WorldRecipe rec = WorldRecipe::fromJson(st->getMeta("recipe"));
             gen.applyRecipe(rec);
             recipeUsed = "world.db";
-            voxFoundGrowthLoad(&rec);   // §3.4: the world's G and its mode
-            voxFoundFloraRecipe = rec;   // §4: the flora API edits (stand-age overrides, growth params) and saves it
+            voxFoundGrowthLoad(&rec);   // §3.4: the world's G and its mode (resets the flora state on another world)
+            // §4: the flora API edits (stand-age overrides, growth params) and saves it. audit 5 #8: a rebuild / shift of
+            // the SAME world keeps the API's unsaved edits (it used to reload the DB's and revert them) -- and the new
+            // region is generated with them
+            if (!voxFoundFloraRecipeLoaded) voxFoundFloraRecipe = rec;
+            else gen.setFloraStandAgeOverrides(voxFoundFloraRecipe);
             voxFoundFloraRecipeLoaded = true;
         }
     }

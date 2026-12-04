@@ -64,6 +64,19 @@ def vox(cx, cz, r, y0, y1, above=None):
     return n
 
 
+OAK_MATS = ("Log", "Twig", "Leaf")   # audit 5: oak 2's OWN materials -- neighbours (ferns, herbs) keep growing for years
+
+
+def oak_vox(cx, cz, r, y0, y1):
+    n = 0
+    for x in range(int(cx) - r, int(cx) + r + 1):
+        for z in range(int(cz) - r, int(cz) + r + 1):
+            for y in range(y0, y1):
+                mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("materials") or {}
+                n += sum(mats.get(m, 0) for m in OAK_MATS)
+    return n
+
+
 def state(x, z):
     return call("POST", "/api/flora/state", {"x": x, "z": z})
 
@@ -150,7 +163,7 @@ def run_main():
         RES["C4 mode switch at the same G: nothing"] = c4 == c3 and st.get("restamp_pending") is False
         say(f"C4 switch to frozen: restamp_pending {st.get('restamp_pending')}, voxels {c4}")
         # run 3: the BASELINE of oak 2's box above 1 m before oak 2 exists (run 2: 14,352 neighbour voxels counted as "top")
-        top2Base = vox(D_PLANTS["oak2"][0], D_PLANTS["oak2"][1], 5, gy, gy + 21, above=gy + 1)
+        top2Base = oak_vox(D_PLANTS["oak2"][0], D_PLANTS["oak2"][1], 5, gy + 1, gy + 21)
         say(f"D oak2 box above 1 m before oak 2 is placed: {top2Base}")
         # ---------------- g4 + Rig D plants, placed NOW (run 1 placed them before Rig C's clock moved G 11 y) ----------
         call("POST", "/api/flora/growth", {"mode": "scripted"})
@@ -182,7 +195,7 @@ def run_main():
                 wait()
             s1, s2, sf = state(*D_PLANTS["oak1"][:2]), state(*D_PLANTS["oak2"][:2]), state(*D_PLANTS["agaric"][:2])
             c = counts(D_PLANTS, gy)
-            top2 = vox(D_PLANTS["oak2"][0], D_PLANTS["oak2"][1], 5, gy, gy + 21, above=gy + 1)   # cubes >= 1 m (notch at 1.0 m)
+            top2 = oak_vox(D_PLANTS["oak2"][0], D_PLANTS["oak2"][1], 5, gy + 1, gy + 21)   # oak matter >= 1 m (notch 1.0 m)
             row = {"step": step, "oak1": (s1.get("life_state"), c["oak1"]),
                    "oak2": (s2.get("life_state"), s2.get("decay_stage"), c["oak2"], top2, s2.get("generation")),
                    "agaric": (sf.get("life_state"), sf.get("generation"), sf.get("seed"), c["agaric"]), "pinnedD": c["pinnedD"]}

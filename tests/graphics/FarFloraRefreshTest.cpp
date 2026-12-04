@@ -18,7 +18,10 @@
 
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
+#include "core/voxfound/FloraModel.h"
 #include "core/voxfound/FloraRecords.h"
+#include "core/voxfound/FloraSpecies.h"
+#include "graphics/FarTerrainManager.h"
 #include "graphics/FarTerrainMesher.h"
 #include "graphics/FarTerrainTypes.h"
 
@@ -93,4 +96,58 @@ TEST(FarFloraRefresh, ResidentTilesReplanTheirTreesAtTheNewFloraState) {
     EXPECT_EQ(b, c) << "a re-plan equals a tile built from scratch at the new state";
     EXPECT_TRUE(sawPlaced) << "a placed plant joins the re-plan";
     EXPECT_TRUE(replanned.vertices.empty()) << "trees only: no terrain rebuilt";
+}
+
+// audit 5 B2: the far tier's flora state belongs to ONE world -- after unconfigure (a scene change) it is gone, so the
+// next world's far trees are never planned at the last world's G with its placed plants.
+TEST(FarFloraRefresh, TheFloraStateDoesNotOutliveItsWorld) {
+    const std::string root = repoRootFr();
+    ASSERT_FALSE(root.empty());
+    FarTerrainManager mgr(VK_NULL_HANDLE, VK_NULL_HANDLE);   // no tile is uploaded: no Vulkan call is made
+    auto rec = std::make_shared<FloraRecordIndex>();
+    mgr.setFloraState(60.0, rec);
+    auto g = makeGen(root);
+    mgr.configure(*g);
+    EXPECT_TRUE(mgr.floraStateSet());
+    mgr.unconfigure();
+    std::printf("[far state] after unconfigure: state set %d, epoch %llu\n", int(mgr.floraStateSet()),
+                (unsigned long long)mgr.floraEpoch());
+    EXPECT_FALSE(mgr.floraStateSet()) << "a scene change drops the last world's G / records";
+}
+
+// audit 5 #6: §3.2's stage-6 rule far away -- a notched dead tree is a stump at its notch from decay stage 6, so the far
+// tier draws no snag above it (a 1 m stump is under kFarFloraMinHeightM: no instance at all).
+TEST(FarFloraRefresh, ANotchedDeadTreeIsAStumpFarAwayFromDecayStage6) {
+    const std::string root = repoRootFr();
+    ASSERT_FALSE(root.empty());
+    auto gen = makeGen(root);
+    const FloraSpeciesTable* table = gen->floraSpecies();
+    ASSERT_NE(table, nullptr);
+    auto rec = std::make_shared<FloraRecordIndex>();
+    FloraRecord r;
+    r.key = FloraRecordKey::placedAt(100, 100);
+    r.worldX = 100; r.worldZ = 100; r.species = "oak"; r.seed = 77; r.age0 = 120; r.placed = true;
+    r.state = "dead"; r.tDeath = 0; r.deathCause = "test";
+    r.notch.has = true; r.notch.height = 1.0; r.notch.dir = 0; r.notch.fraction = 0.8;
+    rec->upsert(r);
+    gen->setFloraRecords(rec);
+    WorldGenerator::FloraPlacement p;
+    for (const auto& q : gen->planFlora(98, 98, 102, 102, 0)) if (q.placed) p = q;
+    ASSERT_TRUE(p.placed);
+    int checked = 0, tooTall = 0, sawSnagBefore6 = 0;
+    for (double G = 0.0; G < 400.0; G += 0.5) {
+        gen->setFloraGrowthG(G);
+        PlantLife life;
+        if (!gen->floraLifeOf(p, life) || life.generation != 0 || life.state != LifeState::Dead) continue;
+        FarFloraSize fs;
+        const bool any = farFloraSize(*table, gen->floraRegrowth(), p, fs, G, gen.get());
+        if (life.decayStage < 6) { sawSnagBefore6 += any && fs.heightM > 2.0; continue; }
+        ++checked;
+        tooTall += any && fs.heightM > r.notch.height + 1e-6;
+    }
+    std::printf("[far notch] dead notched oak: %d G samples at decay >= 6, %d with a far instance above the notch; "
+                "%d snag samples before stage 6\n", checked, tooTall, sawSnagBefore6);
+    ASSERT_GT(checked, 0) << "the samples reach decay stage 6";
+    EXPECT_GT(sawSnagBefore6, 0) << "control: before stage 6 the far snag stands";
+    EXPECT_EQ(tooTall, 0) << "from stage 6 nothing stands above the notch, far away too";
 }

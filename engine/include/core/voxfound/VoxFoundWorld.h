@@ -404,6 +404,8 @@ public:
         std::vector<uint8_t> idMap;
         size_t nextPlant = 0, nextCell = 0, frames = 0, voxels = 0, kept = 0, heldFrames = 0;
         size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: plants put back because their solid voxels hit a character
+        bool waiting = false;                        // every plant left is blocked (a newer state supersedes the job)
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> solidBox;   // audit 5 #7: per plant, the box of its solid cells
         std::vector<glm::ivec3> pendingChanged;   // chunks (coords) rebuilt since the last assemble (a plant still landing)
         double maxFrameMs = 0, applyMs = 0;
         nlohmann::json worstPlant;   // the slowest plant's cost split (4.2 measurement)
@@ -431,12 +433,19 @@ public:
     // phase 4: stand-age overrides (recipe) re-stamp too -- their revision, and the overrides the chunks show
     uint64_t voxFoundFloraStandRev = 0;
     std::vector<WorldRecipe::FloraStandAgeOverride> voxFoundAppliedStand;
-    uint64_t voxFoundFloraKey() const {
-        return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision() ^ (voxFoundFloraStandRev << 52);
+    uint64_t voxFoundFloraKey() const {   // audit 5: mixed, so two changes never cancel (was XOR of shifted terms)
+        auto mix = [](uint64_t h, uint64_t v) {
+            h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+            h ^= h >> 31; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 29;
+            return h;
+        };
+        return mix(mix(mix(0x51ull, voxFoundGrowth.tick()), voxFoundFloraRecords.revision()), voxFoundFloraStandRev) | 1ull;
     }
     void voxFoundRegenTick();
     /// audit 4 #2/#3: a re-stamp being APPLIED (worker done, plants landing) -- the region must not be re-boxed under it
-    bool voxFoundRegenApplying() const { return voxFoundRegenJob && voxFoundRegenJob->done; }
+    /// audit 5 B1: only while a plant is half-written (between its slices) -- a job WAITING on deferred plants (a
+    /// character standing in their way) never pauses streaming
+    bool voxFoundRegenApplying() const { return voxFoundRegenJob && voxFoundRegenJob->done && voxFoundRegenJob->nextCell != 0; }
     /// Cancels a running re-stamp (joins its worker). Plants half-written stay as they are; the applied state is unchanged,
     /// so the next re-stamp diffs from it again and converges (writes of the new value over itself are no-ops).
     void voxFoundRegenCancel();

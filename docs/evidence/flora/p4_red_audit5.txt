@@ -1,0 +1,63 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraRefresh.*:FloraDamage.Stress*
+[==========] Running 4 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraDamage
+[ RUN      ] FloraDamage.StressAThousandSeverFellCyclesOnOneTree
+[stress sever/fell] 1000 cycles in 691 ms: 1208225 -> 10786 cells; severed 397, leaf clusters 254, felled 1 at 0.35 m; refused 0, grew 0, duplicate list entries 0, cut raised 0
+[       OK ] FloraDamage.StressAThousandSeverFellCyclesOnOneTree (898 ms)
+[----------] 1 test from FloraDamage (900 ms total)
+
+[----------] 3 tests from FarFloraRefresh
+[ RUN      ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState
+[32m[14:15:44.718] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:15:44.957] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:15:44.957] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:15:44.957] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:15:51.781] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:15:51.781] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.68461 s[0m
+[32m[14:15:51.781] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:15:51.781] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:15:51.781] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:15:51.782] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:15:51.782] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:15:51.790] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:15:56.311] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:15:56.312] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:15:56.321] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 15 (0 identical to G=0); from scratch at G=60: 15; equal: yes; placed oak present: yes; epoch 1
+[       OK ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState (15905 ms)
+[ RUN      ] FarFloraRefresh.TheFloraStateDoesNotOutliveItsWorld
+[32m[14:16:00.624] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:16:00.624] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:16:00.630] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:16:00.631] [INFO] [FarTerrain] Configured far-terrain mesher (threaded=1)[0m
+[far state] after unconfigure: state set 1, epoch 1
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(115): error: Value of: mgr.floraStateSet()
+  Actual: true
+Expected: false
+a scene change drops the last world's G / records
+
+[  FAILED  ] FarFloraRefresh.TheFloraStateDoesNotOutliveItsWorld (7 ms)
+[ RUN      ] FarFloraRefresh.ANotchedDeadTreeIsAStumpFarAwayFromDecayStage6
+[32m[14:16:00.631] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:16:00.631] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:16:00.638] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far notch] dead notched oak: 30 G samples at decay >= 6, 12 with a far instance above the notch; 30 snag samples before stage 6
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(152): error: Expected equality of these values:
+  tooTall
+    Which is: 12
+  0
+from stage 6 nothing stands above the notch, far away too
+
+[  FAILED  ] FarFloraRefresh.ANotchedDeadTreeIsAStumpFarAwayFromDecayStage6 (2045 ms)
+[----------] 3 tests from FarFloraRefresh (17958 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 2 test suites ran. (18858 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FarFloraRefresh.TheFloraStateDoesNotOutliveItsWorld
+[  FAILED  ] FarFloraRefresh.ANotchedDeadTreeIsAStumpFarAwayFromDecayStage6
+
+ 2 FAILED TESTS

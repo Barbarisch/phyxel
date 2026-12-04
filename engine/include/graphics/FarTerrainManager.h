@@ -168,7 +168,9 @@ public:
     /// before the change lands with an older epoch and is re-planned once resident.
     void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records);
     uint64_t floraEpoch() const { return m_floraEpoch; }
+    bool floraStateSet() const { return m_floraStateSet; }   // audit 5 B2 (test read-back)
     size_t floraTreeReplans() const { return m_floraReplans; }   // trees-only re-plans landed (rig read-back)
+    size_t floraPlanBytes() const;                               // audit 5 #9: memory of the kept plans
 
     const std::vector<TileDraw>& tileDraws() const { return m_draws; }
     size_t residentTiles() const { return m_tiles.size(); }

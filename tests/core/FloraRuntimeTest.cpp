@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <random>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -354,4 +357,76 @@ TEST(FloraRuntime, ApplyGeneratedKeepsTheEditLayerExactSliceBySlice) {
     EXPECT_FALSE(bool(c1.base));
     EXPECT_EQ(afterUndoBad, 0u) << "undo after a re-stamp restores today's plant";
     EXPECT_EQ(afterUndoLayer, 0u) << "... and leaves no pre-growth voxel as an edit";
+}
+
+// §7.5 stress: save / load x100 with growth in between. A box with plants and a player edit added every cycle; each
+// cycle saves the edit layer, advances G, and LOADS it over the box generated at the new G (a chunk streamed back in),
+// which must equal the resident box recomposed through the tick (equality (e)) and keep every player voxel -- at EVERY
+// cycle, not only at the end. fast-test-loop: an 8 x 24 x 8 m box (the property is per voxel).
+TEST(FloraRuntime, StressSaveLoadAHundredTimesWithGrowthBetween) {
+    const std::string root = repoRootRt();
+    ASSERT_FALSE(root.empty());
+    const std::string dir = root + "/resources/templates_g8/nature";
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    const int g0v = floraStemGroundVoxelY(gen, 8180, 120);
+    const glm::ivec3 boxO(8176, g0v / kVoxelsPerM - 8, 116), boxM(8, 24, 8);
+    const glm::ivec3 dims = boxM * kVoxelsPerM;
+    std::vector<std::string> pal{"air"};
+    auto inner = [&](double G) {
+        gen.setFloraGrowthG(G);
+        VoxelArea a = buildTerrainArea(gen, boxO - 1, boxM + 2);
+        stampFlora(a, gen, dir);
+        return remap(BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), dims)), a.palette, pal);
+    };
+    double G = 10.0;
+    BlockStore base = inner(G), cur = base;
+    const uint8_t stone = [&] { pal.push_back("Stone"); return uint8_t(pal.size() - 1); }();
+    std::map<std::tuple<int, int, int>, uint8_t> player;   // every player voxel, as the player left it
+    std::mt19937 rng(100u);
+    size_t badLoad = 0, lostEdits = 0, plantChanges = 0, maxBytes = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int cycle = 0; cycle < 100; ++cycle) {
+        // the player: a 3^3 voxel box of stone or air somewhere in the box
+        const glm::ivec3 p(int(rng() % (dims.x - 3)), int(rng() % (dims.y - 3)), int(rng() % (dims.z - 3)));
+        const uint8_t m = (rng() & 1) ? stone : 0;
+        for (int x = 0; x < 3; ++x)
+            for (int y = 0; y < 3; ++y)
+                for (int z = 0; z < 3; ++z) {
+                    const glm::ivec3 q = p + glm::ivec3(x, y, z);
+                    cur.set(q, m);
+                    if (m != base.at(q)) player[{q.x, q.y, q.z}] = m;   // equal to the generator: not an edit
+                    else player.erase({q.x, q.y, q.z});
+                }
+        const auto blob = encodeEditLayer(cur, &base, pal);   // SAVE
+        maxBytes = std::max(maxBytes, blob.size());
+        G += 0.5 + double(rng() % 100) / 50.0;                 // growth between saves: 0.5 .. 2.5 y
+        const BlockStore nb = inner(G);
+        plantChanges += differ(base, pal, nb, pal) > 0;
+        BlockStore loaded;                                     // LOAD (streamed back in at the new G)
+        std::vector<std::string> ln;
+        ASSERT_TRUE(composeChunk(blob.data(), blob.size(), &nb, pal, loaded, ln)) << "cycle " << cycle;
+        const BlockStore resident = recomposeOverBase(cur, &base, nb);
+        badLoad += differ(loaded, ln, resident, pal) != 0;
+        for (const auto& [k, v] : player) {
+            const glm::ivec3 q(std::get<0>(k), std::get<1>(k), std::get<2>(k));
+            const std::string want = v ? pal[v] : std::string("air");
+            const std::string got = loaded.at(q) < ln.size() && !ln[loaded.at(q)].empty() ? ln[loaded.at(q)] : std::string("air");
+            lostEdits += got != want;
+        }
+        cur = resident;
+        base = nb;
+        // §3.1 / audit 4 #6: a player voxel the generator now produces itself is no longer an edit (it dissolves)
+        for (auto it = player.begin(); it != player.end();)
+            it = base.at({std::get<0>(it->first), std::get<1>(it->first), std::get<2>(it->first)}) == it->second
+                     ? player.erase(it) : std::next(it);
+    }
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("[stress save/load] 100 cycles in %.1f s, G 10 -> %.1f: plants changed in %zu cycles; load != resident in "
+                "%zu cycles; player voxels lost %zu (of %zu); largest edit layer %zu bytes\n",
+                s, G, plantChanges, badLoad, lostEdits, player.size(), maxBytes);
+    EXPECT_GE(plantChanges, 20u) << "growth really changes the box between the saves (measured 25 / 100: slow old plants)";
+    EXPECT_EQ(badLoad, 0u) << "every reload equals the resident chunk";
+    EXPECT_EQ(lostEdits, 0u) << "no player voxel is ever lost";
 }

@@ -91,12 +91,25 @@ def main():
         time.sleep(3)
         call("POST", "/api/flora/place_plant", {"species": "oak", "age": 60, "x": 8.5, "z": 8.5, "force": True})
         held, _ = wait(timeout=15)
+        # audit 5: (a) passable matter never defers -- a fern placed under the waiting character lands at once;
+        # (b) other plants keep landing while one waits; (c) a newer state supersedes the waiting job (no freeze)
+        # run 2: a 15-year fern (a 2-3 year fern draws ~0 voxels -- Rig C measured 0 at age 2, 38 at 12), read over 3 x 3 m
+        fernBase = plant_vox(8, 10, 8, 10, gy + 1, gy + 2)
+        call("POST", "/api/flora/place_plant", {"species": "male_fern", "age": 15, "x": 9.5, "z": 9.0, "force": True})
+        call("POST", "/api/flora/place_plant", {"species": "hazel", "age": 10, "x": 24.5, "z": 20.5, "force": True})
+        time.sleep(12)
+        fernOk = plant_vox(8, 10, 8, 10, gy + 1, gy + 2) > fernBase
+        hazelOk = plant_vox(23, 26, 19, 22, gy + 1, gy + 4) > 0
+        stillHeld = call("POST", "/api/flora/growth", {}).get("restamp_pending") is True
+        say(f"3b. while the character waits: fern under it landed {fernOk}, hazel elsewhere landed {hazelOk}, "
+            f"oak still pending {stillHeld}")
         call("POST", "/api/entity/move", {"id": "rigchar", "position": {"x": 28.5, "y": gy + 1.0, "z": 28.5}})
         ok, last = wait()
         oak = plant_vox(8, 8, 8, 8, gy + 1, gy + 3)
         d = (last or {}).get("deferrals", -1) if isinstance(last, dict) else -1
         dw = (last or {}).get("defer_wait_frames", -1) if isinstance(last, dict) else -1
         res["3"] = (not held) and ok and d > 0 and dw > 0 and oak > 0
+        res["3b passable never defers; others land; superseded, not frozen"] = fernOk and hazelOk and stillHeld
         say(f"3. landed while the character stood there: {held}; after it moved: landed {ok}, deferrals {d}, "
             f"defer_wait_frames {dw}, oak voxels at the spot {oak}")
         say("RESULT: " + ("PASS" if all(res.values()) else "FAIL") + " " + json.dumps(res))

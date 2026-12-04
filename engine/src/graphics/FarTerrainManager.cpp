@@ -1,4 +1,8 @@
 #include "graphics/FarTerrainManager.h"
+#include "core/voxfound/FloraRecords.h"
+#include "graphics/FarTerrainMesher.h"
+#include <map>
+#include <set>
 #include "graphics/FarTerrainMesher.h"
 #include "core/MaterialRegistry.h"
 #include "core/WorldGenerator.h"
@@ -40,6 +44,11 @@ void FarTerrainManager::unconfigure() {
     m_draws.clear();
     m_mesher.reset();
     m_hasRefreshed = false;
+    // audit 5 B2: the flora state belonged to the world that is gone (the next world's host sets its own)
+    m_floraStateSet = false;
+    m_floraG = 0;
+    m_floraRecords.reset();
+    ++m_floraEpoch;
 }
 
 void FarTerrainManager::configure(const WorldGenerator& generator) {
@@ -93,19 +102,66 @@ void FarTerrainManager::setTreeExclusions(std::vector<glm::vec4> rects) {
 
 void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records) {
     if (m_floraStateSet && g == m_floraG && records == m_floraRecords) return;
+    // audit 5 #3: when only the RECORDS moved (a chop, a placed plant), only tiles holding a changed record re-plan --
+    // the stems that differ between the two snapshots (far instances sit on their stem column)
+    const bool onlyRecords = m_floraStateSet && g == m_floraG;
+    std::vector<glm::ivec2> changed;
+    if (onlyRecords) {
+        static const std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraRecord> kNone;
+        const auto& a = m_floraRecords ? m_floraRecords->all() : kNone;
+        const auto& b = records ? records->all() : kNone;
+        auto ia = a.begin(), ib = b.begin();
+        while (ia != a.end() || ib != b.end()) {
+            if (ib == b.end() || (ia != a.end() && ia->first < ib->first)) { changed.push_back({ia->second.worldX, ia->second.worldZ}); ++ia; }
+            else if (ia == a.end() || ib->first < ia->first) { changed.push_back({ib->second.worldX, ib->second.worldZ}); ++ib; }
+            else {
+                if (ia->second.toJson() != ib->second.toJson()) changed.push_back({ib->second.worldX, ib->second.worldZ});
+                ++ia; ++ib;
+            }
+        }
+    }
     m_floraStateSet = true;
     m_floraG = g;
     m_floraRecords = std::move(records);
     ++m_floraEpoch;
     if (!m_mesher) return;
     m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch);
-    size_t n = 0;
-    for (const auto& [key, tile] : m_tiles)
-        if (tile.floraPlan) { requestTreeReplan(key, tile); ++n; }
-    LOG_INFO("FarTerrain", "flora state G={:.3f} epoch {}: {} resident tiles re-plan their trees", m_floraG, m_floraEpoch, n);
+    size_t n = 0, kept = 0;
+    for (auto& [key, tile] : m_tiles) {
+        if (!tile.floraPlan) continue;
+        bool hit = !onlyRecords;
+        if (!hit) {
+            const int ts = FarTerrainMesher::kColumns * std::max(1, tile.step);
+            const glm::ivec2 o(int(tile.origin.x), int(tile.origin.y));
+            for (const auto& c : changed) hit |= c.x >= o.x && c.y >= o.y && c.x < o.x + ts && c.y < o.y + ts;
+        }
+        if (hit) { requestTreeReplan(key, tile); ++n; }
+        else { tile.floraEpoch = m_floraEpoch; ++kept; }   // nothing of it changed: current at the new epoch
+    }
+    LOG_INFO("FarTerrain", "flora state G={:.3f} epoch {} ({}): {} resident tiles re-plan their trees, {} unaffected; "
+             "kept plans {:.1f} MB", m_floraG, m_floraEpoch, onlyRecords ? "records only" : "G moved", n, kept,
+             double(floraPlanBytes()) / 1048576.0);
+}
+
+size_t FarTerrainManager::floraPlanBytes() const {   // audit 5 #9: what the kept plans hold
+    size_t b = 0;
+    std::set<const FarFloraPlan*> seen;
+    for (const auto& [key, tile] : m_tiles) {
+        if (!tile.floraPlan || !seen.insert(tile.floraPlan.get()).second) continue;
+        b += tile.floraPlan->cells.capacity() * sizeof(WorldGenerator::FloraPlacement);
+        for (const auto& c : tile.floraPlan->cells)   // heap parts of the strings (beyond the small-string buffer)
+            for (const std::string* s : {&c.templateName, &c.species, &c.leafMat})
+                if (s->capacity() > 15) b += s->capacity() + 1;
+    }
+    return b;
 }
 
 void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& tile) {
+    {   // audit 5 #3: one queued re-plan per tile (it plans at the newest state when it runs)
+        std::lock_guard<std::mutex> lock(m_requestMutex);
+        for (const auto& r : m_requests)
+            if (r.treesOnly && r.key == key) return;
+    }
     TileRequest req;
     req.key = key;
     req.step = tile.step;
@@ -285,7 +341,7 @@ void FarTerrainManager::refreshWantedSet(const glm::vec3& cameraPos) {
         for (const auto& r : m_requests)
             if (r.treesOnly) keep.push_back(r);
         m_requests.assign(missing.begin(), missing.end());
-        m_requests.insert(m_requests.begin(), keep.begin(), keep.end());
+        m_requests.insert(m_requests.end(), keep.begin(), keep.end());   // audit 5 #3: missing tiles (holes) first
     }
     m_requestCv.notify_all();
 
@@ -447,6 +503,9 @@ void FarTerrainManager::update(const glm::vec3& cameraPos) {
         }
         return;
     }
+    if (!m_wasEnabled)   // audit 5 #5: re-enabled -- re-plans dropped while disabled are queued again
+        for (const auto& [key, tile] : m_tiles)
+            if (tile.floraPlan && tile.floraEpoch < m_floraEpoch) requestTreeReplan(key, tile);
     m_wasEnabled = true;
 
     const glm::vec2 camXZ(cameraPos.x, cameraPos.z);
@@ -475,7 +534,8 @@ void FarTerrainManager::update(const glm::vec3& cameraPos) {
             if (!m_requests.empty()) { req = m_requests.front(); m_requests.pop_front(); has = true; }
         }
         if (has) {
-            FarTileMesh mesh = m_mesher->buildTile(req.key, req.step);
+            FarTileMesh mesh = req.treesOnly ? m_mesher->rebuildTrees(req.key, req.step, req.yBias, req.plan)   // audit 5 #4
+                                             : m_mesher->buildTile(req.key, req.step);
             std::lock_guard<std::mutex> lock(m_resultMutex);
             m_results.push_back(std::move(mesh));
         }

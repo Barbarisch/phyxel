@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,6 +87,28 @@ public:
                 const size_t i = size_t(d.z) + size_t(s.z) * (size_t(d.y) + size_t(s.y) * size_t(d.x));   // capture order
                 if (i < e.before.size() && e.before[i] == from) e.before[i] = to;
                 if (i < e.after.size() && e.after[i] == from) e.after[i] = to;
+            }
+        };
+        fix(m_undo);
+        fix(m_redo);
+    }
+    /// audit 5 #10: a whole slice of generator writes; entries whose box misses the slice's box are skipped at once.
+    template <class W>
+    void regeneratedBatch(const std::vector<W>& writes) {
+        if (writes.empty() || (m_undo.empty() && m_redo.empty())) return;
+        glm::ivec3 lo(std::numeric_limits<int>::max()), hi(std::numeric_limits<int>::min());
+        for (const auto& w : writes) { lo = glm::min(lo, w.p); hi = glm::max(hi, w.p); }
+        auto fix = [&](std::deque<Entry>& st) {
+            for (Entry& e : st) {
+                if (glm::any(glm::greaterThan(lo, e.hi)) || glm::any(glm::lessThan(hi, e.lo))) continue;
+                const glm::ivec3 s = e.hi - e.lo + 1;
+                for (const auto& w : writes) {
+                    if (glm::any(glm::lessThan(w.p, e.lo)) || glm::any(glm::greaterThan(w.p, e.hi))) continue;
+                    const glm::ivec3 d = w.p - e.lo;
+                    const size_t i = size_t(d.z) + size_t(s.z) * (size_t(d.y) + size_t(s.y) * size_t(d.x));
+                    if (i < e.before.size() && e.before[i] == w.from) e.before[i] = w.to;
+                    if (i < e.after.size() && e.after[i] == w.from) e.after[i] = w.to;
+                }
             }
         };
         fix(m_undo);

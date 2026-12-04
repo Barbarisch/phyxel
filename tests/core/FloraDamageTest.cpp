@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <chrono>
+#include <random>
 #include <set>
 #include <string>
 #include <tuple>
@@ -338,4 +340,67 @@ TEST(FloraDamage, ANotchedDeadTreeLosesItsTopAtDecayStage6) {
     EXPECT_EQ(aboveAt6, 0) << "stage 6: everything above the notch is gone";
     EXPECT_EQ(aboveAt7, 0);
     EXPECT_GT(below6, 0) << "the stump below the notch remains";
+}
+
+// §7.5 stress: 1,000 sever / fell / leaf cycles on ONE tree. Invariants at EVERY cycle: the record stays bounded (each
+// severed node and leaf cluster listed once), damage never adds a voxel (the drawn plant is a subset of the previous
+// one), a fell only ever lowers the cut, and nothing is refused that the table allows.
+TEST(FloraDamage, StressAThousandSeverFellCyclesOnOneTree) {
+    FloraSpeciesTable t;
+    ASSERT_TRUE(t.load(repoRootD() + "/resources/tree_growth.json"));
+    const FloraSpecies* oak = t.find("oak");
+    ASSERT_NE(oak, nullptr);
+    const double age = 0.2 * oak->maxLifespanYr;
+    auto sk = plantSkeleton(*oak, 5);
+    ASSERT_TRUE(sk);
+    std::vector<int> alive;
+    for (size_t i = 1; i < sk->nodes.size(); ++i)
+        if (!sk->nodes[i].root && sk->aliveAt(i, age)) alive.push_back(int(i));
+    ASSERT_GT(alive.size(), 50u);
+    FloraRecord rec;
+    rec.key = FloraRecordKey::generator(3, 4, 0);
+    rec.species = "oak"; rec.seed = 5; rec.age0 = age;
+    std::mt19937 rng(7501u);
+    auto draw = [&](const FloraRecord& r) {
+        PlantRequest q;
+        q.species = oak; q.seed = 5; q.age = age;
+        q.severed = r.severed;
+        q.removedLeafClusters = r.removedLeafClusters;
+        q.cutHeightM = r.felled ? r.cutHeight : -1.0;
+        return cellsOf(floraPlant(q));
+    };
+    CellSet prev = draw(rec);
+    const size_t start = prev.size();
+    size_t grew = 0, refused = 0, listDup = 0, cutRaised = 0;
+    double lastCut = 1e9;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int cycle = 0; cycle < 1000; ++cycle) {
+        FloraDamage d;
+        const int k = int(rng() % 10);
+        d.kind = k == 0 ? "fell" : (k < 4 ? "leaf" : "sever");
+        d.cause = "stress";
+        d.node = alive[rng() % alive.size()];
+        d.height = 0.3 + double(rng() % 400) / 100.0;   // 0.3 .. 4.3 m
+        const auto res = applyFloraDamage(*oak, rec, d, 0.0, age);
+        if (!res.ok) { ++refused; continue; }
+        rec = res.record;
+        std::set<int> s(rec.severed.begin(), rec.severed.end()), l(rec.removedLeafClusters.begin(), rec.removedLeafClusters.end());
+        listDup += (s.size() != rec.severed.size()) + (l.size() != rec.removedLeafClusters.size());
+        if (rec.felled) { cutRaised += rec.cutHeight > lastCut + 1e-9; lastCut = std::min(lastCut, rec.cutHeight); }
+        if (cycle % 50 == 0 || cycle == 999) {   // drawing is the expensive part: every 50th cycle + the last
+            const CellSet c = draw(rec);
+            grew += !subset(c, prev);
+            prev = c;
+        }
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("[stress sever/fell] 1000 cycles in %.0f ms: %zu -> %zu cells; severed %zu, leaf clusters %zu, felled %d "
+                "at %.2f m; refused %zu, grew %zu, duplicate list entries %zu, cut raised %zu\n",
+                ms, start, prev.size(), rec.severed.size(), rec.removedLeafClusters.size(), int(rec.felled),
+                rec.felled ? rec.cutHeight : 0.0, refused, grew, listDup, cutRaised);
+    EXPECT_EQ(grew, 0u) << "damage never adds a voxel";
+    EXPECT_EQ(listDup, 0u) << "the record stays bounded: each node listed once";
+    EXPECT_EQ(cutRaised, 0u) << "a fell never raises the cut";
+    EXPECT_LE(rec.severed.size(), sk->nodes.size());
+    EXPECT_LT(prev.size(), start);
 }

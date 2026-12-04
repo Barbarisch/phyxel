@@ -407,8 +407,11 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     double h = floraFarHeight(*sp, life.age, life.decayStage);   // shared with the bucket mesh normalization
     // audit 3 #7: a FELLED plant (its record, this generation) is a stump far away too -- under the far cut, no instance
     if (gen)
-        if (const auto* rec = gen->floraRecordOf(p); rec && rec->felled && rec->generation == life.generation)
-            h = std::min(h, rec->cutHeight);
+        if (const auto* rec = gen->floraRecordOf(p); rec && rec->generation == life.generation) {
+            if (rec->felled) h = std::min(h, rec->cutHeight);
+            // audit 5 #6: §3.2's stage-6 rule far away too -- a notched dead tree is a stump at the notch from stage 6
+            if (rec->notch.has && rec->notch.fraction > 0 && life.decayStage >= 6) h = std::min(h, rec->notch.height);
+        }
     if (h < kFarFloraMinHeightM) return false;
     out.heightM = h;
     out.crownM = crownRadiusAt(*sp, life.age);

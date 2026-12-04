@@ -46,8 +46,10 @@ FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const
     if (s.form == GrowthForm::Herb || s.form == GrowthForm::Fungus || s.form == GrowthForm::Aquatic) {
         kill(d.cause);
         if (d.kind == "fell") {   // a fell also removes what is drawn (a dead herb otherwise stands wilted until it decays)
+            // §7.5 stress (2026-12-04): a fell of a felled stump never RAISES the cut (that would regrow the trunk
+            // between the two cuts) -- the lowest cut wins
+            rec.cutHeight = rec.felled ? std::min(rec.cutHeight, std::max(d.height, 0.0)) : std::max(d.height, 0.0);
             rec.felled = true;
-            rec.cutHeight = std::max(d.height, 0.0);
         }
     } else if (d.kind == "stunt") {
         if (!dead) stunt();
@@ -70,8 +72,9 @@ FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const
         if (std::find(list.begin(), list.end(), d.node) == list.end()) list.push_back(d.node);
         std::sort(list.begin(), list.end());   // canonical: the record (and the plant cache key) never depends on order
     } else if (d.kind == "fell") {
+        // §7.5 stress (2026-12-04): a re-fell never RAISES the cut (it would regrow the trunk between the cuts)
+        rec.cutHeight = rec.felled ? std::min(rec.cutHeight, std::max(d.height, 0.0)) : std::max(d.height, 0.0);
         rec.felled = true;
-        rec.cutHeight = std::max(d.height, 0.0);
         kill(d.cause.empty() ? "chop" : d.cause);
     }
     r.ok = true;
