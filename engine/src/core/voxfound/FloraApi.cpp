@@ -11,6 +11,8 @@
 #include "core/voxfound/FloraForge.h"
 #include "core/voxfound/FloraModel.h"
 #include "core/voxfound/FloraSpecies.h"
+#include "core/voxfound/StorageLab.h"
+#include "core/voxfound/FloraRequest.h"
 
 namespace Phyxel::Core::VoxFound {
 namespace {
@@ -20,12 +22,19 @@ constexpr double kFindRadiusM = 2.0;   // a plant "at (x, z)": the nearest stem 
 
 json refuse(const std::string& why) { return {{"error", why}}; }
 
-std::optional<WorldGenerator::FloraPlacement> plantAt(WorldGenerator& gen, double x, double z) {
+/// `woody`: only trees / shrubs / palms / succulents (a chop's plant, audit 3 #6); `radius`: the search radius (m)
+std::optional<WorldGenerator::FloraPlacement> plantAt(WorldGenerator& gen, double x, double z, bool woody = false,
+                                                      double radius = kFindRadiusM) {
     const int ix = int(std::floor(x)), iz = int(std::floor(z));
+    const int win = int(std::ceil(radius)) + 2;
     std::optional<WorldGenerator::FloraPlacement> best;
-    double bd = kFindRadiusM * kFindRadiusM;
-    for (const auto& p : gen.planFlora(ix - 4, iz - 4, ix + 4, iz + 4, 0)) {
+    double bd = radius * radius;
+    for (const auto& p : gen.planFlora(ix - win, iz - win, ix + win, iz + win, 0)) {
         if (!p.forge) continue;
+        if (woody) {
+            const FloraSpecies* s = gen.floraSpecies()->find(p.species);
+            if (!s || s->form == GrowthForm::Herb || s->form == GrowthForm::Fungus || s->form == GrowthForm::Aquatic) continue;
+        }
         const double dx = p.worldX + 0.5 - x, dz = p.worldZ + 0.5 - z, d = dx * dx + dz * dz;
         if (d <= bd) { bd = d; best = p; }
     }
@@ -125,12 +134,14 @@ json preview(FloraApiContext& c, const json& p) {
 
 json damage(FloraApiContext& c, const json& p) {
     if (!p.contains("x") || !p.contains("z")) return refuse("damage: x and z (m) are required");
-    const auto pl = plantAt(*c.gen, p["x"].get<double>(), p["z"].get<double>());
-    if (!pl) return refuse("damage: no plant within 2 m");
+    const auto pl = plantAt(*c.gen, p["x"].get<double>(), p["z"].get<double>(), p.value("woody", false),
+                            std::clamp(p.value("radius", kFindRadiusM), 0.5, 8.0));   // [0.5, 8] m: a pick, not a sweep
+    if (!pl) return refuse("damage: no plant in reach");
     const FloraSpecies* sp = c.gen->floraSpecies()->find(pl->species);
-    FloraRecord rec = recordFor(c, *pl);
     PlantLife life;
     c.gen->floraLifeOf(*pl, life);
+    // audit 3 #2: damage belongs to the plant's CURRENT generation (a regrown plant starts with a clean record)
+    FloraRecord rec = freshForGeneration(recordFor(c, *pl), life.generation);
     FloraDamage d;
     d.kind = p.value("kind", std::string());
     d.cause = p.value("cause", std::string("api"));
@@ -153,15 +164,29 @@ json plantEdit(FloraApiContext& c, const json& p) {
     const auto pl = plantAt(*c.gen, p["x"].get<double>(), p["z"].get<double>());
     if (!pl) return refuse("plant: no plant within 2 m");
     const FloraSpecies* sp = c.gen->floraSpecies()->find(pl->species);
-    FloraRecord rec = recordFor(c, *pl);
+    PlantLife life;
+    c.gen->floraLifeOf(*pl, life);
+    FloraRecord rec = freshForGeneration(recordFor(c, *pl), life.generation);
+    const double Tnow = c.gen->floraGrowthG() + rec.tOffset;
+    if (p.contains("pinned") || p.contains("rate")) {
+        // audit 3 #4: a pin / rate change takes effect FROM NOW -- rebase the clock to the current age, so the plant's
+        // past is never rewritten (pinning at G = 100 kept age0 from G = 0: the tree became 100 years younger). A plant
+        // that is not alive has no growth to pin or speed up: refused (rebasing a dead plant would revive it).
+        if (life.state != LifeState::Alive && life.state != LifeState::Stunted)
+            return refuse(std::string("plant: pinned / rate refused -- the plant is ") + lifeStateName(life.state));
+        rec.age0 = life.age;
+        rec.g0 = Tnow;
+    }
     if (p.contains("set_age")) {
-        // refused for damage / a notch / a non-alive state: it would make the plant younger than its damage (§3.4)
-        if (rec.state != "alive" || rec.notch.has || rec.felled || !rec.severed.empty() || !rec.removedLeafClusters.empty())
+        // refused for damage / a notch / a non-alive state: it would make the plant younger than its damage (§3.4);
+        // the LIFE state counts (audit 3 #5: a naturally dead snag has no record and must not be revived)
+        if (life.state != LifeState::Alive || rec.state != "alive" || rec.notch.has || rec.felled || !rec.severed.empty() ||
+            !rec.removedLeafClusters.empty())
             return refuse("plant: set_age refused -- the plant has recorded damage or is not alive (it would be younger "
                           "than its damage)");
         // [0, maxLifespan]: the model is defined there
         rec.age0 = std::clamp(p["set_age"].get<double>(), 0.0, sp->maxLifespanYr);
-        rec.g0 = c.gen->floraGrowthG() + rec.tOffset;   // the age holds from now (T)
+        rec.g0 = Tnow;   // the age holds from now (T)
     }
     if (p.contains("rate")) rec.rate = std::clamp(p["rate"].get<double>(), 0.0, 100.0);   // [0, 100] (§4 clamps)
     if (p.contains("pinned")) rec.pinned = p["pinned"].get<bool>();
@@ -171,7 +196,8 @@ json plantEdit(FloraApiContext& c, const json& p) {
 }
 
 json growth(FloraApiContext& c, const json& p) {
-    FloraGrowthParams gp = c.growth->params();
+    const FloraGrowthParams before = c.growth->params();
+    FloraGrowthParams gp = before;
     if (p.contains("mode")) {
         const std::string m = p["mode"].get<std::string>();
         if (m != "frozen" && m != "clock" && m != "scripted") return refuse("growth: mode must be frozen | clock | scripted");
@@ -206,7 +232,10 @@ json growth(FloraApiContext& c, const json& p) {
         c.gen->setFloraGrowthG(c.growth->G());
     }
     if (c.saveGrowth) c.saveGrowth();
-    if (c.saveRecipe && c.recipe) c.saveRecipe(*c.recipe);
+    const FloraGrowthParams& now = c.growth->params();   // audit 3 #3: the recipe only when its growth fields changed
+    if (c.saveRecipe && c.recipe && (now.mode != before.mode || now.yearsPerDay != before.yearsPerDay ||
+                                     now.maxDaysPerStep != before.maxDaysPerStep))
+        c.saveRecipe(*c.recipe);
     return {{"mode", c.growth->params().mode}, {"years_per_day", c.growth->params().yearsPerDay},
             {"max_days_per_step", c.growth->params().maxDaysPerStep}, {"G", c.growth->G()}, {"tick", c.growth->tick()},
             {"plants_advanced", advanced}, {"applied", 0}, {"restamp", "phase 4"}};
@@ -237,6 +266,9 @@ json placePlant(FloraApiContext& c, const json& p) {
                         {"spacing_m", R}};
         }
     }
+    if (c.records->find(FloraRecordKey::placedAt(x, z)) && !p.value("force", false))
+        return {{"error", "place_plant: a placed plant already stands at this column (force to replace it)"},
+                {"blocking", {{"x", x}, {"z", z}}}};
     FloraRecord rec;
     rec.key = FloraRecordKey::placedAt(x, z);
     rec.worldX = x;
@@ -323,19 +355,10 @@ json clearLot(FloraApiContext& c, const json& p) {
         const double dx = std::max({double(x0) - cx, 0.0, cx - double(x1 + 1)});
         const double dz = std::max({double(z0) - cz, 0.0, cz - double(z1 + 1)});
         if (dx * dx + dz * dz > reach * reach) continue;
-        FloraRecord rec = recordFor(c, pl);
+        FloraRecord rec = freshForGeneration(recordFor(c, pl), life.generation);
         {
             PlantRequest req;
-            req.species = sp;
-            req.seed = life.seed;
-            req.age = life.age;
-            req.decayStage = life.decayStage;
-            req.leafMatOverride = pl.leafMat;
-            req.waterDepthM = pl.waterDepth;
-            req.severed = rec.severed;
-            req.removedLeafClusters = rec.removedLeafClusters;
-            if (rec.felled) req.cutHeightM = rec.cutHeight;
-            if (rec.notch.has) req.notch = {true, rec.notch.height, rec.notch.dir, rec.notch.fraction};
+            floraRequestFor(*c.gen, pl, life, req);   // as the stamp draws it (damage on this generation only)
             const ForgedPlant plant = floraPlant(req);
             const int vx0 = x0 * 8, vx1 = (x1 + 1) * 8 - 1, vz0 = z0 * 8, vz1 = (z1 + 1) * 8 - 1;
             const int sx = pl.worldX * 8 + 4, sz = pl.worldZ * 8 + 4;   // the stem voxel column (the stamp's anchor)
@@ -374,8 +397,9 @@ json floraApi(FloraApiContext& c, const std::string& action, const json& params)
         if (action == "preview") return preview(c, params);
         if (action == "state") {
             if (!params.contains("x") || !params.contains("z")) return refuse("state: x and z (m) are required");
-            const auto pl = plantAt(*c.gen, params["x"].get<double>(), params["z"].get<double>());
-            if (!pl) return refuse("state: no plant within 2 m");
+            const auto pl = plantAt(*c.gen, params["x"].get<double>(), params["z"].get<double>(), params.value("woody", false),
+                                    std::clamp(params.value("radius", kFindRadiusM), 0.5, 8.0));
+            if (!pl) return refuse("state: no plant in reach");
             return stateOf(c, *pl);
         }
         if (action == "damage") return damage(c, params);

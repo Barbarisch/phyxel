@@ -1423,7 +1423,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
                         {"store_bytes", c.store.memoryBytes()}, {"encode_ms", ms(t0, t1)}});
     }
     ws->setMeta("voxfound_structures", voxFoundStructuresJson().dump());   // F8.4: the structure registry
-    if (voxFoundGrowthLoaded) ws->setMeta("flora_growth", voxFoundGrowth.toJson());   // §3.4: the growth counter
+    voxFoundFloraSave(ws);   // §3.3 / §3.4: G, the changed records, the recipe's flora fields -- with the voxels
     if (chunkManager && chunkManager->voxFoundSpansOn()) {   // F7.19: the store's edited water spans
         nlohmann::json sp = nlohmann::json::array();
         for (const auto& [cc, l] : chunkManager->voxFoundEditedSpans()) {
@@ -2117,6 +2117,7 @@ void VoxFoundWorld::voxFoundBoot() {
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the last world's streamed-out chunks
     voxFoundFocusGen.reset();      // S14's focus surface sampler is a copy of the LAST world's generator
+    voxFoundFloraReset();          // audit 3 #1: G, records and recipe belong to the LAST world
     voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
     const nlohmann::json& w = voxFoundBootConfig;
     const nlohmann::json& v = w["voxfound"];
@@ -3019,16 +3020,50 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
     ++voxFoundFloraLightsRev;
 }
 
+void VoxFoundWorld::voxFoundFloraReset() {
+    voxFoundGrowthLoaded = false;
+    voxFoundGrowth = Core::VoxFound::FloraGrowthClock{};
+    voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
+    voxFoundFloraRecordsSnapshot.reset();
+    voxFoundFloraRecipe = WorldRecipe{};
+    voxFoundFloraRecipeLoaded = false;
+    voxFoundFloraWorld = nullptr;
+    voxFoundFloraDirty.clear();
+    voxFoundFloraRecipeDirty = false;
+}
+
+void VoxFoundWorld::voxFoundFloraSave(WorldStorage* ws) {
+    if (!ws || !voxFoundGrowthLoaded) return;
+    ws->setMeta("flora_growth", voxFoundGrowth.toJson());   // §3.4
+    for (const auto& k : voxFoundFloraDirty) {               // §3.3: the records the API changed since the last save
+        if (const auto* r = voxFoundFloraRecords.find(k)) ws->saveFloraRecord(k.placed ? 1 : 0, k.a, k.b, k.c, r->toJson().dump());
+        else ws->deleteFloraRecord(k.placed ? 1 : 0, k.a, k.b, k.c);
+    }
+    voxFoundFloraDirty.clear();
+    if (voxFoundFloraRecipeDirty && voxFoundFloraRecipeLoaded) {
+        // audit 3 #3: merge the flora fields into the recipe AS STORED NOW (another writer -- worldforge apply -- may
+        // have changed other fields since this world loaded); never write back a stale whole copy
+        WorldRecipe cur = ws->hasMeta("recipe") ? WorldRecipe::fromJson(ws->getMeta("recipe")) : voxFoundFloraRecipe;
+        cur.floraStandAgeOverrides = voxFoundFloraRecipe.floraStandAgeOverrides;
+        cur.floraGrowthMode = voxFoundFloraRecipe.floraGrowthMode;
+        cur.floraYearsPerDay = voxFoundFloraRecipe.floraYearsPerDay;
+        cur.floraMaxDaysPerStep = voxFoundFloraRecipe.floraMaxDaysPerStep;
+        ws->setMeta("recipe", cur.toJson());
+        voxFoundFloraRecipeDirty = false;
+    }
+}
+
 nlohmann::json VoxFoundWorld::voxFoundFloraChopRecord(const glm::vec3& contact, float bandY, const glm::vec3& toward,
                                                       double fraction, bool felled) {
     // the plant the contact belongs to (the flora API's "at (x, z)": the nearest stem within 2 m); its stem ground
-    const nlohmann::json st = handleFloraApi("state", {{"x", contact.x}, {"z", contact.z}});
+    const nlohmann::json st = handleFloraApi("state", {{"x", contact.x}, {"z", contact.z}, {"woody", true}, {"radius", 6.0}});
     if (st.contains("error")) return {{"recorded", false}, {"reason", st["error"]}};
     const int sx = st.value("x", 0), sz = st.value("z", 0);
     const double ground = voxFoundRegionGen ? double(Core::VoxFound::floraStemGroundVoxelY(*voxFoundRegionGen, sx, sz)) /
                                                   Core::VoxFound::kVoxelsPerM
                                             : 0.0;
-    nlohmann::json q = {{"x", sx + 0.5}, {"z", sz + 0.5}, {"cause", "chop"}, {"height", std::max(0.0, double(bandY) - ground)}};
+    nlohmann::json q = {{"x", sx + 0.5}, {"z", sz + 0.5}, {"woody", true}, {"radius", 0.75}, {"cause", "chop"},
+                        {"height", std::max(0.0, double(bandY) - ground)}};
     if (felled) q["kind"] = "fell";
     else {
         q["kind"] = "notch";
@@ -3049,11 +3084,12 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     c.records = &voxFoundFloraRecords;
     c.growth = &voxFoundGrowth;
     c.recipe = voxFoundFloraRecipeLoaded ? &voxFoundFloraRecipe : nullptr;
-    c.saveRecord = [ws](const FloraRecord& r) {
-        if (ws) ws->saveFloraRecord(r.key.placed ? 1 : 0, r.key.a, r.key.b, r.key.c, r.toJson().dump());
-    };
-    c.saveRecipe = [ws](const WorldRecipe& r) { if (ws) ws->setMeta("recipe", r.toJson()); };
-    c.saveGrowth = [this, ws] { if (ws) ws->setMeta("flora_growth", voxFoundGrowth.toJson()); };
+    // audit 3 #8: the API marks what it changed; handleVoxFoundSave writes it with the voxels (a quit without saving
+    // loses a chop's record exactly as it loses the chop's voxels)
+    (void)ws;
+    c.saveRecord = [this](const FloraRecord& r) { voxFoundFloraDirty.insert(r.key); };
+    c.saveRecipe = [this](const WorldRecipe&) { voxFoundFloraRecipeDirty = true; };
+    c.saveGrowth = [] {};   // G is written by every save
     c.recordsChanged = [this] {   // every later stream job copies the region generator: it now holds the new snapshot
         voxFoundFloraRecordsSnapshot = std::make_shared<const FloraRecordIndex>(voxFoundFloraRecords);
     };
@@ -3072,8 +3108,11 @@ void VoxFoundWorld::voxFoundGrowthLoad(const WorldRecipe* recipe) {
         p.yearsPerDay = recipe->floraYearsPerDay;
         p.maxDaysPerStep = recipe->floraMaxDaysPerStep;
     }
+    auto* wsKey = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+    if (voxFoundGrowthLoaded && wsKey != voxFoundFloraWorld) voxFoundFloraReset();   // audit 3 #1: another world's state
     if (!voxFoundGrowthLoaded) {   // once per world: G and the day mark from world_meta (absent = a new world, G = 0)
-        auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+        auto* ws = wsKey;
+        voxFoundFloraWorld = wsKey;
         if (ws && ws->hasMeta("flora_growth") && !voxFoundGrowth.fromJson(ws->getMeta("flora_growth")))
             LOG_WARN("VoxFound", "flora_growth unreadable -- G starts at 0 (the stored value is kept until a save)");
         // §3.3: the plant records; a malformed row is skipped and reported (never silently reinterpreted)
@@ -3309,7 +3348,12 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
             cut += !any;
         }
         const double frac = foot.empty() ? 0.0 : std::max(double(cut) / double(foot.size()), 0.01);
-        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(hit) * vm, (float(notch->bandY) + 0.5f) * vm, -fwd,
+        // audit 3 #6: the plant is the WOODY one whose stem stands in this notch's footprint (its centroid), never the
+        // nearest stem of any layer to the contact
+        glm::vec2 fc(0.0f);
+        for (const auto& [x, z] : foot) fc += glm::vec2(float(x), float(z));
+        fc = (fc / float(std::max<size_t>(foot.size(), 1)) + 0.5f) * vm;
+        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(fc.x, 0.0f, fc.y), (float(notch->bandY) + 0.5f) * vm, -fwd,
                                                     severed ? 1.0 : frac, false);
     }
     if (!severed) {   // where the notch's front now is (the next swing's target; a player steps around the trunk)
@@ -3366,7 +3410,12 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
     r["release"] = {{"ok", ok}, {"bodies", rep.value("bodies", -1)}, {"error", rep.value("error", std::string())},
                     {"window_m", std::clamp(std::ceil(std::max(8.0f, extent + 2.0f)), 2.0f, 32.0f)}};
     // §3.2 (3.4b): a released crown = the plant FELLED at the band (its record keeps the cut height for the stump)
-    if (ok) r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(hit) * vm, (float(bandLo) + 0.5f) * vm, -fwd, 1.0, true);
+    if (ok) {
+        glm::vec2 fc(0.0f);
+        for (const auto& [x, z] : foot) fc += glm::vec2(float(x), float(z));
+        fc = (fc / float(std::max<size_t>(foot.size(), 1)) + 0.5f) * vm;
+        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(fc.x, 0.0f, fc.y), (float(bandLo) + 0.5f) * vm, -fwd, 1.0, true);
+    }
     if (extent + 2.0f > 32.0f) r["release"]["clipped"] = "crown taller / wider than the 32 m break window";
     return r;
 }
@@ -4420,6 +4469,7 @@ void VoxFoundWorld::sceneSave() {
     voxFoundStructures.clear();    // its registry (saved with it; the next scene loads its own)
     voxFoundOverlayDb = false;
     voxFoundHistory.clear();
+    voxFoundFloraReset();          // audit 3 #1: the leaving scene's G / records / recipe (saved with it above)
     voxFoundSceneLog.push_back({{"save", saved}, {"off", off}});
 }
 

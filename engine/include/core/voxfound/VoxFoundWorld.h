@@ -371,6 +371,13 @@ public:
                                            bool felled);
     WorldRecipe voxFoundFloraRecipe;   // the world's recipe as loaded with G (stand-age overrides, growth params)
     bool voxFoundFloraRecipeLoaded = false;
+    /// audit 3 #1: the world the flora state above belongs to (a new world / scene resets it) and #8: what the flora
+    /// API changed since the last save (written with the voxels by handleVoxFoundSave -- never on its own)
+    const void* voxFoundFloraWorld = nullptr;
+    std::set<Core::VoxFound::FloraRecordKey> voxFoundFloraDirty;
+    bool voxFoundFloraRecipeDirty = false;
+    void voxFoundFloraReset();
+    void voxFoundFloraSave(WorldStorage* ws);
     void voxFoundGrowthTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.

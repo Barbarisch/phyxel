@@ -29,7 +29,9 @@ public:
     const FloraGrowthParams& params() const { return m_params; }
 
     /// The host's DayNightCycle day number, once per frame. Moves G only in clock mode, only above the high-water mark.
-    /// The first observation in a world with no mark sets the mark (counts nothing).
+    /// The first observation in a world with no mark sets the mark (counts nothing). The FIRST observation of a session
+    /// (after fromJson) that is below the saved mark re-baselines the mark there (counts nothing): the DayNightCycle's day
+    /// is not saved and restarts at 1 (audit 3 #10 -- decision: a new session continues the clock from its own day 1).
     Step observeDay(long long dayNumber);
     /// An explicit advance (API / Python / game code), any mode. Clamped to [0, kMaxAdvanceYears].
     Step advance(double years);
@@ -50,6 +52,7 @@ private:
     double m_g = 0;
     long long m_lastDay = 0;
     bool m_hasMark = false;
+    bool m_sessionObserved = false;   // set by the first observeDay after construction / fromJson
     uint64_t m_tick = 0;
 };
 

@@ -52,39 +52,40 @@ std::pair<size_t, size_t> spanOf(const std::string& text, const std::string& hea
 }  // namespace
 
 TEST(FloraEditLayer, NoCodecCallOutsideTheCompositionPair) {
+    // audit 3 (nit): ANY code mention of the codec (a call, a qualified call, a function pointer), in any C++ source or
+    // header kind; exempt only the definitions' own lines, the declarations in StorageLab.h, and the pair's bodies
     const std::string root = repoRootE();
     ASSERT_FALSE(root.empty());
-    const std::regex call(R"((encodeV3|decodeV3)\s*\()");
+    const std::regex mention(R"(\b(encodeV3|decodeV3)\b)");
+    const std::regex definition(R"(^\s*(std::vector<uint8_t>|bool)\s+BlockStore::(encodeV3|decodeV3)\s*\()");
+    const std::regex declaration(R"(^\s*(std::vector<uint8_t>\s+encodeV3|static\s+bool\s+decodeV3)\s*\()");
     std::string bad;
     size_t scanned = 0;
     for (const char* dir : {"engine", "editor"})
         for (const auto& e : fs::recursive_directory_iterator(fs::path(root) / dir)) {
             if (!e.is_regular_file()) continue;
             const auto ext = e.path().extension().string();
-            if (ext != ".cpp" && ext != ".h") continue;
+            if (ext != ".cpp" && ext != ".h" && ext != ".hpp" && ext != ".inl" && ext != ".cc") continue;
             if (e.path().string().find("deprecated") != std::string::npos) continue;
             ++scanned;
             const std::string text = slurp(e.path());
-            const bool lab = e.path().filename() == "StorageLab.cpp";
-            const bool hdr = e.path().filename() == "StorageLab.h";
+            const bool lab = e.path().filename() == "StorageLab.cpp", hdr = e.path().filename() == "StorageLab.h";
             const auto enc = spanOf(text, "std::vector<uint8_t> encodeEditLayer(");
             const auto cmp = spanOf(text, "bool composeChunk(");
-            for (auto it = std::sregex_iterator(text.begin(), text.end(), call); it != std::sregex_iterator(); ++it) {
+            for (auto it = std::sregex_iterator(text.begin(), text.end(), mention); it != std::sregex_iterator(); ++it) {
                 const size_t at = size_t(it->position());
                 const size_t lineStart = text.rfind('\n', at) + 1;
                 const std::string line = text.substr(lineStart, text.find('\n', at) - lineStart);
-                if (line.find("//") != std::string::npos && line.find("//") < at - lineStart) continue;   // a comment
-                const bool definition = (lab || hdr) && (line.find("BlockStore::encodeV3(") != std::string::npos ||
-                                                          line.find("BlockStore::decodeV3(") != std::string::npos ||
-                                                          (hdr && (line.find("encodeV3(const") != std::string::npos ||
-                                                                   line.find("decodeV3(const") != std::string::npos)));
-                const bool inPair = lab && ((at >= enc.first && at < enc.second) || (at >= cmp.first && at < cmp.second));
-                if (definition || inPair) continue;
+                const size_t comment = line.find("//");
+                if (comment != std::string::npos && comment < at - lineStart) continue;   // in a comment
+                if (lab && std::regex_search(line, definition)) continue;
+                if (hdr && std::regex_search(line, declaration)) continue;
+                if (lab && ((at >= enc.first && at < enc.second) || (at >= cmp.first && at < cmp.second))) continue;
                 bad += e.path().filename().string() + ": " + line + "\n";
             }
         }
     EXPECT_GT(scanned, 100u);
-    EXPECT_TRUE(bad.empty()) << "codec calls outside encodeEditLayer / composeChunk:\n" << bad;
+    EXPECT_TRUE(bad.empty()) << "codec use outside encodeEditLayer / composeChunk:\n" << bad;
 }
 
 TEST(FloraEditLayer, LegacyBlobsComposeToTheirOldMeaning) {
@@ -143,14 +144,16 @@ TEST(FloraEditLayer, EditLayerRoundTripsAndIsSmall) {
 }
 
 TEST(FloraEditLayer, GrowthAdvanceOverAnEditedChunkOfAStraddlingTree) {
+    // §7.1 (b), audit 3 #9: the edit is ON the straddling tree (its voxels in chunk A, beside the border), and the
+    // whole two-chunk region is compared -- A composed from its saved edit layer + B generated, both at the new G,
+    // against the region generated WHOLE at the new G with the same edit.
     const std::string root = repoRootE();
     ASSERT_FALSE(root.empty());
     const std::string dir = root + "/resources/templates_g8/nature";
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
     gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
-    // a live forge tree within 3 m of the chunk border x = 256 * 32 (it straddles chunks 255 | 256)
-    const int border = 256 * kChunkM;
+    const int border = 256 * kChunkM;   // chunks 255 | 256
     WorldGenerator::FloraPlacement tree;
     for (const auto& p : gen.planFlora(border - 3, 0, border + 3, 40 * kChunkM, 0)) {
         const FloraSpecies* s = gen.floraSpecies()->find(p.species);
@@ -161,55 +164,69 @@ TEST(FloraEditLayer, GrowthAdvanceOverAnEditedChunkOfAStraddlingTree) {
         }
     }
     ASSERT_FALSE(tree.species.empty()) << "no young-enough forge tree on the chunk border";
-    const int cz = tree.worldZ >= 0 ? tree.worldZ / kChunkM : -((-tree.worldZ + kChunkM - 1) / kChunkM);
+    const int cz = tree.worldZ / kChunkM;
     const int cy = int(std::floor(gen.sampleSurface(tree.worldX, tree.worldZ).bedHeight / kChunkM));
-    const glm::ivec3 A(255, cy, cz);   // the edited chunk (west of the border)
-    auto edit = [&](BlockStore& s) {   // the player's edit: a dug 2 m pit in A's far corner, away from the tree
-        for (int x = 8; x < 24; ++x)
-            for (int z = (tree.worldZ - cz * kChunkM < 16 ? 200 : 8); z < (tree.worldZ - cz * kChunkM < 16 ? 216 : 24); ++z)
-                for (int y = 0; y < 256; ++y) {
-                    const uint8_t m = s.at({x, y, z});
-                    if (m && y + 1 < 256 && !s.at({x, y + 1, z})) {   // the top 16 voxels of the column
-                        for (int k = 0; k < 16 && y - k >= 0; ++k) s.set({x, y - k, z}, 0);
-                        break;
-                    }
+    const glm::ivec3 A(255, cy, cz), B(256, cy, cz);
+    const int N = kChunkM * kVoxelsPerM;
+    const int ground = floraStemGroundVoxelY(gen, tree.worldX, tree.worldZ);
+    // the edit: a box of the tree's own voxels in A, against the border, from 1 m to 3 m above its stem ground
+    const glm::ivec3 eLo(border * 8 - 24, ground + 8, tree.worldZ * 8 + 4 - 12), eHi(border * 8 - 1, ground + 24, tree.worldZ * 8 + 4 + 12);
+    auto edit = [&](BlockStore& s, glm::ivec3 chunk) {
+        size_t n = 0;
+        for (int x = eLo.x; x <= eHi.x; ++x)
+            for (int y = eLo.y; y <= eHi.y; ++y)
+                for (int z = eLo.z; z <= eHi.z; ++z) {
+                    const glm::ivec3 l = glm::ivec3(x, y, z) - chunk * N;
+                    if (!s.in(l)) continue;
+                    n += s.at(l) != 0;
+                    s.set(l, 0);
                 }
+        return n;
     };
-    // at G0: generate A, the player edits it, the chunk is saved (edit layer, and today's full snapshot)
     gen.setFloraGrowthG(0.0);
     std::vector<std::string> pal0;
-    BlockStore base0 = generateChunkBase(gen, A, &dir, pal0);
+    const BlockStore base0 = generateChunkBase(gen, A, &dir, pal0);
     BlockStore cur = base0;
-    edit(cur);
+    const size_t removed = edit(cur, A);
     const auto layer = encodeEditLayer(cur, &base0, pal0);
     const auto full = encodeEditLayer(cur, nullptr, pal0);
-    // advance G by 40 years: A comes back -- composed over its base generated NOW
     const double G1 = 40.0;
     gen.setFloraGrowthG(G1);
-    std::vector<std::string> pal1;
-    const BlockStore base1 = generateChunkBase(gen, A, &dir, pal1);
+    std::vector<std::string> palA, palB;
+    const BlockStore baseA1 = generateChunkBase(gen, A, &dir, palA), genB1 = generateChunkBase(gen, B, &dir, palB);
     BlockStore composed, frozen;
-    std::vector<std::string> nComposed, nFrozen;
-    ASSERT_TRUE(composeChunk(layer.data(), layer.size(), &base1, pal1, composed, nComposed));
-    ASSERT_TRUE(composeChunk(full.data(), full.size(), &base1, pal1, frozen, nFrozen));
-    // expected: the chunk generated at G1 with the same edit
-    BlockStore want = base1;
-    edit(want);
-    size_t bad = 0, frozenBad = 0, grew = 0;
-    for (int x = 0; x < 256; ++x)
-        for (int y = 0; y < 256; ++y)
-            for (int z = 0; z < 256; ++z) {
-                const glm::ivec3 p(x, y, z);
-                const std::string w = nm(pal1[want.at(p)]);
-                bad += nm(nComposed[composed.at(p)]) != w;
-                frozenBad += nm(nFrozen[frozen.at(p)]) != w;
-                grew += nm(pal0[base0.at(p)]) != w;
+    std::vector<std::string> nC, nF;
+    ASSERT_TRUE(composeChunk(layer.data(), layer.size(), &baseA1, palA, composed, nC));
+    ASSERT_TRUE(composeChunk(full.data(), full.size(), &baseA1, palA, frozen, nF));
+    // the WHOLE region at G1, the same edit applied
+    VoxelArea whole = buildTerrainArea(gen, A * kChunkM, glm::ivec3(2, 1, 1) * kChunkM);
+    stampFlora(whole, gen, dir);
+    for (int x = eLo.x; x <= eHi.x; ++x)
+        for (int y = eLo.y; y <= eHi.y; ++y)
+            for (int z = eLo.z; z <= eHi.z; ++z) {
+                const glm::ivec3 l = glm::ivec3(x, y, z) - A * N;
+                if (l.x >= 0 && l.y >= 0 && l.z >= 0 && l.x < whole.grid.dim.x && l.y < whole.grid.dim.y && l.z < whole.grid.dim.z)
+                    whole.grid.mat[whole.grid.idx(l)] = 0;
             }
-    std::printf("[edit layer (b)] %s at (%d,%d) straddles 255|256; voxels the 40-year advance changed in A: %zu; "
-                "edit layer vs whole-at-G1: %zu differ; full snapshot (control): %zu differ; blobs %zu / %zu B\n",
-                tree.species.c_str(), tree.worldX, tree.worldZ, grew, bad, frozenBad, layer.size(), full.size());
-    ASSERT_GT(grew, 1000u) << "the advance must change the chunk (else the test says nothing)";
-    EXPECT_EQ(bad, 0u) << "the saved edit layer composed at G1 must equal the chunk generated at G1 with the edit";
+    size_t badA = 0, badB = 0, frozenBad = 0, grew = 0;
+    for (int x = 0; x < N; ++x)
+        for (int y = 0; y < N; ++y)
+            for (int z = 0; z < N; ++z) {
+                const glm::ivec3 p(x, y, z);
+                const std::string wA = nm(whole.palette[whole.grid.mat[whole.grid.idx(p)]]);
+                const std::string wB = nm(whole.palette[whole.grid.mat[whole.grid.idx(p + glm::ivec3(N, 0, 0))]]);
+                badA += nm(nC[composed.at(p)]) != wA;
+                frozenBad += nm(nF[frozen.at(p)]) != wA;
+                badB += nm(palB[genB1.at(p)]) != wB;
+                grew += nm(pal0[base0.at(p)]) != nm(palA[baseA1.at(p)]);
+            }
+    std::printf("[edit layer (b)] %s at (%d,%d) straddles 255|256; the edit removed %zu of its voxels in A; the 40-year "
+                "advance changed %zu voxels in A; A (edit layer) vs whole: %zu differ; B vs whole: %zu differ; full "
+                "snapshot (control): %zu differ; blobs %zu / %zu B\n",
+                tree.species.c_str(), tree.worldX, tree.worldZ, removed, grew, badA, badB, frozenBad, layer.size(), full.size());
+    ASSERT_GT(removed, 50u) << "the edit must take voxels OF the tree";
+    ASSERT_GT(grew, 1000u) << "the advance must change the chunk";
+    EXPECT_EQ(badA, 0u) << "the edited chunk, composed at G1, equals the region generated whole at G1 with the edit";
+    EXPECT_EQ(badB, 0u) << "the unedited neighbour equals the whole region";
     EXPECT_GT(frozenBad, 1000u) << "CONTROL: a full snapshot freezes the plants at G0";
 }
-

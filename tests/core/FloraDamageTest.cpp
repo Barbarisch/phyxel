@@ -15,6 +15,8 @@
 
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
+#include "core/MaterialRegistry.h"
+#include "core/voxfound/Collides.h"
 #include "core/voxfound/FloraDamage.h"
 #include "core/voxfound/FloraModel.h"
 #include "core/voxfound/FloraRecords.h"
@@ -251,4 +253,59 @@ TEST(FloraDamage, SeveredAndNotchedTreesChunksEqualTheWhole) {   // equality (c)
     std::printf("[damage (c)] voxels changed by the severed + notched records: %zu; chunk vs whole: %zu differ\n", changed, bad);
     EXPECT_GT(changed, 20u) << "the damage must show (else equality says nothing)";
     EXPECT_EQ(bad, 0u);
+}
+
+// audit 3 #2: a record's damage belongs to the generation it was recorded on -- a herb FELLED (cut at the ground) in
+// generation 0 is drawn whole again once generation 1 grows (the stamp, not only the life state).
+TEST(FloraDamage, DamageBelongsToTheGenerationItWasRecordedOn) {
+    const std::string root = repoRootD();
+    const std::string dir = root + "/resources/templates_g8/nature";
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(root + "/resources/materials.json"));
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    ASSERT_TRUE(gen.floraRegrowth());
+    // a live herb (short-lived: its next generation comes quickly)
+    WorldGenerator::FloraPlacement herb;
+    PlantLife l0;
+    for (const auto& p : gen.planFlora(8180, 100, 8260, 180, 0)) {
+        const FloraSpecies* s = gen.floraSpecies()->find(p.species);
+        if (s && s->form == GrowthForm::Herb && gen.floraLifeOf(p, l0) && l0.state == LifeState::Alive) { herb = p; break; }
+    }
+    ASSERT_FALSE(herb.species.empty());
+    FloraRecord r;
+    r.key = FloraRecordKey::generator(herb.cellX, herb.cellZ, herb.layer);
+    r.worldX = herb.worldX; r.worldZ = herb.worldZ; r.species = herb.species; r.seed = herb.cellSeed; r.age0 = herb.age0;
+    r.generation = l0.generation;
+    r.state = "dead"; r.tDeath = 0; r.deathCause = "test"; r.felled = true; r.cutHeight = 0;
+    auto idx = std::make_shared<FloraRecordIndex>();
+    idx->upsert(r);
+    gen.setFloraRecords(idx);
+    // the first G at which the herb is ALIVE in a later generation
+    double G = -1;
+    for (double g = 0.5; g < 400 && G < 0; g += 0.5) {
+        gen.setFloraGrowthG(g);
+        PlantLife l;
+        // alive in a later generation AND tall enough to draw (>= 0.5 m: a half-year frond draws nothing)
+        if (gen.floraLifeOf(herb, l) && l.state == LifeState::Alive && l.generation > l0.generation &&
+            heightAt(*gen.floraSpecies()->find(herb.species), l.age) >= 0.5) G = g;
+    }
+    ASSERT_GT(G, 0) << "the herb never regrew";
+    gen.setFloraGrowthG(G);
+    const int cy = int(std::floor(gen.sampleSurface(herb.worldX, herb.worldZ).bedHeight / kChunkM));
+    const glm::ivec3 ch(herb.worldX / kChunkM, cy, herb.worldZ / kChunkM);
+    std::vector<std::string> names;
+    const BlockStore base = generateChunkBase(gen, ch, &dir, names);
+    const int ground = floraStemGroundVoxelY(gen, herb.worldX, herb.worldZ);
+    const glm::ivec3 stem = glm::ivec3(herb.worldX * 8 + 4, ground, herb.worldZ * 8 + 4) - ch * (kChunkM * kVoxelsPerM);
+    size_t plant = 0;
+    for (int dx = -6; dx <= 6; ++dx)
+        for (int dz = -6; dz <= 6; ++dz)
+            for (int dy = 0; dy < 16; ++dy) {
+                const glm::ivec3 v = stem + glm::ivec3(dx, dy, dz);
+                if (base.in(v) && base.at(v) && isFlora(names[base.at(v)])) ++plant;
+            }
+    std::printf("[damage gen] %s felled in generation %d; at G %.1f generation 2+ alive: %zu plant voxels at its stem\n",
+                herb.species.c_str(), l0.generation, G, plant);
+    EXPECT_GT(plant, 0u) << "the regrown generation must not inherit the felled cut";
 }

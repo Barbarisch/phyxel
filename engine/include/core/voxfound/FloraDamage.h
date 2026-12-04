@@ -34,4 +34,8 @@ struct FloraDamageResult {
 /// A dead plant stays dead (damage after death only adds a fell / sever / notch to its record).
 FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const FloraDamage& d, double T, double ageNow);
 
+/// audit 3 #2: a record's damage belongs to the GENERATION it was recorded on. Before new damage, a record from an
+/// earlier generation is reset (state, death, stunt, notch, fell, severed, leaf clusters) and takes `generation`.
+FloraRecord freshForGeneration(FloraRecord rec, int generation);
+
 }  // namespace Phyxel::Core::VoxFound

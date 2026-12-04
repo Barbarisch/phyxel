@@ -197,3 +197,46 @@ TEST(FloraApi, ClearLotFellsTheLotsPlantsWithNoRegrow) {
                 r["plants_felled"].get<size_t>(), standing);
     EXPECT_EQ(standing, 0u);
 }
+
+// audit 3 #4 / #5 / place overwrite: pin and rate act from now; set_age never revives a dead plant; a placed plant is
+// never silently replaced.
+TEST(FloraApi, PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten) {
+    ApiWorld w;
+    w.call("growth", {{"advance_years", 40}});
+    // a tree still ALIVE at G = 40 (a pin acts on a living plant; a dead one is refused below)
+    WorldGenerator::FloraPlacement p;
+    for (const auto& q : w.gen.planFlora(8180, 100, 8240, 160, 0)) {
+        const FloraSpecies* s = w.gen.floraSpecies()->find(q.species);
+        PlantLife l;
+        if (q.forge && s && s->form == GrowthForm::Tree && w.gen.floraLifeOf(q, l) && l.state == LifeState::Alive) { p = q; break; }
+    }
+    ASSERT_FALSE(p.species.empty());
+    const json at = {{"x", p.worldX + 0.5}, {"z", p.worldZ + 0.5}};
+    const double ageAt40 = w.call("state", at)["age"].get<double>();
+    w.call("plant", {{"x", at["x"]}, {"z", at["z"]}, {"pinned", true}});
+    EXPECT_NEAR(w.call("state", at)["age"].get<double>(), ageAt40, 1e-6) << "pinning keeps the age it has NOW";
+    w.call("growth", {{"advance_years", 30}});
+    EXPECT_NEAR(w.call("state", at)["age"].get<double>(), ageAt40, 1e-6) << "and holds it";
+    // a naturally dead plant (no record): find one, set_age must be refused
+    bool tested = false;
+    for (const auto& q : w.gen.planFlora(7900, -200, 8500, 400, 0)) {
+        PlantLife l;
+        if (!q.forge || q.placed || !w.gen.floraLifeOf(q, l) || l.state != LifeState::Dead) continue;
+        if (w.records.find(FloraRecordKey::generator(q.cellX, q.cellZ, q.layer))) continue;
+        const json st = w.call("state", {{"x", q.worldX + 0.5}, {"z", q.worldZ + 0.5}});
+        if (st.value("life_state", std::string()) != "dead" || st.value("x", 0) != q.worldX || st.value("z", 0) != q.worldZ) continue;
+        const json r = w.call("plant", {{"x", q.worldX + 0.5}, {"z", q.worldZ + 0.5}, {"set_age", 5}});
+        EXPECT_TRUE(r.contains("error")) << "set_age revived a dead " << q.species << ": " << r.dump().substr(0, 200);
+        EXPECT_TRUE(w.call("plant", {{"x", q.worldX + 0.5}, {"z", q.worldZ + 0.5}, {"pinned", true}}).contains("error"))
+            << "pinning a dead plant is refused";
+        tested = true;
+        break;
+    }
+    EXPECT_TRUE(tested) << "no naturally dead plant found to test";
+    // place twice at one column: the second is refused without force
+    json a = w.call("place_plant", {{"species", "birch"}, {"age", 10}, {"x", 8400.5}, {"z", 300.5}, {"force", true}});
+    ASSERT_FALSE(a.contains("error")) << a.dump();
+    json b = w.call("place_plant", {{"species", "oak"}, {"age", 50}, {"x", 8400.5}, {"z", 300.5}});
+    EXPECT_TRUE(b.contains("error"));
+    EXPECT_EQ(w.records.find(FloraRecordKey::placedAt(8400, 300))->species, "birch");
+}

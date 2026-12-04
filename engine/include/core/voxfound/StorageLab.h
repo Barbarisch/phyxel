@@ -33,6 +33,7 @@ namespace Phyxel { class WorldGenerator; }
 
 namespace Phyxel::Core::VoxFound {
 
+
 constexpr int kVoxelsPerM = 8;
 constexpr int kBlock = 8;  // voxels per block side
 
@@ -57,7 +58,6 @@ void setBridgeStub(bool on);
 /// column (worldX*8 + 4, worldZ*8 + 4) -- the ONE ground the stamp anchors a stem on and the planned-water adapter
 /// measures water depth over (the terrain's bilinear groundOf rule, as buildTerrainArea builds it).
 int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ);
-
 /// docs/TreeSystemPlan.md §3.1 (phase 3.3): the PLAYER-EDIT LAYER. A saved chunk of a forge-v2 world stores its voxels
 /// diffed against the generated base it was composed from: a voxel equal to the base is written as the palette sentinel
 /// kGenSentinel ("take the generated value"), so plants keep growing under a saved edit. A legacy blob has no sentinel

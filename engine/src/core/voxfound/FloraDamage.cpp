@@ -6,6 +6,21 @@
 
 namespace Phyxel::Core::VoxFound {
 
+FloraRecord freshForGeneration(FloraRecord rec, int generation) {
+    if (rec.generation == generation) return rec;
+    rec.generation = generation;
+    rec.state = "alive";
+    rec.tDeath = 0;
+    rec.deathCause.clear();
+    rec.stuntedAge = -1;
+    rec.notch = {};
+    rec.felled = false;
+    rec.cutHeight = 0;
+    rec.severed.clear();
+    rec.removedLeafClusters.clear();
+    return rec;
+}
+
 FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const FloraDamage& d, double T, double ageNow) {
     FloraDamageResult r;
     r.stateBefore = rec.state;
@@ -42,7 +57,9 @@ FloraDamageResult applyFloraDamage(const FloraSpecies& s, FloraRecord rec, const
         // [0, 1]: a notch deeper than the trunk is a full ring (girdled); a negative depth is no notch
         const double f = std::clamp(std::isfinite(d.notchFraction) ? d.notchFraction : 0.0, 0.0, 1.0);
         if (f <= 0) { r.error = "notch: notch_fraction must be > 0"; return r; }
-        rec.notch = {true, std::max(d.height, 0.0), d.dir, std::max(rec.notch.has ? rec.notch.fraction : 0.0, f)};
+        // a deeper notch replaces the record's (its height and direction); a shallower one only stunts (the record keeps
+        // the deepest notch whole -- audit 3: max fraction with the new position mixed two notches)
+        if (!rec.notch.has || f >= rec.notch.fraction) rec.notch = {true, std::max(d.height, 0.0), d.dir, f};
         stunt();   // any notch stunts (a wound stops growth)
         if (rec.notch.fraction >= s.notchKillFraction || rec.notch.fraction >= 1.0)
             kill(d.cause.empty() ? "chop" : d.cause);   // the kill fraction (ART-DIRECTION) or a full ring (girdling)

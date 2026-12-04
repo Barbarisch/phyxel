@@ -4,6 +4,7 @@
 #include "graphics/FarFloraBuckets.h"
 #include "core/WorldGenerator.h"
 #include "core/voxfound/FloraSpecies.h"
+#include "core/voxfound/FloraRecords.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -402,7 +403,11 @@ bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth,
     if (sp->form == GrowthForm::Succulent && life.decayStage >= 4) return false;
     // the species envelope at that age (the far tier has no skeleton): decay snaps the top as the model does
     // (FloraModel: stage 6 at the skeleton's snapFrac ~0.65, stage 7 a stump)
-    const double h = floraFarHeight(*sp, life.age, life.decayStage);   // shared with the bucket mesh normalization
+    double h = floraFarHeight(*sp, life.age, life.decayStage);   // shared with the bucket mesh normalization
+    // audit 3 #7: a FELLED plant (its record, this generation) is a stump far away too -- under the far cut, no instance
+    if (gen)
+        if (const auto* rec = gen->floraRecordOf(p); rec && rec->felled && rec->generation == life.generation)
+            h = std::min(h, rec->cutHeight);
     if (h < kFarFloraMinHeightM) return false;
     out.heightM = h;
     out.crownM = crownRadiusAt(*sp, life.age);

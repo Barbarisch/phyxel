@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 3 (in progress; 2d code done, its default flip awaits the owner). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (next; phase 3 done 2026-12-04 -- awaiting the owner's scope answer before starting). 2d code done, its default flip awaits the owner. Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -586,6 +586,37 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
       clears none on the 1/8 m world (`cleared = 0` since D4); a settlement's buildings place through StructureForge, so
       they now go through clear_lot -- the sweep is untouched. The chop and
       clear_lot routing have no live run.
+  - **Audit 3 (solution-auditor: 2 blockers, 7 should-fix, 4 nits) -- fixes:**
+    1. BLOCKER flora state crossed worlds (G, records, recipe of world A applied / saved into world B) -> `voxFoundFloraReset`
+       on every boot and scene save; the loaded state is keyed to the WorldStorage it came from;
+    2. BLOCKER a record's damage was drawn on the plant's REGROWN generations (a felled tree regrew as a stump forever)
+       -> damage applies only when `record.generation == life.generation` (`floraRequestFor`, the one request builder,
+       used by the stamp and clear_lot; the far tier too); `freshForGeneration` resets an earlier generation's record
+       before new damage;
+    3. the API saved a stale whole recipe on every growth call -> the flora fields are MERGED into the recipe as stored
+       at save time, and only when they changed;
+    4. pin / rate rewrote the plant's past (pinning at G = 100 made a tree 100 years younger) -> rebased to the age now;
+    5. set_age revived a naturally dead snag (no record) -> refused unless the LIFE state is alive;
+    6. the chop hook took the nearest stem of any layer within 2 m -> the woody plant nearest the notch footprint's
+       centroid (6 m reach);
+    7. the far tier drew a felled plant as a standing snag -> a felled cut on this generation caps the far height;
+    8. records / recipe / G were written at once while voxels wait for the save -> the API marks them dirty and
+       `handleVoxFoundSave` writes them with the voxels (a quit without saving loses both together);
+    9. equality (b) compared one chunk's codec round-trip -> the edit now takes the straddling tree's OWN voxels in
+       chunk A (6,528) and the WHOLE two-chunk region at G = 40 is compared (A composed + B generated vs the region
+       generated whole with the edit: 0 / 0 differ; full-snapshot control 165,176);
+    10. clock mode lost each restart's days (the DayNightCycle day is not saved) -> **decision:** a session's first
+        observation below the saved mark re-baselines it (a new session counts from its own day 1);
+    nits: the grep test now catches any code mention (pointers, qualified calls, .hpp / .inl / .cc) with exact
+    exemptions; an edited chunk always keeps its base (a loaded blob equal to the generated chunk set none); place_plant
+    refuses to overwrite a placed plant without force; a shallower re-notch keeps the deepest notch's position.
+    Recorded, not changed: regional advance / stand_age stay bounded (4096^2) on the main thread; the proxy path
+    generates a non-resident base on the main thread; stunting of generation >= 1 (plantLifeAt applies a stunt to
+    generation 0 only). Also: pin / rate on a plant that is not alive is refused (rebasing it would revive it). Reds
+    (pre-fix engine, the fixes stashed): `p3_red_audit.txt` (pin / set_age / overwrite, the restart clock) and
+    `p3_red_audit_generation.txt` (a bracken felled in generation 0 shows 0 plant voxels once generation 2+ is alive at
+    G = 76.5); green `p3_green_audit.txt` (152 flora / far / storage / LOD tests; the regrown bracken 71 voxels). #1 / #3 / #6 / #7 / #8: fixed by code
+    reading (no unit-reachable red: they need the editor host or a live world).
 - **Open issues:** see the owner list at the phase-0 stop (UNGROUNDED proposals).
 
 ---

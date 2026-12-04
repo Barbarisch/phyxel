@@ -6,6 +6,7 @@
 #include <thread>
 #include <unordered_map>
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/FloraRequest.h"
 #include "core/voxfound/FloraForge.h"
 #include "core/voxfound/FloraModel.h"
 #include "core/voxfound/FloraSpecies.h"
@@ -451,7 +452,8 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             // §3.2 (phase 3.4): the plant's recorded damage (sever / leaf clusters / notch / fell) -- part of the key
             const FloraRecord* rec = gen.floraRecordOf(p);
             std::string dmg;
-            if (rec && (rec->felled || rec->notch.has || !rec->severed.empty() || !rec->removedLeafClusters.empty())) {
+            if (rec && rec->generation == life.generation &&
+                (rec->felled || rec->notch.has || !rec->severed.empty() || !rec->removedLeafClusters.empty())) {
                 char d[160];
                 std::snprintf(d, sizeof d, "|f%d:%.4f|n%d:%.4f:%.4f:%.4f|", rec->felled ? 1 : 0, rec->cutHeight,
                               rec->notch.has ? 1 : 0, rec->notch.height, rec->notch.dir, rec->notch.fraction);
@@ -465,18 +467,7 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                           p.leafMat.c_str(), p.waterDepth);
             const auto plant = FloraCache::global().get(std::string(key) + dmg, [&] {
                 PlantRequest r;
-                r.species = sp;
-                r.seed = life.seed;
-                r.age = life.age;
-                r.decayStage = life.decayStage;
-                r.leafMatOverride = p.leafMat;
-                r.waterDepthM = p.waterDepth;   // §3.9: aquatic plants at the planned water's depth
-                if (rec) {   // §3.2: the recorded damage, drawn by the model
-                    r.severed = rec->severed;
-                    r.removedLeafClusters = rec->removedLeafClusters;
-                    if (rec->felled) r.cutHeightM = rec->cutHeight;
-                    if (rec->notch.has) r.notch = {true, rec->notch.height, rec->notch.dir, rec->notch.fraction};
-                }
+                floraRequestFor(gen, p, life, r);   // the one request builder (record damage gated by generation)
                 return floraPlant(r);
             });
             if (!plant->cells) {
@@ -1701,6 +1692,28 @@ BlockStore generateChunkBase(WorldGenerator& gen, glm::ivec3 chunk, const std::s
     if (floraDir) stampFlora(a, gen, *floraDir);
     names = a.palette;
     return BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), glm::ivec3(kChunkM * kVoxelsPerM)));
+}
+
+bool floraRequestFor(const WorldGenerator& gen, const WorldGenerator::FloraPlacement& p, const PlantLife& life,
+                     PlantRequest& r) {
+    const FloraSpeciesTable* table = gen.floraSpecies();
+    const FloraSpecies* sp = table ? table->find(p.species) : nullptr;
+    if (!sp) return false;
+    r = PlantRequest{};
+    r.species = sp;
+    r.seed = life.seed;
+    r.age = life.age;
+    r.decayStage = life.decayStage;
+    r.leafMatOverride = p.leafMat;
+    r.waterDepthM = p.waterDepth;   // §3.9: aquatic plants at the planned water's depth
+    const FloraRecord* rec = gen.floraRecordOf(p);
+    if (rec && rec->generation == life.generation) {   // §3.2: the recorded damage, on the generation it was made on
+        r.severed = rec->severed;
+        r.removedLeafClusters = rec->removedLeafClusters;
+        if (rec->felled) r.cutHeightM = rec->cutHeight;
+        if (rec->notch.has) r.notch = {true, rec->notch.height, rec->notch.dir, rec->notch.fraction};
+    }
+    return true;
 }
 
 }  // namespace Phyxel::Core::VoxFound

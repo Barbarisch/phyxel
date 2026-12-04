@@ -240,6 +240,9 @@ RegionEdit::Stats RegionEdit::loadChunk(size_t i, const BlockStore& saved) {
     std::sort(total.changed.begin(), total.changed.end());
     total.changed.erase(std::unique(total.changed.begin(), total.changed.end()), total.changed.end());
     m_chunks[i].edited = true;   // a saved chunk keeps winning over the generator
+    // audit 3 (nit): an edited chunk always has its base -- a saved blob equal to the generated chunk changed no voxel,
+    // so no write took the snapshot; without it the next save fell back to a full snapshot (freezing its plants)
+    if (!m_chunks[i].base) m_chunks[i].base = std::make_shared<const BlockStore>(m_chunks[i].store);
     return total;
 }
 

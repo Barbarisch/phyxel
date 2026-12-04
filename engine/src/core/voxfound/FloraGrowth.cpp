@@ -21,6 +21,13 @@ FloraGrowthClock::Step FloraGrowthClock::observeDay(long long dayNumber) {
     if (!m_hasMark) {   // the first observation in a world: the mark, nothing counted
         m_hasMark = true;
         m_lastDay = dayNumber;
+        m_sessionObserved = true;
+        return s;
+    }
+    const bool first = !m_sessionObserved;
+    m_sessionObserved = true;
+    if (first && dayNumber < m_lastDay) {   // a new session whose day restarted below the saved mark: re-baseline
+        m_lastDay = dayNumber;
         return s;
     }
     if (dayNumber <= m_lastDay) return s;   // wound back or replayed: the high-water mark never counts twice
@@ -68,6 +75,7 @@ bool FloraGrowthClock::fromJson(const std::string& text) {
     m_hasMark = j.contains("lastDay");
     m_lastDay = m_hasMark ? j["lastDay"].get<long long>() : 0;
     m_tick = j.value("tick", uint64_t(0));
+    m_sessionObserved = false;   // the next observation is a new session's first
     return true;
 }
 

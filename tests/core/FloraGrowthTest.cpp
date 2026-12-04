@@ -146,3 +146,21 @@ TEST(FloraGrowth, StampsAtTheGrowthCounterAndChunksStillEqualTheWhole) {
     }, nullptr, 4);
     EXPECT_EQ(bad, 0u);
 }
+
+// audit 3 #10: the DayNightCycle day is not saved (it restarts at 1); a new session's first observation below the saved
+// mark re-baselines the mark, so the new session's days count from its own day 1 (decision).
+TEST(FloraGrowth, ANewSessionContinuesFromItsOwnDayOne) {
+    FloraGrowthClock a;
+    a.setParams({"clock", 1.0, 3650});
+    a.observeDay(1);
+    a.observeDay(30);   // a session that ended on day 30: G = 29
+    FloraGrowthClock b;
+    ASSERT_TRUE(b.fromJson(a.toJson()));
+    b.setParams({"clock", 1.0, 3650});
+    b.observeDay(1);    // the restarted DayNightCycle
+    b.observeDay(11);
+    EXPECT_DOUBLE_EQ(b.G(), 29.0 + 10.0) << "days 1-11 of the new session count (they were lost before)";
+    b.observeDay(5);    // a wind-back inside the session never counts
+    b.observeDay(11);
+    EXPECT_DOUBLE_EQ(b.G(), 39.0);
+}
