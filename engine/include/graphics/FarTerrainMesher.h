@@ -37,6 +37,8 @@ public:
     /// rises above real chunk geometry, so real chunks always win the depth test in the
     /// near/far overlap band. Result is in (surfaceY + 1 - step, surfaceY + 1].
     static int quantizeTop(int surfaceY, int step);
+    /// WaterCore 65.3 red control: the near rings bounded by the whole-cube surface only (the rule before 65.3)
+    static inline bool s_cubeBoundForTest = false;
 
     /// Build the mesh for one tile. Tile world size = kColumns * step; world origin =
     /// (key.x, key.z) * tileSize. Deterministic for a given generator config.

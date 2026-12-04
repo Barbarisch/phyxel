@@ -1,3 +1,7 @@
+#include <chrono>
+#include "core/ContinuousGround.h"
+#include <map>
+#include <cstdio>
 #include <gtest/gtest.h>
 #include "graphics/FarTerrainMesher.h"
 #include "core/WorldForgePlan.h"
@@ -116,6 +120,17 @@ GroundTruth computeGroundTruth(const FarTileKey& key, int step) {
                 for (int dz = 0; dz < step; ++dz)
                     for (int dx = 0; dx < step; ++dx)
                         minSurf = std::min(minSurf, surf(x0 + dx, z0 + dz));
+            // WaterCore 65.3: the near rings also stay under the 1/8 m continuous ground (the lowest metre-centre ground of the
+            // footprint grown by one metre, as its solid top, floored to a whole metre) - mirroring the mesher
+            if (step <= 4 && !FarTerrainMesher::s_cubeBoundForTest) {
+                float minH = 1e30f;
+                for (int dz = -1; dz <= step; ++dz)
+                    for (int dx = -1; dx <= step; ++dx) {
+                        const auto c = gen->sampleSurface(x0 + dx, z0 + dz);
+                        minH = std::min(minH, c.graded ? c.gradedHeight : c.bedHeight);
+                    }
+                minSurf = std::min(minSurf, static_cast<int>(std::floor(Phyxel::continuousSolidTop(minH))) - 1);
+            }
             gt.q[size_t(i + 1) + size_t(j + 1) * (N + 2)] =
                 FarTerrainMesher::quantizeTop(minSurf, step);
         }
@@ -202,6 +217,65 @@ TEST(FarTerrainMesherTest, CellsNeverRiseAboveTheGroundTheyCover) {
         EXPECT_EQ(violations, 0) << "step " << step
                                  << ": far-tile tops rise above the true surface plane";
     }
+}
+
+// WaterCore §65.3 (the owner, 2026-12-03: "yes, build it"): the near terrain is the 1/8 m CONTINUOUS ground (ContinuousGround.h -
+// bilinear between metre centres; a 1/8 m voxel is solid when its centre lies below h + 0.5). It dips up to ~half a metre below a
+// whole cube's top at a step, so a near-ring far cell bounded by the whole-cube surface stood ABOVE it there - the beige wedges seen
+// through the Coast shore water (65.2). Prediction: every near-ring (step 2 / 4) top quad stays at or below the 1/8 m solid top at
+// every 1/8 m sub-column centre of its footprint. RED (FarTerrainMesher::s_cubeBoundForTest, the rule before 65.3): violations > 0.
+TEST(FarTerrainMesherTest, NearRingCellsStayUnderTheEighthMetreGround) {
+    struct Off { ~Off() { FarTerrainMesher::s_cubeBoundForTest = false; } } off;
+    auto ground = [](WorldGenerator& g, int ix, int iz) {
+        const auto c = g.sampleSurface(ix, iz);
+        return c.graded ? c.gradedHeight : c.bedHeight;   // StorageLab groundOf (F7.20)
+    };
+    double buildMs = 0.0;
+    auto count = [&](bool cubeBound, long& probes, float& worst) {
+        buildMs = 0.0;
+        FarTerrainMesher::s_cubeBoundForTest = cubeBound;
+        long violations = 0; probes = 0; worst = 0.0f;
+        for (int step : {2, 4}) {
+            FarTerrainMesher mesher(makeGen(), fakeResolver);
+            auto gen = makeGen();
+            std::map<std::pair<int, int>, float> memo;
+            auto g = [&](int ix, int iz) {
+                auto it = memo.find({ix, iz});
+                if (it != memo.end()) return it->second;
+                return memo[{ix, iz}] = ground(*gen, ix, iz);
+            };
+            for (const FarTileKey key : {FarTileKey{1, 1, -1}, FarTileKey{1, 3, -2}}) {
+                const auto tb = std::chrono::steady_clock::now();
+                FarTileMesh mesh = mesher.buildTile(key, step);
+                buildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tb).count();
+                for (size_t v = 0; v + 3 < mesh.vertices.size(); v += 4) {
+                    const float y = mesh.vertices[v].pos.y;
+                    if (mesh.vertices[v + 1].pos.y != y || mesh.vertices[v + 2].pos.y != y || mesh.vertices[v + 3].pos.y != y) continue;
+                    float minX = 1e30f, maxX = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+                    for (int k = 0; k < 4; ++k) {
+                        minX = std::min(minX, mesh.vertices[v + k].pos.x); maxX = std::max(maxX, mesh.vertices[v + k].pos.x);
+                        minZ = std::min(minZ, mesh.vertices[v + k].pos.z); maxZ = std::max(maxZ, mesh.vertices[v + k].pos.z);
+                    }
+                    if (maxX - minX < 0.5f || maxZ - minZ < 0.5f) continue;   // a wall
+                    for (float px = minX + 1.0f / 16.0f; px < maxX; px += 1.0f / 8.0f)
+                        for (float pz = minZ + 1.0f / 16.0f; pz < maxZ; pz += 1.0f / 8.0f) {
+                            const float wx = px + static_cast<float>(mesh.originXZ.x), wz = pz + static_cast<float>(mesh.originXZ.y);
+                            const float top = Phyxel::continuousSolidTop(Phyxel::continuousGroundAt(wx, wz, g));
+                            ++probes;
+                            if (y > top + 1e-3f) { ++violations; worst = std::max(worst, y - top); }
+                        }
+                }
+            }
+        }
+        return violations;
+    };
+    long probes; float worst;
+    const long red = count(true, probes, worst);
+    std::printf("[far 65.3] whole-cube bound (red control): %ld of %ld probes under a far top, worst %.3f m above the 1/8 m ground; 4 tiles built in %.1f ms\n", red, probes, worst, buildMs);
+    EXPECT_GT(red, 0);   // the control measures the defect
+    const long green = count(false, probes, worst);
+    std::printf("[far 65.3] 1/8 m bound:                    %ld of %ld probes under a far top, worst %.3f m; 4 tiles built in %.1f ms\n", green, probes, worst, buildMs);
+    EXPECT_EQ(green, 0);
 }
 
 TEST(FarTerrainMesherTest, BuildTile_NonEmptyAndDeterministic) {

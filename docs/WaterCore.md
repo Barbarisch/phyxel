@@ -57,7 +57,7 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **a level step inside a patch** where its awake water meets its sleeping water (27-34 mm, a dark stepped line - 58.15; open, §59) | `water_core_m4/s4_splash_flyout.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
-| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; an intermittent ~7 fps state: the CPU waiting on the water's fence while the shared queue is held, cause open, §62.5) | `water_core_m4/w53_clip.mp4` |
+| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: ~50 fps steady in Release, the CPU waiting on the water's GPU work; the ~7 fps drop was another program on the GPU - 0 slow frames in 15 min with it closed, §62.7; ~50 fps steady, GPU-bound, the water ~3.5 ms of it, §62.2) | `water_core_m4/w53_clip.mp4` |
 | 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") - diagnosed §63: the far skin's 4 m cells drawn from ~48 m, and terrain cracks seen through the water; today's clip `w63_band_today.mp4` | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
@@ -16527,6 +16527,12 @@ stutter-log test (`tools/water_river_stutter_log_test.py`) ran beside the game a
 launches with no other GPU program at all, then the same with the game started, is the test. **Rule: a run is quiet only if no
 other GPU program appears in ANY of its samples, not just at its start.**
 
+**62.7 (2026-12-03) - CLOSED: the ~7 fps drop is another program on the GPU, not the engine.** The owner exited EndarSpireGame;
+three fresh launches (hunt11), every sample's GPU process list empty: **375 samples (~15 min), 0 slow, worst CPU frame 31.7 ms**
+(run 1 the full 7 min; runs 2 and 3 ended early on a print of a window title - fixed, `sys.stdout` UTF-8). Every run that caught the
+drop (6 of them) had EndarSpireGame on the GPU. Nothing in the water or the engine is changed for it. The steady river frame
+(~50 fps, GPU-bound: terrain 4.7, GI probes 3.9, shadows 2.7, water surface 1.1, the reach ~2.4 ms) stands as measured in 62.2.
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
@@ -16628,7 +16634,7 @@ there at all (then neither draws it). Asked of the owner before step 2.
 **Cost / tiers:** one float more per skin cell (summaries 15 k cells: ~60 KB); the band is a vertex term on the outer ring of record
 tiles. M is the knob; no tier changes an outcome.
 
-## 65. The terrain cracks seen through the water (§63 decision 2) - the diagnosis step (2026-12-02). Status: DIAGNOSED 2026-12-03 (65.1); the fix's design next, for the owner's OK
+## 65. The terrain cracks seen through the water (§63 decision 2) - the diagnosis step (2026-12-02). Status: the far terrain's poke-through BUILT 2026-12-03 (65.4), not signed off
 
 The owner chose to fix them now, as their own step (design first). What is known: at the §63 pose with every water layer off, rows of
 black dots on the sand, a dark dotted trail along the creek bed, straight white wedges, dark squares at the creek's head. F2.18
@@ -16691,6 +16697,23 @@ near-ring cell's drawn top - 0.5 <= the lowest 1/8 m solid top under its footpri
 printed). L4: `tools/terrain_far_poke_check.py` at the shore pose - the tinted wedge pixels in the near band with the far terrain ON
 equal to OFF (today 3,510 vs 1,492). Cost: the near rings' exact scan reads 64x more sub-columns (step 2: 4 -> 256 per cell) - measure
 the tile build time; the sub-column scan can be the 8 x 8 lower bound §60 already uses.
+
+**65.4 (2026-12-03) - BUILT (the owner: "yes, build it"), not signed off.** `FarTerrainMesher::buildTile`: for the near rings
+(step <= 4) the cell's bound also takes the lowest metre-centre ground (`graded ? gradedHeight : bedHeight`, StorageLab's groundOf)
+over the footprint grown by one metre, as its 1/8 m solid top (`continuousSolidTop`, ContinuousGround.h), floored to a whole metre - a
+bilinear blend never undershoots its corners, so it is a safe bound from (step + 2)^2 samples. Red control
+`FarTerrainMesher::s_cubeBoundForTest`. `NearRingCellsStayUnderTheEighthMetreGround` (2 tiles x steps 2 / 4, every 1/8 m
+sub-column of every top quad, 10,485,760 probes): whole-cube rule **607 probes under a far top, worst 0.625 m above the 1/8 m ground
+(RED)**; 1/8 m bound **0**. The mirror in `computeGroundTruth` follows (three older tests compare against it). The far tests 20 / 20. **Cost (tile build, the test's 4 near-ring tiles, Release):** the first build sampled the grown footprint per cell - 1,894 -> 5,348 ms (2.8x, not kept); the near rings now sample each metre column ONCE into a per-tile grid (surfaceY + the 1/8 m ground) that the corners, the footprint scan and the bound all read - **1,972 ms (+4 % on the pre-65.4 1,894)**. Frame cost: none (the mesh is the same size; draw only).
+**L4** (WaterBench_Coast, Release): `tools/terrain_far_poke_check.py` at the close pose - tinted px in the near band with the far
+terrain ON **1,492 = OFF 1,492** (before: 3,510 vs 1,492); `terrain_crack_diag.py` at the 30 m pose, flat view: see-through 920 -> 885,
+dark 314 -> 144. **The shaded 30 m view, water on (`w65_shore_before_after.png`, top before / bottom after): the white wedges, the
+dark lines and the flat bright turquoise squares are gone; the stretch past ~48 m now shows the same light teal shallow water as the
+near water, no line there.** Still seen: the darker turquoise further out with 4 m stair-step edges (the skin's cells over the deeper
+sea), the sand texture's dot rows, the creek bed's dotted texture.
+**Correction to 64.3:** the "raised flat of sand" past the record tiles' edge was THIS far terrain standing above the water and the
+skin - not a film-covered sand flat; the beach question asked of the owner (water or dry past 48 m) rested on that misreading and is
+withdrawn.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 

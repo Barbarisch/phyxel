@@ -73,6 +73,7 @@ def load(api):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # window titles carry any character
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--minutes", type=float, default=7.0)
