@@ -151,6 +151,9 @@ public:
     Core::ItemPropManager* itemPropManager = nullptr;
     std::function<void(int, int, int, bool)> applyWaterSpanEdit;   // the host's water-span edit hook (may be empty)
     std::function<void()> processAPICommands;                     // the host's API pump (long jobs keep it alive)
+    /// docs/TreeSystemPlan.md §3.4 (phase 4, solid-only deferral): the host's characters as world-metre boxes (min, max)
+    /// -- the union of each animated character's bone AABBs. Empty function = no characters known.
+    std::function<std::vector<std::pair<glm::vec3, glm::vec3>>()> characterBoxes;
     void tick(float dt);                                          // D3-core: per frame (every host)
     bool preInit(const std::string& gameJsonPath);                 // D3-core: before EngineRuntime::initialize
     // D3-core part 3: the special editors (asset / anim / interaction) on the switched world
@@ -388,6 +391,7 @@ public:
     struct VoxFoundRegenJob {
         uint64_t key = 0;
         double g = 0;                                                     // the state it applies
+        std::vector<WorldRecipe::FloraStandAgeOverride> stand;
         std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
         std::vector<glm::ivec3> chunks;
         std::vector<std::vector<Core::VoxFound::RestampGroup>> groups;   // per chunk; materials in names[k]
@@ -399,6 +403,7 @@ public:
         std::vector<std::string> jobNames{"air"};
         std::vector<uint8_t> idMap;
         size_t nextPlant = 0, nextCell = 0, frames = 0, voxels = 0, kept = 0, heldFrames = 0;
+        size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: plants put back because their solid voxels hit a character
         std::vector<glm::ivec3> pendingChanged;   // chunks (coords) rebuilt since the last assemble (a plant still landing)
         double maxFrameMs = 0, applyMs = 0;
         nlohmann::json worstPlant;   // the slowest plant's cost split (4.2 measurement)
@@ -423,7 +428,12 @@ public:
     // (atomic) while no frame pays for a whole big plant. ENGINEERING CHOICE, measured 2026-12-04: tile-ordered
     // 4,096-cell slices cost 2.6-57 ms (faces dominate); 1,024 aims at the 4 ms budget.
     size_t voxFoundRegenSliceCells = 1024;
-    uint64_t voxFoundFloraKey() const { return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision(); }
+    // phase 4: stand-age overrides (recipe) re-stamp too -- their revision, and the overrides the chunks show
+    uint64_t voxFoundFloraStandRev = 0;
+    std::vector<WorldRecipe::FloraStandAgeOverride> voxFoundAppliedStand;
+    uint64_t voxFoundFloraKey() const {
+        return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision() ^ (voxFoundFloraStandRev << 52);
+    }
     void voxFoundRegenTick();
     /// audit 4 #2/#3: a re-stamp being APPLIED (worker done, plants landing) -- the region must not be re-boxed under it
     bool voxFoundRegenApplying() const { return voxFoundRegenJob && voxFoundRegenJob->done; }

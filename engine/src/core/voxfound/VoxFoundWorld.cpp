@@ -3035,6 +3035,7 @@ void VoxFoundWorld::voxFoundFloraReset() {
     voxFoundFloraAppliedKey = 0;
     voxFoundAppliedG = 0;
     voxFoundAppliedRecords.reset();
+    voxFoundAppliedStand.clear();
     voxFoundGrowthLoaded = false;
     voxFoundGrowth = Core::VoxFound::FloraGrowthClock{};
     voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
@@ -3102,7 +3103,18 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     // loses a chop's record exactly as it loses the chop's voxels)
     (void)ws;
     c.saveRecord = [this](const FloraRecord& r) { voxFoundFloraDirty.insert(r.key); };
-    c.saveRecipe = [this](const WorldRecipe&) { voxFoundFloraRecipeDirty = true; };
+    c.saveRecipe = [this](const WorldRecipe& rec) {
+        voxFoundFloraRecipeDirty = true;
+        // phase 4: a stand-age change re-stamps (growth-param changes do not: the same G shows the same world)
+        auto same = [](const auto& a, const auto& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i].x0 != b[i].x0 || a[i].z0 != b[i].z0 || a[i].x1 != b[i].x1 || a[i].z1 != b[i].z1 ||
+                    a[i].minYears != b[i].minYears || a[i].maxYears != b[i].maxYears) return false;
+            return true;
+        };
+        if (!same(rec.floraStandAgeOverrides, voxFoundAppliedStand)) ++voxFoundFloraStandRev;
+    };
     c.saveGrowth = [] {};   // G is written by every save
     c.recordsChanged = [this] {   // every later stream job copies the region generator: it now holds the new snapshot
         voxFoundFloraRecordsSnapshot = std::make_shared<const FloraRecordIndex>(voxFoundFloraRecords);
@@ -3189,7 +3201,33 @@ void VoxFoundWorld::voxFoundRegenTick() {
         // slices of plants until the budget is spent (at least one slice per frame). A plant may take several frames to
         // WRITE, but the drawn lists are assembled only at a plant boundary, so it changes on screen in one frame.
         std::vector<glm::ivec3>& changed = job.pendingChanged;
+        // §3.4 solid-only deferral: a plant about to START whose changed SOLID voxels (collides) would land inside a
+        // character is moved to the back of the queue; passable plant matter never defers (§3.10). When every plant
+        // left is deferred, the landing waits (frames counted) until the character moves.
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;   // character boxes, world 1/8 m voxels
+        if (characterBoxes)
+            for (const auto& [mn, mx] : characterBoxes())
+                chars.push_back({glm::ivec3(glm::floor(mn * float(kVoxelsPerM))), glm::ivec3(glm::floor(mx * float(kVoxelsPerM)))});
+        const std::vector<uint8_t>* collides = voxFoundCollidesNow();
+        auto blocked = [&](const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+            if (chars.empty()) return false;
+            for (const auto& [p, m] : cells) {
+                const uint8_t wid = m < job.idMap.size() ? job.idMap[m] : 0;
+                if (!wid || (collides && wid < collides->size() && !(*collides)[wid])) continue;   // air / passable
+                for (const auto& [lo, hi] : chars)
+                    if (glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi))) return true;
+            }
+            return false;
+        };
+        size_t deferredInARow = 0;
         while (job.error.empty() && job.nextPlant < job.plants.size()) {
+            if (job.nextCell == 0 && blocked(job.plants[job.nextPlant].second)) {
+                ++job.deferrals;
+                if (++deferredInARow >= job.plants.size() - job.nextPlant) { ++job.deferWaitFrames; break; }   // all wait
+                std::rotate(job.plants.begin() + long(job.nextPlant), job.plants.begin() + long(job.nextPlant) + 1, job.plants.end());
+                continue;
+            }
+            deferredInARow = 0;
             auto& cellsAll = job.plants[job.nextPlant].second;
             const size_t from = job.nextCell, to = std::min(cellsAll.size(), from + voxFoundRegenSliceCells);
             std::vector<std::pair<glm::ivec3, uint8_t>> slice(cellsAll.begin() + from, cellsAll.begin() + to);
@@ -3259,6 +3297,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
             voxFoundFloraAppliedKey = job.key;
             voxFoundAppliedG = job.g;
             voxFoundAppliedRecords = job.records;
+            voxFoundAppliedStand = job.stand;
         } else {
             // audit 4 #4: a failed re-stamp is not retried at the same key (it would regenerate every resident chunk
             // every frame, forever); the next G / records change tries again, diffing from the last APPLIED state
@@ -3269,7 +3308,8 @@ void VoxFoundWorld::voxFoundRegenTick() {
                              {"voxels_changed", job.voxels}, {"edits_kept", job.kept}, {"frames", job.frames},
                              {"gen_ms", job.genMs}, {"apply_ms", job.applyMs}, {"max_frame_ms", job.maxFrameMs},
                              {"budget_ms", voxFoundRegenBudgetMs}, {"slice_cells", voxFoundRegenSliceCells},
-                             {"held_frames", job.heldFrames}, {"worst_slice", job.worstPlant}, {"error", job.error}};
+                             {"held_frames", job.heldFrames}, {"deferrals", job.deferrals},
+                             {"defer_wait_frames", job.deferWaitFrames}, {"worst_slice", job.worstPlant}, {"error", job.error}};
         LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
         voxFoundRegenJob.reset();
         return;
@@ -3284,10 +3324,16 @@ void VoxFoundWorld::voxFoundRegenTick() {
     auto oldGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
     oldGen->setFloraGrowthG(voxFoundAppliedG);
     oldGen->setFloraRecords(voxFoundAppliedRecords);
+    {   // the stand-age overrides the chunks show (the API already put the new ones into the region generator)
+        WorldRecipe applied = voxFoundFloraRecipe;
+        applied.floraStandAgeOverrides = voxFoundAppliedStand;
+        oldGen->setFloraStandAgeOverrides(applied);
+    }
     auto job = std::make_unique<VoxFoundRegenJob>();
     job->key = key;
     job->g = voxFoundGrowth.G();
     job->records = voxFoundFloraRecordsSnapshot;
+    job->stand = voxFoundFloraRecipe.floraStandAgeOverrides;
     job->chunks = voxFoundEdit.chunkCoords();
     job->groups.resize(job->chunks.size());
     job->names.resize(job->chunks.size());
@@ -4015,6 +4061,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     voxFoundFloraAppliedKey = voxFoundFloraKey();        // phase 4: this region is built at today's G / records
     voxFoundAppliedG = voxFoundGrowth.G();
     voxFoundAppliedRecords = voxFoundFloraRecordsSnapshot;
+    voxFoundAppliedStand = voxFoundFloraRecipe.floraStandAgeOverrides;
     const bool flora = cmd.params.value("flora", false);
     const std::string floraDir = "resources/templates_g8/nature";
     // "flora_window":"bounded" (default) plants what today's bounded static region plants (decorateFlora over the

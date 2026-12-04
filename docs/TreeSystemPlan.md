@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation 2026-12-04; next: stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps 2026-12-04; next: solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -550,6 +550,20 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     - Test-loop speed (owner 2026-12-04, "this is taking soooooo long"): `build_project` gained `targets` + `--parallel`
       (active once the MCP server is reconnected); reds now test-first; the attribution test uses an 18 m box (10 s,
       was 14-79 s); Rig A 3 steps.
+  - **4.4 solid-only deferral + stand-age re-stamps (2026-12-04).** (a) The host binds `characterBoxes` (each animated
+    character = the union of its bone AABBs, `getBoneAABBs`); a plant about to START landing whose changed SOLID voxels
+    (collides table; passable plant matter never defers, §3.10) fall in a character box goes to the back of the queue;
+    when every plant left is blocked the landing waits a frame. Limitation recorded: only `AnimatedVoxelCharacter`
+    entities in the registry count. (b) A stand-age override change bumps `voxFoundFloraStandRev` (part of the key) and
+    the old-state generator gets the APPLIED overrides (the API writes the new ones into the region generator at once).
+    Recorded open: the far tier does not yet receive stand-age overrides (its generator keeps the configure-time recipe).
+    - Live Rig B (`tools/flora_4_rig_b.py`, one launch, Release, FloraGrowthLab, voxels read back): RED on the pre-change
+      binary (p4_rig_b_red*.txt): (1) PASS -- a stone cube on a 30-year oak's trunk kept 512/512 through +50 y with
+      edits_kept 4 (the CONTESTED edit Rig A lacked); (2) FAIL -- stand_age caused no re-stamp (key unchanged, fern patch
+      4,031 -> 4,031); (3) FAIL -- an oak placed on a standing character landed at once. GREEN (p4_rig_b_green*.txt):
+      (1) 512/512, edits_kept 4; (2) re-stamp key moved, 202 voxels changed, patch 4,031 -> 3,987, control cube 512/512;
+      (3) did not land in 15 s while the character stood there (656 deferral frames), landed after it moved (1,024 oak
+      voxels at the spot).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

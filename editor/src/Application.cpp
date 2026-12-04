@@ -3896,6 +3896,23 @@ void Application::vfwBind() {
     vfw->profiler = performanceProfiler;
     if (!vfw->applyWaterSpanEdit) vfw->applyWaterSpanEdit = [this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); };
     if (!vfw->processAPICommands) vfw->processAPICommands = [this] { processAPICommands(); };
+    // TreeSystemPlan §3.4 solid-only deferral: every animated character's body = the union of its bone AABBs
+    if (!vfw->characterBoxes)
+        vfw->characterBoxes = [this] {
+            std::vector<std::pair<glm::vec3, glm::vec3>> out;
+            if (!entityRegistry) return out;
+            entityRegistry->forEach([&](const std::string&, Scene::Entity* e) {
+                auto* ch = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+                if (!ch) return;
+                glm::vec3 mn(1e30f), mx(-1e30f);
+                for (const auto& b : ch->getBoneAABBs()) {
+                    mn = glm::min(mn, b.center - b.halfExtents);
+                    mx = glm::max(mx, b.center + b.halfExtents);
+                }
+                if (mn.x <= mx.x) out.push_back({mn, mx});
+            });
+            return out;
+        };
 }
 
 void Application::update(float deltaTime) {
