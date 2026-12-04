@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path green 2026-12-04; next 4.2 apply speed for big plants, stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) 2026-12-04; next: stream tick capture, solid-only deferral, far-bucket invalidation, life cycle, Rigs B-D). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -511,6 +511,18 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     - Measured frame cost (log "flora re-stamp:"): all-at-once (first version) 315-1,055 ms in one frame; per plant:
       41-102 plants over 7-51 frames, max frame 5-17 ms at small steps BUT **122 / 290 ms** at the 40 / 80-year steps --
       one large oak (~500 k voxels) is atomic and its incremental rebuild is slow. OPEN (4.2): apply speed.
+  - **4.2 apply speed (2026-12-04).** Measured split of the slowest whole plant (a 288,339-voxel oak at the 80-year step,
+    340 ms in one frame): faces 212 ms, voxel writes 103 ms, LOD / light occupancy / assemble < 1 ms. Fixes, each
+    re-measured live on Rig A (same rig, Release): (1) `RegionEdit::applyCells` uses a DENSE lookup over the cells'
+    box (<= 32 M cells) instead of a binary search per box voxel; (2) a plant is WRITTEN in slices of
+    `voxFoundRegenSliceCells` = 1,024 cells (ENGINEERING CHOICE) over as many frames as it takes, and the drawn lists
+    (assemble + light occupancy) are refreshed only at a plant boundary -- decision: atomic per plant ON SCREEN, not
+    per frame of work (physics occupancy sees a half-written plant for those frames; a player edit's own assemble in
+    that window would show it half-written -- recorded, not handled); (3) cells in 32^3 TILE order (a block-loop-order
+    slice spanned 8 x 256 x 256 voxels: 113 ms); (4) grouping + tile sort moved to the worker (it was the 171-278 ms
+    frames). Result: max frame **1,055 -> 29 ms** at the 80-year step (937,467 voxels over 391 frames, mean 6.3 ms;
+    40-year step max 22 ms), Rig A still PASS (p4_restamp_frames.txt). OPEN: the worst 1,024-cell slices still cost
+    21-29 ms (faces ~15-21 ms) -- over the 4 ms budget; the 30 fps tier holds, 60 does not during a big re-stamp.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

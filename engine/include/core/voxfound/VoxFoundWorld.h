@@ -393,10 +393,16 @@ public:
         std::vector<std::vector<Core::VoxFound::RestampGroup>> groups;   // per chunk; materials in names[k]
         std::vector<std::vector<std::string>> names;
         std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;
-        // main thread, after the worker: the plants in apply order, each with its cells in the WORLD palette
+        // built by the WORKER (4.2: grouping + tile sort cost up to ~200 ms on the main thread): the plants in apply
+        // order, each with its cells in the JOB palette `jobNames`; the main thread maps jobNames -> world ids (idMap)
         std::vector<std::pair<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>>> plants;
-        size_t nextPlant = 0, frames = 0, voxels = 0, kept = 0;
+        std::vector<std::string> jobNames{"air"};
+        std::vector<uint8_t> idMap;
+        size_t nextPlant = 0, nextCell = 0, frames = 0, voxels = 0, kept = 0, heldFrames = 0;
+        std::vector<size_t> pendingChanged;   // chunks rebuilt since the last assemble (a plant still landing)
         double maxFrameMs = 0, applyMs = 0;
+        nlohmann::json worstPlant;   // the slowest plant's cost split (4.2 measurement)
+        double worstPlantMs = 0;
         bool prepared = false;
         std::thread worker;
         std::atomic<bool> done{false};
@@ -411,7 +417,12 @@ public:
     double voxFoundAppliedG = 0;
     std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundAppliedRecords;
     nlohmann::json voxFoundRegenLast;       // the last re-stamp's report (load_state / flora debug)
-    double voxFoundRegenBudgetMs = 4.0;     // per-frame apply budget (whole plants; at least one plant per frame)
+    double voxFoundRegenBudgetMs = 4.0;     // per-frame apply budget (ENGINEERING CHOICE, phase 4.1)
+    // phase 4.2: a plant's voxels are written in slices of at most this many cells, over as many frames as it takes; the
+    // drawn lists are assembled only when no plant is half-written, so a plant still CHANGES ON SCREEN IN ONE FRAME
+    // (atomic) while no frame pays for a whole big plant. ENGINEERING CHOICE, measured 2026-12-04: tile-ordered
+    // 4,096-cell slices cost 2.6-57 ms (faces dominate); 1,024 aims at the 4 ms budget.
+    size_t voxFoundRegenSliceCells = 1024;
     uint64_t voxFoundFloraKey() const { return (voxFoundGrowth.tick() << 32) ^ voxFoundFloraRecords.revision(); }
     void voxFoundRegenTick();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
