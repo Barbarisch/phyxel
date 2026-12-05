@@ -13,12 +13,6 @@
 
 namespace Phyxel {
 
-enum class TargetMode {
-    Cube,
-    Subcube,
-    Microcube
-};
-
 // Hash function for glm::ivec3 to use in unordered_map
 struct IVec3Hash {
     std::size_t operator()(const glm::ivec3& v) const {

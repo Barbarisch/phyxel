@@ -3140,14 +3140,6 @@ void Application::run() {
             currentChunkInclusionDistance  // Pass by reference to allow UI modification
         );
         
-        // Voxel size mode HUD (persistent indicator + fade label on change)
-        if (voxelInteractionSystem && inputController) {
-            imguiRenderer->renderVoxelSizeHUD(
-                voxelInteractionSystem->getTargetMode(),
-                inputController->getModeChangeTimer(),
-                m_viewportPosX, m_viewportPosY, m_viewportSizeW, m_viewportSizeH);
-        }
-
         // Material hotbar (always visible in main editor mode)
         renderMaterialHotbar();
 
@@ -4776,7 +4768,7 @@ void Application::update(float deltaTime) {
             vizData.hitFace = raycastDebugData.hitFace;
             
             // Copy target visualization data
-            vizData.targetSubcubeCenter = raycastDebugData.targetSubcubeCenter;
+            vizData.targetVoxelCenter = raycastDebugData.targetVoxelCenter;
             vizData.hasTarget = raycastDebugData.hasTarget;
             
             raycastVisualizer->setRaycastData(vizData);
@@ -5680,16 +5672,6 @@ void Application::renderClickActions() {
         return;
     }
 
-    // Target mode selector (redundant with arrow keys)
-    if (voxelInteractionSystem) {
-        int mode = static_cast<int>(voxelInteractionSystem->getTargetMode());
-        const char* modeNames[] = {"Cube", "Subcube", "Microcube"};
-        if (ImGui::Combo("Target Mode", &mode, modeNames, 3)) {
-            voxelInteractionSystem->setTargetMode(static_cast<TargetMode>(mode));
-        }
-    }
-
-    ImGui::Separator();
     ImGui::Text("Furniture Physics");
 
     // Furniture hit force
@@ -6070,17 +6052,6 @@ void Application::toggleRaycastVisualization() {
         raycastVisualizer->setEnabled(isEnabled);
         
         LOG_INFO_FMT("Application", "Raycast Visualization: " << (isEnabled ? "ENABLED" : "DISABLED"));
-    }
-}
-
-void Application::cycleRaycastTargetMode(int direction) {
-    if (voxelInteractionSystem) {
-        voxelInteractionSystem->cycleTargetMode();
-        
-        // Sync with visualizer
-        if (raycastVisualizer) {
-            raycastVisualizer->setTargetMode(voxelInteractionSystem->getTargetMode());
-        }
     }
 }
 
@@ -20259,8 +20230,15 @@ void Application::renderStatusBar() {
     if (ImGui::Begin("##StatusBar", nullptr, flags)) {
         // Cursor position
         if (voxelInteractionSystem && voxelInteractionSystem->hasHoveredCube()) {
-            const auto& loc = voxelInteractionSystem->getCurrentHoveredLocation();
-            ImGui::Text("Cursor: (%d, %d, %d)", loc.worldPos.x, loc.worldPos.y, loc.worldPos.z);
+            if (voxelInteractionSystem->worldEditor()) {
+                const auto& hit = voxelInteractionSystem->worldEditHover();
+                ImGui::Text("Cursor voxel: (%d, %d, %d)  world: (%.3f, %.3f, %.3f)m",
+                            hit.voxel.x, hit.voxel.y, hit.voxel.z,
+                            hit.voxel.x / 8.0f, hit.voxel.y / 8.0f, hit.voxel.z / 8.0f);
+            } else {
+                const auto& loc = voxelInteractionSystem->getCurrentHoveredLocation();
+                ImGui::Text("Cursor: (%d, %d, %d)", loc.worldPos.x, loc.worldPos.y, loc.worldPos.z);
+            }
         } else {
             ImGui::TextDisabled("Cursor: --");
         }
@@ -20269,13 +20247,7 @@ void Application::renderStatusBar() {
         ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
         ImGui::SameLine(0, 20);
 
-        // Voxel mode
-        if (voxelInteractionSystem) {
-            auto mode = voxelInteractionSystem->getTargetMode();
-            const char* modeName = (mode == TargetMode::Cube) ? "CUBE" :
-                                   (mode == TargetMode::Subcube) ? "SUBCUBE" : "MICROCUBE";
-            ImGui::Text("Mode: %s", modeName);
-        }
+        ImGui::Text("Grid: 1/8 m");
 
         ImGui::SameLine(0, 20);
         ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
@@ -23467,6 +23439,7 @@ void Application::renderDockableViewport() {
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     bool viewportOpen = true;
+    bool viewportImageHovered = false;
     if (ImGui::Begin("Viewport", &viewportOpen, ImGuiWindowFlags_NoNav)) {
         ImVec2 size = ImGui::GetContentRegionAvail();
 
@@ -23478,6 +23451,42 @@ void Application::renderDockableViewport() {
             m_viewportSizeW = size.x;
             m_viewportSizeH = size.y;
             ImGui::Image((ImTextureID)m_viewportTextureId, size);
+            viewportImageHovered = ImGui::IsItemHovered();
+
+            // Draw the exact picked voxel without mutating or re-meshing the world.
+            glm::vec3 boxMin, boxMax;
+            if (viewportImageHovered && voxelInteractionSystem &&
+                voxelInteractionSystem->getHoveredVoxelBounds(boxMin, boxMax)) {
+                const glm::vec3 corners[8] = {
+                    {boxMin.x, boxMin.y, boxMin.z}, {boxMax.x, boxMin.y, boxMin.z},
+                    {boxMax.x, boxMin.y, boxMax.z}, {boxMin.x, boxMin.y, boxMax.z},
+                    {boxMin.x, boxMax.y, boxMin.z}, {boxMax.x, boxMax.y, boxMin.z},
+                    {boxMax.x, boxMax.y, boxMax.z}, {boxMin.x, boxMax.y, boxMax.z},
+                };
+                ImVec2 screen[8];
+                bool visible[8]{};
+                for (int i = 0; i < 8; ++i) {
+                    const glm::vec4 clip = cachedProjectionMatrix * cachedViewMatrix * glm::vec4(corners[i], 1.0f);
+                    if (clip.w <= 1e-4f) continue;
+                    const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                    screen[i] = ImVec2(m_viewportPosX + (ndc.x * 0.5f + 0.5f) * m_viewportSizeW,
+                                       m_viewportPosY + (ndc.y * 0.5f + 0.5f) * m_viewportSizeH);
+                    visible[i] = true;
+                }
+                constexpr int edges[12][2] = {
+                    {0,1},{1,2},{2,3},{3,0}, {4,5},{5,6},{6,7},{7,4},
+                    {0,4},{1,5},{2,6},{3,7}
+                };
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                dl->PushClipRect(ImVec2(m_viewportPosX, m_viewportPosY),
+                                 ImVec2(m_viewportPosX + m_viewportSizeW, m_viewportPosY + m_viewportSizeH), true);
+                for (const auto& edge : edges) {
+                    if (!visible[edge[0]] || !visible[edge[1]]) continue;
+                    dl->AddLine(screen[edge[0]], screen[edge[1]], IM_COL32(5, 15, 25, 230), 4.0f);
+                    dl->AddLine(screen[edge[0]], screen[edge[1]], IM_COL32(70, 195, 255, 255), 2.0f);
+                }
+                dl->PopClipRect();
+            }
 
             // The game HUD now draws in the post-process pass, AFTER the grade and after ImGui,
             // so it is neither bloomed nor tonemapped (docs/UnifiedLightingPlan.md D18). It is no
@@ -23491,7 +23500,9 @@ void Application::renderDockableViewport() {
                 }
             }
         }
-        m_viewportHovered = ImGui::IsWindowHovered();
+        // Only the image owns scene picking. A hover over the dock tab/title or an overlay
+        // must not remap an out-of-image cursor into a plausible world ray.
+        m_viewportHovered = viewportImageHovered;
         m_viewportFocused = ImGui::IsWindowFocused();
     } else {
         m_viewportHovered = false;

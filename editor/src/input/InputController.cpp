@@ -22,6 +22,7 @@ InputController::InputController(Input::InputManager* inputManager,
 }
 
 void InputController::update(float deltaTime) {
+    (void)deltaTime;
     // Scroll wheel: zoom (dolly camera along front vector) — Unity Scene View style
     {
         auto* wm = m_app->getWindowManager();
@@ -36,8 +37,6 @@ void InputController::update(float deltaTime) {
             m_inputManager->setCameraPosition(pos + front * scrollY * zoomSpeed);
         }
     }
-    if (m_modeChangeTimer > 0.0f)
-        m_modeChangeTimer -= deltaTime;
 
     // Handle preview logic
     if (m_showTreePreview) {
@@ -172,11 +171,6 @@ void InputController::setupKeyboardBindings() {
         m_app->toggleLightingControls();
     });
 
-    // Shift + F5 - Cycle raycast target mode
-    m_inputManager->registerActionWithModifier(GLFW_KEY_F5, GLFW_MOD_SHIFT, "Cycle Raycast Target Mode", [this]() {
-        m_app->cycleRaycastTargetMode();
-    });
-
     // F8 - Spawn AI NPC
     m_inputManager->registerAction(GLFW_KEY_F8, "Spawn AI NPC", [this]() {
         LOG_INFO("InputController", "F8 pressed - Spawning AI NPC");
@@ -267,9 +261,9 @@ void InputController::setupKeyboardBindings() {
         m_app->adjustAmbientLight(0.1f);
     });
     
-    // C - Place voxel using the active size mode (Cube / Subcube / Microcube)
+    // C - Place one 1/8-m voxel adjacent to the hovered face.
     m_inputManager->registerAction(GLFW_KEY_C, "Place Voxel", [this]() {
-        m_interactionSystem->placeActiveVoxelAtHover();
+        m_interactionSystem->placeVoxelAtHover();
     });
 
     // K - Toggle Character Control
@@ -278,18 +272,6 @@ void InputController::setupKeyboardBindings() {
         m_app->toggleCharacterControl();
     });
     
-    // Ctrl + C - Place subcube
-    m_inputManager->registerActionWithModifier(GLFW_KEY_C, GLFW_MOD_CONTROL, "Place Subcube", [this]() {
-        LOG_INFO("InputController", "Ctrl+C pressed - attempting to place subcube");
-        m_interactionSystem->placeSubcubeAtHover();
-    });
-    
-    // Alt + C - Place microcube
-    m_inputManager->registerActionWithModifier(GLFW_KEY_C, GLFW_MOD_ALT, "Place Microcube", [this]() {
-        LOG_INFO("InputController", "Alt+C pressed - attempting to place microcube");
-        m_interactionSystem->placeMicrocubeAtHover();
-    });
-
     // P - Toggle Template Preview
     m_inputManager->registerAction(GLFW_KEY_P, "Toggle Template Preview", [this]() {
         m_showTreePreview = !m_showTreePreview;
@@ -297,17 +279,10 @@ void InputController::setupKeyboardBindings() {
     });
 
 
-    // B - Break hovered voxel (cube / subcube / microcube)
+    // B - Remove exactly the hovered 1/8-m voxel.
     m_inputManager->registerAction(GLFW_KEY_B, "Break Voxel", [this]() {
         if (m_interactionSystem->hasHoveredCube()) {
-            const auto& loc = m_interactionSystem->getCurrentHoveredLocation();
-            if (loc.isMicrocube) {
-                m_interactionSystem->breakHoveredMicrocube();
-            } else if (loc.isSubcube) {
-                m_interactionSystem->breakHoveredSubcube();
-            } else {
-                m_interactionSystem->breakHoveredCube(m_inputManager->getCameraPosition());
-            }
+            m_interactionSystem->breakHoveredVoxel();
         }
     });
 
@@ -329,17 +304,6 @@ void InputController::setupKeyboardBindings() {
         LOG_INFO_FMT("InputController", "Spawn Speed Increased: " << newSpeed << " voxels/frame");
     });
 
-    // Up Arrow - Cycle voxel mode toward larger (Micro→Sub→Cube)
-    m_inputManager->registerAction(GLFW_KEY_UP, "Voxel Mode Larger", [this]() {
-        m_app->cycleRaycastTargetMode(-1);
-        m_modeChangeTimer = 1.2f;
-    });
-
-    // Down Arrow - Cycle voxel mode toward smaller (Cube→Sub→Micro)
-    m_inputManager->registerAction(GLFW_KEY_DOWN, "Voxel Mode Smaller", [this]() {
-        m_app->cycleRaycastTargetMode(1);
-        m_modeChangeTimer = 1.2f;
-    });
 }
 
 void InputController::setupMouseBindings() {

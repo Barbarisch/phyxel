@@ -408,8 +408,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         // {"reads_check":{"n":N}}: N sampled region cubes -- ChunkManager::getVoxelTypeAt vs the region's rule.
         // {"nav_check":{"from":[x,z],"to":[x,z]}}: NPCManager::buildNavGrid + a path between the two ground points.
         // F7.4: {"edit_stub":bool} (tests: the next switch-on leaves the editor unset -- the red);
-        // {"edit_action":{"action":"break"|"place","mode":"cube"|"subcube"|"micro"}}: a hover update on the camera's
-        // forward ray, then the SAME VoxelInteractionSystem call the B / C keys make for that mode.
+        // {"edit_action":{"action":"break"|"place"}}: pick the camera's forward ray, then
+        // run the same single-voxel action as the B / C keys.
         if (cmd.params.contains("struct_stub")) {   // F7.11 (tests): build_structure not routed (the red)
             voxFoundStructStub = cmd.params["struct_stub"].get<bool>();
             response = {{"struct_stub", voxFoundStructStub}};
@@ -813,23 +813,19 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 return;
             }
             const auto& ea = cmd.params["edit_action"];
-            const std::string action = ea.value("action", std::string("break")), mode = ea.value("mode", std::string("cube"));
+            const std::string action = ea.value("action", std::string("break"));
             const glm::vec3 camPos = camera->getPosition(), camFront = camera->getFront();
             const auto t0 = std::chrono::steady_clock::now();
             voxelInteractionSystem->updateHoverFromRay(camPos, camFront);
             const WorldEditHit hov = voxelInteractionSystem->worldEditHover();
             voxFoundLastEdit = nlohmann::json::object();
             if (action == "break") {
-                if (mode == "cube") voxelInteractionSystem->breakHoveredCube(camPos);
-                else if (mode == "subcube") voxelInteractionSystem->breakHoveredSubcube();
-                else voxelInteractionSystem->breakHoveredMicrocube();
+                voxelInteractionSystem->breakHoveredVoxel();
             } else {
-                if (mode == "cube") voxelInteractionSystem->placeVoxelAtHover();
-                else if (mode == "subcube") voxelInteractionSystem->placeSubcubeAtHover();
-                else voxelInteractionSystem->placeMicrocubeAtHover();
+                voxelInteractionSystem->placeVoxelAtHover();
             }
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            response = {{"action", action}, {"mode", mode}, {"editor_set", voxelInteractionSystem->worldEditor() != nullptr},
+            response = {{"action", action}, {"voxel_size_metres", 0.125}, {"editor_set", voxelInteractionSystem->worldEditor() != nullptr},
                         {"hover_hit", hov.hit}, {"hover_voxel", {hov.voxel.x, hov.voxel.y, hov.voxel.z}},
                         {"hover_normal", {hov.normal.x, hov.normal.y, hov.normal.z}}, {"hover_material", hov.material},
                         {"voxels_changed", voxelInteractionSystem->lastEditVoxels()}, {"action_ms", ms},
@@ -1520,6 +1516,8 @@ WorldEditHit VoxFoundWorld::voxFoundPick(const glm::vec3& origin, const glm::vec
     out.hit = h.hit;
     out.voxel = h.voxel;
     out.normal = h.normal;
+    if (h.hit)
+        out.hitPoint = origin + glm::normalize(dir) * float(h.distance / double(kVoxelsPerM));
     out.material = h.material < voxFoundPalette.size() ? voxFoundPalette[h.material] : std::string();
     return out;
 }
