@@ -126,9 +126,9 @@ public:
     static inline bool s_farRippleOn = true;
     static inline float s_farRippleGain = 1.0f;
     /// 58.5 item 1 / §58 item 4 (a LOOK switch for the owner's call: the river's white sparkle on / toned down / off): the river ripple
-    /// layer's DRAWN slope and height scaled by this (1 = as simulated, the default; 0..1). Draw only - the layer's simulation, the
+    /// layer's DRAWN slope and height scaled by this (0.35 = measured default; 0..1). Draw only - the layer's simulation, the
     /// bodies it moves and the other layers are untouched. `s_riverLayer` = the frame's river layer (identity only, never read here).
-    static inline float s_riverRippleDrawGain = 1.0f;
+    static inline float s_riverRippleDrawGain = 0.35f;
     static inline const Core::Water::RippleLayer* s_riverLayer = nullptr;
     static constexpr size_t kRippleFloats = 4u * 512u * 512u;        ///< heights per frame slot (4 layers of 512 x 512, the manager's budget)
     bool scatterLegacy() const { return m_scatterLegacy; }

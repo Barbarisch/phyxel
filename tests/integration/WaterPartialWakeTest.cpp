@@ -236,20 +236,20 @@ TEST_F(WaterPartialWakeTest, CosmeticDropletsTakeNoGpuWater) {
     }
 }
 
-// 58.15 - a level step beside frozen columns evens out. The live line (58.12: 33.9 mm inside a patch): the water inside the
+// 66 - a level step passes through frozen columns without waking them. The live line (58.12: 33.9 mm inside a patch): the water inside the
 // disturbance disc (51 S1: columns past 12 m from a push never wake - a wall the band's waves meet) fell as it filled a dug hole; the
 // ring past the disc, quiet by its own test and never woken, kept its level for ever. The rig: a 40 x 40 m pond 1 m deep with a
 // 4 x 4 m block 2/3 m tall on the bed at its centre; settled; a push at the centre (the disc); the block removed (the "dug hole":
-// ~10.7 m^3 of water falls into it, ~2 cm over the disc); 12 s. Prediction: the water near the centre (r < 6 m) against the ring past
-// the disc (r 15-19 m) within 2 mm with the level rule; over 10 mm with it off (RED: the step held). Mass exact.
+// ~10.7 m^3 of water falls into it, ~2 cm over the disc); 20 s. Prediction: the sharpest neighbouring step is under 2 mm with the
+// exchange; over 10 mm with it off (RED: the wall holds it). The exchange wakes no extra columns, grows no pool and preserves mass.
 TEST_F(WaterPartialWakeTest, ALevelStepBesideFrozenColumnsEvensOut) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    struct Out { double inner = -1, ring = -1, sharp = -1, mass0 = 0, mass1 = 0; int awakeMax = 0, awakeEnd = 0; };
-    auto run = [&](bool rule) {
+    struct Out { double inner = -1, ring = -1, sharp = -1, mass0 = 0, mass1 = 0, exchangeFill = 0; int awakeMax = 0, awakeEnd = 0; long poolGrows = 0, exchangeFaces = 0; float exchangeMax = 0; };
+    auto run = [&](bool exchange, int batch = 1) {
         Out o;
-        const float keep = WaterCoreGpu::s_levelWakeMm;
-        WaterCoreGpu::s_levelWakeMm = rule ? 2.0f : 0.0f;   // 58.16: the rule is opt-in (OFF by default); its gate runs it at 2 mm
-        struct Restore { float k; ~Restore() { WaterCoreGpu::s_levelWakeMm = k; } } restore{keep};
+        const float keepWake = WaterCoreGpu::s_levelWakeMm; const bool keepExchange = WaterCoreGpu::s_levelExchange;
+        WaterCoreGpu::s_levelWakeMm = 0.0f; WaterCoreGpu::s_levelExchange = exchange;
+        struct Restore { float w; bool x; ~Restore() { WaterCoreGpu::s_levelWakeMm = w; WaterCoreGpu::s_levelExchange = x; } } restore{keepWake, keepExchange};
         bool block = true;
         auto state = [&block](const glm::ivec3& m) -> int {
             return (m.y < 0 || (block && m.x >= 162 && m.x < 198 && m.z >= 162 && m.z < 198 && m.y < 6)) ? 1 : 0; };
@@ -276,13 +276,16 @@ TEST_F(WaterPartialWakeTest, ALevelStepBesideFrozenColumnsEvensOut) {
                 WaterCoreManager::ColumnSurfaceStats st; if (mgr.columnSurfaceStats(x, z, st) && st.wet > 0) { s += st.mean; ++n; } }
             return n ? s / n : -1.0;
         };
-        for (int k = 0; k < 1200; ++k) {
-            mgr.step(id, 1, dt, &rec);
+        int done = 0;
+        while (done < 1200) {
+            const int callTicks = std::min(batch, 1200 - done);
+            mgr.step(id, callTicks, dt, &rec);
+            done += callTicks;
             const AvRecord* r = mgr.find(id);
-            if (r) o.awakeMax = std::max(o.awakeMax, r->awakeColumns);
-            if (k % 120 == 119) std::printf("    %s t %4.1f s: inner %.4f ring %.4f, awake %d\n", rule ? "ON " : "OFF", (k + 1) / 60.0, ringMean(0.0f, 6.0f), ringMean(15.0f, 19.0f), r ? r->awakeColumns : -1);
+            if (r) { o.awakeMax = std::max(o.awakeMax, r->awakeColumns); o.poolGrows = std::max(o.poolGrows, r->gpuPoolGrows); }
+            if (done % 120 < callTicks) std::printf("    %s x%-2d t %4.1f s: inner %.4f ring %.4f, awake %d\n", exchange ? "ON " : "OFF", batch, done / 60.0, ringMean(0.0f, 6.0f), ringMean(15.0f, 19.0f), r ? r->awakeColumns : -1);
         }
-        if (const AvRecord* r = mgr.find(id)) o.awakeEnd = r->awakeColumns;
+        if (const AvRecord* r = mgr.find(id)) { o.awakeEnd = r->awakeColumns; o.exchangeFaces = r->levelExchangeFaces; o.exchangeFill = r->levelExchangeFill; o.exchangeMax = r->levelExchangeMax; }
         o.mass1 = rec.mass;
         o.inner = ringMean(0.0f, 6.0f); o.ring = ringMean(15.0f, 19.0f);
         {   // the SHARPEST step: the largest difference between neighbouring 1 m columns (the line the owner saw), off the hole and the walls
@@ -299,18 +302,160 @@ TEST_F(WaterPartialWakeTest, ALevelStepBesideFrozenColumnsEvensOut) {
         }
         return o;
     };
-    const Out red = run(false), green = run(true);
-    std::printf("  the hole filled: rule OFF (red) inner %.4f ring %.4f (step %.2f mm), ON inner %.4f ring %.4f (step %.2f mm); awake columns max %d / %d, at the end %d / %d; mass %.4f -> %.4f / %.4f -> %.4f m^3\n",
+    const Out red = run(false), green = run(true), batched = run(true, 18);
+    std::printf("  the hole filled: exchange OFF (red) inner %.4f ring %.4f (step %.2f mm), ON inner %.4f ring %.4f (step %.2f mm); awake columns max %d / %d, at the end %d / %d; pool grows %ld / %ld; mass %.4f -> %.4f / %.4f -> %.4f m^3\n",
                 red.inner, red.ring, std::abs(red.inner - red.ring) * 1000.0, green.inner, green.ring, std::abs(green.inner - green.ring) * 1000.0,
-                red.awakeMax, green.awakeMax, red.awakeEnd, green.awakeEnd, red.mass0, red.mass1, green.mass0, green.mass1);
+                red.awakeMax, green.awakeMax, red.awakeEnd, green.awakeEnd, red.poolGrows, green.poolGrows, red.mass0, red.mass1, green.mass0, green.mass1);
     ASSERT_GT(red.inner, 0.0); ASSERT_GT(green.inner, 0.0);
     std::printf("  the sharpest step between neighbouring 1 m columns: OFF %.2f mm, ON %.2f mm\n", red.sharp * 1000.0, green.sharp * 1000.0);
+    std::printf("  exchange booked: OFF %ld faces / %.6f fill / max %.8f, ON %ld / %.6f / %.8f\n", red.exchangeFaces, red.exchangeFill, red.exchangeMax, green.exchangeFaces, green.exchangeFill, green.exchangeMax);
+    std::printf("  realtime batching (18 ticks/call): sharp step %.2f mm, exchange %ld faces / %.6f fill / max %.8f, mass %.4f m^3\n",
+                batched.sharp * 1000.0, batched.exchangeFaces, batched.exchangeFill, batched.exchangeMax, batched.mass1);
     EXPECT_GT(red.sharp, 0.010) << "RED: the rig holds no step without the rule - it measures nothing";
-    // the rule wakes a frozen column only past its threshold (2 mm here), so a step under it can be left where the disc returns -
-    // the first prediction (under 2 mm) MISSED narrowly (2.41)
-    EXPECT_LT(green.sharp, 0.003) << "a step (the line) left between neighbouring columns (measured 2.41 mm at 2 mm)";
-    // the broad level closes SLOWLY (the volume's settle band damps a near-still pond's faces, 50.6f): measured 21.9 -> 11.3 mm in 20 s;
-    // the first prediction (inner and ring within 2 mm by then) MISSED - recorded in 58.15. Gated: clearly closing.
-    // the broad level is REPORTED, not gated: it closes slowly (the settle band, 50.6f) - the rule's promise is no LINE
-    EXPECT_NEAR(green.mass1, red.mass1, 1e-4 * red.mass1) << "the level rule made or lost water (the same placed water both runs)";
+    EXPECT_LT(green.sharp, 0.002) << "a visible step remains between neighbouring one-metre columns";
+    EXPECT_LE(green.awakeMax, red.awakeMax) << "level exchange expanded the active pool";
+    EXPECT_EQ(green.poolGrows, red.poolGrows) << "level exchange allocated more GPU bricks";
+    EXPECT_NEAR(green.mass1, red.mass1, 1e-4 * red.mass1) << "level exchange made or lost water (the same placed water both runs)";
+    EXPECT_LT(batched.sharp, 0.002) << "realtime tick batching made the level exchange unstable";
+    EXPECT_NEAR(batched.mass1, red.mass1, 1e-4 * red.mass1) << "batched level exchange made or lost water";
+}
+
+// 66 sparse-sentinel control. A generated lake commonly ends exactly on a cell boundary: its top cell is full and the air brick
+// above it is absent. A slightly raised live patch sends water into that full surrounding level. The maintenance pass must not put
+// the overflow into sparse slot 0 (the one shared by every absent air brick), which turns the rendered patch into long water walls.
+TEST_F(WaterPartialWakeTest, LevelExchangeNeverWritesTheAbsentAirSentinel) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const bool keepExchange = WaterCoreGpu::s_levelExchange;
+    WaterCoreGpu::s_levelExchange = true;
+    struct Restore { bool x; ~Restore() { WaterCoreGpu::s_levelExchange = x; } } restore{keepExchange};
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    WaterCoreManager mgr(state);
+    std::string err;
+    if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { FAIL() << err; }
+    mgr.setDroplets(false);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(23, 2, 23), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    ASSERT_NE(id, 0) << err;
+    ASSERT_TRUE(mgr.setPartialWake(id, true));
+    mgr.setAutoSleep(id, false);
+    mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(23, 0, 23), 1.0f, nullptr);   // exactly 1 m: full top cell, absent air above
+    AvRecord rec; const float dt = 1.0f / 60.0f;
+    for (int k = 0; k < 240; ++k) mgr.step(id, 1, dt, &rec);
+    mgr.placeBox(glm::ivec3(10, 1, 10), glm::ivec3(13, 1, 13), 0.02f, nullptr);  // the patch is 20 mm higher
+    ASSERT_TRUE(mgr.addImpulse(glm::vec3(12.0f, 1.0f, 12.0f), 1.0f / 3.0f, 0.0f, glm::vec3(0.0f, -1.0f, 0.0f)));
+    double massMin = 1e30, massMax = -1e30; float topMax = -1e30f; bool mixed = false;
+    for (int k = 0; k < 360; ++k) {
+        mgr.step(id, 1, dt, &rec);
+        if (const AvRecord* r = mgr.find(id)) mixed = mixed || (r->awakeColumns > 0 && r->frozenColumns > 0);
+        if (k % 6 == 5) {
+            const double m = mgr.totalMass(); massMin = std::min(massMin, m); massMax = std::max(massMax, m);
+            for (const WaterSurfaceField* f : mgr.surfaceFields()) for (const SurfaceColumn& c : f->cols) {
+                const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                if (n > 0) topMax = std::max(topMax, c.top[n - 1]);
+            }
+        }
+    }
+    std::printf("  cell-aligned lake: mixed awake/frozen %d, surface top max %.4f m, mass range %.6f..%.6f m^3\n",
+                int(mixed), topMax, massMin, massMax);
+    ASSERT_TRUE(mixed) << "the rig never put the raised patch beside frozen water";
+    EXPECT_LT(topMax, 1.25f) << "water appeared in absent air (the rendered long-wall failure)";
+    EXPECT_LT(massMax - massMin, 1e-3) << "the absent-air sentinel was counted as real water";
+}
+
+// 66 scope control. The maintenance exchange repairs a small discontinuity in one resting free surface; it is not a second flow
+// solver. Two deep pools whose surfaces are metres apart across a vertical bed step have no overlapping water at that face. Their
+// 8x8 aggregate levels are both "clean", so an unbounded aggregate exchange mistakes them for the lake seam and drains one into the
+// other—the generated-lake clip's multi-metre troughs and walls.
+TEST_F(WaterPartialWakeTest, LevelExchangeDoesNotJoinDisconnectedSurfaceHeights) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    const bool keepExchange = WaterCoreGpu::s_levelExchange;
+    const float keepRadius = WaterCoreGpu::s_disturbanceRadiusM;
+    WaterCoreGpu::s_levelExchange = true; WaterCoreGpu::s_disturbanceRadiusM = 2.0f;
+    struct Restore { bool x; float r; ~Restore() { WaterCoreGpu::s_levelExchange = x; WaterCoreGpu::s_disturbanceRadiusM = r; } } restore{keepExchange, keepRadius};
+    // A one-cell solid divider makes these genuinely disconnected bodies (without it the upper pool is a waterfall into the
+    // lower one): x < 71 cells has bed 0 and water 0..1 m; x > 71 has bed 4 m and water 4..5 m.
+    auto state = [](const glm::ivec3& m) -> int {
+        if (m.x == 71 && m.y < 54) return 1;
+        return m.y < (m.x < 71 ? 0 : 36) ? 1 : 0;
+    };
+    WaterCoreManager mgr(state);
+    std::string err;
+    if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { FAIL() << err; }
+    mgr.setDroplets(false);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(15, 6, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    ASSERT_NE(id, 0) << err;
+    ASSERT_TRUE(mgr.setPartialWake(id, true)); ASSERT_TRUE(mgr.setTallBand(id, 0.0f)); mgr.setAutoSleep(id, false);
+    mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(7, 0, 7), 1.0f, nullptr);
+    mgr.placeBox(glm::ivec3(8, 4, 0), glm::ivec3(15, 4, 7), 1.0f, nullptr);
+    AvRecord rec; const float dt = 1.0f / 60.0f;
+    for (int k = 0; k < 300; ++k) mgr.step(id, 1, dt, &rec);
+    ASSERT_TRUE(mgr.addImpulse(glm::vec3(0.5f, 0.9f, 4.0f), 1.0f / 3.0f, 0.0f, glm::vec3(0.0f, -1.0f, 0.0f)));
+    bool mixed = false; float lowMin = 1e30f, lowMax = -1e30f, highMin = 1e30f, highMax = -1e30f;
+    for (int k = 0; k < 180; ++k) {
+        mgr.step(id, 1, dt, &rec);
+        if (const AvRecord* r = mgr.find(id)) mixed = mixed || (r->awakeColumns > 0 && r->frozenColumns > 0);
+        if (k % 6 == 5) {
+            const WaterSurfaceField& f = *mgr.surfaceFields()[0];
+            for (int z = 0; z < f.nz; ++z) for (int x = 0; x < f.nx; ++x) {
+                const SurfaceColumn& c = f.at(x, z); const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                if (n <= 0) continue;
+                if (x == 71) continue;
+                float& lo = x < 71 ? lowMin : highMin; float& hi = x < 71 ? lowMax : highMax;
+                lo = std::min(lo, c.top[n - 1]); hi = std::max(hi, c.top[n - 1]);
+            }
+        }
+    }
+    const AvRecord* r = mgr.find(id); ASSERT_NE(r, nullptr);
+    std::printf("  disconnected 1 m / 5 m surfaces: mixed awake/frozen %d, low %.4f..%.4f m, high %.4f..%.4f m; exchange booked %ld faces / %.6f fill, max %.6f\n",
+                int(mixed), lowMin, lowMax, highMin, highMax, r->levelExchangeFaces, r->levelExchangeFill, r->levelExchangeMax);
+    ASSERT_TRUE(mixed) << "the low pool never woke beside the frozen high pool";
+    EXPECT_LT(lowMax, 1.25f) << "the low pool received water across the four-metre bed step";
+    EXPECT_GT(highMin, 4.75f) << "the high pool lost water across the four-metre bed step";
+}
+
+// 66 control: the maintenance pass is driven only by a level difference. Waking a local patch of an exactly flat, resting pond
+// with a zero impulse gives it awake/frozen faces but no step. Exchange ON and OFF must therefore produce the same frame sequence,
+// book no faces, move no fill, and keep the same mass.
+TEST_F(WaterPartialWakeTest, AFlatPondMovesNothingThroughLevelExchange) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    struct Out { std::vector<uint64_t> frames; double mass = 0.0, fill = 0.0; long faces = 0; bool mixed = false; };
+    auto run = [&](bool exchange) {
+        Out o;
+        const float keepWake = WaterCoreGpu::s_levelWakeMm; const bool keepExchange = WaterCoreGpu::s_levelExchange;
+        WaterCoreGpu::s_levelWakeMm = 0.0f; WaterCoreGpu::s_levelExchange = exchange;
+        struct Restore { float w; bool x; ~Restore() { WaterCoreGpu::s_levelWakeMm = w; WaterCoreGpu::s_levelExchange = x; } } restore{keepWake, keepExchange};
+        auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+        WaterCoreManager mgr(state);
+        std::string err;
+        if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return o; }
+        mgr.setDroplets(false);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 19), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        if (!id || !mgr.setPartialWake(id, true)) { ADD_FAILURE() << err; return o; }
+        mgr.setAutoSleep(id, false);
+        mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(19, 0, 19), 1.0f, nullptr);
+        AvRecord rec; const float dt = 1.0f / 60.0f;
+        for (int k = 0; k < 180; ++k) mgr.step(id, 1, dt, &rec);
+        if (!mgr.addImpulse(glm::vec3(10.0f, 0.9f, 10.0f), 1.0f / 3.0f, 0.0f, glm::vec3(0.0f, -1.0f, 0.0f))) { ADD_FAILURE() << "zero impulse did not reach the pond"; return o; }
+        auto hash = [](const std::vector<SurfaceColumn>& cols) {
+            uint64_t h = 1469598103934665603ull;
+            const auto* p = reinterpret_cast<const unsigned char*>(cols.data());
+            for (size_t i = 0; i < cols.size() * sizeof(SurfaceColumn); ++i) { h ^= p[i]; h *= 1099511628211ull; }
+            return h;
+        };
+        for (int k = 0; k < 60; ++k) {
+            mgr.step(id, 1, dt, &rec);
+            if (const AvRecord* r = mgr.find(id)) o.mixed = o.mixed || (r->awakeColumns > 0 && r->frozenColumns > 0);
+            o.frames.push_back(hash(mgr.surfaceFields()[0]->cols));
+        }
+        if (const AvRecord* r = mgr.find(id)) { o.faces = r->levelExchangeFaces; o.fill = r->levelExchangeFill; }
+        o.mass = mgr.totalMass();
+        return o;
+    };
+    const Out off = run(false), on = run(true);
+    std::printf("  flat pond: mixed awake/frozen %d / %d; exchange OFF %ld faces %.9f fill, ON %ld %.9f; mass %.6f / %.6f m^3\n",
+                int(off.mixed), int(on.mixed), off.faces, off.fill, on.faces, on.fill, off.mass, on.mass);
+    ASSERT_TRUE(off.mixed && on.mixed) << "the control never put an awake patch beside frozen water";
+    EXPECT_EQ(on.faces, 0) << "equal levels booked an exchange";
+    EXPECT_DOUBLE_EQ(on.fill, 0.0) << "equal levels moved water";
+    EXPECT_EQ(on.frames, off.frames) << "level exchange changed a flat pond's rendered frame";
+    EXPECT_DOUBLE_EQ(on.mass, off.mass) << "level exchange changed a flat pond's mass";
 }

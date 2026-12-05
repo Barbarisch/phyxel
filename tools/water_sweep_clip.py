@@ -43,6 +43,33 @@ def record(ff, window, seconds, raw):
                              f"title={window}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(raw)])
 
 
+def capture_quality(frames, duration, expected_seconds, minimum_fps=27.0):
+    """Evidence clips must contain real frames, not a nominal 30 fps stream with most frames dropped."""
+    frames = int(frames); duration = float(duration)
+    actual_fps = round(frames / duration, 2) if duration > 0.0 else 0.0
+    reasons = []
+    if duration < float(expected_seconds) * 0.95:
+        reasons.append(f"only {duration:.2f} of {expected_seconds:.2f} seconds")
+    if actual_fps < minimum_fps:
+        reasons.append(f"only {actual_fps:.2f} real frames/sec (need {minimum_fps:.2f})")
+    return {"ok": not reasons, "frames": frames, "duration": duration, "actual_fps": actual_fps,
+            "reason": "; ".join(reasons)}
+
+
+def require_capture_quality(ff, clip, expected_seconds):
+    """Probe encoded timestamps and reject a visually stuttery evidence take before it is captioned."""
+    probe = pathlib.Path(ff).with_name("ffprobe.exe")
+    if not probe.exists(): probe = shutil.which("ffprobe") or "ffprobe"
+    result = subprocess.run([str(probe), "-v", "error", "-count_frames", "-select_streams", "v:0",
+                             "-show_entries", "stream=nb_read_frames:format=duration", "-of", "json", str(clip)],
+                            capture_output=True, text=True, check=True)
+    data = json.loads(result.stdout); stream = data["streams"][0]
+    verdict = capture_quality(stream.get("nb_read_frames", 0), data.get("format", {}).get("duration", 0.0), expected_seconds)
+    if not verdict["ok"]:
+        raise RuntimeError(f"Rejected dropped-frame evidence capture {clip}: {verdict['reason']}")
+    return verdict
+
+
 def caption(ff, raw, srt, out, crop):
     vf = (f"crop={crop}," if crop else "") + f"scale=1280:-2,subtitles={srt.name}:force_style='{STYLE}'"
     subprocess.run([ff, "-y", "-loglevel", "error", "-i", raw.name, "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21",

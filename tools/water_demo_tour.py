@@ -14,7 +14,7 @@ import argparse, json, pathlib, shutil, subprocess, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api, camera_set
 from water_seam_seen import VIEW
-from water_sweep_clip import write_srt, record, STYLE
+from water_sweep_clip import write_srt, record, require_capture_quality, STYLE
 import water_edge_blend_clips as ebc
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_demo"
@@ -59,7 +59,8 @@ def stop_pond(api, ff, secs, cap):
     time.sleep(2.0)
     drop(api, 10.5, 20.5, 19.5, n=5)   # five wood blocks from 2.5 m over the water: a splash, then they float
     rec.wait()
-    return {"pose": pose, "dropped": "5 wood blocks (1/3 m) from 2.5 m over the water at t = 2 s"}
+    return {"pose": pose, "dropped": "5 wood blocks (1/3 m) from 2.5 m over the water at t = 2 s",
+            "capture": require_capture_quality(ff, raw, secs)}
 
 
 def stop_lake(api, ff, secs, cap):
@@ -71,24 +72,33 @@ def stop_lake(api, ff, secs, cap):
     wake = EV / "lake_wake_raw.mp4"; rec = record(ff, cap["window"], 15.0, wake)
     time.sleep(2.0)
     drop(api, -2226.5, 91.5, -1339.5, n=3)   # a patch wakes round them
-    t_drop = time.time(); events = []
+    t_drop = time.time(); events = []; solver_slept_after = None; seen_patch = False
     while rec.poll() is None:
-        n = len([v for v in ebc.volumes(api) if v.get("is_patch")])
+        patches = [v for v in ebc.volumes(api) if v.get("is_patch")]
+        n = len(patches); seen_patch = seen_patch or n > 0
+        if solver_slept_after is None and seen_patch and patches and all(v.get("asleep") for v in patches):
+            solver_slept_after = round(time.time() - t_drop)
         if not events or events[-1][1] != n: events.append((round(time.time() - t_drop, 1), n))
         time.sleep(1.0)
-    slept_after = None
+    wake_capture = require_capture_quality(ff, wake, 15.0)
+    returned_after = None
     while time.time() - t_drop < 180.0:
-        n = len([v for v in ebc.volumes(api) if v.get("is_patch")])
+        patches = [v for v in ebc.volumes(api) if v.get("is_patch")]
+        n = len(patches); seen_patch = seen_patch or n > 0
+        if solver_slept_after is None and seen_patch and patches and all(v.get("asleep") for v in patches):
+            solver_slept_after = round(time.time() - t_drop)
         if not events or events[-1][1] != n: events.append((round(time.time() - t_drop, 1), n))
-        if n == 0: slept_after = round(time.time() - t_drop); break
+        if seen_patch and n == 0: returned_after = round(time.time() - t_drop); break
         time.sleep(2.0)
     time.sleep(2.0)
     park_cursor()
     asleep = EV / "lake_asleep_raw.mp4"; record(ff, cap["window"], 8.0, asleep).wait()
+    asleep_capture = require_capture_quality(ff, asleep, 8.0)
     x, y, w, h = VIEW
     for raw, srt_text, out in ((wake, CAPTIONS["lake"], "lake_a.mp4"),
-                               (asleep, f"2 LAKE - the patch slept back into the stored lake {slept_after} s after the drop" if slept_after else
-                                        "2 LAKE - the patch had NOT slept 180 s after the drop", "lake_b.mp4")):
+                               (asleep, f"2 LAKE - the patch returned to the stored lake {returned_after} s after the drop" if returned_after else
+                                        (f"2 LAKE - the solver slept after {solver_slept_after} s; the ripple hand-off had NOT returned the patch by 180 s" if solver_slept_after else
+                                         "2 LAKE - the patch solver had NOT slept by 180 s"), "lake_b.mp4")):
         srt = raw.with_suffix(".srt"); write_srt(srt, [(0.0, srt_text)], 15.0)
         caption(ff, raw, srt, EV / out, f"{w - w % 2}:{h - h % 2}:{x}:{y}")
         raw.unlink(missing_ok=True); srt.unlink(missing_ok=True)
@@ -98,7 +108,9 @@ def stop_lake(api, ff, secs, cap):
                     str(cap["raw"])], check=True)
     for f in (lst, EV / "lake_a.mp4", EV / "lake_b.mp4"): f.unlink(missing_ok=True)
     cap["precaptioned"] = True
-    return {"pose": pose, "dropped": "3 wood blocks at t = 2 s", "patches_over_time_after_drop": events, "slept_after_s": slept_after}
+    return {"pose": pose, "dropped": "3 wood blocks at t = 2 s", "patches_over_time_after_drop": events,
+            "solver_slept_after_s": solver_slept_after, "returned_to_record_after_s": returned_after,
+            "capture": {"wake": wake_capture, "asleep": asleep_capture}}
 
 
 def stop_river(api, ff, secs, cap):
@@ -109,7 +121,8 @@ def stop_river(api, ff, secs, cap):
     time.sleep(2.0)
     drop(api, -1726.5, 22.5, -1040.5, n=3)
     rec.wait()
-    return {"pose": pose, "dropped": "3 wood blocks into the river at t = 2 s"}
+    return {"pose": pose, "dropped": "3 wood blocks into the river at t = 2 s",
+            "capture": require_capture_quality(ff, raw, secs)}
 
 
 def stop_sea(api, ff, secs, cap):
@@ -121,7 +134,8 @@ def stop_sea(api, ff, secs, cap):
     time.sleep(6.0)
     park_cursor(); raw = cap["raw"]; rec = record(ff, cap["window"], secs, raw)
     rec.wait()
-    return {"pose": pose, "band": api.post("/api/debug/water_av_shore_follow", {}).get("band_id")}
+    return {"pose": pose, "band": api.post("/api/debug/water_av_shore_follow", {}).get("band_id"),
+            "capture": require_capture_quality(ff, raw, secs)}
 
 
 CAPTIONS = {

@@ -84,6 +84,7 @@ struct AvRecord {
     long tilesWokenByWrite = 0;            ///< §27 W1b: of the wakes, by a write (push, placed water, momentum, a body, a droplet) - the rest by moving water's margin
     double lastRecordMs = 0.0, lastWakeMs = 0.0, seedUnplacedM3 = 0.0;   ///< §27 W1b: the last tile record / wake (ms); seeded water the capacity refused
     int awakeColumns = 0, frozenColumns = 0, movingColumns = 0;   ///< 26.31: the last call's (WaterCoreGpu GpuStepStats)
+    long levelExchangeFaces = 0; double levelExchangeFill = 0.0; float levelExchangeMax = 0.0f;   ///< 66: booked faces / fill units / largest per-subcolumn delta
     bool isPatch = false; glm::ivec3 patchParentLo{0}, patchParentHi{0};   ///< 51 S2: a patch of a slept pond (its parent box)
     bool isReach = false;                  ///< 54.2 W5.2: a simulated river reach (fed and drained at its edges from the record)
     int boundaryColumns = 0;               ///< 54.2: prescribed-surface columns

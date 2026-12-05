@@ -234,6 +234,10 @@ public:
         Buffer pg;                       ///< 50.6d: per cell, this substep's still-water guess (scratch); the sweeps solve p - pg
         Buffer fLo;                      ///< 26.10: per cell, the part of the transport's fill change the float store could not hold
         Buffer valA, valB, knownA, knownB, first, keep, dropped, part, part2, out;
+        Buffer levelDelta;                ///< 66: host-written fill change per real (1/9 m) water column (applied without waking it)
+        bool levelExchangePending = false;
+        double levelExchangeElapsed = 0.0;
+        long levelExchangeFaces = 0; double levelExchangeFill = 0.0; float levelExchangeMax = 0.0f;   ///< 66: cumulative diagnostics
         VkDeviceSize stagingEnd = 0;     ///< the staging buffer's size (the end of the bricks region)
         Buffer sources;                  ///< GpuSource array (device-local; kMaxSources)
         Buffer momentum;                 ///< 26.26: HOST-VISIBLE, 2 vec4 per record (pos rel. to the origin, radius | momentum, max speed)
@@ -377,6 +381,8 @@ public:
         uint64_t surfCallId = 0;                         ///< 27.15: the call whose surface hostSurf holds (0 = none yet)
         GpuStepStats lastStats; bool haveLast = false;   ///< the last collected call's stats (ASYNC returns them)
         std::vector<char> hostSurf;                      ///< the collected call's packed surface lists (one-run, multi-run records)
+        std::vector<Core::Water::SurfaceColumn> hostSurfaceDense; ///< 66: last collected whole surface, partial calls patched in place
+        bool hostSurfaceDenseValid = false;              ///< true after its first every-column surface collection
         std::vector<char> hostBirths;                    ///< the collected call's packed birth list
         std::array<uint32_t, 3> hostCount{};             ///< their lengths (one-run, births, multi-run)
         std::vector<int> hostSurfCols;                   ///< 26.33: the column entries the collected surface covers (empty = every column)
@@ -572,6 +578,12 @@ public:
     static inline int   s_levelWakeCalls = 180;   ///< 58.16: 3 s - a passing wave's level lasts well under that
     static inline int   s_levelWakeCooldown = 1 << 30;   ///< 58.16: once per column per disturbance (an explicit wake re-arms it)
     static inline int   s_levelWakeHold = 60;   ///< 58.15: calls the disc stays lifted after the last level step was seen
+    /// 66: pass a resting level difference through frozen brick columns without waking them. TEST may turn it off for the red
+    /// control; shipped on. The transfer is conservative and does not alter the disturbance disc or brick residency.
+    static inline bool  s_levelExchange = true;
+    static inline float s_levelExchangeHalfS = 0.35f;  ///< local half-time; the frozen network spreads the step into a wider slope
+    static inline float s_levelExchangeStopMm = 1.5f;  ///< below this neighbouring difference the slope is continuous enough to rest
+    static inline float s_levelExchangeIntervalS = 0.05f;   ///< batch conservative writes and frozen-surface refreshes at 20 Hz
     /// 27.14 measurement: ticks a column must stay quiet before it freezes (0 = the volume's restTicks, 30 = 0.5 s). A pond-wide
     /// slosh (46 m, 1 m deep: ~30 s period) is still at its turn for longer than 0.5 s. water_av_partial_wake {rest_ticks}.
     static inline int s_columnRestTicks = 0;

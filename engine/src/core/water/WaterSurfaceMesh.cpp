@@ -126,10 +126,40 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
         }
         return n ? sum / static_cast<float>(n) : ownTop;
     };
+    // G2/§61: foam is a scalar field on the free surface, not one flat value per rendered cell. Average the incident top runs at
+    // each corner so duplicate vertices from neighbouring quads agree. The foam noise can then break up a front without revealing
+    // the shore solver's square lattice. Physics and the per-column foam ledger are untouched.
+    auto cornerFoam = [&](int x, int z, int cx, int cz, float lo, float hi, bool ownTopRun) {
+        float sum = 0.0f; int count = 0;
+        for (int dz = -1; dz <= 0; ++dz) for (int dx = -1; dx <= 0; ++dx) {
+            const int gx = x + cx + dx, gz = z + cz + dz;
+            const SurfaceColumn* g = col(gx, gz);
+            if (!g) continue;
+            const int gr = overlappingRun(*g, lo, hi);
+            if (gr < 0) continue;
+            if (gx == x && gz == z) sum += ownTopRun ? g->foam : 0.0f;
+            else if (gr == runCount(*g) - 1) sum += g->foam;
+            ++count;
+        }
+        return count ? sum / static_cast<float>(count) : 0.0f;
+    };
+    auto cornerDepth = [&](int x, int z, int cx, int cz, float lo, float hi, float ownDepth) {
+        float sum = 0.0f; int count = 0;
+        for (int dz = -1; dz <= 0; ++dz) for (int dx = -1; dx <= 0; ++dx) {
+            const int gx = x + cx + dx, gz = z + cz + dz;
+            const SurfaceColumn* g = col(gx, gz);
+            if (!g) continue;
+            const int gr = overlappingRun(*g, lo, hi);
+            if (gr < 0) continue;
+            sum += (gx == x && gz == z) ? ownDepth : std::max(0.0f, g->top[gr] - g->bottom[gr]);
+            ++count;
+        }
+        return count ? sum / static_cast<float>(count) : ownDepth;
+    };
     // §55.5 (W6.2b): the sea's quantised depth at each vertex (a top face's four corners; a side face's top edge - its foot stays put)
     static constexpr uint32_t kNoSea[4] = {0u, 0u, 0u, 0u};
     auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, float depth, float side, const glm::vec3& outward, float foam, const glm::vec2& flow,
-                    const uint32_t* sq = kNoSea) {
+                    const uint32_t* sq = kNoSea, const float* cornerFoams = nullptr, const float* cornerDepths = nullptr) {
         glm::vec3 nrm = glm::cross(c - a, b - d);
         if (glm::dot(nrm, outward) < 0.0f) nrm = -nrm;   // the geometric normal, oriented out of the water
         const float len = glm::length(nrm);
@@ -137,7 +167,7 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
         // 22 (22.8 F1): the spare float carries the ripple layer as index + 1 - 0 keeps meaning "none"; §55.5: + 16 x the sea's q
         const glm::vec3 ps[4] = {a, b, c, d};
-        for (int k = 0; k < 4; ++k) out.vertices.push_back({ps[k], depth, nrm, side, foam, flow, waterVertexPad(f.rippleLayer + 1, sq[k])});
+        for (int k = 0; k < 4; ++k) out.vertices.push_back({ps[k], cornerDepths ? cornerDepths[k] : depth, nrm, side, cornerFoams ? cornerFoams[k] : foam, flow, waterVertexPad(f.rippleLayer + 1, sq[k])});
         out.indices.insert(out.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
     for (int z = std::max(rz0, 0); z < std::min(rz1, f.nz); ++z)
@@ -164,6 +194,12 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
                 // every neighbour whose run overlaps within one CELL height, and at 16-32 m cells a river 20 m below a lake was pulled
                 // up into a wall of water (live, WaterBench_RiverCarve)
                 if (f.insetCols && !g_skinCornersAveragedForTest) y00 = y10 = y11 = y01 = top;
+                const bool topRun = r == n - 1;
+                float d00 = depth, d10 = depth, d11 = depth, d01 = depth;
+                if (f.insetCols && topRun) {
+                    d00 = cornerDepth(x, z, 0, 0, lo, hi, depth); d10 = cornerDepth(x, z, 1, 0, lo, hi, depth);
+                    d11 = cornerDepth(x, z, 1, 1, lo, hi, depth); d01 = cornerDepth(x, z, 0, 1, lo, hi, depth);
+                }
                 const int subMask = (f.insetCols && !g_skinCornersAveragedForTest) ? static_cast<int>(c.top[1] + 0.5f) : 0;   // the 51.4c control: whole quads
                 if (subMask != 0) {
                     // 51.6: the skin cell's wet sub-cells (a quarter of its side each), row by row, runs merged, clipped to the rectangle
@@ -175,7 +211,13 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
                         const float qx0 = std::max(x0, cx0 + i * q), qx1 = std::min(x1, cx0 + (e + 1) * q);
                         const float qz0 = std::max(z0, cz0 + j * q), qz1 = std::min(z1, cz0 + (j + 1) * q);
                         if (qx1 > qx0 && qz1 > qz0) {
-                            quad({qx0, top, qz0}, {qx0, top, qz1}, {qx1, top, qz1}, {qx1, top, qz0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow);
+                            auto depthAt = [&](float wx, float wz) {
+                                const float tx = std::clamp((wx - cx0) / h, 0.0f, 1.0f), tz = std::clamp((wz - cz0) / h, 0.0f, 1.0f);
+                                return glm::mix(glm::mix(d00, d10, tx), glm::mix(d01, d11, tx), tz);
+                            };
+                            const float qDepth[4] = {depthAt(qx0, qz0), depthAt(qx0, qz1), depthAt(qx1, qz1), depthAt(qx1, qz0)};
+                            quad({qx0, top, qz0}, {qx0, top, qz1}, {qx1, top, qz1}, {qx1, top, qz0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow,
+                                 kNoSea, nullptr, qDepth);
                             ++out.topQuads;
                         }
                         i = e + 1;
@@ -183,11 +225,15 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
                     continue;   // a skin cell has no lateral faces (its dry and masked neighbours: no wall)
                 }
                 // §55.5: the sea's depth at the corners - the TOP run only (the free surface); a lower run is never the sea's top
-                const bool topRun = r == n - 1;
                 const uint32_t q00 = topRun ? f.seaCorner(x, z) : 0u, q10 = topRun ? f.seaCorner(x + 1, z) : 0u;
                 const uint32_t q11 = topRun ? f.seaCorner(x + 1, z + 1) : 0u, q01 = topRun ? f.seaCorner(x, z + 1) : 0u;
                 const uint32_t qTop[4] = {q00, q01, q11, q10};
-                quad({x0, y00, z0}, {x0, y01, z1}, {x1, y11, z1}, {x1, y10, z0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow, qTop);
+                const float f00 = cornerFoam(x, z, 0, 0, lo, hi, topRun), f10 = cornerFoam(x, z, 1, 0, lo, hi, topRun);
+                const float f11 = cornerFoam(x, z, 1, 1, lo, hi, topRun), f01 = cornerFoam(x, z, 0, 1, lo, hi, topRun);
+                const float fTop[4] = {f00, f01, f11, f10};
+                const float dTop[4] = {d00, d01, d11, d10};
+                quad({x0, y00, z0}, {x0, y01, z1}, {x1, y11, z1}, {x1, y10, z0}, depth, 0.0f, glm::vec3(0.0f, 1.0f, 0.0f), foam, flow,
+                     qTop, fTop, f.insetCols && topRun ? dTop : nullptr);
                 ++out.topQuads;
                 // lateral faces: -x, +x, -z, +z
                 struct Side { int dx, dz; glm::vec3 a, b; float ya, yb; uint32_t qa, qb; };

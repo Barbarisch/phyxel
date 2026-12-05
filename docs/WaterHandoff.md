@@ -21,24 +21,23 @@ the edge blend at a patch's box edge; water on the 1/8 m terrain. Each has its c
 
 ## What is broken (seen by the owner, NOT fixed)
 
-1. **Lake patch: the woken water ends up at a different level from the still water.** A splash wakes water well away from the
-   drop; the woken water settles a few mm to cm off the frozen water around it; frozen brick columns act as walls and hold the
-   step for ever. On screen: stair-stepped dark lines far from the drop, dips, and by the end an obvious gap between woken and
-   still water. Cause measured in §58.15. A fix is designed in **§66** (let level pass across the frozen edge without waking
-   it) - **not built, not tested.** The edge blend (§0a row 11) does not touch this; it only smooths the patch's outer box edge.
-   Clip: `docs/evidence/water_demo/lake.mp4`.
-2. **River: the demo's river stop is very stuttery.** Cause **not determined.** What is known (§62): steady state in Release is
-   only ~50 fps on that bench, GPU-bound, with the CPU waiting on the water's GPU fence (~8 ms) plus ripples (~3.3 ms) and far
-   skin feeding (~4.6 ms) per frame. Separate ~7 fps episodes coincided with another program (a game) using the same GPU; with
-   it closed none were seen in 15 min - but the owner still sees the stutter in the clip, so treat the stutter as open. Record
-   `nvidia-smi` before and after any frame-rate measurement; the owner runs games on the same GPU.
-   Clip: `docs/evidence/water_demo/river.mp4`.
-3. **River: square white speckles** on the surface, and a straight line crossing it (§61 stop 3). Not fixed.
-4. **Sea at the beach: blocky white foam squares** in the swash, a bright straight line where the shore band meets the drawn
-   sea, and the far skin's 4 m cells showing as stair-stepped edges past ~48 m (§61 stop 4, §63, §64). Built but not shown to
-   the owner: the far skin's mean-depth change (§64 step 1) and the far terrain kept under the 1/8 m ground (§65.4, which
-   removed the white wedges and dark lines at the Coast shore in `w65_shore_before_after.png`). Not signed off.
-5. **Far skin: water missing in segments a short way off** (owner, 2026-11-20). Worked on in §58.4, never shown fixed.
+1. **Lake patch level gap: BUILT, NOT SIGNED OFF (§66, 2026-12-05).** Frozen brick columns used to act as permanent walls: the
+   focused red control holds a 21.86 mm sharp step. The new conservative fine-column exchange passes level across those frozen
+   bricks without waking or allocating them; the step is 1.80 mm (1.90 mm with editor-style tick batching). Flat water is
+   bit-identical, absent sparse air is untouched, and disconnected 1 m/5 m pools exchange nothing. A same-camera generated-lake
+   diagnostic was reviewed frame by frame and showed no terraces, dry holes or frozen/live gap, but it captured at only ~9 fps
+   while two other programs shared the GPU. Re-record it with the GPU free and have the owner watch it before calling this fixed.
+2. **River cadence: invalid old evidence, replacement pending (§62.8).** The rejected clip has only 105 frames in 14.1 s—7.45
+   actual fps—matching the external-GPU-load state, not the clean ~50 fps engine state. The recorder now hard-fails under 27 real
+   fps or 95% duration. Re-record with no other GPU program and retain `nvidia-smi` before/after; continue engine-side work only if
+   that valid take still stutters.
+3. **River speckles/line: BUILT, NOT SIGNED OFF.** The measured draw-only gain 0.35 previously produced zero near-white pixels
+   while preserving ripple motion; it is now the default (red at 1.0, green at 0.35). Needs the same-camera river clip.
+4. **Beach artifacts: BUILT, NOT SIGNED OFF (§63.1).** Foam and skin depth now interpolate continuously at shared mesh corners;
+   the far-terrain underlay and mean-depth fixes remain. Thirteen focused mesh/skin/no-hole tests pass. Needs the same-camera Coast
+   clip to judge foam blocks, the bright handoff and 4 m colour steps in motion.
+5. **Far-skin missing segments: test-covered, NOT SIGNED OFF.** Camera flights at 40 and 120 m/s report zero motion holes and zero
+   double-drawn points. Re-run the original moving-camera path and let the owner watch it before closing the complaint.
 
 The demo tour that shows all of this: `docs/evidence/water_demo/water_demo_tour.mp4` (not signed off - the owner: "all the
 old issues seem to be present").
@@ -68,9 +67,12 @@ old issues seem to be present").
 
 ## Test state at handoff
 
-Run 2026-12-03/04 on HEAD `35b5d347`'s Release build (no source newer than the exes):
-- Unit `*Water*:ShoreReach*`: **340 / 340 passed**.
-- Integration `*Water*:*Scene*`: **130 / 131 passed. FAILED: `WaterRecordTilesTest.APatchBuiltOverFramesKeepsEachFrameShort`**, a
+Latest run 2026-12-05 on the current Release build:
+- Unit `*Water*:ShoreReach*`: **343 / 343 passed** in 17 min 57 s. This includes the new river-look, foam-corner,
+  skin-depth-corner and all existing far-skin flight tests.
+- Capture-quality Python contract: **2 / 2 passed**.
+- Integration has not been re-run on the new source because World of Warcraft and another Phyxel editor are still using the GPU.
+  The preceding run was **130 / 131 passed. FAILED: `WaterRecordTilesTest.APatchBuiltOverFramesKeepsEachFrameShort`**, a
   frame-time test (it printed: worst frame after a push, staged 126.32 / 122.08 ms, immediate 177.98 / 28.72 ms - a 149 ms spread
   between two identical runs). The GPU was at 100 % during the run (World of Warcraft and another Phyxel engine were open), so
   this result says nothing either way; it has to be re-run with the GPU free before anyone trusts or dismisses it.

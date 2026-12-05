@@ -142,8 +142,8 @@ TEST(WaterSurfaceMeshTest, NormalsPointOutOfTheWater) {
 
 TEST(WaterSurfaceMeshTest, FoamAndFlowReachTheTopRunsVertices) {
     // G2: a 3 x 3 field, every column one run 0..1; the centre column foams (1) and flows (+0.5, 0):
-    // its top quad's four vertices carry exactly that, the neighbours' carry zero, and a second
-    // (lower) run in the centre carries none (foam lives on the free surface)
+    // its top quad's flow is exact and its foam is shared over the four incident columns at each corner; a second
+    // (lower) run in the centre carries neither (foam lives on the free surface)
     WaterSurfaceField f; f.origin = glm::ivec3(0); f.nx = 3; f.nz = 3; f.h = 1.0f;
     f.cols.assign(9, SurfaceColumn{});
     for (auto& c : f.cols) { c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = 1.0f; }
@@ -162,13 +162,54 @@ TEST(WaterSurfaceMeshTest, FoamAndFlowReachTheTopRunsVertices) {
         const bool centre = cen.x > 1.0f && cen.x < 2.0f && cen.z > 1.0f && cen.z < 2.0f;
         for (size_t k = 0; k < 4; ++k) {
             const auto& v = mesh.vertices[q + k];
-            if (centre && cen.y > 0.5f) { EXPECT_FLOAT_EQ(v.foam, 1.0f); EXPECT_FLOAT_EQ(v.flow.x, 0.5f); EXPECT_FLOAT_EQ(v.flow.y, 0.0f); }
-            else { EXPECT_FLOAT_EQ(v.foam, 0.0f); EXPECT_FLOAT_EQ(v.flow.x, 0.0f); }
+            if (centre && cen.y > 0.5f) { EXPECT_FLOAT_EQ(v.foam, 0.25f); EXPECT_FLOAT_EQ(v.flow.x, 0.5f); EXPECT_FLOAT_EQ(v.flow.y, 0.0f); }
+            else if (centre) { EXPECT_FLOAT_EQ(v.foam, 0.0f); EXPECT_FLOAT_EQ(v.flow.x, 0.0f); }
+            else { EXPECT_FLOAT_EQ(v.flow.x, 0.0f); }
         }
         if (centre && cen.y > 0.5f) ++centreTop; else if (centre) ++centreLow; else ++others;
     }
     EXPECT_EQ(centreTop, 1); EXPECT_EQ(centreLow, 1); EXPECT_EQ(others, 8);
     EXPECT_EQ(sizeof(WaterSurfaceVertex), 48u);
+}
+
+// §61 stop 4: copying one column's foam to all four vertices made every swash cell a white rectangle. At a shared top-surface
+// corner all incident quads must carry the same averaged foam, so interpolation/noise can tear the front without a cell border.
+TEST(WaterSurfaceMeshTest, FoamIsContinuousAcrossSharedTopCorners) {
+    WaterSurfaceField f; f.origin = glm::ivec3(0); f.nx = 3; f.nz = 3; f.h = 1.0f;
+    f.cols.assign(9, SurfaceColumn{});
+    for (auto& c : f.cols) { c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = 1.0f; }
+    f.cols[4].foam = 1.0f;
+
+    WaterSurfaceMesh mesh; buildWaterSurfaceMesh(f, mesh);
+    int seen = 0;
+    for (const WaterSurfaceVertex& v : mesh.vertices) {
+        if (v.side == 0.0f && std::abs(v.pos.x - 1.0f) < 1e-6f && std::abs(v.pos.z - 1.0f) < 1e-6f) {
+            EXPECT_FLOAT_EQ(v.foam, 0.25f);
+            ++seen;
+        }
+    }
+    EXPECT_EQ(seen, 4) << "four top quads meet at the interior corner";
+}
+
+// §64/§65: the far skin stores one mean depth per 4 m cell. Feeding that value flat to each cell made absorption change in
+// turquoise stair steps. Its 4 x 4 wet sub-quads must interpolate a shared corner depth; water coverage and top level stay exact.
+TEST(WaterSurfaceMeshTest, SkinDepthIsContinuousAcrossSharedCorners) {
+    WaterSurfaceField f; f.origin = glm::ivec3(0); f.nx = 3; f.nz = 3; f.h = 4.0f; f.insetCols = true;
+    f.cols.assign(9, SurfaceColumn{});
+    for (auto& c : f.cols) {
+        c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = 1.0f; c.top[1] = 65535.0f;
+    }
+    f.cols[4].bottom[0] = -1.0f;   // centre depth 2 m; the three others at corner (4,4) are 1 m
+
+    WaterSurfaceMesh mesh; buildWaterSurfaceMesh(f, mesh);
+    int seen = 0;
+    for (const WaterSurfaceVertex& v : mesh.vertices) {
+        if (v.side == 0.0f && std::abs(v.pos.x - 4.0f) < 1e-6f && std::abs(v.pos.z - 4.0f) < 1e-6f) {
+            EXPECT_FLOAT_EQ(v.depth, 1.25f);
+            ++seen;
+        }
+    }
+    EXPECT_GT(seen, 0);
 }
 
 TEST(WaterSurfaceMeshTest, DefaultModeIsMesh) {

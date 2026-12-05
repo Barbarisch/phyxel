@@ -56,11 +56,11 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 2 | Splashes and floaters | A drop throws droplets; wood floats, rides the current, comes to rest | **SIGNED OFF** (2026-10-09 / 10-17; droplets cosmetic 51.11) | none recorded | `water_core_h1/current_floats_pond.mp4` |
 | 3 | Ripples (near) | The simulated surface's small waves, drawn on the water near the viewer | **SIGNED OFF** (2026-10-11, §22.12) | none recorded | `water_core_e/facet_fix_before_after.mp4` |
 | 4 | Wading, scene changes | A character slows in water and pushes a bow wave; water stays with its own world across scene loads | **SIGNED OFF** (2026-11-28, 58.6) | none recorded | `water_core_m4/sweep_a4_wade_v2_side_by_side.mp4`; scenes: `water_core_m4/sweep_a2i_scenes_v4.mp4` (the take the owner signed - v2 was the rejected one) |
-| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28) | **NOT FIXED: the woken water settles at a different level from the still water** - stair-stepped lines far from the drop, dips, and an obvious gap between woken and still water by the end (owner, 2026-12-03, on the demo's lake stop). Cause 58.15; fix designed in §66, not built | `water_core_m4/s4_splash_flyout.mp4` |
+| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28); the frozen-edge level exchange (§66, 2026-12-05) | **BUILT, NOT SIGNED OFF:** §66 removes the permanent sharp level line in the rig (21.86 -> 1.80 mm; 1.90 mm with editor-style tick batching) without waking or allocating more columns. The same-camera generated-lake capture still needs a clean-GPU recording and the owner's review. | `water_core_m4/s4_splash_flyout.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
-| 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). REJECTED by the owner (2026-11-20, W4): "water missing in segments a short way off"; the launch fill gap measured and worked on (58.4), not shown since | water missing a short way off - not shown fixed | none |
-| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5) | "some glaring issues" (owner 2026-11-20) - listed in 58.5, not fixed; **the low frame rate in the river clip** (the owner, 2026-12-01: "still has the shitty shitty fps" - measured §62: only ~50 fps steady in Release, the CPU waiting on the water's GPU work; ~7 fps episodes coincided with another program on the GPU, §62.7). **NOT FIXED: the owner, 2026-12-03, on the demo's river stop: "so stuttery its impossible to watch" - cause NOT determined.** Also open: square white speckles, a straight line across the river (§61) | `water_core_m4/w53_clip.mp4` |
-| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17) | the band's edges where it turns into the drawn waves (owner: "needs some polish"; 2026-12-01 on `w62b_clip.mp4`: "shows some weird edges still") - diagnosed §63: the far skin's 4 m cells drawn from ~48 m, and terrain cracks seen through the water; today's clip `w63_band_today.mp4`. Built, NOT seen by the owner: §64 step 1 (the skin's mean depth), §65.4 (the far terrain under the 1/8 m ground). Still seen: blocky foam squares, the skin's 4 m stair steps (§61 stop 4) | `water_core_m4/w62b_clip.mp4` |
+| 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). Built, not signed off: the launch-fill/moving-camera handoff fixes (§51.5-51.7, §58.4) | Focused camera flights at 40 and 120 m/s have zero motion holes and zero double-drawn points, but the owner has not yet seen the missing-segment complaint retested in a same-path clip. | none |
+| 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5); the 0.35 drawn-ripple gain for the white rectangles (§58.12/§61, 2026-12-05) | The rejected demo clip is only 7.45 actual fps (§62.8) and cannot judge engine cadence; a hard capture-quality gate is now built. The toned river gain previously measured zero near-white pixels, but both the speckles/line and cadence need a clean-GPU same-camera clip and owner review. | `water_core_m4/w53_clip.mp4` |
+| 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17), mean skin depth (§64), far-terrain underlay (§65.4), and continuous drawn foam/skin-depth attributes (§63.1) | The old clip still shows blocky foam, a bright handoff line and 4 m colour steps. The code paths producing those blocks are now smoothed without changing wet coverage, but a new same-camera Coast clip and owner review are still required. | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
 | 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | **SIGNED OFF** (2026-12-01, on `w60_walls_side_by_side.mp4`: "looks good now") | the sea now reaches further up beaches whose 1/8 m sand is under sea level (a look call); stored spans keep their old floors until rewritten | `water_core_m4/w60_walls_side_by_side.mp4` |
@@ -76,7 +76,7 @@ with what each stop shows and the defects seen in it. Recorded 2026-12-01, **NOT
 
 **Where the 2026-12-01 goal ended (2026-12-04):** the table agreed, the evidence cut, row 12 built and signed off, the demo recorded -
 and the demo REJECTED: the lake level gap (row 5), the river stutter (row 8) and the beach foam / skin edges (row 9) are all still
-there. Open next, in the owner's order: the lake level gap (§66 design), the river stutter (undiagnosed), then the shore. Track B (the
+there. §66's lake fix is now built and awaiting a clean-GPU clip/sign-off; open next after that: the river stutter (undiagnosed), then the shore. Track B (the
 moonshot look) and track C (the tier tables, §57) wait.
 
 **Standing rules:** no voxel ever floats up as if gravity were off, in any run, control or demo included (owner 2026-10-25; only a
@@ -15675,7 +15675,7 @@ engine. **Seen, logged:** a black band across the horizon in both takes (not thi
 
 **4. River sparkle (item 4) - built and clipped.** A look switch, draw only: `water_ripples {river: {gain (0-1)}}` - the river
 ripple layer's DRAWN slope and height scaled (`WaterSurfaceRenderPipeline::s_riverRippleDrawGain`, the layer's `geo.w`; 1 = as
-simulated, the default; the layer, its forcing and the bodies untouched); echoed under `river.gain`. **Found:** the layer switched
+simulated; the layer, its forcing and the bodies untouched); echoed under `river.gain`. **Found:** the layer switched
 OFF does not take the sparkle away - the reach then gets a pond ripple layer of its own (the look before W5.3; slot 0 held by the
 reach's volume) and glints again; so OFF in the clip is gain 0. `tools/water_river_sparkle_clip.py` (RiverCarve, W5.2b's first pose,
 `w58_river_sparkle_side_by_side.mp4`, three takes FULL / TONED 0.35 / OFF):
@@ -15684,7 +15684,9 @@ reach's volume) and glints again; so OFF in the clip is gain 0. `tools/water_riv
 | full (gain 1) | 0.21 % | 0.322 |
 | toned down (0.35) | 0.00 % | 0.269 |
 | off (gain 0) | 0.00 % | 0.003 |
-(The slope view saturates at 0.5, so the toned value is not 0.35 x the full one.) The keep / tone / off call is the owner's.
+(The slope view saturates at 0.5, so the toned value is not 0.35 x the full one.) **2026-12-05:** the owner explicitly rejected
+the square white speckles, so the measured TONED result is now the default (`0.35`; `WaterRiverRippleLook.DefaultTonesTheGridScaleSpecularFacets`
+was red at 1.0, green at 0.35). Built, not signed off until the same-camera river clip is watched.
 
 **Suites (after the last build, no bench engine of this session running):** unit `*Water*:*Ripple*:*Debris*:*EdgeBlend*` **376 / 376**;
 integration `*Water*:*Scene*` 126 passed, 5 failed - the same five as before this goal (58.6: `GpuFlipBulkParityAndRunup`,
@@ -16536,6 +16538,13 @@ three fresh launches (hunt11), every sample's GPU process list empty: **375 samp
 drop (6 of them) had EndarSpireGame on the GPU. Nothing in the water or the engine is changed for it. The steady river frame
 (~50 fps, GPU-bound: terrain 4.7, GI probes 3.9, shadows 2.7, water surface 1.1, the reach ~2.4 ms) stands as measured in 62.2.
 
+**62.8 (2026-12-05) - the rejected demo clip itself proves it was a contaminated take.** `ffprobe` counts only **105 frames in
+14.1 s = 7.45 actual frames/s** in `docs/evidence/water_demo/river.mp4`, although the stream is nominally tagged 30 fps. That is
+the §62.7 external-GPU-load state, not the engine's clean ~50 fps steady state. The evidence recorder now probes each raw take and
+hard-fails below 27 real frames/s or 95% of its requested duration; the old river clip fails that gate. Built, not signed off:
+re-record the same pose with no other GPU program present, retain `nvidia-smi` before/after, and have the owner watch it. If that
+valid clip still stutters, continue with the engine-side plan below rather than inferring cadence from this invalid file.
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
@@ -16544,7 +16553,7 @@ drop (6 of them) had EndarSpireGame on the GPU. Nothing in the water or the engi
 3. The far skin's inputs only when something changed (its revisions already say when): ~4 ms.
 4. Catch the 7 fps state with the stage timing on before changing anything for it.
 
-## 63. The shore band's "weird edges" (§0a row 9) - what draws each one (2026-12-02). Status: DIAGNOSED, nothing fixed; decisions for the owner
+## 63. The shore band's "weird edges" (§0a row 9) - what draws each one (2026-12-02). Status: fixes built, not signed off
 
 The owner on `w62b_clip.mp4`: *"shows some weird edges still"*. That clip predates §60; the same walk remade on today's Release build:
 **`w63_band_today.mp4`** (`tools/water_w62_clip.py --tag w63_band_today`, WaterBench_Coast). The water walls are gone. Still seen, plainly:
@@ -16568,6 +16577,18 @@ Shipped look at the pose: `w63_shore_shipped.png`.
 water's look and resolution, or the record tiles reach further (cost to measure); (2) the terrain cracks are a terrain-renderer defect
 (the voxel foundation), outside the water core - fix there, as its own step; (3) the clear shallow water shows the bed's defects
 exactly - a look call.
+
+**63.1 (2026-12-05) - the remaining block boundaries, built draw-only:**
+- Shore foam was one flat solver value copied to all four vertices of each surface quad. At one shared corner the red control read
+  `0, 0, 0, 1`; `WaterSurfaceMeshTest.FoamIsContinuousAcrossSharedTopCorners` now reads `0.25` on every incident quad. The shader
+  therefore interpolates the front continuously before applying its existing moving foam noise. Solver foam is unchanged.
+- The far skin's §64 mean depth was still one flat absorption floor per 4 m cell, so neighbouring 1 m/2 m depths coloured as hard
+  turquoise steps. `SkinDepthIsContinuousAcrossSharedCorners` was red at `1, 1, 1, 2 m`; the skin's existing wet sub-quads now
+  bilinearly interpolate the shared `1.25 m` corner depth. Wet masks, tops, cell count and books are unchanged.
+- A 2 m skin-cell experiment was rejected and removed: the 64-cell ring no longer covered the record handoff, while a safe 96-cell
+  ring would roughly triple aggregation work. Attribute smoothing attacks the visible cause without that cost or new holes.
+- Focused Release gates: all 8 `WaterSurfaceMeshTest` tests plus the skin's far-lake, 40/120 m/s no-hole flight and shore-swap tests
+  pass (13 total in the combined run; zero motion holes/doubles). Awaiting the same-camera Coast clip and owner sign-off.
 
 ## 64. The near water -> far skin hand-over (§63 decision 1) - design (2026-12-02). Status: the owner approved (2026-12-02); step 1 (the mean depth) BUILT, unit-tested, not seen on screen; step 2 (the band) after the L4 measure
 
@@ -16718,7 +16739,7 @@ sea), the sand texture's dot rows, the creek bed's dotted texture.
 skin - not a film-covered sand flat; the beach question asked of the owner (water or dry past 48 m) rested on that misreading and is
 withdrawn.
 
-## 66. The level step inside a lake patch - a frozen edge that passes LEVEL without waking (design, 2026-12-03). Status: DESIGN, waiting for the owner's OK
+## 66. The level step inside a lake patch - a frozen edge that passes LEVEL without waking (2026-12-03 to 2026-12-05). Status: BUILT, not signed off
 
 **What the owner sees:** straight, stair-stepped dark lines across a lake around a splash while its patch is awake, and a faint line
 left after it sleeps (§61 demo, lake stop; §0a row 5's "level step inside a patch", 2-34 mm; the edge blend's open item, row 11).
@@ -16728,35 +16749,49 @@ sides are quiet, and the wall holds the step for ever - its face drawn dark, ste
 58.15's cure (wake the frozen side on a level step) removes the step but wakes most of the lake on every splash - against the
 signed-off rule "a splash costs the same in any lake" (51 S1) - so it ships OFF.
 
-**Design - level crosses the wall; the wall stays asleep.**
-1. **Where:** every face between an AWAKE column and a FROZEN (non-recorded) column of the same volume, both CLEAN (58.15's level
-   reading: every unit under the top one full - no ground or shore in it; a column without a clean level exchanges nothing).
+**Built rule - level crosses the wall; the wall stays asleep.**
+1. **Where:** the real 1/9 m columns on corresponding lanes across neighbouring 1 m brick columns, when at least one brick is
+   FROZEN, neither is recorded water, and every fine column along the lane has exactly one connected overlapping surface run.
+   Overhangs, caves, shores and separated pools exchange nothing.
 2. **What moves:** per water tick, volume q = c x (L_awake - L_frozen) x face width x dt, both directions, with c chosen so a step
    halves in ~2 s (the speed of the settle band, 50.6f; a slow creep, not a wave - no new waves are made). Capped per tick by what the
    giving side has above its floor and the room on the taking side.
-3. **Booked exactly:** the awake side's top cells lose / gain q through the solver's own source / sink path (as a pump's, so the
-   mass ledger counts it); the frozen side's KEPT water (its stored units) gains / loses the same q at its top - written into its
-   bricks in place, its column staying frozen (no wake, no stepping, no new GPU slots). The books per call: sum of q both sides = 0
-   to the bit (doubles on the host, as the record's).
-4. **The frozen side spreads it on:** a frozen column whose level was moved re-levels with ITS frozen neighbours by the same rule
-   (frozen <-> frozen faces, the same c) - so a step spreads out across the frozen ring as a slope of millimetres instead of a wall,
-   with no column ever woken. At the patch's box edge the edge blend (58.11) already meets the record.
+3. **Booked conservatively:** the host books equal and opposite fine-column fill deltas in double precision at fixed 50 ms
+   maintenance passes, independent of how many solver ticks the editor batches into one call. A small compute pass applies each
+   delta at the highest connected surface run and updates its rest baseline. Sparse slot 0 is never writable. Frozen bricks stay
+   frozen; the pass allocates no GPU slots and then refreshes the full surface/unit/mesh views.
+4. **The frozen side spreads it on:** a frozen brick whose level was moved re-levels with its frozen neighbours through the same
+   64 fine-column lanes. The sharp one-brick wall becomes a sub-2 mm slope without broadcasting one aggregate level across an
+   irregular bed. At the patch's box edge the edge blend (58.11) already meets the record.
 5. **Cost bound kept:** no column wakes, the disc (51 S1) is untouched, no pool growth; the work is one pass over the patch's
    awake/frozen and frozen/frozen faces per call on the host (thousands of faces) plus a small write per moved frozen column.
 6. **Chunk independence:** world-aligned brick columns and the volume's own water only.
 
-**Tests (red first):**
-- (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push) with the level rule OFF and this exchange ON: the
-  sharpest neighbouring step after 20 s 21.86 mm today (RED) -> < 2 mm; the broad step falls too; mass exact to the bit.
+**Tests (red first, Release results 2026-12-05):**
+- (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push): OFF holds a 21.86 mm sharp step; ON leaves
+  1.80 mm, or 1.90 mm with 18 ticks per call. Awake-column maximum remains 617 and pool growth remains 1 in both runs; final mass
+  is 1589.3334 m³ in all runs.
 - (b) the cost gates that sank 58.15 stay green with the exchange ON: `ASplashPatchsPoolNeverGrows`, `APatchSleepsWithoutAHole`, and
   `ASplashCostsTheSameInAnySizeOfLake` (51 S1's acceptance: awake columns and GPU time, 30 vs 60 m lake).
-- (c) control: a pond with no step - the exchange moves 0 (q = 0 within float noise), the frame unchanged.
+- (c) `AFlatPondMovesNothingThroughLevelExchange`: a pond with no step books zero faces/zero fill; every surface-frame hash and
+  final mass match exchange OFF exactly.
+- (d) `LevelExchangeNeverWritesTheAbsentAirSentinel`: a cell-aligned lake stays at 1.0199 m maximum surface height and its
+  sampled mass range is 576.319977..576.319997 m³.
+- (e) `LevelExchangeDoesNotJoinDisconnectedSurfaceHeights`: genuinely divided 1 m and 5 m pools remain exactly 1 m and 5 m;
+  zero exchange is booked.
+- Required Release unit gate `*Water*:ShoreReach*`: 343 / 343 passed in 17 min 57 s on 2026-12-05. The capture-quality Python
+  contract is 2 / 2. The required integration gate and clean visual captures remain pending until the shared GPU is free.
 - L4: the demo's lake stop remade (`tools/water_demo_tour.py --stop lake`), measured across the patch with `water_seam_seen.py`
   (58.16's method: the line's own pixels vs its sides vs a control), before / after side by side for the owner.
 
-**Open questions for the build:** how the frozen bricks' units are written in place on the GPU (a small compute pass over the moved
-columns vs a host write + upload of those bricks - measured, the cheaper one); whether a frozen column that keeps receiving level ever
-needs to wake (the design says never; a test asserts the awake count).
+**Rejected first build:** the first implementation derived one aggregate surface per 8 x 8 brick column and broadcast its delta to
+all 64 fine columns. The flat rig passed, but the generated lake developed a 4.59 m surface range, terraces and dry holes because
+the aggregate write filled low caves and unrelated lower runs. The fine-column connected-run rule above replaces it.
+
+**Visual state:** the same generated lake and camera were run after the fine-column fix and every captured frame was inspected; no
+terraces, dry holes or frozen/live gap appeared. That diagnostic clip captured at about 9 fps because WoW and another engine shared
+the GPU, so it is evidence for geometry only—not an acceptable owner clip or a performance measurement. Re-record with the GPU free,
+then keep the status BUILT until the owner watches and signs off.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 
