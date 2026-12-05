@@ -179,7 +179,6 @@ public:
     void toggleDebugRendering();
     void cycleDebugVisualizationMode();
     void toggleRaycastVisualization();
-    void cycleRaycastTargetMode(int direction = 1);
     bool isViewportHovered() const { return m_viewportHovered; }
     bool isViewportFocused() const { return m_viewportFocused; }
     void adjustAmbientLight(float delta);

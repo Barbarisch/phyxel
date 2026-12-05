@@ -70,25 +70,11 @@ public:
                          const glm::vec3& cameraUp, double mouseX, double mouseY,
                          bool isMouseCaptured);
     
-    // Cube manipulation functions
-    void breakHoveredCube(const glm::vec3& cameraPos);            // Break the currently hovered cube into a dynamic cube with physics
-    // Subcube / microcube modes are the switched world's 2- and 1-voxel brushes (F7.4); without a
-    // world editor they do nothing (the Chunk 1/9 m store was deleted in D3c-5).
-    void breakHoveredSubcube();
-    void breakHoveredMicrocube();
-    
-    // Placement functions
-    void placeVoxelAtHover();           // Place a voxel adjacent to the currently hovered face
-    void placeSubcubeAtHover();         // switched world: 2-voxel brush (F7.4); else no-op
-    void placeMicrocubeAtHover();       // switched world: 1-voxel brush (F7.4); else no-op
-    
-    // Target mode management
-    void setTargetMode(TargetMode mode) { m_targetMode = mode; }
-    TargetMode getTargetMode() const { return m_targetMode; }
-    void cycleTargetMode(int direction = 1);  // +1 forward (Cube→Sub→Micro), -1 backward
+    /// Remove exactly the hovered 1/8-m voxel.
+    void breakHoveredVoxel();
 
-    /// Place a voxel using the current target mode (cube/subcube/microcube).
-    void placeActiveVoxelAtHover();
+    /// Place exactly one 1/8-m voxel adjacent to the hovered face.
+    void placeVoxelAtHover();
 
     /// Set a callback that returns the material to use when placing voxels (C key).
     /// Called at placement time so it always reflects the current selection.
@@ -108,6 +94,8 @@ public:
     /// Cursor pick ray from the last hover update (see m_lastMouseRay).
     const glm::vec3& lastMouseRay() const { return m_lastMouseRay; }
     const CubeLocation& getCurrentHoveredLocation() const { return m_currentHoveredLocation; }
+    /// Bounds of exactly the hovered 1/8-m voxel, in metres.
+    bool getHoveredVoxelBounds(glm::vec3& worldMin, glm::vec3& worldMax) const;
     
     // Performance metrics
     double getLastHoverDetectionTimeMs() const { return m_hoverDetectionTimeMs; }
@@ -134,6 +122,10 @@ public:
     void setWorldEditor(IWorldEditor* editor) {
         m_worldEditor = editor;
         m_editHover = WorldEditHit{};
+        m_raycaster.clearDebugTarget();
+        m_currentHoveredLocation = CubeLocation{};
+        m_hasHoveredCube = false;
+        m_lastHoveredCube = -1;
     }
     IWorldEditor* worldEditor() const { return m_worldEditor; }
     const WorldEditHit& worldEditHover() const { return m_editHover; }
@@ -208,8 +200,6 @@ private:
         bool hoverDetection = false;
     } m_debugFlags;
     
-    TargetMode m_targetMode = TargetMode::Cube;
-
     // Audio System
     Core::AudioSystem* m_audioSystem;
     Core::SoundRegistry* m_soundRegistry = nullptr;  ///< optional; direct-file fallback when unset
@@ -223,7 +213,7 @@ private:
     IWorldEditor* m_worldEditor = nullptr;   // F7.4
     WorldEditHit m_editHover;
     size_t m_lastEditVoxels = 0;
-    bool editorAction(int size, bool place);   // F7.4: true when the editor handled it (set)
+    bool editorAction(bool place);
 
     // Dynamic furniture activation
     Core::PlacedObjectManager*    m_placedObjects   = nullptr;

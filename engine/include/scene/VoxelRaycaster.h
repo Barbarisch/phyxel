@@ -98,8 +98,8 @@ public:
         int hitFace;
         VoxelLocation hitLocation;
         
-        // Target placement visualization
-        glm::vec3 targetSubcubeCenter;
+        // Hovered voxel visualization
+        glm::vec3 targetVoxelCenter;
         bool hasTarget = false;
     };
 
@@ -109,7 +109,7 @@ public:
     // Allow external systems (like VoxelInteractionSystem) to augment debug data
     void setDebugTarget(const glm::vec3& target) const {
         if (m_debugCaptureEnabled) {
-            m_lastDebugData.targetSubcubeCenter = target;
+            m_lastDebugData.targetVoxelCenter = target;
             m_lastDebugData.hasTarget = true;
         }
     }
