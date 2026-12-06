@@ -16750,26 +16750,29 @@ sides are quiet, and the wall holds the step for ever - its face drawn dark, ste
 signed-off rule "a splash costs the same in any lake" (51 S1) - so it ships OFF.
 
 **Built rule - level crosses the wall; the wall stays asleep.**
-1. **Where:** the real 1/9 m columns on corresponding lanes across neighbouring 1 m brick columns, when at least one brick is
-   FROZEN, neither is recorded water, and every fine column along the lane has exactly one connected overlapping surface run.
-   Overhangs, caves, shores and separated pools exchange nothing.
+1. **Where:** the real 1/9 m columns on corresponding lanes across neighbouring 1 m brick columns, when the higher donor brick is
+   FROZEN and independently quiet, neither is recorded water, and every fine column along the lane has exactly one connected
+   overlapping surface run. Only 1.5-50 mm differences qualify: overhangs, caves, shores, separated pools and larger wave/terrain
+   profiles exchange nothing.
 2. **What moves:** per water tick, volume q = c x (L_awake - L_frozen) x face width x dt, both directions, with c chosen so a step
    halves in ~2 s (the speed of the settle band, 50.6f; a slow creep, not a wave - no new waves are made). Capped per tick by what the
    giving side has above its floor and the room on the taking side.
 3. **Booked conservatively:** the host books equal and opposite fine-column fill deltas in double precision at fixed 50 ms
-   maintenance passes, independent of how many solver ticks the editor batches into one call. A small compute pass applies each
-   delta at the highest connected surface run and updates its rest baseline. Sparse slot 0 is never writable. Frozen bricks stay
-   frozen; the pass allocates no GPU slots and then refreshes the full surface/unit/mesh views.
+   maintenance passes, independent of how many solver ticks the editor batches into one call. The preceding fenced GPU call reports
+   each receiver's exact contiguous upward room; sequential face booking spends that room and the donor's available water once.
+   A small compute pass applies each delta at the highest connected surface run and updates its rest baseline. Sparse slot 0 is
+   never writable. Frozen bricks stay frozen and no GPU slot is allocated.
 4. **The frozen side spreads it on:** a frozen brick whose level was moved re-levels with its frozen neighbours through the same
    64 fine-column lanes. The sharp one-brick wall becomes a sub-2 mm slope without broadcasting one aggregate level across an
    irregular bed. At the patch's box edge the edge blend (58.11) already meets the record.
-5. **Cost bound kept:** no column wakes, the disc (51 S1) is untouched, no pool growth; the work is one pass over the patch's
-   awake/frozen and frozen/frozen faces per call on the host (thousands of faces) plus a small write per moved frozen column.
+5. **Surface authority and cost bound:** the normal partial surface pass skips frozen columns. A second GPU pass therefore patches
+   only frozen columns with a nonzero booked delta, starting from their record-derived surface; it does not rescan unrelated seeded
+   terrain. No column wakes, the disc (51 S1) is untouched, and there is no pool growth.
 6. **Chunk independence:** world-aligned brick columns and the volume's own water only.
 
 **Tests (red first, Release results 2026-12-05):**
 - (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push): OFF holds a 21.86 mm sharp step; ON leaves
-  1.80 mm, or 1.90 mm with 18 ticks per call. Awake-column maximum remains 617 and pool growth remains 1 in both runs; final mass
+  1.75 mm, or 1.90 mm with 18 ticks per call. Awake-column maximum remains 617 and pool growth remains 1 in both runs; final mass
   is 1589.3334 m³ in all runs.
 - (b) the cost gates that sank 58.15 stay green with the exchange ON: `ASplashPatchsPoolNeverGrows`, `APatchSleepsWithoutAHole`, and
   `ASplashCostsTheSameInAnySizeOfLake` (51 S1's acceptance: awake columns and GPU time, 30 vs 60 m lake).
@@ -16779,8 +16782,13 @@ signed-off rule "a splash costs the same in any lake" (51 S1) - so it ships OFF.
   sampled mass range is 576.319977..576.319997 m³.
 - (e) `LevelExchangeDoesNotJoinDisconnectedSurfaceHeights`: genuinely divided 1 m and 5 m pools remain exactly 1 m and 5 m;
   zero exchange is booked.
-- Required Release unit gate `*Water*:ShoreReach*`: 343 / 343 passed in 17 min 57 s on 2026-12-05. The capture-quality Python
-  contract is 2 / 2. The required integration gate and clean visual captures remain pending until the shared GPU is free.
+- (f) `APatchOverADeepUnevenLakeKeepsItsLevel`: flat and deep uneven generated patches remain at their 2.0000 / 6.0000 m record
+  medians with tall cells and droplets both on and off; larger scratch-grid terrain profiles do not enter the maintenance path.
+- Focused Release rerun 2026-12-06: the seam/deep pair and all eight exchange/lifecycle controls passed. The staged patch's splash
+  call was 0.21 ms, its worst build frame 6.78 ms and worst stage 5.52 ms.
+- Required Release gates on the committed tree, 2026-12-06: unit `*Water*:ShoreReach*` **343 / 343** in 16 min 17 s;
+  integration `*Water*:*Scene*` **134 / 134** in 25 min 08 s. The frame-budget regression passed; its worst observed staged
+  phase was 5.56 ms. The capture-quality Python contract is 2 / 2. Clean visual captures remain pending.
 - L4: the demo's lake stop remade (`tools/water_demo_tour.py --stop lake`), measured across the patch with `water_seam_seen.py`
   (58.16's method: the line's own pixels vs its sides vs a control), before / after side by side for the owner.
 

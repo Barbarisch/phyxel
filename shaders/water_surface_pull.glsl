@@ -57,6 +57,34 @@ float wspCornerY(WspGeo g, int x, int z, int cx, int cz, float lo, float hi, flo
     }
     return n > 0 ? sum / float(n) : ownTop;
 }
+
+// G2/\u00a761: foam is a scalar field on the free surface, shared at a geometric corner just as the corner height is. This is the
+// device twin of buildWaterSurfaceMeshRect's cornerFoam: only a column's highest overlapping run contributes foam, while every
+// overlapping run still contributes to the average's denominator. Recorded columns belong to another drawer and do not enter it.
+float wspCornerFoam(WspGeo g, int x, int z, int cx, int cz, float lo, float hi, bool ownTopRun) {
+    precise float sum = 0.0; int count = 0;
+    for (int dz = -1; dz <= 0; ++dz) for (int dx = -1; dx <= 0; ++dx) {
+        const int gx = x + cx + dx, gz = z + cz + dz;
+        if (!wspCol(g, gx, gz)) continue;
+        const uint gi = wspIdx(g, gx, gz);
+        const int gr = wspOverlap(gi, lo, hi);
+        if (gr < 0) continue;
+        if (gx == x && gz == z) sum += ownTopRun ? surfD[gi].foam : 0.0;
+        else if (gr == wspRuns(gi) - 1) sum += surfD[gi].foam;
+        ++count;
+    }
+    return count > 0 ? sum / float(count) : 0.0;
+}
+
+float wspFoamAt(WspGeo g, uint c, int r, int face, int corner, float ownFoam) {
+    if (face != 0) return ownFoam;
+    const int n = int(meshMeta[c] & 7u);
+    if (r != n - 1) return 0.0;
+    const int x = int(c % uint(g.nx)), z = int(c / uint(g.nx));
+    const float lo = surfD[c].bottom[r], hi = surfD[c].top[r] + g.h;
+    const ivec2 d = corner == 0 ? ivec2(0, 0) : (corner == 1 ? ivec2(0, 1) : (corner == 2 ? ivec2(1, 1) : ivec2(1, 0)));
+    return wspCornerFoam(g, x, z, d.x, d.y, lo, hi, true);
+}
 const ivec2 kWspSideDir[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
 
 // One quad of the mesh: column c, run r, face 0 = the top, 1-4 = the side faces -x +x -z +z. False = no such quad.

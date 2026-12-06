@@ -1,11 +1,11 @@
-# Water - handoff (2026-12-04)
+# Water - handoff (updated 2026-12-06)
 
 This page is the starting point for whoever picks up the water work next. It says what is finished, what is broken, where
 the code is, and how to test it. It is written to be believed: nothing is called fixed here unless the owner watched it fixed.
 
 ## Where it lives
 
-- Branch **`feat/water-rethink`** (pushed). `main` is at `b751a1af` and holds none of the water work. Never push or merge
+- Branch **`feat/water-rethink`**. `main` is at `b751a1af` and holds none of the water work. Never push or merge
   water work to `main` without the owner saying so.
 - Design of record and build log: [`WaterCore.md`](WaterCore.md). Its §0a table is the one-page status; sections §58-§66 are
   the most recent work. The file is long (~17k lines); read §0a, then the section a defect points to.
@@ -23,7 +23,8 @@ the edge blend at a patch's box edge; water on the 1/8 m terrain. Each has its c
 
 1. **Lake patch level gap: BUILT, NOT SIGNED OFF (§66, 2026-12-05).** Frozen brick columns used to act as permanent walls: the
    focused red control holds a 21.86 mm sharp step. The new conservative fine-column exchange passes level across those frozen
-   bricks without waking or allocating them; the step is 1.80 mm (1.90 mm with editor-style tick batching). Flat water is
+   bricks without waking or allocating them; the step is 1.75 mm (1.90 mm with editor-style tick batching). It is explicitly
+   limited to 1.5-50 mm resting seams, so decimetre/metre wave and terrain profiles remain the solver's job. Flat water is
    bit-identical, absent sparse air is untouched, and disconnected 1 m/5 m pools exchange nothing. A same-camera generated-lake
    diagnostic was reviewed frame by frame and showed no terraces, dry holes or frozen/live gap, but it captured at only ~9 fps
    while two other programs shared the GPU. Re-record it with the GPU free and have the owner watch it before calling this fixed.
@@ -67,12 +68,14 @@ old issues seem to be present").
 
 ## Test state at handoff
 
-Latest run 2026-12-05 on the current Release build:
-- Unit `*Water*:ShoreReach*`: **343 / 343 passed** in 17 min 57 s. This includes the new river-look, foam-corner,
+Latest run 2026-12-06 on the current Release build:
+- Unit `*Water*:ShoreReach*`: **343 / 343 passed** in 16 min 17 s. This includes the new river-look, foam-corner,
   skin-depth-corner and all existing far-skin flight tests.
 - Capture-quality Python contract: **2 / 2 passed**.
-- Integration has not been re-run on the new source because World of Warcraft and another Phyxel editor are still using the GPU.
-  The preceding run was **130 / 131 passed. FAILED: `WaterRecordTilesTest.APatchBuiltOverFramesKeepsEachFrameShort`**, a
-  frame-time test (it printed: worst frame after a push, staged 126.32 / 122.08 ms, immediate 177.98 / 28.72 ms - a 149 ms spread
-  between two identical runs). The GPU was at 100 % during the run (World of Warcraft and another Phyxel engine were open), so
-  this result says nothing either way; it has to be re-run with the GPU free before anyone trusts or dismisses it.
+- Focused integration regressions: **11 / 11 passed**: the seam and deep uneven lake pair, three exchange-scope controls, mesh
+  parity, and five lifecycle tests that failed in the earlier clean full run. The required full integration gate
+  `*Water*:*Scene*` then passed **134 / 134** in 25 min 08 s. In that full run,
+  `APatchBuiltOverFramesKeepsEachFrameShort` was green; the worst observed staged phase was 5.56 ms.
+- The aggregate MCP Release build is green. Its earlier failure was not water or test discovery: the e2e post-build unconditionally
+  copied a repository-root `worlds/` directory that does not exist. The copy is now conditional; e2e discovery also has an explicit
+  60 s allowance (the executable currently enumerates in 58 ms).

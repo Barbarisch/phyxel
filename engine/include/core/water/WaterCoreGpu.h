@@ -236,6 +236,7 @@ public:
         Buffer valA, valB, knownA, knownB, first, keep, dropped, part, part2, out;
         Buffer levelDelta;                ///< 66: host-written fill change per real (1/9 m) water column (applied without waking it)
         bool levelExchangePending = false;
+        bool levelCapacityValid = false;  ///< levelDelta holds the previous fenced call's exact device-side upward room
         double levelExchangeElapsed = 0.0;
         long levelExchangeFaces = 0; double levelExchangeFill = 0.0; float levelExchangeMax = 0.0f;   ///< 66: cumulative diagnostics
         VkDeviceSize stagingEnd = 0;     ///< the staging buffer's size (the end of the bricks region)
@@ -583,6 +584,7 @@ public:
     static inline bool  s_levelExchange = true;
     static inline float s_levelExchangeHalfS = 0.35f;  ///< local half-time; the frozen network spreads the step into a wider slope
     static inline float s_levelExchangeStopMm = 1.5f;  ///< below this neighbouring difference the slope is continuous enough to rest
+    static inline float s_levelExchangeMaxMm = 50.0f;  ///< larger profiles are waves/terrain mismatches for the solver, not a frozen seam
     static inline float s_levelExchangeIntervalS = 0.05f;   ///< batch conservative writes and frozen-surface refreshes at 20 Hz
     /// 27.14 measurement: ticks a column must stay quiet before it freezes (0 = the volume's restTicks, 30 = 0.5 s). A pond-wide
     /// slosh (46 m, 1 m deep: ~30 s period) is still at its turn for longer than 0.5 s. water_av_partial_wake {rest_ticks}.

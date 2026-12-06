@@ -42,18 +42,25 @@ add_custom_command(TARGET phyxel_e2e_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/resources
         $<TARGET_FILE_DIR:phyxel_e2e_tests>/resources
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/worlds
-        $<TARGET_FILE_DIR:phyxel_e2e_tests>/worlds
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/logging.ini
         $<TARGET_FILE_DIR:phyxel_e2e_tests>/logging.ini
     COMMENT "Copying resources to E2E test directory"
 )
 
+if(EXISTS "${CMAKE_SOURCE_DIR}/worlds")
+    add_custom_command(TARGET phyxel_e2e_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/worlds
+            $<TARGET_FILE_DIR:phyxel_e2e_tests>/worlds
+        COMMENT "Copying optional worlds to E2E test directory"
+    )
+endif()
+
 # Register E2E tests with CTest
 include(GoogleTest)
 gtest_discover_tests(phyxel_e2e_tests
+    DISCOVERY_TIMEOUT 60
     PROPERTIES
         LABELS "e2e"
         TIMEOUT 600

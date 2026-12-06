@@ -193,7 +193,7 @@ void main() {
             const uint o = (q * 4u + uint(k)) * 12u;
             vtx[o + 0u] = p[k].x; vtx[o + 1u] = p[k].y; vtx[o + 2u] = p[k].z; vtx[o + 3u] = depth;
             vtx[o + 4u] = nrm.x; vtx[o + 5u] = nrm.y; vtx[o + 6u] = nrm.z; vtx[o + 7u] = side;
-            vtx[o + 8u] = foam; vtx[o + 9u] = flow.x; vtx[o + 10u] = flow.y; vtx[o + 11u] = float(pc.iparam);
+            vtx[o + 8u] = wspFoamAt(g, c, r, face, k, foam); vtx[o + 9u] = flow.x; vtx[o + 10u] = flow.y; vtx[o + 11u] = float(pc.iparam);
         }
     }
 }

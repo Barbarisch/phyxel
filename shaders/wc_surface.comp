@@ -30,8 +30,9 @@ layout(std430, set = 0, binding = 9)          buffer Lists   { uint lists[]; }; 
 // 29 S1: the DENSE surface field on the device - every covered column's whole record (a dry one too: runs 0 over the host's
 // solid top), the record the host's readSurface rebuilds; what wc_surface_mesh.comp and water_surface_pull.vert read. The solid top
 // is the HOST's (hostSolidTop: the dense box's, absent bricks included - this kernel reads an absent brick as air)
-layout(std430, set = 0, binding = 10) writeonly buffer SurfDense { float surfDense[]; };
+layout(std430, set = 0, binding = 10) buffer SurfDense { float surfDense[]; };
 layout(std430, set = 0, binding = 11) readonly buffer SolidTopD { float solidTopD[]; };
+layout(std430, set = 0, binding = 12) readonly buffer LevelDelta { float levelDelta[]; }; // 66: nonzero only where exchange moved water this call
 void writeDense(uint dc, float top[4], float bottom[4], int runs, float cu, float cw, float b) {
     const uint o = dc * 16u;
     for (int r = 0; r < 4; ++r) { surfDense[o + uint(r)] = top[r]; surfDense[o + 4u + uint(r)] = bottom[r]; }
@@ -52,6 +53,21 @@ void main() {
     const uint id = gl_GlobalInvocationID.x;
     int x, z;
     if (!threadColumn(id, x, z)) return;
+    const uint denseCol = uint(x) + uint(pc.nx) * uint(z);
+    if (pc.mode == 1) {   // 66: a second surface pass covers only moved FROZEN columns; awake columns were written above
+        if (pc.bricked == 0 || levelDelta[denseCol] == 0.0) return;
+        const int packed = bricks[pc.colTableOff + int(id >> 6u)];
+        if ((packed & WC_FROZEN_BIT) == 0) return;
+        // Frozen surfDense is the record-derived authority. Move that one connected run by exactly the booked fill height;
+        // rescanning the entire scratch column would expose unrelated seed/terrain discrepancies in generated lake tiles.
+        const uint d = denseCol * 16u;
+        const float movedTop = surfDense[d] + levelDelta[denseCol] * pc.h;
+        surfDense[d] = movedTop;
+        const uint e = atomicAdd(lists[0], 1u) * 8u;
+        surf[e] = movedTop; surf[e + 1u] = surfDense[d + 4u]; surf[e + 2u] = surfDense[d + 11u]; surf[e + 3u] = surfDense[d + 12u];
+        surf[e + 4u] = surfDense[d + 13u]; surf[e + 5u] = 0.0; surf[e + 6u] = 0.0; surf[e + 7u] = uintBitsToFloat(denseCol);
+        return;
+    }
     const float fMin = pc.param0;   // kSurfaceMinDepth / h
     const float oy = float(pc.iparam);   // origin.y in cells
     float top[4], bottom[4];
@@ -78,8 +94,7 @@ void main() {
         else top[3] += sum * pc.h;
         topCell = t;
     }
-    const uint denseCol = uint(x) + uint(pc.nx) * uint(z);
-    {   // births first (independent of the surface)
+    if (pc.mode == 0) {   // births first (independent of the surface); the changed-frozen pass must not append them twice
         bool any = false;
         for (uint k = 0u; k < 7u; ++k) any = any || births[id * 8u + k] != 0.0;
         if (any) {

@@ -68,7 +68,7 @@ void main() {
     fragDepth    = depth;
     fragSide     = side;
     fragNormal   = nrm;
-    fragFoam     = foam;
+    fragFoam     = wspFoamAt(g, c, r, face, kCorner[v], foam);
     fragFlow     = flow;
     fragRipple   = pc.field2.y;
     gl_Position  = ok ? pc.viewProj * vec4(pos, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);   // no quad: outside the clip volume (culled)

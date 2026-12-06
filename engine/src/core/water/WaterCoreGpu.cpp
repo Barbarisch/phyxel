@@ -23,7 +23,7 @@ const char* kKernelFiles[WaterCoreGpu::KernelCount] = {
 // every kernel ends with the Bricks buffer (26.6: water_core.glsl's WC_BRICKS_BINDING); FillAdvect 8 -> 9 with it
 // (26.5's outflow scratch at 7); Surface = f, occ, surf, u, w, solid (+ bricks); 20 (M1): + solid on FillAdvect, FaceOps,
 // ColumnOps, Classify, Surface
-const uint32_t kKernelBindings[WaterCoreGpu::KernelCount] = {10, 5, 5, 5, 9, 9, 9, 12, 13, 7, 10, 10, 10, 12, 5, 12, 6, 7, 7, 6, 12, 9, 14, 10};   // 66: ColumnOps + levelDelta + fPrev   // 58.13: the FLIP kernels (sort 7, p2g 6, g2p 9) removed   // 54.2: + Boundary (f, occ, u, v, w, fLo, boundaries, bricks, liq, src)   // 50.7: + Mg (liq, diag, rhs, p, r z s q, coef x b, info, scal, bricks)   // 31: + BodyPressure (p, bricks, surfDense, requests, windows, data, slot map, solid, occ)   // 29 S1: Surface + surfDense, solidTopD; + SurfaceMesh   // 26.26: + Momentum (f, occ, u, v, w, bricks, records); 27.22: + Tall (f, fLo, u, v, w, bricks)
+const uint32_t kKernelBindings[WaterCoreGpu::KernelCount] = {10, 5, 5, 5, 9, 9, 9, 12, 13, 7, 10, 10, 10, 12, 5, 13, 6, 7, 7, 6, 12, 9, 14, 10};   // 66: ColumnOps + levelDelta + fPrev; Surface + changed-frozen list   // 58.13: the FLIP kernels (sort 7, p2g 6, g2p 9) removed   // 54.2: + Boundary (f, occ, u, v, w, fLo, boundaries, bricks, liq, src)   // 50.7: + Mg (liq, diag, rhs, p, r z s q, coef x b, info, scal, bricks)   // 31: + BodyPressure (p, bricks, surfDense, requests, windows, data, slot map, solid, occ)   // 29 S1: Surface + surfDense, solidTopD; + SurfaceMesh   // 26.26: + Momentum (f, occ, u, v, w, bricks, records); 27.22: + Tall (f, fLo, u, v, w, bricks)
 constexpr int kOutSlots = 8;   // vec4 slots: 0 cells (ke, maxDeltaF, mass), 1-3 max speed per lattice, 4 residual max, 5 residue sum
 constexpr int kB = 8;          // 26.6: cells per brick edge along x and z (26.17: the height is the volume's, Volume::by)
 constexpr int kGround = 1;     // 26.18: the GROUND sentinel slot (slot 0 is the absent brick: dry air)
@@ -188,7 +188,8 @@ void WaterCoreGpu::bindPipelines(Volume& vol) {
     bindAll(*vol.pipes[FaceOpsW],   {&vol.f, &vol.occ, &vol.w, &vol.p, &vol.liq, &vol.solid, br, &vol.pg, &vol.discBuf});   // 50.6d: + pg; 51 S1: + the disturbance centres
     bindAll(*vol.pipes[ColumnOps],  {&vol.f, &vol.occ, &vol.u, &vol.v, &vol.w, &vol.dropped, &vol.solid, &vol.births, br, &vol.fLo,
                                      vol.levelDelta.buf ? &vol.levelDelta : &vol.dropped, &vol.fPrev});   // 21: + births; 26.10: + fLo; 51.11: - deposit; 66: + level delta + its rest baseline
-    bindAll(*vol.pipes[Surface],    {&vol.f, &vol.occ, &vol.surf, &vol.u, &vol.w, &vol.solid, br, &vol.births, &vol.birthsPacked, &vol.lists, &vol.surfDense, &vol.solidTopD});   // Phase F (+ u, w: E2; + solid: 20; 26.11: packed lists; 29 S1: the dense field)
+    bindAll(*vol.pipes[Surface],    {&vol.f, &vol.occ, &vol.surf, &vol.u, &vol.w, &vol.solid, br, &vol.births, &vol.birthsPacked, &vol.lists, &vol.surfDense, &vol.solidTopD,
+                                     vol.levelDelta.buf ? &vol.levelDelta : &vol.dropped});   // Phase F (+ u, w: E2; + solid: 20; 26.11: packed lists; 29 S1: dense field; 66: moved frozen columns)
     // 29 S1: bindings 6 / 7 are the test expansion's (expandSurfaceForTest rebinds them); otherwise placeholders
     bindAll(*vol.pipes[SurfaceMesh], {&vol.surfDense, &vol.meshCorners, &vol.meshMeta, &vol.meshList, &vol.meshArgs, br, &vol.meshList, &vol.meshArgs, &vol.solidTopD, &vol.colAgg, &vol.motionRef, &vol.motionOut});
     bindAll(*vol.pipes[Classify],   {&vol.f, &vol.occ, &vol.u, &vol.v, &vol.w, &vol.src, &vol.liq, &vol.diag, &vol.rhs, &vol.p, &vol.solid, br, &vol.pg});   // 50.6d: + pg
@@ -1712,6 +1713,8 @@ void WaterCoreGpu::updatePartialWake(Volume& vol, const SolverParams& params) {
     if (levelEligible && vol.levelExchangeElapsed + 1e-9 >= static_cast<double>(s_levelExchangeIntervalS)) {
         const int nx = vol.spec.dims.x, nz = vol.spec.dims.z;
         std::vector<double> level(vol.dColumns, -1.0), delta(vol.dColumns, 0.0);
+        std::vector<double> roomUp(vol.dColumns, 0.0), waterDown(vol.dColumns, 0.0);
+        const float* deviceRoom = vol.levelCapacityValid ? static_cast<const float*>(vol.levelDelta.mapped) : nullptr;
         std::vector<char> stored(nc, 0);
         for (const int packed : vol.colEntries) {
             const size_t ci = static_cast<size_t>(packed & 1023) + static_cast<size_t>(vol.bn.x) * static_cast<size_t>((packed >> 10) & 1023);
@@ -1721,7 +1724,13 @@ void WaterCoreGpu::updatePartialWake(Volume& vol, const SolverParams& params) {
             const Core::Water::SurfaceColumn& s = vol.hostSurfaceDense[c];
             const int runs = std::min(static_cast<int>(s.runs + 0.5f), Core::Water::kSurfaceMaxRuns);
             // Maintenance is only for one connected resting free surface. Overhangs and separated pools stay with the solver.
-            if (runs == 1 && s.top[0] > s.bottom[0]) level[c] = static_cast<double>(s.top[0]) / vol.spec.h;
+            if (runs == 1 && s.top[0] > s.bottom[0]) {
+                level[c] = static_cast<double>(s.top[0]) / vol.spec.h;
+                waterDown[c] = std::max(0.0, static_cast<double>(s.top[0] - s.bottom[0]) / vol.spec.h);
+                // Surface height cannot reveal sparse residency (especially over an irregular bed). The preceding fenced call
+                // reports the exact contiguous room the device can fill without crossing solid or slot 0.
+                roomUp[c] = deviceRoom ? std::max(0.0, static_cast<double>(deviceRoom[c])) : 0.0;
+            }
         }
         const double interval = std::max(1e-3, static_cast<double>(s_levelExchangeIntervalS));
         const int passes = std::max(1, static_cast<int>(std::floor((vol.levelExchangeElapsed + 1e-9) / interval)));
@@ -1730,7 +1739,6 @@ void WaterCoreGpu::updatePartialWake(Volume& vol, const SolverParams& params) {
         // in 2 s. Fixed maintenance passes make a 3-tick editor call and an 18-tick test call book the same evolution.
         const double rate = std::log(2.0) / std::max(1e-3, 2.0 * static_cast<double>(s_levelExchangeHalfS));
         for (int pass = 0; pass < passes; ++pass) {
-            std::vector<double> step(vol.dColumns, 0.0);
             auto face = [&](size_t a, size_t b, size_t ba, size_t bb) {
                 if (level[a] < 0.0 || level[b] < 0.0 || (!vol.colFrozen[ba] && !vol.colFrozen[bb])) return;
                 const Core::Water::SurfaceColumn& sa = vol.hostSurfaceDense[a];
@@ -1738,10 +1746,24 @@ void WaterCoreGpu::updatePartialWake(Volume& vol, const SolverParams& params) {
                 // No common wet height means a bed/cliff separates these surfaces; this is not a lake-level seam.
                 if (std::min(sa.top[0], sb.top[0]) <= std::max(sa.bottom[0], sb.bottom[0]) + 1e-4f) return;
                 const double d = level[a] - level[b];
-                if (std::abs(d) * static_cast<double>(vol.spec.h) * 1000.0 <= static_cast<double>(s_levelExchangeStopMm)) return;
-                const double q = rate * interval * d;   // one real column: fill-cell units, positive a -> b
-                if (q != 0.0) { ++vol.levelExchangeFaces; vol.levelExchangeFill += std::abs(q); vol.levelExchangeMax = std::max(vol.levelExchangeMax, static_cast<float>(std::abs(q))); }
-                step[a] -= q; step[b] += q;
+                const double stepMm = std::abs(d) * static_cast<double>(vol.spec.h) * 1000.0;
+                if (stepMm <= static_cast<double>(s_levelExchangeStopMm) || stepMm > static_cast<double>(s_levelExchangeMaxMm)) return;
+                const size_t give = d > 0.0 ? a : b, take = d > 0.0 ? b : a;
+                const size_t giveBrick = d > 0.0 ? ba : bb;
+                // This repairs the wall held by still high water: only a frozen, independently quiet column may donate.
+                // Moving water must never be drained as though its instantaneous wave profile were a resting lake level.
+                if (!vol.colFrozen[giveBrick] || moving[giveBrick]) return;
+                const double wanted = rate * interval * std::abs(d);
+                const double q = std::min({wanted, waterDown[give], roomUp[take]});
+                if (q <= 0.0) return;
+                // Book only a pair the device can complete. This is deliberately sequential: two faces feeding the same fine
+                // column share its remaining room instead of each independently spending it and silently losing the excess.
+                level[give] -= q; level[take] += q;
+                waterDown[give] -= q; roomUp[give] += q;
+                roomUp[take] -= q; waterDown[take] += q;
+                delta[give] -= q; delta[take] += q;
+                ++vol.levelExchangeFaces; vol.levelExchangeFill += q;
+                vol.levelExchangeMax = std::max(vol.levelExchangeMax, static_cast<float>(q));
             };
             auto brickAt = [&](int x, int z) {
                 const int bx = (x + vol.o.x) >> 3, bz = (z + vol.o.z) >> 3;
@@ -1769,14 +1791,19 @@ void WaterCoreGpu::updatePartialWake(Volume& vol, const SolverParams& params) {
                     if (bb < nc && stored[bb] && !(anyRec && vol.colRecorded[bb]) && connectedPath(x, z, 0, 1)) face(a, a + static_cast<size_t>(8 * nx), ba, bb);
                 }
             }
-            for (size_t c = 0; c < vol.dColumns; ++c) { level[c] += step[c]; delta[c] += step[c]; }
         }
         auto* out = static_cast<float*>(vol.levelDelta.mapped);
         bool any = false;
         for (size_t c = 0; c < vol.dColumns; ++c) {
             out[c] = static_cast<float>(delta[c]);
             any = any || out[c] != 0.0f;
+            if (out[c] == 0.0f) continue;
+            const int x = static_cast<int>(c % static_cast<size_t>(nx)), z = static_cast<int>(c / static_cast<size_t>(nx));
+            const size_t bc = static_cast<size_t>((x + vol.o.x) >> 3) + static_cast<size_t>(vol.bn.x) * static_cast<size_t>((z + vol.o.z) >> 3);
+            if (bc < vol.colFrozen.size() && vol.colFrozen[bc])
+                vol.surfPending.push_back({static_cast<uint32_t>(c), vol.hostSurfaceDense[c]});   // authoritative base for Surface mode 1
         }
+        vol.levelCapacityValid = false;   // levelDelta now contains requests; this call replaces them with a fresh capacity report
         vol.levelExchangePending = any;
     }
     if (nAwake == 0 && !vol.colEntries.empty()) vol.asleep = true;   // every stored column frozen: nothing to step
@@ -3559,13 +3586,13 @@ GpuStepStats WaterCoreGpu::step(Volume& vol, const SolverParams& params, float d
     // 26.31 step 2: the step covers the awake bricks only (slots [0, stepSlots), the awake column entries) - restored before the
     // record, the reductions and the surface, which cover every stored brick
     const int fullSlots = vol.slotsUsed, fullCols = vol.colCount;
-    if (vol.levelExchangePending && !surfaceOnly) {
+    const bool levelExchangeApplied = vol.levelExchangePending && !surfaceOnly;
+    if (levelExchangeApplied) {
         WcPush lp = push; fillPushBricks(vol, lp); lp.mode = 6; lp.setFrozenOn(0);
         dispatch(cmd, *vol.pipes[ColumnOps], lp, liveColumns(vol));
         vol.levelExchangePending = false;
         vol.unitsFullNext = true;       // frozen cells changed: do not reuse their cached unit sums
-        vol.surfaceFullNext = true;     // and redraw their surface, not just the awake prefix
-        vol.meshFullNext = true;
+        vol.meshFullNext = true;        // surfPending patches moved frozen columns; rebuild normals around those writes
     }
     if (vol.stepSlots > 0) {
         // the frozen bricks' liq to 0 (they lie in [stepSlots, slotsUsed) after the partition): the sweeps read no pressure from them
@@ -3702,6 +3729,14 @@ GpuStepStats WaterCoreGpu::step(Volume& vol, const SolverParams& params, float d
     }
     WaterHostProfile::lap("gpu.08d host surface writes", hp);
     dispatch(cmd, *vol.pipes[Surface], push, colsSurf);
+    if (levelExchangeApplied) {   // the ordinary partial pass skips frozen columns, including the still donors changed by §66
+        WcPush ep = push; ep.mode = 1; ep.colCount = fullCols; ep.setFrozenOn(0);
+        dispatch(cmd, *vol.pipes[Surface], ep, colsAll);
+    }
+    if (vol.levelDelta.buf && !vol.levelExchangePending) {   // never overwrite a request a surface-only call could not apply
+        WcPush cp = push; cp.mode = 7; cp.colCount = fullCols; cp.setFrozenOn(0);
+        dispatch(cmd, *vol.pipes[ColumnOps], cp, colsAll);
+    }
     stamp(cmd, vol, TsSurfaceKernel);
     if (gpuSurf) {   // 29 S1: the mesh - the covered columns and a ring round them (or every column), then the extras list
         if (meshFull) { mp.mode = 3; dispatch(cmd, *vol.pipes[SurfaceMesh], mp, denseCols); }
@@ -3794,6 +3829,7 @@ void WaterCoreGpu::finishCall(Volume& vol) {
     const SolverParams& params = vol.pend.params;
     const int n = vol.pend.n, ticks = vol.pend.ticks;
     const bool capture = vol.pend.capture;
+    if (vol.bricked && vol.levelDelta.mapped && !vol.levelExchangePending) vol.levelCapacityValid = true;
     const VkDeviceSize kRec[3] = {32, 32, sizeof(Core::Water::SurfaceColumn)};                       // one-run, births, multi-run
     const VkDeviceSize srcOff[3] = {0, 0, vol.columns * 32};                                            // in surf / birthsPacked / surf
     const VkDeviceSize dstOff[3] = {vol.offSurf + 64, vol.offBirths, vol.offSurf + 64 + vol.columns * 32};

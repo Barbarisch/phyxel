@@ -21,6 +21,8 @@
 //            neighbour's mode-4 scrap test reads this column. Column-local; consumes slots 5 and 6.
 //   mode 6: LEVEL EXCHANGE (66): apply a host-booked fill delta to one real water column. Runs with frozen handling off, so a
 //            frozen brick column passes level without being woken or stepped.
+//   mode 7: LEVEL CAPACITY (66): after the call, report the contiguous room above each real column's highest wet cell. The next
+//            host pass caps paired exchange by this exact value, so no debit is booked when a sparse/solid receiver cannot fill.
 #define WC_BRICKS_BINDING 8
 #include "water_core.glsl"
 layout(local_size_x = 64) in;
@@ -33,7 +35,7 @@ layout(std430, set = 0, binding = 5)          buffer Dropped { float dropped[]; 
 layout(std430, set = 0, binding = 6) readonly buffer Solid { vec4 solid[]; };        // 20: (s, q, wake, ledger) per cell
 layout(std430, set = 0, binding = 7)          buffer Births  { float births[]; };   // 21: 8 floats per column
 layout(std430, set = 0, binding = 9)          buffer FLo     { float fLo[]; };      // 26.10: what a cell's float could not hold (wc_fill_advect)
-layout(std430, set = 0, binding = 10) readonly buffer LevelDelta { float levelDelta[]; }; // 66: one delta per dense x/z column
+layout(std430, set = 0, binding = 10) buffer LevelDelta { float levelDelta[]; }; // 66: host delta in; exact upward capacity out
 layout(std430, set = 0, binding = 11)          buffer FPrev      { float fPrev[]; };      // 66: exchanged frozen cells stay at rest
 // 26.10: f[i] += d with what the float store cannot hold kept in fLo[i] - every move below is exact
 void addExact(uint i, float d) { const float a = f[i]; precise float s = a + d; f[i] = s; fLo[i] += twoSumErr(a, d, s); }
@@ -113,7 +115,7 @@ void main() {
             for (int y = max(0, top); y < pc.ny && left > 0.0; ++y) {
                 if (absentCell(x, y, z)) break;   // slot 0 is shared dry air and is never writable
                 const uint i = cellIdx(x, y, z);
-                if (occ[i] != 0u) continue;
+                if (occ[i] != 0u) break;
                 const float room = max(0.0, cellVolume(x, y, z) - solid[i].x - f[i]);
                 const float put = min(room, left);
                 if (put > 0.0) { addExact(i, put); fPrev[i] = f[i]; left -= put; }
@@ -128,6 +130,17 @@ void main() {
                 if (take > 0.0) { addExact(i, -take); fPrev[i] = f[i]; left -= take; }
             }
         }
+    } else if (pc.mode == 7) {
+        float room = 0.0;
+        int top = -1;
+        for (int y = pc.ny - 1; y >= 0; --y) if (!absentCell(x, y, z) && f[cellIdx(x, y, z)] > 1e-6) { top = y; break; }
+        for (int y = max(0, top); top >= 0 && y < pc.ny; ++y) {
+            if (absentCell(x, y, z)) break;
+            const uint i = cellIdx(x, y, z);
+            if (occ[i] != 0u) break;
+            room += max(0.0, cellVolume(x, y, z) - solid[i].x - f[i]);
+        }
+        levelDelta[x + pc.nx * z] = room;
     } else if (pc.mode == 3) {
         for (int y = 0; y < pc.ny; ++y) {
             const uint i = cellIdx(x, y, z);

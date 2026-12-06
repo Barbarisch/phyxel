@@ -2520,7 +2520,7 @@ TEST_F(WaterRecordTilesTest, ASplashOnGeneratedWaterWakesAPatch) {
 // column; CONTROL: the same splash on the flat 2 m lake (no residue - ASplashOnGeneratedWaterWakesAPatch's books).
 TEST_F(WaterRecordTilesTest, APatchOverADeepUnevenLakeKeepsItsLevel) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    struct Out { double residue = 0, books = 0; float lo = 1e9f, hi = -1e9f, median = 0.0f; int live = 0, cols = 0; bool ok = false; };
+    struct Out { double residue = 0, books = 0, seedUnplaced = 0; float lo = 1e9f, hi = -1e9f, median = 0.0f; int live = 0, cols = 0; bool ok = false; };
     auto run = [&](bool deep, float tall, bool droplets = false) {
         Out o;
         auto state = [deep](const glm::ivec3& m) -> int {
@@ -2547,7 +2547,7 @@ TEST_F(WaterRecordTilesTest, APatchOverADeepUnevenLakeKeepsItsLevel) {
         mgr.addImpulse(glm::vec3(32.0f, top - 0.1f, 32.0f), 0.5f, 2.0f, glm::vec3(0.0f, -1.0f, 0.0f));
         if (ids.empty()) { ADD_FAILURE() << "no patch"; return o; }
         for (int k = 0; k < 60 * 3; ++k) mgr.update(1.0f / 60.0f);   // 3 s: the patch live, its far part near still
-        for (const AvRecord& r : mgr.list()) { o.residue += r.residueDropped; ++o.live; }
+        for (const AvRecord& r : mgr.list()) { o.residue += r.residueDropped; o.seedUnplaced += r.seedUnplacedM3; ++o.live; }
         // the surface the patch draws (its own field: source = its id), columns over 12 m from the splash
         std::vector<float> tops;
         for (const WaterSurfaceField* f : mgr.surfaceFields()) {
@@ -2569,8 +2569,9 @@ TEST_F(WaterRecordTilesTest, APatchOverADeepUnevenLakeKeepsItsLevel) {
     };
     const Out flat = run(false, 0.5f), deep = run(true, 0.5f), deepNoTall = run(true, 0.0f), deepDrops = run(true, 0.5f, true), flatDrops = run(false, 0.5f, true);
     for (auto [n, o] : {std::pair<const char*, Out>{"CONTROL flat 2 m", flat}, {"deep uneven, tall 0.5", deep}, {"deep uneven, tall off", deepNoTall}, {"deep uneven, droplets on", deepDrops}, {"flat 2 m, droplets on", flatDrops}})
-        std::printf("  %-24s live %d | residue %.6f m^3, books %+.4f m^3 | the patch's drawn surface > 12 m out: %d columns, median %.4f (%.4f..%.4f), the record %.1f\n",
-                    n, o.live, o.residue, o.books, o.cols, o.median, o.lo, o.hi, n[0] == 'C' || n[0] == 'f' ? 2.0 : 6.0);
+        std::printf("  %-24s live %d | residue %.6f m^3, seed unplaced %.6f, books %+.4f m^3 | the patch's drawn surface > 12 m out: %d columns, median %.4f (%.4f..%.4f), the record %.1f\n",
+                    n, o.live, o.residue, o.seedUnplaced, o.books, o.cols, o.median, o.lo, o.hi, n[0] == 'C' || n[0] == 'f' ? 2.0 : 6.0);
+    for (const Out& o : {flat, deep, deepNoTall, deepDrops, flatDrops}) EXPECT_NEAR(o.seedUnplaced, 0.0, 1e-6);
     EXPECT_NEAR(flatDrops.median, 2.0f, 1e-3f); EXPECT_NEAR(deepDrops.median, 6.0f, 1e-3f);
     EXPECT_NEAR(flat.median, 2.0f, 1e-3f) << "the patch draws its still water off the record's level";
     EXPECT_NEAR(deep.median, 6.0f, 1e-3f);
