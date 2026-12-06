@@ -56,7 +56,7 @@ All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-found
 | 2 | Splashes and floaters | A drop throws droplets; wood floats, rides the current, comes to rest | **SIGNED OFF** (2026-10-09 / 10-17; droplets cosmetic 51.11) | none recorded | `water_core_h1/current_floats_pond.mp4` |
 | 3 | Ripples (near) | The simulated surface's small waves, drawn on the water near the viewer | **SIGNED OFF** (2026-10-11, §22.12) | none recorded | `water_core_e/facet_fix_before_after.mp4` |
 | 4 | Wading, scene changes | A character slows in water and pushes a bow wave; water stays with its own world across scene loads | **SIGNED OFF** (2026-11-28, 58.6) | none recorded | `water_core_m4/sweep_a4_wade_v2_side_by_side.mp4`; scenes: `water_core_m4/sweep_a2i_scenes_v4.mp4` (the take the owner signed - v2 was the rejected one) |
-| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28); the frozen-edge level exchange (§66, 2026-12-05) | **BUILT, NOT SIGNED OFF:** §66 removes the permanent sharp level line in the rig (21.86 -> 1.80 mm; 1.90 mm with editor-style tick batching) without waking or allocating more columns. The same-camera generated-lake capture still needs a clean-GPU recording and the owner's review. | `water_core_m4/s4_splash_flyout.mp4` |
+| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28); the frozen-edge level exchange and no-energy wake (§66, 2026-12-06) | **BUILT, NOT SIGNED OFF:** §66 removes both the permanent sharp level line (21.86 -> 1.75 mm) and the ~49 mm square disturbance created when stored grid-8 water first became active. The same-camera generated-lake capture still needs a clean-GPU recording and the owner's review. | `water_core_m4/s4_splash_flyout.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). Built, not signed off: the launch-fill/moving-camera handoff fixes (§51.5-51.7, §58.4) | Focused camera flights at 40 and 120 m/s have zero motion holes and zero double-drawn points, but the owner has not yet seen the missing-segment complaint retested in a same-path clip. | none |
 | 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5); the 0.35 drawn-ripple gain for the white rectangles (§58.12/§61, 2026-12-05) | The rejected demo clip is only 7.45 actual fps (§62.8) and cannot judge engine cadence; a hard capture-quality gate is now built. The toned river gain previously measured zero near-white pixels, but both the speckles/line and cadence need a clean-GPU same-camera clip and owner review. | `water_core_m4/w53_clip.mp4` |
@@ -16739,7 +16739,7 @@ sea), the sand texture's dot rows, the creek bed's dotted texture.
 skin - not a film-covered sand flat; the beach question asked of the owner (water or dry past 48 m) rested on that misreading and is
 withdrawn.
 
-## 66. The level step inside a lake patch - a frozen edge that passes LEVEL without waking (2026-12-03 to 2026-12-05). Status: BUILT, not signed off
+## 66. The level step and wake squares inside a lake patch (2026-12-03 to 2026-12-06). Status: BUILT, not signed off
 
 **What the owner sees:** straight, stair-stepped dark lines across a lake around a splash while its patch is awake, and a faint line
 left after it sleeps (§61 demo, lake stop; §0a row 5's "level step inside a patch", 2-34 mm; the edge blend's open item, row 11).
@@ -16769,6 +16769,31 @@ signed-off rule "a splash costs the same in any lake" (51 S1) - so it ships OFF.
    only frozen columns with a nonzero booked delta, starting from their record-derived surface; it does not rescan unrelated seeded
    terrain. No column wakes, the disc (51 S1) is untouched, and there is no pool growth.
 6. **Chunk independence:** world-aligned brick columns and the volume's own water only.
+
+**L6 - waking stored water is not a disturbance source (2026-12-06).** The owner rejected the improved lake clip because several
+square rings and noisy edges appeared away from the dropped blocks as stored water became active. This was not a wake-footprint
+shape problem. The generated run bottom lies on the 1/8 m terrain lattice while the live solver uses 1/9 m cells. Its first partial
+cell therefore contains water only above an exact off-lattice bed, but centre-sampled occupancy sees the cell as open. Compaction
+mistook the unsampled bed fraction below that water for an air void and filled it when a frozen square first stepped, moving the
+surface by about 49 mm. Disabling compaction reduced the defect to 0.72 mm and proved the cause.
+
+The seed now retains the exact physical bottom of its highest connected surface run in a host-visible per-fine-column GPU buffer.
+Compaction never fills the off-lattice foundation cell, and a fresh record seed is not compacted until transport has changed the
+candidate pair by 0.05 cell in the current tick. This is a representation rule, not a new water level: it is cleared on a full
+grid replacement, does not move water, and real impacts still enter the existing transport/compaction path. The temporary radial
+wake-footprint experiment was removed; the original square cost margin remains, and its geometry is now visually inert.
+
+Two Release regressions were red before the fix and green after it:
+- `AWokenGeneratedLakeAddsNoSquareEdgeWithoutInput`: forcing the entire generated grid-8 patch awake with no body, momentum,
+  source or terrain edit leaves only a 0.97 mm uniform representation adjustment and a 0.01 mm worst adjacent-column step (red:
+  about 49 mm).
+- `AStagedLakeImpactDoesNotLaunchSquareWakeEdges`: the real three-block path moves the source surface 333 mm; during the six-frame
+  pre-arrival window, water beyond 3 m stays within 1.28 mm of its stored level and its worst adjacent step is 1.85 mm.
+
+The return path has a separate 8-to-9 correction: it remembers each seeded record run's bottom/top and a local bed-occupancy hash,
+then reconstructs the old top from the current mass only when that bed is unchanged. `AGeneratedLakePatchReturnsWithoutALevelRectangle`
+returns 1,764 columns at exactly 6.00000 m with a 0.00 mm step and zero book change; `AChangedBedDoesNotReuseTheGrid8RunAnchor`
+lowers the returned top to 5.94444 m after a real dig, proving the correction cannot pin water over edited terrain.
 
 **Tests (red first, Release results 2026-12-05):**
 - (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push): OFF holds a 21.86 mm sharp step; ON leaves

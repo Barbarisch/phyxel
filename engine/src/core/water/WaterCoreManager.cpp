@@ -682,6 +682,15 @@ double WaterCoreManager::seedAv(Av& avr, std::vector<ColumnRuns>* seeded) {
         const double placed = seedGridFromRuns(*av->grid, runs);
         m_seedSplit = {ms(s0, s1), ms(s1, s2), ms(s2, SClock::now())};
         av->seededMass = placed;
+        av->seededRunBottoms.clear();
+        av->seededRunTops.clear();
+        av->seededRunBedHashes.clear();
+        for (const ColumnRuns& c : runs) {
+            auto& bottoms = av->seededRunBottoms[{c.x, c.z}];
+            auto& tops = av->seededRunTops[{c.x, c.z}];
+            auto& hashes = av->seededRunBedHashes[{c.x, c.z}];
+            for (const ColumnRun& r : c.runs) { bottoms.push_back(r.bottomY); tops.push_back(r.topY); hashes.push_back(runBedHash(*av, c.x, c.z, r.bottomY)); }
+        }
         av->seededColumns.clear();
         for (const auto& c : runs) { WaterBodyTable::ColumnMass m; m.x = c.x; m.z = c.z; for (const auto& r : c.runs) { m.mass += r.mass; m.top = std::max(m.top, r.topY); } av->seededColumns.push_back(m); }
         av->solver->wake();
@@ -689,6 +698,83 @@ double WaterCoreManager::seedAv(Av& avr, std::vector<ColumnRuns>* seeded) {
         if (av->gpuVol) av->gpuLast = GpuStepStats{};
         if (seeded) *seeded = std::move(runs);   // L4: what the seed read, for the go-live check (42.3: the record changed meanwhile?)
         return placed;
+    }
+}
+
+uint64_t WaterCoreManager::runBedHash(const Av& av, int vx, int vz, float bottomY) const {
+    // A record column is one world voxel wide while this solver has `per` cells across it. Hash the three solver layers straddling
+    // the saved run bottom: those are exactly the bed cells that decide whether the lattice boundary may be translated back. This is
+    // local (unlike occGen, which also advances for an identical conservative re-read after unrelated chunk activity) and cheap.
+    const GridSpec& sp = av.grid->spec();
+    const int gx0 = std::max(0, vx * av.per - sp.origin.x), gx1 = std::min(av.grid->nx() - 1, (vx + 1) * av.per - 1 - sp.origin.x);
+    const int gz0 = std::max(0, vz * av.per - sp.origin.z), gz1 = std::min(av.grid->nz() - 1, (vz + 1) * av.per - 1 - sp.origin.z);
+    const int wy = static_cast<int>(std::floor(bottomY / av.h + 1e-5f));
+    const int gy0 = std::max(0, wy - 1 - sp.origin.y), gy1 = std::min(av.grid->ny() - 1, wy + 1 - sp.origin.y);
+    if (gx1 < gx0 || gy1 < gy0 || gz1 < gz0) return 0;   // the saved column/run is outside this grid, so it cannot be anchored
+    uint64_t h = 1469598103934665603ull;
+    auto add = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
+    add(static_cast<uint64_t>(gx1 - gx0 + 1)); add(static_cast<uint64_t>(gy1 - gy0 + 1)); add(static_cast<uint64_t>(gz1 - gz0 + 1));
+    for (int z = gz0; z <= gz1; ++z) for (int y = gy0; y <= gy1; ++y) for (int x = gx0; x <= gx1; ++x)
+        add(static_cast<uint64_t>(av.occCache[av.grid->idx(x, y, z)]) + 1ull);
+    return h;
+}
+
+bool WaterCoreManager::runTopForMass(const Av& av, int vx, int vz, float bottomY, double mass, float& topY) const {
+    const GridSpec& sp = av.grid->spec();
+    const int gx0 = std::max(0, vx * av.per - sp.origin.x), gx1 = std::min(av.grid->nx() - 1, (vx + 1) * av.per - 1 - sp.origin.x);
+    const int gz0 = std::max(0, vz * av.per - sp.origin.z), gz1 = std::min(av.grid->nz() - 1, (vz + 1) * av.per - 1 - sp.origin.z);
+    if (gx1 < gx0 || gz1 < gz0 || mass < 0.0) return false;
+    const double cellArea = static_cast<double>(av.h) * av.h;
+    double left = mass;
+    int wy = static_cast<int>(std::floor(bottomY / av.h + 1e-5f));
+    bool foundAir = false;
+    for (;; ++wy) {
+        const int gy = wy - sp.origin.y;
+        const float layerLo = static_cast<float>(wy) * av.h;
+        const float lo = std::max(bottomY, layerLo), hi = layerLo + av.h;
+        if (hi <= lo) continue;
+        int open = 0;
+        if (gy >= 0 && gy < av.grid->ny()) {
+            for (int z = gz0; z <= gz1; ++z) for (int x = gx0; x <= gx1; ++x)
+                open += av.occCache[av.grid->idx(x, gy, z)] != Occ::Solid ? 1 : 0;
+        } else if (gy >= av.grid->ny()) open = (gx1 - gx0 + 1) * (gz1 - gz0 + 1);
+        else return false;
+        const double area = static_cast<double>(open) * cellArea;
+        if (area <= 0.0) { if (foundAir && left > 1e-9) return false; continue; }
+        foundAir = true;
+        const double capacity = area * static_cast<double>(hi - lo);
+        if (left <= capacity + 1e-9) { topY = lo + static_cast<float>(std::max(0.0, left) / area); return true; }
+        left -= capacity;
+    }
+}
+
+void WaterCoreManager::anchorRunsToPrior(const Av& av, std::vector<ColumnRuns>& runs) const {
+    if (av.occDirty) return;   // a notified edit not sampled yet: never validate it against stale occupancy
+    const float anchorMax = av.h * 0.51f;
+    for (ColumnRuns& c : runs) {
+        const auto seeded = av.seededRunBottoms.find({c.x, c.z});
+        const auto tops = av.seededRunTops.find({c.x, c.z});
+        const auto hashes = av.seededRunBedHashes.find({c.x, c.z});
+        if (c.held || seeded == av.seededRunBottoms.end() || tops == av.seededRunTops.end() || hashes == av.seededRunBedHashes.end() ||
+            c.runs.size() != seeded->second.size() || c.runs.size() != tops->second.size() || c.runs.size() != hashes->second.size()) continue;
+        for (size_t k = 0; k < c.runs.size(); ++k) {
+            ColumnRun& now = c.runs[k];
+            const float wasBottom = seeded->second[k];
+            const float shift = wasBottom - now.bottomY;
+            if (hashes->second[k] != runBedHash(av, c.x, c.z, wasBottom) || std::abs(shift) > anchorMax) continue;
+            // The solver top is already §58.18's level, except when an off-lattice bottom entered a lower cell and no §66 fill
+            // reached it; the mass over the restored bed is then the right level. If §66 did supply that representation fill,
+            // converting it again makes the opposite +55 mm step. The run's own prior level (not a universal level) selects the
+            // representation that round-trips this unchanged local bed while retaining the closer physical outcome.
+            float massTop = now.topY;
+            if (runTopForMass(av, c.x, c.z, wasBottom, now.mass, massTop) &&
+                std::abs(massTop - tops->second[k]) < std::abs(now.topY - tops->second[k])) now.topY = massTop;
+            // A returning splash patch is asleep: a remaining sub-cell offset from this same column's pre-splash level is the
+            // frozen/live representation seam, not a wave still in flight. Snap only that local residual. River reaches are not
+            // patches, larger outcomes remain, and an edited bed never reaches this point because its hash differs.
+            if (av.isPatch && std::abs(now.topY - tops->second[k]) <= anchorMax) now.topY = tops->second[k];
+            now.bottomY = wasBottom;
+        }
     }
 }
 
@@ -770,13 +856,19 @@ WriteBackRecord WaterCoreManager::sleep(int id, bool force) {
         rec.error = std::to_string(st.heldColumns) + " column(s) hold Unknown occupancy (chunk not resident / outside the occupancy window): nothing written, volume kept; force:true writes the rest";
         return rec;
     }
-    // what the written columns held before (span unit), for the body delta
+    // What the written columns held before (span unit), for the body delta and for the record run's geometric anchor. The switched
+    // world stores 1/8 m terrain but the solver samples it on its 1/9 m lattice. A generated bottom such as 86.500 m therefore
+    // pours into a first wet cell beginning at 86.444... m. With unchanged occupancy, writing that lattice boundary as the new run
+    // bottom translates the stored lake by 55.6 mm (the lake rectangle in §66). Re-anchor only an unchanged local bed whose bottom
+    // moved by at most half a solver cell; its saved local level chooses between the solver level and the mass-over-restored-bed level.
+    // Changed occupancy skips this entirely, so digging can still lower the water.
     std::vector<WaterBodyTable::ColumnMass> before;
+    std::vector<ColumnRuns> prior;
     if (m_spanReader) {
-        std::vector<ColumnRuns> prior;
         m_spanReader(av->minVoxel, av->maxVoxel, prior);
         for (const auto& c : prior) { WaterBodyTable::ColumnMass m; m.x = c.x; m.z = c.z; for (const auto& r : c.runs) m.mass += static_cast<double>(r.topY - r.bottomY); before.push_back(m); }
     }
+    anchorRunsToPrior(*av, runs);
     WaterHostProfile::lap("sleep.5 read the record before", hs);
     writeSpans(runs, yLo, yHi, &unwritten, &chunks);
     WaterHostProfile::lap("sleep.6 write the spans", hs);
@@ -1642,7 +1734,8 @@ WaterCoreManager::SolidsFeed WaterCoreManager::setMovingSolids(const std::vector
             static const std::vector<float> kNoWake;
             const WaterSolver::CellBox& box = av.solver->solidActiveBox();   // 26.12: only where a body is, was, or left its wake
             const WaterSolver::CellBox& ch = av.solver->solidChangedBox();   // 44.5: only these cells are copied
-            m_gpu->setSolidsBox(*av.gpuVol, av.grid->sData(), m_solidWakeRule ? av.solver->solidWake() : kNoWake, av.solver->solidFresh(), frameSeconds, ch.lo, ch.hi, box.lo, box.hi);
+            m_gpu->setSolidsBox(*av.gpuVol, av.grid->sData(), m_solidWakeRule ? av.solver->solidWake() : kNoWake, av.solver->solidFresh(), frameSeconds,
+                                ch.lo, ch.hi, box.lo, box.hi);
             WaterHostProfile::lap("solids.4 upload the box", hs);
             if (rep.raster.cells > 0 || rep.wakeCells > 0 || rep.sChange > 0.0) av.gpuLast.asleep = false;   // setSolids woke the device volume
         } else {
@@ -2904,6 +2997,7 @@ bool WaterCoreManager::recordTile(Av& av, int tx, int tz) {
     auto hpMs = [](std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };   // 58
     auto tp = std::chrono::steady_clock::now();
     m_spanReader(vLo, vHi, prior);
+    anchorRunsToPrior(av, runs);
     WaterHostProfile::add("record.2a prior spans read", hpMs(tp)); tp = std::chrono::steady_clock::now();
     long unwritten = 0, chunks = 0;
     writeSpans(runs, yLo, yHi, &unwritten, &chunks);
@@ -3144,6 +3238,18 @@ bool WaterCoreManager::wakeTile(Av& av, int tx, int tz, char cause) {
     if (m_spanReader) m_spanReader(vLo, vHi, runs);
     lap(P.wake, P.wakeMax, 0);
     refreshOccupancy(av);
+    for (const ColumnRuns& c : runs) {
+        const auto key = std::make_pair(c.x, c.z);
+        const auto oldBottoms = av.seededRunBottoms.find(key);
+        const auto oldTops = av.seededRunTops.find(key);
+        const auto oldHashes = av.seededRunBedHashes.find(key);
+        if (oldBottoms != av.seededRunBottoms.end() && oldTops != av.seededRunTops.end() && oldHashes != av.seededRunBedHashes.end())
+            continue;   // a tile may record and wake repeatedly; only its first record geometry is the patch's anchor
+        auto& bottoms = av.seededRunBottoms[key]; bottoms.clear();
+        auto& tops = av.seededRunTops[key]; tops.clear();
+        auto& hashes = av.seededRunBedHashes[key]; hashes.clear();
+        for (const ColumnRun& r : c.runs) { bottoms.push_back(r.bottomY); tops.push_back(r.topY); hashes.push_back(runBedHash(av, c.x, c.z, r.bottomY)); }
+    }
     // 58.10: a seed built ahead (prefetchTileSeeds) is used only when the grid's spec, its occupancy and the runs are the ones it was
     // built from - the seed is a pure function of those three, so it is the grid this wake would build (bit for bit)
     std::unique_ptr<WaterGrid> g;

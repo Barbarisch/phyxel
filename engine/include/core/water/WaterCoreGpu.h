@@ -231,6 +231,7 @@ public:
         int lastTravelForTest = 0;   ///< 26.23 diagnostic: the travel the residency allowed this call (cells)   ///< 26.23 diagnostic: packed bricks holding LIQUID at the call's start
         double unstoredM3 = 0.0;          ///< water the last upload could not store (counted, never silent)
         Buffer f, fOrig, fPrev, u, v, w, uOld, vOld, wOld, occ, src, liq, diag, rhs, p, res;
+        Buffer seedFloor;              ///< 66 L6: exact physical bottom of the seeded surface run per dense column (0 = none/aligned)
         Buffer pg;                       ///< 50.6d: per cell, this substep's still-water guess (scratch); the sweeps solve p - pg
         Buffer fLo;                      ///< 26.10: per cell, the part of the transport's fill change the float store could not hold
         Buffer valA, valB, knownA, knownB, first, keep, dropped, part, part2, out;

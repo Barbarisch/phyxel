@@ -2578,6 +2578,258 @@ TEST_F(WaterRecordTilesTest, APatchOverADeepUnevenLakeKeepsItsLevel) {
     EXPECT_NEAR(deepNoTall.median, 6.0f, 1e-3f);
 }
 
+// 66 L5 - activating record tiles is only a storage transition. It must not add a second, square-shaped splash at the tile edges.
+// Reproduce the generated grid-8 lake, finish the staged patch, then feed the same three 1/3 m bodies and their downward momentum
+// used by the lake demo. Before a physical wave can travel three metres, every column outside that radius
+// must still be at the stored level. The 2026-12-06 lake clip's red shows several square rings appearing together on activation.
+TEST_F(WaterRecordTilesTest, AStagedLakeImpactDoesNotLaunchSquareWakeEdges) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    auto state = [](const glm::ivec3& micro) -> int {
+        const int voxelX = (16 * micro.x + 8) / 18;
+        const int bed8 = 12 + ((voxelX & 1) == 0 ? 1 : 0);
+        const int voxelY = (16 * micro.y + 8) / 18;
+        return voxelY < bed8 ? 1 : 0;
+    };
+    WaterCoreManager mgr(state);
+    std::string err;
+    ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
+    mgr.setDroplets(false); mgr.setRealtime(true);
+    FakeRecord record; record.install(mgr);
+    constexpr int W = 64; constexpr float top = 6.0f;
+    for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) {
+        ColumnRun r; r.bottomY = 1.5f; r.topY = top; r.mass = r.topY - r.bottomY;
+        record.cols[{x, z}].push_back(r);
+    }
+    const glm::vec3 centre(32.0f, top - 0.1f, 32.0f);
+    std::set<int> before;
+    for (const AvRecord& a : mgr.list()) before.insert(a.id);
+    std::vector<int> ids = mgr.wakeSleptNear(centre, 0.5f);
+    const auto buildStart = std::chrono::steady_clock::now();
+    while ((ids.empty() || mgr.patchPaceStats().building > 0) &&
+           std::chrono::steady_clock::now() - buildStart < std::chrono::seconds(10)) {
+        mgr.update(1.0f / 60.0f); mgr.surfaceFields();
+        for (const AvRecord& a : mgr.list()) if (!before.count(a.id)) ids.push_back(a.id);
+    }
+    ASSERT_FALSE(ids.empty()) << "the staged generated-water patch never became live";
+    ASSERT_EQ(mgr.patchPaceStats().building, 0) << "the quiet patch seed did not finish before the held impact";
+    const int id = ids.front();
+    float worst = 0.0f, worstStep = 0.0f, sourceMotion = 0.0f; int worstFrame = -1, worstX = -1, worstZ = -1, samples = 0;
+    auto inspect = [&](int frame) {
+        float frameWorst = 0.0f, frameStep = 0.0f;
+        for (const WaterSurfaceField* f : mgr.surfaceFields()) {
+            if (!f || f->source != id) continue;
+            if (frame == 0) std::printf("  wake field: origin %d,%d h %.6f dims %d,%d source %d\n", f->origin.x, f->origin.z, f->h, f->nx, f->nz, f->source);
+            auto level = [&](int x, int z) {
+                const SurfaceColumn& c = f->at(x, z);
+                const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                return n > 0 ? c.top[n - 1] : std::numeric_limits<float>::quiet_NaN();
+            };
+            for (int z = 0; z < f->nz; ++z) for (int x = 0; x < f->nx; ++x) {
+                const float wx = (f->origin.x + x + 0.5f) * f->h, wz = (f->origin.z + z + 0.5f) * f->h;
+                const float y = level(x, z); if (std::isnan(y)) continue;
+                const float d = std::abs(y - top);
+                const float distance = std::hypot(wx - centre.x, wz - centre.z);
+                if (distance < 1.5f) sourceMotion = std::max(sourceMotion, d);
+                if (distance < 3.0f) continue;
+                frameWorst = std::max(frameWorst, d);
+                if (d > worst) { worst = d; worstFrame = frame; worstX = x; worstZ = z; }
+                if (x + 1 < f->nx) { const float q = level(x + 1, z); if (!std::isnan(q)) { const float s = std::abs(q - y); frameStep = std::max(frameStep, s); worstStep = std::max(worstStep, s); } }
+                if (z + 1 < f->nz) { const float q = level(x, z + 1); if (!std::isnan(q)) { const float s = std::abs(q - y); frameStep = std::max(frameStep, s); worstStep = std::max(worstStep, s); } }
+                ++samples;
+            }
+        }
+        std::printf("  wake frame %d: level %.2f mm, step %.2f mm\n", frame, 1000.0f * frameWorst, 1000.0f * frameStep);
+    };
+    inspect(0);
+    // Six frames is the pre-arrival window for this probe. Past it the source's real wave reaches 3 m and must be allowed through.
+    for (int frame = 1; frame <= 6; ++frame) {
+        std::vector<MovingSolid> blocks;
+        for (int k = 0; k < 3; ++k) {
+            MovingSolid b;
+            b.centre = centre + glm::vec3(0.7f * static_cast<float>(k - 1), 0.20f - (4.0f / 60.0f) * static_cast<float>(frame - 1), 0.0f);
+            b.halfExtents = glm::vec3(1.0f / 6.0f); b.velocity = glm::vec3(0.0f, -4.0f, 0.0f); b.id = static_cast<uint64_t>(k + 1); b.fresh = frame == 1;
+            blocks.push_back(b);
+        }
+        const WaterCoreManager::SolidsFeed fed = mgr.setMovingSolids(blocks, 1.0f / 60.0f);
+        EXPECT_GT(fed.rasterCells, 0) << "the regression stopped exercising the real moving-solid lake path";
+        std::vector<WaterCoreManager::MomentumRecord> impacts;
+        for (const MovingSolid& b : blocks) impacts.push_back({b.centre, 0.35f, glm::vec3(0.0f, -0.05f, 0.0f)});
+        EXPECT_EQ(mgr.applyMomentum(impacts).applied, 3);
+        mgr.update(1.0f / 60.0f); inspect(frame);
+    }
+    std::printf("  generated-lake activation: source motion %.2f mm; outside 3 m: %d samples, worst level %.2f mm (frame %d at field %d,%d), worst adjacent step %.2f mm\n",
+                1000.0f * sourceMotion, samples, 1000.0f * worst, worstFrame, worstX, worstZ, 1000.0f * worstStep);
+    EXPECT_LE(worst, 0.002f) << "waking record tiles launched a disturbance away from the source";
+    EXPECT_LE(worstStep, 0.002f) << "the activation footprint drew a square tile edge";
+    EXPECT_GT(sourceMotion, 0.002f) << "removing the boundary artifact also removed the real impact disturbance";
+}
+
+// The stricter half of L5: isolate waking from every physical cause. Forcing the whole generated-lake patch from frozen to awake
+// has no body, momentum record, source or terrain edit. Before L6, compaction mistook the off-lattice grid-8 foundation fraction
+// for an air void and drew a 49 mm rectangle. A harmless uniform sub-millimetre representation adjustment is allowed; a local
+// adjacent-column step is not, because that step is the artificial wake edge visible in the rejected clip.
+TEST_F(WaterRecordTilesTest, AWokenGeneratedLakeAddsNoSquareEdgeWithoutInput) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    auto state = [](const glm::ivec3& micro) -> int {
+        const int voxelX = (16 * micro.x + 8) / 18;
+        const int bed8 = 12 + ((voxelX & 1) == 0 ? 1 : 0);
+        const int voxelY = (16 * micro.y + 8) / 18;
+        return voxelY < bed8 ? 1 : 0;
+    };
+    WaterCoreManager mgr(state);
+    std::string err;
+    ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
+    mgr.setDroplets(false); mgr.setRealtime(true);
+    FakeRecord record; record.install(mgr);
+    constexpr int W = 64; constexpr float top = 6.0f;
+    for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) {
+        ColumnRun r; r.bottomY = 1.5f; r.topY = top; r.mass = r.topY - r.bottomY;
+        record.cols[{x, z}].push_back(r);
+    }
+    const glm::vec3 centre(32.0f, top - 0.1f, 32.0f);
+    std::vector<int> ids = mgr.wakeSleptNear(centre, 0.5f);
+    const auto buildStart = std::chrono::steady_clock::now();
+    while ((ids.empty() || mgr.patchPaceStats().building > 0) &&
+           std::chrono::steady_clock::now() - buildStart < std::chrono::seconds(10)) {
+        mgr.update(1.0f / 60.0f); mgr.surfaceFields();
+        if (ids.empty()) for (const AvRecord& a : mgr.list()) ids.push_back(a.id);
+    }
+    ASSERT_FALSE(ids.empty()); ASSERT_EQ(mgr.patchPaceStats().building, 0);
+    const int id = ids.front();
+    ASSERT_TRUE(mgr.setPartialWake(id, false));
+    float worst = 0.0f, worstStep = 0.0f;
+    auto inspect = [&]() {
+        for (const WaterSurfaceField* f : mgr.surfaceFields()) {
+            if (!f || f->source != id) continue;
+            auto level = [&](int x, int z) {
+                const SurfaceColumn& c = f->at(x, z);
+                const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+                return n > 0 ? c.top[n - 1] : std::numeric_limits<float>::quiet_NaN();
+            };
+            for (int z = 0; z < f->nz; ++z) for (int x = 0; x < f->nx; ++x) {
+                const float y = level(x, z); if (std::isnan(y)) continue;
+                worst = std::max(worst, std::abs(y - top));
+                if (x + 1 < f->nx) { const float q = level(x + 1, z); if (!std::isnan(q)) worstStep = std::max(worstStep, std::abs(q - y)); }
+                if (z + 1 < f->nz) { const float q = level(x, z + 1); if (!std::isnan(q)) worstStep = std::max(worstStep, std::abs(q - y)); }
+            }
+        }
+    };
+    inspect();
+    for (int frame = 0; frame < 6; ++frame) { mgr.update(1.0f / 60.0f); inspect(); }
+    std::printf("  generated-lake wake with no input: worst level %.2f mm, worst adjacent step %.2f mm\n",
+                1000.0f * worst, 1000.0f * worstStep);
+    EXPECT_LE(worst, 0.0011f) << "waking stored water materially changed its level without a physical input";
+    EXPECT_LE(worstStep, 0.0001f) << "waking stored water drew its activation boundary";
+}
+
+// 66 L4 - the generated-lake clip's remaining rectangle appears only after the patch returns to the record. A fresh pre/post dump
+// proved the exact conversion defect: an untouched run [86.500, 90.000] returned as [86.444, 89.940], a 59.8 mm level drop. The
+// switched world stores 1/8 m terrain while water samples it on the 1/9 m lattice, so a generated run bottom on an eighth boundary
+// is generally off the solver lattice. Reproduce that exact 8-to-9 mapping, make the shipped splash patch, wait through auto-sleep
+// and the staged handoff, then inspect the record on both sides of every 1 m seam through the returned box.
+TEST_F(WaterRecordTilesTest, AGeneratedLakePatchReturnsWithoutALevelRectangle) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    uint64_t solidsRevision = 1;
+    auto state = [](const glm::ivec3& micro) -> int {
+        // Alternating grid-8 subcolumns end at 1.500 and 1.625 m. On the 1/9 solver this makes the same partially open foundation
+        // layer as RiverCarve: the run's stored level is not bottom + water depth, so a pure height translation is insufficient.
+        const int voxelX = (16 * micro.x + 8) / 18;
+        const int bed8 = 12 + ((voxelX & 1) == 0 ? 1 : 0);
+        const int voxelY = (16 * micro.y + 8) / 18;   // WorldReads::occupiedMicro: 1/8 voxel under the 1/9 cell centre
+        return voxelY < bed8 ? 1 : 0;
+    };
+    WaterCoreManager mgr(state, [&]() { return solidsRevision; });
+    std::string err;
+    ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
+    mgr.setDroplets(false); mgr.setRealtime(true);
+    FakeRecord record; record.install(mgr);
+    constexpr int W = 64; constexpr float top = 6.0f;
+    for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) {
+        ColumnRun r; r.bottomY = 1.5f;
+        r.topY = top; r.mass = r.topY - r.bottomY; record.cols[{x, z}].push_back(r);
+    }
+    const double placed = record.water(state);
+    const glm::vec3 centre(32.0f, top - 0.1f, 32.0f);
+    const std::vector<int> ids = wakeNearLive(mgr, centre, 0.5f, false);
+    ASSERT_FALSE(ids.empty()) << "the splash made no generated-water patch";
+    glm::ivec3 lo(0), hi(0);
+    if (const AvRecord* a = mgr.find(ids.front())) { lo = a->minVoxel; hi = a->maxVoxel; }
+    // Chunk/pack activity elsewhere can advance the world revision while this patch is alive. With no change-list the manager must
+    // conservatively re-read the whole occupancy box, but identical bed cells must not turn off the geometric correction. This is
+    // what the natural RiverCarve lifecycle does between its tile seed and record return.
+    ++solidsRevision;
+    AvRecord stepped;
+    ASSERT_TRUE(mgr.step(ids.front(), 1, 1.0f / 60.0f, &stepped));
+    // Force only the snapshot so this regression measures the 8-to-9 write-back conversion, not the separate rest detector.
+    // The real RiverCarve acceptance below uses the natural splash/settle/auto-sleep lifecycle.
+    const WriteBackRecord slept = mgr.sleep(ids.front(), true);
+    ASSERT_TRUE(slept.ok) << slept.error;
+    bool returned = mgr.list().empty() && mgr.retiringCount() == 0;
+    int frames = 0;
+    for (; !returned && frames < 60 * 10; ++frames) {
+        mgr.update(1.0f / 60.0f); mgr.surfaceFields();
+        if (mgr.list().empty() && mgr.retiringCount() == 0) { returned = true; break; }
+    }
+    ASSERT_TRUE(returned) << "the forced snapshot did not finish its staged record handoff in 10 s";
+
+    float minTop = 1e9f, maxTop = -1e9f, maxStep = 0.0f; int cols = 0;
+    const int x0 = std::max(0, lo.x - 1), x1 = std::min(W - 1, hi.x + 1);
+    const int z0 = std::max(0, lo.z - 1), z1 = std::min(W - 1, hi.z + 1);
+    auto columnTop = [&](int x, int z) {
+        const auto it = record.cols.find({x, z});
+        return it == record.cols.end() || it->second.empty() ? -1e30f : it->second.back().topY;
+    };
+    for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) {
+        const float y = columnTop(x, z); ASSERT_GT(y, -1e20f);
+        minTop = std::min(minTop, y); maxTop = std::max(maxTop, y); ++cols;
+        if (x < x1) maxStep = std::max(maxStep, std::abs(columnTop(x + 1, z) - y));
+        if (z < z1) maxStep = std::max(maxStep, std::abs(columnTop(x, z + 1) - y));
+    }
+    const double books = record.water(state) - placed;
+    std::printf("  generated grid-8 lake after forced return at %.2f s: %d record columns, top %.5f..%.5f m, max adjacent step %.2f mm, books %+.6f m^3\n",
+                frames / 60.0, cols, minTop, maxTop, 1000.0f * maxStep, books);
+    EXPECT_LE(maxStep, 0.0025f) << "the returned patch left a visible rectangle in the flat lake";
+    EXPECT_LE(maxTop - minTop, 0.0030f) << "the returned box settled to a different level than the lake around it";
+    EXPECT_LT(std::abs(books), 1e-3) << "the write-back changed the lake's water";
+}
+
+// The grid-8 anchor is only a representation correction. If the bed really changes after the tile wakes, its occupancy generation
+// changes and the old bottom must not be restored: digging remains able to lower water (and never creates any).
+TEST_F(WaterRecordTilesTest, AChangedBedDoesNotReuseTheGrid8RunAnchor) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    int bed8 = 12;
+    auto state = [&bed8](const glm::ivec3& micro) -> int {
+        const int voxelY = (16 * micro.y + 8) / 18;
+        return voxelY < bed8 ? 1 : 0;
+    };
+    WaterCoreManager mgr(state);
+    std::string err;
+    ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
+    mgr.setDroplets(false); mgr.setRealtime(true);
+    FakeRecord record; record.install(mgr);
+    constexpr int W = 64;
+    for (int z = 0; z < W; ++z) for (int x = 0; x < W; ++x) {
+        ColumnRun r; r.bottomY = 1.5f; r.topY = 6.0f; r.mass = 4.5; record.cols[{x, z}].push_back(r);
+    }
+    const double placed = record.total();
+    const glm::vec3 centre(32.0f, 5.9f, 32.0f);
+    const std::vector<int> ids = wakeNearLive(mgr, centre, 0.5f, false);
+    ASSERT_FALSE(ids.empty());
+    bed8 = 4; mgr.markSolidsDirty();   // a real 1 m lowering, after the record tile is in live cells
+    const WriteBackRecord slept = mgr.sleep(ids.front(), true);
+    ASSERT_TRUE(slept.ok) << slept.error;
+    for (int k = 0; mgr.retiringCount() > 0 && k < 600; ++k) { mgr.update(1.0f / 60.0f); mgr.surfaceFields(); }
+    ASSERT_EQ(mgr.retiringCount(), 0);
+    const auto it = record.cols.find({32, 32});
+    ASSERT_NE(it, record.cols.end()); ASSERT_FALSE(it->second.empty());
+    const float returnedTop = it->second.back().topY;
+    const double books = record.total() - placed;
+    std::printf("  changed grid-8 bed: returned top %.5f m (old anchor 6.00000), books %+.6f m^3\n", returnedTop, books);
+    EXPECT_LT(returnedTop, 5.97f) << "the unchanged-bed correction pinned water above a real dig";
+    EXPECT_GT(returnedTop, 5.90f) << "the forced snapshot moved more than the one grid-9 anchor cell";
+    EXPECT_LT(std::abs(books), 1e-3) << "the bed edit snapshot changed the stored water";
+}
+
 // 58.5 - a recorded river is drawn with its current. Live (RiverCarve, the shader's flow view) the simulated reach drew green (its
 // flow) and the record river beyond it black (u = w = 0): the shader draws moving water choppier, so one river changed its look at the
 // reach's box edge. A recorded river 14 m wide 2 m deep with a 0.6 m/s current along +x, record tiles drawn near the viewer, no volume.

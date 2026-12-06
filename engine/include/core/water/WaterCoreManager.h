@@ -1199,6 +1199,9 @@ private:
         std::set<std::pair<int, int>> shoreDry;          // 55.4: ... that held no water when made
         glm::ivec3 patchParentLo{0}, patchParentHi{0};   // 51 S2: the slept box it belongs to
         double seededMass = 0.0;
+        std::map<std::pair<int, int>, std::vector<float>> seededRunBottoms;   ///< off-lattice record bottoms removed while a tile is live
+        std::map<std::pair<int, int>, std::vector<float>> seededRunTops;      ///< prior local levels disambiguate solver-top vs mass-top after §66 exchange
+        std::map<std::pair<int, int>, std::vector<uint64_t>> seededRunBedHashes;   ///< occupancy beside each saved bottom; only an unchanged bed may reuse it
         std::vector<WaterBodyTable::ColumnMass> seededColumns;   // per-column seed for the body credit
         WaterSurfaceField field;        // Phase F: the last surface field
         /// 27.15: a woken tile's surface drawn from its seed, re-applied over every GPU surface read until the surface comes from a
@@ -1244,6 +1247,9 @@ private:
     Av* volumeById(int id) { for (auto& a : m_avs) if (a->id == id) return a.get(); return nullptr; }
     bool isAsleep(const Av& av) const { return av.backend == "gpu" ? av.gpuLast.asleep : av.solver->asleep(); }
     void refreshOccupancy(Av& av);
+    uint64_t runBedHash(const Av& av, int vx, int vz, float bottomY) const;
+    bool runTopForMass(const Av& av, int vx, int vz, float bottomY, double mass, float& topY) const;
+    void anchorRunsToPrior(const Av& av, std::vector<ColumnRuns>& runs) const;
     Occ sampleOccupancy(const Av& av, const glm::ivec3& cellLocal) const;
     AvRecord record(const Av& av) const;
     void pullBoundaryTotals(Av& av);   ///< 54.2: the GPU's collected exchanges into the solver's list

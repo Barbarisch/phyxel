@@ -37,6 +37,7 @@ layout(std430, set = 0, binding = 7)          buffer Births  { float births[]; }
 layout(std430, set = 0, binding = 9)          buffer FLo     { float fLo[]; };      // 26.10: what a cell's float could not hold (wc_fill_advect)
 layout(std430, set = 0, binding = 10) buffer LevelDelta { float levelDelta[]; }; // 66: host delta in; exact upward capacity out
 layout(std430, set = 0, binding = 11)          buffer FPrev      { float fPrev[]; };      // 66: exchanged frozen cells stay at rest
+layout(std430, set = 0, binding = 12) readonly buffer SeedFloor { float seedFloor[]; };   // 66 L6: exact record run bottom
 // 26.10: f[i] += d with what the float store cannot hold kept in fLo[i] - every move below is exact
 void addExact(uint i, float d) { const float a = f[i]; precise float s = a + d; f[i] = s; fLo[i] += twoSumErr(a, d, s); }
 
@@ -84,6 +85,7 @@ void main() {
     } else if (pc.mode == 1) {
         const float vfall = sqrt(2.0 * pc.gravity * pc.h);
         const float cap = vfall * pc.dt / pc.h;
+        const uint denseCol = uint(x + pc.nx * z);
         for (int y = 0; y + 1 < pc.ny; ++y) {
             const float fb = f[cellIdx(x, y, z)];
             const float Vb = cellVolume(x, y, z);   // 27.22: a tall cell's f is a volume, full at H
@@ -92,6 +94,16 @@ void main() {
             if (Vb * (1.0 - sb) - fb < pc.vcBand) continue;   // 50.6c: the compaction band (pc.vcBand in this mode) - a deficit under it is not a void
             const float fa = f[cellIdx(x, y + 1, z)];
             if (fa <= 0.0) continue;
+            // A fresh record seed is already a valid still-water representation. Do not let compaction be its first change: only
+            // clean a void after transport has measurably changed this pair during the current tick. A real impact moves far more
+            // than this 0.05-cell gate; activation and pressure roundoff do not.
+            if (seedFloor[denseCol] != 0.0 && max(abs(fb - fPrev[cellIdx(x, y, z)]), abs(fa - fPrev[cellIdx(x, y + 1, z)])) < 0.05) continue;
+            // A recorded grid-8 bed can cross this 1/9-m cell even though its centre sample is air. The partial fill above the
+            // exact run bottom is supported water, not a buried void. Compacting into the unsampled terrain moves the visible
+            // surface by half a cell whenever this column wakes. iparam is the solver's world-cell origin y in this mode.
+            const float by = seedFloor[denseCol] / pc.h;
+            const bool seededFloor = abs(by - round(by)) > 1e-4 && int(floor(by + 1e-5)) - pc.iparam == y;
+            if (seededFloor) continue;
             if (pc.param0 == 0.0 && fa + solid[cellIdx(x, y + 1, z)].x < pc.thr) continue;   // 24.11: under a thin film only while settling (param0 = 1)
             const float vFace = v[vIdx(x, y + 1, z)];
             const float already = abs(vFace) * pc.dt / pc.h;

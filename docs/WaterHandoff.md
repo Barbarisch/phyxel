@@ -21,13 +21,17 @@ the edge blend at a patch's box edge; water on the 1/8 m terrain. Each has its c
 
 ## What is broken (seen by the owner, NOT fixed)
 
-1. **Lake patch level gap: BUILT, NOT SIGNED OFF (§66, 2026-12-05).** Frozen brick columns used to act as permanent walls: the
+1. **Lake patch level gap and wake squares: BUILT, NOT SIGNED OFF (§66, 2026-12-06).** Frozen brick columns used to act as permanent walls: the
    focused red control holds a 21.86 mm sharp step. The new conservative fine-column exchange passes level across those frozen
    bricks without waking or allocating them; the step is 1.75 mm (1.90 mm with editor-style tick batching). It is explicitly
    limited to 1.5-50 mm resting seams, so decimetre/metre wave and terrain profiles remain the solver's job. Flat water is
-   bit-identical, absent sparse air is untouched, and disconnected 1 m/5 m pools exchange nothing. A same-camera generated-lake
-   diagnostic was reviewed frame by frame and showed no terraces, dry holes or frozen/live gap, but it captured at only ~9 fps
-   while two other programs shared the GPU. Re-record it with the GPU free and have the owner watch it before calling this fixed.
+   bit-identical, absent sparse air is untouched, and disconnected 1 m/5 m pools exchange nothing. The owner then rejected the
+   2026-12-06 lake clip because activating stored grid-8 water launched ~49 mm square-edge disturbances away from the falling
+   blocks. The cause was compaction treating the unsampled part of an off-lattice 1/8 m bed cell as an air void. The GPU now keeps
+   the exact record-run floor per fine column and does not compact a fresh seed until physical transport changes it. Release red/
+   green tests pin both halves: a no-input whole-patch wake has a 0.01 mm worst adjacent step (0.97 mm uniform adjustment), while
+   the real impact moves the source 333 mm and stays within 1.28 mm / 1.85 mm beyond 3 m. Re-record the same camera with the GPU
+   free and have the owner watch it before calling this fixed.
 2. **River cadence: invalid old evidence, replacement pending (§62.8).** The rejected clip has only 105 frames in 14.1 s—7.45
    actual fps—matching the external-GPU-load state, not the clean ~50 fps engine state. The recorder now hard-fails under 27 real
    fps or 95% duration. Re-record with no other GPU program and retain `nvidia-smi` before/after; continue engine-side work only if
