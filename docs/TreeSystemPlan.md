@@ -690,6 +690,12 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     The lot regrowth test now scans the whole 3 x 3 m lot over every chunk the column crosses and checks the control's
     voxels: lot 0, control (regrown) 12,605 (p4_lot_regrowth.txt). 138 flora / far / edit-layer tests pass
     (p4_green_audit7.txt).
+  - **Full unit suite (2026-12-07, Release, `*Stress*` excluded):** 4,520 pass, 4 fail -- three PRE-EXISTING non-flora
+    failures noted since phase 3 (`RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains`,
+    `VoxFoundBridge8.PiersReachTheGroundOnALongSpan`, `CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader`)
+    and `WorldReads.Cost`, a timing threshold (57.7 ns vs 50 under load from another session; alone 3 / 3 pass at
+    36 ns). The DONE criterion "full unit suite green" needs those three owned or waived -- they are outside the flora
+    scope (owner 2026-12-03: "this is just about plants"). p4_full_suite.txt.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
