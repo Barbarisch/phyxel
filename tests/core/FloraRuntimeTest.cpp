@@ -21,7 +21,9 @@
 #include "core/WorldRecipe.h"
 #include "core/voxfound/Collides.h"
 #include "core/voxfound/EditHistory.h"
+#include "core/voxfound/FloraDamage.h"
 #include "core/voxfound/FloraForge.h"
+#include "core/voxfound/FloraModel.h"
 #include "core/voxfound/Mesher.h"
 #include "core/voxfound/RegionEdit.h"
 #include "core/voxfound/FloraSpecies.h"
@@ -797,4 +799,166 @@ TEST(FloraRuntime, PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel) {
     EXPECT_EQ(lagging, 0u) << "never a voxel behind the true envelope";
     ASSERT_GT(plants, 30u);   // the area holds 45 live plants (red run)
     EXPECT_LT(redrawn * 4, plants) << "a 0.1-year tick redraws under a quarter of the plants";
+}
+
+// §7.4 Rig B (seam), unit form on the REAL generator and the re-stamp's swap path: an oak whose crown straddles the
+// border of chunks A | B; the player puts stone beside its trunk in A; then the oak is notched and a branch severed and
+// G moves 40 y. Both chunks rebuilt whole (rebuildChunkWhole: the new generation, the neighbour's player voxels in the
+// margin) and swapped must equal a FRESH region of the new state with the same edit -- voxels, faces, sprigs,
+// connectivity on BOTH sides of the border (no seam) -- and after UNDO they must equal the pure new state.
+TEST(FloraRuntime, RigBSeamEditSeverNotchAdvanceUndo) {
+    const std::string root = repoRootRt();
+    ASSERT_FALSE(root.empty());
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(root + "/resources/materials.json"));
+    const std::string dir = root + "/resources/templates_g8/nature";
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    const int N = kChunkM * kVoxelsPerM;
+    const FloraSpecies* oak = gen.floraSpecies()->find("oak");
+    ASSERT_NE(oak, nullptr);
+    // the oak: stem in chunk 255's last column, at the A | B border (x 8192 = chunk 256)
+    const int sx = 8191, sz = 120;
+    const int gv = floraStemGroundVoxelY(gen, sx, sz);
+    const int cy = gv >= 0 ? gv / N : -((-gv + N - 1) / N);
+    const glm::ivec3 cA(255, cy, 3), cB(256, cy, 3);
+    FloraRecord rec;
+    rec.key = FloraRecordKey::placedAt(sx, sz);
+    rec.worldX = sx; rec.worldZ = sz; rec.species = "oak"; rec.seed = 31; rec.age0 = 60; rec.placed = true;
+    auto recs0 = std::make_shared<FloraRecordIndex>();
+    recs0->upsert(rec);
+    // the state AFTER: notched (0.3, stunts) + a severed branch, G + 40
+    FloraRecord dmg = rec;
+    {
+        auto sk = plantSkeleton(*oak, floraHash(rec.seed, 0));
+        ASSERT_TRUE(sk);
+        int node = -1;
+        for (size_t i = 1; i < sk->nodes.size() && node < 0; ++i)
+            if (!sk->nodes[i].trunk && !sk->nodes[i].root && sk->aliveAt(i, 60.0) && sk->nodes[i].children.size() > 1) node = int(i);
+        FloraDamage sev{"sever", "test"};
+        sev.node = node;
+        dmg = applyFloraDamage(*oak, dmg, sev, 0.0, 60.0).record;
+        FloraDamage n{"notch", "test"};
+        n.notchFraction = 0.3; n.height = 1.0; n.dir = 0.5;
+        dmg = applyFloraDamage(*oak, dmg, n, 0.0, 60.0).record;
+    }
+    auto recs1 = std::make_shared<FloraRecordIndex>();
+    recs1->upsert(dmg);
+    std::vector<std::string> pal{"air"};
+    auto areaAt = [&](glm::ivec3 c, double G, std::shared_ptr<FloraRecordIndex> r) {
+        gen.setFloraGrowthG(G);
+        gen.setFloraRecords(r);
+        VoxelArea a = buildTerrainArea(gen, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
+        stampFlora(a, gen, dir);
+        std::vector<uint8_t> map(a.palette.size(), 0);
+        for (size_t m = 1; m < a.palette.size(); ++m) {
+            auto it = std::find(pal.begin(), pal.end(), a.palette[m]);
+            if (it == pal.end()) { pal.push_back(a.palette[m]); it = pal.end() - 1; }
+            map[m] = uint8_t(it - pal.begin());
+        }
+        for (uint8_t& v : a.grid.mat) v = map[v];
+        return a;
+    };
+    const uint8_t stone = [&] { pal.push_back("Stone"); return uint8_t(pal.size() - 1); }();
+    CardSet cards;
+    auto cardsFor = [&] { for (size_t m = 1; m < pal.size(); ++m) if (isFloraLeaf(pal[m])) cards.set(uint8_t(m)); };
+    auto build = [&](RegionEdit& e, const VoxelArea& aA, const VoxelArea& aB) {
+        cardsFor();
+        e.begin(glm::min(cA, cB), glm::max(cA, cB), 4, true, 1u << 23);
+        e.setMaterialSets(cards, cards);
+        for (const VoxelArea* a : {&aA, &aB}) {
+            RegionChunk rc;
+            rc.chunk = (a == &aA) ? cA : cB;
+            rc.originVoxel = rc.chunk * N;
+            rc.grid = subGrid(a->grid, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
+            rc.border = neighboursOf(a->grid, glm::ivec3(kVoxelsPerM), glm::ivec3(N), Outside::Air);
+            std::vector<PackedFace> f;
+            for (const Quad& q : meshRuns(rc.grid, Edges(rc.border), &cards)) f.push_back(packFace(q));
+            const auto spr = foliageSprigs(rc.grid, Edges(rc.border), e.sprigParamsFor(rc.originVoxel));
+            f.insert(f.end(), spr.begin(), spr.end());
+            e.addChunk(rc, f);
+        }
+    };
+    // the player's stone: beside the trunk, in A, touching the A | B border plane
+    const glm::ivec3 sLo(cB.x * N - 6, gv + 2, sz * 8 + 10), sHi(cB.x * N - 1, gv + 30, sz * 8 + 18);
+    // OLD state, resident, edited
+    VoxelArea oA = areaAt(cA, 20.0, recs0), oB = areaAt(cB, 20.0, recs0);
+    RegionEdit live;
+    build(live, oA, oB);
+    EditHistory hist;
+    const auto read = [&](glm::ivec3 p) { return live.voxelAt(p); };
+    ASSERT_TRUE(hist.begin("stone", sLo, sHi, read));
+    live.apply(sLo, sHi, [](glm::ivec3) { return true; }, stone);
+    hist.commit(read);
+    // NEW state: the re-stamp's way -- the new generation with the neighbour's player voxels in each margin
+    VoxelArea nA = areaAt(cA, 60.0, recs1), nB = areaAt(cB, 60.0, recs1);
+    cardsFor();
+    auto inject = [&](VoxelArea& a, glm::ivec3 nc) {   // nc's player voxels into a's margin
+        const auto& ch = live.chunk(size_t(live.indexOf(nc)));
+        if (!ch.base) return;
+        const glm::ivec3 o = a.originVoxel;
+        for (int x = 0; x < a.grid.dim.x; ++x)
+            for (int y = 0; y < a.grid.dim.y; ++y)
+                for (int z = 0; z < a.grid.dim.z; ++z) {
+                    const glm::ivec3 w = o + glm::ivec3(x, y, z), l = w - nc * N;
+                    if (glm::any(glm::lessThan(l, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(l, glm::ivec3(N)))) continue;
+                    if (ch.store.at(l) != ch.base->at(l)) a.grid.mat[a.grid.idx({x, y, z})] = ch.store.at(l);
+                }
+    };
+    VoxelArea mA = nA, mB = nB;
+    inject(mB, cA);
+    inject(mA, cB);
+    for (const glm::ivec3 c : {cA, cB}) {
+        const size_t i = size_t(live.indexOf(c));
+        const auto& ch = live.chunk(i);
+        auto s = live.wholeChunkSettings(ch.originVoxel);
+        s.cards = cards; s.seeThrough = cards; s.sprig.cards = cards;
+        std::shared_ptr<const BlockStore> nb;
+        std::vector<RegionEdit::GenWrite> ch_changes;
+        RegionEdit::Chunk built = RegionEdit::rebuildChunkWhole((c == cA ? mA : mB).grid, kVoxelsPerM, ch.store, ch.base.get(), c,
+                                                                ch.originVoxel, s, &nb, &ch_changes);
+        hist.regeneratedBatch(ch_changes);
+        live.swapChunk(i, std::move(built), nb);
+    }
+    // the reference: a FRESH region of the new state with the same edit
+    RegionEdit ref;
+    build(ref, nA, nB);
+    ref.apply(sLo, sHi, [](glm::ivec3) { return true; }, stone);
+    auto keys = [](const std::vector<PackedFace>& v) {
+        std::vector<uint64_t> k;
+        for (const auto& f : v) k.push_back(f.key());
+        std::sort(k.begin(), k.end());
+        return k;
+    };
+    auto compare = [&](const RegionEdit& a, const RegionEdit& b, size_t& vox, size_t& faces, size_t& sprigs, size_t& conn) {
+        vox = faces = sprigs = conn = 0;
+        for (const glm::ivec3 c : {cA, cB}) {
+            const auto& x = a.chunk(size_t(a.indexOf(c)));
+            const auto& y = b.chunk(size_t(b.indexOf(c)));
+            for (int i = 0; i < N; ++i)
+                for (int j = 0; j < N; ++j)
+                    for (int k = 0; k < N; ++k) vox += x.store.at({i, j, k}) != y.store.at({i, j, k});
+            faces += keys(x.faces) != keys(y.faces);
+            sprigs += keys(x.sprigs) != keys(y.sprigs);
+            conn += x.connect != y.connect;
+        }
+    };
+    size_t v1, f1, s1, c1;
+    compare(live, ref, v1, f1, s1, c1);
+    // UNDO the stone: both chunks = the pure new state
+    live.applyCells(hist.undo(read));
+    RegionEdit pure;
+    build(pure, nA, nB);
+    size_t v2, f2, s2, c2;
+    compare(live, pure, v2, f2, s2, c2);
+    size_t grew = 0;   // control: the state really changed (G + 40, sever, notch)
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            for (int k = 0; k < N; ++k) grew += oA.grid.mat[oA.grid.idx(glm::ivec3(i, j, k) + kVoxelsPerM)] != nA.grid.mat[nA.grid.idx(glm::ivec3(i, j, k) + kVoxelsPerM)];
+    std::printf("[rig B] the oak's chunk A changed %zu voxels (G + 40, sever, notch); swapped vs fresh-with-edit: voxels %zu, "
+                "chunks with face sets differing %zu, sprigs %zu, connectivity %zu; after undo vs pure new state: voxels %zu, "
+                "faces %zu, sprigs %zu, connectivity %zu\n", grew, v1, f1, s1, c1, v2, f2, s2, c2);
+    EXPECT_GT(grew, 1000u);
+    EXPECT_EQ(v1, 0u); EXPECT_EQ(f1, 0u); EXPECT_EQ(s1, 0u); EXPECT_EQ(c1, 0u);
+    EXPECT_EQ(v2, 0u); EXPECT_EQ(f2, 0u); EXPECT_EQ(s2, 0u); EXPECT_EQ(c2, 0u);
 }

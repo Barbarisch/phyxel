@@ -725,6 +725,14 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     green 1 / 45; never ahead of the true age, never decreasing, never a voxel behind (3,734 samples)
     (p4_red_drawn_age.txt, p4_green_drawn_age.txt). 311 flora + VoxFound tests pass (VoxFoundBridge8 pre-existing)
     (p4_green_cache.txt). Still to measure LIVE: the whole re-stamp latency (was 40-90 s) and frames.
+  - **Rig B (seam) -- unit form on the real generator (2026-12-07).** `FloraRuntime.RigBSeamEditSeverNotchAdvanceUndo`:
+    a placed oak straddling the 255 | 256 chunk border; the player's stone beside its trunk in A, touching the border
+    plane; the oak notched (0.3) and a branch severed, G + 40 (chunk A changed 487,129 voxels). Both chunks rebuilt
+    whole through the re-stamp's path (`rebuildChunkWhole`, the neighbour's player voxels in each margin) and swapped
+    == a FRESH region of the new state with the same edit: 0 voxels, 0 face sets, 0 sprig sets, 0 connectivity differ
+    on both sides; UNDO -> == the pure new state, 0 differ (p4_rig_b_seam_unit.txt). An equivalence test (no red of
+    its own; the control is the 487 k-voxel change; the border-error detectability is shown by
+    WholeChunkRebuildEqualsTheIncrementalPath's negative control). The LIVE Rig B (engine, read-back) is still pending.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
