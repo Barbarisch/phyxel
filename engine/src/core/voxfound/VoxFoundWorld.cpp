@@ -3269,7 +3269,13 @@ void VoxFoundWorld::voxFoundRegenTick() {
         // since an edit next door renews the revision) changed, or the region was re-boxed: its snapshot is stale.
         // The job is DISCARDED and restarts (never the unbounded incremental path on the main thread); the applied
         // state is unchanged, so the restart diffs from what is shown.
-        bool stale = voxFoundEdit.layoutEpoch() != job.layoutEpoch;
+        // audit 7 #1: a stream shift alone does NOT discard the job -- kept chunks keep their revisions (the swap goes by
+        // coordinate), entering chunks were generated at the new state. Stale = a chunk the job snapshotted whose
+        // revision moved, or a neighbour the job did NOT snapshot that holds player voxels (its edits are missing from
+        // the margin). audit 7 #7: a coordinate map, not a linear search per neighbour.
+        std::map<std::tuple<int, int, int>, size_t> jobAt;
+        for (size_t q = 0; q < job.chunks.size(); ++q) jobAt[{job.chunks[q].x, job.chunks[q].y, job.chunks[q].z}] = q;
+        bool stale = false;
         for (size_t k = 0; k < job.chunks.size() && !stale; ++k) {
             if (!job.meshed[k]) continue;
             for (int dx = -1; dx <= 1 && !stale; ++dx)
@@ -3278,9 +3284,9 @@ void VoxFoundWorld::voxFoundRegenTick() {
                         const glm::ivec3 c = job.chunks[k] + glm::ivec3(dx, dy, dz);
                         const int i = voxFoundEdit.indexOf(c);
                         if (i < 0) continue;
-                        size_t kk = SIZE_MAX;
-                        for (size_t q = 0; q < job.chunks.size(); ++q) if (job.chunks[q] == c) { kk = q; break; }
-                        stale |= kk == SIZE_MAX || voxFoundEdit.chunk(size_t(i)).revision != job.snaps[kk].revision;
+                        const auto& ch = voxFoundEdit.chunk(size_t(i));
+                        auto it = jobAt.find({c.x, c.y, c.z});
+                        stale |= it == jobAt.end() ? (ch.base != nullptr) : ch.revision != job.snaps[it->second].revision;
                     }
         }
         if (stale) {
@@ -3288,6 +3294,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
             LOG_INFO("VoxFound", "flora re-stamp discarded: the world changed under it (restart " +
                                  std::to_string(voxFoundRegenRestarts) + ")");
             voxFoundRegenJob.reset();   // the next tick starts again (the applied key did not move)
+            voxFoundRegenNotBefore = std::chrono::steady_clock::now() + std::chrono::seconds(5);   // ENGINEERING CHOICE
             return;
         }
         std::vector<size_t> idx;
@@ -3320,6 +3327,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
     // 4.9: plants held by a character are retried after a backoff even at the same key
     const bool retryHeld = voxFoundRegenHeld && std::chrono::steady_clock::now() >= voxFoundRegenRetryAt;
     if (key == voxFoundFloraAppliedKey && !retryHeld) return;
+    if (std::chrono::steady_clock::now() < voxFoundRegenNotBefore) return;   // audit 7 #1: backoff after a discard
     voxFoundRegenHeld = false;
     const auto s0 = std::chrono::steady_clock::now();
     // every flora material in the region palette BEFORE the worker starts (it maps names to ids off-thread; the card /
@@ -3348,6 +3356,20 @@ void VoxFoundWorld::voxFoundRegenTick() {
                         std::abs(c.z * kChunkM + kChunkM / 2 - h.worldZ) <= reach + kChunkM / 2;
             if (close) keep.push_back(c);
         }
+        // audit 7 #3: + one ring of resident chunks -- the swap set reaches one chunk past the changed ones, and their
+        // snapshots carry the player voxels the margins need
+        std::set<std::tuple<int, int, int>> ks;
+        for (const auto& c : keep) ks.insert({c.x, c.y, c.z});
+        std::vector<glm::ivec3> ring;
+        for (const glm::ivec3& c : job->chunks) {
+            if (ks.count({c.x, c.y, c.z})) continue;
+            bool adj = false;
+            for (int dx = -1; dx <= 1 && !adj; ++dx)
+                for (int dy = -1; dy <= 1 && !adj; ++dy)
+                    for (int dz = -1; dz <= 1 && !adj; ++dz) adj |= ks.count({c.x + dx, c.y + dy, c.z + dz}) > 0;
+            if (adj) ring.push_back(c);
+        }
+        keep.insert(keep.end(), ring.begin(), ring.end());
         job->chunks = std::move(keep);
         job->retryOnly = true;
     }
@@ -3438,16 +3460,24 @@ void VoxFoundWorld::voxFoundRegenTick() {
                            const std::function<void(WorldGenerator&, size_t)>& one) {
             std::atomic<size_t> next{0};
             auto work = [&]() {
-                WorldGenerator gn(*genFor);
-                try {
+                try {   // audit 7 #5: the generator copy too (bad_alloc on a low-memory machine)
+                    WorldGenerator gn(*genFor);
                     for (size_t i; (i = next.fetch_add(1)) < list.size();) one(gn, list[i]);
                 } catch (const std::exception& e) {
                     std::lock_guard<std::mutex> lk(errMu);
                     raw->error = e.what();
+                } catch (...) {
+                    std::lock_guard<std::mutex> lk(errMu);
+                    raw->error = "re-stamp worker: unknown exception";
                 }
             };
             std::vector<std::thread> ts;
-            for (int t = 0; t < nThreads; ++t) ts.emplace_back(work);
+            try {
+                for (int t = 0; t < nThreads; ++t) ts.emplace_back(work);
+            } catch (...) {   // a thread that failed to start: the ones started still run and are joined below
+                std::lock_guard<std::mutex> lk(errMu);
+                if (ts.empty()) raw->error = "re-stamp worker: no thread could be started";
+            }
             for (auto& t : ts) t.join();
         };
         raw->areas.resize(raw->chunks.size());
@@ -3471,13 +3501,14 @@ void VoxFoundWorld::voxFoundRegenTick() {
                         inChar |= glm::all(glm::greaterThanEqual(w.p, lo)) && glm::all(glm::lessThanEqual(w.p, hi));
                     if (!inChar) continue;
                     const glm::ivec3 q = w.p - an.originVoxel;   // the owner: the LAST plant in stamp order solid there
+                    // audit 7 #4: EVERY plant solid there is held (overlapping wood: holding only the last-stamped one
+                    // let the other's change land inside the character)
                     for (auto it = placed.rbegin(); it != placed.rend(); ++it) {
                         const glm::ivec3 cq = q - it->base;
                         if (glm::any(glm::lessThan(cq, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(cq, it->plant->dim))) continue;
                         if (!it->plant->mat[it->plant->idx(cq)]) continue;
                         std::lock_guard<std::mutex> lk(heldMu);
                         held.emplace(it->key, *it);
-                        break;
                     }
                 }
             // 4.9 latency: pass 2 reuses a CHANGED chunk's area (compressed); audit 6 S6: unchanged chunks keep none
@@ -4199,6 +4230,8 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
         }
     }
     voxFoundRegenCancel();   // audit 4 #3: the region is rebuilt whole at today's state -- a running re-stamp is moot
+    voxFoundHeld.clear();    // audit 7 #6: the rebuilt region shows every plant at today's state
+    voxFoundRegenHeld = false;
     gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
     gen.setFloraRecords(voxFoundFloraRecordsSnapshot);   // §3.3: plants that differ from the plan
     voxFoundFloraAppliedKey = voxFoundFloraKey();        // phase 4: this region is built at today's G / records

@@ -106,6 +106,7 @@ struct FarTileMesh {
     float treeYBias = 0.0f;
     bool treesOnly = false;          ///< a trees-only re-plan of a resident tile (no terrain)
     uint64_t floraEpoch = 0;         ///< the flora state (G, records) its trees were planned at
+    bool planFresh = false;          ///< audit 7 #2: floraPlan was planned afresh by this mesh (not re-sized)
 };
 
 /// Resolves a material name + faceID to a packed atlas texture index. Injectable so the

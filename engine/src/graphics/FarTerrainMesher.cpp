@@ -463,7 +463,7 @@ FarTileMesh FarTerrainMesher::rebuildTrees(const FarTileKey& key, int step, floa
     mesh.floraEpoch = m_floraEpoch;
     mesh.floraPlan = plan;
     if (plan) treesFromPlan(mesh, *plan, yBias);
-    else planTrees(mesh, yBias);   // the kept plan is stale (stand age moved): plan the tile's flora afresh
+    else { planTrees(mesh, yBias); mesh.planFresh = true; }   // the kept plan is stale (stand age): plan afresh
     return mesh;
 }
 

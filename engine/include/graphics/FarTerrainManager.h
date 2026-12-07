@@ -196,6 +196,7 @@ private:
         float          treeYBias = 0.0f;
         int            step = 0;
         uint64_t       floraEpoch = 0;
+        bool           planStale = false;   // audit 7 #2: its kept plan predates a stand-age change (fresh re-plan due)
         glm::vec2      origin{0.0f};
         glm::vec3      aabbMin{0.0f};
         glm::vec3      aabbMax{0.0f};

@@ -431,6 +431,7 @@ public:
     bool voxFoundRegenHeld = false;
     std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> voxFoundHeld;   // what held plants SHOW
     size_t voxFoundRegenRestarts = 0;   // audit 6: jobs discarded because the world moved under them
+    std::chrono::steady_clock::time_point voxFoundRegenNotBefore{};   // audit 7 #1: backoff after a discarded job
     std::chrono::steady_clock::time_point voxFoundRegenRetryAt{};
     uint64_t voxFoundFloraAppliedKey = 0;   // the (tick, records revision) the resident chunks are built at
     // ... and that state itself: the API and the growth tick write the NEW state into voxFoundRegionGen at once (so

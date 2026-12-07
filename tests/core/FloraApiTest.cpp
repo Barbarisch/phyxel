@@ -3,6 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
+#include <tuple>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -270,26 +273,43 @@ TEST(FloraApi, AStructureLotsFelledTreeNeverRegrows) {
     w.gen.setFloraGrowthG(w.growth.G());
     const json a = w.call("state", {{"x", lot.worldX + 0.5}, {"z", lot.worldZ + 0.5}});
     const json b = w.call("state", {{"x", ctl.worldX + 0.5}, {"z", ctl.worldZ + 0.5}});
-    // voxels: no tree matter above 0.5 m over the lot's column, regenerated now
+    // voxels (audit 7): tree matter above 0.5 m over the WHOLE lot and over the control's stem, every chunk the
+    // columns cross (regenerated now)
     const std::string dir = repoRootA() + "/resources/templates_g8/nature";
-    const int ground = floraStemGroundVoxelY(w.gen, lot.worldX, lot.worldZ);
     const int N = kChunkM * kVoxelsPerM;
     auto fdiv = [](int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); };
-    const glm::ivec3 ch(fdiv(lot.worldX, kChunkM), fdiv(ground, N), fdiv(lot.worldZ, kChunkM));
-    std::vector<std::string> names;
-    const BlockStore base = generateChunkBase(w.gen, ch, &dir, names);
-    size_t standing = 0;
-    for (int x = lot.worldX * 8; x < lot.worldX * 8 + 8; ++x)
-        for (int z = lot.worldZ * 8; z < lot.worldZ * 8 + 8; ++z)
-            for (int y = ground + 4; y < ground + 200; ++y) {
-                const glm::ivec3 l = glm::ivec3(x, y, z) - ch * N;
-                if (base.in(l) && isTreeMatter(names[base.at(l)])) ++standing;
+    std::map<std::tuple<int, int, int>, std::pair<BlockStore, std::vector<std::string>>> cache;
+    auto matterOver = [&](int x0, int z0, int x1, int z1) {   // metres, inclusive
+        size_t n = 0;
+        for (int xm = x0; xm <= x1; ++xm)
+            for (int zm = z0; zm <= z1; ++zm) {
+                const int ground = floraStemGroundVoxelY(w.gen, xm, zm);
+                for (int y = ground + 4; y < ground + 400; ++y)
+                    for (int x = xm * 8; x < xm * 8 + 8; ++x)
+                        for (int z = zm * 8; z < zm * 8 + 8; ++z) {
+                            const glm::ivec3 ch(fdiv(x, N), fdiv(y, N), fdiv(z, N));
+                            auto it = cache.find({ch.x, ch.y, ch.z});
+                            if (it == cache.end()) {
+                                std::vector<std::string> names;
+                                BlockStore s = generateChunkBase(w.gen, ch, &dir, names);
+                                it = cache.emplace(std::make_tuple(ch.x, ch.y, ch.z), std::make_pair(std::move(s), std::move(names))).first;
+                            }
+                            const glm::ivec3 l = glm::ivec3(x, y, z) - ch * N;
+                            const auto& [s, names] = it->second;
+                            if (s.in(l) && isTreeMatter(names[s.at(l)])) ++n;
+                        }
             }
-    std::printf("[lot regrowth] +400 y: lot plant %s gen %d (noRegrow %d), stem column tree matter %zu; CONTROL (an "
-                "ordinary fell): %s gen %d\n", a.value("life_state", std::string("?")).c_str(), a.value("generation", -1),
-                int(a.value("noRegrow", false)), standing, b.value("life_state", std::string("?")).c_str(), b.value("generation", -1));
+        return n;
+    };
+    const size_t standing = matterOver(lot.worldX - 1, lot.worldZ - 1, lot.worldX + 1, lot.worldZ + 1);
+    const size_t controlStanding = matterOver(ctl.worldX, ctl.worldZ, ctl.worldX, ctl.worldZ);
+    std::printf("[lot regrowth] +400 y: lot plant %s gen %d (noRegrow %d), tree matter over the 3 x 3 m lot %zu; CONTROL "
+                "(an ordinary fell): %s gen %d, tree matter over its stem %zu\n", a.value("life_state", std::string("?")).c_str(),
+                a.value("generation", -1), int(a.value("noRegrow", false)), standing,
+                b.value("life_state", std::string("?")).c_str(), b.value("generation", -1), controlStanding);
     EXPECT_TRUE(a.value("noRegrow", false));
     EXPECT_FALSE(a.value("life_state", std::string()) == "alive" && a.value("generation", 0) > 0) << "the lot's tree never regrows";
     EXPECT_EQ(standing, 0u);
     EXPECT_GT(b.value("generation", 0), 0) << "control: an ordinary fell regrows within 400 y";
+    EXPECT_GT(controlStanding, 0u) << "control: the regrown plant stands (the voxel scan can see plant matter)";
 }

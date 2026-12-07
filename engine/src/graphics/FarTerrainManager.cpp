@@ -156,7 +156,7 @@ void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxF
             const glm::ivec2 o(int(tile.origin.x), int(tile.origin.y));
             bool stale = false;
             for (const auto& rc : standRects) stale |= rc.x <= o.x + ts - 1 && rc.z >= o.x && rc.y <= o.y + ts - 1 && rc.w >= o.y;
-            if (stale) { requestTreeReplan(key, tile, true); ++n; continue; }
+            if (stale) { tile.planStale = true; requestTreeReplan(key, tile, true); ++n; continue; }
         }
         bool hit = !onlyRecords;   // G moved: every tile; else only tiles holding a changed record
         if (!hit) {
@@ -186,10 +186,14 @@ size_t FarTerrainManager::floraPlanBytes() const {   // audit 5 #9: what the kep
 }
 
 void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& tile, bool freshPlan) {
-    {   // audit 5 #3: one queued re-plan per tile (it plans at the newest state when it runs)
+    freshPlan |= tile.planStale;   // audit 7 #2: a stale plan is never re-sized again, only planned afresh
+    {   // audit 5 #3: one queued re-plan per tile (it plans at the newest state when it runs); a fresh request upgrades
         std::lock_guard<std::mutex> lock(m_requestMutex);
-        for (const auto& r : m_requests)
-            if (r.treesOnly && r.key == key) return;
+        for (auto& r : m_requests)
+            if (r.treesOnly && r.key == key) {
+                if (freshPlan) r.plan = nullptr;
+                return;
+            }
     }
     TileRequest req;
     req.key = key;
@@ -226,6 +230,8 @@ bool FarTerrainManager::swapTrees(const FarTileKey& key, const FarTileMesh& mesh
         for (const auto& t : mesh.trees) tile.treeMaxHeight = std::max(tile.treeMaxHeight, t.height);
     }
     tile.floraEpoch = mesh.floraEpoch;
+    if (mesh.floraPlan) tile.floraPlan = mesh.floraPlan;   // audit 7 #2: a FRESH plan is kept for the next re-plans
+    if (mesh.planFresh) tile.planStale = false;
     ++m_floraReplans;
     return true;
 }
@@ -458,7 +464,8 @@ void FarTerrainManager::drainResults() {
             changed = true;
             // phase 4: built before the last flora change landed in the mesher -> its trees re-plan now
             const GpuTile& t = m_tiles.at(key);
-            if (t.floraPlan && t.floraEpoch < m_floraEpoch) requestTreeReplan(key, t);
+            // audit 7 #2: built before a flora change landed -- its plan may predate a stand-age change: plan afresh
+            if (t.floraPlan && t.floraEpoch < m_floraEpoch) requestTreeReplan(key, t, true);
         }
     }
     if (changed) rebuildDrawList();

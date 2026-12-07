@@ -674,9 +674,25 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     clear_lot, then +400 y: the lot's plant gone, generation 0, noRegrow, 0 tree voxels over its stem; CONTROL: a tree
     felled the ordinary way at the same moment is in generation 2 by then (the test sees regrowth). A verification of
     phase 3's existing rule (no red: the behaviour pre-exists; the control shows detectability). p4_lot_regrowth.txt.
+  - **4.11 audit 7 fixes (2026-12-07) -- UNIT GREEN, live pending.** solution-auditor on 4.10: 2 blockers, 5 should-fix,
+    over-claims. CORRECTIONS to 4.10's commit message: "retries cover only their area" -- they almost always went stale
+    (fixed below); "the far tier follows stand-age overrides" -- it reverted at the next G change (fixed below); "the
+    worker body is exception-guarded" -- not the generator copy / thread start (fixed below). Fixed: #1 a stream shift no
+    longer discards a re-stamp (kept chunks keep their revisions; entering chunks are generated at the new state); a
+    missing neighbour is stale only if it holds player voxels; a discarded job restarts after a 5 s backoff
+    (ENGINEERING CHOICE) -- recorded risk remains: continuous edits next to the swap set postpone growth; #2 the far tier
+    stores a FRESH plan on the tile, a tile under a changed override is flagged `planStale` until a fresh plan lands, a
+    queued re-plan is upgraded to fresh, a tile built before a flora change re-plans fresh; #3 a held-plant retry adds a
+    ring of resident chunks; #4 every plant solid in a character is held (overlapping wood); #5 the generator copy and
+    the thread start are inside the guards; #6 a region rebuild clears the held state (recorded: held state is NOT
+    persisted -- a reload shows held plants at the new state); #7 the staleness scan uses a coordinate map. Not unit-
+    tested: #1, #3, #4, #5 live in the VoxFoundWorld worker / tick (the live deferral rig + stress cover them, pending).
+    The lot regrowth test now scans the whole 3 x 3 m lot over every chunk the column crosses and checks the control's
+    voxels: lot 0, control (regrown) 12,605 (p4_lot_regrowth.txt). 138 flora / far / edit-layer tests pass
+    (p4_green_audit7.txt).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
-      invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.
+      invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
 - **Phase 3 -- increments (decisions + evidence):**
   - **3.1 growth counter G (green):** `FloraGrowthClock` (`core/voxfound/FloraGrowth.{h,cpp}`, pure): G (years), the clock
     mode's day high-water mark, a tick id; frozen / clock / scripted from the recipe's `flora.growth`; clamps with
