@@ -1,0 +1,30 @@
+ (written before the run):
+ S1 mixed-age plants changing stage at once: a global +25 y over the resident forest (run 2: 160 plants / 12.5 M
+    voxels in the 32 resident chunks). Run 3 (CHUNK-SWAP, 4.7): the main thread's own re-stamp work is ONE swap frame
+    -- predicted <= 33 ms (the 30 fps tier); "every frame <= 4 ms" is still EXPECTED TO FAIL and reported with the
+    real numbers (the recorder sees every frame of the run, the worker's load included).
+ S2 a glowing forest: 40 enchanted oaks: the uploaded point lights never exceed the renderer's budget at any sample,
+    and +30 y keeps the light ids (>= 80 % of the ids seen before are seen after; the renderer picks a subset).
+ S3 a structure in an old forest (stand age 400 over its lot): the engine's StructureForge build (hall_house 16 x 7) leaves
+    no plant voxel inside the footprint, and +100 y later still none (no regrowth on the lot).
+ S4 a streaming flight through old-growth giants (stand age 400-600 over a 600 m strip): a 25 m/s camera path, cold
+    then warm. Reported: max / p99 frame ms and resident chunks; PASS = the flight completes and streaming keeps
+    up (no stall: the path progress reaches 1 and resident chunks never drop to 0).
+
+surface at (8180, 120): 24
+S1 +25 y: {"characters": [], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 0, "error": "", "gen_ms": 55246.3945, "held_plants": 0, "key": 2035527007511065377, "max_frame_ms": 17.6705, "mode": "swap", "pass1_ms": 20649.9597, "restarts": 0, "snapshot_ms": 17.2892, "swap_ms": 17.6705, "swapped": 32, "voxels_changed": 12548209}; recorder over the whole re-stamp: {'frames': 274, 'max_ms': 418.5190124511719, 'p99_ms': 212.8759002685547, 'p50_ms': 203.79769897460938}
+S2 40 enchanted oaks: max uploaded lights 160 / budget 32; ids before 160, after 160, kept 100%
+S3 build {"success": false, "error": "no ground under the footprint", "refused_at": null, "voxels_changed": null}: plant voxels in the footprint before 0, after 0, +100 y 0
+S4 cold: {'frames': 1452, 'max_ms': 796.5487060546875, 'p99_ms': 403.6918029785156, 'p50_ms': 4.746500015258789}; path progress 0.98
+S4 warm: {'frames': 304, 'max_ms': 1251.532958984375, 'p99_ms': 666.2219848632812, 'p50_ms': 10.305299758911133}; path progress 0.98
+RESULTS: {
+ "S1 re-stamp landed": true,
+ "S1 every frame <= 4 ms (expected FAIL)": false,
+ "S1 the main-thread swap frame <= 33 ms (30 fps tier)": true,
+ "S2 lights within budget at every sample": false,
+ "S2 light ids kept across +30 y (>= 80 %)": true,
+ "S3 no plant voxel in the footprint after the build": false,
+ "S3 none regrowing +100 y": true,
+ "S4 cold flight completes": false,
+ "S4 warm flight completes": false
+}

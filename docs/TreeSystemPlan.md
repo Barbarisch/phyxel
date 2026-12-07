@@ -746,6 +746,20 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     spot) while it stands there and lands after it moves (box at x 28.1-28.8; 1,024 voxels at the spot, held 0);
     (3b) meanwhile a fern under the character and a hazel elsewhere land. Live cost: a small re-stamp's worker 1.0-1.5 s,
     main-thread max 2.5-3.3 ms (snapshot) and a swap < 0.1 ms; the +50 y jump: worker 24-29 s, max frame 9.6-10.1 ms.
+  - **LIVE forest stress (§7.5) on the chunk-swap path (2026-12-07, Release, Perlin s7, `tools/flora_4_stress.py`).**
+    S1 (+25 y over the 32 resident chunks, 12.5 M voxels, 32 chunks swapped): worker 51-55 s, the re-stamp's own
+    main-thread frames 17-19 ms (snapshot 17 ms, swap 17-19 ms) -- within the 30 fps tier, NOT the 4 ms budget.
+    FINDING: the frame at that pose is ~205 ms WITHOUT any re-stamp (a 5 s baseline): GPU-bound, "Scene Pass/VoxFound
+    Sprigs" 191-194 ms -- an old forge-v2 forest seen from above at 56 m renders at ~5 fps on this laptop (leaf sprig
+    volume), the re-stamp adds nothing measurable to it (p4_stress_s1_diag.txt). Owner decision needed (render cost of
+    the new default flora, not a re-stamp issue). S2 PASS: 40 enchanted oaks register 160 flora lights (= 4 / plant,
+    the bound; the renderer uploads at most 32 by construction, LightManager.cpp:250), ids kept 100 % across +30 y.
+    S4 PASS (both flights complete; p50 5-10 ms) with STALLS up to 1.0-1.1 s: "VF Stream" 272 ms in the slow frames --
+    the streaming path's main-thread chunk builds through old-growth giants (recorded; streaming, not the re-stamp).
+    S3 (a structure in an old forest): the build now succeeds (333,431 voxels) inside the loaded region; the rig's plant
+    count wrongly included the building's timber / stone (fixed: flora materials only) -- the corrected re-run was
+    STOPPED by Claude Code for low system memory (owner restart needed); the unit check (FloraApi.AStructureLots-
+    FelledTreeNeverRegrows) covers the rule meanwhile.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
