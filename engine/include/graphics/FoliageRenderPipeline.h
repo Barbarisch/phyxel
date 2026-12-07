@@ -48,6 +48,9 @@ public:
         float    cardSize      = 0.42f;  ///< leaf card half-extent (world units; subcube ≈ 0.33)
         float    windStrength  = 0.05f;  ///< master wind amplitude (world units of sprig sway)
         uint32_t cardsPerVoxel = 5;      ///< leaf cards fanned per leaf subcube
+        /// TreeSystemPlan phase 4 (dense-forest sprig cost): switched-world sprigs draw a depth-only pre-pass first and
+        /// then light only the front card per pixel (depth >=, no write) -- same image, one lighting run per pixel
+        bool     voxFoundPrepass = true;   // default ON (2026-12-07: 191 -> 28 ms sprig pass, image at the noise floor)
         /// Shared wind-field state — overwritten every frame by RenderCoordinator from the
         /// single WindSystem (grass and foliage always see identical wind). Not user-tunable
         /// here; tune via /api/debug/wind.
@@ -80,7 +83,7 @@ public:
     /// lodC = VoxFound::lodScaleFromCode), dithered through foliage.frag's vFade (VoxFound::lodSprigFade).
     void renderVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
                         const glm::dvec3& originAbs, VkDeviceSize bufferOffset = 0, float lodC = 0.0f,
-                        int lodHandoff = 0);
+                        int lodHandoff = 0, int pass = 0);   // pass: 0 one lit pass, 1 depth pre-pass, 2 lit after it
     /// F2.4: the same sprigs into the (mid) shadow map — renderShadow's twin (voxfound_foliage_shadow.vert).
     /// F2.8: `bufferOffset` (bytes) selects one chunk's slice of a shared buffer.
     void renderShadowVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
@@ -112,7 +115,8 @@ public:
 private:
     /// Creates the layout on first call; the pipeline goes to *outPipeline (default m_pipeline).
     void createPipeline(VkRenderPass renderPass, VkExtent2D extent, VkDescriptorSetLayout uboLayout,
-                        const char* vertSpv = "foliage.vert.spv", VkPipeline* outPipeline = nullptr);
+                        const char* vertSpv = "foliage.vert.spv", VkPipeline* outPipeline = nullptr,
+                        int variant = 0);   // 0 lit, 1 depth pre-pass, 2 lit over the pre-pass (>=, no depth write)
     uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props) const;
 
     VkDevice         m_device         = VK_NULL_HANDLE;
@@ -121,6 +125,8 @@ private:
     VkPipeline       m_pipeline       = VK_NULL_HANDLE;
     VkPipeline       m_shadowPipeline = VK_NULL_HANDLE;  // depth-only cutout caster (may be null)
     VkPipeline       m_voxFoundPipeline = VK_NULL_HANDLE; // F2.3 1/8 m sprigs (lazy)
+    VkPipeline       m_voxFoundPrepassPipeline = VK_NULL_HANDLE;   // phase 4: depth pre-pass (lazy)
+    VkPipeline       m_voxFoundOverPipeline    = VK_NULL_HANDLE;   // phase 4: lit over the pre-pass (lazy)
     bool             m_voxFoundFailed   = false;
     VkRenderPass     m_renderPass = VK_NULL_HANDLE;       // kept for the lazy pipeline
     VkDescriptorSetLayout m_uboLayout = VK_NULL_HANDLE;

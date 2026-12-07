@@ -109,7 +109,7 @@ void FoliageRenderPipeline::recreatePipeline(VkRenderPass renderPass, VkExtent2D
 
 void FoliageRenderPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D extent,
                                            VkDescriptorSetLayout uboLayout, const char* vertSpv,
-                                           VkPipeline* outPipeline) {
+                                           VkPipeline* outPipeline, int variant) {
     m_renderPass = renderPass;
     m_uboLayout  = uboLayout;
     m_extent     = extent;
@@ -135,6 +135,11 @@ void FoliageRenderPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D e
     stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = fragModule;
     stages[1].pName  = "main";
+    // phase 4: the depth pre-pass variant compiles foliage.frag's lighting out (kDepthOnly, constant_id 0)
+    const VkBool32 depthOnly = variant == 1 ? VK_TRUE : VK_FALSE;
+    VkSpecializationMapEntry specEntry{0, 0, sizeof(VkBool32)};
+    VkSpecializationInfo spec{1, &specEntry, sizeof(VkBool32), &depthOnly};
+    stages[1].pSpecializationInfo = &spec;
 
     VkVertexInputBindingDescription binding = FoliageInstanceData::getBindingDescription();
     auto attrs = FoliageInstanceData::getAttributeDescriptions();
@@ -187,11 +192,14 @@ void FoliageRenderPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D e
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
     depthStencil.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthStencil.depthTestEnable  = VK_TRUE;
-    depthStencil.depthWriteEnable = VK_TRUE;      // cutout: kept fragments write depth
-    depthStencil.depthCompareOp   = Graphics::DepthConvention::sceneDepthCompareOp();
+    depthStencil.depthWriteEnable = variant == 2 ? VK_FALSE : VK_TRUE;   // cutout: kept fragments write depth
+    // variant 2 lights only the card the pre-pass left in front: the same depth passes (>=, reverse-Z), no write
+    depthStencil.depthCompareOp   = variant == 2 ? Graphics::DepthConvention::sceneDepthCompareOpEqual()
+                                                 : Graphics::DepthConvention::sceneDepthCompareOp();
 
     VkPipelineColorBlendAttachmentState blendAttach{};
-    blendAttach.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+    blendAttach.colorWriteMask = variant == 1 ? 0u   // the pre-pass writes depth only
+                               : VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     blendAttach.blendEnable = VK_FALSE;           // alpha-tested, not blended → no OIT cost
 
@@ -476,19 +484,21 @@ void FoliageRenderPipeline::render(VkCommandBuffer cmd, VkDescriptorSet uboSet,
 // (voxfound_foliage.vert). Pipeline created on first use.
 void FoliageRenderPipeline::renderVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer,
                                            uint32_t count, const glm::dvec3& originAbs,
-                                           VkDeviceSize bufferOffset, float lodC, int lodHandoff) {
+                                           VkDeviceSize bufferOffset, float lodC, int lodHandoff, int pass) {
     if (!m_params.enabled || buffer == VK_NULL_HANDLE || count == 0 || m_pipelineLayout == VK_NULL_HANDLE) return;
-    if (m_voxFoundPipeline == VK_NULL_HANDLE) {
+    pass = std::clamp(pass, 0, 2);
+    VkPipeline* slot = pass == 1 ? &m_voxFoundPrepassPipeline : pass == 2 ? &m_voxFoundOverPipeline : &m_voxFoundPipeline;
+    if (*slot == VK_NULL_HANDLE) {
         if (m_voxFoundFailed) return;
         try {
-            createPipeline(m_renderPass, m_extent, m_uboLayout, "voxfound_foliage.vert.spv", &m_voxFoundPipeline);
+            createPipeline(m_renderPass, m_extent, m_uboLayout, "voxfound_foliage.vert.spv", slot, pass);
         } catch (const std::exception& e) {
             LOG_ERROR("FoliageRenderPipeline", "voxfound sprig pipeline: {}", e.what());
             m_voxFoundFailed = true;
             return;
         }
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_voxFoundPipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, *slot);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &uboSet, 0, nullptr);
     FoliagePush pc{};
     pc.cardSize      = m_params.cardSize;

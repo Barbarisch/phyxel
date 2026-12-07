@@ -103,7 +103,7 @@
     },
     "foliage.frag": {
       "built": true,
-      "sources": "64175273bc317e1b9b70ac2a85af9564c02b21a6d969558c6fd9424759ee79f1",
+      "sources": "fa2fcbb7f3c96808521441431de6535716b5f357cdb56f31d5999efed1c88433",
       "spv_present": true
     },
     "foliage.vert": {
@@ -443,7 +443,7 @@
     },
     "voxfound_foliage.vert": {
       "built": true,
-      "sources": "05a437f5e3c37c321fbaa4e8257e4e8692de51a2d876567c1d94553dbf0de724",
+      "sources": "04874258a421e5a2b62f8a630b82963873e8686c3a4e9dfadb6d8d91611f3aa5",
       "spv_present": true
     },
     "voxfound_foliage_shadow.vert": {

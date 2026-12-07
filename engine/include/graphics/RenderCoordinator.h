@@ -1570,6 +1570,7 @@ public:
     // Runtime foliage knobs (see /api/debug/foliage). Negative/absent values leave a field unchanged.
     void setFoliageEnabled(bool on);
     void setFoliageParams(float cardSize, float windStrength, int cardsPerVoxel, float radius);
+    FoliageRenderPipeline* getFoliagePipeline() { return foliagePipeline.get(); }   // TreeSystemPlan phase 4 (A/B knobs)
     bool isFoliageEnabled() const;
     // Shared wind knobs (see /api/debug/wind). Settings are drift targets; State is the
     // per-frame derived field the shaders consume (read-only, useful for round-trip checks).

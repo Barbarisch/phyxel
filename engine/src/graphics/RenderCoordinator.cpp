@@ -2798,7 +2798,11 @@ void RenderCoordinator::renderVoxFoundSprigs() {
     const float lodC = handoff ? Core::VoxFound::lodScaleFromCode(voxFoundLodCode()) : 0.0f;
     const glm::dvec3 cam(camera->getPosition());
     m_voxFoundSprigChunksHandedOff = 0;
-    for (const auto& r : voxFoundVisibleRanges()) {   // F2.9: per-chunk distance + frustum
+    // TreeSystemPlan phase 4 (dense-forest sprig cost): with the pre-pass on, every range is drawn depth-only first,
+    // then lit over it -- the lighting runs for the front card of each pixel only
+    const std::vector<Core::VoxFound::PreviewChunk> visible = voxFoundVisibleRanges();   // F2.9: distance + frustum
+    std::vector<const Core::VoxFound::PreviewChunk*> draw;
+    for (const auto& r : visible) {
         if (r.sprigCount == 0) continue;
         if (handoff) {
             const glm::vec3 lo(r.originMetres - cam);
@@ -2808,12 +2812,17 @@ void RenderCoordinator::renderVoxFoundSprigs() {
                 continue;
             }
         }
-        foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
-                                        vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
-                                        r.sprigCount, r.originMetres,
-                                        VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC, handoff);
+        draw.push_back(&r);
         m_voxFoundSprigsDrawn += r.sprigCount;
     }
+    const bool prepass = foliagePipeline->params().voxFoundPrepass;
+    for (int pass : prepass ? std::vector<int>{1, 2} : std::vector<int>{0})
+        for (const auto* r : draw)
+            foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
+                                            vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
+                                            r->sprigCount, r->originMetres,
+                                            VkDeviceSize(r->firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC,
+                                            handoff, pass);
 }
 
 // docs/VoxelFoundationPlan.md F2.2: the 1/8 m face preview — faces built by the GPU face builder, drawn by

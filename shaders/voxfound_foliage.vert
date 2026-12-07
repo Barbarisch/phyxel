@@ -1,4 +1,7 @@
 #version 450
+// TreeSystemPlan phase 4: the sprig depth pre-pass and the lit pass (depth test >=, no write) must rasterize the SAME
+// depth from different pipelines -- invariant makes the position computation identical across them
+invariant gl_Position;
 #extension GL_GOOGLE_include_directive : require
 #include "wind.glsl"
 

@@ -27,6 +27,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/FarTerrainManager.h"
 #include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
+#include "graphics/FoliageRenderPipeline.h"  // TreeSystemPlan phase 4: the sprig pre-pass A/B knob
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
 #include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/ChunkUpdateHitchPlan.md)
@@ -9204,6 +9205,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             if (cmd.params.contains("enabled")) {
                 renderCoordinator->setFoliageEnabled(cmd.params.value("enabled", true));
             }
+            // TreeSystemPlan phase 4: {"prepass":bool} -- the switched world's sprig depth pre-pass (A/B)
+            if (cmd.params.contains("prepass") && renderCoordinator->getFoliagePipeline())
+                renderCoordinator->getFoliagePipeline()->params().voxFoundPrepass = cmd.params.value("prepass", false);
             renderCoordinator->setFoliageParams(
                 cmd.params.value("cardSize",       -1.0f),
                 cmd.params.value("windStrength",   -1.0f),

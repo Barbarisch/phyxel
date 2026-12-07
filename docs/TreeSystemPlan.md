@@ -780,6 +780,16 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     working set per forest region). Not re-run. Dense-forest render-cost lead (owner: a flora task): the sprig ->
     coarse leaf-mass hand-off (F2.14c) exists but needs a region built with `lod_levels` and `lod_auto` on -- off by
     default; kSprigsPerM2 = 4.5 was tuned against pool-v1 template canopies, forge-v2 forests expose far more leaf area.
+  - **Dense-forest sprig cost -- FIXED live (2026-12-07, `tools/flora_4_sprig_cost.py`, `p4_sprig_cost_diag1/2/
+    default_on.txt`).** Diagnosis at the S1 old-forest pose (one knob at a time, baseline first and last): the sprig
+    pass 189 ms; cardSize /2 (1/4 the pixels) -> 85 ms, cardsPerVoxel 5 -> 1 -> 51 ms, radius 512 -> 64 m -> 169 ms,
+    sprigs off -> frame 14 ms -- the cost is near-crown OVERDRAW, every stacked card running the full lighting; a far
+    LOD hand-off would not touch it. Decision: a sprig DEPTH PRE-PASS (`foliage.frag` `kDepthOnly` specialization, a
+    depth-only pipeline, then the lit pipeline at depth >= with no write; `invariant gl_Position`), default ON. Red /
+    green in one run: 191.0 ms (drift control 189.4) -> 28.3 ms, frame p50 203 -> 44 ms; the default build alone: 28.0
+    ms / 42.6 ms. Image unchanged: off vs on 0.946 mean abs / 3.2 % px, the off/off control 0.941 / 3.2 % (wind
+    frozen). LightingPipeline.md §9 logged. Not measured: other poses / the S4 flight with the pre-pass; the sprig
+    density (kSprigsPerM2) untouched (no look change).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
