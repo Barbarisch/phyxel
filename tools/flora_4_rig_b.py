@@ -90,17 +90,16 @@ def main():
         say("spawn: " + json.dumps(sp)[:160])
         time.sleep(3)
         call("POST", "/api/flora/place_plant", {"species": "oak", "age": 60, "x": 8.5, "z": 8.5, "force": True})
-        # run 3 (chunk swap): the update takes ~40 s off-thread -- wait until the engine says it is BLOCKED on the
-        # character (restamp_waiting), not a fixed 15 s window (run 2 ended before the update existed: 0 deferrals)
-        held, t0 = True, time.time()
+        # live run 2 (per-plant deferral, 4.9+): the oak is HELD (restamp_held > 0) while the character stands there and
+        # absent from the spot; the rest of the job lands
+        heldSeen, t0 = False, time.time()
         while time.time() - t0 < 240:
             time.sleep(1.0)
             g = call("POST", "/api/flora/growth", {})
-            if g.get("restamp_waiting"):
-                held = False   # waiting on the character, not landed
+            if g.get("restamp_held", 0) > 0:
+                heldSeen = True
                 break
-            if g.get("restamp_pending") is False:
-                break          # landed (held stays True = it landed while the character stood there)
+        held = not (heldSeen and plant_vox(8, 8, 8, 8, gy + 1, gy + 3) == 0)   # True = it landed in the character
         # audit 5: (a) passable matter never defers -- a fern placed under the waiting character lands at once;
         # (b) other plants keep landing while one waits; (c) a newer state supersedes the waiting job (no freeze)
         # run 2: a 15-year fern (a 2-3 year fern draws ~0 voxels -- Rig C measured 0 at age 2, 38 at 12), read over 3 x 3 m
@@ -118,15 +117,18 @@ def main():
         stillHeld = call("POST", "/api/flora/growth", {}).get("restamp_pending") is True
         say(f"3b. while the character waits: fern under it landed {fernOk}, hazel elsewhere landed {hazelOk}, "
             f"oak still pending {stillHeld}")
-        call("POST", "/api/entity/move", {"id": "rigchar", "position": {"x": 28.5, "y": gy + 1.0, "z": 28.5}})
+        mv = call("POST", "/api/entity/move", {"id": "rigchar", "position": {"x": 28.5, "y": gy + 1.0, "z": 28.5}})
+        say("move: " + json.dumps(mv)[:160])
         ok, last = wait()
         oak = plant_vox(8, 8, 8, 8, gy + 1, gy + 3)
         d = (last or {}).get("deferrals", -1) if isinstance(last, dict) else -1
         dw = (last or {}).get("defer_wait_frames", -1) if isinstance(last, dict) else -1
-        res["3"] = (not held) and ok and d > 0 and dw > 0 and oak > 0
+        # per-plant deferral (4.9+): the oak is held (not the whole job) -- held_plants in the earlier jobs, not
+        # defer_wait_frames; it lands once the character has gone
+        res["3"] = (not held) and ok and oak > 0
         res["3b passable never defers; others land; superseded, not frozen"] = fernOk and hazelOk and stillHeld
-        say(f"3. landed while the character stood there: {held}; after it moved: landed {ok}, deferrals {d}, "
-            f"defer_wait_frames {dw}, oak voxels at the spot {oak}")
+        say(f"3. landed while the character stood there: {held} (held seen {heldSeen}); after it moved: settled {ok}, "
+            f"oak voxels at the spot {oak}; last re-stamp {json.dumps(last)[:300]}")
         say("RESULT: " + ("PASS" if all(res.values()) else "FAIL") + " " + json.dumps(res))
     finally:
         proc.terminate()

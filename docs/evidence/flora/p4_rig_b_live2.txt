@@ -1,0 +1,11 @@
+PREDICTIONS: (1) contested stone cube 512/512 + edits_kept > 0; (2) stand_age re-stamps (key changes, voxels_changed > 0, fern patch changes); (3) a re-stamp under a character waits >= 15 s, lands after it moves (deferrals > 0)
+ground cube y = 16
+stone cube on the trunk: {"assemble_bytes": 32360, "assemble_ms": 0.0497, "blocks_filled": 1, "brush": "box", "brush_size": 0, "chunks_changed": 
+1. after +50 y: stone 512/512, edits_kept 4; re-stamp {"characters": [], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 4, "error": "", "gen_ms": 29120.6908, "held_plants": 0, "key": 746638473298546921, "max_frame_ms": 10.0981, "mode": "swap", "pass1_ms
+stand_age: {"overrides": 1, "plants_changed": 2, "recorded_changed": 0, "restamp": "phase 4", "restamp_held": 0, "restamp_last": {"characters": [], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_ke
+2. stand_age: patch plant voxels 4031 -> 3985; re-stamp key 746638473298546921 -> 5027859647311849641, voxels_changed 200; control stone 512/512
+spawn: {"id": "rigchar", "position": {"x": 8.5, "y": 17.0, "z": 8.5}, "success": true, "type": "animated", "uuid": "f13cb487-8d1c-45d7-961d-cbf95eadd2f1"}
+3b. while the character waits: fern under it landed True, hazel elsewhere landed True, oak still pending True
+move: {"id": "rigchar", "position": {"x": 28.5, "y": 17.0, "z": 28.5}, "success": true}
+3. landed while the character stood there: False (held seen True); after it moved: settled True, oak voxels at the spot 1024; last re-stamp {"characters": [[28.125, 16.5, 28.25, 28.75, 18.125, 28.625]], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 0, "error": "", "gen_ms": 11361.3868, "held_plants": 0, "key": 7286590091544862351, "max_frame_ms": 2.9625, "mode": "swap", "pass1_ms": 640.4556, "restarts": 0, "snapsho
+RESULT: PASS {"1": true, "2": true, "3": true, "3b passable never defers; others land; superseded, not frozen": true}

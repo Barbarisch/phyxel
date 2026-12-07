@@ -1,0 +1,10 @@
+1. after +50 y: stone 512/512, edits_kept 4; re-stamp {"characters": [], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 4, "error": "", "gen_ms": 29120.6908, "held_plants": 0, "key": 746638473298546921, "max_frame_ms": 10.0981, "mode": "swap", "pass1_ms
+2. stand_age: patch plant voxels 4031 -> 3985; re-stamp key 746638473298546921 -> 5027859647311849641, voxels_changed 200; control stone 512/512
+3b. while the character waits: fern under it landed True, hazel elsewhere landed True, oak still pending True
+move: {"id": "rigchar", "position": {"x": 28.5, "y": 17.0, "z": 28.5}, "success": true}
+3. landed while the character stood there: False (held seen True); after it moved: settled True, oak voxels at the spot 1024; last re-stamp {"characters": [[28.125, 16.5, 28.25, 28.75, 18.125, 28.625]], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 0, "error": "", "gen_ms": 11361.3868, "held_plants": 0, "key": 7286590091544862351, "max_frame_ms": 2.9625, "mode": "swap", "pass1_ms": 640.4556, "restarts": 0, "snapsho
+RESULT: PASS {"1": true, "2": true, "3": true, "3b passable never defers; others land; superseded, not frozen": true}
+characters:[[8.25,16.5,8.25,8.75,18.125,8.625]],"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1209.7519,"held_plants":1,"key":7286590091544862351,"max_frame_ms":2.7917,"mode":"swap","pass1_ms":1208.1925,"restarts":0,"snapshot_ms":2.7917,"swap_ms":0.0178,"swapped"
+characters:[[8.25,16.5,8.25,8.75,18.125,8.625]],"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1465.4152,"held_plants":1,"key":7286590091544862351,"max_frame_ms":3.2655,"mode":"swap","pass1_ms":1463.5887,"restarts":0,"snapshot_ms":3.2655,"swap_ms":0.0241,"swapped"
+
+[exited with code 0]

@@ -3127,7 +3127,9 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     // phase 4: the re-stamp's state on every flora response (rigs read it instead of the log): pending = the resident
     // chunks do not show today's G / records yet
     if (out.is_object() && !out.contains("error")) {
-        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr;
+        // live run 2026-12-07: plants HELD by a character (retried every 3 s) are pending too
+        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr || voxFoundRegenHeld;
+        out["restamp_held"] = voxFoundHeld.size();
         out["restamp_waiting"] = voxFoundRegenJob && voxFoundRegenJob->waiting;   // blocked by a character (§3.4)
         out["restamp_last"] = voxFoundRegenLast;
     }
@@ -3229,6 +3231,12 @@ void VoxFoundWorld::voxFoundRegenTick() {
                                  {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
                                  {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
                                  {"held_plants", job.heldPlants}, {"restarts", voxFoundRegenRestarts},
+                                 {"characters", [&] {   // the character boxes the job saw (metres) -- the deferral's input
+                                      nlohmann::json a = nlohmann::json::array();
+                                      for (const auto& [lo, hi] : job.chars)
+                                          a.push_back({lo.x / 8.0, lo.y / 8.0, lo.z / 8.0, hi.x / 8.0, hi.y / 8.0, hi.z / 8.0});
+                                      return a;
+                                  }()},
                                  {"error", job.error}};
             LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
             voxFoundRegenJob.reset();

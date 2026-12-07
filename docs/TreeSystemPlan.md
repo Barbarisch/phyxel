@@ -737,6 +737,15 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     (2) the three PRE-EXISTING non-flora unit failures (RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains,
     VoxFoundBridge8.PiersReachTheGroundOnALongSpan, CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader)
     are WAIVED from the flora DONE criterion "full unit suite green" -- the work stays plant-only.
+  - **LIVE: the deferral rig on the chunk-swap path (2026-12-07, Release, `tools/flora_4_rig_b.py`).** Run 1 FAILED on the
+    RIG: per-plant deferral holds the plant (not the job), so the rig's "settled" (restamp_pending false) came before
+    the held oak's 3 s retry; the engine now reports held plants as pending (`restamp_pending`, `restamp_held`) and each
+    re-stamp lists the character boxes it saw. Run 2 PASS on all checks (p4_rig_b_live2*.txt): (1) a contested stone
+    cube on a growing trunk 512 / 512, edits_kept 4; (2) stand_age re-stamps (200 voxels, fern patch 4,031 -> 3,985);
+    (3) an oak placed on a standing character (box x 8.25-8.75, y 16.5-18.1) is HELD (held_plants 1, 0 voxels at the
+    spot) while it stands there and lands after it moves (box at x 28.1-28.8; 1,024 voxels at the spot, held 0);
+    (3b) meanwhile a fern under the character and a hazel elsewhere land. Live cost: a small re-stamp's worker 1.0-1.5 s,
+    main-thread max 2.5-3.3 ms (snapshot) and a swap < 0.1 ms; the +50 y jump: worker 24-29 s, max frame 9.6-10.1 ms.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
