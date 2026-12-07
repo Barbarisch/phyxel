@@ -655,6 +655,34 @@ TEST(FloraRuntime, ReStampWorkerCostBreakdownPerForestChunk) {
     t = std::chrono::steady_clock::now();
     const auto st1 = stampFlora(a1, gen, dir);
     const double stampMs1 = ms(t);
+    // 4.13: a SMALL growth tick (+0.1 y) -- the case drawn ages target (most plants hit the model cache)
+    gen.setFloraGrowthG(25.1);
+    VoxelArea aTick = buildTerrainArea(gen, A * kChunkM - 1, glm::ivec3(kChunkM + 2));
+    t = std::chrono::steady_clock::now();
+    const auto stTick = stampFlora(aTick, gen, dir);
+    const double stampTickMs = ms(t);
+    {   // what the stamp spends: the PLAN of the area + margin (its water adapter) vs the rest
+        const int mg = gen.floraMarginMeters();
+        const glm::ivec3 oM = aTick.originVoxel / kVoxelsPerM, szM = aTick.grid.dim / kVoxelsPerM;
+        t = std::chrono::steady_clock::now();
+        const auto plan = gen.planFlora(oM.x - mg, oM.z - mg, oM.x + szM.x - 1 + mg, oM.z + szM.z - 1 + mg, 0);
+        const double planMs = ms(t);
+        std::fprintf(stderr, "[worker cost] +0.1 y tick: planFlora over the area + %d m margin %.0f ms (%zu plants); "
+                     "stamped %zu\n", mg, planMs, plan.size(), stTick.stamped);
+        // the plant cache: does a re-stamp at the same drawn ages hit it, or do the plants not fit (512 MB cap)?
+        auto& cache = FloraCache::global();
+        const size_t g0 = cache.generations();
+        VoxelArea again = buildTerrainArea(gen, A * kChunkM - 1, glm::ivec3(kChunkM + 2));
+        t = std::chrono::steady_clock::now();
+        stampFlora(again, gen, dir);
+        const double againMs = ms(t);
+        std::fprintf(stderr, "[worker cost] the SAME state stamped again: %.0f ms, %zu plant generations (cache: %zu "
+                     "entries, %.0f MB)\n", againMs, cache.generations() - g0, cache.entries(), double(cache.bytes()) / 1048576.0);
+        // 4.13: red before the compressed cache -- 127 of 127 plants regenerated (dense plants did not fit 512 MB)
+        EXPECT_EQ(cache.generations() - g0, 0u) << "a re-stamp of the same state never regenerates a plant";
+    }
+    std::printf("[worker cost] +0.1 y tick: flora stamp %.0f ms (vs %.0f ms for the 25-year jump)\n", stampTickMs, stampMs1);
+    gen.setFloraGrowthG(25.0);
     // one palette for both (as the region's name -> id map)
     std::vector<std::string> pal{"air"};
     auto toIds = [&](VoxelArea& a) {
@@ -719,4 +747,54 @@ TEST(FloraRuntime, ReStampWorkerCostBreakdownPerForestChunk) {
                 faces.size(), sprigMs, spr.size(), wholeMs);
     EXPECT_GT(whole.faces.size(), 0u);
     EXPECT_GT(st0.placed.size(), 0u);
+}
+
+// 4.13 (decision 2026-12-07): a plant is DRAWN at floraDrawnAge -- the latest age at which its envelope crossed a whole
+// voxel. (1) never ahead of the true age, never decreasing; (2) the drawn envelope is never a voxel or more behind the
+// true one; (3) a 0.1-year tick redraws only a minority of a forest's plants (the rest hit the model cache) -- the
+// re-stamp latency's dominant cost (4.12: every plant regenerated per tick).
+TEST(FloraRuntime, PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel) {
+    const std::string root = repoRootRt();
+    ASSERT_FALSE(root.empty());
+    FloraSpeciesTable t;
+    ASSERT_TRUE(t.load(root + "/resources/tree_growth.json"));
+    size_t ahead = 0, backwards = 0, lagging = 0, samples = 0;
+    for (const char* id : {"oak", "birch", "redwood", "hazel", "male_fern", "saguaro"}) {
+        const FloraSpecies* s = t.find(id);
+        if (!s) continue;
+        double prev = -1;
+        for (double a = 0.0; a < std::min(400.0, s->maxLifespanYr); a += 0.37) {
+            const double d = floraDrawnAge(*s, a);
+            ++samples;
+            ahead += d > a + 1e-9;
+            backwards += d < prev - 1e-9;
+            prev = d;
+            for (auto f : {&heightAt, &crownRadiusAt, &trunkRadiusAt, &crownBaseAt})
+                lagging += std::floor(f(*s, a) * 8.0) - std::floor(f(*s, d) * 8.0) >= 1.0;
+        }
+    }
+    // a forest: the plants of the unit tests' area, ticked by 0.1 y at G 25
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    size_t plants = 0, redrawn = 0;
+    for (const auto& p : gen.planFlora(8160, 96, 8224, 160, 0)) {
+        if (!p.forge) continue;
+        const FloraSpecies* s = gen.floraSpecies()->find(p.species);
+        if (!s) continue;
+        PlantLife l0, l1;
+        gen.setFloraGrowthG(25.0);
+        if (!gen.floraLifeOf(p, l0) || l0.state != LifeState::Alive) continue;
+        gen.setFloraGrowthG(25.1);
+        if (!gen.floraLifeOf(p, l1) || l1.state != LifeState::Alive) continue;
+        ++plants;
+        redrawn += floraDrawnAge(*s, l0.age) != floraDrawnAge(*s, l1.age);
+    }
+    std::printf("[drawn age] %zu samples: ahead %zu, backwards %zu, a voxel behind %zu; forest +0.1 y: %zu of %zu live "
+                "plants redrawn\n", samples, ahead, backwards, lagging, redrawn, plants);
+    EXPECT_EQ(ahead, 0u);
+    EXPECT_EQ(backwards, 0u);
+    EXPECT_EQ(lagging, 0u) << "never a voxel behind the true envelope";
+    ASSERT_GT(plants, 30u);   // the area holds 45 live plants (red run)
+    EXPECT_LT(redrawn * 4, plants) << "a 0.1-year tick redraws under a quarter of the plants";
 }

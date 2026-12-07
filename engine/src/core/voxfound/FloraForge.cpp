@@ -1,6 +1,7 @@
 // docs/TreeSystemPlan.md phase 1a: the C++ port of tools/tree_forge.py (see FloraForge.h for the contract).
 #include "core/voxfound/FloraForge.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -526,28 +527,77 @@ std::string forgeToVoxelText(const ForgedPlant& p, const std::vector<std::string
 }
 
 // ================================================================== cache
+FloraCache::Ptr FloraCache::inflateLocked(Slot& s) {
+    Ptr v = s.value ? s.value : s.weak.lock();
+    if (!v) {   // decompress the run-length copy
+        ForgedPlant p = s.meta;
+        p.mat.resize(size_t(p.dim.x) * size_t(p.dim.y) * size_t(p.dim.z));
+        size_t at = 0;
+        for (uint32_t r : s.rle) {
+            const size_t n = r >> 8;
+            std::memset(p.mat.data() + at, int(r & 0xFF), n);
+            at += n;
+        }
+        v = std::make_shared<const ForgedPlant>(std::move(p));
+        ++m_decompressions;
+    }
+    s.weak = v;
+    if (!s.hot) {
+        s.value = v;
+        s.hot = true;
+        m_hot.push_front(*s.lru);
+        s.hotIt = m_hot.begin();
+        m_hotBytes += s.denseBytes;
+    } else {
+        m_hot.splice(m_hot.begin(), m_hot, s.hotIt);
+    }
+    return v;
+}
+
+void FloraCache::trimLocked() {
+    while (m_hotBytes > m_hotCap && m_hot.size() > 1) {   // the hot tier drops dense plants (the copy stays)
+        auto it = m_map.find(m_hot.back());
+        m_hot.pop_back();
+        if (it != m_map.end() && it->second->hot) {
+            it->second->hot = false;
+            it->second->value.reset();
+            m_hotBytes -= it->second->denseBytes;
+        }
+    }
+    while (m_bytes > m_cap && m_lru.size() > 1) {   // whole entries go, least recently used first
+        const std::string victim = m_lru.back();
+        m_lru.pop_back();
+        auto vit = m_map.find(victim);
+        if (vit != m_map.end() && vit->second->ready) {
+            Slot& s = *vit->second;
+            m_bytes -= s.rleBytes;
+            if (s.hot) { m_hot.erase(s.hotIt); m_hotBytes -= s.denseBytes; }
+            m_map.erase(vit);
+        }
+    }
+}
+
 FloraCache::Ptr FloraCache::get(const std::string& key, const std::function<ForgedPlant()>& make) {
     for (;;) {
         std::shared_ptr<Slot> slot;
-        bool mine = false;
         {
             std::unique_lock<std::mutex> lk(m_mu);
             auto it = m_map.find(key);
             if (it != m_map.end()) {
                 slot = it->second;
                 m_cv.wait(lk, [&] { return slot->ready; });
-                if (slot->value) {
+                if (!slot->rle.empty() || slot->value) {
                     m_lru.splice(m_lru.begin(), m_lru, slot->lru);
-                    return slot->value;
+                    Ptr v = inflateLocked(*slot);
+                    trimLocked();
+                    return v;
                 }
                 continue;   // that generation failed (and was removed): try again, single-flight per attempt
             }
             slot = std::make_shared<Slot>();
             m_map[key] = slot;
             ++m_generations;
-            mine = true;
         }
-        (void)mine;
         Ptr v;
         try {
             v = std::make_shared<const ForgedPlant>(make());
@@ -559,36 +609,54 @@ FloraCache::Ptr FloraCache::get(const std::string& key, const std::function<Forg
             m_cv.notify_all();
             throw;
         }
+        // the run-length copy, built outside the lock
+        std::vector<uint32_t> rle;
+        for (size_t i = 0; i < v->mat.size();) {
+            const uint8_t m = v->mat[i];
+            size_t n = 1;
+            while (i + n < v->mat.size() && v->mat[i + n] == m && n < 0xFFFFFF) ++n;
+            rle.push_back(uint32_t(n << 8) | m);
+            i += n;
+        }
+        ForgedPlant meta = *v;
+        meta.mat.clear();
+        meta.mat.shrink_to_fit();
         std::lock_guard<std::mutex> lk(m_mu);
-        slot->value = v;
+        slot->rle = std::move(rle);
+        if (slot->rle.empty()) slot->rle.push_back(0);   // an empty box still has an entry (never "failed")
+        slot->meta = std::move(meta);
+        slot->denseBytes = v->memoryBytes();
+        slot->rleBytes = slot->rle.size() * sizeof(uint32_t) + sizeof(Slot) + slot->meta.palette.size() * 32;
         slot->ready = true;
         m_lru.push_front(key);
         slot->lru = m_lru.begin();
-        m_bytes += v->memoryBytes();
-        // evict least-recently-used READY entries (an in-flight slot is never in m_lru)
-        while (m_bytes > m_cap && m_lru.size() > 1) {
-            const std::string victim = m_lru.back();
-            m_lru.pop_back();
-            auto vit = m_map.find(victim);
-            if (vit != m_map.end() && vit->second->ready && vit->second->value) {
-                m_bytes -= vit->second->value->memoryBytes();
-                m_map.erase(vit);
-            }
-        }
+        m_bytes += slot->rleBytes;
+        slot->value = v;   // hot
+        slot->weak = v;
+        slot->hot = true;
+        m_hot.push_front(key);
+        slot->hotIt = m_hot.begin();
+        m_hotBytes += slot->denseBytes;
+        trimLocked();
         m_cv.notify_all();
         return v;
     }
 }
 
 size_t FloraCache::generations() const { std::lock_guard<std::mutex> lk(m_mu); return m_generations; }
-size_t FloraCache::bytes() const { std::lock_guard<std::mutex> lk(m_mu); return m_bytes; }
+size_t FloraCache::bytes() const { std::lock_guard<std::mutex> lk(m_mu); return m_bytes + m_hotBytes; }
+size_t FloraCache::decompressions() const { std::lock_guard<std::mutex> lk(m_mu); return m_decompressions; }
+size_t FloraCache::compressedBytes() const { std::lock_guard<std::mutex> lk(m_mu); return m_bytes; }
+size_t FloraCache::hotBytes() const { std::lock_guard<std::mutex> lk(m_mu); return m_hotBytes; }
 size_t FloraCache::entries() const { std::lock_guard<std::mutex> lk(m_mu); return m_lru.size(); }
 void FloraCache::clear() {
     std::lock_guard<std::mutex> lk(m_mu);
     for (auto it = m_map.begin(); it != m_map.end();)
         if (it->second->ready) it = m_map.erase(it); else ++it;
     m_lru.clear();
+    m_hot.clear();
     m_bytes = 0;
+    m_hotBytes = 0;
 }
 FloraCache& FloraCache::global() {
     static FloraCache c;

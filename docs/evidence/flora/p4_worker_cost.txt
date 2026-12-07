@@ -4,16 +4,18 @@ Note: Google Test filter = FloraRuntime.ReStampWorkerCost*
 [----------] Global test environment set-up.
 [----------] 1 test from FloraRuntime
 [ RUN      ] FloraRuntime.ReStampWorkerCostBreakdownPerForestChunk
-[32m[12:37:47.437] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
-[32m[12:37:47.438] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
-[32m[12:37:47.642] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
-[32m[12:37:47.642] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
-[32m[12:37:47.643] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
-[32m[12:37:54.404] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
-[32m[12:37:54.404] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.63625 s[0m
-[32m[12:37:54.404] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
-[32m[12:37:54.405] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
-[32m[12:37:54.405] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:38:38.705] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:38:38.706] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:38:38.938] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:38:38.938] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:38:38.938] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:38:45.887] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:38:45.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.81067 s[0m
+[32m[13:38:45.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:38:45.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:38:45.888] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[worker cost] +0.1 y tick: planFlora over the area + 28 m margin 172 ms (127 plants); stamped 122
+[worker cost] the SAME state stamped again: 200 ms, 0 plant generations (cache: 242 entries, 119 MB)
 [checkpoint] A stamps done
 [checkpoint] B cur built
 [checkpoint] C diff
@@ -22,10 +24,11 @@ Note: Google Test filter = FloraRuntime.ReStampWorkerCost*
 [checkpoint] F faces
 [checkpoint] G sprigs
 [checkpoint] H whole
-[worker cost] forest chunk (124 plants at G 25, 151030 changed voxels): terrain area 138 ms; flora stamp 9542 ms (G 0) / 4786 ms (G 25); diff 32 ms; compress 27 ms; pass 2: expand+border 267 ms, faces 2391 ms (38812), sprigs 23 ms (12139), whole rebuild total 2747 ms
-[       OK ] FloraRuntime.ReStampWorkerCostBreakdownPerForestChunk (27374 ms)
-[----------] 1 test from FloraRuntime (27374 ms total)
+[worker cost] +0.1 y tick: flora stamp 744 ms (vs 4967 ms for the 25-year jump)
+[worker cost] forest chunk (124 plants at G 25, 152336 changed voxels): terrain area 232 ms; flora stamp 10548 ms (G 0) / 4967 ms (G 25); diff 32 ms; compress 28 ms; pass 2: expand+border 271 ms, faces 2450 ms (38802), sprigs 23 ms (12139), whole rebuild total 2799 ms
+[       OK ] FloraRuntime.ReStampWorkerCostBreakdownPerForestChunk (30452 ms)
+[----------] 1 test from FloraRuntime (30452 ms total)
 
 [----------] Global test environment tear-down
-[==========] 1 test from 1 test suite ran. (27374 ms total)
+[==========] 1 test from 1 test suite ran. (30452 ms total)
 [  PASSED  ] 1 test.

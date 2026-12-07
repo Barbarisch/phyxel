@@ -3423,7 +3423,9 @@ void VoxFoundWorld::voxFoundRegenTick() {
             VoxelArea an = buildTerrainArea(gn, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
             if (flora) {
                 const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
-                auto st = stampFlora(an, gn, dir, -1, windowed ? &window : nullptr, &owner);
+                // 4.13: the models are kept only when the deferral search needs them (a character is present)
+                auto st = stampFlora(an, gn, dir, -1, windowed ? &window : nullptr, &owner,
+                                     placedOut != nullptr && !raw->chars.empty());
                 if (withLights) raw->lights[k] = std::move(st.lights);
                 if (placedOut) *placedOut = std::move(st.placed);
             }
@@ -3504,6 +3506,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
                     // audit 7 #4: EVERY plant solid there is held (overlapping wood: holding only the last-stamped one
                     // let the other's change land inside the character)
                     for (auto it = placed.rbegin(); it != placed.rend(); ++it) {
+                        if (!it->plant) continue;   // a stamp without models (keepPlants false)
                         const glm::ivec3 cq = q - it->base;
                         if (glm::any(glm::lessThan(cq, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(cq, it->plant->dim))) continue;
                         if (!it->plant->mat[it->plant->idx(cq)]) continue;

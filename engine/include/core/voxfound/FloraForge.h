@@ -116,28 +116,44 @@ std::string forgeToVoxelText(const ForgedPlant& p, const std::vector<std::string
 
 /// §9: a process-wide LRU of generated plants with a memory cap, SINGLE-FLIGHT: concurrent requests for the same key
 /// wait for one generation instead of each generating it.
+/// 4.13 (measured: a forest chunk's 127 plants as DENSE boxes need ~590 MB > the 512 MB cap, so a re-stamp of the
+/// SAME state regenerated all 127): every entry keeps its plant RUN-LENGTH ENCODED (a plant box is mostly air) under
+/// `capBytes`; the dense plants are a hot tier under `hotBytes` -- a hot miss decompresses (~ms), never regenerates
+/// (~40 ms / plant). A plant still held by a caller is found through a weak pointer.
 class FloraCache {
 public:
     using Ptr = std::shared_ptr<const ForgedPlant>;
-    explicit FloraCache(size_t capBytes = size_t(512) << 20) : m_cap(capBytes) {}
+    explicit FloraCache(size_t capBytes = size_t(512) << 20, size_t hotBytes = size_t(96) << 20)
+        : m_cap(capBytes), m_hotCap(hotBytes) {}
     Ptr get(const std::string& key, const std::function<ForgedPlant()>& make);
     size_t generations() const;   // generations started (under the lock)
-    size_t bytes() const;
+    size_t bytes() const;         // compressed + hot dense bytes
     size_t entries() const;
+    size_t decompressions() const;
+    size_t compressedBytes() const;   // 4.13: the run-length tier alone (capped by capBytes)
+    size_t hotBytes() const;          // the dense hot tier (capped by hotBytes, at least one entry)
     void clear();
     static FloraCache& global();
 private:
     struct Slot {
-        Ptr value;
-        bool ready = false;
-        std::list<std::string>::iterator lru;
+        Ptr value;                            // the dense plant (hot tier) -- may be dropped
+        std::weak_ptr<const ForgedPlant> weak;
+        std::vector<uint32_t> rle;            // (run << 8) | material, the plant's `mat` in order
+        ForgedPlant meta;                     // everything but `mat`
+        bool ready = false, hot = false;
+        size_t denseBytes = 0, rleBytes = 0;
+        std::list<std::string>::iterator lru, hotIt;
     };
+    Ptr inflateLocked(Slot& s);               // the dense plant from the slot (weak / decompress), made hot
+    void trimLocked();
     mutable std::mutex m_mu;
     std::condition_variable m_cv;
     std::unordered_map<std::string, std::shared_ptr<Slot>> m_map;
-    std::list<std::string> m_lru;      // front = most recent
-    size_t m_bytes = 0, m_cap;
-    size_t m_generations = 0;
+    std::list<std::string> m_lru;      // every ready entry, front = most recent
+    std::list<std::string> m_hot;      // entries holding their dense plant, front = most recent
+    size_t m_bytes = 0, m_cap;         // compressed bytes
+    size_t m_hotBytes = 0, m_hotCap;   // dense bytes held by the hot tier
+    size_t m_generations = 0, m_decompressions = 0;
 };
 
 }  // namespace Phyxel::Core::VoxFound

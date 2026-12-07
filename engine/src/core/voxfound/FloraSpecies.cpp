@@ -445,4 +445,22 @@ PlantLife plantLifeAt(const FloraSpecies& s, const PlantClock& c, double T) {
     return out;
 }
 
+double floraDrawnAge(const FloraSpecies& s, double ageYr) {
+    if (!(ageYr > 0)) return ageYr;
+    double drawn = 0;
+    using Metric = double (*)(const FloraSpecies&, double);
+    for (Metric f : {&heightAt, &crownRadiusAt, &trunkRadiusAt, &crownBaseAt}) {
+        const double q = std::floor(f(s, ageYr) * 8.0);   // the whole-voxel value now
+        if (std::floor(f(s, 0.0) * 8.0) >= q) continue;   // never crossed since age 0: no constraint
+        double lo = 0.0, hi = ageYr;                      // floor(f(lo)) < q <= floor(f(hi))
+        for (int it = 0; it < 64; ++it) {
+            const double mid = 0.5 * (lo + hi);
+            if (std::floor(f(s, mid) * 8.0) >= q) hi = mid;
+            else lo = mid;
+        }
+        drawn = std::max(drawn, hi);   // the latest crossing of any envelope measure
+    }
+    return std::min(drawn, ageYr);
+}
+
 }  // namespace Phyxel::Core::VoxFound

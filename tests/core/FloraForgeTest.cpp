@@ -238,8 +238,18 @@ TEST(FloraForge, CacheIsSingleFlightAndCapped) {
     probe.preset = "bush"; probe.height = 3; probe.seed = 1;
     const size_t one = forgePlant(probe).memoryBytes();
     ASSERT_GT(one, 0u);
-    const size_t cap = one * 3;                 // room for about three bushes
-    FloraCache cache(cap);
+    // 4.13: two tiers -- the run-length copies under `cap`, the dense plants under `hot`. One bush's compressed size:
+    size_t rle1 = 0;
+    {
+        FloraCache p(size_t(1) << 30, size_t(1) << 30);
+        p.get("probe", [] { ForgeRequest r; r.preset = "bush"; r.height = 3; r.seed = 1; return forgePlant(r); });
+        rle1 = p.compressedBytes();
+    }
+    ASSERT_GT(rle1, 0u);
+    ASSERT_LT(rle1, one) << "a plant box is mostly air: its run-length copy is smaller than the box";
+    const size_t cap = rle1 * 3 + rle1 / 2;     // room for about three bushes' copies
+    const size_t hot = one;                     // one dense bush
+    FloraCache cache(cap, hot);
     std::atomic<int> made{0};
     auto make = [&] {
         ++made;
@@ -258,17 +268,28 @@ TEST(FloraForge, CacheIsSingleFlightAndCapped) {
         EXPECT_EQ(g.get(), got[0].get());
         EXPECT_GT(g->cells, 0u);
     }
-    // fill past the cap: the oldest entry goes
-    for (int s = 2; s < 12; ++s)
+    const std::vector<uint8_t> firstMat = got[0]->mat;
+    got.clear();   // nobody holds it: a hot-tier drop must decompress, not find it through the weak pointer
+    // a second entry pushes the first out of the HOT tier only: getting it again decompresses, never regenerates
+    cache.get("bush:3:2", [] { ForgeRequest r; r.preset = "bush"; r.height = 3; r.seed = 2; return forgePlant(r); });
+    const int beforeHot = made.load();
+    const size_t dec0 = cache.decompressions();
+    const auto back = cache.get("bush:3:1", make);
+    EXPECT_EQ(made.load(), beforeHot) << "an entry dropped from the hot tier is decompressed, not regenerated";
+    EXPECT_EQ(cache.decompressions(), dec0 + 1);
+    EXPECT_EQ(back->mat, firstMat) << "the run-length copy restores the plant exactly";
+    // fill past the cap: the oldest entry goes entirely
+    for (int s = 3; s < 14; ++s)
         cache.get("bush:3:" + std::to_string(s), [s] {
             ForgeRequest r;
             r.preset = "bush"; r.height = 3; r.seed = s;
             return forgePlant(r);
         });
-    EXPECT_LE(cache.bytes(), cap);
+    EXPECT_LE(cache.compressedBytes(), cap);
+    EXPECT_LE(cache.hotBytes(), std::max(hot, one));
     const int before = made.load();
     cache.get("bush:3:1", make);
-    EXPECT_EQ(made.load(), before + 1) << "the first entry should have been evicted";
+    EXPECT_EQ(made.load(), before + 1) << "the first entry should have been evicted entirely";
 }
 
 // A failed generation wakes its waiters, who retry ONE new generation between them (single-flight per attempt).

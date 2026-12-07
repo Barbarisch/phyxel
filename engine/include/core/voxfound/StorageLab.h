@@ -167,8 +167,11 @@ struct FloraStampStats {
 /// life state at G = 0, anchored on the stem base (docs/TreeSystemPlan.md §2.3); pool-v1 stamps templates as before.
 /// `lightOwner` (optional; world 1/8 m voxels, [lo, hi] inclusive): collect the glow lights (FloraStampStats::lights) of
 /// the forge-v2 plants whose stem base voxel lies inside -- give each chunk its own box so every plant has one owner.
+/// keepPlants (4.13): FloraStampStats::placed holds each plant's model (owner attribution); false = placed keeps the
+/// identity only (plant null) -- a stamp no longer holds every plant of the area alive (hundreds of MB in a forest).
 FloraStampStats stampFlora(VoxelArea& area, WorldGenerator& gen, const std::string& templateDir, int marginM = -1,
-                           const glm::ivec4* plantWindow = nullptr, const std::pair<glm::ivec3, glm::ivec3>* lightOwner = nullptr);
+                           const glm::ivec4* plantWindow = nullptr, const std::pair<glm::ivec3, glm::ivec3>* lightOwner = nullptr,
+                           bool keepPlants = true);
 /// The re-stamp diff of the box [lo, lo + size) (area voxels; both areas share the origin `areaOriginVoxel`) between
 /// `oldArea` (stamped with `oldPlaced`) and `newArea` (`newPlaced`); materials compared by NAME. Groups sorted by plant.
 std::vector<RestampGroup> restampDiff(const VoxelArea& oldArea, const std::vector<FloraStampStats::Placed>& oldPlaced,

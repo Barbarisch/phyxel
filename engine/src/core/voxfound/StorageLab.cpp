@@ -396,7 +396,7 @@ GridTemplate loadCsmTemplate(const std::string& path, CsmTemplateStats* stats) {
 }
 
 FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string& dir, int marginM,
-                           const glm::ivec4* window, const std::pair<glm::ivec3, glm::ivec3>* lightOwner) {
+                           const glm::ivec4* window, const std::pair<glm::ivec3, glm::ivec3>* lightOwner, bool keepPlants) {
     FloraStampStats st;
     if (marginM < 0) marginM = gen.floraMarginMeters();
     const glm::ivec3 oM = a.originVoxel / kVoxelsPerM;
@@ -449,6 +449,9 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             PlantLife life;
             if (!gen.floraLifeOf(p, life)) { ++st.missing; continue; }
             if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
+            // 4.13 (decision 2026-12-07): a living plant is DRAWN at the age its envelope last crossed a voxel -- a
+            // growth tick that moves nothing by a voxel draws the same plant (the model cache hits)
+            if (life.state == LifeState::Alive) life.age = floraDrawnAge(*sp, life.age);
             // §3.2 (phase 3.4): the plant's recorded damage (sever / leaf clusters / notch / fell) -- part of the key
             const FloraRecord* rec = gen.floraRecordOf(p);
             std::string dmg;
@@ -500,7 +503,7 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
             }
             {   // phase 4: the owner of its voxels (stamp order) + what a re-stamp needs to hold it at its old state
                 FloraStampStats::Placed pl;
-                pl.key = p.cellSeed; pl.plant = plant; pl.base = base;
+                pl.key = p.cellSeed; pl.plant = keepPlants ? plant : nullptr; pl.base = base;
                 pl.cellX = p.cellX; pl.cellZ = p.cellZ; pl.layer = p.layer; pl.worldX = p.worldX; pl.worldZ = p.worldZ;
                 pl.placed = p.placed; pl.species = p.species; pl.leafMat = p.leafMat; pl.age0 = p.age0;
                 st.placed.push_back(std::move(pl));

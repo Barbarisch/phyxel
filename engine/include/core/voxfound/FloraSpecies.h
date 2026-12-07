@@ -87,6 +87,11 @@ double trunkDiameterGroundedAt(const FloraSpecies& s, double ageYr);
 double trunkRadiusAt(const FloraSpecies& s, double ageYr);
 double crownBaseAt(const FloraSpecies& s, double ageYr);    // m above ground
 double crownRadiusAt(const FloraSpecies& s, double ageYr);  // m from the stem
+/// docs/TreeSystemPlan.md 4.13 (decision 2026-12-07): the age a plant is DRAWN at -- the latest age <= ageYr at which
+/// its envelope (height, crown radius, trunk radius, crown base) last crossed a whole voxel (1/8 m). A growth tick that
+/// moves no envelope by a voxel draws the same plant (the model cache hits; the re-stamp's diff is empty for it). A
+/// pure function of (species, age): chunks stay invisible.
+double floraDrawnAge(const FloraSpecies& s, double ageYr);
 /// The age at which the plant reaches `frac` of its maximum height (inverse of heightAt; bisection).
 double ageAtHeightFraction(const FloraSpecies& s, double frac);
 
