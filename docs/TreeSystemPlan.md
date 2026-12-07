@@ -760,6 +760,9 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     count wrongly included the building's timber / stone (fixed: flora materials only) -- the corrected re-run was
     STOPPED by Claude Code for low system memory (owner restart needed); the unit check (FloraApi.AStructureLots-
     FelledTreeNeverRegrows) covers the rule meanwhile.
+  - **OWNER DECISIONS (2026-12-07, later):** (1) the dense-forest render cost (VoxFound Sprigs ~190 ms at an old-forest
+    pose) is a FLORA task now, before phase 4 closes; (2) the house-in-forest stress step may be re-run (one engine,
+    stopped at once if free memory falls under 4 GB).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]

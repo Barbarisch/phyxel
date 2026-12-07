@@ -55,9 +55,39 @@ def setup():
             os.remove(p)
 
 
+def free_gb():
+    import ctypes
+
+    class MS(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+    m = MS()
+    m.dwLength = ctypes.sizeof(MS)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return m.ullAvailPhys / 2 ** 30
+
+
+def watchdog(proc, floor_gb=4.0):
+    """Owner 2026-12-07: stop the engine at once if free memory falls under floor_gb (two low-memory stops before)."""
+    import threading
+
+    def run():
+        while proc.poll() is None:
+            if free_gb() < floor_gb:
+                say(f"WATCHDOG: free memory {free_gb():.1f} GB < {floor_gb} GB -- engine stopped")
+                proc.kill()
+                return
+            time.sleep(2.0)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def launch():
     A.PROJ = PROJ
-    return A.launch()
+    proc = A.launch()
+    watchdog(proc)
+    return proc
 
 
 def wait(timeout=240):
