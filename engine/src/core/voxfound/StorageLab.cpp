@@ -498,7 +498,13 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                                              gl[k].color, gl[k].intensity, gl[k].radius, owner});
                 }
             }
-            st.placed.push_back({p.cellSeed, plant, base});   // phase 4: the owner of its voxels (stamp order)
+            {   // phase 4: the owner of its voxels (stamp order) + what a re-stamp needs to hold it at its old state
+                FloraStampStats::Placed pl;
+                pl.key = p.cellSeed; pl.plant = plant; pl.base = base;
+                pl.cellX = p.cellX; pl.cellZ = p.cellZ; pl.layer = p.layer; pl.worldX = p.worldX; pl.worldZ = p.worldZ;
+                pl.placed = p.placed; pl.species = p.species; pl.leafMat = p.leafMat; pl.age0 = p.age0;
+                st.placed.push_back(std::move(pl));
+            }
             std::vector<uint8_t> ids(plant->palette.size(), 0);
             for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
             // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)

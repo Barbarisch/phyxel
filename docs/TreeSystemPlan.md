@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: per-plant deferral under chunk swap, re-stamp latency, live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -639,6 +639,17 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
       blocked plants at their old state in the worker; (2) update latency 40-90 s; (3) the stress script HUNG for
       days in its frame-recorder reader (the route passes from/count as strings -- the offset never advanced), S4
       results lost; reader guarded, re-run pending; (4) "every frame <= 4 ms" not met (swap frames 4-19 ms).
+  - **4.9 per-plant deferral under chunk swap + latency (2026-12-07) -- UNIT GREEN, NOT VERIFIED LIVE.** The worker takes
+    the character boxes and the collides table at the job start; pass 1 attributes every changed SOLID voxel inside a
+    character to the plant that owns it (`FloraStampStats::Placed` now carries what holding needs); those plants are
+    HELD: the worker's generator gets their APPLIED record (or none for a plant that did not exist; an implicit record
+    for an unrecorded generator plant) with tOffset shifted by (old G - new G), and the chunks they touch run pass 1
+    again -- every other plant lands, the held ones retry after 3 s (ENGINEERING CHOICE; `voxFoundRegenHeld`). The
+    whole-swap block remains only as a safety net for a character that moved in after the start. Latency: pass 1's
+    areas kept compressed (BlockStore) for pass 2 (no second generation); 4-8 worker threads (hardware / 2, bounded
+    for memory). 134 flora / far / edit-layer tests pass (p4_green_held.txt) -- none exercises the deferral (it lives in
+    the VoxFoundWorld worker); the live deferral rig (tools/flora_4_rig_b.py) and the stress run are pending: the last
+    live job was STOPPED by Claude Code for low system memory (2026-12-07) and is not restarted without the owner.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

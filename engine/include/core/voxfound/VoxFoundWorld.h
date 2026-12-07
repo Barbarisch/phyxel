@@ -403,6 +403,14 @@ public:
         std::vector<std::shared_ptr<const Core::VoxFound::BlockStore>> newBases;
         std::vector<std::vector<Core::VoxFound::RegionEdit::GenWrite>> changes;
         std::vector<size_t> keptPlayer;              // per chunk: player voxels the generated value moved under
+        // 4.9 per-plant deferral: character boxes (world 1/8 m voxels) + the collides table, both taken at the start;
+        // the APPLIED (old) state the held plants keep; the plants held this time
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;
+        std::vector<uint8_t> collides;
+        double oldG = 0;
+        std::shared_ptr<const Core::VoxFound::FloraRecordIndex> oldRecords;
+        size_t heldPlants = 0;
+        std::vector<Core::VoxFound::BlockStore> areas;   // 4.9 latency: pass 1's areas, compressed, for pass 2
         std::vector<uint8_t> meshed;                 // per chunk: rebuilt whole in pass 2 (the swap set)
         double pass1Ms = 0;
         std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;
@@ -416,6 +424,9 @@ public:
         ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
     };
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
+    // 4.9: plants held at their old state by the last re-stamp (a character in the way) -- retried after a backoff
+    bool voxFoundRegenHeld = false;
+    std::chrono::steady_clock::time_point voxFoundRegenRetryAt{};
     uint64_t voxFoundFloraAppliedKey = 0;   // the (tick, records revision) the resident chunks are built at
     // ... and that state itself: the API and the growth tick write the NEW state into voxFoundRegionGen at once (so
     // streamed chunks come in new); the re-stamp regenerates the OLD state from these to attribute what changed

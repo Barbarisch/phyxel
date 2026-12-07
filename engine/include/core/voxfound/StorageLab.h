@@ -153,7 +153,10 @@ struct FloraStampStats {
     /// docs/TreeSystemPlan.md phase 4: every forge-v2 plant stamped, in STAMP ORDER (later overwrites earlier) -- the
     /// re-stamp attributes each changed voxel to the plant that owns it. key = the plant's cellSeed; base = the area
     /// voxel of the plant's box cell (0, 0, 0).
-    struct Placed { uint64_t key = 0; std::shared_ptr<const ForgedPlant> plant; glm::ivec3 base{0}; };
+    struct Placed { uint64_t key = 0; std::shared_ptr<const ForgedPlant> plant; glm::ivec3 base{0};
+                    // 4.9 per-plant deferral: what the re-stamp needs to hold this plant at its old state
+                    int cellX = 0, cellZ = 0, layer = 0, worldX = 0, worldZ = 0; bool placed = false;
+                    std::string species, leafMat; float age0 = 0; };
     std::vector<Placed> placed;
 };
 /// `plantWindow` (optional; x = min X, y = min Z, z = max X, w = max Z, world columns, inclusive): only plants whose
