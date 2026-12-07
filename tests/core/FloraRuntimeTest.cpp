@@ -430,3 +430,154 @@ TEST(FloraRuntime, StressSaveLoadAHundredTimesWithGrowthBetween) {
     EXPECT_EQ(badLoad, 0u) << "every reload equals the resident chunk";
     EXPECT_EQ(lostEdits, 0u) << "no player voxel is ever lost";
 }
+
+// 4.7 CHUNK-SWAP: a chunk rebuilt WHOLE off the main thread (RegionEdit::rebuildChunkWhole: the new generated voxels with
+// a margin that carries the neighbours' player voxels, the chunk's own player voxels kept, the CPU reference mesher)
+// equals the chunk the incremental path produces -- voxels, faces, sprigs, connectivity -- for both chunks of a border
+// pair. NEGATIVE CONTROL: built WITHOUT the neighbour's player voxels in its margin, chunk 1 differs (the test sees a
+// border-plane error).
+TEST(FloraRuntime, WholeChunkRebuildEqualsTheIncrementalPath) {
+    constexpr int N = 256;
+    const uint8_t kDirt = 1, kLeaf = 4, kStone = 6, kLog = 5;
+    auto gen = [&](glm::ivec3 w, int leafR, int logH) -> uint8_t {
+        if (w.y < 100) return kDirt;
+        const glm::ivec3 stem(N - 4, 100, 128);
+        if (w.x == stem.x && w.z == stem.z && w.y < 100 + logH) return kLog;
+        const glm::ivec3 d = w - glm::ivec3(stem.x, 100 + logH, stem.z);
+        return d.x * d.x + d.y * d.y + d.z * d.z <= leafR * leafR ? kLeaf : 0;
+    };
+    auto oldGen = [&](glm::ivec3 w) { return gen(w, 6, 10); };
+    auto newGen = [&](glm::ivec3 w) { return gen(w, 11, 18); };
+    CardSet cards;
+    cards.set(kLeaf);
+    auto region = [&](RegionEdit& edit) {
+        std::vector<RegionChunk> rcs(2);
+        for (int c = 0; c < 2; ++c) {
+            RegionChunk& rc = rcs[size_t(c)];
+            rc.chunk = {c, 0, 0};
+            rc.originVoxel = {c * N, 0, 0};
+            rc.grid.resize({N, N, N});
+            for (int x = 0; x < N; ++x)
+                for (int y = 0; y < 140; ++y)
+                    for (int z = 0; z < N; ++z) rc.grid.set({x, y, z}, oldGen(rc.originVoxel + glm::ivec3(x, y, z)));
+            rc.border.resize({N, N, N}, false);
+        }
+        for (int y = 0; y < N; ++y)   // the border planes between the two chunks (the generated world)
+            for (int z = 0; z < N; ++z) {
+                rcs[0].border.set(0, 1, y, z, rcs[1].grid.mat[rcs[1].grid.idx({0, y, z})] != 0);
+                rcs[1].border.set(0, -1, y, z, rcs[0].grid.mat[rcs[0].grid.idx({N - 1, y, z})] != 0);
+            }
+        edit.begin({0, 0, 0}, {1, 0, 0}, 4, true, 1u << 23);
+        edit.setMaterialSets(cards, cards);
+        for (int c = 0; c < 2; ++c) {
+            const Edges e(rcs[size_t(c)].border);
+            std::vector<PackedFace> faces;
+            for (const Quad& q : meshRuns(rcs[size_t(c)].grid, e, &cards)) faces.push_back(packFace(q));
+            SprigParams sp = edit.sprigParamsFor(rcs[size_t(c)].originVoxel);
+            const auto spr = foliageSprigs(rcs[size_t(c)].grid, e, sp);
+            faces.insert(faces.end(), spr.begin(), spr.end());
+            edit.addChunk(rcs[size_t(c)], faces);
+        }
+        // the player: a stone box in chunk 0 touching the border with chunk 1 (x 249..255)
+        edit.apply({N - 7, 106, 124}, {N - 1, 117, 132}, [](glm::ivec3) { return true; }, kStone);
+    };
+    RegionEdit inc, whole;
+    region(inc);
+    region(whole);
+    // A: the incremental path -- every changed generated voxel through applyGenerated
+    std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+    for (int x = 0; x < 2 * N; ++x)
+        for (int y = 95; y < 140; ++y)
+            for (int z = 100; z < 160; ++z)
+                if (oldGen({x, y, z}) != newGen({x, y, z})) cells.push_back({{x, y, z}, newGen({x, y, z})});
+    inc.applyGenerated(cells);
+    inc.endGenerated();
+    // B: both chunks rebuilt whole from a snapshot, then swapped
+    const int M = 8;
+    auto area = [&](int c, bool withNeighbourEdits) {
+        VoxelGrid a;
+        a.resize(glm::ivec3(N + 2 * M));
+        const glm::ivec3 o = glm::ivec3(c * N, 0, 0) - M;
+        for (int x = 0; x < N + 2 * M; ++x)
+            for (int y = 0; y < N + 2 * M; ++y)
+                for (int z = 0; z < N + 2 * M; ++z) {
+                    const glm::ivec3 w = o + glm::ivec3(x, y, z);
+                    // outside the 2-chunk region: AIR, as the region's own border planes say (rc.border all clear but
+                    // the shared planes) -- in the engine the region's outer margin is the generated world on both paths
+                    const bool inRegion = w.x >= 0 && w.x < 2 * N && w.y >= 0 && w.y < N && w.z >= 0 && w.z < N;
+                    a.set({x, y, z}, inRegion ? newGen(w) : uint8_t(0));
+                    if (!withNeighbourEdits) continue;
+                    const int nc = w.x >= 0 && w.x < 2 * N ? w.x / N : -1;
+                    if (nc < 0 || nc == c || w.y < 0 || w.y >= N || w.z < 0 || w.z >= N) continue;
+                    const auto& ch = whole.chunk(size_t(whole.indexOf({nc, 0, 0})));
+                    const glm::ivec3 l = w - ch.originVoxel;
+                    if (ch.base && ch.store.at(l) != ch.base->at(l)) a.set({x, y, z}, ch.store.at(l));
+                }
+        return a;
+    };
+    std::vector<RegionEdit::Chunk> built(2);
+    std::vector<std::shared_ptr<const BlockStore>> bases(2);
+    std::vector<std::vector<RegionEdit::GenWrite>> changes(2);
+    for (int c = 0; c < 2; ++c) {
+        const auto& ch = whole.chunk(size_t(whole.indexOf({c, 0, 0})));
+        auto s = whole.wholeChunkSettings(ch.originVoxel);
+        const VoxelGrid ar = area(c, true);
+        built[size_t(c)] = RegionEdit::rebuildChunkWhole(ar, M, ch.store, ch.base.get(), ch.chunk, ch.originVoxel,
+                                                         s, &bases[size_t(c)], &changes[size_t(c)]);
+        // the re-stamp's cheap first pass lists exactly the same changes (it decides which chunks are meshed)
+        std::vector<RegionEdit::GenWrite> d;
+        RegionEdit::diffChunkWhole(ar, M, ch.store, ch.base.get(), ch.originVoxel, d);
+        auto key = [](const RegionEdit::GenWrite& w) { return std::make_tuple(w.p.x, w.p.y, w.p.z, int(w.from), int(w.to)); };
+        std::vector<std::tuple<int, int, int, int, int>> a, b;
+        for (const auto& w : d) a.push_back(key(w));
+        for (const auto& w : changes[size_t(c)]) b.push_back(key(w));
+        std::sort(a.begin(), a.end());
+        std::sort(b.begin(), b.end());
+        EXPECT_EQ(a, b) << "diffChunkWhole == rebuildChunkWhole's changes, chunk " << c;
+    }
+    // negative control: chunk 1 without chunk 0's player voxels in its margin
+    RegionEdit::Chunk control;
+    {
+        const auto& ch = whole.chunk(size_t(whole.indexOf({1, 0, 0})));
+        control = RegionEdit::rebuildChunkWhole(area(1, false), M, ch.store, ch.base.get(), ch.chunk, ch.originVoxel,
+                                                whole.wholeChunkSettings(ch.originVoxel), nullptr, nullptr);
+    }
+    for (int c = 0; c < 2; ++c) whole.swapChunk(size_t(whole.indexOf({c, 0, 0})), std::move(built[size_t(c)]), bases[size_t(c)]);
+    auto keys = [](const std::vector<PackedFace>& v) {
+        std::vector<uint64_t> k;
+        for (const auto& f : v) k.push_back(f.key());
+        std::sort(k.begin(), k.end());
+        return k;
+    };
+    size_t voxBad = 0, faceBad = 0, sprigBad = 0, connBad = 0, baseBad = 0;
+    for (int c = 0; c < 2; ++c) {
+        const auto& a = inc.chunk(size_t(inc.indexOf({c, 0, 0})));
+        const auto& b = whole.chunk(size_t(whole.indexOf({c, 0, 0})));
+        for (int x = 0; x < N; ++x)
+            for (int y = 90; y < 145; ++y)
+                for (int z = 90; z < 170; ++z) voxBad += a.store.at({x, y, z}) != b.store.at({x, y, z});
+        faceBad += keys(a.faces) != keys(b.faces);
+        sprigBad += keys(a.sprigs) != keys(b.sprigs);
+        connBad += a.connect != b.connect;
+        if (a.base || b.base)
+            for (int x = 0; x < N; ++x)
+                for (int y = 90; y < 145; ++y)
+                    for (int z = 90; z < 170; ++z) baseBad += !a.base || !b.base || a.base->at({x, y, z}) != b.base->at({x, y, z});
+    }
+    const auto& inc1 = inc.chunk(size_t(inc.indexOf({1, 0, 0})));
+    bool bordersDiffer = false;
+    for (int k = 0; k < 6; ++k) bordersDiffer |= control.border.bits[k] != inc1.border.bits[k];
+    const bool controlDiffers = keys(control.faces) != keys(inc1.faces) || bordersDiffer;
+    std::printf("[whole chunk] %zu changed cells; incremental vs whole: voxels %zu, chunks with face sets differing %zu, "
+                "sprig sets %zu, connectivity %zu, base voxels %zu; changes listed %zu + %zu; control (no neighbour edits "
+                "in the margin) differs: %s\n",
+                cells.size(), voxBad, faceBad, sprigBad, connBad, baseBad, changes[0].size(), changes[1].size(),
+                controlDiffers ? "yes" : "NO");
+    EXPECT_EQ(voxBad, 0u);
+    EXPECT_EQ(faceBad, 0u) << "the whole rebuild's faces equal the incremental path's";
+    EXPECT_EQ(sprigBad, 0u);
+    EXPECT_EQ(connBad, 0u);
+    EXPECT_EQ(baseBad, 0u) << "the edit-layer base moves the same way";
+    EXPECT_TRUE(controlDiffers) << "negative control: the test sees a missing neighbour edit in the border";
+    EXPECT_FALSE(whole.chunk(size_t(whole.indexOf({1, 0, 0}))).edited) << "the generator never marks a chunk edited";
+}

@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress 2026-12-04; next: live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: per-plant deferral under chunk swap, re-stamp latency, live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -618,6 +618,27 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     that the GPU builder must equal exactly) and the main thread swaps every changed chunk in ONE frame (atomic for
     every plant, a superset of "atomic per plant"); a chunk the player edited during the job falls back to the
     incremental path. Reason: the measured main-thread cost above.
+  - **4.8 CHUNK-SWAP re-stamp implemented (2026-12-04..07).** Worker pass 1 generates every resident chunk at the new
+    state (region ids via a name -> id table taken at the start; every flora material registered first; the
+    neighbours' player voxels written into the margin) and diffs it against a SNAPSHOT of the chunk (store + edit-layer
+    base + revision): `RegionEdit::diffChunkWhole`. Pass 2 rebuilds WHOLE only the swap set (changed chunks + their 6
+    neighbours, whose border planes see the change): `RegionEdit::rebuildChunkWhole` (CPU reference mesher). The main
+    thread swaps every chunk of the set in ONE frame (`swapChunk`; history batch; occupancy, LOD, resident GPU copy,
+    assemble); a chunk revision that moved during the job (a player edit) sends the whole job down the incremental path.
+    - Red/green: `FloraRuntime.WholeChunkRebuildEqualsTheIncrementalPath` -- the whole rebuild of a border pair with a
+      player edit at the border equals the incremental path (voxels, faces, sprigs, connectivity, base: 0 differ;
+      pass 1's diff == the rebuild's changes); NEGATIVE CONTROL: without the neighbour's player voxels in the margin
+      chunk 1 differs (the test catches a border error). First run differed (2 chunks' faces) -- the TEST's region
+      edge (air) vs a dirt margin; fixed in the test. 134 flora / far / edit-layer tests pass (p4_green_swap.txt).
+    - Live: Rig C / D / g4 PASS on the swap path. Forest stress (Perlin s7, 32 chunks, log
+      p4_stress_run3_restamps.txt): +25 y changed 9.8 M voxels, 22 chunks swapped -- main-thread max 19 ms (snapshot 12
+      ms, swap 19 ms) vs 307 ms / 35 s of slices before. Worker 47-91 s (pass 1 17-22 s) -- the update LATENCY is now
+      the cost (CPU full-chunk meshing); flat FloraGrowthLab: ~43 s (its ferns change every chunk each tick).
+    - OPEN (recorded honestly): (1) deferral now holds the WHOLE swap while any changed solid voxel is in a character
+      (the spec's per-plant deferral: other plants should keep landing) -- REGRESSION vs 4.4; the fix = stamp the
+      blocked plants at their old state in the worker; (2) update latency 40-90 s; (3) the stress script HUNG for
+      days in its frame-recorder reader (the route passes from/count as strings -- the offset never advanced), S4
+      results lost; reader guarded, re-run pending; (4) "every frame <= 4 ms" not met (swap frames 4-19 ms).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

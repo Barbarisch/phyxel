@@ -310,6 +310,95 @@ RegionEdit::Stats RegionEdit::applyGenerated(const std::vector<std::pair<glm::iv
     return st;
 }
 
+RegionEdit::Chunk RegionEdit::rebuildChunkWhole(const VoxelGrid& area, int margin, const BlockStore& store,
+                                                const BlockStore* base, glm::ivec3 chunk, glm::ivec3 originVoxel,
+                                                const WholeChunkSettings& s, std::shared_ptr<const BlockStore>* newBase,
+                                                std::vector<GenWrite>* changes) {
+    const glm::ivec3 N = store.dim();
+    VoxelGrid gen = subGrid(area, glm::ivec3(margin), N);   // the new generated chunk
+    VoxelGrid g = gen;                                      // ... with the player's voxels
+    if (base && base->dim() == N) {
+        for (int x = 0; x < N.x; ++x)
+            for (int y = 0; y < N.y; ++y)
+                for (int z = 0; z < N.z; ++z) {
+                    const glm::ivec3 p(x, y, z);
+                    const uint8_t cur = store.at(p), b = base->at(p), m = gen.mat[gen.idx(p)];
+                    if (cur != b) {   // a player voxel: kept; the generated value moves under it
+                        g.mat[g.idx(p)] = cur;
+                        if (changes && b != m) changes->push_back({originVoxel + p, b, m});
+                    } else if (changes && cur != m) {
+                        changes->push_back({originVoxel + p, cur, m});
+                    }
+                }
+    } else if (changes) {
+        for (int x = 0; x < N.x; ++x)
+            for (int y = 0; y < N.y; ++y)
+                for (int z = 0; z < N.z; ++z) {
+                    const glm::ivec3 p(x, y, z);
+                    const uint8_t cur = store.at(p), m = gen.mat[gen.idx(p)];
+                    if (cur != m) changes->push_back({originVoxel + p, cur, m});
+                }
+    }
+    RegionChunk rc;
+    rc.chunk = chunk;
+    rc.originVoxel = originVoxel;
+    rc.border = neighboursOf(area, glm::ivec3(margin), N, Outside::Air);
+    rc.grid = std::move(g);
+    std::vector<PackedFace> out;
+    const Edges e(rc.border);
+    for (const Quad& q : meshRuns(rc.grid, e, &s.cards)) out.push_back(packFace(q));
+    if (s.sprigs) {
+        const std::vector<PackedFace> spr = foliageSprigs(rc.grid, e, s.sprig);
+        out.insert(out.end(), spr.begin(), spr.end());
+    }
+    Chunk c;
+    c.chunk = rc.chunk;
+    c.originVoxel = rc.originVoxel;
+    c.store = BlockStore::fromGrid(rc.grid);
+    c.border = rc.border;
+    for (const PackedFace& f : out) (isSprig(f) ? c.sprigs : c.faces).push_back(f);
+    c.groups = splitByDirection(c.faces, clusterFaces(c.faces, s.clusterBlocks, s.octant));
+    c.blocking = blockBlocking(c.store, s.seeThrough);
+    c.conn.rebuild(c.store.dim() / 8, c.blocking);
+    c.connect = c.conn.connect();
+    if (newBase) *newBase = base ? std::make_shared<const BlockStore>(BlockStore::fromGrid(gen)) : nullptr;
+    return c;
+}
+
+void RegionEdit::diffChunkWhole(const VoxelGrid& area, int margin, const BlockStore& store, const BlockStore* base,
+                                glm::ivec3 originVoxel, std::vector<GenWrite>& changes, size_t* keptPlayer) {
+    const glm::ivec3 N = store.dim();
+    const bool hasBase = base && base->dim() == N;
+    size_t kept = 0;
+    for (int x = 0; x < N.x; ++x)
+        for (int y = 0; y < N.y; ++y)
+            for (int z = 0; z < N.z; ++z) {
+                const glm::ivec3 p(x, y, z);
+                const glm::ivec3 q = p + margin;
+                const uint8_t m = area.mat[area.idx(q)], cur = store.at(p);
+                if (hasBase) {
+                    const uint8_t b = base->at(p);
+                    if (cur != b) {
+                        if (b != m) { changes.push_back({originVoxel + p, b, m}); kept += cur != m; }
+                        continue;
+                    }
+                }
+                if (cur != m) changes.push_back({originVoxel + p, cur, m});
+            }
+    if (keptPlayer) *keptPlayer = kept;
+}
+
+bool RegionEdit::swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase) {
+    if (i >= m_chunks.size() || c.chunk != m_chunks[i].chunk) return false;
+    const bool edited = m_chunks[i].edited;
+    const uint64_t rev = m_chunks[i].revision;
+    m_chunks[i] = std::move(c);
+    m_chunks[i].edited = edited;
+    m_chunks[i].base = edited ? std::move(newBase) : nullptr;
+    m_chunks[i].revision = rev + 1;
+    return true;
+}
+
 void RegionEdit::endGenerated() {
     for (auto& [k, w] : m_genBaseW)
         if (w) w->collapse();
@@ -505,6 +594,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
         if (eLo.x > eHi.x) continue;
         voxelEdited[i] = 1;
         if (!m_generatorWrite) c.edited = true;   // F3.3: differs from the generator now (saved by {"save":true})
+        ++c.revision;
         vLo[i] = eLo;
         vHi[i] = eHi;
         grow(i, eLo, eHi);

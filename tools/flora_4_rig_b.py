@@ -90,14 +90,29 @@ def main():
         say("spawn: " + json.dumps(sp)[:160])
         time.sleep(3)
         call("POST", "/api/flora/place_plant", {"species": "oak", "age": 60, "x": 8.5, "z": 8.5, "force": True})
-        held, _ = wait(timeout=15)
+        # run 3 (chunk swap): the update takes ~40 s off-thread -- wait until the engine says it is BLOCKED on the
+        # character (restamp_waiting), not a fixed 15 s window (run 2 ended before the update existed: 0 deferrals)
+        held, t0 = True, time.time()
+        while time.time() - t0 < 240:
+            time.sleep(1.0)
+            g = call("POST", "/api/flora/growth", {})
+            if g.get("restamp_waiting"):
+                held = False   # waiting on the character, not landed
+                break
+            if g.get("restamp_pending") is False:
+                break          # landed (held stays True = it landed while the character stood there)
         # audit 5: (a) passable matter never defers -- a fern placed under the waiting character lands at once;
         # (b) other plants keep landing while one waits; (c) a newer state supersedes the waiting job (no freeze)
         # run 2: a 15-year fern (a 2-3 year fern draws ~0 voxels -- Rig C measured 0 at age 2, 38 at 12), read over 3 x 3 m
         fernBase = plant_vox(8, 10, 8, 10, gy + 1, gy + 2)
         call("POST", "/api/flora/place_plant", {"species": "male_fern", "age": 15, "x": 9.5, "z": 9.0, "force": True})
         call("POST", "/api/flora/place_plant", {"species": "hazel", "age": 10, "x": 24.5, "z": 20.5, "force": True})
-        time.sleep(12)
+        # the fern / hazel change the records: the waiting job is superseded and a new one runs (~40 s) and waits again
+        t0 = time.time()
+        while time.time() - t0 < 240:
+            time.sleep(1.0)
+            if call("POST", "/api/flora/growth", {}).get("restamp_waiting"):
+                break
         fernOk = plant_vox(8, 10, 8, 10, gy + 1, gy + 2) > fernBase
         hazelOk = plant_vox(23, 26, 19, 22, gy + 1, gy + 4) > 0
         stillHeld = call("POST", "/api/flora/growth", {}).get("restamp_pending") is True

@@ -139,6 +139,7 @@
 #include <unordered_set>
 #include "core/WaterSpanGridKey.h"
 #include <set>
+#include <tuple>
 #include <chrono>
 #include <thread>
 #include <cstring>
@@ -3124,6 +3125,7 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     // chunks do not show today's G / records yet
     if (out.is_object() && !out.contains("error")) {
         out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr;
+        out["restamp_waiting"] = voxFoundRegenJob && voxFoundRegenJob->waiting;   // blocked by a character (§3.4)
         out["restamp_last"] = voxFoundRegenLast;
     }
     return out;
@@ -3183,193 +3185,157 @@ void VoxFoundWorld::voxFoundRegenCancel() {
 
 void VoxFoundWorld::voxFoundRegenTick() {
     using namespace Core::VoxFound;
+    auto msSince = [](auto t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    const int N = kChunkM * kVoxelsPerM;
     if (voxFoundRegenJob) {
         VoxFoundRegenJob& job = *voxFoundRegenJob;
         if (!job.done) return;
         if (job.worker.joinable()) job.worker.join();
-        const auto t0 = std::chrono::steady_clock::now();
-        if (!job.prepared) {   // the job palette in world ids (a handful of names)
-            job.prepared = true;
-            job.idMap.assign(job.jobNames.size(), 0);
-            for (size_t m = 1; m < job.jobNames.size() && job.error.empty(); ++m) {
-                std::string err;
-                const int id = voxFoundMaterial(job.jobNames[m], &err);
-                if (id < 0) job.error = "re-stamp: material " + job.jobNames[m] + ": " + err;
-                else job.idMap[m] = uint8_t(id);
-            }
-        }
-        // slices of plants until the budget is spent (at least one slice per frame). A plant may take several frames to
-        // WRITE, but the drawn lists are assembled only at a plant boundary, so it changes on screen in one frame.
-        std::vector<glm::ivec3>& changed = job.pendingChanged;
-        // audit 5 B1: a job WAITING on deferred plants is superseded by a newer G / records / stand state (cancelled; the
-        // next re-stamp diffs from the unchanged applied state -- landed plants are no-ops, the deferred ones retry)
-        if (job.waiting && job.nextCell == 0 && voxFoundFloraKey() != job.key) {
-            LOG_INFO("VoxFound", "flora re-stamp superseded while " + std::to_string(job.plants.size() - job.nextPlant) +
-                                 " plant(s) waited on a character");
+        // audit 5 B1: a job WAITING on a character is superseded by a newer G / records / stand state (cancelled; the
+        // next re-stamp starts from the unchanged applied state)
+        if (job.waiting && voxFoundFloraKey() != job.key) {
+            LOG_INFO("VoxFound", "flora re-stamp superseded while it waited on a character");
             voxFoundRegenCancel();
             return;
         }
-        // §3.4 solid-only deferral: a plant about to START whose changed SOLID voxels (collides) would land inside a
-        // character is moved to the back of the queue; passable plant matter never defers (§3.10). When every plant
-        // left is deferred, the landing waits (frames counted) until the character moves.
-        std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;   // character boxes, world 1/8 m voxels
-        if (characterBoxes)
+        const auto t0 = std::chrono::steady_clock::now();
+        auto finish = [&](const std::string& how, size_t swapped, size_t voxels, size_t keptN = 0) {
+            if (job.error.empty()) {   // the lights of the new state (stable ids per plant)
+                for (size_t k = 0; k < job.chunks.size(); ++k) {
+                    if (voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
+                    const glm::ivec3 c = job.chunks[k];
+                    voxFoundFloraLights[{c.x, c.y, c.z}] = std::move(job.lights[k]);
+                }
+                ++voxFoundFloraLightsRev;
+                voxFoundAppliedG = job.g;
+                voxFoundAppliedRecords = job.records;
+                voxFoundAppliedStand = job.stand;
+            } else {
+                LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
+            }
+            voxFoundFloraAppliedKey = job.key;   // audit 4 #4: a failed key is not retried
+            job.swapMs = msSince(t0);
+            voxFoundRegenLast = {{"key", job.key}, {"mode", how}, {"chunks", job.chunks.size()}, {"swapped", swapped},
+                                 {"voxels_changed", voxels}, {"edits_kept", keptN}, {"gen_ms", job.genMs},
+                                 {"pass1_ms", job.pass1Ms}, {"snapshot_ms", job.snapMs},
+                                 {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
+                                 {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
+                                 {"error", job.error}};
+            LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
+            voxFoundRegenJob.reset();
+        };
+        if (!job.error.empty()) { finish("error", 0, 0); return; }
+        // the swap set: the chunks the worker rebuilt whole (changed chunks + their 6 neighbours)
+        size_t voxels = 0, kept = 0;
+        std::vector<size_t> swapK;
+        for (size_t k = 0; k < job.chunks.size(); ++k) {
+            voxels += job.changes[k].size();
+            kept += job.keptPlayer[k];
+            if (job.meshed[k]) swapK.push_back(k);
+        }
+        // §3.4 solid-only deferral: a changed SOLID voxel inside a character waits (passable matter never does)
+        if (characterBoxes) {
+            std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;
             for (const auto& [mn, mx] : characterBoxes())
                 chars.push_back({glm::ivec3(glm::floor(mn * float(kVoxelsPerM))), glm::ivec3(glm::floor(mx * float(kVoxelsPerM)))});
-        const std::vector<uint8_t>* collides = voxFoundCollidesNow();
-        if (job.solidBox.size() != job.plants.size())
-            job.solidBox.assign(job.plants.size(), {glm::ivec3(1), glm::ivec3(0)});   // lo > hi = not computed
-        auto blocked = [&](size_t pi) {
-            if (chars.empty()) return false;
-            const auto& cells = job.plants[pi].second;
-            auto& box = job.solidBox[pi];
-            if (box.first.x > box.second.x) {   // audit 5 #7: the solid cells' box, once per plant (not every frame)
-                box = {glm::ivec3(std::numeric_limits<int>::max()), glm::ivec3(std::numeric_limits<int>::min())};
-                for (const auto& [p, m] : cells) {
-                    const uint8_t wid = m < job.idMap.size() ? job.idMap[m] : 0;
-                    if (!wid || (collides && wid < collides->size() && !(*collides)[wid])) continue;
-                    box.first = glm::min(box.first, p);
-                    box.second = glm::max(box.second, p);
+            const std::vector<uint8_t>* collides = voxFoundCollidesNow();
+            bool blocked = false;
+            for (size_t k = 0; k < job.chunks.size() && !blocked && !chars.empty(); ++k) {
+                const glm::ivec3 lo = job.chunks[k] * N, hi = lo + (N - 1);
+                bool touches = false;
+                for (const auto& [a, b] : chars)
+                    touches |= glm::all(glm::lessThanEqual(a, hi)) && glm::all(glm::greaterThanEqual(b, lo));
+                if (!touches) continue;
+                for (const auto& w : job.changes[k]) {
+                    if (!w.to || (collides && w.to < collides->size() && !(*collides)[w.to])) continue;   // air / passable
+                    for (const auto& [a, b] : chars)
+                        if (glm::all(glm::greaterThanEqual(w.p, a)) && glm::all(glm::lessThanEqual(w.p, b))) { blocked = true; break; }
+                    if (blocked) break;
                 }
-                if (box.first.x > box.second.x) box = {glm::ivec3(0), glm::ivec3(-1)};   // no solid cell: never blocks
             }
-            if (box.first.x > box.second.x) return false;
-            bool touches = false;
-            for (const auto& [lo, hi] : chars)
-                touches |= glm::all(glm::lessThanEqual(lo, box.second)) && glm::all(glm::greaterThanEqual(hi, box.first));
-            if (!touches) return false;
-            for (const auto& [p, m] : cells) {
-                const uint8_t wid = m < job.idMap.size() ? job.idMap[m] : 0;
-                if (!wid || (collides && wid < collides->size() && !(*collides)[wid])) continue;   // air / passable
-                for (const auto& [lo, hi] : chars)
-                    if (glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi))) return true;
-            }
-            return false;
-        };
-        size_t deferredInARow = 0;
-        job.waiting = false;
-        while (job.error.empty() && job.nextPlant < job.plants.size()) {
-            if (job.nextCell == 0 && blocked(job.nextPlant)) {
-                ++job.deferrals;
-                if (++deferredInARow >= job.plants.size() - job.nextPlant) { ++job.deferWaitFrames; job.waiting = true; break; }
-                std::rotate(job.plants.begin() + long(job.nextPlant), job.plants.begin() + long(job.nextPlant) + 1, job.plants.end());
-                std::rotate(job.solidBox.begin() + long(job.nextPlant), job.solidBox.begin() + long(job.nextPlant) + 1, job.solidBox.end());
-                continue;
-            }
-            deferredInARow = 0;
-            auto& cellsAll = job.plants[job.nextPlant].second;
-            const size_t from = job.nextCell, to = std::min(cellsAll.size(), from + voxFoundRegenSliceCells);
-            std::vector<std::pair<glm::ivec3, uint8_t>> slice(cellsAll.begin() + from, cellsAll.begin() + to);
-            for (auto& c : slice) c.second = job.idMap[c.second];   // job palette -> world ids
-            size_t kept = 0;
-            const auto p0 = std::chrono::steady_clock::now();
-            std::vector<RegionEdit::GenWrite> written;
-            const RegionEdit::Stats st = voxFoundEdit.applyGenerated(slice, &kept, nullptr, &written);
-            voxFoundHistory.regeneratedBatch(written);   // audit 4 #5 / audit 5 #10: one pass per slice
-            const double sliceMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
-            job.voxels += st.voxelsChanged;
-            job.kept += kept;
-            if (st.voxelsChanged) {
-                for (size_t i : st.rebuilt) changed.push_back(voxFoundEdit.chunk(i).originVoxel / (kChunkM * kVoxelsPerM));
-                voxFoundLodMark(st);   // F7.6d: the coarse levels of the changed region
-            }
-            if (sliceMs > job.worstPlantMs) {   // the slowest SLICE's cost split (4.2 measurement)
-                job.worstPlantMs = sliceMs;
-                job.worstPlant = {{"cells", slice.size()}, {"voxels", st.voxelsChanged}, {"chunks", st.rebuilt.size()},
-                                  {"apply_ms", sliceMs}, {"set_ms", st.setMs}, {"faces_ms", st.facesMs},
-                                  {"sprig_ms", st.sprigMs}, {"connect_ms", st.connectMs}, {"cluster_ms", st.clusterMs}};
-            }
-            job.nextCell = to;
-            if (to >= cellsAll.size()) {   // the plant is written
-                cellsAll.clear();
-                cellsAll.shrink_to_fit();
-                ++job.nextPlant;
-                job.nextCell = 0;
-            }
-            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= voxFoundRegenBudgetMs)
-                break;
+            if (blocked) { ++job.deferrals; ++job.deferWaitFrames; job.waiting = true; return; }
+            job.waiting = false;
         }
-        if (job.nextCell == 0 && !changed.empty()) {   // at a plant boundary: show everything written so far
-            std::vector<size_t> idx;   // audit 4 #2: kept as coordinates, resolved now
-            for (const glm::ivec3& c : changed) {
-                const int i = voxFoundEdit.indexOf(c);
-                if (i >= 0) idx.push_back(size_t(i));
+        // a chunk of the swap set the player changed during the job: its snapshot is stale -> the incremental path for
+        // every changed chunk (rare; applyGenerated keeps the player's newer voxels)
+        bool stale = false;
+        for (size_t k : swapK) {
+            const int i = voxFoundEdit.indexOf(job.chunks[k]);
+            stale |= i >= 0 && voxFoundEdit.chunk(size_t(i)).revision != job.snaps[k].revision;
+        }
+        std::vector<size_t> idx;
+        RegionEdit::Stats lod;
+        if (stale) {
+            for (size_t k = 0; k < job.chunks.size(); ++k) {
+                if (job.changes[k].empty()) continue;
+                std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+                for (const auto& w : job.changes[k]) cells.push_back({w.p, w.to});
+                std::vector<RegionEdit::GenWrite> written;
+                const RegionEdit::Stats st = voxFoundEdit.applyGenerated(cells, nullptr, nullptr, &written);
+                voxFoundHistory.regeneratedBatch(written);
+                idx.insert(idx.end(), st.rebuilt.begin(), st.rebuilt.end());
+                if (st.voxelsChanged) voxFoundLodMark(st);
             }
+            voxFoundEdit.endGenerated();
+        } else {
+            for (size_t k : swapK) {
+                const int i = voxFoundEdit.indexOf(job.chunks[k]);
+                if (i < 0) continue;   // left the region during the job (it re-enters generated at the new state)
+                voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k]);
+                voxFoundHistory.regeneratedBatch(job.changes[k]);   // audit 4 #5
+                idx.push_back(size_t(i));
+                if (voxFoundBuilder) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(size_t(i)));
+                lod.boxLo = glm::min(lod.boxLo, job.chunks[k] * N);
+                lod.boxHi = glm::max(lod.boxHi, job.chunks[k] * N + (N - 1));
+            }
+            if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
+        }
+        if (!idx.empty()) {
             std::sort(idx.begin(), idx.end());
             idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
-            const auto o0 = std::chrono::steady_clock::now();
-            voxFoundOccBump(idx);               // F7.6a: the switched light occupancy repacks the changed chunks
-            const auto o1 = std::chrono::steady_clock::now();
-            voxFoundAssemble(voxFoundLeafTex);  // the drawn lists
-            const auto o2 = std::chrono::steady_clock::now();
-            job.worstPlant["occ_ms_frame"] = std::max(job.worstPlant.value("occ_ms_frame", 0.0),
-                                                      std::chrono::duration<double, std::milli>(o1 - o0).count());
-            job.worstPlant["assemble_ms_frame"] = std::max(job.worstPlant.value("assemble_ms_frame", 0.0),
-                                                           std::chrono::duration<double, std::milli>(o2 - o1).count());
-            changed.clear();
-        } else if (job.nextCell != 0) {
-            ++job.heldFrames;   // a plant half-written: nothing new on screen this frame
+            voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
+            voxFoundAssemble(voxFoundLeafTex, &idx);    // the drawn lists -- every plant changes in this ONE frame
         }
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        ++job.frames;
-        job.applyMs += ms;
-        job.maxFrameMs = std::max(job.maxFrameMs, ms);
-        if (job.error.empty() && job.nextPlant < job.plants.size()) return;   // more plants next frame
-        voxFoundEdit.endGenerated();
-        if (job.error.empty()) {   // the last plant landed: the lights of the new state (stable ids per plant)
-            for (size_t k = 0; k < job.chunks.size(); ++k) {
-                if (voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
-                const glm::ivec3 c = job.chunks[k];
-                voxFoundFloraLights[{c.x, c.y, c.z}] = std::move(job.lights[k]);
-            }
-            ++voxFoundFloraLightsRev;
-            voxFoundFloraAppliedKey = job.key;
-            voxFoundAppliedG = job.g;
-            voxFoundAppliedRecords = job.records;
-            voxFoundAppliedStand = job.stand;
-        } else {
-            // audit 4 #4: a failed re-stamp is not retried at the same key (it would regenerate every resident chunk
-            // every frame, forever); the next G / records change tries again, diffing from the last APPLIED state
-            voxFoundFloraAppliedKey = job.key;
-            LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
-        }
-        voxFoundRegenLast = {{"key", job.key}, {"chunks", job.chunks.size()}, {"plants", job.plants.size()},
-                             {"voxels_changed", job.voxels}, {"edits_kept", job.kept}, {"frames", job.frames},
-                             {"gen_ms", job.genMs}, {"apply_ms", job.applyMs}, {"max_frame_ms", job.maxFrameMs},
-                             {"budget_ms", voxFoundRegenBudgetMs}, {"slice_cells", voxFoundRegenSliceCells},
-                             {"held_frames", job.heldFrames}, {"deferrals", job.deferrals},
-                             {"defer_wait_frames", job.deferWaitFrames}, {"worst_slice", job.worstPlant}, {"error", job.error}};
-        LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
-        voxFoundRegenJob.reset();
+        finish(stale ? "incremental (a snapshot went stale)" : "swap", idx.size(), voxels, kept);
         return;
     }
     if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
     const uint64_t key = voxFoundFloraKey();
     if (key == voxFoundFloraAppliedKey) return;
-    // start: copies of the region generator at the state the chunks show (old) and at today's G / records (new)
+    const auto s0 = std::chrono::steady_clock::now();
+    // every flora material in the region palette BEFORE the worker starts (it maps names to ids off-thread; the card /
+    // see-through sets it meshes with are copied below, after this)
+    for (const auto& md : Core::MaterialRegistry::instance().getAllMaterials())
+        if (isFlora(md.name)) { std::string err; voxFoundMaterial(md.name, &err); }
     voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
     voxFoundRegionGen->setFloraRecords(voxFoundFloraRecordsSnapshot);
     auto newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
-    auto oldGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
-    oldGen->setFloraGrowthG(voxFoundAppliedG);
-    oldGen->setFloraRecords(voxFoundAppliedRecords);
-    {   // the stand-age overrides the chunks show (the API already put the new ones into the region generator)
-        WorldRecipe applied = voxFoundFloraRecipe;
-        applied.floraStandAgeOverrides = voxFoundAppliedStand;
-        oldGen->setFloraStandAgeOverrides(applied);
-    }
     auto job = std::make_unique<VoxFoundRegenJob>();
     job->key = key;
     job->g = voxFoundGrowth.G();
     job->records = voxFoundFloraRecordsSnapshot;
     job->stand = voxFoundFloraRecipe.floraStandAgeOverrides;
     job->chunks = voxFoundEdit.chunkCoords();
-    job->groups.resize(job->chunks.size());
-    job->names.resize(job->chunks.size());
-    job->lights.resize(job->chunks.size());
+    const size_t n = job->chunks.size();
+    job->snaps.resize(n);
+    for (size_t k = 0; k < n; ++k) {   // the snapshot: what each chunk shows now (store + edit-layer base)
+        const auto& c = voxFoundEdit.chunk(size_t(voxFoundEdit.indexOf(job->chunks[k])));
+        job->snaps[k].store = c.store;
+        job->snaps[k].base = c.base;
+        job->snaps[k].revision = c.revision;
+        job->snaps[k].settings = voxFoundEdit.wholeChunkSettings(c.originVoxel);
+        job->snaps[k].settings.sprigs = voxFoundRegionRequest.value("leaves", std::string("cards")) != "voxels";
+    }
+    for (size_t m = 1; m < voxFoundPalette.size(); ++m) job->nameToId[voxFoundPalette[m]] = uint8_t(m);
+    job->built.resize(n);
+    job->newBases.resize(n);
+    job->changes.resize(n);
+    job->keptPlayer.assign(n, 0);
+    job->meshed.assign(n, 0);
+    job->lights.resize(n);
+    job->snapMs = msSince(s0);
     const bool flora = voxFoundRegionRequest.value("flora", false);
-    // audit 4 #1: a BOUNDED region (the default) plants only inside its 8-column inset (handleVoxFoundRegion) -- the
-    // re-stamp plants exactly what the build planted
+    // audit 4 #1: a BOUNDED region plants only inside its 8-column inset, as its build did
     bool windowed = false;
     glm::ivec4 window(0);
     if (voxFoundRegionRequest.value("flora_window", std::string("bounded")) == "bounded" && voxFoundRegionRequest.contains("region")) {
@@ -3381,71 +3347,95 @@ void VoxFoundWorld::voxFoundRegenTick() {
         windowed = true;
     }
     auto* raw = job.get();
-    job->worker = std::thread([raw, flora, oldGen, newGen, windowed, window]() {
+    job->worker = std::thread([raw, flora, newGen, windowed, window, N]() {
         const auto t0 = std::chrono::steady_clock::now();
-        std::atomic<size_t> next{0};
+        std::map<std::tuple<int, int, int>, size_t> at;
+        for (size_t k = 0; k < raw->chunks.size(); ++k) at[{raw->chunks[k].x, raw->chunks[k].y, raw->chunks[k].z}] = k;
         std::mutex errMu;
-        auto work = [&]() {
-            WorldGenerator go(*oldGen), gn(*newGen);
-            try {
-                const std::string dir = "resources/templates_g8/nature";
-                const int N = kChunkM * kVoxelsPerM;
-                for (size_t k; (k = next.fetch_add(1)) < raw->chunks.size();) {
-                    const glm::ivec3 c = raw->chunks[k];
-                    VoxelArea ao = buildTerrainArea(go, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
-                    VoxelArea an = buildTerrainArea(gn, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
-                    FloraStampStats so, sn;
-                    if (flora) {
-                        const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
-                        const glm::ivec4* win = windowed ? &window : nullptr;
-                        so = stampFlora(ao, go, dir, -1, win, nullptr);
-                        sn = stampFlora(an, gn, dir, -1, win, &owner);
-                        raw->lights[k] = std::move(sn.lights);
-                    }
-                    raw->groups[k] = restampDiff(ao, so.placed, an, sn.placed, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
-                    raw->names[k] = an.palette;
-                }
-            } catch (const std::exception& e) {
-                std::lock_guard<std::mutex> lk(errMu);
-                raw->error = e.what();
+        // the chunk's NEW generated area (region ids) with its neighbours' player voxels in the margin
+        auto areaOf = [&](WorldGenerator& gn, size_t k, bool withLights) {
+            const std::string dir = "resources/templates_g8/nature";
+            const glm::ivec3 c = raw->chunks[k];
+            VoxelArea an = buildTerrainArea(gn, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
+            if (flora) {
+                const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
+                auto st = stampFlora(an, gn, dir, -1, windowed ? &window : nullptr, &owner);
+                if (withLights) raw->lights[k] = std::move(st.lights);
             }
+            std::vector<uint8_t> map(an.palette.size(), 0);
+            for (size_t m = 1; m < an.palette.size(); ++m) {
+                auto it = raw->nameToId.find(an.palette[m]);
+                if (it == raw->nameToId.end()) throw std::runtime_error("re-stamp: material not in the region palette: " + an.palette[m]);
+                map[m] = it->second;
+            }
+            for (uint8_t& v : an.grid.mat) v = map[v];
+            const glm::ivec3 o = an.originVoxel, d = an.grid.dim;
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        if ((dx | dy | dz) == 0) continue;
+                        auto it = at.find({c.x + dx, c.y + dy, c.z + dz});
+                        if (it == at.end() || !raw->snaps[it->second].base) continue;
+                        const auto& sn = raw->snaps[it->second];
+                        const glm::ivec3 nc = c + glm::ivec3(dx, dy, dz);
+                        const glm::ivec3 nlo = glm::max(nc * N - o, glm::ivec3(0)), nhi = glm::min((nc + 1) * N - o, d);
+                        for (int x = nlo.x; x < nhi.x; ++x)
+                            for (int y = nlo.y; y < nhi.y; ++y)
+                                for (int z = nlo.z; z < nhi.z; ++z) {
+                                    const glm::ivec3 l = o + glm::ivec3(x, y, z) - nc * N;
+                                    const uint8_t cur = sn.store.at(l);
+                                    if (cur != sn.base->at(l)) an.grid.mat[an.grid.idx({x, y, z})] = cur;
+                                }
+                    }
+            return an;
         };
-        std::vector<std::thread> ts;
-        for (int t = 0; t < 4; ++t) ts.emplace_back(work);
-        for (auto& t : ts) t.join();
-        // every plant's cells from every chunk, in ONE job palette, in 32^3 TILE order (4.2: a slice is spatially
-        // compact -- the incremental rebuild costs its box, not its cell count; measured: a 4,096-cell slice in
-        // block-loop order spanned an 8 x 256 x 256 box and took 113 ms). Done here, off the main thread.
-        if (raw->error.empty()) {
-            std::map<std::string, uint8_t> ids{{"air", 0}};
-            std::map<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>> byPlant;
-            for (size_t k = 0; k < raw->chunks.size(); ++k) {
-                std::vector<uint8_t> map(raw->names[k].size(), 0);
-                for (size_t m = 1; m < raw->names[k].size(); ++m) {
-                    auto it = ids.find(raw->names[k][m]);
-                    if (it == ids.end()) {
-                        if (raw->jobNames.size() >= 256) { raw->error = "re-stamp: more than 255 materials"; break; }
-                        it = ids.emplace(raw->names[k][m], uint8_t(raw->jobNames.size())).first;
-                        raw->jobNames.push_back(raw->names[k][m]);
-                    }
-                    map[m] = it->second;
+        auto runPass = [&](const std::vector<size_t>& list, const std::function<void(WorldGenerator&, size_t)>& one) {
+            std::atomic<size_t> next{0};
+            auto work = [&]() {
+                WorldGenerator gn(*newGen);
+                try {
+                    for (size_t i; (i = next.fetch_add(1)) < list.size();) one(gn, list[i]);
+                } catch (const std::exception& e) {
+                    std::lock_guard<std::mutex> lk(errMu);
+                    raw->error = e.what();
                 }
-                for (auto& g : raw->groups[k]) {
-                    auto& dst = byPlant[g.plant];
-                    for (const auto& [p, m] : g.cells) dst.push_back({p, map[m]});
-                }
-            }
-            raw->groups.clear();
-            auto tileKey = [](glm::ivec3 p) {
-                auto fd = [](int a) { return a >= 0 ? a / 32 : -((-a + 31) / 32); };
-                return (uint64_t(uint32_t(fd(p.x) + (1 << 15)) & 0xFFFF) << 32) |
-                       (uint64_t(uint32_t(fd(p.y) + (1 << 15)) & 0xFFFF) << 16) | uint64_t(uint32_t(fd(p.z) + (1 << 15)) & 0xFFFF);
             };
-            for (auto& [k, cells] : byPlant) {
-                std::stable_sort(cells.begin(), cells.end(),
-                                 [&](const auto& a, const auto& b) { return tileKey(a.first) < tileKey(b.first); });
-                raw->plants.push_back({k, std::move(cells)});
+            std::vector<std::thread> ts;
+            for (int t = 0; t < 4; ++t) ts.emplace_back(work);
+            for (auto& t : ts) t.join();
+        };
+        // PASS 1 (every chunk): which chunks change -- generation + a voxel compare, no meshing
+        std::vector<size_t> all(raw->chunks.size());
+        for (size_t k = 0; k < all.size(); ++k) all[k] = k;
+        runPass(all, [&](WorldGenerator& gn, size_t k) {
+            const VoxelArea an = areaOf(gn, k, true);
+            const auto& s = raw->snaps[k];
+            RegionEdit::diffChunkWhole(an.grid, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k] * N, raw->changes[k],
+                                       &raw->keptPlayer[k]);
+        });
+        raw->pass1Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        // PASS 2 (the swap set: changed chunks + their 6 neighbours): rebuilt whole (the area generated again --
+        // cheaper than holding ~20 MB per chunk between the passes)
+        std::vector<size_t> swapSet;
+        if (raw->error.empty()) {
+            std::set<std::tuple<int, int, int>> changed;
+            for (size_t k = 0; k < raw->chunks.size(); ++k)
+                if (!raw->changes[k].empty()) changed.insert({raw->chunks[k].x, raw->chunks[k].y, raw->chunks[k].z});
+            for (size_t k = 0; k < raw->chunks.size(); ++k) {
+                const glm::ivec3 c = raw->chunks[k];
+                bool in = changed.count({c.x, c.y, c.z}) > 0;
+                for (const glm::ivec3 d : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
+                                           glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)})
+                    in |= changed.count({c.x + d.x, c.y + d.y, c.z + d.z}) > 0;
+                if (in) swapSet.push_back(k);
             }
+            runPass(swapSet, [&](WorldGenerator& gn, size_t k) {
+                const VoxelArea an = areaOf(gn, k, false);
+                const auto& s = raw->snaps[k];
+                raw->built[k] = RegionEdit::rebuildChunkWhole(an.grid, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k],
+                                                              raw->chunks[k] * N, s.settings, &raw->newBases[k], nullptr);
+                raw->meshed[k] = 1;
+            });
         }
         raw->genMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         raw->done = true;

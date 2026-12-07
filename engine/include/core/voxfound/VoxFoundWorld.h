@@ -388,29 +388,27 @@ public:
     /// WHOLE PLANTS per frame within a time budget (atomic per plant: all of a plant's voxels, in every chunk it touches,
     /// change in one frame) through RegionEdit::applyGenerated (player edits kept), with the refreshes an edit
     /// triggers; the flora lights are replaced when the last plant lands (stable ids, g4).
+    /// 4.7 CHUNK-SWAP: per resident chunk, the snapshot the worker rebuilds it from, and the rebuilt result.
     struct VoxFoundRegenJob {
         uint64_t key = 0;
         double g = 0;                                                     // the state it applies
         std::vector<WorldRecipe::FloraStandAgeOverride> stand;
         std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
         std::vector<glm::ivec3> chunks;
-        std::vector<std::vector<Core::VoxFound::RestampGroup>> groups;   // per chunk; materials in names[k]
-        std::vector<std::vector<std::string>> names;
+        struct Snap { Core::VoxFound::BlockStore store; std::shared_ptr<const Core::VoxFound::BlockStore> base;
+                      uint64_t revision = 0; Core::VoxFound::RegionEdit::WholeChunkSettings settings; };
+        std::vector<Snap> snaps;                                          // main thread, at the start
+        std::map<std::string, uint8_t> nameToId;                          // the region palette at the start
+        std::vector<Core::VoxFound::RegionEdit::Chunk> built;             // the worker's whole chunks
+        std::vector<std::shared_ptr<const Core::VoxFound::BlockStore>> newBases;
+        std::vector<std::vector<Core::VoxFound::RegionEdit::GenWrite>> changes;
+        std::vector<size_t> keptPlayer;              // per chunk: player voxels the generated value moved under
+        std::vector<uint8_t> meshed;                 // per chunk: rebuilt whole in pass 2 (the swap set)
+        double pass1Ms = 0;
         std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;
-        // built by the WORKER (4.2: grouping + tile sort cost up to ~200 ms on the main thread): the plants in apply
-        // order, each with its cells in the JOB palette `jobNames`; the main thread maps jobNames -> world ids (idMap)
-        std::vector<std::pair<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>>> plants;
-        std::vector<std::string> jobNames{"air"};
-        std::vector<uint8_t> idMap;
-        size_t nextPlant = 0, nextCell = 0, frames = 0, voxels = 0, kept = 0, heldFrames = 0;
-        size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: plants put back because their solid voxels hit a character
-        bool waiting = false;                        // every plant left is blocked (a newer state supersedes the job)
-        std::vector<std::pair<glm::ivec3, glm::ivec3>> solidBox;   // audit 5 #7: per plant, the box of its solid cells
-        std::vector<glm::ivec3> pendingChanged;   // chunks (coords) rebuilt since the last assemble (a plant still landing)
-        double maxFrameMs = 0, applyMs = 0;
-        nlohmann::json worstPlant;   // the slowest plant's cost split (4.2 measurement)
-        double worstPlantMs = 0;
-        bool prepared = false;
+        size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: frames the swap waited on a character
+        bool waiting = false;                        // blocked by a character (a newer state supersedes the job)
+        double snapMs = 0, swapMs = 0;
         std::thread worker;
         std::atomic<bool> done{false};
         std::string error;
@@ -424,12 +422,7 @@ public:
     double voxFoundAppliedG = 0;
     std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundAppliedRecords;
     nlohmann::json voxFoundRegenLast;       // the last re-stamp's report (load_state / flora debug)
-    double voxFoundRegenBudgetMs = 4.0;     // per-frame apply budget (ENGINEERING CHOICE, phase 4.1)
-    // phase 4.2: a plant's voxels are written in slices of at most this many cells, over as many frames as it takes; the
-    // drawn lists are assembled only when no plant is half-written, so a plant still CHANGES ON SCREEN IN ONE FRAME
-    // (atomic) while no frame pays for a whole big plant. ENGINEERING CHOICE, measured 2026-12-04: tile-ordered
-    // 4,096-cell slices cost 2.6-57 ms (faces dominate); 1,024 aims at the 4 ms budget.
-    size_t voxFoundRegenSliceCells = 1024;
+    // 4.7: the slice-era knobs (per-frame budget, slice cells) are gone -- the main thread swaps whole chunks in one frame
     // phase 4: stand-age overrides (recipe) re-stamp too -- their revision, and the overrides the chunks show
     uint64_t voxFoundFloraStandRev = 0;
     std::vector<WorldRecipe::FloraStandAgeOverride> voxFoundAppliedStand;
@@ -445,7 +438,7 @@ public:
     /// audit 4 #2/#3: a re-stamp being APPLIED (worker done, plants landing) -- the region must not be re-boxed under it
     /// audit 5 B1: only while a plant is half-written (between its slices) -- a job WAITING on deferred plants (a
     /// character standing in their way) never pauses streaming
-    bool voxFoundRegenApplying() const { return voxFoundRegenJob && voxFoundRegenJob->done && voxFoundRegenJob->nextCell != 0; }
+    bool voxFoundRegenApplying() const { return false; }   // 4.7: the swap is one frame -- nothing is ever half-written
     /// Cancels a running re-stamp (joins its worker). Plants half-written stay as they are; the applied state is unchanged,
     /// so the next re-stamp diffs from it again and converges (writes of the new value over itself are no-ops).
     void voxFoundRegenCancel();
