@@ -696,6 +696,19 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     and `WorldReads.Cost`, a timing threshold (57.7 ns vs 50 under load from another session; alone 3 / 3 pass at
     36 ns). The DONE criterion "full unit suite green" needs those three owned or waived -- they are outside the flora
     scope (owner 2026-12-03: "this is just about plants"). p4_full_suite.txt.
+  - **4.12 a crash in 4.9's area cache + the worker cost breakdown (2026-12-07).** `FloraRuntime.ReStampWorkerCostBreakdown
+    PerForestChunk` hit an ACCESS VIOLATION (p4_red_togrid_crash.txt): `BlockStore::toGrid` left `part` / `fixed`
+    empty and `subGrid` / `neighboursOf` read them per voxel -- the re-stamp's pass 2 (which expands pass 1's
+    compressed areas, 4.9) would have crashed the ENGINE on its first live run (an SEH fault is not caught by the
+    worker's C++ guards). Fixed: toGrid returns a complete grid. Green: the breakdown runs; 310 flora + VoxFound tests
+    pass (the one failure is the pre-existing VoxFoundBridge8).
+    Measured, one forest chunk (124 plants, single thread, Release): terrain area 138 ms; FLORA STAMP 4,786-9,542 ms
+    (every plant's model regenerated: a growth tick changes every age, so the plant cache never hits); diff 32 ms;
+    compress 27 ms; pass 2 expand + border 267 ms, faces 2,391 ms, sprigs 23 ms (whole rebuild 2.7 s). The 40-90 s
+    latency is plant regeneration first, full-chunk meshing second. Options (NOT decided -- they change how often a
+    growing plant visibly changes, owner input): re-stamp a plant only when its age crosses a visual step (e.g. its
+    height grows >= 1 voxel), or quantize T for the drawn model; cheaper meshing via the GPU builder on the main
+    thread one chunk per frame (as streaming does).
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]

@@ -871,8 +871,11 @@ BlockStore BlockStore::fromGrid(const VoxelGrid& g) {
 void BlockStore::toGrid(VoxelGrid& g) const {
     g.dim = m_dim;
     g.mat.assign(size_t(m_dim.x) * size_t(m_dim.y) * size_t(m_dim.z), 0);
-    g.part.clear();
-    g.fixed.clear();
+    // 4.12 (found by ReStampWorkerCostBreakdownPerForestChunk, an access violation): a COMPLETE grid, as
+    // VoxelGrid::resize makes one -- subGrid / neighboursOf read part / fixed per voxel, so empty arrays crashed the
+    // re-stamp's pass 2 (it expands pass 1's compressed areas). A BlockStore keeps materials only: part / fixed are 0.
+    g.part.assign(g.mat.size(), 0);
+    g.fixed.assign(g.mat.size(), 0);
     for (int bx = 0; bx < m_nb.x; ++bx)
         for (int by = 0; by < m_nb.y; ++by)
             for (int bz = 0; bz < m_nb.z; ++bz) {

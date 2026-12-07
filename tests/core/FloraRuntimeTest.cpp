@@ -16,8 +16,10 @@
 #include <set>
 #include <string>
 
+#include "core/MaterialRegistry.h"
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
+#include "core/voxfound/Collides.h"
 #include "core/voxfound/EditHistory.h"
 #include "core/voxfound/FloraForge.h"
 #include "core/voxfound/Mesher.h"
@@ -624,4 +626,97 @@ TEST(FloraRuntime, ChunkRevisionsSeeEditsNextDoorAndNeverRepeat) {
                 (unsigned long long)y0, (unsigned long long)y1, (unsigned long long)fresh, int(seen.count(fresh)));
     EXPECT_NE(y0, y1) << "an edit next door renews the neighbour's revision (its border plane changed)";
     EXPECT_EQ(seen.count(fresh), 0u) << "revisions never repeat";
+}
+
+// 4.12 measurement (no assertion beyond sanity): where one FOREST chunk's re-stamp worker time goes -- terrain area,
+// flora stamp, the pass-1 diff, and pass 2's whole rebuild split into faces (meshRuns), sprigs (foliageSprigs) and the
+// chunk assembly (groups / blocking / connectivity). The live forest re-stamp measured 40-90 s for 32 chunks.
+TEST(FloraRuntime, ReStampWorkerCostBreakdownPerForestChunk) {
+    const std::string root = repoRootRt();
+    ASSERT_FALSE(root.empty());
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(root + "/resources/materials.json"));   // isFloraLeaf
+    const std::string dir = root + "/resources/templates_g8/nature";
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    const int N = kChunkM * kVoxelsPerM;
+    const int g0v = floraStemGroundVoxelY(gen, 8180, 120);
+    const glm::ivec3 A(255, g0v >= 0 ? g0v / N : -((-g0v + N - 1) / N), 3);
+    auto ms = [](auto t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    gen.setFloraGrowthG(0.0);
+    auto t = std::chrono::steady_clock::now();
+    VoxelArea a0 = buildTerrainArea(gen, A * kChunkM - 1, glm::ivec3(kChunkM + 2));
+    const double terrainMs = ms(t);
+    t = std::chrono::steady_clock::now();
+    const auto st0 = stampFlora(a0, gen, dir);
+    const double stampMs0 = ms(t);
+    gen.setFloraGrowthG(25.0);
+    VoxelArea a1 = buildTerrainArea(gen, A * kChunkM - 1, glm::ivec3(kChunkM + 2));
+    t = std::chrono::steady_clock::now();
+    const auto st1 = stampFlora(a1, gen, dir);
+    const double stampMs1 = ms(t);
+    // one palette for both (as the region's name -> id map)
+    std::vector<std::string> pal{"air"};
+    auto toIds = [&](VoxelArea& a) {
+        std::vector<uint8_t> map(a.palette.size(), 0);
+        for (size_t m = 1; m < a.palette.size(); ++m) {
+            auto it = std::find(pal.begin(), pal.end(), a.palette[m]);
+            if (it == pal.end()) { pal.push_back(a.palette[m]); it = pal.end() - 1; }
+            map[m] = uint8_t(it - pal.begin());
+        }
+        for (uint8_t& v : a.grid.mat) v = map[v];
+    };
+    toIds(a0);
+    toIds(a1);
+    std::fprintf(stderr, "[checkpoint] A stamps done\n"); std::fflush(stderr);
+    const BlockStore cur = BlockStore::fromGrid(subGrid(a0.grid, glm::ivec3(kVoxelsPerM), glm::ivec3(N)));
+    std::fprintf(stderr, "[checkpoint] B cur built\n"); std::fflush(stderr);
+    std::vector<RegionEdit::GenWrite> changes;
+    t = std::chrono::steady_clock::now();
+    RegionEdit::diffChunkWhole(a1.grid, kVoxelsPerM, cur, nullptr, A * N, changes);
+    const double diffMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] C diff\n"); std::fflush(stderr);
+    t = std::chrono::steady_clock::now();
+    const BlockStore compressed = BlockStore::fromGrid(a1.grid);
+    const double compressMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] D compress\n"); std::fflush(stderr);
+    // pass 2, split
+    CardSet cards;
+    for (size_t m = 1; m < pal.size(); ++m)
+        if (isFloraLeaf(pal[m])) cards.set(uint8_t(m));
+    t = std::chrono::steady_clock::now();
+    VoxelGrid g;
+    compressed.toGrid(g);
+    VoxelGrid inner = subGrid(g, glm::ivec3(kVoxelsPerM), glm::ivec3(N));
+    const Neighbours border = neighboursOf(g, glm::ivec3(kVoxelsPerM), glm::ivec3(N), Outside::Air);
+    const double expandMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] E expand+border\n"); std::fflush(stderr);
+    t = std::chrono::steady_clock::now();
+    std::vector<PackedFace> faces;
+    for (const Quad& q : meshRuns(inner, Edges(border), &cards)) faces.push_back(packFace(q));
+    const double facesMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] F faces\n"); std::fflush(stderr);
+    SprigParams sp;
+    sp.cards = cards;
+    sp.worldOriginVoxel = A * N;
+    sp.threshold24 = 1u << 23;
+    t = std::chrono::steady_clock::now();
+    const auto spr = foliageSprigs(inner, Edges(border), sp);
+    const double sprigMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] G sprigs\n"); std::fflush(stderr);
+    RegionEdit::WholeChunkSettings s;
+    s.cards = cards;
+    s.seeThrough = cards;
+    s.sprig = sp;
+    t = std::chrono::steady_clock::now();
+    const auto whole = RegionEdit::rebuildChunkWhole(g, kVoxelsPerM, cur, nullptr, A, A * N, s, nullptr, nullptr);
+    const double wholeMs = ms(t);
+    std::fprintf(stderr, "[checkpoint] H whole\n"); std::fflush(stderr);
+    std::printf("[worker cost] forest chunk (%zu plants at G 25, %zu changed voxels): terrain area %.0f ms; flora stamp %.0f "
+                "ms (G 0) / %.0f ms (G 25); diff %.0f ms; compress %.0f ms; pass 2: expand+border %.0f ms, faces %.0f ms "
+                "(%zu), sprigs %.0f ms (%zu), whole rebuild total %.0f ms\n",
+                st1.placed.size(), changes.size(), terrainMs, stampMs0, stampMs1, diffMs, compressMs, expandMs, facesMs,
+                faces.size(), sprigMs, spr.size(), wholeMs);
+    EXPECT_GT(whole.faces.size(), 0u);
+    EXPECT_GT(st0.placed.size(), 0u);
 }
