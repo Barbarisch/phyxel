@@ -763,6 +763,11 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
   - **OWNER DECISIONS (2026-12-07, later):** (1) the dense-forest render cost (VoxFound Sprigs ~190 ms at an old-forest
     pose) is a FLORA task now, before phase 4 closes; (2) the house-in-forest stress step may be re-run (one engine,
     stopped at once if free memory falls under 4 GB).
+  - **S3 re-run (2026-12-07):** stopped by the rig's own memory watchdog at 4.0 GB free (9.5 GB free at the start):
+    the Perlin s7 forest stress world takes ~5 GB on this laptop -- a memory-footprint finding to measure (engine
+    working set per forest region). Not re-run. Dense-forest render-cost lead (owner: a flora task): the sprig ->
+    coarse leaf-mass hand-off (F2.14c) exists but needs a region built with `lod_levels` and `lod_auto` on -- off by
+    default; kSprigsPerM2 = 4.5 was tuned against pool-v1 template canopies, forge-v2 forests expose far more leaf area.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
