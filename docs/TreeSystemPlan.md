@@ -733,6 +733,10 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     on both sides; UNDO -> == the pure new state, 0 differ (p4_rig_b_seam_unit.txt). An equivalence test (no red of
     its own; the control is the 487 k-voxel change; the border-error detectability is shown by
     WholeChunkRebuildEqualsTheIncrementalPath's negative control). The LIVE Rig B (engine, read-back) is still pending.
+  - **OWNER DECISIONS (2026-12-07):** (1) live tests approved again after the low-memory stop (one engine at a time);
+    (2) the three PRE-EXISTING non-flora unit failures (RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains,
+    VoxFoundBridge8.PiersReachTheGroundOnALongSpan, CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader)
+    are WAIVED from the flora DONE criterion "full unit suite green" -- the work stays plant-only.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]
