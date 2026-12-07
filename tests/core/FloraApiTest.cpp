@@ -240,3 +240,56 @@ TEST(FloraApi, PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten)
     EXPECT_TRUE(b.contains("error"));
     EXPECT_EQ(w.records.find(FloraRecordKey::placedAt(8400, 300))->species, "birch");
 }
+
+// §7.5 / Rig D: "a structure lot's felled tree never regrows". After clear_lot, 400 years later the lot's plant is
+// still not alive in a later generation and no tree matter stands over the lot. CONTROL: a tree felled the ordinary
+// way (regrowth allowed) at the same moment HAS regrown by then -- the test can see regrowth.
+TEST(FloraApi, AStructureLotsFelledTreeNeverRegrows) {
+    ApiWorld w;
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(repoRootA() + "/resources/materials.json"));
+    std::vector<WorldGenerator::FloraPlacement> trees;
+    for (const auto& p : w.gen.planFlora(8180, 100, 8300, 220, 0)) {
+        const FloraSpecies* s = w.gen.floraSpecies()->find(p.species);
+        PlantLife l;
+        if (p.forge && s && s->form == GrowthForm::Tree && w.gen.floraLifeOf(p, l) && l.state == LifeState::Alive) {
+            bool apart = true;   // 12 m from any chosen tree: the lot never covers the control
+            for (const auto& q : trees) apart &= std::abs(q.worldX - p.worldX) > 12 || std::abs(q.worldZ - p.worldZ) > 12;
+            if (apart) trees.push_back(p);
+        }
+        if (trees.size() == 2) break;
+    }
+    ASSERT_EQ(trees.size(), 2u);
+    const auto& lot = trees[0];
+    const auto& ctl = trees[1];
+    const json c = w.call("clear_lot", {{"x0", lot.worldX - 1}, {"z0", lot.worldZ - 1}, {"x1", lot.worldX + 1},
+                                        {"z1", lot.worldZ + 1}, {"cause", "structure"}});
+    ASSERT_FALSE(c.contains("error")) << c.dump();
+    const json f = w.call("damage", {{"x", ctl.worldX + 0.5}, {"z", ctl.worldZ + 0.5}, {"kind", "fell"}, {"height", 0.3}});
+    ASSERT_FALSE(f.contains("error")) << f.dump();
+    w.call("growth", {{"advance_years", 400}});
+    w.gen.setFloraGrowthG(w.growth.G());
+    const json a = w.call("state", {{"x", lot.worldX + 0.5}, {"z", lot.worldZ + 0.5}});
+    const json b = w.call("state", {{"x", ctl.worldX + 0.5}, {"z", ctl.worldZ + 0.5}});
+    // voxels: no tree matter above 0.5 m over the lot's column, regenerated now
+    const std::string dir = repoRootA() + "/resources/templates_g8/nature";
+    const int ground = floraStemGroundVoxelY(w.gen, lot.worldX, lot.worldZ);
+    const int N = kChunkM * kVoxelsPerM;
+    auto fdiv = [](int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); };
+    const glm::ivec3 ch(fdiv(lot.worldX, kChunkM), fdiv(ground, N), fdiv(lot.worldZ, kChunkM));
+    std::vector<std::string> names;
+    const BlockStore base = generateChunkBase(w.gen, ch, &dir, names);
+    size_t standing = 0;
+    for (int x = lot.worldX * 8; x < lot.worldX * 8 + 8; ++x)
+        for (int z = lot.worldZ * 8; z < lot.worldZ * 8 + 8; ++z)
+            for (int y = ground + 4; y < ground + 200; ++y) {
+                const glm::ivec3 l = glm::ivec3(x, y, z) - ch * N;
+                if (base.in(l) && isTreeMatter(names[base.at(l)])) ++standing;
+            }
+    std::printf("[lot regrowth] +400 y: lot plant %s gen %d (noRegrow %d), stem column tree matter %zu; CONTROL (an "
+                "ordinary fell): %s gen %d\n", a.value("life_state", std::string("?")).c_str(), a.value("generation", -1),
+                int(a.value("noRegrow", false)), standing, b.value("life_state", std::string("?")).c_str(), b.value("generation", -1));
+    EXPECT_TRUE(a.value("noRegrow", false));
+    EXPECT_FALSE(a.value("life_state", std::string()) == "alive" && a.value("generation", 0) > 0) << "the lot's tree never regrows";
+    EXPECT_EQ(standing, 0u);
+    EXPECT_GT(b.value("generation", 0), 0) << "control: an ordinary fell regrows within 400 y";
+}
