@@ -61,9 +61,11 @@ SprigParams RegionEdit::sprigParams(size_t i) const {
 
 void RegionEdit::addChunk(const RegionChunk& rc, const std::vector<PackedFace>& builderOut) {
     m_chunks.push_back(makeChunk(rc, builderOut));
+    m_chunks.back().revision = ++m_revCounter;
 }
 
 void RegionEdit::rebox(glm::ivec3 chunkLo, glm::ivec3 chunkHi) {   // F7.9c
+    ++m_layoutEpoch;   // audit 6 S2
     m_chunks.erase(std::remove_if(m_chunks.begin(), m_chunks.end(),
                                   [&](const Chunk& c) {
                                       return glm::any(glm::lessThan(c.chunk, chunkLo)) ||
@@ -391,11 +393,10 @@ void RegionEdit::diffChunkWhole(const VoxelGrid& area, int margin, const BlockSt
 bool RegionEdit::swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase) {
     if (i >= m_chunks.size() || c.chunk != m_chunks[i].chunk) return false;
     const bool edited = m_chunks[i].edited;
-    const uint64_t rev = m_chunks[i].revision;
     m_chunks[i] = std::move(c);
     m_chunks[i].edited = edited;
     m_chunks[i].base = edited ? std::move(newBase) : nullptr;
-    m_chunks[i].revision = rev + 1;
+    m_chunks[i].revision = ++m_revCounter;
     return true;
 }
 
@@ -594,7 +595,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
         if (eLo.x > eHi.x) continue;
         voxelEdited[i] = 1;
         if (!m_generatorWrite) c.edited = true;   // F3.3: differs from the generator now (saved by {"save":true})
-        ++c.revision;
+        c.revision = ++m_revCounter;
         vLo[i] = eLo;
         vHi[i] = eHi;
         grow(i, eLo, eHi);
@@ -719,6 +720,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
         st.facesAdded += d.added.size();
         st.rowsMeshed += d.rowsMeshed;
         st.rebuilt.push_back(i);
+        c.revision = ++m_revCounter;   // audit 6 B1: its border planes / faces were rebuilt (an edit next door counts)
         if (facesChanged || sprigsChanged || connectChanged || m_legacyBorder) st.changed.push_back(i);
         ++st.chunksRebuilt;
     }

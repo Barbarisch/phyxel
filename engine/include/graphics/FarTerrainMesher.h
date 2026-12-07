@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "graphics/FarTerrainTypes.h"
 #include <memory>
 #include <mutex>
@@ -66,8 +67,10 @@ public:
     /// docs/TreeSystemPlan.md phase 4: the world's flora state (G, the records) for the trees planned from now on.
     /// Thread-safe: called from the main thread; the worker applies it at the start of its next tile. epoch = the
     /// caller's state counter, stamped on every mesh built after it lands (FarTileMesh::floraEpoch).
-    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records, uint64_t epoch);
-    /// A resident tile's trees re-planned from its kept plan at the current flora state (no terrain, no water).
+    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records, uint64_t epoch,
+                       std::vector<WorldRecipe::FloraStandAgeOverride> standAge = {});
+    /// A resident tile's trees re-planned from its kept plan at the current flora state (no terrain, no water). plan
+    /// null = the plan itself is stale (a stand-age override changed the planned ages): planned afresh (flora only).
     FarTileMesh rebuildTrees(const FarTileKey& key, int step, float yBias, std::shared_ptr<const FarFloraPlan> plan);
 
 private:
@@ -86,6 +89,7 @@ private:
     bool m_floraPending = false;
     double m_pendingG = 0;
     std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_pendingRecords;
+    std::vector<WorldRecipe::FloraStandAgeOverride> m_pendingStand;
     uint64_t m_pendingEpoch = 0, m_floraEpoch = 0;
 };
 

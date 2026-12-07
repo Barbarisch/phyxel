@@ -72,4 +72,20 @@ private:
     uint64_t m_rev = 0;
 };
 
+/// docs/TreeSystemPlan.md §3.4 (4.9, audit 6 B2): a plant HELD at what it shows while a character stands in its way.
+/// exists = false: it did not exist in what is shown (a new placed plant). shownT: the T it shows (G-independent).
+struct FloraHeld { bool exists = true; FloraRecord record; double shownT = 0; int worldX = 0, worldZ = 0; };
+/// What one re-stamp must hold: the plant's key, whether it is a placed plant, and its implicit record (an
+/// unrecorded generator plant's identity).
+struct FloraHoldRequest { FloraRecordKey key; bool placed = false; FloraRecord implicit; };
+/// The records a re-stamp generates with: `recs` (the NEW state, newG) with every requested plant set to what it SHOWS
+/// -- an entry of `heldIn` (it was held already: it keeps that, not the newest applied state) or else the applied
+/// (`oldRecs`, oldG) record / its implicit record / nothing. The record's tOffset is rewritten so newG + tOffset =
+/// shownT. heldOut receives each requested plant's entry. Pure.
+std::shared_ptr<FloraRecordIndex> floraHoldPlants(const FloraRecordIndex* recs, double newG,
+                                                  const std::vector<FloraHoldRequest>& hold,
+                                                  const FloraRecordIndex* oldRecs, double oldG,
+                                                  const std::map<FloraRecordKey, FloraHeld>& heldIn,
+                                                  std::map<FloraRecordKey, FloraHeld>& heldOut);
+
 }  // namespace Phyxel::Core::VoxFound

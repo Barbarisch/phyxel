@@ -3034,6 +3034,8 @@ void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::Flo
 
 void VoxFoundWorld::voxFoundFloraReset() {
     voxFoundRegenCancel();   // joins: a re-stamp of the last world never lands in the next
+    voxFoundRegenHeld = false;   // audit 6 S5
+    voxFoundHeld.clear();
     voxFoundFloraAppliedKey = 0;
     voxFoundAppliedG = 0;
     voxFoundAppliedRecords.reset();
@@ -3215,6 +3217,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
             }
             voxFoundFloraAppliedKey = job.key;   // audit 4 #4: a failed key is not retried
+            if (job.error.empty()) voxFoundHeld = std::move(job.heldOut);   // audit 6 B2: what held plants show
             if (job.error.empty() && job.heldPlants > 0) {   // 4.9: held plants land on a later try
                 voxFoundRegenHeld = true;
                 voxFoundRegenRetryAt = std::chrono::steady_clock::now() + std::chrono::seconds(3);   // ENGINEERING CHOICE
@@ -3225,7 +3228,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
                                  {"pass1_ms", job.pass1Ms}, {"snapshot_ms", job.snapMs},
                                  {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
                                  {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
-                                 {"held_plants", job.heldPlants},
+                                 {"held_plants", job.heldPlants}, {"restarts", voxFoundRegenRestarts},
                                  {"error", job.error}};
             LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
             voxFoundRegenJob.reset();
@@ -3262,31 +3265,38 @@ void VoxFoundWorld::voxFoundRegenTick() {
             if (blocked) { ++job.deferrals; ++job.deferWaitFrames; job.waiting = true; return; }
             job.waiting = false;
         }
-        // a chunk of the swap set the player changed during the job: its snapshot is stale -> the incremental path for
-        // every changed chunk (rare; applyGenerated keeps the player's newer voxels)
-        bool stale = false;
-        for (size_t k : swapK) {
-            const int i = voxFoundEdit.indexOf(job.chunks[k]);
-            stale |= i >= 0 && voxFoundEdit.chunk(size_t(i)).revision != job.snaps[k].revision;
+        // audit 6 B1/S2/S3/S4: the world moved under the job -- a swap-set chunk (or a neighbour whose border it reads,
+        // since an edit next door renews the revision) changed, or the region was re-boxed: its snapshot is stale.
+        // The job is DISCARDED and restarts (never the unbounded incremental path on the main thread); the applied
+        // state is unchanged, so the restart diffs from what is shown.
+        bool stale = voxFoundEdit.layoutEpoch() != job.layoutEpoch;
+        for (size_t k = 0; k < job.chunks.size() && !stale; ++k) {
+            if (!job.meshed[k]) continue;
+            for (int dx = -1; dx <= 1 && !stale; ++dx)
+                for (int dy = -1; dy <= 1 && !stale; ++dy)
+                    for (int dz = -1; dz <= 1 && !stale; ++dz) {
+                        const glm::ivec3 c = job.chunks[k] + glm::ivec3(dx, dy, dz);
+                        const int i = voxFoundEdit.indexOf(c);
+                        if (i < 0) continue;
+                        size_t kk = SIZE_MAX;
+                        for (size_t q = 0; q < job.chunks.size(); ++q) if (job.chunks[q] == c) { kk = q; break; }
+                        stale |= kk == SIZE_MAX || voxFoundEdit.chunk(size_t(i)).revision != job.snaps[kk].revision;
+                    }
+        }
+        if (stale) {
+            ++voxFoundRegenRestarts;
+            LOG_INFO("VoxFound", "flora re-stamp discarded: the world changed under it (restart " +
+                                 std::to_string(voxFoundRegenRestarts) + ")");
+            voxFoundRegenJob.reset();   // the next tick starts again (the applied key did not move)
+            return;
         }
         std::vector<size_t> idx;
         RegionEdit::Stats lod;
-        if (stale) {
+        {
             for (size_t k = 0; k < job.chunks.size(); ++k) {
-                if (job.changes[k].empty()) continue;
-                std::vector<std::pair<glm::ivec3, uint8_t>> cells;
-                for (const auto& w : job.changes[k]) cells.push_back({w.p, w.to});
-                std::vector<RegionEdit::GenWrite> written;
-                const RegionEdit::Stats st = voxFoundEdit.applyGenerated(cells, nullptr, nullptr, &written);
-                voxFoundHistory.regeneratedBatch(written);
-                idx.insert(idx.end(), st.rebuilt.begin(), st.rebuilt.end());
-                if (st.voxelsChanged) voxFoundLodMark(st);
-            }
-            voxFoundEdit.endGenerated();
-        } else {
-            for (size_t k : swapK) {
+                if (!job.meshed[k]) continue;
                 const int i = voxFoundEdit.indexOf(job.chunks[k]);
-                if (i < 0) continue;   // left the region during the job (it re-enters generated at the new state)
+                if (i < 0) continue;
                 voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k]);
                 voxFoundHistory.regeneratedBatch(job.changes[k]);   // audit 4 #5
                 idx.push_back(size_t(i));
@@ -3302,7 +3312,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
             voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
             voxFoundAssemble(voxFoundLeafTex, &idx);    // the drawn lists -- every plant changes in this ONE frame
         }
-        finish(stale ? "incremental (a snapshot went stale)" : "swap", idx.size(), voxels, kept);
+        finish("swap", idx.size(), voxels, kept);
         return;
     }
     if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
@@ -3325,6 +3335,22 @@ void VoxFoundWorld::voxFoundRegenTick() {
     job->records = voxFoundFloraRecordsSnapshot;
     job->stand = voxFoundFloraRecipe.floraStandAgeOverrides;
     job->chunks = voxFoundEdit.chunkCoords();
+    job->heldIn = voxFoundHeld;
+    job->layoutEpoch = voxFoundEdit.layoutEpoch();
+    if (key == voxFoundFloraAppliedKey && !voxFoundHeld.empty()) {
+        // audit 6 S5: a retry of held plants only -- the chunks within their reach (+ a ring for the swap set)
+        const int reach = voxFoundRegionGen->floraMarginMeters() + kChunkM;
+        std::vector<glm::ivec3> keep;
+        for (const glm::ivec3& c : job->chunks) {
+            bool close = false;   // (not "near": a Windows macro)
+            for (const auto& [k, h] : voxFoundHeld)
+                close |= std::abs(c.x * kChunkM + kChunkM / 2 - h.worldX) <= reach + kChunkM / 2 &&
+                        std::abs(c.z * kChunkM + kChunkM / 2 - h.worldZ) <= reach + kChunkM / 2;
+            if (close) keep.push_back(c);
+        }
+        job->chunks = std::move(keep);
+        job->retryOnly = true;
+    }
     const size_t n = job->chunks.size();
     job->snaps.resize(n);
     for (size_t k = 0; k < n; ++k) {   // the snapshot: what each chunk shows now (store + edit-layer base)
@@ -3363,6 +3389,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
     }
     auto* raw = job.get();
     job->worker = std::thread([raw, flora, newGen, windowed, window, N]() {
+      try {   // audit 6 S6: nothing may escape a worker thread (std::terminate) -- e.g. bad_alloc on a low-memory machine
         const auto t0 = std::chrono::steady_clock::now();
         std::map<std::tuple<int, int, int>, size_t> at;
         for (size_t k = 0; k < raw->chunks.size(); ++k) at[{raw->chunks[k].x, raw->chunks[k].y, raw->chunks[k].z}] = k;
@@ -3453,7 +3480,8 @@ void VoxFoundWorld::voxFoundRegenTick() {
                         break;
                     }
                 }
-            raw->areas[k] = BlockStore::fromGrid(an.grid);   // 4.9 latency: pass 2 reuses it (compressed)
+            // 4.9 latency: pass 2 reuses a CHANGED chunk's area (compressed); audit 6 S6: unchanged chunks keep none
+            raw->areas[k] = raw->changes[k].empty() ? BlockStore{} : BlockStore::fromGrid(an.grid);
         };
         // PASS 1 (every chunk): which chunks change -- generation + a voxel compare, no meshing
         std::vector<size_t> all(raw->chunks.size());
@@ -3463,33 +3491,36 @@ void VoxFoundWorld::voxFoundRegenTick() {
         // old record (or none, for a plant that did not exist), its T shifted back to the old G; the chunks they touch
         // run pass 1 again with it. Every other plant lands.
         std::shared_ptr<WorldGenerator> genFor = newGen;
+        // audit 6 B2: plants held before keep what they SHOW even when no character blocks them this time? -- no:
+        // a plant held before and no longer blocked LANDS (it is simply not requested); a plant blocked again keeps
+        // its held entry (heldIn), so a retry never holds it at the newest applied state
         if (raw->error.empty() && !held.empty()) {
-            auto rec = std::make_shared<FloraRecordIndex>(raw->records ? *raw->records : FloraRecordIndex{});
+            std::vector<FloraHoldRequest> reqs;
             for (const auto& [key, p] : held) {
-                const FloraRecordKey rk = p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ)
-                                                   : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer);
-                const FloraRecord* old = raw->oldRecords ? raw->oldRecords->find(rk) : nullptr;
-                if (!old && p.placed) { rec->erase(rk); continue; }   // a new placed plant: not there in the old state
-                FloraRecord r;
-                if (old) r = *old;
-                else {   // an implicit (unrecorded) generator plant
-                    r.key = rk; r.worldX = p.worldX; r.worldZ = p.worldZ; r.species = p.species; r.seed = key;
-                    r.age0 = p.age0; r.leafMat = p.leafMat;
-                }
-                r.tOffset += raw->oldG - raw->g;   // T = new G + tOffset' = the old T
-                rec->upsert(r);
+                FloraHoldRequest q;
+                q.placed = p.placed;
+                q.key = p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ) : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer);
+                q.implicit.key = q.key; q.implicit.worldX = p.worldX; q.implicit.worldZ = p.worldZ;
+                q.implicit.species = p.species; q.implicit.seed = key; q.implicit.age0 = p.age0; q.implicit.leafMat = p.leafMat;
+                reqs.push_back(q);
             }
+            auto rec = floraHoldPlants(raw->records.get(), raw->g, reqs, raw->oldRecords.get(), raw->oldG, raw->heldIn, raw->heldOut);
             genFor = std::make_shared<WorldGenerator>(*newGen);
             genFor->setFloraRecords(rec);
+            // audit 6 S1: every chunk within the held plants' REACH (their old shape may reach chunks the new one does not)
+            const int reach = newGen->floraMarginMeters();
             std::vector<size_t> again;
             for (size_t k = 0; k < raw->chunks.size(); ++k) {
+                const glm::ivec3 c = raw->chunks[k];
                 bool touches = false;
-                for (const auto& [key, p] : held) touches |= keysIn[k].count(key) > 0;
+                for (const auto& [key, p] : held)
+                    touches |= p.worldX + reach >= c.x * kChunkM && p.worldX - reach < (c.x + 1) * kChunkM &&
+                               p.worldZ + reach >= c.z * kChunkM && p.worldZ - reach < (c.z + 1) * kChunkM;
                 if (touches) again.push_back(k);
             }
             raw->heldPlants = held.size();
             auto charsSave = raw->chars;
-            raw->chars.clear();   // the held plants' own cells are now old: no second deferral search
+            raw->chars.clear();   // the held plants' own cells are now as shown: no second deferral search
             runPass(again, genFor, pass1);
             raw->chars = std::move(charsSave);
         }
@@ -3509,9 +3540,10 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 if (in) swapSet.push_back(k);
                 else raw->areas[k] = BlockStore{};   // not meshed: free it now
             }
-            runPass(swapSet, genFor, [&](WorldGenerator&, size_t k) {
+            runPass(swapSet, genFor, [&](WorldGenerator& gn, size_t k) {
                 VoxelGrid g;
-                raw->areas[k].toGrid(g);
+                if (raw->areas[k].dim().x > 0) raw->areas[k].toGrid(g);
+                else g = areaOf(gn, k, false, nullptr).grid;   // an unchanged neighbour: generated again
                 raw->areas[k] = BlockStore{};
                 const auto& s = raw->snaps[k];
                 raw->built[k] = RegionEdit::rebuildChunkWhole(g, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k],
@@ -3521,6 +3553,11 @@ void VoxFoundWorld::voxFoundRegenTick() {
         }
         raw->areas.clear();
         raw->genMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      } catch (const std::exception& e) {
+        raw->error = std::string("re-stamp worker: ") + e.what();
+      } catch (...) {
+        raw->error = "re-stamp worker: unknown exception";
+      }
         raw->done = true;
     });
     voxFoundRegenJob = std::move(job);
@@ -3547,7 +3584,7 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
         // it changed.
         if (voxFoundGrowthLoaded)
             if (auto* farTier = renderCoordinator->getFarTerrainManager())
-                farTier->setFloraState(voxFoundAppliedG, voxFoundAppliedRecords);
+                farTier->setFloraState(voxFoundAppliedG, voxFoundAppliedRecords, voxFoundAppliedStand);
     }
     const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
     const uint64_t rev = up ? voxFoundPreview.revision : ~0ull - 1;

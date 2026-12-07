@@ -244,3 +244,39 @@ TEST(FloraRecords, TwoGeneratorCopiesOnTwoThreadsStampIdentically) {
     ASSERT_EQ(va.grid.mat.size(), vb.grid.mat.size());
     EXPECT_EQ(differing(va, vb), 0u);
 }
+
+// audit 6 B2: a plant HELD by a character keeps what it SHOWS across consecutive re-stamps -- the second job (whose
+// applied state already moved to the first job's new G) must not hold it at that newer state.
+TEST(FloraRecords, AHeldPlantKeepsWhatItShowsAcrossTwoReStamps) {
+    FloraHoldRequest q;
+    q.key = FloraRecordKey::generator(5, 7, 0);
+    q.implicit.key = q.key; q.implicit.worldX = 40; q.implicit.worldZ = 56; q.implicit.species = "oak";
+    q.implicit.seed = 99; q.implicit.age0 = 20;
+    FloraHoldRequest placed;
+    placed.placed = true;
+    placed.key = FloraRecordKey::placedAt(12, 12);
+    placed.implicit.key = placed.key; placed.implicit.worldX = 12; placed.implicit.worldZ = 12; placed.implicit.species = "oak";
+    FloraRecordIndex newRecs;   // the new state: the placed oak exists now
+    FloraRecord pr = placed.implicit;
+    pr.placed = true; pr.age0 = 50;
+    newRecs.upsert(pr);
+    // job 1: shown G 0 -> new G 10
+    std::map<FloraRecordKey, FloraHeld> held1;
+    auto r1 = floraHoldPlants(&newRecs, 10.0, {q, placed}, nullptr, 0.0, {}, held1);
+    const FloraRecord* a1 = r1->find(q.key);
+    ASSERT_NE(a1, nullptr);
+    const double T1 = 10.0 + a1->tOffset;
+    // job 2: the applied state moved to G 10 (job 1 finished), new G 20; the oak is still blocked
+    std::map<FloraRecordKey, FloraHeld> held2;
+    auto r2 = floraHoldPlants(&newRecs, 20.0, {q, placed}, nullptr, 10.0, held1, held2);
+    const FloraRecord* a2 = r2->find(q.key);
+    ASSERT_NE(a2, nullptr);
+    const double T2 = 20.0 + a2->tOffset;
+    std::printf("[held] job 1 shows T %.1f, job 2 shows T %.1f (both must be the original 0); placed oak present: %d / %d\n",
+                T1, T2, int(r1->find(placed.key) != nullptr), int(r2->find(placed.key) != nullptr));
+    EXPECT_DOUBLE_EQ(T1, 0.0);
+    EXPECT_DOUBLE_EQ(T2, 0.0) << "the second hold keeps what the plant SHOWS, not the newest applied state";
+    EXPECT_EQ(r1->find(placed.key), nullptr) << "a held new placed plant is not there";
+    EXPECT_EQ(r2->find(placed.key), nullptr);
+    EXPECT_EQ(held2.size(), 2u);
+}

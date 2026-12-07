@@ -44,7 +44,10 @@ public:
         /// edit layer) -- a copy of the store taken just before its first change (an edit, or a saved blob's load over
         /// the freshly generated chunk). Null until the chunk is first changed.
         std::shared_ptr<const BlockStore> base;
-        uint64_t revision = 0;   // 4.7: bumped by every change of its voxels (a re-stamp snapshot checks it at the swap)
+        /// audit 6 B1/S3: a value from the region-wide counter, renewed whenever its voxels OR its border planes change
+        /// (an edit next door), and whenever the chunk object is (re)made (a stream shift) -- never repeats, so a
+        /// re-stamp snapshot taken before any such change is detected as stale at the swap.
+        uint64_t revision = 0;
     };
     struct Stats {
         size_t chunksEdited = 0, chunksRebuilt = 0, voxelsChanged = 0;
@@ -61,6 +64,7 @@ public:
     };
 
     void clear() {
+        ++m_layoutEpoch;
         m_chunks.clear();
         m_pool.reset();
         m_in.clear();
@@ -89,7 +93,9 @@ public:
     /// outside [lo, hi] and makes that the box (the pool and the resident keys start over); sprigParamsFor = the
     /// sprig parameters of a chunk at originVoxel; indexOf = the chunk's index or -1.
     Chunk makeChunk(const RegionChunk& rc, const std::vector<PackedFace>& builderOut) const;
-    void insertChunk(Chunk&& c) { m_chunks.push_back(std::move(c)); }
+    void insertChunk(Chunk&& c) { c.revision = ++m_revCounter; m_chunks.push_back(std::move(c)); }
+    /// audit 6 S2: bumped by every re-box / clear (the region's layout changed under a running re-stamp)
+    uint64_t layoutEpoch() const { return m_layoutEpoch; }
     void rebox(glm::ivec3 chunkLo, glm::ivec3 chunkHi);
     SprigParams sprigParamsFor(glm::ivec3 originVoxel) const;
     int indexOf(glm::ivec3 chunk) const { return index(chunk); }
@@ -209,6 +215,8 @@ private:
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
     bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)
+    uint64_t m_revCounter = 0;       // audit 6: never reset (chunk revisions never repeat)
+    uint64_t m_layoutEpoch = 0;
     std::map<std::tuple<int, int, int>, std::shared_ptr<BlockStore>> m_genBaseW;   // phase 4: writable bases (by chunk)
     int m_clusterBlocks = 4;
     bool m_octant = true;

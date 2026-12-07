@@ -48,6 +48,7 @@ void FarTerrainManager::unconfigure() {
     m_floraStateSet = false;
     m_floraG = 0;
     m_floraRecords.reset();
+    m_floraStand.clear();
     ++m_floraEpoch;
 }
 
@@ -68,7 +69,7 @@ void FarTerrainManager::configure(const WorldGenerator& generator) {
     m_mesher = std::make_unique<FarTerrainMesher>(std::move(gen), std::move(resolver));
 
     m_mesher->setTreeExclusions(m_treeExclusions);   // zones wired before configure() apply
-    if (m_floraStateSet) m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch);   // phase 4
+    if (m_floraStateSet) m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch, m_floraStand);   // phase 4
 
     m_hasRefreshed = false;  // force a wanted-set refresh on the next update()
     if (m_params.threaded) {
@@ -100,8 +101,29 @@ void FarTerrainManager::setTreeExclusions(std::vector<glm::vec4> rects) {
              m_treeExclusions.size());
 }
 
-void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records) {
-    if (m_floraStateSet && g == m_floraG && records == m_floraRecords) return;
+void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records,
+                                      const std::vector<WorldRecipe::FloraStandAgeOverride>& stand) {
+    auto sameStand = [](const auto& a, const auto& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].x0 != b[i].x0 || a[i].z0 != b[i].z0 || a[i].x1 != b[i].x1 || a[i].z1 != b[i].z1 ||
+                a[i].minYears != b[i].minYears || a[i].maxYears != b[i].maxYears) return false;
+        return true;
+    };
+    const bool standSame = sameStand(stand, m_floraStand);
+    if (m_floraStateSet && g == m_floraG && records == m_floraRecords && standSame) return;
+    // 4.10: the rectangles of overrides added / removed / changed -- their tiles' kept plans are stale (planned ages)
+    std::vector<glm::ivec4> standRects;
+    if (!standSame) {
+        auto in = [&](const auto& o, const auto& list) {
+            for (const auto& q : list)
+                if (sameStand(std::vector<WorldRecipe::FloraStandAgeOverride>{o}, std::vector<WorldRecipe::FloraStandAgeOverride>{q})) return true;
+            return false;
+        };
+        for (const auto& o : stand) if (!in(o, m_floraStand)) standRects.push_back({o.x0, o.z0, o.x1, o.z1});
+        for (const auto& o : m_floraStand) if (!in(o, stand)) standRects.push_back({o.x0, o.z0, o.x1, o.z1});
+    }
+    m_floraStand = stand;
     // audit 5 #3: when only the RECORDS moved (a chop, a placed plant), only tiles holding a changed record re-plan --
     // the stems that differ between the two snapshots (far instances sit on their stem column)
     const bool onlyRecords = m_floraStateSet && g == m_floraG;
@@ -125,11 +147,18 @@ void FarTerrainManager::setFloraState(double g, std::shared_ptr<const Core::VoxF
     m_floraRecords = std::move(records);
     ++m_floraEpoch;
     if (!m_mesher) return;
-    m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch);
+    m_mesher->setFloraState(m_floraG, m_floraRecords, m_floraEpoch, m_floraStand);
     size_t n = 0, kept = 0;
     for (auto& [key, tile] : m_tiles) {
         if (!tile.floraPlan) continue;
-        bool hit = !onlyRecords;
+        {   // 4.10: a tile under a changed stand-age rectangle plans its flora afresh
+            const int ts = FarTerrainMesher::kColumns * std::max(1, tile.step);
+            const glm::ivec2 o(int(tile.origin.x), int(tile.origin.y));
+            bool stale = false;
+            for (const auto& rc : standRects) stale |= rc.x <= o.x + ts - 1 && rc.z >= o.x && rc.y <= o.y + ts - 1 && rc.w >= o.y;
+            if (stale) { requestTreeReplan(key, tile, true); ++n; continue; }
+        }
+        bool hit = !onlyRecords;   // G moved: every tile; else only tiles holding a changed record
         if (!hit) {
             const int ts = FarTerrainMesher::kColumns * std::max(1, tile.step);
             const glm::ivec2 o(int(tile.origin.x), int(tile.origin.y));
@@ -156,7 +185,7 @@ size_t FarTerrainManager::floraPlanBytes() const {   // audit 5 #9: what the kep
     return b;
 }
 
-void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& tile) {
+void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& tile, bool freshPlan) {
     {   // audit 5 #3: one queued re-plan per tile (it plans at the newest state when it runs)
         std::lock_guard<std::mutex> lock(m_requestMutex);
         for (const auto& r : m_requests)
@@ -168,7 +197,7 @@ void FarTerrainManager::requestTreeReplan(const FarTileKey& key, const GpuTile& 
     req.dist = 0.0f;
     req.treesOnly = true;
     req.yBias = tile.treeYBias;
-    req.plan = tile.floraPlan;
+    req.plan = freshPlan ? nullptr : tile.floraPlan;   // null: the mesher plans the tile's flora afresh
     {
         std::lock_guard<std::mutex> lock(m_requestMutex);
         m_requests.push_front(req);   // cheap (no terrain): ahead of whole-tile builds

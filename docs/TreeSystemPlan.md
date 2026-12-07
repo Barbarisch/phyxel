@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, far stand-age overrides, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9/4.10 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, structure-lot check). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -650,6 +650,26 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     for memory). 134 flora / far / edit-layer tests pass (p4_green_held.txt) -- none exercises the deferral (it lives in
     the VoxFoundWorld worker); the live deferral rig (tools/flora_4_rig_b.py) and the stress run are pending: the last
     live job was STOPPED by Claude Code for low system memory (2026-12-07) and is not restarted without the owner.
+  - **4.10 audit 6 fixes + far stand-age (2026-12-07) -- UNIT GREEN, live pending (owner restart after the memory kill).**
+    solution-auditor on 4.8/4.9: 2 blockers, 6 should-fix. Fixed: B1 chunk revisions are renewed when an edit NEXT
+    DOOR rebuilds a chunk's border (red: unchanged 2 -> green 2 -> 5); S3 revisions come from a region-wide counter that
+    never resets (a re-inserted chunk never repeats one); S2 + S4 any stale snapshot (a swap-set chunk or a neighbour
+    whose border it reads moved) or a re-box (`layoutEpoch`) DISCARDS the job, which restarts from the unchanged applied
+    state -- the unbounded incremental fallback is gone from the main thread (decision; recorded risk: continuous edits
+    next to the swap set can postpone growth; restarts counted in `restamp_last.restarts`); B2 held plants keep what
+    they SHOW across jobs (`floraHoldPlants`, pure; red: job 2 held the oak at T 10, green T 0) -- `voxFoundHeld`;
+    S1 pass 1b re-runs every chunk within the held plant's REACH (its old shape may reach chunks the new one does not);
+    S5 a retry of held plants re-stamps only the chunks within their reach (+ a ring); held state cleared on a world
+    reset; S6 the whole worker body is guarded (no std::terminate on bad_alloc) and pass 1 keeps compressed areas only
+    for CHANGED chunks (unchanged neighbours regenerate in pass 2). Recorded: N1 rebuildChunkWhole's border planes have
+    no clear (glass) bits -- as the region / stream builds, unlike incremental edits; far-tier held plants show the new
+    state (near / far disagree while a plant is held); coarse LOD and the far tier change after the swap frame.
+    Far stand-age: the far tier now receives the applied overrides; tiles under a changed override rectangle plan their
+    flora afresh (`rebuildTrees(.., plan = null)`) -- red: a re-plan with the hand-off cut kept 17 trees vs 12 built
+    with the override; green: 12 == 12 (control: the kept, stale plan stays 17).
+    - 137 flora / far / edit-layer tests pass (p4_red_audit6.txt, p4_red_far_stand.txt, p4_green_audit6.txt). A
+      mid-session crash of ApplyGenerated (SEH) was a build race (a header changed during a compile), gone on a clean
+      build -- process note: one build at a time.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, stand-age override / recipe changes do not bump the key, the life-cycle rigs (B-D), g4 live.

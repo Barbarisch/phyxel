@@ -110,4 +110,37 @@ std::vector<const FloraRecord*> FloraRecordIndex::query(int x0, int z0, int x1, 
     return out;
 }
 
+std::shared_ptr<FloraRecordIndex> floraHoldPlants(const FloraRecordIndex* recs, double newG,
+                                                  const std::vector<FloraHoldRequest>& hold,
+                                                  const FloraRecordIndex* oldRecs, double oldG,
+                                                  const std::map<FloraRecordKey, FloraHeld>& heldIn,
+                                                  std::map<FloraRecordKey, FloraHeld>& heldOut) {
+    auto out = std::make_shared<FloraRecordIndex>(recs ? *recs : FloraRecordIndex{});
+    for (const FloraHoldRequest& q : hold) {
+        FloraHeld e;
+        if (auto it = heldIn.find(q.key); it != heldIn.end()) {
+            e = it->second;   // already held: what it SHOWS (not the newest applied state)
+        } else {
+            const FloraRecord* old = oldRecs ? oldRecs->find(q.key) : nullptr;
+            e.worldX = q.implicit.worldX;
+            e.worldZ = q.implicit.worldZ;
+            if (!old && q.placed) {
+                e.exists = false;   // a new placed plant: not in what is shown
+            } else {
+                e.record = old ? *old : q.implicit;
+                e.shownT = oldG + e.record.tOffset;
+            }
+        }
+        if (!e.exists) {
+            out->erase(q.key);
+        } else {
+            FloraRecord r = e.record;
+            r.tOffset = e.shownT - newG;   // newG + tOffset = the T it shows
+            out->upsert(r);
+        }
+        heldOut[q.key] = e;
+    }
+    return out;
+}
+
 }  // namespace Phyxel::Core::VoxFound

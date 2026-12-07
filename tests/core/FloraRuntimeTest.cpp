@@ -581,3 +581,47 @@ TEST(FloraRuntime, WholeChunkRebuildEqualsTheIncrementalPath) {
     EXPECT_TRUE(controlDiffers) << "negative control: the test sees a missing neighbour edit in the border";
     EXPECT_FALSE(whole.chunk(size_t(whole.indexOf({1, 0, 0}))).edited) << "the generator never marks a chunk edited";
 }
+
+// audit 6 B1 / S3: a chunk's revision is renewed when an edit NEXT DOOR rebuilds its border, and a chunk made again
+// (a stream shift re-inserts it) never repeats an earlier revision -- the re-stamp's staleness test relies on both.
+TEST(FloraRuntime, ChunkRevisionsSeeEditsNextDoorAndNeverRepeat) {
+    constexpr int N = 256;
+    CardSet cards;
+    std::vector<RegionChunk> rcs(2);
+    for (int c = 0; c < 2; ++c) {
+        rcs[size_t(c)].chunk = {c, 0, 0};
+        rcs[size_t(c)].originVoxel = {c * N, 0, 0};
+        rcs[size_t(c)].grid.resize({N, N, N});
+        for (int x = 0; x < N; ++x)
+            for (int y = 0; y < 64; ++y)
+                for (int z = 0; z < N; ++z) rcs[size_t(c)].grid.set({x, y, z}, 1);
+        rcs[size_t(c)].border.resize({N, N, N}, false);
+    }
+    for (int y = 0; y < N; ++y)
+        for (int z = 0; z < N; ++z) {
+            rcs[0].border.set(0, 1, y, z, y < 64);
+            rcs[1].border.set(0, -1, y, z, y < 64);
+        }
+    RegionEdit edit;
+    edit.begin({0, 0, 0}, {1, 0, 0}, 4, true, 1u << 23);
+    edit.setMaterialSets(cards, cards);
+    for (int c = 0; c < 2; ++c) {
+        std::vector<PackedFace> faces;
+        for (const Quad& q : meshRuns(rcs[size_t(c)].grid, Edges(rcs[size_t(c)].border), &cards)) faces.push_back(packFace(q));
+        edit.addChunk(rcs[size_t(c)], faces);
+    }
+    const uint64_t y0 = edit.chunk(size_t(edit.indexOf({1, 0, 0}))).revision;
+    // the player digs the LAST voxel column of chunk 0 at the border (chunk 1's border plane changes)
+    edit.apply({N - 1, 60, 100}, {N - 1, 63, 100}, [](glm::ivec3) { return true; }, 0);
+    const uint64_t y1 = edit.chunk(size_t(edit.indexOf({1, 0, 0}))).revision;
+    // a chunk made again (as a stream shift re-inserts it) never repeats a revision
+    std::set<uint64_t> seen;
+    for (int c = 0; c < 2; ++c) seen.insert(edit.chunk(size_t(edit.indexOf({c, 0, 0}))).revision);
+    auto again = edit.makeChunk(rcs[1], {});
+    edit.insertChunk(std::move(again));
+    const uint64_t fresh = edit.chunk(edit.chunkCount() - 1).revision;
+    std::printf("[revision] chunk 1 before %llu, after an edit next door %llu; a re-inserted chunk %llu (seen before: %d)\n",
+                (unsigned long long)y0, (unsigned long long)y1, (unsigned long long)fresh, int(seen.count(fresh)));
+    EXPECT_NE(y0, y1) << "an edit next door renews the neighbour's revision (its border plane changed)";
+    EXPECT_EQ(seen.count(fresh), 0u) << "revisions never repeat";
+}

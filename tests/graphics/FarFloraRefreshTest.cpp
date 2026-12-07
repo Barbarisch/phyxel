@@ -151,3 +151,37 @@ TEST(FarFloraRefresh, ANotchedDeadTreeIsAStumpFarAwayFromDecayStage6) {
     EXPECT_GT(sawSnagBefore6, 0) << "control: before stage 6 the far snag stands";
     EXPECT_EQ(tooTall, 0) << "from stage 6 nothing stands above the notch, far away too";
 }
+
+// 4.10: stand-age overrides reach the far tier. A resident tile planned before an override over it re-plans its flora
+// afresh (its kept plan holds the OLD planned ages) and must equal a tile built from scratch with the override; the
+// kept plan, re-sized at the new state, would NOT (control: why a fresh plan is needed).
+TEST(FarFloraRefresh, AStandAgeOverrideReplansTheTilesUnderIt) {
+    const std::string root = repoRootFr();
+    ASSERT_FALSE(root.empty());
+    const auto resolver = [](const std::string&, int) -> uint16_t { return 0; };
+    FarTerrainMesher mesher(makeGen(root), resolver);
+    const FarTileKey key{1, 7, 4};
+    const int step = 2;
+    const FarTileMesh before = mesher.buildTile(key, step);
+    ASSERT_TRUE(before.floraPlan);
+    WorldRecipe::FloraStandAgeOverride o;
+    o.x0 = before.originXZ.x; o.z0 = before.originXZ.y;
+    o.x1 = before.originXZ.x + before.tileSize - 1; o.z1 = before.originXZ.y + before.tileSize - 1;
+    o.minYears = 300; o.maxYears = 300;
+    mesher.setFloraState(0.0, nullptr, 1, {o});
+    const FarTileMesh fresh = mesher.rebuildTrees(key, step, before.treeYBias, nullptr);       // plan afresh
+    const FarTileMesh kept = mesher.rebuildTrees(key, step, before.treeYBias, before.floraPlan); // the stale plan
+    auto g = makeGen(root);
+    WorldRecipe withStand;
+    withStand.floraStandAgeOverrides = {o};
+    g->setFloraStandAgeOverrides(withStand);
+    FarTerrainMesher ref(std::move(g), resolver);
+    const FarTileMesh want = ref.buildTile(key, step);
+    const auto a = treesOf(before), b = treesOf(fresh), c = treesOf(kept), w = treesOf(want);
+    std::printf("[far stand age] before %zu trees; with a 300-year override: fresh plan %zu (== from scratch %zu: %s); "
+                "kept (stale) plan %zu (== from scratch: %s)\n", a.size(), b.size(), w.size(), b == w ? "yes" : "NO",
+                c.size(), c == w ? "yes" : "no");
+    EXPECT_NE(a, w) << "the override changes the tile's trees";
+    EXPECT_EQ(b, w) << "a fresh re-plan equals a tile built with the override";
+    EXPECT_NE(c, w) << "control: the kept plan is stale under a stand-age change";
+}

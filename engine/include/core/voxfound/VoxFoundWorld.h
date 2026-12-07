@@ -410,6 +410,9 @@ public:
         double oldG = 0;
         std::shared_ptr<const Core::VoxFound::FloraRecordIndex> oldRecords;
         size_t heldPlants = 0;
+        std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> heldIn, heldOut;   // audit 6 B2
+        uint64_t layoutEpoch = 0;                    // audit 6 S2: a re-box during the job restarts it
+        bool retryOnly = false;
         std::vector<Core::VoxFound::BlockStore> areas;   // 4.9 latency: pass 1's areas, compressed, for pass 2
         std::vector<uint8_t> meshed;                 // per chunk: rebuilt whole in pass 2 (the swap set)
         double pass1Ms = 0;
@@ -426,6 +429,8 @@ public:
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
     // 4.9: plants held at their old state by the last re-stamp (a character in the way) -- retried after a backoff
     bool voxFoundRegenHeld = false;
+    std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> voxFoundHeld;   // what held plants SHOW
+    size_t voxFoundRegenRestarts = 0;   // audit 6: jobs discarded because the world moved under them
     std::chrono::steady_clock::time_point voxFoundRegenRetryAt{};
     uint64_t voxFoundFloraAppliedKey = 0;   // the (tick, records revision) the resident chunks are built at
     // ... and that state itself: the API and the growth tick write the NEW state into voxFoundRegionGen at once (so

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/WorldRecipe.h"
 #include "graphics/FarTerrainTypes.h"
 #include "graphics/FarTerrainRenderPipeline.h"
 
@@ -166,7 +167,8 @@ public:
     /// resident tile with a kept flora plan re-plans its TREES ALONE on the worker (no terrain, no water) and swaps its
     /// tree buffer when the result lands; tiles built from now on plan at the new state. A tile whose build started
     /// before the change lands with an older epoch and is re-planned once resident.
-    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records);
+    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records,
+                       const std::vector<WorldRecipe::FloraStandAgeOverride>& standAge = {});
     uint64_t floraEpoch() const { return m_floraEpoch; }
     bool floraStateSet() const { return m_floraStateSet; }   // audit 5 B2 (test read-back)
     size_t floraTreeReplans() const { return m_floraReplans; }   // trees-only re-plans landed (rig read-back)
@@ -206,13 +208,14 @@ private:
         float yBias = 0.0f;
         std::shared_ptr<const FarFloraPlan> plan;
     };
-    void requestTreeReplan(const FarTileKey& key, const GpuTile& tile);
+    void requestTreeReplan(const FarTileKey& key, const GpuTile& tile, bool freshPlan = false);
     bool swapTrees(const FarTileKey& key, const FarTileMesh& mesh);
     // phase 4: the flora state handed to the mesher (and to a mesher configured later)
     uint64_t m_floraEpoch = 0;
     bool m_floraStateSet = false;
     double m_floraG = 0;
     std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_floraRecords;
+    std::vector<WorldRecipe::FloraStandAgeOverride> m_floraStand;
     size_t m_floraReplans = 0;
 
     std::vector<RingSpec> computeRings() const;

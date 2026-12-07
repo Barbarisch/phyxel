@@ -427,12 +427,14 @@ void FarTerrainMesher::setTreeExclusions(std::vector<glm::vec4> rects) {
     m_treeExclusions = std::move(rects);
 }
 
-void FarTerrainMesher::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> rec, uint64_t epoch) {
+void FarTerrainMesher::setFloraState(double g, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> rec, uint64_t epoch,
+                                     std::vector<WorldRecipe::FloraStandAgeOverride> stand) {
     std::lock_guard<std::mutex> lock(m_exclusionMutex);
     m_floraPending = true;
     m_pendingG = g;
     m_pendingRecords = std::move(rec);
     m_pendingEpoch = epoch;
+    m_pendingStand = std::move(stand);
 }
 
 void FarTerrainMesher::syncFloraState() {
@@ -441,6 +443,11 @@ void FarTerrainMesher::syncFloraState() {
     m_floraPending = false;
     m_generator->setFloraGrowthG(m_pendingG);
     m_generator->setFloraRecords(m_pendingRecords);
+    {   // 4.10: the stand-age overrides the near field shows (the far tier used to keep its configure-time recipe's)
+        WorldRecipe withStand;
+        withStand.floraStandAgeOverrides = m_pendingStand;
+        m_generator->setFloraStandAgeOverrides(withStand);
+    }
     m_floraEpoch = m_pendingEpoch;
 }
 
@@ -456,6 +463,7 @@ FarTileMesh FarTerrainMesher::rebuildTrees(const FarTileKey& key, int step, floa
     mesh.floraEpoch = m_floraEpoch;
     mesh.floraPlan = plan;
     if (plan) treesFromPlan(mesh, *plan, yBias);
+    else planTrees(mesh, yBias);   // the kept plan is stale (stand age moved): plan the tile's flora afresh
     return mesh;
 }
 
