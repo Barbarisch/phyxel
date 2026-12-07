@@ -427,6 +427,14 @@ uint8_t RegionEdit::voxelAt(glm::ivec3 p) const {
     return m_chunks[size_t(i)].store.get(p - m_chunks[size_t(i)].originVoxel);
 }
 
+uint8_t RegionEdit::baseAt(glm::ivec3 p) const {
+    const glm::ivec3 c(floorDiv(p.x, kN), floorDiv(p.y, kN), floorDiv(p.z, kN));
+    const int i = index(c);
+    if (i < 0) return 0;
+    const Chunk& ch = m_chunks[size_t(i)];
+    return (ch.base ? *ch.base : ch.store).get(p - ch.originVoxel);
+}
+
 RegionEdit::PickHit RegionEdit::pick(glm::dvec3 o, glm::dvec3 dir, double maxT) const {
     PickHit h;
     if (m_chunks.empty() || glm::length(dir) <= 0.0) return h;

@@ -1,0 +1,29 @@
+ (written before the run):
+ S1 mixed-age plants changing stage at once: a global +25 y over the resident forest (run 2: 160 plants / 12.5 M
+    voxels in the 32 resident chunks). Run 3 (CHUNK-SWAP, 4.7): the main thread's own re-stamp work is ONE swap frame
+    -- predicted <= 33 ms (the 30 fps tier); "every frame <= 4 ms" is still EXPECTED TO FAIL and reported with the
+    real numbers (the recorder sees every frame of the run, the worker's load included).
+ S2 a glowing forest: 40 enchanted oaks: the uploaded point lights never exceed the renderer's budget at any sample,
+    and +30 y keeps the light ids (>= 80 % of the ids seen before are seen after; the renderer picks a subset).
+ S3 a structure in an old forest (stand age 400 over its lot): the engine's StructureForge build (hall_house 16 x 7) leaves
+    no plant voxel inside the footprint, and +100 y later still none (no regrowth on the lot).
+ S4 a streaming flight through old-growth giants (stand age 400-600 over a 600 m strip): a 25 m/s camera path, cold
+    then warm. Reported: max / p99 frame ms and resident chunks; PASS = the flight completes and streaming keeps
+    up (no stall: the path progress reaches 1 and resident chunks never drop to 0).
+
+surface at (8180, 120): 24
+S1 baseline (no re-stamp, same pose): {'frames': 25, 'max_ms': 207.8184051513672, 'p99_ms': 207.8184051513672, 'p50_ms': 205.7458038330078, 'slow_cpu_phases_ms': [('Frame Interval', 207.6), ('Frame', 207.5), ('Frame/render', 203.3), ('drawFrame', 203.3), ('drawFrame/Fence Wait', 202.1), ('Frame/update', 3.7)], 'slow_gpu_passes_ms': [('GPU Frame', 205.7), ('Scene Pass', 197.1), ('Scene Pass/VoxFound Sprigs', 191.1), ('GI Probes', 4.2), ('Shadow Pass', 4.2), ('Scene Pass/VoxFound Preview', 3.6)]}
+S2 -1 enchanted oaks: max uploaded lights 0 / budget 32; ids before 0, after 0, kept 0%
+S3 after the build: ({'Log': 712}, {'0-2 m': 712}); plants with a stem in the footprint: [('hazel', 8146, 134, 'alive', False, False, 1)]
+S3 +100 y: ({'Leaf': 5155, 'Twig': 69, 'Log': 714, 'Fruit': 2}, {'2-6 m': 2482, '6+ m': 216, '0-2 m': 3242}); plants with a stem in the footprint: [('hazel', 8146, 134, 'alive', False, False, 2)]
+S3 build {"success": true, "error": null, "refused_at": null, "voxels_changed": 170180}: plant voxels in the footprint before 40949, after 712, +100 y 5940
+S4 cold: {'frames': 1211, 'max_ms': 798.15380859375, 'p99_ms': 446.6935119628906, 'p50_ms': 6.029699802398682, 'slow_cpu_phases_ms': [('Frame Interval', 157.6), ('Frame', 157.5), ('Frame/render', 92.7), ('drawFrame', 92.6), ('drawFrame/Light Occupancy', 68.0), ('Frame/update', 64.3)], 'slow_gpu_passes_ms': [('GPU Frame', 37.4), ('Scene Pass', 26.6), ('Scene Pass/VoxFound Sprigs', 21.4), ('Shadow Pass', 4.2), ('GI Probes', 4.2), ('Shadow Pass/Shadow Mid', 3.5)]}; path progress 1.00
+S4 warm: {'frames': 1093, 'max_ms': 924.1448974609375, 'p99_ms': 734.7578125, 'p50_ms': 3.424099922180176, 'slow_cpu_phases_ms': [('Frame Interval', 206.0), ('Frame', 205.9), ('Frame/update', 105.8), ('Frame/update/Update', 105.8), ('Frame/render', 99.7), ('drawFrame', 99.6)], 'slow_gpu_passes_ms': [('GPU Frame', 28.1), ('Shadow Pass', 11.2), ('Shadow Pass/Shadow Mid', 10.2), ('Scene Pass', 9.7), ('GI Probes', 4.9), ('Shadow Pass/Shadow Mid/VoxFound Shadow', 4.2)]}; path progress 0.99
+RESULTS: {
+ "S2 flora lights bounded per plant (<= 4 x plants)": true,
+ "S2 light ids kept across +30 y (>= 80 %)": false,
+ "S3 no plant voxel in the footprint after the build": false,
+ "S3 none regrowing +100 y": false,
+ "S4 cold flight completes": true,
+ "S4 warm flight completes": true
+}

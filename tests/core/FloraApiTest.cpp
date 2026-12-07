@@ -313,3 +313,47 @@ TEST(FloraApi, AStructureLotsFelledTreeNeverRegrows) {
     EXPECT_GT(b.value("generation", 0), 0) << "control: an ordinary fell regrows within 400 y";
     EXPECT_GT(controlStanding, 0u) << "control: the regrown plant stands (the voxel scan can see plant matter)";
 }
+
+// LIVE S3 (2026-12-07) reproduced: a structure built at (8144, 128) [16 x 7] in a stand forced to 400 y left a HAZEL
+// with its stem inside the lot alive, not felled, no noRegrow (it regrew into the house). After clear_lot over the
+// same lot, EVERY planned plant with a stem in the lot must be felled with noRegrow.
+TEST(FloraApi, ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand) {
+    ApiWorld w;
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(repoRootA() + "/resources/materials.json"));
+    const json sa = w.call("stand_age", {{"x0", 8140}, {"z0", 124}, {"x1", 8164}, {"z1", 142}, {"age_min", 400}, {"age_max", 400}});
+    ASSERT_FALSE(sa.contains("error")) << sa.dump();
+    const int x0 = 8144, z0 = 128, x1 = 8159, z1 = 134;
+    // the plants rooted in the lot BEFORE the clear (a felled plant no longer counts as live afterwards)
+    std::vector<WorldGenerator::FloraPlacement> lot;
+    for (const auto& p : w.gen.planFlora(x0, z0, x1, z1, 0)) {
+        if (!p.forge) continue;
+        PlantLife l;
+        if (w.gen.floraLifeOf(p, l) && l.state != LifeState::Gone && l.state != LifeState::Unborn) lot.push_back(p);
+    }
+    const json c = w.call("clear_lot", {{"x0", x0}, {"z0", z0}, {"x1", x1}, {"z1", z1}, {"cause", "structure"}});
+    ASSERT_FALSE(c.contains("error")) << c.dump();
+    size_t rooted = lot.size(), missed = 0;
+    std::string misses;
+    for (const auto& p : lot) {
+        const json s = w.call("state", {{"x", p.worldX + 0.5}, {"z", p.worldZ + 0.5}});
+        if (!(s.value("felled", false) && s.value("noRegrow", false))) {
+            ++missed;
+            misses += p.species + "@" + std::to_string(p.worldX) + "," + std::to_string(p.worldZ) + " layer " +
+                      std::to_string(p.layer) + " -> " + s.dump().substr(0, 200) + "; ";
+        }
+    }
+    // the live hazel's spot (8146, 134): every placement within 2 m, its life and its state after the clear
+    for (const auto& p : w.gen.planFlora(8144, 132, 8148, 136, 0)) {
+        PlantLife l;
+        const bool ok = w.gen.floraLifeOf(p, l);
+        const json s = w.call("state", {{"x", p.worldX + 0.5}, {"z", p.worldZ + 0.5}});
+        std::printf("[clear_lot old stand] at (%d, %d) %s layer %d placed %d: life %s gen %d age %.1f; after the clear: "
+                    "felled %d noRegrow %d\n", p.worldX, p.worldZ, p.species.c_str(), p.layer, int(p.placed),
+                    ok ? lifeStateName(l.state) : "?", l.generation, l.age, int(s.value("felled", false)),
+                    int(s.value("noRegrow", false)));
+    }
+    std::printf("[clear_lot old stand] %zu plants felled by the call; %zu live plants rooted in the lot, %zu not felled: %s\n",
+                c.value("plants_felled", size_t(0)), rooted, missed, misses.c_str());
+    EXPECT_GT(rooted, 0u);
+    EXPECT_EQ(missed, 0u) << "every plant rooted in the lot is felled with noRegrow";
+}

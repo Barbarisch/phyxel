@@ -2988,13 +2988,15 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
 // NOTE: called on the HTTP thread like today's handler (which reads ChunkManager there too); not synchronised with
 // edits on the main thread -- the same pre-existing pattern, stated.
 nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
-    std::vector<size_t> count(256, 0);
+    std::vector<size_t> count(256, 0), generated(256, 0);
     size_t solid = 0;
     for (int i = 0; i < 8; ++i)
         for (int j = 0; j < 8; ++j)
             for (int k = 0; k < 8; ++k) {
-                const uint8_t m = voxFoundEdit.voxelAt(glm::ivec3(x * 8 + i, y * 8 + j, z * 8 + k));
+                const glm::ivec3 v(x * 8 + i, y * 8 + j, z * 8 + k);
+                const uint8_t m = voxFoundEdit.voxelAt(v);
                 if (m) ++count[m], ++solid;
+                if (m && voxFoundEdit.baseAt(v) == m) ++generated[m];   // drawn by the generator, not a player edit
             }
     nlohmann::json r = {{"position", {{"x", x}, {"y", y}, {"z", z}}}, {"world", "voxfound"}, {"exists", solid > 0}};
     nlohmann::json vf = {{"solid_voxels", solid}};
@@ -3009,6 +3011,11 @@ nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
         for (size_t m = 1; m < count.size(); ++m)
             if (count[m] && m < voxFoundPalette.size()) mats[voxFoundPalette[m]] = count[m];
         vf["materials"] = mats;
+        // phase 4 S3: the same counts for the GENERATOR's voxels only (a structure's Log trim is not a plant)
+        nlohmann::json gen = nlohmann::json::object();
+        for (size_t m = 1; m < generated.size(); ++m)
+            if (generated[m] && m < voxFoundPalette.size()) gen[voxFoundPalette[m]] = generated[m];
+        vf["generated_materials"] = gen;
     }
     r["voxfound"] = vf;
     return r;

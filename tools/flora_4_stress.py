@@ -167,9 +167,42 @@ def plant_vox(x0, x1, z0, z1, y0, y1):
     for x in range(x0, x1 + 1):
         for z in range(z0, z1 + 1):
             for y in range(y0, y1):
-                mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("materials") or {}
+                # live run 7: the GENERATOR's voxels only -- a structure's Log trim (StructureRealizer door/window
+                # jambs) is a flora material but not a plant
+                mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("generated_materials") or {}
                 n += sum(c for m, c in mats.items() if m in FLORA)
     return n
+
+
+def flora_breakdown(x0, x1, z0, z1, y0, y1):
+    """live run 5: the flora voxels in a box by material and by height band above y0 (overhang vs regrowth)."""
+    by_mat, by_band = {}, {}
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            for y in range(y0, y1):
+                vf = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {})
+                mats, gen = vf.get("materials") or {}, vf.get("generated_materials") or {}
+                for m, c in mats.items():   # flora materials placed by a structure / player (not plants)
+                    if m in FLORA and c > gen.get(m, 0):
+                        by_mat["placed:" + m] = by_mat.get("placed:" + m, 0) + c - gen.get(m, 0)
+                for m, c in gen.items():
+                    if m in FLORA:
+                        by_mat[m] = by_mat.get(m, 0) + c
+                        band = "0-2 m" if y - y0 < 2 else ("2-6 m" if y - y0 < 6 else "6+ m")
+                        by_band[band] = by_band.get(band, 0) + c
+    return by_mat, by_band
+
+
+def lot_plants(x0, x1, z0, z1):
+    """The plan's plants with a stem in the rectangle, with their state."""
+    cx, cz = (x0 + x1) // 2, (z0 + z1) // 2
+    plan = call("POST", "/api/debug/flora_plan", {"x": cx, "z": cz, "radius": max(x1 - x0, z1 - z0) + 4}).get("trees", [])
+    out = []
+    for p in plan:
+        if x0 <= p["x"] <= x1 and z0 <= p["z"] <= z1:
+            s = call("POST", "/api/flora/state", {"x": p["x"] + 0.5, "z": p["z"] + 0.5})
+            out.append((p.get("species"), p["x"], p["z"], s.get("life_state"), s.get("felled"), s.get("noRegrow"), s.get("generation")))
+    return out
 
 
 def flora_ids():
@@ -247,6 +280,7 @@ def main():
         fx, fz = CX - 36, CZ + 8
         fy = (surface(fx + 8, fz + 3) or 27) + 1   # run 3: the lot's measured ground (run 2 used a stale y 28: refused)
         before3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        say(f"S3 before the build: plants with a stem in the footprint: {lot_plants(fx, fx + 15, fz, fz + 6)}")
         b = call("POST", "/api/structure/build", {"schema": "v2", "type": "house", "typology": "hall_house",
                                                   "footprint": [16, 7], "stories": 1, "position": {"x": fx, "y": fy, "z": fz}},
                  timeout=300)
@@ -259,12 +293,16 @@ def main():
                 time.sleep(0.25)
         wait()
         after3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        say(f"S3 after the build: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 12)}; plants with a stem in the "
+            f"footprint: {lot_plants(fx, fx + 15, fz, fz + 6)}")
         call("POST", "/api/flora/growth", {"advance_years": 100, "x0": lot["x0"], "z0": lot["z0"], "x1": lot["x1"], "z1": lot["z1"]})
         wait()
         later3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        say(f"S3 +100 y: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 12)}; plants with a stem in the footprint: "
+            f"{lot_plants(fx, fx + 15, fz, fz + 6)}")
         RES["S3 no plant voxel in the footprint after the build"] = b.get("success", False) and after3 == 0
         RES["S3 none regrowing +100 y"] = later3 == 0
-        say(f"S3 build {json.dumps({k: b.get(k) for k in ('success', 'error', 'refused_at', 'voxels_changed')})}: plant voxels "
+        say(f"S3 build {json.dumps({k: b.get(k) for k in ('success', 'error', 'refused_at', 'voxels_changed', 'flora_plants_felled', 'origin', 'footprint')})}: plant voxels "
             f"in the footprint before {before3}, after {after3}, +100 y {later3}")
         # ---- S4 ----
         call("POST", "/api/flora/stand_age", {"x0": CX - 40, "z0": CZ, "x1": CX + 40, "z1": CZ + 600, "age_min": 400, "age_max": 600})

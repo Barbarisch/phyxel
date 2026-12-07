@@ -763,7 +763,19 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
   - **OWNER DECISIONS (2026-12-07, later):** (1) the dense-forest render cost (VoxFound Sprigs ~190 ms at an old-forest
     pose) is a FLORA task now, before phase 4 closes; (2) the house-in-forest stress step may be re-run (one engine,
     stopped at once if free memory falls under 4 GB).
-  - **S3 re-run (2026-12-07):** stopped by the rig's own memory watchdog at 4.0 GB free (9.5 GB free at the start):
+  - **S3 house-in-old-forest -- PASS live (2026-12-07, `p4_stress_live8.txt`).** Found a real bug on the way
+    (live5-6, red `p4_red_switched_lot_clear.txt`): in the SWITCHED world StructureForge hands the shell to
+    `canvasSink` after validate_realized and never runs stagePlace, so `floraLotClear` (§3.2 felled + noRegrow) never
+    ran -- a hazel rooted in the lot stayed alive under the shell and regrew through the house (5,940 plant voxels at
+    +100 y). Fix: the sink branch clears the lot over the footprint before the hand-over (unless keep_vegetation) and
+    reports `flora_plants_felled` (`VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords`,
+    red then green). Live after: `flora_plants_felled 5`, the hazel `gone / felled / noRegrow`, generator plant
+    voxels in the footprint 40,949 -> 0 -> 0 at +100 y. Decision (rig read-back): plants are counted from the
+    GENERATOR's voxels (`generated_materials` on `/api/world/voxel`, store == edit-layer base via
+    `RegionEdit::baseAt`): the 712 Log voxels left were the house's own door/window trim (StructureRealizer uses Log
+    trim on wooden walls), reported separately as `placed:Log`. Not covered: the switched path still has no
+    keep_vegetation REFUSAL (stagePlace's vegetation gate does not run there) -- recorded, not flora-scoped.
+    Earlier attempt: stopped by the rig's own memory watchdog at 4.0 GB free (9.5 GB free at the start):
     the Perlin s7 forest stress world takes ~5 GB on this laptop -- a memory-footprint finding to measure (engine
     working set per forest region). Not re-run. Dense-forest render-cost lead (owner: a flora task): the sprig ->
     coarse leaf-mass hand-off (F2.14c) exists but needs a region built with `lod_levels` and `lod_auto` on -- off by

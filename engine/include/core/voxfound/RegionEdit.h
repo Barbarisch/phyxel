@@ -178,6 +178,9 @@ public:
     bool swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase);
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
+    /// TreeSystemPlan phase 4 (rig read-back): the GENERATED value under world voxel p -- the edit layer's base where the
+    /// chunk has one, else the store (never edited). voxelAt(p) != baseAt(p) = a player / structure voxel.
+    uint8_t baseAt(glm::ivec3 p) const;
     /// F7.6d: the chunks whose voxels lie within `margin` voxels of the box [lo, hi] (none for an empty box)
     std::vector<size_t> chunksNear(glm::ivec3 lo, glm::ivec3 hi, int margin) const;
     /// F7.6d: the region's world voxel box
