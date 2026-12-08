@@ -742,3 +742,16 @@ the village and town green), PARTIAL, PARTIAL, FAIL.
   creek carve and WITHOUT trees, which the editor would not generate, and NO EDITOR HAS BUILT A VILLAGE OR A TOWN on
   the new world; the placer's footprint rule still airs a neighbour at eave contact and lets a new eave pass through
   an old wall, with no test of its own.
+
+STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss bringing the work into main).
+  The pass that was to build the lab world's village and town IN THE EDITOR was cut off by the usage limit. It left:
+  predictions, two frames of the village site (from above: bare ground and road strips, NO buildings - whether the
+  site was refused and undone or not yet built is NOT KNOWN; no outcome was captured), and half-finished test edits,
+  now committed on the rehearsal branch as a WIP commit that has been neither built nor run.
+  The rehearsal branch is 8 commits ahead of its remote (the pre-push hook wants a docs sync). main has moved one
+  commit past the merge base.
+  PROPOSED TO THE OWNER, not started: (1) land the fixes to main's OWN defects found on the way as small PRs off main
+  (lights doubling at stream shifts; a refused structure build writing first; furniture in a doorway on the 1/8 m
+  furnish; a house airing its neighbour at the eaves; one 1/9 row in nine dropped; a boot keeping the last world's
+  registry; the tree-shadow branch); (2) WorldForge v2 as one feature merge after cleanup, stated as "hamlets
+  supported, larger tiers not yet". Nothing merges without the owner's word.
