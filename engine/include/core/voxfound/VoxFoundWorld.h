@@ -420,6 +420,9 @@ public:
         size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: frames the swap waited on a character
         bool waiting = false;                        // blocked by a character (a newer state supersedes the job)
         double snapMs = 0, swapMs = 0;
+        // phase 4 budget: where the two main-thread frames go (snapshot: generator copy / stores; swap: chunk swaps +
+        // undo history / occupancy / assemble)
+        double snapGenMs = 0, snapStoreMs = 0, swapChunksMs = 0, swapOccMs = 0, swapAssembleMs = 0;
         std::thread worker;
         std::atomic<bool> done{false};
         std::string error;

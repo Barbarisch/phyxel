@@ -188,6 +188,42 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             response = {{"error", "no Vulkan device / renderer"}};
             return;
         }
+        // {"count_box":{"lo":[x,y,z],"hi":[x,y,z]}} (1 m cubes, inclusive): TreeSystemPlan phase 4 rig read-back, on the
+        // MAIN thread (race-free: the per-cube GET runs on the HTTP thread) -- every material's voxel count in the box
+        // and the same for the GENERATOR's voxels only (store == edit-layer base, RegionEdit::baseAt): a structure's Log
+        // trim is not a plant. Capped at 4,096 cubes per call.
+        if (cmd.params.contains("count_box")) {
+            const auto& cb = cmd.params["count_box"];
+            if (voxFoundEdit.empty() || !cb.contains("lo") || !cb.contains("hi")) {
+                response = {{"error", "count_box: needs lo / hi and a switched region"}};
+                return;
+            }
+            const glm::ivec3 a(cb["lo"][0].get<int>(), cb["lo"][1].get<int>(), cb["lo"][2].get<int>());
+            const glm::ivec3 b(cb["hi"][0].get<int>(), cb["hi"][1].get<int>(), cb["hi"][2].get<int>());
+            const glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b), ext = hi - lo + 1;
+            if (int64_t(ext.x) * ext.y * ext.z > 4096) {
+                response = {{"error", "count_box: over 4,096 cubes"}};
+                return;
+            }
+            constexpr int V = Core::VoxFound::kVoxelsPerM;
+            std::vector<size_t> all(256, 0), gen(256, 0);
+            for (int x = lo.x * V; x < (hi.x + 1) * V; ++x)
+                for (int y = lo.y * V; y < (hi.y + 1) * V; ++y)
+                    for (int z = lo.z * V; z < (hi.z + 1) * V; ++z) {
+                        const glm::ivec3 v(x, y, z);
+                        const uint8_t m = voxFoundEdit.voxelAt(v);
+                        if (!m) continue;
+                        ++all[m];
+                        if (voxFoundEdit.baseAt(v) == m) ++gen[m];
+                    }
+            nlohmann::json ja = nlohmann::json::object(), jg = nlohmann::json::object();
+            for (size_t m = 1; m < 256 && m < voxFoundPalette.size(); ++m) {
+                if (all[m]) ja[voxFoundPalette[m]] = all[m];
+                if (gen[m]) jg[voxFoundPalette[m]] = gen[m];
+            }
+            response = {{"materials", ja}, {"generated_materials", jg}, {"cubes", int64_t(ext.x) * ext.y * ext.z}};
+            return;
+        }
         // {"pick":{"origin":[x,y,z] metres,"dir":[x,y,z],"max_m":m,"size":s}}: F3.2b -- the first solid voxel of the
         // editable region along the ray (RegionEdit::pick), its entry face, and the brush cells of size s to break
         // (holding the hit) and to place (holding the voxel in front of the hit face).
@@ -2988,15 +3024,13 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
 // NOTE: called on the HTTP thread like today's handler (which reads ChunkManager there too); not synchronised with
 // edits on the main thread -- the same pre-existing pattern, stated.
 nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
-    std::vector<size_t> count(256, 0), generated(256, 0);
+    std::vector<size_t> count(256, 0);
     size_t solid = 0;
     for (int i = 0; i < 8; ++i)
         for (int j = 0; j < 8; ++j)
             for (int k = 0; k < 8; ++k) {
-                const glm::ivec3 v(x * 8 + i, y * 8 + j, z * 8 + k);
-                const uint8_t m = voxFoundEdit.voxelAt(v);
+                const uint8_t m = voxFoundEdit.voxelAt(glm::ivec3(x * 8 + i, y * 8 + j, z * 8 + k));
                 if (m) ++count[m], ++solid;
-                if (m && voxFoundEdit.baseAt(v) == m) ++generated[m];   // drawn by the generator, not a player edit
             }
     nlohmann::json r = {{"position", {{"x", x}, {"y", y}, {"z", z}}}, {"world", "voxfound"}, {"exists", solid > 0}};
     nlohmann::json vf = {{"solid_voxels", solid}};
@@ -3011,11 +3045,8 @@ nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
         for (size_t m = 1; m < count.size(); ++m)
             if (count[m] && m < voxFoundPalette.size()) mats[voxFoundPalette[m]] = count[m];
         vf["materials"] = mats;
-        // phase 4 S3: the same counts for the GENERATOR's voxels only (a structure's Log trim is not a plant)
-        nlohmann::json gen = nlohmann::json::object();
-        for (size_t m = 1; m < generated.size(); ++m)
-            if (generated[m] && m < voxFoundPalette.size()) gen[voxFoundPalette[m]] = generated[m];
-        vf["generated_materials"] = gen;
+        // (audit 2026-12-07: generator-only counts are NOT served here -- this runs on the HTTP thread and the edit
+        // layer's base is reassigned on the main thread; voxfound_preview {"count_box"} serves them race-free)
     }
     r["voxfound"] = vf;
     return r;
@@ -3236,6 +3267,11 @@ void VoxFoundWorld::voxFoundRegenTick() {
                                  {"voxels_changed", voxels}, {"edits_kept", keptN}, {"gen_ms", job.genMs},
                                  {"pass1_ms", job.pass1Ms}, {"snapshot_ms", job.snapMs},
                                  {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
+                                 {"frame_breakdown_ms", {{"snap_generator_copy", job.snapGenMs},
+                                                         {"snap_stores", job.snapStoreMs},
+                                                         {"swap_chunks_and_history", job.swapChunksMs},
+                                                         {"swap_occupancy", job.swapOccMs},
+                                                         {"swap_assemble", job.swapAssembleMs}}},
                                  {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
                                  {"held_plants", job.heldPlants}, {"restarts", voxFoundRegenRestarts},
                                  {"characters", [&] {   // the character boxes the job saw (metres) -- the deferral's input
@@ -3314,6 +3350,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
         }
         std::vector<size_t> idx;
         RegionEdit::Stats lod;
+        const auto tSwap = std::chrono::steady_clock::now();
         {
             for (size_t k = 0; k < job.chunks.size(); ++k) {
                 if (!job.meshed[k]) continue;
@@ -3328,11 +3365,16 @@ void VoxFoundWorld::voxFoundRegenTick() {
             }
             if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
         }
+        job.swapChunksMs = msSince(tSwap);
         if (!idx.empty()) {
             std::sort(idx.begin(), idx.end());
             idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+            const auto tOcc = std::chrono::steady_clock::now();
             voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
+            job.swapOccMs = msSince(tOcc);
+            const auto tAsm = std::chrono::steady_clock::now();
             voxFoundAssemble(voxFoundLeafTex, &idx);    // the drawn lists -- every plant changes in this ONE frame
+            job.swapAssembleMs = msSince(tAsm);
         }
         finish("swap", idx.size(), voxels, kept);
         return;
@@ -3351,8 +3393,11 @@ void VoxFoundWorld::voxFoundRegenTick() {
         if (isFlora(md.name)) { std::string err; voxFoundMaterial(md.name, &err); }
     voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
     voxFoundRegionGen->setFloraRecords(voxFoundFloraRecordsSnapshot);
+    const auto tGen = std::chrono::steady_clock::now();
     auto newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
+    const double genCopyMs = msSince(tGen);
     auto job = std::make_unique<VoxFoundRegenJob>();
+    job->snapGenMs = genCopyMs;
     job->key = key;
     job->g = voxFoundGrowth.G();
     job->records = voxFoundFloraRecordsSnapshot;
@@ -3390,6 +3435,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
     }
     const size_t n = job->chunks.size();
     job->snaps.resize(n);
+    const auto tStores = std::chrono::steady_clock::now();
     for (size_t k = 0; k < n; ++k) {   // the snapshot: what each chunk shows now (store + edit-layer base)
         const auto& c = voxFoundEdit.chunk(size_t(voxFoundEdit.indexOf(job->chunks[k])));
         job->snaps[k].store = c.store;
@@ -3398,6 +3444,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
         job->snaps[k].settings = voxFoundEdit.wholeChunkSettings(c.originVoxel);
         job->snaps[k].settings.sprigs = voxFoundRegionRequest.value("leaves", std::string("cards")) != "voxels";
     }
+    job->snapStoreMs = msSince(tStores);
     for (size_t m = 1; m < voxFoundPalette.size(); ++m) job->nameToId[voxFoundPalette[m]] = uint8_t(m);
     job->built.resize(n);
     job->newBases.resize(n);

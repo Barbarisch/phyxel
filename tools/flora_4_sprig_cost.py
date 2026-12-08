@@ -54,12 +54,16 @@ def shot():
     return Image.open(call("GET", "/api/screenshot")["path"]).convert("RGB")
 
 
+VIEWPORT = (242, 44, 1197, 672)   # the editor's 3D viewport in its 1600 x 900 capture (audit: the panels diluted %)
+
+
 def diff(a, b):
-    """(mean abs difference per channel 0-255, fraction of pixels whose max channel difference > 8)"""
+    """(mean abs difference per channel 0-255, fraction of viewport pixels > 8, count of viewport pixels > 64)"""
     from PIL import ImageChops
-    d = ImageChops.difference(a, b)
+    d = ImageChops.difference(a.crop(VIEWPORT), b.crop(VIEWPORT))
     px = list(d.getdata())
-    return (round(sum(sum(p) for p in px) / (3 * len(px)), 3), round(sum(1 for p in px if max(p) > 8) / len(px), 5))
+    return (round(sum(sum(p) for p in px) / (3 * len(px)), 3), round(sum(1 for p in px if max(p) > 8) / len(px), 5),
+            sum(1 for p in px if max(p) > 64))
 
 
 def main():
@@ -73,11 +77,13 @@ def main():
         S.wait()
         call("POST", "/api/flora/growth", {"mode": "scripted"})
         S.wait()
-        default = {"enabled": True, "cardSize": 0.42, "cardsPerVoxel": 5, "radius": 512.0, "prepass": False}
+        default = {"enabled": True, "cardSize": 0.42, "cardsPerVoxel": 5, "radius": 512.0, "prepass": True}   # shipped
         res["baseline"] = measure("baseline")
-        for name, change in [("cardSize 0.21", {"cardSize": 0.21}), ("cardsPerVoxel 1", {"cardsPerVoxel": 1}),
-                             ("radius 64 m", {"radius": 64.0}), ("sprigs off", {"enabled": False}),
-                             ("PREPASS on", {"prepass": True})]:
+        sweep = [("cardSize 0.21", {"cardSize": 0.21}), ("cardsPerVoxel 1", {"cardsPerVoxel": 1}),
+                 ("radius 64 m", {"radius": 64.0}), ("sprigs off", {"enabled": False}), ("PREPASS off", {"prepass": False})]
+        if "--quick" in sys.argv:   # the pre-pass A/B only (the knob sweep is recorded in diag1/diag2)
+            sweep = [("PREPASS off", {"prepass": False})]
+        for name, change in sweep:
             call("POST", "/api/debug/foliage", change)
             res[name] = measure(name)
             call("POST", "/api/debug/foliage", default)
@@ -86,16 +92,21 @@ def main():
         call("POST", "/api/debug/foliage", {"windStrength": 0.0})
         call("POST", "/api/debug/wind", {"speed": 0.0, "gustiness": 0.0})
         time.sleep(2.0)
+        # audit 2026-12-07: symmetric controls -- off/off AND on/on (the scene's own motion), then the cross pairs; a
+        # real pre-pass defect (pinholes, dropped edges) shows as cross pairs ABOVE both controls (> 64 counts)
+        call("POST", "/api/debug/foliage", {"prepass": False})
         a = shot()
         b = shot()
         call("POST", "/api/debug/foliage", {"prepass": True})
         c = shot()
+        c2 = shot()
         call("POST", "/api/debug/foliage", {"prepass": False})
         d = shot()
-        res["image"] = {"control off/off": diff(a, b), "off vs PREPASS on": diff(b, c), "on vs off again": diff(c, d)}
+        res["image"] = {"control off/off": diff(a, b), "control on/on": diff(c, c2), "off vs PREPASS on": diff(b, c),
+                        "on vs off again": diff(c2, d)}
         say(f"image A/B (mean abs, fraction > 8/255): {res['image']}")
-        for i, im in enumerate((b, c)):
-            im.save(os.path.join(S.A.REPO, "docs", "evidence", "flora", f"p4_sprig_prepass_{tag}_{'off' if i == 0 else 'on'}.png"))
+        for nm, im in (("off1", a), ("off2", b), ("on1", c), ("on2", c2), ("off3", d)):
+            im.save(os.path.join(S.A.REPO, "docs", "evidence", "flora", f"p4_sprig_prepass_{tag}_{nm}.png"))
     finally:
         proc.terminate()
         try:

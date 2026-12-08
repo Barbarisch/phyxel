@@ -64,7 +64,12 @@ void FoliageRenderPipeline::cleanup() {
     if (m_shadowPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_shadowPipeline, nullptr);
     if (m_voxFoundPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundPipeline, nullptr);
     m_voxFoundPipeline = VK_NULL_HANDLE;
+    // audit 2026-12-07: the pre-pass pair is destroyed with the rest
+    if (m_voxFoundPrepassPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundPrepassPipeline, nullptr);
+    if (m_voxFoundOverPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundOverPipeline, nullptr);
+    m_voxFoundPrepassPipeline = m_voxFoundOverPipeline = VK_NULL_HANDLE;
     m_voxFoundFailed   = false;
+    m_voxFoundFailedSlot[0] = m_voxFoundFailedSlot[1] = m_voxFoundFailedSlot[2] = false;
     if (m_voxFoundShadowPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_voxFoundShadowPipeline, nullptr);
     m_voxFoundShadowPipeline = VK_NULL_HANDLE;
     m_voxFoundShadowFailed   = false;
@@ -479,6 +484,27 @@ void FoliageRenderPipeline::render(VkCommandBuffer cmd, VkDescriptorSet uboSet,
     }
 }
 
+// audit 2026-12-07: each lazy sprig pipeline fails on its own (a failed pre-pass pair falls back to the one lit pass
+// instead of hiding every sprig, or writing canopy-shaped depth with no colour)
+bool FoliageRenderPipeline::voxFoundSlot(int pass) {
+    if (m_pipelineLayout == VK_NULL_HANDLE || pass < 0 || pass > 2) return false;
+    VkPipeline* slot = pass == 1 ? &m_voxFoundPrepassPipeline : pass == 2 ? &m_voxFoundOverPipeline : &m_voxFoundPipeline;
+    if (*slot != VK_NULL_HANDLE) return true;
+    if (m_voxFoundFailedSlot[pass]) return false;
+    try {
+        createPipeline(m_renderPass, m_extent, m_uboLayout, "voxfound_foliage.vert.spv", slot, pass);
+    } catch (const std::exception& e) {
+        LOG_ERROR("FoliageRenderPipeline", "voxfound sprig pipeline {}: {}", pass, e.what());
+        m_voxFoundFailedSlot[pass] = true;
+        return false;
+    }
+    return true;
+}
+
+bool FoliageRenderPipeline::voxFoundPrepassReady() {
+    return m_params.voxFoundPrepass && voxFoundSlot(1) && voxFoundSlot(2);
+}
+
 // docs/VoxelFoundationPlan.md F2.3 — leaf sprigs of the 1/8 m store. Same layout, push constants, card
 // params, wind and foliage.frag as render(); only the vertex shader's position decode differs
 // (voxfound_foliage.vert). Pipeline created on first use.
@@ -487,17 +513,8 @@ void FoliageRenderPipeline::renderVoxFound(VkCommandBuffer cmd, VkDescriptorSet 
                                            VkDeviceSize bufferOffset, float lodC, int lodHandoff, int pass) {
     if (!m_params.enabled || buffer == VK_NULL_HANDLE || count == 0 || m_pipelineLayout == VK_NULL_HANDLE) return;
     pass = std::clamp(pass, 0, 2);
+    if (!voxFoundSlot(pass)) return;
     VkPipeline* slot = pass == 1 ? &m_voxFoundPrepassPipeline : pass == 2 ? &m_voxFoundOverPipeline : &m_voxFoundPipeline;
-    if (*slot == VK_NULL_HANDLE) {
-        if (m_voxFoundFailed) return;
-        try {
-            createPipeline(m_renderPass, m_extent, m_uboLayout, "voxfound_foliage.vert.spv", slot, pass);
-        } catch (const std::exception& e) {
-            LOG_ERROR("FoliageRenderPipeline", "voxfound sprig pipeline: {}", e.what());
-            m_voxFoundFailed = true;
-            return;
-        }
-    }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, *slot);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &uboSet, 0, nullptr);
     FoliagePush pc{};

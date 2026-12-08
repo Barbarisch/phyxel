@@ -122,4 +122,15 @@ TEST(VegetationGateTest, TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecord
     keep["keep_vegetation"] = true;
     StructureBuildService::buildV2(keep, deps);
     EXPECT_TRUE(calls.empty());
+
+    // audit 2026-12-07 (important): the sink can still REFUSE (no ground under the footprint, an empty canvas, an
+    // unknown material) -- a refused build must leave the lot's plant records alone (felled + noRegrow is permanent)
+    calls.clear();
+    deps.canvasSink = [&](const Core::MicroCanvas&, int, int, int) -> nlohmann::json {
+        return {{"success", false}, {"error", "no ground under the footprint"}};
+    };
+    auto refused = StructureBuildService::buildV2(croftParams(102, 202), deps);
+    EXPECT_FALSE(refused.value("success", true)) << refused.dump().substr(0, 300);
+    EXPECT_TRUE(calls.empty()) << "a refused build felled the lot's plants";
+    EXPECT_FALSE(refused.contains("flora_plants_felled"));
 }

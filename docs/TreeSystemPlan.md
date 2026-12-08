@@ -790,6 +790,28 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     ms / 42.6 ms. Image unchanged: off vs on 0.946 mean abs / 3.2 % px, the off/off control 0.941 / 3.2 % (wind
     frozen). LightingPipeline.md §9 logged. Not measured: other poses / the S4 flight with the pre-pass; the sprig
     density (kSprigsPerM2) untouched (no look change).
+  - **Audit of the S3 + sprig fixes (2026-12-08, independent solution-auditor; all fixed or recorded).**
+    (1) IMPORTANT: the switched build felled the lot's plants BEFORE the sink could still refuse (no ground, empty
+    canvas) -- felled + noRegrow is permanent. Fixed: the records are cleared only after a successful sink (red
+    `p4_red_refused_sink.txt`, green `p4_green_refused_sink.txt`). (2) IMPORTANT: the two pre-pass pipelines were
+    never destroyed -- fixed in cleanup(). (3) one failure flag for three lazy pipelines (a failed pre-pass would hide
+    every sprig or leave canopy-shaped depth holes) -- per-pipeline flags, and the pre-pass falls back to the one lit
+    pass unless BOTH of its pipelines exist. (4) only gl_Position was invariant; the outputs the cut-out discards read
+    (vTex, vCard, vMaskV, vFade) are now invariant too (no pinholes from a fragment one pass keeps and the other
+    drops). (5) `generated_materials` on the HTTP-thread voxel GET read the edit-layer base the main thread
+    reassigns (a use-after-free risk) -- removed there; served race-free by `voxfound_preview {"count_box"}` on the
+    main thread (one call per 1 m slab; the rigs use it). (6) the image test was weak -- now cropped to the viewport,
+    symmetric controls (off/off AND on/on), and counts of pixels > 64: live `p4_sprig_cost_audit1_full.txt`: off->on
+    7,848 and on->off 8,442 large-difference pixels vs the controls' 7,892 / 8,703 -- no defect above the scene's own
+    motion; default sprig pass 27.9 ms (drift control 27.9). (7) S3 measured only 12 m above the lot -- now 60 m:
+    live `p4_stress_live9_full.txt` PASS, generator plant voxels in the column 43,273 -> 0 -> 0 at +100 y.
+    RECORDED, not fixed: `keep_vegetation` on the switched path skips the clear instead of REFUSING the build.
+  - **The 4 ms budget, first breakdown (2026-12-08, `p4_stress_budget2_full.txt`).** S1 forest +25 y (32 chunks):
+    snapshot frame 18.1 ms = copying the 32 chunk stores (17.99; the generator copy 0.01); swap frame 20.5 ms = chunk
+    swaps + undo history 10.3, assemble 10.1, occupancy 0.005. And ONE 426 ms frame elsewhere in the re-stamp
+    (not the snapshot or the swap) -- being located (the recorder now reports the worst frames individually).
+    Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
+    deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
       next re-stamp -- they ARE re-stamped, equality (e) holds after it), solid-only deferral near characters, far-bucket
       invalidation, the life-cycle rigs (B-D), g4 live. [later: stand-age overrides DO bump the key since 4.4]

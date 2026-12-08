@@ -83,10 +83,29 @@ def watchdog(proc, floor_gb=4.0):
     threading.Thread(target=run, daemon=True).start()
 
 
-def launch():
+def deadline(proc, seconds):
+    """2026-12-08: a run hung 15 h with the engine idle (growth still frozen) and Git Bash's timeout did not end the
+    Windows python child. A hard deadline: dump every thread's stack (where it hung), kill the engine, exit."""
+    import faulthandler
+    import threading
+
+    def run():
+        t0 = time.time()
+        while proc.poll() is None and time.time() - t0 < seconds:
+            time.sleep(5.0)
+        if proc.poll() is None:
+            say(f"DEADLINE: {seconds} s passed -- thread stacks follow, engine stopped")
+            faulthandler.dump_traceback(all_threads=True)
+            proc.kill()
+            os._exit(3)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def launch(limit_s=3000):
     A.PROJ = PROJ
     proc = A.launch()
     watchdog(proc)
+    deadline(proc, limit_s)
     return proc
 
 
@@ -147,7 +166,18 @@ def record(fn, max_frames=6000):
                     k = names[i] if i < len(names) else str(i)
                     acc[k] = acc.get(k, 0) + x
         return [(k, round(x / len(slow), 1)) for k, x in sorted(acc.items(), key=lambda kv: -kv[1])[:6]]
+    def named(r, field, names):   # one frame's phases, largest first
+        v = r.get(field) or []
+        if isinstance(v, dict):
+            v = [v.get(k, 0) for k in names]
+        pairs = [(names[i] if i < len(names) else str(i), round(x, 1)) for i, x in enumerate(v) if isinstance(x, (int, float))]
+        return sorted(pairs, key=lambda kv: -kv[1])[:8]
+    # 2026-12-08: the single worst frames, each with its own phases (a mean over the slow 10 % hid a 426 ms frame)
+    worst = [{"frame": r.get("frame"), "frame_ms": round(r.get("frame_ms") or 0, 1),
+              "cpu": named(r, "phases", keys.get("phase", [])), "gpu": named(r, "gpu", keys.get("gpu", []))}
+             for r in sorted(rows, key=lambda r: -(r.get("frame_ms") or 0))[:3]]
     return rows, {"frames": len(ms), "max_ms": ms[-1] if ms else None, "p99_ms": p(0.99), "p50_ms": p(0.5),
+                  "worst_frames": worst,
                   "slow_cpu_phases_ms": top("phases", keys.get("phase", [])),
                   "slow_gpu_passes_ms": top("gpu", keys.get("gpu", []))}
 
@@ -162,35 +192,41 @@ def _flora_names():
 FLORA = _flora_names()   # live run 3: only plant matter (S3 counted the building's timber / stone as "plant")
 
 
+def count_box(x0, x1, z0, z1, y0, y1):
+    """audit 2026-12-07: one main-thread call per box (voxfound_preview count_box) -- race-free, and the generator's
+    voxels apart from structure / player voxels. y1 exclusive, as before."""
+    out = {"materials": {}, "generated_materials": {}}
+    xs = list(range(x0, x1 + 1))
+    for y in range(y0, y1):   # one 1 m slab per call (<= 4,096 cubes)
+        r = call("POST", "/api/debug/voxfound_preview", {"count_box": {"lo": [x0, y, z0], "hi": [x1, y, z1]}})
+        if "error" in r:
+            raise RuntimeError("count_box: " + str(r))
+        for k in out:
+            for m, c in (r.get(k) or {}).items():
+                out[k][m] = out[k].get(m, 0) + c
+        out.setdefault("by_y", {})[y] = sum(c for m, c in (r.get("generated_materials") or {}).items() if m in FLORA)
+    del xs
+    return out
+
+
 def plant_vox(x0, x1, z0, z1, y0, y1):
-    n = 0
-    for x in range(x0, x1 + 1):
-        for z in range(z0, z1 + 1):
-            for y in range(y0, y1):
-                # live run 7: the GENERATOR's voxels only -- a structure's Log trim (StructureRealizer door/window
-                # jambs) is a flora material but not a plant
-                mats = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {}).get("generated_materials") or {}
-                n += sum(c for m, c in mats.items() if m in FLORA)
-    return n
+    """The GENERATOR's plant voxels in the box (a structure's Log trim -- StructureRealizer door/window jambs -- is a
+    flora material but not a plant)."""
+    return sum(c for m, c in count_box(x0, x1, z0, z1, y0, y1)["generated_materials"].items() if m in FLORA)
 
 
 def flora_breakdown(x0, x1, z0, z1, y0, y1):
-    """live run 5: the flora voxels in a box by material and by height band above y0 (overhang vs regrowth)."""
-    by_mat, by_band = {}, {}
-    for x in range(x0, x1 + 1):
-        for z in range(z0, z1 + 1):
-            for y in range(y0, y1):
-                vf = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}").get("voxfound", {})
-                mats, gen = vf.get("materials") or {}, vf.get("generated_materials") or {}
-                for m, c in mats.items():   # flora materials placed by a structure / player (not plants)
-                    if m in FLORA and c > gen.get(m, 0):
-                        by_mat["placed:" + m] = by_mat.get("placed:" + m, 0) + c - gen.get(m, 0)
-                for m, c in gen.items():
-                    if m in FLORA:
-                        by_mat[m] = by_mat.get(m, 0) + c
-                        band = "0-2 m" if y - y0 < 2 else ("2-6 m" if y - y0 < 6 else "6+ m")
-                        by_band[band] = by_band.get(band, 0) + c
-    return by_mat, by_band
+    """The plant voxels by material (generator) and the flora-material voxels a structure / player placed."""
+    b = count_box(x0, x1, z0, z1, y0, y1)
+    by_mat = {m: c for m, c in b["generated_materials"].items() if m in FLORA}
+    for m, c in b["materials"].items():
+        if m in FLORA and c > b["generated_materials"].get(m, 0):
+            by_mat["placed:" + m] = c - b["generated_materials"].get(m, 0)
+    by_band = {}
+    for y, c in b["by_y"].items():
+        band = "0-2 m" if y - y0 < 2 else ("2-6 m" if y - y0 < 6 else "6+ m")
+        by_band[band] = by_band.get(band, 0) + c
+    return by_mat, {k: v for k, v in by_band.items() if v}
 
 
 def lot_plants(x0, x1, z0, z1):
@@ -237,6 +273,9 @@ def main():
             RES["S1 every frame <= 4 ms (expected FAIL)"] = (st["max_ms"] or 1e9) <= 4.0
             RES["S1 the main-thread swap frame <= 33 ms (30 fps tier)"] = (last.get("max_frame_ms") or 1e9) <= 33.0
             say(f"S1 +25 y: {json.dumps(last)[:400]}; recorder over the whole re-stamp: {st}")
+            say(f"S1 worst frames: {json.dumps(st.get('worst_frames'))}")
+            say(f"S1 main-thread frames: snapshot {last.get('snapshot_ms')} ms, swap {last.get('swap_ms')} ms; breakdown "
+                f"{json.dumps(last.get('frame_breakdown_ms'))}")
         if steps == {"1"}:
             raise StopIteration   # S1 only (a diagnosis run)
         # ---- S2 ----
@@ -279,7 +318,7 @@ def main():
         wait()
         fx, fz = CX - 36, CZ + 8
         fy = (surface(fx + 8, fz + 3) or 27) + 1   # run 3: the lot's measured ground (run 2 used a stale y 28: refused)
-        before3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
+        before3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 60)
         say(f"S3 before the build: plants with a stem in the footprint: {lot_plants(fx, fx + 15, fz, fz + 6)}")
         b = call("POST", "/api/structure/build", {"schema": "v2", "type": "house", "typology": "hall_house",
                                                   "footprint": [16, 7], "stories": 1, "position": {"x": fx, "y": fy, "z": fz}},
@@ -292,13 +331,13 @@ def main():
                     break
                 time.sleep(0.25)
         wait()
-        after3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
-        say(f"S3 after the build: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 12)}; plants with a stem in the "
+        after3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 60)
+        say(f"S3 after the build: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 60)}; plants with a stem in the "
             f"footprint: {lot_plants(fx, fx + 15, fz, fz + 6)}")
         call("POST", "/api/flora/growth", {"advance_years": 100, "x0": lot["x0"], "z0": lot["z0"], "x1": lot["x1"], "z1": lot["z1"]})
         wait()
-        later3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 12)
-        say(f"S3 +100 y: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 12)}; plants with a stem in the footprint: "
+        later3 = plant_vox(fx, fx + 15, fz, fz + 6, fy, fy + 60)
+        say(f"S3 +100 y: {flora_breakdown(fx, fx + 15, fz, fz + 6, fy, fy + 60)}; plants with a stem in the footprint: "
             f"{lot_plants(fx, fx + 15, fz, fz + 6)}")
         RES["S3 no plant voxel in the footprint after the build"] = b.get("success", False) and after3 == 0
         RES["S3 none regrowing +100 y"] = later3 == 0

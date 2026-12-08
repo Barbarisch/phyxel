@@ -200,17 +200,18 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
         if (ctx.deps.canvasSink && std::string(name) == "validate_realized") {   // F7.11: the new store places it
             nlohmann::json furnished;
             if (ctx.deps.canvasFurnish) furnished = furnishCanvasGrid8(ctx);   // F7.21b: before the hand-over
+            nlohmann::json out = ctx.deps.canvasSink(ctx.shell.canvas, ctx.shell.floorTopMicro, ctx.ox, ctx.oz);
             // TreeSystemPlan §3.2 (phase 4 live S3, 2026-12-07): stagePlace never runs on this path, so the lot's plants
             // are felled through their records HERE (felled + noRegrow over the footprint) -- before, a plant rooted in
-            // the lot kept living under the shell and regrew through the house
-            int floraFelled = -1;
-            if (!ctx.params.value("keep_vegetation", false) && ctx.deps.chunkManager &&
-                ctx.deps.chunkManager->floraLotClear()) {
+            // the lot kept living under the shell and regrew through the house. Audit 2026-12-07: only once the sink
+            // PLACED the building (a refused sink -- no ground, empty canvas -- leaves the records alone; the felling is
+            // permanent). The re-stamp the record change starts redraws the lot (the shell's voxels are player voxels).
+            if (out.is_object() && out.value("success", false) && !ctx.params.value("keep_vegetation", false) &&
+                ctx.deps.chunkManager && ctx.deps.chunkManager->floraLotClear()) {
                 const int W = std::max(ctx.program.footprintW, 1), D = std::max(ctx.program.footprintD, 1);
-                floraFelled = ctx.deps.chunkManager->floraLotClear()(ctx.ox, ctx.oz, ctx.ox + W - 1, ctx.oz + D - 1);
+                out["flora_plants_felled"] =
+                    ctx.deps.chunkManager->floraLotClear()(ctx.ox, ctx.oz, ctx.ox + W - 1, ctx.oz + D - 1);
             }
-            nlohmann::json out = ctx.deps.canvasSink(ctx.shell.canvas, ctx.shell.floorTopMicro, ctx.ox, ctx.oz);
-            if (floraFelled >= 0 && out.is_object()) out["flora_plants_felled"] = floraFelled;
             if (!furnished.is_null()) {
                 // F7.21c: the lights, at today's positions (stageFurnish's place_lights rule) converted at 1/8 m from the
                 // canvas origin the sink chose: a fixture = base cell + (0.5 m, its flame height, 0.5 m); a hearth =

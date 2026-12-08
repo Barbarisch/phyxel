@@ -84,6 +84,8 @@ public:
     void renderVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
                         const glm::dvec3& originAbs, VkDeviceSize bufferOffset = 0, float lodC = 0.0f,
                         int lodHandoff = 0, int pass = 0);   // pass: 0 one lit pass, 1 depth pre-pass, 2 lit after it
+    /// phase 4: the pre-pass is on AND both of its pipelines exist (else the caller draws the one lit pass)
+    bool voxFoundPrepassReady();
     /// F2.4: the same sprigs into the (mid) shadow map — renderShadow's twin (voxfound_foliage_shadow.vert).
     /// F2.8: `bufferOffset` (bytes) selects one chunk's slice of a shared buffer.
     void renderShadowVoxFound(VkCommandBuffer cmd, VkDescriptorSet uboSet, VkBuffer buffer, uint32_t count,
@@ -127,6 +129,8 @@ private:
     VkPipeline       m_voxFoundPipeline = VK_NULL_HANDLE; // F2.3 1/8 m sprigs (lazy)
     VkPipeline       m_voxFoundPrepassPipeline = VK_NULL_HANDLE;   // phase 4: depth pre-pass (lazy)
     VkPipeline       m_voxFoundOverPipeline    = VK_NULL_HANDLE;   // phase 4: lit over the pre-pass (lazy)
+    bool             m_voxFoundFailedSlot[3] = {false, false, false};   // audit 2026-12-07: per pipeline
+    bool voxFoundSlot(int pass);   // creates the pass's pipeline on first use; false = unavailable
     bool             m_voxFoundFailed   = false;
     VkRenderPass     m_renderPass = VK_NULL_HANDLE;       // kept for the lazy pipeline
     VkDescriptorSetLayout m_uboLayout = VK_NULL_HANDLE;

@@ -2815,7 +2815,7 @@ void RenderCoordinator::renderVoxFoundSprigs() {
         draw.push_back(&r);
         m_voxFoundSprigsDrawn += r.sprigCount;
     }
-    const bool prepass = foliagePipeline->params().voxFoundPrepass;
+    const bool prepass = foliagePipeline->voxFoundPrepassReady();   // audit: falls back to one lit pass
     for (int pass : prepass ? std::vector<int>{1, 2} : std::vector<int>{0})
         for (const auto* r : draw)
             foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
