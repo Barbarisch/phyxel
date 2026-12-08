@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 4 (IN PROGRESS: 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9/4.10 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, structure-lot check LIVE (unit done)). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 5 -- AT THE OWNER STOP (2026-12-08): the Flora editor panel built + live-checked; phase 4's exit criteria met except the small-tick 4 ms budget (water-core skin cost, raised to the owner) and the S4 streaming stalls (raised). Previous: 4 ( 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9/4.10 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, structure-lot check LIVE (unit done)). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -874,6 +874,29 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     stalls through the old-growth strip: cold worst 526 ms (p99 83), warm worst 2,305 ms (p99 439) -- the switched
     world's streaming install on the main thread, made heavy by old-growth flora volume (worse than the ~1 s recorded
     earlier). Recorded; raised to the owner as a scope question (streaming system vs flora task) at the phase-5 stop.
+  - **Small-tick budget, measured honestly (Rig B runs 2-5, 2026-12-08, `p4_rig_seam_live{2,3,4,5stub}_full.txt`).**
+    Every seam claim holds step by step (sever in the record 0 -> 1, notch stunts, +40 y changes both chunks, undo
+    leaves no player voxel) -- but a SMALL re-stamp's worst whole frame is 28-58 ms vs an idle p99 of 22-24 ms
+    (FAIL vs "+4 ms"). Located: (a) the swap handed water / grass / coarse levels the box of the whole swapped chunks
+    (32 m + neighbours) -- now the bounds of the voxels that changed (renderer Record left the small steps' worst
+    frames); (b) what remains is the WATER CORE's far skin: `feed_skin` 25-37 ms a frame (skin_scan ~14 + skin_fields
+    7-10 ms, all 32 resident summaries rebuilt) after each re-stamp -- in a world with NO water (total_mass 0); the
+    A/B with `span_edit_stub` (region edits leave the spans alone) does NOT remove it, so it is not the span edit;
+    the trigger is inside the water system (summary invalidation), outside flora scope (owner 2026-12-03: "this is
+    just about plants") -- raised to the owner at the phase-5 stop. The +40 y step's worst frame (58 ms) is the
+    renderer's re-upload (drawFrame/Record 34 ms).
+- **Phase 5 -- editor UI (2026-12-08), AT THE OWNER STOP.** `editor/FloraPanel` (Windows > Flora; `/api/ui/panel
+    {"panel":"flora"}`): species list + age slider + seed / pinned / force, placement at the crosshair or typed x, z;
+    the stand-age brush (a square of N m at the crosshair, or a two-corner rectangle; age range; include recorded);
+    growth mode / years-per-day / advance N years with a live status line (G, re-stamp pending / held, the last
+    re-stamp's chunks / voxels / worker ms / main-thread ms); inspect the plant at the crosshair (the full state) and
+    a species preview at an age. Every action goes through the flora API (`VoxFoundWorld::handleFloraApi`), so the
+    panel adds no flora logic. New endpoint `species` (id, form, max_lifespan_yr): red "unknown flora action" ->
+    green, wired HTTP / MCP / Python, §4 table updated. Live (`tools/flora_5_panel.py`, `p5_panel_live2.txt`, capture
+    `p5_panel_live2.png`): PASS -- 29 species; placement draws the oak (240 -> 52,870 plant voxels); painting the
+    lab's fern patch to 200 y changes it (plants_changed 2, 3,301 -> 3,248 voxels); advance moves G by exactly 10;
+    state + preview answer. Not automatable here: pressing the panel's buttons (inject_input reaches the game's input
+    manager, not ImGui) -- that is the owner's try.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

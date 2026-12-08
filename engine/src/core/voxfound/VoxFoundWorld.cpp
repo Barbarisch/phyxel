@@ -3393,8 +3393,13 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 tp = std::chrono::steady_clock::now();
                 if (voxFoundBuilder) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(size_t(i)));
                 job.swapForgetMs += msSince(tp);
-                lod.boxLo = glm::min(lod.boxLo, job.chunks[k] * N);
-                lod.boxHi = glm::max(lod.boxHi, job.chunks[k] * N + (N - 1));
+                // audit 2026-12-08 (Rig B run 2: a one-plant re-stamp cost a 17 ms water re-sample): the box handed to the
+                // water spans / grass / coarse levels is the bounds of the voxels that CHANGED, not the swapped chunks
+                // (whole 32 m chunks + their neighbours) -- a neighbour rebuilt only for its border adds nothing
+                for (const auto& w : job.changes[k]) {
+                    lod.boxLo = glm::min(lod.boxLo, w.p);
+                    lod.boxHi = glm::max(lod.boxHi, w.p);
+                }
             }
             const auto tm = std::chrono::steady_clock::now();
             if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
@@ -3408,6 +3413,11 @@ void VoxFoundWorld::voxFoundRegenTick() {
             idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
             const auto tOcc = std::chrono::steady_clock::now();
             voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
+            // audit 2026-12-08: drop entries of chunks that left the region before the renderer took them (bounded memory)
+            for (auto it = voxFoundOccReady.begin(); it != voxFoundOccReady.end();) {
+                const auto& [x, y, z] = it->first;
+                it = voxFoundEdit.indexOf(glm::ivec3(x, y, z)) < 0 ? voxFoundOccReady.erase(it) : std::next(it);
+            }
             // phase 4 budget: the worker's occupancy, under the revision just given (the renderer takes it)
             for (size_t k = 0; k < job.chunks.size(); ++k) {
                 if (!job.meshed[k] || voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;

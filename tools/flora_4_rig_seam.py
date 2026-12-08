@@ -57,12 +57,17 @@ def wait(timeout=240):
 
 
 def step(fn):
-    """run fn (which starts a re-stamp) inside the frame recorder; (landed, restamp_last, recorder summary)"""
+    """run fn (which starts a re-stamp) inside the frame recorder; (landed, restamp_last, recorder summary).
+    Run 4: also the water block's worst frame by part (water_av_host_phases, reset before the step)."""
     out = {}
+    call("POST", "/api/debug/water_av_host_phases", {"reset": True})
     def go():
         fn()
         out["ok"], out["last"] = wait()
     _, st = S.record(go, max_frames=4000)
+    wp = call("POST", "/api/debug/water_av_host_phases", {})
+    st["water_worst"] = wp.get("app_water_cpu_ms_worst_frame")
+    say(f"   water worst frame by part: {json.dumps(st['water_worst'])[:600]}")
     return out.get("ok"), out.get("last") or {}, st
 
 
@@ -87,6 +92,10 @@ def main():
         wait()
         gy = A.ground_y(31, 16)
         say(f"ground cube y = {gy}")
+        if "--span-stub" in sys.argv:   # diagnosis A/B (2026-12-08): region edits leave the water spans alone
+            say("SPAN STUB ON: " + json.dumps(call("POST", "/api/debug/voxfound_preview", {"span_edit_stub": True})))
+        sp = call("POST", "/api/debug/water_stats", {})
+        say(f"water near the rig: {json.dumps(sp)[:300]}")
         _, base = S.record(lambda: time.sleep(4.0), max_frames=2000)   # the idle baseline (no re-stamp)
         frames["idle baseline p99"] = base.get("p99_ms")
         say(f"idle baseline: p50 {base.get('p50_ms')} p99 {base.get('p99_ms')} max {base.get('max_ms')} ms")
