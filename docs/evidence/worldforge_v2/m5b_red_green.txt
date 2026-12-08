@@ -3254,3 +3254,47 @@ CLAIM D (the rig's world is the editor's; the tests test what runs): VERDICT: FA
  - the greens show that on a creek-less, flora-less world the village and town builds pass their gate and agree with their maps; they do not show it on a world the editor would generate. "The tests test the path that runs" is true of the build path, not of the world.
 OVERCLAIMS: "one header"; "0 of 620" as a result; "a village and a town pass" without the world caveat; "11 of 11" excludes the town; the fourth defect has no test.
 MISSING: editor (or flora-on, creek-carve-on rig) builds of the village and the town with equal box sums; an assertion that records == standing shells after a town build; placer unit tests at eave contact, floor overlap and an overhanging eave; the read-back as an assertion on an independent read; the town re-run on the final binary; the route-count drop explained.
+
+================================================================================================================
+35th AUDIT (2026-12-08) - the lab village and town in the editor (commit 01cc46a6, record 7a9f7e94). RAW VERDICT.
+================================================================================================================
+VERDICTS: C1 PARTIAL. C2 PARTIAL (the red/green pair is confounded). C3 PARTIAL. C4 PARTIAL. C5 PASS on the
+loosening check, PARTIAL overall. C6 NO-EVIDENCE (consistent, not demonstrated). OVERALL: FAIL, as stated.
+Read from logs and source; the auditor built and ran nothing.
+
+C1 (village built, 32/0, sum stable) PARTIAL: gate line, sum 6fb2a568d303dd42 / 158,643,885, 215 objects, registry
+  10 confirmed (driveF.txt 25, 44; engine_session_build.log 16:07:31). Sum identical across FOUR binaries (out_r2,
+  r3, r4, final) and restarts in r2, r4, out. Doors are not exempted (unseated counts as skipped and fails the
+  build, SettlementBuildService.cpp ~3966, 3996, 4754-4774). BUT: 32 routes = 10 street->door + ground-story
+  door->room only (story != 0 skipped ~4000) - upper chambers are not walked. The walk is Core::checkRoutes, a
+  micro flood probe with a step-up limit, not a TraversalProbe character box. Room goal = inner floor area with a
+  story of slack. Hold box is 80 chunks, 40 present: the sum covers chunk layers y=0,1 only and is comparable only
+  when the same chunk set is resident (driveR: 75e66a84b01e6dc5 over 30 chunks). Shipped defaults not measured
+  (world.voxfound.size [10,2,6]). Unreported warnings: "croft clearing: NOT PORTED ... 0 occupied cells removed
+  (4 crofts)"; lot 9 tavern 12 unplaced pieces, lot 5 one; sites 1, 2, 4 "N lots' terrace grades differ from the
+  map's terrace_y". Rig vs editor village sums differ, unexplained, headless test DISABLED_ - the editor run is
+  the only evidence.
+C2 (roof-stood asker; threshold fix) PARTIAL: cause real and logged (out_r1/engine_village_r1.log: feet 258, 3x3
+  279 213 213 ...); the fix (4425-4436) is not an exemption. Red/green is NOT a clean A/B: red binary Dec 3, green
+  Dec 8, with the merge and WIP aa591e2d (rig/recipe changes too) between; r1 sum 50c14c9e851616e5. Missing: the
+  same binary with the fix disabled (refused) and enabled (built).
+C3 (town refused, undone) PARTIAL: refusal and two undos to 8fb594ad2308542e / 202,873,147 confirmed (2,633,870
+  voxels restored in 13 of 56 chunks). No editor pre-build reading of that box; the only pre-build value is the
+  headless rig's (b6_lab_rig.txt:1096), an independent match but not an editor before/after pair. 56 of 112
+  chunks covered.
+C4 (footprint no-stacking; records == shells) PARTIAL: recordsAreStandingShells is a TEST helper
+  (SettlementMapLiveSiteTest.cpp:487, called 599 and 6498) - it does not run in the editor. "Standing" = at least
+  half a shell's cells solid: loose; the DISABLED_ eave case (368 of 2,544 lost) is inside that tolerance. Red is
+  real (b6_civ_town_blank_red.txt "24 painted, 23 registry, 23 records"); CanvasPlacer 12/12, 3 red under the stub.
+  "20 reported, 18 standing" came from a superseded binary.
+C5 (rigs; no loosening) PASS on loosening: EXPECT_LE(approachDiffers, 1) at 938 unchanged, no assertion weakened in
+  13cb66e9..01cc46a6 or aa591e2d. Village green 34/0, town red 4 vs 1, control green. A red test is left in the
+  suite; ~50 live-site tests not run on the changed rigs. ANewFloorRowUnderAnOldEave... flipped from a DISABLED_
+  pin of old behaviour to the new rule (intended, with a red).
+C6 (no route stopped being asked) NO-EVIDENCE: totals stayed 37 while blocked varied 4-8; graph entries are added
+  only when blocked; no per-door manifest of asked routes old vs new exists.
+NOT MEASURED: any shipped-default editor run; a character-box TraversalProbe over the built village and upper-story
+  walks; the town's pre-build sum in the editor; whether the threshold fix alone flips refused to built; the 19
+  extra Metal voxels.
+THE TEST THAT WOULD CATCH IT: same editor binary, env flag disabling doorThresholdAt -> expect refusal on lot 9;
+  enabled -> built. Plus a per-route dump of all 32 routes by label.
