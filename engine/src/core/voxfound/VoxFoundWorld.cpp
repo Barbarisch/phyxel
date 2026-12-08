@@ -5,6 +5,7 @@
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/BootConfig.h"
+#include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
 #include "core/voxfound/WorldReads.h"
@@ -895,6 +896,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             if (voxelInteractionSystem) voxelInteractionSystem->setWorldEditor(nullptr);   // F7.4
             voxFoundWorldEditor.reset();
             renderCoordinator->setVoxFoundOccupancy(nullptr);   // F7.3b
+            voxFoundOccReady.clear();
             DamageSystem::setDestructionOverride(nullptr);       // F7.5
             nlohmann::json loadReport;
             if (on) voxFoundSwitchLoadSaved = cmd.params.value("load_saved", true);   // F7.9b: a shift reuses it
@@ -1019,6 +1021,14 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 voxFoundOccSource.revisionOf = [this](glm::ivec3 c) {
                     auto it = voxFoundOccRevision.find({c.x, c.y, c.z});
                     return 1u + (it == voxFoundOccRevision.end() ? 0u : it->second);   // never 0 (today's revisions start there)
+                };
+                voxFoundOccSource.takeReady = [this](glm::ivec3 c, uint32_t rev, Graphics::ChunkLightOccupancy& out) {
+                    auto it = voxFoundOccReady.find({c.x, c.y, c.z});
+                    if (it == voxFoundOccReady.end()) return false;
+                    const bool fresh = it->second.first == rev;   // edited since the swap: stale, the store is reduced
+                    if (fresh) out = std::move(it->second.second);
+                    voxFoundOccReady.erase(it);
+                    return fresh;
                 };
                 renderCoordinator->setVoxFoundOccupancy(&voxFoundOccSource, voxFoundOccStub);
                 DamageSystem::setDestructionOverride(   // F7.5: blasts / spells / chops break the switched world
@@ -3270,6 +3280,10 @@ void VoxFoundWorld::voxFoundRegenTick() {
                                  {"frame_breakdown_ms", {{"snap_generator_copy", job.snapGenMs},
                                                          {"snap_stores", job.snapStoreMs},
                                                          {"swap_chunks_and_history", job.swapChunksMs},
+                                                         {"swap_chunk_moves", job.swapMoveMs},
+                                                         {"swap_history", job.swapHistoryMs},
+                                                         {"swap_forget_resident", job.swapForgetMs},
+                                                         {"swap_lod_grass_water_mark", job.swapMarkMs},
                                                          {"swap_occupancy", job.swapOccMs},
                                                          {"swap_assemble", job.swapAssembleMs}}},
                                  {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
@@ -3356,14 +3370,22 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 if (!job.meshed[k]) continue;
                 const int i = voxFoundEdit.indexOf(job.chunks[k]);
                 if (i < 0) continue;
+                auto tp = std::chrono::steady_clock::now();
                 voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k]);
+                job.swapMoveMs += msSince(tp);
+                tp = std::chrono::steady_clock::now();
                 voxFoundHistory.regeneratedBatch(job.changes[k]);   // audit 4 #5
+                job.swapHistoryMs += msSince(tp);
                 idx.push_back(size_t(i));
+                tp = std::chrono::steady_clock::now();
                 if (voxFoundBuilder) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(size_t(i)));
+                job.swapForgetMs += msSince(tp);
                 lod.boxLo = glm::min(lod.boxLo, job.chunks[k] * N);
                 lod.boxHi = glm::max(lod.boxHi, job.chunks[k] * N + (N - 1));
             }
+            const auto tm = std::chrono::steady_clock::now();
             if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
+            job.swapMarkMs = msSince(tm);
         }
         job.swapChunksMs = msSince(tSwap);
         if (!idx.empty()) {
@@ -3371,6 +3393,12 @@ void VoxFoundWorld::voxFoundRegenTick() {
             idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
             const auto tOcc = std::chrono::steady_clock::now();
             voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
+            // phase 4 budget: the worker's occupancy, under the revision just given (the renderer takes it)
+            for (size_t k = 0; k < job.chunks.size(); ++k) {
+                if (!job.meshed[k] || voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
+                const glm::ivec3 c = job.chunks[k];
+                voxFoundOccReady[{c.x, c.y, c.z}] = {voxFoundOccSource.revisionOf(c), std::move(job.occ[k])};
+            }
             job.swapOccMs = msSince(tOcc);
             const auto tAsm = std::chrono::steady_clock::now();
             voxFoundAssemble(voxFoundLeafTex, &idx);    // the drawn lists -- every plant changes in this ONE frame
@@ -3451,6 +3479,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
     job->changes.resize(n);
     job->keptPlayer.assign(n, 0);
     job->meshed.assign(n, 0);
+    job->occ.resize(n);
     job->lights.resize(n);
     if (characterBoxes)   // 4.9: the characters at the start (the swap re-checks the ones that moved in since)
         for (const auto& [mn, mx] : characterBoxes())
@@ -3644,6 +3673,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 const auto& s = raw->snaps[k];
                 raw->built[k] = RegionEdit::rebuildChunkWhole(g, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k],
                                                               raw->chunks[k] * N, s.settings, &raw->newBases[k], nullptr);
+                raw->occ[k] = lightOccupancyOf(raw->built[k].store);   // phase 4 budget: off the main thread
                 raw->meshed[k] = 1;
             });
         }

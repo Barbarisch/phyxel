@@ -810,6 +810,17 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     snapshot frame 18.1 ms = copying the 32 chunk stores (17.99; the generator copy 0.01); swap frame 20.5 ms = chunk
     swaps + undo history 10.3, assemble 10.1, occupancy 0.005. And ONE 426 ms frame elsewhere in the re-stamp
     (not the snapshot or the swap) -- being located (the recorder now reports the worst frames individually).
+    LOCATED (`p4_stress_budget3_full.txt`, worst frames reported individually): the 442 ms frame (+ 183 ms next) is
+    `drawFrame/Light Occupancy` -- the swap bumps 32 chunks' occupancy and the renderer reduced each store on the main
+    thread (~15 ms a forest chunk, 24 per frame). FIXED: (a) `lightOccupancyOf` reads a mixed block's materials
+    directly through a 729-entry sample table -- equal to the old per-voxel reduction on every cube / micro word of a
+    real forest chunk, 7.06 -> 1.44 ms (`FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference`,
+    `p4_occupancy_fast.txt`, 37 occupancy tests green); (b) the re-stamp worker reduces each rebuilt chunk and the
+    swap files it under the chunk's new occupancy revision; the renderer takes it at that revision (`takeReady`),
+    else reduces the store as before. Live after (`p4_stress_budget4_full.txt`): worst frame 442 -> 106.6 ms.
+    Remaining (live, worst frames): `VF Grass Refresh` 71.6 ms (every swapped chunk's grass rebuilt in one frame),
+    the occupancy POOL packing 29 ms (24 chunks a frame: a count budget, not a time one), the swap frame 29.3 ms
+    (chunks + history 17.3, assemble 11.6), the snapshot 17.7 ms (store copies) -- the next increments.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

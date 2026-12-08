@@ -15,6 +15,7 @@
 #include "vulkan/VulkanDevice.h"
 #include "vulkan/RenderPipeline.h"
 #include "graphics/RenderCoordinator.h"
+#include "graphics/VoxelLightOccupancy.h"
 #include "graphics/RaycastVisualizer.h"
 #include "graphics/Camera.h"
 #include "graphics/CameraManager.h"
@@ -197,6 +198,10 @@ public:
     // revisions (bumped by every handleVoxFoundEdit for the chunks it rebuilt)
     Graphics::RenderCoordinator::VoxFoundOccupancySource voxFoundOccSource;
     std::map<std::tuple<int, int, int>, uint32_t> voxFoundOccRevision;
+    /// TreeSystemPlan phase 4 budget: a re-stamp's swapped chunks' light occupancy, computed by its worker, filed under
+    /// the occupancy revision the swap gave them -- the renderer takes it instead of reducing the store on the main
+    /// thread (a forest chunk ~15 ms; a 32-chunk swap cost a 385 ms frame). A stale entry (edited since) is dropped.
+    std::map<std::tuple<int, int, int>, std::pair<uint32_t, Graphics::ChunkLightOccupancy>> voxFoundOccReady;
     bool voxFoundOccStub = false;
     bool voxFoundDamageStub = false;                                    // F7.5 (tests): the destruction override ignored
     // merge miss 5: lab E/T = (energy / toughness)^p. 2.25 = fitted to main at the default blast (energy 400 r 2 on soil:
@@ -400,6 +405,7 @@ public:
         std::vector<Snap> snaps;                                          // main thread, at the start
         std::map<std::string, uint8_t> nameToId;                          // the region palette at the start
         std::vector<Core::VoxFound::RegionEdit::Chunk> built;             // the worker's whole chunks
+        std::vector<Graphics::ChunkLightOccupancy> occ;   // phase 4 budget: each built chunk's light occupancy (worker)
         std::vector<std::shared_ptr<const Core::VoxFound::BlockStore>> newBases;
         std::vector<std::vector<Core::VoxFound::RegionEdit::GenWrite>> changes;
         std::vector<size_t> keptPlayer;              // per chunk: player voxels the generated value moved under
@@ -423,6 +429,7 @@ public:
         // phase 4 budget: where the two main-thread frames go (snapshot: generator copy / stores; swap: chunk swaps +
         // undo history / occupancy / assemble)
         double snapGenMs = 0, snapStoreMs = 0, swapChunksMs = 0, swapOccMs = 0, swapAssembleMs = 0;
+        double swapMoveMs = 0, swapHistoryMs = 0, swapForgetMs = 0, swapMarkMs = 0;   // the parts of swapChunksMs
         std::thread worker;
         std::atomic<bool> done{false};
         std::string error;

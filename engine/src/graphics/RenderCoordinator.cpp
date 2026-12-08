@@ -928,7 +928,10 @@ void RenderCoordinator::updateLightOccupancy() {
         }
         const RepackPlan plan = chooseRepackOrder(changed, budget);
         for (const size_t i : plan.order) {
-            if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
+            Graphics::ChunkLightOccupancy ready;   // phase 4 budget: a re-stamp worker's, when it has one
+            if (m_voxFoundOcc->takeReady && m_voxFoundOcc->takeReady(vfChanged[i].first, vfChanged[i].second, ready))
+                m_lightOccupancy->setChunk(changed[i].origin, std::move(ready));
+            else if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
                 m_lightOccupancy->setChunk(changed[i].origin, Core::VoxFound::lightOccupancyOf(*st));
             m_lightOccRevisions[changed[i].origin] = vfChanged[i].second;
         }

@@ -387,6 +387,9 @@ public:
         std::function<std::vector<glm::ivec3>()> chunks;
         std::function<const Core::VoxFound::BlockStore*(glm::ivec3)> storeOf;
         std::function<uint32_t(glm::ivec3)> revisionOf;
+        /// TreeSystemPlan phase 4 budget (optional): an occupancy computed elsewhere (the re-stamp worker) for chunk c
+        /// AT revision rev -- moved into `out`, true; false = reduce the store here as before.
+        std::function<bool(glm::ivec3, uint32_t, Graphics::ChunkLightOccupancy&)> takeReady;
     };
     void setVoxFoundOccupancy(const VoxFoundOccupancySource* src, bool stub = false) {
         m_voxFoundOcc = src;

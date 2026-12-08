@@ -28,6 +28,7 @@
 #include "core/voxfound/RegionEdit.h"
 #include "core/voxfound/FloraSpecies.h"
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the occupancy of a forest chunk
 
 using namespace Phyxel;
 using namespace Phyxel::Core::VoxFound;
@@ -961,4 +962,79 @@ TEST(FloraRuntime, RigBSeamEditSeverNotchAdvanceUndo) {
     EXPECT_GT(grew, 1000u);
     EXPECT_EQ(v1, 0u); EXPECT_EQ(f1, 0u); EXPECT_EQ(s1, 0u); EXPECT_EQ(c1, 0u);
     EXPECT_EQ(v2, 0u); EXPECT_EQ(f2, 0u); EXPECT_EQ(s2, 0u); EXPECT_EQ(c2, 0u);
+}
+
+// TreeSystemPlan phase 4 budget (2026-12-08, live S1: "drawFrame/Light Occupancy" 385 ms for 24 forest chunks, ~15 ms
+// each). The REFERENCE is the per-voxel lookup lightOccupancyOf used before (kept here verbatim); the shipped one reads
+// a mixed block's materials directly. PREDICTION: equal on every cube and micro word, the shipped one >= 3x faster.
+namespace {
+Graphics::ChunkLightOccupancy lightOccupancyRef(const BlockStore& s) {
+    using Graphics::ChunkLightOccupancy;
+    ChunkLightOccupancy out;
+    auto setBit = [](std::array<uint32_t, ChunkLightOccupancy::kCubeWords>& w, int i) { w[size_t(i) >> 5] |= 1u << (i & 31); };
+    int under[9];
+    for (int m = 0; m < 9; ++m) under[m] = (16 * m + 8) / 18;
+    std::array<uint32_t, ChunkLightOccupancy::kMicroWordsPerCube> micro{};
+    for (int x = 0; x < 32; ++x)
+        for (int y = 0; y < 32; ++y)
+            for (int z = 0; z < 32; ++z) {
+                const glm::ivec3 b(x, y, z);
+                const int n = s.blockSolidCount(b);
+                if (n == 0) continue;
+                const int ci = ChunkLightOccupancy::cubeIndex(b);
+                if (n == 512) { setBit(out.solid, ci); continue; }
+                micro.fill(0u);
+                bool any = false;
+                const glm::ivec3 o = b * 8;
+                for (int mx = 0; mx < 9; ++mx)
+                    for (int my = 0; my < 9; ++my)
+                        for (int mz = 0; mz < 9; ++mz)
+                            if (s.at(o + glm::ivec3(under[mx], under[my], under[mz]))) {
+                                const int bit = ChunkLightOccupancy::microIndex({mx, my, mz});
+                                micro[size_t(bit) >> 5] |= 1u << (bit & 31);
+                                any = true;
+                            }
+                if (!any) continue;
+                setBit(out.mixed, ci);
+                out.mixedCubeIdx.push_back(uint32_t(ci));
+                out.microWords.insert(out.microWords.end(), micro.begin(), micro.end());
+            }
+    return out;
+}
+}  // namespace
+
+TEST(FloraRuntime, LightOccupancyOfAForestChunkIsFastAndEqualsTheReference) {
+    const std::string root = repoRootRt();
+    ASSERT_FALSE(root.empty());
+    ASSERT_TRUE(Core::MaterialRegistry::instance().loadFromJson(root + "/resources/materials.json"));
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    const int N = kChunkM * kVoxelsPerM;
+    const int g0v = floraStemGroundVoxelY(gen, 8180, 120);
+    const glm::ivec3 A(255, g0v >= 0 ? g0v / N : -((-g0v + N - 1) / N), 3);
+    gen.setFloraGrowthG(25.0);
+    VoxelArea a = buildTerrainArea(gen, A * kChunkM, glm::ivec3(kChunkM));
+    stampFlora(a, gen, root + "/resources/templates_g8/nature");
+    const BlockStore st = BlockStore::fromGrid(a.grid);
+    ASSERT_EQ(st.dim(), glm::ivec3(N));
+    auto ms = [](auto t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    double refMs = 1e9, fastMs = 1e9;
+    Graphics::ChunkLightOccupancy ref, fast;
+    for (int rep = 0; rep < 3; ++rep) {   // best of 3
+        auto t = std::chrono::steady_clock::now();
+        ref = lightOccupancyRef(st);
+        refMs = std::min(refMs, ms(t));
+        t = std::chrono::steady_clock::now();
+        fast = Core::VoxFound::lightOccupancyOf(st);
+        fastMs = std::min(fastMs, ms(t));
+    }
+    std::printf("[occupancy] forest chunk (%zu mixed cubes): reference %.2f ms, shipped %.2f ms (%.1fx)\n",
+                ref.mixedCubeIdx.size(), refMs, fastMs, refMs / std::max(fastMs, 1e-6));
+    EXPECT_GT(ref.mixedCubeIdx.size(), 1000u) << "the rig chunk holds a forest";
+    EXPECT_EQ(fast.solid, ref.solid);
+    EXPECT_EQ(fast.mixed, ref.mixed);
+    EXPECT_EQ(fast.mixedCubeIdx, ref.mixedCubeIdx);
+    EXPECT_EQ(fast.microWords, ref.microWords);
+    EXPECT_LT(fastMs * 3.0, refMs) << "the shipped reduction is >= 3x faster than the per-voxel lookup";
 }
