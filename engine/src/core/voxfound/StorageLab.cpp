@@ -523,10 +523,6 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                     }
             continue;
         }
-        if (p.procedural) {  // in-engine ProceduralTree (a port of the deprecated gen_tree.py): not on the grid yet
-            ++st.procedural;
-            continue;
-        }
         auto it = cache.find(p.templateName);
         if (it == cache.end()) it = cache.emplace(p.templateName, loadGridTemplate(dir + "/" + p.templateName + ".voxel")).first;
         const GridTemplate& t = it->second;
@@ -652,7 +648,6 @@ RegionBuild forEachRegionChunk(
                     const FloraStampStats& f = s.flora;
                     rb.flora.placements += f.placements;
                     rb.flora.stamped += f.stamped;
-                    rb.flora.procedural += f.procedural;
                     rb.flora.missing += f.missing;
                     rb.flora.cellsWritten += f.cellsWritten;
                     for (const auto& [n, k] : f.stampedByName) rb.flora.stampedByName[n] += k;

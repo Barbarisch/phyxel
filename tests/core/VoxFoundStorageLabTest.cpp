@@ -220,12 +220,11 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
         const double cols = double(with.blockColumns);
         std::string miss;
         for (const auto& m : f.missingNames) miss += m + " ";
-        std::printf("[storage lab] %-30s trees/plants planned %zu (stamped %zu, procedural %zu, missing %zu: %s)\n"
+        std::printf("[storage lab] %-30s trees/plants planned %zu (stamped %zu, missing %zu: %s)\n"
                     "              detailed per column bare %.2f -> with flora %.2f; est %.2f MB -> %.2f MB per chunk "
                     "footprint (%d m tall area)\n",
-                    s.name.c_str(), f.placements, f.stamped, f.procedural, f.missing, miss.c_str(), bare.detailed / cols,
+                    s.name.c_str(), f.placements, f.stamped, f.missing, miss.c_str(), bare.detailed / cols,
                     with.detailed / cols, bare.estimatedBytes() / 1e6, with.estimatedBytes() / 1e6, y1 - y0);
-        EXPECT_EQ(f.procedural, 0u) << s.name << ": procedural flora is not on the grid";
         // The prediction is about TREES. First run gated on all stamped plants (f.stamped), so a footprint of
         // 10 mostly-bush plants was held to the forest bound; corrected to count trees (forge_*, not bushes).
         int trees = 0;

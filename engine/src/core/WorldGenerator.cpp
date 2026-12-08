@@ -1703,16 +1703,16 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
     if (floraSiteGated(jx, jz, col)) return false;   // the shared physical gates (P1, P2, WorldForge road)
 
     // Resolve this layer's config: layer 0 = the biome's flat flora fields, 1+ = extraFloraLayers.
-    float density; int spacingRaw; std::string mode; float fullness;
+    float density; int spacingRaw;
     const std::vector<std::pair<std::string, int>>* items;
     if (layerIdx == 0) {
         density = biome.floraDensity; spacingRaw = biome.floraSpacing;
-        mode = biome.floraMode; fullness = biome.floraFullness; items = &biome.flora;
+        items = &biome.flora;
     } else {
         const int i = layerIdx - 1;
         if (i >= static_cast<int>(biome.extraFloraLayers.size())) return false;
         const FloraLayer& L = biome.extraFloraLayers[i];
-        density = L.density; spacingRaw = L.spacing; mode = L.mode; fullness = L.fullness; items = &L.items;
+        density = L.density; spacingRaw = L.spacing; items = &L.items;
     }
     if (items->empty() || density <= 0.0f) return false;
 
@@ -1741,8 +1741,6 @@ bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement
     for (const auto& f : *items) { pick -= f.second; if (pick < 0) { chosen = &f.first; break; } }
 
     out = FloraPlacement{*chosen, jx, col.surfaceY, jz};
-    out.procedural = (mode == "procedural");
-    out.fullness = fullness;
     return true;
 }
 
@@ -1910,15 +1908,13 @@ WorldRecipe WorldGenerator::makeRecipe() const {
         WorldRecipe::BiomeTune bt;
         bt.name = b.name;
         bt.heightScale = b.heightScale;
-        bt.floraMode = b.floraMode;
-        bt.floraFullness = b.floraFullness;
         bt.floraDensity = b.floraDensity;
         bt.floraSpacing = b.floraSpacing;
         bt.floraAgeMin = b.floraAgeMin; bt.floraAgeMax = b.floraAgeMax;
         for (const auto& f : b.flora) bt.flora.push_back({f.first, f.second});
         for (const auto& L : b.extraFloraLayers) {
             WorldRecipe::FloraLayerTune lt;
-            lt.density = L.density; lt.spacing = L.spacing; lt.mode = L.mode; lt.fullness = L.fullness;
+            lt.density = L.density; lt.spacing = L.spacing;
             lt.ageMin = L.ageMin; lt.ageMax = L.ageMax;
             for (const auto& f : L.items) lt.items.push_back({f.first, f.second});
             bt.extraLayers.push_back(std::move(lt));
@@ -2002,8 +1998,6 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
         for (auto& b : m_biomes) {
             if (b.name != bt.name) continue;
             b.heightScale = bt.heightScale;
-            b.floraMode = bt.floraMode;
-            b.floraFullness = bt.floraFullness;
             b.floraDensity = bt.floraDensity;
             b.floraSpacing = bt.floraSpacing;
             if (bt.floraAgeMin >= 0.0f) { b.floraAgeMin = bt.floraAgeMin; b.floraAgeMax = bt.floraAgeMax; }
@@ -2020,7 +2014,7 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
                 b.extraFloraLayers.clear();
                 for (const auto& lt : bt.extraLayers) {
                     FloraLayer L;
-                    L.density = lt.density; L.spacing = lt.spacing; L.mode = lt.mode; L.fullness = lt.fullness;
+                    L.density = lt.density; L.spacing = lt.spacing;
                     L.ageMin = lt.ageMin; L.ageMax = lt.ageMax;
                     for (const auto& f : lt.items) L.items.emplace_back(f.templateName, f.weight);
                     if (!L.items.empty()) b.extraFloraLayers.push_back(std::move(L));
@@ -2088,8 +2082,6 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
             const auto& f = b["flora"];
             biome.floraDensity = f.value("density", 0.0f);
             biome.floraSpacing = f.value("spacing", 6);
-            biome.floraMode = f.value("mode", std::string("pool"));
-            biome.floraFullness = f.value("fullness", 0.85f);
             if (f.contains("items") && f["items"].is_array()) {
                 for (const auto& it : f["items"]) {
                     std::string tmpl = it.value("template", "");
@@ -2106,8 +2098,6 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
                 FloraLayer L;
                 L.density = lj.value("density", 0.0f);
                 L.spacing = lj.value("spacing", 6);
-                L.mode = lj.value("mode", std::string("pool"));
-                L.fullness = lj.value("fullness", 0.85f);
                 if (lj.contains("items") && lj["items"].is_array())
                     for (const auto& it : lj["items"]) {
                         std::string tmpl = it.value("template", "");

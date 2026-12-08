@@ -27,16 +27,12 @@ struct WorldRecipe {
     struct FloraLayerTune {
         float density = 0.0f;
         int   spacing = 6;
-        std::string mode = "pool";
-        float fullness = 0.85f;
         std::vector<FloraItem> items;
         float ageMin = -1.0f, ageMax = -1.0f;   // forge-v2 stand age, fraction of the species' maxLifespan (-1 = default)
     };
     struct BiomeTune {
         std::string name;
         float heightScale = 1.0f;          // terrain extremeness for this biome
-        std::string floraMode = "pool";    // "pool" (stamp templates) | "procedural" (generate)
-        float floraFullness = 0.85f;       // canopy density for procedural generation
         float floraDensity = 0.0f;
         int   floraSpacing = 6;
         std::vector<FloraItem> flora;            // layer 0
@@ -141,8 +137,7 @@ struct WorldRecipe {
                 nlohmann::json litems = nlohmann::json::array();
                 for (const auto& f : L.items)
                     litems.push_back({{"template", f.templateName}, {"weight", f.weight}});
-                nlohmann::json lj = {{"mode", L.mode}, {"fullness", L.fullness},
-                                     {"density", L.density}, {"spacing", L.spacing},
+                nlohmann::json lj = {{"density", L.density}, {"spacing", L.spacing},
                                      {"items", litems}};
                 if (L.ageMin >= 0.0f) lj["standAge"] = {L.ageMin, L.ageMax};   // forge-v2 only (pinFloraPoolV1 clears it)
                 layers.push_back(lj);
@@ -150,8 +145,7 @@ struct WorldRecipe {
             nlohmann::json bj = {
                 {"name", b.name},
                 {"extremeness", {{"heightScale", b.heightScale}}},
-                {"flora", {{"mode", b.floraMode}, {"fullness", b.floraFullness},
-                           {"density", b.floraDensity}, {"spacing", b.floraSpacing},
+                {"flora", {{"density", b.floraDensity}, {"spacing", b.floraSpacing},
                            {"items", items}}},
                 {"floraLayers", layers},
             };
@@ -259,8 +253,8 @@ struct WorldRecipe {
                         bt.heightScale = b["extremeness"].value("heightScale", 1.0f);
                     if (b.contains("flora")) {
                         const auto& f = b["flora"];
-                        bt.floraMode = f.value("mode", std::string("pool"));
-                        bt.floraFullness = f.value("fullness", 0.85f);
+                        // (TreeSystemPlan phase 6: an old recipe's "mode" / "fullness" -- the deleted procedural
+                        // trees -- are ignored)
                         bt.floraDensity = f.value("density", 0.0f);
                         bt.floraSpacing = f.value("spacing", 6);
                         if (f.contains("items") && f["items"].is_array())
@@ -271,8 +265,6 @@ struct WorldRecipe {
                     if (b.contains("floraLayers") && b["floraLayers"].is_array()) {
                         for (const auto& lj : b["floraLayers"]) {
                             FloraLayerTune L;
-                            L.mode = lj.value("mode", std::string("pool"));
-                            L.fullness = lj.value("fullness", 0.85f);
                             L.density = lj.value("density", 0.0f);
                             L.spacing = lj.value("spacing", 6);
                             if (lj.contains("items") && lj["items"].is_array())

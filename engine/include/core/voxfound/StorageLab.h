@@ -139,7 +139,7 @@ std::vector<uint8_t> encodePxb2FromRows(const V1ChunkRows& rows, Pxb2Counts* cou
 /// stamped from `<templateDir>/<templateName>.voxel` (grid 8), footprint centred on the column centre, trunk
 /// base on the area's ground at that column, clipped to the area. Like today's stamp, tree cells overwrite.
 struct FloraStampStats {
-    size_t placements = 0, stamped = 0, procedural = 0, missing = 0, cellsWritten = 0;
+    size_t placements = 0, stamped = 0, missing = 0, cellsWritten = 0;
     size_t gone = 0;   // forge-v2: planned cells whose plant is gone / not yet born at G (nothing to draw)
     size_t empty = 0;  // forge-v2: a LIVE / dead plant whose generation came back empty (a generator failure)
     std::map<std::string, int> stampedByName;

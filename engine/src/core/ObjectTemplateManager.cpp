@@ -1,7 +1,6 @@
 #include "core/voxfound/PlacementToVoxels.h"
 #include "core/ObjectTemplateManager.h"
 #include "core/WorldGenerator.h"
-#include "core/ProceduralTree.h"
 #include "core/ChunkManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/KinematicVoxelManager.h"
@@ -108,36 +107,10 @@ bool ObjectTemplateManager::loadTemplate(const std::string& filePath, const std:
                  << tmpl->interactionPoints.size() << " interaction points, "
                  << tmpl->parts.size() << " parts");
 
-    // Grow the flora decoration margin so decorateChunk's planFlora window always reaches a
-    // plant rooted this-template-radius away in a neighbor chunk. A fixed margin silently
-    // clipped any canopy wider than it at chunk seams (Increment B #1 blocker).
-    const int r = templateFootprintRadius(*tmpl);
-    if (r > kFloraMarginCap)
-        LOG_WARN_FMT("ObjectTemplateManager", "Template '" << tmpl->name << "' half-footprint "
-                     << r << " exceeds flora margin cap " << kFloraMarginCap
-                     << "; used as flora its canopy beyond " << kFloraMarginCap
-                     << " columns will clip at chunk seams");
-    m_floraMarginColumns = std::min(kFloraMarginCap, std::max(m_floraMarginColumns, r));
-
     m_templates[tmpl->name] = std::move(tmpl);
     return true;
 }
 
-// Max column overhang of a template from its stamp anchor (decorateChunk centers on
-// base = worldPos - maxExtent/2, so a voxel at relative rx sits |rx - maxX/2| columns from the
-// trunk column). Returns the larger of the X and Z overhangs — the radius the flora margin must
-// cover so no seam clips this template's footprint.
-int ObjectTemplateManager::templateFootprintRadius(const VoxelTemplate& t) {
-    glm::ivec3 mn(0), mx(0);
-    auto acc = [&](const glm::ivec3& p) { mn = glm::min(mn, p); mx = glm::max(mx, p); };
-    for (const auto& c : t.cubes)      acc(c.relativePos);
-    for (const auto& s : t.subcubes)   acc(s.parentRelativePos);
-    for (const auto& m : t.microcubes) acc(m.parentRelativePos);
-    const int halfX = mx.x / 2, halfZ = mx.z / 2;   // matches the stamp's maxExtent/2 centering
-    const int overX = std::max(mx.x - halfX, halfX - mn.x);
-    const int overZ = std::max(mx.z - halfZ, halfZ - mn.z);
-    return std::max(overX, overZ);
-}
 
 bool ObjectTemplateManager::canBakeStatic(const VoxelTemplate& tmpl) {
     // Fine-grid templates are kinematic-only: the chunk store bottoms out at
@@ -473,57 +446,7 @@ void ObjectTemplateManager::parseLine(const std::string& line, VoxelTemplate& tm
     }
 }
 
-int ObjectTemplateManager::decorateFlora(WorldGenerator& generator,
-                                         int colMinX, int colMinZ, int colMaxX, int colMaxZ) {
-    auto placements = generator.planFlora(colMinX, colMinZ, colMaxX, colMaxZ);
-    constexpr size_t kFloraCap = 3000;  // guard against runaway loads
-    if (placements.size() > kFloraCap) placements.resize(kFloraCap);
 
-    int placed = 0;
-    for (const auto& p : placements) {
-        const VoxelTemplate* t = getTemplate(p.templateName);
-        if (!t) continue;
-        // Footprint extents (cube cells) so we center the trunk on the sampled column instead
-        // of anchoring the template's min corner there.
-        glm::ivec3 mx(0);
-        for (const auto& c : t->cubes)      mx = glm::max(mx, c.relativePos);
-        for (const auto& s : t->subcubes)   mx = glm::max(mx, s.parentRelativePos);
-        for (const auto& m : t->microcubes) mx = glm::max(mx, m.parentRelativePos);
-        glm::vec3 base(static_cast<float>(p.worldX - mx.x / 2),
-                       static_cast<float>(p.surfaceY + 1),
-                       static_cast<float>(p.worldZ - mx.z / 2));
-        if (spawnTemplate(p.templateName, base, /*isStatic*/ true, /*rotation*/ 0)) ++placed;
-    }
-    LOG_INFO_FMT("ObjectTemplateManager", "decorateFlora: placed " << placed << " / "
-                 << placements.size() << " planned plants");
-    return placed;
-}
-
-namespace {
-// Per-tree-type defaults for procedural generation (materials + base height). Mirrors the
-// gen_tree.py archetype table so procedural and pooled trees of the same type theme alike.
-struct TreeTypeInfo { const char* log; const char* leaf; int baseHeight; };
-TreeTypeInfo treeTypeInfo(const std::string& type) {
-    if (type == "birch")     return {"LogBirch",   "LeafBirch",  8};
-    if (type == "spruce")    return {"LogSpruce",  "LeafSpruce", 9};
-    if (type == "pine")      return {"LogPine",    "LeafSpruce", 12};
-    if (type == "fir")       return {"LogPine",    "LeafSpruce", 14};
-    if (type == "jungle")    return {"LogJungle",  "LeafJungle", 13};
-    if (type == "palm")      return {"LogPalm",    "LeafJungle", 8};
-    if (type == "willow")    return {"Log",        "Leaf",       8};
-    if (type == "redwood")   return {"LogRedwood", "Leaf",       48};  // megaflora
-    if (type == "elder_oak") return {"LogRedwood", "Leaf",       36};  // megaflora
-    if (type == "acacia")    return {"Log",        "Leaf",       6};
-    if (type == "dead")      return {"LogSpruce",  "",           6};
-    if (type == "bush")      return {"",           "Leaf",       2};  // height doubles as radius
-    if (type == "autumn")    return {"Log",        "LeafAutumn", 7};
-    return {"Log", "Leaf", 7};  // oak / unknown
-}
-uint32_t posHash(int x, int z, uint32_t salt) {
-    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(z) * 668265263u + salt * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return h;
-}
-}  // namespace
 
 const VoxelTemplate* ObjectTemplateManager::getTemplate(const std::string& name) const {
     auto it = m_templates.find(name);

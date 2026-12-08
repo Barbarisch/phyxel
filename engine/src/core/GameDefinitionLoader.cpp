@@ -523,7 +523,6 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             if (fo.contains("template")) {
                 b.flora.clear();
                 b.flora.push_back({fo["template"].get<std::string>(), 1});
-                b.floraMode = "pool";
             }
             if (!fo.value("keepLayers", false)) b.extraLayers.clear();
         }

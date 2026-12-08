@@ -93,8 +93,6 @@ public:
     struct FloraLayer {
         float density = 0.0f;
         int spacing = 6;
-        std::string mode = "pool";       // "pool" | "procedural"
-        float fullness = 0.85f;
         std::vector<std::pair<std::string, int>> items;  // (template/type, weight)
         // forge-v2 stand age (docs/TreeSystemPlan.md §3.5): [min, max] as fractions of the picked species' maxLifespan;
         // -1 = the default for the layer (resources/flora_species_map.json)
@@ -127,11 +125,10 @@ public:
         // flora = weighted (template name, weight) pool selected per placement.
         float floraDensity = 0.0f;
         int floraSpacing = 6;            // min world-column distance between this biome's plants
-        std::string floraMode = "pool";  // "pool" = stamp templates; "procedural" = generate fresh
-        float floraFullness = 0.85f;     // canopy density for procedural generation
-        // In "pool" mode the flora pair is (template name, weight); in "procedural" mode the
-        // first is a tree TYPE (oak/birch/bush/spruce/acacia/dead). These flat fields ARE flora
-        // "layer 0" — the biome's primary vegetation band.
+        // The flora pair is (template name, weight) -- the name maps to a forge-v2 species
+        // (resources/flora_species_map.json). These flat fields ARE flora "layer 0" — the biome's
+        // primary vegetation band. (TreeSystemPlan phase 6: the "procedural" mode and its fullness
+        // went with ProceduralTree.)
         std::vector<std::pair<std::string, int>> flora;
         float floraAgeMin = -1.0f, floraAgeMax = -1.0f;   // layer 0 stand age (forge-v2; see FloraLayer)
         // Additional flora bands with their OWN spacing/density, each placed by an independent
@@ -397,12 +394,10 @@ public:
     // centers the template footprint on the column and stamps it. Kept template-agnostic so
     // WorldGenerator stays decoupled from the template/stamping subsystem.
     struct FloraPlacement {
-        std::string templateName;   // pool: template name; procedural: tree type
+        std::string templateName;   // the biome item's template name (mapped to a forge-v2 species)
         int worldX = 0;
         int surfaceY = 16;
         int worldZ = 0;
-        bool procedural = false;    // generate fresh (vs stamp a pooled template)
-        float fullness = 0.85f;     // canopy density for procedural generation
         // forge-v2 (docs/TreeSystemPlan.md §3): the plant model's inputs. species = a tree_growth.json id; cellSeed =
         // hash(planting cell, layer, world seed) (generation k's seed is floraHash(cellSeed, k)); age0 = its age at
         // G = 0 from the stand-age field; leafMat = a look override (glow bush variants) or empty.
