@@ -755,3 +755,50 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
   furnish; a house airing its neighbour at the eaves; one 1/9 row in nine dropped; a boot keeping the last world's
   registry; the tree-shadow branch); (2) WorldForge v2 as one feature merge after cleanup, stated as "hamlets
   supported, larger tiers not yet". Nothing merges without the owner's word.
+
+================================================================================================================
+2026-12-08 - BREADTH (the owner: "les do breadth"): THE LAB WORLD'S VILLAGE AND TOWN IN THE EDITOR
+================================================================================================================
+  Commit 01cc46a6 (local, not pushed). Predictions written first: village built 45 %, town built 25 %.
+  RESULT ON THE FINAL BINARY: village BUILT, town REFUSED on one route. Seven builds (exits 0,0,0,0,1,0,0).
+
+  A SETTING, NOT A FIX: on shipped settings the lazy realizer never started - the switched world's resident region
+  is 4x2x4 chunks, the village's box needs 5x4 chunk columns, the town's 7x4. The scratch project sets
+  world.voxfound.size [10,2,6]. The engine default is unchanged: a village cannot build on shipped settings. OPEN.
+
+  VILLAGE (site 1, box (-1304,-3,168)..(-1176,90,264)):
+    first run REFUSED (32 pass + 1 residents'-graph entry): a lot was asked at door + 2 cells, under the tavern's
+    gable roof, so the asker stood on the roof (feet 258, ground 213). The asked cell is now seated from the door's
+    threshold. After: BUILT, "32 walkable, 0 blocked over 32 routes (10 front doors of 10 built)", 215 objects
+    (10 structure / 115 fixture / 74 item / 16 template), 72 lights, registry 10, sum 6fb2a568d303dd42 over
+    158,643,885 voxels - the same in 5 editor builds and after 2 restarts. Job 55-61 s. 4.3 GB. FPS 15-29.
+  TOWN (site 2, box (-1190,-8,610)..(-1002,85,718)), three outcomes:
+    1. REFUSED 64/2: lot 20's door faced lot 19's flank across one cell; doorsteps cut a slot through lot 19's wall.
+    2. broad planner rule (nothing within 2 cells of a front wall): BUILT 65/0 but 18 of 20 reported buildings
+       stood (a butcher and a croft aired by the next lot's house). The registry now carries each footprint and
+       the no-stacking test compares footprint with footprint -> BUILT, 20 standing, 552 objects, 2b07759fe140f785
+       over 204,949,681, 83 s, 4.8 GB. But that rule re-planned the baseline (civ) town and blocked a door there.
+    3. FINAL rule (no building in the 2 cells straight out of a door - SettlementMapPlanner frontStrip): baseline
+       town map unchanged; lab town REFUSED "64 walkable, 1 blocked over 65 routes": hall_house @-1039,644 has no
+       seat - its stoop drops 189 -> 186 -> 181 in one cell (treads 4 and 2 columns, the walker needs 5; a 5-micro
+       riser). NOT FIXED. Undone to 8fb594ad2308542e over 202,873,147, twice (restored_voxels 2,633,870,
+       voxels_not_undone false).
+    Also open: two L-shaped taverns refused by the forge in every town run (upstairs chamber unreachable), lots
+    left empty; the outcome text still says "22 buildings". Town lights 179 after build vs 191 after restart
+    (outcome 2). A thatch roof butts into the tavern's wall in outcome 2's frame.
+  RIGS: every live-site rig now generates the editor's world (asTheEditorsFirstLoad; flora on;
+    REHEARSAL_RIG_BLANK_WORLD=1 is the control). Civ village test GREEN 34/0 on the corrected world. Civ town test
+    RED on the corrected world (gate 75/0, first failure line 938: approachDiffers 4, bound 1 - four lots' paving
+    1-3 micro over the map's way level); green on the control world. Lab village rig vs editor: ground equal,
+    outcome equal, built sum DIFFERS (rig 21e74705d951b645 over 158,643,866; 4 of 40 chunks; LogBirch 118 vs 92,
+    19 Metal voxels only in the editor - unidentified). Lab tests stay DISABLED_. The other ~50 live-site tests
+    were NOT run on the changed rigs. The last comment/constant edit to SettlementMapLiveSiteTest.cpp is uncompiled.
+  PLACER: recordsAreStandingShells() runs on every sink build; red via test-only REHEARSAL_OVERLAP_BY_BOX=1 ("24
+    painted, 23 registry, 23 records"). CanvasPlacerTest 12/12 (3 fail under the stub). DISABLED_: a new eave over
+    an old wall clears nothing, yet the old building silently loses 368 of 2,544 shell cells to the excavation.
+  ROUTE COUNTS: nothing stopped being asked - 37 = 34 asked + 3 graph entries; 76 = 75 + 1.
+  RULE SLIPS: build 3 started while phyxel-trees' cl.exe ran; a kill pattern killed the agent's own waiting shells.
+  MY OWN READING: frames ed/rehearsal_ed_village_above.png and _street.png show the houses, fences, ways and
+    residents; ed/rehearsal_ed_r4_town_above.png is outcome 2's town (superseded binary). gate_lines.txt and
+    lazy.json agree with the above. Note: the door-threshold fix is already present at 13cb66e9 (it came from the
+    cut-off pass's WIP commit), not in 01cc46a6's diff. Not yet audited.

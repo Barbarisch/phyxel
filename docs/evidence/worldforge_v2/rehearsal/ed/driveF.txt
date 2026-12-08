@@ -1,0 +1,216 @@
+free MB 11807
+total 4
+drwxr-xr-x 1 reaper 197121 0 Dec  8 15:58 .
+drwxr-xr-x 1 reaper 197121 0 Dec  1 12:57 ..
+-rwxr-xr-x 1 reaper 197121 17027072 Dec  8 15:49 build/editor/Release/phyxel.exe
+api up after ~6s
+engine pid 31156 working set MB 2543 private MB 3758
+free MB 9104
+region at boot: [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+site 1 village at -1240,216 80x48 surfaceY 22 (from -1530,-1040)
+focus at -1540,-1040 15:59:02: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 16:05:45: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 16096
+focus at -1240,216 16:06:46: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 17815
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 16:07:11: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 14850
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+engine pid 31156 working set MB 2655 private MB 4203
+free MB 9228
+outcome for site 1 after ~20s poll
+hold box of site 1: {"min":[-1304,-3,168],"max":[-1176,90,264]}
+=== READS village 16:07:47
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":10,"error":"","id":1,"status":"built"}],"sample_stride":4,"started":[1],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': '6fb2a568d303dd42', 'voxels': 158643885, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'template': 16, 'item': 74, 'structure': 10} distinct ids 215
+lights: point_light_count 72 listed 72 distinct positions 72 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 31156 working set MB 2753 private MB 4327
+free MB 9473
+job 1000000 worldforge: 1 sites complete elapsed s 56.433 units 35 / 35 over33ms 22 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 10, "id": 1, "lot_failures": 0, "residents": 0, "status": "built", "tier": "village"}], "success": true}
+   slowest units (ms): [('site 1: grading + paving ways', 8387), ('site 1: nav rebuild', 4810), ('site 1: walkability gate', 3594), ('site 1: building 10/10', 2711), ('site 1: building 4/10', 1784), ('site 1: building 6/10', 1449)]  sum ms 32870
+  structure house_1 pos {'x': -1215, 'y': 24, 'z': 207} bbox {'x': -1216, 'y': 24, 'z': 206} {'x': -1209, 'y': 28, 'z': 223} typology longhouse rooms 3
+  structure house_2 pos {'x': -1226, 'y': 24, 'z': 193} bbox {'x': -1227, 'y': 24, 'z': 192} {'x': -1220, 'y': 30, 'z': 201} typology croft rooms 1
+  structure house_3 pos {'x': -1238, 'y': 24, 'z': 206} bbox {'x': -1238, 'y': 24, 'z': 205} {'x': -1223, 'y': 31, 'z': 212} typology longhouse rooms 3
+  structure house_4 pos {'x': -1237, 'y': 24, 'z': 219} bbox {'x': -1238, 'y': 24, 'z': 218} {'x': -1221, 'y': 31, 'z': 227} typology hall_house rooms 3
+  structure house_8 pos {'x': -1239, 'y': 24, 'z': 194} bbox {'x': -1240, 'y': 24, 'z': 193} {'x': -1233, 'y': 28, 'z': 202} typology croft rooms 1
+  structure house_9 pos {'x': -1217, 'y': 24, 'z': 230} bbox {'x': -1217, 'y': 24, 'z': 229} {'x': -1210, 'y': 31, 'z': 236} typology croft rooms 1
+  structure house_5 pos {'x': -1257, 'y': 24, 'z': 212} bbox {'x': -1258, 'y': 24, 'z': 212} {'x': -1251, 'y': 31, 'z': 227} typology longhouse rooms 3
+  structure house_6 pos {'x': -1268, 'y': 25, 'z': 198} bbox {'x': -1269, 'y': 25, 'z': 197} {'x': -1252, 'y': 29, 'z': 206} typology hall_house rooms 3
+  structure house_7 pos {'x': -1276, 'y': 25, 'z': 226} bbox {'x': -1277, 'y': 25, 'z': 225} {'x': -1268, 'y': 29, 'z': 232} typology croft rooms 1
+  structure house_10 pos {'x': -1237, 'y': 24, 'z': 232} bbox {'x': -1238, 'y': 24, 'z': 231} {'x': -1219, 'y': 34, 'z': 239} typology tavern rooms 7
+chunksums: whole 6fb2a568d303dd42 158643885 present 40 ; per-chunk rows 40
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261208_161121_893.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1470169 Dec  8 16:11 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_village_above.png
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261208_161137_568.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1815922 Dec  8 16:11 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_village_street.png
+site 2 town at -1096,664 140x60 surfaceY 18 (from -1240,248)
+focus at -1396,248 16:11:54: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":28,"x":-1396,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 14850
+focus at -1396,664 16:13:51: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":25,"x":-1396,"z":664}; region [-45, 0, 16] [-36, 1, 21] pending False shifts 28 last_shift_ms 14952
+focus at -1096,664 16:14:34: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":664}; region [-41, 0, 16] [-32, 1, 21] pending False shifts 29 last_shift_ms 17699
+need chunks x -38..-32 z 19..22; region [-41, 0, 16]..[-32, 1, 21] -> not covered
+focus at -1096,696 16:15:02: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":696}; region [-41, 0, 18] [-32, 1, 23] pending False shifts 30 last_shift_ms 13984
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+engine pid 31156 working set MB 2916 private MB 4540
+free MB 9405
+outcome for site 2 after ~35s poll
+hold box of site 2: {"min":[-1190,-8,610],"max":[-1002,85,718]}
+=== READS town 16:15:53
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":10,"error":"","id":1,"status":"built"},{"buildings":0,"chunks_changed_outside_snapshot":0,"chunks_left_region":0,"discarded_chunks":0,"error":"unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)","forgotten_objects":42,"id":2,"kept_dirty_chunks":0,"lights_made":64,"removed_fixtures":256,"removed_item_props":234,"removed_lights":64,"removed_locations":20,"removed_structures":20,"restored_chunks":13,"restored_voxels":2633870,"snapshot_bytes":44640704,"snapshot_chunks":56,"snapshot_chunks_added_on_arrival":0,"status":"refused","structure_leftovers_removed":{"fixtures":0,"lights":0,"props":0},"voxels_not_undone":false}],"sample_stride":4,"started":[1,2],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '8fb594ad2308542e', 'voxels': 202873147, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'item': 74, 'template': 16, 'structure': 10} distinct ids 215
+lights: point_light_count 45 listed 45 distinct positions 45 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 31156 working set MB 2583 private MB 4299
+free MB 9824
+job 1000000 worldforge: 1 sites complete elapsed s 544.593 units 35 / 35 over33ms 22 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 10, "id": 1, "lot_failures": 0, "residents": 0, "status": "built", "tier": "village"}], "success": true}
+   slowest units (ms): [('site 1: grading + paving ways', 8387), ('site 1: nav rebuild', 4810), ('site 1: walkability gate', 3594), ('site 1: building 10/10', 2711), ('site 1: building 4/10', 1784), ('site 1: building 6/10', 1449)]  sum ms 32870
+job 1000001 worldforge: 1 sites complete elapsed s 77.074 units 60 / 60 over33ms 36 result {"plan_hash": "9055894318058997290", "sites": [{"error": "unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)", "gate": {"blocked": 1, "built": 20, "doors": 20, "error": "unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a roa
+   slowest units (ms): [('site 2: walkability gate', 12009), ('site 2: grading + paving ways', 9870), ('site 2: door spurs', 2234), ('site 2: street sweep', 1866), ('site 2: building 16/22', 1783), ('site 2: building 21/22', 1770)]  sum ms 48232
+  structure house_1 pos {'x': -1215, 'y': 24, 'z': 207} bbox {'x': -1216, 'y': 24, 'z': 206} {'x': -1209, 'y': 28, 'z': 223} typology longhouse rooms 3
+  structure house_2 pos {'x': -1226, 'y': 24, 'z': 193} bbox {'x': -1227, 'y': 24, 'z': 192} {'x': -1220, 'y': 30, 'z': 201} typology croft rooms 1
+  structure house_3 pos {'x': -1238, 'y': 24, 'z': 206} bbox {'x': -1238, 'y': 24, 'z': 205} {'x': -1223, 'y': 31, 'z': 212} typology longhouse rooms 3
+  structure house_4 pos {'x': -1237, 'y': 24, 'z': 219} bbox {'x': -1238, 'y': 24, 'z': 218} {'x': -1221, 'y': 31, 'z': 227} typology hall_house rooms 3
+  structure house_8 pos {'x': -1239, 'y': 24, 'z': 194} bbox {'x': -1240, 'y': 24, 'z': 193} {'x': -1233, 'y': 28, 'z': 202} typology croft rooms 1
+  structure house_9 pos {'x': -1217, 'y': 24, 'z': 230} bbox {'x': -1217, 'y': 24, 'z': 229} {'x': -1210, 'y': 31, 'z': 236} typology croft rooms 1
+  structure house_5 pos {'x': -1257, 'y': 24, 'z': 212} bbox {'x': -1258, 'y': 24, 'z': 212} {'x': -1251, 'y': 31, 'z': 227} typology longhouse rooms 3
+  structure house_6 pos {'x': -1268, 'y': 25, 'z': 198} bbox {'x': -1269, 'y': 25, 'z': 197} {'x': -1252, 'y': 29, 'z': 206} typology hall_house rooms 3
+  structure house_7 pos {'x': -1276, 'y': 25, 'z': 226} bbox {'x': -1277, 'y': 25, 'z': 225} {'x': -1268, 'y': 29, 'z': 232} typology croft rooms 1
+  structure house_10 pos {'x': -1237, 'y': 24, 'z': 232} bbox {'x': -1238, 'y': 24, 'z': 231} {'x': -1219, 'y': 34, 'z': 239} typology tavern rooms 7
+chunksums: whole 8fb594ad2308542e 202873147 present 56 ; per-chunk rows 56
+--- log lines
+[32m[16:15:06.195] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 7 pieces, 1133 voxels, 108 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:06.730] [INFO] [Settlement] lot 6 (bakery) furnished on 1/8 m: 7 pieces (1133 voxels, 108 cells refused over the shell), 7 fixture records, 26 item props, 3 lights, 2 unplaced, 0 without a 1/8 m template, structure_id 16[0m
+  [error] room_unreachable_realized (story 1): a character-box cannot physically reach room 'chamber' on the BUILT shell (blocked opening or unbuilt stair)[0m
+[33m[16:15:06.943] [WARN] [Settlement] lot 7 (tavern) refused: "realized shell failed traversal: 1 unreachable room(s)" - a map lot has no re-roll (D49); lot left EMPTY (recorded)[0m
+[32m[16:15:06.987] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 1627 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:07.618] [INFO] [Settlement] lot 8 (general_store) furnished on 1/8 m: 10 pieces (1627 voxels, 0 cells refused over the shell), 10 fixture records, 23 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 17[0m
+[32m[16:15:07.695] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 8 pieces, 1262 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:08.401] [INFO] [Settlement] lot 9 (bakery) furnished on 1/8 m: 8 pieces (1262 voxels, 0 cells refused over the shell), 8 fixture records, 25 item props, 3 lights, 1 unplaced, 0 without a 1/8 m template, structure_id 18[0m
+[32m[16:15:08.496] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 1515 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:09.132] [INFO] [Settlement] lot 10 (apothecary) furnished on 1/8 m: 10 pieces (1515 voxels, 0 cells refused over the shell), 10 fixture records, 23 item props, 3 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 19[0m
+[32m[16:15:09.271] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:10.672] [INFO] [Settlement] lot 11 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 20[0m
+[32m[16:15:10.803] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:12.211] [INFO] [Settlement] lot 12 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 21[0m
+[32m[16:15:12.318] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 5 pieces, 352 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:13.024] [INFO] [Settlement] lot 13 (croft) furnished on 1/8 m: 5 pieces (352 voxels, 0 cells refused over the shell), 5 fixture records, 5 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 22[0m
+[32m[16:15:13.143] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 9 pieces, 862 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:13.841] [INFO] [Settlement] lot 14 (butcher) furnished on 1/8 m: 9 pieces (862 voxels, 0 cells refused over the shell), 9 fixture records, 3 item props, 2 lights, 1 unplaced, 0 without a 1/8 m template, structure_id 23[0m
+[32m[16:15:14.157] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 37 pieces, 4812 voxels, 0 cells refused (over the shell), 2 without a 1/8 m template[0m
+[32m[16:15:15.717] [INFO] [Settlement] lot 15 (tavern) furnished on 1/8 m: 37 pieces (4812 voxels, 0 cells refused over the shell), 37 fixture records, 12 item props, 10 lights, 3 unplaced, 2 without a 1/8 m template, structure_id 24[0m
+[32m[16:15:15.853] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 1009 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:16.382] [INFO] [Settlement] lot 16 (butcher) furnished on 1/8 m: 10 pieces (1009 voxels, 0 cells refused over the shell), 10 fixture records, 3 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 25[0m
+[32m[16:15:16.493] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 6 pieces, 955 voxels, 108 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:17.029] [INFO] [Settlement] lot 17 (bakery) furnished on 1/8 m: 6 pieces (955 voxels, 108 cells refused over the shell), 6 fixture records, 25 item props, 3 lights, 3 unplaced, 0 without a 1/8 m template, structure_id 26[0m
+[32m[16:15:17.146] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 854 voxels, 29 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:17.788] [INFO] [Settlement] lot 18 (blacksmith) furnished on 1/8 m: 10 pieces (854 voxels, 29 cells refused over the shell), 10 fixture records, 1 item props, 3 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 27[0m
+[32m[16:15:17.940] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 20 pieces, 2133 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:19.653] [INFO] [Settlement] lot 19 (hall_house) furnished on 1/8 m: 20 pieces (2133 voxels, 0 cells refused over the shell), 20 fixture records, 6 item props, 4 lights, 1 unplaced, 0 without a 1/8 m template, structure_id 28[0m
+[32m[16:15:19.823] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:21.537] [INFO] [Settlement] lot 20 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 29[0m
+[32m[16:15:21.711] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:15:23.227] [INFO] [Settlement] lot 21 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 6 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 30[0m
+[32m[16:15:25.610] [INFO] [Settlement] REHEARSAL-DIAG door spurs read back: of 681 planned columns 0 do not stand at their planned surface (0 over it, worst 0 micro; 0 under it or empty):[0m
+[32m[16:15:41.245] [INFO] [Settlement] walkability gate: the market - 1 crossings walked, 0 blocked; stall fronts reached 3 of 3 (recorded only)[0m
+[32m[16:15:41.732] [INFO] [Settlement] walkability gate: the residents' graph - 22 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)[0m
+[32m[16:15:41.747] [INFO] [Settlement] walkability gate: 64 walkable, 1 blocked over 65 routes (20 front doors of 20 built, 0 skipped)[0m
+[33m[16:15:41.772] [WARN] [Settlement] walkability gate BLOCKED the build (1 blocked routes, 0 front door(s) unseated) - nav rebuild skipped; the settlement is a refused outcome[0m
+[33m[16:15:41.971] [WARN] [WorldForge] [WORLDFORGE] site 2 (town) REFUSED: unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate) - not checkpointed[0m
+[32m[16:15:44.155] [INFO] [WorldForge] [WORLDFORGE] lazy: site 2 undone: 2633870 voxels written back in 13 of 56 snapshot chunks (0 had left the region, 0 chunks changed OUTSIDE the snapshot and were not undone), 20 structure-registry entries removed[0m
+[32m[16:15:44.155] [INFO] [WorldForge] [WORLDFORGE] lazy: site 2 refused: unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)[0m
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261208_162040_498.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1204001 Dec  8 16:20 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_town_above.png
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261208_162056_088.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1448622 Dec  8 16:20 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_town_street.png
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261208_162111_587.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1585085 Dec  8 16:21 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_town_east.png
+save: {"mode":"dirty","success":true,"voxfound":{"bytes":1273364,"chunks":[],"codec":"PXF3 v1","encode_ms":0.0,"region_chunks":120,"saved_chunks":0,"saved_from_stream_cache":12,"wall_ms":6.2815,"write_ms":0
+=== READS town_saved 16:21:16
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":10,"error":"","id":1,"status":"built"},{"buildings":0,"chunks_changed_outside_snapshot":0,"chunks_left_region":0,"discarded_chunks":0,"error":"unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)","forgotten_objects":42,"id":2,"kept_dirty_chunks":0,"lights_made":64,"removed_fixtures":256,"removed_item_props":234,"removed_lights":64,"removed_locations":20,"removed_structures":20,"restored_chunks":13,"restored_voxels":2633870,"snapshot_bytes":44640704,"snapshot_chunks":56,"snapshot_chunks_added_on_arrival":0,"status":"refused","structure_leftovers_removed":{"fixtures":0,"lights":0,"props":0},"voxels_not_undone":false}],"sample_stride":4,"started":[1,2],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '8fb594ad2308542e', 'voxels': 202873147, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'item': 74, 'template': 16, 'structure': 10} distinct ids 215
+lights: point_light_count 45 listed 45 distinct positions 45 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 31156 working set MB 2620 private MB 4229
+free MB 9861
+killed 31156
+remaining mine: []
+total 5404
+drwxr-xr-x 1 reaper 197121       0 Dec  8 15:58 .
+drwxr-xr-x 1 reaper 197121       0 Dec  1 12:57 ..
+-rw-r--r-- 1 reaper 197121    8192 Dec  8 15:58 default.db
+-rw-r--r-- 1 reaper 197121   32768 Dec  8 15:58 default.db-shm
+-rw-r--r-- 1 reaper 197121 4231272 Dec  8 16:21 default.db-wal
+-rw-r--r-- 1 reaper 197121 1250524 Dec  8 16:20 default.db.watergen
+-rwxr-xr-x 1 reaper 197121 17027072 Dec  8 15:49 build/editor/Release/phyxel.exe
+api up after ~6s
+=== READS restart_boot 16:22:32
+lazy: {"debug_refuse_next":false,"enabled":false,"success":true}
+placed: n= 215 {'fixture': 115, 'item': 74, 'template': 16, 'structure': 10} distinct ids 215
+lights: point_light_count 45 listed 45 distinct positions 45 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 1 load_skipped 0
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 39424 working set MB 2138 private MB 3713
+free MB 10283
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+site 1 village at -1240,216 80x48 surfaceY 22 (from -1530,-1040)
+focus at -1540,-1040 16:22:37: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 16:29:18: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 16147
+focus at -1240,216 16:30:19: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 18898
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 16:30:40: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15289
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+=== READS village_restart 16:31:27
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': '6fb2a568d303dd42', 'voxels': 158643885, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'item': 74, 'template': 16, 'structure': 10} distinct ids 215
+lights: point_light_count 72 listed 72 distinct positions 72 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 39424 working set MB 2559 private MB 4150
+free MB 10052
+site 2 town at -1096,664 140x60 surfaceY 18 (from -1240,248)
+focus at -1396,248 16:31:55: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":28,"x":-1396,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15289
+focus at -1396,664 16:33:48: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":25,"x":-1396,"z":664}; region [-45, 0, 16] [-36, 1, 21] pending False shifts 28 last_shift_ms 14843
+focus at -1096,664 16:34:31: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":664}; region [-41, 0, 16] [-32, 1, 21] pending False shifts 29 last_shift_ms 17850
+need chunks x -38..-32 z 19..22; region [-41, 0, 16]..[-32, 1, 21] -> not covered
+focus at -1096,696 16:34:59: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":696}; region [-41, 0, 18] [-32, 1, 23] pending False shifts 30 last_shift_ms 14356
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+=== READS town_restart 16:35:48
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":0,"chunks_changed_outside_snapshot":0,"chunks_left_region":0,"discarded_chunks":0,"error":"unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)","forgotten_objects":42,"id":2,"kept_dirty_chunks":0,"lights_made":64,"removed_fixtures":256,"removed_item_props":234,"removed_lights":64,"removed_locations":20,"removed_structures":20,"restored_chunks":13,"restored_voxels":2633870,"snapshot_bytes":44640704,"snapshot_chunks":56,"snapshot_chunks_added_on_arrival":0,"status":"refused","structure_leftovers_removed":{"fixtures":0,"lights":0,"props":0},"voxels_not_undone":false}],"sample_stride":4,"started":[2],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '8fb594ad2308542e', 'voxels': 202873147, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'item': 74, 'template': 16, 'structure': 10} distinct ids 215
+lights: point_light_count 45 listed 45 distinct positions 45 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 39424 working set MB 2365 private MB 4025
+free MB 10003
+--- log lines after restart
+[32m[16:35:16.262] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:35:18.010] [INFO] [Settlement] lot 20 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 29[0m
+[32m[16:35:18.132] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[16:35:19.670] [INFO] [Settlement] lot 21 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 6 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 30[0m
+[32m[16:35:22.089] [INFO] [Settlement] REHEARSAL-DIAG door spurs read back: of 681 planned columns 0 do not stand at their planned surface (0 over it, worst 0 micro; 0 under it or empty):[0m
+[32m[16:35:37.686] [INFO] [Settlement] walkability gate: the market - 1 crossings walked, 0 blocked; stall fronts reached 3 of 3 (recorded only)[0m
+[32m[16:35:38.173] [INFO] [Settlement] walkability gate: the residents' graph - 22 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)[0m
+[32m[16:35:38.179] [INFO] [Settlement] walkability gate: 64 walkable, 1 blocked over 65 routes (20 front doors of 20 built, 0 skipped)[0m
+[33m[16:35:38.216] [WARN] [Settlement] walkability gate BLOCKED the build (1 blocked routes, 0 front door(s) unseated) - nav rebuild skipped; the settlement is a refused outcome[0m
+[33m[16:35:38.684] [WARN] [WorldForge] [WORLDFORGE] site 2 (town) REFUSED: unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate) - not checkpointed[0m
+[32m[16:35:40.878] [INFO] [WorldForge] [WORLDFORGE] lazy: site 2 undone: 2633870 voxels written back in 13 of 56 snapshot chunks (0 had left the region, 0 chunks changed OUTSIDE the snapshot and were not undone), 20 structure-registry entries removed[0m
+[32m[16:35:40.878] [INFO] [WorldForge] [WORLDFORGE] lazy: site 2 refused: unwalkable: 1 of 65 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)[0m
+killed 39424
+remaining mine: []
+DRIVE F DONE 16:36:08
