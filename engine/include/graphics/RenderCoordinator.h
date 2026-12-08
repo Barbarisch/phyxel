@@ -449,7 +449,7 @@ public:
     /// and their shadow casters) so the 1/8 m preview of the same scene is measured alone, in the same session.
     /// docs/VoxelFoundationPlan.md F7.29: the switched world's grass -- per region chunk (world origin) its grass
     /// instances (tex bits 20-22 = the 1/8 m ground's sink below the cube top), drawn by today's grass pipeline in
-    /// the scene + near-shadow passes while today's world is hidden. Replacing waits for the device (switch-on only).
+    /// the scene + near-shadow passes while today's world is hidden. Replacing retires the old buffer (freed after the frames in flight, TreeSystemPlan phase 4).
     void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks);
     /// TreeSystemPlan phase 4 budget: the same from per-chunk POINTERS (no copy of every chunk's blades)
     void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>& chunks);

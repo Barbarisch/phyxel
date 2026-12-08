@@ -357,3 +357,20 @@ TEST(FloraApi, ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand) {
     EXPECT_GT(rooted, 0u);
     EXPECT_EQ(missed, 0u) << "every plant rooted in the lot is felled with noRegrow";
 }
+
+// Phase 5 (editor UI): the panel's species list comes from the API -- every species in the world's table, with its
+// form and lifespan (the age slider's range), in table order. RED before the action existed ("unknown flora action").
+TEST(FloraApi, SpeciesListsEveryTableEntryWithFormAndLifespan) {
+    ApiWorld w;
+    const json r = w.call("species", json::object());
+    ASSERT_FALSE(r.contains("error")) << r.dump().substr(0, 200);
+    ASSERT_TRUE(r.contains("species") && r["species"].is_array());
+    const auto& all = w.gen.floraSpecies()->all();
+    ASSERT_EQ(r["species"].size(), all.size());
+    for (size_t i = 0; i < all.size(); ++i) {
+        const json& s = r["species"][i];
+        EXPECT_EQ(s.value("id", std::string()), all[i].id);
+        EXPECT_EQ(s.value("form", std::string()), std::string(growthFormName(all[i].form)));
+        EXPECT_DOUBLE_EQ(s.value("max_lifespan_yr", -1.0), all[i].maxLifespanYr);
+    }
+}

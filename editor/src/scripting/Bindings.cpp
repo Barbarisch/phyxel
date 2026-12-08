@@ -228,8 +228,8 @@ PYBIND11_EMBEDDED_MODULE(phyxel, m) {
 
     // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API, the same functions the /api/flora/* routes call.
     // phyxel.flora.<action>(**fields) -> dict (fields and returns: the §4 table).
-    auto flora = m.def_submodule("flora", "Flora: preview, state, damage, plant, growth, place_plant, stand_age");
-    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age"}) {
+    auto flora = m.def_submodule("flora", "Flora: preview, state, damage, plant, growth, place_plant, stand_age, species");
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
         const std::string action = a;
         flora.def(a, [action](py::kwargs kw) -> py::object {
             auto json = py::module_::import("json");

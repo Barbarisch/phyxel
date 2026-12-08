@@ -5053,9 +5053,9 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_shadow", params, 30000).dump(), "application/json");
     });
 
-    // POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age} -- docs/TreeSystemPlan.md §4 (phase 3.5):
+    // POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age,species} -- docs/TreeSystemPlan.md §4 (phase 3.5):
     // the flora API (fields and returns: the §4 table). Each queues "flora_<action>" to the main thread.
-    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age"}) {
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
         const std::string action = a;
         srv.Post(("/api/flora/" + action).c_str(), [this, action](const httplib::Request& req, httplib::Response& res) {
             json params = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);

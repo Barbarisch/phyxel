@@ -3950,6 +3950,11 @@ async def list_tools() -> list[Tool]:
                 "force": {"type": "boolean"}}, "required": ["species", "x", "z"]},
         ),
         Tool(
+            name="flora_species",
+            description="The world's flora species table (forge-v2 worlds): every species' id, growth form and maximum lifespan (years) -- the editor's species list and age-slider range.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
             name="flora_stand_age",
             description="Paint stand age: rectangle x0,z0,x1,z1 (m), age_min, age_max (years); implicit plants inside re-derive their age, recorded plants only with include_recorded. Stored in the world recipe.",
             inputSchema={"type": "object", "properties": {
@@ -6236,7 +6241,7 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     # --- Flora (docs/TreeSystemPlan.md §4): POST /api/flora/<action> with the args as the body ---
     elif name in ("flora_preview", "flora_state", "flora_damage", "flora_plant", "flora_growth",
-                  "flora_place_plant", "flora_stand_age"):
+                  "flora_place_plant", "flora_stand_age", "flora_species"):
         return await api_post("/api/flora/" + name[len("flora_"):], dict(args), timeout=120)
 
     # --- Water (every water debug route is POST /api/debug/<name> with the args as the body) ---

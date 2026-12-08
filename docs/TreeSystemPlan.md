@@ -857,6 +857,23 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     max frames 2.72 / 2.66 / 2.69 / 2.72 ms -- all <= 4 ms. Caveat: `/api/flora/plant` (a species PREVIEW) returned
     0 nodes for the placed plant, so the rig severed node 1 -- with the notch that cut most of the crown, more than
     "a branch"; the seam claim does not depend on which node.
+  - **AUDIT of the budget round (2026-12-08, independent solution-auditor) -- CORRECTIONS to the entries above.**
+    (1) OVER-CLAIM: "small re-stamps within the 4 ms budget" (Rig B run 1) is NOT proven -- `restamp_last.max_frame_ms`
+    is only the re-stamp's own snapshot / swap work (max(snapMs, swapMs)); it leaves out the renderer's re-upload
+    (drawFrame/Record), the grass upload and the occupancy repack in the same or later frames (S1 shows the gap: 26
+    ms by that metric vs a 111.6 ms whole frame), and the four 2.66-2.72 ms values sit at the snapshot's 2.5 ms copy
+    cut-off. Rig B run 2 measures the WHOLE frame (the recorder around each step vs the idle p99). (2) the snapshot cap
+    is checked only between whole-chunk copies: worst snapshot frame 3.1 ms in one run, 14.0 ms in the next -- "18 ->
+    3.1 ms" was a single run (the first frame's fixed setup is not split either). (3) Rig B run 1 read once after
+    sever + notch + 40 y (the growth alone changes both chunks): run 2 reads after each step and checks the sever in
+    the record. Nits fixed: stale `voxFoundOccReady` entries of chunks that left the region are pruned at each swap;
+    retired buffers are freed while the window is minimized (no fence wait runs there); a stale comment. Checked
+    sound by the auditor: occupancy fast path equal; takeReady revision semantics; the multi-frame snapshot's
+    consistency; retireBuffer's F+3 timing; the off-thread chunk free; the grass budget's termination.
+  - **S4 streaming flight re-measured (2026-12-08, `p4_stress_s4r1_full.txt`).** Both flights complete; `VF Stream`
+    stalls through the old-growth strip: cold worst 526 ms (p99 83), warm worst 2,305 ms (p99 439) -- the switched
+    world's streaming install on the main thread, made heavy by old-growth flora volume (worse than the ~1 s recorded
+    earlier). Recorded; raised to the owner as a scope question (streaming system vs flora task) at the phase-5 stop.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
@@ -1568,6 +1585,7 @@ Shade tolerance is excluded (§1.3).
 | `POST /api/flora/state` | `x`,`z` (m) | form, species, seed, generation, age0, g0, rate, pinned, tOffset, `T`, current age, stage, **life state, decay stage**, cause, felled, cut height, severed count, stunted stage, noRegrow |
 | `POST /api/flora/plant` | `x`,`z` (m) + any of `set_age` (years), `rate`, `pinned` | the record after, or the refusal reason |
 | `POST /api/flora/growth` | `mode`, `years_per_day`, `advance_years`, optional rectangle | mode, rate, `G` after, plants that changed stage (applied / queued) |
+| `POST /api/flora/species` (phase 5) | none | every species in the world's table, in table order: id, form, `max_lifespan_yr` (the editor's species list and age-slider range) |
 | `POST /api/flora/damage` | `x`,`z` (m), `kind` (`stunt`/`kill`/`notch`/`sever`/`fell`), `cause`, `notch_fraction` (0–1), `height` (m) | life state before → after, the record after, decay stage |
 
 **Clamps,** each with its reason written at the clamp:

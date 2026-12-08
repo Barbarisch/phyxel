@@ -2366,6 +2366,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_cameraPanel->setInputManager(inputManager);
     m_cameraPanel->setGameplayController(&cameraCtl_, &gameplayRigOverride_);
 
+    // docs/TreeSystemPlan.md phase 5: the flora panel -- every action through the flora API (VoxFoundWorld)
+    m_floraPanel = std::make_unique<Editor::FloraPanel>();
+    m_floraPanel->setApi([this](const std::string& action, const nlohmann::json& params) -> nlohmann::json {
+        if (!vfw) return {{"error", "no switched world"}};
+        return vfw->handleFloraApi(action, params);
+    });
+    m_floraPanel->setCrosshair([this]() -> std::optional<glm::vec3> {
+        if (!voxelInteractionSystem || !voxelInteractionSystem->hasHoveredCube()) return std::nullopt;
+        const auto& loc = voxelInteractionSystem->getCurrentHoveredLocation();
+        return glm::vec3(loc.worldPos) + glm::vec3(0.5f, 1.0f, 0.5f);   // the hovered cube's top centre (m)
+    });
+
     // Create the texture editor panel
     m_textureEditor = std::make_unique<Editor::TextureEditorPanel>();
     m_textureEditor->setVulkanDevice(vulkanDevice);
@@ -3086,6 +3098,7 @@ void Application::run() {
             if (m_cameraPanel && m_showCameraPanel) {
                 m_cameraPanel->render(&m_showCameraPanel);
             }
+            if (m_floraPanel && m_showFloraPanel) m_floraPanel->render(&m_showFloraPanel);   // TreeSystemPlan phase 5
 
             if (m_bestiaryPanel && m_showBestiaryPanel) {
                 m_bestiaryPanel->tick(deltaTime);
@@ -15393,6 +15406,7 @@ void Application::registerWorldForgeCommands() {
         const bool visible = cmd.params.value("visible", true);
         if (panel == "world_map") m_showWorldMapPanel = visible;
         else if (panel == "camera") m_showCameraPanel = visible;
+        else if (panel == "flora") m_showFloraPanel = visible;   // TreeSystemPlan phase 5
         else if (panel == "properties") m_showProperties = visible;
         else {
             r = {{"error", "unknown panel '" + panel + "' (world_map, camera, properties)"}};
@@ -16540,7 +16554,7 @@ void Application::registerEffectsCommands() {
     // camera ladder at a real tree instead of guessing from screenshots.
     // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API -- one handler per action, all through
     // VoxFoundWorld::handleFloraApi (the Python flora module calls the same function)
-    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age"}) {
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
         const std::string action = a;
         reg.on("flora_" + action, [this, action](const Core::APICommand& cmd, nlohmann::json& r) {
             r = vfw ? vfw->handleFloraApi(action, cmd.params) : nlohmann::json{{"error", "no VoxFound world"}};
@@ -20239,6 +20253,7 @@ void Application::renderMainMenuBar() {
             ImGui::MenuItem("Properties", nullptr, &m_showProperties);
             ImGui::MenuItem("World Outliner", nullptr, &m_showWorldOutliner);
             ImGui::MenuItem("Camera", nullptr, &m_showCameraPanel);
+            ImGui::MenuItem("Flora", nullptr, &m_showFloraPanel);   // TreeSystemPlan phase 5
             ImGui::MenuItem("World Map", nullptr, &m_showWorldMapPanel);
 #ifdef _WIN32
             ImGui::MenuItem("Terminal", nullptr, &m_showTerminal);

@@ -408,6 +408,12 @@ json floraApi(FloraApiContext& c, const std::string& action, const json& params)
         if (action == "place_plant") return placePlant(c, params);
         if (action == "stand_age") return standAge(c, params);
         if (action == "clear_lot") return clearLot(c, params);
+        if (action == "species") {   // phase 5: the editor's species list + age-slider range (table order)
+            json list = json::array();
+            for (const FloraSpecies& s : c.gen->floraSpecies()->all())
+                list.push_back({{"id", s.id}, {"form", growthFormName(s.form)}, {"max_lifespan_yr", s.maxLifespanYr}});
+            return {{"species", list}};
+        }
     } catch (const std::exception& e) {
         return refuse(action + ": malformed request (" + e.what() + ")");
     }

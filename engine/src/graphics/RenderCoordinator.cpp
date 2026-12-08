@@ -3923,6 +3923,12 @@ void RenderCoordinator::drawFrame() {
 
     // Skip rendering when window is minimized (0x0 extent is invalid in Vulkan)
     if (windowManager->getWidth() == 0 || windowManager->getHeight() == 0) {
+        // audit 2026-12-08: no fence wait runs while minimized, so buffers retired by update ticks would pile up --
+        // free them here (a device wait costs nothing visible while the window is minimized)
+        if (!m_retiredBuffers.empty() && vulkanDevice) {
+            vkDeviceWaitIdle(vulkanDevice->getDevice());
+            reapRetiredBuffers(true);
+        }
         return;
     }
 
