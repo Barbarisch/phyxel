@@ -59,6 +59,29 @@ bool overlaps(const Rect& a, const Rect& b, int gap) {
     return a.x < b.x1() + gap && b.x < a.x1() + gap && a.z < b.z1() + gap && b.z < a.z1() + gap;
 }
 
+// Rehearsal (the lab world's TOWN, built by the EDITOR: refused on one house - lot 20, a hall house whose front wall
+// faces lot 19's flank across ONE cell). Measured: the planner takes a lot's door approach at the middle of its
+// frontage, beyond the lot rect (lotDoorApproach: (125,14), clear); the forge cuts the door 4 cells from the front
+// wall's corner (predictLotDoor: (127,10)), where the second cell out is lot 19's footprint. The realizer works
+// STRAIGHT out of the built door: the residents' graph is asked at door + 2 cells (it stood on lot 19's roof), the
+// gate's walk starts 2 to 4 cells out (inside lot 19), and the doorsteps unit cut lot 19's floor and a slot 9 micro
+// wide and 7 high through its wall. THE RULE: no building stands in the kFrontClearCells cells STRAIGHT OUT OF
+// ANOTHER BUILDING'S DOOR - the forge's door (predictLotDoor), not the middle of the frontage: a seated lot's
+// footprint may not hold such a cell of a candidate's door, nor a candidate's footprint one of a seated lot's.
+// 2 = the cell outside the door and the cell the residents' graph is asked at. The front strip below (the whole
+// frontage, the same depth) is only the cheap question asked first: the door is predicted for the pairs it finds.
+// (The strip ALONE as the rule was built and measured first: it also moved lots whose doors nothing faced - the
+// baseline town's map changed from lot 10 on and one of its new doors was blocked - so it is not the rule.)
+constexpr int kFrontClearCells = 2;
+Rect frontStrip(const Rect& f, int orientation) {
+    switch (((orientation % 4) + 4) % 4) {
+        case 0: return {f.x, f.z1(), f.w, kFrontClearCells};                    // door faces +Z
+        case 1: return {f.x1(), f.z, kFrontClearCells, f.d};                    // +X
+        case 2: return {f.x, f.z - kFrontClearCells, f.w, kFrontClearCells};    // -Z
+        default: return {f.x - kFrontClearCells, f.z, kFrontClearCells, f.d};   // -X
+    }
+}
+
 // the lot rect and footprint for a typology at (x,z) facing `orientation`
 struct LotShape { Rect rect, footprint; };
 LotShape lotShape(int x, int z, int orientation, const Footprint& f, int setback, int depth) {
@@ -729,6 +752,7 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
     auto capped = [&](const std::string& t) { auto it = tier.typologyCaps.find(t); return it != tier.typologyCaps.end() && typCounts[t] >= it->second; };
     static const int NB4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     int seated = 0;
+    std::map<size_t, LotDoor> seatedDoor;   // rehearsal: a seated lot's forge door, predicted once when a candidate first comes near its front
     while (seated < target) {
         bool placed = false;
         const int redraws = static_cast<int>(std::max<size_t>(1, tier.typologyWeights.size()));
@@ -809,6 +833,31 @@ void planGrowth(const SettlementMapInput& in, const BuildabilityMap& site, Settl
                         bool ok = true;
                         for (const auto& l : map.lots) if (overlaps(s.rect, l.rect, tier.plot.sideGap)) { ok = false; break; }
                         if (!ok) continue;
+                        {   // rehearsal: nothing built straight out of a door (frontStrip's comment), either way round
+                            const auto holds = [](const Rect& r, const glm::ivec2& c) { return c.x >= r.x && c.x < r.x1() && c.y >= r.z && c.y < r.z1(); };
+                            const auto doorFaces = [&](const LotDoor& dd, const Rect& other) {
+                                if (!dd.found) return false;
+                                for (int k = 1; k <= kFrontClearCells; ++k)
+                                    if (holds(other, glm::ivec2(dd.wall.x + dd.normal.x * k, dd.wall.y + dd.normal.y * k))) return true;
+                                return false;
+                            };
+                            const Rect mine = frontStrip(s.footprint, o);
+                            bool myDoorKnown = false; LotDoor myDoor;
+                            for (size_t li = 0; li < map.lots.size() && ok; ++li) {
+                                const MapLot& l = map.lots[li];
+                                if (overlaps(mine, l.footprint, 0)) {
+                                    if (!myDoorKnown) { myDoor = predictLotDoor(in.rooms, d.typ, s.footprint, o, in.originX + s.footprint.x, in.originZ + s.footprint.z, in.era); myDoorKnown = true; }
+                                    if (doorFaces(myDoor, l.footprint)) ok = false;
+                                }
+                                if (ok && overlaps(frontStrip(l.footprint, l.orientation), s.footprint, 0)) {
+                                    auto it = seatedDoor.find(li);
+                                    if (it == seatedDoor.end())
+                                        it = seatedDoor.emplace(li, predictLotDoor(in.rooms, l.typology, l.footprint, l.orientation, in.originX + l.footprint.x, in.originZ + l.footprint.z, in.era)).first;
+                                    if (doorFaces(it->second, s.footprint)) ok = false;
+                                }
+                            }
+                            if (!ok) continue;
+                        }
                         const int relief = site.at(s.rect.x + s.rect.w / 2, s.rect.z + s.rect.d / 2).relief;
                         const glm::ivec2 door = doorCell(s, o);
                         if (!g.inside(door.x, door.y) || g.blocked[static_cast<size_t>(g.idx(door.x, door.y))]) continue;

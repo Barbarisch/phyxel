@@ -565,17 +565,24 @@ TEST(CanvasPlacerTest, DISABLED_ANewEaveOverAnOldWallCutsTheOldBuildingAndNoRepl
                 p.aBefore.second - p.aAfter.second, p.aBefore.first, p.b.value("excavated", -1), p.cleared);
 }
 
-// THE OTHER HOLE the audit names, pinned as it stands: the new FLOOR ROW reaches under an old building's wide EAVE (not
-// its footprint) - the overlap test compares against the old structure's WHOLE box, so the old building is cleared
-// from its floor up. DISABLED_: the CURRENT behaviour, not a chosen rule.
-TEST(CanvasPlacerTest, DISABLED_ANewFloorRowUnderAnOldEaveClearsTheWholeOldBuilding) {
+// THE OTHER HOLE the audit named - and the editor's town showed (20 buildings reported, 18 standing: a butcher and a
+// croft aired by the house on the next lot): the new FLOOR ROW reaches under an old building's wide EAVE, not its
+// footprint. The registry now carries each structure's footprint and the test compares footprint with footprint: the
+// old building is NOT cleared and stays registered. (Its eave cells inside the new canvas box are still the new
+// building's to excavate where it does not paint them - here the two roofs share a row and nothing is lost.)
+// RED on the rule as it stood (new footprint against the old WHOLE box): B's reply clears A.
+TEST(CanvasPlacerTest, ANewFloorRowUnderAnOldEaveLeavesTheOldBuildingStanding) {
     PlacerRig rig;
     ASSERT_TRUE(rig.setUp(1)) << rig.why;
     // A: slab at canvas 6, eave 6 -> box x 0..35, footprint 6..29. B four cubes east (32), no eave: floor row from 32.
     const Pair p = placeTwo(rig, 6, 6, kWallH, 0, 0, kWallH, 4, "new floor row under an old eave");
     ASSERT_TRUE(p.a.value("success", false)) << p.a.dump().substr(0, 300);
     ASSERT_TRUE(p.b.value("success", false)) << p.b.dump().substr(0, 300);
-    EXPECT_EQ(p.cleared, 1u) << "today the old building is cleared although only its eave is reached";
-    EXPECT_FALSE(p.aRegistered);
-    EXPECT_LT(p.aAfter.second * 2, p.aAfter.first) << "today under half of the old shell is left (its slab)";
+    EXPECT_EQ(p.cleared, 0u) << "a building was cleared because the new floor row reached under its eave";
+    EXPECT_TRUE(p.aRegistered) << "the old building left the registry";
+    EXPECT_EQ(rig.world.structures.size(), 2u);
+    ASSERT_GT(p.aBefore.first, 0u);
+    EXPECT_EQ(p.aAfter.second, p.aAfter.first) << "the old building lost cells of its shell";
+    EXPECT_EQ(p.bAfter.second, p.bAfter.first) << "the new building does not stand whole";
+    for (const auto& st : rig.world.structures) EXPECT_TRUE(st.hasFoot) << "a registry entry carries no footprint";
 }

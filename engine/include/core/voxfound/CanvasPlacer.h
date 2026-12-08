@@ -74,6 +74,9 @@ struct CanvasPlacerHost {
     std::function<bool(const glm::ivec3& chunk)> hasChunk;
     /// F8.4: registered structures the footprint overlaps are cleared first (false = the editor's overlap stub)
     bool clearOverlaps = true;
+    /// tests: the no-stacking test as it stood BEFORE the footprints - the new shell's whole canvas box against each
+    /// old structure's whole box (the red: eave contact airs the neighbour). Never set by the editor.
+    bool overlapByWholeBoxStub = false;
 };
 
 struct CanvasPlacement {

@@ -2369,9 +2369,11 @@ nlohmann::json VoxFoundWorld::voxFoundOverlayStored(const std::vector<glm::ivec3
 // F8.4: the structure registry as JSON (world_meta "voxfound_structures") and back
 nlohmann::json VoxFoundWorld::voxFoundStructuresJson() const {
     nlohmann::json a = nlohmann::json::array();
-    for (const auto& s : voxFoundStructures)
+    for (const auto& s : voxFoundStructures) {
         a.push_back({{"id", s.id}, {"lo", {s.lo.x, s.lo.y, s.lo.z}}, {"hi", {s.hi.x, s.hi.y, s.hi.z}}, {"floor", s.floor},
                      {"lights", s.lights}, {"props", s.props}, {"fixtures", s.fixtures}});
+        if (s.hasFoot) a.back()["foot"] = {s.footLo.x, s.footLo.y, s.footHi.x, s.footHi.y};   // the no-stacking test's footprint
+    }
     return {{"next", voxFoundStructureNext}, {"structures", a}};
 }
 void VoxFoundWorld::voxFoundStructuresLoad() {

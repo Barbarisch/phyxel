@@ -6480,12 +6480,76 @@ static void labSiteBuiltHeadlessAgainstTheEditor(const LabSiteEditorReading& ed)
     std::printf("[ labsite ] site %d (%s) headless: ledger status %s; job result %s\n", ed.siteId, ed.tier, status.c_str(), st.is_object() && st.contains("result") ? st["result"].dump().c_str() : "?");
     labObjects(rig, "after the build");
     const nlohmann::json b = sumOf("after the build", true);
+    // REHEARSAL-DIAG: environment REHEARSAL_LABSITE_REQ = a JSON file holding a LIST of voxel_sum bodies ({"min","max",
+    // "by_material"?, "cells"?} - what the editor's /api/worldforge/voxel_sum takes); the replies go to
+    // REHEARSAL_LABSITE_OUT. For laying a headless cell list beside an editor one.
+    if (const char* reqPath = std::getenv("REHEARSAL_LABSITE_REQ")) {
+        std::ifstream in(reqPath);
+        nlohmann::json replies = nlohmann::json::array();
+        if (in.good())
+            for (const auto& q : nlohmann::json::parse(in)) {
+                const glm::ivec3 mn(q["min"][0].get<int>(), q["min"][1].get<int>(), q["min"][2].get<int>()), mx(q["max"][0].get<int>(), q["max"][1].get<int>(), q["max"][2].get<int>());
+                replies.push_back(WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx, q));
+            }
+        if (const char* outPath = std::getenv("REHEARSAL_LABSITE_OUT")) { std::ofstream out(outPath); out << replies.dump(); }
+        std::printf("[ labsite ] %zu diagnostic replies\n", replies.size());
+    }
     EXPECT_EQ(status, ed.status) << "the headless outcome is not the editor's";
     if (status == "built") recordsAreStandingShells(rig, -1, "lab site");
     EXPECT_EQ(b.value("voxels", -1LL), ed.voxels) << "the site built headless is not the editor's";
     EXPECT_EQ(b.value("sum", std::string("?")), ed.sum) << "the site built headless is not the editor's (positions or material names differ)";
 }
-// @LABSITE_TESTS@
+// The lab world's VILLAGE (site 1). The editor's reading: scratch ed/driveV.txt, 2026-12-08 13:59 - a fresh database, the
+// project's resident region 10 x 2 x 6 chunks (with the default 4 x 2 x 4 the village's box, 5 x 4 chunk columns, is
+// never resident and the lazy realizer never starts), BUILT, 10 buildings, gate 32 walkable / 0 blocked, hold box
+// (-1304,-3,168)..(-1176,90,264): sum 6fb2a568d303dd42 over 158,643,885 voxels (40 chunks present) - the same sum
+// in five editor builds and after two restarts. DISABLED_: THE SUMS DIFFER. The rig (scratch ed/b6_lab_rig.txt): built,
+// gate 32 / 0, 21e74705d951b645 over 158,643,866 voxels; BEFORE the build both read 50c14c9e851616e5 over 157,294,272
+// (the rig's ground is the editor's). After it 4 of 40 chunks differ, the first (-40,0,6): LogBirch 118 in the editor,
+// 92 in the rig, Log 19,421 / 19,447 - the yard woodpiles' voxels at the same places under another name (91 voxels
+// over 7 woodpiles: two micros of a 1/9 template share a voxel and the two hosts keep different ones - inferred, not
+// measured); and chunk (-39,0,7): Metal 302 in the editor, 283 in the rig (19 voxels only the editor has; not found).
+TEST(SettlementMapLiveSiteTest, DISABLED_TheLabVillageBuiltHeadlessIsTheEditorsVillage) {
+    labSiteBuiltHeadlessAgainstTheEditor({1, "village", glm::ivec3(-1304, -3, 168), glm::ivec3(-1176, 90, 264), "built", "6fb2a568d303dd42", 158643885LL});
+}
+// The lab world's TOWN (site 2). The editor's reading ON THIS CODE: scratch ed/driveF.txt, 2026-12-08 16:15 - the same
+// session as the village above, REFUSED: 20 buildings of 22 lots (2 taverns refused by the forge's own traversal check),
+// gate 64 walkable / 1 blocked (hall_house @-1039,644, street -> door: its stoop drops 8 micro inside one cell), the
+// site undone - the hold box (-1190,-8,610)..(-1002,85,718) reads 8fb594ad2308542e over 202,873,147 voxels again, the
+// sum the rig reads BEFORE its build. The rig is refused on the same route at the same pinch; it has no undo, so its
+// box after the build (d91efe3483db8303 over 205,002,112) is not the editor's: DISABLED_, the status is what agrees.
+// (With the front STRIP as the planner's rule - built, measured, replaced, see frontStrip - the editor BUILT this
+// town: gate 65 / 0, 2b07759fe140f785 over 204,949,681 voxels; the rig then 42f2f3a2b6eee3a7 over 204,954,140, 8 of
+// 56 chunks differing, the largest (-34,0,21): StoneBricks 69,008 in the editor, 71,483 in the rig - not explained.)
+TEST(SettlementMapLiveSiteTest, DISABLED_TheLabTownBuiltHeadlessIsTheEditorsTown) {
+    labSiteBuiltHeadlessAgainstTheEditor({2, "town", glm::ivec3(-1190, -8, 610), glm::ivec3(-1002, 85, 718), "refused", "8fb594ad2308542e", 202873147LL});
+}
+// REHEARSAL-DIAG: the settlement MAP of a lab site as planned (nothing built) - every lot and way, world cubes.
+// Environment REHEARSAL_LABSITE = the site id (default 2, the town). Prints; asserts set-up only.
+TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheLabSitesPlannedMap) {
+    const char* e = std::getenv("REHEARSAL_LABSITE");
+    const int siteId = e ? std::atoi(e) : 2;
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] { return labHamletRecipe(); };
+    ASSERT_TRUE(rig.setUp(siteId, 24)) << rig.why;
+    SettlementBuildService::Deps deps;
+    deps.chunkManager = &rig.cm; deps.templates = &rig.templates; deps.placedObjects = &rig.placed;
+    rig.sink(deps);
+    const nlohmann::json params = WorldForgeBuildService::settlementParamsFor(*rig.gen->worldForge(), *rig.site);
+    auto plan = SettlementBuildService::plan(params, deps);
+    ASSERT_TRUE(plan.ok()) << plan.error.dump();
+    const int ox = plan.map["origin"].value("x", 0), oz = plan.map["origin"].value("z", 0);
+    std::printf("[ labmap ] site %d params %s\n[ labmap ] origin (%d,%d); keys:", siteId, params.dump().c_str(), ox, oz);
+    for (auto it = plan.map.begin(); it != plan.map.end(); ++it) std::printf(" %s", it.key().c_str());
+    std::printf("\n");
+    for (const auto& l : plan.map.value("lots", nlohmann::json::array())) {
+        nlohmann::json c = l; c.erase("approach");
+        std::printf("[ labmap ] lot %s\n", c.dump().c_str());
+    }
+    for (const auto& w : plan.map.value("ways", nlohmann::json::array())) std::printf("[ labmap ] way %s\n", w.dump().c_str());
+    for (const auto& n : plan.map.value("nodes", nlohmann::json::array())) std::printf("[ labmap ] node %s\n", n.dump().c_str());
+}
 // REHEARSAL-DIAG (the census pass, Part 1: the test world is not the editor's world). The lab world BEFORE any build,
 // read by the editor's own function with its diag keys. Environment: REHEARSAL_DIAG_REQ = a JSON file holding a LIST of
 // requests ({"min", "max", "by_material"?, "cells"?} - the body the editor's /api/worldforge/voxel_sum takes),

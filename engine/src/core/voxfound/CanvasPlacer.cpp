@@ -72,6 +72,16 @@ CanvasPlacement placeCanvas(const CanvasPlacerHost& host, std::vector<StructureR
     std::vector<Overlap> overlaps;
     std::vector<StructureRecord> keep;
     std::set<Cell> aired;
+    // this shell's footprint (world voxels, x / z inclusive): its extent on its floor's top row; the whole box for a
+    // canvas with nothing on that row. Set below when overlaps are looked for, recorded with the structure either way.
+    glm::ivec2 footLo(ox8 + clo.x, oz8 + clo.z), footHi(ox8 + chi.x, oz8 + chi.z);
+    {
+        glm::ivec3 flo(std::numeric_limits<int>::max()), fhi(std::numeric_limits<int>::min());
+        bool any = false;
+        for (const glm::ivec3& c : occ)
+            if (c.y == floorTopCell - 1) { flo = glm::min(flo, c); fhi = glm::max(fhi, c); any = true; }
+        if (any) { footLo = {ox8 + flo.x, oz8 + flo.z}; footHi = {ox8 + fhi.x, oz8 + fhi.z}; }
+    }
     const auto read = [&](const glm::ivec3& p) -> uint8_t {
         if (!aired.empty() && aired.count(cellOf(p))) return 0;
         return host.voxelAt(p);
@@ -87,10 +97,14 @@ CanvasPlacement placeCanvas(const CanvasPlacerHost& host, std::vector<StructureR
         bool anyOnTheFloorRow = false;
         for (const glm::ivec3& c : occ)
             if (c.y == floorTopCell - 1) { flo = glm::min(flo, c); fhi = glm::max(fhi, c); anyOnTheFloorRow = true; }
-        if (!anyOnTheFloorRow) { flo = clo; fhi = chi; }
+        if (!anyOnTheFloorRow || host.overlapByWholeBoxStub) { flo = clo; fhi = chi; }
         const int fx0 = ox8 + flo.x, fx1 = ox8 + fhi.x, fz0 = oz8 + flo.z, fz1 = oz8 + fhi.z;
         for (const auto& st : structures) {
-            const bool overlap = st.lo.x <= fx1 && st.hi.x >= fx0 && st.lo.z <= fz1 && st.hi.z >= fz0;
+            // the OLD structure's footprint too (rehearsal, the editor's town: a new floor row under a neighbour's EAVE
+            // aired the neighbour) - its whole box only for a record that carries no footprint
+            const bool sFoot = st.hasFoot && !host.overlapByWholeBoxStub;
+            const glm::ivec2 slo = sFoot ? st.footLo : glm::ivec2(st.lo.x, st.lo.z), shi = sFoot ? st.footHi : glm::ivec2(st.hi.x, st.hi.z);
+            const bool overlap = slo.x <= fx1 && shi.x >= fx0 && slo.y <= fz1 && shi.y >= fz0;
             if (!overlap) {
                 keep.push_back(st);
                 continue;
@@ -296,6 +310,7 @@ CanvasPlacement placeCanvas(const CanvasPlacerHost& host, std::vector<StructureR
         st.lo = origin + clo;
         st.hi = origin + chi;
         st.floor = floorY;
+        st.hasFoot = true; st.footLo = footLo; st.footHi = footHi;
         st.id = nextId++;
         structures.push_back(st);
         r["structure_id"] = st.id;

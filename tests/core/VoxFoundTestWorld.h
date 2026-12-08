@@ -32,6 +32,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <set>
@@ -296,6 +297,10 @@ public:
         h.removeProp = removeProp;
         h.removeFixture = removeFixture;
         h.removeRecord = removeRecord;
+        // THE RED of the no-stacking tests (the 34th audit's pass): environment REHEARSAL_OVERLAP_BY_BOX=1 runs every
+        // sink build of this world on the rule as it stood before the footprints (CanvasPlacerHost::overlapByWholeBoxStub)
+        static const bool byBox = [] { const char* e = std::getenv("REHEARSAL_OVERLAP_BY_BOX"); return e && std::string(e) == "1"; }();
+        h.overlapByWholeBoxStub = byBox;
         return h;
     }
     /// The host's paint: the listed cells through write() (a cell in a chunk that is not resident is dropped and

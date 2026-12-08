@@ -36,6 +36,13 @@ struct StructureRecord {
     glm::ivec3 lo{0}, hi{0};
     int floor = 0;
     int id = 0;
+    /// Rehearsal (the lab world's town, built by the editor: 20 buildings reported, 18 standing - a butcher and a croft
+    /// aired from their floors up by the house built on the NEXT lot, whose floor row reached their EAVES' box). The
+    /// structure's FOOTPRINT: the x / z extent (world voxels, inclusive) of its shell on its floor's top row - what the
+    /// no-stacking test compares a new footprint against. hasFoot false = a record made before this field (a saved
+    /// world's): the whole box is compared, as before.
+    bool hasFoot = false;
+    glm::ivec2 footLo{0}, footHi{0};
     nlohmann::json lights = nlohmann::json::array();
     nlohmann::json props = nlohmann::json::array();
     nlohmann::json fixtures = nlohmann::json::array();
@@ -118,6 +125,11 @@ inline RegistryLoadReport loadStructureRegistryOnce(
             s.lo = {e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>()};
             s.hi = {e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>()};
             s.floor = e.at("floor").get<int>();
+            if (e.contains("foot") && e["foot"].is_array() && e["foot"].size() == 4) {
+                s.hasFoot = true;
+                s.footLo = {e["foot"][0].get<int>(), e["foot"][1].get<int>()};
+                s.footHi = {e["foot"][2].get<int>(), e["foot"][3].get<int>()};
+            }
             if (e.contains("lights") && addLight)   // F7.21c: re-registered (light ids are per session)
                 for (const auto& l : e["lights"]) {
                     nlohmann::json r = l;
