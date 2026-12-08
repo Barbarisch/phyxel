@@ -848,6 +848,15 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     operation -- run under a fade / sleep / loading screen via `scripted` mode -- reported at its measured cost
     (worst frame 111.6 ms, was 442) and NOT held to 4 ms. The default growth mode stays `frozen`; age is selected
     with place_plant age / stand_age / the recipe. CLOSED for phase 4 on these terms.
+  - **Rig B (seam) -- PASS LIVE (2026-12-08, `tools/flora_4_rig_seam.py`, `p4_rig_seam_live1.txt`).** FloraGrowthLab,
+    Release, one launch; the oak at 60 y on the chunk 0 | 1 border (stem x 31.5); read back per chunk through
+    `count_box` (generator vs player voxels). Crown on both sides (A 164,124 / B 147,776 plant voxels); the player's
+    stone in A beside the trunk; a sever, a notch (0.3), +40 y: stone 512/512, A's only player voxels are those 512, B
+    0, the plant changed on BOTH sides (A -> 33,485, B -> 55,725); undo: 0 player voxels in either chunk, the stone
+    gone, the plant standing (A 33,665, B 55,725). SMALL-TICK BUDGET on today's code: the four re-stamps' main-thread
+    max frames 2.72 / 2.66 / 2.69 / 2.72 ms -- all <= 4 ms. Caveat: `/api/flora/plant` (a species PREVIEW) returned
+    0 nodes for the placed plant, so the rig severed node 1 -- with the notch that cut most of the crown, more than
+    "a branch"; the seam claim does not depend on which node.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
