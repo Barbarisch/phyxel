@@ -821,6 +821,14 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     Remaining (live, worst frames): `VF Grass Refresh` 71.6 ms (every swapped chunk's grass rebuilt in one frame),
     the occupancy POOL packing 29 ms (24 chunks a frame: a count budget, not a time one), the swap frame 29.3 ms
     (chunks + history 17.3, assemble 11.6), the snapshot 17.7 ms (store copies) -- the next increments.
+    NEXT INCREMENT (`p4_stress_budget5_full.txt`, unit `p4_budget5_unit.txt` 92 green): the SNAPSHOT is copied over
+    frames (~2.5 ms of chunk copies a frame; each chunk's revision taken at its copy, so the swap's stale check covers
+    it; a chunk that leaves the region mid-snapshot restarts it) -- worst snapshot frame 18 -> 3.1 ms; the occupancy
+    pool packs blob POINTERS (two copies of every resident blob per repack removed) -- Light Occupancy no longer in
+    the worst frames; the grass refresh is time-budgeted per chunk but STILL 75.8 ms in one frame (the cost is not
+    the per-chunk rebuild -- the final whole-region upload is the suspect). Worst frame now 102.9 ms: the swap 21 ms
+    (old-chunk destruction 9.8 + assemble 10.9; history / forget / marks ~0) + `drawFrame/Record` 45.3 ms (the
+    renderer re-uploading the assembled lists). Next: those three.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

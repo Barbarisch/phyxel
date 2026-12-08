@@ -191,6 +191,10 @@ struct PackedOccupancyPool {
 PackedOccupancyPool packOccupancyPool(
     const std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>>& chunks,
     const glm::ivec3& boxMinChunk);
+/// TreeSystemPlan phase 4 budget (2026-12-08): the same pack over blob POINTERS -- the pool's flush copied every resident
+/// blob twice per repack. The value overload above delegates here (one implementation).
+using ChunkBlobRef = std::pair<glm::ivec3, const ChunkLightOccupancy*>;
+PackedOccupancyPool packOccupancyPool(const std::vector<ChunkBlobRef>& chunks, const glm::ivec3& boxMinChunk);
 
 /// Words this blob occupies in the pool. Must match packOccupancyPool's layout exactly — it is the
 /// basis of the overflow decision, and under-counting would truncate a blob.
@@ -205,6 +209,9 @@ size_t blobWords(const ChunkLightOccupancy& blob);
 std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> selectChunksThatFit(
     const std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>>& chunks,
     size_t capacityWords, size_t& droppedOut);
+/// The pointer form (same policy; the value overload delegates here).
+std::vector<ChunkBlobRef> selectChunksThatFit(const std::vector<ChunkBlobRef>& chunks, size_t capacityWords,
+                                              size_t& droppedOut);
 
 /// A chunk whose occupancy revision changed since it was last packed (DebrisInteractionPlan 1c).
 struct RepackCandidate {

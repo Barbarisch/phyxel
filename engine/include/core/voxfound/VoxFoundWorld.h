@@ -430,6 +430,11 @@ public:
         // undo history / occupancy / assemble)
         double snapGenMs = 0, snapStoreMs = 0, swapChunksMs = 0, swapOccMs = 0, swapAssembleMs = 0;
         double swapMoveMs = 0, swapHistoryMs = 0, swapForgetMs = 0, swapMarkMs = 0;   // the parts of swapChunksMs
+        // phase 4 budget: the snapshot is copied over several frames (snapNext = the next chunk to copy); gen = the
+        // generator copy the worker will use; snapFrames = frames the snapshot took
+        size_t snapNext = 0;
+        int snapFrames = 0;
+        std::shared_ptr<WorldGenerator> gen;
         std::thread worker;
         std::atomic<bool> done{false};
         std::string error;
@@ -437,6 +442,10 @@ public:
         ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
     };
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
+    /// phase 4 budget (2026-12-08): a re-stamp whose snapshot is still being copied (~2.5 ms of chunk copies a frame;
+    /// a 32-chunk forest snapshot was one 18 ms frame). Each chunk's revision is taken when it is copied, so the swap's
+    /// stale check covers a chunk edited after its copy exactly as before.
+    std::unique_ptr<VoxFoundRegenJob> voxFoundRegenSnapping;
     // 4.9: plants held at their old state by the last re-stamp (a character in the way) -- retried after a backoff
     bool voxFoundRegenHeld = false;
     std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> voxFoundHeld;   // what held plants SHOW

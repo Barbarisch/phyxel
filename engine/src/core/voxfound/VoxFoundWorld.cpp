@@ -2410,9 +2410,16 @@ void VoxFoundWorld::voxFoundGrassRefreshTick() {
     if (std::chrono::steady_clock::now() - voxFoundGrassLastEdit < std::chrono::milliseconds(250)) return;
     if (voxFoundGrassPerChunk.size() != voxFoundEdit.chunkCount()) voxFoundGrassPerChunk.assign(voxFoundEdit.chunkCount(), {});
     const auto grassTex = voxFoundGrassTex();
-    for (size_t i : voxFoundGrassDirty)
-        if (i < voxFoundEdit.chunkCount()) voxFoundGrassPerChunk[i] = voxFoundGrassOf(i, grassTex);
-    voxFoundGrassDirty.clear();
+    // TreeSystemPlan phase 4 budget (2026-12-08, live S1: 71.6 ms when a 32-chunk re-stamp dirtied every chunk's grass
+    // at once): rebuild chunks until ~3 ms are spent (ENGINEERING CHOICE; at least one a frame), and upload only when the
+    // set is empty -- the re-stamp's grass changes still appear together, a few frames later
+    const auto t0 = std::chrono::steady_clock::now();
+    for (auto it = voxFoundGrassDirty.begin(); it != voxFoundGrassDirty.end();) {
+        if (*it < voxFoundEdit.chunkCount()) voxFoundGrassPerChunk[*it] = voxFoundGrassOf(*it, grassTex);
+        it = voxFoundGrassDirty.erase(it);
+        if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > 3.0) break;
+    }
+    if (!voxFoundGrassDirty.empty()) return;
     voxFoundGrassUpload();
     ++voxFoundGrassRefreshes;
 }
@@ -3176,7 +3183,8 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
     // chunks do not show today's G / records yet
     if (out.is_object() && !out.contains("error")) {
         // live run 2026-12-07: plants HELD by a character (retried every 3 s) are pending too
-        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr || voxFoundRegenHeld;
+        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr ||
+                                 voxFoundRegenSnapping != nullptr || voxFoundRegenHeld;
         out["restamp_held"] = voxFoundHeld.size();
         out["restamp_waiting"] = voxFoundRegenJob && voxFoundRegenJob->waiting;   // blocked by a character (§3.4)
         out["restamp_last"] = voxFoundRegenLast;
@@ -3231,6 +3239,7 @@ void VoxFoundWorld::voxFoundGrowthTick() {
 }
 
 void VoxFoundWorld::voxFoundRegenCancel() {
+    voxFoundRegenSnapping.reset();   // phase 4 budget: a snapshot in progress (no worker yet)
     if (!voxFoundRegenJob) return;
     voxFoundRegenJob.reset();   // joins
     voxFoundEdit.endGenerated();
@@ -3276,6 +3285,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
             voxFoundRegenLast = {{"key", job.key}, {"mode", how}, {"chunks", job.chunks.size()}, {"swapped", swapped},
                                  {"voxels_changed", voxels}, {"edits_kept", keptN}, {"gen_ms", job.genMs},
                                  {"pass1_ms", job.pass1Ms}, {"snapshot_ms", job.snapMs},
+                                 {"snapshot_frames", job.snapFrames},
                                  {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
                                  {"frame_breakdown_ms", {{"snap_generator_copy", job.snapGenMs},
                                                          {"snap_stores", job.snapStoreMs},
@@ -3407,6 +3417,13 @@ void VoxFoundWorld::voxFoundRegenTick() {
         finish("swap", idx.size(), voxels, kept);
         return;
     }
+    const auto frameStart = std::chrono::steady_clock::now();   // phase 4 budget: this frame's snapshot work
+    std::unique_ptr<VoxFoundRegenJob> job;
+    std::shared_ptr<WorldGenerator> newGen;
+    if (voxFoundRegenSnapping) {   // a snapshot in progress: continue it
+        job = std::move(voxFoundRegenSnapping);
+        newGen = job->gen;
+    } else {
     if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
     const uint64_t key = voxFoundFloraKey();
     // 4.9: plants held by a character are retried after a backoff even at the same key
@@ -3414,7 +3431,6 @@ void VoxFoundWorld::voxFoundRegenTick() {
     if (key == voxFoundFloraAppliedKey && !retryHeld) return;
     if (std::chrono::steady_clock::now() < voxFoundRegenNotBefore) return;   // audit 7 #1: backoff after a discard
     voxFoundRegenHeld = false;
-    const auto s0 = std::chrono::steady_clock::now();
     // every flora material in the region palette BEFORE the worker starts (it maps names to ids off-thread; the card /
     // see-through sets it meshes with are copied below, after this)
     for (const auto& md : Core::MaterialRegistry::instance().getAllMaterials())
@@ -3422,9 +3438,9 @@ void VoxFoundWorld::voxFoundRegenTick() {
     voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
     voxFoundRegionGen->setFloraRecords(voxFoundFloraRecordsSnapshot);
     const auto tGen = std::chrono::steady_clock::now();
-    auto newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
+    newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
     const double genCopyMs = msSince(tGen);
-    auto job = std::make_unique<VoxFoundRegenJob>();
+    job = std::make_unique<VoxFoundRegenJob>();
     job->snapGenMs = genCopyMs;
     job->key = key;
     job->g = voxFoundGrowth.G();
@@ -3461,18 +3477,35 @@ void VoxFoundWorld::voxFoundRegenTick() {
         job->chunks = std::move(keep);
         job->retryOnly = true;
     }
+    job->snaps.resize(job->chunks.size());
+    job->gen = newGen;
+    }   // (a new job)
     const size_t n = job->chunks.size();
-    job->snaps.resize(n);
+    ++job->snapFrames;
     const auto tStores = std::chrono::steady_clock::now();
-    for (size_t k = 0; k < n; ++k) {   // the snapshot: what each chunk shows now (store + edit-layer base)
-        const auto& c = voxFoundEdit.chunk(size_t(voxFoundEdit.indexOf(job->chunks[k])));
+    for (; job->snapNext < n; ++job->snapNext) {   // the snapshot: what each chunk shows now (store + edit-layer base)
+        const size_t k = job->snapNext;
+        const int ci = voxFoundEdit.indexOf(job->chunks[k]);
+        if (ci < 0) {   // phase 4 budget: a stream shift between two frames of the snapshot took a chunk -- start again
+            LOG_INFO("VoxFound", "flora re-stamp snapshot restarted: a chunk left the region while it was copied");
+            return;   // (job dropped; the applied key did not move, so the next tick starts a new one)
+        }
+        const auto& c = voxFoundEdit.chunk(size_t(ci));
         job->snaps[k].store = c.store;
         job->snaps[k].base = c.base;
         job->snaps[k].revision = c.revision;
         job->snaps[k].settings = voxFoundEdit.wholeChunkSettings(c.originVoxel);
         job->snaps[k].settings.sprigs = voxFoundRegionRequest.value("leaves", std::string("cards")) != "voxels";
+        // ~2.5 ms of copies a frame (ENGINEERING CHOICE, under the 4 ms budget); at least one chunk a frame
+        if (job->snapNext + 1 < n && msSince(tStores) > 2.5) {
+            ++job->snapNext;
+            job->snapStoreMs += msSince(tStores);
+            job->snapMs = std::max(job->snapMs, msSince(frameStart));
+            voxFoundRegenSnapping = std::move(job);
+            return;
+        }
     }
-    job->snapStoreMs = msSince(tStores);
+    job->snapStoreMs += msSince(tStores);
     for (size_t m = 1; m < voxFoundPalette.size(); ++m) job->nameToId[voxFoundPalette[m]] = uint8_t(m);
     job->built.resize(n);
     job->newBases.resize(n);
@@ -3487,7 +3520,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
     if (const auto* col = voxFoundCollidesNow()) job->collides = *col;
     job->oldG = voxFoundAppliedG;
     job->oldRecords = voxFoundAppliedRecords;
-    job->snapMs = msSince(s0);
+    job->snapMs = std::max(job->snapMs, msSince(frameStart));   // the worst single frame of the snapshot
     const bool flora = voxFoundRegionRequest.value("flora", false);
     // audit 4 #1: a BOUNDED region plants only inside its 8-column inset, as its build did
     bool windowed = false;
