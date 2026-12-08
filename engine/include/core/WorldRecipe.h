@@ -88,11 +88,16 @@ struct WorldRecipe {
     // floor along the channel from its sources. Changes river levels (a few tenths of a metre in places), so absent -> false; new
     // worlds get it from makeRecipe(). Written only when true.
     bool fallingRiverStage = false;
-    // docs/TreeSystemPlan.md §3.8: the flora generator. A recipe WITHOUT the "flora" key is "pool-v1" (static templates,
-    // byte-identical to the worlds made before it); new worlds write "forge-v2" (the age-aware model). The species table is
-    // snapshotted into the recipe (resources/tree_growth.json text) so editing the global file never changes a world.
+    // docs/TreeSystemPlan.md §3.8: the flora generator -- "forge-v2", the only one since phase 6 (the pool-v1 templates
+    // are deleted; owner 2026-12-04: old pool-v1 worlds need not be preserved). A LEGACY recipe (no "flora" key, or
+    // "pool-v1") loads as forge-v2 with floraLegacyUpgrade set: its species table + map are taken from today's resource
+    // files at apply (and written into the recipe from then on). The species table is snapshotted into the recipe
+    // (resources/tree_growth.json text) so editing the global file never changes a world.
     // regrowth is a creation-time value (§2.7), independent of the growth mode.
-    std::string floraGenerator = "pool-v1";
+    std::string floraGenerator = "forge-v2";
+    // phase 6: no snapshot of its own -- a pre-forge recipe, or one built in code -- so the species table + map come from
+    // today's resources at apply. fromJson clears it when the JSON carries a flora block.
+    bool floraLegacyUpgrade = true;
     bool floraRegrowth = true;
     std::string floraGrowthMode = "frozen";      // frozen | clock | scripted (§3.4)
     float floraYearsPerDay = 1.0f;
@@ -106,19 +111,6 @@ struct WorldRecipe {
     /// plants take their age at G = 0 from [minYears, maxYears] (the plant's own hash picks within it); later wins.
     struct FloraStandAgeOverride { int x0 = 0, z0 = 0, x1 = 0, z1 = 0; float minYears = 0, maxYears = 0; };
     std::vector<FloraStandAgeOverride> floraStandAgeOverrides;
-
-    /// pool-v1: no flora block and no forge-only stand ages -- a pool-v1 recipe is the pre-2a JSON
-    void pinFloraPoolV1() {
-        floraGenerator = "pool-v1";
-        floraSpeciesJson.clear();
-        floraSpeciesMapJson.clear();
-        floraGeneratorVersion = 0;
-        floraStandAgeOverrides.clear();
-        for (auto& b : biomes) {
-            b.floraAgeMin = b.floraAgeMax = -1.0f;
-            for (auto& L : b.extraLayers) L.ageMin = L.ageMax = -1.0f;
-        }
-    }
 
     std::string toJson() const {
         nlohmann::json root;
@@ -139,7 +131,7 @@ struct WorldRecipe {
                     litems.push_back({{"template", f.templateName}, {"weight", f.weight}});
                 nlohmann::json lj = {{"density", L.density}, {"spacing", L.spacing},
                                      {"items", litems}};
-                if (L.ageMin >= 0.0f) lj["standAge"] = {L.ageMin, L.ageMax};   // forge-v2 only (pinFloraPoolV1 clears it)
+                if (L.ageMin >= 0.0f) lj["standAge"] = {L.ageMin, L.ageMax};   // forge-v2
                 layers.push_back(lj);
             }
             nlohmann::json bj = {
@@ -164,7 +156,7 @@ struct WorldRecipe {
         if (bakeFloodsTerrain) { root["bakeFloodsTerrain"] = true; root["bakeMinStride"] = bakeMinStride; }
         if (levelRivers) root["levelRivers"] = true;
         if (fallingRiverStage) root["fallingRiverStage"] = true;
-        if (floraGenerator != "pool-v1") {   // pool-v1 writes no key: legacy recipes stay byte-identical
+        {   // phase 6: every recipe writes its flora block (forge-v2 is the only generator)
             nlohmann::json fl = {{"generator", floraGenerator}, {"regrowth", floraRegrowth},
                                  {"growth", {{"mode", floraGrowthMode}, {"yearsPerDay", floraYearsPerDay},
                                              {"maxDaysPerStep", floraMaxDaysPerStep}}}};
@@ -205,14 +197,20 @@ struct WorldRecipe {
         WorldRecipe r;
         try {
             nlohmann::json root = nlohmann::json::parse(s);
-            // docs/TreeSystemPlan.md §3.8: the flora block FIRST, on its own -- absent -> pool-v1; present but
-            // malformed -> forge-v2 marked invalid (flora OFF at apply), never a half-parsed recipe
+            // docs/TreeSystemPlan.md §3.8: the flora block FIRST, on its own -- absent -> a legacy world (phase 6:
+            // upgraded to forge-v2 at apply); present but malformed -> forge-v2 marked invalid (flora OFF at apply),
+            // never a half-parsed recipe
+            r.floraLegacyUpgrade = !root.contains("flora");
             if (root.contains("flora")) {
                 const auto& fl = root["flora"];
                 try {
                     r.floraGenerator = fl.at("generator").get<std::string>();
                     if (r.floraGenerator != "pool-v1" && r.floraGenerator != "forge-v2")
                         throw std::runtime_error("unknown flora generator " + r.floraGenerator);
+                    if (r.floraGenerator == "pool-v1") {   // phase 6: a legacy world -- upgraded at apply
+                        r.floraGenerator = "forge-v2";
+                        r.floraLegacyUpgrade = true;
+                    }
                     r.floraRegrowth = fl.value("regrowth", true);
                     if (fl.contains("growth")) {
                         r.floraGrowthMode = fl["growth"].value("mode", std::string("frozen"));
@@ -295,17 +293,6 @@ struct WorldRecipe {
     }
 };
 
-/// The flora generator a NEW world gets when its definition does not ask: forge-v2, the standard (owner decision
-/// 2026-12-04, docs/TreeSystemPlan.md Progress -- far tiers per plant landed in 2d; the far fill-in cost is accepted).
-inline constexpr const char* kFloraNewWorldDefault = "forge-v2";
 
-/// docs/TreeSystemPlan.md §3.8: the flora generator of a world's FIRST recipe. `requested`: the game definition's
-/// world.floraGenerator ("" = the default). `hasSavedChunks`: the world.db already holds generated chunks (a world made
-/// before recipes existed -- they carry pool-v1 flora, so it stays pool-v1 whatever is asked).
-inline std::string floraGeneratorForNewWorld(const std::string& requested, bool hasSavedChunks) {
-    if (hasSavedChunks) return "pool-v1";
-    if (requested == "pool-v1" || requested == "forge-v2") return requested;
-    return kFloraNewWorldDefault;
-}
 
 } // namespace Phyxel

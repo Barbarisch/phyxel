@@ -410,7 +410,6 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
         if (a.worldZ != b.worldZ) return a.worldZ < b.worldZ;
         return a.templateName < b.templateName;
     });
-    std::map<std::string, GridTemplate> cache;
     std::map<std::string, uint8_t> ids;
     for (size_t i = 1; i < a.palette.size(); ++i) ids[a.palette[i]] = uint8_t(i);
     auto idOf = [&](const std::string& n) -> uint8_t {
@@ -523,32 +522,11 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
                     }
             continue;
         }
-        auto it = cache.find(p.templateName);
-        if (it == cache.end()) it = cache.emplace(p.templateName, loadGridTemplate(dir + "/" + p.templateName + ".voxel")).first;
-        const GridTemplate& t = it->second;
-        if (!t.error.empty()) {
-            ++st.missing;
-            if (std::find(st.missingNames.begin(), st.missingNames.end(), p.templateName) == st.missingNames.end())
-                st.missingNames.push_back(p.templateName);
-            continue;
-        }
-        ++st.stamped;
-        ++st.stampedByName[p.templateName];
-        // column centre in area voxels; the trunk base sits on the ground there
-        const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
-        const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
-        const glm::ivec3 base(cx - t.bounds.x / 2, groundTop(cx, cz), cz - t.bounds.z / 2);
-        for (const auto& b : t.boxes) {
-            const uint8_t m = idOf(b.material);
-            for (int x = 0; x < b.size.x; ++x)
-                for (int y = 0; y < b.size.y; ++y)
-                    for (int z = 0; z < b.size.z; ++z) {
-                        const glm::ivec3 q = base + b.pos + glm::ivec3(x, y, z);
-                        if (!a.grid.in(q)) continue;
-                        a.grid.mat[a.grid.idx(q)] = m;
-                        ++st.cellsWritten;
-                    }
-        }
+        // TreeSystemPlan phase 6: every planned plant is forge-v2 (the pool-v1 template stamp is deleted; the .voxel
+        // templates are an optional asset cache, never stamped as flora)
+        ++st.missing;
+        if (std::find(st.missingNames.begin(), st.missingNames.end(), p.templateName) == st.missingNames.end())
+            st.missingNames.push_back(p.templateName);
     }
     return st;
 }

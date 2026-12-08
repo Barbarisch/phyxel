@@ -25,6 +25,8 @@
 
 #include "core/ChunkBlobCodec.h"
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
+#include "core/voxfound/FloraSpecies.h"
 #include "core/voxfound/StorageLab.h"
 
 using namespace Phyxel;
@@ -180,13 +182,19 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
     {
         WorldGenerator g(WorldGenerator::GenerationType::Perlin, 7u);
         ASSERT_TRUE(g.loadBiomes(root + "/resources/biomes.json"));
+        g.applyRecipe(WorldRecipe::fromJson(g.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
         int found = 0;
         for (int k = 0; k < 64 && found < 3; ++k) {
             const int x = k * 160, z = 96;
             const auto plan = g.planFlora(x, z, x + 31, z + 31, 0);
             int trees = 0;
-            for (const auto& p : plan) trees += (p.templateName.rfind("forge_", 0) == 0 && p.templateName.find("bush") == std::string::npos);
-            if (trees >= 10) {
+            // phase 6: forge-v2 plants (no pool templates); a footprint is "forested" at >= 5 TREES by species form --
+            // forge-v2's age-dependent spacing holds fewer per 32 m than pool-v1 did (selection input, not a claim)
+            for (const auto& p : plan) {
+                const auto* sp = g.floraSpecies() ? g.floraSpecies()->find(p.species) : nullptr;
+                trees += sp && sp->form == Phyxel::Core::VoxFound::GrowthForm::Tree;
+            }
+            if (trees >= 5) {
 
 
                 spots.push_back({"perlin s7 forest (" + std::to_string(x) + "," + std::to_string(z) + ")",
@@ -199,6 +207,7 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
     for (const Spot& s : spots) {
         WorldGenerator gen(s.type, s.seed);
         ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
         // headroom: the tallest template the plan stamps here, + 2 m
         int tallM = 0;
         for (const auto& p : gen.planFlora(s.x - 24, s.z - 24, s.x + 55, s.z + 55, 0)) {
@@ -352,6 +361,7 @@ TEST(VoxFoundStorageLab, RegionChunksEqualTheRegionGeneratedWhole) {
     const std::string dir = root + "/resources/templates_g8/nature";
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
     const int cx0 = 255, cx1 = 256, cz0 = 3, cz1 = 4;
     float gLo = std::numeric_limits<float>::max(), gHi = -gLo;
     for (int x = cx0 * kChunkM; x < (cx1 + 1) * kChunkM; ++x)

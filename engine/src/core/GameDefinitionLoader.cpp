@@ -494,19 +494,12 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // streaming config so climateFrequency / biome tuning take effect.
     WorldRecipe recipe = generator.makeRecipe();
     {
-        // docs/TreeSystemPlan.md §3.8: the flora generator of a NEW recipe -- floraGeneratorForNewWorld: a DB that
-        // already holds chunks stays pool-v1; else the definition's "floraGenerator" ("forge-v2" | "pool-v1"); else
-        // kFloraNewWorldDefault (forge-v2: the standard, owner 2026-12-04)
-        const bool persistent = sub.chunkManager && sub.chunkManager->getWorldStorage() &&
-                                !sub.chunkManager->getWorldStorage()->getDbPath().empty() &&
-                                sub.chunkManager->getWorldStorage()->getDbPath() != ":memory:";
+        // docs/TreeSystemPlan.md §3.8 / phase 6: forge-v2 is the only flora generator (makeRecipe pins it); a game
+        // definition's "floraGenerator" no longer chooses anything
         const std::string want = worldDef.value("floraGenerator", std::string());
-        if (!want.empty() && want != "forge-v2" && want != "pool-v1")
-            LOG_WARN("GameDefinitionLoader", "World: unknown floraGenerator '" + want + "' -- using the default");
-        // a DB with chunks but no recipe was made before recipes: its chunks carry pool-v1 flora
-        WorldStorage* st = persistent ? sub.chunkManager->getWorldStorage() : nullptr;
-        const bool savedChunks = st && !st->hasMeta("recipe") && st->hasSavedChunks();
-        if (floraGeneratorForNewWorld(want, savedChunks) == "pool-v1") recipe.pinFloraPoolV1();
+        if (!want.empty() && want != "forge-v2")
+            LOG_WARN("GameDefinitionLoader", "World: floraGenerator '" + want + "' ignored -- forge-v2 is the only flora "
+                                             "generator (TreeSystemPlan phase 6)");
     }
     // Test-world flora override (game.json world.floraOverride): rewrite EVERY biome's flora
     // tuning before the recipe is persisted, so lab worlds (e.g. TreeLodLab's lone-oak plain)
@@ -559,8 +552,6 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             generator.applyRecipe(recipe);
             LOG_INFO("GameDefinitionLoader", "World: applied generation recipe from world.db");
         } else {
-            if (recipe.floraGenerator != "forge-v2")   // (decided above: floraGeneratorForNewWorld)
-                LOG_INFO("GameDefinitionLoader", "World: new recipe with pool-v1 flora (existing chunks or no world.db)");
             recipe.type = typeStr;
             if (storage->setMeta("recipe", recipe.toJson()))
                 LOG_INFO("GameDefinitionLoader", "World: synthesized + persisted generation recipe to world.db");

@@ -548,11 +548,14 @@ void FarTerrainMesher::treesFromPlan(FarTileMesh& mesh, const FarFloraPlan& plan
     for (const WorldGenerator::FloraPlacement* pp : all) {
         const auto& p = *pp;
         // docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant's far instance is ITS OWN size at its life state
+        // TreeSystemPlan phase 6: every plant is forge-v2 (the pool-v1 template path -- a fixed template-sized impostor --
+        // is deleted); no flora table = no far trees
         FarFloraSize fs;
-        const bool forge = p.forge && floraTable;
-        if (forge && !farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG(),
-                                   m_generator.get())) continue;
-        const int sid = forge ? fs.row : treeSpeciesFor(p.templateName);
+        if (!p.forge || !floraTable) continue;
+        if (!farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG(),
+                          m_generator.get())) continue;
+        const bool forge = true;
+        const int sid = fs.row;
         if (sid < 0) continue;
         const TreeSpecies& a = species[size_t(sid)];
 

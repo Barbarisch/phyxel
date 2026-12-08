@@ -205,16 +205,16 @@ void WorldGenerator::makeFloraRecipe(WorldRecipe& r) const {
         r.floraSpeciesMapJson = a.floraSpeciesMapJson;
         r.floraGeneratorVersion = a.floraGeneratorVersion;
         r.floraStandAgeOverrides = a.floraStandAgeOverrides;
-        if (r.floraGenerator != "forge-v2") r.pinFloraPoolV1();
         return;
     }
-    // New worlds pin forge-v2 and snapshot the species table + map; without them (missing files) they stay pool-v1.
+    // New worlds pin forge-v2 and snapshot the species table + map; without them (missing files) the recipe carries
+    // no snapshot and the world's flora is OFF at apply (phase 6: there is no pool-v1 to fall back to).
     const std::string species = readText(m_floraResourceDir + "/tree_growth.json");
     const std::string map = readText(m_floraResourceDir + "/flora_species_map.json");
     if (species.empty() || map.empty()) {
         LOG_WARN_FMT("WorldGenerator", "flora: " << m_floraResourceDir
-                     << "/tree_growth.json or flora_species_map.json missing -- new world stays pool-v1");
-        r.pinFloraPoolV1();
+                     << "/tree_growth.json or flora_species_map.json missing -- this world's flora is OFF");
+        r.floraGenerator = "forge-v2";
         return;
     }
     r.floraGenerator = "forge-v2";
@@ -233,7 +233,20 @@ void WorldGenerator::applyFloraRecipe(const WorldRecipe& r) {
     m_floraRegrowth = r.floraRegrowth;
     m_floraApplied = true;
     m_floraAppliedRecipe = std::make_shared<const WorldRecipe>(r);
-    if (r.floraGenerator != "forge-v2") return;   // pool-v1: today's planner and stamping, exactly
+    // TreeSystemPlan phase 6: a LEGACY recipe (pool-v1, or no flora block -- a world made before forge-v2) is upgraded:
+    // the species table + map come from today's resource files, and the upgraded recipe becomes this world's pin
+    // (makeRecipe writes it back). Owner 2026-12-04: old pool-v1 worlds need not be preserved.
+    if (r.floraLegacyUpgrade && !r.floraInvalid) {
+        WorldRecipe up = r;
+        up.floraGenerator = "forge-v2";
+        up.floraLegacyUpgrade = false;
+        up.floraSpeciesJson = readText(m_floraResourceDir + "/tree_growth.json");
+        up.floraSpeciesMapJson = readText(m_floraResourceDir + "/flora_species_map.json");
+        up.floraGeneratorVersion = Core::VoxFound::kFloraGeneratorVersion;
+        LOG_INFO_FMT("WorldGenerator", "flora: a pre-forge recipe -- upgraded to forge-v2 from " << m_floraResourceDir);
+        applyFloraRecipe(up);
+        return;
+    }
     if (r.floraInvalid || r.floraSpeciesJson.empty() || r.floraSpeciesMapJson.empty()) {
         // a forge-v2 world's plants are its SNAPSHOT; reading today's resource files instead would silently change them
         LOG_ERROR("WorldGenerator", r.floraInvalid ? "flora: the recipe's flora block is malformed -- flora OFF"
@@ -280,7 +293,7 @@ void WorldGenerator::applyFloraRecipe(const WorldRecipe& r) {
 }
 
 int WorldGenerator::floraMarginMeters() const {
-    if (!m_floraForgeV2 || !m_floraTable) return 24;   // pool-v1: today's hard-coded margin, unchanged
+    if (!m_floraForgeV2 || !m_floraTable) return 24;   // no flora table (flora off): the historical margin
     // §3.7: the largest stem-to-crown reach at maxLifespan over the species (tree_growth.json margin_m); a table over
     // the 32 m cap never gets here (refused in applyFloraRecipe). Pinned by FloraPlan.MarginCoversEveryPlantsReach.
     return int(std::ceil(m_floraTable->marginM()));
@@ -517,6 +530,11 @@ bool WorldGenerator::floraCellLayerForge(int cx, int cz, int layerIdx, FloraPlac
         }
         if (layerIdx != kAquaticLayer) {
             if (col.surfaceMat == "Stone" || col.surfaceMat == "Snow" || col.riverOrder > 0) return false;
+        } else if (col.surfaceMat == "Snow") {
+            // phase 6 (found by TerrainBiomeTest once pool-v1 was gone): an alpine lake ON the permanent snow cap
+            // (above the treeline) grows no lilies / pondweed -- the snow-cap gate holds for aquatics too; a rocky
+            // (Stone) lakebed stays allowed
+            return false;
         }
         if (sp && !floraWaterFits(*sp, w)) return false;   // land: no water (+ riparian band); aquatic: depth + flow
     }

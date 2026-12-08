@@ -1681,67 +1681,10 @@ bool WorldGenerator::floraSiteGated(int jx, int jz, const ColumnSample& col) {
 
 bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement& out) {
     if (m_biomes.empty() || m_floraOff) return false;   // floraOff: a forge-v2 recipe that cannot load (§3.7, §3.8)
-    if (m_floraForgeV2) return floraCellLayerForge(cx, cz, layerIdx, out);   // docs/TreeSystemPlan.md §3.5
-    auto hashu = [](int a, int b, uint32_t salt) -> uint32_t {
-        uint32_t h = static_cast<uint32_t>(a) * 374761393u + static_cast<uint32_t>(b) * 668265263u
-                   + salt * 2246822519u;
-        h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return h;
-    };
-    auto h01 = [&](int a, int b, uint32_t s) { return (hashu(a, b, s) & 0xFFFFFFu) / static_cast<float>(0x1000000); };
-
-    // Per-layer salt so each layer jitters + prioritizes INDEPENDENTLY — a giant and an understory
-    // plant can each win their own layer at neighboring cells (sparse giants over dense floor).
-    const uint32_t lsalt = static_cast<uint32_t>(layerIdx) * 0x9E3779B1u;
-
-    // Jittered site within the cell (so plants aren't on a visible lattice).
-    const int jx = cx * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xA1u + lsalt)) % kFloraGrid);
-    const int jz = cz * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xB2u + lsalt)) % kFloraGrid);
-
-    ColumnSample col = sampleColumn(jx, jz);
-    const Biome& biome = m_biomes[col.biomeIndex];
-
-    if (floraSiteGated(jx, jz, col)) return false;   // the shared physical gates (P1, P2, WorldForge road)
-
-    // Resolve this layer's config: layer 0 = the biome's flat flora fields, 1+ = extraFloraLayers.
-    float density; int spacingRaw;
-    const std::vector<std::pair<std::string, int>>* items;
-    if (layerIdx == 0) {
-        density = biome.floraDensity; spacingRaw = biome.floraSpacing;
-        items = &biome.flora;
-    } else {
-        const int i = layerIdx - 1;
-        if (i >= static_cast<int>(biome.extraFloraLayers.size())) return false;
-        const FloraLayer& L = biome.extraFloraLayers[i];
-        density = L.density; spacingRaw = L.spacing; items = &L.items;
-    }
-    if (items->empty() || density <= 0.0f) return false;
-
-    // Local-maximum (Poisson-disk approximation) test: this cell wins only if its priority hash
-    // beats every cell within this LAYER's spacing radius. Pure function of cell coords + seed +
-    // layer → order-independent, so a streamed chunk and a whole-region pass place identical plants.
-    const int spacing = std::max(2, spacingRaw);
-    const int R = (spacing + kFloraGrid - 1) / kFloraGrid;
-    const uint32_t psalt = (seed ^ 0x9E3779B9u) + lsalt;
-    const uint32_t p = hashu(cx, cz, psalt);
-    for (int nz = cz - R; nz <= cz + R; ++nz)
-        for (int nx = cx - R; nx <= cx + R; ++nx) {
-            if (nx == cx && nz == cz) continue;
-            const uint32_t q = hashu(nx, nz, psalt);
-            if (q > p || (q == p && (nz < cz || (nz == cz && nx < cx)))) return false;  // neighbor wins
-        }
-
-    // Density thinning of the spacing-separated winners.
-    if (h01(jx, jz, seed ^ (0xC3u + lsalt)) >= density) return false;
-
-    // Weighted template pick.
-    int total = 0;
-    for (const auto& f : *items) total += f.second;
-    int pick = static_cast<int>(h01(jx, jz, seed ^ (0xD4u + lsalt)) * total);
-    const std::string* chosen = &items->front().first;
-    for (const auto& f : *items) { pick -= f.second; if (pick < 0) { chosen = &f.first; break; } }
-
-    out = FloraPlacement{*chosen, jx, col.surfaceY, jz};
-    return true;
+    // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator with no flora recipe applied
+    // plants nothing (the pool-v1 template planner is deleted)
+    if (!m_floraForgeV2) return false;
+    return floraCellLayerForge(cx, cz, layerIdx, out);   // docs/TreeSystemPlan.md §3.5
 }
 
 std::vector<WorldGenerator::FloraPlacement>

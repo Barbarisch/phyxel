@@ -915,6 +915,27 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     agents i dont care as much about the gui." Consequence: phase 5 CLOSED; the AGENT-FACING API is the priority --
     phase 6 adds a flora API reference for agents (endpoints, units, clamps, recipes) and points CLAUDE.md /
     AgentContext at it. Panel polish is deferred (not a phase-6 item).
+- **Phase 6 -- increments (2026-12-08).**
+  - **6.1** deleted `ProceduralTree.*` (the C++ port of gen_tree.py), the "procedural" flora mode + fullness (placement /
+    layer / biome / recipe tunes; an old recipe's mode / fullness keys are ignored on load), the stamp's procedural
+    branch, and ObjectTemplateManager's dead flora paths (decorateFlora -- no caller since D4 --, the per-type table,
+    the template-footprint flora margin). 221 affected-group tests green (`p6_1_unit.txt`).
+  - **6.2 forge-v2 is the ONLY flora generator.** Decisions: (a) a LEGACY recipe -- no flora block, "pool-v1", or one
+    built in code -- is upgraded at apply: the species table + map come from today's resource files and the upgraded
+    recipe is the world's pin (makeRecipe writes it back); a stored forge-v2 block WITHOUT its snapshot still means
+    flora OFF (its plants are that snapshot); (b) missing resource files = flora OFF, never a fall-back; (c) a
+    generator with no flora recipe applied plants nothing; (d) the loader no longer chooses (a definition's
+    floraGenerator is logged and ignored); (e) the pool-v1 template planner, the stamp's template branch and the far
+    tier's template-sized impostor path are deleted -- the `templates_g8` .voxel files stay as an optional asset cache
+    (the debug preview's named-template stamp still reads them). Red (`p6_2_red.txt`, old engine + new tests):
+    legacy recipes ran pool-v1 with no snapshot, the loader kept pool-v1. Green: `FloraPlan.LegacyRecipesAreUpgradedTo-
+    ForgeV2`, `FloraPlan.LoaderPinsForgeV2Always`. Deleted with pool-v1: its byte-identity / pinning tests, the
+    pool-v1 biomes fixture, the far forge-vs-pool cost measurement. Tests that planned flora without a recipe now
+    apply one (the region chunk-equality test included -- it now pins forge-v2 terrain + flora).
+    **Found by it (a real flora bug, fixed red-first):** `TerrainBiomeTest.FloraDoesNotLandOnCliffsSnowOrSeabed`
+    found 11 forge-v2 AQUATICS (pondweed, water lily) in an alpine lake whose bed is the permanent snow cap (the
+    aquatic layer skipped the ground gate). Decision: the snow-cap gate holds for aquatics too; a rocky (Stone)
+    lakebed stays allowed (`p6_2_fix.txt` red: onSnow 11).
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

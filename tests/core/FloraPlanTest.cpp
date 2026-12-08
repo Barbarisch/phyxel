@@ -1,4 +1,4 @@
-// docs/TreeSystemPlan.md phase 2a: the forge-v2 flora plan + stamping on the 1/8 m world, and the pool-v1 pin.
+// docs/TreeSystemPlan.md phase 2a: the forge-v2 flora plan + stamping on the 1/8 m world (phase 6: the only generator).
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -57,30 +57,6 @@ VoxelArea forestArea(WorldGenerator& gen, int x, int z) {
     return buildTerrainArea(gen, {x, y0, z}, {32, y1 - y0, 32});
 }
 }  // namespace
-
-// pool-v1 byte identity (§3.8): a world whose recipe has NO floraGenerator key keeps today's flora exactly. The biomes
-// are a frozen copy of resources/biomes.json as of phase 2a's start (tests/core/data/flora_pool_v1_biomes.json); the
-// golden digest was captured from the code BEFORE phase 2a (docs/evidence/flora/p2a_pool_v1_golden.txt).
-TEST(FloraPlan, PoolV1StampingIsByteIdentical) {
-    const std::string root = repoRoot();
-    ASSERT_FALSE(root.empty());
-    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
-    ASSERT_TRUE(gen.loadBiomes(root + "/tests/core/data/flora_pool_v1_biomes.json"));
-    WorldRecipe legacy = WorldRecipe::fromJson(gen.makeRecipe().toJson());
-    // a legacy recipe: whatever makeRecipe now writes for new worlds, an OLD world's stored recipe has no generator key
-    nlohmann::json j = nlohmann::json::parse(legacy.toJson());
-    j.erase("floraGenerator");
-    j.erase("flora");
-    gen.applyRecipe(WorldRecipe::fromJson(j.dump()));
-    uint64_t d = 0;
-    for (int x : {0, 160, 480}) {
-        VoxelArea a = forestArea(gen, x, 96);
-        stampFlora(a, gen, root + "/resources/templates_g8/nature");
-        d = d * 31 + areaDigest(a);
-    }
-    std::printf("[pool-v1 digest] %llu\n", (unsigned long long)d);
-    EXPECT_EQ(d, 11514005031098679513ull);
-}
 
 // §6 2a exit: on the shipped biomes, a forge-v2 world (the generator's own recipe -- what a definition asking for
 // forge-v2 gets; new worlds DEFAULT to pool-v1 until phase 2d flips it) stamps every planned plant: no plant is
@@ -224,55 +200,6 @@ namespace {
 nlohmann::json newRecipeJson(WorldGenerator& gen) { return nlohmann::json::parse(gen.makeRecipe().toJson()); }
 }  // namespace
 
-// Audit 1: an OLD pool-v1 world whose stored recipe carries NO items / layers keeps the shipped biomes.json bands
-// (WorldGenerator::applyRecipe's C2 guard). Phase 2a's forge-only additions (cacti, understory herbs) must never reach
-// those bands, or such a world's understory picks change. Same golden as PoolV1StampingIsByteIdentical: the shipped
-// bands must equal the frozen pre-2a copy for pool-v1.
-TEST(FloraPlan, PoolV1RecipeWithoutItemsKeepsThePre2aBands) {
-    const std::string root = repoRoot();
-    ASSERT_FALSE(root.empty());
-    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
-    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
-    nlohmann::json j = newRecipeJson(gen);
-    j.erase("flora");
-    for (auto& b : j["biomes"]) {
-        b["flora"]["items"] = nlohmann::json::array();
-        b["flora"].erase("standAge");
-        b["floraLayers"] = nlohmann::json::array();
-    }
-    gen.applyRecipe(WorldRecipe::fromJson(j.dump()));
-    ASSERT_FALSE(gen.floraForgeV2());
-    uint64_t d = 0;
-    for (int x : {0, 160, 480}) {
-        VoxelArea a = forestArea(gen, x, 96);
-        stampFlora(a, gen, root + "/resources/templates_g8/nature");
-        d = d * 31 + areaDigest(a);
-    }
-    std::printf("[pool-v1 item-less digest] %llu\n", (unsigned long long)d);
-    EXPECT_EQ(d, 11514005031098679513ull);
-}
-
-// Audit 2: a world.db with saved chunks but no recipe (made before recipes existed) keeps pool-v1; only an empty DB is
-// a new world. Read back from a real SQLite file.
-TEST(FloraPlan, RecipeForAWorldWithSavedChunksStaysPoolV1) {
-    const std::string root = repoRoot();
-    ASSERT_FALSE(root.empty());
-    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
-    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
-    const auto path = std::filesystem::temp_directory_path() / "phyxel_flora_legacy_world.db";
-    std::filesystem::remove(path);
-    {
-        WorldStorage ws(path.string());
-        ASSERT_TRUE(ws.initialize());
-        EXPECT_FALSE(ws.hasSavedChunks());
-        EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", ws.hasSavedChunks()), "forge-v2") << "an empty DB is a new world";
-        ASSERT_TRUE(ws.saveVoxFoundBlob({0, 0, 0}, {1, 2, 3, 4}));
-        EXPECT_TRUE(ws.hasSavedChunks());
-        EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", ws.hasSavedChunks()), "pool-v1") << "an existing world";
-    }
-    std::filesystem::remove(path);
-}
-
 // Audit 3: planning one chunk + its margin is bounded by the chunk's OWN terrain build (the work it rides on), measured
 // in this process: forge-v2 <= 1.5x the terrain build of that chunk. (The audit measured ~3 s per chunk; the symmetric
 // window is the global max radius -- 60 m in the giants layer -- and every neighbour resampled its column. pool-v1's
@@ -280,15 +207,10 @@ TEST(FloraPlan, RecipeForAWorldWithSavedChunksStaysPoolV1) {
 TEST(FloraPlan, ForgeV2PlanningCostIsBounded) {
     const std::string root = repoRoot();
     ASSERT_FALSE(root.empty());
-    WorldGenerator pool(WorldGenerator::GenerationType::Perlin, 7u), forge(WorldGenerator::GenerationType::Perlin, 7u);
-    ASSERT_TRUE(pool.loadBiomes(root + "/tests/core/data/flora_pool_v1_biomes.json"));
+    WorldGenerator forge(WorldGenerator::GenerationType::Perlin, 7u);   // (phase 6: the pool-v1 reference is deleted)
     ASSERT_TRUE(forge.loadBiomes(root + "/resources/biomes.json"));
-    nlohmann::json pj = newRecipeJson(pool);
-    pj.erase("flora");
-    pool.applyRecipe(WorldRecipe::fromJson(pj.dump()));
     forge.applyRecipe(WorldRecipe::fromJson(forge.makeRecipe().toJson()));
     ASSERT_TRUE(forge.floraForgeV2());
-    ASSERT_FALSE(pool.floraForgeV2());
     const int m = forge.floraMarginMeters();
     auto best3 = [](const std::function<void()>& f) {
         double best = 1e30;
@@ -299,12 +221,11 @@ TEST(FloraPlan, ForgeV2PlanningCostIsBounded) {
         }
         return best;
     };
-    size_t np = 0, nf = 0;
-    const double tp = best3([&] { np = pool.planFlora(-24, 96 - 24, 31 + 24, 96 + 31 + 24, 0).size(); });
+    size_t nf = 0;
     const double tf = best3([&] { nf = forge.planFlora(-m, 96 - m, 31 + m, 96 + 31 + m, 0).size(); });
     const double tt = best3([&] { (void)forestArea(forge, 0, 96); });
-    std::printf("[plan cost] terrain build %.1f ms; forge-v2 plan %.1f ms (%zu plants, %.2fx terrain); pool-v1 plan "
-                "%.1f ms (%zu plants)\n", tt, tf, nf, tf / tt, tp, np);
+    std::printf("[plan cost] terrain build %.1f ms; forge-v2 plan %.1f ms (%zu plants, %.2fx terrain)\n", tt, tf, nf,
+                tf / tt);
     EXPECT_GT(nf, 0u);
     EXPECT_LE(tf, 1.5 * tt) << "forge-v2 planning per chunk + margin vs that chunk's terrain build";
 }
@@ -559,8 +480,7 @@ TEST(FloraPlan, GroundRadiusBoundsEveryPlantsLowestMetreWood) {
     EXPECT_EQ(bad, 0) << why;
 }
 
-// Audit-2 #1: the loader's first-recipe decision, through the REAL loader on a real world.db: a DB that already holds
-// chunks keeps pool-v1 (no flora key persisted); a fresh DB pins forge-v2; the definition can ask either way.
+// The loader's first recipe, through the REAL loader on a real world.db.
 namespace {
 std::string loaderRecipe(const nlohmann::json& world, bool preSaveChunk) {
     const auto path = std::filesystem::temp_directory_path() / "phyxel_flora_loader_world.db";
@@ -591,45 +511,6 @@ std::string floraGeneratorOf(const std::string& recipeJson) {
     return WorldRecipe::fromJson(recipeJson).floraGenerator;
 }
 }  // namespace
-
-TEST(FloraPlan, LoaderPinsTheFloraGeneratorOfANewRecipe) {
-    ASSERT_FALSE(repoRoot().empty());
-    const nlohmann::json flat = {{"type", "Flat"}, {"seed", 13},
-                                 {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"to", {{"x", 0}, {"y", 0}, {"z", 0}}}};
-    // until phase 2d (far tiers per plant) a new world defaults to pool-v1; it asks for forge-v2 explicitly
-    EXPECT_EQ(floraGeneratorOf(loaderRecipe(flat, false)), "forge-v2") << "new worlds default to forge-v2 (owner, 2026-12-04)";
-    nlohmann::json askForge = flat;
-    askForge["floraGenerator"] = "forge-v2";
-    EXPECT_EQ(floraGeneratorOf(loaderRecipe(askForge, false)), "forge-v2") << "the definition asked for forge-v2";
-    EXPECT_EQ(floraGeneratorOf(loaderRecipe(askForge, true)), "pool-v1") << "saved pool-v1 chunks win over the ask";
-    const std::string legacy = loaderRecipe(flat, true);
-    EXPECT_EQ(floraGeneratorOf(legacy), "pool-v1") << "a world.db with chunks but no recipe is an existing world";
-    EXPECT_FALSE(legacy.empty() || legacy[0] == '<' || nlohmann::json::parse(legacy).contains("flora"))
-        << "a pool-v1 recipe has no (top-level) flora block";
-    EXPECT_EQ(legacy.find("standAge"), std::string::npos) << "a pool-v1 recipe carries no forge-only stand ages";
-    nlohmann::json askPool = flat;
-    askPool["floraGenerator"] = "pool-v1";
-    EXPECT_EQ(floraGeneratorOf(loaderRecipe(askPool, false)), "pool-v1") << "the definition asked for pool-v1";
-    // the pure rule behind it (no world.db: inline worlds stay pool-v1 unless asked)
-    EXPECT_EQ(floraGeneratorForNewWorld("", false), "forge-v2") << "the new-world default (owner, 2026-12-04)";
-    EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", false), "forge-v2");
-    EXPECT_EQ(floraGeneratorForNewWorld("forge-v2", true), "pool-v1") << "saved pool-v1 chunks win";
-}
-
-// Audit-2 #6: a pool-v1 recipe is the pre-2a JSON -- no flora block and no stand ages (they are forge-only).
-TEST(FloraPlan, PoolV1RecipeJsonHasNoForgeKeys) {
-    const std::string root = repoRoot();
-    ASSERT_FALSE(root.empty());
-    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
-    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
-    nlohmann::json j = newRecipeJson(gen);
-    j.erase("flora");
-    gen.applyRecipe(WorldRecipe::fromJson(j.dump()));   // an applied pool-v1 world
-    const std::string again = gen.makeRecipe().toJson();
-    EXPECT_EQ(again.find("standAge"), std::string::npos);
-    EXPECT_FALSE(nlohmann::json::parse(again).contains("flora"));
-    EXPECT_EQ(WorldRecipe::fromJson(again).floraGenerator, "pool-v1");
-}
 
 // Audit-2 #5: malformed input never silently demotes a forge-v2 world, and never reads past an array.
 TEST(FloraPlan, MalformedFloraInputIsRefusedNotMisread) {
@@ -729,4 +610,39 @@ TEST(FloraPlan, InvalidFloraBlockSurvivesARoundTripAndIsOff) {
     gen.applyRecipe(WorldRecipe::fromJson(u.dump()));
     EXPECT_TRUE(gen.floraOff()) << "an unknown flora generator ran as pool-v1";
     EXPECT_EQ(gen.planFlora(0, 96, 95, 191, 0).size(), 0u);
+}
+
+// TreeSystemPlan phase 6 (forge-v2 is the only flora generator; owner 2026-12-04: old pool-v1 worlds need not be
+// preserved). RED before 6.2: a recipe with no flora block, or "pool-v1", ran the pool-v1 template planner
+// (floraForgeV2 false) and kept no species snapshot; the loader kept pool-v1 for a DB with saved chunks or when asked.
+TEST(FloraPlan, LegacyRecipesAreUpgradedToForgeV2) {
+    const std::string root = repoRoot();
+    ASSERT_FALSE(root.empty());
+    for (const bool explicitPool : {false, true}) {
+        WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+        ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+        nlohmann::json j = newRecipeJson(gen);
+        if (explicitPool) j["flora"] = {{"generator", "pool-v1"}};
+        else j.erase("flora");
+        gen.applyRecipe(WorldRecipe::fromJson(j.dump()));
+        EXPECT_TRUE(gen.floraForgeV2()) << (explicitPool ? "a pool-v1 recipe" : "a recipe with no flora block")
+                                        << " runs forge-v2 (upgraded)";
+        EXPECT_FALSE(gen.floraOff());
+        const WorldRecipe back = WorldRecipe::fromJson(gen.makeRecipe().toJson());
+        EXPECT_EQ(back.floraGenerator, "forge-v2");
+        EXPECT_FALSE(back.floraSpeciesJson.empty()) << "the upgraded world pins today's species table";
+        EXPECT_FALSE(back.floraSpeciesMapJson.empty());
+        EXPECT_GT(gen.planFlora(0, 96, 31, 127, 0).size(), 0u) << "and plants forge-v2 plants";
+    }
+}
+
+TEST(FloraPlan, LoaderPinsForgeV2Always) {
+    ASSERT_FALSE(repoRoot().empty());
+    const nlohmann::json flat = {{"type", "Flat"}, {"seed", 13},
+                                 {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"to", {{"x", 0}, {"y", 0}, {"z", 0}}}};
+    EXPECT_EQ(floraGeneratorOf(loaderRecipe(flat, false)), "forge-v2") << "a new world";
+    EXPECT_EQ(floraGeneratorOf(loaderRecipe(flat, true)), "forge-v2") << "a world.db with saved chunks but no recipe";
+    nlohmann::json askPool = flat;
+    askPool["floraGenerator"] = "pool-v1";
+    EXPECT_EQ(floraGeneratorOf(loaderRecipe(askPool, false)), "forge-v2") << "a definition asking for pool-v1 is ignored";
 }

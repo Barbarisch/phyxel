@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 
 #include <cstdio>
 #include <map>
@@ -64,6 +65,7 @@ TEST(TerrainBiomeTest, FloraDoesNotLandOnCliffsSnowOrSeabed) {
     // (below sea level). Snow-dusted taiga ground ("SnowGrass", below the treeline) DOES keep its
     // conifers, so it is deliberately NOT gated. Verifies the invariant on planFlora's real output.
     WorldGenerator g(WorldGenerator::GenerationType::Mountains, 4242u);  // has cliffs + snow + basins
+    g.applyRecipe(WorldRecipe::fromJson(g.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
     auto placements = g.planFlora(-300, -300, 300, 300, 8);
     ASSERT_GT(placements.size(), 100u) << "no flora produced to check";
 
@@ -72,7 +74,12 @@ TEST(TerrainBiomeTest, FloraDoesNotLandOnCliffsSnowOrSeabed) {
         auto cs = g.sampleSurface(p.worldX, p.worldZ);
         if (cs.surfaceY < 16) ++onSeabed;
         if (cs.surfaceMat == "Stone") ++onCliff;
-        if (cs.surfaceMat == "Snow") ++onSnow;           // bare alpine cap — must be empty
+        if (cs.surfaceMat == "Snow") {                    // bare alpine cap — must be empty
+            if (onSnow < 12)
+                std::printf("[flora on Snow] %s (species %s, layer %d) at (%d, %d): sampleSurface %s\n",
+                            p.templateName.c_str(), p.species.c_str(), p.layer, p.worldX, p.worldZ, cs.surfaceMat.c_str());
+            ++onSnow;
+        }
         if (cs.surfaceMat == "SnowGrass") ++onTaiga;     // snowy taiga — trees ALLOWED here
     }
     std::printf("[flora] placements=%zu onSeabed=%ld onCliff=%ld onSnow=%ld onTaiga=%ld\n",

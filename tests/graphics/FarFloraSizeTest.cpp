@@ -186,33 +186,4 @@ TEST(FarFloraSize, EveryTreePalmAndSucculentSpeciesHasAFarRow) {
     EXPECT_TRUE(missing.empty()) << "no far row: " << missing;
 }
 
-// docs/TreeSystemPlan.md 2d.4: the far tier's planning cost, forge-v2 vs pool-v1 (FarTerrainMesher::buildTile, which runs
-// planFlora per far tile on the far-terrain worker). Measured and recorded, not bounded (the plan asks for the number).
 #include <chrono>
-TEST(FarFloraSize, FarTilePlanningCostForgeVsPool) {
-    const std::string root = repoRootFar();
-    ASSERT_FALSE(root.empty());
-    auto make = [&](bool forge) {
-        auto g = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, 7u);
-        EXPECT_TRUE(g->loadBiomes(root + "/resources/biomes.json"));
-        WorldRecipe r = WorldRecipe::fromJson(g->makeRecipe().toJson());
-        if (!forge) r.pinFloraPoolV1();
-        g->applyRecipe(r);
-        return g;
-    };
-    for (const int step : {2, 4, 8}) {
-        double ms[2] = {0, 0};
-        size_t trees[2] = {0, 0};
-        for (int f = 0; f < 2; ++f) {
-            FarTerrainMesher mesher(make(f == 1), [](const std::string&, int) -> uint16_t { return 0; });
-            mesher.buildTile(FarTileKey{1, 1, 1}, step);   // warm the hydrology / caches
-            const auto t0 = std::chrono::steady_clock::now();
-            for (const FarTileKey k : {FarTileKey{1, 3, 0}, FarTileKey{1, -4, 5}, FarTileKey{1, 6, -2}})
-                trees[f] += mesher.buildTile(k, step).trees.size();
-            ms[f] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 3.0;
-        }
-        std::printf("[far cost] step %d (tile %d m): pool-v1 %.1f ms/tile (%zu trees), forge-v2 %.1f ms/tile (%zu trees), %.1fx\n",
-                    step, 64 * step, ms[0], trees[0], ms[1], trees[1], ms[1] / std::max(ms[0], 1e-3));
-    }
-}
-

@@ -43,10 +43,10 @@ fs::path writeLayeredBiome(const fs::path& dir) {
       "name": "Enchanted", "surface": "Grass", "subsurface": "Dirt", "deep": "Stone",
       "temp": [0.0, 1.0], "moisture": [0.0, 1.0], "heightScale": 0.0, "heightOffset": 0.0,
       "flora": { "density": 0.9, "spacing": 4,
-                 "items": [{"template": "understory_fern", "weight": 1}] },
+                 "items": [{"template": "fern", "weight": 1}] },
       "floraLayers": [
         { "density": 0.7, "spacing": 24,
-          "items": [{"template": "giant_elder_oak", "weight": 1}] }
+          "items": [{"template": "forge_elder_oak_xl", "weight": 1}] }
       ]
     }
   ]
@@ -60,6 +60,7 @@ TEST(FloraLayersTest, TwoLayersProduceSparseGiantsOverDenseUnderstory) {
 
     WorldGenerator gen(WorldGenerator::GenerationType::Flat, 7);
     ASSERT_TRUE(gen.loadBiomes(biomes.string()));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
 
     // A large region so both layers get many candidate cells.
     const int N = 256;
@@ -68,8 +69,8 @@ TEST(FloraLayersTest, TwoLayersProduceSparseGiantsOverDenseUnderstory) {
 
     int understory = 0, giants = 0;
     for (const auto& p : placements) {
-        if (p.templateName == "understory_fern") ++understory;
-        else if (p.templateName == "giant_elder_oak") ++giants;
+        if (p.templateName == "fern") ++understory;
+        else if (p.templateName == "forge_elder_oak_xl") ++giants;
     }
 
     // Both pools must appear — the giant layer being present at all is the feature under test.
@@ -110,7 +111,7 @@ TEST(FloraLayersTest, RecipeWithoutLayersKeepsTheBiomesJsonLayers) {
     auto placements = gen.planFlora(0, 0, N - 1, N - 1, 0);
     int giants = 0;
     for (const auto& p : placements)
-        if (p.templateName == "giant_elder_oak") ++giants;
+        if (p.templateName == "forge_elder_oak_xl") ++giants;
     EXPECT_GT(giants, 0)
         << "an item-less recipe clobbered the biomes.json floraLayers — every world whose "
            "recipe predates the band loses its undergrowth/giants on load";
