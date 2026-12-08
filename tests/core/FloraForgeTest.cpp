@@ -50,7 +50,6 @@ ForgeRequest fromEntry(const json& e) {
     r.preset = e.value("preset", "oak");
     r.height = e.value("height", 15.0);
     r.seed = e.value("seed", 0);
-    r.tier = e.value("tier", "forest");
     if (e.contains("leaf_res")) r.leafRes = e["leaf_res"].get<int>();
     if (e.contains("attractors")) r.attractors = e["attractors"].get<int>();
     if (e.contains("canopy_r")) r.canopyR = e["canopy_r"].get<double>();
@@ -195,6 +194,8 @@ TEST(FloraForge, StatisticalParityWithThePythonForge) {
     for (const auto& [name, e] : ref["entries"].items()) {
         const json& py = e["runs"];
         ASSERT_GT(py.size(), 0u);
+        // phase 6: the hero tier is deleted -- the Python reference stats of hero entries compare a capability that is gone
+        if (e["entry"].value("tier", std::string("forest")) == "hero") continue;
         const ForgeRequest r = fromEntry(e["entry"]);
         const auto miss = parityMisses(cppMeans(r, int(py.size())), pyMeans(py), r.height >= 24);
         std::string m;
@@ -219,7 +220,6 @@ TEST(FloraForge, ParityDetectsPortingFaults) {
              ForgeParams p; forgeParams(r, p); r.attractors = p.attractors / 2; }},
         {"forge_oak_m", "1-cell leaves instead of 2", [](ForgeRequest& r) { r.leafRes = 1; }},
         {"forge_oak_m", "leaf density 0.3 instead of 0.55", [](ForgeRequest& r) { r.leafDensity = 0.3; }},
-        {"forge_oak_hero", "hero tier dropped", [](ForgeRequest& r) { r.tier = "forest"; }},
     };
     for (const auto& f : faults) {
         const json& e = ref["entries"][f.entry];

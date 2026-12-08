@@ -2,7 +2,7 @@
 // Writes a grid-8 `.voxel` template plus JSON stats from the ENGINE's generator (core/voxfound/FloraForge), so the
 // tools and the engine share one algorithm. tools/tree_forge.py becomes a thin wrapper around it (phase 6).
 //
-//   phyxel_floraforge --preset oak --height 13 --seed 11 [--tier hero] [--leaf-res N] [--attractors N]
+//   phyxel_floraforge --preset oak --height 13 --seed 11 [--leaf-res N] [--attractors N]
 //                     [--canopy-r M] [--leaf-density F] [--leaf-mat NAME] [--out file.voxel] [--stats file.json]
 //                     [--time N]          (generate N times, cold, and report per-run milliseconds)
 //   phyxel_floraforge --batch tools/forge_library.json --outdir DIR [--seeds K]   (K seeds per entry: seed, seed+1..)
@@ -32,7 +32,7 @@ json statsJson(const ForgeRequest& r, const ForgedPlant& p, double ms) {
     const ForgeStats s = forgeStats(p);
     size_t unreached = 0;
     const bool conn = forgeConnected(p, &unreached);
-    return json{{"preset", r.preset}, {"height_param", r.height}, {"seed", r.seed}, {"tier", r.tier},
+    return json{{"preset", r.preset}, {"height_param", r.height}, {"seed", r.seed},
                 {"leaf_res", r.leafRes}, {"H", s.heightM}, {"reach", s.reachM}, {"leaf_base", s.leafBaseM},
                 {"cells", s.cells}, {"wood", s.woodCells}, {"leaf", s.leafCells}, {"nodes", s.nodes},
                 {"stranded_removed", p.strandedRemoved}, {"connected", conn}, {"unreached", unreached},
@@ -44,7 +44,7 @@ ForgeRequest fromEntry(const json& e) {
     r.preset = e.value("preset", "oak");
     r.height = e.value("height", 15.0);
     r.seed = e.value("seed", 0);
-    r.tier = e.value("tier", "forest");
+    // (phase 6: an entry's old "tier" key is ignored -- one quality level)
     if (e.contains("leaf_res")) r.leafRes = e["leaf_res"].get<int>();
     if (e.contains("attractors")) r.attractors = e["attractors"].get<int>();
     if (e.contains("canopy_r")) r.canopyR = e["canopy_r"].get<double>();
@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
         if (a == "--preset") r.preset = next();
         else if (a == "--height") r.height = std::atof(next().c_str());
         else if (a == "--seed") r.seed = std::atoi(next().c_str());
-        else if (a == "--tier") r.tier = next();
+        else if (a == "--tier") { (void)next(); std::cerr << "--tier is gone (phase 6): ignored\n"; }
         else if (a == "--leaf-res") r.leafRes = std::atoi(next().c_str());
         else if (a == "--attractors") r.attractors = std::atoi(next().c_str());
         else if (a == "--canopy-r") r.canopyR = std::atof(next().c_str());
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         else if (a == "--depth") depth = std::atof(next().c_str());
         else if (a == "--report-s") reportS = true;
         else if (a == "--help" || a == "-h") {
-            std::cout << "phyxel_floraforge --preset P --height H --seed S [--tier T] [--out F.voxel] [--stats F.json]"
+            std::cout << "phyxel_floraforge --preset P --height H --seed S [--out F.voxel] [--stats F.json]"
                          " [--time N] | --batch manifest.json [--outdir D] [--seeds K]\n";
             return 0;
         } else {
@@ -206,8 +206,7 @@ int main(int argc, char** argv) {
     if (!out.empty()) {
         std::ofstream vf(out, std::ios::binary);
         vf << forgeToVoxelText(p, {"# generator:    phyxel_floraforge --preset " + r.preset + " --height " +
-                                       std::to_string(r.height) + " --seed " + std::to_string(r.seed) + " --tier " +
-                                       r.tier});
+                                       std::to_string(r.height) + " --seed " + std::to_string(r.seed)});
     }
     if (!stats.empty()) {
         std::ofstream sf(stats);

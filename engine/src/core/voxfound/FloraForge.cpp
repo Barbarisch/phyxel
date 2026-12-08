@@ -113,10 +113,6 @@ bool forgeParams(const ForgeRequest& r, ForgeParams& p, std::string* why) {
         if (why) *why = "unknown preset '" + r.preset + "'";
         return false;
     }
-    if (r.tier != "forest" && r.tier != "hero") {
-        if (why) *why = "unknown tier '" + r.tier + "' (forest | hero)";
-        return false;
-    }
     const double h = r.height;
     // default_params(h)
     p = ForgeParams{};
@@ -150,12 +146,6 @@ bool forgeParams(const ForgeRequest& r, ForgeParams& p, std::string* why) {
     if (pr.rootCountMin >= 0) {
         p.rootCountMin = pr.rootCountMin; p.rootCountMax = pr.rootCountMax;
         p.rootLenMin = pr.rootLenMin; p.rootLenMax = pr.rootLenMax;
-    }
-    // tier
-    if (r.tier == "hero") {
-        p.leafBelowR = 0.5;
-        p.attractors = int(p.attractors * 1.5);
-        p.leafR *= 1.15;
     }
     // grid 8: leaves default to 2-cell (1/4 m) clumps (tree_forge.build_tree)
     p.grid = 8;
@@ -418,7 +408,8 @@ ForgedPlant forgePlant(const ForgeRequest& r, std::string* why, std::vector<Forg
     ForgeParams p;
     if (!forgeParams(r, p, why)) return {};
     const std::string key = "forge:" + r.preset + ":" + fmtHeight(r.height) + ":" + std::to_string(r.seed) + ":" +
-                            r.tier + ":" + std::to_string(p.attractors);
+                            "forest:" + std::to_string(p.attractors);   // phase 6: the tier is gone; the key keeps the
+                                                                         // historical "forest" so every plant is unchanged
     return forgePlant(p, key, skeleton);
 }
 

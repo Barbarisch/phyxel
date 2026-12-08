@@ -172,9 +172,13 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
   and resume point: the Progress section at the top of [`docs/TreeSystemPlan.md`](TreeSystemPlan.md). Phases 0, 1a,
   1b done (owner-approved); 2a (recipe pin `flora.generator` = `pool-v1` | `forge-v2`, procedural stem-anchored
   stamping, symmetric age spacing, stand age, dead trees as a state, cacti, 15 flora materials) green 2026-12-01.
-  Old worlds (no `flora` key in the recipe) stay `pool-v1`, byte-identical (`FloraPlan.PoolV1StampingIsByteIdentical`).
-  NEW worlds default to **forge-v2** (owner 2026-12-04: "the new standard" -- old pool-v1 test worlds need not be
-  preserved; phase 6 may drop the pool-v1 path). `"world": {"floraGenerator": "pool-v1"}` still asks for the old one.
+  **Phase 6 (2026-12-08): forge-v2 is the ONLY flora generator** -- pool-v1 (the templates planner + stamp + far
+  template impostors), `ProceduralTree`, `gen_tree.py`, `tree_library.json` and the forge's forest/hero `tier` are
+  deleted; old recipes (no `flora` key, or `pool-v1`) are upgraded to forge-v2 on load (today's species files pinned);
+  `"floraGenerator"` in a game definition is ignored. `tools/tree_forge.py` = a wrapper around `phyxel_floraforge`.
+  **Agents building flora: [`docs/FloraAPI.md`](FloraAPI.md)** (owner 2026-12-08: the API matters more than the GUI;
+  the editor's View > Flora panel is accepted as is). Growth: `frozen` by default; whole-forest jumps only at
+  controlled moments (owner 2026-12-08).
   Phase 2b (passable plant matter): materials carry `"flora"`; leaves / twigs / herbs / fungi / aquatics do not collide
   (physics occupancy, CPU+GPU bodies, NavGraph + NavGrid) but still exist (raycast, pick, render, light). Never test
   plant materials by name prefix -- `core/voxfound/Collides.h`. `PHYXEL_FLORA_PASSABLE_STUB=1` = the old rule (A/B).

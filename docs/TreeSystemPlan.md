@@ -936,6 +936,20 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     found 11 forge-v2 AQUATICS (pondweed, water lily) in an alpine lake whose bed is the permanent snow cap (the
     aquatic layer skipped the ground gate). Decision: the snow-cap gate holds for aquatics too; a rocky (Stone)
     lakebed stays allowed (`p6_2_fix.txt` red: onSnow 11).
+  - **6.3** deleted `tools/gen_tree.py`, `tools/tree_library.json`, `tools/test_tree_sharpness.py`, the Python tree
+    algorithm (`tools/forge_core.py`, `tools/test_tree_forge.py`), the phase-1a parity reference generator
+    (`tools/flora_parity_ref.py`; its stats stay committed evidence) and the forge's forest/hero `tier` (FloraForge,
+    the CLI -- `--tier` is ignored with a warning --, `forge_library.json`). Decision: the RNG key keeps the literal
+    "forest", so every plant is byte-identical (an oak baked before vs after the removal: identical cells, the header's
+    command line aside). The parity tests skip the hero reference entries (a deleted capability). `tools/tree_forge.py`
+    is a thin wrapper around `phyxel_floraforge` (§4). 278 Flora / Forge / Recipe / StorageLab tests green
+    (`p6_3_unit.txt`), `test_voxgrid.py` 4 / 4 (its tree cases went with the Python algorithm).
+  - **6.4 docs:** `docs/FloraAPI.md` -- the agent-facing reference (every action, fields / units / clamps / returns,
+    how to verify in the world, recipes, limits; owner 2026-12-08: the API is the priority); CLAUDE.md's flora section
+    rewritten (points agents at it); AgentContext, LodTierLedger tier 5, AssetLibrary, TerrainGenerationBiomes,
+    WorldModel, README and the game-dev world skill (`phyxel_world` now teaches the flora API, not gen_tree.py)
+    updated. Materials: no material changed in phase 6. `python tools/asset_index.py --validate`: clean (exit 0, 241
+    templates, catalog unchanged).
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

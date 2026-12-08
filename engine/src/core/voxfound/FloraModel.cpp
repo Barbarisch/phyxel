@@ -41,7 +41,6 @@ bool speciesForgeParams(const FloraSpecies& s, double H, ForgeParams& out) {
     ForgeRequest r;
     r.preset = s.forgePreset.empty() ? "oak" : s.forgePreset;
     r.height = std::max(0.25, H / std::max(0.1, s.forgeHeightOverParam));
-    r.tier = "forest";
     return forgeParams(r, out);
 }
 

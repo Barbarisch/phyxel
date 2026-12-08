@@ -58,15 +58,14 @@ struct ForgeRequest {
     std::string preset = "oak";
     double height = 15;
     int seed = 0;
-    std::string tier = "forest";
     // optional overrides (NaN / -1 / empty = not set)
     double canopyR = -1, leafDensity = -1;
     int leafRes = -1, attractors = -1;
     std::string leafMat;
 };
 
-/// Builds the parameters exactly as tree_forge.build_tree does (defaults -> preset -> tier -> grid -> overrides).
-/// Returns false (+ reason) for an unknown preset or tier.
+/// Builds the parameters (defaults -> preset -> grid -> overrides; TreeSystemPlan phase 6: the forest/hero tier is
+/// deleted -- one quality level). Returns false (+ reason) for an unknown preset.
 bool forgeParams(const ForgeRequest& r, ForgeParams& out, std::string* why = nullptr);
 std::vector<std::string> forgePresets();
 
