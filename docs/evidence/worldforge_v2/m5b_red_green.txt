@@ -3206,3 +3206,51 @@ VERDICT: FAIL
 6. Misstatements: "13 s"; "under 2 ms a call" is a rule, not a bound; "the budget holds" rests on a weak F.
 Most important defect: run 70's "navigation follows the player" is inferred from one accepted walk with no control arm and no direct evidence that the drain ran; and the budget test cannot fail on a budget far too large.
 ==== end of the thirty-first audit ====
+
+=== 32nd AUDIT (2026-12-02 13:32) - the rehearsal's undo of a refused site, the doubled lights, the early write (solution-auditor, read only; it re-ran the tests itself) ===
+CLAIM 1 (refused site undone): VERDICT: PARTIAL
+ - its own run of SettlementMapLiveSiteTest.ARefusedLazySiteLeavesNothingBehind passed in 2m03s ("undone: 846271 voxels written back in 5 of 64 snapshot chunks"); the test's sum is over every resident chunk of the store, position and material - it would catch writes outside the box; the red was the old stub.
+ - IT DOES NOT PROVE THE SHIPPED RESTORE: the fixture's restoreBox() is a test-only restore (WorldStore::paint); the editor's is voxFoundSiteSnapshotRestore (RegionEdit::loadChunk). The test proves the realizer's undo ordering and snapshot timing against a stand-in. The shipped restore is covered by run U1 alone.
+ - the test asserts nothing about lights, item props, fixtures, registry entries or locations (only placed.list().size()==0); that part rests on U1 alone.
+ - U1's before-sum was taken in the same session before the build (real); one run; the sum covers the box only; the forced refusal goes through the real gate and undoSite; voxels_not_undone is measured, not hard-coded.
+ - chunks that become resident during the job are not snapshotted (counted, not undone).
+CLAIM 2 (lights no longer double): VERDICT: PARTIAL
+ - the mechanism is real (load_calls 11, load_skipped 10; 17 lights after restart, none twice).
+ - LOSS RISK: the once-per-world flag is set BEFORE the database / meta is checked - a first call with no world store or before the meta exists means the registry is never read for that world; the flag resets only at boot and scene save.
+ - no test of a scene change or project switch; positions compared by count, not as a set; the red (27) was not re-run on the same procedure.
+CLAIM 3 (residency asked before the first write): VERDICT: FAIL
+ - the "0 writes" is PRINTED, not asserted (StructureGroundingTest.cpp ~177, "REPORTED, not asserted").
+ - the early check covers shell voxels only - not the tree clearing (region +/-16, scanTop+48), the pad cut and fill, or the substructure dig; and it runs on the planned seat - if the seat differs the structure is rebuilt and not re-checked.
+MISSING, to move these: a test or run that exercises voxFoundSiteSnapshotRestore itself with lights / props / fixtures / registry counts and a mid-job stream shift; a registry test across a scene or project switch and with the store absent at first call, positions compared as a set; an ASSERTION of zero writes on the refused build, with an overhang or vegetation clearing crossing into an absent chunk.
+
+=== 33rd AUDIT (2026-12-02 14:20) - re-audit of the rehearsal at 529b416b (solution-auditor, read only; it ran StructureGroundingTest.*:VoxFoundSiteSnapshotTest.* itself: 9/9 passed; it did not run the live-site test) ===
+CLAIM 3 (refused build writes nothing): PARTIAL, leaning PASS for the old stagePlace path.
+ - every write of stagePlace comes after the question; the asked sets are the very lists written; the oy != plannedOy branch re-asks; furnish / emit run only after a non-refused place; the two new tests isolate a non-shell write and assert on the whole-store sum and the rig's counters; their reds are real.
+ - weakness: the 3 new asserts in PlacementIntoUngeneratedTerrainIsRefused have no red.
+ - THE BIG ONE: on the CANVAS-SINK path (the switched world, F7.11/F7.12) stagePlace never runs - the stage loop returns after canvasSink at validate_realized - and ungeneratedWritesRefusal is not called there. No test covers it. "A refused structure build writes nothing" is proven only for the path WITHOUT a sink.
+ - a placement failure after the shell clear is not asserted undone.
+CLAIM 2 (registry read once per database): PARTIAL.
+ - the test runs the shipped code and compares a multiset of positions; U2's console line is a count, not a comparison against an expected multiset.
+ - LIVE BUG, read from the code, not tested: voxFoundBoot resets the gate but does NOT clear the in-memory registry; booting world B that has no registry meta after world A leaves A's entries in memory - A's lights shown in B and saved into B's registry. Same-path re-attach unfixed (admitted).
+CLAIM 1 (refused site undone): PARTIAL, improved.
+ - TheBoxIsWrittenBackThroughLoadChunk... builds a real RegionEdit and calls the same host function the editor wires; it is falsifiable (skipping a chunk or a material would fail it); it would not catch wrong redraw / occupancy / LOD bookkeeping or the real stream cache wiring.
+ - the live test's write-back is still WorldStore::paint; the editor run U1 exercises the real path but with 0 chunks added on arrival - the editor's extend() wiring was never exercised live; item-prop removal not asserted headless; the mid-job arm writes the voxel itself.
+ - the packaged-game host sets no removePointLight: a refused site there leaks its lights.
+RESIDUAL: no residency question and no test on the canvas-sink path; no assertion that a failure after the shell clear restores; the editor's mid-job extend not exercised live; the packaged host; the boot-leaves-registry and same-path cases.
+
+=== 34th AUDIT (2026-12-03 14:19) - the rehearsal at c70639f9: the village, the town, the re-pin (solution-auditor, read only; it ran the village test itself: "[ OK ] ...TheFirstVillageBuildsFromItsMapWithEveryDoorMeasured (81107 ms)", "gate: passed - 34 walkable, 0 blocked ... 152 fixtures placed"; it did not re-run the town test) ===
+CLAIM A (the village and town tests went red -> green by engine fixes, no expected value changed): VERDICT: PASS, with caveats
+ - no change to any EXPECT/ASSERT in the village or town test bodies, mapAgreement or realize(); no DISABLED_, skip or early return added; the only test edits are a diagnostic print and the lab hamlet's re-pin; the rename "template" -> "fixture" is commented and is not in these tests; the rigs' recipe and flora did not change, so red and green are on the same world; no gate, step or riser limit changed in the engine diff; the gate is a real traversal of the built voxels.
+ - caveats: most other asserts read reply fields; no per-building voxel presence is asserted; the route count fell 37 -> 34 (village) and 76 -> 75 (town), unexplained; the town's green ran on the final engine code but the final regression set did not include it.
+CLAIM B (the nine-on-eight relation stated once; a plan stated as it will stand): VERDICT: PARTIAL
+ - "stated once" is FALSE as a code fact: LightOccupancyFromStore.cpp:15 hardcodes the read; PlacementToVoxels.h:33-35 derives the write independently; StorageLab.cpp:1046-1048 uses x*9/8; SettlementBuildService.cpp hardcodes *9+4 and /9 throughout.
+ - the round-trip test asserts real properties (placing drops nothing; the aliased set equals the header's) and also PINS the lossy behaviour - a pin of the aliasing, not proof it is acceptable.
+ - "spur read-back 0 of 620 off" is a diagnostic log line, asserted by no test, and partly circular (a plan restated by the same relation).
+CLAIM C (the placer's no-stacking rule compares footprints): VERDICT: PARTIAL
+ - it compares the bounding box of the new shell's floor row against each existing structure's WHOLE box (eaves included): a new floor row reaching a neighbour's eave box still airs it; an L-shaped floor row over-clears; the reverse - a new eave over an old building's walls - is unguarded (voxels interpenetrate, nothing fires).
+ - no dedicated test; the only red -> green is the town's goal_boxes_wrong 2 -> 0, indirect; nothing asserts standing shells == records after a build.
+CLAIM D (the rig's world is the editor's; the tests test what runs): VERDICT: FAIL
+ - only the lab rig was corrected; the village and town rigs' recipe has no creek carve and no flora, where the editor's first load would give both; NO EDITOR RUN OF A VILLAGE OR A TOWN EXISTS.
+ - the greens show that on a creek-less, flora-less world the village and town builds pass their gate and agree with their maps; they do not show it on a world the editor would generate. "The tests test the path that runs" is true of the build path, not of the world.
+OVERCLAIMS: "one header"; "0 of 620" as a result; "a village and a town pass" without the world caveat; "11 of 11" excludes the town; the fourth defect has no test.
+MISSING: editor (or flora-on, creek-carve-on rig) builds of the village and the town with equal box sums; an assertion that records == standing shells after a town build; placer unit tests at eave contact, floor overlap and an overhanging eave; the read-back as an assertion on an independent read; the town re-run on the final binary; the route-count drop explained.

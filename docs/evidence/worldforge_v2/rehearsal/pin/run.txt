@@ -1,0 +1,163 @@
+total 4
+drwxr-xr-x 1 reaper 197121 0 Dec  3 13:49 .
+drwxr-xr-x 1 reaper 197121 0 Dec  1 12:57 ..
+-rwxr-xr-x 1 reaper 197121 17022464 Dec  3 13:45 build/editor/Release/phyxel.exe
+api up after ~6s
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+focus at -1200
+outcome after ~10s poll
+=== READS D1 built 13:51:48
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+sum: {"chunks_missing":18,"chunks_present":18,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"a5bc7a10d27638e6","voxel_m":0.125,"voxels":99087968}
+placed: n= 48 {'item': 21, 'fixture': 23, 'structure': 4} distinct ids 48
+lights: point_light_count 17 listed 17 distinct positions 17 positions held more than once 0
+registry: count 4 next 5 lights 10 props 21 fixtures 23 load_calls 11 load_skipped 10 snapshot_taken False
+locations: [{"id":"longhouse_-1211_-1045","name":"longhouse","position":{"x":-1210.5,"y":38.0,"z":-1044.5},"radius":3.0,"type":"Home"},{"id":"croft_-1203_-1039","name":"croft","position":{"x":-1202.5,"y":38.0,"z
+--- log lines
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | origin eighths (-9512,304,-8344), floor top canvas 3 = world 307 eighths[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOOR door along_z=1 clear canvas [0,3,32)..(8,19,40) world eighths [-9512,307,-8312)..(-9504,323,-8304) = m (-1189,38.375,-1039)..(-1188,40.375,-1038) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 90 voxels 104 canvas [39,3,16)..(46,9,28) world eighths [-9473,307,-8328)..(-9466,313,-8316) = m (-1184.12,38.375,-1041)..(-1183.25,39.125,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 270 voxels 60 canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 0 voxels 60 canvas [24,3,8)..(36,7,12) world eighths [-9488,307,-8336)..(-9476,311,-8332) = m (-1186,38.375,-1042)..(-1184.5,38.875,-1041.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE wall_lantern room 'house' rot 90 voxels 24 canvas [44,15,2)..(46,19,5) world eighths [-9468,319,-8342)..(-9466,323,-8339) = m (-1183.5,39.875,-1042.75)..(-1183.25,40.375,-1042.38)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [16,3,32)..(28,9,39) world eighths [-9496,307,-8312)..(-9484,313,-8305) = m (-1187,38.375,-1039)..(-1185.5,39.125,-1038.12) NOW canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated bench room 'house' cubes 1 WAS canvas [8,3,24)..(12,7,36) world eighths [-9504,307,-8320)..(-9500,311,-8308) = m (-1188,38.375,-1040)..(-1187.5,38.875,-1038.5) NOW canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | origin eighths (-9544,299,-8440), floor top canvas 3 = world 302 eighths[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOOR door along_z=0 clear canvas [32,3,40)..(40,19,48) world eighths [-9512,302,-8400)..(-9504,318,-8392) = m (-1189,37.75,-1050)..(-1188,39.75,-1049) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 270 voxels 104 canvas [5,3,24)..(12,9,36) world eighths [-9539,302,-8416)..(-9532,308,-8404) = m (-1192.38,37.75,-1052)..(-1191.5,38.5,-1050.5)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 270 voxels 60 canvas [16,3,16)..(20,7,28) world eighths [-9528,302,-8424)..(-9524,306,-8412) = m (-1191,37.75,-1053)..(-1190.5,38.25,-1051.5)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 90 voxels 60 canvas [55,3,5)..(59,7,17) world eighths [-9489,302,-8435)..(-9485,306,-8423) = m (-1186.12,37.75,-1054.38)..(-1185.62,38.25,-1052.88)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE wall_lantern room 'house' rot 270 voxels 24 canvas [5,15,5)..(7,19,8) world eighths [-9539,314,-8435)..(-9537,318,-8432) = m (-1192.38,39.25,-1054.38)..(-1192.12,39.75,-1054)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [24,3,24)..(36,9,31) world eighths [-9520,302,-8416)..(-9508,308,-8409) = m (-1190,37.75,-1052)..(-1188.5,38.5,-1051.12) NOW canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+[32m[13:51:40.136] [INFO] [Settlement] REHEARSAL-DIAG door spurs read back: of 395 planned columns 0 do not stand at their planned surface (0 over it, worst 0 micro; 0 under it or empty):[0m
+[32m[13:51:41.038] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)[0m
+[32m[13:51:42.404] [INFO] [PlacedObjectManager] Saved 48 placed objects to database[0m
+[32m[13:51:42.404] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures[0m
+[32m[13:51:42.414] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built[0m
+  structure house_4 type house pos {'x': -1193, 'y': 37, 'z': -1055} bbox {'x': -1194, 'y': 37, 'z': -1056} {'x': -1185, 'y': 44, 'z': -1049} registry id 4 typology croft rooms 1
+  structure house_1 type house pos {'x': -1218, 'y': 37, 'z': -1053} bbox {'x': -1219, 'y': 37, 'z': -1054} {'x': -1212, 'y': 42, 'z': -1037} registry id 1 typology longhouse rooms 3
+  structure house_2 type house pos {'x': -1201, 'y': 37, 'z': -1043} bbox {'x': -1202, 'y': 37, 'z': -1044} {'x': -1195, 'y': 43, 'z': -1035} registry id 2 typology croft rooms 1
+  structure house_3 type house pos {'x': -1189, 'y': 38, 'z': -1043} bbox {'x': -1190, 'y': 38, 'z': -1043} {'x': -1183, 'y': 45, 'z': -1036} registry id 3 typology croft rooms 1
+[ edsum ]   built chunk (-39,0,-34): present 1 sum 09bc8b219b68faff voxels 7225344
+[ edsum ]   built chunk (-39,0,-33): present 1 sum b50d8209f57c8f9b voxels 9633792
+[ edsum ]   built chunk (-39,0,-32): present 1 sum 1d03676e4e9bd0f8 voxels 7526400
+[ edsum ]   built chunk (-39,1,-34): present 1 sum b180a83105b59edc voxels 1913116
+[ edsum ]   built chunk (-39,1,-33): present 1 sum ed5f452a5df48c48 voxels 2611622
+[ edsum ]   built chunk (-39,1,-32): present 1 sum 165740e6d130c11f voxels 2080705
+[ edsum ]   built chunk (-39,2,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-39,2,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-39,2,-32): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-39,3,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-39,3,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-39,3,-32): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,0,-34): present 1 sum 6c662d7c854b8aa3 voxels 8257536
+[ edsum ]   built chunk (-38,0,-33): present 1 sum 03db875aadac02a0 voxels 11010048
+[ edsum ]   built chunk (-38,0,-32): present 1 sum e2e088a3127c4396 voxels 8601600
+[ edsum ]   built chunk (-38,1,-34): present 1 sum a24c28342cbd1fd7 voxels 2304692
+[ edsum ]   built chunk (-38,1,-33): present 1 sum f10498a715fcc6a4 voxels 3231007
+[ edsum ]   built chunk (-38,1,-32): present 1 sum 25c50b1a1da3434a voxels 2445985
+[ edsum ]   built chunk (-38,2,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,2,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,2,-32): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,3,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,3,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-38,3,-32): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,0,-34): present 1 sum 36fc44a740a9c0f2 voxels 7483392
+[ edsum ]   built chunk (-37,0,-33): present 1 sum 5c6d9180d2913bcf voxels 9977856
+[ edsum ]   built chunk (-37,0,-32): present 1 sum 204aaa3bb7899ad5 voxels 7795200
+[ edsum ]   built chunk (-37,1,-34): present 1 sum c5922ac54c1aee45 voxels 2104214
+[ edsum ]   built chunk (-37,1,-33): present 1 sum 799ea6671322cace voxels 2851766
+[ edsum ]   built chunk (-37,1,-32): present 1 sum 159a7c34ee46a5ca voxels 2033693
+[ edsum ]   built chunk (-37,2,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,2,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,2,-32): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,3,-34): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,3,-33): present 0 sum 0000000000000000 voxels 0
+[ edsum ]   built chunk (-37,3,-32): present 0 sum 0000000000000000 voxels 0
+ledger lots:    lot {'plot': 0, 'lot': 0, 'status': 'realized', 'typology': 'longhouse', 'bounds': [-1219, 37, -1054, -1212, 42, -1037]}
+   lot {'plot': 1, 'lot': 1, 'status': 'realized', 'typology': 'croft', 'bounds': [-1202, 37, -1044, -1195, 43, -1035]}
+   lot {'plot': 2, 'lot': 2, 'status': 'realized', 'typology': 'croft', 'bounds': [-1190, 38, -1043, -1183, 45, -1036]}
+   lot {'plot': 3, 'lot': 3, 'status': 'realized', 'typology': 'croft', 'bounds': [-1194, 37, -1056, -1185, 44, -1049]}
+   lot {'plot': None, 'lot': None, 'status': None, 'typology': 'longhouse', 'bounds': None}
+   lot {'plot': None, 'lot': None, 'status': None, 'typology': 'croft', 'bounds': None}
+   lot {'plot': None, 'lot': None, 'status': None, 'typology': 'croft', 'bounds': None}
+   lot {'plot': None, 'lot': None, 'status': None, 'typology': 'croft', 'bounds': None}
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261203_135229_549.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1612728 Dec  3 13:52 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_pin_hamlet.png
+save: {"mode":"dirty","success":true,"voxfound":{"bytes":865984,"chunks":[{"blob_hash":"12984650333144579898","bytes":158288,"chunk":[-39,1,-33],"encode_ms":1.462,"store_bytes":2060936},{"blob_hash":"3628369564844840173","bytes":143703,"chunk":[-38,1,-34],"encode_ms":1.0417,"store_bytes":1328164},{"blob_hash":"18444573504874499225","bytes":187424,"chunk":[-38,1,-33],"encode_ms":1.3802,"store_bytes":2340
+=== READS D1 saved 13:52:34
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":4,"error":"","id":0,"status":"built"}],"sample_stride":4,"started":[0],"success":true}
+sum: {"chunks_missing":18,"chunks_present":18,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"a5bc7a10d27638e6","voxel_m":0.125,"voxels":99087968}
+placed: n= 48 {'item': 21, 'fixture': 23, 'structure': 4} distinct ids 48
+lights: point_light_count 17 listed 17 distinct positions 17 positions held more than once 0
+registry: count 4 next 5 lights 10 props 21 fixtures 23 load_calls 11 load_skipped 10 snapshot_taken False
+locations: [{"id":"longhouse_-1211_-1045","name":"longhouse","position":{"x":-1210.5,"y":38.0,"z":-1044.5},"radius":3.0,"type":"Home"},{"id":"croft_-1203_-1039","name":"croft","position":{"x":-1202.5,"y":38.0,"z
+--- log lines
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOOR door along_z=1 clear canvas [0,3,32)..(8,19,40) world eighths [-9512,307,-8312)..(-9504,323,-8304) = m (-1189,38.375,-1039)..(-1188,40.375,-1038) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 90 voxels 104 canvas [39,3,16)..(46,9,28) world eighths [-9473,307,-8328)..(-9466,313,-8316) = m (-1184.12,38.375,-1041)..(-1183.25,39.125,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 270 voxels 60 canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 0 voxels 60 canvas [24,3,8)..(36,7,12) world eighths [-9488,307,-8336)..(-9476,311,-8332) = m (-1186,38.375,-1042)..(-1184.5,38.875,-1041.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE wall_lantern room 'house' rot 90 voxels 24 canvas [44,15,2)..(46,19,5) world eighths [-9468,319,-8342)..(-9466,323,-8339) = m (-1183.5,39.875,-1042.75)..(-1183.25,40.375,-1042.38)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [16,3,32)..(28,9,39) world eighths [-9496,307,-8312)..(-9484,313,-8305) = m (-1187,38.375,-1039)..(-1185.5,39.125,-1038.12) NOW canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated bench room 'house' cubes 1 WAS canvas [8,3,24)..(12,7,36) world eighths [-9504,307,-8320)..(-9500,311,-8308) = m (-1188,38.375,-1040)..(-1187.5,38.875,-1038.5) NOW canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)[0m
+[32m[13:51:39.562] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | origin eighths (-9544,299,-8440), floor top canvas 3 = world 302 eighths[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOOR door along_z=0 clear canvas [32,3,40)..(40,19,48) world eighths [-9512,302,-8400)..(-9504,318,-8392) = m (-1189,37.75,-1050)..(-1188,39.75,-1049) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 270 voxels 104 canvas [5,3,24)..(12,9,36) world eighths [-9539,302,-8416)..(-9532,308,-8404) = m (-1192.38,37.75,-1052)..(-1191.5,38.5,-1050.5)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 270 voxels 60 canvas [16,3,16)..(20,7,28) world eighths [-9528,302,-8424)..(-9524,306,-8412) = m (-1191,37.75,-1053)..(-1190.5,38.25,-1051.5)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 90 voxels 60 canvas [55,3,5)..(59,7,17) world eighths [-9489,302,-8435)..(-9485,306,-8423) = m (-1186.12,37.75,-1054.38)..(-1185.62,38.25,-1052.88)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE wall_lantern room 'house' rot 270 voxels 24 canvas [5,15,5)..(7,19,8) world eighths [-9539,314,-8435)..(-9537,318,-8432) = m (-1192.38,39.25,-1054.38)..(-1192.12,39.75,-1054)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [24,3,24)..(36,9,31) world eighths [-9520,302,-8416)..(-9508,308,-8409) = m (-1190,37.75,-1052)..(-1188.5,38.5,-1051.12) NOW canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)[0m
+[32m[13:51:39.925] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+[32m[13:51:40.136] [INFO] [Settlement] REHEARSAL-DIAG door spurs read back: of 395 planned columns 0 do not stand at their planned surface (0 over it, worst 0 micro; 0 under it or empty):[0m
+[32m[13:51:41.038] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)[0m
+[32m[13:51:42.404] [INFO] [PlacedObjectManager] Saved 48 placed objects to database[0m
+[32m[13:51:42.404] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures[0m
+[32m[13:51:42.414] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built[0m
+[32m[13:52:30.258] [INFO] [PlacedObjectManager] Saved 48 placed objects to database[0m
+killed 44036
+remaining mine: []
+total 2728
+drwxr-xr-x 1 reaper 197121       0 Dec  3 13:50 .
+drwxr-xr-x 1 reaper 197121       0 Dec  1 12:57 ..
+-rw-r--r-- 1 reaper 197121    8192 Dec  3 13:49 default.db
+-rw-r--r-- 1 reaper 197121   32768 Dec  3 13:49 default.db-shm
+-rw-r--r-- 1 reaper 197121 2678448 Dec  3 13:52 default.db-wal
+-rw-r--r-- 1 reaper 197121   66328 Dec  3 13:52 default.db.watergen
+-rwxr-xr-x 1 reaper 197121 17022464 Dec  3 13:45 build/editor/Release/phyxel.exe
+api up after ~6s
+=== READS D1 restart_boot 13:53:41
+lazy: {"debug_refuse_next":false,"enabled":false,"success":true}
+sum: {"chunks_missing":36,"chunks_present":0,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"0000000000000000","voxel_m":0.125,"voxels":0}
+placed: n= 48 {'fixture': 23, 'item': 21, 'structure': 4} distinct ids 48
+lights: point_light_count 11 listed 11 distinct positions 11 positions held more than once 0
+registry: count 4 next 5 lights 10 props 21 fixtures 23 load_calls 1 load_skipped 0 snapshot_taken False
+locations: [{"id":"longhouse_-1211_-1045","name":"longhouse","position":{"x":-1210.5,"y":38.0,"z":-1044.5},"radius":3.0,"type":"Home"},{"id":"croft_-1203_-1039","name":"croft","position":{"x":-1202.5,"y":38.0,"z
+--- log lines
+[32m[13:52:49.201] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)[0m
+[32m[13:53:04.661] [INFO] [VoxFound] structure registry read from world.db: 4 structures, 10 lights registered (replaced 0 in-memory entries, 0 of their lights removed)[0m
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+focus: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":37,"x":-1200,"z":-1040}
+=== READS D1 restart_60s 13:54:43
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+sum: {"chunks_missing":18,"chunks_present":18,"material_names":true,"max":[-1156,101,-1000],"min":[-1244,11,-1080],"success":true,"sum":"a5bc7a10d27638e6","voxel_m":0.125,"voxels":99087968}
+placed: n= 48 {'fixture': 23, 'item': 21, 'structure': 4} distinct ids 48
+lights: point_light_count 17 listed 17 distinct positions 17 positions held more than once 0
+registry: count 4 next 5 lights 10 props 21 fixtures 23 load_calls 2 load_skipped 1 snapshot_taken False
+locations: [{"id":"longhouse_-1211_-1045","name":"longhouse","position":{"x":-1210.5,"y":38.0,"z":-1044.5},"radius":3.0,"type":"Home"},{"id":"croft_-1203_-1039","name":"croft","position":{"x":-1202.5,"y":38.0,"z
+--- log lines
+[32m[13:52:49.201] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)[0m
+[32m[13:53:04.661] [INFO] [VoxFound] structure registry read from world.db: 4 structures, 10 lights registered (replaced 0 in-memory entries, 0 of their lights removed)[0m
+  structure house_4 type house pos {'x': -1193, 'y': 37, 'z': -1055} bbox {'x': -1194, 'y': 37, 'z': -1056} {'x': -1185, 'y': 44, 'z': -1049} registry id 4 typology croft rooms 1
+  structure house_1 type house pos {'x': -1218, 'y': 37, 'z': -1053} bbox {'x': -1219, 'y': 37, 'z': -1054} {'x': -1212, 'y': 42, 'z': -1037} registry id 1 typology longhouse rooms 3
+  structure house_2 type house pos {'x': -1201, 'y': 37, 'z': -1043} bbox {'x': -1202, 'y': 37, 'z': -1044} {'x': -1195, 'y': 43, 'z': -1035} registry id 2 typology croft rooms 1
+  structure house_3 type house pos {'x': -1189, 'y': 38, 'z': -1043} bbox {'x': -1190, 'y': 38, 'z': -1043} {'x': -1183, 'y': 45, 'z': -1036} registry id 3 typology croft rooms 1
+killed 31224
+remaining mine: []

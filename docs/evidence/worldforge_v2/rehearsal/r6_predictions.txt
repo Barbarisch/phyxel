@@ -1,0 +1,4 @@
+(written before run r6, after the build of 2026-12-01 13:37)
+1. Blocked routes (was 3 of 10): 1 of 10 - 45%; 2 or 3 of 10 (another sky-down read - the street sweep, the spur planner's cut flag - or an eave voxel inside the cap cell keeps a curtain) - 40%; 0 of 10 - 15%.
+2. Croft @-1201,-1043 stays blocked on its 8-micro step outside the threshold: 70% (30%: the spur paving, now laid at the door instead of under a roof-read "ground", bridges it, or it is blocked for another reason).
+3. Site outcome: refused by the walkability gate - 85%; built - 15%.

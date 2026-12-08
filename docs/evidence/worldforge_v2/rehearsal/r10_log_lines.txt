@@ -1,0 +1,132 @@
+[14:21:08.208] [INFO] [ObjectTemplateManager] Loaded template: burgomaster_furnished with 2778 cubes, 15695 subcubes, 1192 microcubes, 0 fine voxels, 0 interaction points, 1 parts
+[14:21:15.566] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1397 ms (hash 9055894318058997290)
+[14:21:16.986] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1418 ms (hash 9055894318058997290)
+[14:21:17.110] [ERROR] [AnimatedVoxelCharacter] No terrain occupancy grids registered in physics world (voxelWorld=0000022B5049C850) — characters will fall through all terrain. Check chunk grid registration on this load path.
+[14:21:17.126] [INFO] [Settlement] site map: the planner left 17 channel cell(s) out of its terrace model
+[14:21:17.129] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[14:21:17.783] [INFO] [Settlement] site map: the planner left 219 channel cell(s) out of its terrace model
+[14:21:19.192] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 8 roads, 4 bridges, 478 segments in 1665 ms (hash 9055894318058997290)
+[14:21:20.306] [INFO] [Settlement] site map: the planner left 136 channel cell(s) out of its terrace model
+[14:22:32.688] [INFO] [Settlement] site map: the planner left 24 channel cell(s) out of its terrace model
+[14:22:48.858] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 (hamlet) - its ground is resident; realizing (hold -1244,11,-1080 .. -1156,101,-1000)
+[14:22:48.880] [INFO] [Settlement] [M5A-MAP] medieval/hamlet seed 2259609153: 4 lots, 4 ways, 12 nodes, entry 2, sampler generator, 0 dropped, bake 25.2645 ms
+[14:22:48.881] [INFO] [Settlement] crofts: 0 planned over 0 cells (cleared with the parcels, not graded, fenced on three sides)
+[14:22:48.881] [INFO] [Settlement] parcels: 0 of 4 shorter than their toft (0 cells left natural), lambda_s 4.7
+[14:22:48.881] [INFO] [Settlement] build_settlement: 4 plots, 4 buildings queued (0 streets)
+[14:22:48.975] [INFO] [Settlement] ground under flora: 0 columns restored to the generator's surface (0 cubes, 0 not at the surface on re-read), 1 one cube under the surface left as they stand (the cell fails the pit rule), 0 more than one cube under it left as they stand, of 64 sampled, 88 ms
+[14:22:48.978] [INFO] [Settlement] parcel clearing: 0 cells over 1699 columns (margin 6)
+[14:22:49.323] [INFO] [Settlement] terrace: parcel graded (cut 159, fill 15)
+[14:22:49.434] [INFO] [Settlement] terrace: parcel graded (cut 127, fill 11)
+[14:22:49.475] [INFO] [Settlement] terrace: parcel graded (cut 0, fill 0)
+[14:22:49.837] [INFO] [Settlement] terrace: parcel graded (cut 550, fill 48)
+[14:22:50.016] [INFO] [Settlement] ways: graded at 4 micro a cell - 0 leg(s) cut to grade at an end, 0 not paved, the deepest cut below the ground on a centre line 3 micro (on the leg world cells -1203,-1039 -> -1209,-1045)
+[14:22:50.110] [INFO] [Settlement] fords: 11 cells, 183 way columns laid on the bed, 0 above it; the ways' deepest cut below the ground 16 micro
+[14:22:50.513] [INFO] [Settlement] ways: paved 34629 micros over 4971 columns (4063 level, 97 fill, 811 cut honored, 29 cubes removed, 71 corridor cells band-cleared) for 4 ways / 11 legs, Dirt, 401 ms
+[14:22:50.513] [INFO] [Settlement] ways: ground read per micro column - 4971 column reads by the plan (99 ms planning), 10691 by the applier (401 ms applying); of the plan's columns read 4691 stand under the cube-granular ground (worst 15 micro), 280 at it; the whole unit 616 ms
+[14:22:50.535] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[14:22:50.535] [INFO] [StructureBuild] floorplan: typology 'longhouse' 6x16 front 'x1' shape 'rect' seed 3516208578 exterior doors: (6,8 w1 h2) (0,8 w1 h2)
+[14:22:50.535] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 3 rooms total [typology longhouse]
+[14:22:50.536] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[14:22:50.536] [INFO] [StructureBuild] program validation: OK [typology longhouse]
+[14:22:50.561] [INFO] [StructureBuild] doorway blocked by table in 'hall' (1/8 m furnish) - SLID it 1 cube(s) clear: box [16,4,56)+(12,6,7) -> at (8,4,56) eighths, canvas frame
+[14:22:50.561] [WARN] [StructureBuild] doorway blocked by bench in 'hall' (1/8 m furnish) - no clear spot within 3 cubes, REMOVING it: box at (16,4,48)+(12,4,4) eighths, canvas frame
+[14:22:50.561] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 8 pieces, 878 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template
+[14:22:50.951] [INFO] [StructureBuild] canvas sink seat: not given (median), base 297 eighths = 37.125 m, median ground top 300 eighths (median base 297), floor top 301 eighths = 37.625 m, foundation 7 voxels (28 overhang columns skipped), excavated 0
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | origin eighths (-9744,297,-8424), floor top canvas 4 = world 301 eighths
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOOR door along_z=0 clear canvas [24,4,32)..(32,20,48) world eighths [-9720,301,-8392)..(-9712,317,-8376) = m (-1215,37.625,-1049)..(-1214,39.625,-1047) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOOR door along_z=0 clear canvas [24,4,64)..(32,20,80) world eighths [-9720,301,-8360)..(-9712,317,-8344) = m (-1215,37.625,-1045)..(-1214,39.625,-1043) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOOR door along_z=1 clear canvas [40,4,64)..(48,20,72) world eighths [-9704,301,-8360)..(-9696,317,-8352) = m (-1213,37.625,-1045)..(-1212,39.625,-1044) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOOR door along_z=1 clear canvas [0,4,64)..(8,20,72) world eighths [-9744,301,-8360)..(-9736,317,-8352) = m (-1218,37.625,-1045)..(-1217,39.625,-1044) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE bed room 'inner' rot 270 voxels 325 canvas [8,4,8)..(23,11,15) world eighths [-9736,301,-8416)..(-9721,308,-8409) = m (-1217,37.625,-1052)..(-1215.12,38.5,-1051.12)
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE chest room 'inner' rot 270 voxels 178 canvas [8,4,16)..(13,9,26) world eighths [-9736,301,-8408)..(-9731,306,-8398) = m (-1217,37.625,-1051)..(-1216.38,38.25,-1049.75)
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE stool room 'inner' rot 0 voxels 21 canvas [24,4,8)..(27,8,11) world eighths [-9720,301,-8416)..(-9717,305,-8413) = m (-1215,37.625,-1052)..(-1214.62,38.125,-1051.62)
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE wall_lantern room 'inner' rot 270 voxels 24 canvas [8,16,8)..(10,20,11) world eighths [-9736,313,-8416)..(-9734,317,-8413) = m (-1217,39.125,-1052)..(-1216.75,39.625,-1051.62)
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE table room 'hall' rot 0 voxels 104 canvas [8,4,56)..(20,10,63) world eighths [-9736,301,-8368)..(-9724,307,-8361) = m (-1217,37.625,-1046)..(-1215.5,38.375,-1045.12)
+[14:22:50.952] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE wall_lantern room 'hall' rot 270 voxels 24 canvas [8,16,44)..(10,20,47) world eighths [-9736,313,-8380)..(-9734,317,-8377) = m (-1217,39.125,-1047.5)..(-1216.75,39.625,-1047.12)
+[14:22:50.953] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE chest room 'byre' rot 180 voxels 178 canvas [16,4,115)..(26,9,120) world eighths [-9728,301,-8309)..(-9718,306,-8304) = m (-1216,37.625,-1038.62)..(-1214.75,38.25,-1038)
+[14:22:50.953] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | PIECE wall_lantern room 'byre' rot 270 voxels 24 canvas [8,16,76)..(10,20,79) world eighths [-9736,313,-8348)..(-9734,317,-8345) = m (-1217,39.125,-1043.5)..(-1216.75,39.625,-1043.12)
+[14:22:50.953] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOORWAY REPAIR relocated table room 'hall' cubes 1 WAS canvas [16,4,56)..(28,10,63) world eighths [-9728,301,-8368)..(-9716,307,-8361) = m (-1216,37.625,-1046)..(-1214.5,38.375,-1045.12) NOW canvas [8,4,56)..(20,10,63) world eighths [-9736,301,-8368)..(-9724,307,-8361) = m (-1217,37.625,-1046)..(-1215.5,38.375,-1045.12)
+[14:22:50.953] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | DOORWAY REPAIR removed bench room 'hall' cubes 0 WAS canvas [16,4,48)..(28,8,52) world eighths [-9728,301,-8376)..(-9716,305,-8372) = m (-1216,37.625,-1047)..(-1214.5,38.125,-1046.5) NOW (removed)
+[14:22:50.953] [INFO] [StructureForge] REHEARSAL-DIAG furnish longhouse @-1218,-1053 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)
+[14:22:50.959] [INFO] [StructureBuild] front door marker 'longhouse' (canvas sink) at world cube (-1211, -1045) before the snap, door recorded wall cube (-1213, -1045) n (1, 0), floor top 301 eighths = 339 ninths, front 'x1'
+[14:22:50.962] [INFO] [Settlement] lot 0 (longhouse) furnished on 1/8 m: 8 pieces (878 voxels, 0 cells refused over the shell), 8 fixture records, 3 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 1
+[14:22:51.004] [WARN] [Settlement] seat DISAGREES: croft: the map states way level 343 -> pad y 37, the paving stamp reads 331 -> pad y 36 (the pad given is the map's)
+[14:22:51.004] [INFO] [Settlement] seat: croft @-1201,-1043 at the way's level: paved surface 330 at (-1203,-1039) -> pad y 37 (natural 37)
+[14:22:51.004] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[14:22:51.004] [INFO] [StructureBuild] floorplan: typology 'croft' 6x8 front 'x0' shape 'rect' seed 2346407481 exterior doors: (0,4 w1 h2)
+[14:22:51.004] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[14:22:51.005] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[14:22:51.005] [INFO] [StructureBuild] program validation: OK [typology croft]
+[14:22:51.012] [INFO] [StructureBuild] doorway blocked by table in 'house' (1/8 m furnish) - SLID it 1 cube(s) clear: box [16,3,32)+(12,6,7) -> at (24,3,32) eighths, canvas frame
+[14:22:51.012] [INFO] [StructureBuild] doorway blocked by bench in 'house' (1/8 m furnish) - SLID it 1 cube(s) clear: box [8,3,24)+(4,4,12) -> at (8,3,16) eighths, canvas frame
+[14:22:51.012] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 5 pieces, 352 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template
+[14:22:51.012] [INFO] [StructureBuild] canvas sink: seat asked - pad_y 37 m, substructure depth 0 m -> base 304 eighths, floor top 307 eighths
+[14:22:51.282] [INFO] [StructureBuild] canvas sink seat: GIVEN, base 304 eighths = 38 m, median ground top 301 eighths (median base 299), floor top 307 eighths = 38.375 m, foundation 7336 voxels (1192 overhang columns skipped), excavated 0
+[14:22:51.283] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | origin eighths (-9608,304,-8344), floor top canvas 3 = world 307 eighths
+[14:22:51.283] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | DOOR door along_z=1 clear canvas [0,3,32)..(8,19,40) world eighths [-9608,307,-8312)..(-9600,323,-8304) = m (-1201,38.375,-1039)..(-1200,40.375,-1038) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,32)..(36,9,39) world eighths [-9584,307,-8312)..(-9572,313,-8305) = m (-1198,38.375,-1039)..(-1196.5,39.125,-1038.12)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | PIECE table room 'house' rot 90 voxels 104 canvas [36,3,24)..(43,9,36) world eighths [-9572,307,-8320)..(-9565,313,-8308) = m (-1196.5,38.375,-1040)..(-1195.62,39.125,-1038.5)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | PIECE bench room 'house' rot 270 voxels 60 canvas [8,3,16)..(12,7,28) world eighths [-9600,307,-8328)..(-9596,311,-8316) = m (-1200,38.375,-1041)..(-1199.5,38.875,-1039.5)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | PIECE bench room 'house' rot 0 voxels 60 canvas [16,3,8)..(28,7,12) world eighths [-9592,307,-8336)..(-9580,311,-8332) = m (-1199,38.375,-1042)..(-1197.5,38.875,-1041.5)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | PIECE wall_lantern room 'house' rot 90 voxels 24 canvas [41,15,5)..(43,19,8) world eighths [-9567,319,-8339)..(-9565,323,-8336) = m (-1195.88,39.875,-1042.38)..(-1195.62,40.375,-1042)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [16,3,32)..(28,9,39) world eighths [-9592,307,-8312)..(-9580,313,-8305) = m (-1199,38.375,-1039)..(-1197.5,39.125,-1038.12) NOW canvas [24,3,32)..(36,9,39) world eighths [-9584,307,-8312)..(-9572,313,-8305) = m (-1198,38.375,-1039)..(-1196.5,39.125,-1038.12)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | DOORWAY REPAIR relocated bench room 'house' cubes 1 WAS canvas [8,3,24)..(12,7,36) world eighths [-9600,307,-8320)..(-9596,311,-8308) = m (-1200,38.375,-1040)..(-1199.5,38.875,-1038.5) NOW canvas [8,3,16)..(12,7,28) world eighths [-9600,307,-8328)..(-9596,311,-8316) = m (-1200,38.375,-1041)..(-1199.5,38.875,-1039.5)
+[14:22:51.284] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1201,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)
+[14:22:51.286] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1203, -1039) before the snap, door recorded wall cube (-1201, -1039) n (-1, 0), floor top 307 eighths = 345 ninths, front 'x0'
+[14:22:51.288] [INFO] [Settlement] lot 1 (croft) furnished on 1/8 m: 5 pieces (352 voxels, 0 cells refused over the shell), 5 fixture records, 6 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 2
+[14:22:51.311] [WARN] [Settlement] seat DISAGREES: croft: the map states way level 343 -> pad y 37, the paving stamp reads 341 -> pad y 37 (the pad given is the map's)
+[14:22:51.311] [INFO] [Settlement] seat: croft @-1189,-1043 at the way's level: paved surface 340 at (-1192,-1039) -> pad y 37 (natural 37)
+[14:22:51.311] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[14:22:51.312] [INFO] [StructureBuild] floorplan: typology 'croft' 6x8 front 'x0' shape 'rect' seed 1593298309 exterior doors: (0,4 w1 h2)
+[14:22:51.312] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[14:22:51.312] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[14:22:51.312] [INFO] [StructureBuild] program validation: OK [typology croft]
+[14:22:51.317] [INFO] [StructureBuild] doorway blocked by table in 'house' (1/8 m furnish) - SLID it 1 cube(s) clear: box [16,3,32)+(12,6,7) -> at (24,3,32) eighths, canvas frame
+[14:22:51.317] [INFO] [StructureBuild] doorway blocked by bench in 'house' (1/8 m furnish) - SLID it 1 cube(s) clear: box [8,3,24)+(4,4,12) -> at (8,3,16) eighths, canvas frame
+[14:22:51.317] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 5 pieces, 352 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template
+[14:22:51.317] [INFO] [StructureBuild] canvas sink: seat asked - pad_y 37 m, substructure depth 0 m -> base 304 eighths, floor top 307 eighths
+[14:22:51.535] [INFO] [StructureBuild] canvas sink seat: GIVEN, base 304 eighths = 38 m, median ground top 301 eighths (median base 299), floor top 307 eighths = 38.375 m, foundation 6144 voxels (384 overhang columns skipped), excavated 0
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | origin eighths (-9512,304,-8344), floor top canvas 3 = world 307 eighths
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOOR door along_z=1 clear canvas [0,3,32)..(8,19,40) world eighths [-9512,307,-8312)..(-9504,323,-8304) = m (-1189,38.375,-1039)..(-1188,40.375,-1038) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE table room 'house' rot 90 voxels 104 canvas [39,3,16)..(46,9,28) world eighths [-9473,307,-8328)..(-9466,313,-8316) = m (-1184.12,38.375,-1041)..(-1183.25,39.125,-1039.5)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 270 voxels 60 canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE bench room 'house' rot 0 voxels 60 canvas [24,3,8)..(36,7,12) world eighths [-9488,307,-8336)..(-9476,311,-8332) = m (-1186,38.375,-1042)..(-1184.5,38.875,-1041.5)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | PIECE wall_lantern room 'house' rot 90 voxels 24 canvas [44,15,2)..(46,19,5) world eighths [-9468,319,-8342)..(-9466,323,-8339) = m (-1183.5,39.875,-1042.75)..(-1183.25,40.375,-1042.38)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [16,3,32)..(28,9,39) world eighths [-9496,307,-8312)..(-9484,313,-8305) = m (-1187,38.375,-1039)..(-1185.5,39.125,-1038.12) NOW canvas [24,3,32)..(36,9,39) world eighths [-9488,307,-8312)..(-9476,313,-8305) = m (-1186,38.375,-1039)..(-1184.5,39.125,-1038.12)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | DOORWAY REPAIR relocated bench room 'house' cubes 1 WAS canvas [8,3,24)..(12,7,36) world eighths [-9504,307,-8320)..(-9500,311,-8308) = m (-1188,38.375,-1040)..(-1187.5,38.875,-1038.5) NOW canvas [8,3,16)..(12,7,28) world eighths [-9504,307,-8328)..(-9500,311,-8316) = m (-1188,38.375,-1041)..(-1187.5,38.875,-1039.5)
+[14:22:51.536] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1189,-1043 | BUILT-IN fireplace room 'house' cube (5,0) (footprint cubes; the shell built it)
+[14:22:51.538] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1191, -1039) before the snap, door recorded wall cube (-1189, -1039) n (-1, 0), floor top 307 eighths = 345 ninths, front 'x0'
+[14:22:51.540] [INFO] [Settlement] lot 2 (croft) furnished on 1/8 m: 5 pieces (352 voxels, 0 cells refused over the shell), 5 fixture records, 6 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 3
+[14:22:51.591] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)
+[14:22:51.592] [INFO] [StructureBuild] floorplan: typology 'croft' 8x6 front 'z1' shape 'rect' seed 3711759261 exterior doors: (4,6 w1 h2)
+[14:22:51.592] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft]
+[14:22:51.592] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)
+[14:22:51.592] [INFO] [StructureBuild] program validation: OK [typology croft]
+[14:22:51.599] [INFO] [StructureBuild] doorway blocked by table in 'house' (1/8 m furnish) - SLID it 1 cube(s) clear: box [24,3,24)+(12,6,7) -> at (24,3,16) eighths, canvas frame
+[14:22:51.599] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 5 pieces, 352 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template
+[14:22:51.854] [INFO] [StructureBuild] canvas sink seat: not given (median), base 299 eighths = 37.375 m, median ground top 301 eighths (median base 299), floor top 302 eighths = 37.75 m, foundation 0 voxels (1192 overhang columns skipped), excavated 0
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | origin eighths (-9544,299,-8440), floor top canvas 3 = world 302 eighths
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOOR door along_z=0 clear canvas [32,3,40)..(40,19,48) world eighths [-9512,302,-8400)..(-9504,318,-8392) = m (-1189,37.75,-1050)..(-1188,39.75,-1049) ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 0 voxels 104 canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE table room 'house' rot 270 voxels 104 canvas [5,3,24)..(12,9,36) world eighths [-9539,302,-8416)..(-9532,308,-8404) = m (-1192.38,37.75,-1052)..(-1191.5,38.5,-1050.5)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 270 voxels 60 canvas [16,3,16)..(20,7,28) world eighths [-9528,302,-8424)..(-9524,306,-8412) = m (-1191,37.75,-1053)..(-1190.5,38.25,-1051.5)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE bench room 'house' rot 90 voxels 60 canvas [55,3,5)..(59,7,17) world eighths [-9489,302,-8435)..(-9485,306,-8423) = m (-1186.12,37.75,-1054.38)..(-1185.62,38.25,-1052.88)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | PIECE wall_lantern room 'house' rot 270 voxels 24 canvas [5,15,5)..(7,19,8) world eighths [-9539,314,-8435)..(-9537,318,-8432) = m (-1192.38,39.25,-1054.38)..(-1192.12,39.75,-1054)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | DOORWAY REPAIR relocated table room 'house' cubes 1 WAS canvas [24,3,24)..(36,9,31) world eighths [-9520,302,-8416)..(-9508,308,-8409) = m (-1190,37.75,-1052)..(-1188.5,38.5,-1051.12) NOW canvas [24,3,16)..(36,9,23) world eighths [-9520,302,-8424)..(-9508,308,-8417) = m (-1190,37.75,-1053)..(-1188.5,38.5,-1052.12)
+[14:22:51.856] [INFO] [StructureForge] REHEARSAL-DIAG furnish croft @-1193,-1055 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)
+[14:22:51.858] [INFO] [StructureBuild] front door marker 'croft' (canvas sink) at world cube (-1189, -1048) before the snap, door recorded wall cube (-1189, -1050) n (0, 1), floor top 302 eighths = 340 ninths, front 'z1'
+[14:22:51.860] [INFO] [Settlement] lot 3 (croft) furnished on 1/8 m: 5 pieces (352 voxels, 0 cells refused over the shell), 5 fixture records, 6 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 4
+[14:22:51.887] [INFO] [Settlement] door spurs: ground read per micro column - of 400 planned columns 400 stand under the cube-granular ground (worst 39 micro), 0 over it, 0 at it; plan fill 85 level 250 cut 65
+[14:22:51.888] [INFO] [Settlement] door spurs: the half cell at the door - 74 columns paved from the wall face for 4 of 4 doors (34 fill, 0 level, 40 cut; 6 already the spur's or the way's, 0 door(s) without a spur start), worst riser 2 micro against a step-up of 4: [door column (-10904,-9401) out (1,0) threshold surface 338, the spur's start 338, surfaces from the wall 338,338,338,338, 20 columns, worst riser 0] [door column (-10814,-9347) out (-1,0) threshold surface 344, the spur's start 342, surfaces from the wall 344,344,344,344, 14 columns, worst riser 2] [door column (-10706,-9347) out 
+[14:22:52.128] [INFO] [Settlement] door spurs: 4 planned from 4 realized doors, 0 too steep, 2950 micros over 474 columns, 239 ms
+[14:22:52.173] [INFO] [Settlement] fences: 0 crofts fenced on three sides, 0 micros emitted
+[14:22:52.235] [INFO] [Settlement] fences: 4 parcels fenced, 0 unfenced by policy, 0 runs dropped (alley < 2 cells to a neighbour wall), 5888 micros (picket, 8-micro tall, posts @16)
+[14:22:52.285] [INFO] [Settlement] street sweep: 0 voxels changed over the 0 cells handed to the clear
+[14:22:52.395] [INFO] [Settlement] street sweep: 1020 cut-side columns put back; 0 cells cleared over 246 band cells (0 inside a building's footprint kept, 0 inside one of 0 placed props' boxes kept), 37579 paving micros re-stamped
+[14:22:52.539] [INFO] [Settlement] orphaned canopy: 2 cells found, 0 cleared
+[14:22:52.942] [INFO] [Settlement] walkability gate: the residents' graph - 4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)
+[14:22:52.942] [INFO] [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)
+[14:22:54.181] [INFO] [PlacedObjectManager] Saved 44 placed objects to database
+[14:22:54.181] [INFO] [WorldForge] [WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures
+[14:22:54.189] [INFO] [WorldForge] [WORLDFORGE] lazy: site 0 built

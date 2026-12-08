@@ -1,0 +1,757 @@
+pm_rehearsal_merge - main into feat/worldforge-v2, a REHEARSAL. Written 2026-12-01 12:03. Nothing here is resolved or built.
+WHY: the owner (2026-12-01): "there is some pretty big changes in main now, that may affect some of this work".
+WHERE: a separate worktree, C:/Users/bpete/Documents/GitHub/phyxel-wf-rehearsal, branch
+  rehearsal/worldforge-v2-on-main, made from feat/worldforge-v2 at 25a04683; "git merge origin/main --no-commit"
+  (origin/main at fbec0706, 2026-11-30 08:26). The merge is left IN PROGRESS there, uncommitted. This branch and
+  main are untouched.
+THE TWO SIDES: merge-base 489caee2 (2026-10-15); main 633 commits ahead (2,825 files); this branch 329 ahead
+  (598 files outside docs/evidence); 65 files changed on both.
+WHAT GIT REPORTS: 30 conflicted files.
+  23 with content conflicts; hunks per source file: WorldGenerator.cpp 18, Application.cpp 8,
+    SettlementBuildService.cpp 6, RoadFieldSeamTest.cpp 5, ChunkStreamingManager.cpp 4, ChunkManager.cpp 4,
+    ChunkStreamingManager.h 4, WorldRecipe.h 3, WorldGenerator.h 3, and one each in create_project.py,
+    TerrainRecipeTest, PlayBoundsTest, ChunkStreamingManagerTest, RenderCoordinator.cpp, WorldForgePlan.cpp / .h,
+    StructureGenerator.cpp, PerfCapture.cpp, GameDefinitionLoader.cpp, EngineRuntime.cpp,
+    SettlementBuildService.h; plus two docs.
+  7 DELETED ON MAIN and modified here: WaterManager.h / .cpp, LodChunkMesh.cpp, and the tests EvictedLodCacheTest,
+    LodChunkMeshTest, LodPyramidServiceTest, SettlementTerrainPlanTest.
+WHAT GIT DOES NOT REPORT, and is the larger part: main's voxel foundation removed Chunk.h, Subcube.h and
+  Microcube.h (new: core/voxfound/VoxelGrid.h, PlacementToVoxels.h). In the half-merged tree 61 source files
+  still name the old subcube / microcube types or calls - files that merged "cleanly" as text and cannot compile.
+  The count is a grep, not a build.
+WHAT IT MEANS FOR THIS BRANCH'S RECENT WORK (a forecast from file names - I have not read main's new code):
+  - GONE WITH ITS FILE: the far-chunk coarse-level cell fix (LodChunkMesh.cpp and its three test files are deleted
+    on main - main's far tier is something else; O71 has to be re-asked there from scratch).
+  - TO PORT: the voxel-sum instrument (it walks cubes, subcubes, microcubes); the deferred bulk removal (if main's
+    edit path differs); everything in ninths of a cube - the paver's levels, the walker's step-up, the gate's
+    feet; the navigation work (NPCManager and NavGraph changed on both sides).
+  - LIKELY TO CARRY AS LOGIC: the map planner, the WorldForge plan and ledger, the lazy realizer and its host, the
+    gate's between-buildings check, the diagonal-way rule, the scaffold's hand-over.
+  - TO RE-MEASURE, ALL OF IT: every voxel sum, timing and frame figure of L4 runs 45 - 71 was taken on the old model.
+NOT DONE: any resolution; any build; reading main's VoxelGrid and its merge notes (docs on main: "voxfound merge",
+  seven recorded gaps the owner accepted).
+NEXT (in order): read main's voxel-foundation docs and its merge record; resolve the 23 text conflicts; get the
+  rehearsal tree to COMPILE (the real measure of the port); then the unit set; then one L4 run.
+
+THE PORTING BRIEF (written 2026-12-01 12:10; a read-only survey of main in the rehearsal worktree - its report is in the session
+transcript; lines it marked inferred are marked so here; I have not yet read the cited code myself)
+MAIN'S MODEL: one voxel = 1/8 m; a block of 8 x 8 x 8 voxels = 1 m (the old "cube"); a chunk is still 32 m (256^3
+  voxels). Storage and edits live in core/voxfound (WorldStore, WorldReads, VoxFoundWorld); ChunkManager no longer
+  stores chunks - it routes queries and holds write hooks. Chunk.h, Subcube.h, Microcube.h are gone. Docs on main:
+  docs/VoxelFoundationPlan.md, docs/VoxFoundMerge.md (the merge record and its seven accepted gaps).
+WHAT MAIN KEPT, which makes a port possible at all:
+  - StructureGenerator::place / removeVoxels and VoxelPlacement are UNCHANGED in shape: a placement goes through
+    PlacementToVoxels into a batched write. So the realizer's and the paver's output still lands.
+  - "micro = 1/9" stays the unit of the structure pipeline behind a grid parameter (StructureGrid: legacy 9,
+    foundation 8; step-up 4 vs 3, agent height 17 vs 15); AgentBox / TraversalProbe / StreetPaver / NavGrid are
+    untouched on main.
+  - getVoxelTypeAt, hasVoxelAt, occupiedMicro are kept, routed to the new reads.
+WHAT MAIN REMOVED WITH NO SUCCESSOR:
+  - THE FAR-CHUNK TIER: updateFarLodChunks returns 0 on main; LodChunkMesh, LodPyramidService, EvictedLodCache are
+    gone. So O71 ("a built town from afar is a lattice") is MOOT as written - on main there is no far-chunk tier at
+    all, and my coarse-level fix and its tests are to be dropped. What a built town looks like from afar on main
+    has to be measured there afresh; M7's massing boxes may be the only far representation.
+  - per-voxel edit calls (addCube, removeCube, removeCubeFast, bulk mode, markChunkDirty): my deferred-removal
+    change is to be dropped for main's batched write (its speed re-measured, not assumed).
+  - WaterManager (now core/water/WaterCore*): my river-class query has no counterpart.
+  - generateChunk: terrain features my branch stamped per chunk (the creek shelf, wall coping, coast) must be
+    re-expressed as main's column stamps.
+AND A FINDING ABOUT MAIN ITSELF: main's SettlementBuildService was not really ported - every clear that gathered
+  chunks (parcel clearing, the road band, the street sweep, the wall line, orphaned canopy, grass to dirt) is
+  replaced by "const int cleared = 0; // D4 finding". Those behaviours are silently off on main today. This
+  branch's settlement work is where they would have to be rebuilt on the new write path.
+THE FIVE HARD PIECES (the survey's ranking):
+  1 SettlementBuildService's clears and its MATERIAL reads (ChunkManager on main exposes no material name).
+  2 WorldGenerator: 18 hunks against main's hydrology changes, and the generateChunk-only features.
+  3 Streaming / residency / the lazy realizer: my realizer waits on per-chunk residency, holds and discards chunks;
+    main streams by region. [inferred by the survey] a redesign, not a rename.
+  4 Units in navigation and paving: main's surface graph stands in 1/8 cells on the new world while my code
+    divides by 9; a microcube becomes 0 or 1 voxel, so thin paving and one-micro steps may shift or vanish
+    [inferred]. The diagonal-way repair, the gate's feet and the walker's step all sit here.
+  5 WorldForgePlan: both sides solved "several roads per cell" differently; and about fifteen test files whose
+    fixtures build Chunks (the live-site test above all).
+DECIDED by my recommendation (the owner, 2026-11-29: "go with your recommendations"; 2026-12-01: main's changes
+  "may affect some of this work") - not put to the owner as a question:
+  - No more engine work on the old model on feat/worldforge-v2. The open items there that are specific to the old
+    model are CLOSED AS OVERTAKEN, not as done: O71 (no far-chunk tier on main), the far-chunk tier's cost, the
+    coarse-level fix, the deferred removal's timing, run 72's arm.
+  - The port proceeds in the rehearsal worktree in this order, each stage ending in a compile or a test, never a
+    claim: (1) the mechanical conflicts (docs, unions, take-main); (2) a COMPILING engine library with the
+    WorldForge planner, ledger, map planner and paver - the parts with no chunk access; (3) the build service on
+    main's write path, including the clears main zeroed; (4) the realizer host on main's streaming; (5) navigation
+    and the gate in the new units; (6) the tests' fixture; (7) L4 on the new world, every number re-taken.
+  - Nothing is merged to main or to this branch without the owner's word.
+
+STAGE 1, the mechanical conflicts (written 2026-12-01 12:11; in the rehearsal worktree; staged there, NOT committed; nothing built):
+  18 of the 30 resolved:
+  - the 7 files deleted on main: removed (LodChunkMesh.cpp, WaterManager.h / .cpp, the three LOD tests,
+    SettlementTerrainPlanTest) - with them go my coarse-level fix and its tests, and the river-class query.
+  - main's version taken whole: StructureGenerator.cpp (so the deferred removal is dropped for main's batched
+    write), PerfCapture.cpp, RenderCoordinator.cpp (the far-chunk retire list goes with the tier),
+    ChunkStreamingManagerTest.cpp, PlayBoundsTest.cpp (my added tests there are DROPPED, to be re-written against
+    the new store or not at all).
+  - both sides kept: the two docs; GameDefinitionLoader.cpp (the recipe's height spline and sheet, then main's bake
+    store); SettlementBuildService.h (main's canvasSink and this branch's one-Deps factory - the factory does NOT
+    yet pass canvasSink on; that is a stage-3 edit).
+  - main's hunk taken: create_project.py (main's "the world section always stays" subsumes my streaming-world
+    rule; the NPC-manager hand-over and the nav-focus line are outside the hunk and stay).
+  - EngineRuntime.cpp: main's removal of the streaming pump, with the realizer host's tick kept after it.
+  12 LEFT, the ones with judgement in them: Application.cpp (8 hunks), ChunkStreamingManager.h / .cpp,
+    ChunkManager.cpp, SettlementBuildService.cpp, WorldForgePlan.h / .cpp, WorldGenerator.h / .cpp, WorldRecipe.h,
+    RoadFieldSeamTest.cpp, TerrainRecipeTest.cpp.
+  Each resolution above is a choice made by reading the two hunks, not a verified one - nothing compiles yet.
+  STAGE 1, continued (written 2026-12-01 12:13; still staged in the worktree, nothing built): 22 of 30 resolved.
+  - WorldRecipe.h (3 hunks) and TerrainRecipeTest.cpp: both sides kept - this branch's sheet and runoff fields and
+    main's four water-bake flags are independent recipe fields; braces balance (a count, not a compile).
+  - WorldForgePlan.h / .cpp, THE ROAD PLAN: BOTH designs kept side by side for now. The merged file already
+    builds and reads both - this branch's compressed rows of every road in reach (cellRoadsStart / cellRoadSeg,
+    used where a road's grade is blended in the terrain) and main's fixed four nearest segments per cell
+    (nearRoadSeg, used in roadAt's blend at a junction). nearestSeg stays this branch's uint32. That is two
+    structures for one idea and it is NOT a decision - it is what lets the file be looked at by a compiler.
+    Which one stays, and what each side's pinned tests then say, is still owed.
+  8 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
+    WorldGenerator.h / .cpp, RoadFieldSeamTest.cpp - the hard ones of the survey's list.
+
+THE WORLD GENERATOR (written 2026-12-01 12:19; resolved in the worktree by a delegated agent to a written brief; its report is in the
+session transcript; I checked the marker count (0 in both files) and staged them - I have NOT read its 21 decisions
+line by line, and nothing is built): 24 of 30 resolved.
+  HOW IT WENT: 11 hunks were independent (both kept); 2 took main's deletion; 8 were the same logic changed on both
+  sides and were merged by rule - the largest by SPLITTING THE HYDROLOGY BAKE BY RECIPE VERSION: a version-2
+  (sheet) recipe runs this branch's bake, every other recipe runs main's.
+  DROPPED with generateChunk (to be re-stamped on main's column path): the creek-bed shelf's layered surface for a
+  version-2 river, and the wall's coping course (M4b-4). Their sampling fields survive.
+  UNRESOLVED IN MEANING, named by the agent:
+  - a VERSION-2 WORLD GETS NONE OF MAIN'S WATER-BAKE FLAGS (basins drained by carved channels, the bake flooding
+    the terrain's minima, level rivers, the falling river stage, the shore guarantee, the bake store) - they are
+    warned about and not applied, because the two bakes order their steps incompatibly. So on the merged tree
+    this branch's sheet worlds and main's WaterCore rivers do not yet coexist.
+  - THE EARTHWORK DOES NOT REACH MAIN'S GROUND: main's terrain takes a column's height from a continuous
+    "gradedHeight"; this branch's road grading, settlement terraces and way benches move the integer surface only.
+    Until they write the continuous height they will probably not appear in the 1/8 m world at all. That is the
+    whole of M4 and of the "streets in generation" work as far as the new world is concerned.
+  - the only function other files call that is gone is generateChunk (callers: ChunkManager.cpp,
+    ChunkStreamingManager.cpp, ColumnCacheTest, ForgeTestUtil).
+  6 LEFT: Application.cpp, ChunkStreamingManager.h / .cpp, ChunkManager.cpp, SettlementBuildService.cpp,
+  RoadFieldSeamTest.cpp.
+
+ALL 30 CONFLICTS RESOLVED AS TEXT (written 2026-12-01 12:25; staged in the worktree, the merge NOT committed; nothing built yet):
+  the last six files by three delegated agents to written briefs (their reports are in the session transcript; I
+  checked each file for markers - 0 - and staged them; I have not read their decisions line by line):
+  - ChunkStreamingManager.h / .cpp: main's, byte for byte. ChunkManager.cpp: main's plus this branch's free-roam
+    play-bounds rule (it applies only until main's new world sets its own bounds).
+    FALLS AWAY: the chunk HOLDS the lazy realizer builds under (and the save's "held, not saved" count), the
+    discard of a refused build's chunks, the worker statistics, the two-band surface query.
+  - SettlementBuildService.cpp: this branch's pipeline kept in all six hunks; main's shell sink passed through the
+    one Deps factory; parcel / croft clearing left as a marked stub; the street sweep's clear was rewritten onto
+    main's removal call by the agent and I SET IT BACK OFF (main's behaviour) until measured - a whole-cube clear
+    can take ground standing part-way up a cube on the 1/8 m world.
+    A FINDING ABOUT MAIN: its settlementTopScan (the flora-blind top of the ground) is stubbed to return a
+    constant - main's settlement build has no real ground read; the blocker is that the chunk manager exposes no
+    material name. 22 lines outside the hunks still call deleted APIs.
+  - Application.cpp: main's removal of the chunk-era machinery and its save path; this branch's Deps factories with
+    main's shell sink inside them (so worldforge builds would now also write buildings to the new world - a
+    change against main); the lazy realizer's own core deps still call deleted chunk lookups.
+  - RoadFieldSeamTest.cpp: main's; FOUR of this branch's bridge / walker tests dropped with per-chunk generation.
+  WHAT IS KNOWN NOT TO COMPILE, before any compiler has said so: SettlementBuildService.cpp (22 lines),
+  WorldForgeBuildService.cpp (chunk lookups, holds, saveAllChunks), WorldForgeRuntimeHost.cpp (the voxel sum),
+  StructureBuildService.cpp, VoxelInteractionSystem.cpp, NPCManager.cpp (the nav focus reads chunkMap), and the
+  test fixtures that build Chunks.
+  NEXT: configure a build tree in the worktree and compile the engine library - the error list by file is the
+  port's first measured cost.
+
+THE FIRST COMPILE (written 2026-12-01 12:38; the worktree's own build tree, Release, target phyxel_core - the ENGINE LIBRARY only, not
+the editor, not the tests; configured with the main tree's Python after the first configure failed without it):
+  build exit 1; about 350 translation units compiled; 108 distinct compile errors in SIX files:
+    65  SettlementBuildService.cpp
+    28  WorldForgeBuildService.cpp
+    10  NPCManager.cpp          (the navigation focus's scan reads chunkMap)
+     3  VoxelInteractionSystem.cpp
+     1  WorldForgeRuntimeHost.cpp (the voxel sum; a compiler stops counting after the first)
+     1  StructureBuildService.cpp
+  by kind: 34 "is not a member" (deleted chunk-manager calls), 22 undeclared identifiers (Chunk and its locals),
+  the rest syntax fallout of those.
+  THE SIX ARE THE SIX I LISTED before compiling; no file I had not named failed. Every other file of the merged
+  engine - the world generator with its split bake, the road plan with both designs, the map planner, the paver,
+  the realizer, the forge, the navigation grid and graph - COMPILES. That says they are consistent as C++, and
+  nothing about whether they are right.
+  108 is an error COUNT, not a work estimate: one missing read (a cell's material name on the new world) stands
+  behind most of the settlement file's 65.
+  NOT BUILT: the editor (Application.cpp and the rest), the tests (their fixtures build Chunks), the game scaffold.
+  (A phyxel_tests.exe from another worktree, phyxel-trees, was running on the machine during this build - not
+  mine, left alone.)
+
+THE ENGINE LIBRARY COMPILES (written 2026-12-01 12:49; by a delegated agent to a written brief; its report is in the session transcript;
+I checked the third build's log myself - 0 error lines, "phyxel_core.vcxproj -> ...phyxel_core.lib" - and the list
+of marked stubs; I have NOT read its diff line by line). Builds: 108 errors -> 18 (all in the paver's apply
+function, which the compiler had not reached) -> 0. NOTHING WAS RUN - no test, no editor, no engine. It compiles;
+its behaviour on the new world is unproven everywhere.
+  THE ONE NEW READ: the chunk manager gains a material-name hook for a 1/8 m voxel and a convenience for a 1 m
+  cell (the cell's eight voxel layers read top down; the first layer holding a counted voxel answers with its
+  majority material; tree matter optionally read as air). It is set by main's world beside its tree-cell hook.
+  On it the flora-blind ground-top scan is now REAL where main had a constant.
+  PORTED onto main's calls: the settlement build's water read, pit-under-flora, ground-under-flora clear, whole-cube
+  tests, the paver's side material and grass-to-dirt, the paver's band clear, the approach's ground clear; the
+  realizer's residency tests; the navigation focus's loaded-column pass; the voxel sum (now over 1/8 m voxels -
+  its keys change: voxels in place of cubes / subcubes / microcubes; sums are NOT comparable with the old model).
+  A NEW SEAM: the realizer's host takes a "save the voxels" callback in place of the deleted save-all; the editor
+  must set it (one line, owed) or a checkpoint saves records without voxels and warns.
+  FOUR MARKED STUBS (grep PORT-TODO(voxfound)):
+  - parcel / croft clearing (SettlementBuildService.cpp) - the ground read it waited for now exists; not yet done.
+  - THE LAZY REALIZER'S CHUNK HOLDS are no-ops: a site being realized is NOT protected from the region streaming
+    away under it. On the old model that was the guarantee behind "two arrival orders give one town".
+  - THE UNDO OF A REFUSED SITE'S VOXELS does nothing: a refused or cancelled site's voxels STAY in the world (the
+    outcome says so: voxels_not_undone).
+  - the realizer's list of chunks already changed before a job is empty.
+  WHAT THE AGENT BELIEVES IS WRONG OR UNPROVEN though it compiles (its list, accepted as the work list):
+  - LEVELS IN THE WRONG UNITS: the ground-top scan returns a cell that may be only part full; callers that take the
+    ground as (top + 1) cubes will read it up to a cube too high wherever the ground stands part-way up its top
+    cell - door approaches, terraces, every "terrain top" consumer. This is the 1/9-against-1/8 problem showing in
+    the first function ported, and it is the port's central question, not a detail.
+  - the paver's band clear is a WHOLE-CUBE clear that takes part-full ground cells - the hazard I switched off for
+    the street sweep; the agent left this one ON because the paver puts ground back (as paving-material pieces,
+    not the original voxels). LEFT ON, UNMEASURED - my choice: with it off a cut way is buried, which is the
+    state main is in today.
+  - grass-to-dirt under paving finds only whole-cube cells; the ground-under-flora heal is probably dead; the
+    approach clear maps nine layers onto eight; the material read costs up to 64 calls a layer, unmeasured.
+  - the navigation focus's rescan trigger is a signature of the chunk list (count, first, last) - a shift that
+    keeps all three is missed.
+  NOT BUILT: the editor, the tests, the scaffold. NOT COMMITTED: the merge (2,816 staged paths in the worktree).
+
+THE EDITOR LINKS (written 2026-12-01 12:57; by a delegated agent; I checked the exe exists (phyxel-wf-rehearsal/build/editor/Release/
+phyxel.exe, 16.8 MB, 2026-12-01 12:54:28) and the last build log holds no error line): it never failed to compile -
+no editor code called a deleted API. One file changed: the "save the voxels" callback set on the realizer's host
+in the worldforge_build and worldforge_lazy handlers (the second is the one that matters - without it a lazily
+realized site's checkpoint saved records without voxels). No new stub. NOTHING RUN.
+  Named by the agent as unproven or odd: two different residency tests now stand for one idea (the build command's,
+  on main's world object; the lazy realizer's, on the chunk-presence read); a failed voxel save in a checkpoint is
+  not reported (copied from main); buildings now go to the new store from all three build routes - compiled,
+  never executed.
+RUN R1 (before it runs), THE FIRST RUNTIME FACT OF THE REHEARSAL: does the merged editor START, and what does it say
+  about a WorldForge world? A COPY of the LazyLab project (seed 7001, one hamlet pinned), database removed, the
+  rehearsal's phyxel.exe on port 8612; read: the API answering, the engine log's ERROR lines, /api/worldforge/
+  status (plan hash - 9055894318058997290 on the old model), a frame. NO build of a settlement in this run.
+  PREDICTIONS: it starts and the API answers - 60 %; the plan hash is the old one - 50 % (the generator's merge
+  split the bake by recipe version and main changed hydrology; a version-1 world's siting may have moved);
+  the frame shows terrain - 45 %.
+RESULT, RUN R1 (written 2026-12-01 13:00; the rehearsal's phyxel.exe of 12:54:28 on a copy of the LazyLab project, database removed;
+  docs/evidence/worldforge_v2/rehearsal/r1_log_lines.txt, r1_worldforge_status.json, r1_frame.png):
+  THE MERGED EDITOR STARTS: the API answered after about 24 s; status "ok"; memory 4.5 GB; one ERROR line in the log
+    (the same "No terrain occupancy grids registered" boot line the old model shows).
+  MAIN'S NEW WORLD BOOTED under it: "[VoxFound] boot mode: {"booted":true, ...}".
+  THE WORLDFORGE PLAN IS THE SAME PLAN: "plan baked: 5 sites, 8 roads, 4 bridges, 478 segments ... (hash
+    9055894318058997290)" - the hash pinned on the old model; the hamlet at (-1200, -1040).
+  THE GROUND IS THERE: terrain height at the player from chunks - top cube 51, spawn 52; the player stands at
+    (-1530.0, 51.6, -1040.0).
+  THE FRAME (read by me): the player on finely stepped grassy ground beside a tree - the 1/8 m world, drawn.
+  All three predictions held (60 %, 50 %, 45 %).
+  WHAT THIS IS: the merged tree runs and plans. WHAT IT IS NOT: a settlement built on the new world - nothing was
+  built. One run.
+RUN R2 (before it runs): THE HAMLET REALIZED ON THE NEW WORLD - the lazy realizer on, the focus stepped from the west
+  as in the old runs; read: whether the realizer starts and how it ends, the gate's lines, the build's log, the
+  new voxel sum over the hold box, the objects, a frame from above.
+  I EXPECT THIS TO GO WRONG and say where I think it will: the residency wait may never be satisfied or be
+  satisfied at once; levels read a cube too high (doors and terraces off the ground); the paver's whole-cube
+  clear; the gate refusing. PREDICTIONS: the realizer starts - 60 %; the site ends "built" - 25 %; if built, the
+  frame shows four houses standing on the ground with paths - 15 %.
+RESULT, RUN R2 (written 2026-12-01 13:03; same exe, database removed; docs/evidence/worldforge_v2/rehearsal/r2_log_lines.txt, r2_hamlet.png):
+  THE REALIZER STARTED (prediction 60 % - held): "lazy: site 0 (hamlet) - its ground is resident; realizing".
+  THE SITE ENDED REFUSED (prediction "built" 25 % - missed, as expected, but NOT for any reason I named):
+    "walkability gate: 0 walkable, 0 blocked over 0 routes (0 front doors of 4 built, 0 skipped)" and
+    "door spurs: 0 planned from 0 realized doors". The gate was handed NO DOORS. The residents' graph line reads
+    "4 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)" - zero failures and a
+    refusal, so the refusal comes from the empty door list, not from the ground.
+    MY READING (unproven): with main's shell sink the building goes to the new store by another path and the
+    build's result carries no realized door records back to the settlement build.
+  THE FRAME (read by me, from above at (-1200, 81, -1006)): FOUR BUILDINGS STAND on the 1/8 m ground - the
+    longhouse and three crofts, roofed, with chimneys - inside picket fences, with pale paved ways between them
+    and cut steps on the slope. They are there BECAUSE THE UNDO IS A STUB: the site is refused and its voxels stay.
+    I cannot tell from this frame whether doors open onto the ways, or whether floors sit at the ground.
+  Measured in the log: 4 parcels graded; ways paved 8351 micros over 4971 columns, 10 cubes removed; 4 parcels
+    fenced; parcel clearing 0 cells (the stub); objects 0 (no furnishing, no records - refused);
+    voxel sum over the hold box 24b367d7752bbb7a, 99,148,777 voxels, 18 chunks present / 18 missing (the box
+    reaches above and below what is stored - to be understood, not assumed harmless).
+  The navigation focus ran on the new world: "1681 column(s) built round (-1530, -1040) ... slowest call 3.9 ms".
+  WHAT THIS IS: the branch's settlement pipeline executes end to end on main's world and leaves a recognisable
+  hamlet. WHAT IT IS NOT: a built site - it is refused, unfurnished, unrecorded, its doors unknown to the gate,
+  nothing walked, and every level still read in ninths. One run.
+  NEXT: why the door list is empty on the shell-sink path.
+
+THE DOOR REPORT ON THE SHELL-SINK PATH (written 2026-12-01 13:07; by a delegated agent; editor rebuilt, exe 2026-12-01 13:06:48, exit 0;
+nothing run): CAUSE CONFIRMED BY READING - with main's shell sink the forge returns after "validate_realized"; the
+stages footprint, place and emit never run, and place was the only producer of the building's locations (its
+door), floor level and rooms. FIX: the old path's snap + register + report block moved into one shared helper,
+called by both paths; the sink path now returns locations (door cells in whole metres), rooms, the floor top in
+true eighths (floor_top_eighth) and converted to ninths (floor_top_micro, lowest 1/9 cell whose centre is at or
+above the surface - up to 1/18 m off).
+  A FINDING THAT MATTERS MORE THAN THE DOORS: MAIN'S SINK SEATS A BUILDING AT THE MEDIAN GROUND TOP AND IGNORES THE
+  LEVEL IT IS GIVEN (position.y / pad_y). This branch's whole seat design - the pad at the way's level, the
+  threshold a stated offset above it - is not honoured on that path. Marked PORT-TODO with: no object record for
+  the building (object_id, assembly plan), no undo snapshot, no nav refresh call, no placed / failed counts.
+RUN R3 (before it runs): the hamlet again, same script, the new exe. PREDICTIONS: four front doors recorded - 65 %;
+  the forge's doors equal the map's (no DOOR MISMATCH line) - 50 %; the site ends "built" - 20 % (I expect the
+  gate to block routes now that it has doors: thresholds at the sink's level, not the way's).
+RESULT, RUN R3 (written 2026-12-01 13:10; exe 13:06:48, database removed; docs/evidence/worldforge_v2/rehearsal/r3_log_lines.txt, r3_hamlet.png):
+  FOUR FRONT DOORS RECORDED (65 % - held): "4 front doors of 4 built"; "door spurs: 4 planned from 4 realized doors".
+  THE FORGE'S DOORS ARE THE MAP'S (50 % - held): no DOOR MISMATCH line; the doors at wall cubes (-1213,-1045) n(1,0),
+    (-1201,-1039), (-1189,-1039), (-1189,-1050) - the four cells of the old model's runs.
+  THE SITE ENDS REFUSED (built 20 % - missed as expected): "walkability gate: 7 walkable, 3 blocked over 10 routes".
+    The gate now WALKS on the new world: the longhouse's street->door and all four door->room routes pass; the
+    three crofts' street->door routes are BLOCKED, each a "pinch" a few micro wide at feet level 340-341 just
+    outside the door (gaps 11, 7, 9 micro). Floors: longhouse 301 eighths, crofts 302 eighths (= 339 / 340 ninths)
+    - where the map asked for pad y 37 (333 ninths) plus an offset: the sink's own seat, as the agent warned.
+    "door spurs: 5 riser(s) over the step-up ... (worst 5 micro)".
+    MY READING (unproven): the crofts' thresholds stand above the ways at the sink's level and the spur meets the
+    door at a pinch - a seat problem, not a route-planning one.
+  The second frame (a door close-up) was taken from a wrong pose and shows nothing usable - discarded, not kept.
+  WHAT THIS IS: on the merged tree, the map's doors are cut where the map says, and the gate measures real routes
+  on 1/8 m ground and refuses on what it finds. WHAT IT IS NOT: a built hamlet. One run.
+  NEXT: make main's sink honour the pad level the settlement gives (the seat), then run again.
+
+THE SEAT ON THE SHELL-SINK PATH (written 2026-12-01 13:17; by a delegated agent; editor rebuilt, exe 13:16:28, exit 0; nothing run):
+  the sink takes an optional seat (the shell's base level in eighths); the forge passes it only when the program
+  carries pad_y; a direct structure build keeps main's median seat. The reply states the seat used and the
+  median it would have used.
+  THE OLD PATH'S RELATION, read from the code: pad_y = P is the TOP CUBE of the levelled pad; the shell's base
+  stands at P + 1; the floor surface is (P + 1) m plus the floor's thickness.
+  THIS CONTRADICTS MY READING OF RUN R3. I wrote that the crofts' thresholds stood ABOVE the ways because the sink
+  ignored the seat. With the seat honoured, a pad at 37 puts the base at 304 eighths and the floor ABOVE that -
+  HIGHER than run R3's 301 / 302, not lower. So either the pinch is not a height problem, or the old model's
+  door spurs and doorsteps (built for a threshold a known step above the pad) are what make the higher floor
+  walkable. I do not know which. The fill under a raised seat is Dirt from the ground to the shell's lowest cell
+  in every column that holds any shell cell - under a roof overhang that would be a Dirt column to the eave
+  (a hazard already in main; a higher seat lengthens it; not checked for these styles).
+RUN R4 (before it runs): the hamlet again, the new exe. PREDICTIONS: every building reports "seat GIVEN" - 60 %
+  (the longhouse had no "seat:" line in R3; it may carry no pad_y); the gate's blocked routes fall from 3 - 35 %;
+  the site ends "built" - 15 %; something new breaks with the floors a quarter-metre or more higher (Dirt
+  plinths, a step at each door) - 60 %.
+RESULT, RUN R4 (written 2026-12-01 13:21; exe 13:16:28, database removed; the first attempt never launched - my script's guard
+  tripped on an idle build node; docs/evidence/worldforge_v2/rehearsal/r4_log_lines.txt, r4_hamlet.png, r4_croft_door.png):
+  SEAT GIVEN FOR TWO OF FOUR (prediction "every building" 60 % - MISSED): the two crofts seated from the paving stamp
+    report "seat GIVEN, base 304 eighths = 38 m ... floor top 307 eighths = 38.375 m" (median would have been 299);
+    the longhouse and the third croft report "not given (median)" - they carry no pad_y on this path (on the old
+    model the map's pad reached them; why it does not here is not established).
+  BLOCKED ROUTES STILL 3 (prediction "fall" 35 % - missed); REFUSED (built 15 % - missed).
+    The two raised crofts are blocked as before, now with the pinch between feet 340-343 and 345 ninths at the door;
+    the third croft, whose seat did not change, is blocked at the SAME cells with the SAME gap as in run R3.
+    So RAISING THE FLOOR 6 EIGHTHS CHANGED NOTHING ABOUT THE BLOCK. The pinch is not the seat. Both my readings of
+    it (too high in R3; the seat in the brief) are now ruled out by measurement. The longhouse's door passes in
+    every run and it differs from the crofts in size and door wall - not understood.
+  SOMETHING NEW BROKE (60 % - held): "foundation 42139 voxels" and "16008 voxels" under the two raised crofts
+    against 161 for the longhouse - the Dirt fill from ground to the shell's lowest cell; the close frame (read
+    by me) shows a croft standing on a broad Dirt mass with stepped Dirt up to a dark doorway. That is the plinth
+    hazard named before the run, realized.
+  WHAT IS KNOWN: doors are found and are the map's; door->room passes for all four; street->door passes for the
+  longhouse only. WHAT IS NOT: what the pinch at the crofts' doors is.
+  NEXT: read what the gate means by "pinch" and dump the cells around one croft door (-1201,-1039) in both grids,
+  before changing anything else.
+
+THE PINCH, MEASURED (written 2026-12-01 13:33; by a delegated agent with temporary marked diagnostics in the gate, two engine runs,
+both refused 3 of 10 as before; slices in docs/evidence/worldforge_v2/rehearsal/r5_diag_slices.txt; I read the
+report and the pasted slices, not the code):
+  EACH BLOCKED CROFT HAS A SOLID CURTAIN OF ITS OWN ROOF MATERIAL (ClayTile / Thatch) standing outside its door,
+  from the ground to the roof. The door opening itself is clear (7 micro wide, 17 high; the walker needs 5 by 17)
+  and the path is level and steppable on both sides of the curtain.
+  WHO WRITES IT: the door-spur PAVING, not the forge. The paving records each side column's "ground" from the
+  ground-top scan and puts side columns back up to it in the material read there. The scan - the one made real
+  in this port, cube-granular, reading the first cube with any non-tree voxel from above - FINDS THE EAVE over the
+  door and calls the roof the ground. The curtain's top is flat at 377 ninths = the top of cube 41, the mark of
+  the cube read. The longhouse has no roof voxel over its door cell, so the same code writes a 3-micro grass lip
+  there and its route passes.
+  So the defect is in code the port ADDED (a real ground read where main had a constant) meeting a building
+  that now exists as voxels the read can see. It is the "level read in whole cubes" problem named at the first
+  compile, arriving from above rather than below.
+  Also measured: the paving's band clear notches the roof over the door; main's sink fills Dirt under
+  roof-overhang columns along the whole wall (to 362 ninths). And one croft (@-1201,-1043) probably stays blocked
+  after a fix: its first standing level outside is 8 micro under the threshold (step limit 4) - the seat
+  disagreement the log already names.
+  DECIDED (by my recommendation): (1) the settlement's ground reads become BUILDING-BLIND - a column's ground top is
+  read downward from a stated cap just above the level in question, not from the sky; (2) the paving's band clear
+  is capped above the paving, not at the scanned "ground"; (3) main's Dirt fill is limited to columns that hold
+  the shell's base, not every column holding any shell cell.
+RESULT, RUN R6 (written 2026-12-01 13:43; by the delegated agent - its predictions written first (r6_predictions.txt), one build
+  (exe 13:37:21), one run, no code changed after it; docs/evidence/worldforge_v2/rehearsal/r6_log_lines.txt,
+  r6_hamlet.png, r6_croft_door.png; I checked the gate's summary line in the kept log myself):
+  "walkability gate: 8 walkable, 2 blocked over 10 routes" - 3 blocked -> 2. REFUSED still.
+  THE ROOF CURTAIN IS GONE from every slice and the eaves are intact (the capped read + capped clear); the Dirt
+    under overhangs is gone (foundation 42139 -> 7336 and 16008 -> 6144 voxels; 1192 / 384 overhang columns skipped).
+  The croft predicted to stay blocked on an 8-micro step PASSES (the agent's prediction 2 was wrong, stated).
+  A DEVIATION FROM MY BRIEF, ACCEPTED: the cap is applied to the DOOR-SPUR paving only; the ways' paving (before
+    any building) keeps the uncapped read, because a cap there would stop deep cuts and tree clearing.
+  WHAT REMAINS, FROM THE SLICES: at both blocked crofts the spur is ONE ROW of Dirt at 342 ninths with AIR beneath it
+    over real ground at 339, and unpaved columns between spur and threshold stand 5 under it (step limit 4).
+    The agent's reading (unproven): the ground read is still cube-granular - it reports the top of a part-full
+    cube (342) where the ground stands at 339, so the paving believes it is level with the ground and stamps one
+    row. THAT IS THE CENTRAL UNITS QUESTION OF THE PORT, now with a measured instance: "(top cube + 1) x 9" is not
+    the ground where the ground stands in eighths.
+  Listed by the agent, not fixed: every other reader of the uncapped scan that runs AFTER buildings exist and can
+    read a roof as ground - later buildings' pads, lot dressing, square dressing, wall bases, the orphaned-canopy
+    clear, the gate's seat hints, the path anchors.
+  DECIDED (by my recommendation): the settlement's ground level in ninths is read PER MICRO COLUMN from occupancy
+    (the first solid, non-tree 1/9 cell under a cap) - the read the gate's own walker already uses - in place of
+    "(top cube + 1) x 9", for the paving and the door spurs first. This is resolution-agnostic (it asks the world
+    what is solid at a point) and is what the old model's micro columns meant.
+RESULT, RUN R7 (written 2026-12-01 13:54; by the delegated agent - predictions first (r7_predictions.txt), one build (exe 13:49),
+  one run, no code changed after; docs/evidence/worldforge_v2/rehearsal/r7_log_lines.txt, r7_outcome.json,
+  r7_hamlet.png; I checked the gate's summary line in the kept log myself; the door close-up frame showed no door
+  and is not kept):
+  "walkability gate: 9 walkable, 1 blocked over 10 routes" - 2 blocked -> 1. REFUSED still; 0 objects.
+  THE CAUSE OF R6'S REMAINDER CONFIRMED IN THE CODE: the ground in ninths was "(top cube + 1) x 9" = 342 where the
+    top solid cell is 339. With the per-micro-column read, ALL 380 spur columns stand under the cube-granular
+    ground (worst 39 micro - under an eave); the spurs now fill to the real ground (2470 micros against 1230).
+  THE ONE ROUTE LEFT (croft @-1189,-1043), two causes, neither the ground read:
+    (1) the spur starts at the CENTRE of the cube outside the door and runs away from it; the half cell between that
+        centre and the wall is never paved; the old model's "doorsteps" unit fills it but runs only in main-street
+        mode, not for the hamlet. The walker stands at 340 there, the threshold is 345: a step of 5, limit 4.
+        (On the old model the hamlet passed without doorsteps - so the floors stood lower against the ground there;
+        the seat relation on this path is not yet the old one in effect. Not established.)
+    (2) A FINDING ABOUT MAIN'S BRIDGE FROM NINTHS TO EIGHTHS: a 1/9 cell is written only if a 1/8 m voxel's centre
+        lies inside it, and local index 4 of 9 contains none. EVERY NINTH ROW OR COLUMN OF A 1/9 PLACEMENT WRITES
+        NOTHING, on each axis. The spur's centre column is such a column. This reaches everything still emitted in
+        ninths on the new world - paving, fences, anything one micro thick.
+  STILL THERE, not touched: the WAYS' paving has the one-row-over-air defect (the same cube-granular ground),
+    seen at the way's cell in this run's slices.
+  DECIDED (by my recommendation): (a) a door spur is paved from the door's wall face, not from the cell centre;
+    (b) in the bridge, a 1/9 cell holding no voxel centre writes the voxel under its own centre (placement only -
+    a union, so nothing is lost; removal is left as it is); (c) the ways' paving takes the per-micro-column ground,
+    with a cap that still allows its cuts and tree clearing, and its cost is measured.
+RESULT, RUN R8 (written 2026-12-01 14:04; by the delegated agent - predictions first (r8_predictions.txt), one build (exe 13:59:36),
+  ONE RUN, no code changed after; docs/evidence/worldforge_v2/rehearsal/r8_log_lines.txt, r8_outcome.json,
+  r8_jobs.json, r8_hamlet.png, r8_croft_door.png; I read the gate line, the BUILT line and the outcome json in the
+  kept files myself, and the door frame):
+  "walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)"
+  "[WORLDFORGE] site 0 (hamlet) BUILT: 4 buildings, 0 residents, 0 lot failures" - outcome status "built".
+  THE HAMLET IS REALIZED BY THE LAZY REALIZER ON MAIN'S 1/8 m WORLD AND ITS OWN GATE LETS IT THROUGH. ONE RUN.
+  The job: 21 units, 14.1 s, the slowest "nav rebuild" 1246 ms.
+  The door frame (read by me): a croft's open doorway with stepped Dirt up to it, the eave whole above, and a
+    figure standing before the door (the panel names npc_res_croft_-1203_-1039) - no roof curtain.
+  WHAT IT IS NOT - each of these is open:
+  - 0 PLACED OBJECTS: no furnishing, no lot dressing, no building records ("Saved 0 placed objects"). The log says
+    0 residents while the editor shows resident figures - not reconciled.
+  - nothing WALKED by a body; the gate's walker is a box probe.
+  - the stubs stand: no chunk holds, no undo of a refused site's voxels, parcel clearing.
+  - the seats: two of four buildings got none; the map's way level (343) and the stamp (331 / 341) disagree more
+    than before - the MAP is still planned on the cube-granular ground.
+  - the ways now replace the ground's top cell with paving pieces under every way cell: 34629 micros (8351 before),
+    the unit 692 ms (212 ms before); the frame shows the ways as coarse stepped Dirt.
+  - the bridge change (a 1/9 cell with no voxel centre writes the voxel under its own centre, placement only) has
+    no test; removal keeps the old rule, so a lone such cell cannot be erased.
+  - every other after-buildings reader of the sky-down ground scan (listed at run R6) is unchanged.
+  - the voxel-sum box reads 18 chunks present, 18 missing - not explained.
+  - not repeated; no restart; no second arrival order; no packaged game; no test target built; the merge is
+    not committed.
+RESULT, RUN R9 (written 2026-12-01 14:15; by the delegated agent - predictions first (r9_predictions.txt), one build (exe 14:09:46),
+  ONE RUN, no code changed after; docs/evidence/worldforge_v2/rehearsal/r9_*; I read the gate, REFUSED and furnish
+  lines in the kept log myself):
+  WHY RUN R8 HAD 0 OBJECTS (read from the code): the settlement's deps never carried main's furnish switch, so its
+    buildings were never furnished; the hamlet (a "cluster") plans no yard, square or doorstep dressing at all -
+    those are main-street units; the build asks for no residents (the figures come from the resident spawner);
+    and a sink-built building gets no object record (main keeps its own structure registry). So the old model's
+    54 objects were building records + furniture + item props.
+  CHANGED: the settlement's buildings now ask main's 1/8 m furnish. RESULT: "lot 0 (longhouse) furnished on 1/8 m:
+    9 pieces ... 9 fixture records, 3 item props, 4 lights"; each croft 5 fixtures, 6 props, 2 lights - 24 fixture
+    records, 21 item props, 10 lights in all.
+  AND THE SITE IS REFUSED AGAIN: "walkability gate: 9 walkable, 1 blocked over 10 routes" - croft @-1201,-1043,
+    street -> door, the pinch now at the door's INNER edge; the diagnostics read standing levels 5 ninths over the
+    floor for 7 cells just inside the door. The only difference from run R8 is the furnish. NOT DETERMINED which
+    piece. The refusal forgot all 45 records; the final object count is 0 again; the furniture's voxels stay (the
+    undo stub); whether the item props and 10 lights of the refused site were cleaned up was not checked.
+  SO RUN R8's "BUILT" WAS A BUILD OF EMPTY HOUSES, and the first furnished build is refused by the gate - which is
+  the gate doing its work: a piece of furniture stands in a doorway.
+  The inside frame (the agent's reading; I have not opened it): a brick hearth block, stone walls, one wooden piece.
+  STILL STUBBED: a building record per sink-built building (the far massing's lot bounds read it and find none).
+  NEXT: which piece stands inside the croft's door, and why the 1/8 m furnish put it there (the old furnish kept
+  doors clear).
+RESULT, RUN R10 (written 2026-12-01 14:24; by the delegated agent - predictions first, one build (exe 14:20:52), ONE RUN; evidence
+  docs/evidence/worldforge_v2/rehearsal/r10_*; I read the gate, BUILT and "Saved" lines in the kept log myself):
+  THE PIECE IN THE DOORWAY WAS A BENCH flush on the inside of the door wall, covering half the door's width. CAUSE: the
+    placer keeps only the door's own wall cube clear; the old furnish's second layer - the realized doorway
+    clearance check that slides or removes an offender - was never ported into MAIN'S 1/8 m furnish. So main's own
+    furnished structure build has the defect too. PORTED (the check takes the grid as a parameter; ninths unchanged).
+  "walkability gate: 10 walkable, 0 blocked over 10 routes"; "Saved 44 placed objects to database"; "site 0 (hamlet)
+    BUILT: 4 buildings" - 23 fixture records + 21 item props, 10 lights; 0 structure records (the stub).
+    The longhouse lost a bench to the repair (no clear spot within 3 cubes).
+  A FURNISHED HAMLET BUILT AND CHECKPOINTED ON THE 1/8 m WORLD, ONE RUN. No test; not repeated; nothing walked by a
+    body; the stubs stand.
+  ALSO FOUND (read from the code): a REFUSED site's item props and point lights are LEFT in the world - the undo
+    forgets records and removes locations only.
+THE REHEARSAL IS PAUSED HERE: the owner interrupted with a shadow defect (jittery, low-resolution shadows). The
+  worktree keeps the staged, uncommitted merge with every change above.
+
+THE REHEARSAL RESUMED (written 2026-12-02 10:26). The merge is now COMMITTED on its own branch, rehearsal/worldforge-v2-on-main
+(67540079, pushed) - not for merging anywhere. It also carries the tree-shadow change of fix/tree-shadow-jitter.
+RUNS R11 A / B / C (a delegated agent, NO code changed, predictions first; exe of 2026-12-02 09:42:49 - NOT run R10's
+  binary; evidence docs/evidence/worldforge_v2/rehearsal/r11/; I read the three voxel sums in the kept json myself):
+  A, REPEAT (fresh database, from the west): built, gate 10 of 10, 44 objects (23 fixture + 21 item), voxel sum
+     6d5720300dfe73ed over 99,115,802 voxels - EQUAL TO RUN R10's, on a different binary; 122 of 123 build log
+     lines identical, the last identical as far as R10's copy was kept.
+  C, SECOND ARRIVAL ORDER (fresh database, from the east): built, 10 of 10, 44 objects, the SAME SUM; the build's
+     log lines differ in 0 lines; the object records equal one for one.
+  B, RESTART on A's saved database: the 44 objects load; with the realizer on and the focus on the site NO second
+     build is attempted (no job, no realize line); after the ground streams in the box reads the SAME SUM; objects
+     not doubled.
+     A DEFECT: POINT LIGHTS DOUBLE ON RESTART - 17 after the build, 27 after the restart (10 of the furnish's lights
+     present twice at one position). The log says "Structure lights restored from world.db: 0". Cause not
+     investigated.
+     Before the ground streams, the box reads 0 chunks and a zero sum - a restart's site exists only once its
+     region streams (expected of a streaming world; noted because the sum instrument reads zero there).
+  The save call saved 5 chunks.
+  WHAT THIS IS: three runs agreeing with the fourth - one hamlet, two arrival orders, two binaries, one restart -
+  one voxel sum. WHAT IT IS NOT: a test (nothing in the test target runs any of this), an audit, more than one
+  site, a town, the packaged game, a body walking.
+
+THE TEST TARGET ON THE MERGED TREE (written 2026-12-02 12:44; a delegated agent, cut off once by the usage limit and resumed;
+three builds, the second linked; committed on the rehearsal branch; I read the run's summary counts and the list of
+failed names in the kept log myself, not the assertions):
+  RUN 2, the suite WITHOUT the live-site tests (filter -*LiveSite*:*Live*, 69 tests excluded; 58 minutes, another
+  worktree's test run alongside): 4685 ran, 4663 passed, 9 FAILED, 13 skipped, 52 disabled.
+  THE NINE, as the agent reads them:
+   - main's own, recorded in main's merge doc: RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains (89 of 28624),
+     VoxFoundBridge8.PiersReachTheGroundOnALongSpan, VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild (a timing guard).
+   - VERSION-1 PLANS MOVED: RouteFieldTest.VersionOneKeepsTheLegacyEnvelope and WorldForgeStressTest.
+     VersionOnePlanHashesArePinned - the pinned hashes differ, roads 14 where 10, bridges 0 where 3. REAL: on the
+     merged tree an existing version-1 world does not keep its plan. (The lab world's hash held in run R1 - it is
+     not a version-1 world.)
+   - THE GENERATOR CHANGED UNDER TWO OF THIS BRANCH'S TESTS: EarthworkTest.HairpinBankHasNoCliffStep... (15 cliff
+     steps, expected 0) and RiverGeometryTest.ChannelSectionsMeetTheLand... (6 lips, expected 0). Which side of the
+     merge caused it is not determined.
+   - A LIKELY MERGE REGRESSION: CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader - 0 chunks
+     generated where 9; the file is main's, unchanged, and not in main's list of failing tests. The definition
+     loader was resolved "both kept". Not investigated.
+   - StructureGroundingTest.PlacementIntoUngeneratedTerrainIsRefused - fails on an assertion the agent ADDED: a
+     refused build attempted 3 writes into chunks that are not resident before refusing. A finding, not a
+     regression of the original test.
+  THE LIVE-SITE TESTS (this branch's evidence): 65 tests; 10 disabled (8 were already; 2 new - the realizer's hold
+  count, and bulk removal's dirty flags, both of things that no longer exist); SIX RUN by name: 2 passed (a door
+  passage rebuilt headless; a site built again is the same world - three rigs, one sum), 4 FAILED: the legacy
+  control hamlet's gate blocked 7 of 24 routes; the map hamlet's gate blocked 4 of 18; a refused lazy site leaves
+  its voxels (the undo stub); a runtime host's site is refused where "built" was expected.
+     WHY THE HEADLESS HAMLETS ARE REFUSED WHERE THE EDITOR'S BUILT (the agent's reading, unproven): the test fixture
+     has NO shell sink - buildings arrive as 1/9 placements bridged to eighths, with no seat - which is not the path
+     run R10 built by. So the tests do not yet test the path that runs. 59 live-site tests were NOT RUN.
+  EXPECTED VALUES CHANGED in ported tests, each marked PORT(voxfound): piece counts to voxel counts (81 -> 64; +1
+  cube -> +512 voxels, +1 subcube -> +8, +1 microcube -> +1), "no dirty chunk" -> "the voxel sum equals the sum
+  before".
+  A hamlet rig costs about 27 s to generate and 30-60 s to build: the live-site file will not fit a short loop.
+
+THE FAILURES TRIAGED (written 2026-12-02 12:57; a delegated agent; no engine file changed; committed on the rehearsal branch;
+I have not read its probes): NONE OF THE FIVE IS A MERGE MISTAKE - my heading "a likely merge regression" was wrong.
+  - VERSION-1 PLANS: the tests built their "version-1 world" from the default new-world recipe, and MAIN's new-world
+    recipe now turns on four water flags; one of them (the bake floods the terrain) moves the plan - 17,710 of
+    65,536 bake cells differ on the Mountains seed. A STORED version-1 recipe has none of the four keys and reads
+    them false, and with them false both pinned hashes come back exactly. The two tests now build the world that
+    way (the FIXTURE changed, marked; no expected value changed) and pass. NOT SHOWN: a real pre-merge world.db
+    loaded and re-planned. WHAT IS TRUE AND STANDS: a NEW world made on the merged tree gets a different WorldForge
+    plan than this branch gave the same seed - main's design.
+  - The barrow test: main itself deleted generation from the definition loader; the counter it reads is never
+    incremented anywhere on main. Read from code, not run on main (no main test binary here). It needs porting or
+    retiring, on main.
+  - The hairpin cliffs (15) and the river lips (6) are THIS BRANCH'S OWN STANDING REDS with the same numbers -
+    plan rows O5 and O4, on hold - not regressions.
+  So the suite without the live-site tests stands at: 3 of main's own failures, 2 of this branch's standing reds,
+  1 test of main's that cannot pass on main's own loader. The neighbours' filter after the change: 90 ran, 89
+  passed, the barrow test failing. The full suite was NOT re-run.
+  Also read, not exercised: main's road raster stores 16-bit segment indices beside this branch's 32-bit ones - a
+  plan with more than 65,535 segments would truncate.
+
+THE REFUSED SITE'S UNDO, THE DOUBLED LIGHTS, THE EARLY WRITE (written 2026-12-02 13:28; a delegated agent, predictions first, two builds;
+committed on the rehearsal branch; evidence docs/evidence/worldforge_v2/rehearsal/undo/; I read the outcome json,
+the restart's console and the frame myself; NOT yet audited):
+  1. UNDO. Main has no "regenerate this box" call, so the realizer takes a SNAPSHOT of the hold box's resident chunks
+     before a job and writes it back on refusal through the path a loaded save uses; lights, item props, fixture
+     records, structure-registry entries and locations are removed through their own managers.
+     THE TEST: SettlementMapLiveSiteTest.ARefusedLazySiteLeavesNothingBehind - red on the old binary (line 4214),
+     green on the new one, twice ("undone: 846271 voxels written back in 5 of 64 snapshot chunks").
+     RUN U1, the editor, a refusal forced after a full build (a marked debug switch): the box's voxel sum
+     7db351f9e5256630 before and after, 98,837,704 voxels; restored 437,320 voxels in 5 of 18 chunks; removed 10
+     lights, 21 item props, 23 fixtures, 4 registry entries, 4 locations; objects 0. The frame (read by me): bare
+     grass and trees where the hamlet stood, no building, no fence.
+     The cost: the snapshot was 16.6 MB for the hamlet; the restore clears the edit history (the player's own undo
+     entries with it).
+  2. THE LIGHTS. One writer run again and again: main's structure registry is re-read at every stream shift and
+     re-added every saved building's lights. Now read once per world. RUN U2 (build, save, restart): 17 lights
+     built, 17 after the restart with no position held twice; 44 objects; the box's sum 6d5720300dfe73ed both times.
+     THIS DEFECT IS MAIN'S OWN (a furnished structure on a streaming world doubles its lights on every shift) - it
+     should go to main whatever becomes of the rehearsal.
+  3. THE EARLY WRITE. A structure build asked residency only after it had cleared, cut and refilled its pad: a
+     refused build changed 49,152 voxels and attempted 9,095,168 more into absent chunks. The question is now asked
+     before the first write; the print reads 0 and 0.
+  A FINDING NOT ADDRESSED: the HEADLESS fixture's residents'-graph gate is NOT REPEATABLE - 3 of 17, 5 of 19, 2 of 16
+  routes blocked on identical build log lines. A gate that gives three answers on one world is a defect in the gate
+  or in the fixture; the editor's four runs gave one answer each time (10 of 10).
+  NOT RUN: a site cancelled mid-job; a stream shift during a job; a save during a job later refused (would leave the
+  site in the database); water spans after a restore; the packaged-game host (it removes no lights); the full suite.
+
+THE 32nd AUDIT of the section above (raw in docs/evidence/worldforge_v2/m5b_red_green.txt): PARTIAL, PARTIAL, FAIL.
+  What I had written too strongly: "the pinned test red -> green" - the test runs a STAND-IN restore, not the
+  editor's; "a refused structure build no longer writes first" - only the shell's cells are checked early, the
+  zero is printed, not asserted. And a new risk in the lights change: the read-once flag is set before the store
+  is checked, so a first call without a store would lose a world's lights and structures for good.
+  The rehearsal branch's last commit is LOCAL ONLY: the repository's pre-push hook refused it (an API surface
+  changed without its docs); the hook's skip tag not used.
+
+THE FIX PASS AND THE 33rd AUDIT (written 2026-12-02 14:20; the pass committed LOCALLY on the rehearsal branch as 529b416b; the audit raw
+in m5b_red_green.txt): PARTIAL, PARTIAL, PARTIAL - improved, none PASS.
+  What the pass did: the structure stage asks residency for every write before the first (two new tests, real reds);
+  the registry's read-once decision keyed by database and never made without a store (a test, a real red); the
+  site snapshot as shared code run by editor and tests, extended as chunks arrive; lights, locations and records
+  asserted in the live test - which found that lights planned through one seam never reached the realizer (16 made,
+  16 left), now removed.
+  WHAT THE AUDIT FOUND THAT MATTERS MOST: the residency question was added to the stage that the SHELL-SINK PATH NEVER
+  RUNS. The path this rehearsal actually builds by - main's sink - has no such question and no test. I had asked
+  for the fix on the path the failing test exercised, and the test exercises the path the editor does not use.
+  That is the same gap as the live-site tests: THE HEADLESS FIXTURE AND THE EDITOR BUILD BY DIFFERENT PATHS, so
+  tests keep proving the one that does not run.
+  Also: a boot does not clear the in-memory registry (world A's lights can show in world B and be saved into it -
+  read from code, not tested); the packaged-game host leaks a refused site's lights; the editor's mid-job
+  snapshot extension has never run live.
+
+ONE BUILDING PATH (written 2026-12-02 15:17; a delegated agent, six builds; committed LOCALLY on the rehearsal branch as 5e7c0ca8;
+I read the red, green and final run summaries and the editor run's sum and gate line in the kept logs; NOT audited):
+  Main's shell-sink logic is extracted into code a headless test can build (CanvasPlacer); the editor's sink is a
+  thin call into it and the test world has the same sink. One ordering change on failure paths: everything is
+  decided before anything is written.
+  THE EDITOR RUN AFTER THE EXTRACTION: built, gate 10 of 10, 44 objects, the box's sum 6d5720300dfe73ed - the known
+  sum, so the extraction did not change what is built.
+  RESIDENCY ON THE SINK PATH: asked once before the first write, for the shell, the foundation fill, the excavation
+  box, the tree clearing and the overlap clearing. Three new refusal tests, RED on the build without the question
+  (the placer wrote 736 / 98,304 / 1,985 voxels it should not have), GREEN with it; a fourth test RED -> GREEN for
+  a boot that forgets the last world's registry.
+  THE HEADLESS GATE'S THREE ANSWERS: a DATA RACE IN THE TEST FIXTURE - a one-entry chunk cache in plain members read
+  by the nav graph's worker threads. Made thread-local: the same hamlet three times in one process now gives
+  16/0, 16/0, 16/0 on the sink path. (The engine was not at fault; the editor has no such cache.)
+  THE SEVEN LIVE-SITE TESTS ON THE SINK PATH, no expected value changed: 3 pass (a runtime host realizes a site
+  without an editor; a refused lazy site leaves nothing behind; a site built again is the same world), 4 FAIL:
+   - HamletThreeBuildsFromItsMap: its gate passes 16/0; it fails counting fixtures under the old category name and
+     on room goal boxes - the sink writes no building record carrying rooms (the stub named since the first compile).
+   - TheLabHamletsBuildLeavesItsCreekChannel and ABuiltHamletIsNavigable...: the LAB HAMLET IS REFUSED HEADLESS,
+     9 walkable / 1 blocked (the longhouse's street -> door, a gap of 1 micro) WHERE THE EDITOR GIVES 10 OF 10 ON THE
+     SAME SITE. An open disagreement between two runs of one pipeline on one world. Not investigated.
+   - the legacy control (no sink): gate blocked 7 of 24 - that path is not the one that runs.
+  59 live-site tests have still not run on the sink path. The full suite has not been re-run since three fix passes.
+  Also open: a paint failure after the overlap clears is not undone; a scene save clears the registry without
+  removing its lights; the packaged game's scaffold edit for light removal is not compiled.
+
+THE DISAGREEMENT AND THE BUILDING RECORD (written 2026-12-03 09:10; a delegated agent, cut off overnight and resumed; one build;
+committed LOCALLY on the rehearsal branch; I read the test summary and the editor console's gate, sum and object
+lines; NOT audited):
+  THE DISAGREEMENT WAS A RIG SLIP: the two lab-hamlet tests had not been wired to the sink - they still built by the
+  old path, and the "9 of 10" was that path's answer. Through the sink the headless gate reads "10 walkable, 0
+  blocked", four times. The editor's answer stands; "same pipeline, same sink" in my last entry was false.
+  BUT THE TEST WORLD IS NOT THE EDITOR'S WORLD, and that is OPEN: over the hamlet's box the editor's ground before a
+  build sums 7db351f9e5256630 (98,837,704 voxels); the rig with flora c41f1a46383ab58d (+1,636 voxels); the rig
+  without flora - what the two tests use - 97,621,805 voxels. After the build, of 36 chunks: the bottom row equal;
+  all nine of the surface row differ in sum, eight of them with EQUAL voxel counts (so something other than
+  occupancy differs - a material, unproven), one with 1,629 more voxels in the rig. Not resolved.
+  THE BUILDING RECORD: one placed-object record per sink-built building (typology, rooms, its cube box, the id of
+  main's registry entry), the voxels owned by the registry entry alone; removing the record goes through the 1/8 m
+  store and is refused if the box is not resident; the registry dropping an entry drops the record. Limit: the
+  slab and foundation under the floor stay, as main's own overlap rule leaves them. A new test (no red - new code).
+  THE SEVEN LIVE-SITE TESTS: 5 pass, 2 fail - the creek-channel test on "2 columns raised" at a croft's corner
+  (likely its overhang read by the top scan, NOT measured), and the legacy no-sink control (gate blocked 7 of 24).
+  THE EDITOR RUN: built, 10 of 10, objects 48 (21 items, 23 fixtures, 4 structures - was 44), the box's sum
+  6d5720300dfe73ed unchanged, 17 lights, the four ledger lots now carry bounds; after save and after restart the
+  same counts, no light position twice, the same sum.
+  NOT RUN: removing a building record in the editor; a forced refusal with records; the packaged host (no remover);
+  the other 59 live-site tests; the full suite.
+
+THE WORLD'S EQUALITY AND THE CENSUS (written 2026-12-03 12:14; a delegated agent, three builds; committed LOCALLY on the rehearsal
+branch; I read the census's summary counts in the kept log; NOT audited; another worktree's builds, tests and a
+4.8 GB engine ran alongside throughout; the harness killed the run's wrapper shell for low memory once - the test
+process survived and finished):
+  WHY THE TEST WORLD WAS NOT THE EDITOR'S: a RIG GAP - the rig's recipe was blank where the editor's first load stores
+  the default new-world recipe, which turns the creek carve on. The difference was all in the creek beds: 43,366
+  voxels Gravel in the editor and Grass in the rig, over 187 columns - flora was never it. With the rig's lab recipe
+  corrected, the box sums EQUAL the editor's before a build (7db351f9e5256630) and after one through the sink
+  (6d5720300dfe73ed), and a test now pins both. ONLY THE LAB RIG is corrected: every other live-site rig still
+  generates without the creek carve and, but one, without flora - their worlds are not what the editor would make.
+  THE CREEK TEST'S "RAISED" COLUMNS, dumped: the roof, AND under it a sliver of one croft's stone wall and Dirt
+  foundation standing in two CHANNEL columns. Not only a scan artefact - a house's corner is in the creek. The
+  test's expectation left as it is. And with flora on, the same test shows the terrace unit counting tree cells as
+  ground to cut (cut 836, fill 74 where 0 and 0 were asserted) - the editor's log shows the same lines.
+  THE CENSUS OF THE LIVE-SITE TESTS on the merged tree (100.7 minutes): 56 RAN, 24 PASSED, 32 FAILED, 14 disabled.
+  Every failure with its first assertion is in docs/evidence/worldforge_v2/rehearsal/census/live_site_failed.txt.
+  By apparent cause (the agent's grouping, not investigated):
+   - 8 still on the old path, not on the sink.
+   - 13 REAL REFUSALS ON THE LARGER TIERS: SMALL HAMLETS PASS THEIR GATE ON THE SINK; EVERY VILLAGE, TOWN AND CITY GATE
+     IS BLOCKED - door-spur risers over the step limit (5 to 9 of them), no standing place at a door, an unpaved
+     market, towers that cannot be entered. e.g. the first village 33 walkable / 4 blocked; the town 70 / 6; the
+     walled city 78 / 13; the Roman town 48 / 6.
+   - 4 on a number in the test (a seat offset; 54 objects where 77).
+   - 5 on a facility gone or changed on main (holds; chunks saved; flora pits; the gully rule; a map planned from
+     the generator alone differing between two calls for the creek city).
+   - 2 other.
+  THE REST OF THE SUITE: 4,703 ran, 4,684 passed, 6 failed (the three of main's own, this branch's two standing reds,
+  the barrow test), 13 skipped, 52 disabled; nothing newly failing.
+  WHAT THE CENSUS SAYS: the port builds a HAMLET. It does not build a village, a town or a city.
+
+THE FIRST VILLAGE (written 2026-12-03 13:11; a delegated agent, six builds; committed LOCALLY on the rehearsal branch; I read the
+gate lines of the first and last runs and the regression set's summary in the kept logs; NOT audited; no editor run):
+  THE VILLAGE'S GATE: "33 walkable, 4 blocked" with 5 door-spur risers over the step -> "34 walkable, 0 blocked", 0 risers.
+  THREE MEASURED CAUSES, each fixed at its source:
+   1. THE MAP WAS PLANNED ON WHOLE CUBES. The planner took the ground as (cube + 1) x 9 while the ways' paving reads
+      it per micro column: the map's way level and the stamp differed at 9 of 10 seats, by 4 under to 9 over. The
+      map's ground is now the terrain function's own top voxel - no chunk read - pinned by a test (0 of 65,536
+      columns differ on five areas). After: 0 pads differ, 0 way levels differ, 0 risers. This is the "map planned
+      on cube-granular ground" item carried since run R8.
+   2. A door approach the map states straight was bypassed by a dogleg spur along the frontage. Where the map states
+      the approach, the spur now stays straight.
+   3. THE NINE-ON-EIGHT COLUMN SHARING AGAIN: the paving's side restore wrote a bank into paved columns, because nine
+      micro columns sit on eight voxel columns and two of them share one. A side column sharing its voxel column
+      with a paved one is no longer put back.
+  The village test itself is STILL RED on three map-agreement assertions (the gate passes): a style's floor of 5
+  ninths is built as 4 eighths, so three thresholds stand 1 ninth off the map's; and three approach cells read a
+  neighbour's voxel column. Three of the four village tests pass.
+  THE LAB HAMLET'S PINNED SUM TEST IS RED, as it should be: what is built changed (d219d8fbb7427ed7 / 99,088,005
+  voxels in the rig, where 6d5720300dfe73ed / 99,115,802 was pinned against the editor). Not re-pinned: the editor
+  has not been run on this code.
+  THE TOWN, one run, not worked on: 73 walkable / 3 blocked (was 70 / 6) - a 5-micro step at a croft, a pinch at the
+  butcher, a bakery lot with no standing place.
+  OPEN: the three assertions; a doorstep unit's clear above is still a no-op (a fence across an approach is not
+  cleared); terraces counting tree cells; parcel clearing; later pads under eaves; the other rigs' recipes.
+
+THE VILLAGE AND THE TOWN PASS THEIR TESTS HEADLESS; THE LAB HAMLET RE-PINNED (written 2026-12-03 14:14; a delegated agent, seven builds;
+committed LOCALLY on the rehearsal branch as c70639f9; I read the regression runs' summaries, the final editor run's
+sum and gate line, and the final frame; NOT audited):
+  THE EDITOR ON THE CHANGED CODE: the lab hamlet built, "10 walkable, 0 blocked", 48 objects, and its box sum EQUAL to
+  the rig's - twice (after the village pass: d219d8fbb7427ed7; on the final code: a5bc7a10d27638e6 / 99,087,968),
+  the same after save and restart, 17 lights, nothing doubled. The pinned test was re-pinned each time ONLY on that
+  equality. The frame (read by me): the four houses, fences and ways among the trees, figures standing at doors.
+  THE VILLAGE TEST'S LAST THREE ASSERTIONS, 6 / 7 of 10 / 3 -> 0 / 10 of 10 / 0:
+   - the map's threshold now comes from the shell's own floor on the grid it will be built on (a 5-ninth floor is
+     built as 4 eighths) - the seat-offset test (wrong 3 of 3 in the census) passes;
+   - THE NINE-ON-EIGHT RELATION, MEASURED EXHAUSTIVELY: placing drops nothing; micro indices 4 and 5 read back as each
+     other on every axis; erasing drops index 4; a column filled to row 4 reads its top at row 5. It cannot be
+     one-to-one. The relation now lives in ONE header, and a paving plan is STATED AS IT WILL STAND on voxels (one
+     surface per voxel column; a surface on the shared row stated one row up). Spur read-back: 0 of 620 columns off
+     (136 of 648 before).
+  THE TOWN, 73 / 3 -> 75 walkable / 0 blocked, and its test passes: two blocks went with the village's fixes; the
+  third - a bakery lot with "no standing place" - was a seat hint taken from a cut bank's sliver, not the cell's own
+  ground. AND A FOURTH DEFECT NOBODY HAD NAMED: the town reported 24 built while one of them, the general store, had
+  been AIRED FROM ITS FLOOR UP with its props and record when the neighbouring croft was built - the placer's
+  no-stacking test compared whole canvas boxes, and two eaves met by one row. Now the footprint is compared.
+  Regression: 11 of 11 live tests, 84 of 84 unit tests in the named sets.
+  STILL RED: the town's market test (2 unpaved cells under planks, 9 unpaved columns, a door on a cliff, 9 hollow
+  faces). OPEN: a neighbour's eave inside a new building's box is still aired by the excavation; no dedicated test
+  for the footprint rule or the seat hint; the city, the creek city, the Roman town not run since the census; the
+  full live-site census not repeated.
+
+THE 34th AUDIT of the three sections above (raw in m5b_red_green.txt): PASS with caveats (no test was loosened to get
+the village and town green), PARTIAL, PARTIAL, FAIL.
+  CORRECTIONS TO WHAT I WROTE: "the relation now lives in ONE header" is false - four other places still state it;
+  "0 of 620 columns off" is a log line no test asserts; "the village and the town pass" holds on a world WITHOUT the
+  creek carve and WITHOUT trees, which the editor would not generate, and NO EDITOR HAS BUILT A VILLAGE OR A TOWN on
+  the new world; the placer's footprint rule still airs a neighbour at eave contact and lets a new eave pass through
+  an old wall, with no test of its own.
+
+STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss bringing the work into main).
+  The pass that was to build the lab world's village and town IN THE EDITOR was cut off by the usage limit. It left:
+  predictions, two frames of the village site (from above: bare ground and road strips, NO buildings - whether the
+  site was refused and undone or not yet built is NOT KNOWN; no outcome was captured), and half-finished test edits,
+  now committed on the rehearsal branch as a WIP commit that has been neither built nor run.
+  The rehearsal branch is 8 commits ahead of its remote (the pre-push hook wants a docs sync). main has moved one
+  commit past the merge base.
+  PROPOSED TO THE OWNER, not started: (1) land the fixes to main's OWN defects found on the way as small PRs off main
+  (lights doubling at stream shifts; a refused structure build writing first; furniture in a doorway on the 1/8 m
+  furnish; a house airing its neighbour at the eaves; one 1/9 row in nine dropped; a boot keeping the last world's
+  registry; the tree-shadow branch); (2) WorldForge v2 as one feature merge after cleanup, stated as "hamlets
+  supported, larger tiers not yet". Nothing merges without the owner's word.

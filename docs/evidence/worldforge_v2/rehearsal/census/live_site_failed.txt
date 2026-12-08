@@ -1,0 +1,127 @@
+SettlementMapLiveSiteTest.TheLegacyControlBuildsHamletThree (106s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(696): error: Expected equality of these values: | out.value("gate", std::string()) | Which is: "blocked" | "passed" | the live control's gate passed 10 / 10 | 
+  gate: [Settlement] walkability gate: 17 walkable, 7 blocked over 24 routes (8 front doors of 8 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheFirstVillageBuildsFromItsMapWithEveryDoorMeasured (83s, 7 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(593): error: Expected equality of these values: | pj.value("spur_risers_over_step", -1) | Which is: 5 | 0 | a door spur leaves a riser over the step-up beside it | 
+  gate: ettlement] walkability gate: 33 walkable, 4 blocked over 37 routes (11 front doors of 11 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheTownBuildsFromItsGrownMapWithEveryDoorMeasured (116s, 8 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(599): error: Expected equality of these values: | ng.value("no_standing_place", -1) | Which is: 1 | 0 | a lot's asked cell has no standing place | 
+  gate: ettlement] walkability gate: 70 walkable, 6 blocked over 76 routes (24 front doors of 24 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.EverySeatUsesItsStylesOwnThresholdOffset (31s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(1032): error: Expected equality of these values: | wrong | Which is: 3 | 0 | 3 of 3 buildings were seated with a threshold offset that is not their style's | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheSeatIsTheMapsPad (0s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(1203): error: Expected equality of these values: | levelDiffers | Which is: 2 | 0 | the map's way level is not the level the realizer read from the paving stamp | 
+  gate: 
+
+SettlementMapLiveSiteTest.TheGroundRestoreTouchesOnlyFloraAndOnlyMapSites (103s, 2 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(1351): error: Expected: (floraPits) > (0), actual: 0 vs 0 | the rig with flora shows no ground under flora below the generator's surface - L4 run 14 measured 11 |  | [ O21a ] fixture at world (-7912,103,-9916) local (52,44): 81 micros laid; the cell holds 64 voxels (64 not flora); flora-blind top 103, hasVoxelAt(top+1) 0, generator surfaceY 103 | C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLi
+  gate: 
+
+SettlementMapLiveSiteTest.TheVillageFencesAndTerracesItsParcelsNotItsTofts (162s, 4 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(593): error: Expected equality of these values: | pj.value("spur_risers_over_step", -1) | Which is: 5 | 0 | a door spur leaves a riser over the step-up beside it | 
+  gate: ettlement] walkability gate: 32 walkable, 5 blocked over 37 routes (11 front doors of 11 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheVillageClearsAndFencesItsCrofts (0s, 2 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(1640): error: Expected equality of these values: | arms[a].out.value("gate", std::string()) | Which is: "blocked" | "passed" | crofts | 
+  gate: 
+
+SettlementMapLiveSiteTest.TheWalledCityCanBeLeftByItsRoad (208s, 3 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(593): error: Expected equality of these values: | pj.value("spur_risers_over_step", -1) | Which is: 6 | 0 | a door spur leaves a riser over the step-up beside it | 
+  gate: ttlement] walkability gate: 78 walkable, 13 blocked over 91 routes (23 front doors of 23 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheCitysTowersCanBeEnteredAndClimbed (13s, 5 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(2148): error: Expected equality of these values: | towerBlocked | Which is: 5 | 0 | a tower cannot be entered or climbed on foot | 
+  gate: 
+
+SettlementMapLiveSiteTest.O37_TheTownsMarketHasAWellAndAStallStanding (119s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(599): error: Expected equality of these values: | ng.value("no_standing_place", -1) | Which is: 1 | 0 | a lot's asked cell has no standing place | 
+  gate: ettlement] walkability gate: 70 walkable, 6 blocked over 76 routes (24 front doors of 24 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheTownsMarketIsPavedAndWalked (0s, 5 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(2358): error: Expected equality of these values: | unpaved | Which is: 2 | 0 | market cells whose top holds no Cobblestone | 
+  gate: 
+
+SettlementMapLiveSiteTest.AFixtureErasHamletIsBuiltFromItsOwnPack (31s, 2 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(2639): error: Expected equality of these values: | out["lot_failures"].size() | Which is: 2 | 0u | Which is: 0 | lots the forge refused
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (4 front doors of 4 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheCreekCityIsBuiltAcrossItsFords (177s, 6 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(599): error: Expected equality of these values: | ng.value("no_standing_place", -1) | Which is: 1 | 0 | a lot's asked cell has no standing place | 
+  gate: ettlement] walkability gate: 63 walkable, 4 blocked over 67 routes (17 front doors of 17 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.O39_EveryHouseOfTheCreekCityCanBeLeft (178s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(599): error: Expected equality of these values: | ng.value("no_standing_place", -1) | Which is: 1 | 0 | a lot's asked cell has no standing place | 
+  gate: ettlement] walkability gate: 63 walkable, 4 blocked over 67 routes (17 front doors of 17 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.O39_AHouseTheResidentsCannotReachRefusesTheBuild (241s, 6 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(593): error: Expected equality of these values: | pj.value("spur_risers_over_step", -1) | Which is: 5 | 0 | a door spur leaves a riser over the step-up beside it | 
+  gate: ettlement] walkability gate: 33 walkable, 1 blocked over 34 routes (11 front doors of 11 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheCreekCitysMarketIsPavedOffAFordsRamp (355s, 5 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(599): error: Expected equality of these values: | ng.value("no_standing_place", -1) | Which is: 1 | 0 | a lot's asked cell has no standing place | 
+  gate: ettlement] walkability gate: 63 walkable, 4 blocked over 67 routes (17 front doors of 17 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ARomanTownIsBuiltOnItsGrid (124s, 3 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(593): error: Expected equality of these values: | pj.value("spur_risers_over_step", -1) | Which is: 9 | 0 | a door spur leaves a riser over the step-up beside it | 
+  gate: ettlement] walkability gate: 48 walkable, 6 blocked over 54 routes (17 front doors of 17 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.AHostWithoutAnEditorBuildsASite (89s, 6 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4059): error: Expected equality of these values: | built | Which is: 0 | 1 | the host built no site | 
+  gate: [Settlement] walkability gate: 14 walkable, 2 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ASiteIsRealizedWhenItsGroundIsThere (82s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4233): error: Expected equality of these values: | holdsDuring | Which is: 0 | 1 | no eviction hold while the site was being realized | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.AMapIsPlannedFromTheGeneratorAlone (99s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4442): error: Value of: a == b | Actual: false | Expected: true | the creek city: the map from the generator alone is not the map planned with the chunks | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ASiteBeingBuiltByAnotherJobIsNotStartedAgain (28s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4631): error: Expected equality of these values: | rig.placed.list().size() | Which is: 54 | 77u | Which is: 77 | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ALazilyBuiltSiteIsCheckpointedInItsDatabase (29s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4732): error: Expected equality of these values: | saved | Which is: 0 | static_cast<int>(changed.size()) | Which is: 3 | a chunk the built site changed is not in the database
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ARealizerDestroyedAfterItsSiteIsBuiltUndoesNothing (30s, 2 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4760): error: Expected equality of these values: | objectsBuilt | Which is: 54 | 77u | Which is: 77 | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ACommandedBuildDuringALazyOneIsRefused (31s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4790): error: Expected equality of these values: | rig.placed.list().size() | Which is: 54 | 77u | Which is: 77 | 
+  gate: [Settlement] walkability gate: 16 walkable, 0 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.AVillageBuiltOnGeneratedTerracesCutsNothing (276s, 6 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4958): error: Expected equality of these values: | off.status | Which is: "refused" | "built" |  | C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(4960): error: Expected equality of these values:
+  gate: ettlement] walkability gate: 29 walkable, 8 blocked over 37 routes (11 front doors of 11 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.WhereTheGullysDepthDiffers (71s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5081): error: Expected equality of these values: | ruleBroken | Which is: 13564 | 0 | a column whose chunk top is not the sample's level less its shelf | 
+  gate: 
+
+SettlementMapLiveSiteTest.MassingBoxesAreTheBuiltLotsOfTheLedger (58s, 1 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5337): error: Expected: (buildings) > (0), actual: 0 vs 0 | the site was not built - the test has nothing to read | 
+  gate: [Settlement] walkability gate: 14 walkable, 2 blocked over 16 routes (6 front doors of 6 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.AVillageBuiltOnGeneratedWaysCutsNoCube (308s, 8 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5599): error: Expected equality of these values: | off.buried | Which is: 24743 | 0 | CONTROL: the ungated plan reads the live ground - no non-cut column can be buried | 
+  gate: ettlement] walkability gate: 30 walkable, 7 blocked over 37 routes (11 front doors of 11 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ATownBuiltOnGeneratedWaysCutsNoCube (403s, 8 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5599): error: Expected equality of these values: | off.buried | Which is: 31785 | 0 | CONTROL: the ungated plan reads the live ground - no non-cut column can be buried | 
+  gate: ttlement] walkability gate: 58 walkable, 18 blocked over 76 routes (24 front doors of 24 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.ACreekCityBuiltOnGeneratedWaysCutsOnlyInItsChannel (439s, 8 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5604): error: Expected equality of these values: | off.status | Which is: "refused" | "built" |  | C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5604): error: Expected equality of these values:
+  gate: ttlement] walkability gate: 62 walkable, 12 blocked over 74 routes (20 front doors of 20 built, 0 skipped)[0m
+
+SettlementMapLiveSiteTest.TheLabHamletsBuildLeavesItsCreekChannel (30s, 5 errors)
+  C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5917): error: Expected equality of these values: | cut | Which is: 836 | 0 |  | C:\Users\bpete\Documents\GitHub\phyxel-wf-rehearsal\tests\core\SettlementMapLiveSiteTest.cpp(5917): error: Expected equality of these values:
+  gate: [Settlement] walkability gate: 10 walkable, 0 blocked over 10 routes (4 front doors of 4 built, 0 skipped)[0m

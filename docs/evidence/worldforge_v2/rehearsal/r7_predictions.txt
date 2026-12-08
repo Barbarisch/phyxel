@@ -1,0 +1,22 @@
+REHEARSAL RUN R7 - predictions, written before the run (after the build, exe 13:49).
+Change under test: the door spurs' ground (plan + apply) is read per micro column (groundTopMicroBelow) instead of "(top cell + 1) * 9".
+
+P1. Blocked routes of 10:  1 blocked 50%;  2 blocked 25%;  0 blocked 10%;  3 or more 15%.
+P2. Croft @-1189,-1043 (threshold 345) street->door STAYS BLOCKED: 85%.
+    Reason read from the code and the r6 slices, not from the ground read: the spur starts at the CENTRE column of the
+    cube outside the door and runs away from the door; the 4 columns between that centre and the wall are never
+    paved, and the centre column itself (local index 4 of 9) writes no 1/8 m voxel (placementVoxels: no voxel centre
+    lies in that micro). The walker at x=-10704 stands on the real ground (feet 340) and must step 5 up to the
+    threshold (345); the limit is 4. The micro-column read does not touch this.
+P3. Croft @-1193,-1055 (threshold 340) street->door PASSES: 65%.
+    Reason: in r6 its side columns were "put back" to the cube-granular ground (342 = two rows of Grass at 340-341
+    standing in the doorway under a lintel exactly one walker high) and 7 spur columns were one row at 342 over a void.
+    With the micro read the sides go back to 340 and the stamp reaches the ground.
+P4. The 8 routes that passed in r6 all still pass: 70% (the spurs' plan changes - it now hugs ground 2-3 micro lower).
+P5. Site outcome REFUSED: 88%.  BUILT: 12%.
+P6. In the gate's slices of any still-blocked door, a SPUR column with air under its paved surface: 15% (i.e. 85% none).
+    Not covered by this change and expected to remain where the slices reach them: the WAYS' paving (uncapped,
+    cube-granular) one row over air.
+P7. The new log line "door spurs: ground read per micro column" reports most planned columns standing UNDER the
+    cube-granular ground, worst 2-3 micro (ordinary ground) or far more under an eave: 80%.
+P8. "door spurs: ... micros over N columns": micros per column rises from r6's 3.2 (1230/380): 75%.
