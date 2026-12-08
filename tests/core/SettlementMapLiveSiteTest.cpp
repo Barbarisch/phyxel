@@ -78,6 +78,26 @@ using Phyxel::ForgeTest::floorModN;
 namespace {
 inline std::string chr10() { return std::string(1, static_cast<char>(10)); }
 
+// REHEARSAL (the 34th audit, claim D: "the rig's world is the editor's" was true of the lab rig only). THE ONE PLACE
+// that makes a live-site rig's recipe what the EDITOR's first load of the same world stores: GameDefinitionLoader
+// persists WorldGenerator::makeRecipe()'s result, and makeRecipe() sets these five flags on every NEW world (creekCarve
+// 25.22, carveDrainsBasins 51.12, bakeFloodsTerrain 51.13, levelRivers 51.14, fallingRiverStage 58.5). civRecipe() and
+// cityLabRecipe() both end in it, so every recipe of this file has them. The rig's flora is on by default for the
+// same reason (LiveSiteRig::flora). THE CONTROL: environment REHEARSAL_RIG_BLANK_WORLD=1 gives the world these rigs
+// generated before this change (no flag, no flora unless a test sets it) - a measurement switch, read once.
+bool rigBlankWorld() {
+    static const bool blank = [] { const char* e = std::getenv("REHEARSAL_RIG_BLANK_WORLD"); return e && std::string(e) == "1"; }();
+    return blank;
+}
+void asTheEditorsFirstLoad(WorldRecipe& r) {
+    if (rigBlankWorld()) return;
+    r.creekCarve = true;
+    r.carveDrainsBasins = true;
+    r.bakeFloodsTerrain = true;
+    r.levelRivers = true;
+    r.fallingRiverStage = true;
+}
+
 WorldRecipe civRecipe(uint32_t seed, const std::string& era = "medieval") {
     WorldRecipe r;
     r.worldforge.era = era;   // M5f-2b: the recipe's era (the site rects and every settlement build follow it)
@@ -89,6 +109,7 @@ WorldRecipe civRecipe(uint32_t seed, const std::string& era = "medieval") {
     r.worldforge.siteCount = 8;
     r.worldforge.regionRadius = 2048;
     r.worldforge.minSpacing = 400;
+    asTheEditorsFirstLoad(r);
     return r;
 }
 
@@ -115,6 +136,7 @@ WorldRecipe cityLabRecipe(bool withHill, int pinX = 0, int pinZ = 0, float hillX
     r.sheet = WorldRecipe::sheetFromJson(cityLabSheet(withHill, hillX, hillZ));
     r.heightSpline = {{0.0f, -40.0f}, {0.3f, 16.0f}, {0.55f, 220.0f}, {0.8f, 380.0f}, {1.0f, 400.0f}};
     r.worldforge = WorldForgeParams::fromJson(cityLabWorldforge(pinX, pinZ));
+    asTheEditorsFirstLoad(r);
     return r;
 }
 
@@ -129,18 +151,17 @@ WorldRecipe cityLabRecipe(bool withHill, int pinX = 0, int pinZ = 0, float hillX
 // columns of creek-bank that are Gravel bed in the editor were Grass in the rig (43,366 voxels Gravel in the editor
 // only, 126 in the rig only), and chunk (-38,1,-34) held 1,636 more voxels in the rig (Dirt +739, Stone +1,280,
 // Grass/Gravel net -383) - flora (Leaf 934,866, Log 286,416) and the nine bottom-row chunks were already equal.
-// NOT changed: civRecipe() and cityLabRecipe() themselves - every OTHER rig of this file still generates a world
-// without the creek carve (the editor's new world has it). OPEN, a re-basing of their measured numbers.
+// SINCE THE 34th AUDIT'S PASS: civRecipe() and cityLabRecipe() carry the flags too (asTheEditorsFirstLoad) and every
+// rig has its flora - the numbers the OTHER rigs' tests were measured with are from the blank world; OPEN, their re-basing.
 WorldRecipe labHamletRecipe() {
     WorldRecipe r = cityLabRecipe(false, -1200, -1040, 0.0f, 0.0f);
     r.worldforge = WorldForgeParams::fromJson(nlohmann::json::parse(R"({"enabled":true,"sitePins":[{"x":-1200,"z":-1040}],"pinTiers":["hamlet"],"settlementFords":true,"siteFloraGate":true,"siteGroundGate":true})"));
-    r.creekCarve = true;
-    r.carveDrainsBasins = true;
-    r.bakeFloodsTerrain = true;
-    r.levelRivers = true;
-    r.fallingRiverStage = true;
+    // the five flags of a new world: asTheEditorsFirstLoad (cityLabRecipe ends in it) - stated ONCE, there
     return r;
 }
+// The lab world's OTHER sites (the 34th audit: no village or town of the 1/8 m world had been built by an editor): the
+// same recipe - the plan (hash 9055894318058997290) seats a village at (-1240, 216), a town at (-1096, 664), a second
+// village and a second hamlet beside the pinned hamlet.
 
 double secondsSince(const std::chrono::steady_clock::time_point& t0) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -217,7 +238,9 @@ struct LiveSiteRig {
     std::string why;
     // M5b-1a (O21 a): the rig WITH flora - each generated chunk decorated by the template manager from the same
     // generator (ObjectTemplateManager::decorateChunk, the live worker's decorator). Off for every other arm.
-    bool flora = false;
+    // REHEARSAL (the 34th audit, claim D): ON by default - the editor's world has its trees. Off only under the
+    // control switch REHEARSAL_RIG_BLANK_WORLD=1 (the world every rig but the lab's generated before).
+    bool flora = !rigBlankWorld();
     std::string era = "medieval";   // M5f-2b: the world's era - set BEFORE setUp (a roman world has its own site rects)
     // O16: a world of its own - set BEFORE setUp. recipeKey names the baked prototype; empty = the civ recipe of `era`.
     std::string recipeKey;
@@ -452,6 +475,60 @@ struct SharedRig {
     SharedRig& operator=(const SharedRig&) = delete;
 };
 
+// REHEARSAL (the 34th audit, claim C: "nothing asserts standing shells == records after a build"). After a settlement
+// build through the SINK: (1) every shell the sink painted is still in the registry - none was cleared by a later
+// building's overlap test; (2) every "structure" record names a registry entry (metadata voxfound_structure_id) the
+// sink painted, and of that shell's OWN cells (the canvas cells as painted: VoxFoundTestWorld::shellCellsById) at
+// least HALF are solid now - the threshold is a fraction of the shell's own cell count, not a number (doors cut later,
+// the doorway repair, a neighbour's legitimate excavation take cells; a shell aired from its floor up keeps only its
+// slab); (3) the records are as many as the registry entries, and as many as `builtCount` (the buildings the build
+// reports) when that is >= 0. Shared: realizeOnce calls it for every tier; the lab's own site tests call it too.
+struct StandingShells { int painted = 0, registry = 0, records = 0, cleared = 0, notStanding = 0, recordWithoutShell = 0; };
+StandingShells recordsAreStandingShells(LiveSiteRig& rig, int builtCount, const char* tag) {
+    StandingShells r;
+    r.painted = static_cast<int>(rig.w.shellCellsById.size());
+    r.registry = static_cast<int>(rig.w.structures.size());
+    std::set<int> inRegistry;
+    for (const auto& st : rig.w.structures) inRegistry.insert(st.id);
+    for (const auto& kv : rig.w.shellCellsById)
+        if (!inRegistry.count(kv.first)) {
+            ++r.cleared;
+            const auto cs = rig.w.shellStanding(kv.first);
+            std::printf("[ shells ]   %s: shell %d was painted by this build and is NOT in the registry now: %zu of its %zu cells solid\n", tag, kv.first, cs.second, cs.first);
+        }
+    for (const auto& [id, o] : rig.placed.getAllObjects()) {
+        if (o.category != "structure") continue;
+        ++r.records;
+        const int sid = o.metadata.is_object() ? o.metadata.value("voxfound_structure_id", -1) : -1;
+        const auto cs = rig.w.shellStanding(sid);
+        if (cs.first == 0 || !inRegistry.count(sid)) {
+            ++r.recordWithoutShell;
+            std::printf("[ shells ]   %s: record %s (%s) names registry id %d - %s\n", tag, id.c_str(), o.templateName.c_str(), sid,
+                        cs.first == 0 ? "no shell of this build has that id" : "that entry is not in the registry now");
+            continue;
+        }
+        if (cs.second * 2 < cs.first) {
+            ++r.notStanding;
+            std::printf("[ shells ]   %s: record %s (%s) registry id %d bbox (%d,%d,%d)..(%d,%d,%d): only %zu of its shell's %zu cells are solid (under half)\n", tag, id.c_str(),
+                        o.templateName.c_str(), sid, static_cast<int>(o.boundingMin.x), static_cast<int>(o.boundingMin.y), static_cast<int>(o.boundingMin.z),
+                        static_cast<int>(o.boundingMax.x), static_cast<int>(o.boundingMax.y), static_cast<int>(o.boundingMax.z), cs.second, cs.first);
+        }
+    }
+    size_t worstNum = 0, worstDen = 0;
+    for (const auto& st : rig.w.structures) {
+        const auto cs = rig.w.shellStanding(st.id);
+        if (cs.first && (worstDen == 0 || cs.second * worstDen < worstNum * cs.first)) { worstNum = cs.second; worstDen = cs.first; }
+    }
+    std::printf("[ shells ] %s: %d shells painted by the sink, %d registry entries, %d structure records, %d reported built; %d painted and cleared since, %d records without a standing registry shell, %d records under half standing; the least standing shell %zu of %zu cells\n",
+                tag, r.painted, r.registry, r.records, builtCount, r.cleared, r.recordWithoutShell, r.notStanding, worstNum, worstDen);
+    EXPECT_EQ(r.cleared, 0) << tag << ": a shell painted by this build was cleared by a later one (a building reported built does not stand)";
+    EXPECT_EQ(r.recordWithoutShell, 0) << tag << ": a structure record names no standing registry shell";
+    EXPECT_EQ(r.notStanding, 0) << tag << ": a structure record's shell is under half standing";
+    EXPECT_EQ(r.records, r.registry) << tag << ": structure records and registry entries differ in number";
+    if (builtCount >= 0) EXPECT_EQ(r.records, builtCount) << tag << ": the build reports another number of buildings than there are records";
+    return r;
+}
+
 // a diagnostic hook: called after each unit with its label (pm_chain467.txt, chain 475)
 static std::function<void(const std::string&)> g_afterUnit;
 nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::json& overrides) {
@@ -518,6 +595,10 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
     // (PlacedObjectManager::registerFixture, called by StructureForge.cpp's sink branch, F7.21e). The count asked is
     // the same - the furnished pieces on record - under the name the path that built this rig gives them.
     const char* const fixtureCategory = deps.canvasSink ? "fixture" : "template";
+    if (deps.canvasSink) {   // the 34th audit: records == standing shells, on every tier that builds through the sink
+        const StandingShells sh = recordsAreStandingShells(rig, out.value("built", -1), "realize");
+        out["shells"] = {{"painted", sh.painted}, {"registry", sh.registry}, {"records", sh.records}, {"cleared", sh.cleared}, {"not_standing", sh.notStanding}};
+    }
     for (const auto& [id, o] : rig.placed.getAllObjects()) if (o.category == fixtureCategory) ++fixtures;
     out["fixtures"] = fixtures;
     // every "door -> room" route's recorded goal box against roomGoalBox on the building's OWN rooms (the placed
@@ -6356,6 +6437,55 @@ TEST(SettlementMapLiveSiteTest, TheLabRigWithFloraIsTheEditorsWorldBeforeAndAfte
     EXPECT_EQ(b.value("voxels", -1LL), 99087968LL) << "the hamlet built headless is not the editor's hamlet";
     EXPECT_EQ(b.value("sum", std::string("?")), "a5bc7a10d27638e6") << "the hamlet built headless is not the editor's hamlet (positions or material names differ)";
 }
+// REHEARSAL (the 34th audit, claim D): THE LAB WORLD'S VILLAGE AND TOWN, built headless through the sink on the rig
+// that generates the editor's world, and the site's HOLD BOX summed by the editor's own function against the EDITOR's
+// sum of the same box after the editor's lazy realizer built the site (scratch ed/runA.txt, ed/runB.txt, 2026-12-03).
+// box / editorSum / editorVoxels / editorStatus are the editor run's readings, stated at each test.
+struct LabSiteEditorReading { int siteId; const char* tier; glm::ivec3 mn, mx; const char* status; const char* sum; long long voxels; };
+static void labSiteBuiltHeadlessAgainstTheEditor(const LabSiteEditorReading& ed) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] { return labHamletRecipe(); };
+    ASSERT_TRUE(rig.setUp(ed.siteId, 24)) << rig.why;
+    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    ASSERT_EQ(rig.site->tier, ed.tier);
+    const auto sumOf = [&](const char* when, bool chunks) {
+        nlohmann::json s = WorldForgeRuntimeHost::voxelSum(rig.cm, ed.mn, ed.mx, {{"by_material", true}});
+        std::printf("[ labsite ] site %d %s: sum %s over %lld voxels, chunks present %d missing %d; by_material %s\n", ed.siteId, when, s.value("sum", std::string("?")).c_str(),
+                    s.value("voxels", -1LL), s.value("chunks_present", -1), s.value("chunks_missing", -1), s.contains("by_material") ? s["by_material"].dump().c_str() : "-");
+        if (chunks)
+            for (int cx = floorDiv32(ed.mn.x); cx <= floorDiv32(ed.mx.x); ++cx) for (int cy = floorDiv32(ed.mn.y); cy <= floorDiv32(ed.mx.y); ++cy) for (int cz = floorDiv32(ed.mn.z); cz <= floorDiv32(ed.mx.z); ++cz) {
+                const nlohmann::json c = WorldForgeRuntimeHost::voxelSum(rig.cm, glm::max(ed.mn, glm::ivec3(cx, cy, cz) * 32), glm::min(ed.mx, glm::ivec3(cx, cy, cz) * 32 + 31), {{"by_material", true}});
+                if (c.value("chunks_present", 0) > 0)
+                    std::printf("[ labsite ]   site %d %s chunk (%d,%d,%d): sum %s voxels %lld by_material %s\n", ed.siteId, when, cx, cy, cz, c.value("sum", std::string("?")).c_str(), c.value("voxels", -1LL),
+                                c.contains("by_material") ? c["by_material"].dump().c_str() : "-");
+            }
+        return s;
+    };
+    sumOf("before the build", true);
+    WorldForgeBuildService::Host host;
+    host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
+    host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    rig.sink(host.settlement);
+    WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
+    auto ledger = std::make_shared<std::string>();
+    deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s2) { *ledger = s2; };
+    deps.maxResidencyPolls = 200;
+    MainThreadJobs jobs; nlohmann::json immediate;
+    const auto id = WorldForgeBuildService::start(jobs, deps, {ed.siteId}, immediate);
+    nlohmann::json st;
+    for (int i = 0; i < 400000; ++i) { jobs.tick(1); st = jobs.statusJson(id); if (!st.is_null() && st.value("state", std::string()) == "complete") break; }
+    std::string status = "?";
+    for (const auto& e : WorldForgeLedger::fromJson(*ledger).sites) if (e.id == ed.siteId) status = e.status;
+    std::printf("[ labsite ] site %d (%s) headless: ledger status %s; job result %s\n", ed.siteId, ed.tier, status.c_str(), st.is_object() && st.contains("result") ? st["result"].dump().c_str() : "?");
+    labObjects(rig, "after the build");
+    const nlohmann::json b = sumOf("after the build", true);
+    EXPECT_EQ(status, ed.status) << "the headless outcome is not the editor's";
+    if (status == "built") recordsAreStandingShells(rig, -1, "lab site");
+    EXPECT_EQ(b.value("voxels", -1LL), ed.voxels) << "the site built headless is not the editor's";
+    EXPECT_EQ(b.value("sum", std::string("?")), ed.sum) << "the site built headless is not the editor's (positions or material names differ)";
+}
+// @LABSITE_TESTS@
 // REHEARSAL-DIAG (the census pass, Part 1: the test world is not the editor's world). The lab world BEFORE any build,
 // read by the editor's own function with its diag keys. Environment: REHEARSAL_DIAG_REQ = a JSON file holding a LIST of
 // requests ({"min", "max", "by_material"?, "cells"?} - the body the editor's /api/worldforge/voxel_sum takes),

@@ -4414,8 +4414,23 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     Core::MicroQueryFunc([chunkManager](const glm::ivec3& m) { return chunkManager->occupiedMicro(m); }));
                 const Core::NavAgentProfile navAgent{};
                 graph.buildRegion(glm::ivec2(navSite.x - 8, navSite.y - 8), glm::ivec2(navSite.x + navSite.z + 8, navSite.y + navSite.w + 8), navAgent);
+                // Rehearsal (the lab world's village, built by the EDITOR: refused on its tavern alone - "cannot be reached
+                // NOR left", feet 258 where the ground beside it stands at 213). Measured: a lot's asked cell is its door
+                // + 2 cells along the normal, and the tavern's gable-end roof reaches over that cell (the graph holds TWO
+                // surfaces there: feet 213 with 43 micro of headroom, and feet 258 - the roof's top, no neighbour). The
+                // standing level was sought from the top of everything in the column (cellSeatHint), so the asker stood ON
+                // THE ROOF. A lot's asked cell has a known level: the built door's threshold (what the street -> door
+                // routes above seat with). It is the hint here; the column's top stays the hint for a cell with no door
+                // (the hub, {"nav_gate_also"}) and the fallback when nothing seats under the threshold.
+                const auto doorThresholdAt = [&](const glm::ivec2& c) {
+                    for (const auto& fd : *sharedFrontDoors)
+                        if (fd.hasDoor && fd.thresholdMicro >= 0 && fd.door + fd.normal * 2 == c) return fd.thresholdMicro;
+                    return INT_MIN;
+                };
                 const auto standAt = [&](const glm::ivec2& c, glm::vec3& out) {
-                    const int f = seatFeet(c.x, c.y, cellSeatHint(c.x, c.y));
+                    const int doorHint = doorThresholdAt(c);
+                    int f = doorHint != INT_MIN ? seatFeet(c.x, c.y, doorHint) : INT_MIN;
+                    if (f == INT_MIN) f = seatFeet(c.x, c.y, cellSeatHint(c.x, c.y));
                     if (f == INT_MIN) return false;
                     out = glm::vec3(static_cast<float>(c.x) + 0.5f, static_cast<float>(f) / 9.0f, static_cast<float>(c.y) + 0.5f);
                     return true;

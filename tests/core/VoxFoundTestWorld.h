@@ -239,6 +239,18 @@ public:
     std::set<std::tuple<int, int, int>> lastCanvasCells;       // the last placed shell's cells (the editor's struct_check set)
     nlohmann::json canvasLog = nlohmann::json::array();        // every sink reply (without the samples)
     int canvasPainted = 0, canvasRefused = 0;
+    /// REHEARSAL (the 34th audit: "nothing asserts standing shells == records after a build"): every shell this sink
+    /// painted, by the registry id its reply carries - the shell's OWN cells (world voxels), kept so a test can ask
+    /// afterwards how many of them still stand (shellStanding).
+    std::map<int, std::set<std::tuple<int, int, int>>> shellCellsById;
+    /// (cells of that shell, of them solid now); {0, 0} for an id this sink never painted.
+    std::pair<size_t, size_t> shellStanding(int id) const {
+        const auto it = shellCellsById.find(id);
+        if (it == shellCellsById.end()) return {0, 0};
+        size_t solid = 0;
+        for (const auto& c : it->second) if (voxelId(glm::ivec3(std::get<0>(c), std::get<1>(c), std::get<2>(c))) != 0) ++solid;
+        return {it->second.size(), solid};
+    }
     /// a minimal light store (ids as a light manager hands them out)
     std::map<int, glm::vec3> lights;
     int lightNext = 1, lightsAdded = 0, lightsRemoved = 0;
@@ -308,6 +320,7 @@ public:
             Core::VoxFound::placeCanvas(canvasHost(), structures, structureNext, canvas, floorTopCell, originXM, originZM, seatBaseEighth);
         if (placed.painted) {
             ++canvasPainted;
+            if (placed.reply.contains("structure_id")) shellCellsById[placed.reply["structure_id"].get<int>()] = placed.shellCells;
             lastCanvasCells = std::move(placed.shellCells);
             nlohmann::json logged = placed.reply;
             logged.erase("verify_samples");

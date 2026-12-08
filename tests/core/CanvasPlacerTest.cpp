@@ -466,3 +466,116 @@ TEST(CanvasPlacerTest, ASinkBuiltBuildingHasOneRecordAndItsRemovalGoesThroughThe
     EXPECT_FALSE(placed.remove(recordId)) << "a second removal found something";
     EXPECT_EQ(rig.world.structuresRemovedThroughTheStore, 1) << "the store was asked to clear the building twice";
 }
+
+// ---- THE NO-STACKING RULE (the 34th audit, claim C: "no dedicated test") --------------------------------------------
+// placeCanvas clears a registered structure the NEW shell's FOOTPRINT overlaps (the new shell's extent on its floor's
+// top row against the old structure's WHOLE box). Test shapes: the hut above with a one-voxel roof slab that overhangs
+// `eave` voxels on every side, its slab's min corner at canvas (at, 0, at); walls wallH high.
+namespace {
+void addEavedHut(Core::MicroCanvas& c, int at, int eave, int wallH) {
+    c.fillMicroBox(at, 0, at, kHutW, kSlab, kHutD, "Wood");
+    c.fillMicroBox(at, kSlab, at, kHutW, wallH, 1, "Bricks");
+    c.fillMicroBox(at, kSlab, at + kHutD - 1, kHutW, wallH, 1, "Bricks");
+    c.fillMicroBox(at, kSlab, at, 1, wallH, kHutD, "Bricks");
+    c.fillMicroBox(at + kHutW - 1, kSlab, at, 1, wallH, kHutD, "Bricks");
+    c.fillMicroBox(at - eave, kSlab + wallH, at - eave, kHutW + 2 * eave, 1, kHutD + 2 * eave, "Wood");
+}
+struct Pair { nlohmann::json a, b; int idA = -1, idB = -1; std::pair<size_t, size_t> aBefore{0, 0}, aAfter{0, 0}, bAfter{0, 0}; size_t cleared = 0; bool aRegistered = false; };
+// A (at / eave / wallH as given) at the lot's corner + 2 cubes, then B `offsetCubes` east of it.
+Pair placeTwo(PlacerRig& rig, int atA, int eaveA, int wallA, int atB, int eaveB, int wallB, int offsetCubes, const char* tag) {
+    Pair p;
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2;
+    Core::MicroCanvas a(kV), b(kV);
+    addEavedHut(a, atA, eaveA, wallA);
+    addEavedHut(b, atB, eaveB, wallB);
+    p.a = rig.place(a, ox, oz);
+    p.idA = p.a.value("structure_id", -1);
+    p.aBefore = rig.world.shellStanding(p.idA);
+    p.b = rig.place(b, ox + offsetCubes, oz);
+    p.idB = p.b.value("structure_id", -1);
+    p.aAfter = rig.world.shellStanding(p.idA);
+    p.bAfter = rig.world.shellStanding(p.idB);
+    p.cleared = p.b.value("overlaps_cleared", nlohmann::json::array()).size();
+    for (const auto& st : rig.world.structures) if (st.id == p.idA) p.aRegistered = true;
+    const int aLoX = ox * kV + atA - eaveA, aHiX = aLoX + kHutW + 2 * eaveA - 1, aFootHi = ox * kV + atA + kHutW - 1;
+    const int bLoX = (ox + offsetCubes) * kV + atB - eaveB, bFootLo = (ox + offsetCubes) * kV + atB;
+    std::printf("[ sink overlap ] %s: A box x %d..%d (footprint to %d), B box from x %d (footprint from %d): B's reply cleared %zu structures (%s); A in the registry %s; A's shell %zu of %zu cells solid before B, %zu after; B's shell %zu of %zu solid; registry entries %zu\n",
+                tag, aLoX, aHiX, aFootHi, bLoX, bFootLo, p.cleared, p.b.value("overlaps_cleared", nlohmann::json::array()).dump().c_str(), p.aRegistered ? "yes" : "NO",
+                p.aBefore.second, p.aBefore.first, p.aAfter.second, p.bAfter.second, p.bAfter.first, rig.world.structures.size());
+    return p;
+}
+}  // namespace
+
+// EAVE CONTACT: the two canvas boxes meet by ONE row, eave to eave (the town's general store and the croft on the next
+// lot); the footprints are 4 voxels apart from each other's boxes. Neither is cleared; both stand whole.
+// RED on the rule before the footprint (box against box): B's reply clears A.
+TEST(CanvasPlacerTest, NeighboursMeetingEaveToEaveAreBothLeftStanding) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    // A: slab at canvas 2, eave 2 -> box x 0..27. B three cubes east (24 voxels), slab at canvas 5, eave 2 -> box from 27.
+    const Pair p = placeTwo(rig, kEave, kEave, kWallH, kEave + 3, kEave, kWallH, 3, "eave contact");
+    ASSERT_TRUE(p.a.value("success", false)) << p.a.dump().substr(0, 300);
+    ASSERT_TRUE(p.b.value("success", false)) << p.b.dump().substr(0, 300);
+    EXPECT_EQ(p.cleared, 0u) << "a neighbour whose eave only meets the new eave was cleared";
+    EXPECT_TRUE(p.aRegistered) << "the neighbour left the registry";
+    EXPECT_EQ(rig.world.structures.size(), 2u);
+    ASSERT_GT(p.aBefore.first, 0u);
+    EXPECT_EQ(p.aBefore.second, p.aBefore.first) << "rig: A did not stand whole before B";
+    EXPECT_EQ(p.aAfter.second, p.aAfter.first) << "the neighbour lost cells of its shell to the new building";
+    EXPECT_EQ(p.bAfter.second, p.bAfter.first) << "the new building does not stand whole";
+}
+
+// GENUINE FLOOR OVERLAP (main's rule, F8.4 - no stacking): B's footprint lies over A's. A is cleared from its floor
+// surface up (its slab stays), leaves the registry, and B stands whole.
+TEST(CanvasPlacerTest, ANewFootprintOverAnOldOneClearsTheOldBuilding) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    const Pair p = placeTwo(rig, kEave, kEave, kWallH, kEave, kEave, kWallH, 1, "floor overlap");
+    ASSERT_TRUE(p.a.value("success", false)) << p.a.dump().substr(0, 300);
+    ASSERT_TRUE(p.b.value("success", false)) << p.b.dump().substr(0, 300);
+    EXPECT_EQ(p.cleared, 1u) << "the overlapped building was not cleared";
+    if (p.cleared == 1) EXPECT_EQ(p.b["overlaps_cleared"][0].value("id", -1), p.idA);
+    EXPECT_FALSE(p.aRegistered) << "the overlapped building is still in the registry";
+    EXPECT_EQ(rig.world.structures.size(), 1u);
+    EXPECT_EQ(p.bAfter.second, p.bAfter.first) << "the new building does not stand whole";
+    // A's first cube of width lies west of B's box: from A's floor surface up nothing of it stands there; its slab does
+    const int ox = rig.hill.x + 2, oz = rig.hill.y + 2, x0 = ox * kV, z0 = oz * kV, floorY = kGroundTop + 1;
+    const glm::ivec3 lo(x0, floorY, z0), hi(x0 + kV - 1, floorY + kWallH + 1, z0 + kHutD + 2 * kEave - 1);
+    EXPECT_EQ(rig.solids(lo, hi), 0) << "something of the cleared building stands above its floor surface, west of the new one";
+    EXPECT_GT(rig.count({x0 + kEave, floorY - kSlab, z0 + kEave}, {x0 + kV - 1, floorY - 1, z0 + kEave + kHutD - 1}, "Wood"), 0) << "the cleared building's slab is gone (main's rule: it stays)";
+}
+
+// A DEFECT, pinned as it stands (the 34th audit: "the reverse - a new eave over an old building's walls - is
+// unguarded"). B's footprint is clear of A's box, so nothing is cleared and both stay registered - but B's wide eave
+// (6 voxels, 4 voxels higher than A's roof) reaches over A's east wall, and B's EXCAVATION (the canvas box from the
+// floor surface up, every solid the canvas does not paint) airs the part of A inside B's box: A is cut and no reply
+// says so. DISABLED_: this asserts the CURRENT behaviour - it is not a rule anyone chose. No overlap policy is designed here.
+TEST(CanvasPlacerTest, DISABLED_ANewEaveOverAnOldWallCutsTheOldBuildingAndNoReplySaysSo) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    const Pair p = placeTwo(rig, kEave, kEave, kWallH, 6, 6, kWallH + 4, 3, "new eave over an old wall");
+    ASSERT_TRUE(p.a.value("success", false)) << p.a.dump().substr(0, 300);
+    ASSERT_TRUE(p.b.value("success", false)) << p.b.dump().substr(0, 300);
+    EXPECT_EQ(p.cleared, 0u) << "today nothing is cleared (the footprint is clear of the old box)";
+    EXPECT_TRUE(p.aRegistered) << "today the old building stays registered";
+    EXPECT_EQ(rig.world.structures.size(), 2u);
+    EXPECT_LT(p.aAfter.second, p.aBefore.second) << "today the old building loses the cells inside the new canvas box";
+    EXPECT_EQ(p.bAfter.second, p.bAfter.first);
+    std::printf("[ sink overlap ] new eave over an old wall: the old building lost %zu of its %zu shell cells; the new building's reply says excavated %d, overlaps_cleared %zu\n",
+                p.aBefore.second - p.aAfter.second, p.aBefore.first, p.b.value("excavated", -1), p.cleared);
+}
+
+// THE OTHER HOLE the audit names, pinned as it stands: the new FLOOR ROW reaches under an old building's wide EAVE (not
+// its footprint) - the overlap test compares against the old structure's WHOLE box, so the old building is cleared
+// from its floor up. DISABLED_: the CURRENT behaviour, not a chosen rule.
+TEST(CanvasPlacerTest, DISABLED_ANewFloorRowUnderAnOldEaveClearsTheWholeOldBuilding) {
+    PlacerRig rig;
+    ASSERT_TRUE(rig.setUp(1)) << rig.why;
+    // A: slab at canvas 6, eave 6 -> box x 0..35, footprint 6..29. B four cubes east (32), no eave: floor row from 32.
+    const Pair p = placeTwo(rig, 6, 6, kWallH, 0, 0, kWallH, 4, "new floor row under an old eave");
+    ASSERT_TRUE(p.a.value("success", false)) << p.a.dump().substr(0, 300);
+    ASSERT_TRUE(p.b.value("success", false)) << p.b.dump().substr(0, 300);
+    EXPECT_EQ(p.cleared, 1u) << "today the old building is cleared although only its eave is reached";
+    EXPECT_FALSE(p.aRegistered);
+    EXPECT_LT(p.aAfter.second * 2, p.aAfter.first) << "today under half of the old shell is left (its slab)";
+}
