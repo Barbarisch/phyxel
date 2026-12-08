@@ -193,6 +193,29 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         // MAIN thread (race-free: the per-cube GET runs on the HTTP thread) -- every material's voxel count in the box
         // and the same for the GENERATOR's voxels only (store == edit-layer base, RegionEdit::baseAt): a structure's Log
         // trim is not a plant. Capped at 4,096 cubes per call.
+        // {"voxel_column":{"vx":v,"vz":v,"y0":m,"y1":m}}: TreeSystemPlan phase 2c Rig E (2026-12-08) -- one 1/8 m voxel
+        // column's materials from y0 m (inclusive) to y1 m (exclusive), bottom to top, on the main thread: a plant's
+        // stem column read back (the rigs' 1 m cube counts cannot place the ground under one stem)
+        if (cmd.params.contains("voxel_column")) {
+            const auto& vc = cmd.params["voxel_column"];
+            if (voxFoundEdit.empty()) {
+                response = {{"error", "voxel_column: no switched region"}};
+                return;
+            }
+            const int vx = vc.value("vx", 0), vz = vc.value("vz", 0);
+            const int y0 = vc.value("y0", 0) * Core::VoxFound::kVoxelsPerM, y1 = vc.value("y1", 0) * Core::VoxFound::kVoxelsPerM;
+            if (y1 <= y0 || y1 - y0 > 512 * Core::VoxFound::kVoxelsPerM) {
+                response = {{"error", "voxel_column: y1 must be above y0, at most 512 m"}};
+                return;
+            }
+            nlohmann::json mats = nlohmann::json::array();
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t m = voxFoundEdit.voxelAt({vx, y, vz});
+                mats.push_back(m && m < voxFoundPalette.size() ? voxFoundPalette[m] : std::string());
+            }
+            response = {{"vy0", y0}, {"materials", mats}};
+            return;
+        }
         if (cmd.params.contains("count_box")) {
             const auto& cb = cmd.params["count_box"];
             if (voxFoundEdit.empty() || !cb.contains("lo") || !cb.contains("hi")) {

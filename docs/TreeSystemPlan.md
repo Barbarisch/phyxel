@@ -20,7 +20,7 @@ and its reason here.
 
 ## Progress (resume here)
 
-**Current phase: 5 -- AT THE OWNER STOP (2026-12-08): the Flora editor panel built + live-checked; phase 4's exit criteria met except the small-tick 4 ms budget (water-core skin cost, raised to the owner) and the S4 streaming stalls (raised). Previous: 4 ( 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9/4.10 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, structure-lot check LIVE (unit done)). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: unit exit criteria met, LIVE Rig E NOT met (open)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
+**Current phase: 5 -- AT THE OWNER STOP (2026-12-08): the Flora editor panel built + live-checked; phase 4's exit criteria met except the small-tick 4 ms budget (water-core skin cost, raised to the owner) and the S4 streaming stalls (raised). Previous: 4 ( 4.1 the generator write path + 4.2 apply speed (max frame 1,055 -> 29 ms, budget 4 ms still open) + 4.3 audit fixes + far-tier invalidation + 4.4 solid deferral / stand-age re-stamps + 4.5 Rigs C/D/g4 live, stage-6 notch rule + 4.6 audit-5 fixes, unit stress + 4.7/4.8 forest stress -> CHUNK-SWAP re-stamp 2026-12-04..07; next: LIVE verification of 4.9/4.10 (deferral rig + forest stress; paused after a low-memory kill, owner to restart), live stress (§7.5), the spec's Rig B (seam), the 4 ms budget, structure-lot check LIVE (unit done)). 2d default flip DONE (owner 2026-12-04: forge-v2 is the new standard). Phase 2c: DONE (live Rig E PASS 2026-12-08 with a stem-column read-back)** -- water plants from the planned water; audit 2c (7 findings: 3 fixed red-first, 1 corrected here, 3 recorded); live Rig E recorded FAIL on the pre-fix build; re-running it honestly needs a 1/8 m stem-column read-back (no API reads one voxel column today) -- kept open rather than drift into water work (owner, 2026-12-03: "this is just about plants"). Phase 2b DONE -- passable plant matter, two audits (findings fixed, reds recorded);
 Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New worlds default to pool-v1 until phase
 2d; forge-v2 by asking. Phase 1b DONE (owner accepted 2026-12-01). Phase 1a DONE. Phase 0 DONE. Margin: **28 m**.
 
@@ -373,7 +373,14 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
   - **Land rules on placed plants:** `RigEPlacesWaterPlantsByTheirRules` also plans a wider window: 89 land plants, none
     in water. **Riparian (willow, alder) is NOT exercised by the planner** (0 placed in this biome); only the rule
     function is tested (`WaterFitsFollowsTheSpeciesRules`) -- open.
-  - **Live Rig E: RESULT FAIL, recorded, not hidden** (`tools/flora_2c_rig_e.py`, Release, port 8471;
+  - **Live Rig E: PASS (2026-12-08, run 2, `p2c_rig_e_live_stemcol.txt`) -- phase 2c CLOSED.** Same spot (the engine's
+    seed-7 river at (1024, -448), rect 992..1056 x -480..-416), the rig now reads each plant's STEM column voxel by
+    voxel (`voxfound_preview {"voxel_column"}`, main thread; the stamp's anchor column x*8+4, z*8+4) instead of 1 m
+    cube counts. Control (flora off) vs forge-v2: unloaded 0, rim_leaks 0 in both; the stored water record identical
+    (261 spans, 333.3 m); aquatics 22/22 in fitting water, 22/22 stems read back with plant voxels; land plants dry
+    33/33; none planned-but-dropped. (Run 1's 11 unstamped aquatics predate the stem-ground fix below; run 2 is on
+    today's code with an honest read-back.)
+  - **Live Rig E run 1 (superseded): RESULT FAIL, recorded, not hidden** (`tools/flora_2c_rig_e.py`, Release, port 8471;
     `p2c_rig_e_live_river.txt`, run on the column-centre version, before the stem-ground fix). Engine's own seed-7 river
     at (1024,-448), found with `water_find_river` -- no seed 1..24 has a lake AND a river near the origin (decision: a
     river spot). Control (flora off) vs forge-v2, same square: unloaded 0, rim_leaks 0 in both; stored water record

@@ -144,16 +144,20 @@ def run_phase(spot, flora_on, rect, say, bands):
             for p in res["plan"]:
                 x, z = int(p["x"]), int(p["z"])
                 top = tops.get((x, z))
-                # the column read back, cube by cube: the ground (terrain materials) and any plant voxels
+                # run 2 (2026-12-08): the STEM column read back voxel by voxel (voxfound_preview voxel_column, main
+                # thread) -- the 1/8 m column the stamp anchors the plant on (x*8+4, z*8+4); the ground = the top
+                # terrain voxel; the plant = its voxels in that column (run 1 read 1 m cubes: a ceiling estimate that
+                # could not separate a planner error from its own)
                 ground, plant = None, []
-                for y in range(int(p["y"]) - 2, int(p["y"]) + 5):
-                    r = call("GET", f"/api/world/voxel?x={x}&y={y}&z={z}")
-                    vf = r.get("voxfound", {})
-                    m, n = vf.get("material", r.get("material")), vf.get("solid_voxels", 0)
-                    if m in TERRAIN and n > 0:
-                        ground = y + -(-n // 64) / 8.0   # whole layers of the 8 x 8 voxel columns: a ceiling estimate
-                    if m in PLANT_MATS and n > 0:
-                        plant.append((y, m, n))
+                y0 = int(p["y"]) - 3
+                colr = call("POST", "/api/debug/voxfound_preview",
+                            {"voxel_column": {"vx": x * 8 + 4, "vz": z * 8 + 4, "y0": y0, "y1": int(p["y"]) + 6}})
+                vy0 = colr.get("vy0", y0 * 8)
+                for i, m in enumerate(colr.get("materials", [])):
+                    if m in TERRAIN:
+                        ground = (vy0 + i + 1) / 8.0
+                    if m in PLANT_MATS:
+                        plant.append(((vy0 + i) / 8.0, m, 1))
                 river = None
                 if top is not None:
                     q = call("POST", "/api/debug/water_query", {"points": [[x + 0.5, top - 0.05, z + 0.5]]}).get("points", [{}])[0]
