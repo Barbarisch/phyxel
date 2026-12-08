@@ -904,6 +904,12 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     lab's fern patch to 200 y changes it (plants_changed 2, 3,301 -> 3,248 voxels); advance moves G by exactly 10;
     state + preview answer. Not automatable here: pressing the panel's buttons (inject_input reaches the game's input
     manager, not ImGui) -- that is the owner's try.
+  - **OWNER DECISIONS (2026-12-08, phase-5 stop):** (1) the small-re-stamp hitch (28-58 ms worst frames; the water
+    core's far skin rebuilding every summary after a plant change, `feed_skin` 25-37 ms) -- "Record it": left to the
+    water work, measured cost recorded here; (2) the old-growth streaming stalls (`VF Stream` 0.5-2.3 s, S4) --
+    "Record it": left to the streaming work. Phase 4 is closed on these terms: the flora-owned costs were reduced and
+    measured (whole-forest jumps are controlled operations, decision above); the remaining spikes are recorded with
+    their owning systems.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the
