@@ -451,6 +451,8 @@ public:
     /// instances (tex bits 20-22 = the 1/8 m ground's sink below the cube top), drawn by today's grass pipeline in
     /// the scene + near-shadow passes while today's world is hidden. Replacing waits for the device (switch-on only).
     void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks);
+    /// TreeSystemPlan phase 4 budget: the same from per-chunk POINTERS (no copy of every chunk's blades)
+    void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>& chunks);
     size_t voxFoundGrassInstances() const { return m_vfGrassTotal; }
     void setHideWorld(bool h) { m_hideWorld = h; }
     bool hideWorld() const { return m_hideWorld; }
@@ -1686,7 +1688,14 @@ private:
     /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
     std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;
     void renderVoxFoundPreview();
-    void releaseVoxFoundBuffer();
+    void releaseVoxFoundBuffer(bool deferred = false);   // deferred: retireBuffer instead of a device wait
+    /// TreeSystemPlan phase 4 budget (2026-12-08): a buffer replaced at RUNTIME (grown) is freed once every frame that
+    /// may read it has finished -- MAX_FRAMES_IN_FLIGHT + 1 fence waits later -- instead of after vkDeviceWaitIdle, which
+    /// stalled the CPU a whole GPU frame (~40 ms in a dense forest) on every grass / sprig / face growth. Unmaps it.
+    struct RetiredBuffer { VkBuffer buffer = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; int fencesLeft = 0; };
+    std::vector<RetiredBuffer> m_retiredBuffers;
+    void retireBuffer(VkBuffer& buffer, VkDeviceMemory& memory, void** mapped = nullptr);
+    void reapRetiredBuffers(bool all);   // after a fence wait (all: at teardown, after a device wait)
     VkBuffer       m_voxFoundTexBuffer = VK_NULL_HANDLE;           // F2.5 face texture table, fixed size, made once
     VkDeviceMemory m_voxFoundTexMemory = VK_NULL_HANDLE;           // (never reallocated: its descriptor is written
     void*          m_voxFoundTexMapped = nullptr;                  //  once, so a recycled handle can't alias)
@@ -1722,7 +1731,7 @@ private:
                                   const glm::vec3& cullCenter, float reach);
     void releaseVoxFoundShadowCull();
     void renderVoxFoundSprigs();
-    void releaseVoxFoundSprigBuffer();
+    void releaseVoxFoundSprigBuffer(bool deferred = false);
     float m_seaLevel = Core::kSeaLevelY; // shared default (WorldConstants.h)
 
     // Per-cell water surface rendering (the CPU sim's actual field).

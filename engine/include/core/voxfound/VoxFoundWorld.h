@@ -7,6 +7,7 @@
 // Moved verbatim from the editor's Application (members and methods keep their names); the host subsystems are
 // same-named pointers the host binds. Hosted by the editor (Application) and, next, by GameShell.
 #include <functional>
+#include <future>
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/EmissiveLights.h"
 #include <array>
@@ -446,6 +447,9 @@ public:
     /// a 32-chunk forest snapshot was one 18 ms frame). Each chunk's revision is taken when it is copied, so the swap's
     /// stale check covers a chunk edited after its copy exactly as before.
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenSnapping;
+    /// phase 4 budget: the chunks a swap replaced, freed on a background task (destroying 32 forest chunks' stores and
+    /// face / sprig lists cost ~10 ms of the swap frame). Waited for before the next swap and at teardown.
+    std::future<void> voxFoundChunkFree;
     // 4.9: plants held at their old state by the last re-stamp (a character in the way) -- retried after a backoff
     bool voxFoundRegenHeld = false;
     std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> voxFoundHeld;   // what held plants SHOW

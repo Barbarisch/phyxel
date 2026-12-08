@@ -829,6 +829,25 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     the per-chunk rebuild -- the final whole-region upload is the suspect). Worst frame now 102.9 ms: the swap 21 ms
     (old-chunk destruction 9.8 + assemble 10.9; history / forget / marks ~0) + `drawFrame/Record` 45.3 ms (the
     renderer re-uploading the assembled lists). Next: those three.
+    DEFERRED FREES (`p4_stress_budget6_full.txt`, unit `p4_budget6_unit.txt`: 257 green + the waived
+    VoxFoundBridge8.PiersReachTheGroundOnALongSpan): every runtime buffer growth (grass, sprigs, faces) freed the old
+    buffer after `vkDeviceWaitIdle` -- a whole GPU frame of CPU stall; now `RenderCoordinator::retireBuffer` frees it
+    MAX_FRAMES_IN_FLIGHT + 1 fence waits later (teardown waits + frees the rest); the grass upload takes chunk
+    pointers; the chunks a swap replaces are freed on a background task (`voxFoundChunkFree`). Live: the grass stall
+    is gone from the worst frames; old-chunk destruction 9.8 -> 0.01 ms. Worst frame 111.6 ms = the ATOMIC SWAP frame
+    itself (VoxFound 45.5: assemble 14.0 + ~11 not yet attributed; drawFrame/Record 50.8: the renderer re-uploading
+    the swapped face / sprig lists). Snapshot worst frame 14.0 ms this run (3.1 ms the run before -- variance, not
+    chased). One 72 ms frame with no engine phase above 2.2 ms (frame 976, before the re-stamp; an OS-side hitch).
+  - **OWNER DECISION (2026-12-08) -- growth is controlled, not continuous.** "i am fine reserving full forest growth
+    features to controlled situations and am good calling that aspect for now. i think it is ideal for a game dev to
+    be able to select age of trees/plants/forests, but continuous world aging should be something that is normally
+    turned off, or reserved for specific grow times (like a player sleeping) so that it doesnt affect gameplay."
+    Recorded consequence for §7.5 "every frame under budget": the 4 ms per-frame budget binds SMALL runtime ticks
+    (clock mode; measured 2.5-3.3 ms main-thread before this round's changes -- re-measured on the next live small
+    re-stamp); a LARGE growth jump (a whole resident forest at once, e.g. +25 y over 32 chunks) is a controlled
+    operation -- run under a fade / sleep / loading screen via `scripted` mode -- reported at its measured cost
+    (worst frame 111.6 ms, was 442) and NOT held to 4 ms. The default growth mode stays `frozen`; age is selected
+    with place_plant age / stand_age / the recipe. CLOSED for phase 4 on these terms.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

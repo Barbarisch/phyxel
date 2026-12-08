@@ -175,7 +175,8 @@ public:
     }
     /// 4.7: replaces chunk i by a whole rebuilt one (same coordinate). `edited` is kept; the base becomes newBase when
     /// the chunk is edited. ++revision. The caller refreshes (occupancy, LOD, resident builder copy, assemble).
-    bool swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase);
+    /// phase 4 budget: `old` (optional) receives the replaced chunk, so the caller can free it off the main thread
+    bool swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase, Chunk* old = nullptr);
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
     /// TreeSystemPlan phase 4 (rig read-back): the GENERATED value under world voxel p -- the edit layer's base where the

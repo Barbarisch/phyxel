@@ -390,9 +390,10 @@ void RegionEdit::diffChunkWhole(const VoxelGrid& area, int margin, const BlockSt
     if (keptPlayer) *keptPlayer = kept;
 }
 
-bool RegionEdit::swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase) {
+bool RegionEdit::swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase, Chunk* old) {
     if (i >= m_chunks.size() || c.chunk != m_chunks[i].chunk) return false;
     const bool edited = m_chunks[i].edited;
+    if (old) *old = std::move(m_chunks[i]);
     m_chunks[i] = std::move(c);
     m_chunks[i].edited = edited;
     m_chunks[i].base = edited ? std::move(newBase) : nullptr;

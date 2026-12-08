@@ -910,7 +910,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             voxFoundPhysSwitch(on);   // F7.8: the physics occupancy follows the switch
             // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
             if (!on && chunkManager) chunkManager->clearVoxFoundPlayBounds();   // F8.3b
-            if (!on && renderCoordinator && !voxFoundStreamSwapping) renderCoordinator->setVoxFoundGrass({});   // F7.29
+            if (!on && renderCoordinator && !voxFoundStreamSwapping) renderCoordinator->setVoxFoundGrass(std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>{});   // F7.29
             if (!on && chunkManager && !voxFoundStreamSwapping) {   // F7.18: today's chunks hold the spans again
                 chunkManager->setVoxFoundSpansOn(false);
                 chunkManager->bumpWaterSpanRevision();
@@ -2345,7 +2345,7 @@ void VoxFoundWorld::voxFoundStructureAttachLights(int structureId, const nlohman
 // (no lawn-edge taper), the topmost surface only, rebuilt at switch-on (edits do not refresh it yet).
 void VoxFoundWorld::voxFoundGrassFill() {
     if (!renderCoordinator || voxFoundEdit.empty() || voxFoundGrassStub) {
-        if (renderCoordinator) renderCoordinator->setVoxFoundGrass({});
+        if (renderCoordinator) renderCoordinator->setVoxFoundGrass(std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>{});
         voxFoundGrassCount = 0;
         return;
     }
@@ -2393,12 +2393,12 @@ std::vector<int16_t> VoxFoundWorld::voxFoundGrassTex() const {
 
 void VoxFoundWorld::voxFoundGrassUpload() {
     if (!renderCoordinator) return;
-    std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>> chunks;
+    std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>> chunks;   // phase 4 budget: no copies
     size_t total = 0;
     for (size_t i = 0; i < voxFoundGrassPerChunk.size() && i < voxFoundEdit.chunkCount(); ++i) {
         total += voxFoundGrassPerChunk[i].size();
         if (!voxFoundGrassPerChunk[i].empty())
-            chunks.push_back({voxFoundEdit.chunk(i).originVoxel / 8, voxFoundGrassPerChunk[i]});
+            chunks.push_back({voxFoundEdit.chunk(i).originVoxel / 8, &voxFoundGrassPerChunk[i]});
     }
     renderCoordinator->setVoxFoundGrass(chunks);
     voxFoundGrassCount = total;
@@ -3375,13 +3375,16 @@ void VoxFoundWorld::voxFoundRegenTick() {
         std::vector<size_t> idx;
         RegionEdit::Stats lod;
         const auto tSwap = std::chrono::steady_clock::now();
+        std::vector<RegionEdit::Chunk> replaced;   // phase 4 budget: freed off the main thread below
+        replaced.reserve(job.chunks.size());
         {
             for (size_t k = 0; k < job.chunks.size(); ++k) {
                 if (!job.meshed[k]) continue;
                 const int i = voxFoundEdit.indexOf(job.chunks[k]);
                 if (i < 0) continue;
                 auto tp = std::chrono::steady_clock::now();
-                voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k]);
+                replaced.emplace_back();
+                voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k], &replaced.back());
                 job.swapMoveMs += msSince(tp);
                 tp = std::chrono::steady_clock::now();
                 voxFoundHistory.regeneratedBatch(job.changes[k]);   // audit 4 #5
@@ -3397,6 +3400,8 @@ void VoxFoundWorld::voxFoundRegenTick() {
             if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
             job.swapMarkMs = msSince(tm);
         }
+        if (voxFoundChunkFree.valid()) voxFoundChunkFree.wait();   // the last swap's (long done)
+        voxFoundChunkFree = std::async(std::launch::async, [r = std::move(replaced)]() mutable { r.clear(); });
         job.swapChunksMs = msSince(tSwap);
         if (!idx.empty()) {
             std::sort(idx.begin(), idx.end());
