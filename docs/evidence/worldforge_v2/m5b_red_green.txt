@@ -3298,3 +3298,48 @@ NOT MEASURED: any shipped-default editor run; a character-box TraversalProbe ove
   extra Metal voxels.
 THE TEST THAT WOULD CATCH IT: same editor binary, env flag disabling doorThresholdAt -> expect refusal on lot 9;
   enabled -> built. Plus a per-route dump of all 32 routes by label.
+
+================================================================================================================
+36th AUDIT (2026-12-09) - pass 2, the lab town built in the editor (commit 77f747e6). RAW VERDICT.
+================================================================================================================
+VERDICT: D1 PARTIAL, D2 PARTIAL, D3 PASS, D4 PASS (scoped to the earlier fix), D5 PARTIAL, D6 PARTIAL. Overall FAIL
+as worded. The red/green and sums are real. The failures are in "final binary", "any stoop is walkable by
+construction", the unreported resident on a roof, and unconfirmed room coverage. The auditor ran nothing; tests/core
+changes are pure insertions (nothing loosened).
+
+D1 PARTIAL: gate line 65/0 (20 doors of 20) in engine_session_build.log 17:11:11; sums real, one session, 56 chunks
+  before and after (driveG.txt:47/55; village 40/25); restart equal (767 objects, registry 30, no BUILT lines).
+  "Final binary" is FALSE: the town was built and restarted on build 2 (exe Dec 8 16:51); build 3 (the committed
+  code with the env read, exe Dec 9 16:42) only re-ran the village. chunks_missing equals chunks_present in every
+  reading - a field that never discriminates, unexplained.
+D2 PARTIAL: red real (red_labtown.txt:1202, 8122-8130: "BLOCKED hall_house @-1039,644 street -> door pinch gap 1
+  micro", 64/1, 183->186 179->181; no treads_lowered key, so it ran the old engine); green real
+  (green_labtown.txt:1196, 1204: 179->182, 65/0). The fix is condition-general. The unit test checks risers <= 4
+  on one hand-picked ground array plus a threshold sweep; it does NOT check tread depth. The tread-depth fix
+  (SettlementBuildService.cpp:3840-3868) has no unit test - coverage is one seed, one town, 4 treads. Nothing
+  guarantees tread depth >= the walker's footprint by construction (a cell whose neighbours are within a step is
+  left as it stands; the last cell is never lowered; "a non-lowered previous cell stands whole" untested). The
+  186->182 riser is exactly the limit (4, zero margin); the gate walks a box flood, not the character controller;
+  the Properties panel in the lot-20 frame shows "Step-up height 0.41" vs 4/9 m = 0.444 (field not verified).
+D3 PASS with caveat: "3 tread(s) ... (160 voxels)" in the village log (engine_arm_on.log:7752); voxel counts differ
+  by exactly 160. An aggregate, not a per-voxel diff.
+D4 PASS with caveats: both arms the same exe (17,029,632 bytes, Dec 9 16:42); OFF refused 32/1 over 33, lot 9, feet
+  258, undone to 50c14c9e851616e5 = pre-build, placed 0, registry 0; ON built 32/0. Separate launches; the OFF arm
+  emulates the old rule by a diagnostic env switch, not the old code; a temporary
+  getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP") is left in committed engine code (SettlementBuildService.cpp:3959);
+  the headless rig does not reproduce the refusal. Proves the previous commit's fix, not this commit's stoop fix.
+D5 PARTIAL: town 68 lines = 20 street->door + 44 door->room + 1 market + 3 stall fronts recorded only; village 32 =
+  10 + 22. Each of the 20 buildings has a street->door line. NOT confirmed that every ground-floor room has a line
+  (registry lists only lit rooms, names differ). Not walked: upper stories (tavern landing, chamber, chamber_1) and
+  the 2 refused tavern lots. The residents'-graph "22 lots asked, 0 cannot be reached" counts the 2 empty lots -
+  vacuous for them.
+D6 PARTIAL: the open list is honest on the 2 taverns ("room_unreachable_realized (story 1): chamber", log 13475,
+  13598), "22 buildings", lights 179 vs 187, unplaced furniture, lot 11, the market prop. OMITTED: lot 20 carries
+  no map seat ("approach NOT ON THE MAP") - so the stoop IS special to that lot in that respect; "approach NOT AS
+  STATED lot 11" (163 vs 160); NPC spawn relocations (res_tavern_-1066_676 moved 4.29 m then 0.58 m "embedded in
+  static geometry"; res_hall_house_-1052_657 moved 1.9 m); resident npc_res_hall_house_-1041_648 spawned at
+  (-1040.5, 25, 648.5) (log 17010, no WARN), its door floor at y=21 - 4 m above the floor, on a thatch roof in the
+  frame. Nothing in the logs would catch that (the gate checks lot cells; the spawn gate only checks embedding).
+NOT MEASURED: shipped-default region; a character-controller walk; upper floors; the ~50 other live-site tests;
+  TheTownBuilds red on the editor-like world; recordsAreStandingShells in the editor; whether 4-micro risers pass
+  the real 0.41 vs 0.444 m step-up.
