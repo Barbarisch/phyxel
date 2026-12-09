@@ -120,7 +120,7 @@ public:
         // in patches, so a floor reads as mixed (e.g. a forest floor of dirt + grass).
         std::string surfaceAlt = "";               // material for the scattered patches
         float surfaceAltChance = 0.0f;             // 0..1 fraction of columns that use surfaceAlt
-        // Flora decoration: vegetation templates (gen_tree.py .voxel output) scattered on the
+        // Flora decoration: forge-v2 plants (the item names map to species) scattered on the
         // surface by the decoration pass. floraDensity = probability per candidate grid site;
         // flora = weighted (template name, weight) pool selected per placement.
         float floraDensity = 0.0f;
@@ -412,7 +412,7 @@ public:
     };
 
     /// docs/TreeSystemPlan.md §3.8: true when this world's recipe pins the forge-v2 flora generator (the age-aware
-    /// model); false = pool-v1 (static templates, today's placement exactly).
+    /// model); false = no flora recipe applied, or flora OFF (phase 6: pool-v1 is deleted).
     bool floraForgeV2() const { return m_floraForgeV2; }
     bool floraRegrowth() const { return m_floraRegrowth; }
     /// docs/TreeSystemPlan.md §3.4 (phase 3): the world's growth counter G (years) -- plants are stamped at their life
@@ -436,7 +436,7 @@ public:
     /// list (the host persists the recipe). Planning is memoized per call only, so nothing else needs clearing.
     void setFloraStandAgeOverrides(const WorldRecipe& withOverrides);
     /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
-    /// silent fall-back to pool-v1, which would put other plants in the world)
+    /// silent fall-back to other plants)
     bool floraOff() const { return m_floraOff; }
     /// the recipe's flora generator version differs from this build's kFloraGeneratorVersion (logged at apply)
     bool floraVersionMismatch() const { return m_floraVersionMismatch; }
@@ -448,7 +448,7 @@ public:
     /// The species table the world generates with (its recipe's snapshot; forge-v2 only, else null).
     const Core::VoxFound::FloraSpeciesTable* floraSpecies() const { return m_floraTable.get(); }
     /// §3.7: the planning margin around an area (m): the largest stem-to-crown reach at maxLifespan over the world's
-    /// species (tree_growth.json margin_m, hard cap 32 m); pool-v1 keeps 24.
+    /// species (tree_growth.json margin_m, hard cap 32 m); 24 with no flora table.
     int floraMarginMeters() const;
 
     // Deterministically scatter biome-appropriate flora across a world-column rectangle
@@ -460,7 +460,7 @@ public:
     /// independently (a cell never reads another cell's result), so a mask only drops whole layers' plants.
     static constexpr int kLayerMaskAquaticBit = 63;
     /// The layers that can hold a far-visible plant (a tree / palm / succulent species, alive or dead, in any biome --
-    /// items, forge-only additions and dead templates resolved): the far tier plans only these. pool-v1: every layer.
+    /// items, forge-only additions and dead templates resolved): the far tier plans only these.
     uint64_t floraFarLayerMask() const;
     /// 2d.4: the far tier's water mode -- plannedWaterForBlock reads direct waterSpansForBlock sub-blocks instead of the
     /// memoized chunk tiles (nothing else computes water out there). Set only on FarTerrainMesher's private copy.

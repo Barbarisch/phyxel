@@ -38,8 +38,13 @@ def main(argv):
     if not binary:
         sys.stderr.write("tree_forge: phyxel_floraforge is not built (build the project, or set PHYXEL_FLORAFORGE)\n")
         return 2
-    # the engine's resources (species table, presets) are read relative to the repo root
-    return subprocess.call([binary] + list(argv), cwd=REPO)
+    # the engine's resources (species table, presets) are read relative to the repo root, so the binary runs there --
+    # file arguments are resolved against the CALLER's directory first (a relative --out lands where you asked)
+    args = list(argv)
+    for i, a in enumerate(args[:-1]):
+        if a in ("--out", "--stats", "--outdir", "--batch"):
+            args[i + 1] = os.path.abspath(args[i + 1])
+    return subprocess.call([binary] + args, cwd=REPO)
 
 
 if __name__ == "__main__":

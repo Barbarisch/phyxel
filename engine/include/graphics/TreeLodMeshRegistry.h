@@ -113,7 +113,7 @@ public:
     /// whole seconds when a zoom-out pulled several new species into view at once —
     /// user-reported "huge lag spikes").
     const GpuLevel* level(int speciesId, int levelIdx) { return level(speciesId, 0, levelIdx); }
-    /// 2d.2: the mesh of (species, bucket); bucket 0 = the species' template mesh (pool-v1), 1..5 = forge-v2 buckets.
+    /// 2d.2: the mesh of (species, bucket); 1..5 = forge-v2 buckets (bucket 0, the pool-v1 template mesh, was deleted in phase 6).
     const GpuLevel* level(int speciesId, int bucket, int levelIdx);
 
     /// Main-thread pump: uploads finished CPU mesh sets to the GPU (bounded per call).

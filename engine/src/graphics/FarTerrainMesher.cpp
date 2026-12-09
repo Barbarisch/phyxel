@@ -554,7 +554,6 @@ void FarTerrainMesher::treesFromPlan(FarTileMesh& mesh, const FarFloraPlan& plan
         if (!p.forge || !floraTable) continue;
         if (!farFloraSize(*floraTable, m_generator->floraRegrowth(), p, fs, m_generator->floraGrowthG(),
                           m_generator.get())) continue;
-        const bool forge = true;
         const int sid = fs.row;
         if (sid < 0) continue;
         const TreeSpecies& a = species[size_t(sid)];
@@ -563,18 +562,17 @@ void FarTerrainMesher::treesFromPlan(FarTileMesh& mesh, const FarFloraPlan& plan
         // mesh exactly, never floating above it (the defect this representation replaces).
         const float baseY = float(quantizeTop(p.surfaceY, mesh.step)) + yBias;
 
-        // NO size jitter, deliberately: flora stamps templates unscaled, so a jittered card
-        // or mesh is ±15% off the real tree it must dissolve into at the residency handoff
-        // (user-reported correspondence break, 2026-08-02). Variety comes from the species
-        // mix in the plan, not from lying about a tree's size.
+        // NO size jitter, deliberately: each far instance is ITS plant's own forge-v2 size, so it
+        // dissolves into the real plant at the residency handoff (the correspondence break of
+        // 2026-08-02 was a jittered size).
         FarTreeInstance t;
         t.localX  = float(p.worldX - o.x) + 0.5f;
         t.localZ  = float(p.worldZ - o.y) + 0.5f;
         t.worldY  = baseY;
-        t.height  = forge ? float(fs.heightM) : a.height;
-        t.canopyR = forge ? float(fs.crownM) : a.canopyR;
-        t.packed  = packFarTree(forge ? fs.shapeClass : a.shapeClass, uint32_t(sid), a.r, a.g, a.b);
-        t.bucket  = forge ? uint32_t(fs.bucket) : 0u;
+        t.height  = float(fs.heightM);
+        t.canopyR = float(fs.crownM);
+        t.packed  = packFarTree(fs.shapeClass, uint32_t(sid), a.r, a.g, a.b);   // a: the row's colour
+        t.bucket  = uint32_t(fs.bucket);
         mesh.trees.push_back(t);
     }
 

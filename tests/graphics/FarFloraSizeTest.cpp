@@ -186,4 +186,3 @@ TEST(FarFloraSize, EveryTreePalmAndSucculentSpeciesHasAFarRow) {
     EXPECT_TRUE(missing.empty()) << "no far row: " << missing;
 }
 
-#include <chrono>

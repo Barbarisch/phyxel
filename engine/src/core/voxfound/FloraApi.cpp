@@ -242,7 +242,7 @@ json growth(FloraApiContext& c, const json& p) {
 }
 
 json placePlant(FloraApiContext& c, const json& p) {
-    if (!c.gen->floraForgeV2()) return refuse("place_plant: this world's flora generator is pool-v1");
+    if (!c.gen->floraForgeV2()) return refuse("place_plant: this world's flora is off (no forge-v2 species table)");
     const std::string id = p.value("species", std::string());
     const FloraSpecies* sp = c.gen->floraSpecies()->find(id);
     if (!sp) return refuse("place_plant: unknown species '" + id + "'");

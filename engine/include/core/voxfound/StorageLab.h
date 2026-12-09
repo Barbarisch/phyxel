@@ -162,9 +162,9 @@ struct FloraStampStats {
 /// `plantWindow` (optional; x = min X, y = min Z, z = max X, w = max Z, world columns, inclusive): only plants whose
 /// column lies inside are stamped -- planFlora(rect, inset) on a bounded world is exactly the plants inside the inset
 /// rect, so this reproduces today's bounded decoration (GameDefinitionLoader: decorateFlora, inset 8) chunk by chunk.
-/// marginM < 0 (the default) = gen.floraMarginMeters() (§3.7: pool-v1 24 m; forge-v2 from the species table).
+/// marginM < 0 (the default) = gen.floraMarginMeters() (§3.7: from the species table; 24 m with no table).
 /// forge-v2 worlds (gen.floraForgeV2()) generate each plant with the age-aware model (core/voxfound/FloraModel) at its
-/// life state at G = 0, anchored on the stem base (docs/TreeSystemPlan.md §2.3); pool-v1 stamps templates as before.
+/// life state at G = 0, anchored on the stem base (docs/TreeSystemPlan.md §2.3). (Phase 6: forge-v2 only -- no template stamping.)
 /// `lightOwner` (optional; world 1/8 m voxels, [lo, hi] inclusive): collect the glow lights (FloraStampStats::lights) of
 /// the forge-v2 plants whose stem base voxel lies inside -- give each chunk its own box so every plant has one owner.
 /// keepPlants (4.13): FloraStampStats::placed holds each plant's model (owner attribution); false = placed keeps the

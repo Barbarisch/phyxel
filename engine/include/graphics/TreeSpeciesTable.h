@@ -92,18 +92,5 @@ inline std::string floraSpeciesForFarRow(int row) {
     return {};
 }
 
-/// Template name -> species id, or -1 for non-tree flora (bush/fern/shrub/flower).
-/// Longest-prefix semantics via table order (specific rows precede their generic stem).
-inline int treeSpeciesFor(const std::string& name) {
-    if (name.find("bush") != std::string::npos || name.find("fern") != std::string::npos ||
-        name.find("shrub") != std::string::npos || name.find("flower") != std::string::npos)
-        return -1;
-    size_t n = 0;
-    const TreeSpecies* rows = treeSpeciesTable(n);
-    for (size_t i = 0; i < n; ++i)
-        if (name.rfind(rows[i].prefix, 0) == 0) return int(i);
-    return -1;
-}
-
 } // namespace Graphics
 } // namespace Phyxel

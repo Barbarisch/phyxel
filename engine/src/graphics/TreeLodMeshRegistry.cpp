@@ -373,28 +373,10 @@ void TreeLodMeshRegistry::builderLoop() {
             } else {
                 LOG_WARN("TreeLodMesh", "No flora species for far row {} -- its bucket {} trees stay cards", row, bucket);
             }
-        } else if (speciesId >= 0 && size_t(speciesId) < n) {
-            const VoxelTemplate* tpl = m_provider(rows[speciesId].meshTemplate);
-            if (tpl) {
-                const auto t0 = std::chrono::steady_clock::now();
-                const auto chain = Core::TemplateLodChain::build(*tpl);
-                const glm::vec3 anchor = stampAnchorFor(*tpl);
-                size_t totalCells = 0, totalTris = 0;
-                for (int li = 0; li < Core::TemplateLodChain::kLevelCount &&
-                                 li < int(chain.size()); ++li) {
-                    out.levels[size_t(li)] =
-                        buildLevelMesh(chain[size_t(li)], m_resolveTex, anchor);
-                    totalCells += chain[size_t(li)].cells.size();
-                    totalTris += out.levels[size_t(li)].indices.size() / 3;
-                }
-                const double ms = std::chrono::duration<double, std::milli>(
-                                      std::chrono::steady_clock::now() - t0).count();
-                LOG_INFO("TreeLodMesh", "Species {} ('{}') LOD set built off-thread: {} cells / {} tris ({}ms)",
-                         speciesId, rows[speciesId].meshTemplate, totalCells, totalTris, int(ms));
-            } else {
-                LOG_WARN("TreeLodMesh", "No template '{}' for species {} — its far trees stay cards",
-                         rows[speciesId].meshTemplate, speciesId);
-            }
+        } else {
+            // TreeSystemPlan phase 6: bucket 0 (a pool-v1 template mesh) is never emitted any more -- every far tree is a
+            // forge-v2 bucket 1..5; a stray request builds nothing (the trees stay cards)
+            LOG_WARN("TreeLodMesh", "species {} bucket 0 requested: pool-v1 template meshes were deleted", speciesId);
         }
 
         std::lock_guard<std::mutex> lock(m_doneMutex);
