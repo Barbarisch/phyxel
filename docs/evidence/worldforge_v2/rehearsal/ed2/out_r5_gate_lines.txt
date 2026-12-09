@@ -1,0 +1,4 @@
+[17:02:54.825] [INFO] [Settlement] walkability gate: 32 walkable, 0 blocked over 32 routes (10 front doors of 10 built, 0 skipped)
+[17:02:59.612] [INFO] [WorldForge] [WORLDFORGE] site 1 (village) BUILT: 10 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures
+[17:11:11.379] [INFO] [Settlement] walkability gate: 65 walkable, 0 blocked over 65 routes (20 front doors of 20 built, 0 skipped)
+[17:11:21.131] [INFO] [WorldForge] [WORLDFORGE] site 2 (town) BUILT: 22 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 2 lot failures

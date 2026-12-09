@@ -1,0 +1,4 @@
+[16:54:12.498] [INFO] [Settlement] walkability gate: 32 walkable, 1 blocked over 33 routes (10 front doors of 10 built, 0 skipped)
+[16:54:12.956] [WARN] [WorldForge] [WORLDFORGE] site 1 (village) REFUSED: unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate) - not checkpointed
+[17:04:39.836] [INFO] [Settlement] walkability gate: 32 walkable, 0 blocked over 32 routes (10 front doors of 10 built, 0 skipped)
+[17:04:44.764] [INFO] [WorldForge] [WORLDFORGE] site 1 (village) BUILT: 10 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures

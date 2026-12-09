@@ -802,3 +802,44 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     residents; ed/rehearsal_ed_r4_town_above.png is outcome 2's town (superseded binary). gate_lines.txt and
     lazy.json agree with the above. Note: the door-threshold fix is already present at 13cb66e9 (it came from the
     cut-off pass's WIP commit), not in 01cc46a6's diff. Not yet audited.
+
+================================================================================================================
+2026-12-09 - BREADTH, PASS 2: THE LAB TOWN IS BUILT BY THE EDITOR (commit 77f747e6, local). UNAUDITED AT WRITING.
+================================================================================================================
+  3 builds, all exit 0. Project region still 10x2x6 (not shipped defaults).
+  THE STOOP (lot 20 hall_house @-1039,644) - the doorsteps unit, two causes, neither special to the lot:
+    (1) planDoorstepLevels planned 185/181/178, levels restated "as built" afterwards (185 -> 186) leaving 186 -> 181,
+    a 5-micro riser; (2) the first tread shares its cell with the door spur's start band (fill only raises), so the
+    tread was 2 columns deep. The other 19 doors pass because their threshold is within one step of the next level.
+    RED (new headless TheLabTownIsBuiltWithEveryDoorWalked): "64 walkable, 1 blocked over 65 routes", doorsteps
+    "183->186 179->181". FIX: levels restated inside the plan (StreetPaver asBuilt, used by realizer and map
+    planner); a tread whose neighbours are more than a step apart is taken down across the whole cell.
+    GREEN: "65 walkable, 0 blocked over 65 routes", "183->186 179->182", 4 treads lowered (243 voxels).
+    Unit test DoorstepLevelsAsTheyStandKeepEveryRiserWithinAStep pins old (186/181) and new (186/182).
+  EDITOR, fresh database, lazy realizer:
+                    village (40 chunks)               town (56 chunks)
+    before build    50c14c9e851616e5 / 157,294,272    8fb594ad2308542e / 202,873,147
+    after build     b3ca452c1c89e652 / 158,643,725    79ceaeea9ae8a20e / 204,992,479
+    gate            32 walkable, 0 blocked            65 walkable, 0 blocked (20 doors of 20 built)
+    objects         215                               552 (20 structure, 256 fixture, 234 item, 42 template)
+    registry        10                                20
+    job             50 s                              85 s
+    The village sum moved from 6fb2a568d303dd42: 160 voxels fewer = 3 treads the new rule lowered. Restart: no
+    second build; sums, 767 objects, registry 30 equal. Engine 4.7-5.0 GB; FPS 18-27. The town's editor evidence is
+    from build 2; build 3 re-ran only the village.
+  A/B ON ONE BINARY (editor): PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP=1 -> village REFUSED "32 walkable, 1 blocked over
+    33 routes", lot 9 tavern, feet 258, undone to the pre-build sum; unset -> BUILT 32/0. The HEADLESS rig does not
+    reproduce the refusal (passes 32/0 with the switch off) - rig/editor difference unmeasured; test left DISABLED_.
+  ROUTES (one log line each now): village 32 = 10 street->door + 22 door->room; town 65 = 20 + 44 + 1 market
+    crossing (3 stall fronts recorded only). Upper-story rooms are NOT walked. The walk is Core::checkRoutes' flood
+    of the walker's box, not the character controller.
+  WARNINGS: croft clearing NOT PORTED, 0 cells over 374 columns (4 crofts, village); unplaced furniture 13 pieces
+    over 10 lots (village), 15 over 20 (town); terrace grades differ from the map: 3 lots (village), 9 (town); town
+    lot 11 approach disagrees with the map; 1 market prop not placed.
+  OPEN: 2 taverns refused (both drew footprint 'L', "no winged variant - building RECT"; stair cause unmeasured);
+    "22 buildings" is queuedBuilds.size(), 20 stand; town lights 179 after build / 187 after restart, extras not in
+    the registry, source unidentified; TheTownBuilds... on the editor-like world still red on 4 way levels;
+    ~50 other live-site tests not run; recordsAreStandingShells is a test helper (half-cells bound; headless town
+    shells 98.52-100 %), not run in the editor; default resident region (32 chunks) too small - proposal: site span
+    + 2 per axis (village 84 chunks, town 126; boot 3.63 GB at 32 vs 3.77 GB at 120, ~4x faces). Not changed.
+  MY OWN READING of ed2/rehearsal_ed_r5_town_above.png and _lot20.png is in the report to the owner.

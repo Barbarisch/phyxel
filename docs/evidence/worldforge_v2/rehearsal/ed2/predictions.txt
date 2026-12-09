@@ -1,0 +1,9 @@
+pass 2 predictions (2026-12-08, written before build 1 of this pass)
+P1 red run (TheLabTownIsBuiltWithEveryDoorWalked on the code at 7a9f7e94): RED 95 % - "64 walkable, 1 blocked over 65 routes", hall_house @-1039,644.
+   cause as read from the code and the editor log BEFORE the run: doorsteps unit (SettlementBuildService.cpp "doorsteps"): planDoorstepLevels(189, [183,179,179,179,178p,179p]) = [185,181,178,178];
+   restated as built after planning: 185 -> 186, so 186 -> 181 = 5 > 4; and cell k=1 keeps the door spur's start band (5 columns at the threshold's level) above the tread: 2 columns of tread.
+P2 after the fix (levels restated inside the plan; a tread the walker must stand on is lowered to its level across its whole cell):
+   the same test GREEN 65 % (65 walkable / 0 blocked); risk: the residents' graph or a second door of the town fails once this one passes 20 %; the lowering cuts something it should not 15 %.
+   civ village / town tests on the control world stay as they are (34/0, 75/0) 80 %; a map-agreement count moves because the map's planner states the levels the old way 35 %.
+P3 editor: town BUILT 60 %; 20 buildings standing of 22 lots, gate 65/0, ~550 objects, registry 20, job 75-90 s, engine ~4.8 GB; village sum still 6fb2a568d303dd42 80 %
+   (it changes only if a village door has a tread the walker must stand on: thresholds there are 2-5 over their first cell, 7 of 10 doors stooped).

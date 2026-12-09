@@ -1,0 +1,88 @@
+=== ARM off: PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP=[1] 16:43:10
+-rwxr-xr-x 1 reaper 197121 17029632 Dec  9 16:42 build/editor/Release/phyxel.exe
+api up after ~6s
+focus at -1540,-1040 16:44:08: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 16:51:04: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 16678
+focus at -1240,216 16:52:05: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 18300
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 16:52:26: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15213
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+PRE-BUILD sum village: {'sum': '50c14c9e851616e5', 'voxels': 157294272, 'chunks_present': 40, 'chunks_missing': 40}
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+outcome for site 1 after ~55s poll
+=== READS village_off 16:54:20
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":0,"chunks_changed_outside_snapshot":0,"chunks_left_region":0,"discarded_chunks":0,"error":"unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)","forgotten_objects":16,"id":1,"kept_dirty_chunks":0,"lights_made":38,"removed_fixtures":115,"removed_item_props":74,"removed_lights":38,"removed_locations":10,"removed_structures":10,"restored_chunks":12,"restored_voxels":1599692,"snapshot_bytes":31552960,"snapshot_chunks":40,"snapshot_chunks_added_on_arrival":0,"status":"refused","structure_leftovers_removed":{"fixtures":0,"lights":0,"props":0},"voxels_not_undone":false}],"sample_stride":4,"started":[1],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': '50c14c9e851616e5', 'voxels': 157294272, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 0 {} distinct ids 0
+lights: point_light_count 0 listed 0 distinct positions 0 held more than once 0
+registry: count 0 next 1 lights 0 props 0 fixtures 0 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 41304 working set MB 2412 private MB 4010
+free MB 10480
+job 1000000 worldforge: 1 sites complete elapsed s 106.68 units 35 / 35 over33ms 21 result {"plan_hash": "9055894318058997290", "sites": [{"error": "unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)", "gate": {"blocked": 1, "built": 10, "doors": 10, "error": "unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a roa
+   slowest units (ms): [('site 1: walkability gate', 63066), ('site 1: grading + paving ways', 8482), ('site 1: building 10/10', 1971), ('site 1: building 4/10', 1819), ('site 1: building 6/10', 1462), ('site 1: street sweep', 1459)]  sum ms 86961
+--- gate lines
+lazy: site 1 (village) - its ground is resident; realizing (hold -1304,-3,168 .. -1176,90,264)[0m
+REHEARSAL-DIAG furnish longhouse @-1215,207 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1226,193 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish longhouse @-1238,206 | BUILT-IN fireplace room 'hall' cube (5,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish hall_house @-1237,219 | BUILT-IN fireplace room 'hall' cube (5,7) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish longhouse @-1257,212 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish hall_house @-1268,198 | BUILT-IN fireplace room 'hall' cube (5,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1276,226 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1239,194 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1217,230 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish tavern @-1237,232 | BUILT-IN fireplace room 'taproom' cube (4,6) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish tavern @-1237,232 | BUILT-IN fireplace room 'kitchen' cube (7,6) (footprint cubes; the shell built it)[0m
+walkability: BLOCKED on the residents' graph - lot 9 (tavern) at (-1220,235) cannot be reached from the main street NOR left; feet there 258, the 3 x 3 round it (north row first): 279 213 213 279 258 213 279 213 213; the hub (-1201,209) feet 217[0m
+walkability gate: the residents' graph - 10 lots asked both ways to the hub, 1 cannot be left, 1 cannot be reached (refusing)[0m
+walkability gate: 32 walkable, 1 blocked over 33 routes (10 front doors of 10 built, 0 skipped)[0m
+walkability gate BLOCKED the build (1 blocked routes, 0 front door(s) unseated) - nav rebuild skipped; the settlement is a refused outcome[0m
+site 1 (village) REFUSED: unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate) - not checkpointed[0m
+lazy: site 1 undone: 1599692 voxels written back in 12 of 40 snapshot chunks (0 had left the region, 0 chunks changed OUTSIDE the snapshot and were not undone), 10 structure-registry entries removed[0m
+lazy: site 1 refused: unwalkable: 1 of 33 routes blocked (street->door, door->room, a wall's gates, the road out through a wall), 0 not walked for want of a seat (a front door, a wall gate or a road crossing) (walkability gate)[0m
+killed 41304
+remaining mine: []
+=== ARM on: PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP=[] 16:54:38
+-rwxr-xr-x 1 reaper 197121 17029632 Dec  9 16:42 build/editor/Release/phyxel.exe
+api up after ~6s
+focus at -1540,-1040 16:55:37: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 17:02:31: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 16430
+focus at -1240,216 17:03:32: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 18330
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 17:03:53: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15470
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+PRE-BUILD sum village: {'sum': '50c14c9e851616e5', 'voxels': 157294272, 'chunks_present': 40, 'chunks_missing': 40}
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+outcome for site 1 after ~30s poll
+=== READS village_on 17:04:51
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":10,"error":"","id":1,"status":"built"}],"sample_stride":4,"started":[1],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': 'b3ca452c1c89e652', 'voxels': 158643725, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'template': 16, 'item': 74, 'structure': 10} distinct ids 215
+lights: point_light_count 72 listed 72 distinct positions 72 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 45064 working set MB 2744 private MB 4324
+free MB 9974
+job 1000000 worldforge: 1 sites complete elapsed s 50.931 units 35 / 35 over33ms 22 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 10, "id": 1, "lot_failures": 0, "residents": 0, "status": "built", "tier": "village"}], "success": true}
+   slowest units (ms): [('site 1: grading + paving ways', 8535), ('site 1: nav rebuild', 4868), ('site 1: walkability gate', 3499), ('site 1: building 10/10', 1998), ('site 1: building 4/10', 1786), ('site 1: street sweep', 1458)]  sum ms 32325
+--- gate lines
+lazy: site 1 (village) - its ground is resident; realizing (hold -1304,-3,168 .. -1176,90,264)[0m
+REHEARSAL-DIAG furnish longhouse @-1215,207 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1226,193 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish longhouse @-1238,206 | BUILT-IN fireplace room 'hall' cube (5,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish hall_house @-1237,219 | BUILT-IN fireplace room 'hall' cube (5,7) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish longhouse @-1257,212 | BUILT-IN fireplace room 'hall' cube (0,5) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish hall_house @-1268,198 | BUILT-IN fireplace room 'hall' cube (5,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1276,226 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1239,194 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish croft @-1217,230 | BUILT-IN fireplace room 'house' cube (0,0) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish tavern @-1237,232 | BUILT-IN fireplace room 'taproom' cube (4,6) (footprint cubes; the shell built it)[0m
+REHEARSAL-DIAG furnish tavern @-1237,232 | BUILT-IN fireplace room 'kitchen' cube (7,6) (footprint cubes; the shell built it)[0m
+walkability gate: the residents' graph - 10 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)[0m
+walkability gate: 32 walkable, 0 blocked over 32 routes (10 front doors of 10 built, 0 skipped)[0m
+site 1 (village) BUILT: 10 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 0 lot failures[0m
+lazy: site 1 built[0m
+killed 45064
+remaining mine: []
+DRIVE AB DONE 17:05:08
