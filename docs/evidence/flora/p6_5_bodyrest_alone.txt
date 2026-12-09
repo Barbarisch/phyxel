@@ -1,0 +1,14 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from VoxFoundBodyRest
+[ RUN      ] VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild
+[body rest] F55c H4 extraction poses: 2 chunks, 229 passes (cap 4), 916 baked, 19 checks + end, 0 mismatches; per body median 0.072 ms (max 0.370); per pass median 0.405 ms, max 0.899; 120027 ms in all
+[body rest] F55c H4 random rotations: 2 chunks, 229 passes (cap 4), 914 baked, 19 checks + end, 0 mismatches; per body median 0.158 ms (max 0.643); per pass median 0.789 ms, max 2.595; 104023 ms in all
+[       OK ] VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild (249292 ms)
+[----------] 1 test from VoxFoundBodyRest (249292 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (249293 ms total)
+[  PASSED  ] 1 test.

@@ -1272,6 +1272,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         }
         WorldGenerator gen(type, seed);
         gen.loadBiomes("resources/biomes.json");
+        // TreeSystemPlan phase 6 (audit #3): forge-v2 plants only through a recipe -- a fresh one (a new world's)
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
         float lo = std::numeric_limits<float>::max(), hi = -lo;
         for (int x = x0 - 1; x <= x0 + size; ++x)
             for (int z = z0 - 1; z <= z0 + size; ++z) {
@@ -4394,6 +4396,12 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             else gen.setFloraStandAgeOverrides(voxFoundFloraRecipe);
             voxFoundFloraRecipeLoaded = true;
         }
+    }
+    // TreeSystemPlan phase 6 (audit #3): with no world recipe (none stored, or "recipe":"none") the generator gets a
+    // fresh one (a new world's) -- forge-v2 plants only through a recipe; a world recipe that turned flora OFF stays off
+    if (recipeUsed == "biomes.json") {
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+        recipeUsed = "biomes.json + a fresh forge-v2 flora recipe";
     }
     voxFoundRegenCancel();   // audit 4 #3: the region is rebuilt whole at today's state -- a running re-stamp is moot
     voxFoundHeld.clear();    // audit 7 #6: the rebuilt region shows every plant at today's state

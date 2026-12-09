@@ -646,3 +646,62 @@ TEST(FloraPlan, LoaderPinsForgeV2Always) {
     askPool["floraGenerator"] = "pool-v1";
     EXPECT_EQ(floraGeneratorOf(loaderRecipe(askPool, false)), "forge-v2") << "a definition asking for pool-v1 is ignored";
 }
+
+// Phase 6 audit #1 (important): a LEGACY recipe rewritten by a writer that round-trips the stored JSON (the flora save,
+// worldforge apply: fromJson(stored) -> toJson) must stay a world WITH flora. RED before the fix: toJson wrote a
+// snapshot-less forge-v2 block, the next load read it as "forge-v2 without its snapshot" -> flora OFF.
+TEST(FloraPlan, LegacyRecipeSurvivesARewriteWithoutItsSnapshot) {
+    const std::string root = repoRoot();
+    ASSERT_FALSE(root.empty());
+    WorldGenerator src(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(src.loadBiomes(root + "/resources/biomes.json"));
+    nlohmann::json j = newRecipeJson(src);
+    j.erase("flora");                                                    // a world made before forge-v2
+    const std::string rewritten = WorldRecipe::fromJson(j.dump()).toJson();   // a writer's round trip
+    WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(rewritten));
+    EXPECT_TRUE(gen.floraForgeV2()) << "the rewritten legacy recipe still upgrades";
+    EXPECT_FALSE(gen.floraOff()) << "flora must not be switched off by a re-save";
+}
+
+// Phase 6 audit #2 (important): the loader PERSISTS the upgrade -- the stored recipe of a legacy world gets its species
+// table + map snapshot on its first load, so later loads never read today's resource files (no drift). RED before the
+// fix: the loader applied the legacy recipe but never wrote it back.
+TEST(FloraPlan, LoaderPersistsTheLegacyUpgrade) {
+    const std::string root = repoRoot();
+    ASSERT_FALSE(root.empty());
+    const auto path = std::filesystem::temp_directory_path() / "phyxel_flora_legacy_world.db";
+    std::filesystem::remove(path);
+    WorldGenerator src(WorldGenerator::GenerationType::Flat, 13u);
+    ASSERT_TRUE(src.loadBiomes(root + "/resources/biomes.json"));
+    nlohmann::json legacy = newRecipeJson(src);
+    legacy.erase("flora");
+    legacy["type"] = "Flat";
+    {
+        WorldStorage ws(path.string());
+        ASSERT_TRUE(ws.initialize());
+        ASSERT_TRUE(ws.setMeta("recipe", legacy.dump()));
+    }
+    std::string stored;
+    {
+        Phyxel::Physics::PhysicsWorld physics;
+        ASSERT_TRUE(physics.initialize());
+        ChunkManager cm;
+        cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        cm.setPhysicsWorld(&physics);
+        ASSERT_TRUE(cm.initializeWorldStorage(path.string()));
+        Phyxel::Core::GameSubsystems subs;
+        subs.chunkManager = &cm;
+        const nlohmann::json flat = {{"type", "Flat"}, {"seed", 13},
+                                     {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"to", {{"x", 0}, {"y", 0}, {"z", 0}}}};
+        const auto r = Phyxel::Core::GameDefinitionLoader::load(nlohmann::json{{"world", flat}}, subs);
+        ASSERT_TRUE(r.success) << r.error;
+        stored = cm.getWorldStorage()->getMeta("recipe");
+    }
+    std::filesystem::remove(path);
+    const WorldRecipe back = WorldRecipe::fromJson(stored);
+    EXPECT_EQ(back.floraGenerator, "forge-v2");
+    EXPECT_FALSE(back.floraSpeciesJson.empty()) << "the upgrade's snapshot is written to world.db";
+    EXPECT_FALSE(back.floraSpeciesMapJson.empty());
+}

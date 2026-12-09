@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "core/voxfound/ClusterCullGpu.h"
 #include "core/voxfound/FaceBuilderGpu.h"
 #include "core/voxfound/Mesher.h"
@@ -212,6 +213,7 @@ TEST_F(VoxFoundFaceBuilderGpu, ForestWithFloraEqualsTheReference) {
     ASSERT_TRUE(fs::exists(root / "resources" / "templates_g8")) << "repo root not found from " << fs::current_path();
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     gen.loadBiomes((root / "resources" / "biomes.json").string());
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     const int x0 = 8160, z0 = 96;
     float lo = std::numeric_limits<float>::max();
     for (int x = x0 - 1; x <= x0 + 32; ++x)
@@ -298,6 +300,7 @@ TEST_F(VoxFoundFaceBuilderGpu, UniformBlockSkipTiming) {
     ASSERT_TRUE(fs::exists(root / "resources" / "templates_g8"));
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     gen.loadBiomes((root / "resources" / "biomes.json").string());
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     struct Case { const char* name; VoxelArea a; SprigParams sp; bool cards; };
     std::vector<Case> cases;
     {
@@ -380,6 +383,7 @@ TEST_F(VoxFoundFaceBuilderGpu, ChunksAreInvisible) {
     ASSERT_TRUE(fs::exists(root / "resources" / "templates_g8"));
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     gen.loadBiomes((root / "resources" / "biomes.json").string());
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     float lo = std::numeric_limits<float>::max();
     for (int x = 8159; x <= 8192; ++x)
         for (int z = 95; z <= 128; ++z) lo = std::min(lo, gen.sampleSurface(x, z).bedHeight);

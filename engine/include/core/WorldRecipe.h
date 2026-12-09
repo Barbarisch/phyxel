@@ -156,7 +156,10 @@ struct WorldRecipe {
         if (bakeFloodsTerrain) { root["bakeFloodsTerrain"] = true; root["bakeMinStride"] = bakeMinStride; }
         if (levelRivers) root["levelRivers"] = true;
         if (fallingRiverStage) root["fallingRiverStage"] = true;
-        {   // phase 6: every recipe writes its flora block (forge-v2 is the only generator)
+        // phase 6 (audit #1): a forge-v2 recipe writes its flora block; a LEGACY recipe without a snapshot writes NONE,
+        // so a writer's round trip (fromJson(stored) -> toJson) keeps it legacy (upgraded at apply) instead of turning
+        // it into "forge-v2 without its snapshot" (flora OFF)
+        if (!(floraLegacyUpgrade && floraSpeciesJson.empty())) {
             nlohmann::json fl = {{"generator", floraGenerator}, {"regrowth", floraRegrowth},
                                  {"growth", {{"mode", floraGrowthMode}, {"yearsPerDay", floraYearsPerDay},
                                              {"maxDaysPerStep", floraMaxDaysPerStep}}}};

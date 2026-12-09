@@ -34,20 +34,22 @@ A refused call returns `{"error": "..."}` with the reason — nothing changed. U
 | Action | Fields | Returns / does |
 |---|---|---|
 | `species` | — | `species: [{id, form, max_lifespan_yr}]` in table order (the valid `species` ids and the age range) |
-| `preview` | `species`, `age` (y), `seed`, `state` (`alive`/`dead`), `years_dead` | height_m, crown_radius_m, trunk_diameter_m, nodes, voxels, stage, life_state, generator_version — nothing is placed |
-| `place_plant` | `species`, `age` (y), `x`, `z` (m), `seed` (omitted = hashed from the position), `rate`, `pinned`, `force` | the stored record — or a refusal naming the **blocking plant** when another plant of the same layer is within the species' spacing (`force: true` overrides) |
-| `stand_age` | rectangle `x0,z0,x1,z1` (m), `age_min`, `age_max` (y), `include_recorded` | paints the age of the **generated** plants inside (each picks its age in the range by hash); stored in the world recipe. Recorded (placed / damaged) plants only with `include_recorded` |
+| `preview` | `species`, `age` (y; default 0.3 × the species' max lifespan), `seed` (default 1), `state` (`alive`/`dead`), `years_dead` | height_m, crown_radius_m, trunk_diameter_m, nodes, voxels, stage, life_state, generator_version — nothing is placed |
+| `place_plant` | `species`, `age` (y; default 0.3 × the species' max lifespan), `x`, `z` (m), `seed` (omitted = hashed from the position), `rate`, `pinned`, `force` | the stored record — or a refusal naming the **blocking plant** when another plant of the same layer is within the species' spacing at that age (`force: true` overrides), or when a placed plant already stands at that exact spot |
+| `stand_age` | rectangle `x0,z0,x1,z1` (m, ≤ 4096 m square), `age_min`, `age_max` (y, each clamped to [0, 10 000]; an `age_max` below `age_min` is raised to it), `include_recorded` | paints the age of the **generated** plants inside (each picks its age in the range by hash; the model clamps each to its species' lifespan); stored in the world recipe. Recorded (placed / damaged) plants only with `include_recorded` |
 | `state` | `x`, `z` (m) (the nearest plant within 2 m; `radius` 0.5..8, `woody`) | form, species, seed, generation, age0, g0, rate, pinned, age, stage, life_state, decay_stage, cause, felled, cut_height, severed, stunted_stage, recorded, placed, layer |
 | `plant` | `x`, `z` + any of `set_age` (y), `rate`, `pinned` | edits one plant's record (age / growth rate / pinned) |
 | `damage` | `x`, `z`, `kind` = `stunt` \| `kill` \| `notch` \| `sever` \| `fell` \| `leaf`, `cause`, `notch_fraction` (0–1, notch), `height` (m, notch / fell), `dir` (notch), `node` (sever / leaf) | life_state before → after, the record, decay_stage. A notch ≥ the species' kill fraction (or a full ring) kills; a fell never raises an earlier cut |
 | `growth` | `mode` (`frozen`\|`clock`\|`scripted`), `years_per_day`, `max_days_per_step`, `advance_years` (+ optional rectangle `x0,z0,x1,z1` for a regional advance) | mode, rate, `G` (the growth counter, years), plants_advanced, and the re-stamp status: `restamp_pending`, `restamp_held` (plants waiting because a character stands in them), `restamp_last` (chunks, voxels_changed, worker gen_ms, main-thread max_frame_ms, frame breakdown) |
 
 Clamps (reason at each clamp in the code): `age` / `set_age` to [0, the species' max lifespan]; `rate` to [0, 100];
-`advance_years` to [0, 10 000] per call; `years_per_day` ≥ 0; `max_days_per_step` ≥ 1; a regional advance ≤ 4096 m
-square; `stand_age` rectangles must be valid (`age_min` ≤ `age_max`).
+`advance_years` to [0, 10 000] per call; `years_per_day` ≥ 0; `max_days_per_step` ≥ 1; a regional advance and a
+`stand_age` rectangle ≤ 4096 m square; `stand_age` ages to [0, 10 000] (`age_max` ≥ `age_min`); `state` / `damage`
+pick the nearest stem within `radius` (default 2 m, clamped to [0.5, 8]).
 
-Structures clear their lot through the same records: a building fells every plant whose voxels reach its footprint
-(felled + noRegrow) — only once the building is placed.
+Structures clear their lot through the same records (the `clear_lot` action, `x0,z0,x1,z1`, `cause`): a building
+fells every plant whose voxels reach its footprint (felled + noRegrow) — only once the building is placed. Call it
+yourself only to clear ground the same way a building would.
 
 ## Verify in the world — never trust a reply alone
 
@@ -85,6 +87,7 @@ succulent) — count plant voxels by that, never by a name prefix.
   the water system).
 - Streaming into old-growth forest stalls the stream install (recorded, owned by the streaming system).
 - `templates_g8/nature/*.voxel` are an optional asset cache (bake them with `python tools/tree_forge.py --batch
-  tools/forge_library.json --outdir …`); the world never stamps them.
+  tools/forge_library.json --outdir …`); world generation never stamps them (only the debug preview's explicit
+  `"templates"` list does, for side-by-side comparisons).
 - Tools: `python tools/tree_forge.py` is a thin wrapper around the engine's `phyxel_floraforge` CLI (one algorithm
   for tools and engine).

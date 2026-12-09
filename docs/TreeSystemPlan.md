@@ -950,6 +950,35 @@ Rig F live green + stub red on the final build. Phase 2a DONE (4b378f78). New wo
     WorldModel, README and the game-dev world skill (`phyxel_world` now teaches the flora API, not gen_tree.py)
     updated. Materials: no material changed in phase 6. `python tools/asset_index.py --validate`: clean (exit 0, 241
     templates, catalog unchanged).
+  - **6.5 audit (independent solution-auditor, 2026-12-08) -- findings and fixes.** IMPORTANT, fixed red-first:
+    (1) a legacy world lost its flora on its first recipe rewrite (toJson wrote a snapshot-less forge-v2 block; the
+    flora save and worldforge apply round-trip the stored JSON) -> a legacy recipe without a snapshot now writes NO
+    flora block; (2) the legacy upgrade was never persisted (every load re-read today's resources -- the drift the
+    snapshot prevents) -> the loader writes the upgraded flora fields (species table + map snapshot) back to world.db,
+    nothing else changes; makeRecipe clears floraLegacyUpgrade once it attaches a snapshot. Red (`p6_audit_red.txt`,
+    old code): `FloraPlan.LegacyRecipeSurvivesARewriteWithoutItsSnapshot` (flora OFF after the rewrite),
+    `FloraPlan.LoaderPersistsTheLegacyUpgrade` (empty snapshot stored) -> green (`p6_audit_green.txt`). Also fixed: the
+    debug previews (one-chunk `"flora":true` and the region preview without a world recipe) apply a fresh forge-v2
+    recipe (they planted nothing); tests that had gone VACUOUS (planning / stamping flora without a recipe after
+    6.2) apply one -- VoxFoundMesher x4, FarTreeImpostor, TerrainGenRate.WorkerThreadsEqualOneThread, the GPU
+    integration tests (23 / 23 green); the far-impostor height bound is the tallest tree on record (112.1 m, §5), not
+    the old templates' 40 m (old spruce reach 43-44 m); FloraAPI.md corrected against the code (stand_age clamps and
+    age_max raise, place_plant's same-spot refusal, the 0.3 x lifespan default age, preview seed 1, clear_lot, the
+    debug template stamp). Nits still open (dead code, stale comments): the far tier's bucket-0 template meshes
+    (TreeLodMeshRegistry), treeSpeciesFor, FarTerrainMesher's dead ternaries, stampFlora's unused templateDir,
+    stale pool-v1 comments in StorageLab.h / WorldGenerator.h / LodTierLedger rows 5-6, place_plant's "pool-v1"
+    refusal text, tools/tree_forge.py resolving a relative --out against the repo.
+  - **FULL UNIT SUITE (2026-12-09, `p6_5_full_suite2.txt`): 4,535 passed, 13 skipped, 5 failed.** Three are the
+    owner-WAIVED non-flora failures (RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains,
+    VoxFoundBridge8.PiersReachTheGroundOnALongSpan, CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheReal-
+    Loader). VoxFoundBodyRest.F55cRegionEditEqualsFullRebuild: a timing bound under full-suite load (max pass 3.107 ms
+    vs 3.0; 0 mismatches) -- passes alone (max 2.595 ms, `p6_5_bodyrest_alone.txt`): load-sensitive, not flora.
+    **VoxFoundMesher.LodLevelsAreChunkIndependentAndScaleExactly: a LATENT voxel-LOD defect EXPOSED by phase 6** (the
+    test had stamped pool-v1 templates; with forge-v2 content it fails): lodDown's neighbour step reads border-sensitive
+    surface flags of neighbouring cells, so a level's dependence reaches ~1+2+4+8 voxels -- more than a chunk's 1 m
+    (8-voxel) margin at level 3. A chunk-visibility defect of the coarse LOD levels (VoxelFoundationPlan F2.14), visible
+    only with distance LOD on (off by default: lod_levels / lod_auto). Not flora: recorded, raised to the owner; the
+    test is left red, not weakened.
     Also: a stress run hung 15 h with the engine idle on 2026-12-07 (cause not caught); the rigs now have a hard
     deadline that dumps every thread's stack and stops the engine.
     - NOT done yet: stream tick capture (a stream job started before a tick shows its chunks at the old stage until the

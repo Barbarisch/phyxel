@@ -205,6 +205,7 @@ void WorldGenerator::makeFloraRecipe(WorldRecipe& r) const {
         r.floraSpeciesMapJson = a.floraSpeciesMapJson;
         r.floraGeneratorVersion = a.floraGeneratorVersion;
         r.floraStandAgeOverrides = a.floraStandAgeOverrides;
+        r.floraLegacyUpgrade = a.floraLegacyUpgrade;   // the applied pin (an upgraded legacy world: false + its snapshot)
         return;
     }
     // New worlds pin forge-v2 and snapshot the species table + map; without them (missing files) the recipe carries
@@ -222,6 +223,7 @@ void WorldGenerator::makeFloraRecipe(WorldRecipe& r) const {
     r.floraSpeciesJson = species;
     r.floraSpeciesMapJson = map;
     r.floraGeneratorVersion = Core::VoxFound::kFloraGeneratorVersion;
+    r.floraLegacyUpgrade = false;   // it carries its own snapshot now
 }
 
 void WorldGenerator::applyFloraRecipe(const WorldRecipe& r) {

@@ -551,6 +551,20 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
                          "Regenerate the world to change its sea level.");
             generator.applyRecipe(recipe);
             LOG_INFO("GameDefinitionLoader", "World: applied generation recipe from world.db");
+            // TreeSystemPlan phase 6 (audit #2): a LEGACY recipe (no forge-v2 snapshot) was upgraded at apply -- persist
+            // the upgrade's flora fields (the species table + map snapshot) so later loads never re-read today's
+            // resource files; nothing else in the stored recipe changes
+            if (recipe.floraLegacyUpgrade && generator.floraForgeV2()) {
+                const WorldRecipe up = generator.makeRecipe();
+                recipe.floraGenerator = up.floraGenerator;
+                recipe.floraRegrowth = up.floraRegrowth;
+                recipe.floraSpeciesJson = up.floraSpeciesJson;
+                recipe.floraSpeciesMapJson = up.floraSpeciesMapJson;
+                recipe.floraGeneratorVersion = up.floraGeneratorVersion;
+                recipe.floraLegacyUpgrade = false;
+                if (storage->setMeta("recipe", recipe.toJson()))
+                    LOG_INFO("GameDefinitionLoader", "World: a pre-forge recipe upgraded to forge-v2 and persisted");
+            }
         } else {
             recipe.type = typeStr;
             if (storage->setMeta("recipe", recipe.toJson()))
