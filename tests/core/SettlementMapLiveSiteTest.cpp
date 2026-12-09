@@ -517,6 +517,9 @@ StandingShells recordsAreStandingShells(LiveSiteRig& rig, int builtCount, const 
     size_t worstNum = 0, worstDen = 0;
     for (const auto& st : rig.w.structures) {
         const auto cs = rig.w.shellStanding(st.id);
+        // the 35th audit: the exact fraction per building, on record (the assertion's bound is HALF the shell's cells)
+        std::printf("[ shells ]   %s: registry id %d stands %zu of %zu shell cells (%.2f %%)%s", tag, st.id, cs.second, cs.first,
+                    cs.first ? 100.0 * static_cast<double>(cs.second) / static_cast<double>(cs.first) : 0.0, chr10().c_str());
         if (cs.first && (worstDen == 0 || cs.second * worstDen < worstNum * cs.first)) { worstNum = cs.second; worstDen = cs.first; }
     }
     std::printf("[ shells ] %s: %d shells painted by the sink, %d registry entries, %d structure records, %d reported built; %d painted and cleared since, %d records without a standing registry shell, %d records under half standing; the least standing shell %zu of %zu cells\n",
@@ -6523,6 +6526,64 @@ TEST(SettlementMapLiveSiteTest, DISABLED_TheLabVillageBuiltHeadlessIsTheEditorsV
 // 56 chunks differing, the largest (-34,0,21): StoneBricks 69,008 in the editor, 71,483 in the rig - not explained.)
 TEST(SettlementMapLiveSiteTest, DISABLED_TheLabTownBuiltHeadlessIsTheEditorsTown) {
     labSiteBuiltHeadlessAgainstTheEditor({2, "town", glm::ivec3(-1190, -8, 610), glm::ivec3(-1002, 85, 718), "refused", "8fb594ad2308542e", 202873147LL});
+}
+// THE LAB TOWN'S STOOP (the pass after the 34th audit's; the editor refused this town on ONE route, twice): lot 20, a
+// hall house the map gives NO SEAT (no paving within the seat's reach of its door), stands 11 micro over the way its
+// door spur meets - threshold 189, the ground outward 183 179 179 179, the way 178. The doorsteps planned 185 181 178
+// 178 and restated them as built AFTER planning (185 -> 186): a 5-micro riser against a step-up of 4; and the first
+// tread shares its cell with the spur's band at the threshold's level - 2 micro columns deep where the walker is 5 wide.
+// THE CONTRACT (L3, on the built voxels): the lab town built through the sink passes its gate - every front door
+// walked from the street and to its rooms, every lot joined to the hub both ways. RED on the code before the fix:
+// "64 walkable, 1 blocked over 65 routes", hall_house @-1039,644 street -> door.
+TEST(SettlementMapLiveSiteTest, TheLabTownIsBuiltWithEveryDoorWalked) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] { return labHamletRecipe(); };
+    ASSERT_TRUE(rig.setUp(2, 24)) << rig.why;
+    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    ASSERT_EQ(rig.site->tier, "town");
+    const auto out = realize(rig, /*legacyLayout=*/false);
+    ASSERT_FALSE(out.contains("plan_error")) << "the planner refused the lab town: " << out.dump();
+    EXPECT_GT(out.value("built", -1), 0);
+    EXPECT_EQ(out.value("doors", -1), out.value("built", -2)) << "every built building records a front door for the gate";
+    EXPECT_EQ(out.value("blocked", -1), 0) << "a route of the lab town is blocked";
+    EXPECT_EQ(out.value("gate", std::string()), "passed") << "the lab town does not pass its gate";
+    if (out.contains("paths") && out["paths"].contains("doorsteps")) std::printf("[ labtown ] doorsteps: %s\n", out["paths"]["doorsteps"].dump().c_str());
+}
+// THE A/B OF THE ASKED CELL'S SEAT (the 35th audit: the red and the green of the door-threshold fix were on two
+// binaries). ONE binary, the lab village (site 1) built headless twice: with {"nav_seat_from_threshold": false} - the
+// rule before the fix, a lot's asked cell seated from the top of its column - the tavern (lot 9) is asked on its own
+// gable roof and the build is refused on that one entry; without the switch the same village passes.
+// DISABLED_, RED AS WRITTEN AND LEFT SO (2026-12-09, scratch ed/out_r6/ab_village.txt): in the RIG the arm with the
+// switch off passes too - "gate passed, 32 walkable, 0 blocked" - so the rig does not reproduce what the editor
+// measured (the editor on the same rule: refused, 32 + 1, feet 258 on the roof). The rig's read of that column's top
+// is not the editor's; the cause is not measured. The A/B that shows the fix is the EDITOR's, by the environment
+// switch PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP (scratch ed/out_r7). The assertions below are kept as they were written.
+TEST(SettlementMapLiveSiteTest, DISABLED_TheLabVillagesTavernIsAskedAtItsDoorsThresholdNotOnItsRoof) {
+    for (const bool fromThreshold : {false, true}) {
+        LiveSiteRig rig;
+        rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+        rig.recipeFn = [] { return labHamletRecipe(); };
+        ASSERT_TRUE(rig.setUp(1, 24)) << rig.why;
+        nlohmann::json overrides = nlohmann::json::object();
+        if (!fromThreshold) overrides["nav_seat_from_threshold"] = false;
+        const auto out = realize(rig, /*legacyLayout=*/false, overrides);
+        ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+        int graphEntries = 0; std::string graphLabel;
+        const auto walk = out.value("routes", nlohmann::json::array());
+        for (const auto& r : (out.contains("paths") && out["paths"].contains("walkability") ? out["paths"]["walkability"].value("routes", nlohmann::json::array()) : walk))
+            if (r.value("nav_graph", false)) { ++graphEntries; graphLabel = r.value("label", std::string()); }
+        std::printf("[ A/B ] asked cell seated %s: gate %s, %d walkable, %d blocked; residents'-graph entries %d (%s)%s", fromThreshold ? "from the door's threshold" : "from the top of its column (the rule before)",
+                    out.value("gate", std::string("?")).c_str(), out.value("walkable", -1), out.value("blocked", -1), graphEntries, graphLabel.c_str(), chr10().c_str());
+        if (fromThreshold) {
+            EXPECT_EQ(out.value("gate", std::string()), "passed") << "the lab village does not pass with the asked cell seated from the threshold";
+            EXPECT_EQ(out.value("blocked", -1), 0);
+        } else {
+            EXPECT_EQ(out.value("gate", std::string()), "blocked") << "the rule before the fix no longer refuses the lab village: the A/B shows nothing";
+            EXPECT_EQ(out.value("blocked", -1), 1) << "the rule before the fix blocks another number of routes than the one tavern entry";
+            EXPECT_EQ(out.value("walkable", -1), 32);
+        }
+    }
 }
 // REHEARSAL-DIAG: the settlement MAP of a lab site as planned (nothing built) - every lot and way, world cubes.
 // Environment REHEARSAL_LABSITE = the site id (default 2, the town). Prints; asserts set-up only.

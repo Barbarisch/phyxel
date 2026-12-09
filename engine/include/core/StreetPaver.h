@@ -146,8 +146,12 @@ int padCubeForStreet(int wayFeetMicro, int thresholdAbovePadMicro, int stepUpMic
 /// target standing level (INT_MIN = leave as found): below the ground it is a CUT, above it a FILL. Without a paved
 /// cell in reach the descent rule of planDoorstepFills stands (fills only). If the unpaved cells cannot bring the
 /// descent within a step of the way, the way's EDGE cell takes one sill (the one exception that touches paving).
+/// `asBuilt` (rehearsal, the lab town's stoop): a standing level as it WILL STAND on the world the treads are laid in
+/// (the 1/8 m world: VoxFound::microFeetAsBuilt - a level can stand one micro higher than stated). Each level is
+/// restated as it is planned, so the NEXT riser is measured from what stands: restating the finished plan afterwards
+/// turned 189 -> 185 -> 181 into 189 -> 186 -> 181, a 5-micro riser. Null = the levels stand as stated.
 std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& groundFeet, const std::vector<bool>& paved,
-                                    int stepUpMicro);
+                                    int stepUpMicro, const std::function<int(int)>& asBuilt = nullptr);
 
 /// Rehearsal merge (the first village, lots 1, 3, 8: approach cells stood a micro or more off the map's). A paving
 /// plan is written in 1/9 m micro columns and rows; on a world of 1/8 m voxels nine of them stand on eight, so a

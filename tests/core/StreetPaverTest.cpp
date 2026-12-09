@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include "core/StreetPaver.h"
+#include "core/voxfound/MicroVoxelRelation.h"
 #include "core/TraversalProbe.h"
 
 using namespace Phyxel::Core;
@@ -577,6 +578,46 @@ TEST(StreetPaverTest, PadCubeForStreetPutsTheThresholdAtOrAboveTheWay) {
 // lintel. The stoop as levels: the unpaved cells between the door and the first paved cell (the way) take the line
 // from the threshold down to the way, a cut where the ground stands above it, a fill where below, never above the
 // threshold; the way is never touched except for one sill on its edge when the unpaved cells cannot reach it.
+// Rehearsal (the lab town's lot 20, refused by the editor on this stoop): a threshold 11 micro over the way with four
+// unpaved cells between. On the 1/8 m world a level can stand one micro higher than stated (VoxFound::microFeetAsBuilt);
+// the plan made in stated levels and restated afterwards - what the doorsteps unit and the map's planner did - gives
+// 189 -> 186 -> 181: a riser of 5. Restated INSIDE the plan every riser of what stands is within the step.
+TEST(StreetPaverTest, DoorstepLevelsAsTheyStandKeepEveryRiserWithinAStep) {
+    const int kStep = 4;
+    const std::vector<int> ground = {183, 179, 179, 179, 178, 179};
+    const std::vector<bool> paved = {false, false, false, false, true, true};
+    const auto asBuilt = [](int f) { return Phyxel::Core::VoxFound::microFeetAsBuilt(f); };
+    const auto risersOver = [&](const std::vector<int>& levels) {
+        int over = 0, prev = 189;
+        for (size_t i = 0; i < ground.size(); ++i) {
+            const int lv = levels[i] != INT_MIN ? levels[i] : ground[i];
+            if (prev - lv > kStep || lv > prev + kStep) ++over;
+            prev = lv;
+            if (paved[i]) break;
+        }
+        return over;
+    };
+    // THE RED, kept as a measurement of the old order: plan, then restate
+    std::vector<int> after = Phyxel::Core::planDoorstepLevels(189, ground, paved, kStep);
+    for (int& f : after) if (f != INT_MIN) f = asBuilt(f);
+    std::printf("[ stoop ] planned then restated: %d %d %d %d (risers over the step: %d)%c", after[0], after[1], after[2], after[3], risersOver(after), 10);
+    EXPECT_EQ(after[0], 186); EXPECT_EQ(after[1], 181);
+    EXPECT_EQ(risersOver(after), 1) << "the old order no longer shows the 5-micro riser this test is the red of";
+    // THE RULE: restated inside the plan
+    const std::vector<int> inside = Phyxel::Core::planDoorstepLevels(189, ground, paved, kStep, asBuilt);
+    std::printf("[ stoop ] restated inside the plan: %d %d %d %d (risers over the step: %d)%c", inside[0], inside[1], inside[2], inside[3], risersOver(inside), 10);
+    EXPECT_EQ(risersOver(inside), 0) << "a riser of the stoop as it stands is over the walker's step-up";
+    for (size_t i = 0; i < 4; ++i) if (inside[i] != INT_MIN) EXPECT_EQ(inside[i], asBuilt(inside[i])) << "a level is stated that will not stand";
+    // every threshold 170..200 over the same ground: no riser over the step, no level above the one before it
+    for (int t = 179; t <= 200; ++t) {
+        const std::vector<int> lv = Phyxel::Core::planDoorstepLevels(asBuilt(t), ground, paved, kStep, asBuilt);
+        int prev = asBuilt(t), over = 0, up = 0;
+        for (size_t i = 0; i < 4; ++i) { const int l = lv[i] != INT_MIN ? lv[i] : ground[i]; if (prev - l > kStep) ++over; if (lv[i] != INT_MIN && l > prev) ++up; prev = l; }
+        EXPECT_EQ(over, 0) << "threshold " << asBuilt(t);
+        EXPECT_EQ(up, 0) << "threshold " << asBuilt(t);
+    }
+}
+
 TEST(StreetPaverTest, DoorstepLevelsCutAndFillTheApproachToTheWay) {
     const int kStep = 4;
     // the village hall house (threshold 887 after the pad rule; the setback cell at 900, the way at 883 from the next)

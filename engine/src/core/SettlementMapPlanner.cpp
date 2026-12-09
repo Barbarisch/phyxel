@@ -1939,11 +1939,13 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                     paved.push_back(true); kw = k - 1;
                 }
                 if (kw >= 0) {
-                    const std::vector<int> levels = planDoorstepLevels(l.threshold, ground, paved, kStepUp);
+                    // a tread's level as it will stand on the voxel world, restated INSIDE the plan (the doorsteps unit
+                    // states its own the same way - StreetPaver.h, planDoorstepLevels' asBuilt)
+                    const std::function<int(int)> asBuilt = in.levelsStandOnVoxels ? std::function<int(int)>([](int f) { return VoxFound::microFeetAsBuilt(f); }) : std::function<int(int)>();
+                    const std::vector<int> levels = planDoorstepLevels(l.threshold, ground, paved, kStepUp, asBuilt);
                     for (int i = 0; i <= kw; ++i) {
                         const size_t si = static_cast<size_t>(i);
-                        // a tread's level as it will stand on the voxel world (the doorsteps unit states its own the same way)
-                        const int tread = (levels[si] != INT_MIN && in.levelsStandOnVoxels) ? VoxFound::microFeetAsBuilt(levels[si]) : levels[si];
+                        const int tread = levels[si];
                         l.approach.push_back({l.doorX + n.x * (i + 1), l.doorZ + n.y * (i + 1), tread != INT_MIN ? tread : ground[si]});
                     }
                     l.hasApproach = true;

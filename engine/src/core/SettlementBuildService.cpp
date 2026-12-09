@@ -3688,6 +3688,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 if (!air.empty()) approachMicrosCleared += static_cast<int>(chunkManager->voxFoundWrite()(air, "settlement_approach_ground"));
             };
             int stooped = 0, steps = 0, skipped = 0;
+            int treadsLowered = 0, treadVoxelsLowered = 0;   // rehearsal: treads the walker must stand on, made whole cells
             Core::StructureResult out;
             struct Imposed { int rec, wallX, wallZ, nx, nz; };
             std::vector<Imposed> imposed;   // increment D: the doors whose approach is the map's, re-read after the stoops are placed
@@ -3751,10 +3752,10 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // M5b-1 chain 105: the LEVELS - the unpaved cells between the door and the way take the line from the
                 // threshold down to the way (<= 4 a cell, never above the threshold: the lintel); a cell above its
                 // level is CUT, below it FILLED; the way's cells are anchors (one sill on its edge at most)
-                std::vector<int> fills = Core::planDoorstepLevels(threshold, groundFeet, pavedCell, kStepUpMicro);
-                // rehearsal merge: a tread's level as it will STAND on the voxel world (the map states its own the same way)
-                if (chunkManager->voxFoundReads())
-                    for (int& f : fills) if (f != INT_MIN) f = VoxFound::microFeetAsBuilt(f);
+                // rehearsal: a tread's level as it will STAND on the voxel world, restated INSIDE the plan (the map states
+                // its own the same way) - restated afterwards, 189 -> 185 -> 181 stood as 189 -> 186 -> 181 (the lab town)
+                const std::function<int(int)> treadAsBuilt = chunkManager->voxFoundReads() ? std::function<int(int)>([](int f) { return VoxFound::microFeetAsBuilt(f); }) : std::function<int(int)>();
+                std::vector<int> fills = Core::planDoorstepLevels(threshold, groundFeet, pavedCell, kStepUpMicro, treadAsBuilt);
                 const Core::MapLot* stepLot = nullptr; int stepRec = -1;
                 if (fd.hasDoor && approachesP) {   // increment D: what was read here against the map's approach
                     for (size_t li = 0; li < stepLots->size(); ++li) {
@@ -3836,6 +3837,35 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     if (stepFeet == INT_MIN) continue;
                     const int cx = wallX + nx * k, cz = wallZ + nz * k;
                     if (stepFeet < groundFeet[ki]) ++cuts;
+                    // A TREAD THE WALKER MUST STAND ON IS A WHOLE CELL (rehearsal, the lab town's lot 20: threshold 189,
+                    // this cell 186, the next 181). The cell outside a door also holds the door spur's start band and
+                    // the half cell at the wall, laid at the THRESHOLD's level before this unit runs; the fill below
+                    // only raises columns, so the tread was the 2 micro columns the band left - the walker is 5 wide -
+                    // and the way up was 181 -> 189. Where the level before this cell and the level after it are more
+                    // than a step apart nobody passes without standing HERE: every column of the cell standing above
+                    // the tread, up to the level before it, is taken down to it. A cell whose neighbours are within a
+                    // step of each other is stepped over and is left as it stands (the doors that passed before).
+                    if (chunkManager->voxFoundReads() && chunkManager->voxFoundWrite() && !pavedCell[ki]) {
+                        const auto levelAt = [&](size_t i) { return fills[i] != INT_MIN ? fills[i] : groundFeet[i]; };
+                        const int prevLevel = (ki == 0) ? threshold : levelAt(ki - 1);
+                        const int nextLevel = (ki + 1 < groundFeet.size()) ? levelAt(ki + 1) : INT_MIN;
+                        if (prevLevel != INT_MIN && nextLevel != INT_MIN && prevLevel > stepFeet && prevLevel - nextLevel > kStepUpMicro) {
+                            std::set<std::tuple<int, int, int>> seen;
+                            std::vector<std::pair<glm::ivec3, std::string>> air;
+                            for (int dx = 0; dx < 9; ++dx)
+                                for (int dz = 0; dz < 9; ++dz)
+                                    for (int my = stepFeet; my < prevLevel; ++my) {
+                                        const int mx = cx * 9 + dx, mz = cz * 9 + dz;
+                                        if (!solidMicro(mx, my, mz)) continue;
+                                        const glm::ivec3 v(voxelUnderMicroCentre(mx), voxelUnderMicroCentre(my), voxelUnderMicroCentre(mz));
+                                        if (seen.insert({v.x, v.y, v.z}).second) air.push_back({v, std::string()});
+                                    }
+                            if (!air.empty()) {
+                                treadVoxelsLowered += static_cast<int>(chunkManager->voxFoundWrite()(air, "settlement_doorstep_tread"));
+                                ++treadsLowered;
+                            }
+                        }
+                    }
                     const int groundTop = std::min(groundFeet[ki], stepFeet) - 1;
                     // Fill the cell up to the level (exclusive at stepFeet) from EACH micro column's own top: a stoop
                     // laid from one height alone floats over lower columns (regen #10: a 3-micro slab at 156..158 over
@@ -3895,9 +3925,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             LOG_INFO_FMT("Settlement", "doorsteps: " << stooped << " of " << sharedFrontDoors->size()
                          << " front doors stooped (" << steps << " steps, " << placed
                          << " micros; " << skipped << " without a threshold); approach band cleared "
-                         << approachMicrosCleared << " micros");
+                         << approachMicrosCleared << " micros; " << treadsLowered << " tread(s) the walker must stand on taken down to their level across the cell ("
+                         << treadVoxelsLowered << " voxels)");
             (*pathsJsonP)["doorsteps"] = {{"doors", sharedFrontDoors->size()}, {"stooped", stooped},
                                           {"steps", steps}, {"micros", placed},
+                                          {"treads_lowered", treadsLowered}, {"tread_voxels_lowered", treadVoxelsLowered},
                                           {"approach_cleared_micros", approachMicrosCleared}};
             }});
         }
@@ -3917,7 +3949,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             units.push_back({"walkability gate",
                 [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo,
                  sharedFrontDoors, sharedBuilt, pathsJsonP, walkJsonP, sharedWallCrossings, terrainTopAt, sharedWallGates, sharedWallTowers, sharedMarket,
-                 navDoors, navHub, navHubSet, navSite = glm::ivec4(ox, oz, W, D), navGateBlocks = p.value("nav_gate", true)]() {
+                 navDoors, navHub, navHubSet, navSite = glm::ivec4(ox, oz, W, D), navGateBlocks = p.value("nav_gate", true),
+                 // tests (the 35th audit's A/B): {"nav_seat_from_threshold": false} seats a lot's asked cell from the top of
+                 // its column again - the rule before the door's threshold was the hint (the red). Never set by a caller.
+                 // REHEARSAL-DIAG (temporary): the environment PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP=1 does the same for a build
+                 // that takes no parameters from a caller (the editor's lazy realizer) - the A/B in the EDITOR, where the
+                 // refusal was measured; the headless rig does not show it (its column top over the tavern's roof reads the
+                 // ground: with the switch off the rig's village still passes 32 / 0).
+                 navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
                 return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
@@ -4423,6 +4462,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 // routes above seat with). It is the hint here; the column's top stays the hint for a cell with no door
                 // (the hub, {"nav_gate_also"}) and the fallback when nothing seats under the threshold.
                 const auto doorThresholdAt = [&](const glm::ivec2& c) {
+                    if (!navSeatFromThreshold) return INT_MIN;
                     for (const auto& fd : *sharedFrontDoors)
                         if (fd.hasDoor && fd.thresholdMicro >= 0 && fd.door + fd.normal * 2 == c) return fd.thresholdMicro;
                     return INT_MIN;
@@ -4557,6 +4597,16 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             LOG_INFO_FMT("Settlement", "walkability gate: " << walkable << " walkable, " << blocked
                          << " blocked over " << (walkable + blocked) << " routes ("
                          << sharedFrontDoors->size() << " front doors of " << *sharedBuilt << " built, " << skipped << " skipped)");
+            // The 35th audit: every route on record, one line each, so what was asked can be READ. What this gate walks:
+            // Core::checkRoutes' flood of the walker's BOX over the built micro cells (not the character controller);
+            // street -> door and door -> each GROUND-floor room (rooms of story != 0 are not walked here); a residents'-
+            // graph entry appears only when a lot FAILS it (the asked lots are counted in the line above it).
+            {
+                int ri = 0;
+                for (const auto& r : routesJ)
+                    LOG_INFO_FMT("Settlement", "walkability route " << (++ri) << " of " << routesJ.size() << ": " << r.value("label", std::string("?")) << " - "
+                                 << (r.value("recorded_only", false) ? "recorded only, " : "") << (r.value("walkable", false) ? "walkable" : "BLOCKED"));
+            }
             (*pathsJsonP)["walkability"] = {{"routes", routesJ}, {"walkable", walkable},
                                             {"blocked", blocked}, {"failed", blocked}, {"skipped", skipped},
                                             {"doors", sharedFrontDoors->size()}, {"built", *sharedBuilt}};

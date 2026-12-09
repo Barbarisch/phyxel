@@ -652,7 +652,7 @@ int padCubeForStreet(int wayFeetMicro, int thresholdAbovePadMicro, int stepUpMic
 }
 
 std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& groundFeet, const std::vector<bool>& paved,
-                                    int stepUpMicro) {
+                                    int stepUpMicro, const std::function<int(int)>& asBuilt) {
     std::vector<int> target(groundFeet.size(), INT_MIN);
     int kw = -1;
     for (size_t i = 0; i < groundFeet.size(); ++i) {
@@ -668,7 +668,10 @@ std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& g
         const int g = groundFeet[static_cast<size_t>(i)];
         if (g == INT_MIN) break;
         const int aim = (kw >= 0) ? groundFeet[static_cast<size_t>(kw)] : g;
-        const int desired = std::clamp(aim, level - stepUpMicro, level);
+        int desired = std::clamp(aim, level - stepUpMicro, level);
+        // as it will stand: never above the previous level (asBuilt is monotone and the previous level stands as
+        // stated), and a level that stands higher than stated only shortens this riser - the next one starts from it
+        if (asBuilt) desired = std::min(level, asBuilt(desired));
         if (g != desired) target[static_cast<size_t>(i)] = desired;
         level = desired;
     }
@@ -677,7 +680,8 @@ std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& g
     // reported instead)
     if (kw >= 0) {
         const int drop = level - groundFeet[static_cast<size_t>(kw)];
-        if (drop > stepUpMicro && drop <= 2 * stepUpMicro) target[static_cast<size_t>(kw)] = level - stepUpMicro;
+        if (drop > stepUpMicro && drop <= 2 * stepUpMicro)
+            target[static_cast<size_t>(kw)] = asBuilt ? std::min(level, asBuilt(level - stepUpMicro)) : level - stepUpMicro;
     }
     return target;
 }
