@@ -1923,7 +1923,7 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             {
                 constexpr int kMaxSteps = 6, kStepUp = kPlanRiserMicro;   // pass 4: as the doorsteps unit (AgentProfile.h)
                 std::vector<int> ground; std::vector<bool> paved; int kw = -1;
-                for (int k = 1; k <= kMaxSteps && kw < 0; ++k) {
+                for (int k = 1; k <= kMaxSteps; ++k) {   // pass 4: the way's cells beyond its edge too (sills may stand on them)
                     const glm::ivec2 c = wall + n * k;
                     // chain 180 (3 of 35 doors differed, each at a cell the way paves only at its EDGE): the way's level
                     // in such a cell is its PAVING's - the seat's own stamp rule above (the centre column, the lowest
@@ -1933,17 +1933,23 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                         const auto it = surf.find(key(c.x * 9 + dx, c.y * 9 + dz));
                         if (it != surf.end()) lowest = std::min(lowest, it->second);
                     }
-                    if (lowest == INT_MAX) { ground.push_back(INT_MAX); paved.push_back(false); continue; }
+                    if (lowest == INT_MAX) {
+                        if (kw >= 0) break;   // past the way: nothing more is stated
+                        ground.push_back(INT_MAX); paved.push_back(false); continue;
+                    }
                     const auto ct = surf.find(key(c.x * 9 + 4, c.y * 9 + 4));
                     ground.push_back((ct != surf.end() ? ct->second : lowest) + 1);
-                    paved.push_back(true); kw = k - 1;
+                    paved.push_back(true);
+                    if (kw < 0) kw = k - 1;
                 }
                 if (kw >= 0) {
                     // a tread's level as it will stand on the voxel world, restated INSIDE the plan (the doorsteps unit
                     // states its own the same way - StreetPaver.h, planDoorstepLevels' asBuilt)
                     const std::function<int(int)> asBuilt = in.levelsStandOnVoxels ? std::function<int(int)>([](int f) { return VoxFound::microFeetAsBuilt(f); }) : std::function<int(int)>();
                     const std::vector<int> levels = planDoorstepLevels(l.threshold, ground, paved, kStepUp, asBuilt);
-                    for (int i = 0; i <= kw; ++i) {
+                    int lastStated = kw;   // the way's edge, or the last sill beyond it
+                    for (int i = kw + 1; i < static_cast<int>(levels.size()); ++i) if (levels[static_cast<size_t>(i)] != INT_MIN) lastStated = i;
+                    for (int i = 0; i <= lastStated; ++i) {
                         const size_t si = static_cast<size_t>(i);
                         const int tread = levels[si];
                         l.approach.push_back({l.doorX + n.x * (i + 1), l.doorZ + n.y * (i + 1), tread != INT_MIN ? tread : ground[si]});

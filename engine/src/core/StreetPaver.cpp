@@ -678,10 +678,25 @@ std::vector<int> planDoorstepLevels(int thresholdFeet, const std::vector<int>& g
     // the riser onto the way itself: within a step, or ONE sill on the way's edge cell when that brings the way within a
     // step (chain 109: an 18-micro "sill" rose on a way edge 22 below the door - a wall, not a step; left as found and
     // reported instead)
+    // Pass 4 (the riser every body climbs is 2 micro, and a pad is seated on whole cubes: a threshold stands 5-6 micro
+    // over the paving it opens onto at 6 doors of the lab village and town - one sill no longer reaches): up to
+    // kMaxSills sills, one on each of the way's cells outward from its edge, each a step under the one before, until
+    // the way is within a step. If they do not bring it within a step, NONE is laid (chain 109's wall stays unbuilt).
     if (kw >= 0) {
-        const int drop = level - groundFeet[static_cast<size_t>(kw)];
-        if (drop > stepUpMicro && drop <= 2 * stepUpMicro)
-            target[static_cast<size_t>(kw)] = asBuilt ? std::min(level, asBuilt(level - stepUpMicro)) : level - stepUpMicro;
+        constexpr int kMaxSills = 3;
+        const int way = groundFeet[static_cast<size_t>(kw)];
+        int cur = level;
+        std::vector<std::pair<size_t, int>> sills;
+        for (size_t c = static_cast<size_t>(kw); cur - way > stepUpMicro && static_cast<int>(sills.size()) < kMaxSills && c < groundFeet.size(); ++c) {
+            if (groundFeet[c] == INT_MIN) break;
+            int t = cur - stepUpMicro;
+            if (asBuilt) t = std::min(cur, asBuilt(t));
+            if (t <= groundFeet[c] || t >= cur) break;
+            sills.push_back({c, t});
+            cur = t;
+        }
+        if (!sills.empty() && cur - way <= stepUpMicro)
+            for (const auto& s : sills) target[s.first] = s.second;
     }
     return target;
 }

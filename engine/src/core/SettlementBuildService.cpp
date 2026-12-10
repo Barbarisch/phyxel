@@ -3769,7 +3769,8 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                             if (pavedCell[i]) { kw = static_cast<int>(i); break; }
                         }
                         nlohmann::json read = nlohmann::json::array(), stated = nlohmann::json::array();
-                        for (int i = 0; i <= kw; ++i) read.push_back(fills[static_cast<size_t>(i)] != INT_MIN ? fills[static_cast<size_t>(i)] : groundFeet[static_cast<size_t>(i)]);
+                        int lastStated = kw;   /* pass 4: the sills beyond the way's edge are part of the approach */ if (kw >= 0) for (int i = kw + 1; i < static_cast<int>(fills.size()); ++i) if (fills[static_cast<size_t>(i)] != INT_MIN) lastStated = i;
+                        for (int i = 0; i <= lastStated; ++i) read.push_back(fills[static_cast<size_t>(i)] != INT_MIN ? fills[static_cast<size_t>(i)] : groundFeet[static_cast<size_t>(i)]);
                         for (const auto& a : ml.approach) stated.push_back(a.level);
                         const bool agree = (read == stated) && (!ml.hasSeat || ml.threshold == threshold);
                         nlohmann::json rec = {{"lot", li}, {"typology", fd.typology}, {"threshold", threshold}, {"read", read}, {"map", stated}, {"agree", agree}};
