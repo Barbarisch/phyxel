@@ -1913,7 +1913,7 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             const int off = oi != in.thresholdAbovePad.end() ? oi->second : 12;
             l.hasSeat = true;
             l.wayLevel = wayTop + 1;
-            l.padY = padCubeForStreet(l.wayLevel, off, 4);   // 4 = the agent's step-up, as the realizer's seat
+            l.padY = padCubeForStreet(l.wayLevel, off, kPlanRiserMicro);   // the riser every body climbs, as the realizer's seat (was 4)
             l.threshold = l.padY * 9 + off;
             // increment D: the approach. The realizer's doorsteps unit reads, per cell outward (<= 6), whether the cell
             // is PAVED by a way (any paving column in it) and that cell's standing level (the centre column's top + 1);
@@ -1921,7 +1921,7 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
             // threshold, the way's level and the step alone, not on the ground found in them (hence the INT_MAX: every
             // unpaved cell is given its level). The same function, the same inputs, from the planner's paving plan.
             {
-                constexpr int kMaxSteps = 6, kStepUp = 4;
+                constexpr int kMaxSteps = 6, kStepUp = kPlanRiserMicro;   // pass 4: as the doorsteps unit (AgentProfile.h)
                 std::vector<int> ground; std::vector<bool> paved; int kw = -1;
                 for (int k = 1; k <= kMaxSteps && kw < 0; ++k) {
                     const glm::ivec2 c = wall + n * k;

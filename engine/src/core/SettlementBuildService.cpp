@@ -1788,7 +1788,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                             // value is only the CHECK in Plan::seats
                             const std::string styleName = p.value("style", std::string());
                             const int kThresholdAbovePad = sharedPadOffset->count(styleName) ? sharedPadOffset->at(styleName) : 12;
-                            constexpr int kStepUp = 4;
+                            constexpr int kStepUp = Core::kPlanRiserMicro;   // pass 4: the riser every body climbs (AgentProfile.h)
                             const int stampPadY = Core::padCubeForStreet(wayTop + 1, kThresholdAbovePad, kStepUp);
                             // M5b-1a (increment C): the MAP states the pad (the planner ran the paver's own plan over its
                             // own ground); what the stamp reads here is the CHECK, recorded in Plan::seats
@@ -1925,7 +1925,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         // #39 slice 2 — full-width graded streets + a spur per front door, tier material, CUT columns
         // honored); cluster/legacy terrain settlements keep the door-to-door MST ribbon (3c).
         nlohmann::json pathsJson = nlohmann::json::object();
-        const Core::AgentBox abox;  // defaults match the engine character (step-up 4 micro)
+        // pass 4: the PLANS' riser (spurs, paths) is the one every body climbs as it stands on the 1/8 m world
+        // (AgentProfile.h, kPlanRiserMicro) - not the old 4 micro, which stands as 0.5 m in some alignments
+        const Core::AgentBox abox = [] { Core::AgentBox b; b.maxStepUpMicro = Core::kPlanRiserMicro; return b; }();
         // micro <-> cube helpers + the microcube stamper, shared by street paving, the MST ribbon,
         // and the fences. Walkable surface micro = top FACE of the highest solid cube = (cube+1)*9.
         // NOTE: all helpers below capture BY VALUE — they are copied into work units that
@@ -3628,7 +3630,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  sharedFrontDoors, sharedWayPaved, emitMicro, fl9, pathsJsonP, stepLots, ox, oz, approachesP = res.approaches,
                  stepMat = (programMode && tierP ? tierP->street.material : std::string("Cobblestone"))]() {
             if (!chunkManager) return;
-            constexpr int kStepUpMicro = 4;          // AnimatedVoxelCharacter::m_maxStepHeight = 4/9 m
+            constexpr int kStepUpMicro = Core::kPlanRiserMicro;   // pass 4: a stoop's riser, the one every body climbs (AgentProfile.h); was 4
             constexpr int kMaxSteps = 6;             // M5b-1 chain 98: the face can lie beyond a level apron
             auto solidMicro = [chunkManager](int mx, int my, int mz) {
                 return chunkManager->occupiedMicro(glm::ivec3(mx, my, mz));
@@ -3956,9 +3958,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  // that takes no parameters from a caller (the editor's lazy realizer) - the A/B in the EDITOR, where the
                  // refusal was measured; the headless rig does not show it (its column top over the tavern's roof reads the
                  // ground: with the switch off the rig's village still passes 32 / 0).
-                 // pass 4: the walker's step-up in WORLD VOXELS (AgentProfile.h). {"walk_riser_voxels": n}; 0 = the micro
-                 // rule alone (the gate as it was).
-                 walkRiserVoxels = p.value("walk_riser_voxels", 0),
+                 // pass 4: the walker's step-up in WORLD VOXELS (AgentProfile.h): kWalkableRiserVoxels unless a caller says
+                 // {"walk_riser_voxels": n}; 0 = the micro rule alone (the gate as it was - the tests' control).
+                 walkRiserVoxels = p.value("walk_riser_voxels", Core::kWalkableRiserVoxels),
                  navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
