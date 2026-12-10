@@ -1840,7 +1840,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         }
                         fd.padY = prog.value("pad_y", prog["position"].value("y", INT_MIN));
                         if (builtDoors) {
-                            nlohmann::json bd = {{"lot", lotIndex}, {"typology", prog.value("typology", std::string("?"))}};
+                            nlohmann::json bd = {{"lot", lotIndex}, {"typology", prog.value("typology", std::string("?"))}, {"threshold", fd.thresholdMicro}};
                             if (fd.hasDoor) { bd["door"] = {fd.door.x, fd.door.y}; bd["normal"] = {fd.normal.x, fd.normal.y}; }
                             builtDoors->push_back(std::move(bd));
                         }
@@ -3956,6 +3956,9 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  // that takes no parameters from a caller (the editor's lazy realizer) - the A/B in the EDITOR, where the
                  // refusal was measured; the headless rig does not show it (its column top over the tavern's roof reads the
                  // ground: with the switch off the rig's village still passes 32 / 0).
+                 // pass 4: the walker's step-up in WORLD VOXELS (AgentProfile.h). {"walk_riser_voxels": n}; 0 = the micro
+                 // rule alone (the gate as it was).
+                 walkRiserVoxels = p.value("walk_riser_voxels", 0),
                  navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
@@ -3968,6 +3971,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return INT_MIN;
             };
             Core::AgentBox box;   // == the engine character
+            if (chunkManager->voxFoundReads()) box.maxStepUpVoxels = walkRiserVoxels;   // a riser as it stands on the 1/8 m world
             Core::TraversalProbe probe(occ, box);
             // Seat a route endpoint: the lowest feet level at/above the column's top where
             // the WHOLE box fits and is supported (regen #9: a 1-micro-thick paving stamp on

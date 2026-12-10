@@ -122,7 +122,8 @@ public:
     static glm::ivec3 snapToStandable(const std::function<bool(const glm::ivec3&)>& solidAt,
                                       const glm::ivec3& cell, int radius = 5,
                                       const std::function<bool(const glm::ivec3&)>& avoid = {},
-                                      const glm::ivec2& preferDir = glm::ivec2(0, 0), int maxUp = 3);
+                                      const glm::ivec2& preferDir = glm::ivec2(0, 0), int maxUp = 3,
+                                      bool* found = nullptr);   ///< *found = false: nothing standable, `cell` returned as given
 
     // ---- Fixture-light persistence ---------------------------------------------------
     // LightManager lights live only in memory, so a saved settlement used to come back

@@ -1621,7 +1621,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
         // half-walls. Standard (factor 1.0) keeps the legacy 4/9 exactly.
         // The debug-UI setMaxStepHeight slider still overrides after load.
         float legFactor = appearance_.heightScale * appearance_.legLengthScale;
-        m_maxStepHeight = glm::clamp((4.0f / 9.0f) * legFactor, 0.34f, 0.70f);
+        m_maxStepHeight = glm::clamp(Core::kControllerStepUpM * legFactor, Core::kControllerStepUpFloorM, Core::kControllerStepUpCeilM);
 
         LOG_INFO_FMT("Character", "resizeController: height=" << characterHeight
                       << " halfWidth=" << m_originalHalfWidth

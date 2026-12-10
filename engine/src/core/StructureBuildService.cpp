@@ -96,6 +96,7 @@ nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locati
                                               const std::string& typeName, int& locationsRegistered) {
     nlohmann::json locationsJson = nlohmann::json::array();
     locationsRegistered = 0;
+    int locationsUnsnapped = 0;
     // Snap each anchor to a standable cell BEFORE registering: derived anchors
     // can land in dead columns (eave overhang, fence line) where the NavGraph
     // cannot resolve a goal node and every scheduled NPC gets no_route.
@@ -111,12 +112,19 @@ nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locati
                    p.z >= bboxMin.z && p.z <= bboxMax.z;
         };
         for (auto& loc : locations) {
+            bool snapFound = true;
             const glm::ivec3 cell(static_cast<int>(std::floor(loc.position.x)),
                                   static_cast<int>(std::floor(loc.position.y)),
                                   static_cast<int>(std::floor(loc.position.z)));
             const glm::ivec3 snapped = StructureBuildService::snapToStandable(
                 solidAt, cell, 5, insideBuilding, loc.hasDoor ? loc.doorNormal : glm::ivec2(0, 0),
-                /*maxUp=*/loc.hasDoor ? 1 : 3);   // a door's marker never climbs onto the eave over it (snapToStandable's note)
+                /*maxUp=*/loc.hasDoor ? 1 : 3,   // a door's marker never climbs onto the eave over it (snapToStandable's note)
+                &snapFound);
+            if (!snapFound) {   // (the 37th audit) the fall-through is said, and counted by the caller
+                ++locationsUnsnapped;
+                LOG_WARN_FMT("StructureBuild", "location '" << loc.name << "' at cube (" << cell.x << "," << cell.y << "," << cell.z
+                             << ") found NO standable cell within reach - registered where the forge put it, un-snapped");
+            }
             loc.position = glm::vec3(snapped.x + 0.5f, static_cast<float>(snapped.y),
                                      snapped.z + 0.5f);
         }
@@ -146,6 +154,8 @@ nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locati
             lj["door"] = {{"x", loc.doorWall.x}, {"z", loc.doorWall.y}, {"nx", loc.doorNormal.x}, {"nz", loc.doorNormal.y}};
         locationsJson.push_back(lj);
     }
+    if (locationsUnsnapped > 0)
+        LOG_WARN_FMT("StructureBuild", locationsUnsnapped << " of " << locations.size() << " location(s) of '" << typeName << "' registered UN-SNAPPED (no standable cell)");
     return locationsJson;
 }
 
@@ -329,7 +339,8 @@ nlohmann::json StructureBuildService::placeAndRegister(const StructureResult& st
 glm::ivec3 StructureBuildService::snapToStandable(
     const std::function<bool(const glm::ivec3&)>& solidAt,
     const glm::ivec3& cell, int radius,
-    const std::function<bool(const glm::ivec3&)>& avoid, const glm::ivec2& preferDir, int maxUp) {
+    const std::function<bool(const glm::ivec3&)>& avoid, const glm::ivec2& preferDir, int maxUp, bool* found) {
+    if (found) *found = true;
     // Standable = solid floor underfoot + 2 cells of clear air (feet + head).
     auto standable = [&](const glm::ivec3& p) {
         return solidAt(glm::ivec3(p.x, p.y - 1, p.z)) &&
@@ -375,6 +386,7 @@ glm::ivec3 StructureBuildService::snapToStandable(
             }
         }
     }
+    if (found) *found = false;
     return cell;   // nothing standable in range — leave unchanged (honest no-op)
 }
 

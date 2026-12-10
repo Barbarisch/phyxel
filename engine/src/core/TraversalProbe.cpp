@@ -1,6 +1,8 @@
 #include "core/TraversalProbe.h"
 
 #include <climits>
+
+#include "core/voxfound/MicroVoxelRelation.h"
 #include <deque>
 #include <unordered_set>
 
@@ -114,6 +116,10 @@ void TraversalProbe::bfs(glm::ivec3 start, glm::ivec3 boundLo, glm::ivec3 boundH
             for (int h = 0; h <= m_box.maxStepUpMicro; ++h) {
                 const int ty = c.y + h;
                 if (!inBounds(nx, ty, nz)) break;
+                // the riser as it STANDS: the voxel rows between the two standing levels (feet row f stands on the
+                // voxel under micro row f - 1)
+                if (m_box.maxStepUpVoxels > 0 && h > 0 &&
+                    VoxFound::voxelUnderMicroCentre(ty - 1) - VoxFound::voxelUnderMicroCentre(c.y - 1) > m_box.maxStepUpVoxels) break;
                 if (fits(nx, ty, nz)) { placedY = settle(nx, ty, nz, boundLo.y); break; }
             }
             if (placedY == INT_MIN || !inBounds(nx, placedY, nz)) continue;

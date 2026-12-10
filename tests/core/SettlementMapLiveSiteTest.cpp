@@ -6653,10 +6653,77 @@ TEST(SettlementMapLiveSiteTest, TheLabTownsResidentsAreSeatedAtTheirDoorsNotOnRo
                     emb ? " EMBEDDED (the spawn row is solid)" : "", per ? (" PERCHED: standing room under it, the next solid at " + std::to_string(under)).c_str() : "", chr10().c_str());
     }
     std::printf("[ seat ] %d locations: %d perched on an overhang, %d embedded, %d with no ground under the spawn%s", n, perched, embedded, noGround, chr10().c_str());
+    // THE 37th AUDIT, the rule tightened: a seat is THE GROUND OUTSIDE ITS DOOR, WITH HEADROOM. Per location: its door =
+    // the nearest built door (the build's record: wall cell, normal, threshold); the landing's feet level must not be
+    // over the door's threshold by more than a micro (an eave, furniture, a sill stand higher), nor under it by more
+    // than the doorsteps' reach (6 cells of the walker's step); a walker's height of air (17 micro) over the landing
+    // at the centre column and the four columns two micro out; the location within 8 cells of its door and OUTSIDE
+    // the footprint side of the wall (on the door's outward side). What fails is listed, nothing is excused.
+    int loose = 0;
+    const auto doorsJ = out.value("built_doors", nlohmann::json::array());
+    for (const auto& [id, loc] : locs) {
+        const int cx = static_cast<int>(std::floor(loc.position.x)), cz = static_cast<int>(std::floor(loc.position.z)), ly = static_cast<int>(std::floor(loc.position.y));
+        const int mx = cx * 9 + 4, mz = cz * 9 + 4, spawnFeet = (ly + 1) * 9;
+        int land = INT_MIN;
+        for (int my = spawnFeet - 1; my > spawnFeet - 90; --my) if (rig.solidMicro(mx, my, mz)) { land = my; break; }
+        const nlohmann::json* door = nullptr; int best = INT_MAX;
+        for (const auto& d : doorsJ) {
+            if (!d.contains("door")) continue;
+            const int dist = std::abs(d["door"][0].get<int>() - cx) + std::abs(d["door"][1].get<int>() - cz);
+            if (dist < best) { best = dist; door = &d; }
+        }
+        std::string why;
+        if (!door) why = "no built door on record";
+        else if (land == INT_MIN) why = "no ground";
+        else {
+            const int T = door->value("threshold", INT_MIN), feet = land + 1;
+            const int nx = (*door)["normal"][0].get<int>(), nz = (*door)["normal"][1].get<int>();
+            const int out2 = (cx - (*door)["door"][0].get<int>()) * nx + (cz - (*door)["door"][1].get<int>()) * nz;   // cells out along the normal
+            if (best > 8) why += " [" + std::to_string(best) + " cells from its door]";
+            if (out2 < 1) why += " [not on the door's outward side: " + std::to_string(out2) + " cells out]";
+            if (feet > T + 1) why += " [feet " + std::to_string(feet) + " over the threshold " + std::to_string(T) + "]";
+            if (feet < T - 6 * Core::kAgentStepUpMicro) why += " [feet " + std::to_string(feet) + " more than the doorsteps' reach under the threshold " + std::to_string(T) + "]";
+            int low = INT_MAX;
+            for (const auto& o : {glm::ivec2(0, 0), glm::ivec2(2, 0), glm::ivec2(-2, 0), glm::ivec2(0, 2), glm::ivec2(0, -2)})
+                for (int my = feet; my < feet + Core::kAgentHeightMicro; ++my)
+                    if (rig.solidMicro(mx + o.x, my, mz + o.y)) { low = std::min(low, my - feet); break; }
+            if (low != INT_MAX) why += " [headroom " + std::to_string(low) + " micro of " + std::to_string(Core::kAgentHeightMicro) + "]";
+        }
+        if (!why.empty()) { ++loose; std::printf("[ seat ] NOT THE GROUND OUTSIDE ITS DOOR WITH HEADROOM: %s (%d,%d,%d):%s%s", id.c_str(), cx, ly, cz, why.c_str(), chr10().c_str()); }
+    }
+    std::printf("[ seat ] the tightened rule: %d of %d locations fail it%s", loose, n, chr10().c_str());
+    EXPECT_EQ(loose, 0) << "a resident's seat is not the ground outside its door with headroom";
     EXPECT_GT(n, 0) << "the build registered no location";
     EXPECT_EQ(perched, 0) << "a resident's seat is on a roof or an eave";
     EXPECT_EQ(embedded, 0) << "a resident's seat is inside a solid";
     EXPECT_EQ(noGround, 0);
+}
+// PASS 4 - THE STEP A BODY CAN CLIMB, AT SCALE. The lab village and the lab town built headless, their gates walked
+// with the step-up limit in WORLD VOXELS ({"walk_riser_voxels": n}; AgentProfile.h): n = 0 the gate as it was (4 micro),
+// 3 = 0.375 m (the standard body's 0.444 m rounds down to it), 2 = kWalkableRiserVoxels = 0.25 m (every body the
+// engine spawns). Each arm is its own build; the routes that turn blocked are printed by label.
+// ASSERTED: the gate passes at kWalkableRiserVoxels - what "walkable" has to mean. RED until the generators obey it.
+TEST(SettlementMapLiveSiteTest, TheLabSitesAreWalkableByEveryBodyTheEngineSpawns) {
+    for (const int siteId : {1, 2})
+        for (const int limit : {0, 3, Core::kWalkableRiserVoxels}) {
+            LiveSiteRig rig;
+            rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+            rig.recipeFn = [] { return labHamletRecipe(); };
+            ASSERT_TRUE(rig.setUp(siteId, 24)) << rig.why;
+            nlohmann::json overrides = nlohmann::json::object();
+            overrides["walk_riser_voxels"] = limit;
+            const auto out = realize(rig, /*legacyLayout=*/false, overrides);
+            ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+            std::string blockedLabels; int nBlocked = 0;
+            if (out.contains("paths") && out["paths"].contains("walkability"))
+                for (const auto& r : out["paths"]["walkability"].value("routes", nlohmann::json::array()))
+                    if (!r.value("walkable", false) && !r.value("recorded_only", false)) { ++nBlocked; blockedLabels += " | " + r.value("label", std::string("?")); }
+            std::printf("[ step ] site %d (%s), step-up limit %d voxel(s) = %.3f m: gate %s, %d walkable, %d blocked of %d%s%s", siteId, rig.site->tier.c_str(), limit, limit * 0.125,
+                        out.value("gate", std::string("?")).c_str(), out.value("walkable", -1), out.value("blocked", -1), out.value("walkable", 0) + out.value("blocked", 0),
+                        blockedLabels.c_str(), chr10().c_str());
+            if (limit == Core::kWalkableRiserVoxels)
+                EXPECT_EQ(out.value("gate", std::string()), "passed") << "site " << siteId << ": " << nBlocked << " route(s) need a step no smallest body climbs";
+        }
 }
 // REHEARSAL-DIAG: the settlement MAP of a lab site as planned (nothing built) - every lot and way, world cubes.
 // Environment REHEARSAL_LABSITE = the site id (default 2, the town). Prints; asserts set-up only.

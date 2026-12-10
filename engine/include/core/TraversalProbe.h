@@ -29,6 +29,11 @@ struct AgentBox {
     int halfWidthMicro = 2;    ///< ~0.25 m footprint half-extent (m_originalHalfWidth)
     int heightMicro    = kAgentHeightMicro;   ///< 1.87 m standing height incl. head clearance (AgentProfile.h)
     int maxStepUpMicro = 4;    ///< ~0.44 m auto step-up (m_maxStepHeight = 4/9 m)
+    /// Pass 4: the step-up limit in WORLD 1/8 m VOXELS (AgentProfile.h, kWalkableRiserVoxels). 0 = not asked (a micro
+    /// world: the unit tests' synthetic grids). When set, a step up from feet a to feet b (micro rows) is refused if
+    /// the standing levels under them are more than this many voxel rows apart - a 4-micro step that stands as 4
+    /// voxels (0.5 m) reads "4 micro" and passed.
+    int maxStepUpVoxels = 0;
 };
 
 class TraversalProbe {

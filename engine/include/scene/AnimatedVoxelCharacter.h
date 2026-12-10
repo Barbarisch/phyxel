@@ -1,6 +1,7 @@
 #pragma once
 #include "scene/RagdollCharacter.h"
 #include "scene/CharacterAppearance.h"
+#include "core/AgentProfile.h"
 #include "scene/BodyPlan.h"
 #include "scene/CharacterSkeleton.h"
 #include "scene/motion/MotionSource.h"
@@ -1168,7 +1169,7 @@ namespace Scene {
         bool hasExternalVelocity = false;
 
         // Terrain step-glide (smooth step-up / step-down over small voxel obstacles)
-        float m_maxStepHeight    = 4.0f / 9.0f;  // Max obstacle height to glide over (4/9 voxel unit ≈ 2 subcubes)
+        float m_maxStepHeight    = Core::kControllerStepUpM;  // Max obstacle height to glide over (4/9 m; AgentProfile.h)
         float m_stepGlideSpeed   = 4.0f;          // Y units/s for smooth ascent or descent
         float m_stepGlideTargetY = -1.0e30f;      // Active glide target Y (-1e30 = inactive)
 
