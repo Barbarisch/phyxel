@@ -843,3 +843,40 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     shells 98.52-100 %), not run in the editor; default resident region (32 chunks) too small - proposal: site span
     + 2 per axis (village 84 chunks, town 126; boot 3.63 GB at 32 vs 3.77 GB at 120, ~4x faces). Not changed.
   MY OWN READING of ed2/rehearsal_ed_r5_town_above.png and _lot20.png is in the report to the owner.
+
+================================================================================================================
+2026-12-10 - BREADTH, PASS 3 (commit 4dd28e14, local; 2 builds, both exit 0). UNAUDITED AT WRITING.
+================================================================================================================
+  Village AND town both built by the editor on the committed binary (fresh database, region 10x2x6):
+    village 50c14c9e851616e5 / 157,294,272 -> b3ca452c1c89e652 / 158,643,725, gate 32/0 (40 chunks present)
+    town    8fb594ad2308542e / 202,873,147 -> 79ceaeea9ae8a20e / 204,992,479, gate 65/0, 20 of 22 lots (56 chunks)
+    767 objects, registry 30, town job 76 s, 4.7 GB. Restart: no second build, sums/objects/registry equal; town
+    lights 179 -> 188 (still unexplained).
+  THE ROOF RESIDENT: the ResidentSpawner spawns at location + 1 cube; the location is the forge's door marker,
+    snapped by StructureBuildService::snapToStandable. Lot 20's marker column held shell parts in cubes 20-22 and
+    the eave in cube 23; the cube-granular snap found nothing standable at the floor and took dy = +3 (the eave).
+    The agent's predicted cause (a tree / terraced ground) was WRONG. RED (new headless
+    TheLabTownsResidentsAreSeatedAtTheirDoorsNotOnRoofs): "20 locations: 1 perched on an overhang, 0 embedded".
+    FIX: a door marker passes maxUp = 1. GREEN: "0 perched, 0 embedded"; marker now (-1044,20,648). Editor, 30
+    residents: before 29 at the floor + 1 above; after 30 at the floor. Two spawn-gate relocations unchanged, NOT
+    fixed (res_tavern_-1066_676 4.29 m then 0.58 m; res_hall_house_-1052_657 1.91 m, "embedded in static geometry").
+    My reading of ed3/rehearsal_ed_r8_town_lot20.png: that resident stands on the cobbles, panel y 19.8.
+  STEP-UP - THIS UNDERMINES "WALKABLE" (nothing changed): controller m_maxStepHeight = clamp(4/9 x heightScale x
+    legLengthScale, 0.34, 0.70) (AnimatedVoxelCharacter.cpp:1623); test y <= ground + step + 0.05 = 0.494 m for the
+    standard body. A 4-micro riser stands as 4 voxels = 0.5 m on the 1/8 m world: missed by 6 mm even by the
+    standard body. Door stoops only: village 5 of 13 risers, town 12 of 25 stand at 0.5 m. Ways and interiors not
+    counted. No controller walk has been run, so there is no red and the gate is untouched.
+  TREADS: DoorstepLevelsOverManyGroundProfiles (20,000 profiles): 0 risers over the step between unpaved cells, 0
+    rising levels; 2,186 of 14,676 profiles with a way keep a riser over the step ONTO the way (counted, not
+    asserted). Tread depth still has no unit test (no pure function).
+  ROOFS: headless, 13 of 20 town shells at 100 %; worst lot 13 croft 98.52 % (1,006 cells lost) - it stands flush
+    against the tavern and the tavern's excavation cut its eave. Cause: the planner seats footprints with side gap
+    0 while eaves overhang. General fix (side gap >= eave overhang) re-plans every town - NOT done. Editor keeps no
+    shell cell lists, so no per-shell fraction there. Editor vs rig town: 9 of 56 chunks differ, incl. 8,919 more
+    masonry voxels in the rig where refused tavern lot 7 was - rig and editor differ at refused lots.
+  TAVERNS: cause NOT established ('L' draw is only logged, RECT built; refused shells differ in hearth count 1 vs 2
+    and roof apex 62 vs 88 micro; the validator does not say which opening or stair fails).
+  OTHER: the diagnostic getenv stays, marked REHEARSAL-DIAG; lot 20 has no seat by design (first paved cell 5 cells
+    out); the residents' graph asks all 22 map lots incl. the 2 empty ones; lot 11 at 163 vs the map's 160;
+    chunks_missing is correct (box spans 4 chunk rows, region holds 2).
+  NOT DONE: spacing fix, tavern fix, city run, the other ~50 live-site tests.

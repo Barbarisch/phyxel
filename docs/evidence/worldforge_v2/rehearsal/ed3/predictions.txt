@@ -1,0 +1,12 @@
+pass 3 predictions, written before build 1
+P1 (editor run 6 already counted from its log: 30 residents, 29 with location y within a cube or two of their floor, 1 three cubes over it (lot 20), 2 more relocated by the spawn gate as "embedded").
+   headless red (TheLabTownsResidentsAreSeatedAtTheirDoorsNotOnRoofs): RED 85 % with exactly lot 20's marker PERCHED; 1-3 more EMBEDDED or perched 40 %.
+   cause guess before the measurement: snapToStandable took dy = +3 in the marker's own column (the eave's top) because cubes 20-22 of that column held voxels when the marker was snapped
+   (hasVoxelAt is cube-granular and not tree-blind): a tree 45 %, terraced ground above the floor's cube 35 %, the rig does not reproduce it at all 20 %.
+P1 RESULT of the red (red_seats.txt): 20 locations, 1 PERCHED (hall_house_-1041_648: location y 24, lands on micro 209 = 23.33 m, standing room under it, next solid 181), 0 embedded.
+   the column right after the shell was painted: y20 {Dirt 12, Stone 16}, y21 {Stone 24, WoodPlanks 10}, y22 {Stone 24}, y23 {ClayTile 120, Stone 8} - parts of the SHELL (16-24 voxels of 512) in three cubes, the eave in the fourth:
+   my guess (a tree / terraced ground) was WRONG; it is the shell's own post and eave read cube-granular.
+P2 before build 2 (a door marker's snap bounded at one cube above its floor): the seat test GREEN 80 % (lot 20's marker at (-1042,20,648), on the ground one cell out);
+   the lab town's gate unchanged 65 / 0 90 %; the unit test's "before" arm (10,24,5) and "after" (9,20,5) as computed by hand 90 %;
+   the property test over 20,000 profiles: 0 risers between unpaved cells, 0 rises, 0 not standing 75 %; risers onto the way > 0 (hundreds).
+P3 editor on build 2 (the binary to be committed): village b3ca452c1c89e652 and town 79ceaeea9ae8a20e unchanged 85 % (the snap moves a location, not voxels); 30 residents, 0 with location y 2+ cubes over the floor.
