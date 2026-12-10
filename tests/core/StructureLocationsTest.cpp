@@ -409,3 +409,29 @@ TEST(StructureLocationsTest, EveryShippedTypologyReportsOneLocation) {
     }
     EXPECT_EQ(built, static_cast<int>(reg.programs().size())) << "every shipped typology must build on the pad for this pin to cover it";
 }
+
+// Pass 3 (the lab town's lot 20: one resident of 30 stood on a thatch roof). The marker's column as measured right
+// after the shell was painted: the ground's cube, then three cubes holding PARTS of the shell (a post: 16-24 voxels of
+// 512 - "solid" to a cube-granular read), the eave in the fourth, air above. No level at or beside the floor stands
+// in that column, and the search went on up: dy = +3, the eave's top. A front-door marker passes maxUp = 1 and takes
+// the open ground one cell further out instead. The first call below is the search as it was (the red, kept).
+TEST(StructureLocationsTest, ADoorMarkerNeverSnapsOntoTheEaveOverIt) {
+    // world: ground top cube y = 19 everywhere; at column (10, 5): cubes 20, 21, 22 hold shell parts, 23 the eave
+    const auto solidAt = [](const glm::ivec3& p) {
+        if (p.y <= 19) return true;
+        return p.x == 10 && p.z == 5 && p.y >= 20 && p.y <= 23;
+    };
+    const glm::ivec3 marker(10, 21, 5);        // the door's floor cube is 21; the door faces -x
+    const glm::ivec2 outward(-1, 0);
+    const glm::ivec3 before = Phyxel::Core::StructureBuildService::snapToStandable(solidAt, marker, 5, nullptr, outward);
+    EXPECT_EQ(before, glm::ivec3(10, 24, 5)) << "the search as it was no longer shows the seat on the eave this test is the red of";
+    const glm::ivec3 after = Phyxel::Core::StructureBuildService::snapToStandable(solidAt, marker, 5, nullptr, outward, /*maxUp=*/1);
+    EXPECT_EQ(after, glm::ivec3(9, 20, 5)) << "a door marker is not seated on the open ground one cell out";
+    EXPECT_LE(after.y, marker.y + 1);
+    // the ground one cube ABOVE the floor (a way graded over the pad) is still taken: maxUp 1 keeps chain 93's case
+    const auto raised = [](const glm::ivec3& p) { return p.y <= 21; };
+    EXPECT_EQ(Phyxel::Core::StructureBuildService::snapToStandable(raised, marker, 5, nullptr, outward, 1), glm::ivec3(10, 22, 5));
+    // nothing standable at or under the bound: the marker stays where the forge put it (the honest no-op)
+    const auto capped = [](const glm::ivec3& p) { return p.y <= 23; };
+    EXPECT_EQ(Phyxel::Core::StructureBuildService::snapToStandable(capped, marker, 2, nullptr, outward, 1), marker);
+}

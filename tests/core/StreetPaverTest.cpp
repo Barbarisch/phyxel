@@ -618,6 +618,46 @@ TEST(StreetPaverTest, DoorstepLevelsAsTheyStandKeepEveryRiserWithinAStep) {
     }
 }
 
+// The 36th audit: the stoop's LEVELS over many ground profiles (a property of planDoorstepLevels with the levels
+// restated as they stand; 20,000 profiles drawn by a fixed LCG: threshold 150..230, up to 6 cells, each ground within
+// 14 micro of the threshold, the way's first paved cell at any index or none). COUNTED and printed for every profile:
+// risers over the step-up between the threshold and the first paved cell, levels above the level before them, and
+// stated levels that will not stand. ASSERTED: no level above the one before it, no level that will not stand, and no
+// riser over the step BETWEEN UNPAVED CELLS. The riser ONTO the way is counted apart and NOT asserted: by design a
+// way more than two steps under the last unpaved level is left as found (chain 109) - the count below is how often.
+// WHAT THIS DOES NOT COVER: tread DEPTH. The depth of what stands is made by the doorsteps unit on the voxels (a
+// tread the walker must stand on is taken down across its cell; cells within a step of each other are left as they
+// stand; the way's cell is never lowered) and has no pure function to test - it is measured only by the gate's walk.
+TEST(StreetPaverTest, DoorstepLevelsOverManyGroundProfiles) {
+    const int kStep = 4;
+    const auto asBuilt = [](int f) { return Phyxel::Core::VoxFound::microFeetAsBuilt(f); };
+    unsigned long long s = 0x9E3779B97F4A7C15ull;
+    const auto next = [&s](int n) { s = s * 6364136223846793005ull + 1442695040888963407ull; return static_cast<int>((s >> 33) % static_cast<unsigned long long>(n)); };
+    int profiles = 0, risersBetween = 0, risersOntoWay = 0, rises = 0, notStanding = 0, withWay = 0;
+    for (int it = 0; it < 20000; ++it) {
+        const int t = asBuilt(150 + next(81));
+        const int n = 1 + next(6);
+        const int kw = next(n + 1);   // == n: no paved cell
+        std::vector<int> ground; std::vector<bool> paved;
+        for (int i = 0; i < n; ++i) { ground.push_back(asBuilt(t - 14 + next(19))); paved.push_back(i >= kw); }
+        const std::vector<int> lv = Phyxel::Core::planDoorstepLevels(t, ground, paved, kStep, asBuilt);
+        ++profiles; if (kw < n) ++withWay;
+        int prev = t;
+        for (int i = 0; i < n; ++i) {
+            const int l = lv[static_cast<size_t>(i)] != INT_MIN ? lv[static_cast<size_t>(i)] : ground[static_cast<size_t>(i)];
+            if (lv[static_cast<size_t>(i)] != INT_MIN && l != asBuilt(l)) ++notStanding;
+            if (i < kw) { if (prev - l > kStep) ++risersBetween; if (lv[static_cast<size_t>(i)] != INT_MIN && l > prev) ++rises; }
+            else { if (prev - l > kStep || l - prev > kStep) ++risersOntoWay; break; }
+            prev = l;
+        }
+    }
+    std::printf("[ stoop ] %d profiles (%d with a way): risers over the step between unpaved cells %d, onto the way %d; levels above the one before %d; levels that will not stand %d%c",
+                profiles, withWay, risersBetween, risersOntoWay, rises, notStanding, 10);
+    EXPECT_EQ(risersBetween, 0);
+    EXPECT_EQ(rises, 0);
+    EXPECT_EQ(notStanding, 0);
+}
+
 TEST(StreetPaverTest, DoorstepLevelsCutAndFillTheApproachToTheWay) {
     const int kStep = 4;
     // the village hall house (threshold 887 after the pad rule; the setback cell at 900, the way at 883 from the next)

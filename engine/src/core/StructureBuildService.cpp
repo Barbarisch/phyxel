@@ -115,7 +115,8 @@ nlohmann::json snapRegisterAndReportLocations(std::vector<LocationMarker> locati
                                   static_cast<int>(std::floor(loc.position.y)),
                                   static_cast<int>(std::floor(loc.position.z)));
             const glm::ivec3 snapped = StructureBuildService::snapToStandable(
-                solidAt, cell, 5, insideBuilding, loc.hasDoor ? loc.doorNormal : glm::ivec2(0, 0));
+                solidAt, cell, 5, insideBuilding, loc.hasDoor ? loc.doorNormal : glm::ivec2(0, 0),
+                /*maxUp=*/loc.hasDoor ? 1 : 3);   // a door's marker never climbs onto the eave over it (snapToStandable's note)
             loc.position = glm::vec3(snapped.x + 0.5f, static_cast<float>(snapped.y),
                                      snapped.z + 0.5f);
         }
@@ -328,7 +329,7 @@ nlohmann::json StructureBuildService::placeAndRegister(const StructureResult& st
 glm::ivec3 StructureBuildService::snapToStandable(
     const std::function<bool(const glm::ivec3&)>& solidAt,
     const glm::ivec3& cell, int radius,
-    const std::function<bool(const glm::ivec3&)>& avoid, const glm::ivec2& preferDir) {
+    const std::function<bool(const glm::ivec3&)>& avoid, const glm::ivec2& preferDir, int maxUp) {
     // Standable = solid floor underfoot + 2 cells of clear air (feet + head).
     auto standable = [&](const glm::ivec3& p) {
         return solidAt(glm::ivec3(p.x, p.y - 1, p.z)) &&
@@ -340,7 +341,7 @@ glm::ivec3 StructureBuildService::snapToStandable(
     // that inferred the door's wall from the marker's side read a windowless wall). The ground a
     // cube up or down in the same column IS the open ground in front of the door.
     for (int dy : {0, 1, -1})
-        if (!(avoid && avoid(glm::ivec3(cell.x, cell.y + dy, cell.z))) && standable(glm::ivec3(cell.x, cell.y + dy, cell.z)))
+        if (dy <= maxUp && !(avoid && avoid(glm::ivec3(cell.x, cell.y + dy, cell.z))) && standable(glm::ivec3(cell.x, cell.y + dy, cell.z)))
             return glm::ivec3(cell.x, cell.y + dy, cell.z);
     // M5b-1 chain 98: an anchor whose meaning points along a direction (a front-door marker: the door's outward
     // normal) stays ON THAT LINE - its own column two cubes up or down (a way filled two cubes above the pad), then
@@ -351,6 +352,7 @@ glm::ivec3 StructureBuildService::snapToStandable(
         for (int k = 0; k <= 4; ++k)
             for (int dy : kDyDir) {
                 if (k == 0 && std::abs(dy) < 2) continue;   // the own column at |dy| <= 1 was tried above
+                if (dy > maxUp) continue;                   // never onto what caps the column (an eave, a porch)
                 const glm::ivec3 p(cell.x + preferDir.x * k, cell.y + dy, cell.z + preferDir.y * k);
                 if (avoid && avoid(p)) continue;
                 if (standable(p)) return p;
@@ -361,6 +363,7 @@ glm::ivec3 StructureBuildService::snapToStandable(
     // dy=+3 is "standable" but unreachable — the exact dead-anchor case).
     static constexpr int kDy[] = {0, 1, -1, 2, -2, 3, -3};
     for (int dy : kDy) {
+        if (dy > maxUp) continue;
         for (int r = 0; r <= radius; ++r) {
             for (int dx = -r; dx <= r; ++dx) {
                 for (int dz = -r; dz <= r; ++dz) {

@@ -227,6 +227,10 @@ struct LiveSiteRig {
     Phyxel::Testing::VoxFoundTestWorld w;
     bool legacyPlacePath = false;
     void sink(SettlementBuildService::Deps& d) { if (!legacyPlacePath) w.wireSink(d, &placed); }
+    // pass 3 (the resident on a roof): a location registry for the builds of this rig - the anchors a ResidentSpawner
+    // seats residents at (location + one cube). Opt-in: the rigs before it built without one.
+    bool withLocations = false;
+    Core::LocationRegistry locations;
     ChunkManager cm;
     // the template manager spawns into THIS chunk manager (RemoveKeepsWallTest's rig); chain 77 built it on a null
     // one and both arms died with an access violation at the first furnished croft
@@ -544,6 +548,7 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
     deps.templates = &rig.templates;
     deps.placedObjects = &rig.placed;
     rig.sink(deps);   // the 33rd audit: the editor's building path (the sink), unless the rig says legacyPlacePath
+    if (rig.withLocations) deps.locations = &rig.locations;
     std::printf("[ sink ] this build goes %s\n", deps.canvasSink ? "through the canvas SINK (the editor's path)" : "the LEGACY place path (no sink)");
     const auto t0 = std::chrono::steady_clock::now();
     auto plan = SettlementBuildService::plan(params, deps);
@@ -6584,6 +6589,74 @@ TEST(SettlementMapLiveSiteTest, DISABLED_TheLabVillagesTavernIsAskedAtItsDoorsTh
             EXPECT_EQ(out.value("walkable", -1), 32);
         }
     }
+}
+// PASS 3 - WHERE A RESIDENT IS SEATED. The editor's built lab town (run 6) showed one resident of 30 standing on a
+// thatch roof: res_hall_house_-1041_648 spawned at y 25 where its house's floor is at 21.0 m. The ResidentSpawner
+// spawns at its location + one cube; the location is the forge's front-door marker (door + 2 cells out, the floor's
+// cube) SNAPPED to a "standable" cell by StructureBuildService::snapToStandable.
+// THE CHECK (L2 on the built voxels, every location of the build): from the spawn level (location y + 1 cube) the
+// centre micro column is read down to the first solid row - where the resident lands. EMBEDDED = the spawn row itself
+// is solid. PERCHED = under the landing there is an air run of at least a walker's height (17 micro) with a solid
+// under it within 70 micro: the landing is an overhang - a roof, an eave - with standing room beneath.
+// RED on the code before the fix: lot 20's marker (-1041,648) is PERCHED (location y 24, the floor's cube 21).
+TEST(SettlementMapLiveSiteTest, TheLabTownsResidentsAreSeatedAtTheirDoorsNotOnRoofs) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] { return labHamletRecipe(); };
+    rig.withLocations = true;
+    ASSERT_TRUE(rig.setUp(2, 24)) << rig.why;
+    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    const auto columnText = [&rig](int cx, int cz, int yHi, int yLo) {
+        std::string t;
+        for (int y = yHi; y >= yLo; --y) {
+            const auto mc = rig.w.cubeMaterialCounts(glm::ivec3(cx, y, cz));
+            if (mc.empty()) { t += " y" + std::to_string(y) + "{}"; continue; }
+            t += " y" + std::to_string(y) + "{";
+            bool first = true;
+            for (const auto& kv : mc) { t += (first ? "" : ",") + kv.first + ":" + std::to_string(kv.second); first = false; }
+            t += "}";
+        }
+        return t;
+    };
+    // what stands in lot 20's marker column the moment its shell is painted and its marker snapped (unit "building 21/22")
+    std::printf("[ seat ] lot 20's marker column (-1041,648) BEFORE any unit:%s%s", columnText(-1041, 648, 26, 17).c_str(), chr10().c_str());
+    g_afterUnit = [&](const std::string& label) {
+        if (label.find("building 21/22") != std::string::npos)
+            std::printf("[ seat ] lot 20's marker column (-1041,648) right after '%s':%s%s", label.c_str(), columnText(-1041, 648, 26, 17).c_str(), chr10().c_str());
+    };
+    const auto out = realize(rig, /*legacyLayout=*/false);
+    g_afterUnit = nullptr;
+    ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+    std::printf("[ seat ] lot 20's marker column (-1041,648) after the build:%s%s", columnText(-1041, 648, 26, 17).c_str(), chr10().c_str());
+    int n = 0, perched = 0, embedded = 0, noGround = 0;
+    std::vector<std::pair<std::string, Core::Location>> locs(rig.locations.getAllLocations().begin(), rig.locations.getAllLocations().end());
+    std::sort(locs.begin(), locs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [id, loc] : locs) {
+        ++n;
+        const int cx = static_cast<int>(std::floor(loc.position.x)), cz = static_cast<int>(std::floor(loc.position.z)), ly = static_cast<int>(std::floor(loc.position.y));
+        const int mx = cx * 9 + 4, mz = cz * 9 + 4, spawnFeet = (ly + 1) * 9;
+        const bool emb = rig.solidMicro(mx, spawnFeet, mz);
+        int land = INT_MIN;
+        for (int my = spawnFeet - 1; my > spawnFeet - 90; --my) if (rig.solidMicro(mx, my, mz)) { land = my; break; }
+        bool per = false; int under = INT_MIN;
+        if (land != INT_MIN) {
+            int air = 0;
+            for (int my = land - 1; my > land - 70; --my) {
+                if (!rig.solidMicro(mx, my, mz)) { ++air; continue; }
+                if (air >= 17) { per = true; under = my; break; }
+                air = 0;
+            }
+        } else ++noGround;
+        if (emb) ++embedded;
+        if (per) ++perched;
+        std::printf("[ seat ] %-34s location (%d,%d,%d): spawn feet %d, lands on %d (%.2f m)%s%s%s", id.c_str(), cx, ly, cz, spawnFeet, land, land == INT_MIN ? 0.0 : (land + 1) / 9.0,
+                    emb ? " EMBEDDED (the spawn row is solid)" : "", per ? (" PERCHED: standing room under it, the next solid at " + std::to_string(under)).c_str() : "", chr10().c_str());
+    }
+    std::printf("[ seat ] %d locations: %d perched on an overhang, %d embedded, %d with no ground under the spawn%s", n, perched, embedded, noGround, chr10().c_str());
+    EXPECT_GT(n, 0) << "the build registered no location";
+    EXPECT_EQ(perched, 0) << "a resident's seat is on a roof or an eave";
+    EXPECT_EQ(embedded, 0) << "a resident's seat is inside a solid";
+    EXPECT_EQ(noGround, 0);
 }
 // REHEARSAL-DIAG: the settlement MAP of a lab site as planned (nothing built) - every lot and way, world cubes.
 // Environment REHEARSAL_LABSITE = the site id (default 2, the town). Prints; asserts set-up only.

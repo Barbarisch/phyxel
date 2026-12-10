@@ -115,10 +115,14 @@ public:
     /// `preferDir` (optional, M5b-1): the direction the anchor's meaning points along - a front-door
     /// marker's outward normal - so a displaced anchor stays IN FRONT of its door (further out, up or
     /// down a cube or two) before the search turns a corner.
+    /// `maxUp` (pass 3, the resident on a roof): the highest level above the anchor the snap may take, in cubes.
+    /// 3 = the search as it was. A FRONT-DOOR marker passes 1: the ground outside a door is at or under its floor
+    /// (the doorsteps never raise it above the threshold), so a standable cell two or three cubes up in the marker's
+    /// column is the top of an eave or a porch - the lab town's lot 20 seated its resident there.
     static glm::ivec3 snapToStandable(const std::function<bool(const glm::ivec3&)>& solidAt,
                                       const glm::ivec3& cell, int radius = 5,
                                       const std::function<bool(const glm::ivec3&)>& avoid = {},
-                                      const glm::ivec2& preferDir = glm::ivec2(0, 0));
+                                      const glm::ivec2& preferDir = glm::ivec2(0, 0), int maxUp = 3);
 
     // ---- Fixture-light persistence ---------------------------------------------------
     // LightManager lights live only in memory, so a saved settlement used to come back
