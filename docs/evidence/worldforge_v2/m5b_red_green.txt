@@ -3343,3 +3343,43 @@ D6 PARTIAL: the open list is honest on the 2 taverns ("room_unreachable_realized
 NOT MEASURED: shipped-default region; a character-controller walk; upper floors; the ~50 other live-site tests;
   TheTownBuilds red on the editor-like world; recordsAreStandingShells in the editor; whether 4-micro risers pass
   the real 0.41 vs 0.444 m step-up.
+
+================================================================================================================
+37th AUDIT (2026-12-10) - pass 3 (commit 4dd28e14). RAW VERDICT.
+================================================================================================================
+VERDICT: E1 PARTIAL, E2 PARTIAL, E3 PARTIAL (the conclusion may hold, but the mechanism and numbers are mis-cited),
+E4 PARTIAL, E5 PARTIAL. OVERALL: FAIL on the claims as worded. The roof-resident fix is genuinely red-then-green on
+the headless town. The "30 of 30 in the editor" and "0.5 m undermines walkable" statements are not supported by the
+cited evidence. Read-only; nothing built or run.
+
+E1 PARTIAL: gate lines real (engine_session_build.log:7890 "32 walkable, 0 blocked over 32 routes"; :17497 "65
+  walkable, 0 blocked over 65 routes"). Exe stamp 09:11, commit 09:15:40: the binary was built from the working
+  tree BEFORE the commit existed; nothing ties it to the committed bytes; the commit message itself says "not built
+  in the editor yet on this binary". Sums and restart equality read only as the author's text.
+E2 PARTIAL: cause measured (red_seats.txt:1321, 1 perched, y 24 lands 23.33 m; marker column holds shell parts in
+  cubes 20-22 and the eave in 23, b2_green_seats.txt:2313); red 1 perched / green 0 (:2597), marker moved to
+  (-1044,20,648); the unit test carries the old call as its red arm. "Perched" = first solid under the spawn cell,
+  centre micro column only, with an air run >= 17 micro and then a solid within 70 micro below: a resident on a
+  roof/eave with less than a walker's height under it passes; on furniture or a ledge passes; embedded checks one
+  spawn row only; it does not test "at floor level" against the building's floor. If nothing standable is within
+  +1, snapToStandable falls through to the original cell and nothing is logged at the call site
+  (StructureBuildService.cpp:115-120) - a marker can be left embedded silently. Editor recount:
+  npcs_after_town.json has 23 (20 res_*, 3 fauna), none above y 20.0; "30 of 30" cannot be reproduced from it (no
+  village NPC file). The two relocated residents spawned at (-1067.5, 21, 676.5) and (-1051.5, 21, 655.5); inside
+  or outside, and on what, unmeasured.
+E3 PARTIAL: AnimatedVoxelCharacter.cpp:379 is the STEP-DOWN tolerance; 0.494 m is not the up-limit. The real
+  step-up test is tryStepUp (:436): reject if obstacle top > y + m_maxStepHeight, so 0.444 m for the standard body
+  ("missed by 6 mm" is mis-derived). m_maxStepHeight = clamp(4/9 * legFactor, 0.34, 0.70) at :1624. kStepUpMicro =
+  4 (SettlementBuildService.cpp:3631) commented "= 4/9 m"; on the 9-grid 4 micro = 0.444 m = the limit, passes; it
+  is 0.5 m only if the riser stands as 4 voxels of 1/8 m - not established by anything cited. No glide or jump path
+  found that raises a body 0.5 m; body scaling can lower the limit to 0.34 m; NPC nav-agent step not read. A
+  correct red is a controller walk (or checkRoutes with the real m_maxStepHeight and true voxel size) over a built
+  4-micro riser, failing before any change. None exists.
+E4 PARTIAL: calls production Core::planDoorstepLevels over 20,000 LCG profiles with kStep = 4 (b2_units.txt:242:
+  0, 0, 0, 2186); never invokes the unit that lowers voxels (asBuilt is a test-side stand-in); hard-codes the
+  4-micro limit so inherits E3; 2,186 of 14,676 risers onto the way left over the step by design, not asserted, and
+  nothing shows the gate walks them.
+E5 PARTIAL: no REFUSING, no new ERRORs; 5 "embedded in static" lines (the two relocations + one fauna) match; no
+  assertion loosened; lights 179 -> 188 unexplained; the ~12 MB build log only keyword-grepped.
+NOT MEASURED: the roof resident in the editor by standing surface (only y); binary == commit; how a 4-micro riser
+  stands on the 1/8 m grid; residents inside buildings; upper stories, tread depth, ways.
