@@ -26,13 +26,28 @@ def main(argv=None) -> int:
         )
         return 1
 
-    project = Path(os.environ.get("PHYXEL_PROJECT") or Path.cwd()).expanduser()
+    project = Path(os.environ.get("PHYXEL_PROJECT") or Path.cwd()).expanduser().resolve()
+    linked = (project / ".phyxel" / "config.json").is_file()
+    if linked:
+        # A copied project folder carries its source's port; give it its own before any tool
+        # call can reach the other project's engine (paths.claim_project_port).
+        try:
+            claim = paths.claim_project_port(project)
+            if claim["changed"]:
+                print(f"phyxel-mcp: {project.name}: api port {claim['previous']} -> "
+                      f"{claim['port']} ({claim['reason']})", file=sys.stderr)
+        except (OSError, TimeoutError) as e:
+            print(f"phyxel-mcp: port claim skipped: {e}", file=sys.stderr)
     port = paths.project_api_port(project)
     server = paths.mcp_server_script(home)
 
     env = dict(os.environ)
     env["PHYXEL_API_PORT"] = str(port)
-    env["PHYXEL_PROJECT"] = str(project)
+    if linked:
+        # Pins the server to this project: it refuses to drive an engine serving another one.
+        env["PHYXEL_PROJECT"] = str(project)
+    else:
+        env.pop("PHYXEL_PROJECT", None)
     env["PHYXEL_HOME"] = str(home)
 
     # Run the server from the engine repo; sibling imports resolve off the script dir.

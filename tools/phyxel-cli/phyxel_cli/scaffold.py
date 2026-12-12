@@ -32,6 +32,9 @@ live in the Phyxel repo — do not edit engine source from here; this is the *ga
 - The **`phyxel` MCP server** is wired (`.mcp.json`) and targets THIS project's own engine
   instance on port **{port}** (from `.phyxel/config.json`), so multiple projects can run at once.
 - The engine auto-starts for this project on session start (or run `phyxel up`).
+- The MCP server only drives THIS project's engine: if another project's engine holds the
+  port, tools refuse with `engine_project_mismatch` (check with `engine_identity`; fix with
+  `phyxel doctor --fix`, then restart the session).
 - Drive everything through the MCP tools: `build_project`, `launch_engine`/`stop_engine`/
   `engine_running`, `screenshot`, `get_engine_logs`, and the game-building tools
   (`load_game_definition`, `create_game_npc`, `add_scene`, `spawn_template`, `fill_region`, …).
@@ -93,7 +96,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def link(project_dir: Path, port: Optional[int] = None,
-         genres: Optional[list] = None) -> dict:
+         genres: Optional[list] = None, new_port: bool = False) -> dict:
     """Write the Claude-facing files into an existing project dir. Idempotent: reuses an
     already-assigned port; never clobbers an existing CLAUDE.md / production.json / GAMEPLAN.md.
 
@@ -103,20 +106,15 @@ def link(project_dir: Path, port: Optional[int] = None,
     if not project_dir.is_dir():
         raise NotADirectoryError(f"{project_dir} is not a directory")
 
-    # Port: explicit arg > already-committed port > freshly allocated.
-    existing = paths.project_config(project_dir).get("apiPort")
-    if port is not None:
-        chosen = port
-        paths.record_port(chosen)
-    elif existing is not None:
-        chosen = int(existing)
-        paths.record_port(chosen)
-    else:
-        chosen = paths.allocate_port()
+    # Port: explicit arg > already-committed port (unless another live project owns it, i.e.
+    # this folder is a copy) > freshly allocated. See paths.claim_project_port.
+    claim = paths.claim_project_port(project_dir, force_new=new_port, requested=port)
+    chosen = claim["port"]
 
     actions = []
-    _write_json(project_dir / ".phyxel" / "config.json", {"apiPort": chosen})
-    actions.append(".phyxel/config.json")
+    actions.append(".phyxel/config.json" + (
+        f" (port {claim['previous']} -> {chosen}: {claim['reason']})" if claim["changed"]
+        and claim["previous"] is not None else ""))
     # The engine pidfile (written by `phyxel up`) is runtime state — don't commit it.
     (project_dir / ".phyxel" / ".gitignore").write_text("engine.pid\n", encoding="utf-8")
     _write_json(project_dir / ".mcp.json", MCP_JSON)
@@ -138,7 +136,7 @@ def link(project_dir: Path, port: Optional[int] = None,
         actions.append(f"production tracker skipped ({prod['skipped']})")
 
     return {"project": str(project_dir), "port": chosen, "wrote": actions,
-            "genres": genres or []}
+            "genres": genres or [], "port_claim": claim}
 
 
 def new(name: str, output_dir: Path, port: Optional[int] = None,

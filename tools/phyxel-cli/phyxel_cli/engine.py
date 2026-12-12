@@ -5,6 +5,7 @@ detached (OS-aware) on that port with the project loaded, and write a pidfile.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import urllib.error
@@ -20,6 +21,16 @@ def _ping(port: int, timeout: float = 1.0) -> bool:
             return 200 <= getattr(r, "status", 200) < 300
     except (urllib.error.URLError, OSError):
         return False
+
+
+def engine_project(port: int, timeout: float = 1.0):
+    """The project dir the engine on `port` reports it has loaded (None if none/unreachable)."""
+    try:
+        with urllib.request.urlopen(f"http://localhost:{port}/api/engine/status",
+                                    timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8")).get("loaded_project")
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
 
 
 def _spawn_detached(args: list[str], cwd: Path) -> subprocess.Popen:
@@ -49,10 +60,16 @@ def ensure_up(project_dir: Path) -> dict:
         return {"status": "skipped",
                 "reason": f"{project_dir} is not a linked Phyxel project (no .phyxel/config.json)"}
 
-    port = paths.project_api_port(project_dir)
-
+    claim = paths.claim_project_port(project_dir)
+    port = claim["port"]
     if _ping(port):
-        return {"status": "already-running", "port": port, "project": str(project_dir)}
+        owner = engine_project(port)
+        if owner and paths.normalize_dir(Path(owner)) != paths.normalize_dir(project_dir):
+            return {"status": "error",
+                    "error": f"port {port} is held by another project's engine ({owner}); "
+                             f"run `phyxel doctor --fix`"}
+        return {"status": "already-running", "port": port, "project": str(project_dir),
+                **({"port_changed_from": claim["previous"]} if claim["changed"] else {})}
 
     home = paths.engine_home()
     if home is None or not paths.looks_like_engine(home):
@@ -71,4 +88,5 @@ def ensure_up(project_dir: Path) -> dict:
     (pid_dir / "engine.pid").write_text(str(proc.pid), encoding="utf-8")
 
     return {"status": "launched", "port": port, "pid": proc.pid,
-            "project": str(project_dir), "binary": str(binary)}
+            "project": str(project_dir), "binary": str(binary),
+            **({"port_changed_from": claim["previous"]} if claim["changed"] else {})}

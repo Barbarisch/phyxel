@@ -49,6 +49,7 @@ from mcp.types import Tool, TextContent, ImageContent
 # no engine needed — it's a project file). docs/game-production/README.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_tracker  # noqa: E402
+import engine_identity  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -60,6 +61,11 @@ _api_port = os.environ.get("PHYXEL_API_PORT")
 _default_api_url = f"http://localhost:{_api_port}" if _api_port else "http://localhost:8090"
 ENGINE_API_URL = os.environ.get("PHYXEL_API_URL", _default_api_url)
 ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
+# The project this server belongs to (set by `phyxel-mcp` from the session's cwd). When set,
+# every engine-touching tool first checks the engine on our port is serving THIS project
+# (engine_identity.py) - a shared port must never let one game's session edit another's world.
+EXPECTED_PROJECT = os.environ.get("PHYXEL_PROJECT") or None
+ALLOW_FOREIGN_ENGINE = os.environ.get(engine_identity.ALLOW_FOREIGN_ENV, "") not in ("", "0")
 
 # Logging to stderr (stdout is MCP protocol)
 logging.basicConfig(
@@ -299,6 +305,15 @@ async def list_tools() -> list[Tool]:
                 "properties": {},
                 "required": []
             }
+        ),
+        Tool(
+            name="engine_identity",
+            description=(
+                "Report which project THIS MCP session belongs to, which engine port it targets, "
+                "and which project the engine on that port has loaded. 'match': false means "
+                "another project's engine holds this port - engine tools refuse until fixed "
+                "(`phyxel doctor --fix`, then restart the session)."),
+            inputSchema={"type": "object", "properties": {}, "required": []}
         ),
         Tool(
             name="get_world_state",
@@ -4884,8 +4899,53 @@ async def _resolve_project_dir(args: dict) -> str | None:
     return None
 
 
+async def _engine_status_for_identity() -> dict | None:
+    """GET /api/engine/status with a short timeout; None if the engine is unreachable."""
+    try:
+        resp = await http_client.get("/api/engine/status", timeout=3.0)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return None
+
+
+async def _identity_error() -> dict | None:
+    if not EXPECTED_PROJECT or ALLOW_FOREIGN_ENGINE:
+        return None
+    return engine_identity.check_identity(
+        EXPECTED_PROJECT, await _engine_status_for_identity(),
+        engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+
+
+async def _engine_identity_report() -> dict:
+    status = await _engine_status_for_identity()
+    err = engine_identity.check_identity(
+        EXPECTED_PROJECT, status, engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return {
+        "this_project": EXPECTED_PROJECT,
+        "pinned": EXPECTED_PROJECT is not None,
+        "api_url": ENGINE_API_URL,
+        "engine_reachable": status is not None,
+        "engine_project": loaded,
+        "engine_pid": status.get("pid") if isinstance(status, dict) else None,
+        "match": err is None and (EXPECTED_PROJECT is None or loaded is not None),
+        "foreign_override": ALLOW_FOREIGN_ENGINE,
+        **({"problem": err} if err else {}),
+    }
+
+
 async def _dispatch_tool(name: str, args: dict) -> dict:
     """Dispatch a tool call to the appropriate API endpoint."""
+
+    if name == "engine_identity":
+        return await _engine_identity_report()
+
+    # A project-pinned session only drives its own engine (see engine_identity.py).
+    if name not in engine_identity.LOCAL_TOOLS:
+        ident_err = await _identity_error()
+        if ident_err is not None:
+            return ident_err
 
     # Check that a project is loaded for tools that need one
     if name not in _NO_PROJECT_TOOLS:
@@ -7811,6 +7871,10 @@ async def _launch_engine(args: dict) -> dict:
         return {"error": f"Engine executable not found. Build the project first."}
 
     warnings = []
+    if EXPECTED_PROJECT and "--project" not in extra_args and not any(
+            a in extra_args for a in ("--asset-editor", "--anim-editor")):
+        # A project-pinned session launches its own project unless told otherwise.
+        extra_args += ["--project", EXPECTED_PROJECT]
     if "--port" not in extra_args:
         # Bind the engine to the port this MCP targets.
         my_port = ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")

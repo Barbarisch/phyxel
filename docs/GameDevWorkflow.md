@@ -193,3 +193,51 @@ Each phase is independently useful; 0+1 unblock everything.
 - **Audit hardcoded `8090`** across docs/tools/MCP before parameterizing.
 - **Claude Code MCP cwd assumption:** confirm project-scoped MCP servers run with cwd = project
   root (so `phyxel-mcp` can infer the project); fall back to a `--project` arg if not.
+
+## Interface v2 (2026-12-12, branch `feat/mcp-interface-v2`)
+
+Goal: many games on one machine, one engine-dev session, Claude **or Codex** sessions in each
+game folder driving their own engine over MCP. Model kept: **one engine process per project**
+(the engine holds one loaded world; a shared editor would serialize sessions and swap worlds
+under them).
+
+Survey that motivated it (real machine, 2026-12-12): 34 linked projects; port 8106 shared by 9
+(CityBench + copies), 8109 by 3, 8113 by 2 - copying a folder copies `.phyxel/config.json`,
+and the MCP server only checked that *a* project was loaded, so a copy's session edited the
+source's world. No project had Codex wiring. 307 hand-written MCP tools over 439 C++ routes.
+
+Steps:
+1. **Project identity** - DONE. `phyxel-mcp` pins the server to its project
+   (`PHYXEL_PROJECT`, linked projects only); every engine-touching tool compares it with
+   `GET /api/engine/status` `loaded_project` and refuses on mismatch
+   (`scripts/mcp/engine_identity.py`; the `engine_identity` MCP tool reports it;
+   `PHYXEL_ALLOW_FOREIGN_ENGINE=1` overrides). The per-machine registry gains `port_owners`;
+   `claim_project_port` (run by `phyxel-mcp` / `up` / `link`) re-ports a copy whose port a live
+   project owns; `phyxel up` refuses a port held by another project's engine; `phyxel doctor
+   [--fix]` reports/separates collisions. `launch_engine` defaults `--project` to the pinned
+   project. Tests: `tests/test_phyxel_project_identity.py` (16; 8 fail on the pre-fix code -
+   the copy kept port 8091, the old server returned the other project's entities). Live: two
+   real Release engines; the copy's session was refused, then re-ported 8091->8092 with its
+   own engine, and each session matched only its own engine.
+2. **Toolsets** - `PHYXEL_TOOLSET=game|engine|all`; game projects drop engine-build and
+   engine-internals debug tools (smaller list for Codex; a game session must not rebuild the
+   shared engine binary).
+3. **Codex parity** - `phyxel link` writes `AGENTS.md` + Codex MCP config; MCP tools
+   `engine_feedback` / `engine_feedback_status` so any agent can file a request and see it
+   resolved (today `/feedback` is a Claude plugin command).
+4. **Stable engine for games** - games run a promoted copy of the engine binary
+   (`phyxel promote`) so engine-dev rebuilds never fight running game engines.
+5. **Engine-published tool manifest** (later) - `/api/tools` (route + JSON schema) generates
+   the MCP tools, ending Python/C++ drift.
+
+Found along the way (not yet fixed):
+- All engine instances append to ONE `phyxel.log` in the engine home, and `get_engine_logs`
+  reads that file - with two engines up, a session can read the other engine's log. Needs a
+  per-instance log (e.g. `<project>/.phyxel/engine.log`).
+- `projectDir_` is stored verbatim from `--project` (not absolutized); the identity check
+  resolves a relative path against the engine's cwd, but the engine should store it absolute.
+- Editor builds without `python312.dll` beside them exit at load with no log (inbox
+  2026-12-05); a `phyxel up` launch then just looks like "never came up".
+- The per-machine `engine_home` names ONE checkout (here `G:\Github\phyxel`); game sessions
+  use its binary and MCP server regardless of which checkout the engine-dev session is in.
+
