@@ -50,6 +50,7 @@ from mcp.types import Tool, TextContent, ImageContent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_tracker  # noqa: E402
 import engine_identity  # noqa: E402
+import toolsets  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -66,6 +67,8 @@ ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
 # (engine_identity.py) - a shared port must never let one game's session edit another's world.
 EXPECTED_PROJECT = os.environ.get("PHYXEL_PROJECT") or None
 ALLOW_FOREIGN_ENGINE = os.environ.get(engine_identity.ALLOW_FOREIGN_ENV, "") not in ("", "0")
+# Which tools this session is offered (toolsets.py): "game" for game projects, "all" otherwise.
+TOOLSET = toolsets.normalize(os.environ.get("PHYXEL_TOOLSET"))
 
 # Logging to stderr (stdout is MCP protocol)
 logging.basicConfig(
@@ -292,7 +295,12 @@ server = Server("phyxel-engine")
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """Return all available engine tools."""
+    """The tools this session's toolset offers (all of them for an unpinned session)."""
+    return [t for t in _all_tools() if toolsets.allowed(t.name, TOOLSET)]
+
+
+def _all_tools() -> list[Tool]:
+    """Every tool the server implements."""
     return [
         # ================================================================
         # Status & State
@@ -4931,12 +4939,16 @@ async def _engine_identity_report() -> dict:
         "engine_pid": status.get("pid") if isinstance(status, dict) else None,
         "match": err is None and (EXPECTED_PROJECT is None or loaded is not None),
         "foreign_override": ALLOW_FOREIGN_ENGINE,
+        "toolset": TOOLSET,
         **({"problem": err} if err else {}),
     }
 
 
 async def _dispatch_tool(name: str, args: dict) -> dict:
     """Dispatch a tool call to the appropriate API endpoint."""
+
+    if not toolsets.allowed(name, TOOLSET):
+        return toolsets.refusal(name, TOOLSET)
 
     if name == "engine_identity":
         return await _engine_identity_report()

@@ -46,6 +46,9 @@ def main(argv=None) -> int:
     if linked:
         # Pins the server to this project: it refuses to drive an engine serving another one.
         env["PHYXEL_PROJECT"] = str(project)
+        # Game sessions get the game toolset unless the project opts into more.
+        env.setdefault("PHYXEL_TOOLSET",
+                       str(paths.project_config(project).get("toolset", "game")))
     else:
         env.pop("PHYXEL_PROJECT", None)
     env["PHYXEL_HOME"] = str(home)

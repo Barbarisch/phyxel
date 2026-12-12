@@ -219,9 +219,18 @@ Steps:
    the copy kept port 8091, the old server returned the other project's entities). Live: two
    real Release engines; the copy's session was refused, then re-ported 8091->8092 with its
    own engine, and each session matched only its own engine.
-2. **Toolsets** - `PHYXEL_TOOLSET=game|engine|all`; game projects drop engine-build and
-   engine-internals debug tools (smaller list for Codex; a game session must not rebuild the
-   shared engine binary).
+2. **Toolsets** - DONE (safety), context gap open. `scripts/mcp/toolsets.py`:
+   `PHYXEL_TOOLSET=game|all` (`engine` = `all`; unknown = `all`). `phyxel-mcp` sets `game` for
+   linked projects (`"toolset"` in `.phyxel/config.json` overrides); the unpinned engine-repo
+   session gets `all`. `game` hides 32 tools: engine build, engine-global resource edits
+   (materials/atlas), the shared-log clear, water/physics internals, animation-pipeline and
+   interaction-editor authoring, bestiary/test rigs. Hidden tools are refused at call time,
+   not just unlisted. Red run on the old code: a `game` session's `build_project` really
+   started a CMake build of the engine repo. Tests: `tests/test_phyxel_toolsets.py` (incl. a
+   drift guard that every hidden name still exists).
+   **Gap:** 276 tools / 179 KB of schema in `game` vs 308 / 199 KB - ~45k tokens for a client
+   that loads every schema up front. Real reduction needs a small core set + a discovery tool
+   (`find_tools` returning schemas on demand) or the step-5 manifest; measure Codex first.
 3. **Codex parity** - `phyxel link` writes `AGENTS.md` + Codex MCP config; MCP tools
    `engine_feedback` / `engine_feedback_status` so any agent can file a request and see it
    resolved (today `/feedback` is a Claude plugin command).
