@@ -51,6 +51,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_tracker  # noqa: E402
 import engine_identity  # noqa: E402
 import toolsets  # noqa: E402
+import feedback_inbox  # noqa: E402
+import engine_guide  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -313,6 +315,45 @@ def _all_tools() -> list[Tool]:
                 "properties": {},
                 "required": []
             }
+        ),
+        Tool(
+            name="engine_guide",
+            description=(
+                "Phyxel game-dev procedures (world, characters, assets, mechanics, playtest, "
+                "package, production loop) - the same guides Claude Code loads as skills, served "
+                "to any agent. No topic: list topics + when to use each. With topic: the guide. "
+                "Read 'phyxel-playtest' before driving the engine."),
+            inputSchema={"type": "object", "properties": {
+                "topic": {"type": "string", "description": "Guide name, e.g. phyxel-world or world"}
+            }, "required": []}
+        ),
+        Tool(
+            name="engine_feedback",
+            description=(
+                "File a bug, gotcha or feature-request with ENGINE development (appends to the "
+                "engine repo's docs/feedback/inbox.md, which the engine-dev session triages). Use "
+                "it whenever the engine blocks you or surprises you - do not work around engine "
+                "bugs silently. One concise paragraph: what you needed, what happened, the "
+                "command + raw result. Returns an id; check it later with engine_feedback_status."),
+            inputSchema={"type": "object", "properties": {
+                "type": {"type": "string", "enum": ["bug", "gotcha", "feature-request"]},
+                "text": {"type": "string", "description": "The feedback (one paragraph)."},
+                "project": {"type": "string",
+                            "description": "Project name (default: this session's project)."}
+            }, "required": ["type", "text"]}
+        ),
+        Tool(
+            name="engine_feedback_status",
+            description=(
+                "What happened to feedback filed with engine development: each entry's status - "
+                "open (in the inbox), triaged (moved to the roadmap), resolved (with the engine "
+                "session's resolution note). Defaults to this session's project."),
+            inputSchema={"type": "object", "properties": {
+                "project": {"type": "string", "description": "Project name (default: this one)."},
+                "all_projects": {"type": "boolean", "description": "Every project's entries."},
+                "status": {"type": "string", "enum": ["open", "triaged", "resolved"],
+                           "description": "Only entries with this status."}
+            }, "required": []}
         ),
         Tool(
             name="engine_identity",
@@ -4864,6 +4905,8 @@ _NO_PROJECT_TOOLS = {
     "roll_dice", "check_dc",
     # Game-production tracker — pure file ops on .phyxel/production.json (resolves its own project)
     "production",
+    # Engine guidance + the feedback loop - engine-repo files, no engine needed
+    "engine_guide", "engine_feedback", "engine_feedback_status",
 }
 
 
@@ -4925,6 +4968,20 @@ async def _identity_error() -> dict | None:
         engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
 
 
+def _feedback_home() -> Path:
+    """Engine repo whose docs/feedback/ this server writes (PHYXEL_FEEDBACK_HOME: tests only)."""
+    return Path(os.environ.get("PHYXEL_FEEDBACK_HOME") or PROJECT_ROOT)
+
+
+async def _session_project_name() -> str | None:
+    """This session's project name: the pinned project, else the engine's loaded project."""
+    if EXPECTED_PROJECT:
+        return Path(EXPECTED_PROJECT).name
+    status = await _engine_status_for_identity()
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return Path(loaded).name if loaded else None
+
+
 async def _engine_identity_report() -> dict:
     status = await _engine_status_for_identity()
     err = engine_identity.check_identity(
@@ -4952,6 +5009,25 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     if name == "engine_identity":
         return await _engine_identity_report()
+
+    if name == "engine_guide":
+        return engine_guide.guide(PROJECT_ROOT, args.get("topic"))
+
+    if name in ("engine_feedback", "engine_feedback_status"):
+        project = args.get("project") or await _session_project_name()
+        if name == "engine_feedback":
+            try:
+                entry = feedback_inbox.append(_feedback_home(), project or "unknown",
+                                              str(args.get("type", "")), str(args.get("text", "")))
+            except ValueError as e:
+                return {"error": str(e)}
+            return {"success": True, "project": project, **entry,
+                    "next": "the engine-dev session triages the inbox; poll engine_feedback_status"}
+        res = feedback_inbox.status(_feedback_home(), project,
+                                    include_all=bool(args.get("all_projects")))
+        if args.get("status"):
+            res["entries"] = [e for e in res["entries"] if e["status"] == args["status"]]
+        return res
 
     # A project-pinned session only drives its own engine (see engine_identity.py).
     if name not in engine_identity.LOCAL_TOOLS:

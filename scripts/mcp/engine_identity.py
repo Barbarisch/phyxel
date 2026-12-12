@@ -29,6 +29,8 @@ LOCAL_TOOLS = frozenset({
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",
     "engine_identity",  # reports the comparison itself; must work when mismatched
+    # Engine-repo files (guides, feedback inbox): no engine contact.
+    "engine_guide", "engine_feedback", "engine_feedback_status",
 })
 
 ALLOW_FOREIGN_ENV = "PHYXEL_ALLOW_FOREIGN_ENGINE"

@@ -267,6 +267,15 @@ def claim_project_port(project_dir: Path, force_new: bool = False,
     return {"port": port, "changed": changed, "previous": current, "reason": reason}
 
 
+def find_linked_project(start: Path) -> Optional[Path]:
+    """Nearest directory at or above `start` holding .phyxel/config.json (None if none)."""
+    start = Path(start).expanduser()
+    for d in (start, *start.parents):
+        if (d / ".phyxel" / "config.json").is_file():
+            return d
+    return None
+
+
 def find_projects(roots: list) -> list:
     """Linked project dirs (have .phyxel/config.json) directly under each root, plus every
     registered owner that still exists."""

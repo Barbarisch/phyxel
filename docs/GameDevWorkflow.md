@@ -231,9 +231,20 @@ Steps:
    **Gap:** 276 tools / 179 KB of schema in `game` vs 308 / 199 KB - ~45k tokens for a client
    that loads every schema up front. Real reduction needs a small core set + a discovery tool
    (`find_tools` returning schemas on demand) or the step-5 manifest; measure Codex first.
-3. **Codex parity** - `phyxel link` writes `AGENTS.md` + Codex MCP config; MCP tools
-   `engine_feedback` / `engine_feedback_status` so any agent can file a request and see it
-   resolved (today `/feedback` is a Claude plugin command).
+3. **Codex parity** - DONE (unit + server level; first real Codex session still to confirm).
+   `phyxel link` also writes `AGENTS.md` (agent-neutral instructions) and
+   `.codex/config.toml` (`[mcp_servers.phyxel] command = "phyxel-mcp"`; appended to an
+   existing file, never clobbered). Codex 0.164 loads it - verified with `codex mcp list` -
+   **only for trusted folders** (Codex asks the first time it opens one). Agent-neutral MCP
+   tools: `engine_guide` serves the plugin skills (one source of truth for Claude and Codex),
+   `engine_feedback` appends to `docs/feedback/inbox.md` in the existing format (so
+   `/triage-feedback` is unchanged), `engine_feedback_status` derives open / triaged /
+   resolved (+ the resolution note) from inbox + archive (`scripts/mcp/feedback_inbox.py`).
+   `phyxel-mcp` uses the nearest enclosing linked project, so a session started in a
+   sub-folder still pins correctly. Tests: `tests/test_phyxel_agent_parity.py` (7; 6 fail on
+   the step-2 code). **Unverified:** that Codex starts stdio MCP servers in the session cwd
+   (`codex mcp list` shows Cwd `-`); check with `engine_identity` (`pinned: true`) in the
+   first real Codex game session.
 4. **Stable engine for games** - games run a promoted copy of the engine binary
    (`phyxel promote`) so engine-dev rebuilds never fight running game engines.
 5. **Engine-published tool manifest** (later) - `/api/tools` (route + JSON schema) generates

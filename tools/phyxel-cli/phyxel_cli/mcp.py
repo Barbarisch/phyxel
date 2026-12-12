@@ -26,7 +26,10 @@ def main(argv=None) -> int:
         )
         return 1
 
-    project = Path(os.environ.get("PHYXEL_PROJECT") or Path.cwd()).expanduser().resolve()
+    start = Path(os.environ.get("PHYXEL_PROJECT") or Path.cwd()).expanduser().resolve()
+    # The agent may be started in a sub-folder of the game (Codex/Claude both run MCP servers
+    # in the session's cwd): use the nearest enclosing linked project, like git finds .git.
+    project = paths.find_linked_project(start) or start
     linked = (project / ".phyxel" / "config.json").is_file()
     if linked:
         # A copied project folder carries its source's port; give it its own before any tool

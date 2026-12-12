@@ -22,6 +22,44 @@ MCP_JSON = {
     }
 }
 
+# Codex reads project MCP servers from .codex/config.toml (trusted projects only - Codex asks
+# to trust a folder the first time it opens there). Same path-free command as .mcp.json.
+CODEX_MCP_TOML = """\
+[mcp_servers.phyxel]
+command = "phyxel-mcp"
+"""
+
+# Agent-neutral instructions (Codex and other AGENTS.md readers). Guidance + feedback travel
+# over MCP (engine_guide / engine_feedback) so they don't depend on Claude's plugin system.
+AGENTS_MD_TEMPLATE = """\
+# {name} — Phyxel game project
+
+This folder is a **game** made with the Phyxel voxel engine. The engine itself lives in the
+Phyxel repo and is developed by a separate engine session: do not edit engine source from
+here. When the engine blocks or surprises you, report it (below) instead of working around it.
+
+## Driving the engine (MCP server `phyxel`)
+- `.codex/config.toml` / `.mcp.json` wire the `phyxel` MCP server to THIS project's engine on
+  port **{port}** (`.phyxel/config.json`). Several games can run at once; each has its own.
+- Start of session: `engine_identity` (must show `match: true`), then `engine_running`; if the
+  engine is down, `launch_engine` (it opens this project) or run `phyxel up` in a shell.
+- Procedures: `engine_guide` lists the game-dev guides; read `phyxel-playtest` first, then the
+  one for your task (world, characters, assets, mechanics, package, gamedev-next).
+- Verify by running: act, then `screenshot` / query tools. Editing files is not verification.
+- Engine-repo builds, global materials and engine-internals debugging are not offered to game
+  sessions; ask the engine session for what you need.
+
+## Reporting to engine development
+- `engine_feedback` with type `bug` | `gotcha` | `feature-request` and one paragraph: what you
+  needed, what happened, the command and its raw result. Log as you go.
+- `engine_feedback_status` shows whether earlier reports were triaged or resolved.
+
+## Layout
+- `game.json` — world, player, camera, NPCs, story (loaded when the engine opens the project).
+- `worlds/` — SQLite world DB(s).
+- `.phyxel/config.json` — this project's engine API port (committed, portable).
+"""
+
 CLAUDE_MD_TEMPLATE = """\
 # {name} — Phyxel game project
 
@@ -47,7 +85,9 @@ live in the Phyxel repo — do not edit engine source from here; this is the *ga
 
 ## Workflow
 Use the `phyxel-*` skills (world, characters, assets, mechanics, playtest, package) for standard
-procedures. Log gotchas / engine feature-requests with `/feedback` so they reach engine dev.
+procedures (any agent can also read them with the `engine_guide` MCP tool). Log gotchas /
+engine feature-requests with `/feedback` or the `engine_feedback` MCP tool so they reach engine
+dev; `engine_feedback_status` shows what happened to them.
 
 ## UI (data-driven, no ImGui)
 The game UI runs on the engine's custom-Vulkan `UISystem`. A **default HUD ships out of the box**
@@ -119,6 +159,26 @@ def link(project_dir: Path, port: Optional[int] = None,
     (project_dir / ".phyxel" / ".gitignore").write_text("engine.pid\n", encoding="utf-8")
     _write_json(project_dir / ".mcp.json", MCP_JSON)
     actions.append(".mcp.json")
+
+    agents_md = project_dir / "AGENTS.md"
+    if agents_md.exists():
+        actions.append("AGENTS.md (kept existing)")
+    else:
+        agents_md.write_text(
+            AGENTS_MD_TEMPLATE.format(name=project_dir.name, port=chosen), encoding="utf-8")
+        actions.append("AGENTS.md")
+
+    codex_toml = project_dir / ".codex" / "config.toml"
+    if not codex_toml.exists():
+        codex_toml.parent.mkdir(parents=True, exist_ok=True)
+        codex_toml.write_text(CODEX_MCP_TOML, encoding="utf-8")
+        actions.append(".codex/config.toml")
+    elif "[mcp_servers.phyxel]" not in codex_toml.read_text(encoding="utf-8"):
+        with codex_toml.open("a", encoding="utf-8") as f:
+            f.write("\n" + CODEX_MCP_TOML)
+        actions.append(".codex/config.toml (added phyxel server)")
+    else:
+        actions.append(".codex/config.toml (kept existing)")
 
     claude_md = project_dir / "CLAUDE.md"
     if claude_md.exists():
