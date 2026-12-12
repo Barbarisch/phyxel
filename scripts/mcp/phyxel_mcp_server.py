@@ -49,6 +49,10 @@ from mcp.types import Tool, TextContent, ImageContent
 # no engine needed — it's a project file). docs/game-production/README.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_tracker  # noqa: E402
+import engine_identity  # noqa: E402
+import toolsets  # noqa: E402
+import feedback_inbox  # noqa: E402
+import engine_guide  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -60,6 +64,13 @@ _api_port = os.environ.get("PHYXEL_API_PORT")
 _default_api_url = f"http://localhost:{_api_port}" if _api_port else "http://localhost:8090"
 ENGINE_API_URL = os.environ.get("PHYXEL_API_URL", _default_api_url)
 ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
+# The project this server belongs to (set by `phyxel-mcp` from the session's cwd). When set,
+# every engine-touching tool first checks the engine on our port is serving THIS project
+# (engine_identity.py) - a shared port must never let one game's session edit another's world.
+EXPECTED_PROJECT = os.environ.get("PHYXEL_PROJECT") or None
+ALLOW_FOREIGN_ENGINE = os.environ.get(engine_identity.ALLOW_FOREIGN_ENV, "") not in ("", "0")
+# Which tools this session is offered (toolsets.py): "game" for game projects, "all" otherwise.
+TOOLSET = toolsets.normalize(os.environ.get("PHYXEL_TOOLSET"))
 
 # Logging to stderr (stdout is MCP protocol)
 logging.basicConfig(
@@ -286,7 +297,12 @@ server = Server("phyxel-engine")
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """Return all available engine tools."""
+    """The tools this session's toolset offers (all of them for an unpinned session)."""
+    return [t for t in _all_tools() if toolsets.allowed(t.name, TOOLSET)]
+
+
+def _all_tools() -> list[Tool]:
+    """Every tool the server implements."""
     return [
         # ================================================================
         # Status & State
@@ -299,6 +315,54 @@ async def list_tools() -> list[Tool]:
                 "properties": {},
                 "required": []
             }
+        ),
+        Tool(
+            name="engine_guide",
+            description=(
+                "Phyxel game-dev procedures (world, characters, assets, mechanics, playtest, "
+                "package, production loop) - the same guides Claude Code loads as skills, served "
+                "to any agent. No topic: list topics + when to use each. With topic: the guide. "
+                "Read 'phyxel-playtest' before driving the engine."),
+            inputSchema={"type": "object", "properties": {
+                "topic": {"type": "string", "description": "Guide name, e.g. phyxel-world or world"}
+            }, "required": []}
+        ),
+        Tool(
+            name="engine_feedback",
+            description=(
+                "File a bug, gotcha or feature-request with ENGINE development (appends to the "
+                "engine repo's docs/feedback/inbox.md, which the engine-dev session triages). Use "
+                "it whenever the engine blocks you or surprises you - do not work around engine "
+                "bugs silently. One concise paragraph: what you needed, what happened, the "
+                "command + raw result. Returns an id; check it later with engine_feedback_status."),
+            inputSchema={"type": "object", "properties": {
+                "type": {"type": "string", "enum": ["bug", "gotcha", "feature-request"]},
+                "text": {"type": "string", "description": "The feedback (one paragraph)."},
+                "project": {"type": "string",
+                            "description": "Project name (default: this session's project)."}
+            }, "required": ["type", "text"]}
+        ),
+        Tool(
+            name="engine_feedback_status",
+            description=(
+                "What happened to feedback filed with engine development: each entry's status - "
+                "open (in the inbox), triaged (moved to the roadmap), resolved (with the engine "
+                "session's resolution note). Defaults to this session's project."),
+            inputSchema={"type": "object", "properties": {
+                "project": {"type": "string", "description": "Project name (default: this one)."},
+                "all_projects": {"type": "boolean", "description": "Every project's entries."},
+                "status": {"type": "string", "enum": ["open", "triaged", "resolved"],
+                           "description": "Only entries with this status."}
+            }, "required": []}
+        ),
+        Tool(
+            name="engine_identity",
+            description=(
+                "Report which project THIS MCP session belongs to, which engine port it targets, "
+                "and which project the engine on that port has loaded. 'match': false means "
+                "another project's engine holds this port - engine tools refuse until fixed "
+                "(`phyxel doctor --fix`, then restart the session)."),
+            inputSchema={"type": "object", "properties": {}, "required": []}
         ),
         Tool(
             name="get_world_state",
@@ -4841,6 +4905,8 @@ _NO_PROJECT_TOOLS = {
     "roll_dice", "check_dc",
     # Game-production tracker — pure file ops on .phyxel/production.json (resolves its own project)
     "production",
+    # Engine guidance + the feedback loop - engine-repo files, no engine needed
+    "engine_guide", "engine_feedback", "engine_feedback_status",
 }
 
 
@@ -4884,8 +4950,90 @@ async def _resolve_project_dir(args: dict) -> str | None:
     return None
 
 
+async def _engine_status_for_identity() -> dict | None:
+    """GET /api/engine/status with a short timeout; None if the engine is unreachable."""
+    try:
+        resp = await http_client.get("/api/engine/status", timeout=3.0)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return None
+
+
+async def _identity_error() -> dict | None:
+    if not EXPECTED_PROJECT or ALLOW_FOREIGN_ENGINE:
+        return None
+    return engine_identity.check_identity(
+        EXPECTED_PROJECT, await _engine_status_for_identity(),
+        engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+
+
+def _feedback_home() -> Path:
+    """Engine repo whose docs/feedback/ this server writes (PHYXEL_FEEDBACK_HOME: tests only)."""
+    return Path(os.environ.get("PHYXEL_FEEDBACK_HOME") or PROJECT_ROOT)
+
+
+async def _session_project_name() -> str | None:
+    """This session's project name: the pinned project, else the engine's loaded project."""
+    if EXPECTED_PROJECT:
+        return Path(EXPECTED_PROJECT).name
+    status = await _engine_status_for_identity()
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return Path(loaded).name if loaded else None
+
+
+async def _engine_identity_report() -> dict:
+    status = await _engine_status_for_identity()
+    err = engine_identity.check_identity(
+        EXPECTED_PROJECT, status, engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return {
+        "this_project": EXPECTED_PROJECT,
+        "pinned": EXPECTED_PROJECT is not None,
+        "api_url": ENGINE_API_URL,
+        "engine_reachable": status is not None,
+        "engine_project": loaded,
+        "engine_pid": status.get("pid") if isinstance(status, dict) else None,
+        "match": err is None and (EXPECTED_PROJECT is None or loaded is not None),
+        "foreign_override": ALLOW_FOREIGN_ENGINE,
+        "toolset": TOOLSET,
+        **({"problem": err} if err else {}),
+    }
+
+
 async def _dispatch_tool(name: str, args: dict) -> dict:
     """Dispatch a tool call to the appropriate API endpoint."""
+
+    if not toolsets.allowed(name, TOOLSET):
+        return toolsets.refusal(name, TOOLSET)
+
+    if name == "engine_identity":
+        return await _engine_identity_report()
+
+    if name == "engine_guide":
+        return engine_guide.guide(PROJECT_ROOT, args.get("topic"))
+
+    if name in ("engine_feedback", "engine_feedback_status"):
+        project = args.get("project") or await _session_project_name()
+        if name == "engine_feedback":
+            try:
+                entry = feedback_inbox.append(_feedback_home(), project or "unknown",
+                                              str(args.get("type", "")), str(args.get("text", "")))
+            except ValueError as e:
+                return {"error": str(e)}
+            return {"success": True, "project": project, **entry,
+                    "next": "the engine-dev session triages the inbox; poll engine_feedback_status"}
+        res = feedback_inbox.status(_feedback_home(), project,
+                                    include_all=bool(args.get("all_projects")))
+        if args.get("status"):
+            res["entries"] = [e for e in res["entries"] if e["status"] == args["status"]]
+        return res
+
+    # A project-pinned session only drives its own engine (see engine_identity.py).
+    if name not in engine_identity.LOCAL_TOOLS:
+        ident_err = await _identity_error()
+        if ident_err is not None:
+            return ident_err
 
     # Check that a project is loaded for tools that need one
     if name not in _NO_PROJECT_TOOLS:
@@ -7785,6 +7933,16 @@ async def _restart_engine(args: dict) -> dict:
     return await _launch_engine(launch_args)
 
 
+def _promoted_binary() -> Path | None:
+    """The promoted engine runtime (tools/phyxel-cli/phyxel_cli/runtime.py), if any."""
+    try:
+        rec = json.loads((PROJECT_ROOT / ".phyxel-runtime" / "current.json").read_text(encoding="utf-8"))
+        exe = Path(rec["binary"])
+        return exe if exe.is_file() else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 async def _launch_engine(args: dict) -> dict:
     """Launch the engine executable as a background process.
 
@@ -7801,6 +7959,11 @@ async def _launch_engine(args: dict) -> dict:
         return {"success": True, "message": "Engine already running", "pid": _engine_process.pid}
 
     exe_path = PROJECT_ROOT / "build" / "editor" / config / "phyxel.exe"
+    promoted = _promoted_binary()
+    if EXPECTED_PROJECT and promoted is not None and "config" not in args:
+        # Game sessions run the PROMOTED engine (`phyxel promote`), so engine-dev rebuilds
+        # never touch a running game's binary. Pass `config` to run a build output instead.
+        exe_path = promoted
     if not exe_path.exists():
         # Try old path (pre-rename)
         exe_path = PROJECT_ROOT / "build" / "game" / config / "phyxel.exe"
@@ -7811,6 +7974,10 @@ async def _launch_engine(args: dict) -> dict:
         return {"error": f"Engine executable not found. Build the project first."}
 
     warnings = []
+    if EXPECTED_PROJECT and "--project" not in extra_args and not any(
+            a in extra_args for a in ("--asset-editor", "--anim-editor")):
+        # A project-pinned session launches its own project unless told otherwise.
+        extra_args += ["--project", EXPECTED_PROJECT]
     if "--port" not in extra_args:
         # Bind the engine to the port this MCP targets.
         my_port = ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")

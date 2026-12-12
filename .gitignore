@@ -9,6 +9,8 @@ __pycache__/
 # Distribution / packaging
 .Python
 build/
+# Promoted engine runtimes game engines run (phyxel promote)
+.phyxel-runtime/
 develop-eggs/
 dist/
 downloads/
