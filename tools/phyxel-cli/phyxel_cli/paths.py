@@ -86,8 +86,14 @@ def feedback_archive(home: Path) -> Path:
     return home / "docs" / "feedback" / "archive.md"
 
 
-def engine_binary(home: Path) -> Optional[Path]:
-    """Best-effort path to the built engine executable (OS-aware; searches build locations)."""
+def engine_binary(home: Path, promoted: bool = True) -> Optional[Path]:
+    """The engine executable game engines run: the PROMOTED runtime when one exists (so engine
+    rebuilds never touch a running game - see runtime.py), else the best-effort build output."""
+    if promoted:
+        from . import runtime
+        rb = runtime.current_binary(home)
+        if rb is not None:
+            return rb
     name = "phyxel.exe" if sys.platform.startswith("win") else "phyxel"
     candidates = [
         home / name,

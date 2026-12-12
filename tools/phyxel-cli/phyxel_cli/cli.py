@@ -11,7 +11,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import engine, paths, scaffold, status
+from . import engine, paths, runtime, scaffold, status
 
 
 def _split_genres(raw) -> list:
@@ -181,6 +181,35 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_promote(args: argparse.Namespace) -> int:
+    """Copy the engine build that games should run into a promoted runtime."""
+    home = Path(args.home).expanduser().resolve() if args.home else paths.engine_home()
+    if home is None or not paths.looks_like_engine(home):
+        print("phyxel promote: engine home not set/invalid - run `phyxel init`", file=sys.stderr)
+        return 1
+    if args.status:
+        rec = runtime.current(home)
+        if rec is None:
+            print(f"no promoted runtime under {home} - games run "
+                  f"{paths.engine_binary(home, promoted=False)}")
+            return 0
+        print(f"games run:  {rec['binary']}")
+        print(f"promoted:   {rec['promoted_at']}  ({rec['config']}, git {rec.get('git_head')})")
+        return 0
+    try:
+        r = runtime.promote(home, config=args.config)
+    except FileNotFoundError as e:
+        print(f"phyxel promote: {e}", file=sys.stderr)
+        return 1
+    print(f"phyxel: promoted {r['config']} build (git {r.get('git_head')}) -> {r['dir']}")
+    print(f"        {len(r['files'])} file(s); running games keep their engine until restart")
+    for w in r.get("warnings", []):
+        print(f"        warning: {w}")
+    if r["pruned"]:
+        print(f"        pruned: {', '.join(r['pruned'])}")
+    return 0
+
+
 def _cmd_init(args: argparse.Namespace) -> int:
     home = Path(args.home).expanduser().resolve() if args.home else Path.cwd().resolve()
     if not paths.looks_like_engine(home):
@@ -207,7 +236,8 @@ def _cmd_where(args: argparse.Namespace) -> int:
         print(f"  valid:      {paths.looks_like_engine(home)}")
         print(f"  mcp server: {paths.mcp_server_script(home)}")
         binp = paths.engine_binary(home)
-        print(f"  engine bin: {binp if binp else '(not built / not found)'}")
+        print(f"  engine bin: {binp if binp else '(not built / not found)'}"
+              + ("  (promoted)" if binp and runtime.current_binary(home) == binp else ""))
     cwd = Path.cwd()
     print(f"cwd:          {cwd}")
     print(f"  api port:   {paths.project_api_port(cwd)}")
@@ -234,6 +264,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="genre template(s) to seed the production tracker (repeatable or "
                          "comma-separated: survival, rpg, action-rpg). Core is always included.")
     pl.set_defaults(func=_cmd_link)
+
+    pp = sub.add_parser("promote", help="make the current engine build the one games run")
+    pp.add_argument("--config", default="Release", help="build config to promote (default Release)")
+    pp.add_argument("--home", help="engine repo (default: the configured engine home)")
+    pp.add_argument("--status", action="store_true", help="show what games currently run")
+    pp.set_defaults(func=_cmd_promote)
 
     pd = sub.add_parser("doctor", help="find projects sharing an API port; --fix separates them")
     pd.add_argument("--root", action="append",

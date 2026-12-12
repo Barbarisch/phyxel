@@ -245,8 +245,21 @@ Steps:
    the step-2 code). **Unverified:** that Codex starts stdio MCP servers in the session cwd
    (`codex mcp list` shows Cwd `-`); check with `engine_identity` (`pinned: true`) in the
    first real Codex game session.
-4. **Stable engine for games** - games run a promoted copy of the engine binary
-   (`phyxel promote`) so engine-dev rebuilds never fight running game engines.
+4. **Stable engine for games** - DONE. `phyxel promote [--config Release]` (engine session,
+   when a build is good) copies `build/editor/<cfg>/` exe + DLLs to
+   `<engine_home>/.phyxel-runtime/<stamp>/` and points `current.json` at it; keeps 3, never
+   prunes the current or a running one. `phyxel up` and a game session's `launch_engine` run
+   the promoted copy (pass `config` to run a build output); with nothing promoted, behaviour
+   is unchanged. Games pick up a new engine when they restart. `phyxel promote --status` /
+   `phyxel where` show what games run. Warns when no `python3*.dll` sits beside the exe.
+   Scope: the binary only - shaders/resources are still read from the engine home (cwd), so
+   a resource change reaches games on their next launch. Tests:
+   `tests/test_phyxel_runtime.py` (7; control reproduces the Windows exe lock with a running
+   stand-in, promoted run lets the "linker" overwrite). Live: a real `phyxel.exe` promoted
+   out of its build tree booted a project (cwd = engine repo) and the build output was
+   overwritten while it ran. Motivating sighting 2026-12-12: another session's engine had to
+   be stopped and relaunched around a 14:49 relink of `G:\Github\phyxel`'s Release exe.
+   **Engine-dev habit:** after a build that games should get, run `phyxel promote`.
 5. **Engine-published tool manifest** (later) - `/api/tools` (route + JSON schema) generates
    the MCP tools, ending Python/C++ drift.
 

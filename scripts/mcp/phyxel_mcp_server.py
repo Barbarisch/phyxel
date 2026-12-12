@@ -7933,6 +7933,16 @@ async def _restart_engine(args: dict) -> dict:
     return await _launch_engine(launch_args)
 
 
+def _promoted_binary() -> Path | None:
+    """The promoted engine runtime (tools/phyxel-cli/phyxel_cli/runtime.py), if any."""
+    try:
+        rec = json.loads((PROJECT_ROOT / ".phyxel-runtime" / "current.json").read_text(encoding="utf-8"))
+        exe = Path(rec["binary"])
+        return exe if exe.is_file() else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 async def _launch_engine(args: dict) -> dict:
     """Launch the engine executable as a background process.
 
@@ -7949,6 +7959,11 @@ async def _launch_engine(args: dict) -> dict:
         return {"success": True, "message": "Engine already running", "pid": _engine_process.pid}
 
     exe_path = PROJECT_ROOT / "build" / "editor" / config / "phyxel.exe"
+    promoted = _promoted_binary()
+    if EXPECTED_PROJECT and promoted is not None and "config" not in args:
+        # Game sessions run the PROMOTED engine (`phyxel promote`), so engine-dev rebuilds
+        # never touch a running game's binary. Pass `config` to run a build output instead.
+        exe_path = promoted
     if not exe_path.exists():
         # Try old path (pre-rename)
         exe_path = PROJECT_ROOT / "build" / "game" / config / "phyxel.exe"

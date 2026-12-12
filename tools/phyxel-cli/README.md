@@ -29,6 +29,7 @@ overrides it.
 | `phyxel link`  | Phase 2  | Retrofit an existing project. |
 | `phyxel up`    | Phase 4  | Ensure this project's engine instance is running (SessionStart hook target). |
 | `phyxel link --new-port` | ✅ | Give this project a fresh API port (it was copied from another). |
+| `phyxel promote [--config Release] [--status]` | ✅ | Copy the current engine build to `.phyxel-runtime/` - the binary game engines run, so engine rebuilds never touch a running game. |
 | `phyxel doctor [--root DIR] [--fix]` | ✅ | Find projects sharing an API port (copied folders); `--fix` gives each copy its own port. |
 
 **Port ownership.** The per-machine registry records which project dir owns each port.
