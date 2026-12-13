@@ -45,7 +45,7 @@ const uint  PHX_OCC_NO_CHUNK        = 0xFFFFFFFFu;
 const int   PHX_OCC_DIR_X           = 32;
 const int   PHX_OCC_DIR_Y           = 16;
 const int   PHX_OCC_DIR_Z           = 32;
-const int   PHX_OCC_CUBE_WORDS      = 1024;   // 32^3 bits
+const int   PHX_OCC_ADDRESS_WORDS   = 16384;  // one uint16 direct address per cube, two per word
 const int   PHX_OCC_MICRO_WORDS     = 23;     // 729 bits
 const int   PHX_OCC_MICRO_PER_CHUNK = 288;    // 32 cubes * 9 micro
 
@@ -84,34 +84,24 @@ bool phxOccupancySolid(ivec3 worldMicro, ivec4 occBox) {
     ivec3 cube = local / 9;
     int ci = cube.z + cube.y * 32 + cube.x * 1024;
 
-    uint solidBase = base + 1u;
-    if (((occPool[solidBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return true;
+    uint addressBase = base + 1u;
+    uint pair = occPool[addressBase + uint(ci >> 1)];
+    uint address = (ci & 1) != 0 ? (pair >> 16u) : (pair & 0xffffu);
+    if (address == 0xffffu) return true;
+    if (address == 0u) return false;
 
-    uint mixedBase = solidBase + uint(PHX_OCC_CUBE_WORDS);
-    if (((occPool[mixedBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) == 0u) return false;
-
-    // Binary search the ascending mixed-cube index list.
-    // HARDENED (2026-09-25, docs/PerfProgram2026-09.md section 16.9). A chunk has at most 32^3 cubes,
-    // so n is clamped to that, and the midpoint is lo + (hi - lo) / 2, which cannot overflow. The old
-    // (lo + hi) >> 1 wrapped for a garbage n near 2^32 (a torn read of a fully solid 0xFFFFFFFF row),
-    // mid fell below lo, the search never converged, and the GPU hung (VK_ERROR_DEVICE_LOST). Both are
-    // exact on valid data (n <= 32768 always); they make a bad word cost one wrong answer, not the device.
-    // (First landed 2026-09-23 as the Ravenmere G-177 / G-127 device-lost guard.)
-    uint n = min(occPool[base], 32768u);
-    uint idxBase = mixedBase + uint(PHX_OCC_CUBE_WORDS);
-    // The index list and micro blocks must lie inside the pool buffer; a count that says otherwise is
-    // corrupt data, answered "not solid" instead of read past the end (CPU mirror: packedPoolSolidAt).
-    if (idxBase + n * uint(1 + PHX_OCC_MICRO_WORDS) > uint(occPool.length())) return false;
-    uint lo = 0u, hi = n;
-    while (lo < hi) {
-        uint mid = lo + ((hi - lo) >> 1u);
-        if (occPool[idxBase + mid] < uint(ci)) lo = mid + 1u; else hi = mid;
-    }
-    if (lo >= n || occPool[idxBase + lo] != uint(ci)) return false;
+    // Mixed addresses are one-based mask slots. A corrupt count or address costs one empty answer,
+    // never an OOB read.
+    uint n = occPool[base];
+    if (n > 32768u) return false;
+    uint microBlocksBase = addressBase + uint(PHX_OCC_ADDRESS_WORDS);
+    if (microBlocksBase + n * uint(PHX_OCC_MICRO_WORDS) > uint(occPool.length())) return false;
+    uint rank = address - 1u;
+    if (rank >= n) return false;
 
     ivec3 inCube = local - cube * 9;
     int bit = inCube.x + inCube.y * 9 + inCube.z * 81;
-    uint microBase = idxBase + n + lo * uint(PHX_OCC_MICRO_WORDS);
+    uint microBase = microBlocksBase + rank * uint(PHX_OCC_MICRO_WORDS);
     return ((occPool[microBase + uint(bit >> 5)] >> uint(bit & 31)) & 1u) != 0u;
 }
 
@@ -137,29 +127,42 @@ int phxOccupancyState(ivec3 worldMicro, ivec4 occBox) {
     return phxOccupancySolid(worldMicro, occBox) ? PHX_OCC_SOLID : PHX_OCC_EMPTY;
 }
 
+/// Cube-level decode once the containing chunk and its pool base are already known. Short GI
+/// receiver rays stay inside one 32 u chunk almost all the time; resolving the directory address
+/// once per segment avoids repeating three signed floor-divides and the same uncached directory
+/// load at every cube crossed. PHX_OCC_NO_CHUNK means the entire cached chunk is empty.
+int phxCubeOccupancyAtBase(ivec3 worldCube, ivec3 chunkCoord, uint base) {
+    if (base == PHX_OCC_NO_CHUNK) return 0;
+    ivec3 cube = worldCube - chunkCoord * 32;
+    int ci = cube.z + cube.y * 32 + cube.x * 1024;
+    uint pair = occPool[base + 1u + uint(ci >> 1)];
+    uint address = (ci & 1) != 0 ? (pair >> 16u) : (pair & 0xffffu);
+    if (address == 0xffffu) return 2;
+    return address == 0u ? 0 : 1;
+}
+
+/// Resolve one cube's chunk and directory entry. Receiver GI traces all start at the same point;
+/// exposing this lets that loop pay the signed divisions and directory read once for up to eight
+/// neighbours without changing the general cross-chunk traversal.
+uint phxChunkBaseForCube(ivec3 worldCube, ivec4 occBox, out ivec3 chunkCoord) {
+    chunkCoord = ivec3(phxFloorDiv(worldCube.x, 32),
+                       phxFloorDiv(worldCube.y, 32),
+                       phxFloorDiv(worldCube.z, 32));
+    if ((occBox.w & 1) == 0) return PHX_OCC_NO_CHUNK;
+    ivec3 c = chunkCoord - occBox.xyz;
+    if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
+        c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
+        c.z < 0 || c.z >= PHX_OCC_DIR_Z) return PHX_OCC_NO_CHUNK;
+    return occDir[c.x + c.y * PHX_OCC_DIR_X + c.z * PHX_OCC_DIR_X * PHX_OCC_DIR_Y];
+}
+
 /// Cube-level state of one CUBE cell: 0 = empty, 1 = MIXED (carries sub-voxel detail), 2 = solid.
 /// The first half of phxOccupancySolid, addressed through the same micro path so there is ONE
 /// addressing implementation to be wrong. CPU mirror: packedPoolCubeOccupancy.
 int phxCubeOccupancy(ivec3 worldCube, ivec4 occBox) {
-    if ((occBox.w & 1) == 0) return 0;
-    ivec3 worldMicro = worldCube * 9;
-    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.y, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.z, PHX_OCC_MICRO_PER_CHUNK));
-    ivec3 c = chunkCoord - occBox.xyz;
-    if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
-        c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
-        c.z < 0 || c.z >= PHX_OCC_DIR_Z) return 0;
-    uint base = occDir[c.x + c.y * PHX_OCC_DIR_X + c.z * PHX_OCC_DIR_X * PHX_OCC_DIR_Y];
-    if (base == PHX_OCC_NO_CHUNK) return 0;
-    ivec3 local = worldMicro - chunkCoord * PHX_OCC_MICRO_PER_CHUNK;
-    ivec3 cube = local / 9;
-    int ci = cube.z + cube.y * 32 + cube.x * 1024;
-    uint solidBase = base + 1u;
-    if (((occPool[solidBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return 2;
-    uint mixedBase = solidBase + uint(PHX_OCC_CUBE_WORDS);
-    if (((occPool[mixedBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return 1;
-    return 0;
+    ivec3 chunkCoord;
+    uint base = phxChunkBaseForCube(worldCube, occBox, chunkCoord);
+    return phxCubeOccupancyAtBase(worldCube, chunkCoord, base);
 }
 
 // --------------------------------------------------------------------------------------------
@@ -236,7 +239,8 @@ bool phxDdaHitsSolid(vec3 fromWorld, vec3 toWorld, int maxCells, ivec4 occBox) {
 /// what made the probe field's per-fragment leak guard affordable (G-141: 69.6 ms -> see §7).
 /// The micro slice starts 1e-4 u inside its cube so float rounding at a cube boundary cannot
 /// start it in a neighbour the segment never enters; see the note on end-cell semantics below.
-bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
+bool phxSegmentBlockedAtStartBase(vec3 fromWorld, vec3 toWorld, ivec4 occBox,
+                                  ivec3 firstChunk, uint firstBase) {
     vec3 d = toWorld - fromWorld;
     float len = length(d);
     if (len < 1e-6) return false;
@@ -244,6 +248,14 @@ bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
 
     ivec3 cell = ivec3(floor(fromWorld));
     ivec3 last = ivec3(floor(toWorld));
+
+    // A chunk is convex: when both endpoints occupy the same chunk, every cube visited by the
+    // segment is in that chunk. Resolve its directory entry once, then decode only the two cube
+    // bitsets in the loop. Cross-chunk segments retain the general address path below.
+    ivec3 lastChunk = ivec3(phxFloorDiv(last.x, 32),
+                             phxFloorDiv(last.y, 32),
+                             phxFloorDiv(last.z, 32));
+    bool oneChunk = all(equal(firstChunk, lastChunk));
 
     ivec3 stp;
     vec3 tMax, tDelta;
@@ -282,7 +294,8 @@ bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
     int maxCubes = int(3.0 * len) + 4;
     ivec3 endMicro = ivec3(floor(toWorld * 9.0));
     for (int n = 0; n < maxCubes; ++n) {
-        int st = phxCubeOccupancy(cell, occBox);
+        int st = oneChunk ? phxCubeOccupancyAtBase(cell, firstChunk, firstBase)
+                          : phxCubeOccupancy(cell, occBox);
         float tExit = min(min(tMax.x, tMax.y), min(tMax.z, len));
         float a = (n == 0) ? 0.0 : tEnter + 1e-4;
         vec3 aPos = fromWorld + dir * a;
@@ -306,6 +319,12 @@ bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
         }
     }
     return false;
+}
+
+bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
+    ivec3 firstChunk;
+    uint firstBase = phxChunkBaseForCube(ivec3(floor(fromWorld)), occBox, firstChunk);
+    return phxSegmentBlockedAtStartBase(fromWorld, toWorld, occBox, firstChunk, firstBase);
 }
 
 /// As phxDdaHitsSolid, but reports the hit. M5 needs it: a bounce has to know what it hit and

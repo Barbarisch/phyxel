@@ -43,6 +43,7 @@ layout(push_constant) uniform WcPush {
     float vcBand;        // 26.21: the volume correction's dead band (SolverParams::volumeCorrectionBand)
     int   tallY;         // 27.22: the tall layer's grid y; -1 = no tall cells (every cell ordinary - the rules exactly as before)
     int   tallOff;       // 27.22: Bricks[] offset of the per-column tall heights (dense column x + nx z)
+    int   worldOy;       // world-cell y of local row zero (record-derived floors are stored in world metres)
 } pc;
 // 26.9: 1 = the hydrostatic ghost at a clamped surface (wc_theta.glsl wcSurfaceGhost); 0 = p_air = 0
 #define PC_SURFACE_GHOST (pc.flags & 1)
@@ -78,11 +79,16 @@ bool frozenCell(int x, int y, int z) {   // 26.31: a cell of a frozen brick colu
 // from its bed up: tallH cells high (Bricks[tallOff + x + nx z]; 0 or 1 = an ordinary cell). Its f holds its water as a VOLUME in
 // cells (0..H), so sums, moves and the books stay additive; its FRACTION is f / H. The bricks under the tall layer read the ground
 // sentinel (Solid). With pc.tallY = -1 nothing here is read and every rule is exactly as before.
-int tallH(int x, int z) {
+int tallPacked(int x, int z) {
     if (pc.tallY < 0 || pc.bricked == 0 || x < 0 || z < 0 || x >= pc.nx || z >= pc.nz) return 1;
-    return max(1, bricks[pc.tallOff + x + pc.nx * z]);
+    return bricks[pc.tallOff + x + pc.nx * z];
 }
-float cellVolume(int x, int y, int z) { return (pc.tallY >= 0 && y == pc.tallY) ? float(tallH(x, z)) : 1.0; }
+int tallH(int x, int z) { return max(1, tallPacked(x, z) & 0xffff); }
+// 66 L9: the integer height names the ordinary rows gathered into the tall cell. A seeded record run may begin part-way through
+// its first row, so the tall cell's physical capacity is H minus that buried fraction.
+// The upper 16 bits keep the fraction; zero preserves the original arithmetic bit for bit for ordinary/aligned columns.
+float tallBedFraction(int x, int z) { return float((uint(tallPacked(x, z)) >> 16u) & 0xffffu) / 65535.0; }
+float cellVolume(int x, int y, int z) { return (pc.tallY >= 0 && y == pc.tallY) ? float(tallH(x, z)) - tallBedFraction(x, z) : 1.0; }
 // 50.6f: 1 when the brick column holding cell (x, z) is SETTLING (quiet by energy, its level still moving - WaterCoreGpu::
 // updatePartialWake); the flags sit right after the tall heights, one per brick column of the WORLD-ALIGNED brick grid
 float settleAt(int x, int z) {
@@ -95,7 +101,7 @@ float settleAt(int x, int z) {
 bool tallCell(int x, int y, int z) { return pc.tallY >= 0 && y == pc.tallY && tallH(x, z) > 1; }
 // 27.22: the open height of the side face between two cells of the tall layer - the overlap of the two columns' water below the
 // floor (both reach up to it; the lower bed is covered by the other's ground). 1 for every face of an ordinary cell.
-float sideOverlap(int ax, int ay, int az, int bx, int bz) { return (pc.tallY >= 0 && ay == pc.tallY) ? min(float(tallH(ax, az)), float(tallH(bx, bz))) : 1.0; }
+float sideOverlap(int ax, int ay, int az, int bx, int bz) { return (pc.tallY >= 0 && ay == pc.tallY) ? min(cellVolume(ax, ay, az), cellVolume(bx, ay, bz)) : 1.0; }
 uint brickIdx(int x, int y, int z) {
     const ivec3 q = ivec3(x + pc.ox, y + pc.oy, z + pc.oz);
     return (uint(brickSlot(q)) << uint(6 + pc.bly)) + uint((q.x & 7) + 8 * (q.z & 7) + 64 * (q.y & ((1 << pc.bly) - 1)));
@@ -106,6 +112,7 @@ bool absentCell(int x, int y, int z) { return pc.bricked != 0 && brickSlot(ivec3
 #else
 uint brickIdx(int x, int y, int z) { return 0u; }
 int tallH(int x, int z) { return 1; }
+float tallBedFraction(int x, int z) { return 0.0; }
 float cellVolume(int x, int y, int z) { return 1.0; }
 bool absentCell(int x, int y, int z) { return false; }
 bool frozenCell(int x, int y, int z) { return false; }

@@ -604,9 +604,11 @@ bool GpuParticlePhysics::createSolverBuffers(Vulkan::VulkanDevice* dev) {
     m_pwWinBytes  = static_cast<VkDeviceSize>(DebrisShared::MAX_PRESSURE_WINDOWS) * sizeof(DebrisShared::PressureWindowGpu);
     m_pwDataBytes = static_cast<VkDeviceSize>(DebrisShared::PRESSURE_WINDOW_FLOATS) * sizeof(float);
     m_pwOfBytes   = static_cast<VkDeviceSize>(MAX_PARTICLES) * sizeof(uint32_t);
-    dev->createStorageBuffer(m_pwWinBytes,  m_pwWinBuffer,  m_pwWinMem,  VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    dev->createStorageBuffer(m_pwDataBytes, m_pwDataBuffer, m_pwDataMem, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    dev->createStorageBuffer(m_pwOfBytes,   m_pwOfBuffer,   m_pwOfMem,   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    for (uint32_t slot = 0; slot < PRESSURE_FRAME_SLOTS; ++slot) {
+        dev->createGraphicsComputeStorageBuffer(m_pwWinBytes,  m_pwWinBuffer[slot],  m_pwWinMem[slot],  VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        dev->createGraphicsComputeStorageBuffer(m_pwDataBytes, m_pwDataBuffer[slot], m_pwDataMem[slot], VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        dev->createGraphicsComputeStorageBuffer(m_pwOfBytes,   m_pwOfBuffer[slot],   m_pwOfMem[slot],   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    }
 
     // Constraints: 128 bytes each (AVBD + warmstart fields: featureKey, wsKey, isNew, stick, C_init_t1/2)
     dev->createStorageBuffer(
@@ -700,22 +702,25 @@ bool GpuParticlePhysics::createSolverPipelines(const std::string& /*shaderDir*/)
     // solver_integrate: bodies, materials, particles, character collider, state (wake bits)
     // + bindings 3/4: this frame slot's water directory + tiles (Phase 6c).
     if (!m_solverIntegratePass.create(m_device, shader("solver_integrate.comp.spv"), 10, sizeof(IntegratePC),
-                                      OCC_FRAME_SLOTS)) return false;
+                                      OCC_FRAME_SLOTS * PRESSURE_FRAME_SLOTS)) return false;
     m_solverIntegratePass.bindBuffer(0, m_solverBodyBuffer,   bodySize);
     m_solverIntegratePass.bindBuffer(1, m_materialPhysBuffer, matPhysSize);
     m_solverIntegratePass.bindBuffer(2, m_particleBuffer,     particleSize);
-    m_solverIntegratePass.bindBuffer(7, m_pwWinBuffer,  m_pwWinBytes);    // WaterCore 31: the pressure windows
-    m_solverIntegratePass.bindBuffer(8, m_pwDataBuffer, m_pwDataBytes);
-    m_solverIntegratePass.bindBuffer(9, m_pwOfBuffer,   m_pwOfBytes);
-    for (uint32_t slot = 0; slot < OCC_FRAME_SLOTS; ++slot) {
-        m_solverIntegratePass.bindBufferInSet(slot, 3, m_waterDirBuffer[slot],
-            static_cast<VkDeviceSize>(WATER_DIR_CHUNKS) * WATER_DIR_CHUNKS * sizeof(uint32_t));
-        m_solverIntegratePass.bindBufferInSet(slot, 4, m_waterTileBuffer[slot],
-            static_cast<VkDeviceSize>(WATER_MAX_TILES) * WATER_TILE_CELLS * WATER_TILE_CELLS * WATER_CELL_WORDS * sizeof(uint32_t));
-        m_solverIntegratePass.bindBufferInSet(slot, 5, m_exchangeBuffer[slot],   // WaterCore E2
-            static_cast<VkDeviceSize>(EVENT_HEADER_UINTS) * 4u + static_cast<VkDeviceSize>(MAX_WATER_EXCHANGE) * sizeof(WaterExchangeGpu));
-        m_solverIntegratePass.bindBufferInSet(slot, 6, m_wetBuffer[slot],        // WaterCore 20
-            static_cast<VkDeviceSize>(WET_HEADER_BYTES) + static_cast<VkDeviceSize>(MAX_WET_BODIES) * sizeof(WetBodyGpu));
+    for (uint32_t frameSlot = 0; frameSlot < OCC_FRAME_SLOTS; ++frameSlot) {
+        for (uint32_t pressureSlot = 0; pressureSlot < PRESSURE_FRAME_SLOTS; ++pressureSlot) {
+            const uint32_t set = frameSlot * PRESSURE_FRAME_SLOTS + pressureSlot;
+            m_solverIntegratePass.bindBufferInSet(set, 3, m_waterDirBuffer[frameSlot],
+                static_cast<VkDeviceSize>(WATER_DIR_CHUNKS) * WATER_DIR_CHUNKS * sizeof(uint32_t));
+            m_solverIntegratePass.bindBufferInSet(set, 4, m_waterTileBuffer[frameSlot],
+                static_cast<VkDeviceSize>(WATER_MAX_TILES) * WATER_TILE_CELLS * WATER_TILE_CELLS * WATER_CELL_WORDS * sizeof(uint32_t));
+            m_solverIntegratePass.bindBufferInSet(set, 5, m_exchangeBuffer[frameSlot],   // WaterCore E2
+                static_cast<VkDeviceSize>(EVENT_HEADER_UINTS) * 4u + static_cast<VkDeviceSize>(MAX_WATER_EXCHANGE) * sizeof(WaterExchangeGpu));
+            m_solverIntegratePass.bindBufferInSet(set, 6, m_wetBuffer[frameSlot],        // WaterCore 20
+                static_cast<VkDeviceSize>(WET_HEADER_BYTES) + static_cast<VkDeviceSize>(MAX_WET_BODIES) * sizeof(WetBodyGpu));
+            m_solverIntegratePass.bindBufferInSet(set, 7, m_pwWinBuffer[pressureSlot],  m_pwWinBytes);
+            m_solverIntegratePass.bindBufferInSet(set, 8, m_pwDataBuffer[pressureSlot], m_pwDataBytes);
+            m_solverIntegratePass.bindBufferInSet(set, 9, m_pwOfBuffer[pressureSlot],   m_pwOfBytes);
+        }
     }
     m_solverIntegratePass.updateDescriptors();
 
@@ -909,7 +914,7 @@ void GpuParticlePhysics::recordComputeCommandsNew(VkCommandBuffer cmd, uint32_t 
     // ---- 2. Integrate: apply gravity + damping, predict position ----
     {
         IntegratePC pc{ count, FIXED_DT, GRAVITY, m_solverFlags, m_waterPC, { m_pressureTag, m_pressureOn ? 1u : 0u, 0u, 0u } };
-        m_solverIntegratePass.bind(cmd, m_frameSlot);
+        m_solverIntegratePass.bind(cmd, m_frameSlot * PRESSURE_FRAME_SLOTS + m_pressureSlot);
         m_solverIntegratePass.pushConstants(cmd, &pc, sizeof(pc));
         m_solverIntegratePass.dispatch(cmd, groups);
     }
@@ -1511,11 +1516,11 @@ void GpuParticlePhysics::recordComputeCommands(VkCommandBuffer cmd, uint32_t fra
                       m_eventBuffer[m_frameSlot]);
         m_eventsWritten[m_frameSlot] = true;
     }
-    if (m_pwOfBuffer != VK_NULL_HANDLE && !m_pwCleared) {   // WaterCore 31: no body has a window until a water call writes one
-        vkCmdFillBuffer(cmd, m_pwOfBuffer, 0, VK_WHOLE_SIZE, 0u);
+    if (m_pwOfBuffer[m_pressureSlot] != VK_NULL_HANDLE && !m_pwCleared[m_pressureSlot]) {   // WaterCore 31: no body has a window until a water call writes one
+        vkCmdFillBuffer(cmd, m_pwOfBuffer[m_pressureSlot], 0, VK_WHOLE_SIZE, 0u);
         insertBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, m_pwOfBuffer);
-        m_pwCleared = true;
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, m_pwOfBuffer[m_pressureSlot]);
+        m_pwCleared[m_pressureSlot] = true;
     }
     if (m_physicsTicks > 0 && m_pressureOn) {
         // WaterCore 31: this frame's windows were written by the water volumes' calls, submitted earlier on this queue - a barrier's
@@ -1646,6 +1651,8 @@ void GpuParticlePhysics::consumeEventSlot(uint32_t slot) {
             b.velocity = glm::vec3(wr[k].vel.x, wr[k].vel.y, wr[k].vel.z);
             b.slot = bslot; b.serial = slotSerial(bslot); b.ageSeconds = age;
             b.pressAccY = wr[k].halfExt.w; b.pressCap = wr[k].vel.w;   // 31 (0 when the pressure path did not run)
+            b.waterSurface = wr[k].waterDebug.x; b.submerged = wr[k].waterDebug.y;
+            b.buoyAccY = wr[k].waterDebug.z; b.materialBuoyancy = wr[k].waterDebug.w;
             auto it = at.find(bslot);
             if (it == at.end()) { at.emplace(bslot, latest.size()); latest.push_back(b); } else latest[it->second] = b;
         }
@@ -1706,8 +1713,28 @@ void GpuParticlePhysics::setWater(const glm::ivec2& dirMinChunkXZ, bool implicit
     m_waterPC = DebrisShared::ivec4{dirMinChunkXZ.x, dirMinChunkXZ.y, implicitSea ? 1 : 0, seaBits};
 }
 
+float GpuParticlePhysics::stagedWaterSurface(int x, int z, float bodyTop, glm::vec2* flow) const {
+    using namespace DebrisShared;
+    if (flow) *flow = glm::vec2(0.0f);
+    float seaY = 0.0f;
+    std::memcpy(&seaY, &m_waterPC.w, sizeof(float));
+    const float background = m_waterPC.z != 0 ? seaY : WATER_DRY;
+    const int d = phxWaterDirIndex(x, z, m_waterPC.x, m_waterPC.y);
+    if (d < 0 || static_cast<size_t>(d) >= m_waterDirStage.size()) return background;
+    const uint32_t tile = m_waterDirStage[static_cast<size_t>(d)];
+    if (tile == WATER_TILE_NONE) return background;
+    const size_t c = (static_cast<size_t>(tile) * WATER_TILE_CELLS * WATER_TILE_CELLS +
+                      static_cast<size_t>(phxWaterCellIndex(x, z))) * WATER_CELL_WORDS;
+    if (c + WATER_CELL_WORDS > m_waterCellStage.size()) return background;
+    auto get = [&](size_t at) { float v = WATER_DRY; std::memcpy(&v, &m_waterCellStage[at], sizeof(float)); return v; };
+    const float top1 = get(c);
+    const float surface = phxWaterRunSurface(top1, get(c + 1), get(c + 3), get(c + 4), bodyTop);
+    if (flow && surface == top1 && surface > WATER_DRY) *flow = glm::unpackHalf2x16(m_waterCellStage[c + 2]);
+    return surface;
+}
+
 bool GpuParticlePhysics::readPressureWindow(uint32_t slot, DebrisShared::PressureWindowGpu& hdr, std::vector<float>& data) {
-    if (!m_vkdev || m_pwOfBuffer == VK_NULL_HANDLE || slot >= MAX_PARTICLES) return false;
+    if (!m_vkdev || m_pwOfBuffer[m_pressureSlot] == VK_NULL_HANDLE || slot >= MAX_PARTICLES) return false;
     vkDeviceWaitIdle(m_device);
     const VkDeviceSize maxData = static_cast<VkDeviceSize>(DebrisShared::PRESSURE_WINDOW_MAX_DIM) * DebrisShared::PRESSURE_WINDOW_MAX_DIM * DebrisShared::PRESSURE_WINDOW_MAX_DIM * 4u;
     VkBuffer st = VK_NULL_HANDLE; VkDeviceMemory sm = VK_NULL_HANDLE; void* mp = nullptr;
@@ -1718,14 +1745,14 @@ bool GpuParticlePhysics::readPressureWindow(uint32_t slot, DebrisShared::Pressur
         m_vkdev->endSingleTimeCommands(cmd);
     };
     bool ok = false;
-    copy(m_pwOfBuffer, slot * 4u, 4, 0);
+    copy(m_pwOfBuffer[m_pressureSlot], slot * 4u, 4, 0);
     uint32_t k = 0; std::memcpy(&k, mp, 4);
     if (k > 0 && k <= DebrisShared::MAX_PRESSURE_WINDOWS) {
-        copy(m_pwWinBuffer, (k - 1) * sizeof(DebrisShared::PressureWindowGpu), sizeof(DebrisShared::PressureWindowGpu), 0);
+        copy(m_pwWinBuffer[m_pressureSlot], (k - 1) * sizeof(DebrisShared::PressureWindowGpu), sizeof(DebrisShared::PressureWindowGpu), 0);
         std::memcpy(&hdr, mp, sizeof(hdr));
         const VkDeviceSize n = static_cast<VkDeviceSize>(hdr.dims.x) * hdr.dims.y * hdr.dims.z;
         if (n > 0 && n * 4 <= maxData) {
-            copy(m_pwDataBuffer, static_cast<VkDeviceSize>(hdr.dims.w) * 4u, n * 4, 64);
+            copy(m_pwDataBuffer[m_pressureSlot], static_cast<VkDeviceSize>(hdr.dims.w) * 4u, n * 4, 64);
             data.resize(static_cast<size_t>(n)); std::memcpy(data.data(), static_cast<const char*>(mp) + 64, static_cast<size_t>(n * 4));
             ok = true;
         }
@@ -2254,9 +2281,11 @@ void GpuParticlePhysics::cleanup() {
     destroyBuf(m_matTexBuffer,        m_matTexMem);
     destroyBuf(m_readbackBuffer,      m_readbackMem);
     destroyBuf(m_solverBodyBuffer,          m_solverBodyMem);
-    destroyBuf(m_pwWinBuffer,  m_pwWinMem);    // WaterCore 31
-    destroyBuf(m_pwDataBuffer, m_pwDataMem);
-    destroyBuf(m_pwOfBuffer,   m_pwOfMem);
+    for (uint32_t slot = 0; slot < PRESSURE_FRAME_SLOTS; ++slot) {
+        destroyBuf(m_pwWinBuffer[slot],  m_pwWinMem[slot]);    // WaterCore 31
+        destroyBuf(m_pwDataBuffer[slot], m_pwDataMem[slot]);
+        destroyBuf(m_pwOfBuffer[slot],   m_pwOfMem[slot]);
+    }
     destroyBuf(m_constraintBuffer,          m_constraintMem);
     destroyBuf(m_solverStateBuffer,         m_solverStateMem);
     destroyBuf(m_warmstartBuffer,           m_warmstartMem);

@@ -45,6 +45,7 @@ int lowestBit(uint32_t m) {   // m != 0 (C++17: no std::countr_zero)
     while (!(m & 1u)) { m >>= 1; ++i; }
     return i;
 }
+
 }  // namespace
 
 bool diffChunkOccupancy(const ChunkLightOccupancy& before, const ChunkLightOccupancy& after, glm::ivec3& lo, glm::ivec3& hi) {
@@ -229,15 +230,25 @@ PackedOccupancyPool packOccupancyPool(
         out.directory[static_cast<size_t>(slot)] = static_cast<uint32_t>(out.pool.size());
 
         // Blob layout, word for word — the shader reads it in this order:
-        //   [0]                      mixed-cube count N
-        //   [1 .. 1024]              solid bitfield
-        //   [1025 .. 2048]           mixed bitfield
-        //   [2049 .. 2049+N)         mixed cube indices, ASCENDING (binary-searched)
-        //   [.. + N*23)              micro masks, 23 words per mixed cube
+        //   [0]                          mixed-cube count N
+        //   [1 .. 16385)                 packed uint16 cube addresses (two per word)
+        //   [16385 .. 16385+N*23)        micro masks, 23 words per mixed cube
+        // Address 0 is empty, 0xffff is solid, and 1..N are one-based mask slots.
         out.pool.push_back(static_cast<uint32_t>(blob.mixedCubeIdx.size()));
-        out.pool.insert(out.pool.end(), blob.solid.begin(), blob.solid.end());
-        out.pool.insert(out.pool.end(), blob.mixed.begin(), blob.mixed.end());
-        out.pool.insert(out.pool.end(), blob.mixedCubeIdx.begin(), blob.mixedCubeIdx.end());
+        std::vector<uint16_t> addresses(ChunkLightOccupancy::kCubeCells, 0u);
+        for (size_t i = 0; i < blob.mixedCubeIdx.size(); ++i) {
+            const uint32_t ci = blob.mixedCubeIdx[i];
+            if (ci >= ChunkLightOccupancy::kCubeCells || !blob.cubeIsMixed(static_cast<int>(ci)) ||
+                blob.cubeIsSolid(static_cast<int>(ci)) || addresses[ci] != 0u) continue;
+            addresses[ci] = static_cast<uint16_t>(i + 1u);
+        }
+        for (int ci = 0; ci < ChunkLightOccupancy::kCubeCells; ++ci)
+            if (blob.cubeIsSolid(ci)) addresses[static_cast<size_t>(ci)] = 0xffffu;
+        for (int pair = 0; pair < ChunkLightOccupancy::kCubeCells / 2; ++pair) {
+            const uint32_t lo = addresses[static_cast<size_t>(pair) * 2];
+            const uint32_t hi = addresses[static_cast<size_t>(pair) * 2 + 1];
+            out.pool.push_back(lo | (hi << 16));
+        }
         out.pool.insert(out.pool.end(), blob.microWords.begin(), blob.microWords.end());
     }
     return out;
@@ -478,11 +489,11 @@ float packedPoolSkyVisibility(const PackedOccupancyPool& packed, const glm::vec3
 }
 
 size_t blobWords(const ChunkLightOccupancy& blob) {
-    // 1 count word + solid bitfield + mixed bitfield + one index per mixed cube + its micro masks.
+    // 1 count word + one packed uint16 direct address per cube + micro masks.
     // Kept beside packOccupancyPool so the two cannot drift; a smaller number here would let a
     // blob be admitted that does not fit, and the tail would be truncated.
-    return 1 + static_cast<size_t>(ChunkLightOccupancy::kCubeWords) * 2
-             + blob.mixedCubeIdx.size() + blob.microWords.size();
+    return 1 + static_cast<size_t>(ChunkLightOccupancy::kCubeCells) / 2
+             + blob.microWords.size();
 }
 
 std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> selectChunksThatFit(
@@ -510,8 +521,8 @@ bool packedPoolSolidAt(const PackedOccupancyPool& packed, const glm::ivec3& worl
     const uint32_t base = packed.directory[static_cast<size_t>(slot)];
     if (base == PackedOccupancyPool::kNoChunk) return false;
 
-    constexpr int W = ChunkLightOccupancy::kCubeWords;              // 1024
     constexpr int MW = ChunkLightOccupancy::kMicroWordsPerCube;     // 23
+    constexpr size_t addressWords = ChunkLightOccupancy::kCubeCells / 2;
     const int mpc = ChunkLightOccupancy::kChunk * ChunkLightOccupancy::kMicroPerAxis;
 
     // Chunk-local micro coords. Positive modulo, for the same reason floorDiv exists.
@@ -523,33 +534,26 @@ bool packedPoolSolidAt(const PackedOccupancyPool& packed, const glm::ivec3& worl
                           local.z / ChunkLightOccupancy::kMicroPerAxis};
     const int ci = ChunkLightOccupancy::cubeIndex(cube);
 
-    const size_t solidBase = base + 1;
-    if ((packed.pool[solidBase + (static_cast<size_t>(ci) >> 5)] >> (ci & 31)) & 1u) return true;
+    const size_t addressBase = base + 1;
+    const uint32_t pair = packed.pool[addressBase + static_cast<size_t>(ci) / 2];
+    const uint32_t address = (ci & 1) ? (pair >> 16) : (pair & 0xffffu);
+    if (address == 0xffffu) return true;
+    if (address == 0u) return false;
 
-    const size_t mixedBase = solidBase + W;
-    if (!((packed.pool[mixedBase + (static_cast<size_t>(ci) >> 5)] >> (ci & 31)) & 1u)) return false;
-
-    // Binary search the ascending mixed-cube index list.
-    // Hardened like phxOccupancySolid: at most 32^3 mixed cubes, and an overflow-free midpoint.
-    const uint32_t n = std::min<uint32_t>(packed.pool[base], 32768u);
-    const size_t idxBase = mixedBase + W;
-    // The index list and the micro blocks must lie inside the pool; a count that says otherwise is
-    // corrupt data, answered "not solid" instead of read past the end (mirrors the shader).
-    if (idxBase + static_cast<size_t>(n) * (1 + MW) > packed.pool.size()) return false;
-    uint32_t lo = 0, hi = n;
-    while (lo < hi) {
-        const uint32_t mid = lo + ((hi - lo) >> 1);
-        const uint32_t v = packed.pool[idxBase + mid];
-        if (v < static_cast<uint32_t>(ci)) lo = mid + 1;
-        else hi = mid;
-    }
-    if (lo >= n || packed.pool[idxBase + lo] != static_cast<uint32_t>(ci)) return false;
+    // A mixed address is the one-based micro-mask slot. A corrupt count or address costs one
+    // empty answer, never an out-of-bounds read.
+    const uint32_t n = packed.pool[base];
+    if (n > 32768u) return false;
+    const size_t microBlocksBase = addressBase + addressWords;
+    if (microBlocksBase + static_cast<size_t>(n) * MW > packed.pool.size()) return false;
+    const uint32_t rank = address - 1u;
+    if (rank >= n) return false;
 
     const glm::ivec3 inCube{local.x % ChunkLightOccupancy::kMicroPerAxis,
                             local.y % ChunkLightOccupancy::kMicroPerAxis,
                             local.z % ChunkLightOccupancy::kMicroPerAxis};
     const int bit = ChunkLightOccupancy::microIndex(inCube);
-    const size_t microBase = idxBase + n + static_cast<size_t>(lo) * MW;
+    const size_t microBase = microBlocksBase + static_cast<size_t>(rank) * MW;
     return (packed.pool[microBase + static_cast<size_t>(bit >> 5)] >> (bit & 31)) & 1u;
 }
 
@@ -590,7 +594,6 @@ CubeOccupancy packedPoolCubeOccupancy(const PackedOccupancyPool& packed,
     const uint32_t base = packed.directory[static_cast<size_t>(slot)];
     if (base == PackedOccupancyPool::kNoChunk) return CubeOccupancy::Empty;
 
-    constexpr int W = ChunkLightOccupancy::kCubeWords;
     const int mpc = ChunkLightOccupancy::kChunk * ChunkLightOccupancy::kMicroPerAxis;
     auto mod = [mpc](int v) { const int m = v % mpc; return m < 0 ? m + mpc : m; };
     const glm::ivec3 local{mod(worldMicro.x), mod(worldMicro.y), mod(worldMicro.z)};
@@ -599,15 +602,10 @@ CubeOccupancy packedPoolCubeOccupancy(const PackedOccupancyPool& packed,
                           local.z / ChunkLightOccupancy::kMicroPerAxis};
     const int ci = ChunkLightOccupancy::cubeIndex(cube);
 
-    const size_t solidBase = base + 1;
-    if ((packed.pool[solidBase + (static_cast<size_t>(ci) >> 5)] >> (ci & 31)) & 1u)
-        return CubeOccupancy::Solid;
-
-    const size_t mixedBase = solidBase + W;
-    if ((packed.pool[mixedBase + (static_cast<size_t>(ci) >> 5)] >> (ci & 31)) & 1u)
-        return CubeOccupancy::Mixed;
-
-    return CubeOccupancy::Empty;
+    const uint32_t pair = packed.pool[base + 1 + static_cast<size_t>(ci) / 2];
+    const uint32_t address = (ci & 1) ? (pair >> 16) : (pair & 0xffffu);
+    if (address == 0xffffu) return CubeOccupancy::Solid;
+    return address == 0u ? CubeOccupancy::Empty : CubeOccupancy::Mixed;
 }
 
 

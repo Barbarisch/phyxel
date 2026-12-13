@@ -9,6 +9,10 @@
 > **2026-10-27: locality (§30.0b).** Where things happen decides what is simulated; distance from the camera decides cost and
 > detail (ripples, kept GPU memory, wake pace, update rate); the camera never changes an outcome. Items L1-L5 in §30.4.
 >
+> **2026-12-13: canonical voxel lattice (§67).** Production simulated water is 1/8 m, matching the voxel foundation. This
+> supersedes the older 1/9/power-of-three resolution policy in §2, §4.5 and the historical §26 ledger. Legacy saved pitches are
+> accepted only to migrate their slept boxes; they are not a second production water model.
+>
 > **Status (2026-10-19): DESIGN OF RECORD and BUILD LEDGER, branch `feat/water-rethink`.** **Read §0a first** - one page:
 > the goal, the scale model, what is signed off, the path to large water, the open items. **§27 is the plan for water at
 > every scale** (simulated where it counts, cheap appearance elsewhere - the owner, 2026-10-19). §26 is the one water model
@@ -42,28 +46,29 @@
 
 ---
 
-## 0a. Where the water stands (rewritten 2026-12-01, corrected at handoff 2026-12-04; the earlier page is in git history, its 2026-10-19 log is Appendix A)
+## 0a. Where the water stands (updated 2026-12-13; the earlier page is in git history, its 2026-10-19 log is Appendix A)
 
 **HANDOFF (2026-12-04):** the work is being handed to another tool. Start at [`WaterHandoff.md`](WaterHandoff.md) - what works, what is broken, how to test. Where this table and the owner's view of a clip disagree, the owner is right.
 
 **The goal.** Water in the world that behaves physically where the player can touch it and looks right everywhere, from a
 puddle to an ocean. **Nothing below is done unless the owner signed it off.** "Built" = in the code, not signed off.
-All of it lives on the branch `feat/water-rethink`; `main` is at the voxel-foundation merge (b751a1af) and holds none of it.
+The measured integration candidate lives on `feat/water-rethink`; the owner approved integrating that measured baseline into
+`main` on 2026-12-12. Open items remain open after integration and require their own visual acceptance.
 
 | # | Feature | What it is, in plain words | Status | Known defects today | The one clip |
 |---|---|---|---|---|---|
-| 1 | Pond | Small water simulated cell by cell (1/9 m): blasts shove it, debris falls in, it sloshes and settles flat; a pond that sleeps is still drawn as water | **SIGNED OFF** (2026-10-09 .. 10-30: §19.8, §26, the partial wake 26.31-26.35, §32) | none recorded | `water_core_m4/s32_look_side_by_side.mp4` |
+| 1 | Pond | Small water simulated cell by cell (canonical 1/8 m): blasts shove it, debris falls in, it sloshes and settles flat; a pond that sleeps is still drawn as water | **SIGNED OFF** behavior (2026-10-09 .. 10-30: §19.8, §26, §32); 1/8 migration built and measured in §67 | the canonical migration still needs its final full-rate runtime clip gate | `water_core_m4/s32_look_side_by_side.mp4` |
 | 2 | Splashes and floaters | A drop throws droplets; wood floats, rides the current, comes to rest | **SIGNED OFF** (2026-10-09 / 10-17; droplets cosmetic 51.11) | none recorded | `water_core_h1/current_floats_pond.mp4` |
 | 3 | Ripples (near) | The simulated surface's small waves, drawn on the water near the viewer | **SIGNED OFF** (2026-10-11, §22.12) | none recorded | `water_core_e/facet_fix_before_after.mp4` |
 | 4 | Wading, scene changes | A character slows in water and pushes a bow wave; water stays with its own world across scene loads | **SIGNED OFF** (2026-11-28, 58.6) | none recorded | `water_core_m4/sweep_a4_wade_v2_side_by_side.mp4`; scenes: `water_core_m4/sweep_a2i_scenes_v4.mp4` (the take the owner signed - v2 was the rejected one) |
-| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** S1-S4 (2026-11-11, 51.7c). Built, not signed off: a splash on GENERATED water wakes a patch (58.4); the patch's launch / wake / sleep frames (58.1-58.3, 58.10 - the stutter work PARKED by the owner 2026-11-28); the frozen-edge level exchange and no-energy wake (§66, 2026-12-06) | **BUILT, NOT SIGNED OFF:** §66 removes both the permanent sharp level line (21.86 -> 1.75 mm) and the ~49 mm square disturbance created when stored grid-8 water first became active. The same-camera generated-lake capture still needs a clean-GPU recording and the owner's review. | `water_core_m4/s4_splash_flyout.mp4` |
+| 5 | Lake patches | A splash on a big lake wakes only a small simulated patch around it, which goes back to sleep; a lake of any size costs the same | **SIGNED OFF** (S1-S4 2026-11-11; generated-lake disturbance/return result accepted 2026-12-12 after §66's measurement-driven corrections) | The 1/8 migration re-exposed a tile-addressing assumption; §67's exact gates are green. The migrated internal clip verifies returned-level appearance, but its 1.6 Hz unique cadence is not the final motion gate. | `water_demo/lake.mp4` |
 | 6 | The record | All the lake, river and sea water nobody is touching, stored per 1 m column and drawn as the same surface as the pond | W1a **SIGNED OFF** (2026-10-20). A run's top is the water's LEVEL over part-sand ground (58.18 - the raised beach slab gone): **SIGNED OFF** with §60 (2026-12-01, `w60_walls_side_by_side.mp4` shows both) | the shore's water walls fixed by §60 (signed off); the engine's own water ledgers still count water as height (exact over whole cubes, off by the sand's share over part-sand ones) | `water_core_m4/w60_walls_side_by_side.mp4` (the owner, 2026-12-01, on the slab clip: "shows walls of water that look totally wrong" - it was made before §60) |
 | 7 | The far skin | Distant water drawn cheaply, with no simulation and no per-column record, out to the horizon | S3 **SIGNED OFF** (2026-11-11). Built, not signed off: the launch-fill/moving-camera handoff fixes (§51.5-51.7, §58.4) | Focused camera flights at 40 and 120 m/s have zero motion holes and zero double-drawn points, but the owner has not yet seen the missing-segment complaint retested in a same-path clip. | none |
 | 8 | Rivers and reaches | Generated rivers whose record carries a current; the stretch near the player simulated and following them; one ripple layer over the river | Level rivers' look **SIGNED OFF** (2026-11-14). Built, not signed off: flow, the following reach, the ripple layer (W5, §54); the stage falling downstream (58.5); the 0.35 drawn-ripple gain for the white rectangles (§58.12/§61, 2026-12-05) | The rejected demo clip is only 7.45 actual fps (§62.8) and cannot judge engine cadence; a hard capture-quality gate is now built. The toned river gain previously measured zero near-white pixels, but both the speckles/line and cadence need a clean-GPU same-camera clip and owner review. | `water_core_m4/w53_clip.mp4` |
 | 9 | The sea and the shore band | The sea drawn to the horizon; a simulated band at the beach near the player whose swash runs up the sand and blends into the drawn swell | Sea to the horizon **SIGNED OFF** (W6.1, 2026-11-20). Built, not signed off: the shore band (W6.2), the drawn swell's ramp at the waterline (58.17), mean skin depth (§64), far-terrain underlay (§65.4), and continuous drawn foam/skin-depth attributes (§63.1) | The old clip still shows blocky foam, a bright handoff line and 4 m colour steps. The code paths producing those blocks are now smoothed without changing wet coverage, but a new same-camera Coast clip and owner review are still required. | `water_core_m4/w62b_clip.mp4` |
 | 10 | Far ripple | Past the ripple layer's reach, a cheap moving texture carrying the water's own roughness, so ripples do not end in a hard change to still | **SIGNED OFF**, ON by default (2026-11-29) | none recorded | `water_core_m4/w58_seen_river_side_by_side.mp4` |
 | 11 | Edge blend | The stored water's surface lifted to meet a simulated patch's edge so no line shows between them | **SIGNED OFF**, ON by default (2026-11-29) | the patch's inner level step of row 5 still shows | `water_core_m4/w58_seen_patch_side_by_side.mp4` |
-| 12 | Water on the 1/8 m terrain | The water reading the voxel foundation's real ground (1/8 m) instead of whole 1 m cubes | **SIGNED OFF** (2026-12-01, on `w60_walls_side_by_side.mp4`: "looks good now") | the sea now reaches further up beaches whose 1/8 m sand is under sea level (a look call); stored spans keep their old floors until rewritten | `water_core_m4/w60_walls_side_by_side.mp4` |
+| 12 | Water on the 1/8 m terrain | Water reads and simulates on the voxel foundation's real 1/8 m lattice | Ground reading **SIGNED OFF** (2026-12-01); canonical simulation migration built/measured in §67 | old slept metadata is migrated at load; full-rate migrated motion evidence remains open | `water_core_m4/w60_walls_side_by_side.mp4` |
 
 **Evidence (2026-12-01, the owner's OK):** the water evidence folders keep only the clips this table points to and the ones the owner
 signed off (28 files); the ~1,742 others - every older clip or image this plan cites - were removed from the branch and live in git
@@ -7360,15 +7365,15 @@ look, then the partial wake's whole-volume remainder). Measured first, on an idl
 another application held the GPU at 98 % - discarded): the 46 x 28 m pond, a 1 m stone, the partial wake ON, 0.2-3 s after it
 (~14 % of the columns awake), per call - the surface copy to the host **0.63 ms**, the sweeps 0.57, the call's start (residency,
 partition, clears: the "sources" stamp) 0.23, the reductions 0.19, everything else under 0.11 each; 2.17 ms in all.
-- **Built:** with frozen columns the surface kernel and its copy cover the awake column entries only (they lie first after the
-  partition); the call records which, and `readSurface` updates those columns and keeps the rest of the host's field - a frozen
-  column's surface cannot change. It refuses (the caller extracts the whole field) when the host's field is not this volume's last
-  read, or a collected call's surface was never read (its columns would be lost). A/B: `water_av_partial_wake {surface}`.
-- **Gate (red first):** `WaterPartialWakeTest.TheSurfaceOverTheAwakeColumnsKeepsTheFrozenOnes` - the stone run read every column vs
-  awake-only: 180 of 180 reads partial; heights, runs, ground, body and foam BYTE-equal at every tick; the surface velocity within
-  8.0e-7 m/s (a frozen column's u, w average the face it shares with an awake neighbour, which the awake side still moves - inside
-  the tiler's 1e-3 m/s flow tolerance, asserted). Red: resetting the uncovered columns as the whole read does - 180 ticks differ.
-  The first run caught exactly that velocity difference (880 columns over 100 ticks, all ~1e-6 m/s, all at awake/frozen borders).
+- **Built:** with frozen columns the surface kernel and packed GPU transfer cover the awake column entries only (they lie first after
+  the partition). Collection patches those records into the authoritative dense host surface; since 62.11, `readSurface` copies that
+  dense surface instead of decoding the same packed records again. A frozen column therefore keeps the value from the prior
+  collection even though the caller receives a complete field. A/B: `water_av_partial_wake {surface}`.
+- **Gate:** `WaterPartialWakeTest.TheSurfaceOverTheAwakeColumnsKeepsTheFrozenOnes` - the call log proves that the stone run uses
+  awake-only GPU collections while the control uses whole-column collections. Both are assembled through dense host copies with zero
+  second-pass packed decoding; heights, runs, ground, body and foam remain BYTE-equal at every tick, with surface velocity inside the
+  tiler's 1e-3 m/s flow tolerance. The earlier reset-all red control belonged to the pre-62.11 decoder and is no longer on the shipped
+  read path.
 - **Measured** (2 runs each, the same window): the surface copy 0.59-0.60 -> **0.07-0.10 ms**; the call 2.00-2.22 -> **1.29-1.61 ms**.
 - **Left** (same window): the sweeps 0.46-0.56 (40 dispatches over the awake slots - launches more than work), the call's start
   0.14-0.21, the reductions 0.17-0.19 (whole volume), extrapolation 0.08-0.10.
@@ -16545,6 +16550,27 @@ hard-fails below 27 real frames/s or 95% of its requested duration; the old rive
 re-record the same pose with no other GPU program present, retain `nvidia-smi` before/after, and have the owner watch it. If that
 valid clip still stutters, continue with the engine-side plan below rather than inferring cadence from this invalid file.
 
+**62.9 (2026-12-11) - frame and water-call instrumentation calibrated before any optimisation.** The route recorder now accepts
+named external measurements on the frame serial being recorded and holds 128 phases, enough for the existing frame/update/render
+tree plus the water split without silently dropping the tail. The water update reports residency, kept-memory and retirement work;
+generated-box cleanup, pipeline warm-up and patch pumping; occupancy, solver call, births, seed prefetch, droplets, ripples and
+sleep. Every collected GPU call has a monotonically identified whole-call device timestamp plus host record, fence wait, collection
+and submit-to-collection wall times; the frame aggregate counts an identified call only once. These measurements use the existing
+whole-call timestamp pair and add no fence or barrier.
+
+Calibration on the RiverCarve lake bench (Release, static camera, 185 frames / 88 active calls, no relevant GPU process except
+Phyxel in either in-run `nvidia-smi` list) leaves **0.0069 ms worst** unaccounted in the outer water scope and **0.0023 ms worst**
+inside `WaterCoreManager::update`. The formerly invisible one-frame ~9 ms event is now named: patch-job pumping, 9.31 ms. The
+unprofiled active-water baseline is **54.27 ms/frame (18.43 fps)**, of which water is 37.23 ms and rendering 14.05 ms. The
+identified water device call is **29.47 ms mean / 31.75 ms median**; the CPU blocks **18.31 ms mean** waiting for its fence. These
+numbers identify the level at which the frame is bound; they do not yet identify which solver stages own the device time.
+
+The old per-stage profiler could not answer that safely: each of its 18 timestamp points emitted a full compute barrier. The new
+red contract measured **74 barriers unprofiled versus 92 profiled** for the same call. Stage timestamps are now observation-only
+bottom-of-pipe queries; all solver dependency barriers remain, and the green contract is 74 versus 74 with identical dispatch
+counts. A same-world profiled run must still match the unprofiled whole-call distribution before its stage attribution is accepted.
+That calibration run is pending a GPU with no other game process; no optimisation decision is made from perturbed stage data.
+
 **The plan (for the owner - changes how the water steps, so not built without an OK):**
 1. Stop the CPU waiting on the water's GPU work: collect the water call when its fence has signalled, not at the next frame's start
    (the fixed tick stays; what the water does per tick is unchanged - only when the CPU reads it back). Red test: the frame's
@@ -16552,6 +16578,313 @@ valid clip still stutters, continue with the engine-side plan below rather than 
 2. The river ripple layer's forcing on the GPU (or at the ripple tick's own rate, not every frame): ~3.3 ms.
 3. The far skin's inputs only when something changed (its revisions already say when): ~4 ms.
 4. Catch the 7 fps state with the stage timing on before changing anything for it.
+
+**62.10 (2026-12-11) - calibrated lake optimisation and the queue bottleneck, measured.** The sampled stage profiler is accepted:
+its whole-call distribution matches the always-on timestamp pair, it adds no dispatch or barrier, and only ten calls per run carry
+stage points. The original generated-lake patch had accidentally disabled the partial wake, so a local impact stepped the complete
+27.8k-brick box: **53.34 ms active frame (18.75 fps), 31.71 ms solver call**, with all 1,701 columns awake/moving and no frozen
+column. Restoring the designed partial wake keeps the already-prepared record tiles live but steps only the physical disturbance:
+**30.80 ms/frame (32.47 fps), 7.55 ms solver call**, 504 mean awake / 1,197 frozen columns and 8,698 mean step slots. The exact
+RiverCarve activation regression remains inert before input (zero KE, fill change and moving columns), moves 333 mm at the source,
+and draws no remote level/step.
+
+Two CPU walks were then separated and removed from the active path. The far-skin generator completion recounted all ~58,630 held
+summaries every frame only to rebuild diagnostics; the counts now change at insert/replace/evict, with a red/green contract that a
+completed batch performs no recount. `Feed Skin` fell **6.83 -> ~1.9 ms** (the remaining ~1.9 ms is field construction). The
+generated patch then switched from the host tiler to the device pull mesh only after preparation is released, no tile wake is queued,
+and a completed/read device surface has carried every seed. Its red/green handoff test requires host drawing during preparation,
+device drawing after six physical frames, zero undrawn seeds and zero unmatched quads. Live, water tiling fell **7.73 -> 0.43 ms
+CPU**, render recording **10.69 -> 2.74 ms**, GPU water surface **1.12 -> 0.33 ms**, GPU frame **22.25 -> 20.01 ms**, and active
+frame **30.00 -> 27.52 ms (33.3 -> 36.3 fps)**. The solver work stayed ~6.4-6.8 ms, so this is a rendering/host saving, not a
+changed simulation.
+
+The saved CPU time exposed rather than removed the next limit: the water call shares Vulkan's graphics queue. First-class route
+metrics now report `In Flight Before Wait` and `Queue Before Device`; the async parity test asserts exactly
+`submit-to-signal = in-flight-before-wait + fence-wait` and `queue-before-device = max(0, submit-to-signal - device)`. A clean
+validation run measured **22.38 ms submit-to-signal = 15.92 ms queued ahead + 6.46 ms water device**, with 10.28 ms already in
+flight and **12.10 ms exposed CPU fence wait**; active frame 26.98 ms (37.1 fps). The no-solver baseline at the same camera is
+**18.23 ms (54.8 fps)**, so 60 fps is impossible at this pose from a water-only kernel reduction. The RTX 4090 exposes dedicated
+compute family 2 while water currently uses graphics family 0. Overlap is the remaining water-specific architecture, but it must
+ship as one synchronized change: concurrent sharing for the five rendered surface buffers and the debris pressure-window buffers,
+a monotonically valued water semaphore, and graphics/debris waits at every consuming stage. A queue-handle-only experiment would be
+a data race and is rejected.
+
+Lowering 40 pressure sweeps is also rejected as the next lever. The sampled sweeps are the largest solver stage (~2.68 ms), but the
+existing lake convergence rows already show that 20 sweeps leave much larger divergence, keep thousands more columns awake and delay
+sleep by roughly 20 s. That trades short-call cost for the level/noise tail this work just removed.
+
+**62.11 (2026-12-12) - the river route, correlated to individual frames; median at 60 fps, scheduling tail still open.** WaterCore
+now runs on compute-only family 2 with concurrent sharing for the rendered surface and pressure-window buffers, a monotonically
+valued water timeline, and consumer waits. The ripple GPU's private buffers/readback run on that compute queue as well. A clean
+same-session forcing on/off/on control measured the river force at 1.073-1.074 ms CPU active versus zero off, but frame median moved
+only 0.28 ms because the exposed water-fence wait absorbed the saving; the physical forcing stays.
+
+Three measured, outcome-neutral cuts remain:
+
+- `WaterSkin` no longer turns scattered changed summaries into one bounding rectangle. The red regression rebuilt 10 fields / 1,104
+  cells between changes; green rebuilds the four changed fields / four cells. In RiverFallOn the worst live update changed from 30
+  fields / 30,042 cells to four / eight, and `Feed Skin Fields` fell to 0.266 ms median, 0.300 ms p90.
+- `finishCall` already reconstructed the canonical dense host surface. `readSurface` decoded the same packed records again. The parity
+  gate is now zero packed decodes / one dense copy with max CPU-GPU field error 2.38e-7; live `surf.1` fell 0.952 -> 0.420 ms and
+  ripple CPU 3.925 -> 3.398 ms. The frame median did not move because fence wait rose by the saved CPU interval.
+- The common one-run surface record contained an unused zero and a rest top already mirrored authoritatively on the host. It is now
+  six floats (top, bottom, u, w, body, dense index), while multi-run records stay byte-identical. Live bounded readback is
+  **1,163,264 -> 873,984 bytes/call (-25%)** and `surface_host_copy` is **0.195 -> 0.150 ms**. CPU/GPU surface parity, including 30
+  multi-run columns, remains at 2.38e-7. The latest full route is **16.411 ms median (60.9 fps), 18.507 ms p90, 27.552 ms p99**.
+
+The route recorder retains the collected water call id on each frame, so the tail is causal rather than inferred from separate
+percentiles. In a clean 853-frame raw run every 25-39 ms frame was a water-fence wait. Two modes alternate: (1) a call stays near
+3-4 ms device time but waits about 26 ms before it is scheduled; (2) the call itself stretches to 15-19 ms, with the full-stage sample
+showing one ordinarily short stage paused for 8-13 ms. GPU frame time stays about 14-17 ms. This is contention/pre-emption between
+the graphics workload and asynchronous compute, not extra simulation ticks or a hidden CPU walk.
+
+A second queue in the same compute-only family was tested, not kept. The RTX 4090 exposes eight queues, so ripples were put on queue 1
+at priority 0.5 while water stayed on queue 0 at 1.0. Median improved 16.22 -> 15.86/15.92 ms, but p90 worsened 19.39 -> 21.85/23.64,
+and >=25 ms frames rose 41 -> 71/67; the ~26 ms scheduling delay remained. Independent concurrent compute made the tail worse. The
+experiment and its device-creation changes were removed. Likewise, an early-parity pressure-shader edit measured no gain and was
+removed. The remaining defect is explicitly the p90/p99 tail, not the now-60-fps median, and is not fixed until a same-camera clip is
+watched and accepted.
+
+**62.12 (2026-12-12) - the scheduling tail is GI saturation, measured by same-route controls; two scheduling edits rejected.** The
+14 s RiverFallOn route now has capture-free controls for GI and water drawing, and every run records `nvidia-smi` before and after.
+With the full shipped frame the 62.11 build measured **16.411 / 18.507 / 27.552 ms median/p90/p99**. Turning off only GI, from the
+same camera and clean restored world, changed that to **8.304 / 9.964 / 11.200 ms** (15.315 ms max). Water's median fence wait fell
+**5.719 -> 0.005 ms**, its p99 wait **17.679 -> 0.010 ms**, and 871/871 collected calls were already fence-ready. Turning off only
+water drawing did not help: **17.389 / 18.962 / 26.687 ms**, median water wait 6.857 ms. This rules out the water material/pass as the
+source of the scheduling tail and shows that the solver is being starved by the GI-on graphics workload.
+
+The existing voxel-shader bisect, now a verified and recorded `--river-scene-mode` route control, separated the two GI bills without changing the route. Mode 13 keeps the probe updater active but
+returns before the receiver ambient lookup: VoxFound preview **0.341 ms**, GI probes **4.234 ms**, frame **10.953 ms median**. Mode
+14 adds only the ambient lookup: preview **4.065 ms**, probes **4.136 ms**, frame **16.166 ms median**. Thus about **7.9 ms** of this
+river frame is GI: roughly 4.1 ms refreshing 1/8 of the probe field and 3.7 ms doing the per-fragment probe/visibility lookup on the
+1/8 m terrain. The renderer alone is already near the 16.67 ms budget; the 2.6-3.8 ms water call makes the occasional pre-emption
+visible. This is why reducing a small water host phase did not move the frame tail.
+
+Two outcome-preserving attempts were measured and removed:
+
+- rejecting rear-hemisphere probe neighbours before their SSBO read compiled and passed its red/green contract, but mode-14 preview
+  was **4.056 ms versus 4.065 ms** before and the tail was unchanged; the driver/compiler had already removed the apparent waste;
+- moving the 4.1 ms probe refresh to the end of the graphics command buffer (the scene read the preceding frame's field) made the
+  normal route worse: **18.098 / 22.262 / 30.646 ms**, water wait **6.429 ms median / 19.885 ms p99**. The ordering and memory-barrier
+  test, code and generated binaries were removed.
+
+The diagnostic video capture is valid for visual review but not performance evidence: gdigrab produced 406 frames in 14.0 s
+(29.0 fps) and raised route p90 to 27.055 ms. Capture-free telemetry remains the performance authority. No further GPU measurement
+may run while another game is using the card.
+
+The phase-count hypothesis was measured and rejected. The route now proves the actual command as well as the requested option:
+phase 8 is 6,912 probes / 108 groups; phase 16 is 3,456 / 54; amplified phase 1 and 32 controls are 55,296 / 864 and 1,728 / 27.
+Yet the probe scope changed only **4.96 -> 3.17 ms** across that 32x work range. Splitting its profiler scope then located the cost:
+at phase 8 the dispatch is **4.207 ms median** and its compute-write/receiver-read barrier is **0.001 ms**. A 54-108-group heavy
+dispatch already fills enough of the 4090 that halving the groups mostly reduces parallel occupancy, not elapsed time. Phase 16 is
+therefore not a performance fix and the shipped refresh remains 1/8.
+
+The retained scheduling fix keeps all 6,912 probes, 108 groups and 18 rays, but records the work as commands of at most eight groups
+so the independent water queue gets scheduling boundaries. Two restored-world runs per side measured one command versus 14 commands:
+
+- one command: frame p99 **29.394 / 36.531 ms**, max **38.995 / 40.736**; water-wait p99 **17.034 / 23.556**, max
+  **25.837 / 28.341**;
+- eight-group batches: frame p99 **25.536 / 28.291 ms**, max **29.292 / 33.967**; water-wait p99 **15.173 / 17.288**, max
+  **19.115 / 22.912**.
+
+Median frame time stayed effectively flat (16.438-16.483 ms control, 16.644-16.688 ms batched) and probe-dispatch time stayed
+4.06-4.13 ms, proving that no lighting work was removed. Sixteen groups was too coarse (37.146 ms frame p99 / 25.685 ms wait p99);
+four groups added commands without beating eight (28.819 / 18.100 ms). Eight groups is now the candidate default.
+
+The lighting-outcome gate is complete. At a fixed LightingLab camera and frozen effect time, a repeated one-command control pair
+changed **0 of 587,384 viewport pixels** (maximum channel delta 0), and changing only to eight-group dispatches also changed **0
+of 587,384 pixels** (maximum 0). The ambient rig reproduced A1, A2 and A4 on both sides. Its A3 micro-roof room failed identically
+before and after because the saved room is already open/bright (baseline 48.908/1.593, batched 48.838/1.591), so A3 is a rig-state
+failure rather than evidence against batching. The same-camera candidate clip is `docs/evidence/water_demo/river.mp4` (403 frames
+in 14.0 s, 28.79 capture fps); `river_before_gi_batching.mp4` preserves the preceding one-command look. Capture-free route data is
+still the performance authority. Owner review of the new clip remains required before the cadence defect is signed off.
+
+**62.14 (2026-12-12) - nonblocking collection proved the CPU wait is avoidable, but batching the retained ticks is rejected.**
+The red/green Vulkan integration gate places an unsignalled timeline wait ahead of an async water call for 200 ms. The old next
+`WaterCoreManager::update` entered `step()` and waited for that call; the candidate returns under the test's 100 ms ceiling,
+retains exactly one 60 Hz tick, and submits it with the next ready call. The mechanism is behind the diagnostic-only
+`water_av_realtime.defer_busy_async` switch and reports busy/deferred/recovered/backlog ticks; it is not a shipped-default change.
+
+The identical restored-world RiverFallOn route then measured why that policy cannot ship. Control submitted 806 calls / 842 ticks;
+the candidate submitted 276 calls / 843 ticks, so it preserved simulation time but recovered it in mostly three- and four-tick
+calls. Fence-wait p99 fell **23.147 -> 0.005 ms** and update p99 **30.954 -> 14.767 ms**, proving the CPU hitch is the collection
+policy rather than necessary host work. But call device median rose **4.057 -> 17.469 ms**, submit-to-signal median
+**15.005 -> 48.115 ms**, and frame p90 worsened **20.475 -> 21.839 ms** (frame p99 34.153 -> 32.590; max 39.647 -> 35.517).
+The candidate transferred the hitch into longer GPU bursts; it did not fix cadence. Evidence:
+`river_measurement_async_defer_control.json` and `river_measurement_async_defer_candidate.json`.
+
+The receiver-visibility isolation is now measured. Scene mode 16 keeps the same probe field, validity, hemisphere weighting and
+interpolation and removes only the up-to-eight short occupancy marches. Against mode 14 on restored RiverFallOn worlds it changed
+VoxFound Preview **5.040 -> 0.183 ms** and GPU Frame **16.559 -> 10.716 ms**; GI Probes stayed **4.146 -> 4.109 ms**, and the
+simulation work stayed 867/873 ticks. Water's median fence wait collapsed **5.961 -> 0.005 ms**. Thus receiver-to-probe visibility,
+not probe refresh or water draw, is the measured graphics bill that starves the async solver. Evidence:
+`river_measurement_gi_visibility_mode14.json` and `river_measurement_gi_visibility_mode16.json`.
+
+Two follow-ups separated a safe optimization from an approximation:
+
+- diagnostic mode 20 removes visibility only on geometric top faces. It recovered **1.847 ms** of the VoxFound bill and **2.239 ms**
+  of GPU Frame (5.040 -> 3.193; 16.559 -> 14.320), with 869 ticks. It is not shipped behavior: the fixed River image is measurably
+  different, the door-room region rose 6.6%, and the saved one-micro-roof room cannot gate it because that baseline already fails A3;
+- the retained exact optimization resolves the occupancy directory/pool base once when both segment endpoints lie in the same convex
+  32 m chunk, then decodes each crossed cube from that base. Cross-chunk segments keep the old path and every blocked/unblocked answer
+  is unchanged. `OccupancyTraversal.*` remains green (including 200,000 random rays, one-micro walls and 20,000 light pairs). On the
+  River route VoxFound Preview fell **5.040 -> 3.884 ms**, GPU Frame **16.559 -> 15.302 ms**, and median frame
+  **16.725 -> 15.171 ms**, with 869 ticks. Evidence: `river_measurement_gi_visibility_cached_chunk.json`.
+
+A first mixed-mask specialization failed the required fine-voxel runtime gate: the Lighting Lab main loop stopped advancing and the
+diagnostic process had to be terminated. A later bounded, parity-tested implementation resolved the mask once per mixed-cube slice
+without hanging, but the live route still rejected it: median frame **16.069 -> 17.299 ms**, VoxFound Preview
+**4.516 -> 5.363 ms**, and two-tick water catch-ups **9 -> 75** for 865/866 total ticks. It was removed; evidence is
+`river_measurement_shipped_mixed_mask_once.json`. Extending the successful address cache to the longer 16 m probe-ray cube walk was
+also measured and removed: GI Probes regressed **3.898 -> 4.155 ms** and the shipped route regressed to
+**16.443 / 18.417 / 27.925 ms** median/p90/p99. The retained receiver cache improves the median beyond 60 fps, but the measured
+**25.524 ms shipped-route p99** (`river_measurement_shipped_cached_chunk.json`) means River cadence is still not signed off.
+
+The successful formulation changes the packed occupancy address rather than carrying another DDA state. The first retained form
+used a packed uint16 prefix-rank table plus `bitCount`; the final retained form removes that indirection too. Each chunk now stores
+one packed uint16 address per cube: 0 is empty, 0xffff is solid, and every other value is the one-based mixed-mask slot. One indexed
+read classifies a cube. The CPU mirror and corrupt-data bounds checks changed with the shader. The red direct-layout gate expected
+16,500 words and saw the preceding 2,676-word rank layout; it is green after the new pack. Packed-grid agreement, torn-count
+hardening, 200,000 random traversal rays and 20,000 light pairs all pass with zero hit/miss differences.
+
+Two independently restored RiverFallOn runs reproduce the final direct-address result. Against
+`river_measurement_shipped_cached_chunk.json` (**16.069 / 17.861 / 25.524 ms** frame median/p90/p99; VoxFound **4.516 ms**;
+GI **3.898 ms**), `river_measurement_shipped_direct_address{,_b}.json` measure **11.080 / 18.816 / 22.320 ms** and
+**10.892 / 18.111 / 21.723 ms**; VoxFound **2.497 / 2.472 ms**, GI **2.338 / 2.279 ms**, and GPU frame
+**11.646 / 11.304 ms**. The second route held 64 resident chunks in 2,273,965 of 16,777,216 words (~9.1 MB), with 53,275 mixed
+cubes and zero drops. Median cadence is comfortably above 60 fps, but the 18.1 ms p90 tail remains open.
+
+The previously reported fixed-camera render gate is invalid. Inspecting the saved rank-layout `wall_open` image on 2026-12-12
+showed a forest at the requested coordinates, not the LightingLab wall. A direct-address retry loaded the real rig, but a startup
+VoxFound stream blocked the main loop for over 90 s, so the set-camera request timed out and the screenshot route failed. The exact
+occupancy gates above remain valid; rendered appearance parity is not yet proven and must not be inferred from those seven numbers.
+
+The earlier nonblocking collector and same-graphics-queue fallback were remeasured after this material load reduction. Deferral
+now improves frame p90 **20.328 -> 13.715 ms** and fence-wait p99 **12.931 -> 0.006 ms**, while preserving 869 fixed ticks, but
+only by turning 870 one-tick calls into 311 two-tick, 76 three-tick and two four-tick calls; device median becomes **9.042 ms** and
+water output trails by up to two ticks. It remains diagnostic-only pending a latency/outcome design, not a default. Serializing
+water on the graphics queue measured **14.742 / 18.929 / 23.088 ms** median/p90/p99 versus dedicated compute's
+**11.483 / 20.328 / 23.827 ms**. That gives up 3.26 ms of median headroom for only 1.40/0.74 ms of p90/p99 and was reverted.
+Evidence: `river_measurement_rank_table_{async_defer,graphics_queue}.json`. Four-group GI batching was also rechecked because the
+receiver workload changed; it kept 6,912 probes / 108 groups / 877 ticks but worsened frame p90/p99 **20.328/23.827 ->
+20.660/25.211 ms** and wait p90/p99 **9.697/12.931 -> 10.858/14.243 ms**. Eight groups remains the default; evidence is
+`river_measurement_rank_table_gi_batch4.json`.
+
+Queue-policy retests did not close the direct-address tail. Setting graphics queue priority to 0.5 and the dedicated async-compute
+queue to 1.0 measured **11.211 / 19.450 / 26.960 ms** with water-wait p99 **14.647 ms**, so it was removed. Serializing direct-address
+water on graphics measured **12.685 / 18.833 / 22.346 ms**, worse than dedicated compute's **10.892 / 18.111 / 21.723 ms**, and
+was reverted. A deterministic contiguous-range parallel river-force implementation passed bit-exact tests but made its own force
+median **1.10 -> 1.464 ms** and total river-ripple median **3.47 -> 3.877 ms**; it too was removed. Evidence:
+`river_measurement_rank_table_graphics_priority05.json`, `river_measurement_direct_address_graphics_queue.json`, and
+`river_measurement_direct_address_parallel_force.json`.
+
+Because system-wide WPR sampling is blocked by Windows performance-policy permission (0xc5585011), an opt-in in-engine force
+calibration replays the live input once without feeding the ripple layer and times its build phases. Twelve restored-route samples
+measured 44,363 active cells and 31,431 produced candidates. Median replay was **0.883 ms**: filter/index/radius/speed
+**0.296 ms**, exact shear/cube-root **0.446 ms**, hash/output **0.137 ms**. It is disabled by default, and the benchmark world was
+restored byte-for-byte afterward. Evidence: `river_force_breakdown_direct_address.json`. The next gate is the exact depth-change
+and reuse rate; do not add a root cache until that measurement says reuse exceeds its lookup/update cost.
+The reuse follow-up rejects that cache. At the fixed route the median 31,409 candidates split into 28,712 dynamic-reach and 2,697
+stored-record cells. Bit-exact comparison with the preceding sampled value found a median 28,558 changed depths and only 2,817
+unchanged: about 91% would pay a cache check and still recompute `cbrt`. Evidence:
+`river_force_depth_reuse_direct_address.json`. Its diagnostic bit tracking intentionally inflates the shear phase, so the clean
+phase costs remain those in `river_force_breakdown_direct_address.json`.
+
+The next exact change targets the separately measured impulse-application phase. River force is radius-clipped several metres
+inside its ripple window, but `RippleLayer::addImpulseCells` still performed nine bounds checks and nine 2-D index calculations
+for every 3x3 tent. Interior cells now use direct neighbour offsets; border cells retain the old lost-share rule, loop order and
+floating arithmetic. A corner/edge/interior test is bit-exact. Two restored runs reduce river-force median from about **1.10 ms**
+to **0.891/0.901 ms**, the live apply snapshot from **0.432 ms** to **0.253/0.242 ms**, and total ripple median from **3.47 ms**
+to **3.228/3.276 ms**. Frame p90 remains **20.355/19.961 ms** because GPU-frame p90 was **13.082/13.201 ms**; the change is a
+retained CPU improvement, not closure of the GPU scheduling tail. Evidence:
+`river_measurement_direct_address_interior_impulse{,_b}.json`.
+
+Receiver GI then exposed one exact repeated address calculation: all up-to-eight surface-to-probe visibility rays start at the same
+biased receiver point, but each `phxSegmentBlocked` recomputed three signed chunk divisions and reread the same directory entry.
+The receiver now resolves that starting chunk/base once outside the neighbour loop; an endpoint outside it still uses the unchanged
+general cross-chunk path. Against the immediately preceding restored control (**11.429 / 19.961 / 24.488 ms** frame and
+**11.954 / 13.201 / 14.376 ms** GPU frame), two restored runs measure **10.839 / 19.174 / 22.535** and
+**11.208 / 19.465 / 23.297 ms** frame median/p90/p99. GPU-frame p90 is **12.793/12.861 ms** and water-wait p99
+**12.152/12.509 ms**, versus **13.201 ms** and **14.440 ms** in the control. The exact reuse stays, but the p90 cadence gate is
+still open. Evidence: `river_measurement_receiver_shared_start_base{,_b}.json`.
+
+The analogous same-chunk base inside every mixed-cell micro DDA was tested and rejected. It kept traversal exact but increased
+GPU frame to **12.101 / 13.226 / 14.130 ms** and frame p90 to **20.617 ms**; carrying the extra chunk/base state through the
+micro march cost more registers than its divisions and directory reads saved. It was removed completely. Evidence:
+`river_measurement_micro_same_chunk_base.json`.
+
+**62.15 (2026-12-12) - calibrated queue attribution names the remaining tail; editor sleeping is rejected.** The route tool now
+reconstructs every calibrated host-submit -> first-device-timestamp interval on the same device clock as the graphics scopes. A
+fresh restored control reproduces frame **10.794 / 19.395 / 26.217 ms** median/p90/p99 with GPU frame
+**11.408 / 12.446 / 13.574 ms**. Water itself is **3.280 / 4.526 / 9.982 ms**, but it waits in the device queue
+**7.122 / 15.869 / 17.402 ms**, leaving the CPU to wait on its fence **0.207 / 10.470 / 16.366 ms**. Evidence:
+`river_measurement_retained_checkpoint.json`.
+
+The attributed repeat makes the scheduling failure concrete. Scene Pass overlaps 797 calibrated queue intervals and is the
+dominant overlap in 794; its total non-additive overlap is 4,387.512 ms, versus 1,404.071 ms for GI and 941.243 ms for shadows.
+The worst 17.690 ms queued call spends 9.964 ms under Scene Pass, 3.340 ms under GI and 3.643 ms under shadows, then finally begins
+inside the next frame's mid-shadow work; only 0.055 ms is outside a GPU frame. This is graphics starvation of the dedicated compute
+submission, not periodic extra river-force work. Evidence: `river_measurement_queue_attribution.json`.
+
+An opt-in editor frame deadline tested whether merely stopping the CPU from outrunning that schedule would remove the fence tail.
+It did: at the nominal 60 Hz point fence-wait p90 fell to 0.012 ms and queue p90 to 1.993 ms. It is nevertheless rejected. Windows
+`sleep_until` produced a visible interval of **17.698 / 18.878 / 20.159 ms** and 52 two-tick calls. Nominal 64 and 70 Hz deadlines
+still missed the 16.67 ms p90 gate (**17.877** and **17.090 ms**) with 15 and 2 two-tick calls. Raising the Windows timer resolution
+did not improve the repeated nominal-60 result (**17.649 / 18.798 / 20.169 ms**, 51 two-tick calls). All pacing code and its HTTP
+control were removed; no shipped timing, render, or simulation behavior changed. Evidence:
+`river_measurement_frame_cap{60,64,70}.json` and `river_measurement_frame_cap60_highres.json`.
+
+**62.16 (2026-12-12) - submit-window conditioning rejects a host-order fix and points back to GPU occupancy.** The retained
+calibrated attribution now records the graphics scope active at the inferred `vkQueueSubmit` instant and groups queue delay by
+that scope. First, the CPU work immediately before WaterCore was separated: `Debris Begin` was **1.249 ms median**, but its
+required debris clock/update was only **0.0013 ms**; **1.1865 ms** was debris-water-table preparation and **1.0746 ms** of that
+rebuilt four to eight tiles. A controlled switch moved only that preparation after WaterCore in the same host frame. It did not
+move the scheduling boundary: frame p90 regressed **20.007 -> 21.369 ms**, queue median changed **7.152 -> 8.138 ms** and queue
+p90 only **15.960 -> 15.517 ms**. The switch and split API were removed completely. Evidence:
+`river_measurement_debris_phase_{control,after}.json`.
+
+The fresh restored control with the final grouping measured frame **11.166 / 20.019 / 22.552 ms** median/p90/p99, calibrated
+queue delay **6.987 / 15.981 / 17.165 ms** (18.100 max), and water device work **3.506 / 4.765 / 11.734 ms**. Of 887 calls,
+532 were submitted during GI (queue **6.611 / 16.314 / 17.405 ms**), 177 during Scene Pass (**12.591 / 14.569 / 16.574**),
+55 during shadows (**10.193 / 12.277 / 13.218**), 35 during GPU particles (**7.837 / 8.966 / 9.639**), and 72 between
+tracked top-level scopes (**5.962 / 11.804 / 16.639**), each triple median/p90/p99. Thus moving one millisecond of host work is
+not the fix: the already-submitted graphics frame saturates the device long enough to starve the dedicated compute queue. The
+retained route instrumentation is general (any calibrated async call can be conditioned on the GPU-profiler scope at submit),
+but no render-quality or simulation behavior changed. Evidence: `river_measurement_submit_delay_groups.json`.
+
+A current direct-address mode-14/16 repeat then re-established the size of the exact receiver bill after all retained changes.
+With visibility intact, frame time was **10.682 / 17.632 / 21.540 ms** median/p90/p99, GPU Frame **11.154 ms** median and
+VoxFound Preview **2.244 ms**. Removing only the receiver marches diagnostically changed those to
+**9.281 / 11.432 / 16.096 ms**, **8.479 ms**, and **0.182 ms** while GI Probes remained **2.349 / 2.404 ms**. Thus the exact
+receiver traversal still costs about 2.06 ms in VoxFound and 2.68 ms of total GPU frame and is large enough to create the queue
+tail. Evidence: `river_measurement_current_direct_address_mode{14,16}.json`.
+
+The measured 23.52 mixed descents / 223.87 micro visits per receiver motivated one exact scalar-mask-base specialization: the
+outer cube walk validated a mixed cube's mask address once and the inner DDA read individual words from it, without caching the
+23-word mask. CPU mirrors passed 200,000 random rays and 20,000 light pairs with zero hit/miss differences, but the live route
+rejected it: VoxFound Preview was **2.244 -> 2.250 ms**, GPU Frame **11.154 -> 11.180 ms**, and frame p90/p99 worsened
+**17.632/21.540 -> 18.861/24.495 ms**. The code and contract were removed completely. Evidence:
+`river_measurement_mixed_scalar_base.json`.
+
+A temporary three-way shader bisect tried to time the outer cube walk separately: mode 16 ran no receiver walk, mode 21 kept
+the exact cube DDA/solid decisions but treated mixed cubes as empty, and mode 14 retained the full exact traversal. On one matched
+build their VoxFound medians were **0.167 / 2.530 / 2.247 ms** and GPU Frame **8.708 / 11.704 / 11.353 ms**. Cube-only being
+slower than full makes the subtraction invalid: mixed micro hits terminate many rays early, while ignoring them forces longer
+outer walks. The diagnostic therefore proves mixed detail is an important early-exit source, but does not assign additive time to
+the two loops. Mode 21 and all supporting code were removed. Evidence: `river_measurement_cube_walk_mode{16,21,14}.json`.
+
+Splitting the unchanged water call into six ordered queue submissions at existing stage barriers was also tested and rejected. A
+Vulkan parity gate first proved byte-identical fill and all three velocity fields, but the restored River route got substantially
+worse: frame median/p90/p99 changed **16.069/17.861/25.524 -> 17.398/27.146/39.822 ms**, fence-wait p99
+**15.021 -> 27.015 ms**, and the fixed 865 ticks shifted from 847 one-tick + 9 two-tick calls to 638 one-tick + 112 two-tick +
+1 three-tick calls. The added boundaries let graphics displace the water more often and created catch-up work; they did not make
+the queues coexist. The diagnostic code was removed completely. Evidence: `river_measurement_shipped_stage_batches.json`.
+
+An explicit per-ray cache of the last solid/mixed 32-bit cube word was exact but also rejected. It traded repeated SSBO loads for
+extra live fragment registers and regressed VoxFound Preview **4.516 -> 5.367 ms**, GPU Frame **16.043 -> 17.056 ms**, and frame
+p99 **25.524 -> 38.629 ms**; two-tick catch-ups rose 9 -> 88. It was removed completely. Evidence:
+`river_measurement_shipped_cached_word.json`. Further traversal work must first measure visit/mixed/reuse counts rather than infer
+them from the packed layout.
 
 ## 63. The shore band's "weird edges" (§0a row 9) - what draws each one (2026-12-02). Status: fixes built, not signed off
 
@@ -16795,6 +17128,102 @@ then reconstructs the old top from the current mass only when that bed is unchan
 returns 1,764 columns at exactly 6.00000 m with a 0.00 mm step and zero book change; `AChangedBedDoesNotReuseTheGrid8RunAnchor`
 lowers the returned top to 5.94444 m after a real dig, proving the correction cannot pin water over edited terrain.
 
+**L7 - the late edge disturbance was rendered residual flow, not another height seam (2026-12-06).** The owner found faint edge
+locations around 11 s in the L6 clip and apparent lower patches after the returned-water cut. Same-state debug captures separated
+the inputs: mesh normals and the height/slope taps were continuous, and the ripple tap showed a clean circular ring train, but the
+flow tap showed square islands aligned with the partial-wake storage footprint. The late solver state retained only 3-4 mm/s flow
+(4.2 mm/s maximum); feeding that sub-visible residue to material flow advection made the square footprint change ripple phase and
+roughness. A render-only smooth handoff now maps <= 0.02 m/s to zero, blends from 0.02 to 0.08 m/s, and leaves >= 0.08 m/s exact in
+both CPU-built and GPU-pulled surfaces. Solver transport, mass, body coupling and water readers keep the unmodified velocity.
+
+The new red/green integration gate `ALateLakeRippleDoesNotExposePartialWakeFlowSquares` runs the real staged three-block path through
+the 8-11 s interval: before the handoff its rendered brick-edge jump was 3.1 mm/s (raw maximum 4.2 mm/s); after it, rendered brick
+and ordinary-cell jumps are both zero while the raw state is unchanged. `QuietSolverFlowCannotDrawPartialWakeSquares` pins the
+measured quiet case, the continuous middle of the handoff and an unchanged 0.08 m/s visible current. The evidence driver clears the
+test props only after the real patch has returned so their underwater shadows cannot obscure the returned surface. The
+`lake_after_flow_handoff.mp4` take was useful diagnosis, not acceptance: the owner still saw remote disturbances and low squares.
+
+**L8 - measure the complaint, then fix the real record corruption (2026-12-06).** A live probe sampled a 31 x 31 half-metre grid
+through the exact RiverCarve camera and three-block drop. It proved the report rather than asking a clip to settle it:
+- around clip t = 11 s, points beyond 3 m reached -6.02 / +2.10 mm and individual remote points jumped as much as 12.18 mm in
+  0.2 s;
+- after the patch returned and dynamics were cleared, 264 / 961 samples formed axis-aligned regions 2.1-3.73 mm below baseline.
+
+The stored-run floor stopped water falling into an old cavity while live, but write-back still had a wrong eligibility test. It
+accepted the old record geometry only when the extracted grid-9 bottom remained within half a solver cell (the first repair widened
+that to one cell). RiverCarve's old generated record contains both forms of pre-existing mismatch: a stored bottom above a cavity,
+and whole-metre stored bottoms such as 87.000 m below an unchanged physical bed at 87.222-87.444 m. The latter necessarily extracts
+several grid-9 cells higher. Shift magnitude therefore says nothing about whether terrain changed.
+
+The return now uses only the per-run bed hash captured at wake. If those local occupancy cells are unchanged, the saved bottom is
+restored and a sleeping patch's sub-cell top residual is restored to that column's own saved top. If terrain changed, the hash
+differs and no correction is applied. This is not a universal water level and does not pin edits: the changed-bed control still
+returns at 5.94444 m instead of 6.00000 m, with exact books. The strengthened mismatch control covers a 1.625 m grid-8 bottom, a
+one-metre old cavity, and a saved bottom 0.5 m inside the unchanged bed; all 256 columns return at 6.00000 m with a 0.00 mm step.
+
+On the same live 31 x 31 probe after L8:
+- natural return: baseline -> returned is 0.00 mm minimum / maximum at every one of 961 samples;
+- clearing all three GPU dynamics volumes changes no sample; baseline -> clear + 8 s remains exactly 0.00 mm;
+- at clip t = 11 s the remaining physical wave is -2.00 / +1.11 mm beyond 3 m. Adjacent pairs crossing an 8 m record-tile
+  boundary are not worse than ordinary pairs: 99th percentile 1.38 vs 1.50 mm, maximum 1.76 vs 2.87 mm.
+
+**L9 - preseed the bounded patch, keep the solve local (2026-12-08).** Opening a stored tile after an impact has begun changes a
+wall into water underneath an already travelling wave. The patch now installs every record tile intersecting the 12 m disturbance
+disc plus its 2 m wake-ahead allowance before held input is released. Those tiles are still water at their exact stored tops and
+floors, so activation adds zero kinetic energy, fill change, or moving columns. This does not step the whole patch: partial wake
+remains on and only brick columns reached by the physical disturbance enter the pressure solve. On the rough-bed rig, whole-patch
+stepping communicated a local impact to quiet columns in one call; preseed plus partial wake keeps the cost and response local.
+Rough stored floors also keep the authoritative all-fine representation: collapsing different fractional floors into one tall
+hydrostatic row had injected 36.37 units of kinetic energy and a disconnected 50.7 mm kink. Uniform stored floors may still use
+the tall path.
+
+**L10 - measure the late visible point, not just tile boundaries (2026-12-08).** Debug mode 9 separates red physical-mesh slope,
+green ripple slope and blue material flow. With tile activation inert and return exact, the natural three-block regression still
+measured a compact raw solver kink: 1.95 mm at 9.65 s, 6.891 m from the source (the point moved +1.32 mm while its four neighbours
+averaged -0.62 mm). Whole-patch and all-fine controls were 1.70 / 1.95 mm, and the production run had zero tall regrids, so this is
+fine-grid settling dispersion rather than a storage transition. The ordinary four-column corner average converted that compact
+one- or two-column residue into a visible diamond of changing normals.
+
+The drawn surface now uses a symmetric 4 x 4 box, clamped to the immediate corner's range, only when all samples are connected
+water and that immediate range is below 1 cm. It preserves any plane exactly, rejects compact millimetre residue, prevents a
+nearby larger feature bleeding into the quiet corner, and leaves centimetre-scale splash/step geometry on the original rule. The
+remaining defect was pinned to the signal the player actually sees: before the normal fix, one quiet top quad at 9.05 s differed
+from its four neighbours by 0.00367 (about 0.21 degrees), enough for the water BRDF to draw a moving specular dot. A render-only
+normal dead band maps quiet slopes through 0.010 (about 0.6 degrees) to up, blends smoothly to the physical normal at 0.020
+(about 1.1 degrees), and is bypassed whenever visible surface flow is nonzero. Geometry, solver fill, transport and readers are
+untouched. The CPU mesh and both Vulkan consumers implement the same rules; production device/host mesh parity is exact.
+
+Measured on the natural 35 s lifecycle, raw remains 1.95 mm for diagnosis and the parity-safe drawn temporal kink is 0.54 mm,
+while the disconnected visible-normal kink is 0.00000 (red: 0.00367). Return is 6.00000..6.00000 m, zero adjacent step, zero
+changed columns. The six-frame impact control keeps a 333 mm source response and reports 3.08 / 4.54 mm raw remote level/step;
+the actual drawn remote level/step are 2.16 / 1.18 mm. Its smooth absolute pressure response is not treated as a second splash:
+incompressible pressure is not bounded by the surface-wave travel radius; the contract is no detached drawn edge or normal dot.
+
+This was **built, not signed off at this checkpoint**. The then-current same-camera evidence from the normal-dead-band build
+(since replaced at `lake.mp4` by §67's canonical-1/8 capture) had 435 wake frames / 15 s at 29.00 fps, then 211 returned-water
+frames / 8 s at diagnostic 26.38 fps; `lake_disturbance_sources_state.mp4` had 436 frames / 15 s at 29.07 fps. Contact sheets at 4 fps across 7-13 s and
+8 fps across 8.5-10.5 s show one source-centred ring system; all 32 sampled returned-water frames remain flat. The full-render
+analyser completed all 646 frames and the source-colour take shows no detached normal dots. The bench world was restored
+byte-for-byte after both runs. The owner must watch the new normal clip before this item can close.
+
+**L11 - do not dismantle a live disturbance tile by tile (2026-12-10).** The source-colour view finally made the remaining
+late marks measurable independently of their appearance. In the rejected live capture, the initial 21 `L` events prepared the
+bounded impact area at rest. Then nine scattered `R` events returned individual live tiles to the record 9.36-11.54 s later,
+the exact interval in which the owner saw the detached marks. Returning a tile changes its brick columns into record walls; the
+old eight-neighbour guard still allowed that boundary change while the generated patch had hundreds of awake columns elsewhere.
+
+`RiverCarveLakeActivationDoesNotCreateWaterMotion` now runs the exact generated RiverCarve spans, 1/8 m foundation and measured
+body coupling through 12 s at the shipped two-second record delay. Red: 11 individual returns began at 9.42 s with 154 columns
+awake. Generated patches now retain all of their live tiles until the patch's physical solver declares the whole patch asleep;
+ordinary persistent ponds and river reaches keep incremental recording. Green: zero active returns, zero moving columns at rest.
+The existing paced-return gate still reports no holes, no double draw, zero columns different from a fresh record and exact books;
+the forced generated-lake handoff remains 6.00000..6.00000 m with 0.00 mm adjacent step.
+
+The same-camera live debug rerun has 21 preparation `L` events and **zero `R` events in all 15 s**; its last sample still has 79
+awake / 16 moving columns, so the absence is not early retirement. The normal review take is 29 fps through the impact; its
+returned-water take captured at 25.62 fps and is review-only under the evidence gate. Status remains built, not signed off until
+the owner watches the normal take.
+
 **Tests (red first, Release results 2026-12-05):**
 - (a) `ALevelStepBesideFrozenColumnsEvensOut` (58.15's rig - a hole under a push): OFF holds a 21.86 mm sharp step; ON leaves
   1.75 mm, or 1.90 mm with 18 ticks per call. Awake-column maximum remains 617 and pool growth remains 1 in both runs; final mass
@@ -16811,6 +17240,29 @@ lowers the returned top to 5.94444 m after a real dig, proving the correction ca
   medians with tall cells and droplets both on and off; larger scratch-grid terrain profiles do not enter the maintenance path.
 - Focused Release rerun 2026-12-06: the seam/deep pair and all eight exchange/lifecycle controls passed. The staged patch's splash
   call was 0.21 ms, its worst build frame 6.78 ms and worst stage 5.52 ms.
+- L8 focused Release rerun: `APreexistingBedMismatchStaysInertAcrossWakeAndReturn`, the no-input wake, forced patch return and
+  changed-bed control all pass (4 / 4). The mismatch returns at exactly 6.00000 m with no changed columns; the edit remains 5.94444 m.
+- L10 focused Release: all 12 `WaterSurfaceMeshTest` cases pass; `ANaturalLakeSplashHasNoOffSourcePopsOrLowReturnSquares` passes
+  with a 0.54 mm drawn height kink, zero disconnected visible-normal kink and exact return. The six-frame wake-edge test reports
+  a 1.18 mm drawn remote step. `TheDeviceMeshIsTheHostMesh` passes all production comparisons; its red controls remain red. Full
+  required suites remain pending until the owner accepts the clip.
+- L11 focused Release: the exact RiverCarve lifecycle gate is red at 11 active tile returns (first 9.42 s, 154 awake columns)
+  and green at zero. `APatchReturnsToTheRecordOverFramesWithoutAHoleOrADouble`, the forced exact-level return, and the generated
+  patch lifecycle guard pass. The cold sign-off deadline was green in three isolated runs (live by frames 27-28 before contact
+  frame 30, zero forced work); one run immediately after the longer GPU suite reached frame 29 and forced once, so the pre-impact
+  pacing complaint remains separately open rather than being hidden by this correctness change.
+- L12 measured Release (2026-12-12): the activation harness now preserves the unused portion of each 60 Hz frame outside its timed
+  update/surface interval; its former back-to-back loop charged the next frame for asynchronous worker joins and a 2.26 ms GPU
+  fence wait that is 0.05 ms at production cadence. On the same build and quiet GPU, the old three-tile batch is red at 12.96 ms
+  maximum / 4 frames over 10 ms; the two-tile default is green at 9.69 ms / zero. Sparse seed scatter now precomputes the repeated
+  per-column floor and solid-box terms, retains but does not populate the prepared all-zero solid allocation, and does not scatter
+  newly resident floor slots twice. `ScatterByRowsWritesTheSameStagingAsByCells` remains exact: 0 differing bytes of 6,213,120
+  occupancy/body bytes and 11,183,616 bytes with grid data. The sign-off fall is live at frame 19 before contact frame 30, forces
+  nothing, and has a 13.18 ms worst whole frame. The complete natural-lake gate passes at 9.84 ms maximum / zero over 10 ms, zero
+  detached islands, exact 6.00000 m return, 0.00 mm adjacent step and zero changed columns. The same-camera capture at this
+  checkpoint (since replaced by §67's canonical-1/8 appearance capture) had 423 wake frames / 15 s (28.2 fps), returned after
+  34 s, then had 204 returned-water frames / 8 s (25.5 fps). The owner subsequently accepted that pre-migration motion result;
+  neither its returned take nor §67's low-cadence internal capture is performance evidence.
 - Required Release gates on the committed tree, 2026-12-06: unit `*Water*:ShoreReach*` **343 / 343** in 16 min 17 s;
   integration `*Water*:*Scene*` **134 / 134** in 25 min 08 s. The frame-budget regression passed; its worst observed staged
   phase was 5.56 ms. The capture-quality Python contract is 2 / 2. Clean visual captures remain pending.
@@ -16825,6 +17277,72 @@ the aggregate write filled low caves and unrelated lower runs. The fine-column c
 terraces, dry holes or frozen/live gap appeared. That diagnostic clip captured at about 9 fps because WoW and another engine shared
 the GPU, so it is evidence for geometry only—not an acceptable owner clip or a performance measurement. Re-record with the GPU free,
 then keep the status BUILT until the owner watches and signs off.
+
+## 67. Canonical 1/8 m water lattice (2026-12-13). Status: BUILT, Release gates green; appearance clip captured, full-rate motion gate pending
+
+The voxel foundation no longer has the old three-level 1/9 store. Production water nevertheless still carried 1/9 assumptions
+in its cell pitch, ripple pitch, locality window, generated/slept boxes, record-tile ownership and occupancy callback. That left
+water with a private geometry vocabulary and made tile arithmetic wrong once the world moved to eight cells per metre.
+
+**Rule.** `WaterLattice.h` owns the production constants: `kWaterCellsPerMeter = 8` and `kWaterCellSizeM = 1/8`. New API
+creates, generated boxes, direct-record lakes, wakes, ripple layers and shore/bed sampling use them. Editor API calls reject a
+different requested pitch. `loadSlept` recognizes known old values only to migrate the restored box to 1/8. Low-level solver
+tests may still construct another pitch to test numerical compatibility; that does not select a production model.
+
+**Occupancy boundary.** The packed lighting occupancy remains legacy-addressed internally because lighting and debris still share
+that representation. `VoxelLightOccupancyGpu::stateAtVoxel8` samples the packed cell containing the exact centre of the requested
+1/8 terrain voxel. The water callback accepts `worldVoxel8`; no water code sees the internal coordinate space. The adapter has an
+exact neighbour/isolation unit gate. CPU-only pool packing now has the same default capacity as the eventual Vulkan pool, so its
+tests cannot silently drop every chunk and return `Unknown`.
+
+**Record-tile defect exposed by the migration.** A record tile is 8 m wide and a GPU brick column is 8 fine cells wide. The old
+code fixed the tile at nine brick columns because 8 m was 72 cells on the 1/9 lattice. At 1/8 it is 64 cells and exactly eight
+brick columns. The stale nine misaddressed activation, freezing/waking and return ownership, especially at negative coordinates.
+Tile addressing now derives the column count from the active volume's cells-per-metre value: eight in production, while an old
+in-memory compatibility volume retains its own derived count.
+
+**Restricted-residency defect exposed by the migration.** The device residency builder first marked the brick halo required by
+awake water, then its restricted-update path replaced every target outside the active set with the old map state. A newly required
+halo brick outside that set was therefore silently discarded. The restore now applies only where the new need mask is still empty,
+so it preserves both old unrelated residency and every newly marked neighbour. The canonical production comparison checked 600
+restricted calls with zero differing brick targets; the deliberately broken overwrite control produced 98,974 differences.
+
+**Production audit.** Every runtime `tools/water_*.py` cell-size/API request now uses the canonical constants' 1/8 value. The
+production-behaviour integration fixtures and `ShoreReachTest` use the same lattice. Remaining 1/9 constructions are intentional
+low-level compatibility, numerical-parity, object-size, or historical-document cases; none can select the production model. The
+tall-water short-wave fixture was also resized in physical metres instead of retaining old 72-cell/1/9 dimensions.
+
+**Measured Release evidence (quiet RTX 4090, 1% before / 0% after):**
+
+- `WaterLocalRefreshTest.LocalRefreshEqualsFull`: local and full occupancy rereads differ in zero cells across canonical 1/8,
+  chunk arrival/removal, a seam trench and a single terrain-voxel edit; the deliberately unreported control differs.
+- `WaterWakeSame.ACreateAndAWakeMakeTheSameVolumeCellForCell`: canonical create/wake fingerprints are stable and identical with
+  one and four occupancy threads.
+- `WaterSleptPersist.ADirectlyRecordedLakeAlwaysWakesOnTheCanonicalLattice`: caller-supplied legacy pitch cannot reintroduce a
+  second model.
+- `VoxelLightOccupancy.WaterVoxel8QuerySamplesTheRequestedVoxelCentre`: the requested cell is solid, its neighbours and the next
+  metre are empty.
+- `RiverCarveLakeActivationDoesNotCreateWaterMotion`: 3,374 wet record columns produce one live patch, zero empty activation and
+  zero detached physical/ripple/flow components.
+- `ANaturalLakeSplashHasNoOffSourcePopsOrLowReturnSquares`: zero detached physical-slope islands, zero drawn temporal kink, zero
+  normal kink; the returned patch is 6.00000..6.00000 m, 0.00 mm adjacent step, zero changed columns, and 0.01 mm worst raw late
+  kink.
+- Canonical affected integration gate: **82 / 82 passed** across `WaterRecordTilesTest`, `WaterRecordedPondTest`,
+  `WaterPartialWakeTest`, `WaterBodyPressureTest` and `WaterTallCellTest` (967.044 s). The independent shore-reach gate is
+  **6 / 6 passed**.
+- Required pre-push gates on the final code: Python measurement/capture contracts **47 / 47**; Release unit
+  `*Water*:ShoreReach*` **362 / 362** (1,020.671 s); Release integration `*Water*:*Scene*` **151 / 151**
+  (1,024.741 s). GPU utilization was 10% -> 7% for the unit run and 8% -> 7% for the accepted integration run. The first
+  integration pass had one noisy timing-only failure (`ASleepReadsOnlyItsTilesStillInCells`, 24.51 ms versus a 24.39 ms
+  threshold); it passed alone at 25.54 versus 51.60 ms and passed in the complete rerun at 23.08 versus 49.12 ms. Its water
+  output was exact in all three runs.
+
+The same-camera post-migration lake was captured from the engine's presented swapchain because this session's Windows desktop
+capture returned the animated desktop instead of the Vulkan window. `water_demo/lake.mp4` contains 24 unique awake frames at
+1.551 Hz and 13 unique returned frames at 1.592 Hz, duplicated into a conventional 30 fps transport stream. Sampled frames show
+the real lake and a visually continuous returned surface with no square-level seam. Screenshot readback perturbed patch scheduling
+(the return took 44 s), and its low unique cadence skips the impact transient, so this is appearance-only evidence: it is not a
+performance measurement or the final full-rate motion/owner sign-off gate.
 
 ## Appendix A. §0a's running log as it stood on 2026-10-19 (moved verbatim from §0a)
 

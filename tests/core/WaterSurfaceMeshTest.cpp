@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <limits>
 
 // WaterCore Phase F (docs/WaterCore.md 17.2 key 5): the surface mesh is a pure function of the
 // volume's surface field. Top vertices equal the sub-column surface; lateral faces appear only
@@ -170,6 +171,123 @@ TEST(WaterSurfaceMeshTest, FoamAndFlowReachTheTopRunsVertices) {
     }
     EXPECT_EQ(centreTop, 1); EXPECT_EQ(centreLow, 1); EXPECT_EQ(others, 8);
     EXPECT_EQ(sizeof(WaterSurfaceVertex), 48u);
+}
+
+// §66 L7: a dying generated-lake patch held 3-4 mm/s residual velocity in square partial-wake
+// columns. It is real solver state but far below a visible current; passing it to flow advection made
+// the storage footprint visible. The render mesh suppresses that quiet residue, blends continuously,
+// and leaves river/swash-scale flow exact.
+TEST(WaterSurfaceMeshTest, QuietSolverFlowCannotDrawPartialWakeSquares) {
+    WaterSurfaceField f; f.origin = glm::ivec3(0); f.nx = 3; f.nz = 1; f.h = 1.0f;
+    f.cols.assign(3, SurfaceColumn{});
+    for (auto& c : f.cols) { c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = 1.0f; }
+    f.cols[0].u = 0.0042f;   // the late generated-lake regression's measured maximum
+    f.cols[1].u = 0.05f;     // inside the smooth handoff
+    f.cols[2].u = 0.08f;     // a visible current: unchanged
+
+    WaterSurfaceMesh mesh; buildWaterSurfaceMesh(f, mesh);
+    std::map<int, float> flowByColumn;
+    for (size_t q = 0; q < mesh.vertices.size(); q += 4) {
+        if (mesh.vertices[q].side != 0.0f) continue;
+        glm::vec3 centre(0.0f);
+        for (size_t k = 0; k < 4; ++k) centre += mesh.vertices[q + k].pos;
+        centre *= 0.25f;
+        flowByColumn[static_cast<int>(std::floor(centre.x))] = mesh.vertices[q].flow.x;
+    }
+    ASSERT_EQ(flowByColumn.size(), 3u);
+    EXPECT_FLOAT_EQ(flowByColumn[0], 0.0f);
+    EXPECT_GT(flowByColumn[1], 0.0f); EXPECT_LT(flowByColumn[1], 0.05f);
+    EXPECT_FLOAT_EQ(flowByColumn[2], 0.08f);
+}
+
+// §66 L10: the settling rough-bed lake can contain a one-column 1-2 mm temporal kink while
+// its neighbours continue the coherent outgoing wave.  Four-column corner averaging only
+// divides that spike by four, leaving a small diamond of steep mesh normals.  The drawn
+// surface rejects a lone sub-centimetre outlier, but preserves a coherent plane and a real
+// feature whose local range is at least one centimetre.  Solver fill and readers stay exact.
+TEST(WaterSurfaceMeshTest, QuietSingleColumnKinkDoesNotTiltTheDrawnSurface) {
+    auto corner = [](const WaterSurfaceField& f) {
+        WaterSurfaceMesh mesh; buildWaterSurfaceMesh(f, mesh);
+        float y = std::numeric_limits<float>::quiet_NaN(); int seen = 0;
+        for (const WaterSurfaceVertex& v : mesh.vertices) {
+            if (v.side == 0.0f && std::abs(v.pos.x - 7.0f * f.h) < 1e-6f && std::abs(v.pos.z - 7.0f * f.h) < 1e-6f) {
+                if (seen == 0) y = v.pos.y; else EXPECT_FLOAT_EQ(v.pos.y, y);
+                ++seen;
+            }
+        }
+        EXPECT_EQ(seen, 4); return y;
+    };
+    auto field = [] {
+        WaterSurfaceField f; f.origin = glm::ivec3(0); f.nx = 15; f.nz = 15; f.h = 1.0f / 9.0f;
+        f.cols.assign(225, SurfaceColumn{});
+        for (auto& c : f.cols) { c.runs = 1.0f; c.bottom[0] = 0.0f; c.top[0] = 1.0f; }
+        return f;
+    };
+
+    WaterSurfaceField isolated = field(); isolated.cols[112].top[0] = 1.002f;
+    EXPECT_NEAR(corner(isolated), 1.0f, 0.0002f) << "a quiet one-column kink still tilted the mesh";
+
+    WaterSurfaceField clustered = field();
+    clustered.cols[97].top[0] = 1.002f; clustered.cols[112].top[0] = 1.002f;
+    EXPECT_NEAR(corner(clustered), 1.0f, 0.0003f) << "a quiet two-column kink still tilted the mesh";
+
+    WaterSurfaceField plane = field();
+    for (int z = 0; z < 15; ++z) for (int x = 0; x < 15; ++x) plane.cols[static_cast<size_t>(x + 15 * z)].top[0] = 1.0f + 0.001f * static_cast<float>(x + z);
+    EXPECT_NEAR(corner(plane), 1.013f, 1e-6f) << "the robust corner changed a coherent wave slope";
+
+    WaterSurfaceField feature = field(); feature.cols[112].top[0] = 1.020f;
+    EXPECT_NEAR(corner(feature), 1.005f, 1e-6f) << "the robust corner flattened a real centimetre-scale feature";
+}
+
+// The natural-lake regression measured a disconnected quiet normal of 0.00367 at t=9.05 s.
+// That sub-degree tilt is negligible geometry but a visible specular dot. The rendering dead band
+// removes it smoothly and must not touch a coherent source-wave slope or any moving surface.
+TEST(WaterSurfaceMeshTest, QuietSubDegreeNormalCannotBecomeASpecularDot) {
+    const glm::vec3 tiny = glm::normalize(glm::vec3(0.00367f, 1.0f, 0.0f));
+    EXPECT_EQ(visibleSurfaceNormal(tiny, 0.0f, glm::vec2(0.0f)), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const glm::vec3 wave = glm::normalize(glm::vec3(0.03f, 1.0f, 0.0f));
+    EXPECT_EQ(visibleSurfaceNormal(wave, 0.0f, glm::vec2(0.0f)), wave)
+        << "a coherent source-wave slope was flattened";
+    EXPECT_EQ(visibleSurfaceNormal(tiny, 0.0f, glm::vec2(0.03f, 0.0f)), tiny)
+        << "a physically moving surface was flattened";
+}
+
+TEST(WaterSurfaceMeshTest, QuietStoredLakeScatterUsesItsOwnSeedLevel) {
+    SurfaceColumn c; c.runs = 1.0f; c.top[0] = 6.004f; c.pad1 = 6.0f;
+    EXPECT_FLOAT_EQ(visibleSurfaceTop(c, 0), 6.0f);
+    c.u = 0.03f; c.bodyAtSurface = 0.25f;
+    EXPECT_FLOAT_EQ(visibleSurfaceTop(c, 0), 6.004f) << "water moving at direct body contact was flattened";
+    c.u = 0.0f; c.bodyAtSurface = 0.0f; c.top[0] = 6.02f;
+    EXPECT_FLOAT_EQ(visibleSurfaceTop(c, 0), 6.02f) << "a real centimetre-scale height was flattened";
+    c.top[0] = 6.004f;
+    EXPECT_FLOAT_EQ(visibleSurfaceTop(c, 0, true), 6.004f) << "the shore skin's inset payload was treated as a seed level";
+}
+
+// Live lake telemetry catches pressure-projection flow patches at rough-bed steps away from the
+// dropped blocks. Those columns have not left their own recorded rest surface: they must not turn
+// a solver-internal pressure response into a second visible disturbance. A genuinely displaced
+// source column, an unrecorded current, and the inset shore payload must remain visible.
+TEST(WaterSurfaceMeshTest, RecordedRestSurfaceCannotRenderPressureOnlyFlowAwayFromImpact) {
+    SurfaceColumn c; c.runs = 1.0f; c.top[0] = 6.0f; c.pad1 = 6.0f; c.u = 0.10f;
+    EXPECT_EQ(visibleSurfaceColumnFlow(c, 0), glm::vec2(0.0f))
+        << "a rest-height lake column rendered a detached pressure-flow patch";
+
+    c.top[0] = 6.02f;
+    EXPECT_FLOAT_EQ(visibleSurfaceColumnFlow(c, 0).x, 0.10f)
+        << "flow at a genuinely displaced impact column was hidden";
+
+    c.top[0] = 6.0f; c.bodyAtSurface = 0.25f;
+    EXPECT_FLOAT_EQ(visibleSurfaceColumnFlow(c, 0).x, 0.10f)
+        << "flow at direct body contact was hidden";
+
+    c.bodyAtSurface = 0.0f; c.pad1 = 0.0f;
+    EXPECT_FLOAT_EQ(visibleSurfaceColumnFlow(c, 0).x, 0.10f)
+        << "an ordinary current without a recorded rest surface was hidden";
+
+    c.pad1 = skinInsetEncode(0.0f, 1.0f);
+    EXPECT_FLOAT_EQ(visibleSurfaceColumnFlow(c, 0, true).x, 0.10f)
+        << "the shore skin's inset payload was treated as a rest surface";
 }
 
 // §61 stop 4: copying one column's foam to all four vertices made every swash cell a white rectangle. At a shared top-surface

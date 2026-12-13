@@ -25,7 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_h1"
-H = 1.0 / 9.0
+H = 1.0 / 8.0
 CAP = 2_000_000
 GROUND_TOP = 16          # the slab's grass top (water_creek_bench.py --build)
 X0, Z0, ZMAX = 2, 0, 28  # the pond's corner and the widest it may be (z 0-27)

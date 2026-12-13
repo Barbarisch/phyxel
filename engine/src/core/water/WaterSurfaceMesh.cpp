@@ -103,7 +103,7 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
     // corner height: mean of the tops of the (up to four) sub-columns around corner (cx, cz) that hold
     // a run overlapping this run's Y range; the column itself always counts
     auto cornerY = [&](int x, int z, int cx, int cz, float lo, float hi, float ownTop) {
-        float sum = 0.0f; int n = 0;
+        float values[4] = {}; float sum = 0.0f; int n = 0; bool quiet = true;
         // 27.15: a corner touching another drawer's column (runs < 0: a recorded tile, its level in top[0] over bottom[0]) takes THAT
         // level, so this surface meets the record's exactly at the seam (averaged, the two edges stood apart by half the difference
         // and a dark crease showed between them, live)
@@ -120,9 +120,44 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
             const int nx_ = x + cx + dx, nz_ = z + cz + dz;
             const SurfaceColumn* c = col(nx_, nz_);
             if (!c) continue;
-            if (nx_ == x && nz_ == z) { sum += ownTop; ++n; continue; }
+            quiet = quiet && c->u * c->u + c->w * c->w <= 0.0004f;
+            if (nx_ == x && nz_ == z) { values[n++] = ownTop; sum += ownTop; continue; }
             const int r = overlappingRun(*c, lo, hi);
-            if (r >= 0) { sum += c->top[r]; ++n; }
+            if (r >= 0) { const float y = visibleSurfaceTop(*c, r, f.insetCols); values[n++] = y; sum += y; }
+        }
+        // A late settling wave can leave a one- or two-column 1-2 mm kink against
+        // its neighbours. Its physical fill remains untouched, but a four-column
+        // mean turns the kink into diamond-shaped normal changes. For a quiet,
+        // fully populated neighbourhood use a symmetric 4x4 clamped box. It
+        // preserves a plane exactly and rejects compact numerical residue; a
+        // 1 cm splash/step keeps the immediate corner rule.
+        if (n == 4) {
+            std::sort(values, values + 4);
+            const float immediate = 0.5f * (values[1] + values[2]);
+            if (quiet && values[3] - values[0] < 0.01f) {
+                float broad[16] = {};
+                int broadN = 0;
+                for (int dz = -2; dz <= 1; ++dz) for (int dx = -2; dx <= 1; ++dx) {
+                    const int nx_ = x + cx + dx, nz_ = z + cz + dz;
+                    const SurfaceColumn* c = col(nx_, nz_);
+                    if (!c) continue;
+                    float y = ownTop;
+                    if (nx_ != x || nz_ != z) {
+                        const int r = overlappingRun(*c, lo, hi);
+                        if (r < 0) continue;
+                        y = visibleSurfaceTop(*c, r, f.insetCols);
+                    }
+                    broad[broadN++] = std::clamp(y, values[0], values[3]);
+                }
+                if (broadN == 16) {
+                    const float r0 = (broad[0] + broad[1]) + (broad[2] + broad[3]);
+                    const float r1 = (broad[4] + broad[5]) + (broad[6] + broad[7]);
+                    const float r2 = (broad[8] + broad[9]) + (broad[10] + broad[11]);
+                    const float r3 = (broad[12] + broad[13]) + (broad[14] + broad[15]);
+                    return ((r0 + r1) + (r2 + r3)) * (1.0f / 16.0f);
+                }
+                return immediate;
+            }
         }
         return n ? sum / static_cast<float>(n) : ownTop;
     };
@@ -164,6 +199,7 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
         if (glm::dot(nrm, outward) < 0.0f) nrm = -nrm;   // the geometric normal, oriented out of the water
         const float len = glm::length(nrm);
         nrm = len > 1e-12f ? nrm / len : outward;
+        nrm = visibleSurfaceNormal(nrm, side, flow);
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
         // 22 (22.8 F1): the spare float carries the ripple layer as index + 1 - 0 keeps meaning "none"; §55.5: + 16 x the sea's q
         const glm::vec3 ps[4] = {a, b, c, d};
@@ -182,11 +218,11 @@ void buildWaterSurfaceMeshRect(const WaterSurfaceField& f, int rx0, int rz0, int
             }
             for (int r = 0; r < n; ++r) {
                 const float lo = c.bottom[r], hi = c.top[r] + h;   // a neighbour's run within one cell above still shares the surface
-                const float top = c.top[r];
+                const float top = visibleSurfaceTop(c, r, f.insetCols);
                 const float depth = top - c.bottom[r];
                 // G2: foam and flow belong to the TOP run (the free surface); deeper runs are still
                 const float foam = (r == n - 1) ? c.foam : 0.0f;
-                const glm::vec2 flow = (r == n - 1) ? glm::vec2(c.u, c.w) : glm::vec2(0.0f);
+                const glm::vec2 flow = visibleSurfaceColumnFlow(c, r, f.insetCols);
                 // corners: (-x,-z) (+x,-z) (+x,+z) (-x,+z)
                 float y00 = cornerY(x, z, 0, 0, lo, hi, top), y10 = cornerY(x, z, 1, 0, lo, hi, top);
                 float y11 = cornerY(x, z, 1, 1, lo, hi, top), y01 = cornerY(x, z, 0, 1, lo, hi, top);
@@ -352,9 +388,13 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
         const int source = f.source != 0 ? f.source : -(1000 + static_cast<int>(fi));
         // a known source at an unchanged version: its tiles stand as they are (nothing read)
         FieldMark& mark = m_fieldVersion[source];
-        const bool sameField = mark.origin == f.origin && mark.nx == f.nx && mark.nz == f.nz && mark.h == f.h && mark.rippleLayer == f.rippleLayer && sameLook(mark.look, f.look);
+        const bool sameField = mark.origin == f.origin && mark.nx == f.nx && mark.nz == f.nz && mark.h == f.h && sameLook(mark.look, f.look);
         if (f.source != 0 && f.version != 0 && sameField && mark.version == f.version) {
-            for (auto it = m_tiles.lower_bound(SurfaceTileKey{source, INT_MIN, INT_MIN}); it != m_tiles.end() && it->first.source == source; ++it) { it->second.seen = true; ++m_stats.kept; }
+            for (auto it = m_tiles.lower_bound(SurfaceTileKey{source, INT_MIN, INT_MIN}); it != m_tiles.end() && it->first.source == source; ++it) {
+                it->second.seen = true;
+                it->second.rippleLayer = f.rippleLayer;
+                ++m_stats.kept;
+            }
             ++m_stats.fieldsSkipped;
             continue;
         }
@@ -370,11 +410,12 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
             SurfaceTile& t = m_tiles[key];
             t.seen = true;
             const size_t w = static_cast<size_t>(sx1 - sx0);
-            const bool header = t.generation != 0 && t.insetCols == f.insetCols && t.origin == f.origin && t.nx == f.nx && t.nz == f.nz && t.h == f.h && t.rippleLayer == f.rippleLayer && sameLook(t.look, f.look)
+            const bool header = t.generation != 0 && t.insetCols == f.insetCols && t.origin == f.origin && t.nx == f.nx && t.nz == f.nz && t.h == f.h && sameLook(t.look, f.look)
                                 && t.rx0 == sx0 && t.rz0 == sz0 && t.rx1 == sx1 && t.rz1 == sz1 && t.input.size() == w * static_cast<size_t>(sz1 - sz0);
             bool same = header;
             for (int z = sz0; z < sz1 && same; ++z)
                 same = std::memcmp(&t.input[static_cast<size_t>(z - sz0) * w], &f.at(sx0, z), w * sizeof(SurfaceColumn)) == 0;
+            t.rippleLayer = f.rippleLayer;   // draw state: the persistent geometry does not carry this changing layer
             if (same) { ++m_stats.kept; continue; }
             if (header) {
                 // 26.30 step 3: how far the columns moved since the snapshot. Measured on a 32 x 28 m pond awake at rest: every
@@ -432,9 +473,8 @@ void WaterSurfaceTiler::update(const std::vector<const WaterSurfaceField*>& fiel
         if (!it->second.seen) { it = m_tiles.erase(it); ++m_stats.removed; } else ++it;
     }
     for (auto it = m_fieldVersion.begin(); it != m_fieldVersion.end();) {   // forget sources with no tiles left
-        bool any = false;
         auto t = m_tiles.lower_bound(SurfaceTileKey{it->first, INT_MIN, INT_MIN});
-        any = t != m_tiles.end() && t->first.source == it->first;
+        const bool any = t != m_tiles.end() && t->first.source == it->first;
         it = any ? std::next(it) : m_fieldVersion.erase(it);
     }
     m_stats.tiles = static_cast<long>(m_tiles.size());

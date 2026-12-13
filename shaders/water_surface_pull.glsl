@@ -24,6 +24,65 @@ bool wspIn(WspGeo g, int x, int z) { return x >= 0 && z >= 0 && x < g.nx && z < 
 int wspRuns(uint c) { return int(surfD[c].runs + 0.5); }   // as static_cast<int>(runs + 0.5f): a recorded column (-1) is 0
 // col(): inside the field and not another drawer's column (27.15: runs < 0 - a recorded tile, the record draws it)
 bool wspCol(WspGeo g, int x, int z) { return wspIn(g, x, z) && surfD[wspIdx(g, x, z)].runs >= 0.0; }
+
+float wspRestTop(uint c) {
+#ifdef WSP_REST_TOP
+    return WSP_REST_TOP(c);
+#else
+    return surfD[c].pad1;
+#endif
+}
+// WaterSurfaceMesh.h visibleSurfaceFlow, line for line. The partial wake's dying solver flow is
+// physical state but not a visible current; without this render dead band its brick footprint shifts
+// the material's ripple phase and roughness into faint squares. Transport and coupling stay exact.
+vec2 wspVisibleSurfaceFlow(vec2 flow) {
+    const float quietMps = 0.02;
+    const float fullMps = 0.08;
+    const float speed = length(flow);
+    if (speed <= quietMps) return vec2(0.0);
+    if (speed >= fullMps) return flow;
+    const float x = (speed - quietMps) / (fullMps - quietMps);
+    const float w = x * x * (3.0 - 2.0 * x);
+    return flow * w;
+}
+// WaterSurfaceMesh.h visibleSurfaceColumnFlow, line for line. A pressure projection can produce
+// velocity at a rough bed step before that column's recorded free surface has moved. Keep that
+// solver state physical, but do not render it as a detached material ripple. Direct contact and a
+// coherently displaced column remain visible immediately.
+vec2 wspVisibleSurfaceColumnFlow(uint c, int run) {
+    const vec2 flow = wspVisibleSurfaceFlow(vec2(surfD[c].u, surfD[c].w));
+    const int runs = wspRuns(c);
+    if (run < 0 || run != runs - 1) return vec2(0.0);
+    const float rest = wspRestTop(c);
+    const bool hasRestTop = rest != 0.0 || floatBitsToUint(rest) == 0x80000000u;
+    if (!hasRestTop || surfD[c].body > 0.0) return flow;
+    const float departure = abs(surfD[c].top[run] - rest);
+    if (departure <= 0.005) return vec2(0.0);
+    if (departure >= 0.015) return flow;
+    const float x = (departure - 0.005) / 0.010;
+    const float w = x * x * (3.0 - 2.0 * x);
+    return flow * w;
+}
+float wspVisibleTop(uint c, int run) {
+    const int runs = wspRuns(c);
+    const float top = surfD[c].top[run];
+    const float rest = wspRestTop(c);
+    const bool hasRestTop = rest != 0.0 || floatBitsToUint(rest) == 0x80000000u;
+    if (run < 0 || run != runs - 1 || !hasRestTop) return top;
+    if (dot(wspVisibleSurfaceColumnFlow(c, run), wspVisibleSurfaceColumnFlow(c, run)) > 0.0) return top;
+    return abs(top - rest) < 0.01 ? rest : top;
+}
+vec3 wspVisibleSurfaceNormal(vec3 normal, float side, vec2 visibleFlow) {
+    if (side != 0.0 || dot(visibleFlow, visibleFlow) > 0.0) return normal;
+    const float quietSlope = 0.010;
+    const float fullSlope = 0.020;
+    const float slope = length(normal.xz);
+    if (slope <= quietSlope) return vec3(0.0, 1.0, 0.0);
+    if (slope >= fullSlope) return normal;
+    const float x = (slope - quietSlope) / (fullSlope - quietSlope);
+    const float w = x * x * (3.0 - 2.0 * x);
+    return normalize(mix(vec3(0.0, 1.0, 0.0), normal, w));
+}
 int wspOverlap(uint c, float lo, float hi) {
     const int n = wspRuns(c);
     for (int r = 0; r < 4; ++r) if (r < n && surfD[c].top[r] > lo && surfD[c].bottom[r] < hi) return r;
@@ -46,14 +105,54 @@ float wspCornerY(WspGeo g, int x, int z, int cx, int cz, float lo, float hi, flo
         if (surfD[gi].runs < 0.0 && t0 > b0 && b0 < hi && t0h > lo) { gSum += t0; ++gN; }
     }
     if (gN > 0) return gSum / float(gN);
-    precise float sum = 0.0; int n = 0;
+    float values[4];
+    precise float sum = 0.0; int n = 0; bool quiet = true;
     for (int dz = -1; dz <= 0; ++dz) for (int dx = -1; dx <= 0; ++dx) {
         const int nx_ = x + cx + dx, nz_ = z + cz + dz;
         if (!wspCol(g, nx_, nz_)) continue;
-        if (nx_ == x && nz_ == z) { sum += ownTop; ++n; continue; }
         const uint ni = wspIdx(g, nx_, nz_);
+        quiet = quiet && surfD[ni].u * surfD[ni].u + surfD[ni].w * surfD[ni].w <= 0.0004;
+        if (nx_ == x && nz_ == z) { values[n++] = ownTop; sum += ownTop; continue; }
         const int r = wspOverlap(ni, lo, hi);
-        if (r >= 0) { sum += surfD[ni].top[r]; ++n; }
+        if (r >= 0) { const float y = wspVisibleTop(ni, r); values[n++] = y; sum += y; }
+    }
+    // §66 L10: a symmetric quiet-neighbourhood estimator for compact one- or
+    // two-column millimetre-scale solver kinks. The immediate middle pair and
+    // broad clamped box both preserve a plane; centimetre-scale splash geometry
+    // keeps the immediate rule.
+    if (n == 4) {
+        float q;
+        if (values[0] > values[1]) { q = values[0]; values[0] = values[1]; values[1] = q; }
+        if (values[2] > values[3]) { q = values[2]; values[2] = values[3]; values[3] = q; }
+        if (values[0] > values[2]) { q = values[0]; values[0] = values[2]; values[2] = q; }
+        if (values[1] > values[3]) { q = values[1]; values[1] = values[3]; values[3] = q; }
+        if (values[1] > values[2]) { q = values[1]; values[1] = values[2]; values[2] = q; }
+        const float immediate = 0.5 * (values[1] + values[2]);
+        if (quiet && values[3] - values[0] < 0.01) {
+            float broad[16];
+            int broadN = 0;
+            for (int dz = -2; dz <= 1; ++dz) for (int dx = -2; dx <= 1; ++dx) {
+                const int nx_ = x + cx + dx, nz_ = z + cz + dz;
+                if (!wspCol(g, nx_, nz_)) continue;
+                float y = ownTop;
+                if (nx_ != x || nz_ != z) {
+                    const uint ni = wspIdx(g, nx_, nz_);
+                    const int r = wspOverlap(ni, lo, hi);
+                    if (r < 0) continue;
+                    y = wspVisibleTop(ni, r);
+                }
+                broad[broadN++] = clamp(y, values[0], values[3]);
+            }
+            if (broadN == 16) {
+                precise float r0 = (broad[0] + broad[1]) + (broad[2] + broad[3]);
+                precise float r1 = (broad[4] + broad[5]) + (broad[6] + broad[7]);
+                precise float r2 = (broad[8] + broad[9]) + (broad[10] + broad[11]);
+                precise float r3 = (broad[12] + broad[13]) + (broad[14] + broad[15]);
+                precise float result = ((r0 + r1) + (r2 + r3)) * (1.0 / 16.0);
+                return result;
+            }
+            return immediate;
+        }
     }
     return n > 0 ? sum / float(n) : ownTop;
 }
@@ -102,10 +201,14 @@ bool wspQuad(WspGeo g, uint c, int r, int face, out vec3 p[4], out vec3 nrm, out
     precise float x1 = x0 + h, z1 = z0 + h;
     const float y00 = meshCorners[16u * c + 4u * uint(r) + 0u], y10 = meshCorners[16u * c + 4u * uint(r) + 1u];
     const float y11 = meshCorners[16u * c + 4u * uint(r) + 2u], y01 = meshCorners[16u * c + 4u * uint(r) + 3u];
-    const float top = surfD[c].top[r], bottom = surfD[c].bottom[r];
+    // Match buildWaterSurfaceMeshRect: a quiet activated column can draw at its
+    // exact per-column rest top while its physical solver top finishes settling.
+    // Depth is a rendered attribute too, so it must use that same visible top;
+    // using the raw top made level geometry carry a drifting depth into shading.
+    const float top = wspVisibleTop(c, r), bottom = surfD[c].bottom[r];
     precise float dep = top - bottom;
     depth = dep;
-    if (r == n - 1) { foam = surfD[c].foam; flow = vec2(surfD[c].u, surfD[c].w); }   // G2: foam and flow belong to the top run
+    if (r == n - 1) { foam = surfD[c].foam; flow = wspVisibleSurfaceColumnFlow(c, r); }   // G2: foam and visible flow belong to the top run
     vec3 outward;
     if (face == 0) {
         p[0] = vec3(x0, y00, z0); p[1] = vec3(x0, y01, z1); p[2] = vec3(x1, y11, z1); p[3] = vec3(x1, y10, z0);
@@ -127,6 +230,7 @@ bool wspQuad(WspGeo g, uint c, int r, int face, out vec3 p[4], out vec3 nrm, out
     if (dot(nv, outward) < 0.0) nv = -nv;   // the geometric normal, oriented out of the water
     const float len = length(nv);
     nrm = len > 1e-12 ? nv / len : outward;
+    nrm = wspVisibleSurfaceNormal(nrm, side, flow);
     return true;
 }
 

@@ -165,6 +165,7 @@ private:
     bool     m_horizonGuard = true;
     Core::Water::SeaSwellParams m_seaSwell; float m_seaTime = 0.0f; Core::Water::SeaDrawParams m_seaDraw;   // 55.5
     void pushSea(VkCommandBuffer cmd);
+    void pushTileRipple(VkCommandBuffer cmd, int rippleLayer);
     float    m_defaultClarity = 5.0f;   // 25.26 M (owner: "a slight murkiness... not much"; 5 m picked from the A/B sheets, 3 m read too strong on the creek)
     // 22: ripple heights, one host-coherent buffer of kFrames slots, bound as a dynamic storage buffer (set 1 binding 2)
     VkBuffer m_rippleBuffer = VK_NULL_HANDLE; VkDeviceMemory m_rippleMemory = VK_NULL_HANDLE; void* m_rippleMapped = nullptr;

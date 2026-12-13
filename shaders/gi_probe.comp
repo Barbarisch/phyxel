@@ -28,8 +28,9 @@ layout(push_constant) uniform GiPush {
     ivec4 dims;              // xyz = probe counts per axis; w = M5.3 phase (which slice to refresh)
     vec4  ambientColor;      // sky radiance (the same value the fragment ambient model uses)
     ivec4 occBox;            // as everywhere else: xyz box min chunk, w = guard bitfield
-    vec4  sunDirection;      // M5.2: needed to light the surface a bounce ray lands on
+    vec4  sunDirection;      // xyz: sun; w: probe refresh phase count (default 8)
     vec4  sunColor;
+    ivec4 dispatch;          // x: invocation offset for a batched dispatch; y: logical slice size
 } pc;
 
 #include "occupancy.glsl"    // bindings 11/12 + phxDdaTrace / phxDdaHitsSolid
@@ -97,20 +98,23 @@ const vec3 GI_DIRS[18] = vec3[18](
 //
 // 18 directions gave real distance falloff where 6 gave none, but cost 5.473 ms against 1.7 ms.
 // Quality here is bought with direction count, and a full-grid refresh every frame cannot pay for
-// it. So refresh a SLICE per frame instead: each probe is updated every kPhases frames, and the
-// dispatch is 1/kPhases the size.
+// it. So refresh a SLICE per frame instead: each probe is updated every configured phase count,
+// and the total dispatch work shrinks by the same factor (8 in the shipped path; other counts are
+// measurement controls). A slice may be split into commands for queue scheduling; dispatch.xy
+// carries the logical invocation window and does not change which probes belong to the slice.
 //
 // This is safe precisely because of what a probe stores. Sky access and bounce off static geometry
 // change only when the WORLD changes, so a probe a few frames stale is not wrong in the way a stale
 // direct light would be -- and direct light is not in this field at all (it stays per fragment,
 // where it belongs). The visible cost is refresh latency after an edit, not error in a static
 // scene.
-const uint kPhases = 8u;
-
 void main() {
     uint total = uint(pc.dims.x * pc.dims.y * pc.dims.z);
     // Map this invocation to one probe of this frame's slice.
-    uint idx = gl_GlobalInvocationID.x * kPhases + uint(pc.dims.w);
+    uint phases = max(uint(pc.sunDirection.w + 0.5), 1u);
+    uint invocation = gl_GlobalInvocationID.x + uint(pc.dispatch.x);
+    if (invocation >= uint(pc.dispatch.y)) return;
+    uint idx = invocation * phases + uint(pc.dims.w);
     if (idx >= total) return;
 
     // Decode the probe's grid position. z-minor, matching the engine's index convention.
@@ -231,7 +235,7 @@ void main() {
             // to stand on the surface.
             vec3 surf = hitPos + hitN * (1.0 / 9.0);
             vec3 indirect; float e; bool inGrid;
-            if (!phxGiIrradiance(surf, hitN, pc.occBox, pc.originAndSpacing, indirect, e, inGrid))
+            if (!phxGiIrradiance(surf, hitN, pc.occBox, pc.originAndSpacing, false, indirect, e, inGrid))
                 indirect = inGrid ? vec3(0.0) : pc.ambientColor.rgb * 0.5;   // unknown: dark in, half sky out
             float ndl = max(dot(hitN, sunL), 0.0);
             float sunVis = 0.0;

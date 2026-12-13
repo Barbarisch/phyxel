@@ -854,13 +854,15 @@ struct VolSkinRig {
         for (int z = lo.z; z <= hi.z; ++z) for (int x = lo.x; x <= hi.x; ++x) {
             if (x < -2048 || x >= 2048 || z < -2048 || z >= 2048) continue;
             if (dried && x >= 96 && x < 104 && z >= 96 && z < 104) continue;   // S5: the written tile
+            if (scatteredDried && z >= 0 && z < 32
+                && ((x >= -1024 && x < -992) || (x >= 992 && x < 1024))) continue;
             ColumnRun r; r.bottomY = 0.0f; r.topY = 1.0f; r.mass = 1.0;
             ColumnRuns c; c.x = x; c.z = z; c.runs.push_back(r); out.push_back(std::move(c));
         }
     };
     std::vector<std::pair<glm::ivec3, glm::ivec3>> boxes{{glm::ivec3(-30, 0, -30), glm::ivec3(29, 3, 29)}};
     std::set<std::pair<int, int>> recorded;   // (tx, tz) 8 m tiles the volume left to the record
-    bool dried = false; uint64_t spanRev = 1;
+    bool dried = false, scatteredDried = false; uint64_t spanRev = 1;
     uint64_t rev = 1;
     WaterSkin::Inputs inputs() {
         WaterSkin::Inputs in;
@@ -965,4 +967,40 @@ TEST(WaterSkinTest, AVolumesRecordedTileRebuildsOnlyTheFieldsItMeets) {
     EXPECT_EQ(countWrite, 0) << "S7: a write walked every summary to count";
     EXPECT_EQ(sk.stats().genHeld, fresh3.stats().genHeld) << "S7: the generator count";
     EXPECT_EQ(sk.stats().sampledHeld, fresh3.stats().sampledHeld) << "S7: the sampled count";
+}
+
+// 58.16: completed summaries can be spatially unrelated. Collapsing their chunk columns into one dirty bounding rectangle makes
+// every field and cell between them look dirty; a few scattered worker completions then turn a local update into a multi-ms strip
+// across the far-water rings. Two distant written columns must update only their own neighborhoods and still equal a fresh skin.
+TEST(WaterSkinTest, ScatteredSummaryChangesDoNotRebuildTheSpaceBetweenThem) {
+    VolSkinRig rig;
+    rig.set.farM = 2048.0f;
+    WaterSkin sk;
+    rig.settle(sk);
+
+    rig.scatteredDried = true;
+    ++rig.spanRev;
+    auto columnKey = [](int cx, int cz) {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32)
+             | static_cast<uint64_t>(static_cast<uint32_t>(cz));
+    };
+    sk.spansWritten(rig.spanRev - 1, rig.spanRev, {columnKey(-32, 0), columnKey(31, 0)});
+    sk.update(rig.set, rig.inputs());
+    const int fieldsWalked = sk.stats().fieldsExaminedLastCall;
+    const long cellsAggregated = sk.stats().cellsAggregatedLastCall;
+
+    WaterSkin fresh;
+    rig.settle(fresh);
+    const long diff = skinDiff(sk, fresh);
+    float top = 0.0f;
+    const bool leftStillDrawn = sk.drawnAt(-1008.0f, 16.0f, top);
+    const bool rightStillDrawn = sk.drawnAt(1008.0f, 16.0f, top);
+    std::printf("[skin scattered] %d fields walked, %ld cells aggregated, %ld fields differ from fresh; dry columns drawn %d / %d\n",
+                fieldsWalked, cellsAggregated, diff, int(leftStillDrawn), int(rightStillDrawn));
+
+    EXPECT_FALSE(leftStillDrawn);
+    EXPECT_FALSE(rightStillDrawn);
+    EXPECT_EQ(diff, 0);
+    EXPECT_LE(fieldsWalked, 16);
+    EXPECT_LE(cellsAggregated, 256);
 }

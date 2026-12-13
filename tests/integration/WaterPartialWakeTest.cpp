@@ -15,6 +15,7 @@
 #include "IntegrationTestFixture.h"
 #include "core/water/WaterCore.h"
 #include "core/water/WaterCoreGpu.h"
+#include "core/water/WaterLattice.h"
 #include "core/water/WaterSurfaceMesh.h"
 #include "core/water/WaterCoreManager.h"
 #include <algorithm>
@@ -43,7 +44,7 @@ struct WakeRun {
 
 class WaterPartialWakeTest : public VulkanTestFixture {
 public:
-    // a 20 x 10 m pond at 1/9 m, 1 m deep, walled by its box; settled for 2 s, then a stone at the west end (x 2 m, z 5 m);
+    // a 20 x 10 m pond at the canonical 1/8 m pitch, 1 m deep, walled by its box; settled for 2 s, then a stone at the west end (x 2 m, z 5 m);
     // 5 s recorded tick by tick
     WakeRun run(bool partial, bool openInterface, float strength = 4.0f, bool droplets = true) {
         WakeRun out;
@@ -52,7 +53,7 @@ public:
         std::string err;
         if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return out; }
         mgr.setDroplets(droplets);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         if (!id) { ADD_FAILURE() << err; return out; }
         if (partial && !mgr.setPartialWake(id, true)) { ADD_FAILURE() << "partial wake refused (not a sparse GPU volume?)"; return out; }
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(19, 0, 9), 1.0f, nullptr);
@@ -88,14 +89,15 @@ public:
     // far = columns more than 3 m from the stone (the linear waves; the splash is chaotic)
     static Diff compare(const WakeRun& a, const WakeRun& b) {
         Diff d;
-        const int nx = 180;   // the field's columns along x (20 m at 1/9 m)
+        const int nx = 20 * kWaterCellsPerMeter;
         for (size_t k = 0; k < a.tops.size() && k < b.tops.size(); ++k) {
             for (size_t i = 0; i < a.tops[k].size(); ++i) {
                 const float x = a.tops[k][i], y = b.tops[k][i];
                 if (std::isnan(x) || std::isnan(y)) continue;
                 const float e = std::abs(x - y);
                 if (e > d.maxSurf) { d.maxSurf = e; d.worstTick = static_cast<int>(k); d.worstCol = static_cast<int>(i); }
-                const float cx = (static_cast<int>(i) % nx + 0.5f) / 9.0f, cz = (static_cast<int>(i) / nx + 0.5f) / 9.0f;
+                const float cx = (static_cast<int>(i) % nx + 0.5f) * kWaterCellSizeM;
+                const float cz = (static_cast<int>(i) / nx + 0.5f) * kWaterCellSizeM;
                 if ((cx - 2.0f) * (cx - 2.0f) + (cz - 5.0f) * (cz - 5.0f) > 9.0f) d.maxFar = std::max(d.maxFar, e);
             }
             d.maxMassRel = std::max(d.maxMassRel, std::abs(a.books[k] - b.books[k]) / std::max(1e-9, b.books[k]));
@@ -138,33 +140,39 @@ TEST_F(WaterPartialWakeTest, AStoneWakesAPatchAndTheSurfaceMatchesTheWholeBody) 
     }
 }
 
-// 26.33 (WaterCore.md): with the partial wake the surface kernel and its copy to the host cover the AWAKE columns only; the host
-// keeps every frozen column's last surface. The water is the same either way (only what the host reads changes) and the run is
-// bit-repeatable, so the host's field must be BYTE-equal to the every-column read at every tick of the stone run - but for the
-// surface velocity of a frozen column beside an awake one (within the tiler's 1e-3 m/s; measured ~1e-6). Red: the
-// partial read resetting the columns it did not cover (the whole read's rule) must differ - the frozen columns are what it keeps.
+// 26.33 / 62.11 (WaterCore.md): with the partial wake the GPU surface kernel and transfer cover the AWAKE columns only. Collection
+// patches those records into the authoritative dense host surface, and readSurface copies that dense surface without decoding the
+// packed records a second time. The water is the same either way and the run is bit-repeatable, so the resulting field must be
+// BYTE-equal to the every-column run at every tick of the stone run (apart from the tolerated border flow noted below).
 TEST_F(WaterPartialWakeTest, TheSurfaceOverTheAwakeColumnsKeepsTheFrozenOnes) {
     if (!isVulkanAvailable()) GTEST_SKIP();
-    auto record = [&](bool partialSurface, bool resetAll, long& partialReads) {
+    struct SurfaceRun {
         std::vector<std::vector<SurfaceColumn>> fields;
+        long partialCollections = 0, denseCopies = 0, packedDecodes = 0;
+    };
+    auto record = [&](bool partialSurface) {
+        SurfaceRun out;
         auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
         WaterCoreManager mgr(state);
         std::string err;
-        if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return fields; }
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
-        if (!id || !mgr.setPartialWake(id, true)) { ADD_FAILURE() << err; return fields; }
+        if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return out; }
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
+        if (!id || !mgr.setPartialWake(id, true)) { ADD_FAILURE() << err; return out; }
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(19, 0, 9), 1.0f, nullptr);
         WaterCoreGpu::s_partialSurface = partialSurface;
-        WaterCoreGpu::s_partialSurfaceResetAllForTest = resetAll;
-        const long reads0 = WaterCoreGpu::s_partialSurfaceReads;
+        WaterCoreGpu::s_callLogRows.clear(); WaterCoreGpu::s_callLog = true;
+        const long dense0 = WaterCoreGpu::s_surfaceDenseCopiesForTest;
+        const long packed0 = WaterCoreGpu::s_surfacePackedRecordsDecodedForTest;
         AvRecord rec;
         const float dt = 1.0f / 60.0f;
         for (int k = 0; k < 120; ++k) { mgr.step(id, 1, dt, &rec); (void)mgr.surfaceFields(); }
         mgr.addImpulse(glm::vec3(2.0f, 0.9f, 5.0f), 1.0f / 3.0f, 4.0f, glm::vec3(0.0f, -1.0f, 0.0f));
-        for (int k = 0; k < 180; ++k) { mgr.step(id, 1, dt, &rec); fields.push_back(mgr.surfaceFields()[0]->cols); }
-        partialReads = WaterCoreGpu::s_partialSurfaceReads - reads0;
-        WaterCoreGpu::s_partialSurface = true; WaterCoreGpu::s_partialSurfaceResetAllForTest = false;
-        return fields;
+        for (int k = 0; k < 180; ++k) { mgr.step(id, 1, dt, &rec); out.fields.push_back(mgr.surfaceFields()[0]->cols); }
+        for (const auto& row : WaterCoreGpu::s_callLogRows) out.partialCollections += row.surfacePartial ? 1 : 0;
+        out.denseCopies = WaterCoreGpu::s_surfaceDenseCopiesForTest - dense0;
+        out.packedDecodes = WaterCoreGpu::s_surfacePackedRecordsDecodedForTest - packed0;
+        WaterCoreGpu::s_callLog = false; WaterCoreGpu::s_callLogRows.clear(); WaterCoreGpu::s_partialSurface = true;
+        return out;
     };
     // every field but the surface velocity BYTE-equal; the velocity within the tiler's flow tolerance (26.30 step 3, 1e-3 m/s): a
     // frozen column's u, w average the face it shares with an awake neighbour, which the awake side still moves (measured ~1e-6 m/s)
@@ -183,17 +191,19 @@ TEST_F(WaterPartialWakeTest, TheSurfaceOverTheAwakeColumnsKeepsTheFrozenOnes) {
         }
         return r;
     };
-    long readsAll = 0, readsPart = 0, readsRed = 0;
-    const auto all = record(false, false, readsAll), part = record(true, false, readsPart), red = record(true, true, readsRed);
-    ASSERT_EQ(all.size(), 180u); ASSERT_EQ(part.size(), 180u); ASSERT_EQ(red.size(), 180u);
-    const Cmp cp = compareFields(part, all), cr = compareFields(red, all);
-    std::printf("  partial surface reads %ld of 180 (every column: %ld); ticks differing %d (columns %ld), largest flow difference %.2e m/s; "
-                "RED (reset all) ticks %d (columns %ld)\n", readsPart, readsAll, cp.ticks, cp.cols, cp.maxFlow, cr.ticks, cr.cols);
-    EXPECT_EQ(readsAll, 0) << "the control read every column";
-    EXPECT_GT(readsPart, 90) << "most reads covered the awake columns only (the stone wakes a patch)";
+    const SurfaceRun all = record(false), part = record(true);
+    ASSERT_EQ(all.fields.size(), 180u); ASSERT_EQ(part.fields.size(), 180u);
+    const Cmp cp = compareFields(part.fields, all.fields);
+    std::printf("  partial GPU surface collections %ld (every-column control: %ld); dense host copies %ld / %ld, packed records decoded %ld / %ld; "
+                "ticks differing %d (columns %ld), largest flow difference %.2e m/s\n",
+                part.partialCollections, all.partialCollections, part.denseCopies, all.denseCopies, part.packedDecodes, all.packedDecodes,
+                cp.ticks, cp.cols, cp.maxFlow);
+    EXPECT_EQ(all.partialCollections, 0) << "the control GPU pass covered every column";
+    EXPECT_GT(part.partialCollections, 90) << "most GPU passes covered the awake columns only (the stone wakes a patch)";
+    EXPECT_GT(part.denseCopies, 90) << "readSurface did not consume the authoritative dense surface";
+    EXPECT_EQ(part.packedDecodes, 0) << "readSurface decoded records already assembled by collection";
     EXPECT_EQ(cp.ticks, 0) << "the kept field (heights, runs, ground, body, foam) is byte-equal to the every-column read at every tick";
     EXPECT_LE(cp.maxFlow, 1e-3f) << "the kept surface velocity within the tiler's flow tolerance";
-    EXPECT_GT(cr.ticks, 0) << "control: without keeping the frozen columns the field must differ";
 }
 
 // 51.11 (GPU) - droplets are COSMETIC (the owner's decision, 2026-10-11): the D-T1 scrap (a 1 m box of 1/3 m cells, one voxel at
@@ -209,7 +219,7 @@ TEST_F(WaterPartialWakeTest, CosmeticDropletsTakeNoGpuWater) {
         std::string err;
         ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         mgr.setDroplets(droplets);
-        mgr.setDropletSize(1.0f / 9.0f);
+        mgr.setDropletSize(kWaterCellSizeM);
         const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(3, 3, 3), 1.0f / 3.0f, "eulerian", &err, "gpu", 0);
         ASSERT_NE(id, 0) << err;
         mgr.placeBox(glm::ivec3(1, 2, 1), glm::ivec3(1, 2, 1), 0.2f, nullptr);
@@ -239,8 +249,8 @@ TEST_F(WaterPartialWakeTest, CosmeticDropletsTakeNoGpuWater) {
 // 66 - a level step passes through frozen columns without waking them. The live line (58.12: 33.9 mm inside a patch): the water inside the
 // disturbance disc (51 S1: columns past 12 m from a push never wake - a wall the band's waves meet) fell as it filled a dug hole; the
 // ring past the disc, quiet by its own test and never woken, kept its level for ever. The rig: a 40 x 40 m pond 1 m deep with a
-// 4 x 4 m block 2/3 m tall on the bed at its centre; settled; a push at the centre (the disc); the block removed (the "dug hole":
-// ~10.7 m^3 of water falls into it, ~2 cm over the disc); 20 s. Prediction: the sharpest neighbouring step is under 2 mm with the
+// 4 x 4 m block 5/8 m tall on the bed at its centre; settled; a push at the centre (the disc); the block removed (the "dug hole":
+// 10 m^3 of water falls into it, ~2 cm over the disc); 20 s. Prediction: the sharpest neighbouring step is under 2 mm with the
 // exchange; over 10 mm with it off (RED: the wall holds it). The exchange wakes no extra columns, grows no pool and preserves mass.
 TEST_F(WaterPartialWakeTest, ALevelStepBesideFrozenColumnsEvensOut) {
     if (!isVulkanAvailable()) GTEST_SKIP();
@@ -251,13 +261,15 @@ TEST_F(WaterPartialWakeTest, ALevelStepBesideFrozenColumnsEvensOut) {
         WaterCoreGpu::s_levelWakeMm = 0.0f; WaterCoreGpu::s_levelExchange = exchange;
         struct Restore { float w; bool x; ~Restore() { WaterCoreGpu::s_levelWakeMm = w; WaterCoreGpu::s_levelExchange = x; } } restore{keepWake, keepExchange};
         bool block = true;
-        auto state = [&block](const glm::ivec3& m) -> int {
-            return (m.y < 0 || (block && m.x >= 162 && m.x < 198 && m.z >= 162 && m.z < 198 && m.y < 6)) ? 1 : 0; };
+        auto state = [&block](const glm::ivec3& voxel8) -> int {
+            return (voxel8.y < 0 ||
+                    (block && voxel8.x >= 18 * kWaterCellsPerMeter && voxel8.x < 22 * kWaterCellsPerMeter &&
+                     voxel8.z >= 18 * kWaterCellsPerMeter && voxel8.z < 22 * kWaterCellsPerMeter && voxel8.y < 5)) ? 1 : 0; };
         WaterCoreManager mgr(state);
         std::string err;
         if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return o; }
         mgr.setDroplets(false);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(39, 1, 39), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(39, 1, 39), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         if (!id || !mgr.setPartialWake(id, true)) { ADD_FAILURE() << err; return o; }
         mgr.setAutoSleep(id, false);
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(39, 0, 39), 1.0f, nullptr);
@@ -333,7 +345,7 @@ TEST_F(WaterPartialWakeTest, LevelExchangeNeverWritesTheAbsentAirSentinel) {
     std::string err;
     if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { FAIL() << err; }
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(23, 2, 23), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(23, 2, 23), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     ASSERT_NE(id, 0) << err;
     ASSERT_TRUE(mgr.setPartialWake(id, true));
     mgr.setAutoSleep(id, false);
@@ -372,16 +384,17 @@ TEST_F(WaterPartialWakeTest, LevelExchangeDoesNotJoinDisconnectedSurfaceHeights)
     WaterCoreGpu::s_levelExchange = true; WaterCoreGpu::s_disturbanceRadiusM = 2.0f;
     struct Restore { bool x; float r; ~Restore() { WaterCoreGpu::s_levelExchange = x; WaterCoreGpu::s_disturbanceRadiusM = r; } } restore{keepExchange, keepRadius};
     // A one-cell solid divider makes these genuinely disconnected bodies (without it the upper pool is a waterfall into the
-    // lower one): x < 71 cells has bed 0 and water 0..1 m; x > 71 has bed 4 m and water 4..5 m.
-    auto state = [](const glm::ivec3& m) -> int {
-        if (m.x == 71 && m.y < 54) return 1;
-        return m.y < (m.x < 71 ? 0 : 36) ? 1 : 0;
+    // lower one): voxel8 x < 63 has bed 0 and water 0..1 m; x > 63 has bed 4 m and water 4..5 m.
+    auto state = [](const glm::ivec3& voxel8) -> int {
+        constexpr int dividerX = 8 * kWaterCellsPerMeter - 1;
+        if (voxel8.x == dividerX && voxel8.y < 6 * kWaterCellsPerMeter) return 1;
+        return voxel8.y < (voxel8.x < dividerX ? 0 : 4 * kWaterCellsPerMeter) ? 1 : 0;
     };
     WaterCoreManager mgr(state);
     std::string err;
     if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { FAIL() << err; }
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(15, 6, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(15, 6, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     ASSERT_NE(id, 0) << err;
     ASSERT_TRUE(mgr.setPartialWake(id, true)); ASSERT_TRUE(mgr.setTallBand(id, 0.0f)); mgr.setAutoSleep(id, false);
     mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(7, 0, 7), 1.0f, nullptr);
@@ -398,8 +411,9 @@ TEST_F(WaterPartialWakeTest, LevelExchangeDoesNotJoinDisconnectedSurfaceHeights)
             for (int z = 0; z < f.nz; ++z) for (int x = 0; x < f.nx; ++x) {
                 const SurfaceColumn& c = f.at(x, z); const int n = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
                 if (n <= 0) continue;
-                if (x == 71) continue;
-                float& lo = x < 71 ? lowMin : highMin; float& hi = x < 71 ? lowMax : highMax;
+                constexpr int dividerX = 8 * kWaterCellsPerMeter - 1;
+                if (x == dividerX) continue;
+                float& lo = x < dividerX ? lowMin : highMin; float& hi = x < dividerX ? lowMax : highMax;
                 lo = std::min(lo, c.top[n - 1]); hi = std::max(hi, c.top[n - 1]);
             }
         }
@@ -428,7 +442,7 @@ TEST_F(WaterPartialWakeTest, AFlatPondMovesNothingThroughLevelExchange) {
         std::string err;
         if (!mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) { ADD_FAILURE() << err; return o; }
         mgr.setDroplets(false);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 19), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 19), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         if (!id || !mgr.setPartialWake(id, true)) { ADD_FAILURE() << err; return o; }
         mgr.setAutoSleep(id, false);
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(19, 0, 19), 1.0f, nullptr);

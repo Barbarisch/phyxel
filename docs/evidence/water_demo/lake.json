@@ -9,17 +9,66 @@
  "dropped": "3 wood blocks at t = 2 s",
  "patches_over_time_after_drop": [
   [
-   0.0,
+   0.6,
    0
   ],
   [
-   1.2,
+   3.1,
    1
   ],
   [
-   53.5,
+   5.8,
+   0
+  ],
+  [
+   8.5,
+   1
+  ],
+  [
+   11.1,
+   0
+  ],
+  [
+   13.9,
+   1
+  ],
+  [
+   43.8,
    0
   ]
  ],
- "slept_after_s": 54
+ "solver_slept_after_s": 3,
+ "returned_to_record_after_s": 44,
+ "cleared_before_returned_take": {
+  "gpu_cleared": 3,
+  "success": true
+ },
+ "capture": {
+  "wake": {
+   "ok": true,
+   "frames": 464,
+   "duration": 15.466667,
+   "actual_fps": 30.0,
+   "reason": "",
+   "source": "internal_swapchain",
+   "capture_wall_seconds": 15.472,
+   "internal_frames": 24,
+   "internal_fps": 1.551,
+   "width": 1600,
+   "height": 900
+  },
+  "asleep": {
+   "ok": true,
+   "frames": 245,
+   "duration": 8.166667,
+   "actual_fps": 30.0,
+   "reason": "",
+   "source": "internal_swapchain",
+   "capture_wall_seconds": 8.165,
+   "internal_frames": 13,
+   "internal_fps": 1.592,
+   "width": 1600,
+   "height": 900
+  }
+ }
 }

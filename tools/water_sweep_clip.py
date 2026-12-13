@@ -40,7 +40,8 @@ def write_srt(path, cues, end):
 
 def record(ff, window, seconds, raw):
     return subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "30", "-t", str(seconds), "-i",
-                             f"title={window}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(raw)])
+                             f"title={window}", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(raw)],
+                            creationflags=getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0))
 
 
 def capture_quality(frames, duration, expected_seconds, minimum_fps=27.0):
@@ -100,7 +101,7 @@ def wade_take(api, ff, a, mode):
     api.debug("water_coupling", {"characters": mode == "on"})
     api.post("/api/npc/remove", {"name": NPC})
     clear_volumes(api)
-    r = api.debug("water_av_create", {**CH_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
+    r = api.debug("water_av_create", {**CH_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
     if "error" in r: raise SystemExit(f"create: {r}")
     api.debug("place_water_box", {"x1": 66, "y1": 16, "z1": 14, "x2": 77, "y2": 16, "z2": 15, "mass": DEPTH, "target": "core"})
     api.debug("water_av_realtime", {"on": True})

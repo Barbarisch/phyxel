@@ -64,6 +64,34 @@ int frontX(const WaterGrid& g, int z, double minColumnMass) {
 
 } // namespace
 
+// 67.1: production water shares the voxel foundation's 1/8 m lattice.  A one-metre
+// box therefore contains exactly 8^3 water cells, and its terrain query is a
+// one-to-one read of those same 1/8 m voxels.  This prevents the former 1/9 -> 1/8
+// centre-sampling adapter from aliasing a bed or wall into a neighbouring cell.
+TEST(WaterCoreTest, EighthMetreWaterUsesOneTerrainVoxelPerCell) {
+    std::vector<int> calls(8 * 8 * 8, 0);
+    const glm::ivec3 solid(3, 2, 5);
+    WaterCoreManager manager([&](const glm::ivec3& cell8) {
+        if (cell8.x < 0 || cell8.y < 0 || cell8.z < 0 ||
+            cell8.x >= 8 || cell8.y >= 8 || cell8.z >= 8)
+            return 2;
+        ++calls[static_cast<size_t>(cell8.x + 8 * (cell8.y + 8 * cell8.z))];
+        return cell8 == solid ? 1 : 0;
+    });
+    std::string err;
+    const int id = manager.create({0, 0, 0}, {0, 0, 0}, 1.0f / 8.0f, "eulerian", &err, "cpu");
+    ASSERT_NE(id, 0) << err;
+    const WaterGrid* grid = manager.gridForTest(id);
+    ASSERT_NE(grid, nullptr);
+    EXPECT_EQ(grid->spec().dims, glm::ivec3(8));
+    EXPECT_FLOAT_EQ(grid->spec().h, 1.0f / 8.0f);
+    for (int z = 0; z < 8; ++z) for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {
+        const glm::ivec3 c(x, y, z);
+        EXPECT_EQ(grid->occ(x, y, z), c == solid ? Occ::Solid : Occ::Air) << x << ',' << y << ',' << z;
+        EXPECT_EQ(calls[static_cast<size_t>(x + 8 * (y + 8 * z))], 1) << x << ',' << y << ',' << z;
+    }
+}
+
 // 58.2: a kept patch grid, cleared a slice a call and moved to a new origin, equals a new grid of that spec - every array, every element
 TEST(WaterCoreTest, AGridClearedInSlicesEqualsANewOne) {
     GridSpec spec; spec.origin = glm::ivec3(3, -2, 5); spec.dims = glm::ivec3(13, 7, 11); spec.h = 1.0f / 9.0f;
@@ -504,4 +532,15 @@ TEST(WaterCoreTest, TheManagerRefusesTheRemovedFlipTransport) {
     EXPECT_NE(id, 0) << err;
     ASSERT_EQ(m.list().size(), 1u);
     EXPECT_EQ(m.list()[0].transport, "eulerian");
+}
+
+// A moving body must not pay the dense wake/next/fresh allocation on its first contact frame. Ordinary active volumes are
+// created outside gameplay's frame loop, so their solver storage is prepared with the rest of the volume. Paced wake/patch
+// paths retain their worker preparation.
+TEST(WaterCoreTest, AnActiveVolumePreparesMovingSolidStorageBeforeFirstContact) {
+    WaterCoreManager m([](const glm::ivec3& v) -> int { return v.y < 0 ? 1 : 0; });
+    std::string err;
+    const int id = m.create({0, 0, 0}, {7, 3, 7}, 1.0f / 9.0f, "eulerian", &err, "cpu");
+    ASSERT_NE(id, 0) << err;
+    EXPECT_TRUE(m.solverSolidStoragePreparedForTest(id));
 }

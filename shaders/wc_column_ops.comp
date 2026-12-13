@@ -94,14 +94,19 @@ void main() {
             if (Vb * (1.0 - sb) - fb < pc.vcBand) continue;   // 50.6c: the compaction band (pc.vcBand in this mode) - a deficit under it is not a void
             const float fa = f[cellIdx(x, y + 1, z)];
             if (fa <= 0.0) continue;
+            // 66 L8: compaction moves fill directly and therefore bypasses the v-face barrier. A stored run's floor remains
+            // physically closed until a later terrain edit clears seedFloor for this dense column. Activation, pressure noise or
+            // an unrelated impact elsewhere may never turn an older cavity below the saved run into a delayed dig.
+            const float by = seedFloor[denseCol] / pc.h;
+            const int floorFace = int(floor(by + 1e-5)) - pc.iparam;
+            if (seedFloor[denseCol] != 0.0 && y + 1 <= floorFace) continue;
             // A fresh record seed is already a valid still-water representation. Do not let compaction be its first change: only
             // clean a void after transport has measurably changed this pair during the current tick. A real impact moves far more
             // than this 0.05-cell gate; activation and pressure roundoff do not.
             if (seedFloor[denseCol] != 0.0 && max(abs(fb - fPrev[cellIdx(x, y, z)]), abs(fa - fPrev[cellIdx(x, y + 1, z)])) < 0.05) continue;
-            // A recorded grid-8 bed can cross this 1/9-m cell even though its centre sample is air. The partial fill above the
+            // A recorded bed can cross this solver cell even though its centre sample is air. The partial fill above the
             // exact run bottom is supported water, not a buried void. Compacting into the unsampled terrain moves the visible
             // surface by half a cell whenever this column wakes. iparam is the solver's world-cell origin y in this mode.
-            const float by = seedFloor[denseCol] / pc.h;
             const bool seededFloor = abs(by - round(by)) > 1e-4 && int(floor(by + 1e-5)) - pc.iparam == y;
             if (seededFloor) continue;
             if (pc.param0 == 0.0 && fa + solid[cellIdx(x, y + 1, z)].x < pc.thr) continue;   // 24.11: under a thin film only while settling (param0 = 1)

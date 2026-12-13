@@ -1,6 +1,6 @@
 # Lighting Pipeline
 
-**Last updated: 2026-09-17.** THE current-state reference for how this engine lights a frame.
+**Last updated: 2026-12-12.** THE current-state reference for how this engine lights a frame.
 Every change to a lighting or shadow shader, to the cascade fit, to the occupancy traces, or to
 the probe field **updates this document in the same commit** (see §0.4 — the check in
 `tools/lighting_doc_check.py` fails the build otherwise). Plans and their history live in
@@ -61,6 +61,15 @@ Shared code: `lighting.glsl` (analytic hemisphere, shadow filters, `phxSunGate`,
 re-inline any of it into a single shader** — five hand-synced copies is how grass went its whole life
 with no shadow lookup, and `voxel.frag`'s private copy of the probe sampler is how the field stayed
 a ground-only experiment for two weeks.
+
+`phxGiIrradiance`'s general receiver rejects buried and back-facing probe neighbours, then uses a
+short receiver-to-probe occupancy segment to reject a neighbour across a wall. Diagnostic scene mode
+16 calls `phxAmbientNoVisibility`, which retains the same field, validity and interpolation but skips
+only those segments; diagnostic mode 20 skips them only for geometric top faces. Production mode 0
+always calls `phxAmbient` and keeps them. `phxSegmentBlocked` resolves the occupancy directory/pool
+base once when both endpoints are in the same 32 u chunk, then reuses that exact address while walking
+the cubes; a cross-chunk segment uses the general lookup. This is an address cache, not an occlusion
+approximation: the mixed-cube micro DDA and all hit/miss answers are unchanged.
 
 ### 0.3 Rules — each one was a shipped defect
 
@@ -583,6 +592,23 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-12 - **diagnostic mode 16 isolates the general GI receiver's visibility marches.** `phxGiIrradiance` now takes an
+  explicit `traceVisibility` parameter; every production `phxAmbient` call passes true and the probe writer retains its existing
+  no-receiver-trace path. `phxAmbientNoVisibility` passes false and is reachable only from `voxel.frag` debug-shadow mode 16,
+  returning at the same point as mode 14. Thus mode 16 versus 14 keeps the probe field, validity, hemisphere/trilinear weights,
+  textures and shadows identical and removes only the up-to-eight short surface-to-probe occupancy marches. This is measurement
+  instrumentation, not a lighting change or shipped fast path; the RiverFallOn route is pending a free GPU.
+
+- 2026-12-12 - **probe refresh scheduling is live and recorded; total lighting work is unchanged.**
+  `/api/debug/gi_probe` exposes `phases` and `batch_groups`; route evidence records both the planned and the last actually recorded
+  probes/groups/commands. Phase-count controls proved that phase 16 cannot materially shorten the dispatch, so refresh remains 1/8.
+  The same 6,912 probes / 108 groups / 18 rays are now recorded in commands of at most eight groups (14 commands) so the independent
+  water queue can run between scheduling boundaries. Two restored-world pairs reduced frame p99 from 29.394/36.531 to
+  25.536/28.291 ms without changing the ~4.1 ms probe work. Zero keeps the old one-command A/B. At frozen effect time and a fixed
+  LightingLab camera, both the repeated control and one-command-to-eight-group comparisons changed 0 of 587,384 pixels (maximum
+  channel delta 0). The ambient rig reproduced A1/A2/A4; A3 failed identically because its saved micro-roof room is already
+  open/bright in the baseline. The water owner's same-camera river-clip review remains required before final sign-off.
+
 - 2026-11-28 — **leaf cards + grass in mirrors (`docs/VoxelFoundationPlan.md` D4 follow-up S11).** No lighting math changes. `grass.frag` and `foliage.frag` declare the trailing UBO fields (windDebugA/B, reflectClipPlane) and discard behind the reflection pass’s mirror plane (a no-op elsewhere); the reflection pass redraws the switched world’s cards and blades with the reflection descriptor set. Also S9: glass shards (loose bodies) through the OIT pass, body / LOD casters skip clear materials.
 - 2026-11-28 — **glass casts no shadow (`docs/VoxelFoundationPlan.md` D4 follow-up S5).** No receiving shader touched. `voxfound_face_shadow.vert` collapses a clear (transparent) material’s faces; the clear bits ride the shadow push constants (range 84 -> 128 B, `clear0/clear1` at offset 96). The LOD-caster path and loose bodies still cast glass.
 - 2026-11-28 — **glass + mirrors on the switched world (`docs/VoxelFoundationPlan.md` D4 follow-ups S2 / S3).** No lighting math changes. `voxel.frag` gains one discard: fragments behind the reflection pass’s mirror plane (UBO trailing field `reflectClipPlane`, camera-relative; (0,0,0,1) = no clip, every other pass). The REFLECTION UBO now starts from the frame’s main UBO (it set only view / proj / sun / ambient, so exposure, atmosphere, cascades and GI were zero) and the reflection descriptor set copies set-0 bindings 1-13 from the main set each frame (only 0-4 were ever written): reflections were black. Voxfound face words carry the old static flag packing (bit 1 transparent + alpha byte bits 2-9, bit 10 mirror); `transparent_voxel.frag` draws the voxfound faces in the OIT pass; the new `mirror_voxel_vf.frag` is `mirror_voxel.frag` with the reflection sampler at set 2. Known: glass still casts a full shadow (the voxfound shadow pass has no face table); the reflection draws no sky, grass, leaf cards or characters’ lighting match.
@@ -757,8 +783,16 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-09-23 — `occupancy.glsl` mixed-cube binary search GUARDED (count clamped to 32768, overflow-free midpoint): the directory/pool are one host-mapped copy repacked before the frame fence, and a torn read handed the loop a garbage count → infinite loop → VK_ERROR_DEVICE_LOST (Ravenmere G-177 surround, and G-127 before it). `RenderCoordinator::updateLightOccupancy` now drains the GPU before a pending repack; the proper fix (per-frame-in-flight directory/pool) is open on the G-177 row. No lighting-model change.
 - 2026-08-15 — single tone map moved to `post_process.frag` (grade pass).
 - 2026-08-06 — near shadow cascade (40 u) shipped; receivers min-compose.
+- 2026-12-12 — **Receiver visibility cost isolated and exact same-chunk address cache retained.** RiverFallOn mode 14/16 proves the
+  up-to-eight receiver-to-probe marches cost 4.857 ms of VoxFound Preview and 5.843 ms of GPU Frame; GI refresh is unchanged. The
+  retained `phxSegmentBlocked` fast path resolves one occupancy directory/pool base when both endpoints lie in the same convex 32 u
+  chunk and decodes all crossed cubes from it; cross-chunk traversal and every blocked/unblocked answer are unchanged. River mode 14:
+  VoxFound 5.040 -> 3.884 ms, GPU Frame 16.559 -> 15.302 ms. `OccupancyTraversal.*` remains green on random rays, one-micro walls
+  and light pairs. A top-face no-visibility path is diagnostic mode 20 only because it changes pixels and the door-room measurement;
+  a mixed-mask specialization hung the fine-voxel lab and was removed. Applying the cache to the longer probe-ray cube walk regressed
+  GI 3.898 -> 4.155 ms and was also removed. WaterCore §62.14 owns the full A/B record.
 
-<!-- lighting-model-fingerprint: 08142fb0e36e5d07 -->
+<!-- lighting-model-fingerprint: 3638ef7bdb10f442 -->
 
 ## Related
 

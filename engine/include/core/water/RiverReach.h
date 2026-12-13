@@ -32,6 +32,21 @@ struct RingColumn {
 
 inline int riverFloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
+/// Map one ripple-lattice coordinate to a surface-field column. Water fields use
+/// pitches that are integer multiples of the 1/8 m water/ripple lattice, so the common
+/// path is exact integer floor division (including negative world coordinates).
+/// The float reference remains for an unusual, non-aligned field pitch.
+inline int riverRippleFieldColumn(int latticeCoordinate, float latticePitch,
+                                  float fieldPitch, int fieldOrigin) {
+    if (latticePitch > 0.0f && fieldPitch > 0.0f) {
+        const int per = static_cast<int>(std::lround(fieldPitch / latticePitch));
+        if (per >= 1 && std::abs(per * latticePitch - fieldPitch) <= 1e-6f)
+            return riverFloorDiv(latticeCoordinate, per) - fieldOrigin;
+    }
+    const float world = (static_cast<float>(latticeCoordinate) + 0.5f) * latticePitch;
+    return static_cast<int>(std::floor(world / fieldPitch)) - fieldOrigin;
+}
+
 /// Runs read whole or chunk by chunk (pieces of one column split at a vertical chunk border, any order) joined per column: the
 /// highest top and the lowest bottom - order-free (max / min). ringBoundaries' join; 54.3's test reads the record through it.
 inline std::map<std::pair<int, int>, std::pair<float, float>> joinColumnRuns(const std::vector<ColumnRuns>& record, float yLo, float yHi) {
@@ -123,7 +138,103 @@ inline float bedShearRippleImpulse(float speed, float depth, float nBed, float c
     return cf * 1000.0f * ustar * ustar * dt;
 }
 
-/// 54.4 (W5.3): the record's water under a ripple window of nx x nz lattice cells (1/9 m) at lattice `origin` - per cell: wet, the
+/// The same law when the caller already has squared speed. This removes a
+/// square root that the formula immediately squares again, and uses one cube
+/// root in place of a sixth root followed by a square.
+inline float bedShearRippleImpulseSquared(float speedSquared, float depth, float nBed, float cf, float dt) {
+    return cf * 1000.0f * speedSquared * nBed * nBed * 9.81f * dt /
+           std::cbrt(std::max(depth, 1e-3f));
+}
+
+struct RiverRippleActiveStats { int wetCells = 0, riverCells = 0; };
+
+/// Build a row-major sparse list for the river force pass. Counting remains a single dense byte scan,
+/// but the expensive distance, speed, Manning and hash work then visits water rather than the square window.
+inline RiverRippleActiveStats riverRippleActiveCells(const std::vector<uint8_t>& wet,
+                                                      const std::vector<glm::vec2>& velocity,
+                                                      std::vector<uint32_t>& active) {
+    RiverRippleActiveStats out;
+    active.clear();
+    active.reserve(wet.size());
+    const size_t n = std::min(wet.size(), velocity.size());
+    for (size_t i = 0; i < n; ++i) {
+        if (!wet[i]) continue;
+        active.push_back(static_cast<uint32_t>(i));
+        ++out.wetCells;
+        if (velocity[i].x != 0.0f || velocity[i].y != 0.0f) ++out.riverCells;
+    }
+    return out;
+}
+
+/// Sparse form of the row-major force loop. `active` must be row-major so the
+/// same wet cells receive the same hash samples as the dense square scan.
+inline int riverRippleForceActive(const std::vector<uint32_t>& active, const glm::ivec2& origin,
+                                  int nx, int nz, float pitch, const glm::vec2& view, float radius,
+                                  const std::vector<glm::vec2>& velocity, const std::vector<float>& depth,
+                                  const std::vector<float>& nBed, float defaultNBed, float cf, float dt,
+                                  uint32_t frame, std::vector<float>& raw) {
+    raw.clear();
+    if (nx <= 0 || nz <= 0 || cf <= 0.0f) return 0;
+    const size_t count = static_cast<size_t>(nx) * nz;
+    const float r2 = radius * radius;
+    int forced = 0;
+    for (const uint32_t ui : active) {
+        const size_t i = static_cast<size_t>(ui);
+        if (i >= count || i >= velocity.size() || i >= depth.size()) continue;
+        const int z = static_cast<int>(i / static_cast<size_t>(nx));
+        const int x = static_cast<int>(i - static_cast<size_t>(z) * nx);
+        const float wx = (origin.x + x + 0.5f) * pitch, wz = (origin.y + z + 0.5f) * pitch;
+        const float dx = wx - view.x, dz = wz - view.y;
+        if (dx * dx + dz * dz > r2) continue;
+        const float speedSquared = velocity[i].x * velocity[i].x + velocity[i].y * velocity[i].y;
+        if (speedSquared < 1e-6f) continue;
+        const float roughness = nBed.empty() || i >= nBed.size() ? defaultNBed : nBed[i];
+        const float a = bedShearRippleImpulseSquared(speedSquared, depth[i], roughness, cf, dt);
+        uint32_t h = static_cast<uint32_t>(origin.x + x) * 73856093u ^
+                     static_cast<uint32_t>(origin.y + z) * 19349663u ^ frame * 83492791u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        const float xi = (h & 0xFFFFu) / 32767.5f - 1.0f;
+        if (raw.empty()) raw.assign(count, 0.0f);
+        raw[i] = a * xi;
+        ++forced;
+    }
+    return forced;
+}
+
+/// Sparse-output twin of riverRippleForceActive. It preserves row-major/hash order
+/// while omitting the zero-filled square field consumed by RippleLayer.
+inline int riverRippleForceActiveSparse(const std::vector<uint32_t>& active, const glm::ivec2& origin,
+                                        int nx, int nz, float pitch, const glm::vec2& view, float radius,
+                                        const std::vector<glm::vec2>& velocity, const std::vector<float>& depth,
+                                        const std::vector<float>& nBed, float defaultNBed, float cf, float dt,
+                                        uint32_t frame, std::vector<std::pair<uint32_t, float>>& out) {
+    out.clear();
+    if (nx <= 0 || nz <= 0 || cf <= 0.0f) return 0;
+    out.reserve(active.size());
+    const size_t count = static_cast<size_t>(nx) * nz;
+    const float r2 = radius * radius;
+    for (const uint32_t ui : active) {
+        const size_t i = static_cast<size_t>(ui);
+        if (i >= count || i >= velocity.size() || i >= depth.size()) continue;
+        const int z = static_cast<int>(i / static_cast<size_t>(nx));
+        const int x = static_cast<int>(i - static_cast<size_t>(z) * nx);
+        const float wx = (origin.x + x + 0.5f) * pitch, wz = (origin.y + z + 0.5f) * pitch;
+        const float dx = wx - view.x, dz = wz - view.y;
+        if (dx * dx + dz * dz > r2) continue;
+        const float speedSquared = velocity[i].x * velocity[i].x + velocity[i].y * velocity[i].y;
+        if (speedSquared < 1e-6f) continue;
+        const float roughness = nBed.empty() || i >= nBed.size() ? defaultNBed : nBed[i];
+        const float a = bedShearRippleImpulseSquared(speedSquared, depth[i], roughness, cf, dt);
+        uint32_t h = static_cast<uint32_t>(origin.x + x) * 73856093u ^
+                     static_cast<uint32_t>(origin.y + z) * 19349663u ^ frame * 83492791u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        const float xi = (h & 0xFFFFu) / 32767.5f - 1.0f;
+        out.emplace_back(ui, a * xi);
+    }
+    return static_cast<int>(out.size());
+}
+
+/// 54.4 (W5.3): the record's water under a ripple window of nx x nz lattice cells (1/8 m) at lattice `origin` - per cell: wet, the
 /// record's current, the top run's depth and surface. Every cell of one world column takes that column's record (spans are per
 /// world column). A pure function of world position and the record (RecordColumnFn / RecordCurrentFn) - the same arrays whatever
 /// way the record is read (RiverReachTest: whole vs chunked + shuffled). riverCells = wet cells whose current is not zero.
@@ -132,6 +243,7 @@ struct RiverRippleRecord {
     std::vector<uint8_t> wet; std::vector<glm::vec2> vel; std::vector<float> depth, top;
     int wetCells = 0, riverCells = 0;
 };
+
 inline void riverRippleFromRecord(const glm::ivec2& origin, int nx, int nz, const RecordColumnFn& column, const RecordCurrentFn& current,
                                   RiverRippleRecord& out, int perMetre = 9) {
     out.origin = origin; out.nx = nx; out.nz = nz; out.wetCells = 0; out.riverCells = 0;

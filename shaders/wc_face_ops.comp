@@ -12,7 +12,7 @@
 //            the face's two sides (param0 = restDamping dt) - a settling column's faces at the full rate, its edge faces at half
 //   mode 13: 51 S1 the disturbance's area threshold (iparam = the lattice): vel *= 1 - param0 w, w = smoothstep(Rd - B, Rd, the
 //            face's horizontal distance to the nearest live disturbance centre) - from the face's WORLD position (never a brick's):
-//            a ring fades in the band and is gone beyond Rd. Velocities only (the books exact). param0 = sigma dt
+//            a ring fades in the band and is gone beyond Rd. Velocities only (the books exact). param0 = sigma dt.
 //   mode 10: 26.13 Manning at the bed on u (iparam 0) or w (iparam 2) faces (WaterSolver::applyBedManning): param0 = n^2;
 //            u /= 1 + dt g n^2 |u| / d^(4/3), d = the mean of the two sub-columns' water (m), summed bottom-up as the CPU does
 #define WC_BRICKS_BINDING 6
@@ -27,6 +27,15 @@ layout(std430, set = 0, binding = 5) readonly buffer Solid { vec4 solid[]; };   
 layout(std430, set = 0, binding = 7) readonly buffer PG  { float pg[]; };   // 50.6d: the still-water guess (0 when the sweeps solve p itself)
 // 51 S1: the live disturbance centres - [0] = (count, the radius Rd, the band B, 0) in cells; [1 + i] = (x, z, 0, 0), volume-local cells
 layout(std430, set = 0, binding = 8) readonly buffer Disc { vec4 disc[]; };
+layout(std430, set = 0, binding = 9) readonly buffer SeedFloor { float seedFloor[]; }; // 66 L8: inert stored-run floor until a later terrain edit
+
+// The saved run already describes the water/terrain outcome at the time it was stored. Waking is bookkeeping, not a new event:
+// do not let gravity discover an older cavity below that run. iparam is the grid's world-cell origin y in modes 0, 4 and 7.
+bool seededFloorFace(ivec3 c) {
+    if (c.x < 0 || c.z < 0 || c.x >= pc.nx || c.z >= pc.nz) return false;
+    const float y = seedFloor[c.x + pc.nx * c.z];
+    return y != 0.0 && c.y == int(floor(y / pc.h + 1e-5)) - pc.iparam;
+}
 
 bool blocked(int x, int y, int z) { return !inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u || frozenCell(x, y, z); }   // 26.31: a face to a frozen column is held at 0
 float fAt(int x, int y, int z) { return inBounds(x, y, z) ? f[cellIdx(x, y, z)] : 0.0; }
@@ -60,6 +69,7 @@ void main() {
     const uint id = gl_GlobalInvocationID.x;
     if (pc.mode == 0) {
         ivec3 c; if (!threadSite(id, 1, c)) return;
+        if (seededFloorFace(c)) { vel[id] = 0.0; return; }
         const bool below = c.y > 0 && f[cellIdx(c.x, c.y - 1, c.z)] > 0.0;
         const bool above = c.y < pc.ny && f[cellIdx(c.x, c.y, c.z)] > 0.0;
         if (below || above) vel[id] -= pc.gravity * pc.dt;
@@ -76,7 +86,7 @@ void main() {
         if (blocked(c.x - 1, c.y, c.z) || blocked(c.x, c.y, c.z) || bodyWall(c.x - 1, c.y, c.z) || bodyWall(c.x, c.y, c.z)) vel[id] = 0.0;
     } else if (pc.mode == 4) {
         ivec3 c; if (!threadSite(id, 1, c)) return;
-        if (blocked(c.x, c.y - 1, c.z) || blocked(c.x, c.y, c.z) || bodyWall(c.x, c.y - 1, c.z) || bodyWall(c.x, c.y, c.z)) vel[id] = 0.0;
+        if (seededFloorFace(c) || blocked(c.x, c.y - 1, c.z) || blocked(c.x, c.y, c.z) || bodyWall(c.x, c.y - 1, c.z) || bodyWall(c.x, c.y, c.z)) vel[id] = 0.0;
     } else if (pc.mode == 5) {
         ivec3 c; if (!threadSite(id, 2, c)) return;
         if (blocked(c.x, c.y, c.z - 1) || blocked(c.x, c.y, c.z) || bodyWall(c.x, c.y, c.z - 1) || bodyWall(c.x, c.y, c.z)) vel[id] = 0.0;
@@ -99,7 +109,8 @@ void main() {
         const vec2 fpos = vec2(float(c.x) + (pc.iparam == 0 ? 0.0 : 0.5), float(c.z) + (pc.iparam == 2 ? 0.0 : 0.5));
         float d2 = 1e30;
         for (int i = 0; i < count; ++i) { const vec2 q = fpos - disc[1 + i].xy; d2 = min(d2, dot(q, q)); }
-        const float w = smoothstep(rd - band, rd, sqrt(d2));
+        const float distance = sqrt(d2);
+        const float w = smoothstep(rd - band, rd, distance);
         if (w > 0.0) vel[id] *= 1.0 - pc.param0 * w;
     } else if (pc.mode == 11) {
         ivec3 c; if (!threadSite(id, pc.iparam, c)) return;
@@ -113,7 +124,7 @@ void main() {
         // velocity update: face between a (lower index) and b; dirAtoB: 1 (+x), 3 (+y), 5 (+z)
         ivec3 a, b; int dirAB;
         if (pc.mode == 6)      { ivec3 c; if (!threadSite(id, 0, c)) return; a = ivec3(c.x - 1, c.y, c.z); b = c; dirAB = 1; }
-        else if (pc.mode == 7) { ivec3 c; if (!threadSite(id, 1, c)) return; a = ivec3(c.x, c.y - 1, c.z); b = c; dirAB = 3; }
+        else if (pc.mode == 7) { ivec3 c; if (!threadSite(id, 1, c)) return; if (seededFloorFace(c)) { vel[id] = 0.0; return; } a = ivec3(c.x, c.y - 1, c.z); b = c; dirAB = 3; }
         else                   { ivec3 c; if (!threadSite(id, 2, c)) return; a = ivec3(c.x, c.y, c.z - 1); b = c; dirAB = 5; }
         const bool la = isLiq(a.x, a.y, a.z), lb = isLiq(b.x, b.y, b.z);
         if (!la && !lb) return;

@@ -1107,7 +1107,7 @@ void GameApiService::registerCommands() {
         auto* dev = runtime ? runtime->getVulkanDevice() : nullptr;
         if (!dev) { r = {{"error", "VulkanDevice not available"}}; return; }
         if (cmd.params.contains("mode"))
-            dev->setDebugShadowMode(std::clamp(cmd.params.value("mode", 0), 0, 19));
+            dev->setDebugShadowMode(std::clamp(cmd.params.value("mode", 0), 0, 20));
         r = {{"success", true}, {"mode", dev->getDebugShadowMode()}};
     });
 
