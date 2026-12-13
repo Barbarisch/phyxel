@@ -3625,11 +3625,11 @@ TEST_F(WaterRecordTilesTest, RiverCarveLakeActivationDoesNotCreateWaterMotion) {
     }
     std::vector<CapturedMomentumBatch> capturedMomentum;
     {
-        // The stage trace stores the exact debris-to-water records consumed by calls 13--35 of
-        // the rejected clip.  Positions are local metres from the captured volume's grid origin.
+        // This compact fixture stores the exact debris-to-water records consumed by calls 13--35
+        // of the rejected clip. Positions are local metres from the captured volume's grid origin.
         // Replaying only row 0 (the old fixture) omitted another 183 records before the first
         // visible detached components.
-        std::ifstream in("docs/evidence/water_demo/lake_disturbance_stage_trace3.json");
+        std::ifstream in("tests/fixtures/water/lake_disturbance_momentum_trace.json");
         ASSERT_TRUE(in) << "run from the repository root";
         nlohmann::json capture; in >> capture;
         const auto& rows = capture.at("stage_watch").at("rows");
