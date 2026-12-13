@@ -69,9 +69,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "utils/PerformanceProfiler.h"
 
 namespace {
-// 27.22: the tall-cell band at the API's door - 0 (off) or [4/9, 8] m. Thinner than two flat bricks puts the floor inside a stone's own
-// ring (its motion reaches ~0.3 m down); past 8 m no pond would have a tall cell. A value in (0, 4/9) is raised to 4/9, not refused.
-float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f / 9.0f, 8.0f); }
+// 27.22: the tall-cell band at the API's door - 0 (off) or [4/8, 8] m. Thinner than two flat bricks puts the floor inside a stone's own
+// ring (its motion reaches ~0.3 m down); past 8 m no pond would have a tall cell. A value in (0, 4/8) is raised to 4/8, not refused.
+float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Phyxel::Core::Water::kWaterCellSizeM, 8.0f); }
 }
 #include "utils/PerformanceMonitor.h"
 #include "utils/Frustum.h"
@@ -427,10 +427,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // harness or every frame when realtime is on. The debug feed draws its surface through the
     // existing cell pipeline on authored worlds.
     waterCore = std::make_unique<Core::Water::WaterCoreManager>(
-        [this](const glm::ivec3& worldMicro) -> int {
+        [this](const glm::ivec3& worldVoxel8) -> int {
             const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
             if (!occ) return 2;   // nothing known: hold
-            return static_cast<int>(occ->stateAtMicro(worldMicro));
+            return static_cast<int>(occ->stateAtVoxel8(worldVoxel8));
         },
         [this]() -> uint64_t {
             const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
@@ -441,7 +441,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     waterCore->setCubeStateQuery([this](const glm::ivec3& cube) -> int {
         const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
         if (!occ) return 2;
-        if (occ->stateAtMicro(cube * 9) == Graphics::OccupancyState::Unknown) return 2;
+        if (occ->stateAtVoxel8(cube * Core::Water::kWaterCellsPerMeter) == Graphics::OccupancyState::Unknown) return 2;
         const Graphics::CubeOccupancy c = occ->cubeOccupancy(cube);
         return c == Graphics::CubeOccupancy::Solid ? 1 : (c == Graphics::CubeOccupancy::Empty ? 0 : 3);
     });
@@ -625,7 +625,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         std::string gerr;
         const std::string spv = Core::AssetManager::instance().resolveShader("wc_rbgs.comp.spv");
         const std::string shaderDir = std::filesystem::path(spv).parent_path().string();
-        if (waterCore->initGpu(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(), vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), shaderDir, &gerr))
+        const bool asyncWater = vulkanDevice->hasDedicatedAsyncCompute() && vulkanDevice->supportsTimelineSemaphores();
+        const bool ready = asyncWater
+            ? waterCore->initGpuAsync(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(),
+                                      vulkanDevice->getAsyncComputeQueue(), vulkanDevice->getAsyncComputeQueueFamily(),
+                                      vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(),
+                                      vulkanDevice->getGraphicsTimelineSemaphore(), shaderDir, &gerr)
+            : waterCore->initGpu(vulkanDevice->getDevice(), vulkanDevice->getPhysicalDevice(),
+                                 vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), shaderDir, &gerr);
+        if (ready)
             LOG_INFO("WaterCore", "GPU backend ready (kernels from {})", shaderDir);
         else
             LOG_WARN("WaterCore", "GPU backend unavailable: {} (volumes with backend:\"gpu\" will be refused)", gerr);
@@ -3334,6 +3342,7 @@ void Application::run() {
             // Pass frameStartTime to RenderCoordinator
             renderCoordinator->setFrameStartTime(frameStartTime);
             render();
+            if (waterCore && vulkanDevice) waterCore->markGpuSurfacesDrawn(vulkanDevice->graphicsSubmitSerial());
         }
 
         // B1: advance the deferred buffer-reclaim tick and free any old chunk buffers now past
@@ -3926,6 +3935,10 @@ void Application::update(float deltaTime) {
         // WaterCore active volumes: realtime stepping ON in play since 54.3 (game.json water.core.realtime; water_av_realtime toggles); the harness
         // steps explicitly. The debug feed is rebuilt every frame while any volume exists.
         if (waterCore) {
+            if (vulkanDevice) waterCore->setCompletedGraphicsSerial(vulkanDevice->completedGraphicsSerial());
+            if (vulkanDevice)
+                waterCore->beginGraphicsFrame(vulkanDevice->completedGraphicsSerial(),
+                                              vulkanDevice->graphicsSubmitSerial() + 1u);
             using WClock = std::chrono::steady_clock;
             auto wms = [](WClock::time_point a) { return std::chrono::duration<double, std::milli>(WClock::now() - a).count(); };
             const auto wt0 = WClock::now();
@@ -4056,20 +4069,25 @@ void Application::update(float deltaTime) {
                 waterCore->wakeSleptTouching(waking, &inBoxes);
                 m_waterCpu.bodies = wms(wt0);
                 std::vector<uint32_t> granted;
-                {   // 31 (M4): the pressure windows - every wet body inside a GPU volume; written by this frame's water calls, read by
-                    // this frame's debris ticks (one queue, the calls submitted first)
+                {   // 31 (M4): the pressure windows - every wet body inside a GPU volume. This frame's exact post-step levels are
+                    // written for the next graphics frame; this frame consumes the completed slot prepared by the preceding call.
                     const auto tp = WClock::now();
                     auto* gp = debrisRuntime->gpu();
-                    if (!waterCore->pressureWindowTargetsSet()) {
-                        const auto t = gp->pressureWindowTargets();
-                        if (t.wins != VK_NULL_HANDLE) waterCore->setPressureWindowTargets(t.wins, t.winsBytes, t.data, t.dataBytes, t.of, t.ofBytes);
+                    // Bind every fixed slot before the first pressure write. Binding only pressureWriteSlot left slots 1/2 untouched
+                    // until a wet body advanced the ring, so first contact settled every water volume to rewrite descriptors.
+                    for (uint32_t slot = 0; slot < GpuParticlePhysics::PRESSURE_FRAME_SLOTS; ++slot) {
+                        if (waterCore->pressureWindowTargetsSet(slot)) continue;
+                        const auto t = gp->pressureWindowTargets(slot);
+                        if (t.wins != VK_NULL_HANDLE) waterCore->setPressureWindowTargets(slot, t.wins, t.winsBytes, t.data, t.dataBytes, t.of, t.ofBytes);
                     }
-                    const bool on = m_pressureForceOn && m_waterCouplingOn && !boxes.empty() && waterCore->pressureWindowTargetsSet();
+                    const bool writeOn = m_pressureForceOn && m_waterCouplingOn && !boxes.empty() && waterCore->pressureWindowTargetsSet();
                     std::vector<Core::Water::WaterCoreManager::PressureAsk> asks;
-                    if (on) for (const auto& w : gp->wetBodies()) asks.push_back({w.centre + w.velocity * w.ageSeconds, w.halfExtents, glm::length(w.velocity), w.slot});
+                    if (writeOn) for (const auto& w : gp->wetBodies()) asks.push_back({w.centre + w.velocity * w.ageSeconds, w.halfExtents, glm::length(w.velocity), w.slot});
                     ++m_pressureTag;
                     waterCore->setPressureWindows(asks, m_pressureTag, &granted);
-                    gp->setPressureForce(on, m_pressureTag);
+                    const uint32_t readTag = waterCore->pressureReadTag();
+                    gp->setPressureForce(m_pressureForceOn && m_waterCouplingOn && !boxes.empty() && readTag != 0,
+                                         readTag, waterCore->pressureReadSlot());
                     m_waterCpu.pressure = wms(tp);
                 }
                 {   // 33 (A2g, owner 2026-10-25: no block ever floats up): a body is rasterized only if it holds a window this frame. A
@@ -4095,6 +4113,7 @@ void Application::update(float deltaTime) {
             refreshResidentColumns();   // 51.4: once a frame (the record cache and the far skin read it)
             // 54.3 (W5.2b): a simulated reach follows the viewer along a river (throttled inside; water_av_river_follow)
             { const auto t = WClock::now(); waterCore->followRiver(waterCore->viewPoint(), glfwGetTime());
+              m_waterCpu.followRiver = wms(t);
               // 55.4 (W6.2a): the shore band follows the viewer along a beach, its sea edge driven by the swell the renderer has
               // (water_waves) on the renderer's clock (handed to the band's next call: A4)
               if (const auto* wp = renderCoordinator ? renderCoordinator->waterRenderPipeline() : nullptr) {
@@ -4103,7 +4122,7 @@ void Application::update(float deltaTime) {
                   waterCore->setSeaSwell(sw); waterCore->setSeaSwellTime(waveT);
                   renderCoordinator->setWaterSeaSwell(sw, waveT);
               }
-              waterCore->followShore(waterCore->viewPoint(), glfwGetTime());
+              { const auto ts = WClock::now(); waterCore->followShore(waterCore->viewPoint(), glfwGetTime()); m_waterCpu.followShore = wms(ts); }
               m_waterCpu.follow = wms(t); }
             { const auto t = WClock::now(); waterCore->update(std::min(deltaTime, 0.05f)); m_waterCpu.update = wms(t); }
             debrisPendingTick();   // 58.6 follow-up: restored pieces go in once their ground and water are there
@@ -4143,8 +4162,7 @@ void Application::update(float deltaTime) {
             if (auto ch = waterCore->takeRecordChanged(); !ch.empty() && debrisRuntime) debrisRuntime->invalidateWaterTiles(ch);
             const auto wtFeed = WClock::now();
             if (renderCoordinator) {
-                renderCoordinator->setWaterCoreParticles(waterCore->totalCells() ? &waterCore->particleDrawList() : nullptr);   // Phase B2 debug draw
-                {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (Â§27 W1a), so asked
+                {   // Phase F: the surface mesh feed - the volumes' fields, then the recorded water near the camera (§27 W1a), so asked
                     // for even with no volume live
                     auto tf = WClock::now();   // 58 item 1: feed by part
                     const auto& sf = waterCore->surfaceFields();
@@ -4165,10 +4183,22 @@ void Application::update(float deltaTime) {
                 }
                 renderCoordinator->setWaterCoreDroplets(&waterCore->dropletDrawList());   // 21: the droplet crown
                 { const auto tr = WClock::now(); m_rippleLayers = waterCore->rippleLayers(); m_waterCpu.feedRipples = wms(tr); }   // 22
+                if (m_waterDisturbanceScanOn && m_waterDisturbanceFrames.size() < m_waterDisturbanceMaxFrames) {
+                    WaterDisturbanceFrame row;
+                    row.frame = m_frameTraceCounter;
+                    row.t = static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_waterDisturbanceT0);
+                    row.snapshot = waterCore->measureDrawnDisturbances(
+                        m_waterDisturbanceCentre, m_waterDisturbanceRadiusM,
+                        m_waterDisturbancePhysicalThreshold, m_waterDisturbanceRippleThreshold,
+                        m_waterDisturbanceFlowThreshold);
+                    m_waterDisturbanceFrames.push_back(std::move(row));
+                }
                 Graphics::WaterSurfaceRenderPipeline::s_riverLayer = waterCore->riverRippleLayer();   // the river sparkle's drawn gain (58 item 4)
                 renderCoordinator->setWaterCoreRipples(&m_rippleLayers, waterCore->rippleStats().smooth);
                 renderCoordinator->setWaterCoreRippleFade(waterCore->rippleFade());   // L2 (43.2): the ripples' fade by distance
-                renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
+                { const auto te = WClock::now();
+                  renderCoordinator->setWaterEdgeProfiles(waterCore->edgeProfiles(), Core::Water::WaterCoreManager::s_edgeBlendOn ? Core::Water::WaterCoreManager::s_edgeBlendM : 0.0f);   // 58.11
+                  m_waterCpu.feedEdge = wms(te); }
                 if (!m_watchPoints.empty() && m_watchRows.size() < 20000) {   // water_av_watch: every frame
                     std::vector<float> row;
                     row.push_back(static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_watchT0));
@@ -4180,6 +4210,22 @@ void Application::update(float deltaTime) {
                     }
                     row.push_back(static_cast<float>(waterCore->dryRecordedColumns()));   // 27.16: the last value - walled recorded columns
                     m_watchRows.push_back(std::move(row));
+                }
+                if (!m_wakeWatchPoints.empty() && m_wakeWatchRows.size() < 20000) {
+                    std::vector<double> row;
+                    row.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_wakeWatchT0);
+                    const auto states = waterCore->wakeColumnStates(m_wakeWatchPoints);
+                    for (const auto& s : states) {
+                        row.insert(row.end(), {s.inVolume ? 1.0 : 0.0, static_cast<double>(s.volumeId),
+                            static_cast<double>(s.bx), static_cast<double>(s.bz),
+                            s.boundsMin.x, s.boundsMin.y, s.boundsMax.x, s.boundsMax.y,
+                            static_cast<double>(s.serial), static_cast<double>(s.quiet),
+                            static_cast<double>(s.transition), s.frozen ? 1.0 : 0.0,
+                            s.explicitWake ? 1.0 : 0.0, s.moving ? 1.0 : 0.0, s.awake ? 1.0 : 0.0,
+                            s.recorded ? 1.0 : 0.0, s.energyQuiet ? 1.0 : 0.0, s.wakeAll ? 1.0 : 0.0,
+                            s.partialWake ? 1.0 : 0.0, s.retiring ? 1.0 : 0.0});
+                    }
+                    m_wakeWatchRows.push_back(std::move(row));
                 }
                 if (m_jetScanOn && m_jetRows.size() < 200000) {   // water_jet_scan (21.7 S1): every frame
                     const float t = static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - m_watchT0);
@@ -4262,6 +4308,85 @@ void Application::update(float deltaTime) {
                 if (rec.ok) LOG_INFO("WaterCore", "volume {} slept: {} columns / {} runs written ({} m^3, seeded {} m^3), surface-vs-mass {} mm, spread {} mm, {} chunks, body {}; film {} columns, {} m^3 joined (max {} m), {} m^3 dropped", rec.id, rec.columns, rec.runs, rec.massWritten, rec.massSeeded, rec.surfaceVsMassMm, rec.spreadMm, rec.chunksTouched, rec.bodyId, rec.filmColumns, rec.filmJoined, rec.filmJoinMaxM, rec.thinDropped);
                 if (rec.ok) m_lastAutoSleep = rec;
                 else LOG_WARN("WaterCore", "volume {} could not write back: {} (held {}, unwritten {}); auto_sleep is off for it", rec.id, rec.error, rec.heldColumns, rec.unwrittenColumns);
+            }
+
+            // Performance measurements use the existing frame-pacing serial. They are inclusive
+            // diagnostics inside Frame/Update/Water, not extra work to add to the frame total.
+            // In particular, a GPU call collected here was submitted earlier: fence/collect are
+            // CPU cost paid by this frame, while device/record describe that identified call.
+            if (vulkanDevice)
+                vulkanDevice->setWaterTimelineWait(waterCore->waterTimelineSemaphore(), waterCore->graphicsWaitValue());
+            auto measured = [this](const char* name, double ms) {
+                performanceProfiler->recordFrameMeasurement(name, ms);
+            };
+            measured("Water CPU/Total", m_waterCpu.total);
+            measured("Water CPU/Bodies", m_waterCpu.bodies);
+            measured("Water CPU/Solids", m_waterCpu.solids);
+            measured("Water CPU/Pressure", m_waterCpu.pressure);
+            measured("Water CPU/Follow", m_waterCpu.follow);
+            measured("Water CPU/Follow River", m_waterCpu.followRiver);
+            measured("Water CPU/Follow Shore", m_waterCpu.followShore);
+            measured("Water CPU/Manager Update", m_waterCpu.update);
+            measured("Water CPU/Feed", m_waterCpu.feed);
+            measured("Water CPU/Feed Surface", m_waterCpu.feedSurf);
+            measured("Water CPU/Feed Skin", m_waterCpu.feedSkin);
+            measured("Water CPU/Feed Skin Scan", m_waterCpu.skinScan);
+            measured("Water CPU/Feed Skin Read", m_waterCpu.skinRead);
+            measured("Water CPU/Feed Skin Build", m_waterCpu.skinBuild);
+            measured("Water CPU/Feed Skin Fields", m_waterCpu.skinFields);
+            measured("Water CPU/Feed Ripples", m_waterCpu.feedRipples);
+            measured("Water CPU/Feed Edge", m_waterCpu.feedEdge);
+            measured("Water CPU/Shore Band", m_waterCpu.shore);
+            measured("Water CPU/Motion", m_waterCpu.motion);
+            measured("Water CPU/Exchange", m_waterCpu.exchange);
+            const auto& u = waterCore->updateCpu();
+            measured("Water CPU/Update/Residency", u.residency);
+            measured("Water CPU/Update/Kept Memory", u.kept);
+            measured("Water CPU/Update/Retiring", u.retiring);
+            measured("Water CPU/Update/Generated Cleanup", u.generatedCleanup);
+            measured("Water CPU/Update/Pipeline Warm", u.pipelineWarm);
+            measured("Water CPU/Update/Patch Pump", u.patchPump);
+            measured("Water CPU/Update/Occupancy", u.occupancy);
+            measured("Water CPU/Update/Step", u.step);
+            measured("Water CPU/Update/Step Call", u.stepCall);
+            measured("Water CPU/Update/Births", u.births);
+            measured("Water CPU/Update/Seed Prefetch", u.prefetch);
+            measured("Water CPU/Update/Droplets", u.droplets);
+            measured("Water CPU/Update/Ripples", u.ripples);
+            measured("Water CPU/Update/Ripple Collect", u.rCollect);
+            measured("Water CPU/Update/Ripple Mask", u.rMask);
+            measured("Water CPU/Update/Ripple Layer", u.rLayer);
+            measured("Water CPU/Update/Ripple Submit", u.rSubmit);
+            measured("Water CPU/Update/River Copy", u.rRiverCopy);
+            measured("Water CPU/Update/River Reach", u.rRiverReach);
+            measured("Water CPU/Update/River Force", u.rRiverForce);
+            measured("Water CPU/Update/River Bodies", u.rRiverBodies);
+            measured("Water CPU/Update/River Count", u.rRiverCount);
+            measured("Water CPU/Update/Sleep", u.sleep);
+            const auto& g = waterCore->gpuFrameTiming();
+            measured("Water GPU Collected/Device", g.device);
+            measured("Water GPU Collected/Fence Wait CPU", g.fenceWait);
+            measured("Water GPU Collected/Collect CPU", g.hostCollect);
+            measured("Water GPU Collected/Record CPU Previous Frame", g.hostRecord);
+            measured("Water GPU Collected/Submit To Collect Wall", g.submitToCollect);
+            measured("Water GPU Collected/In Flight Before Wait", g.inFlightBeforeWait);
+            measured("Water GPU Collected/Queue Before Device", g.queueBeforeDevice);
+            measured("Water CPU/Update/Current GPU Call Non-Collect",
+                     std::max(0.0, u.stepCall - g.hostCollect));
+            measured("Water GPU Collected/Calls", static_cast<double>(g.calls));
+            measured("Water GPU Collected/Call ID", static_cast<double>(g.lastCallId));
+            measured("Water GPU Collected/Ticks", static_cast<double>(g.ticks));
+            measured("Water GPU Collected/Dispatches", static_cast<double>(g.dispatches));
+            const auto& ripple = waterCore->rippleStats();
+            if (ripple.gpuStageSampleId > m_lastRippleGpuStageSample) {
+                m_lastRippleGpuStageSample = ripple.gpuStageSampleId;
+                measured("Ripple GPU Sample/Whole", ripple.gpuStageWholeMs);
+                measured("Ripple GPU Sample/Setup", ripple.gpuStageSetupMs);
+                measured("Ripple GPU Sample/Advect", ripple.gpuStageAdvectMs);
+                measured("Ripple GPU Sample/Propagation", ripple.gpuStagePropagationMs);
+                measured("Ripple GPU Sample/Components", ripple.gpuStageComponentsMs);
+                measured("Ripple GPU Sample/Slope Limit", ripple.gpuStageSlopeLimitMs);
+                measured("Ripple GPU Sample/Readback", ripple.gpuStageReadbackMs);
             }
         }
     }
@@ -13469,7 +13594,7 @@ void Application::registerWaterCommands() {
     auto noCore = [](nlohmann::json& r) { r = {{"error", "WaterCore not available"}}; };
     auto avJson = [](const Core::Water::AvRecord& a) {
         return nlohmann::json{{"id", a.id}, {"box", {{"min", {a.minVoxel.x, a.minVoxel.y, a.minVoxel.z}}, {"max", {a.maxVoxel.x, a.maxVoxel.y, a.maxVoxel.z}}}},
-                              {"cellSize", a.cellSize}, {"transport", a.transport}, {"backend", a.backend}, {"rbgs_residual", a.rbgsResidual}, {"gpu_sweeps", a.gpuSweeps}, {"gpu_ms_last_call", a.gpuMs}, {"gpu_device_ms", a.gpuDeviceMs}, {"partial_wake", a.partialWake}, {"tall_band_m", a.tallBandM}, {"tall_active", a.tallActive}, {"tall_floor_y", a.tallFloorY}, {"tall_rest_y", a.tallRestY}, {"tall_columns", a.tallColumns}, {"tall_regrids", a.tallRegrids}, {"tall_expand_held", a.tallExpandHeld}, {"tall_reason", a.tallReason}, {"tall_offs", a.tallOffs}, {"writes_in_place", a.writesInPlace}, {"writes_round_trip", a.writesRoundTrip}, {"tall_last_off", a.tallLastOff}, {"record_tiles", a.recordTiles}, {"recorded_m3", a.recordedM3}, {"recorded_tiles", a.recordedTiles}, {"tiles_recorded", a.tilesRecorded}, {"tiles_woken", a.tilesWoken}, {"tiles_woken_by_write", a.tilesWokenByWrite}, {"tiles_held_by_neighbours", a.tilesHeldByNeighbours}, {"gpu_wake_all", a.gpuWakeAll}, {"record_spread_mm_max", a.recordSpreadMmMax}, {"record_jump_mm_max", a.recordJumpMmMax}, {"last_record_ms", a.lastRecordMs}, {"last_wake_ms", a.lastWakeMs}, {"seed_unplaced_m3", a.seedUnplacedM3}, {"awake_columns", a.awakeColumns}, {"frozen_columns", a.frozenColumns}, {"moving_columns", a.movingColumns}, {"settling_columns", a.settlingColumns}, {"is_patch", a.isPatch}, {"patch_of", {a.patchParentLo.x, a.patchParentLo.z, a.patchParentHi.x, a.patchParentHi.z}}, {"step_slots", a.stepSlots}, {"partition_moves", a.partitionMoves}, {"carry_body_m3", a.carryBodyM3}, {"carry_rate_m3", a.carryRateM3}, {"carry_flow_m3", a.carryFlowM3}, {"carry_parked_m3", a.carryParkedM3}, {"gpu_host_ms", a.gpuHostMs}, {"gpu_wait_ms", a.gpuWaitMs}, {"gpu_ticks", a.gpuTicks}, {"gpu_async", a.gpuAsync}, {"gpu_bricks", a.gpuBricks}, {"gpu_dispatches", a.gpuDispatches}, {"gpu_pool_grows", a.gpuPoolGrows}, {"gpu_reduce_slots", a.gpuReduceSlots}, {"gpu_reduce_cached", a.gpuReduceCached}, {"gpu_barriers", a.gpuBarriers}, {"gpu_brick_capacity", a.gpuBrickCapacity}, {"gpu_brick_height", a.gpuBrickHeight}, {"gpu_ground_bricks", a.gpuGroundBricks}, {"gpu_upload_ms", a.gpuUploadMs}, {"gpu_uploads", a.gpuUploads}, {"occ_refresh_ms", a.occRefreshMs}, {"occ_full_refreshes", a.occFullRefreshes}, {"occ_local_refreshes", a.occLocalRefreshes}, {"occ_cells_resampled", a.occCellsResampled}, {"occ_cells_changed", a.occCellsChanged}, {"gpu_patch_ms", a.gpuPatchMs}, {"gpu_patches", a.gpuPatches}, {"particles", a.particles}, {"cells", a.cells}, {"asleep", a.asleep},
+                              {"cellSize", a.cellSize}, {"transport", a.transport}, {"backend", a.backend}, {"rbgs_residual", a.rbgsResidual}, {"gpu_sweeps", a.gpuSweeps}, {"gpu_ms_last_call", a.gpuMs}, {"gpu_device_ms", a.gpuDeviceMs}, {"partial_wake", a.partialWake}, {"tall_band_m", a.tallBandM}, {"tall_active", a.tallActive}, {"tall_floor_y", a.tallFloorY}, {"tall_rest_y", a.tallRestY}, {"tall_columns", a.tallColumns}, {"tall_regrids", a.tallRegrids}, {"tall_expand_held", a.tallExpandHeld}, {"tall_reason", a.tallReason}, {"tall_offs", a.tallOffs}, {"writes_in_place", a.writesInPlace}, {"writes_round_trip", a.writesRoundTrip}, {"tall_last_off", a.tallLastOff}, {"record_tiles", a.recordTiles}, {"recorded_m3", a.recordedM3}, {"recorded_tiles", a.recordedTiles}, {"tiles_recorded", a.tilesRecorded}, {"tiles_woken", a.tilesWoken}, {"tiles_woken_by_write", a.tilesWokenByWrite}, {"tiles_held_by_neighbours", a.tilesHeldByNeighbours}, {"gpu_wake_all", a.gpuWakeAll}, {"record_spread_mm_max", a.recordSpreadMmMax}, {"record_jump_mm_max", a.recordJumpMmMax}, {"last_record_ms", a.lastRecordMs}, {"last_wake_ms", a.lastWakeMs}, {"seed_unplaced_m3", a.seedUnplacedM3}, {"awake_columns", a.awakeColumns}, {"frozen_columns", a.frozenColumns}, {"moving_columns", a.movingColumns}, {"settling_columns", a.settlingColumns}, {"is_patch", a.isPatch}, {"patch_of", {a.patchParentLo.x, a.patchParentLo.z, a.patchParentHi.x, a.patchParentHi.z}}, {"step_slots", a.stepSlots}, {"partition_moves", a.partitionMoves}, {"carry_body_m3", a.carryBodyM3}, {"carry_rate_m3", a.carryRateM3}, {"carry_flow_m3", a.carryFlowM3}, {"carry_parked_m3", a.carryParkedM3}, {"gpu_host_ms", a.gpuHostMs}, {"gpu_wait_ms", a.gpuWaitMs}, {"gpu_ticks", a.gpuTicks}, {"gpu_async", a.gpuAsync}, {"gpu_bricks", a.gpuBricks}, {"gpu_dispatches", a.gpuDispatches}, {"gpu_pool_grows", a.gpuPoolGrows}, {"gpu_reduce_slots", a.gpuReduceSlots}, {"gpu_reduce_cached", a.gpuReduceCached}, {"gpu_barriers", a.gpuBarriers}, {"gpu_brick_capacity", a.gpuBrickCapacity}, {"gpu_brick_height", a.gpuBrickHeight}, {"gpu_ground_bricks", a.gpuGroundBricks}, {"gpu_upload_ms", a.gpuUploadMs}, {"gpu_uploads", a.gpuUploads}, {"occ_refresh_ms", a.occRefreshMs}, {"occ_full_refreshes", a.occFullRefreshes}, {"occ_local_refreshes", a.occLocalRefreshes}, {"occ_cells_resampled", a.occCellsResampled}, {"occ_cells_changed", a.occCellsChanged}, {"gpu_patch_ms", a.gpuPatchMs}, {"gpu_patches", a.gpuPatches}, {"cells", a.cells}, {"asleep", a.asleep},
                               {"mass", a.mass}, {"kinetic_energy", a.kineticEnergy}, {"quiet_ticks", a.quietTicks},
                               {"last", {{"substeps", a.lastSubsteps}, {"pcg_iterations", a.lastPcgIterations}, {"pcg_residual", a.lastPcgResidual}, {"source_unplaced", a.sourceUnplaced}}}, {"residue_dropped_m3", a.residueDropped},
                               {"source_placed_m3", a.sourcePlaced}, {"source_count", a.sourceCount}, {"source_in_m3", a.sourceIn}, {"outfall_out_m3", a.outfallOut}, {"outfalls", a.outfalls}, {"manning_n", a.manningN}, {"is_reach", a.isReach}, {"boundary_columns", a.boundaryColumns}, {"boundary_inflow", a.boundaryInflow}, {"boundary_exchange_m3", a.boundaryExchange}, {"auto_sleep", a.autoSleep}, {"seeded_mass", a.seededMass}, {"surface_age_ms", a.surfaceAgeMs}};
@@ -13478,11 +13603,16 @@ void Application::registerWaterCommands() {
     // (spans + one slept box; no volume - any size). Echoes the box, the m^3 written and the columns the writer refused.
     reg.on("water_av_record_lake", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
+        const float requestedCell = cmd.params.value("cellSize", Core::Water::kWaterCellSizeM);
+        if (std::abs(requestedCell - Core::Water::kWaterCellSizeM) > 1e-6f) {
+            r = {{"error", "water uses one canonical 1/8 m cell size; legacy pitches are accepted only while loading old saves"}};
+            return;
+        }
         const glm::ivec3 lo(std::min(cmd.params.value("x1", 0), cmd.params.value("x2", 0)), 0, std::min(cmd.params.value("z1", 0), cmd.params.value("z2", 0)));
         const glm::ivec3 hi(std::max(cmd.params.value("x1", 0), cmd.params.value("x2", 0)), 0, std::max(cmd.params.value("z1", 0), cmd.params.value("z2", 0)));
         const float bottom = cmd.params.value("bottom", 16.0f), top = cmd.params.value("top", 18.0f);
         Core::Water::WaterCoreManager::SleptVolume sv;
-        sv.cellSize = cmd.params.value("cellSize", 1.0f / 9.0f); sv.transport = "eulerian"; sv.backend = "gpu"; sv.sweeps = 0;
+        sv.cellSize = Core::Water::kWaterCellSizeM; sv.transport = "eulerian"; sv.backend = "gpu"; sv.sweeps = 0;
         sv.partialWake = cmd.params.value("partial_wake", true); sv.recordTiles = cmd.params.value("record_tiles", false);
         sv.tallBandM = cmd.params.value("tall_band", Core::Water::WaterCoreManager::s_tallBandDefault);
         long unwritten = 0;
@@ -13493,6 +13623,11 @@ void Application::registerWaterCommands() {
     });
     reg.on("water_av_create", [this, noCore, avJson](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
+        const float requestedCell = cmd.params.value("cellSize", Core::Water::kWaterCellSizeM);
+        if (std::abs(requestedCell - Core::Water::kWaterCellSizeM) > 1e-6f) {
+            r = {{"error", "water uses one canonical 1/8 m cell size; legacy pitches are accepted only while loading old saves"}};
+            return;
+        }
         const glm::ivec3 lo(cmd.params.value("x1", 0), cmd.params.value("y1", 0), cmd.params.value("z1", 0));
         const glm::ivec3 hi(cmd.params.value("x2", 0), cmd.params.value("y2", 0), cmd.params.value("z2", 0));
         // 27.18: seed:"none" over water the world already records is refused - the volume would start empty beside a record that still
@@ -13507,7 +13642,7 @@ void Application::registerWaterCommands() {
             }
         }
         std::string err;
-        const int id = waterCore->create(lo, hi, cmd.params.value("cellSize", 1.0f / 3.0f), cmd.params.value("transport", std::string("eulerian")), &err, cmd.params.value("backend", std::string("auto")), cmd.params.value("sweeps", 0), cmd.params.value("brick_height", 0), cmd.params.contains("ground_bricks") ? (cmd.params.value("ground_bricks", false) ? 1 : 0) : -1);   // 26.17: brick_height 2 / 4 / 8 (0 = the default), echoed as gpu_brick_height   // auto = gpu for fills when the device is ready, else cpu; echoed as backend   // 0 = auto (1.5 x the longest dimension), else clamped 8-160 and echoed
+        const int id = waterCore->create(lo, hi, Core::Water::kWaterCellSizeM, cmd.params.value("transport", std::string("eulerian")), &err, cmd.params.value("backend", std::string("auto")), cmd.params.value("sweeps", 0), cmd.params.value("brick_height", 0), cmd.params.contains("ground_bricks") ? (cmd.params.value("ground_bricks", false) ? 1 : 0) : -1);   // 26.17: brick_height 2 / 4 / 8 (0 = the default), echoed as gpu_brick_height   // auto = gpu for fills when the device is ready, else cpu; echoed as backend   // 0 = auto (1.5 x the longest dimension), else clamped 8-160 and echoed
         if (!id) { r = {{"error", err}}; return; }
         // Phase D: seed:"spans" fills the volume from the chunk spans of its box (a flat start, cell
         // size free); auto_sleep (default true) writes back + frees in realtime when it sleeps.
@@ -13588,8 +13723,8 @@ void Application::registerWaterCommands() {
                                                  {"skin_summaries", m.skinSummaries}, {"skin_cells", m.skinCells}, {"skin_fields_walked", m.skinFieldsWalked},
                                                  {"skin_scan_ms", m.skinScan}, {"skin_read_ms", m.skinRead}, {"skin_build_ms", m.skinBuild}, {"skin_fields_ms", m.skinFields}};   // 58
             const auto& u = m_waterUpdateAtMax;
-            r["app_water_cpu_ms_worst_frame"]["in_update"] = {{"residency", u.residency}, {"kept", u.kept}, {"retiring", u.retiring}, {"occupancy", u.occupancy},
-                {"step", u.step}, {"step_call", u.stepCall}, {"births", u.births}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep}}; }
+            r["app_water_cpu_ms_worst_frame"]["in_update"] = {{"residency", u.residency}, {"kept", u.kept}, {"retiring", u.retiring}, {"generated_cleanup", u.generatedCleanup}, {"pipeline_warm", u.pipelineWarm}, {"patch_pump", u.patchPump}, {"occupancy", u.occupancy},
+                {"step", u.step}, {"step_call", u.stepCall}, {"births", u.births}, {"prefetch", u.prefetch}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep}}; }
         {   const auto& ms = Core::Water::WaterCoreManager::s_motionScanMax;   // 58.3: the largest host motion scan since the reset
             r["motion_scan_max"] = {{"fields", ms.fields}, {"volume_fields", ms.volumeFields}, {"cols", ms.cols}}; }
         if (cmd.params.value("reset", false)) { P::reset(); m_waterCpuAtMax = WaterCpuMs{}; m_waterUpdateAtMax = {}; Core::Water::WaterCoreManager::s_motionScanMax = {}; }
@@ -13598,6 +13733,12 @@ void Application::registerWaterCommands() {
         using M = Core::Water::WaterCoreManager;
         if (!waterCore) return noCore(r);
         if (cmd.params.contains("on")) M::s_recordDraw.on = cmd.params.value("on", true);
+        // 58.18 TEST ONLY: {level_rule: false} = a run's top read as bottom + water again (the pour past the top, the write-back's top =
+        // bottom + water) - the red for the beach clip. Rebuild the tiles after (on: false, then on: true)
+        if (cmd.params.contains("level_rule")) {
+            const bool on = cmd.params.value("level_rule", true);
+            Core::Water::s_seedPastTopForTest = !on; Core::Water::s_writeBackTopIsMassForTest = !on;
+        }
         // 57.8: record tiles a patch's return builds a frame. 0 = the one-frame return (all at once); clamped 0..kHandoverTilesMax (past
         // a 40 m patch's ~36 tiles it is one frame again - the knob would silently do nothing). Cost only, never the water
         if (cmd.params.contains("handover_tiles_per_frame"))
@@ -13605,7 +13746,7 @@ void Application::registerWaterCommands() {
         // 40 (L1): an alias of water_locality draw_m - one value. 0..256 m (the record cache's reach)
         if (cmd.params.contains("radius")) M::s_locality.drawM = std::clamp(cmd.params.value("radius", Core::Water::WaterLocality::kDrawMDefault), 0.0f, Core::Water::WaterLocality::kDrawMMax);
         const auto& s = waterCore->recordDrawStats();
-        r = {{"on", M::s_recordDraw.on}, {"radius_m", M::s_locality.drawM}, {"tile_m", M::kRecordTile}, {"tiles", s.tiles},
+        r = {{"on", M::s_recordDraw.on}, {"level_rule", !Core::Water::s_seedPastTopForTest}, {"radius_m", M::s_locality.drawM}, {"tile_m", M::kRecordTile}, {"tiles", s.tiles},
              {"wet_tiles", s.wetTiles}, {"built_last_call", s.builtLastCall}, {"pending", s.pending},
              {"build_ms_last_call", s.buildMsLastCall}, {"build_ms_max", s.buildMsMax}, {"build_ms_on_sleep_last", s.buildMsOnSleepLast},
              {"revision", waterCore->recordRevision()}, {"handover_tiles_per_frame", M::s_recordDraw.handoverTilesPerFrame},
@@ -13672,7 +13813,7 @@ void Application::registerWaterCommands() {
     });
     // Â§40 (L1): the viewer distances every water system reads. Omitted or negative = unchanged (the /api/debug convention).
     //   draw_m               recorded water is drawn within this horizontal distance (m), 0..256 (the record cache's reach)
-    //   ripple_window_cells  a creek's ripple window side (1/9 m lattice cells), 9..512 (one voxel; the renderer's atlas side).
+    //   ripple_window_cells  a creek's ripple window side (1/8 m lattice cells), 8..512 (one metre; renderer atlas side).
     //                        Applies to windows made after the change (a live window keeps its size)
     //   test_viewer [x,y,z]  TEST (40.1 item 5): the water's viewer without moving the camera; clear_test_viewer: true ends it
     //   test_far_record_dry  TEST (40.1 item 7, L5's red): recorded water beyond draw_m reads dry and such a slept pond never wakes
@@ -13757,7 +13898,12 @@ void Application::registerWaterCommands() {
         if (!waterCore) return noCore(r);
         if (!chunkManager) { r = {{"error", "no chunk manager"}}; return; }
         const int x0 = cmd.params.value("x", 0), y0 = cmd.params.value("y", 0), z0 = cmd.params.value("z", 0);
-        const float cellSize = cmd.params.value("cellSize", 1.0f / 3.0f);
+        const float requestedCell = cmd.params.value("cellSize", Core::Water::kWaterCellSizeM);
+        if (std::abs(requestedCell - Core::Water::kWaterCellSizeM) > 1e-6f) {
+            r = {{"error", "water uses one canonical 1/8 m cell size; legacy pitches are accepted only while loading old saves"}};
+            return;
+        }
+        const float cellSize = Core::Water::kWaterCellSizeM;
         const long maxCells = std::clamp<long>(cmd.params.value("maxCells", 500000L), 1000L, static_cast<long>(WaterCoreManager::kMaxCellsPerVolume));
         const int pad = std::clamp(cmd.params.value("pad", 2), 0, 8);
         auto floorDiv32 = [](int a) { return (a >= 0) ? (a / 32) : -(((-a) + 31) / 32); };
@@ -13902,8 +14048,12 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("quiet_scale")) Core::Water::WaterCoreGpu::s_columnQuietScale = std::clamp(cmd.params.value("quiet_scale", Core::Water::WaterCoreGpu::kColumnQuietScaleDefault), 0.1f, 1000.0f);
         // rest_ticks (27.14): ticks quiet before a column freezes; 0 = the volume's restTicks; clamped [0, 100000]
         if (cmd.params.contains("rest_ticks")) Core::Water::WaterCoreGpu::s_columnRestTicks = std::clamp(cmd.params.value("rest_ticks", 0), 0, 100000);
+        // level_wake_mm (58.15): a frozen column beside settled awake water this many mm away in level wakes; 0 = off (the old wall);
+        // clamped [0, 50] - below ~1 mm a column's level read (its top unit's fill) is noise
+        if (cmd.params.contains("level_wake_mm")) Core::Water::WaterCoreGpu::s_levelWakeMm = std::clamp(cmd.params.value("level_wake_mm", 2.0f), 0.0f, 50.0f);
         r = {{"default", Core::Water::WaterCoreManager::s_partialWakeDefault}, {"surface", Core::Water::WaterCoreGpu::s_partialSurface},
-             {"quiet_scale", Core::Water::WaterCoreGpu::s_columnQuietScale}, {"rest_ticks", Core::Water::WaterCoreGpu::s_columnRestTicks}};
+             {"quiet_scale", Core::Water::WaterCoreGpu::s_columnQuietScale}, {"rest_ticks", Core::Water::WaterCoreGpu::s_columnRestTicks},
+             {"level_wake_mm", Core::Water::WaterCoreGpu::s_levelWakeMm}};
         if (cmd.params.contains("id")) r["applied"] = waterCore->setPartialWake(cmd.params.value("id", 0), cmd.params.value("on", true));
     });
     // 26.31 measurement: {on, reset} the GPU's per-stage timestamps; replies ms per call by stage (single-tick, single-substep calls)
@@ -13930,13 +14080,44 @@ void Application::registerWaterCommands() {
         for (size_t i = since; i < rows.size(); ++i) {
             const auto& c = rows[i];
             nlohmann::json stg = nlohmann::json::object();
-            for (int k = 1; k < 18; ++k) if (c.stageMs[static_cast<size_t>(k)] > 0.0) stg[M::kernelStageName(k)] = c.stageMs[static_cast<size_t>(k)];
-            out.push_back({{"t_ms", c.tMs}, {"wait_ms", c.waitMs}, {"submit_to_signal_ms", c.submitToSignalMs}, {"in_flight_ms", c.inFlightMs},
-                           {"device_ms", c.deviceMs}, {"ticks", c.ticks}, {"substeps", c.substeps}, {"bricks", c.bricks},
-                           {"dispatches", c.dispatches}, {"stamps", c.stamps}, {"stage_ms", stg}});
+            for (int k = 1; k < static_cast<int>(c.stageMs.size()); ++k) if (c.stageMs[static_cast<size_t>(k)] > 0.0) stg[M::kernelStageName(k)] = c.stageMs[static_cast<size_t>(k)];
+            out.push_back({{"call_id", c.callId}, {"t_ms", c.tMs}, {"wait_ms", c.waitMs}, {"submit_to_signal_ms", c.submitToSignalMs}, {"in_flight_ms", c.inFlightMs},
+                           {"device_ms", c.deviceMs}, {"device_start_tick", c.deviceStartTick}, {"device_end_tick", c.deviceEndTick},
+                           {"queue_before_device_calibrated_ms", c.queueBeforeDeviceCalibratedMs},
+                           {"calibration_max_deviation_ms", c.calibrationMaxDeviationMs}, {"queue_calibrated", c.queueCalibrationAvailable},
+                           {"ticks", c.ticks}, {"substeps", c.substeps}, {"sweeps", c.sweeps},
+                           {"graphics_wait_value", c.graphicsWaitValue}, {"graphics_counter_at_submit", c.graphicsCounterAtSubmit},
+                           {"water_ready_value", c.waterReadyValue}, {"water_counter_at_collect", c.waterCounterAtCollect},
+                           {"fence_ready_at_collect", c.fenceReadyAtCollect},
+                           {"surface_copied_entries", c.surfaceCopied}, {"surface_list_entries", c.surfaceLists},
+                           {"surface_copied_bytes", c.surfaceCopiedBytes}, {"surface_list_bytes", c.surfaceListBytes},
+                           {"bricks", c.bricks}, {"step_slots", c.stepSlots}, {"awake_columns", c.awakeColumns}, {"frozen_columns", c.frozenColumns},
+                           {"moving_columns", c.movingColumns}, {"settling_columns", c.settlingColumns},
+                           {"volume_serial", c.volumeSerial}, {"volume_origin", {c.volumeOrigin.x, c.volumeOrigin.y, c.volumeOrigin.z}},
+                           {"volume_dims", {c.volumeDims.x, c.volumeDims.y, c.volumeDims.z}},
+                           {"full_columns", c.fullColumns}, {"step_columns", c.stepColumns}, {"dense_columns", c.denseColumns},
+                           {"surface_columns", c.surfaceColumns}, {"surface_kernel_dispatches", c.surfaceKernelDispatches},
+                           {"surface_mesh_dispatches", c.surfaceMeshDispatches}, {"surface_mesh_primary_threads", c.surfaceMeshPrimaryThreads},
+                           {"host_surface_writes", c.hostSurfaceWrites}, {"surface_partial", c.surfacePartial},
+                           {"surface_full_requested", c.surfaceFullRequested}, {"mesh_full", c.meshFull},
+                           {"mesh_full_requested", c.meshFullRequested}, {"output_mesh_full", c.outputMeshFull},
+                           {"level_exchange_applied", c.levelExchangeApplied},
+                           {"dispatches", c.dispatches}, {"barriers", c.barriers}, {"stamps", c.stamps},
+                           {"sampled_stage", M::kernelStageName(c.sampledStage)},
+                           {"sampled_stage_start_tick", c.sampledStageStartTick},
+                           {"sampled_stage_end_tick", c.sampledStageEndTick}, {"stage_ms", stg}});
         }
         r = {{"on", M::callLogOn()}, {"rows", out}, {"next", rows.size()},
              {"now_ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count()}};
+    });
+    reg.on("water_gpu_sync", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!vulkanDevice) { r = {{"error", "no Vulkan device"}}; return; }
+        if (cmd.params.value("reset", false)) vulkanDevice->resetWaterTimelineWaitStats();
+        const auto& s = vulkanDevice->waterTimelineWaitStats();
+        r = {{"submissions", s.submissions}, {"pending_at_submit", s.pendingAtSubmit},
+             {"ready_at_submit", s.readyAtSubmit}, {"counter_errors", s.counterErrors},
+             {"last_wait_value", s.lastWaitValue}, {"last_counter_value", s.lastCounterValue},
+             {"max_values_behind", s.maxValuesBehind}};
     });
     reg.on("water_av_units", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
@@ -13963,25 +14144,6 @@ void Application::registerWaterCommands() {
         if (!waterCore->step(cmd.params.value("id", 0), ticks, dt, &rec)) { r = {{"error", "no such volume"}}; return; }
         r = {{"success", true}, {"ticks", ticks}, {"dt", dt}, {"sim_time_advanced", ticks * dt}, {"volume", avJson(rec)}};
     });
-    // Phase B2: {id, max?} -> a deterministic sample of particles [x, y, z, vx, vy, vz] (m, m/s);
-    // `max` is clamped to 4096 so a typo cannot stall the game loop (same reason as the probe rect cap)
-    reg.on("water_av_particles", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterCore) return noCore(r);
-        const int max = std::clamp(cmd.params.value("max", 256), 1, 4096);
-        const auto ps = waterCore->particleSample(cmd.params.value("id", 0), max);
-        nlohmann::json arr = nlohmann::json::array();
-        for (const auto& p : ps) arr.push_back({p[0], p[1], p[2], p[3], p[4], p[5]});
-        r = {{"particles", arr}, {"count", ps.size()}, {"format", "[x, y, z, vx, vy, vz] world metres, m/s"}};
-    });
-    // Phase B2: force the rest conversion; echoes the volume so the caller can assert transport == "eulerian"
-    reg.on("water_av_settle", [this, noCore, avJson](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!waterCore) return noCore(r);
-        const int id = cmd.params.value("id", 0);
-        const double before = waterCore->totalMass();
-        if (!waterCore->settle(id)) { r = {{"error", "no such volume, or it is not a particle volume"}}; return; }
-        for (const auto& a : waterCore->list()) if (a.id == id) { r = {{"success", true}, {"mass_before", before}, {"mass_after", waterCore->totalMass()}, {"volume", avJson(a)}}; return; }
-        r = {{"error", "volume vanished"}};
-    });
     reg.on("water_av_probe", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
         const auto p = waterCore->probe(glm::vec3(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f)));
@@ -13998,7 +14160,7 @@ void Application::registerWaterCommands() {
             r = ok ? nlohmann::json{{"success", true}, {"cleared", true}} : nlohmann::json{{"error", "no such volume"}};
             return;
         }
-        const float rate = std::clamp(cmd.params.value("rate", 0.0f), -10.0f, 10.0f);   // |rate| <= 10 m^3/s: above it one cell cannot accept the inflow per tick at 1/9
+        const float rate = std::clamp(cmd.params.value("rate", 0.0f), -10.0f, 10.0f);   // |rate| <= 10 m^3/s: above it one cell cannot accept the inflow per tick at 1/8
         const bool outfall = cmd.params.value("outfall", false);   // 26.13: {outfall: true} takes what arrives at the cell and above it (rate unused)
         const bool ok = waterCore->addSource(cmd.params.value("id", 0), glm::vec3(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f)), outfall ? 0.0f : rate, &err, outfall);
         r = ok ? nlohmann::json{{"success", true}, {"rate", outfall ? 0.0f : rate}, {"outfall", outfall}} : nlohmann::json{{"error", err}};
@@ -14206,8 +14368,11 @@ void Application::registerWaterCommands() {
         if (cmd.params.contains("fade_m")) d.fadeM = std::clamp(cmd.params.value("fade_m", d.fadeM), 0.0f, 24.0f);
         d.fadeM = std::min(d.fadeM, d.reachM);
         renderCoordinator->setWaterSeaDraw(d);
+        // 58.17 TEST ONLY: {shore_ramp: false} = the drawn swell's waterline ramp off (the rule before - the red). The record tiles built
+        // before keep their corners until rebuilt (water_av_record_draw off then on)
+        if (cmd.params.contains("shore_ramp")) Core::Water::g_seaShoreRampOffForTest = !cmd.params.value("shore_ramp", true);
         const auto* wp = renderCoordinator->waterRenderPipeline();
-        r = {{"success", true}, {"on", d.on}, {"reach_m", d.reachM}, {"fade_m", d.fadeM},
+        r = {{"success", true}, {"on", d.on}, {"reach_m", d.reachM}, {"fade_m", d.fadeM}, {"shore_ramp", !Core::Water::g_seaShoreRampOffForTest},
              {"swell", {{"amplitude", wp ? wp->waveAmplitude() : 0.0f}, {"wavelength", wp ? wp->waveLength() : 0.0f}, {"wind", wp ? wp->windDirection() : 0.0f}}}};
     });
     // 55.4 (W6.2a): the shore band's follow - {on, radius_m, landward_m, margin_m}, each omitted = unchanged; echoes them and the
@@ -14353,6 +14518,73 @@ void Application::registerWaterCommands() {
         r = {{"success", true}, {"edge_blend", {{"on", M::s_edgeBlendOn}, {"m", M::s_edgeBlendM}, {"profiles", profiles.size()}}},
              {"sea", {{"amplitude", sw.amplitude}, {"wavelength", sw.wavelength}, {"t", t}, {"draw_on", sd.on}}}, {"points", out}};
     });
+    // Source-separated, frame-exact disturbance measurement. This records the same three raw
+    // quantities visualised by water_surface.frag debug 9 and reports every connected component in
+    // world space. `sources` are annotation only: their distances are returned, never used to drop
+    // or classify a component. {on, reset, centre:[x,z], radius_m, thresholds:{physical,ripple,flow},
+    // sources:[[x,y,z],...], max_frames}; {on:false} stops while retaining the rows.
+    reg.on("water_disturbance_scan", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        if (cmd.params.contains("centre") && cmd.params["centre"].is_array() && cmd.params["centre"].size() >= 2)
+            m_waterDisturbanceCentre = {cmd.params["centre"][0].get<float>(), cmd.params["centre"][1].get<float>()};
+        if (cmd.params.contains("radius_m")) m_waterDisturbanceRadiusM = std::clamp(cmd.params.value("radius_m", 16.0f), 1.0f, 64.0f);
+        if (cmd.params.contains("thresholds") && cmd.params["thresholds"].is_object()) {
+            const auto& t = cmd.params["thresholds"];
+            if (t.contains("physical")) m_waterDisturbancePhysicalThreshold = std::clamp(t.value("physical", 0.0001f), 0.0f, 10.0f);
+            if (t.contains("ripple")) m_waterDisturbanceRippleThreshold = std::clamp(t.value("ripple", 0.0001f), 0.0f, 10.0f);
+            if (t.contains("flow")) m_waterDisturbanceFlowThreshold = std::clamp(t.value("flow", 0.0001f), 0.0f, 100.0f);
+        }
+        if (cmd.params.contains("max_frames"))
+            m_waterDisturbanceMaxFrames = static_cast<size_t>(std::clamp(cmd.params.value("max_frames", 1800), 1, 7200));
+        if (cmd.params.contains("sources") && cmd.params["sources"].is_array()) {
+            m_waterDisturbanceSources.clear();
+            for (const auto& s : cmd.params["sources"]) if (s.is_array() && s.size() >= 3 && m_waterDisturbanceSources.size() < 64)
+                m_waterDisturbanceSources.push_back({s[0].get<float>(), s[1].get<float>(), s[2].get<float>()});
+        }
+        if (cmd.params.value("reset", false)) {
+            m_waterDisturbanceFrames.clear();
+            m_waterDisturbanceT0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        if (cmd.params.contains("on")) {
+            const bool on = cmd.params.value("on", false);
+            if (on && !m_waterDisturbanceScanOn && !cmd.params.value("reset", false)) {
+                m_waterDisturbanceFrames.clear();
+                m_waterDisturbanceT0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            }
+            m_waterDisturbanceScanOn = on;
+        }
+        auto channelName = [](Core::Water::WaterCoreManager::DisturbanceComponent::Channel c) {
+            using C = Core::Water::WaterCoreManager::DisturbanceComponent::Channel;
+            return c == C::Physical ? "physical" : c == C::Ripple ? "ripple" : "flow";
+        };
+        nlohmann::json frames = nlohmann::json::array();
+        for (const auto& f : m_waterDisturbanceFrames) {
+            nlohmann::json components = nlohmann::json::array();
+            for (const auto& c : f.snapshot.components) {
+                nlohmann::json distances = nlohmann::json::array();
+                for (const glm::vec3& s : m_waterDisturbanceSources)
+                    distances.push_back({{"horizontal_m", glm::length(glm::vec2(c.centroid.x - s.x, c.centroid.z - s.z))},
+                                         {"three_d_m", glm::length(c.centroid - s)}});
+                components.push_back({{"channel", channelName(c.channel)},
+                    {"centroid", {c.centroid.x, c.centroid.y, c.centroid.z}},
+                    {"peak_world", {c.peakWorld.x, c.peakWorld.y, c.peakWorld.z}},
+                    {"bounds_xz", {{c.boundsMin.x, c.boundsMin.y}, {c.boundsMax.x, c.boundsMax.y}}},
+                    {"peak_raw", c.peakRaw}, {"peak_display", c.peakDisplay},
+                    {"area_m2", c.areaM2}, {"cells", c.cells}, {"source_distances", distances}});
+            }
+            frames.push_back({{"frame", f.frame}, {"t", f.t}, {"pitch_m", f.snapshot.pitch},
+                              {"grid", {f.snapshot.nx, f.snapshot.nz}}, {"components", components}});
+        }
+        nlohmann::json sources = nlohmann::json::array();
+        for (const glm::vec3& s : m_waterDisturbanceSources) sources.push_back({s.x, s.y, s.z});
+        r = {{"success", true}, {"on", m_waterDisturbanceScanOn},
+             {"centre", {m_waterDisturbanceCentre.x, m_waterDisturbanceCentre.y}},
+             {"radius_m", m_waterDisturbanceRadiusM},
+             {"thresholds", {{"physical", m_waterDisturbancePhysicalThreshold},
+                              {"ripple", m_waterDisturbanceRippleThreshold}, {"flow", m_waterDisturbanceFlowThreshold}}},
+             {"sources", sources}, {"max_frames", m_waterDisturbanceMaxFrames},
+             {"recorded_frames", m_waterDisturbanceFrames.size()}, {"frames", frames}};
+    });
     reg.on("water_av_watch", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("points")) {
             m_watchPoints.clear(); m_watchRows.clear();
@@ -14370,13 +14602,79 @@ void Application::registerWaterCommands() {
         for (const auto& pt : m_watchPoints) pts.push_back({pt.x, pt.y});
         r = {{"points", pts}, {"frames", m_watchRows.size()}, {"rows", rows}, {"columns", "t, then per point: level, top (the first field covering it; null = dry), drawn (the highest top ANY field draws - the record tiles too; null = a hole), recorded (1/0); the row's LAST value: recorded-tile columns a volume draws as dry (27.16, walls; 0 = correct)"}};
     });
+    reg.on("water_wake_watch", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        if (cmd.params.contains("points")) {
+            m_wakeWatchPoints.clear(); m_wakeWatchRows.clear();
+            for (const auto& pt : cmd.params["points"])
+                if (pt.is_array() && pt.size() >= 2 && m_wakeWatchPoints.size() < 32)
+                    m_wakeWatchPoints.push_back({pt[0].get<float>(), pt[1].get<float>()});
+            m_wakeWatchT0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        nlohmann::json pts = nlohmann::json::array();
+        for (const auto& pt : m_wakeWatchPoints) pts.push_back({pt.x, pt.y});
+        nlohmann::json rows = nlohmann::json::array();
+        for (const auto& row : m_wakeWatchRows) rows.push_back(row);
+        r = {{"points", pts}, {"frames", m_wakeWatchRows.size()}, {"rows", rows},
+             {"columns", "t, then per point: in_volume, volume_id, brick_x, brick_z, min_x, min_z, max_x, max_z, update_serial, quiet_units, transition(+1 woke/-1 froze), frozen, explicit_wake, moving, awake_margin, recorded, energy_quiet, wake_all, partial_wake, retiring"}};
+        if (cmd.params.value("stop", false)) m_wakeWatchPoints.clear();
+    });
+    reg.on("water_patch_trace", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        if (cmd.params.value("reset", false)) waterCore->startPatchTrace();
+        if (cmd.params.value("stop", false)) waterCore->stopPatchTrace();
+        nlohmann::json events = nlohmann::json::array();
+        for (const auto& e : waterCore->patchTraceEvents()) {
+            events.push_back({{"t", e.t}, {"tick", e.tick}, {"event", e.event}, {"id", e.id},
+                {"stage", e.stage}, {"stage_ms", e.stageMs}, {"frames", e.frames},
+                {"tiles_total", e.tilesTotal}, {"tiles_pending", e.tilesPending}, {"tiles_recorded", e.tilesRecorded},
+                {"held", e.held}, {"body_centre", {e.bodyCentre.x, e.bodyCentre.y, e.bodyCentre.z}},
+                {"body_bottom", e.bodyBottom}, {"body_aabb_bottom", e.bodyAabbBottom},
+                {"surface", e.surface}, {"eta", e.eta}});
+        }
+        r = {{"on", waterCore->patchTraceOn()}, {"events", std::move(events)}};
+    });
+    reg.on("water_stage_watch", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!waterCore) return noCore(r);
+        using G = Core::Water::WaterCoreGpu;
+        if (cmd.params.contains("points")) {
+            G::s_stagePointWorld.clear();
+            for (const auto& pt : cmd.params["points"])
+                if (pt.is_array() && pt.size() >= 2 && G::s_stagePointWorld.size() < 16)
+                    G::s_stagePointWorld.push_back({pt[0].get<float>(), pt[1].get<float>()});
+        }
+        if (cmd.params.value("reset", false)) {
+            G::s_stagePointRows.clear();
+            G::s_stagePointT0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        if (cmd.params.contains("on")) G::s_stagePointCapture = cmd.params.value("on", false);
+        if (cmd.params.value("stop", false)) G::s_stagePointCapture = false;
+        nlohmann::json points = nlohmann::json::array();
+        for (const glm::vec2& p : G::s_stagePointWorld) points.push_back({p.x, p.y});
+        nlohmann::json rows = nlohmann::json::array();
+        for (const auto& q : G::s_stagePointRows) {
+            auto floats = [](const std::vector<float>& v) {
+                nlohmann::json a = nlohmann::json::array();
+                for (float x : v) a.push_back(std::isnan(x) ? nlohmann::json() : nlohmann::json(x));
+                return a;
+            };
+            rows.push_back({{"t", q.t}, {"call", q.call},
+                {"origin", {q.origin.x, q.origin.y, q.origin.z}}, {"dims", {q.dims.x, q.dims.y, q.dims.z}},
+                {"h", q.h}, {"ticks", q.ticks}, {"substeps", q.substeps}, {"slots", q.slots}, {"momentum_records", q.momentumRecords},
+                {"top", floats(q.top)}, {"sum_f", floats(q.sumF)}, {"surface_faces", floats(q.surfaceFaces)},
+                {"max_face_speed", floats(q.maxFaceSpeed)}, {"momentum", floats(q.momentum)}});
+        }
+        r = {{"on", G::s_stagePointCapture}, {"points", points},
+             {"substep_stages", {"sources", "gather", "carry_up", "ledger", "compaction", "rest"}},
+             {"layout", "top/sum_f: slot-major then point; surface_faces: slot, point, u-,u+,v-,v+,w-,w+; max_face_speed: slot, point, max|u|,max|v|,max|w|; each tick: between, six substep_stages per substep, residue, births"}, {"rows", rows}};
+    });
     // 21.7 S1 measurement: {on: true} records every detached run of water (WaterDroplets.h) every frame, {on: false}
     // stops; every call returns the rows so far: t (s from the start), bottom cell centre x y z, volume m^3, sum f,
     // cells, isolated (1/0). A GPU volume is read back every recorded frame - a debug cost.
-    // 21: the droplet crown. {enabled?: bool, size?: fraction of a cell (default 1/9, clamped [1/27, 1] at the split)}
+    // 21: the droplet crown. {enabled?: bool, size?: fraction of a canonical water cell (default 1, clamped [1/27, 1] at the split)}
     // - omitted = unchanged; echoes the state and the ledger: born / landed / in flight (m^3), refused (pool full ->
     // straight back), relocated (landed outside its volume's box), flushed (landed by a sleep), destroyed (with a volume).
-    // 22: ripples. {enabled?: bool, smooth?: bool (the bilinear A/B; default false = microcube facets)} - omitted = unchanged;
+    // 22: ripples. {enabled?: bool, smooth?: bool (the bilinear A/B; default false = cell facets)} - omitted = unchanged;
     // echoes the state: layers, awake, lattice cells, refused (over the 512 x 512 / 4-layer budget), kinematic cells and
     // droplet impulses applied this frame / so far, the layer cost (ms) and the largest |height| (m).
     reg.on("water_ripples", [this](const Core::APICommand& cmd, nlohmann::json& r) {
@@ -14415,9 +14713,11 @@ void Application::registerWaterCommands() {
         // it the ripples of a 0.5 m/s creek exceed the breaking limit everywhere (all forcing, no water)
         if (cmd.params.contains("gpu")) waterCore->setRippleGpu(cmd.params.value("gpu", true));   // 25.34: the A/B switch
         if (cmd.params.contains("flow_forcing")) waterCore->setRippleFlowForcing(std::clamp(cmd.params.value("flow_forcing", 200.0f), 0.0f, 2000.0f));   // C_f; an upper bound only against a typo (25.29 calibration ran 2.5-400)
+        if (cmd.params.contains("measure_river_force"))
+            waterCore->setRiverForceMeasure(cmd.params.value("measure_river_force", false));
         if (cmd.params.contains("break_slope")) {   // 22.12 B1: rise per run; 0 = off (the A/B control)
             const float b = cmd.params.value("break_slope", Core::Water::RippleLayer::kBreakSlope);
-            // below 0.05 every ring the droplets make would be flattened; above 5 is no limit at the 1/9 m lattice
+            // below 0.05 every ring the droplets make would be flattened; above 5 is effectively no limit at the 1/8 m lattice
             waterCore->setRippleBreakSlope(b <= 0.0f ? 0.0f : std::clamp(b, 0.05f, 5.0f));
         }
         if (cmd.params.contains("pattern")) {   // 22.11 measurement: {slope, azimuth_deg} pins a uniform tilt; false / null = off
@@ -14468,6 +14768,18 @@ void Application::registerWaterCommands() {
                       {"bands", [&] { nlohmann::json a = nlohmann::json::array();   // 58.8: each layer's octave slopes (as the draw writes them)
                           for (const auto* L : waterCore->rippleLayers()) { if (!L) continue; const glm::vec3 S = Core::Water::farBandSlopes(L->heights(), L->nx(), L->nz(), Core::Water::RippleLayer::kPitch, 8);
                               a.push_back({S.x, S.y, S.z}); }
+                          return a; }()},
+                      {"layers", [&] { nlohmann::json a = nlohmann::json::array();   // 58.16: per layer - the river's? its window, its own drawn slope (per-axis RMS, 1 cell)
+                          for (const auto* L : waterCore->rippleLayers()) {
+                              if (!L) { a.push_back(nullptr); continue; }
+                              double sum = 0.0; long n = 0; const auto& h = L->heights();
+                              for (int z = 1; z < L->nz() - 1; z += 4) for (int x = 1; x < L->nx() - 1; x += 4) {
+                                  const double dx = (h[static_cast<size_t>(x + 1 + L->nx() * z)] - h[static_cast<size_t>(x - 1 + L->nx() * z)]) / (2.0 * Core::Water::RippleLayer::kPitch);
+                                  const double dz = (h[static_cast<size_t>(x + L->nx() * (z + 1))] - h[static_cast<size_t>(x + L->nx() * (z - 1))]) / (2.0 * Core::Water::RippleLayer::kPitch);
+                                  sum += 0.5 * (dx * dx + dz * dz); ++n; }
+                              a.push_back({{"river", L == waterCore->riverRippleLayer()}, {"origin_m", {L->origin().x * Core::Water::RippleLayer::kPitch, L->origin().y * Core::Water::RippleLayer::kPitch}},
+                                           {"size_m", {L->nx() * Core::Water::RippleLayer::kPitch, L->nz() * Core::Water::RippleLayer::kPitch}},
+                                           {"slope_rms_axis", n ? std::sqrt(sum / n) : 0.0}}); }
                           return a; }()}}},   // 58.8
              {"slots_held", s.slotsHeld}, {"slots", Core::Water::WaterCoreManager::kRippleMaxLayers}, {"waiting", s.waiting},
              {"made", s.made}, {"dropped", s.dropped}, {"gpu_states", s.gpuStates}, {"window_side", s.windowSide},
@@ -14477,7 +14789,7 @@ void Application::registerWaterCommands() {
                  return a; }()},
              {"kinematic_cells", s.kinematicCells}, {"kinematic_cells_total", s.kinematicCellsTotal}, {"impulses", s.impulses}, {"ms", s.ms}, {"max_abs_m", s.maxAbs},
              {"max_slope", s.maxSlope}, {"slope_edges", edges}, {"slope_hist", hist},
-             {"break_slope", s.breakSlope}, {"broken_m3", s.brokenM3}, {"flow_forcing", waterCore->rippleFlowForcing()}, {"backend", waterCore->rippleGpuOn() ? "gpu" : "cpu"}, {"gpu_available", waterCore->rippleGpuAvailable()}, {"gpu_error", waterCore->rippleGpuError()}, {"gpu_ms", s.gpuMs}, {"gpu_wait_ms", s.gpuWaitMs}, {"gpu_record_ms", s.gpuRecordMs}, {"gpu_collect_ms", s.gpuCollectMs}, {"gpu_dispatches", s.gpuDispatches}, {"gpu_layers", s.gpuLayers}, {"gpu_min_cells", Core::Water::WaterCoreManager::kRippleGpuMinCells},
+             {"break_slope", s.breakSlope}, {"broken_m3", s.brokenM3}, {"flow_forcing", waterCore->rippleFlowForcing()}, {"backend", waterCore->rippleGpuOn() ? "gpu" : "cpu"}, {"gpu_available", waterCore->rippleGpuAvailable()}, {"gpu_error", waterCore->rippleGpuError()}, {"gpu_ms", s.gpuMs}, {"gpu_wait_ms", s.gpuWaitMs}, {"gpu_record_ms", s.gpuRecordMs}, {"gpu_collect_ms", s.gpuCollectMs}, {"gpu_dispatches", s.gpuDispatches}, {"gpu_layers", s.gpuLayers}, {"gpu_stage_sample", s.gpuStageSampleId}, {"gpu_stage_ms", {{"whole", s.gpuStageWholeMs}, {"setup", s.gpuStageSetupMs}, {"advect", s.gpuStageAdvectMs}, {"propagation", s.gpuStagePropagationMs}, {"components", s.gpuStageComponentsMs}, {"slope_limit", s.gpuStageSlopeLimitMs}, {"readback", s.gpuStageReadbackMs}}}, {"gpu_min_cells", Core::Water::WaterCoreManager::kRippleGpuMinCells},
              {"pattern", rp.slope >= 0.0f ? nlohmann::json{{"slope", rp.slope}, {"azimuth_deg", rp.azimuthDeg}} : nlohmann::json(false)},
              {"handover", {{"mm", waterCore->rippleHandover().heightM * 1000.0f}, {"s", waterCore->rippleHandover().seconds},
                            {"mm_default", Core::Water::WaterCoreManager::RippleHandover::kHeightMmDefault},
@@ -14491,6 +14803,20 @@ void Application::registerWaterCommands() {
                                        {"side", rs.side}, {"wet_cells", rs.wetCells}, {"river_cells", rs.riverCells}, {"reach_cells", rs.reachCells},
                                        {"forced_cells", rs.forcedCells}, {"kinematic_cells", rs.kinematicCells}, {"rebuilds", rs.rebuilds},
                                        {"rebuild_ms", rs.rebuildMs}, {"shift_ms", rs.shiftMs}, {"overlay_ms", rs.overlayMs}, {"step_ms", rs.stepMs},
+                                       {"copy_ms", rs.copyMs}, {"reach_ms", rs.reachMs}, {"force_ms", rs.forceMs},
+                                       {"force_build_ms", rs.forceBuildMs}, {"force_apply_ms", rs.forceApplyMs},
+                                       {"force_measure", {{"enabled", waterCore->riverForceMeasure()}, {"sampled", rs.forceMeasureEnabled},
+                                                          {"frame", rs.forceMeasureFrame}, {"active", rs.forceMeasureActive},
+                                                          {"candidates", rs.forceMeasureCandidates}, {"produced", rs.forceMeasureProduced},
+                                                          {"reach_candidates", rs.forceMeasureReachCandidates},
+                                                          {"record_candidates", rs.forceMeasureRecordCandidates},
+                                                          {"depth_first", rs.forceMeasureDepthFirst},
+                                                          {"depth_unchanged", rs.forceMeasureDepthUnchanged},
+                                                          {"depth_changed", rs.forceMeasureDepthChanged},
+                                                          {"filter_ms", rs.forceMeasureFilterMs}, {"shear_ms", rs.forceMeasureShearMs},
+                                                          {"hash_ms", rs.forceMeasureHashMs}, {"total_ms", rs.forceMeasureTotalMs}}},
+                                       {"bodies_ms", rs.bodiesMs}, {"count_ms", rs.countMs},
+                                       {"overlay_visited_cells", rs.overlayVisitedCells},
                                        {"max_ms", {{"all", rs.msMax}, {"shift", rs.shiftMsMax}, {"rebuild", rs.rebuildMsMax}, {"overlay", rs.overlayMsMax}, {"step", rs.stepMsMax}}},
                                        {"made", rs.made}, {"dropped", rs.dropped}, {"waiting", rs.waiting}, {"ms", rs.ms},
                                        {"asleep", waterCore->riverRippleLayer() ? waterCore->riverRippleLayer()->asleep() : true}}; }()}};
@@ -14712,7 +15038,7 @@ void Application::registerWaterCommands() {
                                   {"released_cap", km.releasedCap}, {"released_orphan", km.releasedOrphan}, {"released_oom", km.releasedOom},
                                   {"buffers_adopted", km.buffersAdopted}, {"buffers_allocated", km.buffersAllocated},
                                   {"last_sleep_free_ms", km.lastSleepFreeMs}, {"max_pump_ms", km.maxPumpMs},
-                                  {"patch_spare", {{"held", km.patchSpareHeld}, {"bytes", km.patchSpareBytes}, {"kept", km.patchSpareKept},   // 58 item 1
+                                  {"patch_spare", {{"held", km.patchSpareHeld}, {"bytes", km.patchSpareBytes}, {"slots", km.patchSpareSlots}, {"last_patch_slots", waterCore->lastPatchSlots()}, {"kept", km.patchSpareKept},   // 58 item 1
                                                    {"adopted", km.patchSpareAdopted}, {"released", km.patchSpareReleased}, {"last_patch_adopted", km.lastPatchAdopted}}}}; }
                  const auto& ls = waterCore->sleptLoadStats();           // 35 (A2c): what the last world load restored
                  s["restored"] = ls.restored; s["restore_skipped"] = ls.skipped; s["restore_error"] = ls.error;
@@ -14730,7 +15056,7 @@ void Application::registerWaterCommands() {
                                        {"ticks_no_window", gp ? gp->wetStats().pressNoWindow : 0u}}; }()},
              {"moving_solids", {{"volumes", sf.volumes}, {"bodies", sf.bodies}, {"cells", sf.rasterCells}, {"body_volume_m3", sf.bodyVolume},
                                 {"fresh_cells", sf.freshCells}, {"wake_cells", sf.wakeCells}, {"cpu_rate_cells", sf.rateCells}, {"cpu_rate_m3s", sf.rate},
-                                {"clamped", sf.clamped}, {"flip_refused", sf.flipRefused}, {"refused_no_window", m_refusedNoWindow},
+                                {"clamped", sf.clamped}, {"refused_no_window", m_refusedNoWindow},
                                 {"wet_bodies", gp ? gp->wetBodies().size() : 0}, {"boxes", gp ? gp->wetStats().boxes : 0u},
                                 {"boxes_dropped", gp ? gp->wetStats().boxesDropped : 0u}, {"records_total", gp ? gp->wetStats().recordsTotal : 0ull},
                                 {"records_dropped", gp ? gp->wetStats().recordsDropped : 0ull}}},
@@ -14777,7 +15103,7 @@ void Application::registerWaterCommands() {
         }
         if (cmd.params.contains("debug")) {   // 0 off, 1 normals, 2 body, 3 reflection, 4 thickness, 5 fresnel (water_common.glsl taps), 6 foam/flow (G2)
             const auto& d = cmd.params["debug"];
-            renderCoordinator->setWaterCoreDebugMode(d.is_boolean() ? (d.get<bool>() ? 1 : 0) : std::clamp(d.get<int>(), 0, 9));   // 7: the ripple height (22); 8: reflected ray vs sun / horizon (22.11); 9: the ripple slope after L2's fade (43)
+            renderCoordinator->setWaterCoreDebugMode(d.is_boolean() ? (d.get<bool>() ? 1 : 0) : std::clamp(d.get<int>(), 0, 11));   // 7: ripple height; 8: reflected ray; 9: source-separated disturbance; 10/11: ambient/shadow perf A/B
         }
         if (cmd.params.contains("scatter")) {   // WaterCore 21.3 A/B: "lit" (default) or "legacy" (the pre-21.3 constant glow)
             const std::string sc = cmd.params.value("scatter", std::string("lit"));
@@ -14816,8 +15142,10 @@ void Application::registerWaterCommands() {
                 tiles["holes_deferred"] = gs->holesDeferred; tiles["oldest_wait_frames"] = gs->oldestWaitFrames;   // 27.27: the upload order
             }
         }
-        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"follow", m_waterCpu.follow}, {"feed", m_waterCpu.feed}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
-        if (waterCore) { const auto& u = waterCore->updateCpu(); tiles["water_cpu_ms"]["in_update"] = {{"occupancy", u.occupancy}, {"step", u.step}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep},
+        tiles["water_cpu_ms"] = {{"total", m_waterCpu.total}, {"update", m_waterCpu.update}, {"follow", m_waterCpu.follow}, {"feed", m_waterCpu.feed},
+                                 {"follow_river", m_waterCpu.followRiver}, {"follow_shore", m_waterCpu.followShore}, {"feed_surf", m_waterCpu.feedSurf},
+                                 {"feed_skin", m_waterCpu.feedSkin}, {"feed_ripples", m_waterCpu.feedRipples}, {"feed_edge", m_waterCpu.feedEdge}, {"motion", m_waterCpu.motion}, {"bodies", m_waterCpu.bodies}, {"solids", m_waterCpu.solids}, {"pressure", m_waterCpu.pressure}, {"exchange", m_waterCpu.exchange}};   // 26.30 step 3
+        if (waterCore) { const auto& u = waterCore->updateCpu(); tiles["water_cpu_ms"]["in_update"] = {{"residency", u.residency}, {"kept", u.kept}, {"retiring", u.retiring}, {"generated_cleanup", u.generatedCleanup}, {"pipeline_warm", u.pipelineWarm}, {"patch_pump", u.patchPump}, {"occupancy", u.occupancy}, {"step", u.step}, {"prefetch", u.prefetch}, {"droplets", u.droplets}, {"ripples", u.ripples}, {"sleep", u.sleep},
                                                                                        {"step_call", u.stepCall}, {"births", u.births}, {"r_collect", u.rCollect}, {"r_mask", u.rMask}, {"r_layer", u.rLayer}, {"r_submit", u.rSubmit}}; }
         r = {{"mode", Core::Water::waterCoreRenderModeName(renderCoordinator->waterCoreRenderMode())}, {"tiles", tiles},
              {"mesh_vertices", renderCoordinator->waterCoreMeshVertices()}, {"top_quads", renderCoordinator->waterCoreMeshTopQuads()},
@@ -14829,11 +15157,20 @@ void Application::registerWaterCommands() {
     });
     reg.on("water_av_realtime", [this, noCore](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!waterCore) return noCore(r);
+        using M = Core::Water::WaterCoreManager;
         if (cmd.params.contains("on")) waterCore->setRealtime(cmd.params.value("on", false));
+        // 62.14 measurement A/B: keep the last completed draw output while an async call is
+        // still queued, retaining fixed ticks for the next ready call instead of fence-waiting.
+        if (cmd.params.contains("defer_busy_async")) M::s_deferBusyAsync = cmd.params.value("defer_busy_async", false);
         // 58.10: max_ticks (1..4, default 4) - the ticks a frame's water call may take; echoed with the ticks dropped so far
         if (cmd.params.contains("max_ticks") && cmd.params["max_ticks"].is_number())
-            Core::Water::WaterCoreManager::s_maxTicksPerFrame = std::clamp(cmd.params["max_ticks"].get<int>(), 1, Core::Water::WaterCoreManager::kMaxTicksPerFrame);
-        r = {{"realtime", waterCore->realtime()}, {"max_ticks", Core::Water::WaterCoreManager::s_maxTicksPerFrame}, {"ticks_dropped", waterCore->ticksDropped()}};
+            M::s_maxTicksPerFrame = std::clamp(cmd.params["max_ticks"].get<int>(), 1, M::kMaxTicksPerFrame);
+        const auto d = waterCore->asyncDeferralStats();
+        r = {{"realtime", waterCore->realtime()}, {"max_ticks", M::s_maxTicksPerFrame}, {"ticks_dropped", waterCore->ticksDropped()},
+             {"defer_busy_async", M::s_deferBusyAsync},
+             {"async_deferral", {{"busy_frames", d.busyFrames}, {"deferred_ticks", d.deferredTicks},
+                                  {"recovered_ticks", d.recoveredTicks}, {"backlog_ticks", d.backlogTicks},
+                                  {"max_backlog_ticks", d.maxBacklogTicks}}}};
     });
 
     // The bake's sea-level configuration + the Â§2e closed-basin detector, queryable at runtime.
@@ -16605,7 +16942,7 @@ void Application::registerEffectsCommands() {
             // isolation, light-march count), 19 = crack field. The clamp stopped at 11 on BOTH
             // sides of the 2026-09-23 merge, which made 12-18 unreachable from the editor and let
             // main's mode-11 probe shadow the crack view -- see voxel.frag.
-            vulkanDevice->setDebugShadowMode(std::clamp(cmd.params["mode"].get<int>(), 0, 19));
+            vulkanDevice->setDebugShadowMode(std::clamp(cmd.params["mode"].get<int>(), 0, 20));
         r = {{"success", true},
              {"distance", Graphics::RenderCoordinator::s_shadowDistance},
              {"near_enabled", Graphics::RenderCoordinator::s_nearShadowEnabled},
@@ -18488,6 +18825,10 @@ void Application::processAPICommands() {
                         mkdir(screenshotDir.c_str(), 0755);
                         #endif
 
+                        const std::string format = cmd.params.value("format", "png");
+                        const bool raw = format == "rgba";
+                        const bool bitmap = format == "bmp";
+
                         // Generate timestamped filename
                         auto now = std::chrono::system_clock::now();
                         auto time = std::chrono::system_clock::to_time_t(now);
@@ -18503,23 +18844,34 @@ void Application::processAPICommands() {
                         oss << screenshotDir << "/screenshot_"
                             << std::put_time(&tm_buf, "%Y%m%d_%H%M%S")
                             << "_" << std::setfill('0') << std::setw(3) << ms.count()
-                            << ".png";
+                            << (raw ? ".rgba" : (bitmap ? ".bmp" : ".png"));
                         std::string filepath = oss.str();
 
-                        // Write PNG using stbi_write_png (writes to file)
-                        int ok = stbi_write_png(filepath.c_str(), w, h, 4, pixels.data(), w * 4);
+                        // Raw RGBA avoids all encoder work for a timed sequence. The recorder can
+                        // stream these bytes straight into ffmpeg and remove each temporary frame.
+                        int ok = 0;
+                        if (raw) {
+                            std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
+                            out.write(reinterpret_cast<const char*>(pixels.data()),
+                                      static_cast<std::streamsize>(pixels.size()));
+                            ok = out.good() ? 1 : 0;
+                        } else {
+                            ok = bitmap
+                                ? stbi_write_bmp(filepath.c_str(), w, h, 4, pixels.data())
+                                : stbi_write_png(filepath.c_str(), w, h, 4, pixels.data(), w * 4);
+                        }
                         if (ok) {
                             response = {
                                 {"success", true},
                                 {"width", w},
                                 {"height", h},
-                                {"format", "png"},
+                                {"format", raw ? "rgba8" : (bitmap ? "bmp" : "png")},
                                 {"path", filepath},
                                 {"size_pixels", w * h}
                             };
                             LOG_INFO("Application", "Screenshot saved to {}", filepath);
                         } else {
-                            response = {{"error", "Failed to write PNG file"}};
+                            response = {{"error", "Failed to write screenshot file"}};
                         }
                     }
                 }
@@ -23545,19 +23897,21 @@ void Application::setupDefaultDockLayout(unsigned int dockSpaceId) {
     ImGui::DockBuilderFinish(dockSpaceId);
 }
 
-// The bed of a shore column: the micro occupancy's highest solid in [yLo, yHi) at the column centre
-// (Unknown = a wall: the 5.1 hold rule). At 1/3 m columns this is what lets subcube terrain shape the swash.
+// The bed of a shore column: the 1/8 m occupancy's highest solid in [yLo, yHi) at the column centre
+// (Unknown = a wall: the 5.1 hold rule).
 Core::Water::BedQuery Application::shoreBedQuery() {
     using namespace Core::Water;
     return [this](float wx, float wz, float yLo, float yHi) -> BedSample {
         const auto* occ = renderCoordinator ? renderCoordinator->lightOccupancy() : nullptr;
         if (!occ) return BedSample{false, 0.0f};
-        const int mx = static_cast<int>(std::floor(wx * 9.0f)), mz = static_cast<int>(std::floor(wz * 9.0f));
-        const int myHi = static_cast<int>(std::ceil(yHi * 9.0f)) - 1, myLo = static_cast<int>(std::floor(yLo * 9.0f));
+        const int mx = static_cast<int>(std::floor(wx * kWaterCellsPerMeter));
+        const int mz = static_cast<int>(std::floor(wz * kWaterCellsPerMeter));
+        const int myHi = static_cast<int>(std::ceil(yHi * kWaterCellsPerMeter)) - 1;
+        const int myLo = static_cast<int>(std::floor(yLo * kWaterCellsPerMeter));
         for (int my = myHi; my >= myLo; --my) {
-            const Graphics::OccupancyState st = occ->stateAtMicro(glm::ivec3(mx, my, mz));
+            const Graphics::OccupancyState st = occ->stateAtVoxel8(glm::ivec3(mx, my, mz));
             if (st == Graphics::OccupancyState::Unknown) return BedSample{false, 0.0f};
-            if (st == Graphics::OccupancyState::Solid) return BedSample{true, static_cast<float>(my + 1) / 9.0f};
+            if (st == Graphics::OccupancyState::Solid) return BedSample{true, static_cast<float>(my + 1) * kWaterCellSizeM};
         }
         return BedSample{true, yLo};
     };

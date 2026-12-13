@@ -7,6 +7,7 @@
 #include "core/water/WaterCoreManager.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -37,10 +38,10 @@ struct SpanStore {
     }
 };
 
-// one pond: a 1/9 m CPU volume over x, z 0..3 (floor at y 0), half a metre of water, slept into the store
+// one pond: a canonical 1/8 m CPU volume over x, z 0..3 (floor at y 0), half a metre of water, slept into the store
 int sleepPond(WaterCoreManager& m, glm::ivec3 lo, glm::ivec3 hi) {
     std::string err;
-    const int id = m.create(lo, hi, 1.0f / 9.0f, "eulerian", &err, "cpu");
+    const int id = m.create(lo, hi, kWaterCellSizeM, "eulerian", &err, "cpu");
     EXPECT_NE(id, 0) << err;
     m.placeBox(glm::ivec3(lo.x, lo.y, lo.z), glm::ivec3(hi.x, lo.y, hi.z), 0.5f, nullptr);
     const WriteBackRecord r = m.sleep(id, true);   // a flat placed layer: forced (the quiet-tick count is not what is tested)
@@ -68,7 +69,7 @@ TEST(WaterSleptPersist, TheBoxesRoundTripBitExact) {
     ASSERT_EQ(b.sleptVolumes().size(), 2u);
     for (size_t i = 0; i < 2; ++i) {
         const auto& x = a.sleptVolumes()[i]; const auto& y = b.sleptVolumes()[i];
-        EXPECT_EQ(x.lo, y.lo); EXPECT_EQ(x.hi, y.hi); EXPECT_EQ(x.cellSize, y.cellSize);   // bit-exact: 1/9 through JSON
+        EXPECT_EQ(x.lo, y.lo); EXPECT_EQ(x.hi, y.hi); EXPECT_EQ(x.cellSize, y.cellSize);   // bit-exact: 1/8 through JSON
         EXPECT_EQ(x.transport, y.transport); EXPECT_EQ(x.backend, y.backend); EXPECT_EQ(x.sweeps, y.sweeps);
         EXPECT_EQ(x.partialWake, y.partialWake); EXPECT_EQ(x.recordTiles, y.recordTiles); EXPECT_EQ(x.tallBandM, y.tallBandM);
     }
@@ -79,6 +80,16 @@ TEST(WaterSleptPersist, TheBoxesRoundTripBitExact) {
     ASSERT_EQ(ids.size(), 1u) << "the restored box did not wake";
     EXPECT_EQ(b.sleptVolumes().size(), 1u);
     EXPECT_NEAR(b.totalMass(), 16.0 * 0.5, 1e-3) << "the woken pond does not hold the record's water";
+}
+
+TEST(WaterSleptPersist, ADirectlyRecordedLakeAlwaysWakesOnTheCanonicalLattice) {
+    WaterCoreManager m([](const glm::ivec3& voxel8) -> int { return voxel8.y < 0 ? 1 : 0; });
+    SpanStore st; st.install(m);
+    WaterCoreManager::SleptVolume settings;
+    settings.cellSize = 1.0f / 9.0f;   // legacy caller input must not select the simulation model
+    ASSERT_GT(m.recordLake({0, 0, 0}, {1, 0, 1}, 0.0f, 0.5f, settings), 0.0);
+    ASSERT_EQ(m.sleptVolumes().size(), 1u);
+    EXPECT_FLOAT_EQ(m.sleptVolumes()[0].cellSize, kWaterCellSizeM);
 }
 
 TEST(WaterSleptPersist, ALoadReplacesTheList) {
@@ -116,7 +127,7 @@ TEST(WaterSleptPersist, BadBoxesAreSkippedAndCounted) {
     EXPECT_EQ(m.sleptLoadStats().restored, 1);
     EXPECT_EQ(m.sleptLoadStats().skipped, 4) << "a cell size off the grid, an inverted box, a short corner, a missing corner";
     ASSERT_EQ(m.sleptVolumes().size(), 1u);
-    EXPECT_FLOAT_EQ(m.sleptVolumes()[0].cellSize, 1.0f / 9.0f) << "the cell size is snapped to the exact grid fraction";
+    EXPECT_FLOAT_EQ(m.sleptVolumes()[0].cellSize, kWaterCellSizeM) << "the legacy box was not migrated to the canonical grid";
 }
 
 // WaterCore 36 (plan A2d, 32.2 item 4): the wake-on-touch default is a pinned contract. Red shown with the constant flipped to false.
@@ -186,8 +197,8 @@ TEST(WaterFarRecordDry, OffItChangesNothingOnAFarPondNeverWakes) {
 }
 
 // 39 (A2f step 1): the cheaper wake must make the SAME volume, cell for cell. The fingerprints below were taken from the code before
-// step 1 (2026-10-26) - any change to what a create or a wake produces turns them red. The world: a floor, scattered solid micro
-// cells and an Unknown patch (the hold boundary), read at 1/9 m (one sample a cell) and 1/3 m (the 3x3x3 lattice).
+// step 1 (2026-10-26) - any change to what a create or a wake produces turns them red. The world: a floor, scattered solid terrain
+// voxels and an Unknown patch (the hold boundary), read at canonical 1/8 m (one sample a cell) and legacy 1/3 m (the 3x3x3 lattice).
 namespace {
 int patternState(const glm::ivec3& m) {
     if (m.y < 0) return 1;
@@ -215,31 +226,65 @@ uint64_t gridPrint(const WaterGrid& cg) {
 }  // namespace
 
 TEST(WaterWakeSame, ACreateAndAWakeMakeTheSameVolumeCellForCell) {
-    const std::map<std::string, uint64_t> want = {{"create_1/9", 0x74fccb2bfd545cf6ull}, {"create_1/3", 0xf2184c12c831cd32ull},
-                                                  {"wake_1/9", 0x47f942147d559e17ull}};
+    const std::map<std::string, uint64_t> want = {
+        {"create_1/8", 0x674d01f7bb0a4166ull}, {"create_1/3", 0x8247cb05bff89f68ull},
+        {"wake_1/8", 0x1ba360de38365a4cull}, {"wake_1/8_level", 0x1ba360de38365a4cull}};
     for (const int threads : {1, 4}) {   // step 1b: one thread, and the read split over four (patternState only reads)
     SCOPED_TRACE("occupancy threads " + std::to_string(threads));
     std::map<std::string, uint64_t> got;
-    for (const float h : {1.0f / 9.0f, 1.0f / 3.0f}) {
+    for (const float h : {kWaterCellSizeM, 1.0f / 3.0f}) {
         WaterCoreManager m(patternState);
         m.setStateQueryThreadSafe(threads > 1, threads);
         std::string err;
         const int id = m.create({0, 0, 0}, {5, 3, 5}, h, "eulerian", &err, "cpu");
         ASSERT_NE(id, 0) << err;
-        got[h < 0.2f ? "create_1/9" : "create_1/3"] = gridPrint(*m.gridForTest(id));
+        got[h < 0.2f ? "create_1/8" : "create_1/3"] = gridPrint(*m.gridForTest(id));
     }
-    {   // a wake: slept into the record and woken from it (create + the seed from the spans)
+    // a wake: slept into the record and woken from it (create + the seed from the spans). This world's pattern scatters SOLID cells
+    // through the water (1 in 7) - the part-solid columns 58.18 is about. The rule before (both TEST switches) must reproduce the
+    // pinned print (my change is the only difference); the rule now (a run's top = the water's LEVEL) changes it - pinned as
+    // wake_1/8_level - and must lose no water the rule before kept and stand no further from the pond that slept. (A forced sleep of
+    // this placed layer is not the pond at rest: both rules wake ~0.42 m^3 short of what was placed - measured, the harness's.)
+    double massBefore = 0.0, massNow = 0.0; float worstBefore = 0.0f, worstNow = 0.0f;
+    for (const bool before : {true, false}) {
+        s_writeBackTopIsMassForTest = before; s_seedPastTopForTest = before;
         WaterCoreManager m(patternState);
         m.setStateQueryThreadSafe(threads > 1, threads);
         SpanStore st; st.install(m);
-        sleepPond(m, {0, 0, 0}, {3, 3, 3});
+        std::string err;
+        const int id = m.create({0, 0, 0}, {3, 3, 3}, kWaterCellSizeM, "eulerian", &err, "cpu");
+        ASSERT_NE(id, 0) << err;
+        m.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(3, 0, 3), 0.5f, nullptr);
+        const WaterGrid& g0 = *m.gridForTest(id);
+        const double mass0 = g0.totalMass();
+        std::map<std::pair<int, int>, float> s0;   // world cell column -> the surface the pond had
+        for (int z = 0; z < g0.nz(); ++z) for (int x = 0; x < g0.nx(); ++x)
+            s0[{g0.spec().origin.x + x, g0.spec().origin.z + z}] = g0.surfaceWorldY(x, z);
+        ASSERT_TRUE(m.sleep(id, true).ok);
         const auto ids = m.wakeSleptTouching({bodyAt({2.0f, 1.0f, 2.0f})});
         ASSERT_EQ(ids.size(), 1u);
-        got["wake_1/9"] = gridPrint(*m.gridForTest(ids[0]));
+        const WaterGrid& g1 = *m.gridForTest(ids[0]);
+        float worst = 0.0f; int both = 0, wetDry = 0;
+        for (int z = 0; z < g1.nz(); ++z) for (int x = 0; x < g1.nx(); ++x) {
+            const auto it = s0.find({g1.spec().origin.x + x, g1.spec().origin.z + z});
+            if (it == s0.end()) continue;
+            const float a = it->second, b = g1.surfaceWorldY(x, z);
+            if (std::isnan(a) != std::isnan(b)) { ++wetDry; continue; }
+            if (!std::isnan(a)) { ++both; worst = std::max(worst, std::abs(a - b)); }
+        }
+        s_writeBackTopIsMassForTest = false; s_seedPastTopForTest = false;
+        std::printf("  threads %d, the wake by the rule %s: %d cell columns wet in both, surface off by up to %.4f m (%d wet in one only); water %.9f "
+                    "slept -> %.9f woken m^3\n", threads, before ? "BEFORE" : "now", both, worst, wetDry, mass0, g1.totalMass());
+        got[before ? "wake_1/8" : "wake_1/8_level"] = gridPrint(g1);
+        (before ? massBefore : massNow) = g1.totalMass();
+        (before ? worstBefore : worstNow) = worst;
     }
+    // the rule now loses no water the rule before kept, and stands no further from the pond that slept
+    EXPECT_NEAR(massNow, massBefore, 1e-6);
+    EXPECT_LE(worstNow, worstBefore + 1e-5f);
     for (const auto& [k, v] : got) {
         std::printf("  threads %d  %s = 0x%016llxull\n", threads, k.c_str(), static_cast<unsigned long long>(v));
-        EXPECT_EQ(v, want.at(k)) << k << ": the volume differs from the one the code before step 1 made";
+        EXPECT_EQ(v, want.at(k)) << k << ": the volume differs from the canonical 1/8 migration reference";
     }
     }
 }

@@ -20,6 +20,8 @@
 //           that moved further ROSE (its reference follows) - the rising columns' box (cells), their tops' range, how many, the largest
 //           move, and the flow's largest and how many over 0.08 m/s, into motion[] (atomics; the host reads them after the call). A dry
 //           column or one with a body at its surface has no reference (NaN), as takeMotion's
+//   mode 10 preparation only: rebuild a dense rectangle of columns. iparam packs x0/z0 in 16-bit halves;
+//           colCount packs width/height. Used while record tiles remain the other drawer.
 //   mode 2  TEST ONLY: expand every quad (each column's first-run top, then the list) into vertices (WaterSurfaceVertex, 12 floats)
 //           through wspQuad - what the vertex shader draws; pc.iparam = the ripple layer + 1
 // pc.param0 / pc.param1 = the field's origin x / z (cells, exact as floats); pc.h the cell size.
@@ -32,6 +34,8 @@
 #define WSP_MESH_QUAL
 #define WSP_SURF_QUAL
 #define WSP_OWN_TOP_AT_RECORD (PC_OWN_TOP_AT_RECORD != 0)   // 58.11
+layout(std430, set = 0, binding = 12) readonly buffer SurfaceRestTop { float surfaceRestTopD[]; };
+#define WSP_REST_TOP(c) surfaceRestTopD[c]
 #include "water_surface_pull.glsl"
 layout(local_size_x = 64) in;
 layout(std430, set = 0, binding = 3) buffer List { uint list[]; };
@@ -53,7 +57,7 @@ void meshColumn(WspGeo g, int x, int z) {
     uint meta = uint(n);
     for (int r = 0; r < 4; ++r) {
         if (r >= n) break;
-        const float top = surfD[c].top[r], bottom = surfD[c].bottom[r];
+        const float top = wspVisibleTop(c, r), bottom = surfD[c].bottom[r];
         precise float hi = top + g.h;
         const float lo = bottom;
         const float y00 = wspCornerY(g, x, z, 0, 0, lo, hi, top), y10 = wspCornerY(g, x, z, 1, 0, lo, hi, top);
@@ -136,6 +140,11 @@ void main() {
     } else if (pc.mode == 3) {
         if (id >= nCols) return;
         meshColumn(g, int(id % uint(pc.nx)), int(id / uint(pc.nx)));
+    } else if (pc.mode == 10) {
+        const int x0 = pc.iparam & 0xffff, z0 = (pc.iparam >> 16) & 0xffff;
+        const int w = pc.colCount & 0xffff, h = (pc.colCount >> 16) & 0xffff;
+        if (id >= uint(w * h)) return;
+        meshColumn(g, x0 + int(id % uint(w)), z0 + int(id / uint(w)));
     } else if (pc.mode == 4) {
         if (id >= nCols) return;
         if (surfD[id].runs < 0.0) return;   // a recorded tile's column: the record's (its mark stays - the host re-marks it after its own full read)
@@ -193,7 +202,7 @@ void main() {
             const uint o = (q * 4u + uint(k)) * 12u;
             vtx[o + 0u] = p[k].x; vtx[o + 1u] = p[k].y; vtx[o + 2u] = p[k].z; vtx[o + 3u] = depth;
             vtx[o + 4u] = nrm.x; vtx[o + 5u] = nrm.y; vtx[o + 6u] = nrm.z; vtx[o + 7u] = side;
-            vtx[o + 8u] = foam; vtx[o + 9u] = flow.x; vtx[o + 10u] = flow.y; vtx[o + 11u] = float(pc.iparam);
+            vtx[o + 8u] = wspFoamAt(g, c, r, face, k, foam); vtx[o + 9u] = flow.x; vtx[o + 10u] = flow.y; vtx[o + 11u] = float(pc.iparam);
         }
     }
 }

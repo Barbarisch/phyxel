@@ -207,10 +207,11 @@ TEST(WaterRippleTest, FaintRingsHandOverToSleepInTheirTime) {
     EXPECT_GT(worstDrop, 0.6f) << "a fade, not a snap";
 }
 
-// R-T6 - chunk-blind: two layers whose origins differ by one chunk (32 m = 288 lattice cells), the same kick at the
+// R-T6 - chunk-blind: two layers whose origins differ by one 32 m chunk, the same kick at the
 // corresponding world points (one straddling the seam x = 96 m) -> bit-equal fields.
 TEST(WaterRippleTest, ChunkSeamIsInvisible) {
-    RippleLayer a({860, 0}, 40, 40), b({860 + 288, 0}, 40, 40);
+    constexpr int kChunkCells = 32 * kWaterCellsPerMeter;
+    RippleLayer a({764, 0}, 40, 40), b({764 + kChunkCells, 0}, 40, 40);
     const float ax = 96.0f + 0.05f, bx = ax + 32.0f;   // a's kick sits at the x = 96 m chunk seam
     a.addImpulse(ax, 2.0f, 10.0f); b.addImpulse(bx, 2.0f, 10.0f);
     for (int s = 0; s < 60; ++s) { a.step(1.0f / 60.0f); b.step(1.0f / 60.0f); }
@@ -404,11 +405,59 @@ TEST(WaterRippleTest, ImpulseFieldEqualsPerCellImpulses) {
     EXPECT_LE(worst, 1e-5f * peak);
 }
 
+TEST(WaterRippleTest, SparseCellImpulsesEqualTheDenseImpulseField) {
+    RippleLayer dense({0, 0}, 80, 60), sparse({0, 0}, 80, 60);
+    dense.setOpenBorder(false); sparse.setOpenBorder(false);
+    std::vector<float> raw(80 * 60, 0.0f);
+    std::vector<std::pair<uint32_t, float>> cells;
+    for (int z = 2; z < 58; ++z) for (int x = 2; x < 78; ++x) {
+        if ((x + 3 * z) % 5 != 0) continue;
+        const float v = 0.01f * static_cast<float>((x * 17 + z * 31) % 23 - 11);
+        const uint32_t i = static_cast<uint32_t>(dense.idx(x, z));
+        raw[i] = v; cells.emplace_back(i, v);
+    }
+    dense.addImpulseField(raw);
+    sparse.addImpulseCells(cells);
+    dense.step(RippleLayer::kStep); sparse.step(RippleLayer::kStep);
+    float worst = 0.0f, peak = 0.0f;
+    for (int z = 0; z < 60; ++z) for (int x = 0; x < 80; ++x) {
+        worst = std::max(worst, std::abs(dense.height(x, z) - sparse.height(x, z)));
+        peak = std::max(peak, std::abs(dense.height(x, z)));
+    }
+    ASSERT_GT(peak, 0.0f);
+    EXPECT_LE(worst, 1e-5f * peak);
+}
+
+TEST(WaterRippleTest, SparseCellImpulsesExactlyMatchIndividualImpulsesAtEdgesAndInterior) {
+    constexpr int nx = 19, nz = 17;
+    RippleLayer individual({0, 0}, nx, nz), sparse({0, 0}, nx, nz);
+    individual.setOpenBorder(false); sparse.setOpenBorder(false);
+    const std::vector<std::pair<uint32_t, float>> cells = {
+        {static_cast<uint32_t>(individual.idx(0, 0)), 0.17f},
+        {static_cast<uint32_t>(individual.idx(nx - 1, 0)), -0.08f},
+        {static_cast<uint32_t>(individual.idx(0, nz - 1)), 0.11f},
+        {static_cast<uint32_t>(individual.idx(nx - 1, nz - 1)), -0.04f},
+        {static_cast<uint32_t>(individual.idx(0, 8)), 0.07f},
+        {static_cast<uint32_t>(individual.idx(9, 0)), -0.13f},
+        {static_cast<uint32_t>(individual.idx(9, 8)), 0.19f},
+        {static_cast<uint32_t>(individual.idx(10, 8)), -0.03f},
+    };
+    for (const auto& [ui, value] : cells) {
+        const int z = static_cast<int>(ui) / nx;
+        const int x = static_cast<int>(ui) - z * nx;
+        individual.addImpulse((x + 0.5f) * RippleLayer::kPitch,
+                              (z + 0.5f) * RippleLayer::kPitch, value);
+    }
+    sparse.addImpulseCells(cells);
+    individual.step(RippleLayer::kStep); sparse.step(RippleLayer::kStep);
+    for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x)
+        EXPECT_FLOAT_EQ(individual.height(x, z), sparse.height(x, z)) << "cell " << x << "," << z;
+}
+
 }  // namespace Phyxel::Core::Water
 
 namespace Phyxel::Core::Water {
-// 26.13 P3a: every volume's ripple layer is ONE window rule (25.26 RC, 26.13; moved here from the retired WaterColumnTest, 26.27). A 100 m volume (900 lattice cells
-// long) gets a 384-cell window that follows the view point in 4 m steps (RED before: refused - over 512 cells, no ripples);
+// 26.13 P3a: every volume's ripple layer is ONE window rule. A 100 m volume gets the configured window that follows the viewer;
 // a 4 x 4 m pond's layer is its whole box at its corner, as before.
 TEST(WaterRippleTest, EveryVolumeGetsTheRippleWindow) {
     // the reach OFF (L2's off rule = the window as it was): a fixed 384-cell side, a pond 180 m away still has its layer
@@ -417,9 +466,9 @@ TEST(WaterRippleTest, EveryVolumeGetsTheRippleWindow) {
     auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
     WaterCoreManager mgr{state};
     std::string err;
-    const int creek = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(99, 0, 1), 1.0f / 9.0f, "eulerian", &err, "cpu");
+    const int creek = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(99, 0, 1), kWaterCellSizeM, "eulerian", &err, "cpu");
     ASSERT_NE(creek, 0) << err;
-    const int pond = mgr.create(glm::ivec3(200, 0, 0), glm::ivec3(203, 0, 3), 1.0f / 9.0f, "eulerian", &err, "cpu");
+    const int pond = mgr.create(glm::ivec3(200, 0, 0), glm::ivec3(203, 0, 3), kWaterCellSizeM, "eulerian", &err, "cpu");
     ASSERT_NE(pond, 0) << err;
     mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(99, 0, 1), 0.3f, nullptr);
     mgr.placeBox(glm::ivec3(200, 0, 0), glm::ivec3(203, 0, 3), 0.3f, nullptr);
@@ -433,16 +482,17 @@ TEST(WaterRippleTest, EveryVolumeGetsTheRippleWindow) {
     const RippleLayer* c = layers[0]; const RippleLayer* p = layers[1];
     std::printf("  creek window %d x %d at (%d, %d); pond layer %d x %d at (%d, %d)\n", c->nx(), c->nz(), c->origin().x, c->origin().y, p->nx(), p->nz(), p->origin().x, p->origin().y);
     EXPECT_EQ(c->nx(), WaterCoreManager::kColumnRippleWindow);
-    EXPECT_EQ(c->nz(), 18);
-    EXPECT_EQ(c->origin().x, std::max(0, 20 * 9 - WaterCoreManager::kColumnRippleWindow / 2)) << "centred on the view, clamped to the box";
-    EXPECT_EQ(p->nx(), 36); EXPECT_EQ(p->nz(), 36);
-    EXPECT_EQ(p->origin(), glm::ivec2(200 * 9, 0));
+    EXPECT_EQ(c->nz(), 2 * kWaterCellsPerMeter);
+    EXPECT_EQ(c->origin().x, std::max(0, 20 * kWaterCellsPerMeter - WaterCoreManager::kColumnRippleWindow / 2)) << "centred on the view, clamped to the box";
+    EXPECT_EQ(p->nx(), 4 * kWaterCellsPerMeter); EXPECT_EQ(p->nz(), 4 * kWaterCellsPerMeter);
+    EXPECT_EQ(p->origin(), glm::ivec2(200 * kWaterCellsPerMeter, 0));
     mgr.setViewPoint(glm::vec3(80.0f, 1.0f, 1.0f));   // the camera walks down the creek: the window follows (clamped to the box end)
     mgr.update(1.0f / 60.0f);
     layers = mgr.rippleLayers();
     std::printf("  after the view moves to x 80: creek window at (%d, %d)\n", layers[0]->origin().x, layers[0]->origin().y);
-    EXPECT_EQ(layers[0]->origin().x, std::min(80 * 9 - WaterCoreManager::kColumnRippleWindow / 2, 100 * 9 - WaterCoreManager::kColumnRippleWindow));
-    EXPECT_EQ(layers[1]->origin(), glm::ivec2(200 * 9, 0)) << "the pond's layer never moves (it is its whole box)";
+    EXPECT_EQ(layers[0]->origin().x, std::min(80 * kWaterCellsPerMeter - WaterCoreManager::kColumnRippleWindow / 2,
+                                              100 * kWaterCellsPerMeter - WaterCoreManager::kColumnRippleWindow));
+    EXPECT_EQ(layers[1]->origin(), glm::ivec2(200 * kWaterCellsPerMeter, 0)) << "the pond's layer never moves (it is its whole box)";
 }
 
 // ---- L2 (43): ripple layers by the reach, slots nearest first -----------------------------------------------------------------
@@ -530,7 +580,7 @@ TEST(WaterRippleTest, L2APondBeyondTheReachHasNoLayer) {
     EXPECT_EQ(at(-2.0f), 0) << "ripple_m 0: none, even with the viewer over the pond";
     WaterCoreManager::s_locality.rippleM = 24.0f;
     EXPECT_EQ(at(-2.0f), 1);
-    EXPECT_EQ(mgr.rippleStats().windowSide, 512);
+    EXPECT_EQ(mgr.rippleStats().windowSide, WaterLocality::rippleWindowSide(24.0f));
     WaterCoreManager::s_locality.rippleReach = false;
     EXPECT_EQ(at(200.0f), 1) << "off: the layer is remade under the old rule and kept at any distance";
     EXPECT_EQ(mgr.rippleStats().windowSide, WaterCoreManager::s_locality.rippleWindowCells);

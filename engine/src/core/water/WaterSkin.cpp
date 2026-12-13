@@ -40,10 +40,11 @@ struct ColumnAcc {
     bool wet() const { return depth >= 1e-3f; }
 };
 
-void addColumn(SkinCell& cell, int x, int z, float top, float bottom) {
+void addColumn(SkinCell& cell, int x, int z, float top, float bottom, float depth) {
     if (cell.wet == 0) { cell.x0 = cell.x1 = x; cell.z0 = cell.z1 = z; }
     else { cell.x0 = std::min(cell.x0, x); cell.x1 = std::max(cell.x1, x); cell.z0 = std::min(cell.z0, z); cell.z1 = std::max(cell.z1, z); }
     ++cell.wet; cell.top = std::max(cell.top, top); cell.bottom = std::min(cell.bottom, bottom);
+    cell.depthUm += static_cast<int64_t>(std::llround(static_cast<double>(depth) * 1e6));   // §64: integer, order-free
     cell.cols = static_cast<uint16_t>(cell.cols | (1u << ((x & 3) + 4 * (z & 3))));   // 51.6 (x & 3: the floor modulo, negatives too)
 }
 
@@ -51,7 +52,7 @@ void merge(SkinCell& into, const SkinCell& c) {
     if (c.wet <= 0) return;
     if (into.wet == 0) { into.x0 = c.x0; into.x1 = c.x1; into.z0 = c.z0; into.z1 = c.z1; }
     else { into.x0 = std::min(into.x0, c.x0); into.x1 = std::max(into.x1, c.x1); into.z0 = std::min(into.z0, c.z0); into.z1 = std::max(into.z1, c.z1); }
-    into.wet += c.wet; into.top = std::max(into.top, c.top); into.bottom = std::min(into.bottom, c.bottom);
+    into.wet += c.wet; into.top = std::max(into.top, c.top); into.bottom = std::min(into.bottom, c.bottom); into.depthUm += c.depthUm;
 }
 
 }  // namespace
@@ -61,7 +62,7 @@ void summarizeSkinCells(const std::vector<ColumnRuns>& runs, std::map<std::pair<
     for (const ColumnRuns& c : runs) cols[{c.x, c.z}].add(c);
     for (const auto& [xz, a] : cols) {
         if (!a.wet()) continue;
-        addColumn(out[{static_cast<int>(floorDivL(xz.first, kSkinCellM)), static_cast<int>(floorDivL(xz.second, kSkinCellM))}], xz.first, xz.second, a.top, a.bottom);
+        addColumn(out[{static_cast<int>(floorDivL(xz.first, kSkinCellM)), static_cast<int>(floorDivL(xz.second, kSkinCellM))}], xz.first, xz.second, a.top, a.bottom, a.depth);
     }
 }
 
@@ -117,16 +118,16 @@ struct WaterSkin::Worker {
 // A truncated last record (a crash mid-append) is dropped at load; a later record of the same column replaces an earlier one.
 namespace {
 constexpr char kGcMagic[4] = {'P', 'X', 'W', 'G'};
-constexpr uint32_t kGcFormat = 1;
+constexpr uint32_t kGcFormat = 2;   // §64: + depth (a format-1 file is rejected, rebuilt)
 using Cells = std::array<SkinCell, 85>;
 bool cellsDefault(const Cells& c) {
     const SkinCell d{};
-    for (const SkinCell& k : c) if (k.wet != d.wet || k.top != d.top || k.bottom != d.bottom || k.x0 != d.x0 || k.z0 != d.z0 || k.x1 != d.x1 || k.z1 != d.z1 || k.cols != d.cols) return false;
+    for (const SkinCell& k : c) if (k.wet != d.wet || k.top != d.top || k.bottom != d.bottom || k.depthUm != d.depthUm || k.x0 != d.x0 || k.z0 != d.z0 || k.x1 != d.x1 || k.z1 != d.z1 || k.cols != d.cols) return false;
     return true;
 }
 bool cellsSame(const SkinCell* a, const SkinCell* b) {   // every stored field, the extent included (operator== skips it when dry)
     for (int k = 0; k < 85; ++k)
-        if (a[k].wet != b[k].wet || a[k].top != b[k].top || a[k].bottom != b[k].bottom || a[k].cols != b[k].cols || a[k].x0 != b[k].x0
+        if (a[k].wet != b[k].wet || a[k].top != b[k].top || a[k].bottom != b[k].bottom || a[k].depthUm != b[k].depthUm || a[k].cols != b[k].cols || a[k].x0 != b[k].x0
             || a[k].z0 != b[k].z0 || a[k].x1 != b[k].x1 || a[k].z1 != b[k].z1) return false;
     return true;
 }
@@ -137,7 +138,7 @@ void putRecord(std::string& b, uint64_t key, const Cells& c) {
     put(b, full);
     if (!full) return;
     for (const SkinCell& k : c) { put(b, static_cast<int32_t>(k.wet)); put(b, k.top); put(b, k.bottom); put(b, static_cast<int32_t>(k.x0)); put(b, static_cast<int32_t>(k.z0));
-                                  put(b, static_cast<int32_t>(k.x1)); put(b, static_cast<int32_t>(k.z1)); put(b, k.cols); }
+                                  put(b, static_cast<int32_t>(k.x1)); put(b, static_cast<int32_t>(k.z1)); put(b, k.cols); put(b, k.depthUm); }
 }
 std::string header(uint64_t key) { std::string b(kGcMagic, 4); put(b, kGcFormat); put(b, key); return b; }
 }  // namespace
@@ -171,7 +172,7 @@ struct WaterSkin::GenCache {
             if (buf.size() < hs || std::memcmp(buf.data(), kGcMagic, 4) != 0 || fmt != kGcFormat || k != key) loadResult = GcRejectedKey;
             else {
                 size_t p = hs;
-                constexpr size_t cellBytes = 4 + 4 + 4 + 16 + 2;
+                constexpr size_t cellBytes = 4 + 4 + 4 + 16 + 2 + 8;   // §64: + depthUm
                 while (p + 9 <= buf.size()) {
                     int32_t cx = 0, cz = 0; uint8_t full = 0;
                     std::memcpy(&cx, buf.data() + p, 4); std::memcpy(&cz, buf.data() + p + 4, 4); std::memcpy(&full, buf.data() + p + 8, 1);
@@ -179,7 +180,7 @@ struct WaterSkin::GenCache {
                     Cells c{};
                     const char* q = buf.data() + p + 9;
                     if (full) for (SkinCell& s : c) {
-                        int32_t v[7]; std::memcpy(&v[0], q, 4); std::memcpy(&s.top, q + 4, 4); std::memcpy(&s.bottom, q + 8, 4); std::memcpy(&v[3], q + 12, 16); std::memcpy(&s.cols, q + 28, 2);
+                        int32_t v[7]; std::memcpy(&v[0], q, 4); std::memcpy(&s.top, q + 4, 4); std::memcpy(&s.bottom, q + 8, 4); std::memcpy(&v[3], q + 12, 16); std::memcpy(&s.cols, q + 28, 2); std::memcpy(&s.depthUm, q + 30, 8);
                         s.wet = v[0]; s.x0 = v[3]; s.z0 = v[4]; s.x1 = v[5]; s.z1 = v[6];
                         q += cellBytes;
                     }
@@ -251,7 +252,15 @@ void WaterSkin::setGeneratorSource(GeneratorFactory factory, int threads, Genera
         m_worker.reset();
     }
     // the old source's summaries go (another world's generator must never answer); the record's stay
-    for (auto it = m_sum.begin(); it != m_sum.end();) { if (it->second.fromGen) it = m_sum.erase(it); else { it->second.requested = false; it->second.requestedS = false; ++it; } }
+    for (auto it = m_sum.begin(); it != m_sum.end();) {
+        if (it->second.fromGen) {
+            --m_stats.genHeld;
+            if (it->second.sampled) --m_stats.sampledHeld;
+            it = m_sum.erase(it);
+        } else {
+            it->second.requested = false; it->second.requestedS = false; ++it;
+        }
+    }
     ++m_sumVersion; ++m_sumAllEpoch; m_scanValid = false; ++m_genEpoch;
     if (!factory) return;
     m_worker = std::make_unique<Worker>();
@@ -285,6 +294,7 @@ bool WaterSkin::upToDate(uint64_t key, const Summary& sm) const {
 
 void WaterSkin::clear() {
     m_sum.clear(); m_fieldMap.clear(); m_out.clear(); m_levelKeys.clear(); m_keyValid = false; m_resSeen = ~0ull; m_scanValid = false; m_lastPending = 0;
+    m_stats.genHeld = 0; m_stats.sampledHeld = 0;
     m_writeStale.clear(); m_touchedAt.clear(); m_bulkRev = 0;
     if (m_worker) { std::lock_guard<std::mutex> lk(m_worker->mu); m_worker->queue.clear(); m_worker->squeue.clear(); m_worker->queuedColumns = 0; m_worker->done.clear(); }
     if (m_gc && !m_gc->verifyKeys.empty()) m_gc->verifyRequeue = true;   // 51.16: the verification's jobs went with the queue
@@ -301,7 +311,7 @@ void WaterSkin::buildSummary(int ccx, int ccz, Summary& s, const std::vector<Col
     for (int lz = 0; lz < 32; ++lz) for (int lx = 0; lx < 32; ++lx) {   // world order within the column: x fastest (any order gives the same cells)
         const ColumnAcc& a = cols[lx + 32 * lz];
         if (!a.wet()) continue;
-        addColumn(cells[(lx / kSkinCellM) + kSkinCellsPerChunk * (lz / kSkinCellM)], ccx * 32 + lx, ccz * 32 + lz, a.top, a.bottom);
+        addColumn(cells[(lx / kSkinCellM) + kSkinCellsPerChunk * (lz / kSkinCellM)], ccx * 32 + lx, ccz * 32 + lz, a.top, a.bottom, a.depth);
     }
     // the 8, 16 and 32 m aggregates (a parent = its four children)
     for (int p = 1; p < 4; ++p) {
@@ -403,7 +413,6 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
     m_stats.levels = levels; m_stats.ringCells = n;
 
     // step 2: the generator's summaries that came back (a column made resident since keeps the record's)
-    int genDrained = 0;
     auto resident = [&](int cx, int cz) { return !m_worker || !in.residentColumn || !*in.residentColumn || (*in.residentColumn)(cx, cz) != 0; };
     // 51.16: the cache file read - its entries verified first (the kGenCacheVerify nearest the viewer regenerated), generator jobs
     // held meanwhile (a held job would only make what the file may already hold)
@@ -435,7 +444,6 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
     if (m_worker) {
         std::vector<Worker::Done> done;
         { std::lock_guard<std::mutex> lk(m_worker->mu); done.swap(m_worker->done); }
-        genDrained = static_cast<int>(done.size());
         for (auto& [key, runs, sampledJob] : done) {
             if (sampledJob) {   // W6.1: a sampled summary - drawn until the generator's lands, never over it
                 const auto it = m_sum.find(key);
@@ -445,6 +453,8 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
                 const int cx = static_cast<int>(static_cast<int32_t>(key >> 32)), cz = static_cast<int>(static_cast<int32_t>(key & 0xffffffffull));
                 if (resident(cx, cz)) { m_scanValid = false; continue; }
                 if (sm.built && sm.fromGen && !sm.sampled) continue;            // the generator's came first: it stays
+                if (!sm.fromGen) ++m_stats.genHeld;
+                if (!sm.sampled) ++m_stats.sampledHeld;
                 buildSummary(cx, cz, sm, runs);
                 sm.fromGen = true; sm.sampled = true; sm.spanRev = in.spanRevision; sm.res = 0; sm.reread = false;
                 ++m_stats.sampledBuilt;
@@ -494,6 +504,8 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
                 std::vector<ColumnRuns>().swap(sm.storedRuns);
             }
             if (sm.built && sm.sampled) ++m_stats.upgrades;
+            if (!sm.fromGen) ++m_stats.genHeld;
+            if (sm.fromGen && sm.sampled) --m_stats.sampledHeld;
             buildSummary(cx, cz, sm, runs);
             sm.fromGen = true; sm.sampled = false; sm.spanRev = in.spanRevision; sm.res = 0; sm.reread = false;
             ++m_stats.genBuilt;
@@ -576,6 +588,8 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
                         Summary& sm = m_sum[key];
                         std::copy(ce->second.begin(), ce->second.end(), std::begin(sm.cells));
                         if (sm.built && sm.sampled) ++m_stats.upgrades;
+                        if (!sm.fromGen) ++m_stats.genHeld;
+                        if (sm.fromGen && sm.sampled) --m_stats.sampledHeld;
                         sm.built = true; sm.fromGen = true; sm.sampled = false; sm.requested = false; sm.spanRev = in.spanRevision; sm.res = 0; sm.reread = false;
                         sm.storedCy.clear(); sm.storedRuns.clear();
                         sm.version = ++m_sumVersion; m_sumChanged.push_back(key);
@@ -605,7 +619,13 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
     if (scan) for (auto it = m_sum.begin(); it != m_sum.end();) {
         const int cx = static_cast<int>(static_cast<int32_t>(it->first >> 32)), cz = static_cast<int>(static_cast<int32_t>(it->first & 0xffffffffull));
         const glm::vec2 lo(static_cast<float>(cx) * 32.0f, static_cast<float>(cz) * 32.0f);
-        if (WaterLocality::horizontalDistanceSqToBox(vc, lo, lo + glm::vec2(32.0f)) > keep * keep) { m_touchedAt.erase(it->first); it = m_sum.erase(it); } else ++it;   // no cell a level draws reads it: nothing to rebuild
+        if (WaterLocality::horizontalDistanceSqToBox(vc, lo, lo + glm::vec2(32.0f)) > keep * keep) {
+            if (it->second.fromGen) {
+                --m_stats.genHeld;
+                if (it->second.sampled) --m_stats.sampledHeld;
+            }
+            m_touchedAt.erase(it->first); it = m_sum.erase(it);
+        } else ++it;   // no cell a level draws reads it: nothing to rebuild
     }
     std::sort(stale.begin(), stale.end());
     m_stats.msScan = skMs(t0);
@@ -661,10 +681,9 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
     m_lastPending = m_stats.pending;
     m_stats.genPending = 0;
     if (m_worker) { std::lock_guard<std::mutex> lk(m_worker->mu); m_stats.genPending = static_cast<int>(m_worker->queuedColumns) + m_worker->inFlight; }
-    // counted only on a call that changed the summaries: a walk over thousands of 2.4 KB entries is ~0.2 ms of cache misses (live, 51.4c)
-    // 58 item 1: not after a record read (the stale loop keeps the counts) - at 4 km the walk is ~70k entries, ~4 ms of every call
-    // that re-read a written column (live, 58)
-    if (scan || genDrained > 0) { m_stats.genHeld = m_stats.sampledHeld = 0; for (const auto& [key, sm] : m_sum) { ++m_stats.countWalkedLastCall; if (sm.fromGen) ++m_stats.genHeld; if (sm.fromGen && sm.sampled) ++m_stats.sampledHeld; } }
+    // genHeld / sampledHeld are maintained at each summary state transition. A 4 km skin
+    // holds about 60k summaries; recounting the map whenever a worker completed even one
+    // background summary cost the main thread 5-7 ms per frame while the cache filled.
 
     const auto tFields = SkClock::now();
     // the fields: a level is rebuilt only when what it reads moved - its snapped square, the summaries, the volumes, the settings,
@@ -679,13 +698,13 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
     const bool globalSame = m_keyValid && key == m_key && static_cast<int>(m_levelKeys.size()) == levels;
     m_key = key; m_keyValid = true;
     const bool boxesMoved = globalSame && m_volRevValid && in.volumeBoxesRevision != m_volRev;
-    const bool volMoved = boxesMoved || (globalSame && !m_sumChanged.empty());   // something moved inside the dirty rectangle only
-    long vbx0 = LONG_MAX, vbx1 = LONG_MIN, vbz0 = LONG_MAX, vbz1 = LONG_MIN;   // world voxels, inclusive: the old boxes and the new, the changed summaries' columns
-    if (globalSame) for (uint64_t ck : m_sumChanged) {
-        const long cx = static_cast<int32_t>(ck >> 32), cz = static_cast<int32_t>(ck & 0xffffffffull);
-        vbx0 = std::min(vbx0, cx * 32); vbx1 = std::max(vbx1, cx * 32 + 31); vbz0 = std::min(vbz0, cz * 32); vbz1 = std::max(vbz1, cz * 32 + 31);
-    }
+    std::vector<uint64_t> changedSummaries;
+    if (globalSame) changedSummaries = m_sumChanged;
+    const bool localMoved = boxesMoved || !changedSummaries.empty();
     m_sumChanged.clear();
+    // Volume boxes are few and spatially coherent, so their old/new union remains a rectangle. Changed summaries are not: worker
+    // completions and writes can be scattered across the reach, and their exact cells/field tiles are built per level below.
+    long vbx0 = LONG_MAX, vbx1 = LONG_MIN, vbz0 = LONG_MAX, vbz1 = LONG_MIN;   // old/new volume boxes, world voxels, inclusive
     if (boxesMoved) {
         auto grow = [&](const std::vector<std::pair<glm::ivec3, glm::ivec3>>& bs) {
             for (const auto& b : bs) {
@@ -750,7 +769,7 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
         prevX0 = gx0; prevZ0 = gz0;
         LevelKey lk{gx0, gz0, hx0, hz0, k == 0 ? maskHash : 0ull, true};
         const LevelKey old = m_levelKeys[static_cast<size_t>(k)];
-        if (globalSame && old == lk && !volMoved) continue;
+        if (globalSame && old == lk && !localMoved) continue;
         // the square where it was: only what moved is walked - (level 0) the tiles under the old and the new record mask, (58) the
         // tiles meeting the old and the new volume boxes. Otherwise the whole level
         const bool squareSame = globalSame && old.valid && old.gx0 == gx0 && old.gz0 == gz0 && old.hx0 == hx0 && old.hz0 == hz0;
@@ -769,9 +788,20 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
             }
             m_maskTiles[0] = nb0x; m_maskTiles[1] = nb1x; m_maskTiles[2] = nb0z; m_maskTiles[3] = nb1z;
         }
-        if (squareSame && volMoved && vbx0 <= vbx1) {   // 58 item 1: this level's field tiles holding a cell that meets a box
+        if (squareSame && boxesMoved && vbx0 <= vbx1) {   // 58 item 1: this level's field tiles holding a cell that meets a box
             mtx0 = std::min(mtx0, floorDivL(floorDivL(vbx0, sz), kSurfaceTileCols)); mtx1 = std::max(mtx1, floorDivL(floorDivL(vbx1, sz), kSurfaceTileCols));
             mtz0 = std::min(mtz0, floorDivL(floorDivL(vbz0, sz), kSurfaceTileCols)); mtz1 = std::max(mtz1, floorDivL(floorDivL(vbz1, sz), kSurfaceTileCols));
+        }
+        std::unordered_set<uint64_t> changedCells, changedTiles;
+        if (squareSame) for (uint64_t ck : changedSummaries) {
+            const long cx = static_cast<int32_t>(ck >> 32), cz = static_cast<int32_t>(ck & 0xffffffffull);
+            const long cgx0 = floorDivL(cx * 32, sz), cgx1 = floorDivL(cx * 32 + 31, sz);
+            const long cgz0 = floorDivL(cz * 32, sz), cgz1 = floorDivL(cz * 32 + 31, sz);
+            for (long gz = cgz0; gz <= cgz1; ++gz) for (long gx = cgx0; gx <= cgx1; ++gx) {
+                changedCells.insert(columnKey(static_cast<int>(gx), static_cast<int>(gz)));
+                changedTiles.insert(columnKey(static_cast<int>(floorDivL(gx, kSurfaceTileCols)),
+                                              static_cast<int>(floorDivL(gz, kSurfaceTileCols))));
+            }
         }
         m_levelKeys[static_cast<size_t>(k)] = lk;
         anyLevel = true;
@@ -785,7 +815,8 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
             if (lv == k && (ftx < tx0 || ftx > tx1 || ftz < tz0 || ftz > tz1)) it = m_fieldMap.erase(it); else ++it;
         }
         for (long tz = tz0; tz <= tz1; ++tz) for (long tx = tx0; tx <= tx1; ++tx) {
-            if (tx < mtx0 || tx > mtx1 || tz < mtz0 || tz > mtz1) continue;   // maskOnly: the mask never reached this tile
+            const bool summaryTile = changedTiles.count(columnKey(static_cast<int>(tx), static_cast<int>(tz))) != 0;
+            if ((tx < mtx0 || tx > mtx1 || tz < mtz0 || tz > mtz1) && !summaryTile) continue;
             const auto fk = std::make_tuple(k, static_cast<int>(tx), static_cast<int>(tz));
             ++m_stats.fieldsExaminedLastCall;
             std::vector<SurfaceColumn> cols(static_cast<size_t>(kSurfaceTileCols) * kSurfaceTileCols);
@@ -793,14 +824,17 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
             // 58 item 1: walked only because the volumes changed (the square, the summaries, the mask as they were) - its cells that
             // meet no box (old or new) are what they were: copied, not aggregated
             const WaterSurfaceField* was = nullptr;
-            if (squareSame && volMoved && !maskOnly) {
+            if (squareSame && localMoved && !maskOnly) {
                 auto it = m_fieldMap.find(fk);
                 if (it != m_fieldMap.end() && it->second.field.version != 0 && it->second.field.cols.size() == cols.size()) was = &it->second.field;
             }
             for (int j = 0; j < kSurfaceTileCols; ++j) for (int i = 0; i < kSurfaceTileCols; ++i) {
                 const long gx = tx * kSurfaceTileCols + i, gz = tz * kSurfaceTileCols + j;
                 SurfaceColumn& c = cols[static_cast<size_t>(i) + static_cast<size_t>(kSurfaceTileCols) * j];
-                if (was && (gx * sz + sz - 1 < vbx0 || gx * sz > vbx1 || gz * sz + sz - 1 < vbz0 || gz * sz > vbz1)) {
+                const bool volumeCell = boxesMoved && !(gx * sz + sz - 1 < vbx0 || gx * sz > vbx1
+                                                     || gz * sz + sz - 1 < vbz0 || gz * sz > vbz1);
+                const bool summaryCell = changedCells.count(columnKey(static_cast<int>(gx), static_cast<int>(gz))) != 0;
+                if (was && !volumeCell && !summaryCell) {
                     c = was->cols[static_cast<size_t>(i) + static_cast<size_t>(kSurfaceTileCols) * j];
                     if (c.runs > 0.5f) {   // drawn and wet: as the aggregate path counts it (and the look: the first such cell's)
                         wetAny = true;
@@ -846,7 +880,10 @@ void WaterSkin::update(const Settings& s, const Inputs& in) {
                     continue;
                 }
                 if (!wet) { c.runs = 0.0f; c.solidTopY = 1e30f; continue; }   // dry: no lateral face (a coarse shore is a flat edge)
-                c.runs = 1.0f; c.top[0] = a.top; c.bottom[0] = a.bottom; c.solidTopY = a.bottom;
+                c.runs = 1.0f; c.top[0] = a.top; c.solidTopY = a.bottom;
+                // §64: the run's thickness is the shader's absorption floor - the cell's MEAN depth, not its deepest column's (one 2 m
+                // pit coloured a whole shallow beach cell as 2 m of water: the flat bright squares past the record tiles)
+                c.bottom[0] = (s_deepestThicknessForTest || a.wet <= 0) ? a.bottom : a.top - static_cast<float>(static_cast<double>(a.depthUm) * 1e-6 / static_cast<double>(a.wet));
                 if (!s_wholeCellsForTest) {   // the quad over the wet columns' rectangle only
                     const float wx0 = static_cast<float>(gx) * szf, wz0 = static_cast<float>(gz) * szf;
                     c.pad1 = skinInsetEncode((static_cast<float>(a.x0) - wx0) / szf, (static_cast<float>(a.x1 + 1) - wx0) / szf);

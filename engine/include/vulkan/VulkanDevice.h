@@ -355,6 +355,9 @@ public:
     void cleanupComputeResources();
     // Device-local storage buffer (SSBO). extraUsage: e.g. VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
     void createStorageBuffer(VkDeviceSize size, VkBuffer& buffer, VkDeviceMemory& memory, VkBufferUsageFlags extraUsage = 0);
+    // Device-local SSBO shared concurrently by graphics and the dedicated async-compute family.
+    void createGraphicsComputeStorageBuffer(VkDeviceSize size, VkBuffer& buffer, VkDeviceMemory& memory,
+                                            VkBufferUsageFlags extraUsage = 0);
     // Host-coherent staging buffer, persistently mapped. Call vkUnmapMemory before destroying.
     void createPersistentStagingBuffer(VkDeviceSize size, VkBuffer& buffer, VkDeviceMemory& memory, void** mappedPtr);
 
@@ -368,6 +371,8 @@ public:
     VkQueue          getAsyncComputeQueue() const { return asyncComputeQueue; }
     uint32_t         getAsyncComputeQueueFamily() const { return asyncComputeQueueFamily; }
     bool             hasDedicatedAsyncCompute() const { return asyncComputeQueueFamily != graphicsQueueFamily; }
+    bool             supportsTimelineSemaphores() const { return timelineSemaphoreAvailable_; }
+    VkSemaphore      getGraphicsTimelineSemaphore() const { return graphicsTimelineSemaphore_; }
     
     // Depth buffer management
         bool createDepthResources();
@@ -595,6 +600,26 @@ public:
         // Synchronization / device idle
         void deviceWaitIdle();
         void recreateSyncObjects();
+        uint64_t graphicsSubmitSerial() const { return graphicsSubmitSerial_; }
+        uint64_t completedGraphicsSerial() const { return completedGraphicsSerial_; }
+        uint64_t graphicsFrameSerial(uint32_t frameIndex) const {
+            return graphicsFenceSerial_[frameIndex % MAX_FRAMES_IN_FLIGHT];
+        }
+        void setWaterTimelineWait(VkSemaphore semaphore, uint64_t value) {
+            waterTimelineWaitSemaphore_ = semaphore;
+            waterTimelineWaitValue_ = value;
+        }
+        struct WaterTimelineWaitStats {
+            uint64_t submissions = 0;
+            uint64_t pendingAtSubmit = 0;
+            uint64_t readyAtSubmit = 0;
+            uint64_t counterErrors = 0;
+            uint64_t lastWaitValue = 0;
+            uint64_t lastCounterValue = 0;
+            uint64_t maxValuesBehind = 0;
+        };
+        const WaterTimelineWaitStats& waterTimelineWaitStats() const { return waterTimelineWaitStats_; }
+        void resetWaterTimelineWaitStats() { waterTimelineWaitStats_ = {}; }
 
         // Window resize handling
         void setFramebufferResized(bool resized) { framebufferResized = resized; }
@@ -791,6 +816,13 @@ private:
     std::vector<VkSemaphore> imageAvailableSemaphores;
     std::vector<VkSemaphore> renderFinishedSemaphores;
     std::vector<VkFence> inFlightFences;
+    std::array<uint64_t, MAX_FRAMES_IN_FLIGHT> graphicsFenceSerial_{};
+    uint64_t graphicsSubmitSerial_ = 0;
+    uint64_t completedGraphicsSerial_ = 0;
+    VkSemaphore graphicsTimelineSemaphore_ = VK_NULL_HANDLE;
+    VkSemaphore waterTimelineWaitSemaphore_ = VK_NULL_HANDLE;
+    uint64_t waterTimelineWaitValue_ = 0;
+    WaterTimelineWaitStats waterTimelineWaitStats_{};
 
     // Helper functions
     std::vector<const char*> getRequiredExtensions();
@@ -820,6 +852,7 @@ private:
     bool drawIndirectFirstInstanceSupported_ = false;
     bool shaderDrawParametersAvailable_ = false;   ///< gl_DrawID (Vulkan 1.1 core)
     bool drawIndirectCountAvailable_ = false;      ///< vkCmdDrawIndexedIndirectCount (1.2 feature, enabled)
+    bool timelineSemaphoreAvailable_ = false;      ///< cross-queue water/graphics dependency values
     PFN_vkCmdDrawIndexedIndirectCount pfnCmdDrawIndexedIndirectCount_ = nullptr;
 
 public:

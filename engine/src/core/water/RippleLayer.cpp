@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 
 namespace Phyxel::Core::Water {
 
@@ -167,6 +168,39 @@ void RippleLayer::addImpulseField(const std::vector<float>& raw) {
         m_impulse[idx(x, z + 1 < m_nz ? z + 1 : z)] += 0.25f * v;
     }
     m_anyImpulse = true; m_asleep = false; m_quietSteps = 0; m_lastMax = 1e30f;
+}
+
+void RippleLayer::addImpulseCells(const std::vector<std::pair<uint32_t, float>>& cells) {
+    bool any = false;
+    const float w1[3] = {0.25f, 0.5f, 0.25f};
+    const size_t count = static_cast<size_t>(m_nx) * m_nz;
+    for (const auto& [ui, v] : cells) {
+        const size_t i = static_cast<size_t>(ui);
+        if (i >= count || v == 0.0f) continue;
+        const int z = static_cast<int>(i / static_cast<size_t>(m_nx));
+        const int x = static_cast<int>(i - static_cast<size_t>(z) * m_nx);
+        if (x > 0 && x + 1 < m_nx && z > 0 && z + 1 < m_nz) {
+            // River forcing is radius-clipped several metres inside its window. Keep the generic
+            // edge rule below, but do not redo nine bounds checks and nine 2-D index calculations
+            // for every interior cell. The loop/order/share arithmetic is intentionally identical.
+            for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+                const float share = v * w1[dx + 1] * w1[dz + 1];
+                const ptrdiff_t offset = static_cast<ptrdiff_t>(dx) + static_cast<ptrdiff_t>(dz) * m_nx;
+                m_impulse[static_cast<size_t>(static_cast<ptrdiff_t>(i) + offset)] += share;
+            }
+            any = true;
+            continue;
+        }
+        float lost = 0.0f;
+        for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+            const float share = v * w1[dx + 1] * w1[dz + 1];
+            if (inBounds(x + dx, z + dz)) m_impulse[idx(x + dx, z + dz)] += share;
+            else lost += share;
+        }
+        m_impulse[i] += lost;
+        any = true;
+    }
+    if (any) { m_anyImpulse = true; m_asleep = false; m_quietSteps = 0; m_lastMax = 1e30f; }
 }
 
 void RippleLayer::setKinematic(int x, int z, float velocity) {

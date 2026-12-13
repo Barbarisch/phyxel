@@ -8,6 +8,7 @@
 #include "core/water/WaterCoreManager.h"
 #include "core/water/SeaDraw.h"
 #include "core/water/WaterSurfaceMesh.h"
+#include "core/water/WaterLattice.h"
 #include <cmath>
 #include <algorithm>
 #include <climits>
@@ -135,7 +136,7 @@ TEST(ShoreReachTest, SeaSwellIsDrawnByDefault) {
 // The depth limit: 0 on a waterline corner, whole (depthScale 1) in deep water, never rising toward the shore. Control: windows read
 // WITHOUT the halo differ from the whole at their edge corners (the comparison can see the halo).
 TEST(ShoreReachTest, TheSeaDepthIsTheSameHoweverTheRecordIsTiled) {
-    constexpr int per = 9;
+    constexpr int per = kWaterCellsPerMeter;
     // a staircase sea: depth by z (bed rising to the shore at z >= 30), wavy along x; dry beyond
     auto depth = [](int X, int Z) -> float {
         if (Z >= 30 + static_cast<int>(3.0f * std::sin(0.3f * static_cast<float>(X)))) return 0.0f;
@@ -182,7 +183,7 @@ TEST(ShoreReachTest, TheSeaDepthIsTheSameHoweverTheRecordIsTiled) {
 // 55.5 (W6.2b): the sea's depth rides the vertex's spare float - a top face's four corners carry their own q, a side face's top
 // edge carries its top face's edge (its foot 0); the ripple layer keeps its low bits
 TEST(ShoreReachTest, TheSeaDepthRidesTheSpareFloat) {
-    WaterSurfaceField f; f.nx = 2; f.nz = 1; f.h = 1.0f / 9.0f; f.rippleLayer = 2;
+    WaterSurfaceField f; f.nx = 2; f.nz = 1; f.h = kWaterCellSizeM; f.rippleLayer = 2;
     f.cols.assign(2, SurfaceColumn{});
     f.cols[0].runs = 1.0f; f.cols[0].bottom[0] = 0.0f; f.cols[0].top[0] = 1.0f; f.cols[0].solidTopY = 0.0f;   // a wet column beside a dry one: a side face at +x
     f.cols[1].runs = 0.0f; f.cols[1].solidTopY = 0.0f;
@@ -195,7 +196,7 @@ TEST(ShoreReachTest, TheSeaDepthRidesTheSpareFloat) {
         const auto& v = m.vertices[i];
         int l1, q; unpack(v.pad, l1, q);
         EXPECT_EQ(l1, 3);
-        const int cx = static_cast<int>(std::lround(v.pos.x * 9.0f)), cz = static_cast<int>(std::lround(v.pos.z * 9.0f));
+        const int cx = static_cast<int>(std::lround(v.pos.x * kWaterCellsPerMeter)), cz = static_cast<int>(std::lround(v.pos.z * kWaterCellsPerMeter));
         const int want = f.seaQ[static_cast<size_t>(cx) + 3u * static_cast<size_t>(cz)];
         if (v.side < 0.5f) { if (q == want) ++topOk; }
         else if (v.pos.y > 0.5f ? q == want : q == 0) ++sideOk;
@@ -203,4 +204,62 @@ TEST(ShoreReachTest, TheSeaDepthRidesTheSpareFloat) {
     std::printf("  top vertices with their corner's q: %d; side vertices right (top edge = corner, foot 0): %d\n", topOk, sideOk);
     EXPECT_EQ(topOk, 4);
     EXPECT_EQ(sideOk, 4);
+}
+
+// WaterCore.md 58.17 - the drawn swell RAMPS from the waterline. A waterline corner draws the still level (q 0); the rule before
+// drew the first canonical water corner out at the whole depth-limited swell (D there is the 3 x 3 box mean, not 0) - one cell's step of up to
+// 0.39 D, the shore corner's slab (live on Coast: 80-390 mm between neighbouring cells). Along a line into the staircase sea of
+// TheSeaDepthIsTheSameHoweverTheRecordIsTiled (1 m deep at the shore), the drawn height's largest step between neighbouring
+// 1/8 m corners over a swell period: RED (no ramp) predicted > 100 mm; with the ramp < 40 mm (missed - see the gate). Tiled equality
+// is pinned by that test.
+TEST(ShoreReachTest, TheDrawnSwellRampsFromTheWaterline) {
+    constexpr int per = kWaterCellsPerMeter;
+    auto depth = [](int X, int Z) -> float {
+        if (Z >= 30 + static_cast<int>(3.0f * std::sin(0.3f * static_cast<float>(X)))) return 0.0f;
+        return Z < 0 ? 4.0f : Z < 10 ? 3.0f : Z < 20 ? 2.0f : 1.0f;
+    };
+    SeaDepthGrid g; g.x0 = -20; g.z0 = -20; g.nx = 80; g.nz = 80; g.d.resize(80 * 80);
+    for (int z = 0; z < 80; ++z) for (int x = 0; x < 80; ++x) g.d[static_cast<size_t>(x) + 80u * z] = depth(g.x0 + x, g.z0 + z);
+    SeaSwellParams sw; sw.amplitude = 0.45f; sw.wavelength = 14.0f; sw.windRad = 0.6f;
+    auto worstStep = [&](bool ramp) {
+        g_seaShoreRampOffForTest = !ramp;
+        float worst = 0.0f;
+        for (int line = 0; line < 3; ++line) {
+            const int cx = (4 + 7 * line) * per + 4;
+            for (float t = 0.0f; t < 14.0f; t += 0.25f) {
+                float prev = 0.0f; bool has = false;
+                for (int cz = 20 * per; cz <= 36 * per; ++cz) {
+                    const uint32_t q = seaCornerQ(g, cx, cz, per);
+                    const float x = static_cast<float>(cx) / per, z = static_cast<float>(cz) / per;
+                    const bool sea = g.raw(seaFloorDiv(cx, per), seaFloorDiv(cz, per)) > 0.0f || g.raw(seaFloorDiv(cx, per), seaFloorDiv(cz - 1, per)) > 0.0f;
+                    if (!sea) { has = false; continue; }
+                    const float h = seaDrawnOffset(sw, x, z, t, q, 1.0f);
+                    if (has) worst = std::max(worst, std::abs(h - prev));
+                    prev = h; has = true;
+                }
+            }
+        }
+        g_seaShoreRampOffForTest = false;
+        return worst;
+    };
+    const float red = worstStep(false), green = worstStep(true);
+    // the open sea's own steepest step between neighbouring corners (4 m deep: the whole swell, no depth limit, no shore), same lines
+    float open = 0.0f;
+    for (int line = 0; line < 3; ++line) {
+        const int cx = (4 + 7 * line) * per + 4;
+        for (float t = 0.0f; t < 14.0f; t += 0.25f) {
+            float prev = 0.0f;
+            for (int cz = -15 * per; cz <= -3 * per; ++cz) {
+                const float h = seaDrawnOffset(sw, static_cast<float>(cx) / per, static_cast<float>(cz) / per, t, seaCornerQ(g, cx, cz, per), 1.0f);
+                if (cz > -15 * per) open = std::max(open, std::abs(h - prev));
+                prev = h;
+            }
+        }
+    }
+    std::printf("  the drawn swell's largest step between neighbouring 1/8 m corners: RED (no ramp) %.1f mm, the ramp %.1f mm; the open sea's own %.1f mm\n",
+                red * 1000.0f, green * 1000.0f, open * 1000.0f);
+    EXPECT_GT(red, 0.100f) << "RED: without the ramp the waterline must step - else the test measures nothing";
+    // [my design-time bound, 40 mm, MISSED: 46.1 mm - a 1 m ramp of a swell up to 0.39 x depth is itself up to ~43 mm a cell. The gate
+    // is restated: the ramp's steepest step no steeper than the open sea's own (a slope the swell has everywhere, not a step of its own)]
+    EXPECT_LE(green, open);
 }

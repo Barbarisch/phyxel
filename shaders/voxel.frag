@@ -440,11 +440,21 @@ void main() {
     // Rule R2: one ambient formula, one owner. Sky access is not a separate scalar any more: the
     // only consumers that still want a 0..1 "how enclosed" gate (unshadowed moonlight, direct sun
     // where the cascades have no coverage) derive it from the ambient itself.
-    vec3  ambientLight = phxAmbient(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
+    // BISECT PROBE 16: identical general receiver without its up-to-eight short
+    // surface-to-probe occupancy marches. BISECT PROBE 20 removes them only for geometric
+    // top faces; the shading normal and all ambient-cube lobes remain unchanged. Both are
+    // diagnostic only; mode 0 retains the leak guard.
+    bool noAmbientVisibility = ubo.debugShadowMode == 16 ||
+        (ubo.debugShadowMode == 20 && Ng.y > 0.999);
+    vec3  ambientLight = noAmbientVisibility
+        ? phxAmbientNoVisibility(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor)
+        : phxAmbient(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
     float skyAcc       = phxSkyAccessOf(ambientLight, N, ubo.ambientColor);
     // BISECT PROBE 14 (G-18): + ambient. mode14 - mode13 = the ambient probe lookup, which
     // should agree with the independent GI on/off A/B in rv_perf3.json.
-    if (ubo.debugShadowMode == 14) { outColor = vec4(ambientLight * textureColor.rgb, 1.0); return; }
+    if (ubo.debugShadowMode == 14 || ubo.debugShadowMode == 16 || ubo.debugShadowMode == 20) {
+        outColor = vec4(ambientLight * textureColor.rgb, 1.0); return;
+    }
     // Each lighting term is ALSO captured on its own so the debug views below can show one
     // system at a time. Three systems light this engine and they disagree about geometry (sun =
     // rasterized shadow maps, per fragment; baked sky/block = one value per CUBE cell; forward
@@ -667,7 +677,8 @@ void main() {
         // grid, B = the field is flagged readable (bit 3). A surface that is G+B without R is on
         // the floor-only fallback (a pocket the 2 u lattice cannot reach).
         vec3 irrT; float edgeT; bool inGridT;
-        float got = phxGiIrradiance(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, irrT, edgeT, inGridT) ? 1.0 : 0.0;
+        float got = phxGiIrradiance(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid,
+                                    true, irrT, edgeT, inGridT) ? 1.0 : 0.0;
         outColor = vec4(got, inGridT ? 1.0 : 0.0, ((ubo.occupancyBox.w & 8) != 0) ? 1.0 : 0.0, 1.0); return;
     }
     if (ubo.debugShadowMode == 5) { outColor = vec4(dbgForward, 1.0); return; }

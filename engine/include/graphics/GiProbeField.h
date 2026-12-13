@@ -44,10 +44,34 @@ public:
     /// and gi_probe.comp (PHX_GI_LOBES). G-141, 2026-09-17.
     static constexpr int kLobes = 6;
     static constexpr float kSpacing = 2.0f;
-    /// M5.3: probes refresh in slices, one slice per frame. MUST match kPhases in gi_probe.comp.
+    /// M5.3: probes refresh in slices, one slice per frame. The phase count is pushed to gi_probe.comp.
     /// Safe because a probe stores sky access and bounce off STATIC geometry -- quantities that
     /// change only when the world does. Direct light is not in this field; it stays per fragment.
     static constexpr uint32_t kPhases = 8;
+    /// Measurement control: number of frame slices used by the probe refresh. Default keeps the
+    /// shipped 1/8 cadence; /api/debug/gi_probe may select another cadence for an A/B.
+    static inline uint32_t s_phases = kPhases;
+    static constexpr uint32_t dispatchProbeCount(uint32_t phases) {
+        const uint32_t clamped = phases < 1u ? 1u : (phases > 32u ? 32u : phases);
+        return (static_cast<uint32_t>(kProbeCount) + clamped - 1u) / clamped;
+    }
+    static constexpr uint32_t dispatchGroupCount(uint32_t phases) {
+        return (dispatchProbeCount(phases) + 63u) / 64u;
+    }
+    static constexpr uint32_t dispatchCommandCount(uint32_t phases, uint32_t batchGroups) {
+        const uint32_t groups = dispatchGroupCount(phases);
+        return batchGroups == 0u ? 1u : (groups + batchGroups - 1u) / batchGroups;
+    }
+    /// Scheduler control. Eight groups per command is the measured river default; zero remains the
+    /// live single-dispatch A/B. Batching changes neither the probe set nor total work.
+    static inline uint32_t s_batchGroups = 8;
+    /// Live proof of the command most recently recorded, not merely the option requested through
+    /// the API. These are diagnostics only and do not affect rendering.
+    static inline uint32_t s_lastDispatchPhases = 0;
+    static inline uint32_t s_lastDispatchProbes = 0;
+    static inline uint32_t s_lastDispatchGroups = 0;
+    static inline uint32_t s_lastDispatchCommands = 0;
+    static inline uint32_t s_lastBatchGroups = 0;
 
     bool initialize(Vulkan::VulkanDevice* device);
     void cleanup();
@@ -58,6 +82,9 @@ public:
                       const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                       const glm::ivec4& occBox,
                       const glm::vec3& sunDirection, const glm::vec3& sunColor);
+    /// Make the compute writes visible to this frame's vertex and fragment readers. Kept separate
+    /// from recordUpdate so GPU telemetry can distinguish arithmetic from synchronization.
+    void recordReadBarrier(VkCommandBuffer cmd);
 
     VkBuffer buffer() const { return m_buffer; }
 

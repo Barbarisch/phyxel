@@ -114,7 +114,7 @@ vec4 phxProbeIrradianceFor(ivec3 L, ivec3 o, vec3 N) {
 /// (Lighting Lab, sealed room at 11% of the open-roof control instead of the 3% floor). The
 /// visibility trace is what makes the field honour rule R8: matter blocks light regardless of the
 /// voxel size that stores it.
-bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid,
+bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, bool traceVisibility,
                      out vec3 outIrradiance, out float edge, out bool inGrid) {
     outIrradiance = vec3(0.0);
     edge = 0.0;
@@ -141,6 +141,11 @@ bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid,
     // Start the visibility rays a little off the surface, on its front side, so the surface's own
     // cell never counts as the blocker.
     vec3 from = worldPos + N * (1.5 / 9.0);
+#ifndef PHX_GI_WRITER
+    ivec3 visibilityStartChunk;
+    uint visibilityStartBase = phxChunkBaseForCube(ivec3(floor(from)), occBox,
+                                                    visibilityStartChunk);
+#endif
 
     vec3 sum = vec3(0.0);
     float wsum = 0.0;
@@ -158,7 +163,8 @@ bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid,
         // Receivers pay for the leak guard. The probe pass reads the field only to weight a 0.30
         // bounce, second order, so it keeps the hemisphere + validity tests and skips the trace:
         // measured, the per-hit traces were the bulk of a 50 ms/frame probe pass on the laptop GPU.
-        if (phxSegmentBlocked(from, probeWorld, occBox)) continue;   // a wall between
+        if (traceVisibility && phxSegmentBlockedAtStartBase(from, probeWorld, occBox,
+                visibilityStartChunk, visibilityStartBase)) continue;   // a wall between
 #endif
 
         vec3 tri = mix(1.0 - f, f, vec3(off));          // trilinear weight
@@ -180,13 +186,25 @@ bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid,
 ///   inside the grid, no visible valid neighbour (a pocket narrower than the 2 u lattice) -> the
 ///   floor only. Inside a building that is the honest answer; outdoors it can only happen in a
 ///   slot no probe reaches, and a dark slot is the lesser error next to a bright sealed room.
-vec3 phxAmbient(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
+vec3 phxAmbientImpl(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor,
+                    bool traceVisibility) {
     vec3 open = phxAmbientAtmos(N, 1.0, skyColor);
     vec3 floorTerm = skyColor * kAmbientFloorAtmos;
     vec3 irr; float edge; bool inGrid;
-    if (phxGiIrradiance(worldPos, N, occBox, grid, irr, edge, inGrid))
+    if (phxGiIrradiance(worldPos, N, occBox, grid, traceVisibility, irr, edge, inGrid))
         return mix(open, irr + floorTerm, edge);
     return inGrid ? floorTerm : open;
+}
+
+vec3 phxAmbient(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
+    return phxAmbientImpl(worldPos, N, occBox, grid, skyColor, true);
+}
+
+/// Measurement-only counterpart used by voxel.frag mode 16. It retains the same probes,
+/// validity, hemisphere weighting and interpolation, removing only the receiver-to-probe
+/// occupancy marches so their isolated GPU cost and image contribution can be measured.
+vec3 phxAmbientNoVisibility(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
+    return phxAmbientImpl(worldPos, N, occBox, grid, skyColor, false);
 }
 
 /// UP-FACING FAST PATH, for grass. Same field, same lattice, same fallbacks as phxAmbient, but

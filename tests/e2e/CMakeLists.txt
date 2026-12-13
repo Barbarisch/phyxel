@@ -42,18 +42,46 @@ add_custom_command(TARGET phyxel_e2e_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/resources
         $<TARGET_FILE_DIR:phyxel_e2e_tests>/resources
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/worlds
-        $<TARGET_FILE_DIR:phyxel_e2e_tests>/worlds
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/logging.ini
         $<TARGET_FILE_DIR:phyxel_e2e_tests>/logging.ini
     COMMENT "Copying resources to E2E test directory"
 )
 
+# gtest_discover_tests runs the freshly linked executable as a POST_BUILD step. On Windows the
+# embedded Python DLL is not on a clean build process's PATH, so discovery exited with no output
+# even though compilation/linking succeeded. Put the linked runtime beside the test executable;
+# this is also the normal standalone/runtime layout and makes discovery independent of a shell's
+# user-specific PATH.
+if(PLATFORM_WINDOWS AND PYTHON_LIBRARIES)
+    list(GET PYTHON_LIBRARIES 0 PHYXEL_PYTHON_IMPORT_LIB)
+    get_filename_component(PHYXEL_PYTHON_LIB_DIR "${PHYXEL_PYTHON_IMPORT_LIB}" DIRECTORY)
+    get_filename_component(PHYXEL_PYTHON_RUNTIME_DIR "${PHYXEL_PYTHON_LIB_DIR}" DIRECTORY)
+    set(PHYXEL_PYTHON_RUNTIME_DLL
+        "${PHYXEL_PYTHON_RUNTIME_DIR}/python${PYTHON_VERSION_MAJOR}${PYTHON_VERSION_MINOR}.dll")
+    if(EXISTS "${PHYXEL_PYTHON_RUNTIME_DLL}")
+        add_custom_command(TARGET phyxel_e2e_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${PHYXEL_PYTHON_RUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:phyxel_e2e_tests>"
+            COMMENT "Copying Python runtime for E2E discovery"
+        )
+    endif()
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/worlds")
+    add_custom_command(TARGET phyxel_e2e_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/worlds
+            $<TARGET_FILE_DIR:phyxel_e2e_tests>/worlds
+        COMMENT "Copying optional worlds to E2E test directory"
+    )
+endif()
+
 # Register E2E tests with CTest
 include(GoogleTest)
 gtest_discover_tests(phyxel_e2e_tests
+    DISCOVERY_TIMEOUT 60
     PROPERTIES
         LABELS "e2e"
         TIMEOUT 600

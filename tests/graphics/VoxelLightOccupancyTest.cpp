@@ -269,6 +269,37 @@ TEST(VoxelLightOccupancy, PackedPoolAgreesWithTheGridAtWorldCoordinates) {
     checkCube(originB, b, {31, 7, 30});   // far corner of a negative-origin chunk
 }
 
+TEST(VoxelLightOccupancy, PackedPoolCarriesDirectCubeAddresses) {
+    // One packed uint16 per cube: 0 = empty, 0xffff = solid, otherwise the
+    // one-based mixed-mask slot. The shader can classify every cube with one
+    // pool read and reaches a mixed mask without bitfields, prefix ranks, or
+    // popcount.
+    ChunkLightOccupancy blob;
+    const int solidCube = 5;
+    blob.solid[static_cast<size_t>(solidCube) >> 5] |= 1u << (solidCube & 31);
+    const std::array<int, 5> mixedCubes{0, 31, 32, 95, 32767};
+    for (const int ci : mixedCubes) {
+        blob.mixed[static_cast<size_t>(ci) >> 5] |= 1u << (ci & 31);
+        blob.mixedCubeIdx.push_back(static_cast<uint32_t>(ci));
+        blob.microWords.insert(blob.microWords.end(), ChunkLightOccupancy::kMicroWordsPerCube, 0u);
+    }
+
+    const auto packed = packOccupancyPool({{glm::ivec3(0), blob}}, kOriginBox);
+    constexpr size_t addressWords = ChunkLightOccupancy::kCubeCells / 2;
+    ASSERT_EQ(packed.pool.size(),
+              1 + addressWords +
+                  mixedCubes.size() * ChunkLightOccupancy::kMicroWordsPerCube);
+
+    auto address = [&](int ci) {
+        const uint32_t pair = packed.pool[1 + static_cast<size_t>(ci) / 2];
+        return static_cast<uint16_t>((ci & 1) ? pair >> 16 : pair & 0xffffu);
+    };
+    EXPECT_EQ(address(1), 0u);
+    EXPECT_EQ(address(solidCube), 0xffffu);
+    for (size_t i = 0; i < mixedCubes.size(); ++i)
+        EXPECT_EQ(address(mixedCubes[i]), i + 1);
+}
+
 TEST(VoxelLightOccupancy, PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage) {
     VoxelOccupancyGrid g;
     addSolidCube(g, {0, 0, 0});
@@ -1038,7 +1069,7 @@ TEST(VoxelLightOccupancy, ReadsDoNotBumpTheRevision) {
 // after every launch. The CPU rewrote the ONE shared occupancy directory/pool while another in-flight
 // frame read it; a torn read handed phxOccupancySolid a garbage mixed-cube count, and its binary
 // search ((lo + hi) >> 1 over a count near 2^32) never converged. The upload now goes to one copy per
-// frame in flight, and the search is hardened. These pin the hardening (CPU mirror of the shader):
+// frame in flight, and the mixed-address decode is bounds hardened. These pin the hardening (CPU mirror of the shader):
 // corrupt data must cost a wrong answer, never a hang or a read past the pool.
 TEST(VoxelLightOccupancy, CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool) {
     VoxelOccupancyGrid g;
@@ -1081,6 +1112,26 @@ TEST(VoxelLightOccupancy, EveryPackIsOwedToEveryFrameSlot) {
     occ.flushIfDirty();                                         // two packs before a slot's turn coalesce
     EXPECT_EQ(occ.packRevision(), 2u);
     EXPECT_FALSE(occ.slotNeedsUpload(Occ::kSlots));             // out-of-range slot: never "needed"
+}
+
+TEST(VoxelLightOccupancy, WaterVoxel8QuerySamplesTheRequestedVoxelCentre) {
+    using Phyxel::Graphics::OccupancyState;
+
+    // One legacy packed cell at local 5,5,5. The centre of canonical 1/8 m voxel
+    // 4 maps to it: floor((4 + 1/2) * 9/8) = 5. Its neighbours map to 3 and 6.
+    VoxelOccupancyGrid g;
+    addMicrocube(g, {0, 0, 0}, {1, 1, 1}, {2, 2, 2});
+
+    Phyxel::Graphics::VoxelLightOccupancyGpu occ;
+    occ.setViewCentre(glm::vec3(16.0f));
+    ASSERT_TRUE(occ.setChunk({0, 0, 0}, buildLightOccupancy(g)));
+    occ.flushIfDirty();
+
+    EXPECT_EQ(occ.stateAtVoxel8({4, 4, 4}), OccupancyState::Solid);
+    EXPECT_EQ(occ.stateAtVoxel8({3, 3, 3}), OccupancyState::Empty);
+    EXPECT_EQ(occ.stateAtVoxel8({5, 5, 5}), OccupancyState::Empty);
+    EXPECT_EQ(occ.stateAtVoxel8({8, 4, 4}), OccupancyState::Empty)
+        << "the next metre cube must not alias the selected cell";
 }
 
 // ---------------------------------------------------------------------------------------------

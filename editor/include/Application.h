@@ -333,6 +333,29 @@ private:
     std::vector<glm::vec2> m_watchPoints;
     std::vector<std::vector<float>> m_watchRows;   // per frame: t, then (level, top) per point (NaN = dry)
     double m_watchT0 = 0.0;
+    // Frame-exact host-side partial-wake state at measured disturbance coordinates. Kept separate
+    // from water_av_watch so its established surface-row contract remains unchanged.
+    std::vector<glm::vec2> m_wakeWatchPoints;
+    std::vector<std::vector<double>> m_wakeWatchRows;
+    double m_wakeWatchT0 = 0.0;
+    // Diagnostic-9 measurement: every rendered frame, source-separated connected components with
+    // world coordinates. This is deliberately independent of the behavioural water tests: no
+    // source-distance or shape heuristic is allowed to hide a visible component.
+    struct WaterDisturbanceFrame {
+        uint64_t frame = 0;
+        float t = 0.0f;
+        Core::Water::WaterCoreManager::DisturbanceSnapshot snapshot;
+    };
+    bool m_waterDisturbanceScanOn = false;
+    glm::vec2 m_waterDisturbanceCentre{0.0f};
+    float m_waterDisturbanceRadiusM = 16.0f;
+    float m_waterDisturbancePhysicalThreshold = 0.0001f;
+    float m_waterDisturbanceRippleThreshold = 0.0001f;
+    float m_waterDisturbanceFlowThreshold = 0.0001f;
+    size_t m_waterDisturbanceMaxFrames = 1800;
+    double m_waterDisturbanceT0 = 0.0;
+    std::vector<glm::vec3> m_waterDisturbanceSources;
+    std::vector<WaterDisturbanceFrame> m_waterDisturbanceFrames;
     bool m_jetScanOn = false;                        // water_jet_scan (21.7 S1): detached runs every frame
     std::vector<std::array<float, 8>> m_jetRows;     // t, bottom x y z, volume m^3, sum f, cells, isolated
     long m_jetFrames = 0;
@@ -441,8 +464,10 @@ private:
     // exchange = the momentum handed back to the water
     struct WaterCpuMs { double total = 0, update = 0, follow = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0;
                         double feedSurf = 0, feedSkin = 0, feedRipples = 0, shore = 0;
+                        double followRiver = 0, followShore = 0, feedEdge = 0;   // §0a row 8: the river's frame, by part
                         long skinSummaries = 0, skinCells = 0, skinFieldsWalked = 0; double skinScan = 0, skinRead = 0, skinBuild = 0, skinFields = 0; } m_waterCpu;   // 58 item 1: feed by part; the shore bands; the skin's work   // 58 item 1: feed by part; the shore bands
     WaterCpuMs m_waterCpuAtMax;   ///< 39.3 item 6: the parts of the frame whose water block was longest, since water_av_host_phases reset
+    uint64_t m_lastRippleGpuStageSample = 0;
     Core::Water::WaterCoreManager::UpdateCpu m_waterUpdateAtMax;   ///< 58 item 1: that frame's update() split
     uint32_t m_refusedNoWindow = 0;   // 33 (A2g): displacing bodies NOT rasterized this frame because they hold no pressure window
     long m_waterWakes = 0;                 // E2 (19.6): wake requests sent to sleeping debris over moving water

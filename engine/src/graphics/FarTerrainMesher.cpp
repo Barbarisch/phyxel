@@ -1,3 +1,4 @@
+#include "core/ContinuousGround.h"
 #include "graphics/FarTerrainMesher.h"
 #include "core/WorldForgePlan.h"
 #include "graphics/TreeSpeciesTable.h"
@@ -107,14 +108,30 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
     // true surface point it covers (sub-sample dips excepted). Corner samples are shared
     // between neighbouring cells, and the same rule reproduces the adjacent tile's border
     // cells exactly, so tiles still seam.
+    // WaterCore 65.4: the near rings (step <= 4) read every metre column under the tile several times (corners, the footprint
+    // scan, the 1/8 m bound's grown footprint) - each ONE sampleSurface into a per-tile grid (its surfaceY and its 1/8 m ground),
+    // so the 65.3 bound costs no more samples than the scan already took. Far rings sample as before (no grid).
+    const bool nearRing = step <= 4;
+    const int gx0 = mesh.originXZ.x - step - 1, gz0 = mesh.originXZ.y - step - 1;   // cells -1..N, footprints grown by 1 m
+    const int gW = (N + 2) * step + 3;
+    struct ColH { int surfaceY; float ground; };
+    std::vector<ColH> colGrid;
+    if (nearRing) {
+        colGrid.resize(size_t(gW) * gW);
+        for (int z = 0; z < gW; ++z)
+            for (int x = 0; x < gW; ++x) {
+                const auto c = m_generator->sampleSurface(gx0 + x, gz0 + z);
+                colGrid[size_t(x) + size_t(z) * gW] = {c.surfaceY, c.graded ? c.gradedHeight : c.bedHeight};   // StorageLab groundOf (F7.20)
+            }
+    }
+    auto colAt = [&](int wx, int wz) -> const ColH& { return colGrid[size_t(wx - gx0) + size_t(wz - gz0) * gW]; };
+    auto surfAt = [&](int wx, int wz) -> int { return nearRing ? colAt(wx, wz).surfaceY : m_generator->sampleSurface(wx, wz).surfaceY; };
     const int C = N + 3;   // corner grid: i = -1 .. N+1
     std::vector<int> cornerY(size_t(C) * C);
     auto corner = [&](int i, int j) -> int& { return cornerY[size_t(i + 1) + size_t(j + 1) * C]; };
     for (int j = -1; j <= N + 1; ++j)
         for (int i = -1; i <= N + 1; ++i)
-            corner(i, j) = m_generator
-                               ->sampleSurface(mesh.originXZ.x + i * step, mesh.originXZ.y + j * step)
-                               .surfaceY;
+            corner(i, j) = surfAt(mesh.originXZ.x + i * step, mesh.originXZ.y + j * step);
     for (int j = -1; j <= N; ++j) {
         for (int i = -1; i <= N; ++i) {
             WorldGenerator::ColumnSample col = m_generator->sampleSurface(
@@ -129,11 +146,20 @@ FarTileMesh FarTerrainMesher::buildTile(const FarTileKey& key, int step) {
             if (step <= 4) {
                 for (int dz = 0; dz < step; ++dz)
                     for (int dx = 0; dx < step; ++dx)
-                        minSurf = std::min(
-                            minSurf, m_generator
-                                         ->sampleSurface(mesh.originXZ.x + i * step + dx,
-                                                         mesh.originXZ.y + j * step + dz)
-                                         .surfaceY);
+                        minSurf = std::min(minSurf, colAt(mesh.originXZ.x + i * step + dx, mesh.originXZ.y + j * step + dz).surfaceY);
+            }
+            // WaterCore §65.3: the near rings also stay under the 1/8 m CONTINUOUS ground the near terrain is built from (ContinuousGround.h;
+            // bilinear between metre centres, so it dips up to ~half a metre below a whole cube's top at a step - the far cell stood
+            // above it there: the beige wedges at the Coast shore). The bilinear height anywhere in the footprint is >= the lowest metre-
+            // centre ground of the footprint grown by one metre (a bilinear blend never undershoots its corners), and the solid top is
+            // monotonic in it: a conservative bound from (step + 2)^2 grid reads. The plane (minSurf + 1) is floored to a whole metre.
+            if (step <= 4 && !s_cubeBoundForTest) {
+                float minH = 1e30f;
+                for (int dz = -1; dz <= step; ++dz)
+                    for (int dx = -1; dx <= step; ++dx)
+                        minH = std::min(minH, colAt(mesh.originXZ.x + i * step + dx, mesh.originXZ.y + j * step + dz).ground);
+                const int plane = static_cast<int>(std::floor(Phyxel::continuousSolidTop(minH)));
+                minSurf = std::min(minSurf, plane - 1);
             }
             q(i, j) = quantizeTop(minSurf, step);
             biomeAt(i, j) = col.biomeIndex;

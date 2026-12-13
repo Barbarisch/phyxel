@@ -809,11 +809,6 @@ RenderCoordinator::~RenderCoordinator() {
         vkFreeMemory(vulkanDevice->getDevice(), m_matSimMemory, nullptr);
         m_matSimBuffer = VK_NULL_HANDLE; m_matSimMemory = VK_NULL_HANDLE; m_matSimMapped = nullptr;
     }
-    if (m_flipDebugBuffer != VK_NULL_HANDLE && vulkanDevice) {   // WaterCore Phase B2 debug draw buffer
-        vkUnmapMemory(vulkanDevice->getDevice(), m_flipDebugMemory);
-        vkDestroyBuffer(vulkanDevice->getDevice(), m_flipDebugBuffer, nullptr);
-        vkFreeMemory(vulkanDevice->getDevice(), m_flipDebugMemory, nullptr);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2088,59 +2083,12 @@ void RenderCoordinator::renderDynamicSubcubes() {
 
         vkCmdDrawIndirect(cmd, m_gpuParticles->getIndirectDrawBuffer(), 0, 1, 16);
     }
-    renderFlipParticlesDebug();
     renderMatSimDebug();
-}
-
-// WaterCore Phase B2 debug draw (docs/WaterCore.md §15.9): the FLIP particle list, uploaded once per
-// frame into a host-visible buffer in the DynamicSubcubeInstanceData stride, drawn as six faces per
-// particle with the same dynamic voxel pipeline the GPU debris uses (vertexID 0-5 per face, one
-// instance per face). Debug only: a particle is a cube of its cell size in the engine's water
-// material; the surface proper still comes from the cell feed. Same single-buffer map/memcpy
-// pattern as WaterCellRenderPipeline::render; the buffer is created on first use and sized for
-// kFlipDebugMaxParticles (the list is subsampled above that, never truncated to one corner).
-void RenderCoordinator::renderFlipParticlesDebug() {
-    if (!m_waterCoreParticles || m_waterCoreParticles->empty() || !dynamicRenderPipeline || !vulkanDevice) return;
-    const auto& list = *m_waterCoreParticles;
-    const size_t stride = std::max<size_t>(1, (list.size() + kFlipDebugMaxParticles - 1) / kFlipDebugMaxParticles);
-    const uint32_t particles = static_cast<uint32_t>(std::min<size_t>(kFlipDebugMaxParticles, (list.size() + stride - 1) / stride));
-    if (particles == 0) return;
-    const VkDeviceSize capacityBytes = static_cast<VkDeviceSize>(kFlipDebugMaxParticles) * 6 * sizeof(Phyxel::DynamicSubcubeInstanceData);
-    if (m_flipDebugBuffer == VK_NULL_HANDLE) {
-        vulkanDevice->createBuffer(capacityBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                   m_flipDebugBuffer, m_flipDebugMemory);
-        vkMapMemory(vulkanDevice->getDevice(), m_flipDebugMemory, 0, capacityBytes, 0, &m_flipDebugMapped);
-    }
-    static const uint16_t texWater = Core::MaterialRegistry::instance().getTextureIndex("Ice", 0);   // the closest translucent-blue material the voxel shader has; Phase F brings water shading
-    auto* faces = static_cast<Phyxel::DynamicSubcubeInstanceData*>(m_flipDebugMapped);
-    uint32_t n = 0;
-    for (size_t i = 0; i < list.size() && n < particles; i += stride, ++n) {
-        const glm::vec4& p = list[i];
-        for (uint32_t f = 0; f < 6; ++f) {
-            Phyxel::DynamicSubcubeInstanceData& d = faces[n * 6 + f];
-            d.worldPosition = glm::vec3(p);
-            d.textureIndex = texWater; d.reserved1 = 0;
-            d.faceID = f;
-            d.scale = glm::vec3(p.w);
-            d.rotation = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-            d.localPosition = glm::ivec3(0);
-            d.reserved2 = 3u;   // full skylight
-        }
-    }
-    VkCommandBuffer cmd = vulkanDevice->getCommandBuffer(currentFrame);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dynamicRenderPipeline->getGraphicsPipeline());
-    vulkanDevice->bindVertexBuffers(currentFrame);
-    VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 1, 1, &m_flipDebugBuffer, &off);
-    vulkanDevice->bindIndexBuffer(currentFrame);
-    vulkanDevice->bindDescriptorSets(currentFrame, dynamicRenderPipeline->getGraphicsLayout());
-    vkCmdDraw(cmd, 6, n * 6, 0, 0);
 }
 
 // MatSim P1b raw-cell view (docs/MaterialSimPlan.md 6a): the lab's exposed-face list, copied into
 // one host-visible buffer in the DynamicSubcubeInstanceData stride and drawn by the dynamic voxel
-// pipeline, exactly as renderFlipParticlesDebug does. Debug only (P2's "blob" baseline); the lab
+// pipeline, as the old FLIP debug draw did (deleted, WaterCore.md 58.14). Debug only (P2's "blob" baseline); the lab
 // caps the list at kMatSimMaxFaces and reports the cut. One buffer, like the FLIP view, so a frame
 // still in flight can see the next frame's list (debug-view tearing, never a wrong sim state).
 void RenderCoordinator::renderMatSimDebug() {
@@ -4467,6 +4415,7 @@ void RenderCoordinator::drawFrame() {
     // Record command buffer
     m_cpuTiming.push("Record");
     auto recordStart = std::chrono::high_resolution_clock::now();
+    m_cpuTiming.push("Record Setup");
     vulkanDevice->resetCommandBuffer(currentFrame);
     vulkanDevice->beginCommandBuffer(currentFrame);
     
@@ -4488,6 +4437,7 @@ void RenderCoordinator::drawFrame() {
     recordVoxFoundPoolUpdate(cmd);
 
     prepareVoxFoundBodies();   // F5.3: this frame's body poses, before the first pass that reads them
+    m_cpuTiming.pop();   // Record Setup
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Pass");
         CPU_PROFILE_SCOPE(&m_cpuTiming, "Shadow Pass");
@@ -4527,6 +4477,7 @@ void RenderCoordinator::drawFrame() {
     // GPU particle physics compute (integrate → collide → expand)
     // Must run before the render pass because it writes the face vertex buffer
     if (m_gpuParticles && m_gpuParticles->isInitialized()) {
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "GPU Particles");
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "GPU Particles");
         // The box this frame slot's occupancy pack was built with (uploaded after the fence,
         // above) -- the debris contact passes read that slot (DebrisInteractionPlan 1c).
@@ -4588,12 +4539,19 @@ void RenderCoordinator::drawFrame() {
     // barrier itself; see the note there about why that is spelled out rather than assumed.
     if (m_giProbes && m_giEnabled && camera) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), vulkanDevice->getCommandBuffer(currentFrame), "GI Probes");
-        m_giProbes->recordUpdate(vulkanDevice->getCommandBuffer(currentFrame),
-                                 vulkanDevice->getDescriptorSet(currentFrame),
-                                 glm::vec3(GiProbeField::gridFor(camera->getPosition())),
-                                 m_lastAmbientColor,
-                                 vulkanDevice->getOccupancyBox(),
-                                 sunDirection, m_lastSunColor);
+        {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Dispatch");
+            m_giProbes->recordUpdate(cmd,
+                                     vulkanDevice->getDescriptorSet(currentFrame),
+                                     glm::vec3(GiProbeField::gridFor(camera->getPosition())),
+                                     m_lastAmbientColor,
+                                     vulkanDevice->getOccupancyBox(),
+                                     sunDirection, m_lastSunColor);
+        }
+        {
+            GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Visibility Barrier");
+            m_giProbes->recordReadBarrier(cmd);
+        }
     }
 
     // F2.11: the 1/8 m preview's GPU draw-building pass (compute, so outside the render pass)
@@ -4847,6 +4805,7 @@ void RenderCoordinator::drawFrame() {
     // ---------------------------------------------------------------------------------------
     using Core::Water::WaterCoreRenderMode;
     // Phase F: the mesh, rebuilt from the volumes' surface fields every frame (a pure function of them)
+    m_cpuTiming.push("Water Mesh");
     bool drawCoreMesh = false;
     m_waterCoreMesh.clear(); m_waterCoreMeshMs = 0.0;
     const bool anyField = (m_waterCoreDroplets && !m_waterCoreDroplets->empty()) || (m_waterCoreFields && !m_waterCoreFields->empty()) || (m_waterShoreField && m_waterShoreField->nx > 0) || (m_waterFineField && m_waterFineField->nx > 0);
@@ -4858,8 +4817,17 @@ void RenderCoordinator::drawFrame() {
             if (m_waterCoreFields) for (const auto* f : *m_waterCoreFields) fs.push_back(f);
             if (m_waterFineField && m_waterFineField->nx > 0) fs.push_back(m_waterFineField);
             if (m_waterShoreField && m_waterShoreField->nx > 0) fs.push_back(m_waterShoreField);
-            m_waterTiler.update(fs);
-            if (m_waterCoreDroplets) Core::Water::appendDropletsToMesh(*m_waterCoreDroplets, m_waterCoreMesh);   // 21: the droplet crown
+            {
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "Tiler");
+                m_waterTiler.update(fs);
+            }
+            const auto& tilerStats = m_waterTiler.stats();
+            m_cpuTiming.addSample("Water Tiler Scan", std::max(0.0, tilerStats.ms - tilerStats.buildMs));
+            m_cpuTiming.addSample("Water Tiler Build", tilerStats.buildMs);
+            if (m_waterCoreDroplets) {
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "Droplets");
+                Core::Water::appendDropletsToMesh(*m_waterCoreDroplets, m_waterCoreMesh);   // 21: the droplet crown
+            }
             drawCoreTiles = true;
         } else {
             if (m_waterCoreFields) for (const auto* f : *m_waterCoreFields) Core::Water::appendFieldToMesh(*f, m_waterCoreMesh);   // G3: one draw range (look) per field
@@ -4876,6 +4844,8 @@ void RenderCoordinator::drawFrame() {
     const bool drawGpuSurfaces = waterSurfacePipeline && waterSurfacePipeline->gpuSurfaceReady() && m_waterCoreMode == WaterCoreRenderMode::Mesh
                                  && m_waterCoreGpuSurfaces && !m_waterCoreGpuSurfaces->empty();
     drawCoreMesh = drawCoreMesh || drawGpuSurfaces;
+    m_cpuTiming.pop();   // Water Mesh
+    m_cpuTiming.push("Water Pass");
     if (drawCoreMesh || m_uiSystem || (waterPipeline && m_waterDepthQuery)) {   // the underwater fog needs the pass even with no surface in view
         if (drawCoreTiles) waterSurfacePipeline->uploadTiles(vulkanDevice->getCommandBuffer(currentFrame), m_waterTiler, static_cast<uint32_t>(currentFrame));   // 26.30: outside any pass
         if (drawGpuSurfaces) Graphics::WaterSurfaceRenderPipeline::gpuSurfaceBarrier(vulkanDevice->getCommandBuffer(currentFrame));   // 29 S1: outside any pass
@@ -4888,12 +4858,17 @@ void RenderCoordinator::drawFrame() {
 
         if (drawCoreMesh) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterSurface");
-            if (drawCoreTiles)
+            if (drawCoreTiles) {
+                GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water Tiles");
                 waterSurfacePipeline->renderTiles(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterTiler, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
-            else
+            } else {
+                GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water Mesh");
                 waterSurfacePipeline->render(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
-            if (drawGpuSurfaces)   // 29 S1
+            }
+            if (drawGpuSurfaces) {   // 29 S1
+                GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water GPU Surfaces");
                 waterSurfacePipeline->renderGpuSurfaces(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, *m_waterCoreGpuSurfaces, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
+            }
         }
 
         // Underwater fog (WaterSystemV3 Phase 1 item 5) — AFTER the surfaces so it also fogs the
@@ -4944,6 +4919,7 @@ void RenderCoordinator::drawFrame() {
 
         postProcessor->endWaterRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
     }
+    m_cpuTiming.pop();   // Water Pass
 
     // OIT transparent pass (reads depth in read-only mode, writes accum + reveal)
     if (renderPipeline->getOITPipeline() != VK_NULL_HANDLE) {
@@ -5623,8 +5599,12 @@ std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
     VkFormat format = vulkanDevice->getSwapChainImageFormat();
     VkImage srcImage = vulkanDevice->getSwapChainImage(m_lastImageIndex);
 
-    // Ensure all GPU work is done before touching the swapchain image
-    vkDeviceWaitIdle(device);
+    // The screenshot reads a presented graphics image. Waiting the entire device also drains the
+    // dedicated asynchronous water queue, which can be hundreds of milliseconds ahead and is
+    // unrelated to this image. Drain only the queues that rendered/presented the swapchain.
+    vkQueueWaitIdle(vulkanDevice->getGraphicsQueue());
+    if (vulkanDevice->getPresentQueue() != vulkanDevice->getGraphicsQueue())
+        vkQueueWaitIdle(vulkanDevice->getPresentQueue());
 
     // Create a host-visible staging buffer to copy the image into
     VkDeviceSize bufferSize = static_cast<VkDeviceSize>(width) * height * 4;

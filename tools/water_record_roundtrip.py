@@ -38,7 +38,7 @@ def timed(api, route, body):
     t0 = time.perf_counter(); r = api.debug(route, body); return r, 1000 * (time.perf_counter() - t0)
 
 
-def roundtrip(api, name, box, fill_box, wait_auto, h=1 / 9):
+def roundtrip(api, name, box, fill_box, wait_auto, h=1 / 8):
     for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
     rect = (box["x1"], box["z1"], box["x2"], box["z2"])
     out = {"name": name, "box": box, "spans_before": spans(api, rect)}

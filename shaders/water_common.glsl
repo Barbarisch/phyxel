@@ -512,14 +512,24 @@ layout(set = 0, binding = 9) uniform sampler2D shadowMapNear;   // near cascade
 #include "occupancy.glsl"
 #include "gi_field.glsl"
 
-vec3 waterLightAt(vec3 worldPos) {
+vec3 waterLightAt(vec3 worldPos, int debugMode) {
     const vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 rel = worldPos - ubo.cameraWorld;   // the biased light-space matrices take camera-relative positions
     vec4 sc  = ubo.biasedLightSpace * vec4(rel, 1.0);
-    float shadow = phxShadowFast(shadowMap, sc, ubo.shadowDepthRange);
-    if (ubo.shadowCascadeNear.x > 0.0)
-        shadow = min(shadow, phxShadowFast(shadowMapNear, ubo.biasedLightSpaceNear * vec4(rel, 1.0), ubo.shadowCascadeNear.y));
-    vec3  amb    = phxAmbient(worldPos, up, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
+    float shadow = 1.0;
+    if (debugMode != 11) {   // diagnostic A/B: preserve everything except the shadow-map taps
+        shadow = phxShadowFast(shadowMap, sc, ubo.shadowDepthRange);
+        if (ubo.shadowCascadeNear.x > 0.0)
+            shadow = min(shadow, phxShadowFast(shadowMapNear, ubo.biasedLightSpaceNear * vec4(rel, 1.0), ubo.shadowCascadeNear.y));
+    }
+    // Water is deliberately lit as an up-facing receiver. The existing specialised path reads
+    // that exact +Y ambient-cube lobe and omits the general receiver's eight surface-to-probe
+    // solid marches. Those marches cost ~1 ms on the river while adding no useful information to
+    // an exposed water surface; direct roof/canopy occlusion remains in the shadow maps above.
+    // Debug 10 restores the old general receiver as the live performance/appearance control.
+    vec3  amb    = debugMode == 10
+                 ? phxAmbient(worldPos, up, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor)
+                 : phxAmbientUp(worldPos, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
     float skyAcc = phxSkyAccessOf(amb, up, ubo.ambientColor);
     float cosSun = max(normalize(-ubo.sunDirection).y, 0.0);
     return amb + ubo.sunColor * (cosSun * shadow * phxSunGate(skyAcc, sc) * 0.31830989);
@@ -618,7 +628,7 @@ vec4 shadeWaterSurface(WaterSurfaceInput inp) {
     if (inp.scatterLit > 0.5) {
         float toR = dot(mix(WATER_REFLECTANCE, WATER_REFLECTANCE_TURBID, inp.turbidity), WATER_LUM)
                   / dot(mix(WATER_SCATTER, WATER_SCATTER_TURBID, inp.turbidity), WATER_LUM);
-        scatter *= toR * waterLightAt(inp.worldPos);
+        scatter *= toR * waterLightAt(inp.worldPos, inp.debugMode);
     }
     vec3 body = behind * transmit + scatter * (1.0 - transmit);
 

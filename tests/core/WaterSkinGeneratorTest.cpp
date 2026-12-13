@@ -150,6 +150,53 @@ TEST(WaterSkinGeneratorTest, DiagGeneratorSourceCost) {
                 bakeMs, n, sum / n, worst, wet);
 }
 
+// The far-water workers may complete summaries for minutes while a 4 km skin is filling. Their
+// completion changes one or a few entries; it must not make the main thread walk every held
+// summary merely to recount the diagnostic `genHeld` totals. The live RiverCarve capture had
+// 58,630 summaries and paid 5-7 ms for that recount on each active frame.
+TEST(WaterSkinGeneratorTest, CompletedGeneratorBatchesDoNotRecountEveryHeldSummary) {
+    struct Guard {
+        WaterCoreManager::SkinSettings skin = WaterCoreManager::s_skin;
+        ~Guard() { WaterCoreManager::s_skin = skin; }
+    } guard;
+    WaterCoreManager::s_skin.on = true;
+    WaterCoreManager::s_skin.farM = 256.0f;
+    WaterCoreManager::s_skin.genM = 512.0f;
+
+    auto ground = [](const glm::ivec3& m) { return m.y < 0 ? 1 : 0; };
+    auto noWrite = [](const std::vector<ColumnRuns>&, float, float, long* u, long* c) {
+        if (u) *u = 0; if (c) *c = 0;
+    };
+    auto nothing = [](const glm::ivec3&, const glm::ivec3&, std::vector<ColumnRuns>& out) { out.clear(); };
+    WaterCoreManager mgr(ground);
+    mgr.setSpanIo(noWrite, nothing);
+    mgr.setRecordResidency([] { return uint64_t(1); }, [](int, int) { return uint64_t(0); });
+    mgr.setViewPoint(glm::vec3(0.0f, 4.0f, 0.0f));
+    mgr.setSkinGeneratorSource([]() -> WaterSkin::GeneratorSource {
+        return [](const glm::ivec2& col, std::vector<ColumnRuns>& out) {
+            ColumnRuns c; c.x = col.x * 32; c.z = col.y * 32;
+            ColumnRun r; r.bottomY = 0.0f; r.topY = 1.0f; r.mass = 1.0;
+            c.runs.push_back(r); out.assign(1, std::move(c));
+        };
+    });
+
+    bool drained = false;
+    for (int i = 0; i < 2000 && !drained; ++i) {
+        const long builtBefore = mgr.skinStats().genBuilt;
+        mgr.surfaceFields(); mgr.skinFields();
+        const auto& s = mgr.skinStats();
+        if (s.genBuilt > builtBefore) {
+            drained = true;
+            EXPECT_EQ(s.countWalkedLastCall, 0)
+                << "a completed generator batch recounted the entire far-water summary map";
+            EXPECT_EQ(s.genHeld, s.genBuilt)
+                << "incremental generator accounting lost or double-counted a held summary";
+        }
+        if (!drained) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_TRUE(drained) << "the synthetic far-water worker never completed a batch";
+}
+
 // End to end (the manager, the worker): the same far lake read two ways - A: every chunk column resident, the record holding the
 // generated chunks' water (what a loaded world reads); B: nothing resident, the record empty, the generator source on the worker
 // (a world never loaded there). Prediction: the skin draws the same at every 2 m point (0 differ), and B's summaries all came from

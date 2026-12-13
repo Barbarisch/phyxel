@@ -15,6 +15,10 @@ struct GpuTimingSample {
     std::string name;    // the scope's own name, e.g. "Character Shadows"
     uint32_t depth = 0;  // nesting depth, 0 = top level
     double ms = 0.0;
+    // Raw device-clock interval. Durations alone cannot correlate work submitted to independent
+    // graphics and compute queues; both queues' timestamps share the device clock.
+    uint64_t startTick = 0;
+    uint64_t endTick = 0;
 };
 
 // Statistics for one scope over a window of accepted frames.

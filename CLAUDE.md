@@ -118,8 +118,10 @@ Standing gate. These must be answered **in the plan**, not discovered during imp
 
 **Design keys.** Voxel-based engine — new features must match the voxel aesthetic. Aiming well above
 Minecraft on detail (smaller voxels), lighting, and physics. Voxels are static or dynamic; static
-ones come in cubes, subcubes (1/3), microcubes (1/9), and are stored/rendered via **chunks**, which
-exist for optimization. Dynamic voxels are physics bodies and must behave physically.
+world geometry uses the canonical **1/8 m voxel foundation** and is stored/rendered via **chunks**,
+which exist for optimization. Dynamic voxels are physics bodies and must behave physically. Names
+such as `Subcube`/`Microcube` that remain in old class, shader or asset-schema identifiers are legacy
+compatibility names, not current world-resolution tiers and not a basis for new algorithms.
 
 **Before you continue?**
 - Does this fit a **procedural generation pipeline**? If so put it there, and check it does not
@@ -330,7 +332,10 @@ Three separate vertex shaders handle voxels in different states. All share `voxe
 | `dynamic_voxel.vert` | GPU particle debris (compute-expanded) | `DynamicSubcubeInstanceData` (64B) — world pos, scale, rotation, localPosition for grid | GPU decodes localPosition per face |
 | `kinematic_voxel.vert` | Moving rigid groups (doors, furniture, fragments) | `KinematicFaceData` (40B) — local pos, scale, pre-computed uvOffset | CPU pre-computes uvOffset in `buildFaces()` |
 
-**Texture mapping for subcubes/microcubes:** Each voxel face shows only its portion of the parent cube's texture. A subcube (1/3 scale) at grid position (1,2,0) gets UV offset (1/3, 2/3) on applicable axes. Per-face axis mapping and flips ensure seamless tiling. The three shaders achieve the same visual result via different encoding strategies (packed bits, grid positions, or pre-computed offsets).
+**Texture mapping for scaled voxel faces:** Each face shows its portion of the parent material tile.
+Per-face axis mapping and flips keep adjacent faces seamless. The three shaders reach the same result
+through packed positions, local positions, or precomputed offsets. Some instance-structure names still
+contain `Subcube`; that is a legacy identifier, not a supported world-grid tier.
 
 **Compiling shaders:** `.\build_shaders.bat` — compiles all `.vert`/`.frag`/`.comp` to SPIR-V in `shaders/*.spv`. The CMake build copies compiled shaders to `build/shaders/`.
 
@@ -375,7 +380,9 @@ Demo script: `scripts/world_gen.py` (`generate_pyramid`, `generate_platform`, `g
 Height-based worlds layer an **art-directable, hydrology-aware terrain system** on top of the base
 noise. Full design: [`docs/TerrainGenerationV2.md`](docs/TerrainGenerationV2.md); the water runtime that
 fills it: [`docs/Water.md`](docs/Water.md) (the OLD CA water — architecture, status, traps); the NEW water
-core that replaces it is [`docs/WaterCore.md`](docs/WaterCore.md) (design of record + build ledger; status in its §0a). Two tiers:
+core that replaces it is [`docs/WaterCore.md`](docs/WaterCore.md) (design of record + build ledger; status in its §0a).
+**Picking up the water work? Start at [`docs/WaterHandoff.md`](docs/WaterHandoff.md)** (branch `feat/water-rethink`; what works,
+what is broken, how to test - 2026-12-04). Two tiers:
 
 - **Layer-0 CoarseWorldModel** (`engine/{include,src}/core/CoarseWorldModel.*`) — a bounded, pure,
   deterministic coarse model of continentalness + base elevation. **Continentalness** (a third climate
@@ -456,9 +463,10 @@ the aesthetic contract, and the add-an-asset recipes. Engine scan is recursive; 
 resolve by stem or relative path (`items/torch`). Spawnable via **T** (static) /
 **Shift+T** (dynamic physics) or MCP `spawn_template`.
 
-> **HARD RULE — detail assets use sub-voxel resolution, NEVER full cubes.** Chunk voxels
-> come in three sizes: cube (1 unit), subcube (1/3), microcube (1/9); full cubes are for
-> coarse mass only. **Items (weapons/tools/small props) now have a FINER tier — the
+> **HARD RULE — detail assets use fine resolution, never coarse one-metre blocks.** Static
+> world geometry uses the canonical 1/8 m foundation. Legacy template records may still carry
+> old `subcube`/`microcube` field names during migration; do not design new world algorithms around
+> those names. **Items (weapons/tools/small props) have a separate finer tier — the
 > fine-voxel item class (SHIPPED 2026-08-06, [`docs/FineVoxelItems.md`](docs/FineVoxelItems.md)):**
 > `# grid: 81` + `V x y z Mat [tint=]` lines (1 cell ≈ 1.23 cm, kinematic-only, loader
 > greedy-merges to arbitrary-scale boxes — detail is nearly free). **Author new items with

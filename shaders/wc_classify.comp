@@ -26,11 +26,21 @@ layout(std430, set = 0, binding = 8)          buffer Rhs  { float rhs[]; };
 layout(std430, set = 0, binding = 9)          buffer P    { float p[]; };
 layout(std430, set = 0, binding = 10)         buffer Solid { vec4 solid[]; };   // 20: (s, q, wake, ledger); mode 1 writes q and the ledger mark
 layout(std430, set = 0, binding = 12)         buffer PG    { float pg[]; };     // 50.6d: the still-water guess (iparam = 1: the sweeps solve p - pg)
+layout(std430, set = 0, binding = 13) readonly buffer SeedFloor { float seedFloor[]; }; // saved run bottom until its terrain column changes
 
 bool blocked(int x, int y, int z) { return !inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u || frozenCell(x, y, z); }   // 26.31: a frozen column is a wall
+bool seededBottomCell(ivec3 c) {
+    const float y = seedFloor[c.x + pc.nx * c.z];
+    return y != 0.0 && c.y == int(floor(y / pc.h + 1e-5)) - pc.worldOy;
+}
 bool isLiqCell(int x, int y, int z) {
     if (!inBounds(x, y, z) || occ[cellIdx(x, y, z)] != 0u || frozenCell(x, y, z)) return false;
     const float fv = f[cellIdx(x, y, z)] / cellVolume(x, y, z), sv = solid[cellIdx(x, y, z)].x;   // 27.22: a tall cell's fraction
+    // A saved run can begin part-way through a solver cell. Gravity acts on that real water, so pressure
+    // must classify it as the supported bottom of the liquid stack even when its fraction is below the
+    // ordinary free-surface threshold. Otherwise the full cell above sees a second free surface below it
+    // and an unrelated wake launches motion over every older terrain cavity.
+    if (seededBottomCell(ivec3(x, y, z)) && fv > 1e-6) return true;
     // 20.5: with a body, water + body past the threshold AND real water there (a body in air gets no row)
     return sv > 0.0 ? (fv + sv >= pc.thr && fv >= 0.001 / pc.h) : fv >= pc.thr;
 }
@@ -89,6 +99,10 @@ void main() {
         const float pc0 = pg[id];
         float s = 0.0;
         for (int k = 0; k < 6; ++k) {
+            // The saved run's exact bottom is a closed activation boundary. The matching v face is
+            // held at zero in wc_face_ops; omitting that same face from A keeps the still-water guess
+            // hydrostatic when today's occupancy contains an older cavity below the saved run.
+            if (k == 2 && seededBottomCell(c)) continue;
             const ivec3 n = c + d4[k];
             if (blocked(n.x, n.y, n.z) || bodyWall(n.x, n.y, n.z)) continue;
             const float wk = (k == 2 || k == 3) ? 1.0 : sideOverlap(c.x, c.y, c.z, n.x, n.z);
@@ -130,6 +144,7 @@ void main() {
     // 27.22: a TALL cell's row is its volume's divergence (the row x H): each side face weighs its open height in cells (the overlap
     // with the neighbour's water below the floor), the top face 1, the bottom (ground) 0. Every weight is 1 for an ordinary cell.
     for (int k = 0; k < 6; ++k) {
+        if (k == 2 && seededBottomCell(c)) continue;   // the seeded floor is Neumann, like a physical solid bed
         const ivec3 n = c + d[k];
         if (blocked(n.x, n.y, n.z) || bodyWall(n.x, n.y, n.z)) continue;   // Neumann (a body-full cell is a wall, 20.5)
         const float wk = (k == 2 || k == 3) ? 1.0 : sideOverlap(c.x, c.y, c.z, n.x, n.z);
@@ -178,7 +193,7 @@ void main() {
         // 26.21 THE VOLUME CORRECTION (param1 = T, s; 0 = off): a BURIED part-full liquid cell - water above it, no side
         // face to air - is air inside the water; it asks for the net inflow that returns its missing share over T. Same rule
         // as WaterSolver::project (why each gate: there).
-        if (pc.param1 > 0.0 && fc < 1.0 - pc.vcBand && c.y + 1 < pc.ny && !blocked(c.x, c.y + 1, c.z) && !bodyWall(c.x, c.y + 1, c.z)) {
+        if (pc.param1 > 0.0 && !seededBottomCell(c) && fc < 1.0 - pc.vcBand && c.y + 1 < pc.ny && !blocked(c.x, c.y + 1, c.z) && !bodyWall(c.x, c.y + 1, c.z)) {
             const float fa = f[cellIdx(c.x, c.y + 1, c.z)], sa = solid[cellIdx(c.x, c.y + 1, c.z)].x;
             if (fa >= 0.001 / pc.h) {   // any water above (the CPU's s_volumeCorrectionUnderFilm, the default)
                 bool sideAir = false;

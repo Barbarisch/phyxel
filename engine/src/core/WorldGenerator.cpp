@@ -10,6 +10,7 @@
 #include "core/FinePonds.h"
 #include "core/FlowField.h"
 #include "core/WorldConstants.h"
+#include "core/ContinuousGround.h"
 #include "utils/Logger.h"
 #include <algorithm>
 #include <cstring>
@@ -803,7 +804,7 @@ std::vector<WaterSpanLocal> waterSpansForChunk(WorldGenerator& gen, const glm::i
                                 static_cast<float>(chunkCoord.z * 32 + z))
                     .pier)
                 continue;
-            const float lo = std::max(static_cast<float>(ws->spans[i].bottomY), base);
+            const float lo = std::max(ws->spans[i].waterFloor(), base);   // §60: the water's floor
             const float hi = std::min(ws->spans[i].topY, base + 32.0f);
             if (hi <= lo) continue;   // the span lives in another vertical chunk
             local.push_back({static_cast<uint8_t>(x), static_cast<uint8_t>(z), lo - base, hi - base});
@@ -970,7 +971,8 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
     const int px = minX - kWaterBlockMargin, pz = minZ - kWaterBlockMargin;
     const size_t pn = static_cast<size_t>(pw) * static_cast<size_t>(pd);
 
-    std::vector<float> ground(pn), baked(pn), level(pn), filled(pn), rdepth(pn), rstage(pn);
+    std::vector<float> ground(pn), baked(pn), level(pn), filled(pn), rdepth(pn), rstage(pn), cground(pn);
+    std::vector<float> lowGround(pn, std::numeric_limits<float>::infinity());   // §60: a column's lowest 1/8 m ground, where it dips under its cube
     std::vector<int>   surf(pn);
     std::vector<uint8_t> river(pn, 0);
 
@@ -1014,11 +1016,35 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
                     filled[i] = m_hydro->filledAt(static_cast<float>(cx * 32 + lx) + 0.5f,
                                                   static_cast<float>(cz * 32 + lz) + 0.5f);
                     ground[i] = static_cast<float>(surf[i]) + 1.0f;   // top face of the solid voxel
+                    cground[i] = cs.graded ? cs.gradedHeight : cs.bedHeight;   // §60: the 1/8 m terrain's ground height (StorageLab's groundOf)
                     baked[i]  = m_hydro->waterLevelAt(static_cast<float>(cx * 32 + lx) + 0.5f,
                                                       static_cast<float>(cz * 32 + lz) + 0.5f);
                 }
         }
 
+    // §60: the flood and the spans read the 1/8 m terrain's ground (ContinuousGround.h - the function the terrain is built from,
+    // equal to its grid at every sub-column). Where a column's sand dips under its whole cube (the bed's fraction under one half), its
+    // LOWEST sub-column ground is the column's ground: under the water there, the column holds it (it was called dry, and the wet
+    // column beside it drew its side face down to the sand - the shore's water walls). Exact over the 8 x 8 sub-columns only where the
+    // 3 x 3 neighbours' lowest height lets the ground dip under the cube (a lower bound: the bilinear never goes under its corners).
+    if (!s_waterOnCubeGroundForTest) {
+        auto cg = [&](int ix, int iz) { return cground[static_cast<size_t>(iz - pz) * pw + static_cast<size_t>(ix - px)]; };
+        for (int gz = 1; gz < pd - 1; ++gz)
+            for (int gx = 1; gx < pw - 1; ++gx) {
+                const size_t i = static_cast<size_t>(gz) * pw + gx;
+                if (river[i]) continue;   // a carved channel keeps its own span
+                float lowest = cground[i];
+                for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) lowest = std::min(lowest, cground[i + static_cast<size_t>(dz) * pw + dx]);
+                if (continuousSolidTop(lowest) >= ground[i]) continue;   // the ground cannot dip under the cube here
+                const int wx = px + gx, wz = pz + gz;
+                float low = std::numeric_limits<float>::infinity();
+                for (int sz = 0; sz < kContinuousVoxelsPerM; ++sz)
+                    for (int sx = 0; sx < kContinuousVoxelsPerM; ++sx)
+                        low = std::min(low, continuousSolidTop(continuousGroundAt(static_cast<float>(wx) + (sx + 0.5f) / kContinuousVoxelsPerM,
+                                                                                  static_cast<float>(wz) + (sz + 0.5f) / kContinuousVoxelsPerM, cg)));
+                if (low < ground[i]) { lowGround[i] = low; ground[i] = low; }
+            }
+    }
     floodBodiesOverGrid(pw, pd, ground.data(), baked.data(), level.data(), kWaterExtentSteps, filled.data(), river.data());
 
     // Keep only the requested block; the margin's answers are under-resolved by construction.
@@ -1041,6 +1067,14 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
             // Containment is still decided by buildOpenWaterSpan against the column's REAL surface,
             // exactly as in the single-column path. The batch pass changes how the LEVEL is found,
             // never whether the terrain holds it.
+            // §60: a column whose 1/8 m ground dips under its cube - its water starts at its lowest sand (a run's top is the water's
+            // LEVEL, 58.18: the record fills the air under it, between the sand's bumps, up to the true waterline)
+            if (lowGround[src] < static_cast<float>(surf[src]) + 1.0f) {
+                if (!std::isfinite(level[src]) || level[src] - lowGround[src] < kMinSpanDepthFwd) continue;
+                WaterSpan s; s.bottomY = static_cast<int>(std::floor(lowGround[src])); s.floorY = lowGround[src]; s.topY = level[src];
+                spans[dst] = s; hasSpan[dst] = 1;
+                continue;
+            }
             if (buildOpenWaterSpan(surf[src], level[src], spans[dst])) hasSpan[dst] = 1;
         }
 }

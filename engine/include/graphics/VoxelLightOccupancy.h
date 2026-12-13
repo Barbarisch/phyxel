@@ -20,15 +20,15 @@
 // damage and on load, and already three-level. This flattens it; it does not re-derive it, so the
 // CPU and GPU cannot drift apart.
 //
-// LAYOUT, chosen so the common case costs one bit test:
-//   solid[]  — 1 bit per cube cell: the cube is FULLY solid. The overwhelming majority of terrain.
-//   mixed[]  — 1 bit per cube cell: the cube carries sub-voxel detail. This is the case the old
-//              per-cell light field could not represent, and the reason the interior wall-base
-//              band existed: a cell that is 1/3 floor and 2/3 standing room is neither solid nor
-//              empty, and rounding it either way is wrong.
-//   mixedCubeIdx[] + microWords[] — for mixed cubes only, a 729-bit micro mask (23 words). Sorted
-//              by cube index so a shader can binary-search it; dense per-cube indirection would
-//              cost 64 KB per chunk, which is unaffordable across hundreds of resident chunks.
+// GPU LAYOUT, chosen so every cube classification costs one indexed read:
+//   cubeAddress[] — one uint16 per cube, packed two per uint32. 0 is empty, 0xffff is fully solid,
+//                   and every other value is the one-based slot of a mixed cube's micro mask.
+//   microWords[]  — one 729-bit mask (23 words) for each mixed cube.
+//
+// The direct table costs 64 KB/chunk. That is deliberately larger than the old solid/mixed/rank
+// bitfields, but removes two or three scattered reads plus popcount from every cube crossed by a
+// lighting ray. The live river holds 32 chunks, so the whole exact representation remains under
+// 5 MB of the 64 MB pool.
 //
 // A dense micro bitfield for a whole chunk would be 32^3 x 729 bits = 3 MB. Carrying detail only
 // for mixed cubes is what makes sub-voxel-accurate occupancy affordable at all.
@@ -325,8 +325,8 @@ enum class CubeOccupancy : uint8_t {
 /// `buildSubMicroOccupancy`-after-`rebuildCubeFaces` inversion (D5) that makes the mesher's own
 /// sub-voxel data unavailable at bake time.
 ///
-/// `worldCube` is a world position in CUBE units. Two bit tests and a directory lookup — no micro
-/// mask decode — so scanning all 32768 cells of a chunk stays cheap.
+/// `worldCube` is a world position in CUBE units. One packed direct-address read after the directory
+/// lookup classifies it; no micro-mask decode is needed when scanning all 32768 cells of a chunk.
 CubeOccupancy packedPoolCubeOccupancy(const PackedOccupancyPool& packed, const glm::ivec3& worldCube);
 
 /// The MICRO march over a segment (absolute world units): true if any micro cell on it is solid,
