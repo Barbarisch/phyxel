@@ -286,10 +286,25 @@ tools/interaction_pipeline/reports/
 window_census_actual.txt
 canvas_digest_actual.txt
 
-# Evidence archive: L4 run artifacts are the citable record behind "verified" claims
-# (docs/evidence/). The global *.log rule above was silently swallowing the engine
-# logs that ARE the evidence, leaving only hand-copied excerpts in git.
-!docs/evidence/*.log
+# Evidence is a local working area, not an artifact archive. Keep reproducibility
+# scripts and compact human-readable summaries; generated captures and raw data
+# stay untracked. tests/test_evidence_hygiene.py enforces the tracked-file policy.
+docs/evidence/**/*.avi
+docs/evidence/**/*.bmp
+docs/evidence/**/*.csv
+docs/evidence/**/*.gif
+docs/evidence/**/*.gz
+docs/evidence/**/*.json
+docs/evidence/**/*.jsonl
+docs/evidence/**/*.log
+docs/evidence/**/*.mov
+docs/evidence/**/*.mp4
+docs/evidence/**/*.npy
+docs/evidence/**/*.npz
+docs/evidence/**/*.png
+docs/evidence/**/*.srt
+docs/evidence/**/*.tiff
+docs/evidence/**/*.webm
 phyxel.log.*
 
 # Optional MotionBricks build/model caches (reproducible via tools/motionbricks/).
