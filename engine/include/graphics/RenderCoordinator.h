@@ -22,6 +22,7 @@
 #include "graphics/FarTerrainRenderPipeline.h"   // TileDraw (far-cascade caster cache)
 #include "graphics/VoxelLightOccupancyGpu.h"     // M1b: sub-voxel occupancy on the GPU
 #include "core/voxfound/Preview.h"           // F2.2 1/8 m face preview
+#include "core/voxfound/PortalVisibility.h"  // authored sub-chunk room/portal culling
 #include "core/voxfound/ClusterCullGpu.h"    // F2.11 GPU draw-building pass
 #include "core/voxfound/BodyDraw.h"          // F5.3 loose bodies, one transform each
 #include <array>
@@ -392,9 +393,14 @@ public:
     /// inferred from a screenshot, where wall shadow and terrain relief are indistinguishable.
     LightVisibility lightOccupancyVisibility(const glm::vec3& surfaceWorld,
                                              const glm::vec3& geomNormal,
-                                             const glm::vec3& lightWorld) const {
+                                             const glm::vec3& lightWorld,
+                                             float emitterExtent = 0.866f) const {
         if (!m_lightOccupancy) return {};
-        return m_lightOccupancy->visibility(surfaceWorld, geomNormal, lightWorld);
+        return m_lightOccupancy->visibility(surfaceWorld, geomNormal, lightWorld, emitterExtent);
+    }
+    int lightOccupancyMicroPerAxis() const {
+        return m_lightOccupancy ? m_lightOccupancy->microPerAxis()
+                                : ChunkLightOccupancy::kLegacyMicroPerAxis;
     }
     /// M3 sky access at a point, from the live pool — the CPU mirror of phxSkyVisibility.
     float lightOccupancySkyVisibility(const glm::vec3& surfaceWorld,
@@ -671,6 +677,18 @@ public:
     /// GPU-side face count drawn by the preview last frame (0 = off).
     uint32_t voxFoundPreviewFacesDrawn() const { return m_voxFoundDrawn; }
     uint32_t voxFoundPreviewSprigsDrawn() const { return m_voxFoundSprigsDrawn; }
+    /// Truthful preview census for the standard render/perf routes.  The legacy
+    /// RenderStats chunk fields intentionally remain about the retired cube path;
+    /// callers that describe the visible frame must include this switched-world path.
+    bool voxFoundPreviewShown() const {
+        return m_voxFoundPreview && m_voxFoundPreview->shown;
+    }
+    uint32_t voxFoundPreviewRangesTotal() const {
+        return voxFoundPreviewShown() ? uint32_t(m_voxFoundPreview->ranges().size()) : 0u;
+    }
+    uint64_t voxFoundPreviewFacesResident() const {
+        return voxFoundPreviewShown() ? uint64_t(m_voxFoundPreview->liveFaces()) : 0ull;
+    }
     /// F2.9 (§4.6 item 3, per-chunk part): the preview's chunk ranges go through today's LEVEL 1/2 test (inclusion
     /// distance from the chunk centre, frustum vs the chunk's 32 m box) before the main-view draws. On by default;
     /// off exists to measure it.
@@ -683,6 +701,15 @@ public:
     void setVoxFoundOcclusion(bool on) { m_voxFoundOcclusion = on; }
     bool voxFoundOcclusion() const { return m_voxFoundOcclusion; }
     uint32_t voxFoundRangesOccluded() const { return m_voxFoundRangesOccluded; }
+    void setVoxFoundPortalVisibility(Core::VoxFound::PortalVisibility visibility) {
+        m_voxFoundPortalVisibility = std::move(visibility);
+        m_voxFoundCullRevision = UINT64_MAX;
+    }
+    uint32_t voxFoundPortalClustersCulled() const { return m_voxFoundPortalClustersCulled; }
+    uint32_t voxFoundPortalRoomsVisible() const { return m_voxFoundPortalRoomsVisible; }
+    void setEmissiveCircuitStoryResolver(std::function<bool(const std::string&)> resolver) {
+        m_emissiveCircuitStoryResolver = std::move(resolver);
+    }
     /// F2.11: faces drawn by the GPU draw-building pass + one indirect multidraw (default on) vs per-chunk direct draws.
     void setVoxFoundMdi(bool on) { m_voxFoundMdi = on; }
     /// F2.17 (§4.6 item 10): the face pool -- the preview's faces in a DEVICE-LOCAL buffer filled by copies recorded at
@@ -787,8 +814,9 @@ public:
 
     /// M5.1 GI probe field. Default OFF: this increment exists to be MEASURED before it ships.
     /// THE CAMERA'S OWN CHARACTER (Ravenmere G-147). While the camera sits inside this
-    /// character's body capsule it is dropped from the MAIN pass, so its mesh cannot clip through
-    /// the near plane. That happens two ways and this covers both: the MmoRig switches to an eye
+    /// character's body capsule it fades smoothly, then is dropped from the MAIN pass at contact,
+    /// so its mesh cannot fill or clip through the near plane. That happens two ways and this
+    /// covers both: the MmoRig switches to an eye
     /// view when the boom zooms under 1 u, and the boom is also shortened by wall collision, which
     /// can push the camera into the torso with no zoom at all.
     /// It stays in the SHADOW pass, so the player still casts a shadow — which is what you see in
@@ -807,6 +835,8 @@ public:
     /// True on the last frame the owner was suppressed — so a harness can assert it, rather than
     /// a human squinting at a screenshot.
     bool cameraOwnerHidden() const { return m_cameraOwnerHidden; }
+    /// Last-frame owner opacity after the geometric near-camera fade (0 hidden, 1 opaque).
+    float cameraOwnerAlpha() const { return m_cameraOwnerAlpha; }
 
     void setGiEnabled(bool on) { m_giEnabled = on; }
     bool getGiEnabled() const { return m_giEnabled; }
@@ -846,6 +876,11 @@ public:
         m_skyBodies = s;
         m_dayNightCycle.setLatitudeDeg(s.latitudeDeg);
         m_dayNightCycle.setLunarCycleDays(s.lunarCycleDays);
+        m_authoredExposure = s.exposure;
+        m_authoredTonemapCurve = s.tonemapCurve;
+        m_exposure = s.exposure;
+        m_tonemapCurve = s.tonemapCurve;
+        m_exposureDebugOverride = false;
     }
     const SkyBodies& getSkyBodies() const { return m_skyBodies; }
     /// Unit vector TOWARD the first reflective body (the moon), from the sky bodies - the one source
@@ -860,9 +895,12 @@ public:
     void setSkyEnabled(bool on) { m_skyEnabled = on; }
     bool getSkyEnabled() const { return m_skyEnabled; }
 
-    void setExposure(float e) { m_exposure = (e > 0.0f) ? e : 1.0f; }
+    void setExposure(float e) { m_exposure = (e > 0.0f) ? e : 1.0f; m_exposureDebugOverride = true; }
     float getExposure() const { return m_exposure; }
-    void setTonemapCurve(int c) { m_tonemapCurve = c; }
+    float getAuthoredExposure() const { return m_authoredExposure; }
+    int getAuthoredTonemapCurve() const { return m_authoredTonemapCurve; }
+    bool hasExposureDebugOverride() const { return m_exposureDebugOverride; }
+    void setTonemapCurve(int c) { m_tonemapCurve = c; m_exposureDebugOverride = true; }
 // ⛔ BLOOM IS BROKEN -- DO NOT ENABLE. Confirmed by the user 2026-08-15: at any visible intensity it
 // produces SPOTS/BLOTCHES across the frame rather than a smooth glow. Default is 0 (off) and it must
 // stay that way until fixed.
@@ -916,8 +954,15 @@ public:
     /// Get the swapchain image index that was last rendered and presented.
     uint32_t getLastImageIndex() const { return m_lastImageIndex; }
 
-    /// Capture the most recently presented swapchain image as RGBA pixel data.
-    /// Returns an empty vector on failure. Must be called from the main thread.
+    /// Enable the automation/editor screenshot readback path. While enabled, the
+    /// final swapchain image (including ImGui and game HUD) is copied into a
+    /// per-frame host-visible buffer before presentation. Keeping this opt-in
+    /// avoids a full-frame transfer in ordinary player launches.
+    void setScreenshotCaptureEnabled(bool enabled);
+
+    /// Capture the most recently completed frame as RGBA pixel data.
+    /// Returns an empty vector until at least one enabled frame has completed.
+    /// Must be called from the main thread.
     /// Output: width*height*4 bytes of RGBA data, top-to-bottom row order.
     std::vector<uint8_t> captureScreenshot();
 
@@ -970,10 +1015,14 @@ private:
     float m_cameraOwnerRadius = 0.55f;
     float m_cameraOwnerHeight = 1.8f;
     bool  m_cameraOwnerHidden = false;
+    float m_cameraOwnerAlpha = 1.0f;
     bool m_giEnabled = true;    // THE ambient source since G-141 (2026-09-17); POST /api/debug/gi is the kill switch
 
     std::vector<int> m_emissiveLightIds;
+    std::vector<uint64_t> m_emissiveLightIdentities;
     size_t           m_emissiveLightHash = 0;
+    double           m_emissiveCircuitTime = 0.0;
+    std::function<bool(const std::string&)> m_emissiveCircuitStoryResolver;
 public:
     /// CPU cost of the emissive-voxel light reconcile in updateVfx (I3, light_stats cpu_ms). The
     /// hash walks every chunk's emitter list EVERY frame; the rebuild re-registers all emissive
@@ -1067,7 +1116,7 @@ private:
     std::vector<CharacterDraw> m_charDrawsMain;
     std::vector<glm::mat4>     m_charBoneTransforms;
 
-    // Per-character instance blob cache. A part's offset/scale/color never change —
+    // Per-character instance blob cache. A part's offset/scale/color/surface never change —
     // animation only writes worldPos/worldRot — so the whole instance payload is static
     // and was being rebuilt every frame by gathering from the 112-byte-stride
     // RagdollPart array (measured 9.5 ms at 1030 characters). Cached here and memcpy'd
@@ -1285,6 +1334,9 @@ private:
     float m_bloomClampMul = 8.0f;      // live firefly-clamp A/B; 8 = shipped
     float m_exposure = 8.0f;   // calibrated: puts a noon lit surface near 0.16-0.19
                                // linear with 0.00% clipped (measured, exposure sweep)
+    float m_authoredExposure = 8.0f;
+    int m_authoredTonemapCurve = 1;
+    bool m_exposureDebugOverride = false;
     int   m_tonemapCurve = 1;   // 1 = AgX, 0 = none (the pre-tonemap look, for A/B)
     glm::vec3 sunDirection = glm::normalize(glm::vec3(-0.6f, -0.7f, -0.45f)); // ~43 deg elevation — angled so structures cast clear shadows (used when day/night is off)
     glm::vec3 sunColor = glm::vec3(1.0f, 1.0f, 1.0f);
@@ -1305,8 +1357,26 @@ private:
     uint32_t lastVisibleInstances = 0;
     uint32_t lastCulledInstances = 0;
 
-    // Last rendered swapchain image index (for screenshot capture)
+    // Last rendered swapchain image index (diagnostics only; presented images
+    // must never be reopened for screenshot transfer work).
     uint32_t m_lastImageIndex = 0;
+
+    struct ScreenshotReadback {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+    };
+    std::array<ScreenshotReadback, 2> m_screenshotReadbacks{};
+    VkExtent2D m_screenshotReadbackExtent{0, 0};
+    VkDeviceSize m_screenshotReadbackBytes = 0;
+    uint32_t m_lastScreenshotReadbackSlot = 0;
+    bool m_screenshotCaptureEnabled = false;
+    bool m_hasScreenshotReadback = false;
+
+    bool ensureScreenshotReadbackResources();
+    void destroyScreenshotReadbackResources(bool waitForGpu);
+    void recordScreenshotReadback(VkCommandBuffer commandBuffer,
+                                  uint32_t frameSlot,
+                                  VkImage swapchainImage);
 
     // Preallocated to avoid per-frame heap allocation in renderStaticGeometry()
     std::vector<size_t> visibleChunkIndices;
@@ -1668,6 +1738,9 @@ private:
     uint32_t       m_voxFoundRangesDrawn = 0, m_voxFoundRangesCulled = 0;
     std::vector<uint32_t> m_voxFoundFacesByLevel;                    // F2.14
     mutable uint32_t m_voxFoundRangesOccluded = 0;
+    Core::VoxFound::PortalVisibility m_voxFoundPortalVisibility;
+    uint32_t m_voxFoundPortalClustersCulled = 0;
+    uint32_t m_voxFoundPortalRoomsVisible = 0;
     /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
     std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;
     void renderVoxFoundPreview();

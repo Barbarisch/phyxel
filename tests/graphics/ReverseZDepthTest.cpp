@@ -161,3 +161,17 @@ TEST(ReverseZDepth, CameraPerspectivePathIgnoresTheFarArgument) {
         for (int r = 0; r < 4; ++r)
             ASSERT_FLOAT_EQ(a[c][r], b[c][r]) << "far plane leaked into the projection at [" << c << "][" << r << "]";
 }
+
+TEST(ReverseZDepth, CameraPerspectivePathUsesTheLiveVerticalFov) {
+    Camera cam;
+    cam.setZoom(60.0f);
+    const glm::mat4 p60 = cam.getProjectionMatrix(kAspect, kNear, 1000.0f);
+    cam.setZoom(90.0f);
+    const glm::mat4 p90 = cam.getProjectionMatrix(kAspect, kNear, 1000.0f);
+
+    EXPECT_FLOAT_EQ(cam.getFovYDegrees(), 90.0f);
+    EXPECT_NEAR(std::abs(p60[1][1]), 1.0f / std::tan(glm::radians(30.0f)), 1e-5f);
+    EXPECT_NEAR(std::abs(p90[1][1]), 1.0f, 1e-5f);
+    EXPECT_GT(std::abs(p60[1][1]), std::abs(p90[1][1]))
+        << "a wider live FOV must show more world instead of retaining the 45 degree projection";
+}

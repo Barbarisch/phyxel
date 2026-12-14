@@ -153,6 +153,7 @@ def create_project(
     extra_includes.append('#include "ui/GameScreen.h"')
     extra_includes.append('#include "ui/GameMenus.h"')
     extra_includes.append('#include "core/TriggerSystem.h"')
+    extra_includes.append('#include "core/SoundRegistry.h"')
     extra_includes.append('#include "core/WorldHealth.h"')
     extra_includes.append('#include <filesystem>')
     extra_includes.append('#include <fstream>')
@@ -179,6 +180,8 @@ def create_project(
     extra_members.append("    glm::vec2 pointerLmbPress_{0.0f}, pointerRmbPress_{0.0f};")
     extra_members.append("    bool pointerDragging_ = false;          // a held button moved past the click threshold")
     extra_members.append("    bool interactKeyDown_ = false;          // edge guard for the Interact action")
+    extra_members.append("    bool interactionCycleKeyDown_ = false; // Tab/Shift+Tab selected-interactable cycle")
+    extra_members.append("    bool interactionClearKeyDown_ = false; // Backspace clears an explicit interaction lock")
     extra_members.append("    bool characterKeyDown_ = false;         // edge guard for the ToggleCharacter action (G-133)")
     extra_members.append("    std::optional<std::string> characterSheetToken(const std::string& key) const;  // {{sheet.*}} for character_screen.json")
     extra_members.append("    std::unique_ptr<Phyxel::RaycastVisualizer> raycastVisualizer_;   // world-space line pass (target rings)")
@@ -196,21 +199,43 @@ def create_project(
     extra_includes.append('#include "core/CombatDirector.h"')
     extra_includes.append('#include "core/CombatAISystem.h"')
     extra_includes.append('#include "core/PlayerTurnController.h"')
+    extra_includes.append('#include "core/RealTimePlayerCombat.h"')
     extra_includes.append('#include "core/CombatSystem.h"')
+    extra_includes.append('#include "core/RangedWeaponSystem.h"')
+    extra_includes.append('#include "core/VfxSystem.h"')
     # Spellcasting (shipped-game parity with the editor's cast path)
     extra_includes.append('#include "core/VfxDirector.h"')
     extra_includes.append('#include "core/SpellVfxMapper.h"')
     extra_includes.append('#include "core/SpellDefinition.h"')
     extra_includes.append('#include "core/SpellAnimMapper.h"')
     extra_includes.append('#include "core/Party.h"')
+    extra_includes.append('#include "core/PartyCommandController.h"')
+    extra_includes.append('#include "core/CinematicTimeline.h"')
+    extra_includes.append('#include "core/CinematicCameraSolver.h"')
+    extra_includes.append('#include "core/SemanticAnimationResolver.h"')
     extra_includes.append('#include "core/DiceSystem.h"')
     extra_includes.append('#include "scene/CharacterTurnBody.h"')
     extra_includes.append('#include "scene/NPCEntity.h"')
     extra_members.append("    Phyxel::Core::CombatDirector combatDirector_;        // initiative + turn order (single source of combat truth)")
     extra_members.append("    Phyxel::Core::CombatAISystem combatAI_;              // runs enemy turns through TurnActor")
     extra_members.append("    Phyxel::Core::PlayerTurnController playerTurn_;      // player intents -> the same TurnActor path")
+    extra_members.append("    Phyxel::Core::RealTimePlayerCombat realTimePlayerCombat_;  // KOTOR-style target/action queue + tactical pause")
     extra_members.append("    Phyxel::Core::Party rpgParty_;")
+    extra_members.append("    Phyxel::Core::PartyCommandController partyCommands_;  // KES-F01 selection + per-member typed queues")
+    extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
+    extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
+    extra_members.append("    std::unordered_map<std::string, Phyxel::Core::SemanticAnimationResolver::PoseHandle> semanticPoseHandles_;")
+    extra_members.append("    std::unordered_map<std::string, bool> semanticPosePreviousSuspension_;")
+    extra_members.append("    nlohmann::json cinematicDefinitions_ = nlohmann::json::object();")
+    extra_members.append("    nlohmann::json lastCameraValidation_ = nullptr;  // KES-F03 live authored-camera diagnostics")
+    extra_members.append("    std::unordered_map<std::string, std::unique_ptr<Phyxel::Core::RealTimePlayerCombat>> partyCombatants_;  // direct companion command executors")
+    extra_members.append("    std::unordered_set<uint64_t> partyDispatched_;  // command sequence already handed to authoritative combat")
+    extra_members.append("    std::unordered_map<uint64_t, int> partyRangedStage_;  // semantic draw/aim/release stage for player shots")
+    extra_members.append("    std::unordered_map<uint64_t, float> partyRangedTimer_; // frame-local staged ranged timing")
+    extra_members.append("    std::unordered_map<std::string, float> partyRangedReadyAt_; // authored per-weapon cooldown on ordinary queued fire")
+    extra_members.append("    bool partyPlayerInitialized_ = false;  // select the player once after scene spawn")
     extra_members.append("    std::unique_ptr<Phyxel::Core::CombatSystem> combatSystem_;  // the applyDamage funnel")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::RangedWeaponSystem> rangedWeapons_;  // authoritative travelling weapon shots")
     extra_members.append("    std::unordered_map<Phyxel::Scene::AnimatedVoxelCharacter*, std::unique_ptr<Phyxel::Scene::CharacterTurnBody>> turnBodies_;")
     # Progression: kill/quest XP -> CharacterProgression::awardXP -> level-up.
     # Authored via game.json "progression" {class, race, kill_xp, objective_xp}.
@@ -225,17 +250,35 @@ def create_project(
     extra_members.append("    bool profileRestored_ = false;  // profile restore runs ONCE per session, at the first world-scene load (a menu-start game has no world DB open at boot)")
     # Inventory: loot via the give_item trigger action; persists in the profile blob.
     extra_includes.append('#include "core/Inventory.h"')
+    extra_includes.append('#include "core/ItemRegistry.h"')
+    extra_includes.append('#include "core/LootContainerManager.h"')
+    extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
     extra_members.append("    Phyxel::Core::Inventory inventory_;  // player inventory (loot; persisted via PlayerProfile)")
+    extra_members.append("    Phyxel::Core::LootContainerManager lootContainers_;  // authored persistent world containers")
+    extra_members.append("    bool lootTakeAllKeyDown_ = false;  // Space in an open container")
+    extra_members.append("    bool lootEquipKeyDown_ = false;    // R equips the first carried weapon")
     extra_members.append("    bool endTurnKeyDown_ = false;  // Space = End Turn edge detector (turn-based combat)")
+    extra_members.append("    bool combatAttackKeyDown_ = false;  // F queues one selected/nearest real-time attack")
+    extra_members.append("    bool combatPauseKeyDown_ = false;   // Space toggles tactical pause in real-time combat")
+    extra_members.append("    bool partyCycleKeyDown_ = false;   // K selects the next controllable party member")
+    extra_members.append("    bool partyCancelKeyDown_ = false;  // X cancels the selected member's last queued action")
+    extra_members.append("    bool partyReorderKeyDown_ = false; // V promotes the selected member's last queued action")
+    extra_members.append("    bool partyAbilityKeyDown_ = false; // Z queues a weapon ability")
+    extra_members.append("    bool partyItemKeyDown_ = false;    // H queues a health item")
+    extra_members.append("    bool partyPolicyKeyDown_ = false;  // O cycles manual/assist/defensive/hold")
+    extra_members.append("    std::string playerWeaponId_;       // game.json player.weapon, rendered through CharacterHeldItem")
+    extra_members.append("    std::string initialPlayerWeaponId_; // reset value for New Game")
+    extra_members.append("    bool equipPlayerItem(const std::string& itemId);  // inventory -> visible main hand")
     extra_members.append("    bool dlgKeyDown_[6] = {};      // edge detectors for E, Enter, 1-4 (dialogue keys)")
     extra_members.append("    bool barKeyDown_[13] = {};     // G-150: edge detectors for the 12 bar keys + the spellbook toggle")
     extra_members.append("    bool spellbookOpen_ = false;   // G-150: the abilities panel you drag from")
     extra_members.append("    bool victoryEmitted_ = false;  // combat_victory fired once per encounter (kill path OR escape path)")
     extra_members.append("    bool loseAutoGameOver_ = true; // player death -> game-over screen (game.json lose.auto_game_over)")
-    # BG3-style tactical camera: swap to an overhead/isometric rig while an
-    # encounter runs, restore the scene's rig after (combat.camera in game.json).
-    extra_members.append('    std::string combatCameraRig_ = "overhead";  // rig while in combat (game.json combat.camera)')
+    # Optional tactical camera: combat.camera opts a game into an encounter rig.
+    # Real-time games without that field keep their ordinary attached camera.
+    extra_members.append('    std::string combatCameraRig_;  // optional rig while in combat (game.json combat.camera)')
     extra_members.append("    std::string preCombatRig_;      // rig to restore when the encounter ends")
+    extra_members.append("    float preCombatPitch_ = -20.0f; // exploration pitch to restore after the tactical camera")
     extra_members.append("    bool wasInCombat_ = false;      // combat camera edge detection")
     # menuWorld: menu scenes with an authored world get a looping CameraPath
     # orbit behind their UI (docs/game-production/recipes/menus-and-style.md).
@@ -254,16 +297,25 @@ def create_project(
     extra_includes.append('#include "ai/CommandStructure.h"')
     extra_members.append("    Phyxel::AI::CommandStructure command_;  // squads + orders (game.json squad/rank)")
     extra_includes.append('#include "core/KinematicVoxelManager.h"')
+    extra_includes.append('#include "core/DoorManager.h"')
+    extra_includes.append('#include "core/InteractionHandler.h"')
+    extra_includes.append('#include "core/interactions/DoorInteractionHandler.h"')
+    extra_includes.append('#include "core/interactions/NPCInteractionHandler.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/ItemPropManager.h"')
+    extra_includes.append('#include "core/CharacterHeldItem.h"')
     extra_includes.append('#include "scene/behaviors/CombatBehavior.h"')
+    extra_includes.append('#include "scene/CharacterAppearance.h"')
     extra_includes.append('#include <glm/gtx/euler_angles.hpp>')   # eulerAngleYXZ for grip rotation
     extra_members.append("    std::unique_ptr<Phyxel::Core::KinematicVoxelManager> kinematicVoxelManager_;  // holds NPC weapon meshes")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::DoorManager> doorManager_;  // authored kinematic doors")
+    extra_members.append("    Phyxel::Core::InteractionHandlerRegistry interactionHandlers_;  // NPC + placed-object interaction dispatch")
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> weaponTemplates_;  // loads the weapon .voxel models on demand")
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> templates_;        // the whole template library (game.json templates, transition markers)")
     extra_members.append("    std::unique_ptr<Phyxel::Core::PlacedObjectManager> placedObjects_;  // placed-object registry the loader places into")
     extra_members.append("    std::unique_ptr<Phyxel::Core::ItemEffectSystem> itemEffects_;  // item flames/lights (a torch in a hand) - the editor has had this since items P2")
     extra_members.append("    std::unique_ptr<Phyxel::Core::NpcHeldItems> npcHeldItems_;     // what each NPC holds: weapon, else a carried torch (engine class shared with the editor)")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::CharacterHeldItem> playerHeldItem_; // visible fine-voxel player weapon + effects")
     extra_includes.append('#include "ai/ActionSystem.h"')
     extra_members.append('    Phyxel::Core::SpellcasterComponent playerCaster_;  // slots/known spells; bound to playerTurn_')
     extra_members.append('    std::unordered_map<std::string, Phyxel::Core::SpellcasterComponent> npcCasters_;  // game.json "casters": enemy/companion spell lists for CombatAI')
@@ -277,16 +329,22 @@ def create_project(
     extra_members.append('    Phyxel::DebrisRuntime::Config debrisConfig_;   // game.json debris.enabled (default true)')
     extra_members.append('    bool debrisSpellsBreak_ = true;                 // game.json debris.spellsBreakVoxels: damaging spells blast voxels')
     extra_members.append('    std::vector<std::string> encounterHostiles_;            // the enemy side of the running encounter')
+    extra_members.append('    std::string activeEncounterId_;                         // authored start_combat encounter_id, included in combat_victory')
     extra_members.append('    float aggroClock_ = 0.0f;                               // throttle for the sight scan')
     extra_members.append('    std::unordered_set<std::string> authoredHostiles_;      // enemy-side ids of every authored start_combat (G-137)')
-    extra_members.append('    void beginEncounterWith(std::vector<Phyxel::Core::CombatDirector::Combatant> combatants, const std::string& reason);')
+    extra_members.append('    void beginEncounterWith(std::vector<Phyxel::Core::CombatDirector::Combatant> combatants, const std::string& reason, const std::string& encounterId = "");')
     extra_members.append('    bool startEncounterAgainst(const std::string& npcId, const std::string& reason);')
     extra_members.append('    std::string hoveredTarget_;     // combatant under the cursor (nameplate + targeting readout)')
     extra_members.append('    int nameplateDiagFrame_ = 0;    // throttle for the nameplate diagnostic')
+    extra_members.append('    bool worldOverlaysVisible_ = true; // authored cinematics can suppress world-space labels/prompts')
     extra_members.append("    Phyxel::Core::ObjectiveTracker objectiveTracker_;  // quest-log spine; game.json \"objectives\" load here")
     extra_members.append("    nlohmann::json initialObjectives_ = nlohmann::json::array();  // game.json objectives, re-added on New Game")
     extra_members.append("    void newGame();   // restart from the start scene with a fresh run (G-129)")
     extra_members.append("    Phyxel::Core::PlayerProfile playerProfile_;        // persisted to the active scene's world DB (player_state table)")
+    extra_members.append("    glm::vec3 lastGameplayCameraPosition_{0.0f};         // last rig-owned pose; detached cinematics must not enter saves")
+    extra_members.append("    float lastGameplayCameraYaw_ = 0.0f;")
+    extra_members.append("    float lastGameplayCameraPitch_ = 0.0f;")
+    extra_members.append("    bool hasGameplayCameraPose_ = false;")
     extra_members.append("    std::string loadingSceneName_;  // destination scene shown on the loading screen")
     extra_members.append("    float loadingHold_ = -1.0f;         // >= 0: loading screen held after the load until the world settles (G-115)")
     extra_members.append("    static constexpr float kSettleRadius = 64.0f;   // the settle hold waits for dirty chunks within this of the player (G-181)")
@@ -295,6 +353,7 @@ def create_project(
     extra_members.append("    nlohmann::json introCard_;             // game.json \"intro\" {title, text[], button}: the story card before the first scene (G-116)")
     extra_members.append("    nlohmann::json narrative_;             // the card currently shown (ScreenState::Narrative)")
     extra_members.append("    std::string pendingRunScene_;          // the world scene the card is gating")
+    extra_members.append("    std::string pendingNarrativeOutcome_;  // trigger card acknowledgement: resume/victory/credits/main_menu")
     extra_members.append("    bool introShownThisRun_ = false;       // the intro shows once per run (New Game resets it)")
     extra_members.append("    bool narrativeKeyHeld_ = false;        // edge guard for Enter / Space on the card")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
@@ -317,6 +376,7 @@ def create_project(
     extra_includes.append('#include "core/RpgItem.h"')
     extra_includes.append('#include "core/EncounterInitiator.h"')   # fights that start without a trigger (G-137)
     extra_includes.append('#include <unordered_set>')
+    extra_includes.append('#include <type_traits>')
     extra_includes.append('#include "utils/VoxelRayMarch.h"')
     extra_includes.append('#include "utils/CapsuleOcclusion.h"')   # ring dots hidden behind bodies (G-138)   # combat_ai "weapon" -> damage dice
     extra_members.append("    std::unique_ptr<Phyxel::UI::GameMenuRenderer> gameMenuRenderer_;")
@@ -401,19 +461,29 @@ def create_project(
         "    Phyxel::UI::GameScreen* apiScreen() override { return &screen_; }",
         "    Phyxel::Core::TriggerSystem* apiTriggerSystem() override { return &triggers_; }",
         "    nlohmann::json apiWorldHealth() override { return lastWorldHealth_; }",
+        "    nlohmann::json apiCameraValidation() override { return lastCameraValidation_; }",
         "    Phyxel::Scene::AnimatedVoxelCharacter* apiPlayer() override { return playerCharacter_; }",
         "    Phyxel::Core::CombatDirector*       apiCombatDirector() override { return &combatDirector_; }",
         "    Phyxel::Core::CombatAISystem*       apiCombatAI() override       { return &combatAI_; }",
         "    Phyxel::Core::CombatSystem*         apiCombatSystem() override   { return combatSystem_.get(); }",
         "    Phyxel::Core::PlayerTurnController* apiPlayerTurn() override     { return &playerTurn_; }",
+        "    Phyxel::Core::RealTimePlayerCombat* apiRealTimePlayerCombat() override { return &realTimePlayerCombat_; }",
+        "    Phyxel::Core::PartyCommandController* apiPartyCommands() override { return &partyCommands_; }",
+        "    Phyxel::Core::CinematicTimeline* apiCinematicTimeline() override { return &cinematicTimeline_; }",
         "    Phyxel::Core::ClickToMove*          apiClickToMove() override    { return &clickToMove_; }",
         "    Phyxel::Core::CharacterSheet*       apiPlayerSheet() override    { return &playerSheet_; }",
+        "    Phyxel::Core::Party*                apiParty() override          { return &rpgParty_; }",
         "    Phyxel::Core::ObjectiveTracker*     apiObjectiveTracker() override { return &objectiveTracker_; }",
         "    Phyxel::Core::Inventory*            apiInventory() override      { return &inventory_; }",
+        "    Phyxel::Core::LootContainerManager* apiLootContainers() override { return &lootContainers_; }",
+        "    void apiSaveProfile() override { savePlayerProfile(); }",
         "    Phyxel::UI::DialogueSystem*         apiDialogueSystem() override { return dialogueSystem_.get(); }",
         "    Phyxel::Core::InteractionManager*   apiInteractionManager() override { return interactionManager_.get(); }",
+        "    Phyxel::Core::DoorManager*          apiDoorManager() override { return doorManager_.get(); }",
         "    Phyxel::Core::NpcHeldItems*         apiNpcHeldItems() override { return npcHeldItems_.get(); }",
+        "    Phyxel::Core::CharacterHeldItem*    apiPlayerHeldItem() override { return playerHeldItem_.get(); }",
         "    Phyxel::Core::ItemEffectSystem*     apiItemEffects() override { return itemEffects_.get(); }",
+        "    Phyxel::Core::RangedWeaponSystem*   apiRangedWeapons() override { return rangedWeapons_.get(); }",
         *([
             "    Phyxel::Core::EntityRegistry* apiEntityRegistry() override { return entityRegistry_.get(); }",
             "    Phyxel::Core::NPCManager* apiNPCManager() override { return npcManager_.get(); }",
@@ -430,6 +500,7 @@ def create_project(
         f"    void faceToward(Phyxel::Scene::AnimatedVoxelCharacter* ch, const glm::vec3& at);",
         f"    void playCastVisual(const std::string& spellId, const glm::vec3& targetPos, std::function<void()> onRelease);",
         f"    void playCastVisualFor(Phyxel::Scene::AnimatedVoxelCharacter* caster, const std::string& spellId, const glm::vec3& targetPos, std::function<void()> onRelease);",
+        f"    bool fireRangedWeapon(const std::string& sourceId, const std::string& weaponId, const std::string& targetId);",
         f"    void setArmedSpell(const std::string& id);  // spellbar arm/disarm + button highlight",
         f"    void registerBehaviorActions();  // this game's BT action verbs (BTActionRegistry)",
         f"    void installDoctrine();          // how this game's officers decide",
@@ -730,11 +801,21 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     return (!combatDirector_.inCombat() && !talking && !playerSpells_.empty()) ? 1.0f : 0.0f;
                 });
                 hud.setText ("combat.roundText", [this]{
+                    if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                        return std::string(realTimePlayerCombat_.paused() ? "PAUSED" : "COMBAT") +
+                               " - " + partyCommands_.selectedMember() + " - Queue " +
+                               std::to_string(partyCommands_.totalQueuedCount());
+                    }}
                     char buf[32];
                     snprintf(buf, sizeof(buf), "COMBAT - Round %d", combatDirector_.currentRound());
                     return std::string(buf);
                 });
                 hud.setText ("combat.turnLabel", [this]{
+                    if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                        const auto& events = partyCommands_.events();
+                        return events.empty() ? std::string("K select  F attack  Z ability  H item")
+                                              : events.back().message;
+                    }}
                     if (combatDirector_.isPlayerTurn()) return std::string("YOUR TURN");
                     std::string id = combatDirector_.currentEntityId();
                     return id.empty() ? std::string("") : (id + "'s Turn");
@@ -817,6 +898,24 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     }
                     return rows;
                 });
+                // Compact trackers can bind only the currently actionable
+                // objectives while the full quest-log binding above retains
+                // completed history for the engine default HUD and journal.
+                hud.setFloat("objectives.activeAny", [this] {
+                    for (const auto* o : objectiveTracker_.getAllObjectives())
+                        if (o && !o->hidden && o->status == Phyxel::Core::Objective::Status::Active) return 1.0f;
+                    return 0.0f;
+                });
+                hud.setList("objectives.active", [this]() {
+                    std::vector<Phyxel::UI::HudRecord> rows;
+                    for (const auto* o : objectiveTracker_.getAllObjectives()) {
+                        if (!o || o->hidden || o->status != Phyxel::Core::Objective::Status::Active) continue;
+                        Phyxel::UI::HudRecord r;
+                        r.texts["label"] = o->title;
+                        rows.push_back(std::move(r));
+                    }
+                    return rows;
+                });
 
                 // Hotbar — first 9 slots, icon from the item's top-face texture.
                 hud.setFloat("hotbar.any", [this] { return inventory_.size() > 0 ? 1.0f : 0.0f; });
@@ -849,7 +948,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                                  Phyxel::UI::HudRecord& r) {
                     using K = Phyxel::Core::ActionSlot::Kind;
                     const bool myTurn = playerTurn_.isPlayerTurnActive();
-                    const bool actionLeft = myTurn && playerTurn_.budget() && playerTurn_.budget()->action;
+                    const bool realTime = realTimePlayerCombat_.active();
+                    const bool actionLeft = realTime ||
+                        (myTurn && playerTurn_.budget() && playerTurn_.budget()->action);
                     const bool outOfCombat = !combatDirector_.inCombat();
                     r.floats["enabled"] = 0.0f;
                     r.floats["armed"] = 0.0f;
@@ -1153,6 +1254,26 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 engine.getChunkManager(), templates_.get(), nullptr);
             kinematicVoxelManager_ = std::make_unique<Phyxel::Core::KinematicVoxelManager>();
             kinematicVoxelManager_->setPhysicsWorld(engine.getPhysicsWorld());
+            doorManager_ = std::make_unique<Phyxel::Core::DoorManager>();
+            doorManager_->setKinematicVoxelManager(kinematicVoxelManager_.get());
+            doorManager_->setPlacedObjectManager(placedObjects_.get());
+            doorManager_->setObjectTemplateManager(templates_.get());
+            // Dynamic doors are not chunk voxels. Feed their exact current leaf
+            // bounds into the NavGraph obstacle overlay, then incrementally
+            // refresh that overlay at settle. Closed doors are planner barriers;
+            // fully-open doors disappear from navigation without a full rebuild.
+            npcManager_->setNavObstacleProvider([this]() {{
+                return doorManager_
+                    ? doorManager_->navObstacleBoxes()
+                    : std::vector<std::pair<glm::vec3, glm::vec3>>{{}};
+            }});
+            npcManager_->setDoorTraversalRequest([this](const glm::vec3& from,
+                                                         const glm::vec3& to) {{
+                return doorManager_ && doorManager_->requestTraversal(from, to);
+            }});
+            doorManager_->setSettleCallback([this](const std::string&, bool) {{
+                if (npcManager_) npcManager_->refreshNavObstacles();
+            }});
             // NOTE: the render hookup CANNOT happen here — renderCoordinator_ is
             // not constructed until later in this function. Doing it here left
             // `if (renderCoordinator_)` false, the call never ran, and weapons
@@ -1227,6 +1348,60 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // Interaction manager — detects player proximity to NPCs, handles E-key
             interactionManager_ = std::make_unique<Phyxel::Core::InteractionManager>();
             interactionManager_->setEntityRegistry(entityRegistry_.get());
+            interactionManager_->setPlacedObjectManager(placedObjects_.get());
+            interactionHandlers_.registerHandler("npc",
+                std::make_unique<Phyxel::Core::NPCInteractionHandler>(entityRegistry_.get()));
+            interactionHandlers_.registerHandler("door_handle",
+                std::make_unique<Phyxel::Core::DoorInteractionHandler>(doorManager_.get(),
+                    [this](const std::string& itemId) {{ return inventory_.hasItem(itemId); }}));
+            auto lootHandler = std::make_unique<Phyxel::Core::LootContainerInteractionHandler>(
+                &lootContainers_, &inventory_);
+            lootHandler->setResultCallback([this](const std::string& objectId,
+                    Phyxel::Core::LootContainerInteractionResult result) {{
+                if (result == Phyxel::Core::LootContainerInteractionResult::Opened) {{
+                    screen_.setState(Phyxel::UI::ScreenState::Inventory);
+                    if (engine_) updateCursorMode(*engine_);
+                }} else if (result == Phyxel::Core::LootContainerInteractionResult::Locked) {{
+                    LOG_INFO("{class_name}", "Loot container '{{}}' is locked", objectId);
+                }}
+            }});
+            interactionHandlers_.registerHandler("loot_container", std::move(lootHandler));
+            lootContainers_.setEventSink([this](const std::string& event,
+                                                 const nlohmann::json& data) {{
+                triggers_.onEvent(event, data);
+                const std::string sound = data.value("sound", std::string());
+                if (!sound.empty())
+                    if (auto* registry = engine_ ? engine_->getSoundRegistry() : nullptr)
+                        registry->playEvent(sound);
+            }});
+            interactionManager_->setHandlerRegistry(&interactionHandlers_);
+            // KES-F15: reject candidates hidden behind world geometry. Stop
+            // before the endpoint so an interaction point on a solid door or
+            // prop does not occlude itself.
+            if (auto* interactionWorld = engine.getChunkManager()) {{
+                interactionManager_->setOcclusionTest(
+                    [interactionWorld](const glm::vec3& from, const glm::vec3& to) {{
+                        const glm::vec3 delta = to - from;
+                        const float length = glm::length(delta);
+                        if (length < 0.5f) return false;
+                        const glm::vec3 direction = delta / length;
+                        // Imported and authored props can occupy only a fine
+                        // fraction of a one-metre cube.  Coarse hasVoxelAt()
+                        // made an external latch look occluded whenever it
+                        // shared that cube with the visible container body.
+                        // Sample the switched world's 1/9 m occupancy instead.
+                        constexpr float kMicroStep = 1.0f / 18.0f;
+                        for (float distance = kMicroStep;
+                             distance < length - kMicroStep;
+                             distance += kMicroStep) {{
+                            const glm::vec3 sample = from + direction * distance;
+                            if (interactionWorld->occupiedMicro(
+                                    glm::ivec3(glm::floor(sample * 9.0f))))
+                                return true;
+                        }}
+                        return false;
+                    }});
+            }}
 
             // Load user settings (AI config, display prefs, etc.)
             Phyxel::Core::GameSettings::loadFromFile("settings.json", settings_);
@@ -1283,6 +1458,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 engine.getPerformanceProfiler(),
                 raycastVisualizer_.get(), nullptr
             );
+            // Deterministic emissive-circuit flicker may be gated by a story
+            // variable. Keep this on the live world state so trigger actions
+            // enable it without rebuilding or re-registering the light.
+            renderCoordinator_->setEmissiveCircuitStoryResolver([this](const std::string& name) {{
+                if (!storyEngine_) return false;
+                const auto* var = storyEngine_->getWorldState().getVariable(name);
+                if (!var) return false;
+                const nlohmann::json value = std::visit(
+                    [](const auto& v) {{ return nlohmann::json(v); }}, var->value);
+                if (value.is_boolean()) return value.get<bool>();
+                if (value.is_number()) return value.get<double>() != 0.0;
+                if (value.is_string()) {{
+                    const std::string text = value.get<std::string>();
+                    return !text.empty() && text != "false" && text != "0";
+                }}
+                return false;
+            }});
             renderCoordinator_->setNPCManager(npcManager_.get());
             // The player character lives in entities_, NOT the NPCManager. Without
             // this the RenderCoordinator's entities pointer stays null and
@@ -1306,16 +1498,38 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             renderCoordinator_->wireItemEffects(*itemEffects_);
             if (kinematicVoxelManager_ && weaponTemplates_) {{
                 Phyxel::ObjectTemplateManager* tm = weaponTemplates_.get();
+                auto resolveHeldTemplate = [tm](const Phyxel::Core::ItemDefinition& d)
+                        -> const Phyxel::VoxelTemplate* {{
+                    if (const auto* t = tm->getTemplate(d.id)) return t;
+                    // items.json stores templateFile relative to resources/templates.
+                    if (!tm->loadTemplate("resources/templates/" + d.templateFile, d.id))
+                        tm->loadTemplate(d.templateFile, d.id);
+                    return tm->getTemplate(d.id);
+                }};
                 npcHeldItems_ = std::make_unique<Phyxel::Core::NpcHeldItems>(
-                    kinematicVoxelManager_.get(),
-                    [tm](const Phyxel::Core::ItemDefinition& d) -> const Phyxel::VoxelTemplate* {{
-                        if (const auto* t = tm->getTemplate(d.id)) return t;
-                        // items.json stores templateFile relative to resources/templates.
-                        if (!tm->loadTemplate("resources/templates/" + d.templateFile, d.id))
-                            tm->loadTemplate(d.templateFile, d.id);
-                        return tm->getTemplate(d.id);
-                    }},
+                    kinematicVoxelManager_.get(), resolveHeldTemplate, itemEffects_.get());
+                playerHeldItem_ = std::make_unique<Phyxel::Core::CharacterHeldItem>(
+                    "held_player", kinematicVoxelManager_.get(), resolveHeldTemplate,
                     itemEffects_.get());
+            }}
+            // Ranged NPC behavior is created while game.json loads below, so
+            // install its host hook first. The hook resolves the live held
+            // item's authored muzzle and launches through RangedWeaponSystem;
+            // it never applies raw behavior damage.
+            if (npcManager_) {{
+                npcManager_->setRangedWeaponFireHook(
+                    [this](const std::string& sourceId, const std::string& weaponId,
+                           const std::string& targetId) {{
+                        return fireRangedWeapon(sourceId, weaponId, targetId);
+                    }});
+                npcManager_->setRangedWeaponPoseHook(
+                    [this](const std::string& sourceId, const std::string& weaponId,
+                           const std::string& targetId, const std::string& semantic) {{
+                        if (auto* character = characterOf(sourceId))
+                            semanticAnimations_.apply(semantic, *character);
+                        if (rangedWeapons_)
+                            rangedWeapons_->recordCue(sourceId, targetId, weaponId, semantic);
+                    }});
             }}
             // NPCs get the world clock and the light manager (the editor wires both; the shell
             // never did, so every schedule read noon and isNight=false in a shipped game).
@@ -1534,18 +1748,64 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (killXp_ > 0) grantXP(killXp_, ev.targetId.c_str());
                 if (combatDirector_.inCombat()) {{
                     combatDirector_.removeCombatant(ev.targetId);
-                    bool enemyRemains = false;
-                    for (const auto& p : combatDirector_.initiative().turnOrder())
-                        if (!p.isPlayer) {{ enemyRemains = true; break; }}
-                    if (!enemyRemains) {{
-                        combatDirector_.endEncounter();
+                    // CombatDirector owns the side map in both rulesets and
+                    // auto-ends only when a side is empty. Initiative is
+                    // intentionally empty in real-time mode, so inspecting its
+                    // turn order here would declare victory after every kill.
+                    if (!combatDirector_.inCombat()) {{
                         LOG_INFO("{class_name}", "Encounter won — last enemy fell ('{{}}')", ev.targetId);
                         victoryEmitted_ = true;
-                        triggers_.onEvent("combat_victory", {{{{"last_kill", ev.targetId}}, {{"reason", "last_enemy_killed"}}}});
+                        nlohmann::json victory = {{{{"last_kill", ev.targetId}}, {{"reason", "last_enemy_killed"}},
+                                                   {{"encounter_id", activeEncounterId_}}}};
+                        triggers_.onEvent("combat_victory", victory);
+                        activeEncounterId_.clear();
                     }}
                 }}
             }});
             if (npcManager_) npcManager_->setCombatSystem(combatSystem_.get());
+            rangedWeapons_ = std::make_unique<Phyxel::Core::RangedWeaponSystem>(
+                entityRegistry_.get(), combatSystem_.get());
+            rangedWeapons_->setSegmentClearQuery([this](const glm::vec3& from,
+                                                         const glm::vec3& to) {{
+                auto* chunks = engine_ ? engine_->getChunkManager() : nullptr;
+                // RangedWeaponSystem supplies an exact muzzle-to-aim segment.
+                // canSee() is a feet-to-feet convenience that adds eye height;
+                // using it here lifted bolts into low ceilings.
+                return !chunks || Phyxel::AI::TacticalSpace::hasLineOfSight(
+                    *chunks, from, to, 0.125f);
+            }});
+            rangedWeapons_->setLaunchCallback([this](const Phyxel::Core::RangedShot& shot) -> std::string {{
+                auto* vfx = renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr;
+                if (!vfx) return {{}};
+                Phyxel::VfxProjectileParams p;
+                p.target = shot.initialTarget;
+                p.useTarget = true;
+                p.homing = shot.trackTarget;
+                p.homingStrength = 20.0f;
+                if (shot.trackTarget) {{
+                    const std::string targetId = shot.targetId;
+                    const glm::vec3 targetOffset = shot.targetOffset;
+                    p.anchorTarget = [this, targetId, targetOffset](glm::vec3& out) {{
+                        auto* target = entityRegistry_ ? entityRegistry_->getEntity(targetId) : nullptr;
+                        if (!target) return false;
+                        out = target->getPosition() + targetOffset;
+                        return true;
+                    }};
+                }}
+                p.speed = shot.speed;
+                p.maxDistance = shot.maxDistance;
+                p.coreSize = shot.coreSize;
+                p.trailRate = shot.trailRate;
+                p.trailLifetime = shot.trailLifetime;
+                p.trailSize = shot.trailSize;
+                p.intensity = shot.intensity;
+                p.color = shot.color;
+                p.light = shot.light;
+                p.lightRadius = shot.lightRadius;
+                p.lightIntensity = shot.lightIntensity;
+                p.arrivalEffect = shot.arrivalEffect;
+                return vfx->spawnProjectile(shot.position, p);
+            }});
             auto bodyProvider = [this](Phyxel::Scene::Entity* e) -> Phyxel::Core::ITurnActorBody* {{
                 Phyxel::Scene::AnimatedVoxelCharacter* ch = nullptr;
                 if (auto* npc = dynamic_cast<Phyxel::Scene::NPCEntity*>(e)) ch = npc->getAnimatedCharacter();
@@ -1587,6 +1847,219 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerTurn_.setEntityRegistry(entityRegistry_.get());
             playerTurn_.setBodyProvider(bodyProvider);
             playerTurn_.setCombatSystem(combatSystem_.get());
+            realTimePlayerCombat_.setCombatDirector(&combatDirector_);
+            realTimePlayerCombat_.setEntityRegistry(entityRegistry_.get());
+            realTimePlayerCombat_.setBodyProvider(bodyProvider);
+            realTimePlayerCombat_.setCombatSystem(combatSystem_.get());
+            partyCommands_.setParty(&rpgParty_);
+            partyCommands_.setAiProvider([this](const std::string& actorId,
+                    Phyxel::Core::PartyCommandController::AiPolicy policy)
+                    -> std::optional<Phyxel::Core::PartyCommandController::Command> {{
+                using Commands = Phyxel::Core::PartyCommandController;
+                if (!combatDirector_.inCombat() || policy == Commands::AiPolicy::Hold)
+                    return std::nullopt;
+                if (policy == Commands::AiPolicy::Defensive) {{
+                    auto* actor = entityRegistry_ ? entityRegistry_->getEntity(actorId) : nullptr;
+                    const auto* health = actor ? actor->getHealthComponent() : nullptr;
+                    if (!health || health->getHealthPercent() > 0.5f) return std::nullopt;
+                }}
+                const std::string target = realTimePlayerCombat_.nearestEnemy();
+                if (target.empty()) return std::nullopt;
+                Commands::Command command;
+                command.type = Commands::ActionType::Attack;
+                command.targetId = target;
+                return command;
+            }});
+            partyCommands_.setExecutor([this, bodyProvider](
+                    const Phyxel::Core::PartyCommandController::Command& command,
+                    float dt) -> Phyxel::Core::PartyCommandController::ExecutionStatus {{
+                using Commands = Phyxel::Core::PartyCommandController;
+                if (!entityRegistry_) return Commands::ExecutionStatus::Failed;
+                auto* actor = entityRegistry_->getEntity(command.actorId);
+                if (!actor) return Commands::ExecutionStatus::Failed;
+                if (command.type == Commands::ActionType::Item) {{
+                    if (partyDispatched_.count(command.sequence))
+                        return Commands::ExecutionStatus::Succeeded;
+                    auto* health = actor->getHealthComponent();
+                    if (!health || !inventory_.hasItem(command.actionId, command.quantity))
+                        return Commands::ExecutionStatus::Failed;
+                    inventory_.removeItem(command.actionId, command.quantity);
+                    const float healed = health->heal(12.0f * static_cast<float>(command.quantity));
+                    partyDispatched_.insert(command.sequence);
+                    partyCommands_.reportFeedback("status", command,
+                        command.actionId + " restored " + std::to_string(static_cast<int>(healed)) + " health");
+                    return Commands::ExecutionStatus::Succeeded;
+                }}
+                if (!combatDirector_.inCombat() || command.targetId.empty())
+                    return Commands::ExecutionStatus::Failed;
+                auto setCompanionBodyOwned = [actor](bool owned) {{
+                    auto* npc = dynamic_cast<Phyxel::Scene::NPCEntity*>(actor);
+                    if (!npc) return;
+                    npc->setBehaviorSuspended(owned);
+                    if (owned) {{
+                        // Follow/Patrol may have written movement immediately before the
+                        // party executor took ownership. Clear that stale input so the
+                        // commanded combat controller starts from a neutral body.
+                        if (auto* character = npc->getAnimatedCharacter()) {{
+                            character->setMoveVelocity(glm::vec3(0.0f));
+                            character->setControlInput(0.0f, 0.0f, 0.0f);
+                        }}
+                    }}
+                }};
+                Phyxel::Core::RealTimePlayerCombat* controller = nullptr;
+                if (command.actorId == "player") {{
+                    controller = &realTimePlayerCombat_;
+                }} else {{
+                    auto& owned = partyCombatants_[command.actorId];
+                    if (!owned) {{
+                        owned = std::make_unique<Phyxel::Core::RealTimePlayerCombat>();
+                        owned->setCombatDirector(&combatDirector_);
+                        owned->setEntityRegistry(entityRegistry_.get());
+                        owned->setCombatSystem(combatSystem_.get());
+                        owned->setBodyProvider(bodyProvider);
+                        owned->setPathProvider([this](const glm::vec3& from, const glm::vec3& to) {{
+                            return clickToMove_.planPath(from, to);
+                        }});
+                    }}
+                    controller = owned.get();
+                    controller->setPlayerEntityId(command.actorId);
+                }}
+                std::string resolvedTarget = command.targetId;
+                auto targetIsAlive = [this](const std::string& id) {{
+                    auto* target = entityRegistry_ ? entityRegistry_->getEntity(id) : nullptr;
+                    const auto* health = target ? target->getHealthComponent() : nullptr;
+                    return target && (!health || health->isAlive());
+                }};
+                if (!targetIsAlive(resolvedTarget))
+                    resolvedTarget = controller->nearestEnemy();
+                if (resolvedTarget.empty() || !targetIsAlive(resolvedTarget)) {{
+                    if (controller != &realTimePlayerCombat_)
+                        setCompanionBodyOwned(false);
+                    return Commands::ExecutionStatus::Failed;
+                }}
+                const auto* equipped = command.actorId == "player"
+                    ? Phyxel::Core::ItemRegistry::instance().getItem(playerWeaponId_)
+                    : nullptr;
+                if (equipped && equipped->ranged.enabled) {{
+                    // Keep ordinary queued fire on the weapon's authored cadence.
+                    // Without this gate the next F press could finish its short
+                    // draw/aim sequence while the previous hit's i-frames were
+                    // still active, reporting a valid shot as world-blocked.
+                    if (elapsed_ < partyRangedReadyAt_[command.actorId])
+                        return Commands::ExecutionStatus::Running;
+                    // A sticky selected target can be alive yet hidden behind an
+                    // interior partition.  Ranged input must choose a target the
+                    // authoritative muzzle can actually reach instead of staging
+                    // and failing forever.  Prefer the selection when clear;
+                    // otherwise deterministically retarget the nearest living
+                    // authored hostile with range and voxel line of sight.
+                    auto clearRangedTarget = [&](const std::string& id) {{
+                        auto* candidate = entityRegistry_->getEntity(id);
+                        if (!candidate || !targetIsAlive(id)) return false;
+                        glm::vec3 muzzle = actor->getPosition() + glm::vec3(0.0f, 1.15f, 0.0f);
+                        if (command.actorId == "player" && playerHeldItem_)
+                            playerHeldItem_->worldPoint(equipped->ranged.muzzleAnchor, muzzle);
+                        const glm::vec3 aim = candidate->getPosition() + glm::vec3(0.0f, 0.9f, 0.0f);
+                        if (glm::length(aim - muzzle) > equipped->ranged.range) return false;
+                        auto* chunks = engine_ ? engine_->getChunkManager() : nullptr;
+                        return !chunks || Phyxel::AI::TacticalSpace::hasLineOfSight(
+                            *chunks, muzzle, aim, 0.125f);
+                    }};
+                    if (!clearRangedTarget(resolvedTarget)) {{
+                        std::vector<std::pair<float, std::string>> candidates;
+                        for (const auto& id : authoredHostiles_) {{
+                            if (id == resolvedTarget || !clearRangedTarget(id)) continue;
+                            auto* candidate = entityRegistry_->getEntity(id);
+                            const glm::vec3 d = candidate->getPosition() - actor->getPosition();
+                            candidates.emplace_back(glm::dot(d, d), id);
+                        }}
+                        std::sort(candidates.begin(), candidates.end(),
+                            [](const auto& a, const auto& b) {{
+                                if (a.first != b.first) return a.first < b.first;
+                                return a.second < b.second;
+                            }});
+                        if (candidates.empty()) return Commands::ExecutionStatus::Failed;
+                        resolvedTarget = candidates.front().second;
+                    }}
+                    auto publishRangedPose = [&](const char* semantic) {{
+                        if (auto* character = characterOf(command.actorId))
+                            semanticAnimations_.apply(semantic, *character);
+                        if (rangedWeapons_)
+                            rangedWeapons_->recordCue(command.actorId, resolvedTarget,
+                                                       playerWeaponId_, semantic);
+                    }};
+                    auto stage = partyRangedStage_.find(command.sequence);
+                    if (stage == partyRangedStage_.end()) {{
+                        partyRangedStage_[command.sequence] = 1;
+                        partyRangedTimer_[command.sequence] = 0.0f;
+                        publishRangedPose("ranged_draw");
+                        return Commands::ExecutionStatus::Running;
+                    }}
+                    float& timer = partyRangedTimer_[command.sequence];
+                    timer += dt;
+                    if (stage->second == 1 && timer >= 0.10f) {{
+                        stage->second = 2;
+                        timer = 0.0f;
+                        publishRangedPose("ranged_aim");
+                        return Commands::ExecutionStatus::Running;
+                    }}
+                    if (stage->second == 2 && timer >= 0.14f) {{
+                        // Damage from another combatant can begin target i-frames
+                        // during our draw/aim wind-up. Hold the staged release
+                        // until the authoritative damage funnel can accept it;
+                        // this is a temporary combat state, not a blocked ray.
+                        if (combatSystem_ && combatSystem_->isInvulnerable(resolvedTarget))
+                            return Commands::ExecutionStatus::Running;
+                        publishRangedPose("ranged_release");
+                        const bool fired = fireRangedWeapon(
+                            command.actorId, playerWeaponId_, resolvedTarget);
+                        if (fired)
+                            partyRangedReadyAt_[command.actorId] =
+                                elapsed_ + equipped->ranged.cooldown;
+                        publishRangedPose("ranged_stance");
+                        partyRangedStage_.erase(command.sequence);
+                        partyRangedTimer_.erase(command.sequence);
+                        Commands::Command resolvedCommand = command;
+                        resolvedCommand.targetId = resolvedTarget;
+                        partyCommands_.reportFeedback(fired ? "released" : "blocked",
+                            resolvedCommand, fired ? "Ranged shot released" : "Ranged shot blocked");
+                        return fired ? Commands::ExecutionStatus::Succeeded
+                                     : Commands::ExecutionStatus::Failed;
+                    }}
+                    return Commands::ExecutionStatus::Running;
+                }}
+                if (!partyDispatched_.count(command.sequence)) {{
+                    if (controller != &realTimePlayerCombat_)
+                        setCompanionBodyOwned(true);
+                    if (!controller->queueAttack(resolvedTarget)) {{
+                        if (controller != &realTimePlayerCombat_)
+                            setCompanionBodyOwned(false);
+                        return Commands::ExecutionStatus::Failed;
+                    }}
+                    partyDispatched_.insert(command.sequence);
+                    return Commands::ExecutionStatus::Running;
+                }}
+                if (controller != &realTimePlayerCombat_) controller->tick(dt);
+                if (controller->queuedCount() > 0) return Commands::ExecutionStatus::Running;
+                if (controller != &realTimePlayerCombat_)
+                    setCompanionBodyOwned(false);
+                std::string outcome = "completed";
+                float damage = 0.0f;
+                if (!controller->events().empty()) {{
+                    const auto& event = controller->events().back();
+                    outcome = event.type;
+                    damage = event.damage;
+                }}
+                Commands::Command resolvedCommand = command;
+                resolvedCommand.targetId = resolvedTarget;
+                partyCommands_.reportFeedback(outcome, resolvedCommand,
+                    outcome == "hit" ? ("Hit for " + std::to_string(static_cast<int>(damage)) + " damage") :
+                    outcome == "miss" ? "Attack missed" :
+                    outcome == "cancelled" ? "Action cancelled" : "Action completed");
+                partyDispatched_.erase(command.sequence);
+                return outcome == "cancelled" ? Commands::ExecutionStatus::Failed
+                                               : Commands::ExecutionStatus::Succeeded;
+            }});
             // Click-to-move (G-75): the player walks the SAME NavGraph route the NPCs
             // walk, through the same body adapter the TurnActor drives in combat.
             clickToMove_.setBodyProvider([this, bodyProvider]() -> Phyxel::Core::ITurnActorBody* {{
@@ -1605,6 +2078,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // tree stalled short of the click), and the ground pick lands on the voxel
             // surface under the cursor rather than a plane at the player's feet.
             playerTurn_.setPathProvider([this](const glm::vec3& from, const glm::vec3& to) {{
+                return clickToMove_.planPath(from, to);
+            }});
+            realTimePlayerCombat_.setPathProvider([this](const glm::vec3& from,
+                                                          const glm::vec3& to) {{
                 return clickToMove_.planPath(from, to);
             }});
             playerTurn_.setSolidProvider([this](const glm::ivec3& c) {{
@@ -1695,6 +2172,72 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (combatDirector_.inCombat()) combatDirector_.endEncounter();
                     screen_.showGameOver();
                     if (engine_) updateCursorMode(*engine_);
+                }} else if (type == "show_narrative") {{
+                    // Blocking story beat from a trigger/dialogue action:
+                    // {{"type":"show_narrative","title":"...","text":["..."],
+                    //  "button":"Continue","after":"victory"}}.
+                    // `after` is resume|victory|credits|main_menu. The card owns
+                    // input until its button, Enter, or Space acknowledges it.
+                    const std::string after = a.value("after", "resume");
+                    const bool validAfter = after == "resume" || after == "victory" ||
+                                            after == "credits" || after == "main_menu";
+                    if (!validAfter || !a.contains("text")) {{
+                        LOG_WARN("{class_name}", "show_narrative: invalid card/outcome (trigger '{{}}')", tid);
+                    }} else {{
+                        narrative_ = a;
+                        pendingRunScene_.clear();
+                        pendingNarrativeOutcome_ = after;
+                        narrativeKeyHeld_ = true;
+                        screen_.setState(Phyxel::UI::ScreenState::Narrative);
+                        if (engine_) updateCursorMode(*engine_);
+                        LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
+                                 narrative_.value("title", ""), after, tid);
+                    }}
+                }} else if (type == "play_sound") {{
+                    // Data-driven one-shot audio through the shared event
+                    // catalog: {{"type":"play_sound","event":"ui.click",
+                    // "volume":0.8,"position":{{"x":1,"y":2,"z":3}}}}.
+                    // Omitting position intentionally makes even a spatial
+                    // catalog event play as 2D feedback.
+                    const std::string event = a.value("event", a.value("id", ""));
+                    auto* sounds = engine_ ? engine_->getSoundRegistry() : nullptr;
+                    if (!sounds || event.empty()) {{
+                        LOG_WARN("{class_name}", "play_sound: missing registry/event (trigger '{{}}')", tid);
+                    }} else {{
+                        std::optional<glm::vec3> position;
+                        if (a.contains("position") && a["position"].is_object()) {{
+                            const auto& p = a["position"];
+                            if (p.contains("x") && p.contains("y") && p.contains("z"))
+                                position = glm::vec3(p["x"].get<float>(), p["y"].get<float>(),
+                                                     p["z"].get<float>());
+                        }}
+                        sounds->playEvent(event, position, a.value("volume", 1.0f));
+                        LOG_INFO("{class_name}", "Sound event '{{}}' played (trigger '{{}}')", event, tid);
+                    }}
+                }} else if (type == "start_cinematic") {{
+                    nlohmann::json definition = nlohmann::json::object();
+                    if (a.contains("timeline") && a["timeline"].is_object())
+                        definition = a["timeline"];
+                    else {{
+                        const std::string id = a.value("id", a.value("timeline_id", ""));
+                        if (!id.empty() && cinematicDefinitions_.is_object() &&
+                            cinematicDefinitions_.contains(id))
+                            definition = cinematicDefinitions_[id];
+                    }}
+                    std::string error;
+                    if (!cinematicTimeline_.start(definition, &error))
+                        LOG_WARN("{class_name}", "start_cinematic failed: {{}} (trigger '{{}}')", error, tid);
+                }} else if (type == "cancel_cinematic") {{
+                    const std::string id = a.value("id", a.value("timeline_id", ""));
+                    const std::string owner = a.value("owner", "");
+                    const bool cancelled = !owner.empty()
+                        ? cinematicTimeline_.cancelOwner(owner, a.value("reason", "host_cancel"))
+                        : cinematicTimeline_.cancel(id, a.value("reason", "host_cancel"));
+                    if (!cancelled)
+                        LOG_WARN("{class_name}", "cancel_cinematic found no active id/owner '{{}}'/'{{}}'", id, owner);
+                }} else if (type == "cinematic_event") {{
+                    cinematicTimeline_.onEvent(a.value("event", ""),
+                        a.value("data", nlohmann::json::object()));
                 }} else if (type == "set_story_variable") {{
                     // {{"type":"set_story_variable","name":"flag","value":true}}
                     const std::string name = a.value("name", "");
@@ -1755,6 +2298,29 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (playerCharacter_)
                         if (auto* hc = playerCharacter_->getHealthComponent()) hc->setHealth(hc->getMaxHealth());
                     triggers_.onEvent("long_rest", nlohmann::json::object());
+                }} else if (type == "unlock_door" || type == "lock_door" ||
+                           type == "open_door" || type == "close_door" ||
+                           type == "toggle_door") {{
+                    // Door actions accept the stable authored game.json id;
+                    // DoorManager resolves it to the runtime placed-object id.
+                    const std::string sourceId = a.value("id", a.value("door_id", ""));
+                    const std::string doorId = doorManager_
+                        ? doorManager_->resolveDoorId(sourceId) : std::string();
+                    if (doorId.empty()) {{
+                        LOG_WARN("{class_name}", "{{}}: unknown door '{{}}' (trigger '{{}}')",
+                                 type, sourceId, tid);
+                    }} else if (type == "unlock_door") {{
+                        doorManager_->setLocked(doorId, false);
+                        if (a.value("open", false)) doorManager_->open(doorId);
+                    }} else if (type == "lock_door") {{
+                        doorManager_->setLocked(doorId, true, a.value("key_item_id", ""));
+                    }} else if (type == "open_door") {{
+                        doorManager_->open(doorId);
+                    }} else if (type == "close_door") {{
+                        doorManager_->close(doorId);
+                    }} else {{
+                        doorManager_->toggle(doorId);
+                    }}
                 }} else if (type == "give_item") {{
                     // Authorable loot: {{"type":"give_item","id":"moonpetal_remedy","count":1}}
                     const std::string id = a.value("id", "");
@@ -1769,9 +2335,464 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Item received: {{}} x{{}} (trigger '{{}}')", id, count - leftover, tid);
                         triggers_.onEvent("item_received", {{{{"id", id}}, {{"count", count - leftover}}}});
                     }}
+                }} else if (type == "equip_item") {{
+                    const std::string id = a.value("id", "");
+                    if (!equipPlayerItem(id))
+                        LOG_WARN("{class_name}", "equip_item: unavailable '{{}}' (trigger '{{}}')", id, tid);
+                    else
+                        triggers_.onEvent("item_equipped", {{{{"id", id}}}});
                 }} else if (type == "remove_item") {{
                     const std::string id = a.value("id", "");
                     if (!id.empty()) inventory_.removeItem(id, a.value("count", 1));
+                }} else if (type == "set_world_overlays_visible" ||
+                           type == "set_nameplates_visible") {{
+                    // Authored cinematic composition: suppress world-space nameplates,
+                    // speech bubbles and interaction prompts without disabling the HUD.
+                    // The nameplate spelling remains a compatibility alias.
+                    // {{"type":"set_world_overlays_visible","visible":false}}.
+                    worldOverlaysVisible_ = a.value("visible", true);
+                    LOG_INFO("{class_name}", "World overlays {{}} (trigger '{{}}')",
+                             worldOverlaysVisible_ ? "shown" : "hidden", tid);
+                }} else if (type == "set_camera_pose") {{
+                    // Authored fixed camera for short story beats:
+                    // {{"type":"set_camera_pose","position":{{"x":1,"y":2,"z":3}},
+                    //   "yaw":-90,"pitch":-10,"projection":"perspective","fov":50}}.
+                    const auto position = a.value("position", nlohmann::json::object());
+                    const bool validPosition = position.is_object() &&
+                        position.contains("x") && position.contains("y") && position.contains("z") &&
+                        position["x"].is_number() && position["y"].is_number() &&
+                        position["z"].is_number();
+                    if (!validPosition) {{
+                        LOG_WARN("{class_name}", "set_camera_pose: invalid position (trigger '{{}}')", tid);
+                    }} else {{
+                        std::string projection = a.value("projection", std::string("perspective"));
+                        std::transform(projection.begin(), projection.end(), projection.begin(),
+                                       [](unsigned char c) {{ return static_cast<char>(std::tolower(c)); }});
+                        glm::vec3 cameraPosition(position["x"].get<float>(),
+                                                 position["y"].get<float>(),
+                                                 position["z"].get<float>());
+                        float cameraYaw = a.value("yaw", 0.0f);
+                        float cameraPitch = a.value("pitch", 0.0f);
+                        float cameraFov = a.value("fov", -1.0f);
+                        const auto validation = a.value("validation", nlohmann::json::object());
+                        bool cameraAccepted = true;
+                        if (validation.is_object() && !validation.empty()) {{
+                            Phyxel::Core::CinematicCameraSolver::Request request;
+                            request.position = cameraPosition;
+                            request.yaw = cameraYaw;
+                            request.pitch = cameraPitch;
+                            request.projection = projection == "orthographic"
+                                ? Phyxel::Core::CinematicCameraSolver::Projection::Orthographic
+                                : Phyxel::Core::CinematicCameraSolver::Projection::Perspective;
+                            request.fovY = cameraFov > 0.0f ? cameraFov : 45.0f;
+                            request.orthoHalfHeight = a.value("ortho_scale", 10.0f);
+                            if (auto* window = engine_ ? engine_->getWindowManager() : nullptr;
+                                window && window->getHeight() > 0)
+                                request.aspect = static_cast<float>(window->getWidth()) /
+                                                 static_cast<float>(window->getHeight());
+                            request.framingPadding = validation.value("framing_padding", 0.08f);
+                            request.collisionRadius = validation.value("collision_radius", 0.15f);
+                            request.maxAdjustment = validation.value("max_adjustment", 2.0f);
+                            request.adjustmentStep = validation.value("adjustment_step", 0.25f);
+                            request.allowFovWiden = validation.value("allow_fov_widen", true);
+                            request.maxFovY = validation.value("max_fov", 70.0f);
+                            const auto target = a.value("target", nlohmann::json::object());
+                            if (target.is_object() && target.contains("x") &&
+                                target.contains("y") && target.contains("z")) {{
+                                request.aimAtTarget = true;
+                                request.target = glm::vec3(target["x"].get<float>(),
+                                                           target["y"].get<float>(),
+                                                           target["z"].get<float>());
+                            }}
+                            if (a.contains("actors") && a["actors"].is_array()) {{
+                                for (const auto& value : a["actors"]) {{
+                                    if (!value.is_string()) continue;
+                                    std::string actorId = value.get<std::string>();
+                                    glm::vec3 feet(0.0f);
+                                    bool found = false;
+                                    if (actorId == "player" && playerCharacter_) {{
+                                        feet = playerCharacter_->getPosition(); found = true;
+                                    }} else {{
+                                        std::string name = actorId;
+                                        if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                                        if (auto* npc = npcManager_ ? npcManager_->getNPC(name) : nullptr) {{
+                                            feet = npc->getPosition(); found = true;
+                                            actorId = "npc_" + name;
+                                        }}
+                                    }}
+                                    if (found) request.actors.push_back({{actorId,
+                                        feet + glm::vec3(-0.35f, 0.0f, -0.35f),
+                                        feet + glm::vec3(0.35f, 1.9f, 0.35f)}});
+                                }}
+                            }}
+                            auto* chunks = engine_ ? engine_->getChunkManager() : nullptr;
+                            const auto occupied = [chunks](const glm::vec3& point) {{
+                                return chunks && chunks->occupiedMicro(
+                                    glm::ivec3(glm::floor(point * 9.0f)));
+                            }};
+                            const auto result = validation.value("solve", true)
+                                ? Phyxel::Core::CinematicCameraSolver::solve(request, occupied)
+                                : Phyxel::Core::CinematicCameraSolver::validate(request, occupied);
+                            lastCameraValidation_ = {{{{"success", true}}, {{"valid", result.valid}},
+                                {{"solved", result.solved}}, {{"projection_valid", result.projectionValid}},
+                                {{"camera_clear", result.cameraClear}}, {{"target_visible", result.targetVisible}},
+                                {{"actors_framed", result.actorsFramed}}, {{"adjustment", result.adjustment}},
+                                {{"position", {{{{"x", result.position.x}}, {{"y", result.position.y}},
+                                                {{"z", result.position.z}}}}}},
+                                {{"yaw", result.yaw}}, {{"pitch", result.pitch}}, {{"fov", result.fovY}},
+                                {{"actor_count", request.actors.size()}}, {{"errors", result.errors}},
+                                {{"source", tid}}}};
+                            cameraAccepted = result.valid || !validation.value("required", true);
+                            if (result.valid) {{
+                                cameraPosition = result.position;
+                                cameraYaw = result.yaw;
+                                cameraPitch = result.pitch;
+                                cameraFov = result.fovY;
+                            }} else {{
+                                LOG_WARN("{class_name}", "Authored camera rejected (trigger '{{}}'): {{}}",
+                                         tid, nlohmann::json(result.errors).dump());
+                            }}
+                        }}
+                        if (!cameraAccepted) return;
+                        setDetachedCamera(
+                            true,
+                            cameraPosition, cameraYaw, cameraPitch,
+                            projection != "orthographic", cameraFov,
+                            a.value("ortho_scale", -1.0f));
+                        LOG_INFO("{class_name}", "Authored camera pose applied (trigger '{{}}')", tid);
+                    }}
+                }} else if (type == "release_camera") {{
+                    setDetachedCamera(false);
+                    LOG_INFO("{class_name}", "Authored camera released (trigger '{{}}')", tid);
+                }} else if (type == "set_player_position") {{
+                    // Scripted scene staging:
+                    // {{"type":"set_player_position","position":{{"x":1,"y":2,"z":3}},"yaw":90}}.
+                    // AnimatedVoxelCharacter::setPosition synchronizes its
+                    // controller and spring state, so this is safer than writing
+                    // only the registry Entity transform. Optional yaw is an
+                    // absolute model heading in degrees (+Z is zero), which makes
+                    // seated/anchored cinematic poses independent of approach.
+                    const auto position = a.value("position", nlohmann::json::object());
+                    const bool validPosition = position.is_object() &&
+                        position.contains("x") && position.contains("y") && position.contains("z") &&
+                        position["x"].is_number() && position["y"].is_number() &&
+                        position["z"].is_number();
+                    if (!playerCharacter_ || !validPosition) {{
+                        LOG_WARN("{class_name}", "set_player_position: invalid player/position (trigger '{{}}')", tid);
+                    }} else {{
+                        clickToMove_.cancel();
+                        playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
+                        playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
+                        playerCharacter_->setPosition(glm::vec3(
+                            position["x"].get<float>(), position["y"].get<float>(),
+                            position["z"].get<float>()));
+                        if (a.contains("yaw") && a["yaw"].is_number())
+                            playerCharacter_->setFacingYaw(glm::radians(a["yaw"].get<float>()));
+                        LOG_INFO("{class_name}", "Player staged at ({{}}, {{}}, {{}}) (trigger '{{}}')",
+                                 position["x"].get<float>(), position["y"].get<float>(),
+                                 position["z"].get<float>(), tid);
+                    }}
+                }} else if (type == "seat_player") {{
+                    // Deterministic seated scene staging through the character's
+                    // real seat solver, rather than Preview playback. Preview
+                    // applies sitting_idle root motion to worldPosition because it
+                    // has no seat ownership; sitAt() anchors the pelvis, suppresses
+                    // gravity/root drift, and keeps the authored facing.
+                    // {{"type":"seat_player","position":{{"x":1,"y":2,"z":3}},
+                    //   "floor_y":1.25,"yaw":90}}
+                    const auto position = a.value("position", nlohmann::json::object());
+                    const bool validPosition = position.is_object() &&
+                        position.contains("x") && position.contains("y") && position.contains("z") &&
+                        position["x"].is_number() && position["y"].is_number() &&
+                        position["z"].is_number();
+                    if (!playerCharacter_ || !validPosition) {{
+                        LOG_WARN("{class_name}", "seat_player: invalid player/seat position (trigger '{{}}')", tid);
+                    }} else {{
+                        const glm::vec3 seat(position["x"].get<float>(), position["y"].get<float>(),
+                                             position["z"].get<float>());
+                        const float floorY = a.value("floor_y", seat.y);
+                        const float yaw = glm::radians(a.value("yaw", 0.0f));
+                        clickToMove_.cancel();
+                        playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
+                        playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
+                        playerCharacter_->setPosition(glm::vec3(seat.x, floorY, seat.z));
+                        playerCharacter_->sitAt(seat, yaw);
+                        playerCharacter_->setAnimationState(
+                            Phyxel::Scene::AnimatedCharacterState::SittingIdle);
+                        LOG_INFO("{class_name}", "Player seated at ({{}}, {{}}, {{}}), floorY={{}} (trigger '{{}}')",
+                                 seat.x, seat.y, seat.z, floorY, tid);
+                    }}
+                }} else if (type == "set_npc_position") {{
+                    // Deterministic actor marks for short authored story beats:
+                    // {{"type":"set_npc_position","name":"Guide",
+                    //   "position":{{"x":1,"y":2,"z":3}},"yaw":90,
+                    //   "suspend_behavior":true}}.
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    const auto position = a.value("position", nlohmann::json::object());
+                    const bool validPosition = position.is_object() &&
+                        position.contains("x") && position.contains("y") && position.contains("z") &&
+                        position["x"].is_number() && position["y"].is_number() &&
+                        position["z"].is_number();
+                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
+                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
+                    if (!npc || !ch || !validPosition) {{
+                        LOG_WARN("{class_name}", "set_npc_position: unknown NPC/invalid position '{{}}' (trigger '{{}}')",
+                                 name, tid);
+                    }} else {{
+                        if (a.contains("suspend_behavior"))
+                            npc->setBehaviorSuspended(a.value("suspend_behavior", false));
+                        ch->setMoveVelocity(glm::vec3(0.0f));
+                        ch->setControlInput(0.0f, 0.0f, 0.0f);
+                        npc->setPosition(glm::vec3(
+                            position["x"].get<float>(), position["y"].get<float>(),
+                            position["z"].get<float>()));
+                        if (a.contains("yaw") && a["yaw"].is_number()) {{
+                            const float yaw = glm::radians(a["yaw"].get<float>());
+                            npc->setRotation(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+                        }}
+                        LOG_INFO("{class_name}", "NPC '{{}}' staged at ({{}}, {{}}, {{}}) (trigger '{{}}')",
+                                 name, position["x"].get<float>(), position["y"].get<float>(),
+                                 position["z"].get<float>(), tid);
+                    }}
+                }} else if (type == "equip_npc_item") {{
+                    // Equip a real registry item so NpcHeldItems builds and animates
+                    // its voxel template on the normal grip-bone path.
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    const std::string itemId = a.value("item", a.value("item_id", ""));
+                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
+                    const auto* def = itemId.empty()
+                        ? nullptr : Phyxel::Core::ItemRegistry::instance().getItem(itemId);
+                    if (!npc || !def || def->equipSlot != Phyxel::Core::EquipSlot::MainHand ||
+                        !def->holdable || def->templateFile.empty()) {{
+                        LOG_WARN("{class_name}", "equip_npc_item: invalid NPC/held item '{{}}'/'{{}}' (trigger '{{}}')",
+                                 name, itemId, tid);
+                    }} else if (!npc->getEquipment().equip(
+                                   *def, a.value("instance_uuid", std::string()))) {{
+                        LOG_WARN("{class_name}", "equip_npc_item: NPC '{{}}' rejected '{{}}' (trigger '{{}}')",
+                                 name, itemId, tid);
+                    }} else {{
+                        LOG_INFO("{class_name}", "NPC '{{}}' equipped '{{}}' (trigger '{{}}')", name, itemId, tid);
+                    }}
+                }} else if (type == "unequip_npc_item") {{
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
+                    if (!npc || !npc->getEquipment().unequip(Phyxel::Core::EquipSlot::MainHand))
+                        LOG_WARN("{class_name}", "unequip_npc_item: NPC '{{}}' has no main-hand item (trigger '{{}}')",
+                                 name, tid);
+                    else
+                        LOG_INFO("{class_name}", "NPC '{{}}' cleared its main hand (trigger '{{}}')", name, tid);
+                }} else if (type == "play_semantic_pose") {{
+                    // Rig-independent story pose. The resolver selects an FSM
+                    // state or the first available clip fallback and preserves
+                    // held-item grip factors, so weapon_ready composes the
+                    // authored upper-body carry layer over locomotion/idle.
+                    std::string actorId = a.value("actor", a.value("name", "player"));
+                    const std::string semantic = a.value("semantic", a.value("pose", ""));
+                    Phyxel::Scene::NPCEntity* npc = nullptr;
+                    Phyxel::Scene::AnimatedVoxelCharacter* character = nullptr;
+                    if (actorId == "player") {{
+                        character = playerCharacter_;
+                    }} else {{
+                        std::string name = actorId;
+                        if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                        npc = npcManager_ ? npcManager_->getNPC(name) : nullptr;
+                        character = npc ? npc->getAnimatedCharacter() : nullptr;
+                        actorId = "npc_" + name;
+                    }}
+                    if (!character || semantic.empty()) {{
+                        LOG_WARN("{class_name}", "play_semantic_pose: invalid actor/semantic '{{}}'/'{{}}'", actorId, semantic);
+                    }} else {{
+                        if (auto previous = semanticPoseHandles_.find(actorId);
+                            previous != semanticPoseHandles_.end()) {{
+                            semanticAnimations_.exit(previous->second, *character, true);
+                            semanticPoseHandles_.erase(previous);
+                        }}
+                        if (npc) {{
+                            // Replacing one semantic pose with another keeps the
+                            // suspension state from before the first pose. Otherwise
+                            // the replacement observes our own suspension and an exit
+                            // can leave an originally autonomous NPC frozen forever.
+                            semanticPosePreviousSuspension_.try_emplace(
+                                actorId, npc->isBehaviorSuspended());
+                            if (a.value("own_behavior", true)) npc->setBehaviorSuspended(true);
+                        }}
+                        character->setMoveVelocity(glm::vec3(0.0f));
+                        character->setControlInput(0.0f, 0.0f, 0.0f);
+                        auto handle = semanticAnimations_.apply(semantic, *character);
+                        if (!handle.valid) {{
+                            if (npc) npc->setBehaviorSuspended(semanticPosePreviousSuspension_[actorId]);
+                            semanticPosePreviousSuspension_.erase(actorId);
+                            LOG_WARN("{class_name}", "semantic pose '{{}}' cannot resolve for '{{}}'", semantic, actorId);
+                        }} else {{
+                            semanticPoseHandles_[actorId] = std::move(handle);
+                            const auto resolved = semanticAnimations_.resolve(semantic, *character);
+                            LOG_INFO("{class_name}", "Semantic pose '{{}}' -> actor='{{}}' clip='{{}}' state={{}}",
+                                     semantic, actorId, resolved.clip,
+                                     character->stateToString(resolved.state));
+                        }}
+                    }}
+                }} else if (type == "exit_semantic_pose") {{
+                    std::string actorId = a.value("actor", a.value("name", "player"));
+                    Phyxel::Scene::NPCEntity* npc = nullptr;
+                    Phyxel::Scene::AnimatedVoxelCharacter* character = nullptr;
+                    if (actorId == "player") character = playerCharacter_;
+                    else {{
+                        std::string name = actorId;
+                        if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                        npc = npcManager_ ? npcManager_->getNPC(name) : nullptr;
+                        character = npc ? npc->getAnimatedCharacter() : nullptr;
+                        actorId = "npc_" + name;
+                    }}
+                    auto handle = semanticPoseHandles_.find(actorId);
+                    if (character && handle != semanticPoseHandles_.end()) {{
+                        semanticAnimations_.exit(handle->second, *character,
+                            a.value("restore_previous", false));
+                        semanticPoseHandles_.erase(handle);
+                        if (npc) {{
+                            auto suspended = semanticPosePreviousSuspension_.find(actorId);
+                            npc->setBehaviorSuspended(suspended != semanticPosePreviousSuspension_.end()
+                                ? suspended->second : false);
+                        }}
+                        semanticPosePreviousSuspension_.erase(actorId);
+                    }}
+                }} else if (type == "play_player_animation") {{
+                    // Hold a story pose until ordinary locomotion takes control:
+                    // {{"type":"play_player_animation","clip":"sitting_idle"}}.
+                    const std::string clip = a.value("clip", a.value("animation", ""));
+                    if (!playerCharacter_ || clip.empty()) {{
+                        LOG_WARN("{class_name}", "play_player_animation: invalid player/clip '{{}}' (trigger '{{}}')",
+                                 clip, tid);
+                    }} else {{
+                        const auto clips = playerCharacter_->getAnimationNames();
+                        const bool found = std::any_of(clips.begin(), clips.end(), [&](const std::string& candidate) {{
+                            return candidate.size() == clip.size() &&
+                                   std::equal(candidate.begin(), candidate.end(), clip.begin(),
+                                              [](char lhs, char rhs) {{
+                                                  return std::tolower(static_cast<unsigned char>(lhs)) ==
+                                                         std::tolower(static_cast<unsigned char>(rhs));
+                                              }});
+                        }});
+                        if (!found) {{
+                            LOG_WARN("{class_name}", "play_player_animation: player has no clip '{{}}' (trigger '{{}}')",
+                                     clip, tid);
+                        }} else {{
+                            clickToMove_.cancel();
+                            playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
+                            playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
+                            playerCharacter_->setAnimationState(
+                                Phyxel::Scene::AnimatedCharacterState::Preview);
+                            playerCharacter_->playAnimation(clip);
+                            LOG_INFO("{class_name}", "Player plays '{{}}' (trigger '{{}}')", clip, tid);
+                        }}
+                    }}
+                }} else if (type == "play_npc_animation") {{
+                    // Scripted story gesture on an authored NPC:
+                    // {{"type":"play_npc_animation","name":"Trask","clip":"point",
+                    //   "suspend_behavior":true}}. Preview owns the requested clip
+                    // instead of letting the locomotion FSM replace it next frame.
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    const std::string clip = a.value("clip", a.value("animation", ""));
+                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
+                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
+                    if (!ch || clip.empty()) {{
+                        LOG_WARN("{class_name}", "play_npc_animation: unknown NPC/clip '{{}}'/'{{}}' (trigger '{{}}')",
+                                 name, clip, tid);
+                    }} else {{
+                        const auto clips = ch->getAnimationNames();
+                        const bool found = std::any_of(clips.begin(), clips.end(), [&](const std::string& candidate) {{
+                            return candidate.size() == clip.size() &&
+                                   std::equal(candidate.begin(), candidate.end(), clip.begin(),
+                                              [](char lhs, char rhs) {{
+                                                  return std::tolower(static_cast<unsigned char>(lhs)) ==
+                                                         std::tolower(static_cast<unsigned char>(rhs));
+                                              }});
+                        }});
+                        if (!found) {{
+                            LOG_WARN("{class_name}", "play_npc_animation: NPC '{{}}' has no clip '{{}}' (trigger '{{}}')",
+                                     name, clip, tid);
+                        }} else {{
+                            if (a.contains("suspend_behavior"))
+                                npc->setBehaviorSuspended(a.value("suspend_behavior", false));
+                            // Suspending a behavior stops future writes, but the
+                            // character can still hold the Follow/Patrol velocity
+                            // and synthesized control input from the preceding
+                            // frame. Clear both ownership paths before entering
+                            // Preview or its first update will immediately escape
+                            // back to Walk/Run and replace the scripted clip.
+                            ch->setMoveVelocity(glm::vec3(0.0f));
+                            ch->setControlInput(0.0f, 0.0f, 0.0f);
+                            ch->setAnimationState(Phyxel::Scene::AnimatedCharacterState::Preview);
+                            ch->playAnimation(clip);
+                            LOG_INFO("{class_name}", "NPC '{{}}' plays '{{}}' (trigger '{{}}')", name, clip, tid);
+                        }}
+                    }}
+                }} else if (type == "set_npc_dead") {{
+                    // Scripted terminal fall for story characters. Unlike a
+                    // generic Preview clip, Death plays once and holds its
+                    // final pose until removal/revival:
+                    // {{"type":"set_npc_dead","name":"Guard","backward":true}}.
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
+                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
+                    if (!ch) {{
+                        LOG_WARN("{class_name}", "set_npc_dead: unknown NPC '{{}}' (trigger '{{}}')",
+                                 name, tid);
+                    }} else {{
+                        npc->setBehaviorSuspended(true);
+                        ch->setMoveVelocity(glm::vec3(0.0f));
+                        ch->setControlInput(0.0f, 0.0f, 0.0f);
+                        const bool backward = a.value("backward", false);
+                        ch->die(backward);
+                        LOG_INFO("{class_name}", "NPC '{{}}' enters terminal death pose (backward={{}}, trigger '{{}}')",
+                                 name, backward, tid);
+                    }}
+                }} else if (type == "spawn_npc") {{
+                    // Runtime story entrances without game-specific code:
+                    // {{"type":"spawn_npc","name":"Guard","position":{{"x":1,"y":2,"z":3}},
+                    //   "anim_file":"humanoid.anim","appearance":{{...}},"yaw":90}}.
+                    const std::string name = a.value("name", a.value("id", ""));
+                    const auto position = a.value("position", nlohmann::json::object());
+                    const bool validPosition = position.is_object() &&
+                        position.contains("x") && position.contains("y") && position.contains("z") &&
+                        position["x"].is_number() && position["y"].is_number() &&
+                        position["z"].is_number();
+                    if (name.empty() || !npcManager_ || !validPosition) {{
+                        LOG_WARN("{class_name}", "spawn_npc: invalid name/position (trigger '{{}}')", tid);
+                    }} else if (npcManager_->getNPC(name)) {{
+                        LOG_WARN("{class_name}", "spawn_npc: NPC '{{}}' already exists (trigger '{{}}')", name, tid);
+                    }} else {{
+                        const glm::vec3 spawnPosition(
+                            position["x"].get<float>(), position["y"].get<float>(),
+                            position["z"].get<float>());
+                        const auto appearance = Phyxel::Scene::CharacterAppearance::fromJson(
+                            a.value("appearance", nlohmann::json::object()));
+                        auto* spawned = npcManager_->spawnNPC(
+                            name, a.value("anim_file", std::string("humanoid.anim")),
+                            spawnPosition, Phyxel::Core::NPCBehaviorType::Idle,
+                            {{}}, 2.0f, 2.0f, appearance);
+                        if (!spawned) {{
+                            LOG_WARN("{class_name}", "spawn_npc: failed to create '{{}}' (trigger '{{}}')", name, tid);
+                        }} else {{
+                            const float yaw = glm::radians(a.value("yaw", 0.0f));
+                            spawned->setRotation(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+                            LOG_INFO("{class_name}", "NPC '{{}}' spawned by trigger '{{}}'", name, tid);
+                        }}
+                    }}
+                }} else if (type == "remove_npc") {{
+                    // Story exits and scripted separations remove an authored NPC
+                    // through NPCManager so EntityRegistry and attached lights are
+                    // cleaned up together. Accept either the display name or npc_Name.
+                    std::string name = a.value("name", a.value("id", ""));
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    if (name.empty() || !npcManager_ || !npcManager_->removeNPC(name))
+                        LOG_WARN("{class_name}", "remove_npc: unknown NPC '{{}}' (trigger '{{}}')", name, tid);
+                    else
+                        LOG_INFO("{class_name}", "NPC '{{}}' removed (trigger '{{}}')", name, tid);
                 }} else if (type == "join_party") {{
                     // Recruit a companion (usually from a dialogue node action):
                     //   {{"type":"join_party","entity_id":"npc_Bram","name":"Bram"}}
@@ -1835,11 +2856,48 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         // already running: never restart it (G-137).
                         LOG_INFO("{class_name}", "start_combat (trigger '{{}}') skipped: already in combat", tid);
                     }} else {{
-                        beginEncounterWith(std::move(combatants), "trigger '" + tid + "'");
+                        beginEncounterWith(std::move(combatants), "trigger '" + tid + "'",
+                                           a.value("encounter_id", tid));
                     }}
                 }} else {{
                     LOG_WARN("{class_name}", "Unhandled trigger action '{{}}' (trigger '{{}}')", type, tid);
                 }}
+            }});
+
+            triggers_.setEventObserver([this](const std::string& type,
+                                               const nlohmann::json& data) {{
+                cinematicTimeline_.onEvent(type, data);
+            }});
+            cinematicTimeline_.setActionExecutor(
+                [this](const nlohmann::json& action, const std::string& source) {{
+                    triggers_.executeHostAction(action, source);
+                }});
+            cinematicTimeline_.setAnimationCompleteProvider([this](const std::string& actorId) {{
+                Phyxel::Scene::AnimatedVoxelCharacter* character = nullptr;
+                if (actorId == "player") character = playerCharacter_;
+                else {{
+                    std::string name = actorId;
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    auto* npc = npcManager_ ? npcManager_->getNPC(name) : nullptr;
+                    character = npc ? npc->getAnimatedCharacter() : nullptr;
+                }}
+                if (!character) return false;
+                if (character->isPreviewAnimationComplete()) return true;
+                return character->getAnimationState() ==
+                           Phyxel::Scene::AnimatedCharacterState::Death &&
+                       character->getAnimationDuration() > 0.0f &&
+                       character->getAnimTime() >= character->getAnimationDuration() - 0.02f;
+            }});
+            cinematicTimeline_.setConditionProvider([this](const std::string& name) {{
+                if (!storyEngine_ || name.empty()) return false;
+                const auto* value = storyEngine_->getWorldState().getVariable(name);
+                if (!value) return false;
+                return std::visit([](const auto& raw) {{
+                    using T = std::decay_t<decltype(raw)>;
+                    if constexpr (std::is_same_v<T, bool>) return raw;
+                    else if constexpr (std::is_arithmetic_v<T>) return raw != 0;
+                    else return !raw.empty();
+                }}, value->value);
             }});
 
             // Start on the intro/splash screen (continues to the main menu), cursor free.
@@ -1865,6 +2923,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
             try {{
                 nlohmann::json gameDef = nlohmann::json::parse(f);
+                cinematicDefinitions_ = gameDef.value("cinematics", nlohmann::json::object());
+                if (gameDef.contains("animationSemantics")) {{
+                    std::vector<std::string> semanticErrors;
+                    const int loaded = semanticAnimations_.loadFromJson(
+                        gameDef["animationSemantics"], &semanticErrors);
+                    LOG_INFO("{class_name}", "Loaded {{}} semantic animation definition(s)", loaded);
+                    for (const auto& error : semanticErrors)
+                        LOG_WARN("{class_name}", "animationSemantics: {{}}", error);
+                }}
+                // Scene manifests expose camera settings through their active
+                // Scene record. A root-only game has no such record, so give
+                // GameShell its root camera block explicitly (G-184).
+                setRootCameraDefinition(gameDef.value("camera", nlohmann::json::object()));
 
                 // G-181: warm the .anim parse cache off-thread while the intro / main menu is
                 // up. The first character spawn (the first world scene) otherwise pays the
@@ -1954,19 +3025,57 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     clickToMoveEnabled_ = gameDef["controls"].value("clickToMove", false);
                     LOG_INFO("{class_name}", "Controls: clickToMove={{}}", clickToMoveEnabled_ ? "on" : "off");
                 }}
+                if (gameDef.contains("player") && gameDef["player"].is_object()) {{
+                    playerWeaponId_ = gameDef["player"].value("weapon", "");
+                    initialPlayerWeaponId_ = playerWeaponId_;
+                    if (!playerWeaponId_.empty())
+                        LOG_INFO("{class_name}", "Player weapon: {{}}", playerWeaponId_);
+                }}
+                // Authored controllable companions join the reusable party
+                // command roster without requiring a dialogue-side join action.
+                // IDs follow GameDefinitionLoader's npc_<name> convention unless
+                // a definition explicitly supplies entity_id.
+                if (gameDef.contains("npcs") && gameDef["npcs"].is_array()) {{
+                    for (const auto& npc : gameDef["npcs"]) {{
+                        if (!npc.value("controllable", npc.value("partyMember", false))) continue;
+                        const std::string name = npc.value("name", "");
+                        if (name.empty()) continue;
+                        const std::string id = npc.value("entity_id", "npc_" + name);
+                        rpgParty_.addMember(id, name, std::max(1, playerSheet_.totalLevel()));
+                        rpgParty_.setControllable(id, true);
+                        partyCommands_.setAiPolicy(id,
+                            Phyxel::Core::PartyCommandController::aiPolicyFromName(
+                                npc.value("aiPolicy", "manual")));
+                    }}
+                }}
+                if (gameDef.contains("containers") && gameDef["containers"].is_array()) {{
+                    const int loaded = lootContainers_.loadDefinitions(
+                        gameDef["containers"], *placedObjects_);
+                    LOG_INFO("{class_name}", "Loaded {{}} persistent loot container(s)", loaded);
+                }}
                 // "combat": {{"mode": "turn_based"|"real_time"}} — the per-game
                 // ruleset (mirrors the editor's combat.mode application).
                 if (gameDef.contains("combat") && gameDef["combat"].is_object()) {{
                     const std::string mode = gameDef["combat"].value("mode", "real_time");
                     combatDirector_.setMode(Phyxel::Core::combatModeFromString(mode));
-                    // "camera": the rig used while an encounter runs (BG3-style
-                    // tactical view). Any registered rig name: overhead (straight-
-                    // down birds-eye), isometric (angled ortho), third_person...
-                    combatCameraRig_ = gameDef["combat"].value("camera", "overhead");
+                    // "camera": optional rig used while an encounter runs. A
+                    // turn-based game defaults to the tactical overhead view;
+                    // a real-time game keeps its scene camera unless it opts in.
+                    // Any registered rig name: overhead, isometric, third_person...
+                    combatCameraRig_ = gameDef["combat"].value(
+                        "camera", mode == "turn_based" ? "overhead" : "");
                     // A turn-based ruleset is POINTER-driven (BG3): the cursor stays free
                     // during play, LMB clicks the world (move / interact / target) and
                     // never swings; the camera orbits on RMB-drag as before.
                     pointerMode_ = (mode == "turn_based");
+                    realTimePlayerCombat_.setReachFeet(
+                        gameDef["combat"].value("player_reach_feet", 5.0f));
+                    realTimePlayerCombat_.setAttackBonus(
+                        gameDef["combat"].value("player_attack_bonus", 20));
+                    realTimePlayerCombat_.setDamageDice(
+                        gameDef["combat"].value("player_damage", std::string("1d6+2")));
+                    realTimePlayerCombat_.setMaxQueuedActions(static_cast<size_t>(
+                        std::max(1, gameDef["combat"].value("max_player_queue", 4))));
                     LOG_INFO("{class_name}", "Combat mode: {{}} (camera: {{}})", mode, combatCameraRig_);
                     // AI decision log -> its own JSONL file, separate from the
                     // engine log. Off with {{"combat": {{"decision_log": false}}}}.
@@ -2185,6 +3294,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 subsystems.commandStructure = &command_;  // game.json "squad"/"rank" load here
                 subsystems.templateManager = templates_.get();
                 subsystems.placedObjectManager = placedObjects_.get();
+                subsystems.doorManager = doorManager_.get();
+                // game.json and the packaged structural library are rooted at
+                // the executable's working directory. Make this explicit so
+                // definition loading never depends on the engine repository CWD.
+                subsystems.definitionDirectory = std::filesystem::current_path().string();
+                subsystems.grid8TemplateRoot =
+                    (std::filesystem::current_path() / "resources" / "templates_g8").string();
 
                 // Wire up entity spawner so the loader can create the player
                 subsystems.entitySpawner = [this](const std::string& type,
@@ -2223,6 +3339,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         // leaves the hint to explain. Same path a click on the foe takes.
                         if (auto* w = scr->findChild("combat_attack"); w && w->type() == Phyxel::UI::WidgetType::Button) {{
                             static_cast<Phyxel::UI::UIButton*>(w)->onClick = [this] {{
+                                if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                                    std::string target = !hoveredTarget_.empty() ? hoveredTarget_
+                                        : realTimePlayerCombat_.selectedTarget();
+                                    if (target.empty()) target = realTimePlayerCombat_.nearestEnemy();
+                                    const bool ok = partyCommands_.queueSelected(
+                                        Phyxel::Core::PartyCommandController::ActionType::Attack,
+                                        "", target);
+                                    LOG_INFO("{class_name}", "Attack button -> '{{}}' ({{}})",
+                                             target,
+                                             ok ? "queued" : "refused");
+                                    return;
+                                }}
                                 std::string tgt = playerTurn_.selectedTarget();
                                 if (tgt.empty()) tgt = hoveredTarget_;
                                 if (tgt.empty()) {{ LOG_INFO("{class_name}", "Attack button: no target selected"); return; }}
@@ -2233,7 +3361,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                         if (auto* w = scr->findChild("combat_end_turn"); w && w->type() == Phyxel::UI::WidgetType::Button) {{
                             static_cast<Phyxel::UI::UIButton*>(w)->onClick = [this] {{
-                                if (combatDirector_.inCombat() && playerTurn_.isPlayerTurnActive()) {{
+                                if (realTimePlayerCombat_.active()) {{
+                                    realTimePlayerCombat_.togglePaused();
+                                    LOG_INFO("{class_name}", "Tactical pause (button): {{}}",
+                                             realTimePlayerCombat_.paused() ? "on" : "off");
+                                }} else if (combatDirector_.inCombat() && playerTurn_.isPlayerTurnActive()) {{
                                     LOG_INFO("{class_name}", "End Turn (button)");
                                     playerTurn_.endTurn();
                                 }}
@@ -2276,6 +3408,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         // Unload cleanup — without these, each scene transition leaks
                         // the previous scene's player/NPCs (stray duplicate characters).
                         cb.clearEntities = [this]() {{
+                            if (playerHeldItem_) playerHeldItem_->setCharacter(nullptr);
                             if (entityRegistry_) entityRegistry_->clear();
                             entities_.clear();
                             playerCharacter_ = nullptr;
@@ -2567,6 +3700,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // its bounds, and warns + returns if the chunk map is empty.
                 if (npcManager_) {{
                     npcManager_->buildNavGrid();
+                    if (doorManager_) doorManager_->setNavGrid(npcManager_->getNavGrid());
                     LOG_INFO("{class_name}", "navigation: pathService={{}}",
                              npcManager_->getPathService() ? "running" : "NULL");
                 }}
@@ -2671,6 +3805,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // (first green run: the cancelling ESC also backed out of the panel).
                     if (!escCaptureEndedThisFrame_ && !(ui && ui->isCapturingKey())) {{
                         if (!(ui && Phyxel::UI::backOutOfSubmenu(*ui, "settings"))) {{
+                            if (state == Phyxel::UI::ScreenState::Inventory)
+                                lootContainers_.closeActive();
                             screen_.goBack();
                             updateCursorMode(engine);
                         }}
@@ -2702,6 +3838,45 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             const bool interactDown = input->isActionPressed("Interact");
             const bool eEdge = interactDown && !interactKeyDown_;
             interactKeyDown_ = interactDown;
+            // Stable selected-interactable controls. Tab/Shift+Tab explicitly
+            // cycles and locks; Backspace returns to automatic scored focus.
+            const bool interactionCycleDown = input->isKeyPressed(GLFW_KEY_TAB);
+            const bool interactionCycleEdge = interactionCycleDown && !interactionCycleKeyDown_;
+            interactionCycleKeyDown_ = interactionCycleDown;
+            const bool interactionClearDown = input->isKeyPressed(GLFW_KEY_BACKSPACE);
+            const bool interactionClearEdge = interactionClearDown && !interactionClearKeyDown_;
+            interactionClearKeyDown_ = interactionClearDown;
+            if (state == Phyxel::UI::ScreenState::Playing && interactionManager_ &&
+                (!dialogueSystem_ || !dialogueSystem_->isActive())) {{
+                if (interactionCycleEdge) {{
+                    const bool reverse = input->isKeyPressed(GLFW_KEY_LEFT_SHIFT) ||
+                                         input->isKeyPressed(GLFW_KEY_RIGHT_SHIFT);
+                    interactionManager_->cycleTarget(reverse ? -1 : 1);
+                }}
+                if (interactionClearEdge) interactionManager_->clearTargetLock();
+            }}
+            // Container keyboard path mirrors the visible buttons so packaged
+            // automation and keyboard-only players use real input, not API mutation.
+            const bool lootTakeAllDown = input->isKeyPressed(GLFW_KEY_SPACE);
+            const bool lootTakeAllEdge = lootTakeAllDown && !lootTakeAllKeyDown_;
+            lootTakeAllKeyDown_ = lootTakeAllDown;
+            const bool lootEquipDown = input->isKeyPressed(GLFW_KEY_R);
+            const bool lootEquipEdge = lootEquipDown && !lootEquipKeyDown_;
+            lootEquipKeyDown_ = lootEquipDown;
+            if (state == Phyxel::UI::ScreenState::Inventory &&
+                lootContainers_.activeContainer()) {{
+                if (lootTakeAllEdge) {{
+                    lootContainers_.transferAllToPlayer(
+                        lootContainers_.activeContainerId(), inventory_);
+                    savePlayerProfile();
+                }}
+                if (lootEquipEdge) {{
+                    for (int i = 0; i < inventory_.size(); ++i) {{
+                        const auto stack = inventory_.getSlot(i);
+                        if (stack && equipPlayerItem(stack->itemId)) break;
+                    }}
+                }}
+            }}
             // Character sheet (ToggleCharacter, C by default - WoW's character pane;
             // Ravenmere G-133): Playing <-> Character. Not while a conversation owns
             // the keyboard.
@@ -2917,17 +4092,84 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }}
             }}
 
-            // SPACE ends the player's turn (edge-triggered). Keyboard twin of the
-            // HUD's End Turn button; WASD is dead in turn-based combat so Space is
-            // free (Ravenmere gap G-02).
+            // SPACE is mode-specific combat time control: End Turn in initiative
+            // mode, tactical pause/resume in real-time-with-pause mode.
             {{
                 const bool endKey = input->isKeyPressed(GLFW_KEY_SPACE);
-                if (endKey && !endTurnKeyDown_ && combatDirector_.inCombat() &&
-                    playerTurn_.isPlayerTurnActive() && !inDialogue) {{
-                    LOG_INFO("{class_name}", "End Turn (Space)");
-                    playerTurn_.endTurn();
+                if (endKey && !endTurnKeyDown_ && combatDirector_.inCombat() && !inDialogue) {{
+                    if (combatDirector_.mode() == Phyxel::Core::CombatMode::TurnBased &&
+                        playerTurn_.isPlayerTurnActive()) {{
+                        LOG_INFO("{class_name}", "End Turn (Space)");
+                        playerTurn_.endTurn();
+                    }} else if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                        realTimePlayerCombat_.togglePaused();
+                        LOG_INFO("{class_name}", "Tactical pause: {{}}",
+                                 realTimePlayerCombat_.paused() ? "on" : "off");
+                    }}
                 }}
                 endTurnKeyDown_ = endKey;
+            }}
+
+            // KES-F01 party controls. All of these are ordinary player keys and
+            // mutate the same typed queues exposed to the HUD/test telemetry:
+            // K select, F attack, Z ability, H item, X cancel, V promote,
+            // O AI policy. K/O deliberately avoid the default C character-sheet
+            // and MMO B inventory bindings.
+            {{
+                const bool partyInput = Phyxel::UI::isGameRunning(screen_.getState()) &&
+                    realTimePlayerCombat_.active() && !inDialogue;
+                const bool cycleKey = input->isKeyPressed(GLFW_KEY_K);
+                if (cycleKey && !partyCycleKeyDown_ && partyInput)
+                    partyCommands_.selectNext();
+                partyCycleKeyDown_ = cycleKey;
+                std::string target = !hoveredTarget_.empty() ? hoveredTarget_
+                    : realTimePlayerCombat_.selectedTarget();
+                if (target.empty()) target = realTimePlayerCombat_.nearestEnemy();
+                const bool attackKey = input->isActionPressed("Attack");
+                if (attackKey && !combatAttackKeyDown_ && partyInput) {{
+                    const bool queued = partyCommands_.queueSelected(
+                        Phyxel::Core::PartyCommandController::ActionType::Attack, "", target);
+                    LOG_INFO("{class_name}", "Party Attack (F): {{}} actor='{{}}' target='{{}}' queue={{}}",
+                             queued ? "queued" : "refused",
+                             partyCommands_.selectedMember(), target,
+                             partyCommands_.totalQueuedCount());
+                }}
+                combatAttackKeyDown_ = attackKey;
+                const bool abilityKey = input->isKeyPressed(GLFW_KEY_Z);
+                if (abilityKey && !partyAbilityKeyDown_ && partyInput)
+                    partyCommands_.queueSelected(
+                        Phyxel::Core::PartyCommandController::ActionType::Ability,
+                        "power_attack", target);
+                partyAbilityKeyDown_ = abilityKey;
+                const bool itemKey = input->isKeyPressed(GLFW_KEY_H);
+                if (itemKey && !partyItemKeyDown_ && partyInput)
+                    partyCommands_.queueSelected(
+                        Phyxel::Core::PartyCommandController::ActionType::Item,
+                        "health_potion", partyCommands_.selectedMember());
+                partyItemKeyDown_ = itemKey;
+                const bool cancelKey = input->isKeyPressed(GLFW_KEY_X);
+                if (cancelKey && !partyCancelKeyDown_ && partyInput) {{
+                    const auto& queue = partyCommands_.queue(partyCommands_.selectedMember());
+                    if (!queue.empty()) partyCommands_.cancelAction(queue.back().sequence, "Cancelled by player");
+                }}
+                partyCancelKeyDown_ = cancelKey;
+                const bool reorderKey = input->isKeyPressed(GLFW_KEY_V);
+                if (reorderKey && !partyReorderKeyDown_ && partyInput) {{
+                    const auto& queue = partyCommands_.queue(partyCommands_.selectedMember());
+                    if (queue.size() > 1) partyCommands_.reorderAction(queue.back().sequence, 0);
+                }}
+                partyReorderKeyDown_ = reorderKey;
+                const bool policyKey = input->isKeyPressed(GLFW_KEY_O);
+                if (policyKey && !partyPolicyKeyDown_ && partyInput &&
+                    !partyCommands_.selectedMember().empty()) {{
+                    using Policy = Phyxel::Core::PartyCommandController::AiPolicy;
+                    const Policy current = partyCommands_.aiPolicy(partyCommands_.selectedMember());
+                    const Policy next = current == Policy::Manual ? Policy::Assist :
+                        current == Policy::Assist ? Policy::Defensive :
+                        current == Policy::Defensive ? Policy::Hold : Policy::Manual;
+                    partyCommands_.setAiPolicy(partyCommands_.selectedMember(), next);
+                }}
+                partyPolicyKeyDown_ = policyKey;
             }}
 
             // CLICK-TO-MOVE / CLICK-TO-INTERACT outside combat (BG3, Ravenmere G-75).
@@ -2962,7 +4204,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 pointerDragging_ = false;
             }}
 
-            if (combatDirector_.inCombat() && playerTurn_.isPlayerTurnActive() &&
+            if (combatDirector_.inCombat() &&
+                (playerTurn_.isPlayerTurnActive() ||
+                 combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) &&
                 !inDialogue && renderCoordinator_) {{
                 const bool lmb = input->isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
                 if (lmb && !combatLmbHeld_) {{
@@ -2989,7 +4233,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             const glm::uvec2 vp = renderCoordinator_->getSwapChainSize();
                             const glm::vec2 vps{{static_cast<float>(vp.x), static_cast<float>(vp.y)}};
                             const float groundY = playerCharacter_ ? playerCharacter_->getPosition().y : 0.0f;
-                            if (!armedSpell_.empty()) {{
+                            if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                                const auto pick = playerTurn_.resolvePick(*cam, click, vps, groundY);
+                                if (pick.kind == Phyxel::Core::PlayerTurnController::PickResult::Kind::Attack) {{
+                                    realTimePlayerCombat_.setSelectedTarget(pick.targetId);
+                                    const bool queued = partyCommands_.queueSelected(
+                                        Phyxel::Core::PartyCommandController::ActionType::Attack,
+                                        "", pick.targetId);
+                                    LOG_INFO("{class_name}", "Real-time combat click -> '{{}}' ({{}}; queue={{}})",
+                                             pick.targetId, queued ? "queued" : "refused",
+                                             partyCommands_.totalQueuedCount());
+                                }}
+                            }} else if (!armedSpell_.empty()) {{
                                 // Armed cast: an enemy under the cursor takes the
                                 // spell; anything else cancels the arm (BG3-style).
                                 auto pick = playerTurn_.resolvePick(*cam, click, vps, groundY);
@@ -3136,10 +4391,21 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         void {class_name}::newGame() {{
             LOG_INFO("{class_name}", "New game: restarting from the start scene");
             introShownThisRun_ = false;   // the next run shows its intro card again (G-116)
+            worldOverlaysVisible_ = true; // never carry cinematic suppression into a fresh run
             if (combatDirector_.inCombat()) combatDirector_.endEncounter();
             if (dialogueSystem_ && dialogueSystem_->isActive()) dialogueSystem_->endConversation();
             clickToMove_.cancel();
             inventory_.clear();
+            lootContainers_.resetAll();
+            for (const auto& member : rpgParty_.getMembers())
+                partyCommands_.cancelMember(member.entityId, "New game");
+            cinematicTimeline_.clear();
+            semanticPoseHandles_.clear();
+            semanticPosePreviousSuspension_.clear();
+            partyCombatants_.clear();
+            partyDispatched_.clear();
+            if (rpgParty_.hasMember("player")) partyCommands_.selectMember("player");
+            playerWeaponId_ = initialPlayerWeaponId_;
             wallet_ = Phyxel::Core::Currency{{}};
             objectiveTracker_.clear();
             for (const auto& o : initialObjectives_) {{
@@ -3227,9 +4493,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         // action funnels through here so the enemy side is recorded (escapees are
         // found at the end edge) and the start is logged with its reason.
         void {class_name}::beginEncounterWith(std::vector<Phyxel::Core::CombatDirector::Combatant> combatants,
-                                               const std::string& reason) {{
+                                               const std::string& reason,
+                                               const std::string& encounterId) {{
             if (combatants.empty()) return;
             clickToMove_.cancel();
+            activeEncounterId_ = encounterId;
             encounterHostiles_.clear();
             for (const auto& c : combatants) if (!c.isPlayerSide) encounterHostiles_.push_back(c.entityId);
             Phyxel::Core::DiceSystem dice;
@@ -3263,7 +4531,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 combatants.push_back(c);
             }}
             for (const auto& m : rpgParty_.getMembers()) {{
-                if (!m.isAlive || !entityRegistry_->getEntity(m.entityId)) continue;
+                if (m.entityId == "player" || !m.isAlive || !entityRegistry_->getEntity(m.entityId)) continue;
                 Phyxel::Core::CombatDirector::Combatant c;
                 c.entityId = m.entityId; c.isPlayerSide = true; c.initiativeBonus = 1; c.speed = 30;
                 combatants.push_back(c);
@@ -3273,7 +4541,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 c.entityId = id; c.isPlayerSide = false; c.initiativeBonus = 0; c.speed = 30;
                 combatants.push_back(c);
             }}
-            beginEncounterWith(std::move(combatants), reason);
+            beginEncounterWith(std::move(combatants), reason, "");
             playerTurn_.setSelectedTarget(npcId);
             return true;
         }}
@@ -3360,6 +4628,27 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
             if (!Phyxel::UI::isGameRunning(screen_.getState())) return;
 
+            // Tactical pause is not the menu pause: keep the attached camera,
+            // HUD, input, rendering, and test API live while freezing every
+            // simulation owner (player animation, NPC AI, projectiles, physics,
+            // triggers, story clocks, VFX). Queued actions may still be added
+            // from onHandleInput and begin on the first resumed frame.
+            if (realTimePlayerCombat_.paused()) {{
+                if (playerCharacter_) {{
+                    gameplayCamera().setAttackSuppressed(true);
+                    gameplayCamera().setLookWhileNotDriving(true);
+                    updateGameplayCamera(engine, dt, playerCharacter_,
+                                         /*driveCharacter=*/false,
+                                         /*advanceCharacter=*/false);
+                }}
+                if (playerHeldItem_) {{
+                    playerHeldItem_->setCharacter(playerCharacter_);
+                    playerHeldItem_->setItem(playerWeaponId_);
+                    playerHeldItem_->update();
+                }}
+                return;
+            }}
+
             elapsed_ += dt;
 
             debris().beginFrame(dt);   // GPU debris CPU-side work (slot tracking, staging)
@@ -3371,15 +4660,24 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // after transitions), samples input, moves the body, frames the
             // camera. See docs/CameraControlSystem.md.
             if (playerCharacter_) {{
-                // During turn-based combat the TurnActor owns movement: the camera
+                // During TURN-BASED combat the TurnActor owns movement: the camera
                 // keeps framing the player (tactical rig) but WASD is suppressed.
+                // Real-time encounters must retain ordinary locomotion; gating on
+                // inCombat() alone made their human player completely immobile.
                 // Same during dialogue — the speakers hold their mutual facing
                 // (camera-coupled facing would stomp it every frame).
                 const bool talking = dialogueSystem_ && dialogueSystem_->isActive();
                 if (auto* scheme = gameplayCamera().scheme()) scheme->pointerClicks = pointerMode_;
                 // G-123: in combat the body is not driven, but a mouse DRAG still orbits the
                 // tactical camera (never during a conversation - the speakers hold their framing).
-                gameplayCamera().setLookWhileNotDriving(combatDirector_.inCombat() && !talking);
+                const bool turnBasedEncounter =
+                    combatDirector_.inCombat() &&
+                    combatDirector_.mode() == Phyxel::Core::CombatMode::TurnBased;
+                const bool realTimeActionOwned = realTimePlayerCombat_.active() &&
+                    (realTimePlayerCombat_.queuedCount() > 0 || realTimePlayerCombat_.paused());
+                gameplayCamera().setLookWhileNotDriving(
+                    (turnBasedEncounter || realTimeActionOwned) && !talking);
+                gameplayCamera().setAttackSuppressed(realTimePlayerCombat_.active());
                 // G-150: while the UI is DRAGGING something, the held mouse button belongs
                 // to that drag - with the MMO scheme either button held is the look
                 // gesture, so dragging a spell icon across the screen also orbited the
@@ -3389,9 +4687,25 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     gameplayCamera().setLookSuppressed(dragUi && dragUi->dragActive());
                 }}
                 // A click-to-move walk owns the body until it ends; WASD cancels it.
+                // It still counts as movement for the MMO camera's behind-body
+                // follow, even though the controller must not drive the body.
+                gameplayCamera().setFollowExternalMotion(clickToMove_.active());
                 updateGameplayCamera(engine, dt, playerCharacter_,
-                                     /*driveCharacter=*/!combatDirector_.inCombat() && !talking &&
-                                                        !clickToMove_.active());
+                                     /*driveCharacter=*/!turnBasedEncounter && !talking &&
+                                                        !clickToMove_.active() &&
+                                                        !realTimeActionOwned,
+                                     /*advanceCharacter=*/!realTimePlayerCombat_.paused());
+                // Persist only a pose owned by the gameplay rig. Detached poses
+                // are temporary harness/cinematic views; saving one at victory
+                // made the next launch inherit the escape-pod camera pitch.
+                if (!cameraDetached()) {{
+                    if (auto* cam = engine.getCamera()) {{
+                        lastGameplayCameraPosition_ = cam->getPosition();
+                        lastGameplayCameraYaw_ = cam->getYaw();
+                        lastGameplayCameraPitch_ = cam->getPitch();
+                        hasGameplayCameraPose_ = true;
+                    }}
+                }}
 
                 // Gameplay events -> declarative triggers (win conditions).
                 if (playerCharacter_->consumeJustJumped()) triggers_.onEvent("player_jumped");
@@ -3401,11 +4715,26 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // Turn-based combat: enemy AI + the player-turn controller tick every
             // frame; both no-op unless an encounter is active. (Mirrors the editor
             // loop — Application.cpp ~3540; the player turn self-binds in tick.)
+            // CombatSystem owns post-hit/dodge invulnerability timers for every
+            // delivery path. Advance it exactly once on each unpaused gameplay
+            // frame; omitting this left the first damaged target invulnerable
+            // forever in standalone real-time combat.
+            if (combatSystem_) combatSystem_->update(dt);
             combatAI_.tick(dt);
             if (playerCharacter_ && entityRegistry_) {{
                 const std::string pid = entityRegistry_->getEntityId(playerCharacter_);
                 playerTurn_.setPlayerEntityId(pid);
+                realTimePlayerCombat_.setPlayerEntityId(pid);
                 combatAI_.setPlayerEntityId(pid);   // companions auto-fight; only the human waits
+                if (!pid.empty() && !partyPlayerInitialized_) {{
+                    if (!rpgParty_.hasMember(pid))
+                        rpgParty_.addMember(pid, "Player", std::max(1, playerSheet_.totalLevel()));
+                    rpgParty_.setLeader(pid);
+                    partyCommands_.setParty(&rpgParty_);
+                    partyCommands_.selectMember(pid);
+                    partyPlayerInitialized_ = true;
+                }}
+                partyCommands_.setParty(&rpgParty_);
             }}
             // TACTICAL CAMERA FRAMING: point the combat camera at whoever is
             // ACTING, not permanently at the player. Without this an enemy
@@ -3437,6 +4766,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // sheet's casting ability is a follow-up.
             playerTurn_.setCasterLevel(playerSheet_.totalLevel());
             playerTurn_.tick(dt);
+            realTimePlayerCombat_.tick(dt);
+            partyCommands_.tick(dt);
             {{
                 const bool talkingNow = dialogueSystem_ && dialogueSystem_->isActive();
                 auto* inp = engine.getInputManager();
@@ -3458,11 +4789,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }}
             }}
 
-            // BG3-style tactical camera: entering combat swaps to the authored
-            // combat rig (default overhead birds-eye) and frees the cursor for
-            // click-targeting; leaving combat restores the scene's rig. (WASD
-            // suppression happens at the updateGameplayCamera call above via
-            // driveCharacter=false.)
+            // Encounter ownership is mode-specific. Turn-based combat owns NPC
+            // bodies and may swap to a tactical camera; real-time combat leaves
+            // autonomous behaviors and the attached gameplay camera running.
             const bool inCombatNow = combatDirector_.inCombat();
             if (inCombatNow != wasInCombat_) {{
                 // Turn-based combat owns every body on the field: suspend NPC
@@ -3470,21 +4799,25 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // writes velocity every frame and stalls its TurnActor turn —
                 // the L4 probe caught Bram's follow deadzone freezing the
                 // whole encounter). Resumed on the exit edge.
+                const bool turnBasedCombatNow =
+                    inCombatNow && combatDirector_.mode() == Phyxel::Core::CombatMode::TurnBased;
                 if (npcManager_)
-                    npcManager_->forEachNPC([inCombatNow](Phyxel::Scene::NPCEntity& n) {{
-                        n.setBehaviorSuspended(inCombatNow);
+                    npcManager_->forEachNPC([turnBasedCombatNow](Phyxel::Scene::NPCEntity& n) {{
+                        n.setBehaviorSuspended(turnBasedCombatNow);
                     }});
                 if (inCombatNow) {{
-                    clickToMove_.cancel();   // the TurnActor owns the body now
-                    preCombatRig_ = gameplayCamera().rigName();
-                    if (gameplayCamera().setRigByName(combatCameraRig_))
-                        LOG_INFO("{class_name}", "Tactical camera: '{{}}' (combat)", combatCameraRig_);
-                    // Enter at a good tactical angle regardless of where the
-                    // player happened to be looking. Mouse-look is suppressed
-                    // in combat (the capture fix), so without this the whole
-                    // fight inherits an arbitrary exploration pitch.
-                    if (auto* look = engine.getInputManager())
-                        look->setYawPitch(look->getYaw(), -52.0f);
+                    if (turnBasedCombatNow) clickToMove_.cancel(); // TurnActor owns the body
+                    if (!combatCameraRig_.empty()) {{
+                        preCombatRig_ = gameplayCamera().rigName();
+                        if (auto* look = engine.getInputManager())
+                            preCombatPitch_ = look->getPitch();
+                        if (gameplayCamera().setRigByName(combatCameraRig_))
+                            LOG_INFO("{class_name}", "Combat camera: '{{}}'", combatCameraRig_);
+                        // Tactical rigs enter at a useful authored angle rather
+                        // than inheriting an arbitrary exploration pitch.
+                        if (auto* look = engine.getInputManager())
+                            look->setYawPitch(look->getYaw(), -52.0f);
+                    }}
                     // Spellbar: one button per authored spell (progression.spells).
                     // Click ARMS the spell (ember highlight via the per-element bg
                     // override); the next enemy click casts it. Rebuilt fresh each
@@ -3540,8 +4873,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // controller isn't driving, so free-cursor click-targeting
                     // never integrates into look). Pinned by
                     // GameplayCameraControllerTest.
-                    if (gameplayCamera().setRigByName(back))
+                    if (!combatCameraRig_.empty() && gameplayCamera().setRigByName(back))
                         LOG_INFO("{class_name}", "Camera restored: '{{}}' (combat over)", back);
+                    // Entering tactical view deliberately forces a steep pitch.
+                    // Restore the exploration pitch with the rig; otherwise a
+                    // third-person game returns from every encounter looking
+                    // almost straight down at the floor/ceiling (G-185).
+                    if (!combatCameraRig_.empty())
+                        if (auto* look = engine.getInputManager())
+                            look->setYawPitch(look->getYaw(), preCombatPitch_);
                     if (renderCoordinator_)
                         if (auto* uisys = renderCoordinator_->getUISystem())
                             uisys->removeScreen("hud_spellbar");
@@ -3555,7 +4895,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         (!playerHc || playerHc->isAlive())) {{
                         victoryEmitted_ = true;
                         LOG_INFO("{class_name}", "Encounter over — the last hostile escaped");
-                        triggers_.onEvent("combat_victory", {{{{"last_kill", ""}}, {{"reason", "enemies_escaped"}}}});
+                        nlohmann::json victory = {{{{"last_kill", ""}}, {{"reason", "enemies_escaped"}},
+                                                   {{"encounter_id", activeEncounterId_}}}};
+                        triggers_.onEvent("combat_victory", victory);
+                        activeEncounterId_.clear();
                     }}
                 }}
                 if (inCombatNow) victoryEmitted_ = false;   // enter edge: arm for this encounter
@@ -3591,6 +4934,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }});
 
             if (npcManager_) npcManager_->update(dt);
+            cinematicTimeline_.tick(dt);
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within
             // EncounterInitiator::kSightRange, eye line clear through the voxels) starts
@@ -3634,6 +4978,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             updateCommand(dt);   // officers re-evaluate on their own cadence
             // Held items ride the grip bone and their effects (a torch's flame + light) follow.
             if (npcHeldItems_ && npcManager_) npcHeldItems_->update(*npcManager_);
+            if (playerHeldItem_) {{
+                playerHeldItem_->setCharacter(playerCharacter_);
+                playerHeldItem_->setItem(playerWeaponId_);
+                playerHeldItem_->update();
+            }}
+            if (rangedWeapons_) rangedWeapons_->update(dt);
             if (itemEffects_) itemEffects_->update(dt);
             if (storyEngine_) storyEngine_->update(dt);
             if (speechBubbleManager_) speechBubbleManager_->update(dt);
@@ -3650,18 +5000,22 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // nothing at all. (Editor parity: Application.cpp ~3436.)
             if (renderCoordinator_) renderCoordinator_->updateVfx(dt);
 
-            // Update interaction manager with player position. Front is
-            // EXPLICITLY zero: the engine's default playerFront is +Z, which
-            // silently arms a north-facing 90° view cone — any NPC standing
-            // SOUTH of the player was uninteractable (the Hearthvale "Bram
-            // won't talk" hunt). Under camera-coupled facing a view cone is
-            // meaningless anyway; BG3-style proximity interact = nearest NPC
-            // in radius, any direction.
+            // KES-F15: one camera-relative selection model owns both the prompt
+            // and the action. Passing zero here made raw handler priority choose
+            // nearby NPCs regardless of the visible target (Trask stole the
+            // Endar Spire door). The scored selector keeps a broad proximity
+            // fallback while preferring what the camera actually faces.
             if (interactionManager_ && playerCharacter_) {{
-                interactionManager_->update(dt, playerCharacter_->getPosition(), glm::vec3(0.0f));
+                const glm::vec3 interactionFront = engine_ && engine_->getCamera()
+                    ? engine_->getCamera()->getFront() : glm::vec3(0.0f);
+                interactionManager_->update(dt, playerCharacter_->getPosition(), interactionFront);
             }}
 
             if (dialogueSystem_) dialogueSystem_->update(dt);
+
+            // Doors own kinematic voxel transforms; update them before their
+            // collider boxes are fed into the CPU/GPU physics worlds below.
+            if (doorManager_) doorManager_->update(dt);
 
             // GPU debris movers (DebrisInteractionPlan Phase 3 via DebrisRuntime): every
             // animated character, doors/held weapons, and CPU bodies push debris. Fed after
@@ -3931,6 +5285,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // loaded/driven above (no ImGui) — nothing to draw here.
                     break;
 
+                case Phyxel::UI::ScreenState::Inventory:
+                    if (lootContainers_.activeContainer()) {{
+                        Phyxel::UI::renderLootContainerScreen(
+                            &lootContainers_, &inventory_,
+                            [this](const std::string& itemId) {{ equipPlayerItem(itemId); }},
+                            [this]() {{
+                                screen_.resume();
+                                if (engine_) updateCursorMode(*engine_);
+                            }});
+                    }} else {{
+                        Phyxel::UI::renderInventoryScreen(&inventory_, [this]() {{
+                            screen_.resume();
+                            if (engine_) updateCursorMode(*engine_);
+                        }});
+                    }}
+                    break;
+
                 case Phyxel::UI::ScreenState::Settings:
                     // Settings is now the data-driven "settings:*" UISystem overlay
                     // loaded + driven by the reconcile above (no ImGui). Standard
@@ -3991,7 +5362,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         const glm::mat4 view = renderCoordinator_->getWorldViewMatrix();
                         const auto& proj = renderCoordinator_->getCachedProjectionMatrix();
                         glm::vec2 sp;
-                        if (speechBubbleManager_) {{
+                        if (worldOverlaysVisible_ && speechBubbleManager_) {{
                             for (const auto& b : speechBubbleManager_->getBubbles()) {{
                                 glm::vec3 wp = speechBubbleManager_->getBubbleWorldPosition(b);
                                 float op = speechBubbleManager_->getBubbleOpacity(b);
@@ -4001,24 +5372,28 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                         // No interact prompts during combat (G-120): the fight's plates and
                         // readouts own that space, and E/F do nothing useful mid-encounter.
-                        if (interactionManager_ && interactionManager_->shouldShowPrompt() &&
+                        if (worldOverlaysVisible_ && interactionManager_ && interactionManager_->shouldShowPrompt() &&
                             !combatDirector_.inCombat() &&
                             (!dialogueSystem_ || !dialogueSystem_->isActive())) {{
-                            if (auto* npc = interactionManager_->getNearestInteractableNPC()) {{
-                                std::string txt = interactionManager_->getActivePromptText();
-                                // The prompt names the BOUND interact key (F under the WoW scheme,
-                                // E otherwise) - a hardcoded "[E]" lied after the 2026-09-15 rebinding.
-                                const std::string keyName = "[" + Phyxel::Core::keyToString(
-                                    engine_ && engine_->getInputManager() ? engine_->getInputManager()->getActionKey("Interact") : GLFW_KEY_E) + "]";
-                                if (txt.empty()) txt = keyName + " Interact";
-                                else if (auto pos = txt.find("[E]"); pos != std::string::npos) txt.replace(pos, 3, keyName);
-                                else if (txt[0] != '[') txt = keyName + " " + txt;   // authored text without a key marker
-                                // Stack the prompt ABOVE the nameplate (bar on the head anchor at +2.15 m,
-                                // name above it) instead of on top of it.
-                                if (Phyxel::UI::UISystem::worldToScreen(npc->getPosition() + glm::vec3(0.0f, 2.15f, 0.0f), view, proj, sw, sh, sp)) {{
-                                    sp.y -= 62.0f;   // above the readout / name / bar column
-                                    ui->addWorldLabel(sp, txt, glm::vec4(1.0f, 1.0f, 0.6f, 1.0f), 0.8f);
-                                }}
+                            auto* npc = interactionManager_->getNearestInteractableNPC();
+                            std::string txt = interactionManager_->getActivePromptText();
+                            // The prompt names the BOUND interact key (F under the WoW scheme,
+                            // E otherwise) - a hardcoded "[E]" lied after rebinding.
+                            const std::string keyName = "[" + Phyxel::Core::keyToString(
+                                engine_ && engine_->getInputManager() ? engine_->getInputManager()->getActionKey("Interact") : GLFW_KEY_E) + "]";
+                            if (txt.empty()) txt = keyName + " Interact";
+                            else if (auto pos = txt.find("[E]"); pos != std::string::npos) txt.replace(pos, 3, keyName);
+                            else if (txt[0] != '[') txt = keyName + " " + txt;
+                            txt = std::string(interactionManager_->isTargetLocked() ? "◆ " : "◇ ") + txt;
+                            // NPC prompts stack over the nameplate. Placed-object prompts use
+                            // the handler's actual interaction point (doors used to be usable
+                            // by E but had no visible prompt because this block required an NPC).
+                            const glm::vec3 promptWorld = npc
+                                ? npc->getPosition() + glm::vec3(0.0f, 2.15f, 0.0f)
+                                : interactionManager_->getActivePromptWorldPos();
+                            if (Phyxel::UI::UISystem::worldToScreen(promptWorld, view, proj, sw, sh, sp)) {{
+                                sp.y -= npc ? 62.0f : 24.0f;
+                                ui->addWorldLabel(sp, txt, glm::vec4(1.0f, 1.0f, 0.6f, 1.0f), 0.8f);
                             }}
                         }}
 
@@ -4028,7 +5403,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         // bracket on the current target. The tactical view
                         // shows figures; without these you cannot tell who is
                         // who, who is hurt, or who you are about to hit.
-                        if (combatDirector_.inCombat() && entityRegistry_) {{
+                        if (worldOverlaysVisible_ && combatDirector_.inCombat() &&
+                            combatDirector_.mode() == Phyxel::Core::CombatMode::TurnBased &&
+                            entityRegistry_) {{
                             const std::string sel = playerTurn_.selectedTarget();
                             const std::string hov = hoveredTarget_;
                             int npQueued = 0, npProjFail = 0, npNoEntity = 0;
@@ -4130,7 +5507,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         // camera is detached and flies free of it) get one, and
                         // names are dropped past kRtNameRange so distant ranks
                         // are bars only.
-                        else if (entityRegistry_ && engine_ && engine_->getCamera()) {{
+                        else if (worldOverlaysVisible_ && combatDirector_.inCombat() &&
+                                 combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime &&
+                                 entityRegistry_ && engine_ && engine_->getCamera()) {{
                             constexpr float kRtPlateRange = 42.0f;   // bars within this
                             constexpr float kRtNameRange  = 20.0f;   // names within this
                             constexpr int   kRtPlateCap   = 80;      // hard cap, nearest-first
@@ -4141,9 +5520,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             struct RtPlate {{ float d; Phyxel::Scene::Entity* e; std::string id; }};
                             std::vector<RtPlate> near;
                             near.reserve(128);
+                            // The local player already has the HUD health readout and is the
+                            // camera's visual anchor. A plate over their own head obscures the
+                            // third-person composition and adds no targeting information.
+                            const auto* playerEnt =
+                                static_cast<const Phyxel::Scene::Entity*>(playerCharacter_);
                             for (const char* type : {{"npc", "animated"}}) {{
                                 for (const auto& [id, e] : entityRegistry_->getEntitiesByType(type)) {{
                                     if (!e) continue;
+                                    if (e == playerEnt) continue;
                                     auto* hc = e->getHealthComponent();
                                     if (!hc || !hc->isAlive()) continue;   // dead men wear no plates
                                     const float d = glm::length(e->getPosition() - eye);
@@ -4161,8 +5546,6 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             // Read the player's faction through the Entity base: the concrete
                             // character classes declare their own protected `faction` member,
                             // which shadows Entity::faction() at the derived type.
-                            const auto* playerEnt =
-                                static_cast<const Phyxel::Scene::Entity*>(playerCharacter_);
                             const std::string myFaction = playerEnt
                                 ? playerEnt->faction() : std::string(Phyxel::Scene::Entity::kNeutralFaction);
                             int rtQueued = 0;
@@ -4181,7 +5564,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 // camera": the spectator is neutral, so relative
                                 // hostility would paint both armies the same.
                                 np.hostile = rp.e->faction() != myFaction;
-                                np.selected = (rp.id == hoveredTarget_);
+                                np.selected = (rp.id == hoveredTarget_ ||
+                                               rp.id == realTimePlayerCombat_.selectedTarget());
+                                if (np.selected) {{
+                                    np.subtitle = realTimePlayerCombat_.paused()
+                                        ? "PAUSED - queue attacks with F or click"
+                                        : ("Action queue: " + std::to_string(realTimePlayerCombat_.queuedCount()));
+                                }}
                                 np.scale = glm::clamp(1.25f - rp.d * 0.018f, 0.6f, 1.1f);
                                 ui->addNameplate(np);
                                 ++rtQueued;
@@ -4535,6 +5924,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (sl.empty()) return false;
             using K = Phyxel::Core::ActionSlot::Kind;
             if (sl.kind == K::Action && sl.id == "attack") {{
+                if (combatDirector_.mode() == Phyxel::Core::CombatMode::RealTime) {{
+                    std::string target = !hoveredTarget_.empty() ? hoveredTarget_
+                        : realTimePlayerCombat_.selectedTarget();
+                    if (target.empty()) target = realTimePlayerCombat_.nearestEnemy();
+                    const bool ok = partyCommands_.queueSelected(
+                        Phyxel::Core::PartyCommandController::ActionType::Attack, "", target);
+                    LOG_INFO("ActionBar", "Action bar slot {{}}: real-time Attack -> '{{}}' ({{}})",
+                             slot, target, ok ? "queued" : "refused");
+                    return ok;
+                }}
                 std::string tgt = playerTurn_.selectedTarget();
                 if (tgt.empty()) tgt = hoveredTarget_;
                 if (tgt.empty()) {{
@@ -4717,6 +6116,75 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             return dynamic_cast<Phyxel::Scene::AnimatedVoxelCharacter*>(e);
         }}
 
+        bool {class_name}::fireRangedWeapon(const std::string& sourceId,
+                                             const std::string& weaponId,
+                                             const std::string& targetId) {{
+            if (!rangedWeapons_ || !entityRegistry_) return false;
+            const auto* item = Phyxel::Core::ItemRegistry::instance().getItem(weaponId);
+            auto* target = entityRegistry_->getEntity(targetId);
+            auto* source = entityRegistry_->getEntity(sourceId);
+            if (!item || !item->ranged.enabled || !target || !source) return false;
+
+            glm::vec3 origin = source->getPosition() + glm::vec3(0.0f, 1.15f, 0.0f);
+            if (sourceId == "player" && playerHeldItem_) {{
+                playerHeldItem_->worldPoint(item->ranged.muzzleAnchor, origin);
+            }} else {{
+                std::string npcName = sourceId;
+                if (npcName.rfind("npc_", 0) == 0) npcName.erase(0, 4);
+                if (npcHeldItems_)
+                    npcHeldItems_->heldWorldPoint(npcName, item->ranged.muzzleAnchor, origin);
+            }}
+
+            Phyxel::Core::RangedShot shot;
+            shot.sourceId = sourceId;
+            shot.targetId = targetId;
+            shot.weaponId = weaponId;
+            shot.position = origin;
+            shot.targetOffset = glm::vec3(0.0f, 0.9f, 0.0f);
+            shot.initialTarget = target->getPosition() + shot.targetOffset;
+            shot.speed = item->ranged.projectileSpeed;
+            shot.maxDistance = item->ranged.range;
+            shot.impactRadius = item->ranged.impactRadius;
+            shot.damage = item->damage;
+            shot.damageType = Phyxel::Core::damageTypeFromString(item->ranged.damageType.c_str());
+            shot.color = item->ranged.color;
+            shot.coreSize = item->ranged.coreSize;
+            shot.trailRate = item->ranged.trailRate;
+            shot.trailLifetime = item->ranged.trailLifetime;
+            shot.trailSize = item->ranged.trailSize;
+            shot.intensity = item->ranged.intensity;
+            shot.light = item->ranged.light;
+            shot.lightRadius = item->ranged.lightRadius;
+            shot.lightIntensity = item->ranged.lightIntensity;
+            shot.arrivalEffect = item->ranged.arrivalEffect;
+
+            const std::string shotId = rangedWeapons_->fire(std::move(shot));
+            if (shotId.empty()) return false;
+            if (auto* vfx = renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr) {{
+                Phyxel::VfxBurstParams flash;
+                flash.count = 10;
+                flash.speed = 2.2f;
+                flash.speedVar = 0.8f;
+                flash.lifetime = 0.09f;
+                flash.lifetimeVar = 0.03f;
+                flash.size = std::max(0.035f, item->ranged.coreSize * 0.65f);
+                flash.sizeVar = flash.size * 0.35f;
+                flash.color = item->ranged.color;
+                flash.intensity = item->ranged.intensity * 1.35f;
+                flash.light = item->ranged.light;
+                flash.lightRadius = std::max(1.0f, item->ranged.lightRadius * 0.65f);
+                flash.lightIntensity = item->ranged.lightIntensity * 1.25f;
+                flash.lightDuration = 0.10f;
+                vfx->spawnBurst(origin, flash);
+            }}
+            rangedWeapons_->recordCue(sourceId, targetId, weaponId, "muzzle_flash", origin);
+            if (auto* sound = combatSystem_ ? combatSystem_->getSoundRegistry() : nullptr) {{
+                sound->playEventOr("combat.fire." + weaponId, "combat.fire", origin);
+                rangedWeapons_->recordCue(sourceId, targetId, weaponId, "firearm_audio", origin);
+            }}
+            return true;
+        }}
+
         void {class_name}::faceCombatants() {{
             const auto& order = combatDirector_.initiative().turnOrder();
             for (const auto& me : order) {{
@@ -4750,6 +6218,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
         }}
 
+        bool {class_name}::equipPlayerItem(const std::string& itemId) {{
+            if (!inventory_.hasItem(itemId)) return false;
+            const auto* item = Phyxel::Core::ItemRegistry::instance().getItem(itemId);
+            if (!item || (item->type != Phyxel::Core::ItemType::Weapon &&
+                          item->equipSlot != Phyxel::Core::EquipSlot::MainHand))
+                return false;
+            playerWeaponId_ = itemId;
+            if (playerHeldItem_) playerHeldItem_->setItem(playerWeaponId_);
+            triggers_.onEvent("player_equipped_item", {{{{"item", itemId}}}});
+            savePlayerProfile();
+            LOG_INFO("{class_name}", "Player equipped '{{}}' from inventory", itemId);
+            return true;
+        }}
+
         void {class_name}::savePlayerProfile() {{
             auto* cm = engine_ ? engine_->getChunkManager() : nullptr;
             auto* ws = cm ? cm->m_streamingManager.getWorldStorage() : nullptr;
@@ -4757,10 +6239,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 LOG_WARN("{class_name}", "savePlayerProfile: no world database open");
                 return;
             }}
-            if (auto* cam = engine_->getCamera()) {{
-                playerProfile_.cameraPosition = cam->getPosition();
-                playerProfile_.cameraYaw     = cam->getYaw();
-                playerProfile_.cameraPitch   = cam->getPitch();
+            if (hasGameplayCameraPose_) {{
+                playerProfile_.cameraPosition = lastGameplayCameraPosition_;
+                playerProfile_.cameraYaw      = lastGameplayCameraYaw_;
+                playerProfile_.cameraPitch    = lastGameplayCameraPitch_;
+            }} else if (!cameraDetached()) {{
+                // Direct boots normally capture a rig pose on their first frame.
+                // Keep this fallback for hosts that save before their first update,
+                // but never substitute a detached menu/harness/cinematic view.
+                if (auto* cam = engine_->getCamera()) {{
+                    playerProfile_.cameraPosition = cam->getPosition();
+                    playerProfile_.cameraYaw      = cam->getYaw();
+                    playerProfile_.cameraPitch    = cam->getPitch();
+                }}
             }}
             if (auto* hc = playerCharacter_ ? playerCharacter_->getHealthComponent() : nullptr) {{
                 playerProfile_.health    = hc->getHealth();
@@ -4771,6 +6262,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 playerProfile_.level = playerSheet_.totalLevel();
             }}
             playerProfile_.inventoryData = inventory_.toJson();
+            playerProfile_.containerData = lootContainers_.toJson();
+            playerProfile_.equippedMainHand = playerWeaponId_;
             playerProfile_.currencyData = {{{{"cp", wallet_.copper}}, {{"sp", wallet_.silver}}, {{"ep", wallet_.electrum}}, {{"gp", wallet_.gold}}, {{"pp", wallet_.platinum}}}};
             if (playerProfile_.saveToDb(ws->getDb())) {{
                 LOG_INFO("{class_name}", "Player profile saved (player_state table)");
@@ -4795,6 +6288,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             if (!playerProfile_.inventoryData.is_null() && !playerProfile_.inventoryData.empty())
                 inventory_.fromJson(playerProfile_.inventoryData);
+            if (!playerProfile_.containerData.is_null() && !playerProfile_.containerData.empty())
+                lootContainers_.fromJson(playerProfile_.containerData);
+            if (!playerProfile_.equippedMainHand.empty() &&
+                inventory_.hasItem(playerProfile_.equippedMainHand))
+                playerWeaponId_ = playerProfile_.equippedMainHand;
                 // Legacy saves (before 2026-09-15) carried coins as inventory ITEMS: move them
                 // to the wallet so an old profile never shows a "gold_crown x30" block again.
                 for (const char* coinId : {{"gold_crown", "gold_crowns", "gold", "gp", "coins"}}) {{
@@ -4838,6 +6336,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             introShownThisRun_ = true;
             pendingRunScene_ = worldScene;
+            pendingNarrativeOutcome_.clear();
             narrative_ = introCard_;
             // The menu scene's own panels would sit under the card and answer clicks: hide them.
             if (renderCoordinator_)
@@ -4853,7 +6352,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         void {class_name}::continueNarrative() {{
             if (screen_.getState() != Phyxel::UI::ScreenState::Narrative) return;
             const std::string next = pendingRunScene_;
+            const std::string outcome = pendingNarrativeOutcome_;
             pendingRunScene_.clear();
+            pendingNarrativeOutcome_.clear();
+            if (!outcome.empty()) {{
+                LOG_INFO("{class_name}", "Narrative card acknowledged -> {{}}", outcome);
+                if      (outcome == "victory")   screen_.showVictory();
+                else if (outcome == "credits")   screen_.showCredits();
+                else if (outcome == "main_menu") screen_.returnToMainMenu();
+                else                              screen_.setState(Phyxel::UI::ScreenState::Playing);
+                if (engine_) updateCursorMode(*engine_);
+                return;
+            }}
             LOG_INFO("{class_name}", "Narrative card acknowledged -> '{{}}'", next.empty() ? "start" : next);
             auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
             if (!next.empty() && sm && sm->hasManifest()) {{
@@ -4876,6 +6386,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         void {class_name}::onShutdown() {{
             LOG_INFO("{class_name}", "Shutting down...");
+            cinematicTimeline_.clear();
+            semanticPoseHandles_.clear();
+            semanticPosePreviousSuspension_.clear();
             // GPU debris first: the solver's buffers must go while the Vulkan device lives.
             debris().shutdown();
             endSettleHold();
@@ -4886,10 +6399,25 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (engine_ && engine_->getWindowManager())
                 engine_->getWindowManager()->setCursorVisible(true);
             stopTestApi();  // stop the test API before tearing down subsystems it references
-            savePlayerProfile();  // quit-save: profile -> active scene's world DB
-            settings_.saveToFile("settings.json");
+            // Automation runs against disposable package copies and has explicit
+            // save endpoints for the one artifact it is allowed to retain (the
+            // pre-baked world). Never turn a smoke/probe camera, inventory, or
+            // temporary settings into a player's first-run state.
+            const bool automation = engine_ && engine_->getConfig().testApiEnabled;
+            if (!automation) {{
+                savePlayerProfile();  // quit-save: profile -> active scene's world DB
+                settings_.saveToFile("settings.json");
+            }}
+            // Owns Vulkan buffers and a raw VulkanDevice pointer. Destroy it
+            // while that device is still alive; leaving it to the generated
+            // game's destructor runs after EngineRuntime::shutdown and caused
+            // a symbolized shutdown access violation (G-186).
+            raycastVisualizer_.reset();
+            rangedWeapons_.reset();
+            playerHeldItem_.reset();
             npcHeldItems_.reset();   // before the renderer (its lights) and the kinematic manager (its meshes)
             itemEffects_.reset();
+            doorManager_.reset();
             renderCoordinator_.reset();
             entities_.clear();
             playerCharacter_ = nullptr;

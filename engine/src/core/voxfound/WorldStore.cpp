@@ -133,7 +133,10 @@ std::vector<glm::ivec3> WorldStore::chunks() const {
 }
 
 WorldReads WorldStore::reads() const {
-    return WorldReads([this](glm::ivec3 c) { return chunkStore(c); }, chunks());
+    return WorldReads([this](glm::ivec3 c) { return chunkStore(c); }, chunks(),
+                      [this](uint8_t id) {
+                          return id < m_palette.size() ? m_palette[id] : std::string();
+                      });
 }
 
 void WorldStore::collapse() {

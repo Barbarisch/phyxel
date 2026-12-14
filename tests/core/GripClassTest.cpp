@@ -100,3 +100,15 @@ TEST_F(GripClass, GameplayWeaponsWithoutRpgDataFallBackToOneHandNoLoad) {
     EXPECT_EQ(g.grip, "1h");
     EXPECT_EQ(g.load, "none");
 }
+
+TEST_F(GripClass, EquippedIronAxeUsesTheChopFamilyAndAuthoredSwing) {
+    const ItemDefinition* axe = gameplay("iron_axe");
+    ASSERT_NE(axe, nullptr);
+    EXPECT_EQ(axe->toolType, ToolType::Axe);
+    EXPECT_EQ(axe->equipSlot, EquipSlot::MainHand);
+    EXPECT_FALSE(axe->templateFile.empty());
+    EXPECT_EQ(melee().resolveFamily(axe), "chop_axe");
+    const auto attacks = melee().familyAttacks("chop_axe");
+    ASSERT_EQ(attacks.size(), 1u);
+    EXPECT_EQ(attacks[0], "chop_1h");
+}

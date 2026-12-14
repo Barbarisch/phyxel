@@ -3,6 +3,7 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include "core/Types.h"
 #include "vulkan/VulkanDevice.h"
@@ -279,6 +280,19 @@ private:
 
     // Project directory (set via --project flag for dev workflow)
     std::string projectDir_;
+
+    enum class BootPhase : uint8_t {
+        Initializing,
+        ApiAvailable,
+        LauncherReady,
+        ProjectLoading,
+        WorldLoading,
+        Ready,
+        Failed
+    };
+    std::atomic<BootPhase> m_bootPhase{BootPhase::Initializing};
+    std::atomic<float> m_bootProgress{0.0f};
+    void setBootPhase(BootPhase phase, float progress);
 
     // Convenience aliases â€” non-owning pointers into EngineRuntime's subsystems.
     // These are set in initialize() after runtime->initialize() succeeds.
@@ -694,7 +708,7 @@ private:
     void renderClickActions();
 
     // Item Equipper panel â€” GUI equip/give/spawn for registered items
-    bool showItemEquipper = true;
+    bool showItemEquipper = false;
     // `POST /api/debug/editor_panels {"tool_panels": false}`: hides EVERY floating ImGui tool
     // panel over the viewport (customizer, tuner, spawner, click actions, spell caster, item
     // equipper) for reference captures. The individual show* flags are untouched, so restoring
@@ -705,7 +719,7 @@ private:
     void renderItemEquipper();
 
     // Spell Caster panel + state
-    bool  showSpellCaster    = true;
+    bool  showSpellCaster    = false;
     bool  m_spellModeEnabled = false;
     int   m_spellTypeIndex   = 0;
     // Why GPU debris is off (empty = running). Echoed by /api/debug/gpu_physics.
@@ -779,6 +793,11 @@ private:
     bool dispatchDebugAPICommand(const Phyxel::Core::APICommand& cmd, nlohmann::json& response);
     bool dispatchItemAPICommand(const Phyxel::Core::APICommand& cmd, nlohmann::json& response);
     void autoLoadGameDefinition();   // Auto-load game.json if present
+    // The no-project launcher must become usable before the global template
+    // library is parsed. Project/asset modes call this before loading content.
+    void ensureTemplateLibraryLoaded(bool loadIfMissing = true);
+    bool m_templateLibraryLoaded = false;
+    bool m_templateInteractionsRegistered = false;
     void setupGameHud(const nlohmann::json& gameDef);  // Load game.json "hud" into the UISystem + register data bindings (docs/HudSystem.md)
     void applyFarTerrainConfig(const nlohmann::json& gameDef);  // world.renderDistance + world.farTerrain (docs/CameraRelativeRendering.md, FarRepresentationProviders.md)
     Core::GameSubsystems buildGameSubsystems(); // Build subsystems struct for GameDefinitionLoader
@@ -1042,6 +1061,7 @@ private:
     uint64_t m_frameTraceCounter = 0;
 
     bool m_showWorldMapPanel = false;
+    bool m_showRoomPatchPanel = false;
     bool m_worldMapTried = false;        // gates auto-render to once; failures need Refresh
     void* m_worldMapTex = nullptr;
     int m_worldMapZoom = 0;              // 0 = region, 1 = 4x on camera, 2 = 16x on camera
@@ -1053,6 +1073,7 @@ private:
                              std::vector<unsigned char>& img, std::string* err);
     void refreshWorldMapTexture();
     void renderWorldMapPanel();
+    void renderRoomPatchPanel();
 
     std::unique_ptr<Editor::TextureEditorPanel> m_textureEditor; // Dockable texture pixel editor
     bool m_showTextureEditor = false;

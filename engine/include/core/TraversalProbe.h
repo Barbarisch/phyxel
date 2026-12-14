@@ -34,8 +34,9 @@ struct AgentBox {
 class TraversalProbe {
 public:
     /// occupied(x,y,z) -> true if that micro cell is solid.
-    TraversalProbe(std::function<bool(int, int, int)> occupied, AgentBox box)
-        : m_occ(std::move(occupied)), m_box(box) {}
+    TraversalProbe(std::function<bool(int, int, int)> occupied, AgentBox box,
+                   std::function<bool(int, int, int)> support = {})
+        : m_occ(std::move(occupied)), m_support(std::move(support)), m_box(box) {}
 
     /// The box with feet at (fx,fy,fz) overlaps no solid (collision + head-room).
     bool fits(int fx, int fy, int fz) const;
@@ -69,6 +70,7 @@ private:
              bool* hitGoal, std::vector<glm::ivec3>* out) const;
 
     std::function<bool(int, int, int)> m_occ;
+    std::function<bool(int, int, int)> m_support;
     AgentBox m_box;
 };
 

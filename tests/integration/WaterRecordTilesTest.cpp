@@ -202,6 +202,37 @@ public:
     }
 };
 
+TEST(WaterRecordAvailabilityTest, DryWorldSkipsRecordTileReadsUntilWaterAppears) {
+    using M = WaterCoreManager;
+    const auto drawBefore = M::s_recordDraw;
+    const float drawMBefore = M::s_locality.drawM;
+    struct Restore {
+        M::RecordDraw draw;
+        float drawM;
+        ~Restore() { M::s_recordDraw = draw; M::s_locality.drawM = drawM; }
+    } restore{drawBefore, drawMBefore};
+
+    M::s_recordDraw.on = true;
+    M::s_locality.drawM = 24.0f;
+    M mgr([](const glm::ivec3&) { return 0; });
+    bool available = false;
+    int reads = 0;
+    mgr.setSpanIo(nullptr, [&reads](const glm::ivec3&, const glm::ivec3&, std::vector<ColumnRuns>& out) {
+        ++reads;
+        out.clear();
+    });
+    mgr.setRecordAvailableQuery([&available] { return available; });
+
+    mgr.surfaceFields();
+    EXPECT_EQ(reads, 0);
+    EXPECT_EQ(mgr.recordDrawStats().tiles, 0);
+
+    available = true;
+    mgr.surfaceFields();
+    EXPECT_GT(reads, 0);
+    EXPECT_GT(mgr.recordDrawStats().tiles, 0);
+}
+
 // DIAGNOSTIC (run by name): the live bench's numbers in a test - a 46 x 28 m pond 1 m deep (6 x 4 tiles at the origin, walled by its
 // box), droplets ON, ticks of 1/400 s (the bench steps one tick a frame at ~400 fps), a strength-4 push at (10, 20); kinetic energy
 // and moving columns every 0.5 s for 20 s, recording ON and OFF. Live, recording ON took the energy UP 25x over 4-19 s after the

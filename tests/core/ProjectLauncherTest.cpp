@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "core/ProjectInfo.h"
 #include "core/LauncherState.h"
+#include "core/voxfound/BootConfig.h"
 #include <filesystem>
 #include <fstream>
 
@@ -123,6 +124,7 @@ TEST(ProjectInfoTest, ScaffoldProject_CreatesStructure) {
 
     ASSERT_FALSE(path.empty());
     EXPECT_TRUE(fs::exists(fs::path(path) / "engine.json"));
+    EXPECT_TRUE(fs::exists(fs::path(path) / "game.json"));
     EXPECT_TRUE(fs::is_directory(fs::path(path) / "worlds"));
     EXPECT_TRUE(fs::is_directory(fs::path(path) / "resources" / "templates"));
     EXPECT_TRUE(fs::is_directory(fs::path(path) / "resources" / "sounds"));
@@ -131,6 +133,25 @@ TEST(ProjectInfoTest, ScaffoldProject_CreatesStructure) {
     std::ifstream f(fs::path(path) / "engine.json");
     auto j = nlohmann::json::parse(f);
     EXPECT_EQ(j["window"]["title"], "MyGame");
+
+    // New Project must immediately open an authored Empty world. A named,
+    // fixed region is important: the PXF3 chunks saved by interactive edits
+    // must address the same chunk coordinates after restart.
+    std::ifstream gameFile(fs::path(path) / "game.json");
+    auto game = nlohmann::json::parse(gameFile);
+    ASSERT_TRUE(game.contains("world"));
+    EXPECT_EQ(game["world"]["type"], "Empty");
+    EXPECT_FALSE(game["world"]["streaming"].get<bool>());
+    EXPECT_FALSE(game["world"]["flora"].get<bool>());
+    EXPECT_EQ(game["world"]["from"], nlohmann::json({0, 0, 0}));
+    EXPECT_EQ(game["world"]["to"], nlohmann::json({3, 1, 3}));
+
+    const auto boot = Phyxel::Core::VoxFound::defaultBootWorldConfig(game["world"]);
+    EXPECT_TRUE(boot["voxfound"]["load_saved"].get<bool>());
+    EXPECT_TRUE(boot["voxfound"]["overlay_world_db"].get<bool>());
+    EXPECT_FALSE(boot["voxfound"]["stream"].get<bool>());
+    EXPECT_EQ(boot["voxfound"]["region"]["from"], game["world"]["from"]);
+    EXPECT_EQ(boot["voxfound"]["region"]["to"], game["world"]["to"]);
 }
 
 TEST(ProjectInfoTest, ScaffoldProject_EmptyName) {

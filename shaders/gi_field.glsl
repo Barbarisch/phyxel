@@ -140,7 +140,7 @@ bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, bool traceV
     ivec3 o = phxProbeLatticeOrigin(grid);
     // Start the visibility rays a little off the surface, on its front side, so the surface's own
     // cell never counts as the blocker.
-    vec3 from = worldPos + N * (1.5 / 9.0);
+    vec3 from = worldPos + N * (0.01 / float(phxOccMicroPerAxis(occBox)));
 #ifndef PHX_GI_WRITER
     ivec3 visibilityStartChunk;
     uint visibilityStartBase = phxChunkBaseForCube(ivec3(floor(from)), occBox,

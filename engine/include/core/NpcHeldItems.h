@@ -25,7 +25,7 @@ struct ItemDefinition;
 // One engine class for the editor and the shipped game (both used to keep their own
 // combat-weapon-only copy: Application::updateNpcHeldItems and the scaffold's
 // equipNpcWeapons/updateHeldWeapons, with DIFFERENT grip-rotation math). Per frame it
-// reconciles each NPC's DESIRED item (desiredItem: the combat weapon, else the EQUIPPED
+// reconciles each NPC's DESIRED item (desiredItem: the melee/ranged combat weapon, else the EQUIPPED
 // main-hand item (equip_item), else the item the NPC is carrying - a torch at night,
 // NPCEntity::setCarriedItem) with what is drawn: builds the item's kinematic voxel mesh from
 // its template, attaches it to the grip bone, follows the bone, and registers the item's
@@ -60,6 +60,16 @@ public:
     std::string heldItem(const std::string& npcName) const;
     /// The kinematic mesh id of that item ("" = none).
     std::string heldMeshId(const std::string& npcName) const;
+    /// Current world-space bounds of the drawn item. This is useful to gameplay,
+    /// diagnostics, and cinematic validation that must reason about the visible
+    /// weapon rather than just the owner's logical equipment slot.
+    bool heldWorldAabb(const std::string& npcName, glm::vec3& outMin,
+                       glm::vec3& outMax) const;
+    /// Transform a template-local point through the live held mesh. Ranged
+    /// weapons use this for their authored muzzle anchor; false means the item
+    /// is not currently drawn or its kinematic transform is unavailable.
+    bool heldWorldPoint(const std::string& npcName, const glm::vec3& localPoint,
+                        glm::vec3& outWorld) const;
     size_t count() const { return m_held.size(); }
     /// The ItemEffectSystem instance id an NPC's held item registers under.
     static std::string effectInstanceId(const std::string& npcName) { return "npcheld_" + npcName; }

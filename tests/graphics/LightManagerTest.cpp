@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "graphics/LightManager.h"
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -147,6 +148,9 @@ TEST(LightManagerTest, U31_TheUploadedSetFollowsTheViewer) {
 
     auto meanX = [&mgr](const glm::vec3& viewer) {
         mgr.setViewerWorld(viewer);
+        // Selection changes are deliberately faded in bounded batches; allow
+        // the resident set to converge before checking its destination.
+        for (int frame = 0; frame < 240; ++frame) (void)mgr.getGPUData();
         const auto& g = mgr.getGPUData();
         float sum = 0.0f;
         for (uint32_t i = 0; i < g.numPointLights; ++i)
@@ -158,6 +162,70 @@ TEST(LightManagerTest, U31_TheUploadedSetFollowsTheViewer) {
         << "standing in the west cluster, the east cluster was uploaded instead";
     EXPECT_GT(meanX(glm::vec3(500.0f, 0, 0)), 400.0f)
         << "the uploaded set did not follow the viewer across the world";
+}
+
+TEST(LightManagerTest, KESF08_HysteresisPreventsCapBoundaryChatter) {
+    LightManager mgr;
+    for (uint32_t i = 0; i < MAX_POINT_LIGHTS - 1; ++i)
+        mgr.addPointLight(LightSource::Api,
+                          glm::vec3(0.0f, 0.0f, static_cast<float>(i) * 0.01f),
+                          glm::vec3(1.0f), 1.0f, 1.0f);
+    mgr.addPointLight(LightSource::Api, glm::vec3(-10.0f, 0.0f, 0.0f),
+                      glm::vec3(1.0f), 1.0f, 1.0f);
+    mgr.addPointLight(LightSource::Api, glm::vec3(10.0f, 0.0f, 0.0f),
+                      glm::vec3(1.0f), 1.0f, 1.0f);
+
+    mgr.setViewerWorld(glm::vec3(0.0f));
+    (void)mgr.getGPUData();
+    mgr.setViewerWorld(glm::vec3(0.2f, 0.0f, 0.0f));
+    const auto& gpu = mgr.getGPUData();
+
+    bool keptWest = false;
+    bool swappedEast = false;
+    for (uint32_t i = 0; i < gpu.numPointLights; ++i) {
+        const float worldX = gpu.pointLights[i].positionAndRadius.x + 0.2f;
+        keptWest |= std::abs(worldX + 10.0f) < 1.0e-4f;
+        swappedEast |= std::abs(worldX - 10.0f) < 1.0e-4f;
+    }
+    EXPECT_TRUE(keptWest) << "a 0.2-unit camera nudge replaced the cap-boundary light";
+    EXPECT_FALSE(swappedEast) << "cap selection is still chattering at the distance boundary";
+}
+
+TEST(LightManagerTest, KESF08_LargeViewerMovesFadeABoundedNumberOfSlots) {
+    LightManager mgr;
+    for (uint32_t i = 0; i < MAX_POINT_LIGHTS; ++i)
+        mgr.addPointLight(LightSource::Api, glm::vec3(-500.0f, 0.0f, static_cast<float>(i)),
+                          glm::vec3(1.0f), 1.0f, 4.0f);
+    for (uint32_t i = 0; i < MAX_POINT_LIGHTS; ++i)
+        mgr.addPointLight(LightSource::Api, glm::vec3(500.0f, 0.0f, static_cast<float>(i)),
+                          glm::vec3(1.0f), 1.0f, 4.0f);
+
+    mgr.setViewerWorld(glm::vec3(-500.0f, 0.0f, 0.0f));
+    (void)mgr.getGPUData();
+    mgr.setViewerWorld(glm::vec3(500.0f, 0.0f, 0.0f));
+    const auto& firstTransition = mgr.getGPUData();
+    uint32_t fading = 0;
+    uint32_t east = 0;
+    for (uint32_t i = 0; i < firstTransition.numPointLights; ++i) {
+        const float intensity = firstTransition.pointLights[i].colorAndIntensity.w;
+        if (intensity > 0.0f && intensity < 1.0f) ++fading;
+        const float worldX = firstTransition.pointLights[i].positionAndRadius.x + 500.0f;
+        if (worldX > 400.0f) ++east;
+    }
+    EXPECT_GT(fading, 0u) << "the old set was cut immediately instead of faded";
+    EXPECT_LE(fading, 4u) << "too many lights transitioned at once";
+    EXPECT_LT(east, MAX_POINT_LIGHTS)
+        << "the entire lighting set changed in one visible frame";
+
+    for (int frame = 0; frame < 240; ++frame) (void)mgr.getGPUData();
+    const auto& settled = mgr.getGPUData();
+    east = 0;
+    for (uint32_t i = 0; i < settled.numPointLights; ++i) {
+        const float worldX = settled.pointLights[i].positionAndRadius.x + 500.0f;
+        if (worldX > 400.0f) ++east;
+        EXPECT_NEAR(settled.pointLights[i].colorAndIntensity.w, 1.0f, 1.0e-4f);
+    }
+    EXPECT_EQ(east, MAX_POINT_LIGHTS) << "the replacement set never converged";
 }
 
 TEST(LightManagerTest, U31_ABigDistantLightBeatsATinyNearerOneOnlyWhenItsRadiusReaches) {

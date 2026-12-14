@@ -76,6 +76,111 @@
       ]
     },
     {
+      "id": "energy_blade_blue",
+      "name": "Blue Energy Blade",
+      "type": 2,
+      "equipSlot": 1,
+      "description": "An original compact luminous blade for science-fiction projects.",
+      "stackable": false,
+      "maxStack": 1,
+      "damage": 8.0,
+      "speed": 1.15,
+      "maxDurability": 0,
+      "reach": 1.7,
+      "templateFile": "weapons/energy_blade_blue.voxel",
+      "attackAnimation": "sword1h_light1",
+      "weaponFamily": "slash_1h",
+      "held": {
+        "gripBone": "RightHand",
+        "gripOffset": [-0.0432, -0.1296, -0.0432],
+        "gripEulerDeg": [0, 0, 0],
+        "scale": 1.0
+      },
+      "effects": [
+        {
+          "id": "blade_glow",
+          "anchor": [0.0432, 0.8457, 0.0432],
+          "light": {
+          "color": [0.2, 0.55, 1.0],
+          "intensity": 1.7,
+          "radius": 4.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "energy_blade_red",
+      "name": "Red Energy Blade",
+      "type": 2,
+      "equipSlot": 1,
+      "description": "An original compact luminous blade for science-fiction projects.",
+      "stackable": false,
+      "maxStack": 1,
+      "damage": 8.0,
+      "speed": 1.15,
+      "maxDurability": 0,
+      "reach": 1.7,
+      "templateFile": "weapons/energy_blade_red.voxel",
+      "attackAnimation": "sword1h_light1",
+      "weaponFamily": "slash_1h",
+      "held": {
+        "gripBone": "RightHand",
+        "gripOffset": [-0.0432, -0.1296, -0.0432],
+        "gripEulerDeg": [0, 0, 0],
+        "scale": 1.0
+      },
+      "effects": [
+        {
+          "id": "blade_glow",
+          "anchor": [0.0432, 0.8457, 0.0432],
+          "light": {
+          "color": [1.0, 0.12, 0.08],
+          "intensity": 1.7,
+          "radius": 4.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "energy_pistol",
+      "name": "Energy Pistol",
+      "type": 2,
+      "equipSlot": 1,
+      "description": "An original compact energy sidearm for science-fiction projects.",
+      "stackable": false,
+      "maxStack": 1,
+      "damage": 6.0,
+      "speed": 1.0,
+      "maxDurability": 0,
+      "reach": 24.0,
+      "templateFile": "weapons/energy_pistol.voxel",
+      "attackAnimation": "bow_release_recoil",
+      "held": {
+        "gripBone": "RightHand",
+        "gripOffset": [-0.0679, -0.0926, -0.0432],
+        "gripEulerDeg": [90, 0, 0],
+        "scale": 1.0
+      },
+      "ranged": {
+        "muzzleAnchor": [0.0679, 0.4383, 0.0432],
+        "range": 24.0,
+        "projectileSpeed": 34.0,
+        "cooldown": 0.72,
+        "impactRadius": 0.6,
+        "color": [1.0, 0.12, 0.06],
+        "coreSize": 0.095,
+        "trailRate": 80.0,
+        "trailLifetime": 0.10,
+        "trailSize": 0.045,
+        "intensity": 2.7,
+        "light": true,
+        "lightRadius": 3.8,
+        "lightIntensity": 2.3,
+        "arrivalEffect": "spark",
+        "damageType": "Fire"
+      }
+    },
+    {
       "id": "iron_pickaxe",
       "name": "Iron Pickaxe",
       "type": 1,

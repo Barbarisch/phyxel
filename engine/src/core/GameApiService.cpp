@@ -1,4 +1,5 @@
 #include "core/GameApiService.h"
+#include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
 #include "ui/DialogueSystem.h"
 
@@ -8,6 +9,7 @@
 #include "core/EngineRuntime.h"
 #include "core/ChunkManager.h"
 #include "core/InteractionManager.h"
+#include "core/DoorManager.h"
 #include "ui/WindowManager.h"
 #include <GLFW/glfw3.h>
 #include "core/GameSettings.h"     // Core::stringToKey
@@ -25,6 +27,7 @@
 #include "core/SpellcasterComponent.h"
 #include "core/HealthComponent.h"
 #include "core/CombatSystem.h"
+#include "core/CinematicTimeline.h"
 #include "core/DamageTypes.h"
 #include "core/CombatLog.h"
 #include "core/AudioSystem.h"
@@ -34,12 +37,18 @@
 #include <map>
 #include <array>
 #include "core/Inventory.h"
+#include "core/LootContainerManager.h"
 #include "core/SceneManager.h"
 #include "core/SceneDefinition.h"
 #include "graphics/RenderCoordinator.h"
 #include "core/NpcHeldItems.h"
 #include "core/NpcTorchPolicy.h"
 #include "core/ItemEffectSystem.h"
+#include "core/RangedWeaponSystem.h"
+#include "core/RealTimePlayerCombat.h"
+#include "core/PartyCommandController.h"
+#include "core/CharacterHeldItem.h"
+#include "core/VfxSystem.h"
 #include "core/DayNightSettings.h"
 #include "vulkan/VulkanDevice.h"
 #include <algorithm>
@@ -91,6 +100,16 @@ static const char* screenStateStr(UI::ScreenState s) {
     return "unknown";
 }
 
+static const char* cameraModeStr(Graphics::CameraMode mode) {
+    using M = Graphics::CameraMode;
+    switch (mode) {
+        case M::FirstPerson: return "first_person";
+        case M::ThirdPerson: return "third_person";
+        case M::Free:        return "free";
+    }
+    return "unknown";
+}
+
 bool GameApiService::start(int port) {
     if (isRunning()) return false;
     if (!EngineAPIServer::isPortAvailable(port)) {
@@ -133,7 +152,9 @@ bool GameApiService::start(int port) {
             auto* cam = runtime->getCamera();
             const glm::vec3 c = cam->getPosition();
             state["camera"] = {{"position", {{"x", c.x}, {"y", c.y}, {"z", c.z}}},
-                               {"yaw", cam->getYaw()}, {"pitch", cam->getPitch()}};
+                               {"yaw", cam->getYaw()}, {"pitch", cam->getPitch()},
+                               {"fov", cam->getFovYDegrees()},
+                               {"mode", cameraModeStr(cam->getMode())}};
         } else if (runtime && runtime->getInputManager()) {
             auto* im = runtime->getInputManager();
             const glm::vec3 c = im->getCameraPosition();
@@ -178,11 +199,106 @@ void GameApiService::registerCommands() {
     // GPU debris: the editor's handlers, shared (Phase 5b). Resolved per command.
     registerDebrisCommands(reg, [this]() { return debrisContext ? debrisContext() : DebrisApiContext{}; });
 
+    auto doorReply = [this](json& r) {
+        if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
+        json doors = json::array();
+        for (const auto& [id, door] : doorManager->getDoors()) {
+            doors.push_back({{"placed_object_id", id}, {"kinematic_object_id", door.kineticObjId},
+                             {"open", door.isOpen}, {"locked", door.locked},
+                             {"npc_auto_open", door.npcAutoOpen},
+                             {"key_item_id", door.keyItemId},
+                             {"settled", door.settled}, {"current_angle", door.currentAngle},
+                             {"target_angle", door.targetAngle},
+                             {"hinge", {{"x", door.worldHingePos.x}, {"y", door.worldHingePos.y},
+                                        {"z", door.worldHingePos.z}}}});
+        }
+        r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
+    };
+    reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    // The shared EngineAPIServer already owns the editor's
+    // POST /api/debug/voxfound_preview route. Standalone test mode implements
+    // only its production-safe save action so produce_game can pre-bake the
+    // exact switched world without shipping editor/MCP tooling.
+    reg.on("voxfound_preview", [this](const APICommand& cmd, json& r) {
+        if (!cmd.params.value("save", false)) {
+            r = {{"error", "standalone voxfound_preview supports only save"}};
+            return;
+        }
+        if (!voxFoundSaveProvider) {
+            r = {{"error", "switched-world save not available"}};
+            return;
+        }
+        r = voxFoundSaveProvider();
+    });
+    reg.on("toggle_door", [this, doorReply](const APICommand& cmd, json& r) {
+        if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
+        doorManager->toggle(cmd.params.value("placed_object_id", "")); doorReply(r);
+    });
+    reg.on("open_door", [this, doorReply](const APICommand& cmd, json& r) {
+        if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
+        doorManager->open(cmd.params.value("placed_object_id", "")); doorReply(r);
+    });
+    reg.on("close_door", [this, doorReply](const APICommand& cmd, json& r) {
+        if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
+        doorManager->close(cmd.params.value("placed_object_id", "")); doorReply(r);
+    });
+    reg.on("set_door_lock", [this, doorReply](const APICommand& cmd, json& r) {
+        if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
+        doorManager->setLocked(cmd.params.value("placed_object_id", ""),
+                               cmd.params.value("locked", false),
+                               cmd.params.value("key_item_id", ""));
+        doorReply(r);
+    });
+
+    // The HTTP routes are shared with the editor host, so a packaged game's
+    // objective API must expose the same commands against its own tracker.
+    reg.on("get_objectives", [this](const APICommand&, json& r) {
+        if (!objectiveTracker) { r = {{"error", "ObjectiveTracker not available"}}; return; }
+        r = objectiveTracker->toJson();
+    });
+    reg.on("manage_objectives", [this](const APICommand& cmd, json& r) {
+        if (!objectiveTracker) { r = {{"error", "ObjectiveTracker not available"}}; return; }
+        const std::string action = cmd.params.value("action", "");
+        if (action == "add") {
+            const std::string id = cmd.params.value("id", "");
+            const std::string title = cmd.params.value("title", "");
+            if (id.empty() || title.empty()) {
+                r = {{"error", "Missing 'id' and 'title' for add"}};
+                return;
+            }
+            const bool ok = objectiveTracker->addObjective(
+                id, title, cmd.params.value("description", ""),
+                cmd.params.value("category", "main"), cmd.params.value("priority", 0),
+                cmd.params.value("hidden", false));
+            r = {{"added", ok}, {"objectives", objectiveTracker->toJson()}};
+        } else if (action == "complete") {
+            const bool ok = objectiveTracker->completeObjective(cmd.params.value("id", ""));
+            r = {{"completed", ok}, {"objectives", objectiveTracker->toJson()}};
+        } else if (action == "fail") {
+            const bool ok = objectiveTracker->failObjective(cmd.params.value("id", ""));
+            r = {{"failed", ok}, {"objectives", objectiveTracker->toJson()}};
+        } else if (action == "remove") {
+            const bool ok = objectiveTracker->removeObjective(cmd.params.value("id", ""));
+            r = {{"removed", ok}, {"objectives", objectiveTracker->toJson()}};
+        } else if (action == "clear") {
+            objectiveTracker->clear();
+            r = {{"cleared", true}};
+        } else {
+            r = {{"error", "Unknown objective action. Use: add, complete, fail, remove, clear"}};
+        }
+    });
+
     reg.on("get_render_stats", [this](const APICommand&, json& r) {
         if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
         const auto& s = renderCoordinator->getLastFrameStats();
-        r = {{"visible_chunk_count", s.visibleChunkCount},
-             {"total_visible_faces", s.totalVisibleFaces},
+        const auto vf = renderCoordinator->voxFoundCullStats();
+        const uint32_t vfFaces = vf[2] ? vf[2] : renderCoordinator->voxFoundPreviewFacesDrawn();
+        const auto light = renderCoordinator->getLightManager().census();
+        const uint32_t vfChunks = renderCoordinator->voxFoundRangesDrawn();
+        r = {{"visible_chunk_count", uint64_t(s.visibleChunkCount) + vfChunks},
+             {"total_visible_faces", uint64_t(s.totalVisibleFaces) + vfFaces},
+             {"legacy_visible_chunk_count", s.visibleChunkCount},
+             {"legacy_visible_faces", s.totalVisibleFaces},
              {"far_tiles_drawn", s.farTilesDrawn},
              {"far_tree_card_draws", s.farTreeCardDraws},
              {"far_tree_mask_resident_columns", s.farTreeMaskResidentColumns},
@@ -190,12 +306,30 @@ void GameApiService::registerCommands() {
              // inside it? Exposed so "the body no longer clips in first person" is an assertion a
              // harness can make, rather than a human squinting at a screenshot.
              {"camera_owner_hidden", renderCoordinator->cameraOwnerHidden()},
-             {"characters_drawn_main", renderCoordinator->getCharacterRenderStats().drawnMain}};
+             {"camera_owner_alpha", renderCoordinator->cameraOwnerAlpha()},
+             {"characters_drawn_main", renderCoordinator->getCharacterRenderStats().drawnMain},
+             {"voxfound_preview", {
+                 {"shown", renderCoordinator->voxFoundPreviewShown()},
+                 {"chunks_total", renderCoordinator->voxFoundPreviewRangesTotal()},
+                 {"chunks_drawn", vfChunks},
+                 {"chunks_culled", renderCoordinator->voxFoundRangesCulled()},
+                 {"chunks_occluded", renderCoordinator->voxFoundRangesOccluded()},
+                 {"portal_rooms_visible", renderCoordinator->voxFoundPortalRoomsVisible()},
+                 {"portal_clusters_culled", renderCoordinator->voxFoundPortalClustersCulled()},
+                 {"faces_resident", renderCoordinator->voxFoundPreviewFacesResident()},
+                 {"faces_drawn", vfFaces}, {"clusters", vf[0]}, {"draw_commands", vf[1]}}},
+             {"lights", {
+                 {"registered", light.registeredPoint + light.registeredSpot},
+                 {"uploaded", light.uploadedPoint + light.uploadedSpot},
+                 {"registered_point", light.registeredPoint}, {"uploaded_point", light.uploadedPoint},
+                 {"registered_spot", light.registeredSpot}, {"uploaded_spot", light.uploadedSpot},
+                 {"grouped_area_point", light.groupedAreaPoint},
+                 {"grouped_area_point_uploaded", light.groupedAreaPointUploaded},
+                 {"dropped_point", light.droppedPoint}, {"dropped_spot", light.droppedSpot}}}};
         // docs/VoxelFoundationPlan.md D3-core: the switched (1/8 m) world draws through its own path -- its clusters
         // and faces drawn, read back from the last completed frame (0 when nothing switched is drawn)
-        const auto vf = renderCoordinator->voxFoundCullStats();
         r["voxfound_clusters"] = vf[0];
-        r["voxfound_faces"] = vf[2];
+        r["voxfound_faces"] = vfFaces;
     });
 
     // Audio observability: listener pose + pool counts, straight from the real
@@ -211,7 +345,23 @@ void GameApiService::registerCommands() {
              {"listener", {{"x", lp.x}, {"y", lp.y}, {"z", lp.z}}},
              {"active_sounds", audio->activeSoundCount()},
              {"pooled_sounds", audio->pooledSoundCount()},
-             {"active_loops", audio->activeLoopCount()}};
+             {"active_loops", audio->activeLoopCount()},
+             {"latest_sequence", audio->latestPlaybackSequence()},
+             {"dialogue_ducking", audio->dialogueDuckingActive()}};
+        r["active_playback"] = json::array();
+        for (const auto& voice : audio->activePlaybacks()) {
+            r["active_playback"].push_back({
+                {"voice_id", voice.voiceId}, {"event", voice.eventId},
+                {"file", voice.filePath}, {"channel", AudioSystem::channelName(voice.channel)},
+                {"kind", voice.kind}});
+        }
+        r["events"] = json::array();
+        for (const auto& event : audio->playbackEvents(0, 64)) {
+            r["events"].push_back({
+                {"sequence", event.sequence}, {"voice_id", event.voiceId},
+                {"type", event.type}, {"event", event.eventId}, {"file", event.filePath},
+                {"channel", AudioSystem::channelName(event.channel)}, {"kind", event.kind}});
+        }
         if (auto* amb = runtime->getAmbienceDirector()) {
             r["ambience"] = {{"context", amb->activeContext()},
                              {"crossfades", amb->crossfadeCount()}};
@@ -260,6 +410,55 @@ void GameApiService::registerCommands() {
     // previously invisible to a harness: /api/state carries no HP and
     // get_player_state had none either, so "did that spell actually hurt
     // anyone" could only be inferred from logs.
+    // The shared HTTP server exposes animation routes for both editor and
+    // standalone hosts. Wire the standalone side too, so packaged playthroughs
+    // can prove a scripted gesture reached the live character instead of
+    // inferring it from authored JSON or logs.
+    auto resolveCharacter = [this](std::string id) -> Scene::AnimatedVoxelCharacter* {
+        if (id.empty() || id == "player")
+            return playerProvider ? playerProvider() : nullptr;
+        Scene::Entity* entity = entityRegistry ? entityRegistry->getEntity(id) : nullptr;
+        if (!entity && entityRegistry && id.rfind("npc_", 0) != 0)
+            entity = entityRegistry->getEntity("npc_" + id);
+        if (auto* npc = dynamic_cast<Scene::NPCEntity*>(entity))
+            return npc->getAnimatedCharacter();
+        return dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity);
+    };
+    reg.on("list_animations", [resolveCharacter](const APICommand& cmd, json& r) {
+        const std::string id = cmd.params.value("id", "player");
+        auto* ch = resolveCharacter(id);
+        if (!ch) { r = {{"error", "unknown animated entity"}, {"id", id}}; return; }
+        r = {{"success", true}, {"id", id}, {"animations", ch->getAnimationNames()}};
+    });
+    reg.on("get_animation_state", [resolveCharacter](const APICommand& cmd, json& r) {
+        const std::string id = cmd.params.value("id", "player");
+        auto* ch = resolveCharacter(id);
+        if (!ch) { r = {{"error", "unknown animated entity"}, {"id", id}}; return; }
+        r = {{"success", true},
+             {"id", id},
+             {"state", ch->stateToString(ch->getAnimationState())},
+             {"clip", ch->getCurrentClipName()},
+             {"progress", ch->getAnimationProgress()},
+             {"duration", ch->getAnimationDuration()},
+             {"anim_time", ch->getAnimTime()},
+             {"blending", ch->isCrossfading()},
+             {"blend_seconds", ch->activeBlendDuration()},
+             {"yaw", ch->getYaw()},
+             {"is_sitting", ch->isSitting()}};
+        const glm::vec3 seat = ch->getSeatSurfacePos();
+        r["seat_surface"] = {{"x", seat.x}, {"y", seat.y}, {"z", seat.z}};
+        r["bone_bounds"] = json::array();
+        for (const auto& bone : ch->getBoneAABBs()) {
+            const glm::vec3 low = bone.center - bone.halfExtents;
+            const glm::vec3 high = bone.center + bone.halfExtents;
+            r["bone_bounds"].push_back({
+                {"name", bone.boneName},
+                {"min", {low.x, low.y, low.z}},
+                {"max", {high.x, high.y, high.z}},
+            });
+        }
+    });
+
     reg.on("entity_health", [this](const APICommand& cmd, json& r) {
         if (!entityRegistry) { r = {{"error", "EntityRegistry not available"}}; return; }
         const std::string id = cmd.params.value("id", "");
@@ -291,7 +490,64 @@ void GameApiService::registerCommands() {
         r = {{"success", ran}, {"npc", npc->getName()},
              {"dialogue_active", dialogueSystem ? dialogueSystem->isActive() : false}};
     });
-    reg.on("dialogue_state", [this](const APICommand&, json& r) {
+    // KES-F15: exact selected interactable shared by the visible prompt and
+    // tryInteract(). Optional action=cycle|cycle_previous|lock|clear exercises
+    // the same explicit controls available to a player via Tab/Shift+Tab and
+    // Backspace; it never executes the interaction itself.
+    reg.on("interaction_target", [this](const APICommand& cmd, json& r) {
+        if (!interactionManager) {
+            r = {{"error", "interaction manager not available"}};
+            return;
+        }
+        const std::string action = cmd.params.value("action", std::string());
+        bool changed = false;
+        if (action == "cycle") changed = interactionManager->cycleTarget(1);
+        else if (action == "cycle_previous") changed = interactionManager->cycleTarget(-1);
+        else if (action == "lock") changed = interactionManager->lockSelectedTarget();
+        else if (action == "clear") {
+            interactionManager->clearTargetLock();
+            changed = true;
+        } else if (!action.empty()) {
+            r = {{"error", "action must be cycle|cycle_previous|lock|clear"}};
+            return;
+        }
+        const glm::vec3 position = interactionManager->getActivePromptWorldPos();
+        r = {{"success", true},
+             {"changed", changed},
+             {"selected", !interactionManager->getSelectedTargetId().empty()},
+             {"type", interactionManager->getSelectedTargetType()},
+             {"id", interactionManager->getSelectedTargetId()},
+             {"point_id", interactionManager->getSelectedTargetPointId()},
+             {"name", interactionManager->getSelectedTargetName()},
+             {"prompt", interactionManager->getActivePromptText()},
+             {"score", interactionManager->getSelectedTargetScore()},
+             {"locked", interactionManager->isTargetLocked()},
+             {"position", {position.x, position.y, position.z}}};
+    });
+    reg.on("loot_containers", [this](const APICommand&, json& r) {
+        if (!lootContainers) { r = {{"error", "loot containers not available"}}; return; }
+        json containers = json::array();
+        for (const auto& id : lootContainers->containerIds()) {
+            const auto* state = lootContainers->get(id);
+            if (!state) continue;
+            containers.push_back({
+                {"id", id}, {"object_id", state->objectId},
+                {"name", state->definition.displayName},
+                {"locked", state->locked}, {"open", state->open},
+                {"empty", state->empty()}, {"opened_once", state->openedOnce},
+                {"emptied_once", state->emptiedOnce},
+                {"inventory", state->inventory.toJson()},
+            });
+        }
+        r = {{"success", true}, {"active", lootContainers->activeContainerId()},
+             {"containers", std::move(containers)}};
+    });
+    reg.on("save_profile", [this](const APICommand&, json& r) {
+        if (!saveProfileProvider) { r = {{"error", "profile save not available"}}; return; }
+        saveProfileProvider();
+        r = {{"success", true}};
+    });
+    CommandRegistry::Handler dialogueState = [this](const APICommand&, json& r) {
         if (!dialogueSystem) { r = {{"error", "DialogueSystem not available"}}; return; }
         const auto st = dialogueSystem->getState();
         const char* stName = "inactive";
@@ -311,6 +567,52 @@ void GameApiService::registerCommands() {
         r = {{"active", dialogueSystem->isActive()}, {"state", stName},
              {"speaker", dialogueSystem->getCurrentSpeaker()}, {"node", dialogueSystem->getCurrentNodeId()},
              {"text", dialogueSystem->getCurrentText()}, {"choices", choices}};
+    };
+    // EngineAPIServer's public GET /api/dialogue/state route uses the legacy
+    // editor command name.  Keep the shorter name too for direct registry users.
+    reg.on("dialogue_state", dialogueState);
+    reg.on("get_dialogue_state", dialogueState);
+    reg.on("advance_dialogue", [this](const APICommand&, json& r) {
+        if (!dialogueSystem || !dialogueSystem->isActive()) {
+            r = {{"error", "No active conversation"}};
+            return;
+        }
+        dialogueSystem->advanceDialogue();
+        r = {{"success", true}};
+    });
+    reg.on("select_dialogue_choice", [this](const APICommand& cmd, json& r) {
+        if (!dialogueSystem || dialogueSystem->getState() != UI::DialogueState::ChoiceSelection) {
+            r = {{"error", "Not in choice selection state"}};
+            return;
+        }
+        const int index = cmd.params.value("index", -1);
+        if (index < 0 || index >= static_cast<int>(dialogueSystem->getAvailableChoices().size())) {
+            r = {{"error", "Invalid choice index"}};
+            return;
+        }
+        dialogueSystem->selectChoice(index);
+        r = {{"success", true}};
+    });
+    reg.on("end_dialogue", [this](const APICommand&, json& r) {
+        if (!dialogueSystem || !dialogueSystem->isActive()) {
+            r = {{"error", "No active conversation"}};
+            return;
+        }
+        dialogueSystem->endConversation();
+        r = {{"success", true}};
+    });
+
+    // EngineAPIServer exposes this route for every host.  Standalones must
+    // register it explicitly so test cleanup follows the game's real shutdown
+    // path instead of forcing process termination after a successful probe.
+    reg.on("engine_shutdown", [this](const APICommand&, json& r) {
+        auto* window = runtime ? runtime->getWindowManager() : nullptr;
+        if (!window || !window->getHandle()) {
+            r = {{"success", false}, {"error", "WindowManager not available"}};
+            return;
+        }
+        glfwSetWindowShouldClose(window->getHandle(), GLFW_TRUE);
+        r = {{"success", true}, {"message", "Shutdown requested"}};
     });
 
     // The load-time self-check (WorldHealth, WalkabilityGateAndPlaytestLoop layer B):
@@ -361,6 +663,18 @@ void GameApiService::registerCommands() {
         if (!uiLintProvider) { r = {{"error", "no UI lint provider"}}; return; }
         json d = uiLintProvider();
         r = {{"success", true}, {"defects", d}, {"count", d.is_array() ? d.size() : 0}};
+    });
+    reg.on("camera_validation", [this](const APICommand&, json& r) {
+        if (!cameraValidationProvider) {
+            r = {{"error", "no cinematic camera validation provider"}};
+            return;
+        }
+        r = cameraValidationProvider();
+        if (r.is_null()) {
+            r = {{"error", "no cinematic camera has been validated yet"}};
+            return;
+        }
+        if (!r.contains("success")) r["success"] = true;
     });
     reg.on("world_health", [this](const APICommand&, json& r) {
         if (!worldHealthProvider) { r = {{"error", "no WorldHealth provider"}}; return; }
@@ -439,8 +753,9 @@ void GameApiService::registerCommands() {
     });
     // POST /api/rpg/torches - who carries a lit torch and why (NpcTorchPolicy, Ravenmere T-73).
     // Per NPC: the authored and resolved policy, the shelter latch, the carried item, the item
-    // actually DRAWN in the hand, and the flame's point light (id + position) - so a harness can
-    // check the light is at the hand rather than trusting "carrying": "torch". Also the light
+    // actually DRAWN in the hand, its live world-space bounds, and the flame's point light
+    // (id + position) - so a harness can check spatial presentation rather than trusting
+    // "carrying": "torch". Also the light
     // budget: point lights that did not make the GPU cut this frame.
     // {"default": "night"|"dark"|"always"|"never"} first sets the game-wide default (the
     // same knob as game.json npcDefaults.torch) - an L4 control: the same pose and hour with
@@ -470,6 +785,14 @@ void GameApiService::registerCommands() {
             if (npc.getCarriedItem() == NpcTorchPolicy::kTorchItemId) ++carrying;
             const std::string held = npcHeldItems ? npcHeldItems->heldItem(npc.getName()) : std::string();
             e["held"] = held;
+            glm::vec3 heldMin(0.0f), heldMax(0.0f);
+            if (npcHeldItems && npcHeldItems->heldWorldAabb(
+                    npc.getName(), heldMin, heldMax)) {
+                e["held_bounds"] = {
+                    {"min", {heldMin.x, heldMin.y, heldMin.z}},
+                    {"max", {heldMax.x, heldMax.y, heldMax.z}},
+                };
+            }
             if (held == NpcTorchPolicy::kTorchItemId) ++drawn;
             json lights = json::array();
             if (itemEffects)
@@ -489,6 +812,49 @@ void GameApiService::registerCommands() {
              {"npcs", npcs}, {"carrying", carrying}, {"drawn", drawn}, {"lit", lit},
              {"dropped_point_lights", lm ? (int)lm->droppedPointLights() : -1},
              {"list", arr}};
+        if (playerHeldItem) {
+            json player = {{"held", playerHeldItem->heldItem()},
+                           {"mesh_id", playerHeldItem->meshId()}};
+            const auto& pose = playerHeldItem->poseTelemetry();
+            player["pose"] = {
+                {"valid", pose.valid},
+                {"samples", pose.samples},
+                {"grip_error", pose.gripError},
+                {"axis_delta_degrees", pose.axisDeltaDegrees},
+                {"bone_grip", {pose.boneGripWorld.x, pose.boneGripWorld.y, pose.boneGripWorld.z}},
+                {"item_grip", {pose.itemGripWorld.x, pose.itemGripWorld.y, pose.itemGripWorld.z}},
+                {"long_axis", {pose.longAxisWorld.x, pose.longAxisWorld.y, pose.longAxisWorld.z}},
+            };
+            glm::vec3 minimum(0.0f), maximum(0.0f);
+            if (playerHeldItem->worldAabb(minimum, maximum))
+                player["held_bounds"] = {
+                    {"min", {minimum.x, minimum.y, minimum.z}},
+                    {"max", {maximum.x, maximum.y, maximum.z}},
+                };
+            json lights = json::array();
+            if (itemEffects)
+                for (int id : itemEffects->activeLightIds(playerHeldItem->effectInstanceId()))
+                    lights.push_back({{"id", id}});
+            player["lights"] = std::move(lights);
+            r["player"] = std::move(player);
+        }
+    });
+
+    // POST /api/rpg/ranged_weapons {since?, limit?} - non-destructive,
+    // automation-only evidence for authoritative travelling shots. This does
+    // not create or alter combat; it lets a packaged-game probe distinguish a
+    // visibly held prop from a weapon that actually launched and dealt damage.
+    reg.on("ranged_weapons", [this](const APICommand& cmd, json& r) {
+        if (!rangedWeapons) {
+            r = {{"error", "RangedWeaponSystem not available"}};
+            return;
+        }
+        const uint64_t since = cmd.params.value("since", uint64_t{0});
+        const size_t limit = cmd.params.value("limit", size_t{64});
+        r = rangedWeapons->telemetry(since, limit);
+        auto* vfx = renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr;
+        r["visual_active_projectiles"] = vfx ? vfx->getActiveProjectileCount() : 0;
+        r["success"] = true;
     });
 
     reg.on("daynight", [this](const APICommand&, json& r) {
@@ -544,6 +910,69 @@ void GameApiService::registerCommands() {
              {"current_entity", combatDirector->currentEntityId()},
              {"player_turn",    combatDirector->isPlayerTurn()},
              {"turn_order",     combatDirector->initiative().toJson()}};
+        if (realTimePlayerCombat)
+            r["real_time_player"] = realTimePlayerCombat->telemetry();
+        if (partyCommands)
+            r["party_commands"] = partyCommands->telemetry();
+    });
+
+    // KES-F01: packaged observability/control for the same party queues driven
+    // by player input. The action vocabulary is intentionally typed so a
+    // probe can distinguish basic attacks, abilities, and item uses.
+    reg.on("combat/party_commands", [this](const APICommand& cmd, json& r) {
+        if (!partyCommands) { r = {{"error", "party commands not available"}}; return; }
+        const std::string action = cmd.params.value("action", "state");
+        bool ok = true;
+        if (action == "select") {
+            ok = partyCommands->selectMember(cmd.params.value("actor_id", ""));
+        } else if (action == "cycle") {
+            ok = partyCommands->selectNext(cmd.params.value("direction", 1));
+        } else if (action == "queue") {
+            PartyCommandController::Command command;
+            command.actorId = cmd.params.value("actor_id", partyCommands->selectedMember());
+            command.type = PartyCommandController::actionTypeFromName(
+                cmd.params.value("type", "attack"));
+            command.actionId = cmd.params.value("action_id", "");
+            command.targetId = cmd.params.value("target_id", "");
+            command.quantity = cmd.params.value("quantity", 1);
+            ok = partyCommands->queueAction(std::move(command));
+        } else if (action == "cancel") {
+            ok = partyCommands->cancelAction(cmd.params.value("sequence", uint64_t{0}));
+        } else if (action == "reorder") {
+            ok = partyCommands->reorderAction(
+                cmd.params.value("sequence", uint64_t{0}),
+                cmd.params.value("index", size_t{0}));
+        } else if (action == "policy") {
+            const std::string actor = cmd.params.value("actor_id", "");
+            partyCommands->setAiPolicy(actor,
+                PartyCommandController::aiPolicyFromName(cmd.params.value("policy", "manual")));
+            ok = !actor.empty();
+        } else if (action != "state") {
+            r = {{"error", "action must be state|select|cycle|queue|cancel|reorder|policy"}};
+            return;
+        }
+        r = {{"ok", ok}, {"state", partyCommands->telemetry()}};
+    });
+
+    reg.on("cinematics", [this](const APICommand& cmd, json& r) {
+        if (!cinematicTimeline) { r = {{"error", "cinematic timeline not available"}}; return; }
+        const std::string action = cmd.params.value("action", "state");
+        bool ok = true;
+        std::string error;
+        if (action == "start") {
+            ok = cinematicTimeline->start(cmd.params.value("timeline", json::object()), &error);
+        } else if (action == "cancel") {
+            ok = cinematicTimeline->cancel(cmd.params.value("id", ""),
+                                            cmd.params.value("reason", "api_cancel"));
+        } else if (action == "event") {
+            cinematicTimeline->onEvent(cmd.params.value("event", ""),
+                                       cmd.params.value("data", json::object()));
+        } else if (action != "state") {
+            r = {{"error", "action must be state|start|cancel|event"}};
+            return;
+        }
+        r = {{"ok", ok}, {"state", cinematicTimeline->telemetry()}};
+        if (!error.empty()) r["error"] = error;
     });
 
     reg.on("combat/start", [this](const APICommand& cmd, json& r) {
@@ -574,10 +1003,27 @@ void GameApiService::registerCommands() {
     });
 
     reg.on("combat/player_attack", [this](const APICommand& cmd, json& r) {
-        if (!playerTurn) { r = {{"error", "combat not available"}}; return; }
         const std::string tid = cmd.params.value("target_id", "");
+        if (combatDirector && combatDirector->mode() == CombatMode::RealTime) {
+            if (!realTimePlayerCombat) { r = {{"error", "real-time player combat not available"}}; return; }
+            if (!tid.empty()) realTimePlayerCombat->setSelectedTarget(tid);
+            r = {{"ok", tid.empty() ? realTimePlayerCombat->queueSelectedAttack()
+                                     : realTimePlayerCombat->queueAttack(tid)},
+                 {"state", realTimePlayerCombat->telemetry()}};
+            return;
+        }
+        if (!playerTurn) { r = {{"error", "combat not available"}}; return; }
         playerTurn->setSelectedTarget(tid);
         r = {{"ok", playerTurn->requestAttack(tid)}};
+    });
+
+    reg.on("combat/pause", [this](const APICommand& cmd, json& r) {
+        if (!realTimePlayerCombat) { r = {{"error", "real-time player combat not available"}}; return; }
+        const bool paused = cmd.params.contains("paused")
+            ? cmd.params.value("paused", false)
+            : !realTimePlayerCombat->paused();
+        r = {{"ok", realTimePlayerCombat->setPaused(paused)},
+             {"state", realTimePlayerCombat->telemetry()}};
     });
 
     reg.on("combat/end_turn", [this](const APICommand&, json& r) {
@@ -730,20 +1176,31 @@ void GameApiService::registerCommands() {
     });
 
     // POST /api/rpg/set_camera {x,y,z,yaw,pitch,detach} — park the camera at a
-    // fixed pose (detach=true) or hand it back to the gameplay rig
+    // Optional projection/fov/ortho_scale fields make detached framing
+    // independent of whichever gameplay rig was active when it detached.
+    // Fixed pose (detach=true) or hand it back to the gameplay rig
     // (detach=false). The standalone had NO camera control at all, so a
     // harness could only photograph whatever was over the player's shoulder —
     // and an empty frame looked identical to a scene that failed to render.
     reg.on("set_camera", [this](const APICommand& cmd, json& r) {
         if (!cameraControl) { r = {{"error", "camera control not available"}}; return; }
         const bool detach = cmd.params.value("detach", true);
+        std::string projection = cmd.params.value("projection", std::string("perspective"));
+        std::transform(projection.begin(), projection.end(), projection.begin(), ::tolower);
+        const bool perspective = projection != "orthographic";
+        const float fov = cmd.params.value("fov", -1.0f);
+        const float orthoScale = cmd.params.value("ortho_scale", -1.0f);
         cameraControl(detach,
                       glm::vec3(cmd.params.value("x", 0.0f),
                                 cmd.params.value("y", 0.0f),
                                 cmd.params.value("z", 0.0f)),
                       cmd.params.value("yaw", 0.0f),
-                      cmd.params.value("pitch", 0.0f));
-        r = {{"ok", true}, {"detached", detach}};
+                      cmd.params.value("pitch", 0.0f),
+                      perspective, fov, orthoScale);
+        r = {{"ok", true}, {"detached", detach},
+             {"projection", perspective ? "perspective" : "orthographic"}};
+        if (fov > 0.0f) r["fov"] = fov;
+        if (orthoScale > 0.0f) r["ortho_scale"] = orthoScale;
     });
 
     // POST /api/rpg/battle_stats — live roll-up of a REAL-TIME battle: who is
@@ -1312,6 +1769,7 @@ void GameApiService::pump() {
     std::vector<APICommand> cmds;
     queue_->drainCommands(cmds);
     for (auto& cmd : cmds) {
+        if (!cmd.tryBeginExecution()) continue;
         json response;
         try {
             if (!registry_->dispatch(cmd, response))

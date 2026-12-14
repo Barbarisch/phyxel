@@ -1148,6 +1148,15 @@ float WorldGenerator::stageProfileAt(int cell, float t) const {
 
 WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
     ColumnSample col;
+    // Empty worlds are populated exclusively by authored structures. Keep a
+    // finite sentinel for surface-only consumers, while the grid-8 terrain
+    // builder uses isEmpty() to bypass rasterization at every elevation.
+    if (generationType == GenerationType::Empty) {
+        col.surfaceY = -1000000;
+        col.bedHeight = -1000000.0f;
+        col.valleyFloor = -1000000.0f;
+        return col;
+    }
     // Low-frequency climate fields, decorrelated via distinct sample offsets, mapped to [0,1].
     // Continentalness is lower-frequency still (continents larger than biomes).
     auto to01 = [](float n) { float v = (n + 1.0f) * 0.5f; return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };

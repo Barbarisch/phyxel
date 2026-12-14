@@ -223,6 +223,7 @@ void EngineRuntime::run(GameCallbacks& game) {
     }
 
     game.onShutdown();
+    game.onBeforeEngineShutdown();
     shutdown();
 }
 

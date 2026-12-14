@@ -3,10 +3,9 @@
 // light occupancy (LightingPipeline.md D / F, R8: the micro-resolution pool the probe field and the light visibility walk
 // read) built from the new store.
 //
-// One engine chunk's BlockStore (256^3 voxels of 1/8 m) -> ChunkLightOccupancy (32^3 cubes, 9^3 micro cells each):
-// a cube (one 8^3 block) with 512 solid voxels is SOLID, 0 is empty, otherwise MIXED with its 729 micro bits = the 1/8 m
-// voxel under each 1/9 m micro cell's centre -- the same sampling as WorldReads::occupiedMicro (F7.1), so what blocks
-// light is what the NPCs read. A mixed cube whose 729 samples are all air carries nothing (as buildLightOccupancy).
+// One engine chunk's BlockStore (256^3 voxels of 1/8 m) -> ChunkLightOccupancy (32^3 cubes, 8^3 native cells each):
+// a cube (one 8^3 block) with 512 solid voxels is SOLID, 0 is empty, otherwise MIXED with one occupancy bit per source
+// voxel. There is no 8-to-9 resampling: a rendered 1/8-m voxel is exactly one lighting occluder cell.
 
 #include "core/voxfound/StorageLab.h"
 #include "graphics/VoxelLightOccupancy.h"

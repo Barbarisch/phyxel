@@ -8,6 +8,7 @@
 
 #include "core/MaterialRegistry.h"
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/MaterialFaceFlags.h"
 
 using namespace Phyxel::Core;
 using namespace Phyxel::Core::VoxFound;
@@ -23,6 +24,14 @@ struct EmissiveRig : ::testing::Test {
 TEST_F(EmissiveRig, NoEmitterInThePaletteMeansNoScan) {
     EXPECT_FALSE(anyEmitter(emitterMaterials({"", "Stone", "Grass"})));
     EXPECT_TRUE(anyEmitter(emitterMaterials(palette)));
+}
+
+TEST_F(EmissiveRig, EmissiveMaterialMarksEveryVoxFoundFaceAsSelfLit) {
+    constexpr uint32_t kEmissiveFlagInFaceWord = 1u << 16;
+    EXPECT_NE(Phyxel::voxFoundMaterialFlags("glow") & kEmissiveFlagInFaceWord, 0u)
+        << "the light scan and face shader must agree that glow emits";
+    EXPECT_EQ(Phyxel::voxFoundMaterialFlags("Stone") & kEmissiveFlagInFaceWord, 0u)
+        << "ordinary material must not bypass lighting as self-emissive";
 }
 
 TEST_F(EmissiveRig, AGlowCubeIsOneLightAtItsCentreWithAFullCubesReach) {
@@ -58,4 +67,92 @@ TEST_F(EmissiveRig, ManyGlowVoxelsInOneCubeAreOneLightNotASum) {
     ASSERT_EQ(out.size(), 2u);
     EXPECT_NEAR(out[0].intensity, 1.0f, 1e-6f) << "the brightest constituent, never the sum of 64";
     EXPECT_NEAR(out[0].worldPos.x, 1.0f + 2.0f / 8.0f, 1e-5f);   // centroid of a 4^3 corner group: 1 + 2/8
+}
+
+TEST_F(EmissiveRig, ConnectedStripAcrossParentCubesBecomesOneAreaLight) {
+    // A four-metre ceiling strip is visible geometry, but it must not cost four
+    // independently selected lights or four occupancy marches per fragment.
+    for (int bx = 0; bx < 4; ++bx)
+        for (int vx = 0; vx < 8; ++vx)
+            store.set(glm::ivec3(bx * 8 + vx, 8, 8), 2);
+    std::vector<EmissiveLight> raw;
+    emissiveLightsOfChunk(store, glm::ivec3(0), emitterMaterials(palette), raw);
+    ASSERT_EQ(raw.size(), 4u);
+
+    const auto grouped = groupConnectedEmissiveLights(raw);
+    ASSERT_EQ(grouped.size(), 1u);
+    EXPECT_GT(grouped[0].areaHalfExtent.x, 1.9f);
+    EXPECT_LT(grouped[0].areaHalfExtent.y, 0.1f);
+    EXPECT_EQ(grouped[0].intensity, 1.0f);
+}
+
+TEST_F(EmissiveRig, SeparatedFixturesAndDifferentColoursDoNotMerge) {
+    EmissiveLight a, b, c;
+    a.worldPos = glm::vec3(0.5f); a.color = glm::vec3(1.0f); a.intensity = 1.0f;
+    a.boundsMin = glm::vec3(0.0f); a.boundsMax = glm::vec3(1.0f); a.power = a.volume = 1.0f;
+    b = a; b.worldPos.x = 1.5f; b.boundsMin.x = 1.0f; b.boundsMax.x = 2.0f;
+    c = b; c.color = glm::vec3(1.0f, 0.0f, 0.0f);
+    c.worldPos.x = 2.5f; c.boundsMin.x = 2.0f; c.boundsMax.x = 3.0f;
+
+    const auto grouped = groupConnectedEmissiveLights({a, b, c});
+    ASSERT_EQ(grouped.size(), 2u);
+    EXPECT_GT(grouped[0].areaHalfExtent.x, 0.9f);
+    EXPECT_EQ(grouped[1].color, c.color);
+}
+
+TEST_F(EmissiveRig, CornerTouchingEmittersRemainSeparateFixtures) {
+    EmissiveLight a, b;
+    a.worldPos = glm::vec3(0.5f); a.color = glm::vec3(1.0f); a.intensity = 1.0f;
+    a.boundsMin = glm::vec3(0.0f); a.boundsMax = glm::vec3(1.0f); a.power = a.volume = 1.0f;
+    b = a;
+    b.worldPos = glm::vec3(1.5f);
+    b.boundsMin = glm::vec3(1.0f);
+    b.boundsMax = glm::vec3(2.0f);
+
+    const auto grouped = groupConnectedEmissiveLights({a, b});
+    EXPECT_EQ(grouped.size(), 2u);
+}
+
+TEST_F(EmissiveRig, DeclaredCircuitKeepsFourSeparatedSparseLobes) {
+    std::vector<EmissiveLight> panels;
+    for (int i = 0; i < 4; ++i) {
+        EmissiveLight l;
+        l.worldPos = {float(i * 3), 4.0f, 0.0f};
+        l.boundsMin = l.worldPos - glm::vec3(0.5f, 0.05f, 0.5f);
+        l.boundsMax = l.worldPos + glm::vec3(0.5f, 0.05f, 0.5f);
+        l.color = glm::vec3(1.0f);
+        l.intensity = l.power = l.volume = 1.0f;
+        panels.push_back(l);
+    }
+    EmissiveCircuit circuit;
+    circuit.id = "ceiling_a";
+    for (const auto& p : panels) circuit.lobes.push_back({p.boundsMin, p.boundsMax});
+    const auto grouped = applyEmissiveCircuits(panels, {circuit});
+    ASSERT_EQ(grouped.size(), 1u);
+    EXPECT_EQ(grouped[0].circuitId, "ceiling_a");
+    EXPECT_EQ(grouped[0].lobeCount, 4u);
+    EXPECT_EQ(grouped[0].areaHalfExtent, glm::vec3(0.0f))
+        << "a circuit must not become one luminous enclosing box";
+    EXPECT_NE(grouped[0].stableIdentity, 0u);
+}
+
+TEST_F(EmissiveRig, CircuitFlickerIsSeededSmoothAndReturnsExactlyToSteady) {
+    EmissiveLight::Flicker f;
+    f.enabled = true;
+    f.seed = 42;
+    f.amplitude = 0.7f;
+    f.frequencyMin = 2.0f;
+    f.frequencyMax = 5.0f;
+    f.duty = 0.55f;
+    f.attackSeconds = 0.04f;
+    f.recoverySeconds = 0.08f;
+    for (int i = 0; i < 240; ++i) {
+        const double t = i / 60.0;
+        EXPECT_FLOAT_EQ(circuitFlickerFactor(f, t), circuitFlickerFactor(f, t));
+        if (i > 0)
+            EXPECT_LT(std::abs(circuitFlickerFactor(f, t) - circuitFlickerFactor(f, t - 1.0 / 60.0)), 0.5f)
+                << "frame boundary " << i;
+    }
+    f.enabled = false;
+    EXPECT_FLOAT_EQ(circuitFlickerFactor(f, 123.456), 1.0f);
 }

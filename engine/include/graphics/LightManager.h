@@ -20,7 +20,8 @@ public:
     int addPointLight(LightSource source, const PointLight& light);
     /// Add a point light with individual parameters.
     int addPointLight(LightSource source, const glm::vec3& position, const glm::vec3& color = glm::vec3(1.0f),
-                      float intensity = 1.0f, float radius = 10.0f, float extent = 0.866f);
+                      float intensity = 1.0f, float radius = 10.0f, float extent = 0.866f,
+                      const glm::vec3& areaHalfExtent = glm::vec3(0.0f));
 
     // --- Spot Lights ---
     /// Add a spot light. Returns a unique light ID.
@@ -108,9 +109,13 @@ public:
         size_t registeredPoint = 0, registeredSpot = 0;
         size_t enabledPoint = 0, enabledSpot = 0;
         size_t uploadedPoint = 0, uploadedSpot = 0;
+        size_t groupedAreaPoint = 0, groupedAreaPointUploaded = 0;
         size_t droppedPoint = 0, droppedSpot = 0;          // enabled but not uploaded (over budget)
         size_t uniquePositionsUploaded = 0;                // point + spot, positions equal within 1e-3 u
         size_t uniquePositionsRegistered = 0;
+        size_t pointTransitionsActive = 0;                 // fading point-light slots
+        uint64_t pointSelectionChurn = 0;                  // replacements started since clear
+        float minimumUploadedPointGain = 1.0f;
         size_t bySource[static_cast<size_t>(LightSource::Count)] = {};          // registered
         size_t bySourceUploaded[static_cast<size_t>(LightSource::Count)] = {};
         // Point-light radius histogram in world units: [0,2) [2,4) [4,6) [6,8) [8,10) [10,15) [15,inf)
@@ -138,6 +143,11 @@ private:
         SpotLight light;
         LightSource source = LightSource::Api;
     };
+    struct PointSelectionSlot {
+        int id = -1;
+        float gain = 1.0f;
+        bool outgoing = false;
+    };
 
     std::vector<PointLightEntry> pointLights_;
     std::vector<SpotLightEntry> spotLights_;
@@ -149,8 +159,18 @@ private:
     LightBufferGPU gpuBuffer_;
     std::vector<int> uploadedPointIds_;   ///< ids chosen by the last getGPUData (census)
     std::vector<int> uploadedSpotIds_;
+    std::vector<PointSelectionSlot> pointSelectionSlots_;
+    uint64_t pointSelectionChurn_ = 0;
     double lastSelectMs_ = 0.0;
     uint64_t selections_ = 0;
+
+    // A current slot wins ties against a newcomer until the newcomer is at
+    // least this much more relevant. Replacements fade in small batches so a
+    // camera move cannot switch the whole lighting solution in one frame.
+    static constexpr float kPointSelectionHysteresis = 1.0f;
+    static constexpr float kPointSelectionFadeSeconds = 0.20f;
+    static constexpr float kSelectionStepSeconds = 1.0f / 60.0f;
+    static constexpr size_t kMaxConcurrentPointTransitions = 4;
 
     /// Distance from the viewer to a light's sphere of influence (negative = viewer inside it).
     /// Lower is more relevant. See getGPUData for why radius is subtracted.

@@ -18,10 +18,11 @@ public:
     glm::vec3 pos{0, 1, 0};
     float speed = 3.0f;
     bool frozen = false;      // a wedge: stepToward reports no movement
+    bool blockLowZ = false;   // a closed lower corridor invisible to the first route
     int stops = 0;
     glm::vec3 position() const override { return pos; }
     float stepToward(const glm::vec3& target, float dt) override {
-        if (frozen) return 0.0f;
+        if (frozen || (blockLowZ && target.z < 2.0f)) return 0.0f;
         glm::vec3 to = target - pos; to.y = 0.0f;
         const float d = std::sqrt(to.x * to.x + to.z * to.z);
         if (d < 1e-5f) return 0.0f;
@@ -140,7 +141,57 @@ TEST(ClickToMoveTest, CancelStopsTheBodyAndDoesNotFireOnArrive) {
     EXPECT_EQ(arrived, 0);
 }
 
-TEST(ClickToMoveTest, AWalkThatMakesNoProgressEndsAsStalled) {
+TEST(ClickToMoveTest, AChangedBlockerGetsABoundedReplanAndThenArrives) {
+    MockBody body; body.pos = {0.5f, 1.0f, 0.5f}; body.frozen = true;
+    ClickToMove c;
+    c.setBodyProvider([&] { return &body; });
+    ASSERT_TRUE(c.requestWalkTo({9.5f, 1.0f, 0.5f}));
+    float elapsed = 0.0f;
+    while (c.active() && c.replanCount() == 0 && elapsed < 5.0f) {
+        c.tick(0.05f); elapsed += 0.05f;
+    }
+    ASSERT_EQ(c.replanCount(), 1);
+    body.frozen = false; // e.g. a door opened while the route was being retried
+    run(c);
+    EXPECT_EQ(c.lastResult(), ClickToMove::Result::Arrived);
+    EXPECT_LE(hdist(body.pos, {9.5f, 1.0f, 0.5f}), ClickToMove::kGoalRadius + 1e-3f);
+}
+
+TEST(ClickToMoveTest, ReplanCanSelectTheOtherInteriorCorridor) {
+    // The first graph routes through the lower gap, where a nav-invisible door
+    // blocks the body. The graph provider then exposes an updated upper-gap
+    // graph; the bounded recovery must plan around the opposite corner.
+    NavGraph lower(wallWorld(true));
+    lower.buildRegion({0, 0}, {8, 8}, humanoid());
+    auto upperWorld = [](const glm::ivec3& p) -> bool {
+        if (p.y == 0) return true;
+        if (p.x == 4 && p.y >= 1 && p.y <= 3) return p.z < 7;
+        return false;
+    };
+    NavGraph upper(upperWorld);
+    upper.buildRegion({0, 0}, {8, 8}, humanoid());
+
+    MockBody body; body.pos = {1.5f, 1.0f, 6.5f}; body.blockLowZ = true;
+    ClickToMove c;
+    int graphReads = 0;
+    c.setBodyProvider([&] { return &body; });
+    c.setGraphProvider([&]() -> const NavGraph* {
+        return graphReads++ < 2 ? &lower : &upper; // plan+radii, then the recovery
+    });
+    c.setAgent(humanoid());
+    ASSERT_TRUE(c.requestWalkTo({7.5f, 1.0f, 6.5f}));
+    float maxZ = body.pos.z;
+    int ticks = 0;
+    while (c.active() && ticks++ < 4000) {
+        c.tick(0.05f);
+        maxZ = std::max(maxZ, body.pos.z);
+    }
+    EXPECT_EQ(c.lastResult(), ClickToMove::Result::Arrived);
+    EXPECT_EQ(c.replanCount(), 1);
+    EXPECT_GT(maxZ, 7.0f) << "the recovery used the updated upper corridor";
+}
+
+TEST(ClickToMoveTest, AWalkThatMakesNoProgressReplansThenEndsAsStalled) {
     MockBody body; body.pos = {0.5f, 1.0f, 0.5f};
     ClickToMove c;
     c.setBodyProvider([&] { return &body; });
@@ -150,8 +201,10 @@ TEST(ClickToMoveTest, AWalkThatMakesNoProgressEndsAsStalled) {
     float elapsed = 0.0f;
     while (c.active() && elapsed < 10.0f) { c.tick(0.05f); elapsed += 0.05f; }
     EXPECT_EQ(c.lastResult(), ClickToMove::Result::Stalled);
-    EXPECT_LE(elapsed, ClickToMove::kStallSeconds + 0.1f) << "reported within the stall window";
-    EXPECT_EQ(body.stops, 1);
+    EXPECT_EQ(c.replanCount(), ClickToMove::kMaxReplans);
+    EXPECT_LE(elapsed, ClickToMove::kStallSeconds * (ClickToMove::kMaxReplans + 1) + 0.2f)
+        << "reported after the bounded recovery windows";
+    EXPECT_EQ(body.stops, ClickToMove::kMaxReplans + 1);
 }
 
 TEST(ClickToMoveTest, GroundPickHitsTheCubeUnderTheCursorAndStandsOnItsTop) {

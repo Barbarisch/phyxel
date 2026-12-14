@@ -10,6 +10,7 @@
 #include "graphics/Animation.h"
 #include "core/NavGrid.h"
 #include "core/NavGraph.h"
+#include "core/NavigationMetadata.h"
 #include "core/PathService.h"
 #include "core/AStarPathfinder.h"
 #include <string>
@@ -44,7 +45,8 @@ enum class NPCBehaviorType {
     BehaviorTree,    ///< AI-driven via BehaviorTree / UtilityAI
     Scheduled,       ///< Schedule-driven: time-aware behavior tree
     Combat,          ///< Real-time melee enemy (CombatBehavior): approach/strafe/attack/back-off
-    RangedCaster     ///< Real-time spellcaster (RangedCasterBehavior): hold range, cast on cooldown
+    RangedCaster,    ///< Real-time spellcaster (RangedCasterBehavior): hold range, cast on cooldown
+    RangedWeapon     ///< Real-time bow/firearm user (RangedWeaponBehavior)
 };
 
 /// NPCManager owns NPC entities and manages their lifecycle.
@@ -90,6 +92,23 @@ public:
     using ObstacleBoxProvider =
         std::function<std::vector<std::pair<glm::vec3, glm::vec3>>()>;
     void setNavObstacleProvider(ObstacleBoxProvider p) { m_obstacleProvider = std::move(p); }
+
+    /// Package-authored navigation semantics. They affect only whether static
+    /// solids may support surfaces; collision remains authoritative.
+    NavigationMetadata& navigationMetadata() { return m_navigationMetadata; }
+    const NavigationMetadata& navigationMetadata() const { return m_navigationMetadata; }
+
+    using DoorTraversalRequest =
+        std::function<bool(const glm::vec3& from, const glm::vec3& to)>;
+    /// Wire companion no-path recovery to the host's door system. Existing and
+    /// future NPCs receive the same request hook.
+    void setDoorTraversalRequest(DoorTraversalRequest request);
+
+    /// Resnapshot non-voxel obstacles and incrementally rebuild only graph
+    /// columns touched by boxes that appeared, disappeared, or changed. Use for
+    /// doors and other runtime fixtures; a full buildNavGrid() is unnecessary.
+    /// Returns the number of changed obstacle boxes.
+    size_t refreshNavObstacles();
 
     /// SPAWN GATE (user directive 2026-07-28: "it should be impossible (by default) to
     /// generate a character inside a wall/object/static voxel"). Every NPC spawn resolves
@@ -187,6 +206,20 @@ public:
                                               float damage)>;
     void setCasterCastHook(CasterCastHook hook) { m_casterCastHook = std::move(hook); }
 
+    using RangedWeaponFireHook = std::function<bool(const std::string& sourceId,
+                                                     const std::string& weaponId,
+                                                     const std::string& targetId)>;
+    void setRangedWeaponFireHook(RangedWeaponFireHook hook) {
+        m_rangedWeaponFireHook = std::move(hook);
+    }
+    using RangedWeaponPoseHook = std::function<void(const std::string& sourceId,
+                                                     const std::string& weaponId,
+                                                     const std::string& targetId,
+                                                     const std::string& semantic)>;
+    void setRangedWeaponPoseHook(RangedWeaponPoseHook hook) {
+        m_rangedWeaponPoseHook = std::move(hook);
+    }
+
     /// Visit every live NPC (suspension sweeps on combat edges, bulk queries).
     void forEachNPC(const std::function<void(Scene::NPCEntity&)>& fn) {
         for (auto& [name, npc] : m_npcs) if (npc) fn(*npc);
@@ -251,6 +284,8 @@ public:
     void onRegionChanged(const glm::ivec3& minPos, const glm::ivec3& maxPos);
 
 private:
+    void rasterizeNavObstacles();
+
     Physics::PhysicsWorld* m_physicsWorld = nullptr;
     EntityRegistry* m_entityRegistry = nullptr;
     Graphics::LightManager* m_lightManager = nullptr;
@@ -263,6 +298,8 @@ private:
     void updateTorches(float deltaTime);
     bool m_allowEmbeddedSpawns = false;                     ///< spawn-gate escape hatch (see setter)
     ObstacleBoxProvider m_obstacleProvider;                 ///< non-voxel nav obstacles (see setter)
+    NavigationMetadata m_navigationMetadata;
+    DoorTraversalRequest m_doorTraversalRequest;            ///< follower recovery through unlocked doors
     std::unordered_set<int64_t> m_navObstacles;             ///< cubes touched by any box (rebuilt per buildNavGrid)
     /// Obstacle boxes in MICRO coordinates (lo inclusive, hi exclusive) + a cube -> box index,
     /// so the micro sampler answers "is this 1/9-m cell inside a prop" in O(boxes in cube).
@@ -275,6 +312,8 @@ private:
     /// Owns all NPC entities. Key = NPC name.
     std::unordered_map<std::string, std::unique_ptr<Scene::NPCEntity>> m_npcs;
     CasterCastHook m_casterCastHook;   ///< handed to RangedCasterBehavior on spawn
+    RangedWeaponFireHook m_rangedWeaponFireHook;
+    RangedWeaponPoseHook m_rangedWeaponPoseHook;
     Scene::AnimatedVoxelCharacter::WaterHooks m_waterHooks;  // copied onto each spawn (Phase E)
 
     /// Cached .anim templates: animFile -> {skeleton, voxelModel, clips}

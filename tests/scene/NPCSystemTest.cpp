@@ -4,12 +4,14 @@
 #include "scene/behaviors/PatrolBehavior.h"
 #include "core/NPCManager.h"
 #include "core/InteractionManager.h"
+#include "core/interactions/NPCInteractionHandler.h"
 #include "core/NavGrid.h"
 #include "core/AStarPathfinder.h"
 #include "core/NavGraph.h"
 #include <unordered_set>
 #include "core/EntityRegistry.h"
 #include "scene/Entity.h"
+#include "scene/NPCEntity.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
@@ -415,4 +417,24 @@ TEST(InteractionManagerInteractWith, RefusesWithoutACallbackOrAnNpcAndNeverCalls
     im.setInteractCallback([&](Phyxel::Scene::NPCEntity*) { ++calls; });
     EXPECT_FALSE(im.interactWith(nullptr)) << "a null npc is refused even with a callback";
     EXPECT_EQ(calls, 0);
+}
+
+TEST(InteractionManagerInteractWith, UsesRegisteredNpcHandlerCallback) {
+    Phyxel::Core::EntityRegistry entities;
+    Phyxel::Core::InteractionHandlerRegistry handlers;
+    handlers.registerHandler("npc",
+        std::make_unique<Phyxel::Core::NPCInteractionHandler>(&entities));
+
+    Phyxel::Core::InteractionManager interactions;
+    interactions.setHandlerRegistry(&handlers);
+    int calls = 0;
+    interactions.setInteractCallback(
+        [&](Phyxel::Scene::NPCEntity*) { ++calls; });
+
+    // A missing model is intentional: direct named-NPC interaction needs only
+    // a valid entity, not render or physics state.
+    Phyxel::Scene::NPCEntity npc(nullptr, glm::vec3(0.0f), "Test NPC",
+                                 "__interaction_test_missing__.anim");
+    EXPECT_TRUE(interactions.interactWith(&npc));
+    EXPECT_EQ(calls, 1);
 }

@@ -243,6 +243,22 @@ TEST(FineVoxelMerge, DifferentMaterialOrTintNeverMerges) {
     EXPECT_EQ(mats.count("Metal"), 2u);
 }
 
+TEST(FineVoxelMerge, LegacyCubeSubcubeAndMicrocubeKeepAuthoredTint) {
+    auto tmpl = loadOk(writeTempTemplate("legacy_tint_conversion",
+        "C 0 0 0 Stone tint=#102030\n"
+        "S 1 0 0 0 1 2 Wood tint=#405060\n"
+        "M 2 0 0 1 1 1 0 2 1 glow_blue tint=#7080f0\n"));
+
+    auto voxels = ItemPropManager::voxelsFromTemplate(tmpl);
+    ASSERT_EQ(voxels.size(), 3u);
+    EXPECT_EQ(voxels[0].materialName, "Stone");
+    EXPECT_EQ(voxels[0].tint, 0x102030u);
+    EXPECT_EQ(voxels[1].materialName, "Wood");
+    EXPECT_EQ(voxels[1].tint, 0x405060u);
+    EXPECT_EQ(voxels[2].materialName, "glow_blue");
+    EXPECT_EQ(voxels[2].tint, 0x7080F0u);
+}
+
 TEST(FineVoxelMerge, DeterministicAcrossLoads) {
     std::string body = "# grid: 27\n";
     // An asymmetric L of two materials.

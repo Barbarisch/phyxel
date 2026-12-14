@@ -302,6 +302,59 @@ vec3 phxAgxContrast(vec3 x) {
           -  0.00232;
 }
 
+/// Closest usable sample inside a bounded area emitter. Sampling the exact AABB
+/// boundary can quantize into a solid occupancy cell and make the fixture
+/// shadow itself; half an occupancy cell keeps the visibility endpoint inside
+/// the measured emitter body. A zero half-extent preserves ordinary point
+/// lights exactly.
+vec3 phxAreaLightSample(vec3 center, vec3 areaHalfExtent, vec3 receiver) {
+    // Area emitters are authored from VoxFound's native 1/8-m voxels. Stay half a source voxel
+    // inside their measured bounds instead of using the legacy 1/9 occupancy cell size.
+    vec3 sampleHalf = max(areaHalfExtent - vec3(0.5 / 8.0), vec3(0.0));
+    return center + clamp(receiver - center, -sampleHalf, sampleHalf);
+}
+
+/// Closest point on the sparse union of an authored circuit's fixture lobes.
+/// This deliberately does not sample the enclosing circuit AABB: empty space
+/// between panels is not an emitter.
+void phxSparseAreaLightDomain(vec3 center, vec3 areaHalfExtent,
+                              vec4 lobeCenterOffset[4], vec4 lobeHalfExtent[4],
+                              vec3 receiver, out vec3 samplePosition,
+                              out vec3 sampleCenter, out vec3 sampleHalfExtent) {
+    int count = clamp(int(lobeHalfExtent[0].w + 0.5), 0, 4);
+    if (count == 0) {
+        samplePosition = phxAreaLightSample(center, areaHalfExtent, receiver);
+        sampleCenter = center;
+        sampleHalfExtent = areaHalfExtent;
+        return;
+    }
+    samplePosition = center;
+    sampleCenter = center;
+    sampleHalfExtent = vec3(0.0);
+    float bestD2 = 3.402823e38;
+    for (int i = 0; i < count; ++i) {
+        vec3 c = center + lobeCenterOffset[i].xyz;
+        vec3 halfExtent = max(lobeHalfExtent[i].xyz - vec3(0.5 / 8.0), vec3(0.0));
+        vec3 candidate = c + clamp(receiver - c, -halfExtent, halfExtent);
+        float d2 = dot(receiver - candidate, receiver - candidate);
+        if (d2 < bestD2) {
+            bestD2 = d2;
+            samplePosition = candidate;
+            sampleCenter = c;
+            sampleHalfExtent = lobeHalfExtent[i].xyz;
+        }
+    }
+}
+
+vec3 phxSparseAreaLightSample(vec3 center, vec3 areaHalfExtent,
+                              vec4 lobeCenterOffset[4], vec4 lobeHalfExtent[4],
+                              vec3 receiver) {
+    vec3 samplePosition, sampleCenter, sampleHalfExtent;
+    phxSparseAreaLightDomain(center, areaHalfExtent, lobeCenterOffset, lobeHalfExtent,
+                             receiver, samplePosition, sampleCenter, sampleHalfExtent);
+    return samplePosition;
+}
+
 /// Apply exposure and the selected tone curve, returning a LINEAR value.
 ///   curve 0 = none (raw linear x exposure — the A/B control, and the old look)
 ///   curve 1 = AgX

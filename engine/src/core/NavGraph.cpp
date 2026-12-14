@@ -52,8 +52,9 @@ NavGraph::NavGraph(ChunkManager* chunkManager) : m_chunkManager(chunkManager) {
     }
 }
 NavGraph::NavGraph(VoxelQueryFunc queryFunc) : m_queryFunc(std::move(queryFunc)) {}
-NavGraph::NavGraph(CellFillFunc fill, MicroQueryFunc micro)
-    : m_fillFunc(std::move(fill)), m_microFunc(std::move(micro)) {}
+NavGraph::NavGraph(CellFillFunc fill, MicroQueryFunc micro, MicroQueryFunc support)
+    : m_fillFunc(std::move(fill)), m_microFunc(std::move(micro)),
+      m_supportFunc(std::move(support)) {}
 
 int64_t NavGraph::packKey(int x, int z) {
     return (static_cast<int64_t>(static_cast<uint32_t>(x)) << 32) |
@@ -117,6 +118,10 @@ bool NavGraph::microSolid(const glm::ivec3& micro, FillCache& cache) const {
     }
 }
 
+bool NavGraph::microSupports(const glm::ivec3& micro, FillCache& cache) const {
+    return m_supportFunc ? m_supportFunc(micro) : microSolid(micro, cache);
+}
+
 bool NavGraph::boxFits(int fx, int fy, int fz, int hw, int heightMicro, FillCache& cache) const {
     int xs[5], zs[5];
     footprint(fx, fz, hw, xs, zs);
@@ -140,7 +145,7 @@ bool NavGraph::boxSupported(int fx, int fy, int fz, int hw, FillCache& cache) co
     int xs[5], zs[5];
     footprint(fx, fz, hw, xs, zs);
     for (int i = 0; i < 5; ++i)
-        if (microSolid({xs[i], fy - 1, zs[i]}, cache)) return true;
+        if (microSupports({xs[i], fy - 1, zs[i]}, cache)) return true;
     return false;
 }
 
@@ -620,6 +625,53 @@ bool NavGraph::hasClearWalk(const glm::vec3& a, const glm::vec3& b,
     return hasClearWalkCore(a, b, agent);
 }
 
+int NavGraph::minimumSlackOnSegmentCore(const glm::vec3& a, const glm::vec3& b) const {
+    if (!microMode()) return 4;
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 1e-6f) return 4;
+    const int steps = std::max(1, static_cast<int>(std::ceil(dist / 0.25f)));
+    const NavNodeId start = surfaceAt(a);
+    const NavNodeId end = surfaceAt(b);
+    if (!start.valid() || !end.valid()) return -1;
+
+    NavNodeId cur = start;
+    int minimum = 4;
+    auto cross = [&](NavNodeId from, int nx, int nz, NavNodeId& out) -> bool {
+        const NavSurface* s = surface(from);
+        if (!s) return false;
+        const int d = dirIndex(nx - from.x, nz - from.z);
+        if (d < 0 || s->edge[d] < 0) return false;
+        minimum = std::min(minimum, static_cast<int>(s->slack[d]));
+        out = NavNodeId{nx, nz, s->edge[d]};
+        return true;
+    };
+
+    for (int i = 1; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const int cx = static_cast<int>(std::floor(a.x + dx * t));
+        const int cz = static_cast<int>(std::floor(a.z + dz * t));
+        if (cx == cur.x && cz == cur.z) continue;
+        const int ddx = cx - cur.x, ddz = cz - cur.z;
+        if (std::abs(ddx) > 1 || std::abs(ddz) > 1) return -1;
+        NavNodeId next;
+        if (ddx != 0 && ddz != 0) {
+            // Match hasClearWalkCore's conservative corner rule: both
+            // orthogonal routes must exist. Account for every edge because a
+            // tight edge on either route constrains the physical line.
+            NavNodeId midA, midB, viaA, viaB;
+            if (!cross(cur, cx, cur.z, midA) || !cross(midA, cx, cz, viaA) ||
+                !cross(cur, cur.x, cz, midB) || !cross(midB, cx, cz, viaB))
+                return -1;
+            next = viaA;
+        } else {
+            if (!cross(cur, cx, cz, next)) return -1;
+        }
+        cur = next;
+    }
+    return cur == end ? minimum : -1;
+}
+
 std::vector<glm::vec3> NavGraph::smoothWaypoints(const std::vector<glm::vec3>& raw,
                                                  const NavAgentProfile& agent) const {
     if (raw.size() <= 2) return raw;
@@ -649,9 +701,26 @@ float NavGraph::arrivalRadiusAt(const glm::vec3& worldPos) const {
 }
 
 std::vector<float> NavGraph::arrivalRadii(const std::vector<glm::vec3>& waypoints) const {
+    std::shared_lock lock(m_mutex);
     std::vector<float> out;
     out.reserve(waypoints.size());
-    for (const auto& w : waypoints) out.push_back(arrivalRadiusAt(w));
+    for (size_t i = 0; i < waypoints.size(); ++i) {
+        bool tight = false;
+        if (microMode()) {
+            if (const NavSurface* s = surface(surfaceAt(waypoints[i])))
+                tight = s->tightCell();
+            // G-79 follow-up, measured on the Endar Spire transition: a
+            // smoothed line can start in an open cell and encounter a zero-
+            // slack corridor later. Advancing this waypoint loosely starts the
+            // real body off the exact line that hasClearWalk proved, while a
+            // replan succeeds only because its start-cell centre realigns it.
+            if (!tight && i + 1 < waypoints.size()) {
+                const int slack = minimumSlackOnSegmentCore(waypoints[i], waypoints[i + 1]);
+                tight = slack >= 0 && slack < 4;
+            }
+        }
+        out.push_back(tight ? kArriveTight : kArriveLoose);
+    }
     return out;
 }
 

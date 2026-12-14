@@ -78,7 +78,7 @@ void main() {
 
     vec3 radiance = phxAtmosphereBodies(dir, push.toSun.xyz, altitudeM,
                                         ubo.skyBodyDirRadius, ubo.skyBodyDisc,
-                                        ubo.skyBodyLitDir, ubo.skyBodyCount);
+                                        ubo.skyBodyLitDir, ubo.skyBodyCount, push.toMoon.w);
 
     // The SAME exposure and curve the world uses. A sky with its own would drift from the ground it
     // meets, and that seam is the most visible artifact available.

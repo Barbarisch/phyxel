@@ -12,6 +12,7 @@
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/NPCEntity.h"
 #include "scene/behaviors/CombatBehavior.h"
+#include "scene/behaviors/RangedWeaponBehavior.h"
 #include "utils/Logger.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -29,6 +30,9 @@ NpcHeldItems::~NpcHeldItems() { clear(); }
 std::string NpcHeldItems::desiredItem(const Scene::NPCEntity& npc) {
     std::string id;
     if (auto* cb = dynamic_cast<const Scene::CombatBehavior*>(npc.getBehavior())) id = cb->getWeaponId();
+    if (id.empty())
+        if (auto* rb = dynamic_cast<const Scene::RangedWeaponBehavior*>(npc.getBehavior()))
+            id = rb->weaponId();
     // The hand shows whatever is EQUIPPED (equip_item -> EquipmentSlots MainHand) - the real
     // fine-voxel item template, same path as the player (upstream, 2026-09-29).
     if (id.empty())
@@ -58,6 +62,23 @@ std::string NpcHeldItems::heldItem(const std::string& npcName) const {
 std::string NpcHeldItems::heldMeshId(const std::string& npcName) const {
     auto it = m_held.find(npcName);
     return it == m_held.end() ? std::string() : it->second.kinId;
+}
+
+bool NpcHeldItems::heldWorldAabb(const std::string& npcName, glm::vec3& outMin,
+                                 glm::vec3& outMax) const {
+    const auto it = m_held.find(npcName);
+    return m_kin && it != m_held.end() && !it->second.kinId.empty()
+        && m_kin->worldAabb(it->second.kinId, outMin, outMax);
+}
+
+bool NpcHeldItems::heldWorldPoint(const std::string& npcName,
+                                  const glm::vec3& localPoint,
+                                  glm::vec3& outWorld) const {
+    const auto it = m_held.find(npcName);
+    if (!m_kin || it == m_held.end() || it->second.kinId.empty()) return false;
+    outWorld = glm::vec3(m_kin->getTransform(it->second.kinId) *
+                         glm::vec4(localPoint, 1.0f));
+    return true;
 }
 
 namespace {
