@@ -9,6 +9,8 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec4 fragColor;   // .a carries per-character opacity
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragWorldPos;
+layout(location = 3) out vec4 fragBakedLight;
+layout(location = 4) out vec2 fragSurface;
 
 // Cube vertices (positions)
 const vec3 positions[36] = vec3[36](
@@ -65,4 +67,6 @@ void main() {
     fragColor = pushConsts.color;         // keep alpha: incorporeal undead
     fragNormal = mat3(pushConsts.model) * inNormal;
     fragWorldPos = worldPos.xyz;
+    fragBakedLight = vec4(1.0, 0.0, 0.0, 0.0);
+    fragSurface = vec2(0.5, 0.0);
 }

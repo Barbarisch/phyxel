@@ -20,6 +20,53 @@ enum class MorphologyType {
     Unknown      ///< Unrecognized skeleton — falls back to Humanoid behavior
 };
 
+/// One box in a bone-local appearance cluster. A cluster keeps several small,
+/// differently colored voxel pieces under one logical attachment so authored
+/// faces, uniforms, hair, and armor do not consume the full attachment budget.
+struct AppearanceAttachmentPart {
+    glm::vec3 size{0.1f};
+    glm::vec3 offset{0.0f};
+    glm::vec4 color{0.7f, 0.7f, 0.7f, 1.0f};
+    std::string label;
+    // Lightweight surface response for the character shader. Values stay
+    // normalized and deliberately avoid coupling appearance details to the
+    // world material registry.
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+};
+
+/// One lightweight visual form parented to a skeleton bone. These are appearance
+/// details rather than gameplay items: helmets, badges, shoulder plates, packs,
+/// and similar silhouette pieces that should follow animation without requiring
+/// a separate character mesh. Values are expressed in the target bone's local
+/// model space.
+struct AppearanceAttachment {
+    std::string bone;
+    glm::vec3 size{0.1f};
+    glm::vec3 offset{0.0f};
+    glm::vec4 color{0.7f, 0.7f, 0.7f, 1.0f};
+    std::string label;
+    // Euler degrees applied in bone-local space after the attachment offset.
+    // This keeps authored equipment aligned to the animated bone while allowing
+    // crossed straps, swept hair, holsters, and canted armor silhouettes.
+    glm::vec3 rotationDegrees{0.0f};
+    // "box" keeps the legacy single cuboid. "tapered" emits four stacked
+    // voxel slices along local Y, scaling the X/Z cross-section toward +Y.
+    // "rounded" emits a compact 3x5x3 voxel ellipsoid for heads and other
+    // forms that need a readable silhouette from more than one view. "capsule"
+    // emits five symmetric tapered slices for inexpensive limb/body contours.
+    // "faceted" emits five solid cross-sections whose X/Z extent interpolates
+    // toward tipScale, removing box corners from tunics, armor, and body shells.
+    // Every form is still one logical attachment and one animated bone group.
+    std::string shape{"box"};
+    glm::vec3 tipScale{1.0f};
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+    // Used only by shape="cluster". Part offsets are relative to the attachment
+    // transform after its own offset and rotation have been applied.
+    std::vector<AppearanceAttachmentPart> parts;
+};
+
 /// Detect morphology from a skeleton's bone names.
 MorphologyType detectMorphology(const Skeleton& skeleton);
 MorphologyType detectMorphology(const std::vector<std::string>& boneNames);
@@ -58,6 +105,12 @@ struct CharacterAppearance {
     glm::vec4 legColor    {0.2f, 0.2f, 0.8f, 1.0f};   // region4
     glm::vec4 defaultColor{0.7f, 0.7f, 0.7f, 1.0f};   // catch-all
 
+    // ---- Character surface response ----
+    // Defaults reproduce the historical medium-gloss character lighting.
+    // Attachments and cluster parts may override these values independently.
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+
     // ---- Proportion scales (1.0 = default) ----
     float heightScale = 1.0f;   // Overall height multiplier
     float bulkScale   = 1.0f;   // Width/thickness multiplier
@@ -82,6 +135,12 @@ struct CharacterAppearance {
     // chain after animation sampling — hunched brutes (ogre ~12) vs upright
     // (0). Applied at pose time, so it shows in every clip.
     float postureLeanDeg = 0.0f;
+
+    // ---- Lightweight equipment / silhouette details ----
+    // Parsed from appearance.attachments. The renderer resolves friendly bone
+    // aliases ("Head", "Spine2") against namespaced rigs such as
+    // "mixamorig:Head". Missing bones are skipped with a diagnostic.
+    std::vector<AppearanceAttachment> attachments;
 
     /// Get the color for a bone based on its name, using morphology-aware mapping.
     glm::vec4 getColorForBone(const std::string& boneName) const;

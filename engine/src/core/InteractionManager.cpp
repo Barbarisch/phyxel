@@ -8,6 +8,7 @@
 #include "core/interactions/NPCInteractionHandler.h"
 #include "scene/NPCEntity.h"
 #include "utils/Logger.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Phyxel {
@@ -27,7 +28,22 @@ void InteractionManager::setInteractCallback(InteractCallback callback) {
 }
 
 bool InteractionManager::interactWith(Scene::NPCEntity* npc) {
-    if (!npc || !m_fallbackNPCCallback) return false;
+    if (!npc) return false;
+
+    // setInteractCallback() forwards to the registered NPC handler once the
+    // registry exists.  The test API calls this method directly, so looking
+    // only at the legacy fallback callback made named-NPC interaction silently
+    // fail in every modern generated game.
+    if (m_handlerRegistry) {
+        if (auto* h = dynamic_cast<NPCInteractionHandler*>(m_handlerRegistry->getHandler("npc"))) {
+            InteractionContext ctx;
+            ctx.npc = npc;
+            h->execute(ctx);
+            return true;
+        }
+    }
+
+    if (!m_fallbackNPCCallback) return false;
     m_fallbackNPCCallback(npc);
     return true;
 }
@@ -73,121 +89,203 @@ nlohmann::json InteractionManager::buildSeatTypeData(const InteractionPoint& pt)
     };
 }
 
-void InteractionManager::update(float dt, const glm::vec3& playerPos, const glm::vec3& playerFront) {
+void InteractionManager::update(float dt, const glm::vec3& playerPos,
+                                const glm::vec3& playerFront) {
+    m_candidates.clear();
+    if (m_cooldownTimer > 0.0f) m_cooldownTimer -= dt;
+
+    const glm::vec3 flatFront(playerFront.x, 0.0f, playerFront.z);
+    const bool hasFront = glm::dot(flatFront, flatFront) > 0.001f;
+    const glm::vec3 front = hasFront ? glm::normalize(flatFront) : glm::vec3(0.0f);
+    auto score = [&](const glm::vec3& target, float radius, int priority,
+                     float& distance, float& alignment) {
+        const glm::vec3 delta = target - playerPos;
+        distance = glm::length(delta);
+        const glm::vec3 flatDelta(delta.x, 0.0f, delta.z);
+        alignment = hasFront && glm::dot(flatDelta, flatDelta) > 0.001f
+            ? glm::dot(front, glm::normalize(flatDelta)) : 0.0f;
+        const float view = hasFront
+            ? glm::clamp((alignment + 1.0f) * 0.5f, 0.0f, 1.0f) : 0.5f;
+        const float proximity = 1.0f - glm::clamp(
+            distance / std::max(radius, 0.01f), 0.0f, 1.0f);
+        // Priority is a tie-breaker, never an override for what the player faces.
+        return view * 4.0f + proximity * 3.0f + priority * 0.005f;
+    };
+    auto isOccluded = [&](const glm::vec3& target) {
+        return m_occlusionTest && m_occlusionTest(
+            playerPos + glm::vec3(0.0f, 1.4f, 0.0f),
+            target + glm::vec3(0.0f, 0.2f, 0.0f));
+    };
+
+    if (m_registry) {
+        int priority = 50;
+        float defaultRadius = 3.0f;
+        if (m_handlerRegistry) {
+            if (auto* handler = m_handlerRegistry->getHandler("npc")) {
+                priority = handler->getPriority();
+                defaultRadius = handler->getDefaultRadius();
+            }
+        }
+        for (const auto& [id, entity] : m_registry->getEntitiesByType("npc")) {
+            auto* npc = dynamic_cast<Scene::NPCEntity*>(entity);
+            if (!npc) continue;
+            if (auto* health = npc->getHealthComponent(); health && !health->isAlive()) continue;
+            const float radius = npc->getInteractionRadius() > 0.0f
+                ? npc->getInteractionRadius() : defaultRadius;
+            const glm::vec3 target = npc->getPosition();
+            if (glm::distance(target, playerPos) >= radius || isOccluded(target)) continue;
+
+            TargetCandidate candidate;
+            candidate.key = "npc\x1f" + id;
+            candidate.type = "npc";
+            candidate.id = id;
+            candidate.name = npc->getName();
+            candidate.promptText = "Talk to " + npc->getName();
+            candidate.worldPos = target;
+            candidate.npc = npc;
+            candidate.score = score(target, radius, priority,
+                                    candidate.distance, candidate.viewAlignment);
+            m_candidates.push_back(std::move(candidate));
+        }
+    }
+
+    if (m_placedObjects && m_handlerRegistry) {
+        for (const auto& [type, handler] : m_handlerRegistry->getHandlers()) {
+            if (type == "npc") continue;
+            const float defaultRadius = handler->getDefaultRadius();
+            const int priority = handler->getPriority();
+            for (const auto& result : m_placedObjects->findFreePointsEx(
+                     playerPos, playerFront, defaultRadius, type)) {
+                const PlacedObject* object = m_placedObjects->get(result.objectId);
+                if (!object) continue;
+                const InteractionPoint* point = nullptr;
+                for (const auto& candidatePoint : object->interactionPoints) {
+                    if (candidatePoint.pointId != result.pointId) continue;
+                    if (candidatePoint.supportsArchetype(m_playerArchetype))
+                        point = &candidatePoint;
+                    break;
+                }
+                if (!point || isOccluded(point->worldPos)) continue;
+
+                TargetCandidate candidate;
+                candidate.key = type + "\x1f" + result.objectId + "\x1f" + result.pointId;
+                candidate.type = type;
+                candidate.id = result.objectId;
+                candidate.pointId = result.pointId;
+                InteractionContext promptContext;
+                promptContext.objectId = result.objectId;
+                promptContext.pointId = result.pointId;
+                promptContext.templateName = object->templateName;
+                promptContext.worldPos = point->worldPos;
+                promptContext.facingYaw = point->facingYaw;
+                promptContext.objectRotation = point->objectRotation;
+                promptContext.playerArchetype = m_playerArchetype;
+                candidate.name = point->promptText.empty()
+                    ? handler->getPrompt(promptContext) : point->promptText;
+                candidate.promptText = candidate.name;
+                candidate.worldPos = point->worldPos;
+                candidate.placed.found = true;
+                candidate.placed.type = type;
+                candidate.placed.objectId = result.objectId;
+                candidate.placed.pointId = result.pointId;
+                candidate.placed.templateName = object->templateName;
+                candidate.placed.worldPos = point->worldPos;
+                candidate.placed.facingYaw = point->facingYaw;
+                candidate.placed.objectRotation = point->objectRotation;
+                candidate.placed.promptText = point->promptText;
+                candidate.placed.priority = priority;
+                candidate.placed.typeData = type == "seat"
+                    ? buildSeatTypeData(*point) : nlohmann::json::object();
+                const float radius = point->interactionRadius > 0.0f
+                    ? point->interactionRadius : defaultRadius;
+                candidate.score = score(candidate.worldPos, radius, priority,
+                                        candidate.distance, candidate.viewAlignment);
+                m_candidates.push_back(std::move(candidate));
+            }
+        }
+    }
+
+    std::sort(m_candidates.begin(), m_candidates.end(), [](const auto& a, const auto& b) {
+        if (a.score != b.score) return a.score > b.score;
+        return a.key < b.key;
+    });
+
+    const TargetCandidate* selected = nullptr;
+    if (m_targetLocked) {
+        auto locked = std::find_if(m_candidates.begin(), m_candidates.end(),
+            [&](const auto& candidate) { return candidate.key == m_lockedTargetKey; });
+        if (locked != m_candidates.end()) selected = &*locked;
+        else clearTargetLock();
+    }
+    if (!selected && !m_candidates.empty()) {
+        selected = &m_candidates.front();
+        auto previous = std::find_if(m_candidates.begin(), m_candidates.end(),
+            [&](const auto& candidate) { return candidate.key == m_selectedKey; });
+        constexpr float kSelectionHysteresis = 0.6f;
+        if (previous != m_candidates.end() && previous->key != selected->key &&
+            selected->score < previous->score + kSelectionHysteresis)
+            selected = &*previous;
+    }
+    applyCandidate(selected);
+}
+
+void InteractionManager::applyCandidate(const TargetCandidate* candidate) {
     m_nearestNPC = nullptr;
     m_nearest.clear();
     m_activePromptText.clear();
     m_activePromptWorldPos = glm::vec3(0.0f);
-
-    if (m_cooldownTimer > 0.0f) {
-        m_cooldownTimer -= dt;
+    m_selectedTargetId.clear();
+    m_selectedTargetPointId.clear();
+    m_selectedTargetType.clear();
+    m_selectedTargetName.clear();
+    m_selectedTargetScore = 0.0f;
+    if (!candidate) {
+        m_selectedKey.clear();
+        return;
     }
+    m_selectedKey = candidate->key;
+    m_selectedTargetId = candidate->id;
+    m_selectedTargetPointId = candidate->pointId;
+    m_selectedTargetType = candidate->type;
+    m_selectedTargetName = candidate->name;
+    m_selectedTargetScore = candidate->score;
+    m_activePromptText = candidate->promptText;
+    m_activePromptWorldPos = candidate->worldPos;
+    if (candidate->npc) m_nearestNPC = candidate->npc;
+    else m_nearest = candidate->placed;
+}
 
-    // --- NPC detection (special case: NPCs are entities, not placed objects) ---
-    if (m_registry) {
-        auto npcs = m_registry->getEntitiesByType("npc");
-        float bestDist2 = std::numeric_limits<float>::max();
-        bool hasFront = glm::dot(playerFront, playerFront) > 0.001f;
-        glm::vec3 frontXZ = hasFront ? glm::normalize(glm::vec3(playerFront.x, 0.0f, playerFront.z)) : glm::vec3(0);
+bool InteractionManager::cycleTarget(int direction) {
+    if (m_candidates.size() < 2) return false;
+    auto current = std::find_if(m_candidates.begin(), m_candidates.end(),
+        [&](const auto& candidate) { return candidate.key == m_selectedKey; });
+    std::ptrdiff_t index = current == m_candidates.end()
+        ? 0 : std::distance(m_candidates.begin(), current);
+    const std::ptrdiff_t count = static_cast<std::ptrdiff_t>(m_candidates.size());
+    index = (index + (direction < 0 ? -1 : 1) + count) % count;
+    m_targetLocked = true;
+    m_lockedTargetKey = m_candidates[static_cast<size_t>(index)].key;
+    applyCandidate(&m_candidates[static_cast<size_t>(index)]);
+    return true;
+}
 
-        for (const auto& [id, entity] : npcs) {
-            auto* npc = dynamic_cast<Scene::NPCEntity*>(entity);
-            if (!npc) continue;
-            // The dead are not interactable (G-131: "[F] Interact shows up on dead characters").
-            if (auto* hc = npc->getHealthComponent(); hc && !hc->isAlive()) continue;
-            glm::vec3 diff = npc->getPosition() - playerPos;
-            float dist2 = glm::dot(diff, diff);
-            float radius = npc->getInteractionRadius();
-            if (dist2 < radius * radius && dist2 < bestDist2) {
-                if (hasFront && dist2 > 0.01f) {
-                    glm::vec3 toNPC = glm::normalize(glm::vec3(diff.x, 0.0f, diff.z));
-                    float cosAngle = glm::dot(frontXZ, toNPC);
-                    if (cosAngle < cosf(glm::radians(DEFAULT_VIEW_ANGLE_HALF))) continue;
-                }
-                bestDist2 = dist2;
-                m_nearestNPC = npc;
-            }
-        }
-    }
+bool InteractionManager::lockSelectedTarget() {
+    if (m_selectedKey.empty()) return false;
+    m_targetLocked = true;
+    m_lockedTargetKey = m_selectedKey;
+    return true;
+}
 
-    // --- Generic placed-object interaction detection ---
-    // Scan all registered handler types and find the best candidate.
-    if (m_placedObjects && m_handlerRegistry) {
-        for (const auto& [type, handler] : m_handlerRegistry->getHandlers()) {
-            if (type == "npc") continue;  // NPCs handled above
+void InteractionManager::clearTargetLock() {
+    m_targetLocked = false;
+    m_lockedTargetKey.clear();
+    m_selectedKey.clear();
+}
 
-            float defaultRadius = handler->getDefaultRadius();
-            auto result = m_placedObjects->findNearestFreePointEx(
-                playerPos, playerFront, defaultRadius, type);
-
-            if (!result.found) continue;
-
-            int priority = handler->getPriority();
-            if (!m_nearest.found || priority > m_nearest.priority) {
-                const PlacedObject* obj = m_placedObjects->get(result.objectId);
-                if (!obj) continue;
-
-                // Find the matching interaction point for archetype filtering + data extraction
-                const InteractionPoint* matchedPt = nullptr;
-                for (const auto& pt : obj->interactionPoints) {
-                    if (pt.pointId == result.pointId) {
-                        if (!pt.supportsArchetype(m_playerArchetype)) break;
-                        matchedPt = &pt;
-                        break;
-                    }
-                }
-                if (!matchedPt) continue;
-
-                bool wasEmpty = !m_nearest.found;
-                m_nearest.found = true;
-                m_nearest.type = type;
-                m_nearest.objectId = result.objectId;
-                m_nearest.pointId = result.pointId;
-                m_nearest.templateName = obj->templateName;
-                m_nearest.worldPos = matchedPt->worldPos;
-                m_nearest.facingYaw = matchedPt->facingYaw;
-                m_nearest.objectRotation = matchedPt->objectRotation;
-                m_nearest.promptText = matchedPt->promptText;
-                m_nearest.priority = priority;
-
-                // Build type-specific data for seat interactions
-                if (type == "seat") {
-                    m_nearest.typeData = buildSeatTypeData(*matchedPt);
-                } else {
-                    m_nearest.typeData = nlohmann::json::object();
-                }
-
-                if (wasEmpty) {
-                    LOG_INFO("InteractionManager",
-                        "{} in range: obj='{}' pt='{}' pos=({:.1f},{:.1f},{:.1f}) archetype='{}'",
-                        type, result.objectId, result.pointId,
-                        matchedPt->worldPos.x, matchedPt->worldPos.y, matchedPt->worldPos.z,
-                        m_playerArchetype);
-                }
-            }
-        }
-    }
-
-    // --- Resolve active prompt (priority: NPC > placed-object interaction) ---
-    int npcPriority = m_handlerRegistry ? 50 : 100;  // NPC handler default priority
-    if (m_handlerRegistry) {
-        if (auto* h = m_handlerRegistry->getHandler("npc"))
-            npcPriority = h->getPriority();
-    }
-
-    if (m_nearestNPC && (!m_nearest.found || npcPriority >= m_nearest.priority)) {
-        m_activePromptText = "Interact";
-        m_activePromptWorldPos = m_nearestNPC->getPosition();
-    } else if (m_nearest.found) {
-        // Use custom prompt from the point, or fall back to handler's default
-        if (!m_nearest.promptText.empty()) {
-            m_activePromptText = m_nearest.promptText;
-        } else if (m_handlerRegistry) {
-            if (auto* h = m_handlerRegistry->getHandler(m_nearest.type))
-                m_activePromptText = h->getDefaultPrompt();
-        }
-        m_activePromptWorldPos = m_nearest.worldPos;
-    }
+void InteractionManager::clearCache() {
+    clearTargetLock();
+    m_candidates.clear();
+    applyCandidate(nullptr);
 }
 
 void InteractionManager::tryInteract(Scene::Entity* playerEntity) {
@@ -271,19 +369,7 @@ void InteractionManager::tryInteract(Scene::Entity* playerEntity) {
 void InteractionManager::triggerInteraction(Scene::NPCEntity* npc) {
     if (!npc) return;
     LOG_INFO("InteractionManager", "API-triggered interaction with NPC '{}'", npc->getName());
-
-    if (m_handlerRegistry) {
-        if (auto* h = dynamic_cast<NPCInteractionHandler*>(m_handlerRegistry->getHandler("npc"))) {
-            InteractionContext ctx;
-            ctx.npc = npc;
-            h->execute(ctx);
-            return;
-        }
-    }
-    // Fallback
-    if (m_fallbackNPCCallback) {
-        m_fallbackNPCCallback(npc);
-    }
+    interactWith(npc);
 }
 
 void InteractionManager::releaseSeat(const std::string& occupantId) {

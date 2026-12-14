@@ -22,12 +22,14 @@ PatrolBehavior::PatrolBehavior(const std::vector<glm::vec3>& waypoints, float wa
     : m_waypoints(waypoints), m_walkSpeed(walkSpeed), m_waitTime(waitTime) {}
 
 void PatrolBehavior::setFollowMode(const std::string& targetId, float followDist,
-                                   float repathDist, float teleportDist) {
+                                   float repathDist, float teleportDist,
+                                   const glm::vec2& formationOffset) {
     m_follow = true;
     m_followTargetId = targetId;
     m_followDist = followDist;
     m_followRepathDist = repathDist;
     m_followTeleportDist = teleportDist;
+    m_followFormationOffset = formationOffset;
     m_wander = false;
     m_waitTime = 0.0f;      // follow never lingers at an "arrived" waypoint
     m_waypoints.clear();    // seeded from the live target each frame
@@ -43,17 +45,30 @@ bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
         return true;
     }
     const glm::vec3 tpos = target->getPosition();
-    const float distXZ = glm::length(glm::vec2(tpos.x - pos.x, tpos.z - pos.z));
+    const float targetDistXZ = glm::length(glm::vec2(tpos.x - pos.x, tpos.z - pos.z));
+
+    // A party member may own a target-local formation slot instead of piling
+    // onto the leader's centreline. Model-forward is +Z; positive slot Y means
+    // behind, so subtract it. If that authored slot lands in non-walkable
+    // geometry, fall back to the target itself and retain the old robust route.
+    const glm::quat targetRotation = target->getRotation();
+    const glm::vec3 targetRight = targetRotation * glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 targetForward = targetRotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    glm::vec3 goal = tpos
+        + targetRight * m_followFormationOffset.x
+        - targetForward * m_followFormationOffset.y;
+    if (ctx.navGraph && !ctx.navGraph->surfaceAt(goal).valid()) goal = tpos;
+    const float distXZ = glm::length(glm::vec2(goal.x - pos.x, goal.z - pos.z));
 
     // Left hopelessly behind (failed path, scene geometry): BG3-style catch-up
     // snap to the target's side rather than losing the companion forever.
-    if (distXZ > m_followTeleportDist) {
-        ctx.self->setPosition(tpos + glm::vec3(1.5f, 0.5f, 1.5f));
+    if (targetDistXZ > m_followTeleportDist) {
+        ctx.self->setPosition(goal + glm::vec3(0.0f, 0.5f, 0.0f));
         invalidatePath();
         m_waypoints.clear();
         m_followHolding = false;
         LOG_WARN("PatrolBehavior", "Follow catch-up: teleported to '{}' ({} units behind)",
-                 m_followTargetId, distXZ);
+                 m_followTargetId, targetDistXZ);
         return true;
     }
 
@@ -81,11 +96,11 @@ bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
     // when it has strayed from the last pathed goal (not every frame — A* is
     // not free and the stuck/probe machinery needs a stable path to validate).
     if (m_waypoints.empty() ||
-        glm::length(glm::vec2(tpos.x - m_lastFollowGoal.x,
-                              tpos.z - m_lastFollowGoal.z)) > m_followRepathDist) {
-        m_waypoints = { tpos };
+        glm::length(glm::vec2(goal.x - m_lastFollowGoal.x,
+                              goal.z - m_lastFollowGoal.z)) > m_followRepathDist) {
+        m_waypoints = { goal };
         m_currentWaypoint = 0;
-        m_lastFollowGoal = tpos;
+        m_lastFollowGoal = goal;
         invalidatePath();
     }
     m_waiting = false;
@@ -172,8 +187,20 @@ void PatrolBehavior::update(float dt, NPCContext& ctx) {
             if (ctx.pathService->tryGetResult(m_pathHandle, res)) {
                 m_pathPending = false;
                 m_pathHandle = 0;
-                if (res.found && !res.waypoints.empty()) adoptGraphPath(ctx, std::move(res), pos, target);
-                else { m_pathComputed = false; ++m_consecutiveFailedPaths; m_pathRetryTimer = PATH_RETRY_DELAY; }
+                if (res.found && !res.waypoints.empty()) {
+                    adoptGraphPath(ctx, std::move(res), pos, target);
+                } else {
+                    m_pathComputed = false;
+                    ++m_consecutiveFailedPaths;
+                    if (m_follow && ctx.requestDoorTraversal &&
+                        ctx.requestDoorTraversal(pos, target)) {
+                        m_consecutiveFailedPaths = 0;
+                        m_pathRetryTimer = 0.25f;
+                        LOG_INFO("PatrolBehavior", "Follow route requested a nearby door after async no-path");
+                    } else {
+                        m_pathRetryTimer = PATH_RETRY_DELAY;
+                    }
+                }
             }
         } else {
             m_pathPending = false;   // the service went away mid-query
@@ -471,6 +498,13 @@ void PatrolBehavior::computePath(NPCContext& ctx, const glm::vec3& from, const g
             if (res.found && !res.waypoints.empty()) { adoptGraphPath(ctx, std::move(res), from, to); return; }
             ++m_consecutiveFailedPaths;
             m_pathComputed = false;
+            if (m_follow && ctx.requestDoorTraversal &&
+                ctx.requestDoorTraversal(from, to)) {
+                m_consecutiveFailedPaths = 0;
+                m_pathRetryTimer = 0.25f;
+                LOG_INFO("PatrolBehavior", "Follow route requested a nearby door after no-path");
+                return;
+            }
             if (m_wander) {
                 // A wander target the graph cannot reach: pick another instead of walking
                 // into the wall it sits behind (the town's "NPCs walk into buildings").

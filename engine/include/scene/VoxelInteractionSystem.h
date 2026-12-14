@@ -116,7 +116,7 @@ public:
     }
 
     /// docs/VoxelFoundationPlan.md F7.4: when set, the hover is the editor's pick (the mouse ray; the camera's forward
-    /// ray when there is no window) and break / place are its brushes -- cube / subcube / microcube = 8 / 2 / 1 voxels,
+    /// ray when there is no window) and break / place operate on exactly one 1/8-m voxel,
     /// placing in the cell in front of the hit face, the material from the material provider ("Stone" without one).
     /// nullptr = today's chunks (the default). Not owned.
     void setWorldEditor(IWorldEditor* editor) {

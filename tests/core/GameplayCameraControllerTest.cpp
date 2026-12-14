@@ -96,6 +96,56 @@ TEST(GameplayCameraControllerTest, CaptureRestoredWhenDrivingResumes) {
     EXPECT_NE(r.input.getPitch(), pitchBefore);
 }
 
+TEST(GameplayCameraControllerTest, ProjectionCanBeRestoredAfterDetachedOverride) {
+    Rig r;
+    r.ctl.rig()->fov = 50.0f;
+    r.frame(true);
+    ASSERT_FLOAT_EQ(r.cam.getFovYDegrees(), 50.0f);
+
+    // A cinematic/test camera temporarily owns the live projection.
+    r.cam.setZoom(55.0f);
+    r.frame(true);
+    ASSERT_FLOAT_EQ(r.cam.getFovYDegrees(), 55.0f)
+        << "ordinary settings overrides remain live while the rig is attached";
+
+    // Handing camera ownership back to the rig must restore authored FOV even
+    // though neither the rig pointer nor its fov value changed.
+    r.ctl.invalidateAppliedFov();
+    r.frame(true);
+    EXPECT_FLOAT_EQ(r.cam.getFovYDegrees(), 50.0f);
+}
+
+TEST(GameplayCameraControllerTest, CompositionBiasIsFrameLocalAndKeepsManualRigDistance) {
+    Rig r;
+    auto* mmo = dynamic_cast<Graphics::MmoRig*>(r.ctl.rig());
+    ASSERT_NE(mmo, nullptr);
+    mmo->distance = 8.0f;
+    r.ctl.setCompositionResolver([](const glm::vec3&, float distance,
+                                    float yaw, float pitch) {
+        Core::GameplayCameraController::CompositionSample sample;
+        sample.active = true;
+        sample.id = "corridor";
+        sample.weight = 1.0f;
+        sample.distance = distance * 0.5f;
+        sample.yaw = yaw + 10.0f;
+        sample.pitch = pitch - 5.0f;
+        return sample;
+    });
+    r.frame(true);
+    EXPECT_EQ(r.ctl.activeComposition().id, "corridor");
+    EXPECT_FLOAT_EQ(mmo->distance, 8.0f)
+        << "volume bias must not overwrite wheel/manual distance";
+    EXPECT_NEAR(glm::length(r.cam.getPosition() - glm::vec3(0.0f, mmo->eyeHeight, 0.0f)),
+                4.0f, 0.01f);
+
+    r.ctl.setCompositionResolver({});
+    r.cam.setPosition(glm::vec3(0.0f));
+    r.frame(true);
+    EXPECT_FALSE(r.ctl.activeComposition().active);
+    EXPECT_NEAR(glm::length(r.cam.getPosition() - glm::vec3(0.0f, mmo->eyeHeight, 0.0f)),
+                8.0f, 0.01f);
+}
+
 // ============================================================================
 // G-150: a UI DRAG owns the mouse button, so it must not also orbit the camera.
 // User feedback: "when dragging an icon around it [shouldn't] also move the camera".

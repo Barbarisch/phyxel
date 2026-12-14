@@ -136,6 +136,16 @@ TEST_F(PartyTest, SetAliveUnknownEntityNoOp) {
     EXPECT_EQ(party.aliveCount(), 3);
 }
 
+TEST_F(PartyTest, ControllableStatusDefaultsAndRoundTrips) {
+    EXPECT_TRUE(party.getMember("bob")->controllable);
+    party.setControllable("bob", false);
+    EXPECT_FALSE(party.getMember("bob")->controllable);
+    Party restored;
+    restored.fromJson(party.toJson());
+    ASSERT_NE(restored.getMember("bob"), nullptr);
+    EXPECT_FALSE(restored.getMember("bob")->controllable);
+}
+
 // ---------------------------------------------------------------------------
 // Clear
 // ---------------------------------------------------------------------------

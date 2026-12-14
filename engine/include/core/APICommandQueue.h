@@ -1,16 +1,55 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 #include <queue>
 #include <mutex>
 #include <vector>
 #include <functional>
+#include <atomic>
+#include <memory>
 #include <nlohmann/json.hpp>
 
 namespace Phyxel {
 namespace Core {
 
 using json = nlohmann::json;
+
+enum class APIRequestLifecycle : uint8_t {
+    Pending,
+    Executing,
+    Completed,
+    Expired
+};
+
+/// Shared by the HTTP waiter and game-loop consumer so a timed-out request can
+/// never be claimed and executed later.  Commands without a lifecycle are
+/// fire-and-forget/async and retain their existing behavior.
+struct APIRequestState {
+    std::atomic<APIRequestLifecycle> lifecycle{APIRequestLifecycle::Pending};
+
+    bool tryBeginExecution() {
+        auto expected = APIRequestLifecycle::Pending;
+        return lifecycle.compare_exchange_strong(
+            expected, APIRequestLifecycle::Executing,
+            std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+
+    bool expireIfPending() {
+        auto expected = APIRequestLifecycle::Pending;
+        return lifecycle.compare_exchange_strong(
+            expected, APIRequestLifecycle::Expired,
+            std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+
+    bool isExpired() const {
+        return lifecycle.load(std::memory_order_acquire) == APIRequestLifecycle::Expired;
+    }
+
+    void markCompleted() {
+        lifecycle.store(APIRequestLifecycle::Completed, std::memory_order_release);
+    }
+};
 
 // ============================================================================
 // APICommand
@@ -34,6 +73,18 @@ struct APICommand {
     std::string action;         // e.g., "spawn_entity", "place_voxel", "query_state"
     json params;                // Action-specific parameters
     uint64_t requestId = 0;     // Unique request ID for response correlation
+
+    /// Present for synchronous HTTP requests. The consumer must claim the
+    /// command before dispatch; expiry wins if the caller's wait elapsed first.
+    std::shared_ptr<APIRequestState> requestState;
+
+    bool tryBeginExecution() const {
+        return !requestState || requestState->tryBeginExecution();
+    }
+
+    bool isExpired() const {
+        return requestState && requestState->isExpired();
+    }
 
     /// Promise-like callback: the game loop calls this with the result.
     /// The HTTP handler blocks waiting for this to be called.

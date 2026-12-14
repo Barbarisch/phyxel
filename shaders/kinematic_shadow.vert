@@ -23,12 +23,13 @@ void main() {
     const uint cornerRemap[6] = uint[6](0u, 2u, 1u, 1u, 2u, 3u);
     uint cornerID = cornerRemap[uint(gl_VertexIndex)];
 
+    uint faceID = inFaceId & 0x7u;
     vec3 faceOffset = vec3(0.0);
-    if      (inFaceId == 0u) faceOffset = vec3(float((cornerID >> 0) & 1u), float((cornerID >> 1) & 1u), 1.0);
-    else if (inFaceId == 1u) faceOffset = vec3(1.0 - float((cornerID >> 0) & 1u), float((cornerID >> 1) & 1u), 0.0);
-    else if (inFaceId == 2u) faceOffset = vec3(1.0, float((cornerID >> 1) & 1u), 1.0 - float((cornerID >> 0) & 1u));
-    else if (inFaceId == 3u) faceOffset = vec3(0.0, float((cornerID >> 1) & 1u), float((cornerID >> 0) & 1u));
-    else if (inFaceId == 4u) faceOffset = vec3(float((cornerID >> 0) & 1u), 1.0, 1.0 - float((cornerID >> 1) & 1u));
+    if      (faceID == 0u) faceOffset = vec3(float((cornerID >> 0) & 1u), float((cornerID >> 1) & 1u), 1.0);
+    else if (faceID == 1u) faceOffset = vec3(1.0 - float((cornerID >> 0) & 1u), float((cornerID >> 1) & 1u), 0.0);
+    else if (faceID == 2u) faceOffset = vec3(1.0, float((cornerID >> 1) & 1u), 1.0 - float((cornerID >> 0) & 1u));
+    else if (faceID == 3u) faceOffset = vec3(0.0, float((cornerID >> 1) & 1u), float((cornerID >> 0) & 1u));
+    else if (faceID == 4u) faceOffset = vec3(float((cornerID >> 0) & 1u), 1.0, 1.0 - float((cornerID >> 1) & 1u));
     else                     faceOffset = vec3(float((cornerID >> 0) & 1u), 0.0, float((cornerID >> 1) & 1u));
 
     vec3 localPos = inLocalPosition + (faceOffset - 0.5) * inScale;

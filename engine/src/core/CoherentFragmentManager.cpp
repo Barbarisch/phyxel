@@ -200,6 +200,54 @@ void CoherentFragmentManager::tryImpactFracture(size_t index, Physics::VoxelRigi
                  << " -> " << spawned << " chunks (gen " << newGen << ")");
 }
 
+CoherentFragmentManager::GatherResult CoherentFragmentManager::gather(
+    const glm::vec3& center, float radius, int maxFragments) {
+    GatherResult out;
+    if (!ready() || maxFragments <= 0) return out;
+    struct Candidate { float distance = 0.0f; size_t index = 0; };
+    std::vector<Candidate> candidates;
+    const float reach = std::clamp(radius, 0.0f, 16.0f);
+    for (size_t i = 0; i < m_frags.size(); ++i) {
+        const auto* body = m_world->getBodyById(m_frags[i].bodyId);
+        if (!body || !body->isAsleep) continue;
+        const float d = glm::distance(body->position, center);
+        if (d <= reach) candidates.push_back({d, i});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.distance != b.distance ? a.distance < b.distance : a.index < b.index;
+    });
+
+    std::vector<size_t> gathered;
+    for (const Candidate& c : candidates) {
+        if (out.fragments >= maxFragments) break;
+        Frag& f = m_frags[c.index];
+        auto* body = m_world->getBodyById(f.bodyId);
+        const auto it = m_kinematic->getObjects().find(f.kinId);
+        if (!body || !body->isAsleep || it == m_kinematic->getObjects().end()) continue;
+        for (const KinematicVoxel& v : it->second.voxels) {
+            const float volume = std::max(v.scale.x * v.scale.y * v.scale.z, 0.0f);
+            if (volume <= 0.0f || v.materialName.empty()) continue;
+            m_gatherRemainder[v.materialName] += volume;
+            ++out.voxels;
+        }
+        m_world->removeBody(body);
+        m_kinematic->remove(f.kinId);
+        gathered.push_back(c.index);
+        ++out.fragments;
+    }
+    std::sort(gathered.rbegin(), gathered.rend());
+    for (size_t i : gathered) m_frags.erase(m_frags.begin() + static_cast<std::ptrdiff_t>(i));
+    for (auto& [material, owed] : m_gatherRemainder) {
+        const int whole = static_cast<int>(std::floor(owed + 1.0e-4f));
+        if (whole > 0) {
+            out.items[material] += whole;
+            owed = std::max(owed - static_cast<float>(whole), 0.0f);
+        }
+        if (owed > 1.0e-4f) out.carried[material] = owed;
+    }
+    return out;
+}
+
 void CoherentFragmentManager::clear() {
     for (const auto& f : m_frags) {
         if (m_world) {
@@ -210,6 +258,7 @@ void CoherentFragmentManager::clear() {
         if (m_kinematic) m_kinematic->remove(f.kinId);
     }
     m_frags.clear();
+    m_gatherRemainder.clear();
 }
 
 } // namespace Core

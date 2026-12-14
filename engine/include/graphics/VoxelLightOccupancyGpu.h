@@ -62,6 +62,7 @@ public:
     /// reflects the last FLUSH instead, so the two differ for one frame after a move — read this
     /// one when deciding whether a chunk is addressable now.
     glm::ivec3 boxMinChunk() const { return m_boxMinChunk; }
+    int microPerAxis() const { return m_packed.microPerAxis; }
 
     /// `poolBytes` caps total blob storage. Default 64 MB: the exact direct-address table costs
     /// 64 KB per chunk plus mixed masks (the measured river route used about 9.1 MB for 64 chunks).
@@ -164,8 +165,9 @@ public:
 
     /// The M2 visibility march against the last flushed pool — the CPU mirror of the shader's.
     LightVisibility visibility(const glm::vec3& surfaceWorld, const glm::vec3& geomNormal,
-                               const glm::vec3& lightWorld) const {
-        return packedPoolLightVisibility(m_packed, surfaceWorld, geomNormal, lightWorld);
+                               const glm::vec3& lightWorld, float emitterExtent = 0.866f) const {
+        return packedPoolLightVisibility(m_packed, surfaceWorld, geomNormal, lightWorld,
+                                         emitterExtent);
     }
 
 private:

@@ -16,6 +16,76 @@ def _write(path: Path, contents: bytes = b"fixture") -> None:
     path.write_bytes(contents)
 
 
+def test_packager_requires_every_generated_shell_overlay():
+    required = set(package_game.REQUIRED_RESOURCES)
+    assert {
+        "resources/character_parts.json",
+        "resources/appearance_presets.json",
+        "resources/ui/intro_screen.json",
+        "resources/ui/narrative_screen.json",
+        "resources/ui/victory_screen.json",
+        "resources/ui/game_over_screen.json",
+        "resources/ui/credits_screen.json",
+    } <= required
+
+
+def test_scan_game_definition_treats_door_templates_as_boot_critical():
+    needs = package_game.scan_game_definition(
+        {"doors": [{"id": "airlock", "template": "door_ship_bulkhead"}]}
+    )
+    assert needs["templates"] == {"door_ship_bulkhead"}
+
+
+def test_scan_game_definition_finds_declaratively_equipped_items():
+    needs = package_game.scan_game_definition({
+        "triggers": [{
+            "then": [
+                {"type": "equip_npc_item", "name": "Trask", "item": "blue_blade"},
+                {"type": "equip_npc_item", "name": "Bandon", "item_id": "red_blade"},
+            ],
+        }],
+    })
+
+    assert needs["items"] == {"blue_blade", "red_blade"}
+
+
+def test_scan_game_definition_finds_behavior_owned_npc_weapons():
+    needs = package_game.scan_game_definition({
+        "npcs": [{
+            "name": "Boarder Alpha",
+            "behavior": "ranged",
+            "weapon": "energy_pistol",
+        }],
+    })
+
+    assert needs["items"] == {"energy_pistol"}
+
+
+def test_scan_game_definition_finds_player_weapon():
+    needs = package_game.scan_game_definition({
+        "player": {
+            "type": "animated",
+            "weapon": "short_sword",
+        },
+    })
+
+    assert needs["items"] == {"short_sword"}
+
+
+def test_scan_game_definition_finds_container_content_items():
+    needs = package_game.scan_game_definition({
+        "containers": [{
+            "id": "opening_footlocker",
+            "contents": [
+                {"item": "short_sword", "count": 1},
+                {"id": "health_potion", "count": 2},
+            ],
+        }],
+    })
+
+    assert needs["items"] == {"short_sword", "health_potion"}
+
+
 def test_package_project_produces_runnable_layout(tmp_path, monkeypatch):
     """A built project packages without reaching into a real Phyxel checkout."""
     engine_root = tmp_path / "engine"
@@ -34,6 +104,7 @@ def test_package_project_produces_runnable_layout(tmp_path, monkeypatch):
     _write(engine_root / "shaders" / "world.vert.spv")
     _write(engine_root / "resources" / "materials.json", b"{}")
     _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "cache" / "textures" / "voxel_bc7_albedo_512.bin", b"cache")
     _write(project / "build" / "Debug" / "ContractGame.exe", b"binary")
     python_root = tmp_path / "python"
     python_lib = python_root / "libs" / "python312.lib"
@@ -44,6 +115,10 @@ def test_package_project_produces_runnable_layout(tmp_path, monkeypatch):
         f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode("utf-8"),
     )
     _write(project / "worlds" / "default.db", b"sqlite")
+    _write(project / "private_reference" / "beat_map.json", b'{"local_only":true}')
+    _write(output / "screenshots" / "stale_test_capture.png", b"old run")
+    _write(output / "contractgame.log", b"old log")
+    _write(output / "settings.json", b"old settings")
 
     game_definition = {
         "name": "Contract Game",
@@ -67,11 +142,57 @@ def test_package_project_produces_runnable_layout(tmp_path, monkeypatch):
     assert (output / "shaders" / "world.vert.spv").exists()
     assert (output / "resources" / "materials.json").exists()
     assert (output / "resources" / "textures" / "source" / "stone.png").exists()
+    assert (output / "cache" / "textures" / "voxel_bc7_albedo_512.bin").read_bytes() == b"cache"
     assert json.loads((output / "game.json").read_text(encoding="utf-8")) == game_definition
     assert json.loads((output / "engine.json").read_text(encoding="utf-8"))["window"]["title"] == "Contract Game"
     assert (output / "worlds" / "default.db").read_bytes() == b"sqlite"
+    assert not (output / "screenshots").exists()
+    assert not (output / "contractgame.log").exists()
+    assert not (output / "settings.json").exists()
+    assert not (output / "private_reference").exists()
     assert (output / "Play ContractGame.bat").exists()
     assert (output / "README.md").exists()
+
+
+def test_package_merges_project_sound_events_and_provenance(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", [])
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "sounds" / "base.wav")
+    _write(engine_root / "resources" / "sounds" / "sounds.json",
+           json.dumps({"events": {"ui.click": {"files": ["base.wav"]}}}).encode())
+    _write(engine_root / "resources" / "sounds" / "SOURCES.json",
+           json.dumps({"files": {"base.wav": {"license": "CC0"}}}).encode())
+    _write(project / "resources" / "sounds" / "private" / "line.wav", b"voice")
+    _write(project / "resources" / "sounds" / "sounds.json",
+           json.dumps({"events": {"dialogue.trask.wake": {
+               "files": ["private/line.wav"], "channel": "Voice"
+           }}}).encode())
+    _write(project / "resources" / "sounds" / "SOURCES.json",
+           json.dumps({"files": {"private/line.wav": {
+               "license": "private purchased-game placeholder", "redistributable": False
+           }}}).encode())
+    _write(project / "build" / "Debug" / "AudioGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(project / "build" / "CMakeCache.txt",
+           f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode())
+
+    result = package_game.package_game("AudioGame", output, project_dir=project)
+
+    assert result["success"], result
+    events = json.loads((output / "resources/sounds/sounds.json").read_text())["events"]
+    assert {"ui.click", "dialogue.trask.wake"} <= events.keys()
+    sources = json.loads((output / "resources/sounds/SOURCES.json").read_text())["files"]
+    assert {"base.wav", "private/line.wav"} <= sources.keys()
+    assert (output / "resources/sounds/private/line.wav").read_bytes() == b"voice"
 
 
 def test_package_includes_every_compiled_runtime_shader(tmp_path, monkeypatch):
@@ -95,6 +216,251 @@ def test_package_includes_every_compiled_runtime_shader(tmp_path, monkeypatch):
     result = package_game.package_game("ShaderGame", tmp_path / "dist", project_dir=project)
     assert result["success"], result
     assert (tmp_path / "dist" / "shaders" / "future_pipeline.spv").exists()
+
+
+def test_package_copies_referenced_project_grid8_template(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", [])
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(project / "build" / "Debug" / "GridGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(project / "build" / "CMakeCache.txt",
+           f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode())
+    _write(project / "resources" / "templates_g8" / "rooms" / "bridge.voxel", b"# grid: 8\n")
+    definition = {
+        "structures": [{"type": "template", "template": "bridge"}],
+    }
+
+    result = package_game.package_game(
+        "GridGame", output, definition=definition, project_dir=project
+    )
+
+    assert result["success"], result
+    assert (output / "resources" / "templates_g8" / "rooms" / "bridge.voxel").exists()
+
+
+def test_package_copies_template_for_declaratively_equipped_item(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(
+        package_game, "REQUIRED_RESOURCES", ["resources/items.json"],
+    )
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "animated_characters" / "humanoid.anim")
+    _write(
+        engine_root / "resources" / "items.json",
+        json.dumps({"items": [{
+            "id": "blue_blade",
+            "templateFile": "weapons/blue_blade.voxel",
+        }]}).encode("utf-8"),
+    )
+    _write(
+        engine_root / "resources" / "templates" / "weapons" / "blue_blade.voxel",
+        b"# original test blade\n",
+    )
+    _write(project / "build" / "Debug" / "BladeGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+
+    result = package_game.package_game(
+        "BladeGame",
+        output,
+        definition={"triggers": [{"then": [{
+            "type": "equip_npc_item", "name": "Trask", "item": "blue_blade",
+        }]}]},
+        project_dir=project,
+    )
+
+    assert result["success"], result
+    assert (
+        output / "resources" / "templates" / "weapons" / "blue_blade.voxel"
+    ).exists()
+
+
+def test_equipped_item_prefers_fine_template_over_same_named_grid8_twin(
+        tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(
+        package_game, "REQUIRED_RESOURCES", ["resources/items.json"],
+    )
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "animated_characters" / "humanoid.anim")
+    _write(
+        engine_root / "resources" / "items.json",
+        json.dumps({"items": [{
+            "id": "short_sword",
+            "templateFile": "weapons/sword_short.voxel",
+        }]}).encode("utf-8"),
+    )
+    fine = b"# grid: 81\n# fine handheld source\n"
+    _write(
+        engine_root / "resources" / "templates" / "weapons" / "sword_short.voxel",
+        fine,
+    )
+    _write(
+        project / "resources" / "templates_g8" / "weapons" / "sword_short.voxel",
+        b"# grid: 64\n# resampled twin\n",
+    )
+    _write(project / "build" / "Debug" / "SwordGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+
+    result = package_game.package_game(
+        "SwordGame", output,
+        definition={"player": {"type": "physics", "weapon": "short_sword"}},
+        project_dir=project,
+    )
+
+    assert result["success"], result
+    packaged = (
+        output / "resources" / "templates" / "weapons" / "sword_short.voxel"
+    )
+    assert packaged.read_bytes() == fine
+    assert not (
+        output / "resources" / "templates_g8" / "weapons" / "sword_short.voxel"
+    ).exists()
+
+
+def test_package_copies_template_for_behavior_owned_npc_weapon(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(
+        package_game, "REQUIRED_RESOURCES", ["resources/items.json"],
+    )
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "animated_characters" / "humanoid.anim")
+    _write(
+        engine_root / "resources" / "items.json",
+        json.dumps({"items": [{
+            "id": "energy_pistol",
+            "templateFile": "weapons/energy_pistol.voxel",
+        }]}).encode("utf-8"),
+    )
+    _write(
+        engine_root / "resources" / "templates" / "weapons" / "energy_pistol.voxel",
+        b"# original test pistol\n",
+    )
+    _write(project / "build" / "Debug" / "RangedGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+
+    result = package_game.package_game(
+        "RangedGame",
+        output,
+        definition={"npcs": [{
+            "name": "Boarder Alpha",
+            "behavior": "ranged",
+            "weapon": "energy_pistol",
+        }]},
+        project_dir=project,
+    )
+
+    assert result["success"], result
+    assert (
+        output / "resources" / "templates" / "weapons" / "energy_pistol.voxel"
+    ).exists()
+
+
+def test_package_rejects_unknown_declaratively_equipped_item(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(
+        package_game, "REQUIRED_RESOURCES", ["resources/items.json"],
+    )
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "items.json", b'{"items": []}')
+    _write(project / "build" / "Debug" / "BladeGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+
+    result = package_game.package_game(
+        "BladeGame",
+        tmp_path / "dist",
+        definition={"triggers": [{"then": [{
+            "type": "equip_npc_item", "name": "Trask", "item": "missing_blade",
+        }]}]},
+        project_dir=project,
+    )
+
+    assert not result["success"]
+    assert (
+        "Referenced item not found in registry: missing_blade"
+        in result["errors"]
+    )
+
+
+def test_missing_referenced_template_is_packaging_error(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", [])
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(project / "build" / "Debug" / "GridGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(project / "build" / "CMakeCache.txt",
+           f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode())
+
+    result = package_game.package_game(
+        "GridGame", tmp_path / "dist",
+        definition={"structures": [{"type": "template", "template": "missing_room"}]},
+        project_dir=project,
+    )
+
+    assert not result["success"]
+    assert "Referenced template not found: missing_room" in result["errors"]
 
 
 def test_package_fails_when_required_runtime_resource_is_missing(tmp_path, monkeypatch):

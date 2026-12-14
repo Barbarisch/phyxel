@@ -5,17 +5,139 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import create_project
 import package_game
 import smoke_test_standalone
+
+
+ATLAS_CACHE_VERSION = 4
+ATLAS_CACHE_MAPS = ("albedo", "nr")
+ATLAS_CACHE_CLASSES = (512, 1024)
+
+
+def _atlas_source_hash(package_dir: Path, base_size: int) -> int:
+    """Mirror AtlasManager's versioned FNV-1a authoritative-source key."""
+    value = 1469598103934665603
+
+    def mix(data: bytes) -> None:
+        nonlocal value
+        for byte in data:
+            value ^= byte
+            value = (value * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+
+    mix(struct.pack("<I", ATLAS_CACHE_VERSION))
+    mix(struct.pack("<i", base_size))
+    source_dir = package_dir / "resources" / "textures" / "source"
+    for path in sorted((p for p in source_dir.iterdir() if p.is_file()), key=lambda p: p.name):
+        data_size = path.stat().st_size
+        mix(path.name.encode())
+        mix(struct.pack("<Q", data_size))
+        with path.open("rb") as stream:
+            mix(stream.read(64 * 1024))
+            if data_size > 64 * 1024:
+                stream.seek(-64 * 1024, os.SEEK_END)
+                mix(stream.read(64 * 1024))
+    mix((package_dir / "resources" / "materials.json").read_bytes())
+    return value
+
+
+def _inspect_atlas_cache(path: Path, expected_hash: int, base_size: int) -> dict:
+    """Reject stale, truncated, malformed, or layout-incompatible BC7 arrays."""
+    header_format = "<4sIQiiiiQ"
+    header_size = struct.calcsize(header_format)
+    with path.open("rb") as stream:
+        raw = stream.read(header_size)
+        if len(raw) != header_size:
+            raise ValueError(f"truncated atlas cache header: {path}")
+        magic, version, source_hash, size, layers, mips, _pad, data_size = struct.unpack(
+            header_format, raw
+        )
+        if magic != b"PBX7" or version != ATLAS_CACHE_VERSION:
+            raise ValueError(f"unsupported atlas cache format: {path}")
+        if source_hash != expected_hash:
+            raise ValueError(f"stale authoritative-source hash: {path}")
+        expected_mips = base_size.bit_length()
+        if size != base_size or layers <= 0 or mips != expected_mips:
+            raise ValueError(f"incompatible atlas dimensions: {path}")
+        offsets_raw = stream.read(8 * mips)
+        if len(offsets_raw) != 8 * mips:
+            raise ValueError(f"truncated atlas cache offsets: {path}")
+        offsets = list(struct.unpack(f"<{mips}Q", offsets_raw))
+        expected_offsets = []
+        expected_size = 0
+        dimension = base_size
+        for _ in range(mips):
+            expected_offsets.append(expected_size)
+            blocks = (dimension + 3) // 4
+            expected_size += layers * blocks * blocks * 16
+            dimension = max(1, dimension // 2)
+        if offsets != expected_offsets or data_size != expected_size:
+            raise ValueError(f"incompatible BC7 mip layout: {path}")
+        payload = stream.read()
+        if len(payload) != data_size:
+            raise ValueError(f"truncated atlas cache payload: {path}")
+    return {
+        "file": path.name,
+        "bytes": path.stat().st_size,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "source_hash": f"{source_hash:016x}",
+        "base_size": size,
+        "layers": layers,
+        "mips": mips,
+    }
+
+
+def promote_gpu_ready_atlas_cache(runtime_dir: Path, output_dir: Path) -> dict:
+    """Promote only validated runtime-generated arrays into the pristine package."""
+    source_cache = runtime_dir / "cache" / "textures"
+    target_cache = output_dir / "cache" / "textures"
+    entries = []
+    for base_size in ATLAS_CACHE_CLASSES:
+        source_hash = _atlas_source_hash(runtime_dir, base_size)
+        for map_name in ATLAS_CACHE_MAPS:
+            path = source_cache / f"voxel_bc7_{map_name}_{base_size}.bin"
+            if not path.is_file():
+                raise ValueError(
+                    f"runtime did not produce required BC7 cache for {map_name}/{base_size}"
+                )
+            entries.append(_inspect_atlas_cache(path, source_hash, base_size))
+
+    target_cache.mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        shutil.copy2(source_cache / entry["file"], target_cache / entry["file"])
+    manifest = {
+        "schema_version": 1,
+        "cache_version": ATLAS_CACHE_VERSION,
+        "container": "BC7 texture array; mip-major, layer-minor",
+        "formats": {"albedo": "BC7_SRGB_BLOCK", "nr": "BC7_UNORM_BLOCK"},
+        "device_compatibility": {
+            "required_feature": "BC7 texture compression",
+            "device_specific": False,
+            "fallback": "authoritative PNG sources are packaged and rebuilt as RGBA arrays",
+        },
+        "entries": entries,
+    }
+    manifest_path = target_cache / "atlas_cache_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return {
+        "success": True,
+        "manifest": str(manifest_path),
+        "files": len(entries),
+        "bytes": sum(entry["bytes"] for entry in entries),
+        "entries": entries,
+    }
 
 
 def find_cmake() -> str | None:
@@ -60,6 +182,98 @@ def _run(command: list[str], cwd: Path) -> dict:
     }
 
 
+def prebake_standalone(executable: Path, port: int, startup_timeout: float) -> dict:
+    """Persist a packaged switched world through its localhost-only test API."""
+    executable = executable.resolve()
+    if not executable.is_file():
+        return {"success": False, "errors": [f"executable not found: {executable}"]}
+
+    base = f"http://127.0.0.1:{port}"
+    process = subprocess.Popen(
+        [str(executable), "--test", str(port)],
+        cwd=str(executable.parent),
+    )
+    started_at = time.monotonic()
+    deadline = started_at + startup_timeout
+    result: dict | None = None
+    try:
+        render = None
+        while time.monotonic() < deadline and process.poll() is None:
+            try:
+                render = smoke_test_standalone._request(
+                    base, "/api/render/stats", timeout=10.0
+                )
+                if render.get("voxfound_clusters", 0) > 0:
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+        if render is None or render.get("voxfound_clusters", 0) <= 0:
+            result = {
+                "success": False,
+                "errors": ["switched world did not become ready for pre-baking"],
+            }
+            return result
+
+        saved = smoke_test_standalone._request(
+            base,
+            "/api/debug/voxfound_preview",
+            {"save": True},
+            timeout=120.0,
+        )
+        if saved.get("error"):
+            result = {"success": False, "errors": [saved["error"]], "save": saved}
+            return result
+        if int(saved.get("saved_chunks", 0)) <= 0:
+            result = {
+                "success": False,
+                "errors": ["switched-world save produced no persisted chunks"],
+                "save": saved,
+            }
+            return result
+
+        result = {
+            "success": True,
+            "errors": [],
+            "startup_seconds": round(time.monotonic() - started_at, 3),
+            "save": saved,
+        }
+        return result
+    finally:
+        response = {}
+        forced = False
+        if process.poll() is None:
+            try:
+                response = smoke_test_standalone._request(
+                    base, "/api/engine/shutdown", {}, timeout=3.0
+                )
+                if not response.get("success"):
+                    raise RuntimeError(response.get("error", "shutdown rejected"))
+                process.wait(timeout=30.0)
+            except Exception:
+                forced = True
+                process.terminate()
+                try:
+                    process.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3.0)
+        if result is not None:
+            database = executable.parent / "worlds" / "default.db"
+            result["database"] = str(database)
+            result["database_bytes"] = database.stat().st_size if database.is_file() else 0
+            result["shutdown"] = {
+                "response": response,
+                "returncode": process.returncode,
+                "forced": forced,
+            }
+            if forced or process.returncode != 0 or not database.is_file():
+                result["success"] = False
+                result.setdefault("errors", []).append(
+                    "pre-bake runtime did not shut down cleanly with a world database"
+                )
+
+
 def produce(
     name: str,
     project_dir: Path,
@@ -70,6 +284,7 @@ def produce(
     run_smoke: bool = True,
     smoke_port: int = 18090,
     startup_timeout: float = 180.0,
+    prebake_world: bool = False,
 ) -> dict:
     root = Path(__file__).resolve().parent.parent
     project_dir = project_dir.resolve()
@@ -93,7 +308,40 @@ def produce(
             "output_tail": captured.getvalue()[-3000:],
         }
     else:
-        result["stages"]["scaffold"] = {"success": True, "created": False}
+        if definition_path is not None:
+            project_definition = project_dir / "game.json"
+            if not project_definition.is_file():
+                result["stages"]["scaffold"] = {
+                    "success": False,
+                    "created": False,
+                    "error": (
+                        "--definition was supplied for an existing project, but "
+                        f"{project_definition} does not exist"
+                    ),
+                }
+                return result
+            requested = json.loads(definition_path.read_text(encoding="utf-8-sig"))
+            existing = json.loads(project_definition.read_text(encoding="utf-8-sig"))
+            if requested != existing:
+                result["stages"]["scaffold"] = {
+                    "success": False,
+                    "created": False,
+                    "definition_verified": False,
+                    "error": (
+                        "--definition differs from the existing project/game.json; "
+                        "existing projects are not re-scaffolded. Synchronize the "
+                        "definition and generated assets into the project, or use a "
+                        "new project directory."
+                    ),
+                }
+                return result
+            result["stages"]["scaffold"] = {
+                "success": True,
+                "created": False,
+                "definition_verified": True,
+            }
+        else:
+            result["stages"]["scaffold"] = {"success": True, "created": False}
 
     cmake = find_cmake()
     if not cmake:
@@ -128,10 +376,52 @@ def produce(
     if not packaged["success"]:
         return result
 
+    if prebake_world:
+        output_dir.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=f".{name}-prebake-", dir=output_dir.parent
+        ) as temp_root:
+            bake_dir = Path(temp_root) / name
+            shutil.copytree(output_dir, bake_dir)
+            prebake = prebake_standalone(
+                bake_dir / f"{name}.exe", smoke_port, startup_timeout
+            )
+            result["stages"]["prebake"] = prebake
+            if not prebake["success"]:
+                return result
+            baked_db = Path(prebake["database"])
+            worlds_dir = output_dir / "worlds"
+            worlds_dir.mkdir(exist_ok=True)
+            shutil.copy2(baked_db, worlds_dir / "default.db")
+            try:
+                cache = promote_gpu_ready_atlas_cache(bake_dir, output_dir)
+            except (OSError, ValueError) as exc:
+                result["stages"]["atlas_cache"] = {
+                    "success": False,
+                    "error": str(exc),
+                }
+                return result
+            result["stages"]["atlas_cache"] = cache
+        packaged["files_copied"] = int(packaged.get("files_copied", 0)) + 6
+        packaged["warnings"] = [
+            warning for warning in packaged.get("warnings", [])
+            if "No pre-baked world database" not in warning
+        ]
+
     if run_smoke:
-        smoke = smoke_test_standalone.smoke_test(
-            output_dir / f"{name}.exe", smoke_port, startup_timeout
-        )
+        # The smoke run writes settings, logs, screenshots and player/world DB
+        # state beside the executable. Exercise a byte-for-byte package copy so
+        # the artifact handed to the player remains a pristine first-run build.
+        output_dir.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=f".{name}-smoke-", dir=output_dir.parent
+        ) as temp_root:
+            smoke_dir = Path(temp_root) / name
+            shutil.copytree(output_dir, smoke_dir)
+            smoke = smoke_test_standalone.smoke_test(
+                smoke_dir / f"{name}.exe", smoke_port, startup_timeout
+            )
+        smoke["isolated_package_copy"] = True
         result["stages"]["smoke"] = smoke
         if not smoke["success"]:
             return result
@@ -153,6 +443,11 @@ def main() -> int:
     parser.add_argument("--skip-smoke", action="store_true")
     parser.add_argument("--smoke-port", type=int, default=18090)
     parser.add_argument("--startup-timeout", type=float, default=180.0)
+    parser.add_argument(
+        "--prebake-world",
+        action="store_true",
+        help="Generate and package the standalone switched-world database before smoke",
+    )
     args = parser.parse_args()
 
     output = args.output or (args.project_dir.parent / "dist" / args.name)
@@ -166,6 +461,7 @@ def main() -> int:
         run_smoke=not args.skip_smoke,
         smoke_port=args.smoke_port,
         startup_timeout=args.startup_timeout,
+        prebake_world=args.prebake_world,
     )
     print(json.dumps(result, indent=2))
     return 0 if result["success"] else 1

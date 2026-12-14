@@ -232,6 +232,17 @@ public:
     }
     /// The number of resident span holders (the store's entries).
     size_t waterSpanHolderCount() const { return m_vfSpansOn ? m_vfSpans.size() : 0; }
+    /// True when the resident switched-world span store contains any authored/runtime water.
+    /// Empty holder entries are common (one per resident chunk), so holder count alone cannot
+    /// decide whether the record-water surface builder has useful work to do.
+    bool hasWaterSpans() const {
+        if (!m_vfSpansOn) return false;
+        for (const auto& [cc, spans] : m_vfSpans) {
+            (void)cc;
+            if (!spans.empty()) return true;
+        }
+        return false;
+    }
     // WaterCore Phase D (docs/WaterCore.md 16.4): every RUNTIME span writer bumps this so the span render grid
     // re-reads the holders without a residency change.
     uint64_t waterSpanRevision() const { return m_waterSpanRevision; }

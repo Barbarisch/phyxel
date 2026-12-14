@@ -482,3 +482,272 @@ Stable UUID / persistent-ID system for items, structures, placed objects, and en
 > Each slice solution-auditor-gated (core/1/2a/2b PASS; 3-wiring re-audit PARTIAL-PASS with the equip-handler
 > gap then closed by the prescribed L4). Minor follow-up left: an explicit by-instance-uuid GET on get_item
 > (get_inventory already surfaces per-slot uuids). Memory: [[uuid-identifier-workstream]].
+
+## Inbox cleanup — 2026-12-03
+
+The following July entries were removed from the active inbox because they were resolved, retracted,
+or superseded by later end-to-end proof. This summary preserves the useful history without retaining
+stale implementation narratives in the active queue.
+
+### 2026-07-12 — Emberwake — input injection
+
+Resolved 2026-07-13. `POST /api/input/inject` and the `inject_input` MCP tool shipped with virtual
+key/mouse state, bounded holds, release-all support, and game-production movement verification.
+
+### 2026-07-12 — Emberwake — terrain generation report
+
+Retracted. The apparent flat-stone terrain was an underground-only generation range below the much
+higher v2 surface, not a generator defect. The range-selection trap was documented; a warning or
+surface-following workflow remains an optional usability improvement rather than an active bug.
+
+### 2026-07-12 — Emberwake — FPS endpoint
+
+Resolved 2026-07-13. FPS already existed at `GET /api/debug/engine_timing`; production validation was
+updated to consume that endpoint, so no engine endpoint change was required.
+
+### 2026-07-12 — Emberwake — trigger and screen-state automation
+
+Resolved 2026-07-13. Trigger firing and screen-state query routes/tools shipped. Later standalone
+test-host work removed the original editor-only limitation for true packaged-shell screen-state
+validation.
+
+### 2026-12-03 — EndarSpireStructural — app-first durable authoring (KES-F19)
+
+Resolved 2026-12-03. Project Launcher creation now writes both `engine.json` and a complete
+fixed-region Empty `game.json`; the normal boot policy overlays and reloads the project's world DB.
+The background `clear_region` job now calls the same VoxFound edit implementation as direct async
+editing, and project selection closes inherited debug panels (including Item Equipper). Global
+template loading is deferred until a project is selected, reducing a cache-warm no-project launch
+from about 31 seconds to 3.8 seconds before the launcher/API became available.
+
+The real app created and opened an isolated project, filled 78,336 Steel voxels, cleared 512 through
+the background job, undid all 512, and saved one PXF3 chunk. After orderly shutdown and restart the
+same 78,336 voxels reloaded; the PXF3 blob retained the identical hash
+`78104782211730945`, and Item Equipper remained closed. A teardown defect found by this gate was also
+fixed by destroying application-owned WaterCore/debris Vulkan resources before the runtime device;
+the repeated API-driven shutdown completed without the former invalid-device query-pool error.
+Seventeen focused ProjectInfo/boot-policy native tests pass, and the required MCP engine build passes.
+
+A second independent real-app acceptance run reconfirmed the resolved behavior with no manual project
+files: `EndarSpireStructuralApp` placed 823,296 fine voxels, background-cleared and undo-restored
+7,680, saved two PXF3 chunks, and cold-reloaded both chunks/all 823,296 voxels with no decode errors
+and the same matched editor view. The separate blocking startup/NavGraph latency exposed by that run
+was resolved separately as KES-F20; it does not reopen this durability/correctness item.
+
+### 2026-12-03 — EndarSpireStructuralApp — interactive project open (KES-F20)
+
+Resolved 2026-12-03. Direct project startup no longer parses the global template catalog unless the
+definition actually references template structures. Authored Empty worlds now instantiate their
+fixed chunk box directly in the sparse uniform-air store, then overlay saved PXF3 chunks through the
+unchanged durable `loadChunk` path. Navigation is not built for projects with zero NPCs; path-query
+APIs retain their existing lazy build, while NPC-bearing definitions still build navigation.
+
+`GET /api/engine/status` now reports `boot_phase`, `boot_progress`, authoritative `ready` and
+`accepting_commands` flags, plus queued-command depth. Synchronous API requests share an atomic
+pending/executing/completed/expired lifecycle: timeout can expire only an unclaimed request, and the
+game loop cannot dispatch an expired camera/edit command. If dispatch already claimed the request,
+the caller receives its real result instead of a false timeout followed by a mutation.
+
+The real 32-chunk `EndarSpireStructuralApp` boot report completed world build/switch in 3.36 seconds
+and restored all three saved PXF3 chunks (47,105 changed fine voxels, no decode errors). The sparse
+32-chunk constructor completes in about 0.45 seconds in the focused native test. Five lifecycle,
+queue, sparse-region, and scaffold regressions pass; the required MCP engine build passes.
+
+### 2026-07-12 — Emberwake — whole-level reachability
+
+Resolved 2026-07-13 by reusing the live NavGrid/A* path endpoint. Production validation checks that
+the player starts on walkable space and, for location-based wins, can path from spawn to the goal.
+Known NavGrid extent and step-height limitations remain diagnostic caveats, not this feature request.
+
+### 2026-07-13 — game-production — packaged standalone test API
+
+Resolved. `GameApiService`, opt-in `--test [port]` hosting, UI clicks, input injection, timing,
+NavGrid wiring, and standalone-aware validators shipped. The former test-data gap is superseded by
+the later exact-package smoke and complete packaged playthrough evidence recorded in the current
+Endar Spire handoff and study.
+
+### 2026-07-12 — Emberwake — axe item and chopping swing
+
+Resolved and removed from the active inbox on 2026-12-03. `resources/items.json` ships the
+equippable `iron_axe` with its fine-voxel hand-axe template. `MeleeAnimMapper` maps `ToolType::Axe`
+to the data-driven `chop_axe` family, whose authored `chop_1h` clip carries wind-up, impact, and
+recovery timing. During the strike, the live held axe-head transform must enter Log/Leaf geometry;
+an accepted contact carves a visible VoxFound kerf and emits chips plus material-specific audio,
+rather than performing an instant generic voxel delete. The explicit
+`GripClass.EquippedIronAxeUsesTheChopFamilyAndAuthoredSwing` contract and the required MCP Debug
+build pass.
+
+### 2026-07-12 — Emberwake — coherent tree topple and gatherable aftermath
+
+Resolved and removed from the active inbox on 2026-12-03. The shipped destruction path identifies
+tree wood independently of incidental terrain/leaf contact, carries the canopy as kinematic foliage,
+and extracts a geometrically severed crown as one coherent rigid body. A mass/chop-direction hinge
+seed makes it topple instead of vanishing or dropping vertically; bounded collision proxies,
+anti-tunnelling, impact fracture, and settling cover the aftermath. The gather verb now harvests
+sleeping coherent bodies as well as fine rubble: material volume is conserved into whole inventory
+units with fractional carry, the body/render entry is removed, and an awake/toppling body is
+ineligible. Both the legacy coherent-fragment owner and the current switched VoxFound body system
+use this contract. The current VoxFound chop path releases through the latter when its notch severs
+the trunk. Eight chop-bookkeeping tests, 19 coherent-fragment service tests, six legacy live-fragment
+manager tests, two switched-world harvest tests, the explicit axe-animation contract, and the
+required MCP Debug build pass. Historical live felling evidence and the detailed implementation
+ledger remain in `docs/DestructionSystemV2.md`.
+
+### 2026-12-03 — EndarSpireStructuralApp — shell sealing and fixture ownership (KES-F21)
+
+Resolved 2026-12-04. The importer classifies room boundaries, preserves door-anchor portals, and
+adds post-clearance Metal interior proxies to every other uncovered edge. The assembled 15-room
+record `end_m01aa` validation showed the intended door portal, a sealed 05a/10 east wedge, and no
+reopened non-damage seams. A cross-chunk edit failure discovered by that clean import was fixed by
+initializing empty authored chunks' border masks before the first edit.
+
+Connected same-colour/intensity emitters now group by shared faces across parent-cube and chunk
+boundaries into one bounded area source. GPU shading evaluates the closest point on that fixture.
+Importer v78/cache73 gives each room an explicit fixture budget (one dominant connected ceiling
+rail by default, with a deliberate multi-band override) and removes decorative coloured emitters
+from the light budget. A clean private import placed all 14 generated room templates and reported
+14 registered, 14 uploaded, zero dropped lights; 13 were grouped area fixtures and the tiny final
+source remained a single point. The importer suite passes 36 tests, the 41 focused native
+water/light/storage tests pass, and the required MCP Debug reconfigure/build passes.
+
+### 2026-12-03 — EndarSpireStructuralApp — preview performance and diagnostics (KES-F22)
+
+Resolved 2026-12-04. Editor and standalone render stats now include switched-preview chunk/range/
+face counts, MDI updates the same counters, and the light census reports registered, uploaded,
+dropped, and grouped-area sources. Dry authored worlds skip both record-tile probing and the far
+WaterSkin walk until authoritative water or a generator source exists; the measured dry Release
+update is about 0.025 ms rather than the former 15–30 ms.
+
+Point and spot shading now evaluates the exact BRDF before its occupancy visibility march and skips
+only contributions below an aggregate-safe `1 / (255 * lightCount)` bound. At the identical isolated
+worst pose `(27, 31.8, 68.5)`, yaw 90, pitch -2, the new Release binary improved from 58.6 FPS average
+to 69.2 FPS average (65.0 minimum): 14.46 ms CPU, 14.28 ms GPU history, 6.88 ms VoxFound preview,
+and 4.35 ms GI. The matched-image delta was 0.477/255 mean, p95 2, p99 3, with only 0.15% of pixels
+changing by more than 8/255. This clears the comfortably-above-60 gate without hiding geometry or
+disabling lighting. The 117-shader manifest is current, and the focused native/Python suites and
+required MCP Debug build pass.
+
+### 2026-12-04 — EndarSpireLightingStudy — project definition loading (KES-F23)
+
+Resolved 2026-12-04. `GameSubsystems` now carries the definition directory and
+the project/package-local `resources/templates_g8` root. Static switched-world
+templates resolve an optional definition-relative `path`, then the project
+library by relative name or stable recursive stem lookup, before retaining the
+existing engine fallback. Importer v79 writes each private room's relative path
+into `game.json`; derivative files remain outside the repository. Editor startup,
+API reload, single-scene load, and persistent scene-manager paths all receive the
+same asset roots. Generated standalone hosts explicitly root these paths at the
+package working directory.
+
+The editor now supplies its live `DoorManager` on every complete-definition load
+path. A host that genuinely lacks door dependencies reports `partial: true`, a
+warning, and `skipped_sections: ["doors"]`, then continues independent player,
+camera, NPC, story, and trigger sections. Failed switched template placements are
+likewise reported as partial instead of looking complete.
+
+The required MCP Debug reconfigure/build passes, as do 42 focused native loader
+tests, 36 importer tests, and 13 project-generator tests. A fresh project launched
+with the engine repository as its process CWD placed all 57 structures (including
+14 private project-local rooms), registered both authored doors, spawned the
+player and four NPCs, loaded four triggers, exposed 143,117 resident switched
+faces, reached API readiness, and shut down orderly.
+
+### 2026-12-04 — Endar Spire lighting study — space sky (KES-F24)
+
+Resolved 2026-12-05. `sky.mode: "space"` is a full-sphere procedural backdrop with no
+atmospheric horizon split. Celestial bodies and stars render in every direction; space mode is
+visual-only by default, while `lightsWorld` remains an explicit authoring choice. The isolated
+Release fixture preserved authored exposure/curve across restart, and opposite-pitch captures
+showed the continuous upper/lower sky policy. Sky parsing, defaults, and JSON round-trip are
+covered by the focused celestial-body contracts.
+
+### 2026-12-04 — Endar Spire lighting study — room patch transactions (KES-F25)
+
+Resolved 2026-12-05. The editor/API now supports one bounded durable VoxFound patch transaction at
+a time: begin, preview/apply, status/list, commit, and rollback. It stores an exact persistent
+before-image, blocks general save while preview is open, protects the rollback snapshot, refuses
+pre-existing dirty chunks, saves only intersecting chunks on commit, auto-rolls back on scene
+transition, and durably writes a rollback performed after commit. The editor exposes the same
+transaction metadata in a dockable panel. Runtime acceptance changed one exact 1/8-m cell, observed
+`changed_cell_count: 1`, rejected save and rollback-point deletion, restored it to air, then proved
+commit and committed rollback each wrote one chunk and the restored air survived restart.
+
+### 2026-12-04 — Endar Spire lighting study — unified switched snapshots (KES-F26)
+
+Resolved 2026-12-05. Create/list/restore/delete now use one authoritative switched-world snapshot
+registry. Snapshot metadata includes exact voxel bounds, volume/solid count, creation time, world,
+and persistence. Persistent snapshots and palette-remapped RLE payloads live in `world.db`; patch
+rollback points use the same registry. Runtime acceptance created a one-cell snapshot, immediately
+listed it as authoritative, restarted the Release editor, and listed the same exact snapshot again.
+
+### 2026-12-04 — Endar Spire lighting study — authored sparse light circuits (KES-F27)
+
+Resolved 2026-12-05. `lightCircuits` can be authored at the top level or under `world`, with a stable
+circuit identity, persistent base intensity, and up to four separated world-space lobes. Each
+circuit owns one stable LightManager source even when geometry or intensity changes; GPU shading
+uses the nearest point on the sparse union of lobes rather than their enclosing box. Circuit-first
+telemetry keeps authored sources visible in light-heavy scenes. The four-lobe sparse-union contract
+and identity/update paths pass in Release; the fixture exposed `entry_damage` as one circuit source.
+
+### 2026-12-04 — Endar Spire lighting study — deterministic circuit flicker (KES-F28)
+
+Resolved 2026-12-05. Circuits support seeded smooth flicker with amplitude, frequency range,
+duty/burst/rest, attack/recovery, and an optional `storyEnable` variable. Modulation updates the
+existing light identity and reports base/current/circuit/lobe telemetry. The shared editor and
+generated-standalone story resolvers read the live story state. A loader adapter bug that previously
+logged success while dropping `story.world.variables` was fixed with a regression test. On fresh
+Release boot, the authored `battle_damage` gate loaded as true and modulated 1.25 to 0.94323–1.25;
+when false, every sampled value was exactly 1.25.
+
+### 2026-12-04 — Endar Spire lighting study — persistent grading/intensity (KES-F29)
+
+Resolved 2026-12-05. Sky/project definitions now persist exposure and tone-map curve, and authored
+circuits persist their own base intensity. The debug tonemap endpoint reports authored baseline,
+live effective values, and whether a debug override is active rather than replacing provenance.
+The isolated Release fixture restarted at authored exposure 10, curve 1, no override, with circuit
+base intensity 1.25.
+
+### 2026-12-04 — Endar Spire lighting study — interior portal visibility (KES-F30)
+
+Resolved 2026-12-05. `interiorVisibility` declares room and portal bounds in world metres. The
+renderer locates the camera room, walks open portals through conservative clipped screen apertures,
+keeps exterior/unclassified geometry conservative, and rejects hidden geometry per render cluster
+rather than only at 32-m chunk granularity. Both editor and standalone telemetry report visible
+rooms and portal-culled clusters. Release contracts cover closed/off-axis portals, exterior cameras,
+sub-chunk rejection, and a 100-room corridor. In the isolated 19-room acceptance fixture, the live
+camera saw 3 rooms and rejected 975 of 3,816 clusters; a 20-sample window averaged 151.45 FPS
+(118.58 minimum) without false bulkheads, darkening, or disabling authored lights.
+
+### 2026-12-05 - Endar Spire topology study - emissive fixture surface
+
+Resolved 2026-12-05. VoxFound face material flags now carry the material's emissive bit, and
+`voxel.frag` applies the surface emission term before the forward-light loops. Every exposed face
+orientation of `glow` therefore stays visibly luminous even when its source does not win an uploaded
+light slot. At the review corridor pose, debug mode 15 (before point/area lights) retains bright white
+fixture undersides. `EmissiveRig.EmissiveMaterialMarksEveryVoxFoundFaceAsSelfLit` pins the CPU face
+packing, and all 120 shaders compile.
+
+### 2026-12-05 - Endar Spire topology study - thin-corner local-light visibility
+
+Resolved 2026-12-05. The switched world no longer centre-resamples native 8^3 BlockStore geometry
+onto the legacy 9^3 light-occupancy lattice. Pools carry their active density, every CPU/GPU reader
+uses it, and one rendered 1/8-m voxel is exactly one occluder cell. Receiver bias is half one active
+cell rather than the old two-cell jump. The strongest finite-area emitter per fragment uses bounded
+nearest/far endpoint visibility, producing a 0.5 penumbra at a one-cell shadow transition while
+capping the filter at one additional march. First-hit diagnostics proved the remaining large corridor
+triangle is a real corner voxel at world micro `(245,255,539)`, not a false occupancy cell; sealed
+exterior faces remain fully blocked. Runtime audit found 0 disagreements in 64 mixed cells at density
+8 and 0 dropped chunks. The exact Debug review pose held 58 FPS in mode 16; 50 focused emissive,
+occupancy, traversal, sealed-corner, and penumbra tests pass.
+
+### 2026-12-05 - Endar Spire topology study - black ceilings under local lights
+
+Resolved 2026-12-05. The ambient probe update previously bounced only sky, prior indirect, and
+sunlight; local point/area sources existed only in the forward direct-light pass, so a ceiling that
+correctly faced away from those sources could remain display-black. Each refreshed air probe now
+selects its strongest in-range point/area source, tests one occupancy segment to it, and injects a
+bounded diffuse later-bounce share into all six ambient-cube lobes. Binding 3 is compute-visible as
+well as fragment-visible so the GI pass actually receives the uploaded light table. At the fixed
+review pose the ceiling-region mean rose 12.616 -> 29.877 and pitch-black coverage fell 76.20% ->
+7.92%, while the directly lit floor remains brighter and an across-wall visibility control stays
+blocked. The focused lighting/occupancy/traversal suite passes 50/50 and all shaders compile.

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Phyxel {
 namespace Graphics {
@@ -50,13 +51,14 @@ int LightManager::addPointLight(LightSource source, const PointLight& light) {
 }
 
 int LightManager::addPointLight(LightSource source, const glm::vec3& position, const glm::vec3& color,
-                                float intensity, float radius, float extent) {
+                                float intensity, float radius, float extent, const glm::vec3& areaHalfExtent) {
     PointLight light;
     light.position = position;
     light.color = color;
     light.intensity = intensity;
     light.radius = radius;
     light.extent = extent;
+    light.areaHalfExtent = glm::max(areaHalfExtent, glm::vec3(0.0f));
     return addPointLight(source, light);
 }
 
@@ -167,6 +169,10 @@ const SpotLight* LightManager::getSpotLight(int lightId) const {
 void LightManager::clear() {
     pointLights_.clear();
     spotLights_.clear();
+    pointSelectionSlots_.clear();
+    uploadedPointIds_.clear();
+    uploadedSpotIds_.clear();
+    pointSelectionChurn_ = 0;
     dirty_ = true;
 }
 
@@ -243,31 +249,109 @@ const LightBufferGPU& LightManager::getGPUData() {
     // actually bites — a light beside the player never being uploaded.
     //
     // partial_sort, not a full sort: only the first N matter and light counts can now be large.
-    auto pickPoints = [this]() {
-        std::vector<const PointLightEntry*> live;
-        live.reserve(pointLights_.size());
-        for (const auto& e : pointLights_) if (e.light.enabled) live.push_back(&e);
-        const size_t take = std::min<size_t>(live.size(), MAX_POINT_LIGHTS);
-        std::partial_sort(live.begin(), live.begin() + take, live.end(),
-                          [this](const PointLightEntry* a, const PointLightEntry* b) {
-                              const float ra = relevance(a->light.position, a->light.radius);
-                              const float rb = relevance(b->light.position, b->light.radius);
-                              // Tie-break on world POSITION (then id; see tieLess) so the selection is STABLE frame to frame: two
-                              // lights at equal relevance must not swap places and flicker.
-                              return (ra != rb) ? (ra < rb) : tieLess(a->light.position, a->id, b->light.position, b->id);
-                          });
-        live.resize(take);
-        return live;
-    };
+    // KES-F08: bias resident slots by a world-space hysteresis margin. A
+    // genuinely better newcomer still wins, but a tiny camera nudge cannot
+    // make two cap-boundary fixtures chatter back and forth.
+    std::unordered_set<int> retainedIds;
+    for (const auto& slot : pointSelectionSlots_)
+        if (!slot.outgoing) retainedIds.insert(slot.id);
+
+    std::vector<const PointLightEntry*> rankedPoints;
+    rankedPoints.reserve(pointLights_.size());
+    for (const auto& e : pointLights_)
+        if (e.light.enabled) rankedPoints.push_back(&e);
+    const size_t desiredCount = std::min<size_t>(rankedPoints.size(), MAX_POINT_LIGHTS);
+    std::partial_sort(
+        rankedPoints.begin(), rankedPoints.begin() + desiredCount, rankedPoints.end(),
+        [this, &retainedIds](const PointLightEntry* a, const PointLightEntry* b) {
+            const float ra = relevance(a->light.position, a->light.radius)
+                           - (retainedIds.count(a->id) ? kPointSelectionHysteresis : 0.0f);
+            const float rb = relevance(b->light.position, b->light.radius)
+                           - (retainedIds.count(b->id) ? kPointSelectionHysteresis : 0.0f);
+            return (ra != rb) ? (ra < rb)
+                              : tieLess(a->light.position, a->id, b->light.position, b->id);
+        });
+    rankedPoints.resize(desiredCount);
+    std::unordered_set<int> desiredIds;
+    for (const auto* e : rankedPoints) desiredIds.insert(e->id);
+
+    // A removed or disabled source has nothing left to fade, so release that
+    // slot immediately. Ordinary relevance changes use the envelope below.
+    pointSelectionSlots_.erase(
+        std::remove_if(pointSelectionSlots_.begin(), pointSelectionSlots_.end(),
+            [this](const PointSelectionSlot& slot) {
+                const auto* entry = findPointLight(slot.id);
+                return !entry || !entry->light.enabled;
+            }),
+        pointSelectionSlots_.end());
+
+    if (pointSelectionSlots_.empty()) {
+        // The initial lighting solution is not a transition; boot at full
+        // strength rather than fading the whole scene up from black.
+        for (const auto* e : rankedPoints)
+            pointSelectionSlots_.push_back({e->id, 1.0f, false});
+    } else {
+        for (auto& slot : pointSelectionSlots_)
+            if (desiredIds.count(slot.id)) slot.outgoing = false;
+
+        size_t outgoingCount = static_cast<size_t>(std::count_if(
+            pointSelectionSlots_.begin(), pointSelectionSlots_.end(),
+            [](const PointSelectionSlot& slot) { return slot.outgoing; }));
+        std::vector<PointSelectionSlot*> unwanted;
+        for (auto& slot : pointSelectionSlots_)
+            if (!slot.outgoing && !desiredIds.count(slot.id)) unwanted.push_back(&slot);
+        std::sort(unwanted.begin(), unwanted.end(), [this](const auto* a, const auto* b) {
+            const auto* ea = findPointLight(a->id);
+            const auto* eb = findPointLight(b->id);
+            const float ra = ea ? relevance(ea->light.position, ea->light.radius) : 1.0e30f;
+            const float rb = eb ? relevance(eb->light.position, eb->light.radius) : 1.0e30f;
+            return (ra != rb) ? (ra > rb) : (a->id > b->id);
+        });
+        const size_t canStart = kMaxConcurrentPointTransitions > outgoingCount
+                              ? kMaxConcurrentPointTransitions - outgoingCount : 0;
+        for (size_t i = 0; i < std::min(canStart, unwanted.size()); ++i) {
+            unwanted[i]->outgoing = true;
+            ++pointSelectionChurn_;
+        }
+
+        const float gainStep = kSelectionStepSeconds / kPointSelectionFadeSeconds;
+        for (auto& slot : pointSelectionSlots_) {
+            if (slot.outgoing) slot.gain = std::max(0.0f, slot.gain - gainStep);
+            else slot.gain = std::min(1.0f, slot.gain + gainStep);
+        }
+        pointSelectionSlots_.erase(
+            std::remove_if(pointSelectionSlots_.begin(), pointSelectionSlots_.end(),
+                [](const PointSelectionSlot& slot) {
+                    return slot.outgoing && slot.gain <= 0.0f;
+                }),
+            pointSelectionSlots_.end());
+
+        std::unordered_set<int> occupied;
+        for (const auto& slot : pointSelectionSlots_) occupied.insert(slot.id);
+        for (const auto* e : rankedPoints) {
+            if (pointSelectionSlots_.size() >= MAX_POINT_LIGHTS) break;
+            if (occupied.insert(e->id).second)
+                pointSelectionSlots_.push_back({e->id, gainStep, false});
+        }
+    }
 
     uint32_t pi = 0;
-    for (const PointLightEntry* e : pickPoints()) {
+    bool pointTransitionsActive = false;
+    for (const auto& slot : pointSelectionSlots_) {
+        const PointLightEntry* e = findPointLight(slot.id);
+        if (!e || !e->light.enabled || pi >= MAX_POINT_LIGHTS) continue;
         auto& gpu = gpuBuffer_.pointLights[pi];
         gpu.positionAndRadius = glm::vec4(e->light.position - viewerWorld_, e->light.radius);
-        gpu.colorAndIntensity = glm::vec4(e->light.color, e->light.intensity);
-        gpu.extentAndPad      = glm::vec4(e->light.extent, 0.0f, 0.0f, 0.0f);
+        gpu.colorAndIntensity = glm::vec4(e->light.color, e->light.intensity * slot.gain);
+        gpu.extentAndPad      = glm::vec4(e->light.extent, e->light.areaHalfExtent);
+        for (uint32_t li = 0; li < MAX_POINT_LIGHT_LOBES; ++li) {
+            gpu.lobeCenterOffset[li] = glm::vec4(e->light.lobeCenterOffset[li], 0.0f);
+            gpu.lobeHalfExtent[li] = glm::vec4(e->light.lobeHalfExtent[li],
+                                                li == 0 ? float(e->light.lobeCount) : 0.0f);
+        }
         uploadedPointIds_.push_back(e->id);
-        pi++;
+        pointTransitionsActive |= slot.outgoing || slot.gain < 1.0f;
+        ++pi;
     }
     gpuBuffer_.numPointLights = pi;
 
@@ -295,7 +379,10 @@ const LightBufferGPU& LightManager::getGPUData() {
     }
     gpuBuffer_.numSpotLights = si;
 
-    dirty_ = false;
+    // Continue advancing envelopes on subsequent frames even if neither the
+    // viewer nor a source changed. Once every slot is settled, normal caching
+    // resumes.
+    dirty_ = pointTransitionsActive;
     lastSelectMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - selectStart).count();
     ++selections_;
     return gpuBuffer_;
@@ -309,6 +396,11 @@ LightManager::Census LightManager::census() const {
     c.uploadedSpot = uploadedSpotIds_.size();
     c.lastSelectMs = lastSelectMs_;
     c.selections = selections_;
+    c.pointSelectionChurn = pointSelectionChurn_;
+    for (const auto& slot : pointSelectionSlots_) {
+        if (slot.outgoing || slot.gain < 1.0f) ++c.pointTransitionsActive;
+        c.minimumUploadedPointGain = std::min(c.minimumUploadedPointGain, slot.gain);
+    }
 
     // Positions are keyed on a 1e-3 u lattice: emissive lights sit exactly on cell centres, so the
     // tolerance only has to absorb float noise from other sources.
@@ -321,6 +413,7 @@ LightManager::Census LightManager::census() const {
 
     for (const auto& e : pointLights_) {
         ++c.bySource[static_cast<size_t>(e.source)];
+        if (glm::any(glm::greaterThan(e.light.areaHalfExtent, glm::vec3(0.0f)))) ++c.groupedAreaPoint;
         if (e.light.enabled) ++c.enabledPoint;
         registeredPositions[posKey(e.light.position)]++;
         size_t bin = 0;
@@ -335,6 +428,8 @@ LightManager::Census LightManager::census() const {
     for (int id : uploadedPointIds_) {
         if (const auto* e = findPointLight(id)) {
             ++c.bySourceUploaded[static_cast<size_t>(e->source)];
+            if (glm::any(glm::greaterThan(e->light.areaHalfExtent, glm::vec3(0.0f))))
+                ++c.groupedAreaPointUploaded;
             uploadedPositions[posKey(e->light.position)]++;
         }
     }

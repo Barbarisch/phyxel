@@ -74,6 +74,8 @@ REQUIRED_RESOURCES = [
     "resources/materials.json",
     "resources/mc_texture_map.json",
     "resources/items.json",
+    "resources/appearance_presets.json",
+    "resources/character_parts.json",
     "resources/ui/default_hud.json",
     "resources/ui/pause_menu.json",
     "resources/ui/intro_screen.json",
@@ -82,6 +84,8 @@ REQUIRED_RESOURCES = [
     "resources/ui/settings_screen.json",
     "resources/ui/mainmenu_screen.json",
     "resources/ui/loading_screen.json",
+    "resources/ui/narrative_screen.json",
+    "resources/ui/game_over_screen.json",
 ]
 
 # Small data registries loaded by the feature-complete generated GameShell.
@@ -89,6 +93,7 @@ REQUIRED_RESOURCES = [
 # happens to exercise the feature; agents can add spells/classes/AI content
 # without changing native code or the packaging recipe.
 REQUIRED_RESOURCE_DIRS = [
+    "resources/anim",
     "resources/ai",
     "resources/behaviors",
     "resources/body_plans",
@@ -191,6 +196,7 @@ def scan_game_definition(definition: dict) -> dict:
     """Analyze a game definition to determine which resources are needed."""
     needs = {
         "templates": set(),
+        "items": set(),
         "anim_files": set(),
         "dialogues": set(),
         "sounds": set(),
@@ -202,6 +208,23 @@ def scan_game_definition(definition: dict) -> dict:
         "scene_databases": [],
     }
 
+    # Trigger/dialogue host actions can equip a registry item long after boot.
+    # Its voxel template remains a hard package dependency even though no
+    # structure directly names it. Walk all declarative action containers.
+    def collect_action_items(value) -> None:
+        if isinstance(value, dict):
+            if value.get("type") == "equip_npc_item":
+                item_id = value.get("item") or value.get("item_id")
+                if isinstance(item_id, str) and item_id:
+                    needs["items"].add(item_id)
+            for child in value.values():
+                collect_action_items(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect_action_items(child)
+
+    collect_action_items(definition)
+
     # Multi-scene: recurse into each scene's definition
     if "scenes" in definition:
         needs["is_multi_scene"] = True
@@ -211,6 +234,7 @@ def scan_game_definition(definition: dict) -> dict:
             scene_def = scene.get("definition", {})
             sub = scan_game_definition(scene_def)
             needs["templates"] |= sub["templates"]
+            needs["items"] |= sub["items"]
             needs["anim_files"] |= sub["anim_files"]
             needs["dialogues"] |= sub["dialogues"]
             needs["sounds"] |= sub["sounds"]
@@ -233,9 +257,33 @@ def scan_game_definition(definition: dict) -> dict:
     # Check structures for template references
     for struct in definition.get("structures", []):
         if struct.get("type") == "template":
-            name = struct.get("name", "")
+            # GameDefinitionLoader's authored structure schema calls this
+            # field `template`; `name` remains accepted for older definitions.
+            name = struct.get("template") or struct.get("name", "")
             if name:
                 needs["templates"].add(name)
+
+    # Kinematic authored doors are just as boot-critical as static template
+    # structures. Omitting them produced a package that passed smoke while the
+    # loader logged "template not found" and silently skipped every door.
+    for door in definition.get("doors", []):
+        if isinstance(door, dict):
+            name = door.get("template", "")
+            if name:
+                needs["templates"].add(name)
+
+    # A container's contents can become equipped through the standard loot UI.
+    # Their visual templates are therefore package dependencies even when the
+    # player intentionally starts unarmed and no trigger names the item.
+    for container in definition.get("containers", []):
+        if not isinstance(container, dict):
+            continue
+        for stack in container.get("contents", []):
+            if not isinstance(stack, dict):
+                continue
+            item_id = stack.get("item") or stack.get("id")
+            if isinstance(item_id, str) and item_id:
+                needs["items"].add(item_id)
 
     # Check NPCs
     npcs = definition.get("npcs", [])
@@ -245,6 +293,13 @@ def scan_game_definition(definition: dict) -> dict:
         anim = npc.get("animFile", "")
         if anim:
             needs["anim_files"].add(anim)
+        # A behavior-owned weapon is equipped during NPC construction rather
+        # than by an explicit trigger action.  It is still a boot-critical
+        # item dependency: omitting its template leaves an armed NPC with an
+        # invisible hand in an otherwise healthy package.
+        weapon = npc.get("weapon", "")
+        if isinstance(weapon, str) and weapon:
+            needs["items"].add(weapon)
         if npc.get("storyCharacter"):
             needs["has_story"] = True
 
@@ -258,6 +313,12 @@ def scan_game_definition(definition: dict) -> dict:
             needs["anim_files"].add(anim)
         elif ptype == "animated":
             needs["anim_files"].add(DEFAULT_ANIM_FILE)
+        # A declarative player weapon is rendered by CharacterHeldItem in the
+        # standalone shell. Its fine-voxel template is boot-critical just like
+        # an NPC behavior-owned weapon.
+        weapon = player.get("weapon", "")
+        if isinstance(weapon, str) and weapon:
+            needs["items"].add(weapon)
 
     # Check story
     if definition.get("story"):
@@ -287,6 +348,90 @@ def copy_tree_files(src_root: Path, dst_root: Path) -> int:
             if copy_file_safe(src, dst_root / src.relative_to(src_root)):
                 copied += 1
     return copied
+
+
+def overlay_project_sounds(project_dir: Path, output_dir: Path) -> int:
+    """Overlay a game's private/original audio without losing engine events.
+
+    Project ``resources/sounds/sounds.json`` contributes event definitions to
+    the engine catalog already copied into the package. Files and provenance
+    rows are overlaid recursively. This keeps gameplay code on named events
+    while allowing a local-only project to supply licensed/private recordings.
+    """
+    source = project_dir / "resources" / "sounds"
+    if not source.is_dir():
+        return 0
+    target = output_dir / "resources" / "sounds"
+    copied = 0
+    for src in source.rglob("*"):
+        if not src.is_file() or src.name in {"sounds.json", "SOURCES.json"}:
+            continue
+        if copy_file_safe(src, target / src.relative_to(source)):
+            copied += 1
+
+    def merge_object_file(name: str, member: str) -> None:
+        nonlocal copied
+        project_path = source / name
+        if not project_path.is_file():
+            return
+        engine_path = target / name
+        base = json.loads(engine_path.read_text(encoding="utf-8")) if engine_path.is_file() else {}
+        overlay = json.loads(project_path.read_text(encoding="utf-8"))
+        base.setdefault(member, {}).update(overlay.get(member, {}))
+        if overlay.get("_comment"):
+            base["_project_comment"] = overlay["_comment"]
+        engine_path.parent.mkdir(parents=True, exist_ok=True)
+        engine_path.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8", newline="\n")
+        copied += 1
+
+    merge_object_file("sounds.json", "events")
+    merge_object_file("SOURCES.json", "files")
+    return copied
+
+
+def find_template_asset(name: str, project_dir: Path | None,
+                        preferred_library: str | None = None) -> tuple[Path, Path] | None:
+    """Resolve one referenced template and its path relative to resources/.
+
+    The runtime searches both the grid-8 structural library and the legacy
+    C/S/M library recursively. Project-local assets take precedence over engine
+    defaults so a packaged game matches the project that was built.
+    """
+    requested = Path(name)
+    owners = [owner for owner in (project_dir, PHYXEL_ROOT) if owner is not None]
+    libraries = ("templates_g8", "templates")
+    if preferred_library in libraries:
+        libraries = (preferred_library,) + tuple(
+            library for library in libraries if library != preferred_library
+        )
+        # A preferred namespace is a runtime lookup contract, not merely a
+        # quality preference. Search that namespace across project and engine
+        # roots before accepting a same-named asset from the fallback library.
+        roots = [
+            (owner / "resources" / library, Path(library))
+            for library in libraries
+            for owner in owners
+        ]
+    else:
+        roots = [
+            (owner / "resources" / library, Path(library))
+            for owner in owners
+            for library in libraries
+        ]
+
+    for root, resource_root in roots:
+        for relative in (requested, requested.with_suffix(".voxel") if not requested.suffix else requested):
+            candidate = root / relative
+            if candidate.is_file():
+                return candidate, resource_root / candidate.relative_to(root)
+        if root.is_dir():
+            matches = sorted(
+                path for path in root.rglob("*.voxel")
+                if path.stem == requested.stem
+            )
+            if matches:
+                return matches[0], resource_root / matches[0].relative_to(root)
+    return None
 
 
 def find_project_python_runtime(project_dir: Path) -> Path | None:
@@ -395,9 +540,6 @@ def package_game(
         "warnings": [],
     }
 
-    # Create output directory
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     files_copied = 0
     is_game_project = project_dir is not None
 
@@ -414,6 +556,39 @@ def package_game(
                 "MotionBricks packaging requires a complete reviewed bundle; missing: "
                 + ", ".join(missing))
             return result
+
+    # A distributable is a fresh artifact, not an overlay on a previous test
+    # run. Overlay-copying left screenshots, logs, settings and (most seriously)
+    # runtime-mutated world/player databases in the next release. Refuse any
+    # target that contains a source tree, then replace the exact output folder.
+    output_resolved = output_dir.resolve()
+    protected_roots = [PHYXEL_ROOT.resolve()]
+    if project_dir is not None:
+        protected_roots.append(project_dir.resolve())
+    if output_resolved == Path(output_resolved.anchor):
+        result["errors"].append(
+            f"Refusing to package into filesystem root: {output_resolved}"
+        )
+        return result
+    for protected in protected_roots:
+        try:
+            protected.relative_to(output_resolved)
+        except ValueError:
+            continue
+        result["errors"].append(
+            f"Refusing to replace package output {output_resolved}; "
+            f"it contains source tree {protected}"
+        )
+        return result
+    try:
+        if output_dir.exists():
+            shutil.rmtree(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=False)
+    except OSError as exc:
+        result["errors"].append(
+            f"Could not create clean package output {output_dir}: {exc}"
+        )
+        return result
 
     # ── 1. Game binary ──────────────────────────────────────────────────
     game_exe_name = f"{name}.exe"
@@ -517,6 +692,21 @@ def package_game(
     # The UISystem loads a TTF for all game UI (HUD, dialogue, menus — see
     # docs/HudSystem.md), and menu scenes may reference more via menuLayout.fonts[].
     # Copy the whole fonts dir (small) so text renders correctly.
+    # Ship the source-derived BC7 arrays as an acceleration cache. Sources stay
+    # authoritative (AtlasManager validates/rebuilds stale caches), but omitting
+    # these files makes a clean first launch encode hundreds of layers and can
+    # exceed the standalone smoke shutdown window by tens of seconds.
+    texture_cache_count = copy_tree_files(
+        PHYXEL_ROOT / "cache" / "textures",
+        output_dir / "cache" / "textures",
+    )
+    if texture_cache_count:
+        files_copied += texture_cache_count
+    else:
+        result["warnings"].append(
+            "Compiled texture cache not found; first launch will rebuild BC7 arrays."
+        )
+
     fonts_src = PHYXEL_ROOT / "resources" / "fonts"
     if fonts_src.exists():
         for f in fonts_src.iterdir():
@@ -554,7 +744,47 @@ def package_game(
     # ── 5. Scan definition for resource dependencies ────────────────────
     needs = scan_game_definition(definition) if definition else {}
 
+    # Resolve declaratively referenced items through the exact registry copied
+    # into the package. Missing registry entries or visual templates are hard
+    # failures; otherwise an authored equip action silently produces an empty
+    # hand only after the player reaches that trigger.
+    item_template_files: set[str] = set()
+    if needs.get("items"):
+        registry_path = output_dir / "resources" / "items.json"
+        try:
+            registry = json.loads(registry_path.read_text(encoding="utf-8-sig"))
+            item_defs = {
+                item.get("id"): item
+                for item in registry.get("items", [])
+                if isinstance(item, dict) and item.get("id")
+            }
+        except (OSError, json.JSONDecodeError) as exc:
+            item_defs = {}
+            result["errors"].append(
+                f"Could not read packaged item registry {registry_path}: {exc}"
+            )
+        for item_id in sorted(needs["items"]):
+            item = item_defs.get(item_id)
+            if item is None:
+                result["errors"].append(
+                    f"Referenced item not found in registry: {item_id}"
+                )
+                continue
+            template_file = item.get("templateFile", "")
+            if not isinstance(template_file, str) or not template_file:
+                result["errors"].append(
+                    f"Referenced item has no templateFile: {item_id}"
+                )
+                continue
+            needs["templates"].add(template_file)
+            item_template_files.add(template_file)
+
     # ── 6. Templates ────────────────────────────────────────────────────
+    # The managers treat these as runtime library roots even when a game uses
+    # only one format. Keep both present to distinguish an empty library from a
+    # broken package.
+    (output_dir / "resources" / "templates").mkdir(parents=True, exist_ok=True)
+    (output_dir / "resources" / "templates_g8").mkdir(parents=True, exist_ok=True)
     templates_to_copy = set()
     if include_all_resources:
         templates_src = PHYXEL_ROOT / "resources" / "templates"
@@ -563,13 +793,26 @@ def package_game(
     elif needs.get("templates"):
         templates_to_copy = needs["templates"]
 
-    for tpl in templates_to_copy:
-        src = PHYXEL_ROOT / "resources" / "templates" / tpl
-        dst = output_dir / "resources" / "templates" / tpl
-        if copy_file_safe(src, dst):
+    for tpl in sorted(templates_to_copy):
+        # ItemDefinition resolves templateFile below resources/templates.
+        # Some fine items also have a resampled templates_g8 twin; selecting
+        # that twin here makes the package look complete but leaves the hand
+        # empty at runtime. Preserve the registry's actual namespace.
+        found = find_template_asset(
+            tpl, project_dir,
+            preferred_library="templates" if tpl in item_template_files else None,
+        )
+        if found:
+            src, resource_rel = found
+            copied = copy_file_safe(src, output_dir / "resources" / resource_rel)
+        else:
+            copied = False
+        if copied:
             files_copied += 1
         else:
-            result["warnings"].append(f"Template not found: {tpl}")
+            # Referenced content is boot-critical. A warning here creates a
+            # package that starts but silently omits authored world geometry.
+            result["errors"].append(f"Referenced template not found: {tpl}")
 
     # ── 7. Animation files ──────────────────────────────────────────────
     anim_files_to_copy = set()
@@ -630,6 +873,14 @@ def package_game(
                 dst = output_dir / rel
                 if copy_file_safe(src, dst):
                     files_copied += 1
+
+    # Project audio is an overlay, not a replacement: private recordings or
+    # commissioned music add events while built-in interaction sounds survive.
+    if is_game_project and project_dir:
+        try:
+            files_copied += overlay_project_sounds(project_dir, output_dir)
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError) as exc:
+            result["errors"].append(f"Invalid project sound overlay: {exc}")
 
     # ── 10. Recipe files (story system) ─────────────────────────────────
     if include_all_resources or needs.get("has_story"):

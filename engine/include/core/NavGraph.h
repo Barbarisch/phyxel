@@ -125,7 +125,10 @@ public:
     /// CUBE mode for tests / custom worlds: every cube is solid or air.
     explicit NavGraph(VoxelQueryFunc queryFunc);
     /// MICRO mode over an injected occupancy (tests, canvases, composite runtime samplers).
-    NavGraph(CellFillFunc fill, MicroQueryFunc micro);
+    /// `support` is an optional standable-support oracle. When supplied it is
+    /// deliberately distinct from `micro`: excluded shells and dynamic props
+    /// still block an agent but cannot manufacture graph surfaces.
+    NavGraph(CellFillFunc fill, MicroQueryFunc micro, MicroQueryFunc support = {});
 
     bool microMode() const { return static_cast<bool>(m_microFunc); }
 
@@ -236,6 +239,7 @@ private:
     CellFill fillAt(const glm::ivec3& cube, FillCache& cache) const;
     /// Is the micro cell solid? Uses the cube fast path, samples micro only for Partial cubes.
     bool microSolid(const glm::ivec3& micro, FillCache& cache) const;
+    bool microSupports(const glm::ivec3& micro, FillCache& cache) const;
     /// The agent box with feet at micro (fx,fy,fz) overlaps no solid, for `heightMicro` layers.
     bool boxFits(int fx, int fy, int fz, int halfWidth, int heightMicro, FillCache& cache) const;
     /// Any solid directly under the footprint at feet height fy (i.e. at layer fy-1)?
@@ -257,11 +261,18 @@ private:
     /// Non-locking line-of-walk test; caller must already hold m_mutex (shared).
     /// smoothWaypoints() and hasClearWalk() both delegate here under one lock.
     bool hasClearWalkCore(const glm::vec3& a, const glm::vec3& b, const NavAgentProfile& agent) const;
+    /// Minimum swept-edge lateral slack along an already-clear micro-mode
+    /// segment (0..4), or -1 if its cell chain cannot be reconstructed. A
+    /// smoothed segment may begin in an open cell but enter a centre-only
+    /// corridor later; its START waypoint must then use the tight arrival
+    /// radius so the physical mover follows the line the sweeps proved.
+    int minimumSlackOnSegmentCore(const glm::vec3& a, const glm::vec3& b) const;
 
     ChunkManager*  m_chunkManager = nullptr;
     VoxelQueryFunc m_queryFunc;
     CellFillFunc   m_fillFunc;
     MicroQueryFunc m_microFunc;
+    MicroQueryFunc m_supportFunc;
     std::unordered_map<int64_t, std::vector<NavSurface>> m_columns;
     glm::ivec2 m_minBounds{0, 0};
     glm::ivec2 m_maxBounds{0, 0};

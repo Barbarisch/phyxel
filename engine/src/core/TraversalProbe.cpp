@@ -33,7 +33,8 @@ bool TraversalProbe::supported(int fx, int fy, int fz) const {
     int xs[5], zs[5];
     footprint(fx, fz, hw, xs, zs);
     for (int i = 0; i < 5; ++i)
-        if (m_occ(xs[i], fy - 1, zs[i])) return true;   // something under the feet
+        if ((m_support ? m_support(xs[i], fy - 1, zs[i])
+                       : m_occ(xs[i], fy - 1, zs[i]))) return true;
     return false;
 }
 
@@ -42,7 +43,8 @@ int TraversalProbe::settle(int fx, int fy, int fz, int minY) const {
     if (!fits(fx, y, fz)) return INT_MIN;
     while (y >= minY) {
         if (supported(fx, y, fz)) return y;             // resting on a surface
-        if (!fits(fx, y - 1, fz)) return y;             // blocked below (can't sink further)
+        if (!fits(fx, y - 1, fz))
+            return m_support ? INT_MIN : y;             // excluded collision is not valid support
         --y;                                            // free-fall one micro
     }
     return INT_MIN;                                     // fell out of bounds

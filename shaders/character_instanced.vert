@@ -18,11 +18,13 @@ layout(location = 0) in vec3 inOffset;
 layout(location = 1) in vec3 inScale;
 layout(location = 2) in vec4 inColor;
 layout(location = 3) in uint inBoneIndex;
+layout(location = 4) in vec2 inSurface; // x roughness, y metallic
 
 layout(location = 0) out vec4 fragColor;   // .a carries per-character opacity
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragWorldPos;
 layout(location = 3) out vec4 fragBakedLight;
+layout(location = 4) out vec2 fragSurface;
 
 // Cube vertices (positions)
 const vec3 positions[36] = vec3[36](
@@ -86,4 +88,5 @@ void main() {
     fragColor = inColor;                  // keep alpha: incorporeal undead
     fragWorldPos = worldPos.xyz;
     fragBakedLight = pushConsts.bakedLight;
+    fragSurface = inSurface;
 }

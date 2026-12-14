@@ -14,8 +14,8 @@ namespace Physics { class PhysicsWorld; }
 namespace Core {
 
 /// Per-face instance data uploaded to the GPU for kinematic voxel rendering.
-/// Layout must match kinematic_voxel.vert attribute bindings (locations 0-4) exactly.
-/// 40 bytes, tightly packed.
+/// Layout must match kinematic_voxel.vert attribute bindings (locations 0-5) exactly.
+/// 48 bytes, tightly packed.
 ///
 /// Texture mapping: uvOffset is pre-computed per face on the CPU so that subcubes
 /// and microcubes show only their portion of the parent cube's texture — matching
@@ -31,9 +31,13 @@ struct KinematicFaceData {
                                 ///< image spans the object (see docs/VoxelAppearanceModel.md §3 Phase 3).
     uint32_t  textureIndex;    ///< Material/surface texture atlas index
     uint32_t  faceId;           ///< bits 0-2: face (0=+Z 1=-Z 2=+X 3=-X 4=+Y 5=-Y);
-                                ///< bits 3-26: packed 0xRRGGBB tint (decoded in kinematic_voxel.vert)
+                                ///< bits 3-26: packed 0xRRGGBB tint; bit 27: emissive material.
 };
 static_assert(sizeof(KinematicFaceData) == 48, "KinematicFaceData must be 48 bytes");
+
+inline constexpr uint32_t KINEMATIC_FACE_INDEX_MASK = 0x7u;
+inline constexpr uint32_t KINEMATIC_FACE_TINT_MASK = 0xFFFFFFu;
+inline constexpr uint32_t KINEMATIC_FACE_EMISSIVE_BIT = 1u << 27;
 
 /// Planar projected-surface descriptor for a kinematic object (Tier 2 decorated
 /// prop). When active, faces whose normal lies along `axis` are textured so a
@@ -104,6 +108,10 @@ struct KinematicVoxelObject {
     /// template parts, held items). OFF for visuals that mirror a CPU body (furniture, item props,
     /// fragments): 3c already feeds the body, feeding the visual too would double the push.
     bool        pushesDebris = false;
+    /// Opt-in character collision for world fixtures such as doors. Kept separate
+    /// from pushesDebris so held weapons and animated decorative parts never
+    /// become invisible walls merely because they can shove physics bodies.
+    bool        blocksCharacters = false;
     glm::vec3   localMin{0.0f}, localMax{0.0f};   ///< voxel AABB in hinge-local space (at add())
     glm::mat4   moverPrevTransform{1.0f};         ///< transform at the previous syncCollidersToPhysics
     bool        moverHasPrev = false;
@@ -143,6 +151,12 @@ public:
 
     glm::mat4 getTransform(const std::string& id) const;
 
+    /// World-space AABB of the object's current transformed voxel bounds.
+    /// Returns false for an unknown or empty object. This is the shared geometry
+    /// oracle for systems such as navigation that must agree with the moving
+    /// fixture characters actually collide with.
+    bool worldAabb(const std::string& id, glm::vec3& outMin, glm::vec3& outMax) const;
+
     /// DebrisInteractionPlan 3b: the movers of every pushesDebris object, rebuilt once per frame by
     /// syncCollidersToPhysics. Each object is split into oriented sub-boxes no longer than
     /// kMoverCell per axis (at most kMoverMaxSplit per axis), each with the velocity of ITS centre
@@ -158,6 +172,7 @@ public:
     static constexpr float kMoverMaxSpeed = 20.0f;   // a teleport must not fling debris
 
     void setPushesDebris(const std::string& id, bool on);
+    void setBlocksCharacters(const std::string& id, bool on);
 
     /// Once per frame, after every owner set its transform and before the CPU physics step:
     /// rebuilds lastMoverBoxes() and registers the same boxes (as AABBs) as CPU kinematic

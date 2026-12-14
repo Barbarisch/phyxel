@@ -97,6 +97,10 @@ public:
     /// Check if an entity is still in invulnerability frames.
     bool isInvulnerable(const std::string& entityId) const;
 
+    /// Shared eligibility check for non-melee delivery systems. Projectile
+    /// weapons need the same post-hit and dodge i-frames as performAttack().
+    bool canDamage(const Scene::Entity* target, const std::string& entityId) const;
+
     /// Update invulnerability timers. Call each frame.
     void update(float dt);
 

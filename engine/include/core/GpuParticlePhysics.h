@@ -124,7 +124,7 @@ public:
                                    const VkBuffer pool[OCC_FRAME_SLOTS], VkDeviceSize poolBytes);
     /// Every frame, before recordComputeCommands: the box the slot's pack was built with, and
     /// whether the pool is readable. Not ready = every sample UNKNOWN = every body held (counted).
-    void setStaticOccupancyBox(const glm::ivec3& boxMinChunk, bool ready);
+    void setStaticOccupancyBox(const glm::ivec3& boxMinChunk, bool ready, int microPerAxis = 9);
     /** The occupancy box's min chunk (the water directory covers its XZ); false until readable. */
     bool occupancyBoxMinChunk(glm::ivec3& out) const {
         out = glm::ivec3(m_occBox.x, m_occBox.y, m_occBox.z);

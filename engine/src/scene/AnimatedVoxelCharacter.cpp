@@ -439,7 +439,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
                 worldPosition.y = obstTopY + 0.001f;
                 glm::vec3 cTest(worldPosition.x, worldPosition.y + halfH, worldPosition.z);
                 bool clear = !voxelWorld->overlapsTerrain(cTest, charHE) &&
-                             !voxelWorld->overlapsAnyBody(cTest, charHE);
+                             !voxelWorld->overlapsAnyBody(cTest, charHE) &&
+                             !voxelWorld->overlapsCharacterBlockingObstacle(cTest, charHE);
                 worldPosition.y = savedY;
                 if (!clear) return false;
                 m_stepGlideTargetY  = obstTopY;
@@ -452,7 +453,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
             auto hitsSomething = [&]() {
                 glm::vec3 c = xzTestCenter();
-                return voxelWorld->overlapsTerrain(c, charHE) || voxelWorld->overlapsAnyBody(c, charHE);
+                return voxelWorld->overlapsTerrain(c, charHE) || voxelWorld->overlapsAnyBody(c, charHE) ||
+                       voxelWorld->overlapsCharacterBlockingObstacle(c, charHE);
             };
             // DOORWAY FUNNEL. A generated door is a 0.78 m clear reveal (grounded: real
             // openings 0.76-0.81 m) and the controller is 0.52 m wide, so a walk-in has
@@ -562,11 +564,18 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::recolorFromAppearance() {
         for (auto& part : parts) {
+            // Bone attachments carry their own authored color/surface values.
+            // A palette-only body recolor must not flatten metal trim, hair, or
+            // equipment back to the character-wide defaults.
+            if (part.boneGroupId >= 1000) continue;
             // Skip parts with alpha=0 (physics-only bounding boxes)
             if (part.color.a > 0.0f) {
                 part.color = appearance_.getColorForBone(part.name);
             }
+            part.roughness = appearance_.roughness;
+            part.metallic = appearance_.metallic;
         }
+        bumpPartsVersion();
     }
 
     // Apply per-clip tuning metadata from "# clip_meta:" header comment lines.
@@ -1831,6 +1840,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
                         part.scale = scaledSize;
                         part.color = color;
                         part.name = boneName;
+                        part.roughness = appearance_.roughness;
+                        part.metallic = appearance_.metallic;
                         part.offset = relativeOffset;
                         parts.push_back(part);
                     }
@@ -1840,6 +1851,18 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
         // Build 8-segment collision boxes from the now-populated bone bodies
         buildSegmentBoxes();
+
+        // Appearance details are visual-only boxes parented to animated bones.
+        // They deliberately do not enter the controller or segment collision
+        // model: a helmet or badge may change the readable silhouette without
+        // making the character snag on doors. Dynamic weapon attachments use
+        // the same renderer but remain independent runtime state.
+        for (const auto& detail : appearance_.attachments) {
+            attachToBone(detail.bone, detail.size, detail.offset,
+                         detail.color, detail.label, detail.rotationDegrees,
+                         detail.shape, detail.tipScale, detail.parts,
+                         detail.roughness, detail.metallic);
+        }
     }
 
     void AnimatedVoxelCharacter::addVoxelBone(const std::string& boneName, const glm::vec3& size, const glm::vec3& offset, const glm::vec4& color) {
@@ -1859,6 +1882,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
         part.scale              = size;
         part.color              = color;
         part.name               = boneName;
+        part.roughness          = appearance_.roughness;
+        part.metallic           = appearance_.metallic;
         parts.push_back(part);
     }
 
@@ -2072,7 +2097,13 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     int AnimatedVoxelCharacter::attachToBone(const std::string& boneName, const glm::vec3& size,
                                               const glm::vec3& offset, const glm::vec4& color,
-                                              const std::string& label) {
+                                              const std::string& label,
+                                              const glm::vec3& rotationDegrees,
+                                              const std::string& shape,
+                                              const glm::vec3& tipScale,
+                                              const std::vector<AppearanceAttachmentPart>& clusterParts,
+                                              float roughness,
+                                              float metallic) {
         int boneId = resolveBoneId(boneName);
         if (boneId < 0) {
             LOG_WARN("AnimatedVoxelCharacter", "Cannot attach to bone '{}' — not found", boneName);
@@ -2080,22 +2111,152 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
         int attachId = m_nextAttachmentId++;
 
+        // Seed the attachment from the current finalized render frame. Held
+        // items are commonly attached after the character update for this
+        // frame; leaving the cache at the default world position made a newly
+        // equipped mesh flash at the world origin until the following update.
+        glm::mat4 initialTransform = m_modelWorldTransform * skeleton.bones[boneId].globalTransform;
+        initialTransform = glm::translate(initialTransform, offset);
+        initialTransform *= glm::toMat4(glm::quat(glm::radians(rotationDegrees)));
+        const glm::vec3 initialWorldPos(initialTransform[3]);
+        const glm::quat initialWorldRot = glm::quat_cast(initialTransform);
+
         m_attachments.push_back({attachId, boneId, size, offset, color, label,
-                                  worldPosition, glm::quat(1, 0, 0, 0)});
+                                  rotationDegrees, shape, tipScale,
+                                  initialWorldPos, initialWorldRot,
+                                  clusterParts});
 
         // alpha == 0 marks a transform-only anchor (e.g. the held-item grip):
         // it must not create a render part — the part renderer ignores alpha
         // and would draw a tiny black box floating at the anchor position.
-        if (color.a > 0.0f) {
+        auto addRenderPart = [&](const glm::vec3& partSize,
+                                 const glm::vec3& partOffset,
+                                 const glm::vec4& partColor,
+                                 const std::string& partLabel = "",
+                                 float partRoughness = -1.0f,
+                                 float partMetallic = -1.0f) {
             RagdollPart part;
             part.useDirectTransform = true;
             part.boneGroupId        = attachId + 1000;
-            part.worldPos           = worldPosition;
-            part.worldRot           = glm::quat(1, 0, 0, 0);
-            part.scale              = size;
-            part.color              = color;
-            part.name               = label.empty() ? "attachment" : label;
+            part.worldPos           = initialWorldPos;
+            part.worldRot           = initialWorldRot;
+            part.scale              = partSize;
+            part.color              = partColor;
+            part.name               = partLabel.empty()
+                                    ? (label.empty() ? "attachment" : label)
+                                    : partLabel;
+            part.roughness          = glm::clamp(
+                partRoughness >= 0.0f ? partRoughness : roughness, 0.0f, 1.0f);
+            part.metallic           = glm::clamp(
+                partMetallic >= 0.0f ? partMetallic : metallic, 0.0f, 1.0f);
+            part.offset             = partOffset;
             parts.push_back(part);
+        };
+        if (color.a > 0.0f || shape == "cluster") {
+            if (shape == "tapered") {
+                // Four slices preserve a deliberately voxel-stepped silhouette
+                // while remaining cheap enough for hair, armor, and crowds.
+                constexpr int kSlices = 4;
+                const float sliceHeight = size.y / static_cast<float>(kSlices);
+                for (int i = 0; i < kSlices; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f)
+                                  / static_cast<float>(kSlices);
+                    glm::vec3 sliceSize = size;
+                    sliceSize.x *= glm::mix(1.0f, tipScale.x, t);
+                    sliceSize.y = sliceHeight;
+                    sliceSize.z *= glm::mix(1.0f, tipScale.z, t);
+                    const glm::vec3 sliceOffset(
+                        0.0f,
+                        -0.5f * size.y + (static_cast<float>(i) + 0.5f) * sliceHeight,
+                        0.0f);
+                    addRenderPart(sliceSize, sliceOffset, color);
+                }
+            } else if (shape == "faceted") {
+                // Five plus-shaped cross-sections remove the diagnostic cuboid
+                // corners while retaining a solid centre and readable front,
+                // back, and side planes. The configured tip scale makes the
+                // same primitive useful for shoulder-widened tunics, tapered
+                // armor, and other torso/body shells. All 25 cells remain in a
+                // single animated group and never affect character collision.
+                constexpr int kSlices = 5;
+                const float sliceHeight = size.y / static_cast<float>(kSlices);
+                for (int i = 0; i < kSlices; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f)
+                                  / static_cast<float>(kSlices);
+                    const float width = size.x * glm::mix(1.0f, tipScale.x, t);
+                    const float depth = size.z * glm::mix(1.0f, tipScale.z, t);
+                    const glm::vec3 cellSize(
+                        width / 3.0f, sliceHeight, depth / 3.0f);
+                    const float y = -0.5f * size.y
+                                  + (static_cast<float>(i) + 0.5f) * sliceHeight;
+                    addRenderPart(cellSize, glm::vec3(0.0f, y, 0.0f), color);
+                    addRenderPart(cellSize, glm::vec3(-cellSize.x, y, 0.0f), color);
+                    addRenderPart(cellSize, glm::vec3( cellSize.x, y, 0.0f), color);
+                    addRenderPart(cellSize, glm::vec3(0.0f, y, -cellSize.z), color);
+                    addRenderPart(cellSize, glm::vec3(0.0f, y,  cellSize.z), color);
+                }
+            } else if (shape == "rounded") {
+                // A deliberately low-resolution ellipsoid: enough topology to
+                // lose the diagnostic-box silhouette, but compact enough for
+                // animated crowds. Cell centres are tested in normalized
+                // ellipsoid space. The 3x5x3 lattice produces 21 occupied
+                // voxels, all in this attachment's single animated bone group.
+                constexpr int kCellsX = 3;
+                constexpr int kCellsY = 5;
+                constexpr int kCellsZ = 3;
+                const glm::vec3 cellSize(
+                    size.x / static_cast<float>(kCellsX),
+                    size.y / static_cast<float>(kCellsY),
+                    size.z / static_cast<float>(kCellsZ));
+                for (int y = 0; y < kCellsY; ++y) {
+                    const float ny = (2.0f * (static_cast<float>(y) + 0.5f)
+                                    / static_cast<float>(kCellsY)) - 1.0f;
+                    for (int z = 0; z < kCellsZ; ++z) {
+                        const float nz = (2.0f * (static_cast<float>(z) + 0.5f)
+                                        / static_cast<float>(kCellsZ)) - 1.0f;
+                        for (int x = 0; x < kCellsX; ++x) {
+                            const float nx = (2.0f * (static_cast<float>(x) + 0.5f)
+                                            / static_cast<float>(kCellsX)) - 1.0f;
+                            if (nx * nx + ny * ny + nz * nz > 1.0f) continue;
+                            const glm::vec3 cellOffset(
+                                -0.5f * size.x + (static_cast<float>(x) + 0.5f) * cellSize.x,
+                                -0.5f * size.y + (static_cast<float>(y) + 0.5f) * cellSize.y,
+                                -0.5f * size.z + (static_cast<float>(z) + 0.5f) * cellSize.z);
+                            addRenderPart(cellSize, cellOffset, color);
+                        }
+                    }
+                }
+            } else if (shape == "capsule") {
+                // Five slices give limbs and narrow body forms a rounded-end
+                // contour without the 21-cell cost of the full rounded form.
+                // This remains visual-only; the character's controller and
+                // segment collision continue to come from the body plan.
+                constexpr int kSlices = 5;
+                constexpr float kProfile[kSlices] = {
+                    0.62f, 0.90f, 1.0f, 0.90f, 0.62f
+                };
+                const float sliceHeight = size.y / static_cast<float>(kSlices);
+                for (int i = 0; i < kSlices; ++i) {
+                    glm::vec3 sliceSize = size;
+                    sliceSize.x *= kProfile[i];
+                    sliceSize.y = sliceHeight;
+                    sliceSize.z *= kProfile[i];
+                    const glm::vec3 sliceOffset(
+                        0.0f,
+                        -0.5f * size.y + (static_cast<float>(i) + 0.5f) * sliceHeight,
+                        0.0f);
+                    addRenderPart(sliceSize, sliceOffset, color);
+                }
+            } else if (shape == "cluster") {
+                for (const auto& clusterPart : clusterParts) {
+                    if (clusterPart.color.a <= 0.0f) continue;
+                    addRenderPart(clusterPart.size, clusterPart.offset,
+                                  clusterPart.color, clusterPart.label,
+                                  clusterPart.roughness, clusterPart.metallic);
+                }
+            } else {
+                addRenderPart(size, glm::vec3(0.0f), color);
+            }
         }
 
         LOG_INFO("AnimatedVoxelCharacter", "Attached '{}' to bone '{}' (id {})", label, boneName, attachId);
@@ -2112,6 +2273,17 @@ static constexpr float kControllerHeadClearance = 0.05f;
             }
         }
         return false;
+    }
+
+    bool AnimatedVoxelCharacter::getBoneWorldTransform(const std::string& boneName,
+                                                        glm::vec3& outPos,
+                                                        glm::quat& outRot) const {
+        const int boneId = resolveBoneId(boneName);
+        if (boneId < 0 || boneId >= static_cast<int>(skeleton.bones.size())) return false;
+        const glm::mat4 transform = m_modelWorldTransform * skeleton.bones[boneId].globalTransform;
+        outPos = glm::vec3(transform[3]);
+        outRot = glm::quat_cast(transform);
+        return true;
     }
 
     void AnimatedVoxelCharacter::detachFromBone(int attachmentId) {
@@ -2209,6 +2381,25 @@ static constexpr float kControllerHeadClearance = 0.05f;
         } else {
             std::cerr << "Animation not found: " << animName << std::endl;
         }
+    }
+
+    bool AnimatedVoxelCharacter::playPreviewAnimation(const std::string& animName,
+                                                       bool loop) {
+        const int clipIndex = findClipIndexCI(animName);
+        if (clipIndex < 0) return false;
+        setAnimationState(AnimatedCharacterState::Preview);
+        m_previewPlaybackManaged = true;
+        m_previewPlaybackLoop = loop;
+        m_previewPlaybackComplete = false;
+        m_previewOwnedByOverride = false;
+        if (currentClipIndex == clipIndex) {
+            seekToClip(clipIndex, 0.0f);
+        } else {
+            beginClipTransition(clipIndex, AnimatedCharacterState::Preview);
+            animTime = 0.0f; // semantic one-shots always begin at their authored start
+            m_prevAnimTime = 0.0f;
+        }
+        return true;
     }
 
     std::vector<std::string> AnimatedVoxelCharacter::getAnimationNames() const {
@@ -2325,6 +2516,10 @@ static constexpr float kControllerHeadClearance = 0.05f;
                      stateToString(state), stateTimer, m_hitFrameFired);
         }
         currentState = state;
+        if (state != AnimatedCharacterState::Preview) {
+            m_previewPlaybackManaged = false;
+            m_previewPlaybackComplete = false;
+        }
         stateTimer = 0.0f;
         // Forcing Attack directly (API / scripted trigger) must set up a real swing
         // the SAME way the attackRequested transition does — pick the swing clip
@@ -4170,8 +4365,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
             // the clip is missing its Speed line (root-motion never extracted,
             // or stripped during a re-import) — log once per clip so it's
             // noisy at runtime instead of silently wrong.
-            if (currentClipIndex >= 0 && currentClipIndex < (int)clips.size()) {
-                float animSpeed = clips[currentClipIndex].speed;
+            // Animation selection runs later in the frame, so currentClipIndex
+            // still identifies the source clip during transitions. Resolve the
+            // current state's destination clip now so translation uses its
+            // authored speed from the first transition frame.
+            const std::string movementClipName = clipForState(currentState, isSprinting);
+            const int movementClipIndex = findClipIndexCI(movementClipName);
+            if (movementClipIndex >= 0 && movementClipIndex < (int)clips.size()) {
+                float animSpeed = clips[movementClipIndex].speed;
                 if (animSpeed > 0.1f) {
                     moveSpeed = animSpeed * cadenceFactor();   // A3: slower cadence, shorter ground travel — feet stay planted
                 }
@@ -4182,8 +4383,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
             // will probably look wrong — they exist so the character doesn't
             // freeze in place, not as a target for tuning.
             auto warnFallback = [&](const char* state, float v) {
-                if (currentClipIndex >= 0 && currentClipIndex < (int)clips.size()) {
-                    const auto& clip = clips[currentClipIndex];
+                if (movementClipIndex >= 0 && movementClipIndex < (int)clips.size()) {
+                    const auto& clip = clips[movementClipIndex];
                     if (!m_warnedSpeedFallback.count(clip.name)) {
                         m_warnedSpeedFallback.insert(clip.name);
                         LOG_ERROR("Character",
@@ -4191,6 +4392,12 @@ static constexpr float kControllerHeadClearance = 0.05f;
                                   "Add `Speed <val>` to the clip in the .anim file.",
                                   clip.name, state, v);
                     }
+                } else if (!movementClipName.empty() &&
+                           !m_warnedSpeedFallback.count("missing:" + movementClipName)) {
+                    m_warnedSpeedFallback.insert("missing:" + movementClipName);
+                    LOG_ERROR("Character",
+                              "Clip '{}' (state={}) is missing; using fallback {} m/s.",
+                              movementClipName, state, v);
                 }
             };
 
@@ -4420,6 +4627,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
                          currentState != AnimatedCharacterState::SitDown &&
                          currentState != AnimatedCharacterState::SitStandUp);
 
+            if (currentState == AnimatedCharacterState::Preview &&
+                m_previewPlaybackManaged) {
+                loop = m_previewPlaybackLoop;
+            }
+
             // Y-root-motion clips are one-shot moves (step down, jump down, etc.).
             // In Preview mode they must NOT loop — each loop wrap would fire a large
             // upward delta (end_Y → start_Y) that visually teleports the character up.
@@ -4433,6 +4645,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
             // Manual clamp for non-looping animations
             if (!loop && animTime > clips[currentClipIndex].duration) {
                 animTime = clips[currentClipIndex].duration;
+            }
+            if (currentState == AnimatedCharacterState::Preview &&
+                m_previewPlaybackManaged && !loop &&
+                animTime >= clips[currentClipIndex].duration) {
+                m_previewPlaybackComplete = true;
             }
             
             // Special case for CrouchIdle
@@ -4616,7 +4833,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
                         auto blocked = [&](const glm::vec3& pos) -> bool {
                             if (!voxelWorld) return false;
                             glm::vec3 c(pos.x, pos.y + m_originalHalfHeight, pos.z);
-                            return voxelWorld->overlapsTerrain(c, charHE) || voxelWorld->overlapsAnyBody(c, charHE);
+                            return voxelWorld->overlapsTerrain(c, charHE) || voxelWorld->overlapsAnyBody(c, charHE) ||
+                                   voxelWorld->overlapsCharacterBlockingObstacle(c, charHE);
                         };
 
                         if (worldDelta.x != 0.0f) {
@@ -4748,6 +4966,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
         if (animRotation != 0.0f)
             modelMatrix = glm::rotate(modelMatrix, glm::radians(animRotation), glm::vec3(0, 1, 0));
+        m_modelWorldTransform = modelMatrix;
 
         // A1: the frame's FINAL pose (post-IK, post-lean) in world space, if a validator armed us.
         if (m_oracleRecording) captureOracleFrame(modelMatrix, deltaTime);
@@ -4786,23 +5005,13 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
             const Phyxel::Bone& bone = skeleton.bones[att.boneId];
 
-            glm::vec3 visualOrigin = worldPosition - glm::vec3(0.0f, skeletonFootOffset_, 0.0f)
-                                   + glm::vec3(0.0f, k_modelVisualLift, 0.0f);
-            glm::mat4 attModelMatrix = glm::translate(glm::mat4(1.0f), visualOrigin);
-            attModelMatrix = glm::rotate(attModelMatrix, getDrawYaw(), glm::vec3(0, 1, 0));
-
-            // Apply animation rotation offset (same as bone loop)
-            float animRot = 0.0f;
-            if (currentClipIndex >= 0 && currentClipIndex < static_cast<int>(clips.size())) {
-                auto rit = animationRotationOffsets.find(clips[currentClipIndex].name);
-                if (rit != animationRotationOffsets.end()) animRot = rit->second;
-            }
-            if (animRot != 0.0f) {
-                attModelMatrix = glm::rotate(attModelMatrix, glm::radians(animRot), glm::vec3(0, 1, 0));
-            }
-
-            glm::mat4 attFinal = attModelMatrix * bone.globalTransform;
+            // Attachments must use the exact finalized frame used by rendered bones.
+            // Reconstructing this matrix here previously omitted visual spring/teeter
+            // state and the resolved-state animation rotation fallback, which let held
+            // items drift away from the hand even though the skeleton rendered correctly.
+            glm::mat4 attFinal = m_modelWorldTransform * bone.globalTransform;
             attFinal = glm::translate(attFinal, att.offset);
+            attFinal *= glm::toMat4(glm::quat(glm::radians(att.rotationDegrees)));
 
             glm::vec3 attPos = glm::vec3(attFinal[3]);
             glm::quat attRot = glm::quat_cast(attFinal);

@@ -1,6 +1,7 @@
 #include "core/CharacterVisualResolver.h"
 #include "core/RaceDefinition.h"
 #include "scene/AppearancePresetRegistry.h"
+#include "scene/CharacterPartRegistry.h"
 #include "utils/Logger.h"
 
 #include <algorithm>
@@ -144,6 +145,9 @@ CharacterVisualResolver::Resolved CharacterVisualResolver::resolve(
             }
         }
         out.appearance = Scene::CharacterAppearance::fromJson(aj, out.appearance);
+        auto& parts = Scene::CharacterPartRegistry::instance();
+        parts.ensureLoaded();
+        parts.applyReferences(aj, out.appearance);
     }
 
     // ---- 4. Definition-level animation mapping (overrides the race's) ----

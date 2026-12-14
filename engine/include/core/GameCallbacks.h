@@ -46,6 +46,12 @@ public:
     /// are still alive at this point.
     virtual void onShutdown() {}
 
+    /// Called after onShutdown(), immediately before core Vulkan/runtime
+    /// teardown. Engine-owned shells use this final lifecycle edge to release
+    /// resources that must die while the device is still valid. Ordinary games
+    /// normally do not need to override it.
+    virtual void onBeforeEngineShutdown() {}
+
     // ========================================================================
     // Scene lifecycle (optional — only called for multi-scene games)
     // ========================================================================

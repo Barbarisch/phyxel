@@ -82,6 +82,8 @@ struct PointLightGPU {
     vec4 positionAndRadius;     // xyz = position, w = radius
     vec4 colorAndIntensity;     // xyz = color, w = intensity
     vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    vec4 lobeCenterOffset[4];
+    vec4 lobeHalfExtent[4];
 };
 struct SpotLightGPU {
     vec4 positionAndRadius;
@@ -157,7 +159,12 @@ void main() {
         const vec3 up = vec3(0.0, 1.0, 0.0);
         vec3 worldP = vWorldPos + ubo.cameraWorld;
         for (uint i = 0u; i < lights.numPointLights && i < 32u; ++i) {
-            vec3  lp     = lights.pointLights[i].positionAndRadius.xyz;
+            vec3  lp     = phxSparseAreaLightSample(
+                lights.pointLights[i].positionAndRadius.xyz,
+                lights.pointLights[i].extentAndPad.yzw,
+                lights.pointLights[i].lobeCenterOffset,
+                lights.pointLights[i].lobeHalfExtent,
+                vWorldPos);
             float radius = lights.pointLights[i].positionAndRadius.w;
             vec3  toL    = lp - vWorldPos;
             float dist   = length(toL);

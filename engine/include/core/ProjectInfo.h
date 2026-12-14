@@ -30,7 +30,9 @@ struct ProjectInfo {
     /// Get the default base directory for projects (Documents/PhyxelProjects).
     static std::string getDefaultProjectsDir();
 
-    /// Scaffold a new empty project directory with minimal engine.json.
+    /// Scaffold a new editor-openable authored project. The generated
+    /// game.json owns a fixed Empty VoxFound canvas whose saved PXF3 chunks
+    /// reopen from worlds/default.db.
     /// Returns the absolute path to the created project, or empty string on failure.
     static std::string scaffoldProject(const std::string& name, const std::string& baseDir);
 };

@@ -18,11 +18,11 @@ int ChunkLightOccupancy::mixedSlot(int cubeIdx) const {
 
 bool ChunkLightOccupancy::solidAtMicro(const glm::ivec3& microLocal) const {
     if (microLocal.x < 0 || microLocal.y < 0 || microLocal.z < 0) return false;
-    if (microLocal.x >= kChunk * kMicroPerAxis || microLocal.y >= kChunk * kMicroPerAxis ||
-        microLocal.z >= kChunk * kMicroPerAxis) return false;
+    if (microLocal.x >= kChunk * microPerAxis || microLocal.y >= kChunk * microPerAxis ||
+        microLocal.z >= kChunk * microPerAxis) return false;
 
-    const glm::ivec3 cube{microLocal.x / kMicroPerAxis, microLocal.y / kMicroPerAxis,
-                          microLocal.z / kMicroPerAxis};
+    const glm::ivec3 cube{microLocal.x / microPerAxis, microLocal.y / microPerAxis,
+                          microLocal.z / microPerAxis};
     const int ci = cubeIndex(cube);
 
     // Fully solid cube: one bit test, and this is the common case for terrain.
@@ -32,9 +32,9 @@ bool ChunkLightOccupancy::solidAtMicro(const glm::ivec3& microLocal) const {
     const int slot = mixedSlot(ci);
     if (slot < 0) return false;                     // mixed bit with no detail = empty, not solid
 
-    const glm::ivec3 inCube{microLocal.x % kMicroPerAxis, microLocal.y % kMicroPerAxis,
-                            microLocal.z % kMicroPerAxis};
-    const int bit = microIndex(inCube);
+    const glm::ivec3 inCube{microLocal.x % microPerAxis, microLocal.y % microPerAxis,
+                            microLocal.z % microPerAxis};
+    const int bit = microIndex(inCube, microPerAxis);
     const size_t base = static_cast<size_t>(slot) * kMicroWordsPerCube;
     return (microWords[base + static_cast<size_t>(bit >> 5)] >> (bit & 31)) & 1u;
 }
@@ -49,6 +49,11 @@ int lowestBit(uint32_t m) {   // m != 0 (C++17: no std::countr_zero)
 }  // namespace
 
 bool diffChunkOccupancy(const ChunkLightOccupancy& before, const ChunkLightOccupancy& after, glm::ivec3& lo, glm::ivec3& hi) {
+    if (before.microPerAxis != after.microPerAxis) {
+        lo = glm::ivec3(0);
+        hi = glm::ivec3(ChunkLightOccupancy::kChunk - 1);
+        return true;
+    }
     bool any = false;
     auto add = [&](int ci) {
         const glm::ivec3 c(ci / 1024, (ci / 32) % 32, ci % 32);   // the inverse of cubeIndex: z + y*32 + x*1024
@@ -199,8 +204,9 @@ int PackedOccupancyPool::directoryIndex(const glm::ivec3& chunkWorldOrigin,
 }
 
 int PackedOccupancyPool::directoryIndexForMicro(const glm::ivec3& worldMicro,
-                                                const glm::ivec3& boxMinChunk) {
-    const int mpc = ChunkLightOccupancy::kChunk * ChunkLightOccupancy::kMicroPerAxis;   // 288
+                                                const glm::ivec3& boxMinChunk,
+                                                int microPerAxis) {
+    const int mpc = ChunkLightOccupancy::kChunk * microPerAxis;
     const glm::ivec3 origin{floorDiv(worldMicro.x, mpc) * ChunkLightOccupancy::kChunk,
                             floorDiv(worldMicro.y, mpc) * ChunkLightOccupancy::kChunk,
                             floorDiv(worldMicro.z, mpc) * ChunkLightOccupancy::kChunk};
@@ -222,11 +228,19 @@ PackedOccupancyPool packOccupancyPool(
     PackedOccupancyPool out;
     out.boxMinChunk = boxMinChunk;
     out.directory.assign(PackedOccupancyPool::kDirEntries, PackedOccupancyPool::kNoChunk);
+    bool densitySet = false;
 
     for (const auto& [origin, blob] : chunks) {
         const int slot = PackedOccupancyPool::directoryIndex(origin, boxMinChunk);
+        if (slot >= 0 && !densitySet) {
+            out.microPerAxis = blob.microPerAxis;
+            densitySet = true;
+        }
         if (slot < 0) continue;   // outside the covered box — reports "not solid", never wrong data
 
+        // A traversal has one density for the whole frame. Never reinterpret a differently encoded
+        // chunk; absent data degrades safely to no occlusion instead of invented geometry.
+        if (blob.microPerAxis != out.microPerAxis) continue;
         out.directory[static_cast<size_t>(slot)] = static_cast<uint32_t>(out.pool.size());
 
         // Blob layout, word for word — the shader reads it in this order:
@@ -276,7 +290,8 @@ namespace {
 bool ddaHitsSolid(const PackedOccupancyPool& packed, const glm::vec3& from, const glm::vec3& to,
                   int skipCells, int maxCells, int* cellsOut, glm::ivec3* firstHitOut,
                   bool testEndCell = false) {
-    const glm::vec3 a = from * 9.0f, b = to * 9.0f;          // micro space
+    const float density = static_cast<float>(packed.microPerAxis);
+    const glm::vec3 a = from * density, b = to * density;          // micro space
     const glm::vec3 d = b - a;
     const float len = glm::length(d);
     if (cellsOut) *cellsOut = 0;
@@ -341,7 +356,8 @@ bool ddaHitsSolid(const PackedOccupancyPool& packed, const glm::vec3& from, cons
 /// see it for why the emitter's body is measured rather than assumed to be a fixed size.
 float emitterRunLength(const PackedOccupancyPool& packed, const glm::vec3& lightWorld,
                        const glm::vec3& dirOut, int maxCells) {
-    const glm::vec3 a = lightWorld * 9.0f;   // micro space
+    const float density = static_cast<float>(packed.microPerAxis);
+    const glm::vec3 a = lightWorld * density;   // micro space
     glm::ivec3 cell{static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.y)),
                     static_cast<int>(std::floor(a.z))};
 
@@ -365,7 +381,7 @@ float emitterRunLength(const PackedOccupancyPool& packed, const glm::vec3& light
 
     float t = 0.0f;   // micro units travelled so far
     for (int n = 0; n < maxCells; ++n) {
-        if (!packedPoolSolidAt(packed, cell)) return t / 9.0f;   // reached air: the run ends here
+        if (!packedPoolSolidAt(packed, cell)) return t / density;   // reached air: the run ends here
         if (tMax.x < tMax.y) {
             if (tMax.x < tMax.z) { t = tMax.x; cell.x += step.x; tMax.x += tDelta.x; }
             else                 { t = tMax.z; cell.z += step.z; tMax.z += tDelta.z; }
@@ -374,7 +390,7 @@ float emitterRunLength(const PackedOccupancyPool& packed, const glm::vec3& light
             else                 { t = tMax.z; cell.z += step.z; tMax.z += tDelta.z; }
         }
     }
-    return t / 9.0f;
+    return t / density;
 }
 
 }  // namespace
@@ -387,7 +403,10 @@ LightVisibility packedPoolLightVisibility(const PackedOccupancyPool& packed,
                                           int maxSteps) {
     LightVisibility out;
 
-    const glm::vec3 start = surfaceWorld + geomNormal * (2.0f / 9.0f);
+    const float density = static_cast<float>(packed.microPerAxis);
+    // Start at the centre of the air cell adjacent to the receiver face: far enough to absorb
+    // raster/interpolation error, but never far enough to skip a one-cell-thick corner occluder.
+    const glm::vec3 start = surfaceWorld + geomNormal * (0.5f / density);
     const glm::vec3 delta = lightWorld - start;
     const float dist = glm::length(delta);
     if (dist < 1e-4f) return out;
@@ -402,9 +421,9 @@ LightVisibility packedPoolLightVisibility(const PackedOccupancyPool& packed,
     // G-157: bounded by the emitter's OWN size, so the run cannot continue past the
     // emitter into the wall it is mounted on. Must stay identical to occupancy.glsl.
     const int runCells = std::min(std::max(static_cast<int>(
-        std::ceil(std::max(emitterExtent, 0.0f) * 9.0f)), 1), 32);
+        std::ceil(std::max(emitterExtent, 0.0f) * density)), 1), 32);
     const float runEnd = emitterRunLength(packed, lightWorld, -dir, runCells);
-    const glm::vec3 target = start + dir * std::max(dist - runEnd - (0.1f / 9.0f), 0.0f);
+    const glm::vec3 target = start + dir * std::max(dist - runEnd - (0.1f / density), 0.0f);
 
     int cells = 0;
     glm::ivec3 hit{0};
@@ -424,21 +443,42 @@ bool packedPoolLightVisibleTwoLevel(const PackedOccupancyPool& packed, const glm
                                     float emitterExtent) {
     // Line for line the GLSL phxLightVisibility since L3a: the same start, emitter run and target as
     // packedPoolLightVisibility above (the reference), then the two-level walk instead of the micro march.
-    const glm::vec3 start = surfaceWorld + geomNormal * (2.0f / 9.0f);
+    const float density = static_cast<float>(packed.microPerAxis);
+    const glm::vec3 start = surfaceWorld + geomNormal * (0.5f / density);
     const glm::vec3 delta = lightWorld - start;
     const float dist = glm::length(delta);
     if (dist < 1e-4f) return true;
     const glm::vec3 dir = delta / dist;
     // G-157: the run is bounded by the emitter's own size (see the reference above).
     const int runCells = std::min(std::max(static_cast<int>(
-        std::ceil(std::max(emitterExtent, 0.0f) * 9.0f)), 1), 32);
+        std::ceil(std::max(emitterExtent, 0.0f) * density)), 1), 32);
     const float runEnd = emitterRunLength(packed, lightWorld, -dir, runCells);
-    const glm::vec3 target = start + dir * std::max(dist - runEnd - (0.1f / 9.0f), 0.0f);
+    const glm::vec3 target = start + dir * std::max(dist - runEnd - (0.1f / density), 0.0f);
     // G-157: the target cell is tested too. packedPoolSegmentBlocked skips it (it mirrors the micro
     // march's stop-one-short); here the stop-short is the emitter's extent, so that cell is the first
     // thing beyond the emitter - the wall a flush sconce sits on. Same as ddaHitsSolid(testEndCell=true).
     if (packedPoolSegmentBlocked(packed, start, target)) return false;
-    return !packedPoolSolidAt(packed, glm::ivec3(glm::floor(target * 9.0f)));
+    return !packedPoolSolidAt(packed, glm::ivec3(glm::floor(target * density)));
+}
+
+float packedPoolAreaLightVisibility(const PackedOccupancyPool& packed,
+                                    const glm::vec3& surfaceWorld,
+                                    const glm::vec3& geomNormal,
+                                    const glm::vec3& primaryLightWorld,
+                                    const glm::vec3& areaCenterWorld,
+                                    const glm::vec3& areaHalfExtent,
+                                    float emitterExtent) {
+    const float primary = packedPoolLightVisibleTwoLevel(
+        packed, surfaceWorld, geomNormal, primaryLightWorld, emitterExtent) ? 1.0f : 0.0f;
+    const glm::vec3 usableHalf = glm::max(areaHalfExtent - glm::vec3(0.5f / 8.0f), glm::vec3(0.0f));
+    if (std::max(usableHalf.x, std::max(usableHalf.y, usableHalf.z)) <= 1.0e-5f) return primary;
+
+    const glm::vec3 mirrored = glm::clamp(
+        areaCenterWorld - (primaryLightWorld - areaCenterWorld),
+        areaCenterWorld - usableHalf, areaCenterWorld + usableHalf);
+    const float farSide = packedPoolLightVisibleTwoLevel(
+        packed, surfaceWorld, geomNormal, mirrored, emitterExtent) ? 1.0f : 0.0f;
+    return (primary + farSide) * 0.5f;
 }
 
 namespace {
@@ -463,7 +503,8 @@ float packedPoolSkyVisibility(const PackedOccupancyPool& packed, const glm::vec3
     const glm::vec3 T = glm::normalize(glm::cross(up, Ng));
     const glm::vec3 B = glm::cross(Ng, T);
 
-    const glm::vec3 start = surfaceWorld + Ng * (2.0f / 9.0f);
+    const float density = static_cast<float>(packed.microPerAxis);
+    const glm::vec3 start = surfaceWorld + Ng * (0.01f / density);
     const int n = std::min(rays, 9);
 
     // TWO-RATE MARCH. Measured why: at a uniform 1/9 step a 96-step ray reaches only ~10.7 u, and
@@ -474,7 +515,7 @@ float packedPoolSkyVisibility(const PackedOccupancyPool& packed, const glm::vec3
     // DDA per ray — exact regardless of how thin the roof is. The previous two-rate march coarsened
     // beyond 3 u and therefore stepped over 1-micro roofs, which is what made a sealed room read
     // 0.536 sky instead of 0 (D0). Cost is now cells-crossed, capped.
-    const int kMaxCells = static_cast<int>(reach * 9.0f) * 2;
+    const int kMaxCells = static_cast<int>(reach * density) * 2;
 
     float lit = 0.0f, total = 0.0f;
     for (int r = 0; r < n; ++r) {
@@ -516,22 +557,23 @@ std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> selectChunksThatFit(
 
 bool packedPoolSolidAt(const PackedOccupancyPool& packed, const glm::ivec3& worldMicro) {
     if (packed.directory.empty()) return false;   // never packed — no occluders, not garbage
-    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk);
+    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk,
+                                                                  packed.microPerAxis);
     if (slot < 0) return false;
     const uint32_t base = packed.directory[static_cast<size_t>(slot)];
     if (base == PackedOccupancyPool::kNoChunk) return false;
 
     constexpr int MW = ChunkLightOccupancy::kMicroWordsPerCube;     // 23
     constexpr size_t addressWords = ChunkLightOccupancy::kCubeCells / 2;
-    const int mpc = ChunkLightOccupancy::kChunk * ChunkLightOccupancy::kMicroPerAxis;
+    const int mpc = ChunkLightOccupancy::kChunk * packed.microPerAxis;
 
     // Chunk-local micro coords. Positive modulo, for the same reason floorDiv exists.
     auto mod = [mpc](int v) { const int m = v % mpc; return m < 0 ? m + mpc : m; };
     const glm::ivec3 local{mod(worldMicro.x), mod(worldMicro.y), mod(worldMicro.z)};
 
-    const glm::ivec3 cube{local.x / ChunkLightOccupancy::kMicroPerAxis,
-                          local.y / ChunkLightOccupancy::kMicroPerAxis,
-                          local.z / ChunkLightOccupancy::kMicroPerAxis};
+    const glm::ivec3 cube{local.x / packed.microPerAxis,
+                          local.y / packed.microPerAxis,
+                          local.z / packed.microPerAxis};
     const int ci = ChunkLightOccupancy::cubeIndex(cube);
 
     const size_t addressBase = base + 1;
@@ -549,10 +591,10 @@ bool packedPoolSolidAt(const PackedOccupancyPool& packed, const glm::ivec3& worl
     const uint32_t rank = address - 1u;
     if (rank >= n) return false;
 
-    const glm::ivec3 inCube{local.x % ChunkLightOccupancy::kMicroPerAxis,
-                            local.y % ChunkLightOccupancy::kMicroPerAxis,
-                            local.z % ChunkLightOccupancy::kMicroPerAxis};
-    const int bit = ChunkLightOccupancy::microIndex(inCube);
+    const glm::ivec3 inCube{local.x % packed.microPerAxis,
+                            local.y % packed.microPerAxis,
+                            local.z % packed.microPerAxis};
+    const int bit = ChunkLightOccupancy::microIndex(inCube, packed.microPerAxis);
     const size_t microBase = microBlocksBase + static_cast<size_t>(rank) * MW;
     return (packed.pool[microBase + static_cast<size_t>(bit >> 5)] >> (bit & 31)) & 1u;
 }
@@ -575,7 +617,8 @@ OccupancyState packedPoolOccupancyState(const PackedOccupancyPool& packed, const
     // The three ways the pool can know nothing — the same three packedPoolSolidAt folds into
     // "not solid". Mirrors phxOccupancyState line for line.
     if (packed.directory.empty()) return OccupancyState::Unknown;
-    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk);
+    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk,
+                                                                  packed.microPerAxis);
     if (slot < 0) return OccupancyState::Unknown;
     if (packed.directory[static_cast<size_t>(slot)] == PackedOccupancyPool::kNoChunk)
         return OccupancyState::Unknown;
@@ -588,18 +631,19 @@ CubeOccupancy packedPoolCubeOccupancy(const PackedOccupancyPool& packed,
 
     // Address through the micro path so there is ONE addressing implementation to be wrong.
     // A cube's min corner in micro units lands inside that cube by construction.
-    const glm::ivec3 worldMicro = worldCube * ChunkLightOccupancy::kMicroPerAxis;
-    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk);
+    const glm::ivec3 worldMicro = worldCube * packed.microPerAxis;
+    const int slot = PackedOccupancyPool::directoryIndexForMicro(worldMicro, packed.boxMinChunk,
+                                                                  packed.microPerAxis);
     if (slot < 0) return CubeOccupancy::Empty;                   // outside the resident box
     const uint32_t base = packed.directory[static_cast<size_t>(slot)];
     if (base == PackedOccupancyPool::kNoChunk) return CubeOccupancy::Empty;
 
-    const int mpc = ChunkLightOccupancy::kChunk * ChunkLightOccupancy::kMicroPerAxis;
+    const int mpc = ChunkLightOccupancy::kChunk * packed.microPerAxis;
     auto mod = [mpc](int v) { const int m = v % mpc; return m < 0 ? m + mpc : m; };
     const glm::ivec3 local{mod(worldMicro.x), mod(worldMicro.y), mod(worldMicro.z)};
-    const glm::ivec3 cube{local.x / ChunkLightOccupancy::kMicroPerAxis,
-                          local.y / ChunkLightOccupancy::kMicroPerAxis,
-                          local.z / ChunkLightOccupancy::kMicroPerAxis};
+    const glm::ivec3 cube{local.x / packed.microPerAxis,
+                          local.y / packed.microPerAxis,
+                          local.z / packed.microPerAxis};
     const int ci = ChunkLightOccupancy::cubeIndex(cube);
 
     const uint32_t pair = packed.pool[base + 1 + static_cast<size_t>(ci) / 2];
@@ -621,6 +665,7 @@ bool packedPoolSegmentBlocked(const PackedOccupancyPool& packed, const glm::vec3
     const float len = glm::length(d);
     if (len < 1e-6f) return false;
     const glm::vec3 dir = d / len;
+    const float density = static_cast<float>(packed.microPerAxis);
 
     glm::ivec3 cell{static_cast<int>(std::floor(fromWorld.x)), static_cast<int>(std::floor(fromWorld.y)),
                     static_cast<int>(std::floor(fromWorld.z))};
@@ -649,15 +694,15 @@ bool packedPoolSegmentBlocked(const PackedOccupancyPool& packed, const glm::vec3
     // phxSegmentBlocked in occupancy.glsl. Change one, change both.
     float tEnter = 0.0f;
     const int maxCubes = static_cast<int>(3.0f * len) + 4;
-    const glm::ivec3 endMicro{static_cast<int>(std::floor(toWorld.x * 9.0f)), static_cast<int>(std::floor(toWorld.y * 9.0f)),
-                              static_cast<int>(std::floor(toWorld.z * 9.0f))};
+    const glm::ivec3 endMicro{static_cast<int>(std::floor(toWorld.x * density)), static_cast<int>(std::floor(toWorld.y * density)),
+                              static_cast<int>(std::floor(toWorld.z * density))};
     for (int n = 0; n < maxCubes; ++n) {
         const CubeOccupancy st = packedPoolCubeOccupancy(packed, cell);
         const float tExit = std::min(std::min(tMax.x, tMax.y), std::min(tMax.z, len));
         const float a = (n == 0) ? 0.0f : tEnter + 1e-4f;
         const glm::vec3 aPos = fromWorld + dir * a;
-        const glm::ivec3 aMicro{static_cast<int>(std::floor(aPos.x * 9.0f)), static_cast<int>(std::floor(aPos.y * 9.0f)),
-                                static_cast<int>(std::floor(aPos.z * 9.0f))};
+        const glm::ivec3 aMicro{static_cast<int>(std::floor(aPos.x * density)), static_cast<int>(std::floor(aPos.y * density)),
+                                static_cast<int>(std::floor(aPos.z * density))};
         const bool firstIsEnd = (n > 0) && (cell == last) && (aMicro == endMicro);
         if (st == CubeOccupancy::Solid) {
             if (cell != last || n == 0) return true;
@@ -689,7 +734,8 @@ namespace {
 /// is what a continuation starting there needs as its seed.
 bool ddaTraceFrom(const PackedOccupancyPool& packed, const glm::vec3& from, const glm::vec3& to,
                   int maxCells, int& axis, glm::ivec3& hitCell, int& hitAxis) {
-    const glm::vec3 a = from * 9.0f, b = to * 9.0f;
+    const float density = static_cast<float>(packed.microPerAxis);
+    const glm::vec3 a = from * density, b = to * density;
     const glm::vec3 d = b - a;
     const float len = glm::length(d);
     if (len < 1e-6f) return false;
@@ -738,6 +784,8 @@ bool traceTwoLevelFrom(const PackedOccupancyPool& packed, const glm::vec3& fromW
     const float len = glm::length(d);
     if (len < 1e-6f) return false;
     const glm::vec3 dir = d / len;
+    const float density = static_cast<float>(packed.microPerAxis);
+    const int densityI = packed.microPerAxis;
 
     glm::ivec3 cell{static_cast<int>(std::floor(fromWorld.x)), static_cast<int>(std::floor(fromWorld.y)),
                     static_cast<int>(std::floor(fromWorld.z))};
@@ -758,15 +806,15 @@ bool traceTwoLevelFrom(const PackedOccupancyPool& packed, const glm::vec3& fromW
     float tEnter = 0.0f;
     int cubeAxis = seedAxis;
     const int maxCubes = static_cast<int>(3.0f * len) + 4;
-    const glm::ivec3 endMicro{static_cast<int>(std::floor(toWorld.x * 9.0f)), static_cast<int>(std::floor(toWorld.y * 9.0f)),
-                              static_cast<int>(std::floor(toWorld.z * 9.0f))};
+    const glm::ivec3 endMicro{static_cast<int>(std::floor(toWorld.x * density)), static_cast<int>(std::floor(toWorld.y * density)),
+                              static_cast<int>(std::floor(toWorld.z * density))};
     for (int n = 0; n < maxCubes; ++n) {
         const CubeOccupancy st = packedPoolCubeOccupancy(packed, cell);
         const float tExit = std::min(std::min(tMax.x, tMax.y), std::min(tMax.z, len));
         const float a = (n == 0) ? 0.0f : tEnter + 1e-4f;
         const glm::vec3 aPos = fromWorld + dir * a;
-        const glm::ivec3 aMicro{static_cast<int>(std::floor(aPos.x * 9.0f)), static_cast<int>(std::floor(aPos.y * 9.0f)),
-                                static_cast<int>(std::floor(aPos.z * 9.0f))};
+        const glm::ivec3 aMicro{static_cast<int>(std::floor(aPos.x * density)), static_cast<int>(std::floor(aPos.y * density)),
+                                static_cast<int>(std::floor(aPos.z * density))};
         const bool firstIsEnd = (n > 0) && (cell == last) && (aMicro == endMicro);
         if (st == CubeOccupancy::Solid) {
             if (cell != last || n == 0 || !firstIsEnd) {
@@ -775,10 +823,11 @@ bool traceTwoLevelFrom(const PackedOccupancyPool& packed, const glm::vec3& fromW
                 // the entry axis it is the cube's boundary micro cell, on the others the crossing.
                 glm::ivec3 e = aMicro;
                 if (n > 0) {
-                    const glm::vec3 p = (fromWorld + dir * tEnter) * 9.0f;
+                    const glm::vec3 p = (fromWorld + dir * tEnter) * density;
                     e = glm::ivec3{static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)),
                                    static_cast<int>(std::floor(p.z))};
-                    e[cubeAxis] = step[cubeAxis] > 0 ? cell[cubeAxis] * 9 : cell[cubeAxis] * 9 + 8;
+                    e[cubeAxis] = step[cubeAxis] > 0 ? cell[cubeAxis] * densityI
+                                                     : cell[cubeAxis] * densityI + densityI - 1;
                 }
                 hitCell = e; hitAxis = cubeAxis; return true;
             }

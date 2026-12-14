@@ -241,8 +241,13 @@ nlohmann::json lightStats(Graphics::RenderCoordinator* rc) {
             {"enabled_spot", c.enabledSpot},
             {"uploaded_point", c.uploadedPoint},
             {"uploaded_spot", c.uploadedSpot},
+            {"grouped_area_point", c.groupedAreaPoint},
+            {"grouped_area_point_uploaded", c.groupedAreaPointUploaded},
             {"dropped_point", c.droppedPoint},
             {"dropped_spot", c.droppedSpot},
+            {"point_transitions_active", c.pointTransitionsActive},
+            {"point_selection_churn", c.pointSelectionChurn},
+            {"minimum_uploaded_point_gain", c.minimumUploadedPointGain},
             {"max_point", Graphics::MAX_POINT_LIGHTS},
             {"max_spot", Graphics::MAX_SPOT_LIGHTS},
             // Duplicates: lights sharing a position (within 1e-3 u). Each still runs its own
@@ -288,6 +293,9 @@ nlohmann::json voxelTiers(Graphics::RenderCoordinator* rc, ChunkManager* cm, con
     (void)kMaxChunksListed; (void)covered; (void)coveredUnknown;
 
     const auto& ds = rc->getTierDrawStats();
+    const auto vf = rc->voxFoundCullStats();
+    const uint32_t vfFaces = vf[2] ? vf[2] : rc->voxFoundPreviewFacesDrawn();
+    const uint32_t vfChunks = rc->voxFoundRangesDrawn();
     const size_t instanceBytes = sizeof(Phyxel::InstanceData);
     static const char* kNames[TR::kTiers] = {"cube", "sub", "micro", "lod_cell"};
     const size_t stored[TR::kTiers] = {storedCubes, storedSubs, storedMicros, 0};
@@ -312,15 +320,29 @@ nlohmann::json voxelTiers(Graphics::RenderCoordinator* rc, ChunkManager* cm, con
     nlohmann::json out = {
         {"success", true},
         {"tiers", tiers},
-        {"chunks_total", 0},
-        {"chunks_meshed", chunksMeshed},
+        {"chunks_total", rc->voxFoundPreviewRangesTotal()},
+        {"chunks_meshed", chunksMeshed + rc->voxFoundPreviewRangesTotal()},
         {"main_chunks_unattributed", ds.mainChunksUnattributed},
         {"masked_chunks_skipped", ds.maskedChunksSkipped},
         {"shadow_cmd_overflow", ds.shadowCmdOverflow},
         {"tier_mask", {{"main", maskJson(Graphics::RenderCoordinator::s_tierMaskMain)},
                        {"shadow", maskJson(Graphics::RenderCoordinator::s_tierMaskShadow)}}},
         {"per_chunk", perChunk},
-        {"covered", wantCovered}};
+        {"covered", wantCovered},
+        {"voxfound_preview", {
+            {"shown", rc->voxFoundPreviewShown()},
+            {"chunks_total", rc->voxFoundPreviewRangesTotal()},
+            {"chunks_drawn", vfChunks},
+            {"chunks_culled", rc->voxFoundRangesCulled()},
+            {"chunks_occluded", rc->voxFoundRangesOccluded()},
+            {"portal_rooms_visible", rc->voxFoundPortalRoomsVisible()},
+            {"portal_clusters_culled", rc->voxFoundPortalClustersCulled()},
+            {"faces_resident", rc->voxFoundPreviewFacesResident()},
+            {"faces_view_main", vfFaces},
+            {"clusters", vf[0]},
+            {"draw_commands", vf[1]},
+            {"gpu_face_bytes", rc->voxFoundPreviewFacesResident() * sizeof(Phyxel::Core::VoxFound::PackedFace)}
+        }}};
     if (wantCovered)
         out["covered_cube_faces"] = {{"covered", covered}, {"unknown_cross_chunk", coveredUnknown},
                                      {"cube_unit_faces", units[TR::kCube]}};

@@ -254,11 +254,29 @@ public:
     bool voxFoundGrassStub = false;
     size_t voxFoundGrassCount = 0;
     // F7.24 (step-7 port: the API's units): batch / copy / paste / move / named snapshots on the switched world
-    struct VoxFoundBox { glm::ivec3 lo{0}, size{0}; std::vector<uint8_t> mats; };   // 1/8 m voxels, x-major
+    struct VoxFoundBox {
+        glm::ivec3 lo{0}, size{0};
+        std::vector<uint8_t> mats;   // 1/8 m voxels, x-major
+        int64_t createdAtMs = 0;
+        bool persistent = false;
+    };
     VoxFoundBox voxFoundClip;
     bool voxFoundClipSet = false;
     std::map<std::string, VoxFoundBox> voxFoundSnapshots;
+    mutable std::mutex voxFoundSnapshotsMutex;
+    bool voxFoundSnapshotsPersistLocked(std::string* error = nullptr);
+    void voxFoundSnapshotsLoad();
     bool voxFoundApiRegion(const std::string& action, const nlohmann::json& p, nlohmann::json& response);
+    struct VoxFoundPatchTransaction {
+        std::string id, room, snapshot;
+        glm::ivec3 lo{0}, hi{-1};
+        std::string state = "open";
+        int64_t createdAtMs = 0, committedAtMs = 0;
+    };
+    std::map<std::string, VoxFoundPatchTransaction> voxFoundPatches;
+    bool voxFoundPatchesPersist(std::string* error = nullptr);
+    void voxFoundPatchesLoad();
+    bool voxFoundApiPatch(const std::string& action, const nlohmann::json& p, nlohmann::json& response);
     // F7.19 (W2): span edits from region edits; edited spans saved / loaded
     bool voxFoundSpanEditStub = false;
     bool voxFoundSpansLoadPending = false, voxFoundSpansRestored = false;
@@ -268,6 +286,7 @@ public:
     bool voxFoundWaterSyncStub = false;                          // F7.17 (tests): the water sim's resyncs skipped
     // F7.16: game.json world.voxfound -- the switched world as a boot mode
     nlohmann::json voxFoundBootConfig;   // the world block (type, seed, flora) + its "voxfound" object
+    Core::VoxFound::PortalVisibility voxFoundPortalVisibility;
     bool voxFoundBootPending = false;
     int voxFoundBootFrames = 0;
     nlohmann::json voxFoundBootReport;
@@ -343,6 +362,17 @@ public:
     /// Log flood from just above the kerf no longer reaches below it) -> the crown is released through the switched
     /// world's break at near-zero energy (extraction lifts the unanchored crown out as a body).
     nlohmann::json voxFoundChop(const glm::vec3& blade, const glm::vec3& fwd, float depthM, bool release = true);
+    /// Harvest sleeping switched-world rigid bodies near the player. Fine-voxel
+    /// volume is conserved into whole material inventory units; fractions carry
+    /// between calls. Awake/toppling bodies are never eligible.
+    struct VoxFoundGatherResult {
+        int bodies = 0;
+        size_t voxels = 0;
+        std::map<std::string, int> items;
+        std::map<std::string, float> carried;
+        std::string error;
+    };
+    VoxFoundGatherResult voxFoundGatherBodies(const glm::vec3& center, float radius, int maxBodies = 16);
     struct VoxFoundChopNotch {   // S4: one tree's notch -- the band height (first contact) and the footprint so far
         int bandY = 0;
         std::set<std::pair<int, int>> foot;
@@ -356,6 +386,7 @@ public:
     bool voxFoundEmissiveFull = true;
     std::vector<glm::ivec3> voxFoundEmissiveCoords;
     std::vector<float> voxFoundEmissiveTable;   // the palette's emitter t's at the last scan (a change = full)
+    std::vector<Core::VoxFound::EmissiveCircuit> voxFoundLightCircuits;
     size_t voxFoundEmissiveChunksScanned = 0;
     uint64_t voxFoundEmissiveRevision = ~0ull;
     std::chrono::steady_clock::time_point voxFoundEmissiveLast{};
@@ -441,6 +472,7 @@ public:
         glm::ivec3 worldWindowSize{0};
         size_t worldRemoved = 0;
     } voxFoundBodiesLab;
+    std::map<std::string, float> voxFoundGatherRemainder;
     std::vector<size_t> voxFoundBodiesLedger() const;   // F5.4/F5.5d: per material world + bodies + crumbs
     bool voxFoundBodiesBuildRegion(const Core::VoxFound::VoxelGrid& g, std::string* err);
     bool voxFoundBodiesGpuLoad(std::string* err);

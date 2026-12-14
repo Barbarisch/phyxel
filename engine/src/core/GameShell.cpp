@@ -27,6 +27,8 @@
 #include "core/PerfCapture.h"
 #include <GLFW/glfw3.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cmath>
 
 namespace Phyxel {
 namespace Core {
@@ -34,10 +36,77 @@ namespace Core {
 // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world in a standalone game.
 namespace {
 std::unique_ptr<VoxFoundWorld> s_vfwPending;   // created by voxFoundPreInit (before the runtime), adopted by the shell
+
+bool rigMatchesMode(const Graphics::CameraRig& rig, const std::string& mode) {
+    if (mode == "third_person" || mode == "ThirdPerson" || mode == "third" ||
+        mode == "wow" || mode == "mmo")
+        return dynamic_cast<const Graphics::MmoRig*>(&rig) != nullptr;
+    if (mode == "chase" || mode == "Chase")
+        return dynamic_cast<const Graphics::ThirdPersonRig*>(&rig) != nullptr &&
+               dynamic_cast<const Graphics::MmoRig*>(&rig) == nullptr;
+    if (mode == "first_person" || mode == "FirstPerson" || mode == "first")
+        return dynamic_cast<const Graphics::FirstPersonRig*>(&rig) != nullptr;
+    if (mode == "overhead" || mode == "Overhead" || mode == "top_down")
+        return dynamic_cast<const Graphics::OverheadRig*>(&rig) != nullptr;
+    if (mode == "isometric" || mode == "Isometric" || mode == "iso")
+        return dynamic_cast<const Graphics::IsometricRig*>(&rig) != nullptr;
+    if (mode == "tactical" || mode == "Tactical" || mode == "bg3")
+        return dynamic_cast<const Graphics::TacticalRig*>(&rig) != nullptr;
+    return false;
+}
 }
 
 GameShell::GameShell() = default;
 GameShell::~GameShell() = default;
+
+void GameShell::applyCameraRigDefinition(Graphics::CameraRig& rig,
+                                         const nlohmann::json& definition) {
+    if (!definition.is_object()) return;
+    auto number = [&definition](const char* key, float& value) {
+        const auto it = definition.find(key);
+        if (it == definition.end() || !it->is_number()) return;
+        const float authored = it->get<float>();
+        if (std::isfinite(authored)) value = authored;
+    };
+
+    number("distanceMin", rig.distanceMin);
+    number("distanceMax", rig.distanceMax);
+    rig.distanceMin = std::max(0.0f, rig.distanceMin);
+    rig.distanceMax = std::max(rig.distanceMin, rig.distanceMax);
+    number("distance", rig.distance);
+    rig.distance = std::clamp(rig.distance, rig.distanceMin, rig.distanceMax);
+
+    number("fov", rig.fov);
+    rig.fov = std::clamp(rig.fov, 1.0f, 120.0f);
+    number("eyeHeight", rig.eyeHeight);
+    number("orthoScale", rig.orthoScale);
+    rig.orthoScale = std::max(0.01f, rig.orthoScale);
+    number("pitchClampMin", rig.pitchClampMin);
+    number("pitchClampMax", rig.pitchClampMax);
+    if (rig.pitchClampMin > rig.pitchClampMax)
+        std::swap(rig.pitchClampMin, rig.pitchClampMax);
+    number("zoomStep", rig.zoomStep);
+    rig.zoomStep = std::max(0.0f, rig.zoomStep);
+
+    if (auto* mmo = dynamic_cast<Graphics::MmoRig*>(&rig)) {
+        number("shoulderOffset", mmo->shoulderOffset);
+        mmo->shoulderOffset = std::clamp(mmo->shoulderOffset, -4.0f, 4.0f);
+        number("shoulderTransitionSpeed", mmo->shoulderTransitionSpeed);
+        mmo->shoulderTransitionSpeed = std::max(0.0f, mmo->shoulderTransitionSpeed);
+        number("collisionRecoverySpeed", mmo->collisionRecoverySpeed);
+        mmo->collisionRecoverySpeed = std::max(0.0f, mmo->collisionRecoverySpeed);
+        const auto adaptive = definition.find("adaptiveShoulder");
+        if (adaptive != definition.end() && adaptive->is_boolean())
+            mmo->adaptiveShoulder = adaptive->get<bool>();
+    }
+}
+
+void GameShell::onBeforeEngineShutdown() {
+    // VoxFound owns GPU builders/cullers whose destructors wait on the Vulkan
+    // device. EngineRuntime::run keeps the game object alive while tearing down
+    // the core, so leaving this to ~GameShell would use an invalid device.
+    vfw_.reset();
+}
 
 bool GameShell::voxFoundPreInit(const std::string& gameJsonPath) {
     s_vfwPending = std::make_unique<VoxFoundWorld>();
@@ -90,6 +159,11 @@ bool GameShell::initDebris(EngineRuntime& engine, Graphics::RenderCoordinator* r
 void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string& name) {
     gameApi_.runtime          = &engine;
     gameApi_.renderCoordinator = apiRenderCoordinator();
+    // Screenshot readback is deliberately absent from normal player launches:
+    // it copies the final HUD-composited frame into a host-visible ring before
+    // presentation. Test mode enables it before the HTTP endpoint can answer.
+    if (gameApi_.renderCoordinator)
+        gameApi_.renderCoordinator->setScreenshotCaptureEnabled(true);
     // City-benchmark capture (PerfProgram section 16): GPU serials + resolved scopes for the route recorder.
     if (auto* pc = engine.getPerfCapture()) pc->setRenderCoordinator(gameApi_.renderCoordinator);
     gameApi_.npcManager       = apiNPCManager();
@@ -98,6 +172,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.entityRegistry   = apiEntityRegistry();
     gameApi_.playerProvider   = [this]() { return apiPlayer(); };
     gameApi_.worldHealthProvider = [this]() { return apiWorldHealth(); };
+    gameApi_.cameraValidationProvider = [this]() { return apiCameraValidation(); };
     gameApi_.voxFoundStatusProvider = [this]() -> nlohmann::json {   // D3-core: the switched world's state
         auto* cm = gameApi_.runtime ? gameApi_.runtime->getChunkManager() : nullptr;
         nlohmann::json r = {{"today_world_disabled", ChunkStreamingManager::todayWorldDisabled()},
@@ -111,6 +186,12 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
         r["region_chunks"] = vfw_->voxFoundEdit.chunkCount();
         return r;
     };
+    gameApi_.voxFoundSaveProvider = [this]() -> nlohmann::json {
+        if (!vfw_) return {{"error", "switched world not hosted"}};
+        nlohmann::json result;
+        vfw_->handleVoxFoundSave(result);
+        return result;
+    };
     gameApi_.uiLintProvider = [this]() -> nlohmann::json {
         auto* rc = apiRenderCoordinator();
         auto* ui = rc ? rc->getUISystem() : nullptr;
@@ -119,18 +200,28 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.combatDirector   = apiCombatDirector();
     gameApi_.combatAI         = apiCombatAI();
     gameApi_.combatSystem     = apiCombatSystem();
-    gameApi_.cameraControl    = [this](bool detach, const glm::vec3& p, float yaw, float pitch) {
-        setDetachedCamera(detach, p, yaw, pitch);
+    gameApi_.cameraControl    = [this](bool detach, const glm::vec3& p, float yaw, float pitch,
+                                      bool perspective, float fov, float orthoHalfHeight) {
+        setDetachedCamera(detach, p, yaw, pitch, perspective, fov, orthoHalfHeight);
     };
     gameApi_.playerTurn       = apiPlayerTurn();
+    gameApi_.realTimePlayerCombat = apiRealTimePlayerCombat();
+    gameApi_.partyCommands   = apiPartyCommands();
+    gameApi_.cinematicTimeline = apiCinematicTimeline();
     gameApi_.clickToMove      = apiClickToMove();
     gameApi_.pointerClickProvider = [this](float x, float y, const std::string& b) { return apiPointerClick(x, y, b); };
     gameApi_.playerSheet      = apiPlayerSheet();
     gameApi_.inventory        = apiInventory();
+    gameApi_.lootContainers   = apiLootContainers();
+    gameApi_.saveProfileProvider = [this]() { apiSaveProfile(); };
+    gameApi_.objectiveTracker = apiObjectiveTracker();
     gameApi_.dialogueSystem   = apiDialogueSystem();
     gameApi_.interactionManager = apiInteractionManager();
+    gameApi_.doorManager      = apiDoorManager();
     gameApi_.npcHeldItems     = apiNpcHeldItems();
+    gameApi_.playerHeldItem   = apiPlayerHeldItem();
     gameApi_.itemEffects      = apiItemEffects();
+    gameApi_.rangedWeapons    = apiRangedWeapons();
     gameApi_.projectName      = name;
     gameApi_.debrisContext    = [this, eng = &engine]() {
         DebrisApiContext c;
@@ -257,7 +348,8 @@ void GameShell::stopTestApi() { gameApi_.stop(); }
 
 void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
                                      Scene::AnimatedVoxelCharacter* character,
-                                     bool driveCharacter) {
+                                     bool driveCharacter,
+                                     bool advanceCharacter) {
     auto* input = engine.getInputManager();
     auto* cam   = engine.getCamera();
     if (!input || !cam) return;
@@ -271,7 +363,14 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         cam->setPosition(detachedCamPos_);
         cam->setYaw(detachedCamYaw_);
         cam->setPitch(detachedCamPitch_);
-        if (character) character->update(dt);   // world keeps running
+        cam->setProjectionMode(detachedCamPerspective_
+            ? Graphics::ProjectionMode::Perspective
+            : Graphics::ProjectionMode::Orthographic);
+        if (detachedCamPerspective_ && detachedCamFov_ > 0.0f)
+            cam->setZoom(detachedCamFov_);
+        if (!detachedCamPerspective_ && detachedCamOrthoHalfHeight_ > 0.0f)
+            cam->setOrthoHalfHeight(detachedCamOrthoHalfHeight_);
+        if (character && advanceCharacter) character->update(dt);   // world keeps running
         return;
     }
 
@@ -281,13 +380,21 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
     auto* sm = engine.getSceneManager();
     const auto* active = sm ? sm->getActiveScene() : nullptr;
     const std::string sceneId = active ? active->id : std::string();
+    const nlohmann::json* camDef = nullptr;
+    if (active && active->definition.contains("camera") &&
+        active->definition["camera"].is_object()) {
+        camDef = &active->definition["camera"];
+    } else if (!active && rootCameraDefinition_.is_object()) {
+        // A single-scene game has no SceneManager active-scene record. Its
+        // root camera block is supplied by the generated shell instead.
+        camDef = &rootCameraDefinition_;
+    }
     if (!cameraResolved_ || sceneId != cameraResolvedScene_) {
         std::string rigName = defaultRigName();
         std::string schemeName;
-        if (active && active->definition.contains("camera")) {
-            const auto& camDef = active->definition["camera"];
-            rigName = camDef.value("mode", rigName);
-            schemeName = camDef.value("controlScheme", "");
+        if (camDef) {
+            rigName = camDef->value("mode", rigName);
+            schemeName = camDef->value("controlScheme", "");
         }
         // No authored controlScheme: the rig decides (third_person -> WoW-style MMO
         // controls, first_person -> fps). Before 2026-09-15 this fell back to "fps"
@@ -295,26 +402,31 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         // mouse-look with a grabbed cursor (the system the user rejected).
         if (schemeName.empty()) schemeName = schemeForRig(rigName);
         // Unknown names (incl. mode "free") fall back to the shell defaults.
-        if (!cameraController_.setRigByName(rigName))
+        if (!cameraController_.setRigByName(rigName)) {
+            rigName = defaultRigName();
             cameraController_.setRigByName(defaultRigName());
+        }
         if (!cameraController_.setSchemeByName(schemeName))
             cameraController_.setSchemeByName(defaultSchemeName());
-        if (auto* rig = cameraController_.rig()) {
-            // Eye height: the rig ships a generic 0.5 (≈ knee height on a humanoid),
-            // which left first-person looking out of the character's shins. Derive it
-            // from THIS character's controller height so the eye sits near the top of
-            // the body (feet + ~1.7 for the default ~1.9-tall humanoid) and scales with
-            // the model. worldPosition (the rig target) is the capsule BOTTOM/feet, and
-            // the controller half-height is half the full height, so full height =
-            // 2×halfHeight; 1.8×halfHeight ≈ 90% of full height. An explicit game.json
-            // camera.eyeHeight still wins.
-            if (character)
-                rig->eyeHeight = character->getControllerHalfHeight() * 1.8f;
-            if (active && active->definition.contains("camera") &&
-                active->definition["camera"].contains("eyeHeight"))
-                rig->eyeHeight = active->definition["camera"].value("eyeHeight", rig->eyeHeight);
-            onCameraRigResolved(*rig);
-        }
+        resolvedCameraDefinition_ = camDef ? *camDef : nlohmann::json::object();
+        // Keep the effective name (including fallback/default) so tuning is
+        // applied to the correct concrete rig, even when mode was omitted.
+        resolvedCameraDefinition_["mode"] = rigName;
+        interiorCameraPolicy_.load(
+            resolvedCameraDefinition_.value("compositionVolumes", nlohmann::json::array()));
+        cameraController_.setCompositionResolver(
+            [this](const glm::vec3& target, float distance, float yaw, float pitch) {
+                const auto resolved = interiorCameraPolicy_.resolve(
+                    target, distance, yaw, pitch);
+                GameplayCameraController::CompositionSample sample;
+                sample.active = resolved.active;
+                sample.id = resolved.id;
+                sample.weight = resolved.weight;
+                sample.distance = resolved.distance;
+                sample.yaw = resolved.yaw;
+                sample.pitch = resolved.pitch;
+                return sample;
+            });
         cameraResolved_ = true;
         cameraResolvedScene_ = sceneId;
     }
@@ -322,6 +434,18 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
     // Rig-specific wiring that must follow EVERY rig swap (the combat rig and back
     // included): the MMO rig's wall collision reads the chunk world.
     if (auto* rig = cameraController_.rig(); rig != configuredRig_) {
+        // Eye height: the rig ships a generic 0.5 (≈ knee height on a humanoid),
+        // which left first-person looking out of the character's shins. Derive it
+        // from THIS character's controller height so the eye sits near the top of
+        // the body and scales with the model. Then apply data-authored knobs when
+        // this is the definition's rig. This also catches a newly recreated
+        // exploration rig after a temporary tactical-combat camera swap.
+        if (character)
+            rig->eyeHeight = character->getControllerHalfHeight() * 1.8f;
+        const std::string authoredMode = resolvedCameraDefinition_.value("mode", "");
+        if (!authoredMode.empty() && rigMatchesMode(*rig, authoredMode))
+            applyCameraRigDefinition(*rig, resolvedCameraDefinition_);
+        onCameraRigResolved(*rig);
         if (auto* mmo = dynamic_cast<Graphics::MmoRig*>(rig)) {
             if (auto* cm = engine.getChunkManager())
                 mmo->solidAt = [cm](const glm::ivec3& c) { return cm->hasVoxelAt(c); };
@@ -334,7 +458,7 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
     }
 
     cameraController_.update(dt, *input, character, *cam,
-                             /*advanceCharacter=*/true, driveCharacter);
+                             advanceCharacter, driveCharacter);
 
     // Update-LOD: publish the viewer position so AnimatedVoxelCharacter can tick
     // distant characters at a reduced rate. This is the standalone-game analog of

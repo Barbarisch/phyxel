@@ -182,6 +182,7 @@ struct ColumnSample {
 /// the box's columns clipped to [yLo, yHi) from resident chunks.
 using SpanWriter = std::function<void(const std::vector<ColumnRuns>& runs, float yLo, float yHi, long* unwritten, long* chunksTouched)>;
 using SpanReader = std::function<void(const glm::ivec3& minVoxel, const glm::ivec3& maxVoxel, std::vector<ColumnRuns>& out)>;
+using RecordAvailableQuery = std::function<bool()>;
 using BakeBodyQuery = std::function<int(int x, int z)>;   ///< bake body id of a world column, -1 = none
 
 class WaterCoreManager {
@@ -242,6 +243,10 @@ public:
     RemoveResult remove(int id, bool discard);
     // ── Phase D (16.2): rest, write-back, wake ────────────────────────────────────────────
     void setSpanIo(SpanWriter writer, SpanReader reader) { m_spanWriter = std::move(writer); m_spanReader = std::move(reader); }
+    /// Optional cheap world-level predicate for recorded water. When installed and false, the
+    /// record surface path skips probing every nearby tile. Omitting it preserves the legacy
+    /// reader-driven discovery used by standalone WaterCore tests and non-switched worlds.
+    void setRecordAvailableQuery(RecordAvailableQuery query) { m_recordAvailable = std::move(query); }
     void setBakeBodyQuery(BakeBodyQuery q) { m_bakeBodyAt = std::move(q); }
     /// G3: the look of the body owning a world column (generation body, else av pond; unset = derived).
     WaterLook lookAt(int x, int z, float topY = std::numeric_limits<float>::quiet_NaN()) const { return m_bodies.lookAt(x, z, m_bakeBodyAt, topY); }
@@ -1544,7 +1549,7 @@ private:
     std::vector<std::unique_ptr<Av>> m_avs;
     glm::vec3 m_view{0.0f};       // 25.26 RC
     float m_flowForcing = 200.0f; // 25.26 RC: C_f - calibrated live 2026-10-12 (25.29): facet slope p95 0.1-0.2 on the 100 L/s bench creek
-    SpanWriter m_spanWriter; SpanReader m_spanReader; BakeBodyQuery m_bakeBodyAt;
+    SpanWriter m_spanWriter; SpanReader m_spanReader; RecordAvailableQuery m_recordAvailable; BakeBodyQuery m_bakeBodyAt;
     RecordCurrentFn m_recordCurrent;   // 54.2
     RiverFollow m_follow;              // 54.3
     RiverFollowState m_followState;

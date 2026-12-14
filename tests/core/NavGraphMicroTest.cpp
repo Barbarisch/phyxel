@@ -396,6 +396,22 @@ TEST(NavGraphMicroTest, ArrivalRadiusIsTightAtTheDoorAndLooseOnOpenGround) {
         if (!inDoorBand) EXPECT_FLOAT_EQ(radii[i], NavGraph::kArriveLoose) << "waypoint " << i << " at x=" << smooth[i].x;
     }
     EXPECT_TRUE(anyTight) << "the smoothed route through the door kept no tight waypoint";
+
+    // A straight string-pulled span starts on open ground but crosses the
+    // centre-only door later. The start cell itself is loose; nevertheless the
+    // mover must hit that start waypoint tightly before following the proven
+    // line. Otherwise a legal 0.5 m early advance can enter the reveal at an
+    // offset that the edge sweep never approved.
+    auto straight = g->findPath(kOutside, kInside, agent);
+    ASSERT_TRUE(straight.found);
+    auto straightSmooth = g->smoothWaypoints(straight.waypoints, agent);
+    ASSERT_EQ(straightSmooth.size(), 2u);
+    auto straightRadii = g->arrivalRadii(straightSmooth);
+    ASSERT_EQ(straightRadii.size(), 2u);
+    EXPECT_FLOAT_EQ(g->arrivalRadiusAt(straightSmooth.front()), NavGraph::kArriveLoose)
+        << "the start cell itself remains open";
+    EXPECT_FLOAT_EQ(straightRadii.front(), NavGraph::kArriveTight)
+        << "the outgoing segment crosses a tight swept edge";
 }
 
 // Incremental rebuild: sealing the door after the build and rebuilding that column

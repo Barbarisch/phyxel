@@ -67,6 +67,11 @@ void VulkanDevice::cleanup() {
         return;
     }
     m_cleanedUp = true;
+
+    // Every resource below may still be referenced by the most recently
+    // submitted frame. Destroying descriptor pools, sync objects, command
+    // pools, or swapchain resources before that work completes is invalid.
+    vkDeviceWaitIdle(device);
     
     // Cleanup rendering resources
     if (descriptorPool != VK_NULL_HANDLE) {
@@ -1661,7 +1666,9 @@ bool VulkanDevice::createDescriptorSetLayout() {
     lightBufferBinding.descriptorCount = 1;
     lightBufferBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     lightBufferBinding.pImmutableSamplers = nullptr;
-    lightBufferBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Forward shading reads local lights in fragment stages; the GI probe update also consumes
+    // this buffer to inject their visibility-tested bounce into the irradiance field.
+    lightBufferBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     // Atlas UV SSBO binding (binding 4)
     VkDescriptorSetLayoutBinding atlasUVBinding{};
