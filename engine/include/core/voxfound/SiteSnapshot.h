@@ -391,7 +391,9 @@ inline SiteSnapshotHost regionEditSnapshotHost(RegionEdit& edit, std::map<ChunkK
             return;
         }
         std::string err;
-        std::vector<uint8_t> blob = kept.encodeV3(palette, &err);
+        // merge with main (TreeSystemPlan 3.1): every chunk-blob encode goes through the edit-layer codec; no base =
+        // the full snapshot, byte-identical to the BlockStore codec this called before
+        std::vector<uint8_t> blob = encodeEditLayer(kept, nullptr, palette, &err);
         if (!blob.empty()) streamCache[key] = std::move(blob);
         else if (warn) warn("site undo: chunk " + std::to_string(std::get<0>(key)) + "," + std::to_string(std::get<1>(key)) + "," +
                             std::to_string(std::get<2>(key)) + " left the region and its kept copy could not be encoded: " + err);

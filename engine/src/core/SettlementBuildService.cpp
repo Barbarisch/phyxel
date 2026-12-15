@@ -131,7 +131,7 @@ static int groundTopMicroBelow(const ChunkManager* cm, int mx, int mz, int capMi
         if (!cm->occupiedMicro(glm::ivec3(mx, my, mz))) continue;
         if (!canName) return my;
         const std::string m = cm->voxFoundMaterialAt(glm::ivec3(underCentre(mx), underCentre(my), underCentre(mz)));
-        if (m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0) continue;   // tree matter is not the ground
+        if (Core::VoxFound::isTreeMatter(m)) continue;   // tree matter is not the ground (merge with main: §3.10, by category)
         return my;
     }
     return INT_MIN;

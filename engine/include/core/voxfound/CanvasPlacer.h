@@ -32,6 +32,7 @@
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
+#include "core/voxfound/Collides.h"   // isTreeMatter (main §3.10)
 #include "core/voxfound/SiteSnapshot.h"   // StructureRecord
 
 namespace Phyxel {
@@ -87,7 +88,7 @@ struct CanvasPlacement {
 };
 
 /// Leaf* / Log* by material name (the rule both hosts use for CanvasPlacerHost::isVegetation).
-inline bool isTreeMatterName(const std::string& m) { return m.rfind("Leaf", 0) == 0 || m.rfind("Log", 0) == 0; }
+inline bool isTreeMatterName(const std::string& m) { return isTreeMatter(m); }   // merge with main: §3.10, by category
 
 /// Places a 1/8 m shell. originXM / originZM: the canvas origin in metres (world cubes); seatBaseEighth: the world
 /// voxel Y of the canvas's local y = 0, or Core::kCanvasSinkNoSeat (the median rule). `structures` / `nextId` are the

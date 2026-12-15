@@ -1,5 +1,6 @@
 #include "core/ChunkManager.h"
 #include "core/voxfound/WorldReads.h"
+#include "core/voxfound/Collides.h"
 #include "core/WorldGenerator.h"
 #include "core/WorldStorage.h"
 #include "core/GpuParticlePhysics.h"
@@ -117,7 +118,7 @@ std::string ChunkManager::voxFoundCubeMaterial(const glm::ivec3& cube, bool igno
             for (int lz = 0; lz < 8; ++lz) {
                 std::string m = m_voxFoundMaterialAt(base + glm::ivec3(lx, ly, lz));
                 if (m.empty()) continue;
-                if (ignoreTree && (m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0)) continue;
+                if (ignoreTree && Core::VoxFound::isTreeMatter(m)) continue;   // merge with main: §3.10, by category
                 ++count[std::move(m)];
             }
         if (count.empty()) continue;
