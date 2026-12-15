@@ -50,6 +50,7 @@
 
 #include "ForgeTestUtil.h"
 #include "core/ChunkManager.h"
+#include "core/MaterialRegistry.h"
 #include "core/ObjectTemplateManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/RoomProgram.h"
@@ -267,6 +268,11 @@ struct LiveSiteRig {
             return true;
         }
         const auto t0 = std::chrono::steady_clock::now();
+        // merge with main: the editor loads the material table at startup, and main's flora categories (tree matter,
+        // passable plant matter - core/voxfound/Collides.h) are READ from it; without it every plant material reads as
+        // ground to the settlement's scans and as solid to its walkers (the village refused: 4 lots seated on trees).
+        // Loaded here so the rig is the editor's world whatever ran before it in the process.
+        if (!Phyxel::Core::MaterialRegistry::instance().loadFromJson("resources/materials.json")) { why = "resources/materials.json did not load (run from the repo root)"; return false; }
         cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
         cm.configureStreamingGeneration(true, WorldGenerator::GenerationType::Perlin, worldSeed);
         gen = cm.getStreamingGenerator();
