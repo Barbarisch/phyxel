@@ -394,6 +394,44 @@ void registerDebrisCommands(Core::CommandRegistry& reg, std::function<DebrisApiC
         r["water"] = {{"ready", ws.ready}, {"tiles_uploaded", ws.tilesUploaded}, {"tiles_cached", ws.tilesCached},
                       {"tiles_pending", ws.tilesPending}, {"overflow", ws.overflow},
                       {"min_chunk", {ws.minChunk.x, ws.minChunk.y}}};
+        if (cmd.params.contains("water_x") && cmd.params.contains("water_z")) {
+            const int x = cmd.params.value("water_x", 0), z = cmd.params.value("water_z", 0);
+            const float bodyTop = cmd.params.value("body_top", 3.0e38f);
+            glm::vec2 flow(0.0f);
+            const float surface = gpu->stagedWaterSurface(x, z, bodyTop, &flow);
+            r["water_probe"] = {{"x", x}, {"z", z}, {"body_top", bodyTop},
+                                {"surface", surface}, {"flow", {flow.x, flow.y}}};
+        }
+        // Diagnostic batch: one request snapshots a small rectangle from the exact
+        // debris-water table consumed by solver_integrate.  Keeping the reads in one
+        // main-thread command avoids smearing a footprint across dozens of frames.
+        if (cmd.params.contains("water_rect") && cmd.params["water_rect"].is_object()) {
+            const auto& q = cmd.params["water_rect"];
+            const int x1 = q.value("x1", 0), x2 = q.value("x2", x1);
+            const int z1 = q.value("z1", 0), z2 = q.value("z2", z1);
+            const float bodyTop = q.value("body_top", 3.0e38f);
+            json probes = json::array();
+            if (x2 >= x1 && z2 >= z1 && static_cast<int64_t>(x2 - x1 + 1) * (z2 - z1 + 1) <= 4096) {
+                for (int z = z1; z <= z2; ++z) for (int x = x1; x <= x2; ++x) {
+                    glm::vec2 flow(0.0f);
+                    const float surface = gpu->stagedWaterSurface(x, z, bodyTop, &flow);
+                    probes.push_back({{"x", x}, {"z", z}, {"surface", surface}, {"flow", {flow.x, flow.y}}});
+                }
+            }
+            r["water_rect"] = std::move(probes);
+        }
+        if (cmd.params.value("wet", false)) {
+            json list = json::array();
+            for (const auto& w : gpu->wetBodies()) {
+                list.push_back({{"slot", w.slot}, {"pos", {w.centre.x, w.centre.y, w.centre.z}},
+                                {"vel", {w.velocity.x, w.velocity.y, w.velocity.z}},
+                                {"surface", w.waterSurface}, {"submerged", w.submerged},
+                                {"buoy_acc_y", w.buoyAccY}, {"material_buoyancy", w.materialBuoyancy},
+                                {"press_acc_y", w.pressAccY}, {"press_cap", w.pressCap},
+                                {"age_seconds", w.ageSeconds}});
+            }
+            r["wet"] = list;
+        }
         const int n = std::clamp(cmd.params.value("recent", 0), 0, 512);
         if (n > 0) {
             json list = json::array();

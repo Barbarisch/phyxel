@@ -31,6 +31,7 @@ The game must be running (phyxel.exe) for tools to work.
 import json
 import sys
 import os
+import re
 import logging
 import subprocess
 import asyncio
@@ -51,6 +52,10 @@ from mcp.types import Tool, TextContent, ImageContent
 # no engine needed — it's a project file). docs/game-production/README.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_tracker  # noqa: E402
+import engine_identity  # noqa: E402
+import toolsets  # noqa: E402
+import feedback_inbox  # noqa: E402
+import engine_guide  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -62,6 +67,13 @@ _api_port = os.environ.get("PHYXEL_API_PORT")
 _default_api_url = f"http://localhost:{_api_port}" if _api_port else "http://localhost:8090"
 ENGINE_API_URL = os.environ.get("PHYXEL_API_URL", _default_api_url)
 ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
+# The project this server belongs to (set by `phyxel-mcp` from the session's cwd). When set,
+# every engine-touching tool first checks the engine on our port is serving THIS project
+# (engine_identity.py) - a shared port must never let one game's session edit another's world.
+EXPECTED_PROJECT = os.environ.get("PHYXEL_PROJECT") or None
+ALLOW_FOREIGN_ENGINE = os.environ.get(engine_identity.ALLOW_FOREIGN_ENV, "") not in ("", "0")
+# Which tools this session is offered (toolsets.py): "game" for game projects, "all" otherwise.
+TOOLSET = toolsets.normalize(os.environ.get("PHYXEL_TOOLSET"))
 
 # Logging to stderr (stdout is MCP protocol)
 logging.basicConfig(
@@ -288,7 +300,12 @@ server = Server("phyxel-engine")
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """Return all available engine tools."""
+    """The tools this session's toolset offers (all of them for an unpinned session)."""
+    return [t for t in _all_tools() if toolsets.allowed(t.name, TOOLSET)]
+
+
+def _all_tools() -> list[Tool]:
+    """Every tool the server implements."""
     return [
         # ================================================================
         # Status & State
@@ -301,6 +318,54 @@ async def list_tools() -> list[Tool]:
                 "properties": {},
                 "required": []
             }
+        ),
+        Tool(
+            name="engine_guide",
+            description=(
+                "Phyxel game-dev procedures (world, characters, assets, mechanics, playtest, "
+                "package, production loop) - the same guides Claude Code loads as skills, served "
+                "to any agent. No topic: list topics + when to use each. With topic: the guide. "
+                "Read 'phyxel-playtest' before driving the engine."),
+            inputSchema={"type": "object", "properties": {
+                "topic": {"type": "string", "description": "Guide name, e.g. phyxel-world or world"}
+            }, "required": []}
+        ),
+        Tool(
+            name="engine_feedback",
+            description=(
+                "File a bug, gotcha or feature-request with ENGINE development (appends to the "
+                "engine repo's docs/feedback/inbox.md, which the engine-dev session triages). Use "
+                "it whenever the engine blocks you or surprises you - do not work around engine "
+                "bugs silently. One concise paragraph: what you needed, what happened, the "
+                "command + raw result. Returns an id; check it later with engine_feedback_status."),
+            inputSchema={"type": "object", "properties": {
+                "type": {"type": "string", "enum": ["bug", "gotcha", "feature-request"]},
+                "text": {"type": "string", "description": "The feedback (one paragraph)."},
+                "project": {"type": "string",
+                            "description": "Project name (default: this session's project)."}
+            }, "required": ["type", "text"]}
+        ),
+        Tool(
+            name="engine_feedback_status",
+            description=(
+                "What happened to feedback filed with engine development: each entry's status - "
+                "open (in the inbox), triaged (moved to the roadmap), resolved (with the engine "
+                "session's resolution note). Defaults to this session's project."),
+            inputSchema={"type": "object", "properties": {
+                "project": {"type": "string", "description": "Project name (default: this one)."},
+                "all_projects": {"type": "boolean", "description": "Every project's entries."},
+                "status": {"type": "string", "enum": ["open", "triaged", "resolved"],
+                           "description": "Only entries with this status."}
+            }, "required": []}
+        ),
+        Tool(
+            name="engine_identity",
+            description=(
+                "Report which project THIS MCP session belongs to, which engine port it targets, "
+                "and which project the engine on that port has loaded. 'match': false means "
+                "another project's engine holds this port - engine tools refuse until fixed "
+                "(`phyxel doctor --fix`, then restart the session)."),
+            inputSchema={"type": "object", "properties": {}, "required": []}
         ),
         Tool(
             name="get_world_state",
@@ -2637,7 +2702,8 @@ async def list_tools() -> list[Tool]:
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Build configuration (default: Debug)"},
                     "reconfigure": {"type": "boolean", "description": "Run cmake configure before build (default: false)"},
                     "background": {"type": "boolean", "description": "Start the build and return immediately; poll build_status for progress/result (default: false)"},
-                    "timeout": {"type": "integer", "description": "Max seconds for a foreground build before the process tree is killed (default: 1800)"}
+                    "timeout": {"type": "integer", "description": "Max seconds for a foreground build before the process tree is killed (default: 1800)"},
+                    "targets": {"type": "array", "items": {"type": "string"}, "description": "Build only these CMake targets (e.g. [\"phyxel_tests\"] or [\"phyxel\"]); default: everything"}
                 }
             }
         ),
@@ -3827,6 +3893,63 @@ async def list_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {
                 "x1": {"type": "integer"}, "z1": {"type": "integer"}, "x2": {"type": "integer"}, "z2": {"type": "integer"}}},
         ),
+        # docs/TreeSystemPlan.md §4 (phase 3.5): the flora API (fields and returns: the §4 table)
+        Tool(
+            name="flora_preview",
+            description="Flora model preview (no world change): height, crown radius, trunk diameter (m), node + voxel count, stage, life state, decay stage, generator version for {species, seed, age (years), state alive|dead, years_dead}.",
+            inputSchema={"type": "object", "properties": {
+                "species": {"type": "string"}, "seed": {"type": "integer"}, "age": {"type": "number"},
+                "state": {"type": "string"}, "years_dead": {"type": "number"}}, "required": ["species"]},
+        ),
+        Tool(
+            name="flora_state",
+            description="The plant at world (x, z) m (nearest stem within 2 m): form, species, seed, generation, age0, g0, rate, pinned, tOffset, T, age, stage, life state, decay stage, cause, felled, cut height, severed count, stunted stage, noRegrow, recorded, placed.",
+            inputSchema={"type": "object", "properties": {"x": {"type": "number"}, "z": {"type": "number"}}, "required": ["x", "z"]},
+        ),
+        Tool(
+            name="flora_damage",
+            description="Damage the plant at (x, z) through its record: kind stunt|kill|notch|sever|fell|leaf, cause, notch_fraction (0-1), height (m), dir (rad), node (sever / leaf). Returns life state before -> after, the record, decay stage. Resident chunks re-stamp in phase 4.",
+            inputSchema={"type": "object", "properties": {
+                "x": {"type": "number"}, "z": {"type": "number"}, "kind": {"type": "string"}, "cause": {"type": "string"},
+                "notch_fraction": {"type": "number"}, "height": {"type": "number"}, "dir": {"type": "number"},
+                "node": {"type": "integer"}}, "required": ["x", "z", "kind"]},
+        ),
+        Tool(
+            name="flora_plant",
+            description="Edit the plant at (x, z): set_age (years; refused for damaged / non-alive plants), rate (0-100), pinned. Returns the record after.",
+            inputSchema={"type": "object", "properties": {
+                "x": {"type": "number"}, "z": {"type": "number"}, "set_age": {"type": "number"},
+                "rate": {"type": "number"}, "pinned": {"type": "boolean"}}, "required": ["x", "z"]},
+        ),
+        Tool(
+            name="flora_growth",
+            description="Growth counter G: mode frozen|clock|scripted, years_per_day, max_days_per_step, advance_years (0-10000; with x0,z0,x1,z1 a REGIONAL advance via tOffset). Returns mode, rate, G, plants advanced.",
+            inputSchema={"type": "object", "properties": {
+                "mode": {"type": "string"}, "years_per_day": {"type": "number"}, "max_days_per_step": {"type": "integer"},
+                "advance_years": {"type": "number"}, "x0": {"type": "integer"}, "z0": {"type": "integer"},
+                "x1": {"type": "integer"}, "z1": {"type": "integer"}}},
+        ),
+        Tool(
+            name="flora_place_plant",
+            description="Place a plant (forge-v2 worlds): species, age (years), x, z (m), seed, rate, pinned, force. Refused within the species' spacing of another plant in its layer (the blocking plant is returned) unless force.",
+            inputSchema={"type": "object", "properties": {
+                "species": {"type": "string"}, "age": {"type": "number"}, "x": {"type": "number"}, "z": {"type": "number"},
+                "seed": {"type": "integer"}, "rate": {"type": "number"}, "pinned": {"type": "boolean"},
+                "force": {"type": "boolean"}}, "required": ["species", "x", "z"]},
+        ),
+        Tool(
+            name="flora_species",
+            description="The world's flora species table (forge-v2 worlds): every species' id, growth form and maximum lifespan (years) -- the editor's species list and age-slider range.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="flora_stand_age",
+            description="Paint stand age: rectangle x0,z0,x1,z1 (m), age_min, age_max (years); implicit plants inside re-derive their age, recorded plants only with include_recorded. Stored in the world recipe.",
+            inputSchema={"type": "object", "properties": {
+                "x0": {"type": "integer"}, "z0": {"type": "integer"}, "x1": {"type": "integer"}, "z1": {"type": "integer"},
+                "age_min": {"type": "number"}, "age_max": {"type": "number"}, "include_recorded": {"type": "boolean"}},
+                "required": ["x0", "z0", "x1", "z1", "age_min", "age_max"]},
+        ),
         Tool(
             name="water_validate",
             description="L2 bake-vs-terrain rim-leak check over a world-XZ rect: rim, rim_leaks, worst leak, wet, unloaded. A zero is NOT a pass unless unloaded == 0 and wet > 0.",
@@ -4765,6 +4888,8 @@ _NO_PROJECT_TOOLS = {
     "roll_dice", "check_dc",
     # Game-production tracker — pure file ops on .phyxel/production.json (resolves its own project)
     "production",
+    # Engine guidance + the feedback loop - engine-repo files, no engine needed
+    "engine_guide", "engine_feedback", "engine_feedback_status",
 }
 
 
@@ -4808,8 +4933,90 @@ async def _resolve_project_dir(args: dict) -> str | None:
     return None
 
 
+async def _engine_status_for_identity() -> dict | None:
+    """GET /api/engine/status with a short timeout; None if the engine is unreachable."""
+    try:
+        resp = await http_client.get("/api/engine/status", timeout=3.0)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return None
+
+
+async def _identity_error() -> dict | None:
+    if not EXPECTED_PROJECT or ALLOW_FOREIGN_ENGINE:
+        return None
+    return engine_identity.check_identity(
+        EXPECTED_PROJECT, await _engine_status_for_identity(),
+        engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+
+
+def _feedback_home() -> Path:
+    """Engine repo whose docs/feedback/ this server writes (PHYXEL_FEEDBACK_HOME: tests only)."""
+    return Path(os.environ.get("PHYXEL_FEEDBACK_HOME") or PROJECT_ROOT)
+
+
+async def _session_project_name() -> str | None:
+    """This session's project name: the pinned project, else the engine's loaded project."""
+    if EXPECTED_PROJECT:
+        return Path(EXPECTED_PROJECT).name
+    status = await _engine_status_for_identity()
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return Path(loaded).name if loaded else None
+
+
+async def _engine_identity_report() -> dict:
+    status = await _engine_status_for_identity()
+    err = engine_identity.check_identity(
+        EXPECTED_PROJECT, status, engine_cwd=PROJECT_ROOT, api_url=ENGINE_API_URL)
+    loaded = status.get("loaded_project") if isinstance(status, dict) else None
+    return {
+        "this_project": EXPECTED_PROJECT,
+        "pinned": EXPECTED_PROJECT is not None,
+        "api_url": ENGINE_API_URL,
+        "engine_reachable": status is not None,
+        "engine_project": loaded,
+        "engine_pid": status.get("pid") if isinstance(status, dict) else None,
+        "match": err is None and (EXPECTED_PROJECT is None or loaded is not None),
+        "foreign_override": ALLOW_FOREIGN_ENGINE,
+        "toolset": TOOLSET,
+        **({"problem": err} if err else {}),
+    }
+
+
 async def _dispatch_tool(name: str, args: dict) -> dict:
     """Dispatch a tool call to the appropriate API endpoint."""
+
+    if not toolsets.allowed(name, TOOLSET):
+        return toolsets.refusal(name, TOOLSET)
+
+    if name == "engine_identity":
+        return await _engine_identity_report()
+
+    if name == "engine_guide":
+        return engine_guide.guide(PROJECT_ROOT, args.get("topic"))
+
+    if name in ("engine_feedback", "engine_feedback_status"):
+        project = args.get("project") or await _session_project_name()
+        if name == "engine_feedback":
+            try:
+                entry = feedback_inbox.append(_feedback_home(), project or "unknown",
+                                              str(args.get("type", "")), str(args.get("text", "")))
+            except ValueError as e:
+                return {"error": str(e)}
+            return {"success": True, "project": project, **entry,
+                    "next": "the engine-dev session triages the inbox; poll engine_feedback_status"}
+        res = feedback_inbox.status(_feedback_home(), project,
+                                    include_all=bool(args.get("all_projects")))
+        if args.get("status"):
+            res["entries"] = [e for e in res["entries"] if e["status"] == args["status"]]
+        return res
+
+    # A project-pinned session only drives its own engine (see engine_identity.py).
+    if name not in engine_identity.LOCAL_TOOLS:
+        ident_err = await _identity_error()
+        if ident_err is not None:
+            return ident_err
 
     # Check that a project is loaded for tools that need one
     if name not in _NO_PROJECT_TOOLS:
@@ -6053,6 +6260,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             params["source"] = str(args["source"])   # chunks (default) | generator
         return await api_get("/api/world/terrain_height", params)
 
+    # --- Flora (docs/TreeSystemPlan.md §4): POST /api/flora/<action> with the args as the body ---
+    elif name in ("flora_preview", "flora_state", "flora_damage", "flora_plant", "flora_growth",
+                  "flora_place_plant", "flora_stand_age", "flora_species"):
+        return await api_post("/api/flora/" + name[len("flora_"):], dict(args), timeout=120)
+
     # --- Water (every water debug route is POST /api/debug/<name> with the args as the body) ---
     elif name in ("water_stats", "water_spans_stored",
                   "water_validate", "water_find_river", "water_table_level", "water_bake_info",
@@ -6583,13 +6795,23 @@ _BUILD_META: dict = {}  # {config, log_path, pid}
 _DEFAULT_BUILD_TIMEOUT = 1800  # 30 min; a full reconfigure+build can exceed the old 300s cap
 
 
-def _build_command(config: str, reconfigure: bool, build_exists: bool) -> str:
-    """Compose the configure(+)build command line, run via `cmd /c`."""
+_TARGET_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _build_command(config: str, reconfigure: bool, build_exists: bool, targets=None) -> str:
+    """Compose the configure(+)build command line, run via `cmd /c`. targets (optional): build only these CMake
+    targets (e.g. ["phyxel_tests"] for unit tests, ["phyxel"] for the editor exe) -- a full build also links the
+    integration / stress / e2e / sample-game executables. --parallel: MSBuild builds projects concurrently."""
     cmake = _get_cmake()
     steps = []
     if reconfigure or not build_exists:
         steps.append(f'"{cmake}" -B build -S .')
-    steps.append(f'"{cmake}" --build build --config {config}')
+    tgt = ""
+    if targets:
+        names = [str(x) for x in targets if _TARGET_RE.match(str(x))]
+        if names:
+            tgt = " --target " + " ".join(names)
+    steps.append(f'"{cmake}" --build build --config {config}{tgt} --parallel')
     return " && ".join(steps)
 
 
@@ -6643,7 +6865,7 @@ async def _build_project(args: dict) -> dict:
     background = bool(args.get("background", False))
     timeout = int(args.get("timeout", _DEFAULT_BUILD_TIMEOUT))
     build_dir = PROJECT_ROOT / "build"
-    cmdline = _build_command(config, reconfigure, build_dir.exists())
+    cmdline = _build_command(config, reconfigure, build_dir.exists(), args.get("targets"))
 
     if background:
         if _BUILD_PROC is not None and _BUILD_PROC.poll() is None:
@@ -7177,6 +7399,16 @@ async def _restart_engine(args: dict) -> dict:
     return await _launch_engine(launch_args)
 
 
+def _promoted_binary() -> Path | None:
+    """The promoted engine runtime (tools/phyxel-cli/phyxel_cli/runtime.py), if any."""
+    try:
+        rec = json.loads((PROJECT_ROOT / ".phyxel-runtime" / "current.json").read_text(encoding="utf-8"))
+        exe = Path(rec["binary"])
+        return exe if exe.is_file() else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 async def _launch_engine(args: dict) -> dict:
     """Launch the engine executable as a background process.
 
@@ -7193,6 +7425,11 @@ async def _launch_engine(args: dict) -> dict:
         return {"success": True, "message": "Engine already running", "pid": _engine_process.pid}
 
     exe_path = PROJECT_ROOT / "build" / "editor" / config / "phyxel.exe"
+    promoted = _promoted_binary()
+    if EXPECTED_PROJECT and promoted is not None and "config" not in args:
+        # Game sessions run the PROMOTED engine (`phyxel promote`), so engine-dev rebuilds
+        # never touch a running game's binary. Pass `config` to run a build output instead.
+        exe_path = promoted
     if not exe_path.exists():
         # Try old path (pre-rename)
         exe_path = PROJECT_ROOT / "build" / "game" / config / "phyxel.exe"
@@ -7203,6 +7440,10 @@ async def _launch_engine(args: dict) -> dict:
         return {"error": f"Engine executable not found. Build the project first."}
 
     warnings = []
+    if EXPECTED_PROJECT and "--project" not in extra_args and not any(
+            a in extra_args for a in ("--asset-editor", "--anim-editor")):
+        # A project-pinned session launches its own project unless told otherwise.
+        extra_args += ["--project", EXPECTED_PROJECT]
     if "--port" not in extra_args:
         # Bind the engine to the port this MCP targets.
         my_port = ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")

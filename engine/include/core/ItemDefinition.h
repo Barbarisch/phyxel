@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -231,6 +232,87 @@ struct HeldItemInfo {
 };
 
 // ============================================================================
+// RangedWeaponInfo — projectile and muzzle data for a held ranged weapon
+// ============================================================================
+// The weapon model remains an ordinary fine-grid held item. This block only
+// describes how gameplay leaves that model: `muzzleAnchor` is template-local
+// and is transformed by NpcHeldItems' live grip transform, so a bolt starts at
+// the barrel instead of the owner's chest. Damage stays on ItemDefinition.
+struct RangedWeaponInfo {
+    bool enabled = false;
+    glm::vec3 muzzleAnchor{0.0f};
+    float range = 30.0f;
+    float projectileSpeed = 28.0f;
+    float cooldown = 0.65f;
+    float impactRadius = 0.65f;
+
+    // Visual projectile. These values map directly to VfxProjectileParams;
+    // gameplay travel and damage are owned by RangedWeaponSystem.
+    glm::vec3 color{1.0f, 0.18f, 0.08f};
+    float coreSize = 0.10f;
+    float trailRate = 85.0f;
+    float trailLifetime = 0.12f;
+    float trailSize = 0.055f;
+    float intensity = 2.4f;
+    bool light = true;
+    float lightRadius = 3.5f;
+    float lightIntensity = 2.0f;
+    std::string arrivalEffect = "spark";
+    std::string damageType = "Physical";
+
+    nlohmann::json toJson() const {
+        if (!enabled) return nlohmann::json::object();
+        return {
+            {"muzzleAnchor", {muzzleAnchor.x, muzzleAnchor.y, muzzleAnchor.z}},
+            {"range", range},
+            {"projectileSpeed", projectileSpeed},
+            {"cooldown", cooldown},
+            {"impactRadius", impactRadius},
+            {"color", {color.r, color.g, color.b}},
+            {"coreSize", coreSize},
+            {"trailRate", trailRate},
+            {"trailLifetime", trailLifetime},
+            {"trailSize", trailSize},
+            {"intensity", intensity},
+            {"light", light},
+            {"lightRadius", lightRadius},
+            {"lightIntensity", lightIntensity},
+            {"arrivalEffect", arrivalEffect},
+            {"damageType", damageType},
+        };
+    }
+
+    static RangedWeaponInfo fromJson(const nlohmann::json& j) {
+        RangedWeaponInfo r;
+        if (!j.is_object()) return r;
+        r.enabled = true;
+        auto vec3 = [&](const char* key, glm::vec3 fallback) {
+            if (j.contains(key) && j[key].is_array() && j[key].size() == 3)
+                return glm::vec3(j[key][0].get<float>(), j[key][1].get<float>(),
+                                 j[key][2].get<float>());
+            return fallback;
+        };
+        r.muzzleAnchor = vec3("muzzleAnchor", r.muzzleAnchor);
+        r.range = std::max(0.1f, j.value("range", r.range));
+        r.projectileSpeed = std::max(0.1f, j.value("projectileSpeed", r.projectileSpeed));
+        r.cooldown = std::max(0.01f, j.value("cooldown", r.cooldown));
+        r.impactRadius = std::max(0.01f, j.value("impactRadius", r.impactRadius));
+        r.color = vec3("color", r.color);
+        r.coreSize = std::max(0.01f, j.value("coreSize", r.coreSize));
+        r.trailRate = std::max(0.0f, j.value("trailRate", r.trailRate));
+        r.trailLifetime = std::max(0.01f, j.value("trailLifetime", r.trailLifetime));
+        r.trailSize = std::max(0.01f, j.value("trailSize", r.trailSize));
+        r.intensity = std::max(0.0f, j.value("intensity", r.intensity));
+        r.light = j.value("light", r.light);
+        r.lightRadius = std::max(0.0f, j.value("lightRadius", r.lightRadius));
+        r.lightIntensity = std::max(0.0f, j.value("lightIntensity", r.lightIntensity));
+        r.arrivalEffect = j.value("arrivalEffect", r.arrivalEffect);
+        r.damageType = j.value("damageType", r.damageType);
+        return r;
+    }
+};
+
+// ============================================================================
 // ItemDefinition — static data describing an item type
 // ============================================================================
 struct ItemDefinition {
@@ -266,6 +348,7 @@ struct ItemDefinition {
     // Defaults true when a templateFile is present (see fromJson).
     bool holdable = false;
     HeldItemInfo held;
+    RangedWeaponInfo ranged;
 
     // FIXED: this item is SCENERY when it exists as a world prop — it gets no
     // pickup point, so no "[E] Take" and no walking off with it. Set it on
@@ -301,6 +384,7 @@ struct ItemDefinition {
         j["holdable"] = holdable;
         if (fixed) j["fixed"] = fixed;
         if (holdable) j["held"] = held.toJson();
+        if (ranged.enabled) j["ranged"] = ranged.toJson();
         if (!effects.empty()) {
             j["effects"] = nlohmann::json::array();
             for (const auto& e : effects) j["effects"].push_back(e.toJson());
@@ -332,6 +416,7 @@ struct ItemDefinition {
         def.holdable = j.value("holdable", !def.templateFile.empty());
         def.fixed = j.value("fixed", false);   // scenery props: no pickup point
         if (j.contains("held")) def.held = HeldItemInfo::fromJson(j["held"]);
+        if (j.contains("ranged")) def.ranged = RangedWeaponInfo::fromJson(j["ranged"]);
 
         if (j.contains("effects") && j["effects"].is_array()) {
             for (const auto& ej : j["effects"])

@@ -1,0 +1,35 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraForge.CacheFailed*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraForge
+[ RUN      ] FloraForge.CacheFailedGenerationRetriesOnce
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(299): error: Expected equality of these values:
+  calls.load()
+    Which is: 4
+  2
+the waiters must retry once between them, not each
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(300): error: Expected equality of these values:
+  cache.entries()
+    Which is: 3
+  1u
+    Which is: 1
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(301): error: Expected equality of these values:
+  cache.generations()
+    Which is: 4
+  2u
+    Which is: 2
+
+[  FAILED  ] FloraForge.CacheFailedGenerationRetriesOnce (135 ms)
+[----------] 1 test from FloraForge (135 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (135 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraForge.CacheFailedGenerationRetriesOnce
+
+ 1 FAILED TEST
+exit=1

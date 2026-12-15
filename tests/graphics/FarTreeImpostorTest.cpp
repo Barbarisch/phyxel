@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "graphics/FarTerrainMesher.h"
 #include "graphics/FarTerrainTypes.h"
 
@@ -57,6 +58,7 @@ fs::path writeForestBiome(const fs::path& dir) {
 std::unique_ptr<WorldGenerator> forestGenerator(const fs::path& biomes, uint32_t seed = 99) {
     auto gen = std::make_unique<WorldGenerator>(WorldGenerator::GenerationType::Perlin, seed);
     EXPECT_TRUE(gen->loadBiomes(biomes.string()));
+    gen->applyRecipe(WorldRecipe::fromJson(gen->makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     return gen;
 }
 
@@ -95,7 +97,9 @@ TEST(FarTreeImpostorTest, InstancesAreTileLocalAndSane) {
         EXPECT_GE(t.localZ, 0.0f);
         EXPECT_LT(t.localZ, float(mesh.tileSize));
         EXPECT_GT(t.height, 1.0f);
-        EXPECT_LT(t.height, 40.0f);
+        // phase 6: forge-v2 sizes are each plant's own (old spruce reach 43-44 m; Norway spruce grows to ~50 m) -- the
+        // sanity bound is the tallest tree on record (coast redwood 112.1 m, TreeSystemPlan §5), not the old templates' 40 m
+        EXPECT_LT(t.height, 112.1f);
         EXPECT_GT(t.canopyR, 0.2f);
         EXPECT_LE(t.packed & 0x3u, 3u);
         // Anchored AT or BELOW the tile's quantized surface — floating trees are exactly the

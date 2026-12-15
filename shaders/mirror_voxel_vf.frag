@@ -31,6 +31,8 @@ struct PointLightGPU {
     vec4 positionAndRadius;
     vec4 colorAndIntensity;
     vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    vec4 lobeCenterOffset[4];
+    vec4 lobeHalfExtent[4];
 };
 struct SpotLightGPU {
     vec4 positionAndRadius;

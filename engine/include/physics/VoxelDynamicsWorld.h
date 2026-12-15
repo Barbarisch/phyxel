@@ -71,9 +71,9 @@ public:
     void setGridOverride(const glm::ivec3& chunkCoord, VoxelOccupancyGrid* grid);
     void clearGridOverrides() { m_gridOverride.clear(); }
     size_t gridOverrideCount() const { return m_gridOverride.size(); }
-    // Number of registered terrain occupancy grids. Zero while chunks exist means
-    // static-terrain collision is invisible to this world (characters fall through).
-    size_t gridCount() const { return m_grids.size(); }
+    // Number of effective terrain occupancy grids, including switched-world
+    // overrides. Zero while chunks exist means static terrain is invisible.
+    size_t gridCount() const { return m_grids.size() + m_gridOverride.size(); }
 
     // True if ANY registered static occupancy (cube/subcube/microcube) overlaps the
     // world-space AABB. This is the solidity characters actually collide with — nav
@@ -136,6 +136,11 @@ public:
     // Returns true if the given AABB overlaps any awake dynamic body.
     bool overlapsAnyBody(const glm::vec3& center, const glm::vec3& halfExtents) const;
 
+    /// True when the AABB overlaps an explicitly character-blocking kinematic
+    /// obstacle (doors). Character segment boxes and debris-only movers are ignored.
+    bool overlapsCharacterBlockingObstacle(const glm::vec3& center,
+                                            const glm::vec3& halfExtents) const;
+
     // ---- Broadphase profiling (temporary instrumentation, docs/DestructionSystemV2.md §15.5) ----
     // Snapshot of the LAST substep's terrain-broadphase cost. Written at the end of
     // generateContacts, read on the same (main) thread by the debug endpoint. queryAABBCalls
@@ -162,6 +167,7 @@ public:
         glm::vec3 center;
         glm::vec3 halfExtents;
         glm::vec3 velocity{0.0f};  // world-space velocity of the obstacle this frame
+        bool blocksCharacters = false;
     };
 
     // Per-OWNER kinematic obstacles: each character registers its segment boxes under its own

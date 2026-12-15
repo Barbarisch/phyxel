@@ -80,11 +80,15 @@ void solve6(double a[6][6], const double b[6], double x[6]) {
 struct GridView {
     const VoxelGrid* g = nullptr;
     bool ground = false;                      // the world with y < 0 solid
+    const std::vector<FractureMaterial>* passMats = nullptr;   // §3.10: the WORLD's passable materials do not collide
     glm::dvec3 comLocal{0.0};                 // voxel coords of the body's centre (bodies)
     double vm = 0.125;
 
     bool solid(glm::ivec3 c) const {
-        if (g->in(c)) return g->mat[g->idx(c)] != 0;
+        if (g->in(c)) {
+            const uint8_t m = g->mat[g->idx(c)];
+            return m != 0 && !(passMats && m < passMats->size() && (*passMats)[m].passable);
+        }
         return ground && c.y < 0;
     }
     uint8_t mat(glm::ivec3 c) const { return g->in(c) ? g->mat[g->idx(c)] : 0; }
@@ -367,6 +371,7 @@ struct Detector {
         const Frame fa = frameOf(A);
         GridView wv;
         wv.g = &world;
+        wv.passMats = &mats;
         wv.ground = p.groundBelow;
         wv.vm = world.voxelM;
         const double vm = world.voxelM;

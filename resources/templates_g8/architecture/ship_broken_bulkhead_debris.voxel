@@ -1,0 +1,19 @@
+# grid: 8
+# Original shattered bulkhead fragments kept below a 0.5 m step band.
+# name: ship_broken_bulkhead_debris
+# display_name: Broken Ship Bulkhead Debris
+# category: architecture
+# tags: ship, bulkhead, debris, breach, damage
+# facing: +Z
+# bounds: 2.000W x 0.375H x 1.250D m
+# author: phyxel
+
+B -8 0 -3 6 1 5 Steel
+B -2 0 -5 7 1 4 Metal
+B 5 0 -2 3 1 6 Slate
+B -6 1 0 7 1 3 Metal
+B 1 1 -1 5 1 4 Steel
+B -3 2 1 4 1 2 Slate
+B 4 2 1 2 1 2 vox_18
+B -7 1 -4 2 1 2 vox_18
+V 0 2 -3 glow_red

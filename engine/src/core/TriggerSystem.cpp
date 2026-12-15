@@ -11,7 +11,26 @@ static constexpr float kBodyRadius = 2.0f / 9.0f;
 
 using nlohmann::json;
 
+namespace {
+float delaySeconds(const json& action) {
+    if (!action.is_object() || !action.contains("delay") || !action["delay"].is_number())
+        return 0.0f;
+    return std::max(0.0f, action["delay"].get<float>());
+}
+}
+
+void TriggerSystem::executeHostAction(const json& action, const std::string& sourceId) {
+    if (delaySeconds(action) > 0.0f) {
+        queueAction(action, sourceId);
+        return;
+    }
+    json executable = action;
+    if (executable.is_object()) executable.erase("delay");
+    if (m_execute) m_execute(executable, sourceId);
+}
+
 void TriggerSystem::onEvent(const std::string& type, const json& data) {
+    if (m_eventObserver) m_eventObserver(type, data);
     // "interact" at a position: fires the INTERACT-GATED region triggers whose region
     // contains that position (WalkabilityGateAndPlaytestLoop increment 7, Ravenmere
     // G-80: a scene transition must be a deliberate act at a visible site, not a floor
@@ -48,6 +67,23 @@ void TriggerSystem::onEvent(const std::string& type, const json& data) {
 }
 
 void TriggerSystem::update(float dt, const PositionResolver& resolvePos) {
+    // Advance actions that were already scheduled before this update. Actions
+    // fired by a condition below start their full authored delay on the next
+    // update; event actions queued between frames naturally consume this dt.
+    if (!m_delayedActions.empty()) {
+        const float step = std::max(0.0f, dt);
+        std::vector<DelayedAction> waiting;
+        waiting.reserve(m_delayedActions.size());
+        for (auto& delayed : m_delayedActions) {
+            delayed.remaining -= step;
+            if (delayed.remaining <= 0.0f)
+                m_pendingActions.emplace_back(std::move(delayed.action), std::move(delayed.sourceId));
+            else
+                waiting.push_back(std::move(delayed));
+        }
+        m_delayedActions = std::move(waiting);
+    }
+
     for (Trigger& t : m_triggers) {
         if (t.fired && t.once) continue;
 
@@ -99,13 +135,23 @@ void TriggerSystem::fire(Trigger& t) {
     t.fired = true;
     if (t.actions.is_array()) {
         for (const auto& action : t.actions) {
-            m_pendingActions.emplace_back(action, t.id);
+            queueAction(action, t.id);
         }
     }
     if (m_eventSink) {
         m_eventSink("trigger_fired", {{"id", t.id}, {"event", t.event}});
     }
     LOG_INFO("TriggerSystem", "Trigger '{}' fired (when: {})", t.id, t.event);
+}
+
+void TriggerSystem::queueAction(const json& action, const std::string& sourceId) {
+    json executable = action;
+    const float delay = delaySeconds(action);
+    if (executable.is_object()) executable.erase("delay");
+    if (delay > 0.0f)
+        m_delayedActions.push_back({std::move(executable), sourceId, delay});
+    else
+        m_pendingActions.emplace_back(std::move(executable), sourceId);
 }
 
 bool TriggerSystem::regionContains(const json& region, const glm::vec3& p, float bodyRadius) {
@@ -182,6 +228,7 @@ bool TriggerSystem::removeTrigger(const std::string& id) {
 void TriggerSystem::clear() {
     m_triggers.clear();
     m_pendingActions.clear();
+    m_delayedActions.clear();
 }
 
 json TriggerSystem::listTriggers() const {

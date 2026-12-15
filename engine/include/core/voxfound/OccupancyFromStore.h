@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -14,8 +15,12 @@
 
 namespace Phyxel::Core::VoxFound {
 
+/// `collides` (docs/TreeSystemPlan.md §3.10; nullptr = every non-air id collides): the collidesTable of the store's
+/// palette -- passable plant matter emits no box (a uniform passable block: none; a mixed block: its colliding runs).
 template <class Emit>
-void storeBoxes(const BlockStore& s, glm::ivec3 originVoxel, glm::vec3 mn, glm::vec3 mx, Emit&& emit) {
+void storeBoxes(const BlockStore& s, glm::ivec3 originVoxel, glm::vec3 mn, glm::vec3 mx, Emit&& emit,
+                const std::vector<uint8_t>* collides = nullptr) {
+    auto col = [collides](uint8_t m) { return m && (!collides || m >= collides->size() || (*collides)[m]); };
     const glm::ivec3 dim = s.dim();
     constexpr float kVpm = 8.0f;
     const glm::vec3 o = glm::vec3(originVoxel);
@@ -36,7 +41,7 @@ void storeBoxes(const BlockStore& s, glm::ivec3 originVoxel, glm::vec3 mn, glm::
                 const glm::ivec3 b(bx, by, bz);
                 uint8_t m = 0;
                 if (s.uniformBlock(b, m)) {
-                    if (m) emit(metres(b * 8), metres(b * 8 + 8));
+                    if (col(m)) emit(metres(b * 8), metres(b * 8 + 8));
                     continue;
                 }
                 const glm::ivec3 lo = glm::max(v0, b * 8), hi = glm::min(v1, b * 8 + 7);
@@ -44,12 +49,12 @@ void storeBoxes(const BlockStore& s, glm::ivec3 originVoxel, glm::vec3 mn, glm::
                     for (int y = lo.y; y <= hi.y; ++y) {
                         int z = lo.z;
                         while (z <= hi.z) {
-                            if (!s.get({x, y, z})) {
+                            if (!col(s.get({x, y, z}))) {
                                 ++z;
                                 continue;
                             }
                             const int z0 = z;
-                            while (z <= hi.z && s.get({x, y, z})) ++z;
+                            while (z <= hi.z && col(s.get({x, y, z}))) ++z;
                             emit(metres({x, y, z0}), metres({x + 1, y + 1, z}));
                         }
                     }

@@ -50,7 +50,7 @@ def main():
     def pond():
         for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
         box = {"x1": x0, "y1": 16, "z1": z0, "x2": x0 + l - 1, "y2": 17, "z2": z0 + w - 1}
-        api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False, "partial_wake": True})
+        api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False, "partial_wake": True})
         api.debug("place_water_box", {"target": "core", **{**box, "y2": 16}, "mass": 1.0})
         camera_set(api, pose)
         time.sleep(4.0)

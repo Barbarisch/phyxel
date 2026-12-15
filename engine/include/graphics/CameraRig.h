@@ -5,6 +5,7 @@
 #include <functional>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -121,6 +122,10 @@ public:
 //   * WALL COLLISION: the boom is shortened to the first solid cube between the
 //     track point and the camera (minus a padding) so the camera never sits inside
 //     a wall; the host supplies `solidAt` from the chunk world
+//   * an optional SHOULDER OFFSET frames the owner away from screen centre. The
+//     collision probe follows the complete diagonal camera displacement, can use
+//     the opposite shoulder when it has materially more clearance, and falls back
+//     to a centred boom in a very tight slot
 //   * pitch is clamped to a playable band (no straight-up / straight-down)
 class MmoRig : public ThirdPersonRig {
 public:
@@ -137,6 +142,22 @@ public:
     /// World occupancy for camera collision (a cube is solid?). Null = no collision.
     std::function<bool(const glm::ivec3&)> solidAt;
     float collisionPadding = 0.35f;
+    /// Signed camera-right displacement in world units. Zero preserves the
+    /// classic centred boom; positive frames over the camera's right shoulder.
+    float shoulderOffset = 0.0f;
+    /// Try the mirrored shoulder, and finally a centred boom, when authored-side
+    /// geometry would compress the view. Ignored when shoulderOffset is zero.
+    bool adaptiveShoulder = true;
+    /// Maximum lateral slide in world units per second when the selected shoulder
+    /// changes. This avoids a one-frame camera pop at corridor corners.
+    float shoulderTransitionSpeed = 4.0f;
+    /// Maximum outward boom recovery in world units per second after collision
+    /// compression. Obstacles still pull the camera inward immediately. Zero
+    /// preserves the legacy immediate restore behavior.
+    float collisionRecoverySpeed = 0.0f;
+
+    float resolvedShoulderOffset() const { return currentShoulderOffset_; }
+    float resolvedBoomLength() const { return currentBoomLength_; }
 
     /// Boom length actually clear of geometry from `from` looking back along `dir`
     /// (unit), at most `wanted`. Pure; exposed for tests.
@@ -148,16 +169,90 @@ public:
     }
 
     void update(Camera& cam, const glm::vec3& target,
-                float yaw, float pitch, float /*dt*/) override {
+                float yaw, float pitch, float dt) override {
         cam.setProjectionMode(ProjectionMode::Perspective);
         cam.setYaw(yaw);
         cam.setPitch(pitch);
         const glm::vec3 center = target + glm::vec3(0.0f, eyeHeight, 0.0f);
-        if (distance <= kFirstPersonBelow) { cam.setPosition(center); return; }
+        if (distance <= kFirstPersonBelow) {
+            shoulderInitialized_ = false;
+            currentShoulderOffset_ = 0.0f;
+            boomInitialized_ = false;
+            currentBoomLength_ = 0.0f;
+            cam.setPosition(center);
+            return;
+        }
         const glm::vec3 back = -cam.getFront();
-        const float boom = clearBoom(center, back, distance);
-        cam.setPosition(center + back * boom);
+        const glm::vec3 right = cam.getRight();
+
+        auto clearDisplacement = [&](float lateral) {
+            const glm::vec3 wanted = back * distance + right * lateral;
+            const float wantedLength = glm::length(wanted);
+            if (wantedLength <= 1e-5f) return glm::vec3(0.0f);
+            const glm::vec3 direction = wanted / wantedLength;
+            return direction * clearBoom(center, direction, wantedLength);
+        };
+        auto backClearance = [&](float lateral) {
+            return std::max(0.0f, glm::dot(clearDisplacement(lateral), back));
+        };
+
+        float selectedShoulder = shoulderOffset;
+        if (adaptiveShoulder && std::abs(shoulderOffset) > 1e-4f && solidAt) {
+            constexpr float kSwapMargin = 0.25f;
+            const float preferredClearance = backClearance(shoulderOffset);
+            const float mirroredClearance = backClearance(-shoulderOffset);
+            float bestClearance = preferredClearance;
+            if (mirroredClearance > preferredClearance + kSwapMargin) {
+                selectedShoulder = -shoulderOffset;
+                bestClearance = mirroredClearance;
+            }
+
+            // Only abandon the over-shoulder composition when both side paths
+            // collapse close to the owner and a centred ray recovers useful room.
+            const float severeCompression = std::min(distance * 0.45f, 1.75f);
+            const float centeredClearance = backClearance(0.0f);
+            if (bestClearance < severeCompression &&
+                centeredClearance > bestClearance + kSwapMargin) {
+                selectedShoulder = 0.0f;
+            }
+        }
+
+        if (!shoulderInitialized_) {
+            currentShoulderOffset_ = selectedShoulder;
+            shoulderInitialized_ = true;
+        } else {
+            const float maxStep = std::max(0.0f, shoulderTransitionSpeed) *
+                                  std::max(0.0f, dt);
+            const float delta = selectedShoulder - currentShoulderOffset_;
+            currentShoulderOffset_ += glm::clamp(delta, -maxStep, maxStep);
+        }
+
+        const glm::vec3 clear = clearDisplacement(currentShoulderOffset_);
+        const float clearLength = glm::length(clear);
+        if (!boomInitialized_ || collisionRecoverySpeed <= 0.0f) {
+            currentBoomLength_ = clearLength;
+            boomInitialized_ = true;
+        } else if (clearLength <= currentBoomLength_) {
+            // Never ease through a newly encountered wall: collision compression
+            // is immediate, while only the unobstructed outward motion is damped.
+            currentBoomLength_ = clearLength;
+        } else {
+            const float maxStep = collisionRecoverySpeed * std::max(0.0f, dt);
+            currentBoomLength_ = std::min(clearLength,
+                                          currentBoomLength_ + maxStep);
+        }
+        if (clearLength <= 1e-5f) {
+            cam.setPosition(center);
+        } else {
+            cam.setPosition(center + clear * (currentBoomLength_ / clearLength));
+        }
     }
+
+private:
+    float currentShoulderOffset_ = 0.0f;
+    bool shoulderInitialized_ = false;
+    float currentBoomLength_ = 0.0f;
+    bool boomInitialized_ = false;
 };
 
 // BG3-style TACTICAL camera: a close, angled, PERSPECTIVE over-the-battle view.

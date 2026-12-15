@@ -1,0 +1,27 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraDamage.*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraDamage
+[ RUN      ] FloraDamage.RulesFollowTheDamageTable
+[       OK ] FloraDamage.RulesFollowTheDamageTable (3 ms)
+[ RUN      ] FloraDamage.TheModelDrawsTheRecordedDamage
+[damage] oak age 300: 1564309 cells; notch removed 1696 (outside band 0, wrong side 0)
+[       OK ] FloraDamage.TheModelDrawsTheRecordedDamage (1886 ms)
+[ RUN      ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole
+[32m[14:56:29.583] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:56:29.869] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:56:29.869] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:56:29.869] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:56:39.939] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:56:39.940] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.90725 s[0m
+[32m[14:56:39.940] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:56:39.940] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:56:39.940] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage (c)] voxels changed by the severed + notched records: 104563; chunk vs whole: 0 differ
+[       OK ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole (48910 ms)
+[----------] 3 tests from FloraDamage (50801 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (50801 ms total)
+[  PASSED  ] 3 tests.

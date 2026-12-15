@@ -1,0 +1,233 @@
+ (written before the run): the "VoxFound Sprigs" GPU pass (~190 ms at this pose in the stress runs) is
+FILL / OVERDRAW bound -- 4.5 sprigs/m^2 x 5 cards x (0.84 m)^2 ~ 16 alpha-tested card layers per m^2 of crown shell:
+  cardSize 0.42 -> 0.21 (1/4 the pixels, same instances): sprig ms falls > 2x
+  cardsPerVoxel 5 -> 1 (1/5 instances AND pixels): falls ~ 5x
+  radius 512 -> 64 m (distant sprigs dropped): falls by the far share
+  enabled false: the pass ~ 0 (the floor of the rest of the frame)
+RUN 2 (the lever, 2026-12-07): prepass true -- a depth-only pre-pass, then the lit pass over it (>=, no depth write).
+  
+baseline: p50 42.588199615478516 ms, p99 43.80459976196289 ms, sprig pass 28.0 ms; gpu [('GPU Frame', 42.6), ('Scene Pass', 34.2), ('Scene Pass/VoxFound Sprigs', 28.0), ('Shadow Pass', 4.2), ('GI Probes', 3.9), ('Scene Pass/VoxFound Preview', 3.7)]
+cardSize 0.21: p50 40.50270080566406 ms, p99 41.57109832763672 ms, sprig pass 26.6 ms; gpu [('GPU Frame', 40.9), ('Scene Pass', 32.9), ('Scene Pass/VoxFound Sprigs', 26.6), ('Shadow Pass', 3.9), ('GI Probes', 3.8), ('Scene Pass/VoxFound Preview', 3.8)]
+cardsPerVoxel 1: p50 63.742698669433594 ms, p99 64.73539733886719 ms, sprig pass 50.7 ms; gpu [('GPU Frame', 63.6), ('Scene Pass', 56.8), ('Scene Pass/VoxFound Sprigs', 50.7), ('Scene Pass/VoxFound Preview', 3.7), ('GI Probes', 3.6), ('Shadow Pass', 2.9)]
+radius 64 m: p50 185.6020965576172 ms, p99 188.57150268554688 ms, sprig pass 85.1 ms; gpu [('GPU Frame', 92.6), ('Scene Pass', 88.7), ('Scene Pass/VoxFound Sprigs', 85.1), ('Shadow Pass', 2.0), ('Scene Pass/VoxFound Preview', 2.0), ('GI Probes', 1.7)]
+sprigs off: p50 14.022000312805176 ms, p99 14.866999626159668 ms, sprig pass None ms; gpu [('GPU Frame', 13.6), ('Scene Pass', 7.1), ('GI Probes', 3.8), ('Scene Pass/VoxFound Preview', 3.7), ('Scene Pass/Far Terrain', 2.6), ('Shadow Pass', 2.5)]
+PREPASS on: p50 43.92850112915039 ms, p99 45.19620132446289 ms, sprig pass 28.5 ms; gpu [('GPU Frame', 43.9), ('Scene Pass', 35.4), ('Scene Pass/VoxFound Sprigs', 28.5), ('Shadow Pass', 4.4), ('GI Probes', 3.8), ('Scene Pass/VoxFound Preview', 3.7)]
+baseline again (drift control): p50 209.28480529785156 ms, p99 211.1595001220703 ms, sprig pass 97.2 ms; gpu [('GPU Frame', 104.7), ('Scene Pass', 100.5), ('Scene Pass/VoxFound Sprigs', 97.2), ('Shadow Pass', 2.1), ('GI Probes', 1.9), ('Scene Pass/VoxFound Preview', 1.8)]
+image A/B (mean abs, fraction > 8/255): {'control off/off': (0.915, 0.03165), 'off vs PREPASS on': (0.969, 0.0328), 'on vs off again': (0.977, 0.03337)}
+{
+ "baseline": {
+  "p50_ms": 42.588199615478516,
+  "p99_ms": 43.80459976196289,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    42.6
+   ],
+   [
+    "Scene Pass",
+    34.2
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    28.0
+   ],
+   [
+    "Shadow Pass",
+    4.2
+   ],
+   [
+    "GI Probes",
+    3.9
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    3.7
+   ]
+  ]
+ },
+ "cardSize 0.21": {
+  "p50_ms": 40.50270080566406,
+  "p99_ms": 41.57109832763672,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    40.9
+   ],
+   [
+    "Scene Pass",
+    32.9
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    26.6
+   ],
+   [
+    "Shadow Pass",
+    3.9
+   ],
+   [
+    "GI Probes",
+    3.8
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    3.8
+   ]
+  ]
+ },
+ "cardsPerVoxel 1": {
+  "p50_ms": 63.742698669433594,
+  "p99_ms": 64.73539733886719,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    63.6
+   ],
+   [
+    "Scene Pass",
+    56.8
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    50.7
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    3.7
+   ],
+   [
+    "GI Probes",
+    3.6
+   ],
+   [
+    "Shadow Pass",
+    2.9
+   ]
+  ]
+ },
+ "radius 64 m": {
+  "p50_ms": 185.6020965576172,
+  "p99_ms": 188.57150268554688,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    92.6
+   ],
+   [
+    "Scene Pass",
+    88.7
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    85.1
+   ],
+   [
+    "Shadow Pass",
+    2.0
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    2.0
+   ],
+   [
+    "GI Probes",
+    1.7
+   ]
+  ]
+ },
+ "sprigs off": {
+  "p50_ms": 14.022000312805176,
+  "p99_ms": 14.866999626159668,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    13.6
+   ],
+   [
+    "Scene Pass",
+    7.1
+   ],
+   [
+    "GI Probes",
+    3.8
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    3.7
+   ],
+   [
+    "Scene Pass/Far Terrain",
+    2.6
+   ],
+   [
+    "Shadow Pass",
+    2.5
+   ]
+  ]
+ },
+ "PREPASS on": {
+  "p50_ms": 43.92850112915039,
+  "p99_ms": 45.19620132446289,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    43.9
+   ],
+   [
+    "Scene Pass",
+    35.4
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    28.5
+   ],
+   [
+    "Shadow Pass",
+    4.4
+   ],
+   [
+    "GI Probes",
+    3.8
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    3.7
+   ]
+  ]
+ },
+ "baseline again": {
+  "p50_ms": 209.28480529785156,
+  "p99_ms": 211.1595001220703,
+  "slow_gpu_passes_ms": [
+   [
+    "GPU Frame",
+    104.7
+   ],
+   [
+    "Scene Pass",
+    100.5
+   ],
+   [
+    "Scene Pass/VoxFound Sprigs",
+    97.2
+   ],
+   [
+    "Shadow Pass",
+    2.1
+   ],
+   [
+    "GI Probes",
+    1.9
+   ],
+   [
+    "Scene Pass/VoxFound Preview",
+    1.8
+   ]
+  ]
+ },
+ "image": {
+  "p50_ms": null,
+  "p99_ms": null,
+  "slow_gpu_passes_ms": null
+ }
+}

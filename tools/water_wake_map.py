@@ -52,7 +52,7 @@ def main():
     l, w = (int(v) for v in args.size.split("x"))
     box = {"x1": 2, "y1": 16, "z1": 0, "x2": 2 + l - 1, "y2": 16 + args.depth, "z2": w - 1}
     api.debug("water_av_partial_wake", {"quiet_scale": args.quiet_scale})   # 26.34
-    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False, "partial_wake": args.partial == "on"})["volume"]["id"]
+    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False, "partial_wake": args.partial == "on"})["volume"]["id"]
     api.debug("place_water_box", {"target": "core", **{**box, "y2": 16 + args.depth - 1}, "mass": 1.0})
     api.debug("water_av_units", {"capture": True})
     time.sleep(4.0)

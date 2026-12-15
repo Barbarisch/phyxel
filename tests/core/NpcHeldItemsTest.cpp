@@ -5,6 +5,8 @@
 
 #include "core/ChunkManager.h"
 #include "CubeWorldReads.h"   // D4: rig terrain in the switched store
+#include "core/CharacterHeldItem.h"
+#include "core/ItemDefinition.h"
 #include "core/ItemEffectSystem.h"
 #include "core/ItemRegistry.h"
 #include "core/KinematicVoxelManager.h"
@@ -12,8 +14,11 @@
 #include "core/NpcHeldItems.h"
 #include "core/ObjectTemplateManager.h"
 #include "physics/PhysicsWorld.h"
+#include "scene/AnimatedVoxelCharacter.h"
 #include "scene/NPCEntity.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <map>
 
@@ -66,6 +71,43 @@ struct Rig {
 };
 }  // namespace
 
+TEST(CharacterHeldItemTest, PoseTelemetryTracksTheRenderedGripFrame) {
+    ItemRegistry::instance().loadFromFile("resources/items.json");
+    KinematicVoxelManager kinematic;
+    ObjectTemplateManager templates(nullptr);
+    CharacterHeldItem held(
+        "player_main_hand", &kinematic,
+        [&templates](const ItemDefinition& definition) -> const VoxelTemplate* {
+            if (const VoxelTemplate* found = templates.getTemplate(definition.id)) return found;
+            templates.loadTemplate("resources/templates/" + definition.templateFile,
+                                   definition.id);
+            return templates.getTemplate(definition.id);
+        });
+    Scene::AnimatedVoxelCharacter character(nullptr, glm::vec3(0.0f, 10.0f, 0.0f));
+    ASSERT_TRUE(character.loadModel("resources/animated_characters/humanoid.anim"));
+    held.setCharacter(&character);
+    held.setItem("short_sword");
+
+    float maximumGripError = 0.0f;
+    for (int frame = 0; frame < 8; ++frame) {
+        character.update(1.0f / 30.0f);
+        held.update();
+        maximumGripError = std::max(maximumGripError, held.poseTelemetry().gripError);
+    }
+
+    ASSERT_EQ(held.heldItem(), "short_sword");
+    const auto& pose = held.poseTelemetry();
+    ASSERT_TRUE(pose.valid);
+    EXPECT_EQ(pose.samples, 8u);
+    EXPECT_LT(maximumGripError, 1.0e-4f)
+        << "the authored item grip must remain on the rendered hand while the visual spring moves; "
+        << "boneGrip=(" << pose.boneGripWorld.x << ',' << pose.boneGripWorld.y << ','
+        << pose.boneGripWorld.z << ") itemGrip=(" << pose.itemGripWorld.x << ','
+        << pose.itemGripWorld.y << ',' << pose.itemGripWorld.z << ')';
+    EXPECT_NEAR(glm::length(pose.longAxisWorld), 1.0f, 1.0e-5f);
+    EXPECT_TRUE(std::isfinite(pose.axisDeltaDegrees));
+}
+
 // The contract: a townsperson given a torch holds it at the right hand, and the torch's flame
 // light sits at the torch's flame anchor - within half a unit of the hand, not at the body or the
 // world origin. Taking the torch away removes the mesh AND the light.
@@ -81,9 +123,17 @@ TEST(NpcHeldItemsTest, ACarriedTorchIsDrawnAtTheHandAndItsLightRidesIt) {
     r.tick();
     ASSERT_EQ(r.held->heldItem("Ada"), "torch");
     ASSERT_EQ(r.lights.size(), 1u) << "the torch's flame must light: 0 lights means its effects were never registered";
+    glm::vec3 heldMin(0.0f), heldMax(0.0f);
+    ASSERT_TRUE(r.held->heldWorldAabb("Ada", heldMin, heldMax));
+    EXPECT_TRUE(glm::all(glm::lessThan(heldMin, heldMax)));
+    EXPECT_FALSE(r.held->heldWorldAabb("missing", heldMin, heldMax));
     const glm::vec3 light = r.lights.begin()->second;
     const glm::mat4 mesh = r.kin.getTransform(r.held->heldMeshId("Ada"));
     const glm::vec3 handGrip(mesh[3]);
+    glm::vec3 queriedPoint(0.0f);
+    ASSERT_TRUE(r.held->heldWorldPoint("Ada", glm::vec3(0.0f), queriedPoint));
+    EXPECT_LT(glm::length(queriedPoint - handGrip), 1e-4f);
+    EXPECT_FALSE(r.held->heldWorldPoint("missing", glm::vec3(0.0f), queriedPoint));
     EXPECT_LT(glm::length(light - handGrip), 0.5f) << "the light must sit on the torch, not at the body";
     const glm::vec3 body = ada->getPosition();
     EXPECT_GT(light.y, body.y + 0.3f) << "a hand-held flame is above the feet";

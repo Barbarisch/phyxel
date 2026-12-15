@@ -1,15 +1,16 @@
-// WaterTallCellTest - docs/WaterCore.md 27.22: TALL CELLS. Below a floor, each 1/9 m column of water is ONE cell (its f a volume in
+// WaterTallCellTest - docs/WaterCore.md 27.22: TALL CELLS. Below a floor, each 1/8 m column of water is ONE cell (its f a volume in
 // cells, hydrostatic, one side velocity for its height); the band above is the ordinary solver. The gates run the SAME water twice -
 // all fine (the oracle: the same code, so a difference is the tall cells') and tall - and compare what the water does. Needs a Vulkan
 // device: the fixture GTEST_SKIPs without one (never a pass).
 //
-// The rigs: walled boxes (no shore - long waves reflect: the hard case), the bed = the box floor, 1/9 m, 2-tall bricks, sparse with
+// The rigs: walled boxes (no shore - long waves reflect: the hard case), the bed = the box floor, 1/8 m, 2-tall bricks, sparse with
 // ground bricks, the partial wake OFF (every stored brick steps), 20 sweeps, the solver's default parameters.
 #include <gtest/gtest.h>
 #include "IntegrationTestFixture.h"
 #include "core/water/WaterCore.h"
 #include "core/water/WaterCoreGpu.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/water/WaterLattice.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -23,7 +24,7 @@ using Phyxel::Testing::VulkanTestFixture;
 
 namespace {
 constexpr float kDt = 1.0f / 60.0f;
-constexpr float kH = 1.0f / 9.0f;
+constexpr float kH = kWaterCellSizeM;
 constexpr int kSweeps = 20;
 
 // a walled box at `origin` (cells), nx x ny x nz, filled to `depth` cells (fractional top cell allowed); `tilt` (cells) raises the
@@ -306,7 +307,7 @@ TEST_F(WaterTallCellTest, ShortWaveMatchesAllFineAndTheBooksAreExact) {
     constexpr int kConverged = 80;
     struct Run { double eta1 = 0, eta3 = 0, drift = 0; };
     auto run = [&](float depth, bool tallOn, float band, int sweeps) {
-        const glm::ivec3 dims(72, static_cast<int>(depth) + 6, 72);
+        const glm::ivec3 dims(64, static_cast<int>(depth) + 8, 64);
         WaterGrid g = pond(glm::ivec3(0), dims, depth);
         WaterCoreGpu::Volume* v = make(g);
         Run r; if (!v) return r;
@@ -320,15 +321,15 @@ TEST_F(WaterTallCellTest, ShortWaveMatchesAllFineAndTheBooksAreExact) {
             r.drift = std::max(r.drift, std::abs(st.totalMass - m0) / m0);
             if (k % 4 == 0) {
                 gpu.download(*v, out);
-                r.eta1 = std::max(r.eta1, std::abs(columnDepth(out, 45, 36) - depth * kH));
-                r.eta3 = std::max(r.eta3, std::abs(columnDepth(out, 63, 36) - depth * kH));
+                r.eta1 = std::max(r.eta1, std::abs(columnDepth(out, 40, 32) - depth * kH));
+                r.eta3 = std::max(r.eta3, std::abs(columnDepth(out, 56, 32) - depth * kH));
             }
         }
         gpu.destroyVolume(v);
         return r;
     };
     const float band = WaterCoreManager::s_tallBandDefault;
-    for (float depth : {18.0f, 27.0f, 36.0f}) {
+    for (float depth : {16.0f, 24.0f, 32.0f}) {
         const Run fine = run(depth, false, 0.0f, kConverged), tl = run(depth, true, band, kConverged), shipped = run(depth, true, band, kSweeps);
         std::printf("  stone in a %.0f m pond, band %.2f m (floor %.2f m above the bed): max |eta| at 1 m fine %.3f mm tall %.3f mm (%+.1f %%), at 3 m fine %.3f mm tall %.3f mm (%+.1f %%); "
                     "tall at the shipped %d sweeps: mass drift %.2e\n", depth * kH, band, (tallLayer(depth, band) + 1) * kH,
@@ -339,7 +340,7 @@ TEST_F(WaterTallCellTest, ShortWaveMatchesAllFineAndTheBooksAreExact) {
         EXPECT_LT(tl.drift, 1e-6);
         EXPECT_LT(shipped.drift, 1e-6);
     }
-    const Run fine2 = run(18.0f, false, 0.0f, kConverged), old = run(18.0f, true, 0.5f, kConverged);
+    const Run fine2 = run(16.0f, false, 0.0f, kConverged), old = run(16.0f, true, 0.5f, kConverged);
     std::printf("  RED control, the old 0.5 m band in the 2 m pond: 1 m %+.1f %%, 3 m %+.1f %%\n", 100.0 * (old.eta1 / fine2.eta1 - 1.0), 100.0 * (old.eta3 / fine2.eta3 - 1.0));
     EXPECT_GT(std::abs(old.eta3 / fine2.eta3 - 1.0), 0.10) << "the red control: the old band must miss - else the gate measures nothing";
 }
@@ -486,7 +487,7 @@ TEST_F(WaterTallCellTest, DISABLED_DiagPartialWakeWithTall) {
         WaterCoreManager mgr(state);
         std::string err;
         ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_TRUE(id);
         mgr.setTallBand(id, band);
         mgr.setPartialWake(id, true);
@@ -563,7 +564,7 @@ TEST_F(WaterTallCellTest, WritesGoInPlace) {
         std::string err;
         EXPECT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         mgr.setDroplets(false);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(19, 1, 9), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         EXPECT_TRUE(id);
         mgr.setAutoSleep(id, false);
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(19, 0, 9), 1.0f, nullptr);
@@ -601,10 +602,10 @@ TEST_F(WaterTallCellTest, ALakeOverTheOldCapRuns) {
     std::string err;
     ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
     mgr.setDroplets(false);
-    EXPECT_EQ(mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), 1.0f / 9.0f, "eulerian", &err, "cpu", 0), 0) << "the CPU reference keeps its cap";
+    EXPECT_EQ(mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), kWaterCellSizeM, "eulerian", &err, "cpu", 0), 0) << "the CPU reference keeps its cap";
     std::printf("  the CPU reference: %s\n", err.c_str());
     const auto t0 = std::chrono::steady_clock::now();
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     const double createMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     ASSERT_TRUE(id) << err;
     mgr.setAutoSleep(id, false);
@@ -720,7 +721,7 @@ TEST_F(WaterTallCellTest, DISABLED_DiagLakeRipple) {
     std::string err;
     ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(59, 2, 59), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     ASSERT_TRUE(id) << err;
     mgr.setAutoSleep(id, false);
     mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(59, 1, 59), 1.0f, nullptr);

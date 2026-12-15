@@ -1,0 +1,28 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.PlantsAreRedrawn*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel
+[32m[13:04:51.257] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:04:51.490] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:04:51.490] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:04:51.492] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:04:58.724] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:04:58.724] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.08822 s[0m
+[32m[13:04:58.724] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:04:58.724] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:04:58.724] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[drawn age] 3734 samples: ahead 0, backwards 0, a voxel behind 0; forest +0.1 y: 45 of 45 live plants redrawn
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(770): error: Expected: (plants) > (50u), actual: 45 vs 50
+
+[  FAILED  ] FloraRuntime.PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel (11015 ms)
+[----------] 1 test from FloraRuntime (11015 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (11015 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraRuntime.PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel
+
+ 1 FAILED TEST

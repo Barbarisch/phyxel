@@ -52,15 +52,17 @@ void main() {
         for (int y = y0; y < T; ++y) if (stored(x, y, z)) fPrev[cellIdx(x, y, z)] = 0.0;
     } else {
         const float vol = f[iT];
-        const float share = vol / float(H);
+        const float bedFraction = tallBedFraction(x, z);
+        const float share = vol / (float(H) - bedFraction);
         float acc = vol;
         for (int y = y0; y < T; ++y) {
             if (!stored(x, y, z)) continue;
             const uint i = cellIdx(x, y, z);
-            precise float s = acc - share;
-            fLo[iT] += twoSumErr(acc, -share, s);
+            const float part = share * (y == y0 ? 1.0 - bedFraction : 1.0);
+            precise float s = acc - part;
+            fLo[iT] += twoSumErr(acc, -part, s);
             acc = s;
-            f[i] = share; fPrev[i] = share;
+            f[i] = part; fPrev[i] = part;
             u[i] = y >= T - ox + 1 ? u[iT] : 0.0;
             w[i] = y >= T - oz + 1 ? w[iT] : 0.0;
             v[i] = 0.0;

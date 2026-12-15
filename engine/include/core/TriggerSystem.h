@@ -39,7 +39,9 @@ namespace Core {
 // Dialogue node "actions" share this vocabulary via executeHostAction().
 //
 // Fired actions are QUEUED and drained inside update(), so they always execute
-// at the host's safe point in the frame, never mid-event-dispatch.
+// at the host's safe point in the frame, never mid-event-dispatch. Any action
+// may add `"delay": seconds`; the trigger system owns that timing and removes
+// the metadata before handing the action to the host.
 // ============================================================================
 
 class TriggerSystem {
@@ -52,16 +54,17 @@ public:
     using PositionResolver = std::function<bool(const std::string& entityId, glm::vec3& outPos)>;
     /// Optional sink for the system's own notifications (e.g. "trigger_fired").
     using EventSink = std::function<void(const std::string& type, const nlohmann::json& data)>;
+    using EventObserver = std::function<void(const std::string& type, const nlohmann::json& data)>;
 
     void setActionExecutor(ActionExecutor fn) { m_execute = std::move(fn); }
     void setEventSink(EventSink fn) { m_eventSink = std::move(fn); }
+    /// Observe authoritative input events before trigger matching.
+    void setEventObserver(EventObserver fn) { m_eventObserver = std::move(fn); }
 
     /// Run one action through the host-provided executor. Lets other systems
     /// (e.g. dialogue node actions) share the trigger "then" action vocabulary
     /// without duplicating the host's executor wiring.
-    void executeHostAction(const nlohmann::json& action, const std::string& sourceId) {
-        if (m_execute) m_execute(action, sourceId);
-    }
+    void executeHostAction(const nlohmann::json& action, const std::string& sourceId);
 
     /// Feed a gameplay event. Matching triggers are marked fired and their
     /// actions queued (executed on the next update()).
@@ -143,15 +146,24 @@ private:
         std::string hudLabel;    // optional label next to the countdown
     };
 
+    struct DelayedAction {
+        nlohmann::json action;
+        std::string sourceId;
+        float remaining = 0.0f;
+    };
+
     void fire(Trigger& t);
+    void queueAction(const nlohmann::json& action, const std::string& sourceId);
     /// `bodyRadius` widens the region on x/z by the agent's half-width: a body standing
     /// on the edge is inside. 0 = the exact box.
     static bool regionContains(const nlohmann::json& region, const glm::vec3& p, float bodyRadius = 0.0f);
 
     std::vector<Trigger> m_triggers;
     std::vector<std::pair<nlohmann::json, std::string>> m_pendingActions; // (action, triggerId)
+    std::vector<DelayedAction> m_delayedActions;
     ActionExecutor m_execute;
     EventSink      m_eventSink;
+    EventObserver  m_eventObserver;
     int m_autoId = 0;
 };
 

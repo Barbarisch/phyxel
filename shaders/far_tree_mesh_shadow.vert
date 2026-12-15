@@ -46,7 +46,7 @@ layout(push_constant) uniform PushConstants {
     vec2 tileOriginRel;
     vec2 tileOriginAbs;
     vec2 fadeIn;
-    float baseHeight;
+    float baseHeight;     // < 0: a normalized forge-v2 bucket mesh, scaled per instance (2d.2)
     float minFade;
     vec2 levelBand;   // same layout as far_tree_mesh.vert's push (shared CPU struct)
     ivec2 maskOrigin;    // G-178: chunk column of residency bit 0 (camera column - 11)
@@ -58,5 +58,8 @@ void main() {
     vec3 base = vec3(pc.tileOriginRel.x + inInstPosH.x,
                      inInstPosH.y - ubo.cameraWorld.y,
                      pc.tileOriginRel.y + inInstPosH.z);
-    gl_Position = ubo.lightSpaceMatrixFar * vec4(base + inPos, 1.0);
+    // docs/TreeSystemPlan.md §3.6 (2d.2): a forge-v2 bucket mesh is normalized (unit height, unit crown radius);
+    // baseHeight < 0 scales it by this instance's own height (y) and canopyR (x, z) -- the same rule as far_tree_mesh.vert
+    vec3 p = pc.baseHeight < 0.0 ? inPos * vec3(inInstCanopyR, inInstPosH.w, inInstCanopyR) : inPos;
+    gl_Position = ubo.lightSpaceMatrixFar * vec4(base + p, 1.0);
 }

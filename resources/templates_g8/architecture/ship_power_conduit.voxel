@@ -1,0 +1,41 @@
+# grid: 8
+# ==========================================================
+# ASSET METADATA
+# name:         ship_power_conduit
+# display_name: Ship Power Conduit
+# description:  Original floor-to-ceiling power distribution cabinet with an exposed luminous core.
+# category:     architecture
+# subcategory:  machinery
+# tags:         ship, spacecraft, machinery, power, conduit, industrial
+# materials:    Steel, Metal, Slate, vox_18, vox_34, vox_44, glow_blue, glow_red
+# facing:       +Z
+# bounds:       1.750W x 2.750H x 1.000D m
+# author:       phyxel
+# method:       hand-authored on the grid-8 lattice; no extracted source art
+# version:      1
+# ==========================================================
+
+# Heavy plinth and recessed cabinet.
+B -7 0 -3 14 2 7 Steel
+B -6 2 -3 12 5 6 Metal
+B -5 3 3 10 3 1 Slate
+
+# Asymmetrical structural towers frame the distribution core.
+B -7 7 -3 3 13 7 Steel
+B 4 7 -3 3 13 7 Steel
+B -6 8 -2 2 10 5 Metal
+B 4 9 -2 2 9 5 Metal
+B -4 7 -2 8 12 5 Slate
+
+# Exposed bus and diagnostic face.
+B -3 8 3 6 9 1 vox_34
+B -2 9 4 4 6 1 glow_blue
+B -3 16 4 2 1 1 vox_44
+B 1 16 4 2 1 1 glow_red
+B -1 7 3 2 12 1 vox_18
+
+# Top manifold and staggered service pipes.
+B -7 20 -3 14 2 7 Steel
+B -5 18 -4 2 4 2 vox_18
+B 3 17 -4 2 5 2 vox_18
+B -4 21 -2 8 1 5 Metal

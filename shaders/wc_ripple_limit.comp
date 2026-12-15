@@ -1,9 +1,10 @@
 #version 450
 // WaterCore.md 25.34 - the ripple layer's breaking limit (RippleLayer::limitSlope) on the GPU, ALL passes in one dispatch.
-// One workgroup per 16 x 16 core tile; the tile and a 16-cell halo (48 x 48) live in shared memory and run up to 16
-// Jacobi passes there. An edge's correction moves one cell per pass, so after 16 passes the halo's wrong outer values
-// have reached exactly the core's edge and no further: every core cell has seen exactly what the global passes would
-// show it. The pass gate (any edge steeper than the limit + tol) is the tile's, not the layer's - measured: the gate
+// One workgroup per 16 x 16 core tile; the tile and an 8-cell halo (32 x 32) live in shared memory and run up to 8
+// Jacobi passes there. RippleGpu dispatches this shader twice with a global barrier between them, producing the same
+// 16 global Jacobi passes as the CPU reference. An edge's correction moves one cell per pass, so after each 8-pass
+// chunk the halo's wrong outer values have reached exactly the core's edge and no further. The pass gate (any edge
+// steeper than the limit + tol) is the tile's, not the layer's - measured: the gate
 // only spares edges within 0.1 mm of the limit, a 1e-6 m difference (WaterRippleGpuParityTest). Reads level `in`, writes
 // level `out` (two slots: a workgroup never reads another's half-written core). |delta| of the core cells summed per
 // workgroup into broken[] (the whitewater hook, 22.12).
@@ -18,7 +19,7 @@ layout(push_constant) uniform P {
     float lim0, lim1, tol, pad2;
 } pc;
 
-const int T = 16, H = 16, S = 48, PASSES = 16;
+const int T = 16, H = 8, S = 32, PASSES = 8;
 shared float tr[S * S];
 shared float td[S * S];
 shared int tl[S * S];

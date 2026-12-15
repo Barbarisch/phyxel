@@ -136,12 +136,32 @@ nlohmann::json setGiProbeOptions(Graphics::RenderCoordinator* rc, const nlohmann
     for (const char* k : {"skip_buried", "two_level_trace"})
         if (params.contains(k) && !params[k].is_boolean())
             return {{"success", false}, {"error", std::string("'") + k + "' must be a boolean"}, {"applied", false}};
+    if (params.contains("phases") && (!params["phases"].is_number_integer() ||
+                                       params["phases"].get<int>() < 1 || params["phases"].get<int>() > 32))
+        return {{"success", false}, {"error", "'phases' must be an integer in [1, 32]"}, {"applied", false}};
+    if (params.contains("batch_groups") && (!params["batch_groups"].is_number_integer() ||
+                                              params["batch_groups"].get<int>() < 0 || params["batch_groups"].get<int>() > 256))
+        return {{"success", false}, {"error", "'batch_groups' must be an integer in [0, 256]"}, {"applied", false}};
     if (params.contains("skip_buried")) Graphics::GiProbeField::s_skipBuried = params["skip_buried"].get<bool>();
     if (params.contains("two_level_trace")) Graphics::GiProbeField::s_twoLevelTrace = params["two_level_trace"].get<bool>();
+    if (params.contains("phases")) Graphics::GiProbeField::s_phases = static_cast<uint32_t>(params["phases"].get<int>());
+    if (params.contains("batch_groups")) Graphics::GiProbeField::s_batchGroups = static_cast<uint32_t>(params["batch_groups"].get<int>());
+    const uint32_t phases = Graphics::GiProbeField::s_phases;
+    const uint32_t batchGroups = Graphics::GiProbeField::s_batchGroups;
     // gi_enabled: with the probe field off there is no probe pass, so the options act on nothing.
     return {{"success", true},
             {"skip_buried", Graphics::GiProbeField::s_skipBuried},
             {"two_level_trace", Graphics::GiProbeField::s_twoLevelTrace},
+            {"phases", phases},
+            {"batch_groups", batchGroups},
+            {"dispatch_invocations", Graphics::GiProbeField::dispatchProbeCount(phases)},
+            {"dispatch_groups", Graphics::GiProbeField::dispatchGroupCount(phases)},
+            {"dispatch_commands", Graphics::GiProbeField::dispatchCommandCount(phases, batchGroups)},
+            {"last_dispatch_phases", Graphics::GiProbeField::s_lastDispatchPhases},
+            {"last_dispatch_invocations", Graphics::GiProbeField::s_lastDispatchProbes},
+            {"last_dispatch_groups", Graphics::GiProbeField::s_lastDispatchGroups},
+            {"last_dispatch_commands", Graphics::GiProbeField::s_lastDispatchCommands},
+            {"last_batch_groups", Graphics::GiProbeField::s_lastBatchGroups},
             {"gi_enabled", rc->getGiEnabled()},
             {"note", "applies from the next probe dispatch"}};
 }
@@ -221,8 +241,13 @@ nlohmann::json lightStats(Graphics::RenderCoordinator* rc) {
             {"enabled_spot", c.enabledSpot},
             {"uploaded_point", c.uploadedPoint},
             {"uploaded_spot", c.uploadedSpot},
+            {"grouped_area_point", c.groupedAreaPoint},
+            {"grouped_area_point_uploaded", c.groupedAreaPointUploaded},
             {"dropped_point", c.droppedPoint},
             {"dropped_spot", c.droppedSpot},
+            {"point_transitions_active", c.pointTransitionsActive},
+            {"point_selection_churn", c.pointSelectionChurn},
+            {"minimum_uploaded_point_gain", c.minimumUploadedPointGain},
             {"max_point", Graphics::MAX_POINT_LIGHTS},
             {"max_spot", Graphics::MAX_SPOT_LIGHTS},
             // Duplicates: lights sharing a position (within 1e-3 u). Each still runs its own
@@ -268,6 +293,9 @@ nlohmann::json voxelTiers(Graphics::RenderCoordinator* rc, ChunkManager* cm, con
     (void)kMaxChunksListed; (void)covered; (void)coveredUnknown;
 
     const auto& ds = rc->getTierDrawStats();
+    const auto vf = rc->voxFoundCullStats();
+    const uint32_t vfFaces = vf[2] ? vf[2] : rc->voxFoundPreviewFacesDrawn();
+    const uint32_t vfChunks = rc->voxFoundRangesDrawn();
     const size_t instanceBytes = sizeof(Phyxel::InstanceData);
     static const char* kNames[TR::kTiers] = {"cube", "sub", "micro", "lod_cell"};
     const size_t stored[TR::kTiers] = {storedCubes, storedSubs, storedMicros, 0};
@@ -292,15 +320,29 @@ nlohmann::json voxelTiers(Graphics::RenderCoordinator* rc, ChunkManager* cm, con
     nlohmann::json out = {
         {"success", true},
         {"tiers", tiers},
-        {"chunks_total", 0},
-        {"chunks_meshed", chunksMeshed},
+        {"chunks_total", rc->voxFoundPreviewRangesTotal()},
+        {"chunks_meshed", chunksMeshed + rc->voxFoundPreviewRangesTotal()},
         {"main_chunks_unattributed", ds.mainChunksUnattributed},
         {"masked_chunks_skipped", ds.maskedChunksSkipped},
         {"shadow_cmd_overflow", ds.shadowCmdOverflow},
         {"tier_mask", {{"main", maskJson(Graphics::RenderCoordinator::s_tierMaskMain)},
                        {"shadow", maskJson(Graphics::RenderCoordinator::s_tierMaskShadow)}}},
         {"per_chunk", perChunk},
-        {"covered", wantCovered}};
+        {"covered", wantCovered},
+        {"voxfound_preview", {
+            {"shown", rc->voxFoundPreviewShown()},
+            {"chunks_total", rc->voxFoundPreviewRangesTotal()},
+            {"chunks_drawn", vfChunks},
+            {"chunks_culled", rc->voxFoundRangesCulled()},
+            {"chunks_occluded", rc->voxFoundRangesOccluded()},
+            {"portal_rooms_visible", rc->voxFoundPortalRoomsVisible()},
+            {"portal_clusters_culled", rc->voxFoundPortalClustersCulled()},
+            {"faces_resident", rc->voxFoundPreviewFacesResident()},
+            {"faces_view_main", vfFaces},
+            {"clusters", vf[0]},
+            {"draw_commands", vf[1]},
+            {"gpu_face_bytes", rc->voxFoundPreviewFacesResident() * sizeof(Phyxel::Core::VoxFound::PackedFace)}
+        }}};
     if (wantCovered)
         out["covered_cube_faces"] = {{"covered", covered}, {"unknown_cross_chunk", coveredUnknown},
                                      {"cube_unit_faces", units[TR::kCube]}};
@@ -448,13 +490,20 @@ nlohmann::json recordDump(const PerfCapture* pc, const nlohmann::json& params) {
     for (size_t i = from; i < from + count; ++i) {
         const auto& row = r.row(i);
         nlohmann::json phases = nlohmann::json::array(), gpu = nlohmann::json::array();
+        nlohmann::json gpuStartTicks = nlohmann::json::array(), gpuEndTicks = nlohmann::json::array();
         for (size_t k = 0; k < nPhase; ++k) phases.push_back(numOrNull(row.phaseMs[k]));
-        for (size_t k = 0; k < nGpu; ++k) gpu.push_back(numOrNull(row.gpuMs[k]));
+        for (size_t k = 0; k < nGpu; ++k) {
+            gpu.push_back(numOrNull(row.gpuMs[k]));
+            gpuStartTicks.push_back(row.gpuStartTick[k]);
+            gpuEndTicks.push_back(row.gpuEndTick[k]);
+        }
         rows.push_back({{"frame", row.frame},
                         {"gpu_serial", row.gpuSerial},
                         {"frame_ms", row.frameMs},
                         {"phases", std::move(phases)},
                         {"gpu", std::move(gpu)},
+                        {"gpu_start_ticks", std::move(gpuStartTicks)},
+                        {"gpu_end_ticks", std::move(gpuEndTicks)},
                         {"gpu_resolved", row.gpuResolved},
                         {"camera", {row.cameraPos.x, row.cameraPos.y, row.cameraPos.z, row.cameraYaw, row.cameraPitch}},
                         {"path_progress", row.pathProgress},

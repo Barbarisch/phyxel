@@ -1,6 +1,7 @@
 #include "core/SettlementBuildService.h"
 #include "core/Uuid.h"
 #include "core/SettlementMapPlanner.h"
+#include "core/voxfound/Collides.h"
 
 #include <algorithm>
 #include <array>
@@ -625,9 +626,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         auto groundTopAt = [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, oy](int wx, int wz) -> int {
             return settlementTopScan(chunkManager, oy, wx, wz, /*floraBlind=*/false);
         };
-        auto isFloraMat = [](const std::string& m) {
-            return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
-        };
+        auto isFloraMat = [](const std::string& m) { return Core::VoxFound::isTreeMatter(m); };   // §3.10: tree matter
         auto terrainTopAt = [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, oy](int wx, int wz) -> int {
             return settlementTopScan(chunkManager, oy, wx, wz, /*floraBlind=*/true);
         };
@@ -1302,14 +1301,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 const int bi = gen->sampleSurface(ox + W / 2, oz + D / 2).biomeIndex;
                 if (bi >= 0 && bi < static_cast<int>(biomes.size())) {
                     std::vector<int> halves;
-                    auto add = [&](const std::vector<std::pair<std::string, int>>& items, const std::string& mode) {
-                        for (const auto& item : items) {
-                            const int hw = objectTemplateManager->templateHalfFootprintColumns(item.first);
-                            halves.push_back(hw > 0 ? hw : (mode == "procedural" ? objectTemplateManager->floraMarginColumns() : 0));
-                        }
+                    // merge with main (TreeSystemPlan phase 6): the pool "procedural" flora mode is deleted, so an item
+                    // is always a template name (its half-footprint); an unknown one adds nothing over the floor
+                    auto add = [&](const std::vector<std::pair<std::string, int>>& items) {
+                        for (const auto& item : items)
+                            halves.push_back(std::max(0, objectTemplateManager->templateHalfFootprintColumns(item.first)));
                     };
-                    add(biomes[bi].flora, biomes[bi].floraMode);
-                    for (const auto& L : biomes[bi].extraFloraLayers) add(L.items, L.mode);
+                    add(biomes[bi].flora);
+                    for (const auto& L : biomes[bi].extraFloraLayers) add(L.items);
                     parcelClearMargin = canopyMarginCubes(halves, 4);
                     canopySweepMargin = std::max(8, 2 * parcelClearMargin);
                     canopyMarginSource = "biome pool: " + biomes[bi].name;
@@ -3631,7 +3630,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             constexpr int kStepUpMicro = 4;          // AnimatedVoxelCharacter::m_maxStepHeight = 4/9 m
             constexpr int kMaxSteps = 6;             // M5b-1 chain 98: the face can lie beyond a level apron
             auto solidMicro = [chunkManager](int mx, int my, int mz) {
-                return chunkManager->occupiedMicro(glm::ivec3(mx, my, mz));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(mx, my, mz));
             };
             // Highest solid micro at a column centre below `fromMicroY` (exclusive), or INT_MIN.
             auto topBelow = [&](int cx, int cz, int fromMicroY) {
@@ -3959,7 +3958,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
-                return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));
             };
             auto topBelow = [&](int cx, int cz, int fromMicroY) {
                 const int mx = cx * 9 + 4, mz = cz * 9 + 4;

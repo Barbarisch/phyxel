@@ -100,11 +100,6 @@ private:
                            int rotation, bool erase);
 public:
 
-    // Flora decoration: ask the generator to plan biome-appropriate vegetation across a world-
-    // column rectangle, then stamp each plant (centering its footprint on the sampled column).
-    // All region chunks must already exist so overhang routes into the correct neighbor (no
-    // seams). Returns the number of plants placed. See WorldGenerator::planFlora.
-    int decorateFlora(WorldGenerator& generator, int colMinX, int colMinZ, int colMaxX, int colMaxZ);
 
     /**
      * @brief Spawns a template sequentially over multiple frames to avoid frame drops.
@@ -203,8 +198,9 @@ private:
     // Helper to parse a line from the template file
     void parseLine(const std::string& line, VoxelTemplate& tmpl);
 
-    // Max column overhang of a template from its stamp anchor (see .cpp). Drives the flora margin.
+    // Max column overhang of a template from its stamp anchor (see .cpp). Drives the settlement canopy margin (M0).
     static int templateFootprintRadius(const VoxelTemplate& t);
+
 };
 
 } // namespace Phyxel

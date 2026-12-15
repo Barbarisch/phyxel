@@ -1,0 +1,23 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.AStructureLot*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraApi
+[ RUN      ] FloraApi.AStructureLotsFelledTreeNeverRegrows
+[32m[11:47:33.833] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[11:47:34.066] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[11:47:34.066] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[11:47:34.067] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[11:47:40.856] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[11:47:40.857] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.65301 s[0m
+[32m[11:47:40.857] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[11:47:40.857] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[11:47:40.857] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[11:47:40.859] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[lot regrowth] +400 y: lot plant gone gen 0 (noRegrow 1), tree matter over the 3 x 3 m lot 0; CONTROL (an ordinary fell): dead gen 2, tree matter over its stem 12605
+[       OK ] FloraApi.AStructureLotsFelledTreeNeverRegrows (22502 ms)
+[----------] 1 test from FloraApi (22502 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (22502 ms total)
+[  PASSED  ] 1 test.

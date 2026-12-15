@@ -19,8 +19,13 @@ JobSystem::~JobSystem() {
 }
 
 void JobSystem::shutdown() {
-    if (m_shutdown.exchange(true)) return;  // Already shut down
-
+    {
+        // Set the flag under the queue lock: the worker checks it inside m_queueCV.wait's predicate, and a flag set
+        // (and notified) between that check and the wait is a lost wakeup -- the join below then hangs forever
+        // (seen 2026-12-14: the unit suite stalled 50 min after JobSystemTest.JobsExecuteInFIFOOrder, 0 CPU).
+        std::lock_guard lock(m_queueMutex);
+        if (m_shutdown.exchange(true)) return;  // Already shut down
+    }
     m_queueCV.notify_all();
 
     if (m_workerThread.joinable()) {

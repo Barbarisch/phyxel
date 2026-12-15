@@ -113,9 +113,9 @@ void SoundRegistry::playEvent(const std::string& name, const std::optional<glm::
 
     if (e.spatial && position.has_value()) {
         m_audio->playSound3D(file, *position, e.channel, volume, glm::vec3(0.0f), pitch,
-                             e.minDistance);
+                             e.minDistance, name);
     } else {
-        m_audio->playSound(file, e.channel, volume, pitch);
+        m_audio->playSound(file, e.channel, volume, pitch, name);
     }
 }
 

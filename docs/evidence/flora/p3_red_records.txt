@@ -1,0 +1,62 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRecords.*
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from FloraRecords
+[ RUN      ] FloraRecords.JsonRoundTripsAndRefusesMalformed
+[       OK ] FloraRecords.JsonRoundTripsAndRefusesMalformed (0 ms)
+[ RUN      ] FloraRecords.IndexQueriesByRectangle
+[       OK ] FloraRecords.IndexQueriesByRectangle (0 ms)
+[ RUN      ] FloraRecords.TheRecordDecidesThePlantsLife
+[32m[13:33:27.622] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:33:27.864] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:33:27.864] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:33:27.865] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:33:35.920] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:33:35.921] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.91892 s[0m
+[32m[13:33:35.921] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:33:35.921] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:33:35.921] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(140): error: Expected: (d.state) != (LifeState::Alive), actual: 1-byte object <00> vs 1-byte object <00>
+an explicit death in the record
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(141): error: Expected: (d.decayStage) > (0), actual: 0 vs 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(144): error: Expected equality of these values:
+  withRecord(pinned, 60).age
+    Which is: 144.0787475437628
+  implicit.age
+    Which is: 106.88096618652344
+pinned: G moves, the age does not
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(147): error: The difference between withRecord(ahead, 0).age and std::min(implicit.age + 15, w.gen.floraSpecies()->find(p.species)->maxLifespanYr) is 15, which exceeds 1e-6, where
+withRecord(ahead, 0).age evaluates to 106.88096618652344,
+std::min(implicit.age + 15, w.gen.floraSpecies()->find(p.species)->maxLifespanYr) evaluates to 121.88096618652344, and
+1e-6 evaluates to 9.9999999999999995e-07.
+a regional advance (tOffset) ages only its plant
+
+[records] kapok at (8182,116): implicit age 106.9, dead record -> alive decay 0
+[  FAILED  ] FloraRecords.TheRecordDecidesThePlantsLife (11068 ms)
+[ RUN      ] FloraRecords.RecordsAndPlacedPlantsStampAndChunksStillEqualTheWhole
+[32m[13:33:38.690] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:33:38.691] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:33:38.701] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(172): error: Value of: sawPlaced
+  Actual: false
+Expected: true
+a placed plant is part of the plan
+
+[records] voxels changed by a dead record + a placed oak: 0
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(176): error: Expected: (diff) > (500u), actual: 0 vs 500
+
+[  FAILED  ] FloraRecords.RecordsAndPlacedPlantsStampAndChunksStillEqualTheWhole (35338 ms)
+[----------] 4 tests from FloraRecords (46407 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (46407 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FloraRecords.TheRecordDecidesThePlantsLife
+[  FAILED  ] FloraRecords.RecordsAndPlacedPlantsStampAndChunksStillEqualTheWhole
+
+ 2 FAILED TESTS

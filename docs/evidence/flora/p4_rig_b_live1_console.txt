@@ -1,0 +1,12 @@
+-rwxr-xr-x 1 reaper 197121 16226816 2026-12-07 14:02:54.563225000 -0500 build/editor/Release/phyxel.exe
+1. after +50 y: stone 512/512, edits_kept 4; re-stamp {"chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_kept": 4, "error": "", "gen_ms": 24331.8792, "held_plants": 0, "key": 746638473298546921, "max_frame_ms": 9.5977, "mode": "swap", "pass1_ms": 859.8097, "resta
+2. stand_age: patch plant voxels 4031 -> 3985; re-stamp key 746638473298546921 -> 5027859647311849641, voxels_changed 200; control stone 512/512
+3b. while the character waits: fern under it landed True, hazel elsewhere landed True, oak still pending True
+3. landed while the character stood there: True; after it moved: landed True, deferrals 0, defer_wait_frames 0, oak voxels at the spot 0
+RESULT: FAIL {"1": true, "2": true, "3": false, "3b passable never defers; others land; superseded, not frozen": true}
+[14:47:05.028] [INFO] [VoxFound] flora re-stamp: {"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1217.3551,"held_plants":1,"key":7286590091544862351,"max_frame_ms":2.454,"mode":"swap","pass1_ms":1215.9805,"restarts":0,"snapshot_ms":2.454,"swap_ms":0.0193,"swapped":0,"voxels_changed":0}
+[14:47:09.077] [INFO] [VoxFound] flora re-stamp: {"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1024.5095,"held_plants":1,"key":7286590091544862351,"max_frame_ms":2.6554,"mode":"swap","pass1_ms":1023.1011,"restarts":0,"snapshot_ms":2.6554,"swap_ms":0.0173,"swapped":0,"voxels_changed":0}
+[14:47:13.315] [INFO] [VoxFound] flora re-stamp: {"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1212.7577,"held_plants":1,"key":7286590091544862351,"max_frame_ms":2.5717,"mode":"swap","pass1_ms":1211.3357,"restarts":0,"snapshot_ms":2.5717,"swap_ms":0.0187,"swapped":0,"voxels_changed":0}
+[14:47:17.451] [INFO] [VoxFound] flora re-stamp: {"chunks":32,"defer_wait_frames":0,"deferrals":0,"edits_kept":0,"error":"","gen_ms":1112.412,"held_plants":1,"key":7286590091544862351,"max_frame_ms":2.7927,"mode":"swap","pass1_ms":1111.3222,"restarts":0,"snapshot_ms":2.7927,"swap_ms":0.0168,"swapped":0,"voxels_changed":0}
+
+[exited with code 0]

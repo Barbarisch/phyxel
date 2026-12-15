@@ -19,15 +19,17 @@ int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
 struct FakeWorld {
     // ground: whole voxels with y < 4 are solid; then edits on top
-    std::set<std::tuple<int, int, int>> dug, added, microSolid;
+    std::set<std::tuple<int, int, int>> dug, added, voxelSolid;
     std::set<std::tuple<int, int, int>> unknownChunks;   // chunk coords (32^3 voxels) the pool does not hold
     uint64_t revision = 1;
     std::vector<std::pair<uint64_t, std::vector<SolidsChangeBox>>> packs;   // what each revision changed
 
-    int state(const glm::ivec3& m) const {
-        const glm::ivec3 c(floorDiv(m.x, 9), floorDiv(m.y, 9), floorDiv(m.z, 9));
+    int state(const glm::ivec3& voxel8) const {
+        const glm::ivec3 c(floorDiv(voxel8.x, kWaterCellsPerMeter),
+                           floorDiv(voxel8.y, kWaterCellsPerMeter),
+                           floorDiv(voxel8.z, kWaterCellsPerMeter));
         if (unknownChunks.count({floorDiv(c.x, 32), floorDiv(c.y, 32), floorDiv(c.z, 32)})) return 2;
-        if (microSolid.count({m.x, m.y, m.z})) return 1;
+        if (voxelSolid.count({voxel8.x, voxel8.y, voxel8.z})) return 1;
         const auto k = std::make_tuple(c.x, c.y, c.z);
         if (dug.count(k)) return 0;
         if (added.count(k)) return 1;
@@ -84,7 +86,9 @@ void runScenes(float h, const char* tag) {
     const long oneCube = static_cast<long>(per + 2) * (per + 2) * (per + 2);
     w.dug.insert({28, 3, 2}); w.pack({{{28, 3, 2}, {28, 3, 2}}});                  check("dig one cube", oneCube);
     w.added.insert({29, 4, 3}); w.pack({{{29, 4, 3}, {29, 4, 3}}});                check("add one cube", oneCube);
-    w.microSolid.insert({30 * 9 + 4, 4 * 9, 4 * 9 + 4}); w.pack({{{30, 4, 4}, {30, 4, 4}}});   check("one micro", oneCube);
+    w.voxelSolid.insert({30 * kWaterCellsPerMeter + 4, 4 * kWaterCellsPerMeter,
+                         4 * kWaterCellsPerMeter + 4});
+    w.pack({{{30, 4, 4}, {30, 4, 4}}});                                      check("one terrain voxel", oneCube);
     w.pack({});                                                                     check("a pack with nothing (a remesh)", 0);
     w.dug.insert({100, 3, 3}); w.pack({{{100, 3, 3}, {100, 3, 3}}});               check("a dig far outside the box", 0);
     w.unknownChunks.clear(); w.pack({{{32, 0, 0}, {63, 31, 31}}});                  check("a chunk arriving (unknown -> known)", 0);
@@ -101,6 +105,6 @@ void runScenes(float h, const char* tag) {
 }  // namespace
 
 TEST(WaterLocalRefreshTest, LocalRefreshEqualsFull) {
-    runScenes(1.0f / 9.0f, "1/9 m");
-    runScenes(1.0f / 3.0f, "1/3 m");   // cells coarser than a micro: sampled on a lattice
+    runScenes(kWaterCellSizeM, "1/8 m");
+    runScenes(1.0f / 3.0f, "1/3 m");   // compatibility cell coarser than a terrain voxel: sampled on a lattice
 }

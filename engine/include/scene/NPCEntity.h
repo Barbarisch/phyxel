@@ -101,6 +101,11 @@ public:
     /// off-thread instead of calling NavGraph::findPath synchronously.
     void setPathService(Core::PathService* pathService) { m_context.pathService = pathService; }
 
+    void setDoorTraversalRequest(
+        std::function<bool(const glm::vec3&, const glm::vec3&)> request) {
+        m_context.requestDoorTraversal = std::move(request);
+    }
+
     /// Set the combat system used by real-time combat behaviors to resolve NPC attacks.
     void setCombatSystem(Core::CombatSystem* combatSystem) { m_context.combatSystem = combatSystem; }
 

@@ -44,7 +44,7 @@ def main():
     box = {"x1": x0, "y1": 16, "z1": z0, "x2": x0 + l - 1, "y2": 17, "z2": z0 + w - 1}
     api.debug("water_av_record_draw", {"on": True, "radius": 64})
     camera_set(api, {"x": 14.0, "y": 21.0, "z": 33.0, "yaw": -120.0, "pitch": -24.0})
-    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
+    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
     print("recording:", api.debug("water_av_record_tiles", {"id": vid, "on": not args.record_off, "after_s": args.after_s}))
     ff = None
     if not args.no_video:

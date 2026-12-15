@@ -111,11 +111,37 @@ void KinematicVoxelManager::setTransform(const std::string& id, const glm::mat4&
     }
 }
 
+bool KinematicVoxelManager::worldAabb(const std::string& id,
+                                      glm::vec3& outMin, glm::vec3& outMax) const {
+    auto it = m_objects.find(id);
+    if (it == m_objects.end() || it->second.voxels.empty()) return false;
+    const auto& obj = it->second;
+    outMin = glm::vec3(std::numeric_limits<float>::max());
+    outMax = glm::vec3(std::numeric_limits<float>::lowest());
+    for (int x = 0; x < 2; ++x)
+        for (int y = 0; y < 2; ++y)
+            for (int z = 0; z < 2; ++z) {
+                const glm::vec3 local(x ? obj.localMax.x : obj.localMin.x,
+                                      y ? obj.localMax.y : obj.localMin.y,
+                                      z ? obj.localMax.z : obj.localMin.z);
+                const glm::vec3 world = glm::vec3(obj.currentTransform * glm::vec4(local, 1.0f));
+                outMin = glm::min(outMin, world);
+                outMax = glm::max(outMax, world);
+            }
+    return true;
+}
+
 void KinematicVoxelManager::setPushesDebris(const std::string& id, bool on) {
     auto it = m_objects.find(id);
     if (it == m_objects.end()) return;
     it->second.pushesDebris = on;
     it->second.moverHasPrev = false;   // no velocity from a pose taken before it was a mover
+}
+
+void KinematicVoxelManager::setBlocksCharacters(const std::string& id, bool on) {
+    auto it = m_objects.find(id);
+    if (it == m_objects.end()) return;
+    it->second.blocksCharacters = on;
 }
 
 namespace {
@@ -173,7 +199,7 @@ void KinematicVoxelManager::syncCollidersToPhysics(float dt) {
                     m_lastMovers.push_back(m);
                     // CPU world: axis-aligned obstacles, the AABB of the oriented sub-box.
                     const glm::mat3 aR(glm::abs(R[0]), glm::abs(R[1]), glm::abs(R[2]));
-                    obstacles.push_back({m.center, aR * half, m.velocity});
+                    obstacles.push_back({m.center, aR * half, m.velocity, o.blocksCharacters});
                 }
         o.moverPrevTransform = T;
         o.moverHasPrev = true;
@@ -365,9 +391,16 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
             f.localPosition = v.localPos;
             f.scale         = v.scale;
             f.textureIndex  = Phyxel::Core::MaterialRegistry::instance().getTextureIndex(v.materialName, (int)faceId);
-            // Pack face (bits 0-2) + per-voxel 0xRRGGBB tint (bits 3-26). The shader
-            // masks the low 3 bits for the face and decodes the rest as the tint.
-            f.faceId        = (faceId & 0x7u) | (v.tint << 3);
+            // Pack face (bits 0-2), per-voxel 0xRRGGBB tint (bits 3-26), and the
+            // whole-face emissive material flag (bit 27). Kinematic objects share
+            // voxel.frag with static chunks, so dropping this flag made held items,
+            // doors, and moving props use the ordinary lit path even when their
+            // material was authored as emissive.
+            const MaterialDef* material =
+                Phyxel::Core::MaterialRegistry::instance().getMaterial(v.materialName);
+            f.faceId = (faceId & KINEMATIC_FACE_INDEX_MASK)
+                     | ((v.tint & KINEMATIC_FACE_TINT_MASK) << 3)
+                     | ((material && material->emissive) ? KINEMATIC_FACE_EMISSIVE_BIT : 0u);
 
             // UV mapping. Two modes, sharing the per-face axis/flip convention
             // of static_voxel.vert so the result tiles seamlessly:

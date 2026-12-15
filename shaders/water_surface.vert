@@ -113,6 +113,6 @@ void main() {
     fragNormal   = n;
     fragFoam     = inFoam;
     fragFlow     = inFlow;
-    fragRipple   = float(packed & 15u);
+    fragRipple   = pc.sea1.w >= 0.0 ? pc.sea1.w : float(packed & 15u);
     gl_Position  = pc.viewProj * vec4(p, 1.0);
 }

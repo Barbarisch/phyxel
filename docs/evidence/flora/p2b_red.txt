@@ -1,0 +1,204 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPassable.*:MaterialRegistry*:AtlasManager*
+[==========] Running 35 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 4 tests from AtlasManagerTest
+[32m[11:07:47.875] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[32m[11:07:50.540] [INFO] [AtlasManager] Built texture array class 0: 552 layers @ 512x512 (albedo + normal/rough)[0m
+[32m[11:08:02.321] [INFO] [AtlasManager] Built texture array class 1: 186 layers @ 1024x1024 (albedo + normal/rough)[0m
+[ RUN      ] AtlasManagerTest.BuildAtlasFromSourcePNGs
+[       OK ] AtlasManagerTest.BuildAtlasFromSourcePNGs (0 ms)
+[ RUN      ] AtlasManagerTest.GetTextureSlotPixels
+[       OK ] AtlasManagerTest.GetTextureSlotPixels (0 ms)
+[ RUN      ] AtlasManagerTest.UpdateTextureSlot
+[       OK ] AtlasManagerTest.UpdateTextureSlot (0 ms)
+[ RUN      ] AtlasManagerTest.UVBoundsAreFullTilePerLayer
+[       OK ] AtlasManagerTest.UVBoundsAreFullTilePerLayer (0 ms)
+[----------] 4 tests from AtlasManagerTest (2 ms total)
+
+[----------] 7 tests from FloraPassable
+[ RUN      ] FloraPassable.MaterialsDeclareTheirFloraCategory
+[32m[11:08:02.325] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.MaterialsDeclareTheirFloraCategory (1 ms)
+[ RUN      ] FloraPassable.CollidesTableFollowsTheCategory
+[32m[11:08:02.327] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.CollidesTableFollowsTheCategory (1 ms)
+[ RUN      ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[32m[11:08:02.329] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(107): error: Expected equality of these values:
+  leafBoxes
+    Which is: 33
+  0
+leaves emitted collision boxes
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(108): error: The difference between vol and 1.0 + 0.5 is 1.5, which exceeds 1e-6, where
+vol evaluates to 3,
+1.0 + 0.5 evaluates to 1.5, and
+1e-6 evaluates to 9.9999999999999995e-07.
+the stone block + the stone half of the mixed block
+
+[  FAILED  ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter (1 ms)
+[ RUN      ] FloraPassable.WorldReadsCollideOnlyWhereSolid
+[32m[11:08:02.330] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(121): error: Expected equality of these values:
+  r.collidesTypeAt({0, 0, 0})
+    Which is: 1
+  VoxelLocation::EMPTY
+    Which is: 0
+a block full of leaves is Empty for navigation
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(123): error: Expected equality of these values:
+  r.collidesTypeAt({2, 0, 0})
+    Which is: 1
+  VoxelLocation::SUBDIVIDED
+    Which is: 2
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(124): error: Value of: r.collidesMicro({4, 4, 4})
+  Actual: true
+Expected: false
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(126): error: Value of: r.collidesVoxel({4, 4, 4})
+  Actual: true
+Expected: false
+
+[  FAILED  ] FloraPassable.WorldReadsCollideOnlyWhereSolid (1 ms)
+[ RUN      ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[32m[11:08:02.332] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(161): error: Value of: through.found
+  Actual: false
+Expected: true
+perM 9: no path through the leaf hedge
+
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk (1 ms)
+[ RUN      ] FloraPassable.BodiesFallThroughWorldLeaves
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(211): error: Expected: (y) < (0.5), actual: 1.7498115563938925 vs 0.5
+the body snagged on passable leaves (y 1.7498115563938925)
+
+[  FAILED  ] FloraPassable.BodiesFallThroughWorldLeaves (10 ms)
+[ RUN      ] FloraPassable.NoMaterialNamePrefixTests
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(241): error: Value of: hits.empty()
+  Actual: false
+Expected: true
+material-name prefix tests (use Core::VoxFound::floraOf / isFloraWood / isFlora):
+engine\src\core\CoherentFragmentManager.cpp:178              if (v.materialName.rfind("Leaf", 0) == 0) continue;   // leaves: no collision
+engine\src\core\SettlementBuildService.cpp:207              return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
+engine\src\core\TemplateLodChain.cpp:52          if (matTable[i].rfind("Log", 0) == 0) isTrunk[i] = 1;
+engine\src\core\voxfound\FloraForge.cpp:333  bool isWoodName(const std::string& n) { return n.rfind("Log", 0) == 0 || n == "enchanted_log" || n == "enchanted_bark"; }
+engine\src\core\voxfound\VoxFoundWorld.cpp:953                                     (voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0);
+engine\src\core\voxfound\VoxFoundWorld.cpp:1881          vegetation[m] = voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0;
+engine\src\core\voxfound\VoxFoundWorld.cpp:3047      auto isLog = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Log", 0) == 0; };
+engine\src\core\voxfound\VoxFoundWorld.cpp:3048      auto isLeaf = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Leaf", 0) == 0; };
+editor\src\Application.cpp:8323                  const auto it = c.byMaterial.find("Log");
+editor\src\Application.cpp:8557                      auto isFlora = [](const std::string& mat) { return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0; };
+editor\src\Application.cpp:9774      auto isTrunk = [](const std::string& m) { return m.rfind("Log", 0) == 0; };
+editor\src\Application.cpp:9776          return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
+
+
+[  FAILED  ] FloraPassable.NoMaterialNamePrefixTests (11435 ms)
+[----------] 7 tests from FloraPassable (11454 ms total)
+
+[----------] 24 tests from MaterialRegistryTest
+[ RUN      ] MaterialRegistryTest.LoadsSuccessfully
+[32m[11:08:13.780] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.LoadsSuccessfully (2 ms)
+[ RUN      ] MaterialRegistryTest.HasCorrectMaterialCount
+[32m[11:08:13.782] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HasCorrectMaterialCount (2 ms)
+[ RUN      ] MaterialRegistryTest.HasCorrectTextureCount
+[32m[11:08:13.785] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\MaterialRegistryTest.cpp(90): error: Expected equality of these values:
+  registry_->getTextureCount(0) + registry_->getTextureCount(1)
+    Which is: 738
+  registry_->getTextureCount()
+    Which is: 786
+
+[  FAILED  ] MaterialRegistryTest.HasCorrectTextureCount (2 ms)
+[ RUN      ] MaterialRegistryTest.MaterialIDs_MatchJSON
+[32m[11:08:13.787] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.MaterialIDs_MatchJSON (2 ms)
+[ RUN      ] MaterialRegistryTest.UnknownMaterial_FallsBackToDefault
+[32m[11:08:13.790] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.UnknownMaterial_FallsBackToDefault (2 ms)
+[ RUN      ] MaterialRegistryTest.MaterialIDs_CaseSensitive
+[32m[11:08:13.792] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.MaterialIDs_CaseSensitive (2 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndices_AllUnique
+[32m[11:08:13.795] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\MaterialRegistryTest.cpp(144): error: Expected equality of these values:
+  static_cast<int>(allIndices.size())
+    Which is: 738
+  registry_->getTextureCount()
+    Which is: 786
+
+[  FAILED  ] MaterialRegistryTest.TextureIndices_AllUnique (2 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndices_InRange
+[32m[11:08:13.797] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.TextureIndices_InRange (2 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndex_InvalidFace_ReturnsPlaceholder
+[32m[11:08:13.799] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.TextureIndex_InvalidFace_ReturnsPlaceholder (2 ms)
+[ RUN      ] MaterialRegistryTest.Physics_WoodProperties
+[32m[11:08:13.802] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_WoodProperties (2 ms)
+[ RUN      ] MaterialRegistryTest.Physics_StoneProperties
+[32m[11:08:13.804] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_StoneProperties (2 ms)
+[ RUN      ] MaterialRegistryTest.Physics_SystemMaterialsHaveNoPhysics
+[32m[11:08:13.807] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_SystemMaterialsHaveNoPhysics (2 ms)
+[ RUN      ] MaterialRegistryTest.HoverTextureIndex_ValidFaces
+[32m[11:08:13.809] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HoverTextureIndex_ValidFaces (2 ms)
+[ RUN      ] MaterialRegistryTest.HoverTextureIndex_InvalidFace
+[32m[11:08:13.811] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HoverTextureIndex_InvalidFace (2 ms)
+[ RUN      ] MaterialRegistryTest.GrassdirtTextureIndex_ValidFaces
+[32m[11:08:13.814] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.GrassdirtTextureIndex_ValidFaces (2 ms)
+[ RUN      ] MaterialRegistryTest.HasMaterial_KnownMaterials
+[32m[11:08:13.816] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HasMaterial_KnownMaterials (2 ms)
+[ RUN      ] MaterialRegistryTest.GetAllMaterialNames_HasAll
+[32m[11:08:13.819] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.GetAllMaterialNames_HasAll (2 ms)
+[ RUN      ] MaterialRegistryTest.AddMaterial_AssignsNewID
+[32m[11:08:13.821] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[32m[11:08:13.822] [INFO] [MaterialRegistry] Added material 'TestMat' (ID 131)[0m
+[       OK ] MaterialRegistryTest.AddMaterial_AssignsNewID (2 ms)
+[ RUN      ] MaterialRegistryTest.AddMaterial_DuplicateNameFails
+[32m[11:08:13.824] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[33m[11:08:13.825] [WARN] [MaterialRegistry] Cannot add material: empty name or already exists: Stone[0m
+[       OK ] MaterialRegistryTest.AddMaterial_DuplicateNameFails (2 ms)
+[ RUN      ] MaterialRegistryTest.RemoveMaterial_Works
+[32m[11:08:13.826] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[32m[11:08:13.827] [INFO] [MaterialRegistry] Added material 'Removable' (ID 131)[0m
+[32m[11:08:13.827] [INFO] [MaterialRegistry] Removed material 'Removable'[0m
+[       OK ] MaterialRegistryTest.RemoveMaterial_Works (2 ms)
+[ RUN      ] MaterialRegistryTest.RemoveMaterial_SystemFails
+[32m[11:08:13.829] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.RemoveMaterial_SystemFails (2 ms)
+[ RUN      ] MaterialRegistryTest.Emissive_GlowIsEmissive
+[32m[11:08:13.831] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Emissive_GlowIsEmissive (2 ms)
+[ RUN      ] MaterialRegistryTest.Emissive_StoneIsNotEmissive
+[32m[11:08:13.834] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Emissive_StoneIsNotEmissive (2 ms)
+[ RUN      ] MaterialRegistryTest.SaveAndReload_Roundtrip
+[32m[11:08:13.836] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from resources/materials.json[0m
+[32m[11:08:13.858] [INFO] [MaterialRegistry] Loaded 131 materials (786 texture slots) from test_materials_roundtrip.json[0m
+[       OK ] MaterialRegistryTest.SaveAndReload_Roundtrip (23 ms)
+[----------] 24 tests from MaterialRegistryTest (80 ms total)
+
+[----------] Global test environment tear-down
+[==========] 35 tests from 3 test suites ran. (25985 ms total)
+[  PASSED  ] 28 tests.
+[  FAILED  ] 7 tests, listed below:
+[  FAILED  ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[  FAILED  ] FloraPassable.WorldReadsCollideOnlyWhereSolid
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[  FAILED  ] FloraPassable.BodiesFallThroughWorldLeaves
+[  FAILED  ] FloraPassable.NoMaterialNamePrefixTests
+[  FAILED  ] MaterialRegistryTest.HasCorrectTextureCount
+[  FAILED  ] MaterialRegistryTest.TextureIndices_AllUnique
+
+ 7 FAILED TESTS

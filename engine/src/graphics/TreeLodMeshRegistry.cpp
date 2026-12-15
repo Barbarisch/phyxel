@@ -1,6 +1,10 @@
 #include "graphics/TreeLodMeshRegistry.h"
 
 #include "graphics/TreeSpeciesTable.h"
+#include "graphics/FarFloraBuckets.h"
+#include "core/voxfound/FloraForge.h"
+#include "core/voxfound/FloraModel.h"
+#include "core/voxfound/FloraSpecies.h"
 #include "core/PlacedObjectManager.h"   // full InteractionPointDef for VoxelTemplate's vector
 #include "core/VoxelTemplate.h"
 #include "utils/Logger.h"
@@ -263,8 +267,10 @@ void TreeLodMeshRegistry::cleanup() {
     m_species.clear();
 }
 
-const TreeLodMeshRegistry::GpuLevel* TreeLodMeshRegistry::level(int speciesId, int levelIdx) {
+const TreeLodMeshRegistry::GpuLevel* TreeLodMeshRegistry::level(int speciesId, int bucket, int levelIdx) {
     if (levelIdx < 0 || levelIdx >= Core::TemplateLodChain::kLevelCount) return nullptr;
+    if (bucket < 0 || bucket > kFloraFarBuckets || speciesId < 0 || speciesId > 0xFF) return nullptr;
+    speciesId |= bucket << 8;   // 2d.2: the mesh key is (species, bucket); the builder decodes it
     auto it = m_species.find(speciesId);
     if (it == m_species.end()) {
         // Not built: queue for the background builder (once) and let cards cover meanwhile.
@@ -286,6 +292,53 @@ const TreeLodMeshRegistry::GpuLevel* TreeLodMeshRegistry::level(int speciesId, i
     return (l.vertexBuffer != VK_NULL_HANDLE && l.indexCount > 0) ? &l : nullptr;
 }
 
+std::array<TreeLodMeshRegistry::CpuMesh, Core::TemplateLodChain::kLevelCount> TreeLodMeshRegistry::buildFloraBucketMeshes(
+    const Core::VoxFound::FloraSpecies& s, int bucket, const FarMaterialResolver& resolveTex) {
+    using namespace Core::VoxFound;
+    std::array<CpuMesh, Core::TemplateLodChain::kLevelCount> out;
+    const FloraFarBucketRef ref = floraFarBucketRef(s, bucket);
+    const double H = floraFarHeight(s, ref.age, ref.decayStage), R = crownRadiusAt(s, ref.age);   // as the instance
+    if (H <= 0 || R <= 0) return out;
+    PlantRequest req;
+    req.species = &s;
+    req.seed = floraFarBucketSeed(s.id);
+    req.age = ref.age;
+    req.decayStage = ref.decayStage;
+    const ForgedPlant p = floraPlant(req);
+    if (!p.cells) return out;
+    // resample the 1/8 m cells onto the chain's micro grid (9 per metre): micro m takes the cell holding its centre.
+    // Cell c spans [c/8, (c+1)/8) m from the instance origin (the stem voxel column starts at the column centre).
+    Core::TemplateLodChain::MicroSoup soup;
+    std::unordered_map<std::string, uint16_t> matIds;
+    auto matId = [&](const std::string& m) {
+        auto it = matIds.find(m);
+        if (it != matIds.end()) return it->second;
+        const uint16_t id = uint16_t(soup.materials.size());
+        soup.materials.push_back(m);
+        matIds.emplace(m, id);
+        return id;
+    };
+    const glm::ivec3 mLo = glm::ivec3(glm::floor(glm::vec3(p.origin) * (9.0f / 8.0f))) - 1;
+    const glm::ivec3 mHi = glm::ivec3(glm::ceil(glm::vec3(p.origin + p.dim) * (9.0f / 8.0f))) + 1;
+    for (int mx = mLo.x; mx < mHi.x; ++mx)
+        for (int my = mLo.y; my < mHi.y; ++my)
+            for (int mz = mLo.z; mz < mHi.z; ++mz) {
+                const glm::ivec3 c(int(std::floor((mx + 0.5) * 8.0 / 9.0)), int(std::floor((my + 0.5) * 8.0 / 9.0)),
+                                   int(std::floor((mz + 0.5) * 8.0 / 9.0)));
+                const uint8_t m = p.at(c);
+                if (!m) continue;
+                soup.micros.push_back({glm::ivec3(mx, my, mz) - mLo, matId(p.palette[m])});   // shifted non-negative
+            }
+    const auto chain = Core::TemplateLodChain::buildFromSoup(soup, Core::TemplateLodChain::treeConfig());
+    const glm::vec3 anchor = glm::vec3(mLo) / 9.0f;   // shift back: metres from the instance origin
+    const glm::vec3 norm(1.0f / float(R), 1.0f / float(H), 1.0f / float(R));
+    for (int li = 0; li < Core::TemplateLodChain::kLevelCount && li < int(chain.size()); ++li) {
+        out[size_t(li)] = buildLevelMesh(chain[size_t(li)], resolveTex, anchor);
+        for (auto& v : out[size_t(li)].vertices) v.pos *= norm;
+    }
+    return out;
+}
+
 void TreeLodMeshRegistry::builderLoop() {
     for (;;) {
         int speciesId = -1;
@@ -302,28 +355,28 @@ void TreeLodMeshRegistry::builderLoop() {
 
         size_t n = 0;
         const TreeSpecies* rows = treeSpeciesTable(n);
-        if (speciesId >= 0 && size_t(speciesId) < n) {
-            const VoxelTemplate* tpl = m_provider(rows[speciesId].meshTemplate);
-            if (tpl) {
+        const int bucket = speciesId >> 8;
+        const int row = speciesId & 0xFF;
+        if (bucket > 0) {
+            // 2d.2: a forge-v2 bucket mesh from the plant model. The species table is the process-wide one (the world
+            // recipe's snapshot can differ only when tree_growth.json changed after the world was made; the instance's
+            // own envelope still sizes every tree -- recorded in docs/TreeSystemPlan.md 2d.2).
+            const std::string name = floraSpeciesForFarRow(row);
+            const Core::VoxFound::FloraSpecies* sp = Core::VoxFound::FloraSpeciesTable::global().find(name);
+            if (sp) {
                 const auto t0 = std::chrono::steady_clock::now();
-                const auto chain = Core::TemplateLodChain::build(*tpl);
-                const glm::vec3 anchor = stampAnchorFor(*tpl);
-                size_t totalCells = 0, totalTris = 0;
-                for (int li = 0; li < Core::TemplateLodChain::kLevelCount &&
-                                 li < int(chain.size()); ++li) {
-                    out.levels[size_t(li)] =
-                        buildLevelMesh(chain[size_t(li)], m_resolveTex, anchor);
-                    totalCells += chain[size_t(li)].cells.size();
-                    totalTris += out.levels[size_t(li)].indices.size() / 3;
-                }
-                const double ms = std::chrono::duration<double, std::milli>(
-                                      std::chrono::steady_clock::now() - t0).count();
-                LOG_INFO("TreeLodMesh", "Species {} ('{}') LOD set built off-thread: {} cells / {} tris ({}ms)",
-                         speciesId, rows[speciesId].meshTemplate, totalCells, totalTris, int(ms));
+                out.levels = buildFloraBucketMeshes(*sp, bucket, m_resolveTex);
+                size_t tris = 0;
+                for (const auto& l : out.levels) tris += l.indices.size() / 3;
+                LOG_INFO("TreeLodMesh", "Flora '{}' bucket {} far meshes built off-thread: {} tris ({}ms)", name, bucket,
+                         tris, int(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
             } else {
-                LOG_WARN("TreeLodMesh", "No template '{}' for species {} — its far trees stay cards",
-                         rows[speciesId].meshTemplate, speciesId);
+                LOG_WARN("TreeLodMesh", "No flora species for far row {} -- its bucket {} trees stay cards", row, bucket);
             }
+        } else {
+            // TreeSystemPlan phase 6: bucket 0 (a pool-v1 template mesh) is never emitted any more -- every far tree is a
+            // forge-v2 bucket 1..5; a stray request builds nothing (the trees stay cards)
+            LOG_WARN("TreeLodMesh", "species {} bucket 0 requested: pool-v1 template meshes were deleted", speciesId);
         }
 
         std::lock_guard<std::mutex> lock(m_doneMutex);

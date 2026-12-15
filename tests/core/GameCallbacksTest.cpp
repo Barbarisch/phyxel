@@ -17,6 +17,7 @@ public:
     int renderCount = 0;
     int inputCount = 0;
     bool shutdownCalled = false;
+    bool beforeEngineShutdownCalled = false;
     float lastDeltaTime = 0.0f;
 
     bool onInitialize(EngineRuntime& engine) override {
@@ -40,6 +41,10 @@ public:
     void onShutdown() override {
         shutdownCalled = true;
     }
+
+    void onBeforeEngineShutdown() override {
+        beforeEngineShutdownCalled = true;
+    }
 };
 
 TEST(GameCallbacksTest, DefaultImplementationsDoNothing) {
@@ -53,6 +58,7 @@ TEST(GameCallbacksTest, DefaultImplementationsDoNothing) {
     game.onRender(engine);
     game.onHandleInput(engine);
     game.onShutdown();
+    game.onBeforeEngineShutdown();
 }
 
 TEST(GameCallbacksTest, TestGameTracksInit) {
@@ -92,6 +98,9 @@ TEST(GameCallbacksTest, TestGameTracksShutdown) {
     EXPECT_FALSE(game.shutdownCalled);
     game.onShutdown();
     EXPECT_TRUE(game.shutdownCalled);
+    EXPECT_FALSE(game.beforeEngineShutdownCalled);
+    game.onBeforeEngineShutdown();
+    EXPECT_TRUE(game.beforeEngineShutdownCalled);
 }
 
 TEST(GameCallbacksTest, InitCanReturnFalse) {

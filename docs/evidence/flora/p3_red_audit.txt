@@ -1,0 +1,100 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraGrowth.ANewSession*:FloraApi.PinActs*:FloraDamage.DamageBelongs*:FloraEditLayer.*
+[==========] Running 7 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraApi
+[ RUN      ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten
+[32m[16:09:47.596] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[16:09:47.833] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[16:09:47.834] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[16:09:47.835] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[16:09:57.878] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[16:09:57.879] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.90313 s[0m
+[32m[16:09:57.879] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[16:09:57.879] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[16:09:57.879] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(211): error: The difference between w.call("state", at)["age"].get<double>() and ageAt40 is 22.336721020719494, which exceeds 1e-6, where
+w.call("state", at)["age"].get<double>() evaluates to 99.938995361328125,
+ageAt40 evaluates to 122.27571638204762, and
+1e-6 evaluates to 9.9999999999999995e-07.
+pinning keeps the age it has NOW
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(213): error: The difference between w.call("state", at)["age"].get<double>() and ageAt40 is 22.336721020719494, which exceeds 1e-6, where
+w.call("state", at)["age"].get<double>() evaluates to 99.938995361328125,
+ageAt40 evaluates to 122.27571638204762, and
+1e-6 evaluates to 9.9999999999999995e-07.
+and holds it
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(223): error: Value of: r.contains("error")
+  Actual: false
+Expected: true
+set_age revived a dead scots_pine: {"record":{"age0":5.0,"cutHeight":0.0,"deathCause":"","felled":false,"g0":70.0,"generation":0,"key":[0,2717,-67,0],"layer":0,"leafMat":"","noRegrow":false,"pinned":false,"placed":false,"rate":1.0,"rem
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(232): error: Value of: b.contains("error")
+  Actual: false
+Expected: true
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(233): error: Expected equality of these values:
+  w.records.find(FloraRecordKey::placedAt(8400, 300))->species
+    Which is: "oak"
+  "birch"
+
+[  FAILED  ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten (105980 ms)
+[----------] 1 test from FloraApi (105980 ms total)
+
+[----------] 1 test from FloraDamage
+[ RUN      ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn
+[32m[16:11:33.578] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[16:11:33.579] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[16:11:33.580] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[16:11:33.588] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage gen] bracken felled in generation 0; at G 1.0 generation 2+ alive: 0 plant voxels at its stem
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(308): error: Expected: (plant) > (0u), actual: 0 vs 0
+the regrown generation must not inherit the felled cut
+
+[  FAILED  ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn (12885 ms)
+[----------] 1 test from FloraDamage (12885 ms total)
+
+[----------] 4 tests from FloraEditLayer
+[ RUN      ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair
+[       OK ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair (1831 ms)
+[ RUN      ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning
+[       OK ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning (14 ms)
+[ RUN      ] FloraEditLayer.EditLayerRoundTripsAndIsSmall
+[edit layer] layer 601 B, full snapshot 3620 B
+[       OK ] FloraEditLayer.EditLayerRoundTripsAndIsSmall (12 ms)
+[ RUN      ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree
+[32m[16:11:48.321] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[16:11:48.321] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[16:11:48.330] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[edit layer (b)] kapok at (8191,63) straddles 255|256; the edit removed 6528 of its voxels in A; the 40-year advance changed 165176 voxels in A; A (edit layer) vs whole: 0 differ; B vs whole: 0 differ; full snapshot (control): 165176 differ; blobs 465 / 158492 B
+[       OK ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree (48602 ms)
+[----------] 4 tests from FloraEditLayer (50461 ms total)
+
+[----------] 1 test from FloraGrowth
+[ RUN      ] FloraGrowth.ANewSessionContinuesFromItsOwnDayOne
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(162): error: Expected equality of these values:
+  b.G()
+    Which is: 29
+  29.0 + 10.0
+    Which is: 39
+days 1-11 of the new session count (they were lost before)
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraGrowthTest.cpp(165): error: Expected equality of these values:
+  b.G()
+    Which is: 29
+  39.0
+    Which is: 39
+
+[  FAILED  ] FloraGrowth.ANewSessionContinuesFromItsOwnDayOne (0 ms)
+[----------] 1 test from FloraGrowth (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 7 tests from 4 test suites ran. (169327 ms total)
+[  PASSED  ] 4 tests.
+[  FAILED  ] 3 tests, listed below:
+[  FAILED  ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten
+[  FAILED  ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn
+[  FAILED  ] FloraGrowth.ANewSessionContinuesFromItsOwnDayOne
+
+ 3 FAILED TESTS

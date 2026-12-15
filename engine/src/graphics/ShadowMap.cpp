@@ -3,6 +3,7 @@
 #include <cstring>
 #include "utils/FileUtils.h"
 #include "core/AssetManager.h"
+#include "core/KinematicVoxelManager.h"
 #include "core/Types.h"
 #include "utils/Logger.h"
 #include <stdexcept>
@@ -890,7 +891,8 @@ bool ShadowMap::createCharacterShadowPipeline() {
 // ---------------------------------------------------------------------------
 // Kinematic shadow pipeline (kinematic_shadow.vert)
 // Push constant: mat4 modelMatrix (64) + mat4 lightSpaceMatrix (64) = 128 bytes
-// Instance data: KinematicFaceData layout (localPosition, scale, uvOffset, textureIndex, faceId)
+// Instance data: KinematicFaceData layout (localPosition, scale, uvOffset, uvScale,
+// textureIndex, faceId)
 // ---------------------------------------------------------------------------
 bool ShadowMap::createKinematicShadowPipeline() {
     auto vertCode = Utils::readFile(Core::AssetManager::instance().resolveShader("kinematic_shadow.vert.spv"));
@@ -910,19 +912,19 @@ bool ShadowMap::createKinematicShadowPipeline() {
     stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = fragMod; stages[1].pName = "main";
 
-    // KinematicFaceData layout (matches kinematic_voxel.vert locations 0-4)
+    // KinematicFaceData layout. The shadow shader does not consume uvScale, but
+    // stride and offsets must still follow the authoritative 48-byte structure.
     VkVertexInputBindingDescription bindingDesc{};
     bindingDesc.binding   = 0;
-    bindingDesc.stride    = sizeof(float)*3 + sizeof(float)*3 + sizeof(float)*2 + sizeof(uint32_t)*2; // 40 bytes
+    bindingDesc.stride    = sizeof(Core::KinematicFaceData);
     bindingDesc.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
     VkVertexInputAttributeDescription attribs[5]{};
-    uint32_t offset = 0;
-    attribs[0] = { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offset }; offset += 12; // localPosition
-    attribs[1] = { 1, 0, VK_FORMAT_R32G32B32_SFLOAT, offset }; offset += 12; // scale
-    attribs[2] = { 2, 0, VK_FORMAT_R32G32_SFLOAT,    offset }; offset += 8;  // uvOffset
-    attribs[3] = { 3, 0, VK_FORMAT_R32_UINT,         offset }; offset += 4;  // textureIndex
-    attribs[4] = { 4, 0, VK_FORMAT_R32_UINT,         offset };               // faceId
+    attribs[0] = { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Core::KinematicFaceData, localPosition) };
+    attribs[1] = { 1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Core::KinematicFaceData, scale) };
+    attribs[2] = { 2, 0, VK_FORMAT_R32G32_SFLOAT,    offsetof(Core::KinematicFaceData, uvOffset) };
+    attribs[3] = { 3, 0, VK_FORMAT_R32_UINT,         offsetof(Core::KinematicFaceData, textureIndex) };
+    attribs[4] = { 4, 0, VK_FORMAT_R32_UINT,         offsetof(Core::KinematicFaceData, faceId) };
 
     VkPipelineVertexInputStateCreateInfo vertInput{};
     vertInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;

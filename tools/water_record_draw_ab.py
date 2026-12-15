@@ -50,7 +50,7 @@ def main():
         print("kerb (the world, read back):", api.get("/api/world/voxel?x=14&y=17&z=5"))
     print("record draw:", api.debug("water_av_record_draw", {"on": True, "radius": 48}))
     camera_set(api, {"x": 8.0, "y": 21.0, "z": 21.0, "yaw": -90.0, "pitch": -35.0})
-    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
+    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
     api.debug("place_water_box", {"target": "core", **{**box, "y2": 16}, "mass": 1.0})
     time.sleep(5.0)
     out = {"box": box}

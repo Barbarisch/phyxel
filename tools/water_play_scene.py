@@ -142,7 +142,7 @@ def churn_case(api, case, seconds):
     res = {"case": case, "record_lake": rl, "windows": []}
     if case == "volume":
         cr = api.debug("water_av_create", {"x1": X0, "y1": TOP, "z1": Z0, "x2": X0 + W - 1, "y2": TOP + 2, "z2": Z0 + W - 1,
-                                           "cellSize": 1.0 / 9.0, "backend": "gpu", "auto_sleep": False, "seed": "spans"})
+                                           "cellSize": 1.0 / 8.0, "backend": "gpu", "auto_sleep": False, "seed": "spans"})
         res["create"] = {k: cr.get(k) for k in ("error", "seeded_mass")}
         print(f"[{case}] create:", res["create"], flush=True)
     camera_set(api, CHURN_CAM)
@@ -232,7 +232,7 @@ def main():
         time.sleep(0.5)
         if api.debug("water_av_list").get("volumes"): raise SystemExit("a volume is still live before the worst-case create")
         cr = api.debug("water_av_create", {"x1": X0, "y1": TOP, "z1": Z0, "x2": X0 + W - 1, "y2": TOP + 2, "z2": Z0 + W - 1,
-                                           "cellSize": 1.0 / 9.0, "backend": "gpu", "auto_sleep": False, "seed": "spans"})
+                                           "cellSize": 1.0 / 8.0, "backend": "gpu", "auto_sleep": False, "seed": "spans"})
         print("worst case create:", {k: cr.get(k) for k in ("error", "seeded_mass")}, cr.get("volume", {}).get("cells"), flush=True)
         out["worst_create"] = {k: cr.get(k) for k in ("error", "seeded_mass")}
         api.post("/api/entity/move", {"id": "player", "position": {"x": X0 + W / 2 - 6, "y": TOP + 0.2, "z": Z0 + W / 2}})

@@ -1,0 +1,32 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraApi
+[ RUN      ] FloraApi.PreviewEchoesThePlant
+[32m[15:30:24.553] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:30:24.790] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[15:30:24.790] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:30:24.790] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:30:34.922] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[15:30:34.923] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.99182 s[0m
+[32m[15:30:34.923] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[15:30:34.923] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:30:34.923] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PreviewEchoesThePlant (10412 ms)
+[ RUN      ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect
+[32m[15:30:34.966] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:30:34.967] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:30:34.983] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect (6179 ms)
+[ RUN      ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect
+[32m[15:30:41.145] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:30:41.145] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:30:41.154] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[       OK ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect (6934 ms)
+[----------] 3 tests from FloraApi (23526 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (23526 ms total)
+[  PASSED  ] 3 tests.

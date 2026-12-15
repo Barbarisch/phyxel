@@ -1,4 +1,0 @@
-1
-00:00:00,000 --> 00:00:09,000
-EDGE BLEND OFF - the shore band near the player, its west side edge in view (55.5 / 58.9)
-step at the edge: max 45.68 mm, median 11.43 mm over 96 crossings | 12-22 fps

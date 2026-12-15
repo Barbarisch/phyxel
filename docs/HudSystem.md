@@ -151,7 +151,7 @@ of named providers the host wires once; widgets reference them by binding key.
 | `combat.turn_order` (list of portrait records) | `CombatDirector` / `InitiativeTracker` |
 | `combat.action`, `combat.bonus`, `combat.movement` | `ActionBudget` (via `PlayerTurnController`) |
 | `combat.hitChance`, `combat.selectedTarget` | `PlayerTurnController` |
-| `objectives[*]` | `ObjectiveTracker` |
+| `objectives[*]`, `objectives.active[*]`, `objectives.activeAny` | `ObjectiveTracker` (full visible history or active-only compact tracker) |
 | `story.<var>` | `StoryEngine` WorldState (already exposed via `onResolveVariable`) |
 | custom | host-registered provider (the code escape hatch) |
 

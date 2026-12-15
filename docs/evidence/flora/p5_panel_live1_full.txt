@@ -1,0 +1,7 @@
+panel: {"panel": "flora", "success": true, "visible": true}; capture screenshots/screenshot_20261208_102850_584.png
+species: 29 -- ['acacia', 'alder', 'apple', 'barrel_cactus', 'birch', 'bracken', 'cattail', 'coconut_palm', 'common_reed', 'elder_oak', 'enchanted_oak', 'fir']
+place oak 40 y at (16.5, 16.5): {"record": {"age0": 40.0, "cutHeight": 0.0, "deathCause": "", "felled": false, "g0": 0.0, "generation": 0, "key": [1, 16, 16, 0], "layer": 0, "leafMat": "", "no; plant voxels around it 240 -> 52870
+paint 16 m square to 300 y: {"overrides": 1, "plants_changed": 0, "recorded_changed": 0, "restamp": "phase 4", "restamp_held": 0, "restamp_last": {"characters": [], "chunks": 32, "defer_wait_frames": 0, "deferrals": 0, "edits_ke; plant voxels 3488 -> 3488
+advance 10 y: G 0.0 -> 10.0
+state at the oak: {"T": 10.0, "age": 50.0, "age0": 40.0, "cause": "", "cut_height": 0.0, "decay_stage": 0, "felled": false, "form": "tree", "g0": 0.0, "generation": 0, "layer": 0, "life_state": "alive", "noRegrow": fal; preview oak 50 y: {"age": 50.0, "crown_radius_m": 6.82290864149498, "decay_stage": 0, "generator_version": 2, "height_m": 14.75, "life_state": "alive", "nodes": 1611, "restamp_held": 0, "restamp_last": {"characters": [
+RESULT: FAIL {"species listed": true, "placement draws the plant": true, "painting changes the stand": false, "advance moves G": true, "state + preview answer": true}

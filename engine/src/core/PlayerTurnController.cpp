@@ -506,21 +506,32 @@ PlayerTurnController::PickResult PlayerTurnController::resolvePick(
     //    character's whole screen box (feet to head, capsule width), not a 32 px circle
     //    around the chest; overlapping boxes resolve to the one whose centre is nearest.
     float best = 1e9f;
-    for (const auto& p : m_director->initiative().turnOrder()) {
-        if (p.isPlayer) continue;
-        Scene::Entity* e = m_registry->getEntity(p.entityId);
+    std::vector<std::string> enemyIds;
+    if (m_director->isTurnBased()) {
+        for (const auto& participant : m_director->initiative().turnOrder())
+            if (!participant.isPlayer) enemyIds.push_back(participant.entityId);
+    } else if (m_director->inCombat()) {
+        // Real-time encounters intentionally have no initiative order. The
+        // projection/picking math is still useful to a real-time action queue,
+        // so derive candidates from the encounter's side map via the registry.
+        for (const auto& [id, entity] : m_registry->getEntitiesByType("npc"))
+            if (entity && m_director->isCombatant(id) &&
+                !m_director->isPlayerSide(id)) enemyIds.push_back(id);
+    }
+    for (const std::string& enemyId : enemyIds) {
+        Scene::Entity* e = m_registry->getEntity(enemyId);
         if (!e) continue;
         if (auto* hc = e->getHealthComponent(); hc && !hc->isAlive()) continue;
         glm::vec2 mn, mx;
         if (screenBoxOf(cam, e, viewportPx, mn, mx)) {
             if (screenPx.x < mn.x || screenPx.x > mx.x || screenPx.y < mn.y || screenPx.y > mx.y) continue;
             const float d = glm::length((mn + mx) * 0.5f - screenPx);
-            if (d < best) { best = d; r.kind = PickResult::Kind::Attack; r.targetId = p.entityId; }
+            if (d < best) { best = d; r.kind = PickResult::Kind::Attack; r.targetId = enemyId; }
         } else {
             glm::vec2 scr;   // fallback: the old chest circle
             if (!worldToScreen(vp, e->getPosition() + glm::vec3(0.0f, 0.9f, 0.0f), viewportPx, scr)) continue;
             const float d = glm::length(scr - screenPx);
-            if (d < 32.0f && d < best) { best = d; r.kind = PickResult::Kind::Attack; r.targetId = p.entityId; }
+            if (d < 32.0f && d < best) { best = d; r.kind = PickResult::Kind::Attack; r.targetId = enemyId; }
         }
     }
     if (r.kind == PickResult::Kind::Attack) return r;

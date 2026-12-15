@@ -1,0 +1,35 @@
+[notch decay] cells at/above the 1 m notch: stage 5 190530, stage 6 0, stage 7 0; below at 6: 26703
+[  PASSED  ] 11 tests.
+-rwxr-xr-x 1 reaper 197121 16199680 2026-12-04 13:34:39.011058400 -0500 build/editor/Release/phyxel.exe
+D +0.0 y: {"step": 0.0, "oak1": ["stunted", 165676], "oak2": ["dead", 1, 166112, 154099, 0], "agaric": ["alive", 0, "11256068972861308768", 0], "pinnedD": 109242}
+D +0.02 y: {"step": 0.02, "oak1": ["stunted", 165676], "oak2": ["dead", 1, 166112, 154099, 0], "agaric": ["dead", 0, "11256068972861308768", 0], "pinnedD": 109242}
+D +0.1 y: {"step": 0.1, "oak1": ["stunted", 165676], "oak2": ["dead", 1, 166112, 154099, 0], "agaric": ["dead", 2, "11256068972861308768", 0], "pinnedD": 109242}
+D +1.0 y: {"step": 1.0, "oak1": ["stunted", 165676], "oak2": ["dead", 3, 51628, 39615, 0], "agaric": ["dead", 25, "11256068972861308768", 0], "pinnedD": 109242}
+D +2.0 y: {"step": 2.0, "oak1": ["stunted", 165676], "oak2": ["dead", 4, 48459, 36446, 0], "agaric": ["dead", 71, "11256068972861308768", 0], "pinnedD": 109242}
+D +3.0 y: {"step": 3.0, "oak1": ["stunted", 165676], "oak2": ["dead", 5, 48459, 36446, 0], "agaric": ["dead", 139, "11256068972861308768", 0], "pinnedD": 109242}
+D +4.0 y: {"step": 4.0, "oak1": ["stunted", 165676], "oak2": ["dead", 6, 25493, 14352, 0], "agaric": ["alive", 231, "11256068972861308768", 0], "pinnedD": 109242}
+D +5.0 y: {"step": 5.0, "oak1": ["stunted", 165676], "oak2": ["alive", 0, 22968, 14352, 1], "agaric": ["dead", 345, "11256068972861308768", 0], "pinnedD": 109242}
+D +5.0 y: {"step": 5.0, "oak1": ["stunted", 165676], "oak2": ["alive", 0, 23632, 14352, 1], "agaric": ["alive", 460, "11256068972861308768", 0], "pinnedD": 109242}
+D +10.0 y: {"step": 10.0, "oak1": ["stunted", 165676], "oak2": ["alive", 0, 32288, 21128, 1], "agaric": ["dead", 688, "11256068972861308768", 0], "pinnedD": 109242}
+D +20.0 y: {"step": 20.0, "oak1": ["stunted", 165676], "oak2": ["alive", 0, 86369, 79355, 1], "agaric": ["alive", 1146, "11256068972861308768", 0], "pinnedD": 109242}
+D oak2 dead rows (state, decay, voxels, voxels >= 1 m, generation): [('dead', 1, 166112, 154099, 0), ('dead', 1, 166112, 154099, 0), ('dead', 1, 166112, 154099, 0), ('dead', 3, 51628, 39615, 0), ('dead', 4, 48459, 36446, 0), ('dead', 5, 48459, 36446, 0), ('dead', 6, 25493, 14352, 0)]
+save: {"bytes": 0, "chunks": [], "codec": "PXF3 v1", "encode_ms": 0.0, "region_chunks": 32, "saved_chunks": 0, "saved_from_stream_cache": 0, "write_ms": 0.0}
+C5 snapshot before quit: {'C': {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668}, 'D': {'oak1': 165676, 'oak2': 86369, 'agaric': 0, 'pinnedD': 109242}, 'gy': 17}
+C5 after relaunch: C {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668} D {'oak1': 165676, 'oak2': 86369, 'agaric': 0, 'pinnedD': 109242} (saved C {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668} D {'oak1': 165676, 'oak2': 86369, 'agaric': 0, 'pinnedD': 109242})
+RESULTS: {
+ "C1 frozen 10 days: nothing changes": true,
+ "C2 clock +10 days: +10 y (pinned 0)": true,
+ "C2 wind back 5 + forward 5: nothing": true,
+ "C2 one more day: +1 y": true,
+ "C3 regional advance: only the hazel": true,
+ "C4 mode switch at the same G: nothing": true,
+ "g4 light ids stable across a stage change": true,
+ "D oak1 alive+stunted, identical": true,
+ "D oak2 dead at once, decay never back, voxels never up": true,
+ "D oak2 top gone above the notch from decay stage 6": false,
+ "D fungus dies, goes, regrows as a later generation": true,
+ "D pinned control unchanged": true,
+ "C5 save + reload: identical": true
+RESULT: FAIL
+
+[exited with code 0]

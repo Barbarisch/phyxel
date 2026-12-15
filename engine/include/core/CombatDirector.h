@@ -85,6 +85,7 @@ public:
     // -----------------------------------------------------------------------
 
     bool isPlayerSide(const std::string& entityId) const;
+    bool isCombatant(const std::string& entityId) const { return m_side.count(entityId) != 0; }
 
     /// Remove a combatant (death / fled). Auto-ends the encounter if this
     /// leaves one side with no combatants.

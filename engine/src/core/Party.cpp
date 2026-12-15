@@ -13,7 +13,8 @@ nlohmann::json PartyMember::toJson() const {
         {"entityId",        entityId},
         {"name",            name},
         {"characterLevel",  characterLevel},
-        {"isAlive",         isAlive}
+        {"isAlive",         isAlive},
+        {"controllable",    controllable}
     };
 }
 
@@ -22,7 +23,8 @@ PartyMember PartyMember::fromJson(const nlohmann::json& j) {
         j.value("entityId",       ""),
         j.value("name",           ""),
         j.value("characterLevel",  1),
-        j.value("isAlive",         true)
+        j.value("isAlive",         true),
+        j.value("controllable",    true)
     };
 }
 
@@ -34,7 +36,7 @@ void Party::addMember(const std::string& entityId,
                       const std::string& name,
                       int characterLevel) {
     if (hasMember(entityId)) return;
-    m_members.push_back({ entityId, name, characterLevel, true });
+    m_members.push_back({ entityId, name, characterLevel, true, true });
     if (m_leaderId.empty()) m_leaderId = entityId;
 }
 
@@ -90,6 +92,11 @@ void Party::setLeader(const std::string& entityId) {
 void Party::setAlive(const std::string& entityId, bool alive) {
     auto* m = getMember(entityId);
     if (m) m->isAlive = alive;
+}
+
+void Party::setControllable(const std::string& entityId, bool controllable) {
+    auto* m = getMember(entityId);
+    if (m) m->controllable = controllable;
 }
 
 int Party::aliveCount() const {

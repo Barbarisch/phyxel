@@ -1,0 +1,50 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraDamage.Stress*:FloraRuntime.Stress*
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraDamage
+[ RUN      ] FloraDamage.StressAThousandSeverFellCyclesOnOneTree
+[stress sever/fell] 1000 cycles in 784 ms: 1208225 -> 52936 cells; severed 397, leaf clusters 254, felled 1 at 3.56 m; refused 0, grew 9, duplicate list entries 0, cut raised 889
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(401): error: Expected equality of these values:
+  grew
+    Which is: 9
+  0u
+    Which is: 0
+damage never adds a voxel
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(403): error: Expected equality of these values:
+  cutRaised
+    Which is: 889
+  0u
+    Which is: 0
+a fell never raises the cut
+
+[  FAILED  ] FloraDamage.StressAThousandSeverFellCyclesOnOneTree (990 ms)
+[----------] 1 test from FloraDamage (990 ms total)
+
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween
+[32m[14:06:40.864] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:06:41.101] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:06:41.101] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:06:41.101] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:06:48.216] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:06:48.217] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.97694 s[0m
+[32m[14:06:48.217] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:06:48.217] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:06:48.217] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[stress save/load] 100 cycles in 143.2 s, G 10 -> 152.6: plants changed in 25 cycles; load != resident in 0 cycles; player voxels lost 0 (of 1722); largest edit layer 3597 bytes
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(429): error: Expected: (plantChanges) > (50u), actual: 25 vs 50
+growth really happens between the saves
+
+[  FAILED  ] FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween (157548 ms)
+[----------] 1 test from FloraRuntime (157548 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 2 test suites ran. (158538 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FloraDamage.StressAThousandSeverFellCyclesOnOneTree
+[  FAILED  ] FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween
+
+ 2 FAILED TESTS

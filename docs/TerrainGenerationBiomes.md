@@ -1,5 +1,9 @@
 # Terrain Generation & Biomes — Design
 
+> **TreeSystemPlan phase 6 (2026-12-08):** flora is forge-v2 only (`core/voxfound/FloraModel`); the `"pool"` /
+> `"procedural"` modes, `Core::ProceduralTree` and `gen_tree.py` are deleted — the flora text below is historical. Agents:
+> [`FloraAPI.md`](FloraAPI.md).
+>
 > Status: **largely implemented on main.** Chunk streaming, column-first generation with
 > depth profiles, data-driven biomes (`resources/biomes.json`: temperature / moisture /
 > continentalness climate with Gaussian-blended per-biome height), and the flora

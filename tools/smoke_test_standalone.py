@@ -54,6 +54,116 @@ def _camera_position(state: dict):
         return None
 
 
+def _entity_position(state: dict, entity_id: str):
+    try:
+        entity = next(
+            entity for entity in state["entities"] if entity.get("id") == entity_id
+        )
+        position = entity["position"]
+        return (float(position["x"]), float(position["y"]), float(position["z"]))
+    except (KeyError, StopIteration, TypeError, ValueError):
+        return None
+
+
+def _horizontal_distance(a, b) -> float:
+    dx = b[0] - a[0]
+    dz = b[2] - a[2]
+    return (dx * dx + dz * dz) ** 0.5
+
+
+def evaluate_movement(before, after) -> list[str]:
+    """Require forward locomotion, not camera motion caused only by falling."""
+    if before is None or after is None:
+        return ["camera position unavailable for movement proof"]
+    dx, dy, dz = (b - a for a, b in zip(before, after))
+    horizontal = (dx * dx + dz * dz) ** 0.5
+    errors = []
+    if horizontal <= 0.05:
+        errors.append("injected forward input did not move the gameplay camera horizontally")
+    # The 1.3 s injection/sample window can include a small step or settling
+    # correction, but a multi-metre descent is an unambiguous missing-floor
+    # failure and must not satisfy the movement contract.
+    if dy < -2.0:
+        errors.append(f"gameplay camera fell {abs(dy):.2f}m during movement proof")
+    return errors
+
+
+def evaluate_third_person(before: dict, after: dict, render: dict) -> list[str]:
+    """Require a third-person rig to move a visible avatar and trailing camera."""
+    if after.get("camera", {}).get("mode") != "third_person":
+        return []
+
+    errors = []
+    player_before = _entity_position(before, "player")
+    player_after = _entity_position(after, "player")
+    camera_before = _camera_position(before)
+    camera_after = _camera_position(after)
+    if player_before is None or player_after is None:
+        errors.append("third-person gameplay state does not expose the player entity")
+    else:
+        player_motion = _horizontal_distance(player_before, player_after)
+        if player_motion <= 0.05:
+            errors.append("injected forward input did not move the third-person player")
+        elif camera_before is not None and camera_after is not None:
+            camera_motion = _horizontal_distance(camera_before, camera_after)
+            if camera_motion <= 0.05:
+                errors.append("third-person camera did not follow the moving player")
+            else:
+                player_delta = (
+                    player_after[0] - player_before[0],
+                    player_after[2] - player_before[2],
+                )
+                camera_delta = (
+                    camera_after[0] - camera_before[0],
+                    camera_after[2] - camera_before[2],
+                )
+                alignment = (
+                    player_delta[0] * camera_delta[0]
+                    + player_delta[1] * camera_delta[1]
+                ) / (player_motion * camera_motion)
+                if alignment <= 0.0:
+                    errors.append(
+                        "third-person camera moved away from the player's movement direction"
+                    )
+
+    if player_after is not None and camera_after is not None:
+        boom = _horizontal_distance(player_after, camera_after)
+        if boom <= 0.75:
+            errors.append(
+                f"third-person camera is only {boom:.2f}m from the player horizontally"
+            )
+    elif camera_after is None:
+        errors.append("third-person camera position is unavailable")
+
+    if render.get("camera_owner_hidden") is not False:
+        errors.append("third-person player is hidden from the main render pass")
+    try:
+        owner_alpha = float(render.get("camera_owner_alpha", 0.0))
+    except (TypeError, ValueError):
+        owner_alpha = 0.0
+    if owner_alpha < 0.999:
+        errors.append(
+            f"third-person player is not fully visible (alpha {owner_alpha:.3f})"
+        )
+    if int(render.get("characters_drawn_main", 0)) < 1:
+        errors.append("third-person player was not drawn in the main render pass")
+    return errors
+
+
+def evaluate_shutdown(requested: bool, response: dict, returncode: int | None, forced: bool) -> list[str]:
+    """Require a live game to accept the API request and exit cleanly."""
+    if not requested:
+        return []
+    errors = []
+    if not response.get("success"):
+        errors.append("standalone rejected the orderly shutdown request")
+    if forced:
+        errors.append("standalone required forced termination after shutdown request")
+    if returncode not in (0, None):
+        errors.append(f"standalone exited with code {returncode} during shutdown")
+    return errors
+
+
 def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
     executable = executable.resolve()
     if not executable.is_file():
@@ -67,13 +177,15 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
     started_at = time.monotonic()
     deadline = started_at + startup_timeout
     project = None
+    result = None
     try:
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                return {
+                result = {
                     "success": False,
                     "errors": [f"game exited during startup with code {process.returncode}"],
                 }
+                return result
             try:
                 project = _request(base, "/api/project/info")
                 break
@@ -81,14 +193,33 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
                 time.sleep(0.2)
 
         if project is None:
-            return {
+            result = {
                 "success": False,
                 "errors": [f"test API did not start within {startup_timeout:.1f}s"],
             }
+            return result
 
         startup_seconds = time.monotonic() - started_at
-        screen = _request(base, "/api/screen/state")
-        render = _request(base, "/api/render/stats")
+        # The HTTP listener can accept /project/info before the game thread has
+        # finished deferred switched-world edits. Large authored regions keep
+        # that thread busy for several seconds, so screen/render readiness must
+        # retry within the startup deadline instead of letting one 2 s request
+        # abort the entire production command.
+        screen = None
+        render = None
+        while time.monotonic() < deadline and process.poll() is None:
+            try:
+                screen = _request(base, "/api/screen/state", timeout=10.0)
+                render = _request(base, "/api/render/stats", timeout=10.0)
+                break
+            except Exception:
+                time.sleep(0.2)
+        if screen is None or render is None:
+            result = {
+                "success": False,
+                "errors": ["test API started but gameplay state did not become responsive"],
+            }
+            return result
         # the sample the old smoke test judged (the moment the test API answers): kept for the record
         first_sample = {k: render.get(k, 0) for k in ("voxfound_clusters", "visible_chunk_count", "voxfound_faces")}
         # The switched world boots its region a few frames AFTER the test API answers (VoxFoundWorld's
@@ -125,15 +256,30 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
             )
             time.sleep(0.8)
             after = _request(base, "/api/state")
+            movement_render = _request(base, "/api/render/stats")
             p0, p1 = _camera_position(before), _camera_position(after)
             interaction["camera_before"] = p0
             interaction["camera_after"] = p1
-            if p0 is None or p1 is None:
-                errors.append("camera position unavailable for movement proof")
-            elif sum((b - a) ** 2 for a, b in zip(p0, p1)) ** 0.5 <= 0.05:
-                errors.append("injected forward input did not move the gameplay camera")
+            interaction["movement_render"] = movement_render
+            if after.get("camera", {}).get("mode") == "third_person":
+                player_before = _entity_position(before, "player")
+                player_after = _entity_position(after, "player")
+                interaction["third_person"] = {
+                    "mode": "third_person",
+                    "player_before": player_before,
+                    "player_after": player_after,
+                    "horizontal_boom_after": (
+                        round(_horizontal_distance(player_after, p1), 3)
+                        if player_after is not None and p1 is not None else None
+                    ),
+                    "camera_owner_hidden": movement_render.get("camera_owner_hidden"),
+                    "camera_owner_alpha": movement_render.get("camera_owner_alpha"),
+                    "characters_drawn_main": movement_render.get("characters_drawn_main"),
+                }
+            errors.extend(evaluate_movement(p0, p1))
+            errors.extend(evaluate_third_person(before, after, movement_render))
 
-        return {
+        result = {
             "success": not errors,
             "errors": errors,
             "startup_seconds": round(startup_seconds, 3),
@@ -144,18 +290,43 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
             "render": render,
             "interaction": interaction,
         }
+        return result
     finally:
+        requested = False
+        response = {}
+        forced = False
         if process.poll() is None:
+            requested = True
             try:
-                _request(base, "/api/engine/shutdown", {}, timeout=3.0)
-                process.wait(timeout=5.0)
+                response = _request(base, "/api/engine/shutdown", {}, timeout=3.0)
+                if not response.get("success"):
+                    raise RuntimeError(response.get("error", "shutdown rejected"))
+                # A dense switched-world view can spend well over fifteen
+                # seconds waiting for in-flight GPU work while RenderCoordinator
+                # tears down. The production/prebake and full-playthrough gates
+                # already allow thirty seconds for the same orderly path; keep
+                # the standalone smoke contract consistent instead of killing a
+                # live teardown halfway through Vulkan/window destruction.
+                process.wait(timeout=30.0)
             except Exception:
+                forced = True
                 process.terminate()
                 try:
                     process.wait(timeout=3.0)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=3.0)
+        if result is not None:
+            shutdown_errors = evaluate_shutdown(requested, response, process.returncode, forced)
+            result["shutdown"] = {
+                "requested": requested,
+                "response": response,
+                "returncode": process.returncode,
+                "forced": forced,
+            }
+            result.setdefault("errors", []).extend(shutdown_errors)
+            if shutdown_errors:
+                result["success"] = False
 
 
 def main() -> int:

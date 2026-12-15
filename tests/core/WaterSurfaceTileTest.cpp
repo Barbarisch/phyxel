@@ -136,7 +136,10 @@ TEST(WaterSurfaceTileTest, AChangedColumnRebuildsItsTileOnly) {
     EXPECT_EQ(bump(29, 18), 4) << "a corner column (world -1, 35): the four tiles round the corner";
     EXPECT_EQ(differing(tileQuads(tiler), wholeQuads(fs)), 0);
     fs[0].rippleLayer = 3; tiler.update(fs);
-    EXPECT_EQ(tiler.stats().rebuilt, 6) << "the ripple layer rides in every vertex: the field's tiles all rebuild";
+    EXPECT_EQ(tiler.stats().rebuilt, 0)
+        << "the ripple layer is per tile draw state and must not rebuild unchanged geometry";
+    for (const auto& [key, tile] : tiler.tiles())
+        if (key.source == -1000) EXPECT_EQ(tile.rippleLayer, 3);
 }
 
 // 26.30 step 3: a pond awake at rest kept every height bit-equal while its flow jittered by ~3e-7 m/s - and rebuilt every tile

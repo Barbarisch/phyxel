@@ -1,0 +1,13 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.WholeChunk*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.WholeChunkRebuildEqualsTheIncrementalPath
+[whole chunk] 5108 changed cells; incremental vs whole: voxels 0, chunks with face sets differing 0, sprig sets 0, connectivity 0, base voxels 0; changes listed 3663 + 1445; control (no neighbour edits in the margin) differs: yes
+[       OK ] FloraRuntime.WholeChunkRebuildEqualsTheIncrementalPath (20132 ms)
+[----------] 1 test from FloraRuntime (20132 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (20132 ms total)
+[  PASSED  ] 1 test.

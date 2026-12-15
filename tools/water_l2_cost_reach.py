@@ -19,7 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_m4"
-H, TOP, X0, Z0, W = 1.0 / 9.0, 16, 4, 2, 28
+H, TOP, X0, Z0, W = 1.0 / 8.0, 16, 4, 2, 28
 PONDS = [(X0 + 15 * k, Z0, X0 + 15 * k + 14, Z0 + W - 1) for k in range(4)]
 CAM = {"x": 11.0, "y": 21.0, "z": -1.0}
 

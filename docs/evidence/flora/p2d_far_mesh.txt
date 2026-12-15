@@ -1,0 +1,112 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraMesh.*:FarFloraSize.*:FarTreeImpostor*:TemplateLodChain*:TreeLodMesh*
+[==========] Running 21 tests from 5 test suites.
+[----------] Global test environment set-up.
+[----------] 7 tests from TemplateLodChainTest
+[ RUN      ] TemplateLodChainTest.LevelsShrinkMonotonicallyAndNeverVanish
+[       OK ] TemplateLodChainTest.LevelsShrinkMonotonicallyAndNeverVanish (15 ms)
+[ RUN      ] TemplateLodChainTest.TrunkSurvivesEveryLevel
+[32m[10:49:16.465] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] TemplateLodChainTest.TrunkSurvivesEveryLevel (18 ms)
+[ RUN      ] TemplateLodChainTest.NoTinyIslandsSurvive
+[       OK ] TemplateLodChainTest.NoTinyIslandsSurvive (21 ms)
+[ RUN      ] TemplateLodChainTest.SilhouetteIsBounded
+[       OK ] TemplateLodChainTest.SilhouetteIsBounded (15 ms)
+[ RUN      ] TemplateLodChainTest.MajorityMaterialWinsPerCell
+[       OK ] TemplateLodChainTest.MajorityMaterialWinsPerCell (16 ms)
+[ RUN      ] TemplateLodChainTest.RealOakTemplateProducesAFullChain
+[32m[10:49:16.567] [INFO] [ObjectTemplateManager] Loaded template: forge_oak_m with 10 cubes, 5289 subcubes, 14261 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[ forge_oak_m LOD arc: 3986 -> 1301 -> 478 -> 180 -> 79 -> 21 cells ]
+[       OK ] TemplateLodChainTest.RealOakTemplateProducesAFullChain (68 ms)
+[ RUN      ] TemplateLodChainTest.DeterministicAcrossBuilds
+[       OK ] TemplateLodChainTest.DeterministicAcrossBuilds (31 ms)
+[----------] 7 tests from TemplateLodChainTest (187 ms total)
+
+[----------] 2 tests from FarFloraMesh
+[ RUN      ] FarFloraMesh.BucketMeshesAreNormalized
+[32m[10:49:16.636] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FarFloraMesh.BucketMeshesAreNormalized (9114 ms)
+[ RUN      ] FarFloraMesh.SilhouetteMatchesTheNearStampBetterThanTheTemplate
+[32m[10:49:25.751] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[10:49:25.751] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:49:25.982] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:49:25.982] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:49:25.983] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:49:33.618] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:49:33.619] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.50161 s[0m
+[32m[10:49:33.619] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:49:33.619] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:49:33.619] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:49:38.131] [INFO] [ObjectTemplateManager] Loaded template: tree_apple with 0 cubes, 22 subcubes, 0 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:38.179] [INFO] [ObjectTemplateManager] Loaded template: forge_oak_m with 10 cubes, 5289 subcubes, 14261 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:40.353] [INFO] [ObjectTemplateManager] Loaded template: forge_birch_m with 8 cubes, 3491 subcubes, 9307 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:40.459] [INFO] [ObjectTemplateManager] Loaded template: forge_palm_m with 0 cubes, 128 subcubes, 1125 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:40.569] [INFO] [ObjectTemplateManager] Loaded template: forge_acacia_m with 9 cubes, 4028 subcubes, 5562 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:40.834] [INFO] [ObjectTemplateManager] Loaded template: forge_jungle_m with 31 cubes, 7400 subcubes, 10866 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:54.385] [INFO] [ObjectTemplateManager] Loaded template: forge_fir_m with 4 cubes, 1236 subcubes, 3206 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[10:49:54.943] [INFO] [ObjectTemplateManager] Loaded template: forge_pine_m with 5 cubes, 2571 subcubes, 4883 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[far mesh] 20 trees: apple age 40 decay 0 bucket 2: new 0.51 old 0.26; oak age 322 decay 0 bucket 2: new 0.77 old 0.16; oak age 272 decay 0 bucket 2: new 0.79 old 0.14; oak age 291 decay 0 bucket 2: new 0.82 old 0.13; apple age 29 decay 0 bucket 2: new 0.71 old 0.30; birch age 49 decay 0 bucket 2: new 0.68 old 0.51; coconut_palm age 49 decay 0 bucket 3: new 0.53 old 0.16; apple age 27 decay 0 bucket 2: new 0.54 old 0.34; acacia age 265 decay 0 bucket 3: new 0.47 old 0.47; acacia age 237 decay 0 bucket 2: new 0.61 old 0.63; kapok age 97 decay 0 bucket 3: new 0.66 old 0.10; kapok age 88 decay 0 bucket 3: new 0.61 old 0.14; acacia age 208 decay 0 bucket 2: new 0.60 old 0.70; coconut_palm age 34 decay 0 bucket 2: new 0.47 old 0.18; coconut_palm age 35 decay 0 bucket 2: new 0.44 old 0.21; kapok age 89 decay 0 bucket 3: new 0.78 old 0.10; fir age 165 decay 0 bucket 2: new 0.74 old 0.13; scots_pine age 204 decay 0 bucket 2: new 0.75 old 0.22; scots_pine age 231 decay 0 bucket 2: new 0.79 old 0.22; fir age 199 decay 0 bucket 2: new 0.75 old 0.13; 
+[far mesh] silhouette IoU median: NEW 0.680, OLD (template, unscaled) 0.206, POOL-v1 baseline 0.829 (8 templates)
+[       OK ] FarFloraMesh.SilhouetteMatchesTheNearStampBetterThanTheTemplate (36279 ms)
+[----------] 2 tests from FarFloraMesh (45393 ms total)
+
+[----------] 2 tests from FarFloraSize
+[ RUN      ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState
+[32m[10:50:02.030] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:50:02.030] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:50:02.037] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far size] eligible 234, matched 234, extra far instances 0, dead-not-bare 0, within 0.5 m of the 2 m cut 10
+[far size] height rel. error median 0.064 p90 0.136 max 0.205 | crown median 0.084 p90 0.147 max 1.256
+[far size] missing by species: 
+[far size] matched by species: acacia 36; apple 16; birch 10; coconut_palm 17; fir 5; kapok 59; oak 80; scots_pine 6; spruce 5; 
+[far size] dead (decay >= 2) far plants checked: 2
+[       OK ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState (73592 ms)
+[ RUN      ] FarFloraSize.EveryTreePalmAndSucculentSpeciesHasAFarRow
+[       OK ] FarFloraSize.EveryTreePalmAndSucculentSpeciesHasAFarRow (2 ms)
+[----------] 2 tests from FarFloraSize (73595 ms total)
+
+[----------] 6 tests from FarTreeImpostorTest
+[ RUN      ] FarTreeImpostorTest.ForestTileCarriesTreeInstances
+[32m[10:51:15.628] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:15.862] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1019 bodies[0m
+[32m[10:51:15.862] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2872 maxOrder=4 drainageComplete=1[0m
+[32m[10:51:15.862] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.ForestTileCarriesTreeInstances (342 ms)
+[ RUN      ] FarTreeImpostorTest.InstancesAreTileLocalAndSane
+[32m[10:51:15.971] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:15.975] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.InstancesAreTileLocalAndSane (111 ms)
+[ RUN      ] FarTreeImpostorTest.DeterministicAcrossMesherInstances
+[32m[10:51:16.083] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:16.083] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[32m[10:51:16.084] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:16.084] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.DeterministicAcrossMesherInstances (646 ms)
+[ RUN      ] FarTreeImpostorTest.UndergrowthIsFilteredOut
+[32m[10:51:16.730] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:16.734] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.UndergrowthIsFilteredOut (115 ms)
+[ RUN      ] FarTreeImpostorTest.CoarserRingsSubsampleNotVanish
+[32m[10:51:16.844] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:16.845] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.CoarserRingsSubsampleNotVanish (1824 ms)
+[ RUN      ] FarTreeImpostorTest.ExclusionZonesDropTreesInsideStructureFootprints
+[32m[10:51:18.669] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:51:18.671] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_far_tree_test\_biomes.json[0m
+[       OK ] FarTreeImpostorTest.ExclusionZonesDropTreesInsideStructureFootprints (214 ms)
+[----------] 6 tests from FarTreeImpostorTest (3255 ms total)
+
+[----------] 4 tests from TreeLodMeshTest
+[ RUN      ] TreeLodMeshTest.SingleCellEmitsSixFaces
+[       OK ] TreeLodMeshTest.SingleCellEmitsSixFaces (0 ms)
+[ RUN      ] TreeLodMeshTest.AdjacentCellsCullSharedFaces
+[       OK ] TreeLodMeshTest.AdjacentCellsCullSharedFaces (0 ms)
+[ RUN      ] TreeLodMeshTest.MeshIsTrunkAnchoredAtOrigin
+[       OK ] TreeLodMeshTest.MeshIsTrunkAnchoredAtOrigin (0 ms)
+[ RUN      ] TreeLodMeshTest.AnchorMatchesTheNearStamp
+[       OK ] TreeLodMeshTest.AnchorMatchesTheNearStamp (0 ms)
+[----------] 4 tests from TreeLodMeshTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 21 tests from 5 test suites ran. (122432 ms total)
+[  PASSED  ] 21 tests.

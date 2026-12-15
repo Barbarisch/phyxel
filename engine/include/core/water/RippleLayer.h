@@ -1,6 +1,6 @@
 #pragma once
-// docs/WaterCore.md 22 - ripples: the sub-cell wave layer of one active volume. Surface DISPLACEMENT r (m) on a
-// world-aligned lattice of pitch d = 1/9 m (the microcube), zero mean, no mass: it moves no water, it changes how
+// docs/WaterCore.md 22 - ripples: the sub-cell wave layer of one active volume. Surface DISPLACEMENT r (m) on the
+// world-aligned 1/8 m water/terrain lattice, zero mean, no mass: it moves no water, it changes how
 // the surface looks at the scale the 1/3 m grid cannot hold (waves 22 cm - 2/3 m).
 //
 // Evolution: Tessendorf's iWave (Interactive Water Surfaces, 2004) -
@@ -15,7 +15,10 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <vector>
+
+#include "core/water/WaterLattice.h"
 
 namespace Phyxel::Core::Water {
 
@@ -24,7 +27,7 @@ class RippleGpu;
 class RippleLayer {
 public:
     static constexpr int kRadius = 6;                       ///< kernel half-width (13 x 13), Tessendorf's
-    static constexpr float kPitch = 1.0f / 9.0f;            ///< m - the microcube (owner, 2026-10-10)
+    static constexpr float kPitch = kWaterCellSizeM;         ///< m - canonical water and terrain voxel pitch
     static constexpr float kMaxStep = 1.0f / 30.0f;         ///< s - the stability bound's step (omega_max dt < 2: 0.12 s at this pitch); the layer steps at kStep
     /// s - the FIXED substep. The centred leapfrog stores the previous height, so a step whose length differs from the
     /// last one rescales the implied velocity; stepping the frame's dt (4-25 ms jitter) pumped energy in until the pond
@@ -62,6 +65,9 @@ public:
     /// addImpulse, applied as two separable passes (a cell's share past the layer's edge stays on it, per axis). Equal to
     /// one addImpulse per cell away from the edges; the flow forcing (the caller) fades to zero there anyway.
     void addImpulseField(const std::vector<float>& raw);
+    /// Sparse form of addImpulseField: row-major cell index + raw impulse. It applies the same
+    /// 3 x 3 binomial tent without allocating and scanning a full zero-filled field.
+    void addImpulseCells(const std::vector<std::pair<uint32_t, float>>& cells);
     /// The surface over this cell moves at `velocity` (m/s, up positive) during the next step.
     void setKinematic(int x, int z, float velocity);
 

@@ -1,0 +1,12 @@
+# Original compact pressure hatch for spacecraft/escape-pod projects.
+# Authored for Phyxel; contains no extracted game geometry or textures.
+# Three metres wide and two metres tall; hinge is the local X=0 edge.
+# No interaction point: story/gameplay actions own this hatch.
+# Format: C RelX RelY RelZ Material
+
+C 0 0 0 Steel
+C 1 0 0 Metal
+C 2 0 0 Steel
+C 0 1 0 Steel
+C 1 1 0 vox_18
+C 2 1 0 Steel

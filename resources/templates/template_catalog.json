@@ -1692,6 +1692,26 @@
     "subcubes": 4,
     "total": 216
   },
+  "door_escape_pod_hatch": {
+    "category": "architecture",
+    "cubes": 6,
+    "dims_units": [
+      3.0,
+      2.0,
+      1.0
+    ],
+    "file": "architecture/door_escape_pod_hatch.voxel",
+    "fine_voxels": 0,
+    "materials": [
+      "Metal",
+      "Steel",
+      "vox_18"
+    ],
+    "microcubes": 0,
+    "resolution_class": "cube",
+    "subcubes": 0,
+    "total": 6
+  },
   "door_grand": {
     "category": "architecture",
     "cubes": 0,
@@ -1794,6 +1814,26 @@
     "resolution_class": "microcube",
     "subcubes": 4,
     "total": 354
+  },
+  "door_ship_bulkhead": {
+    "category": "architecture",
+    "cubes": 9,
+    "dims_units": [
+      3.0,
+      3.0,
+      1.0
+    ],
+    "file": "architecture/door_ship_bulkhead.voxel",
+    "fine_voxels": 0,
+    "materials": [
+      "Gold",
+      "Metal",
+      "Steel"
+    ],
+    "microcubes": 0,
+    "resolution_class": "cube",
+    "subcubes": 0,
+    "total": 9
   },
   "door_wood": {
     "category": "architecture",
@@ -1925,6 +1965,125 @@
     "resolution_class": "microcube",
     "subcubes": 0,
     "total": 171
+  },
+  "energy_blade_blue": {
+    "category": "weapons",
+    "cubes": 0,
+    "description": "An original blue luminous blade on the fine held-item grid.",
+    "dims_units": [
+      0.0864,
+      1.3951,
+      0.0864
+    ],
+    "display_name": "Blue Energy Blade",
+    "file": "weapons/energy_blade_blue.voxel",
+    "fine_grid": 81,
+    "fine_voxels": 682,
+    "grip_point_units": [
+      0.0432,
+      0.1296,
+      0.0432
+    ],
+    "item_ids": [
+      "energy_blade_blue"
+    ],
+    "materials": [
+      "Steel",
+      "Wood",
+      "glow_blue"
+    ],
+    "method": "gen_items",
+    "microcubes": 0,
+    "resolution_class": "fine-81",
+    "subcategory": "energy-blade",
+    "subcubes": 0,
+    "tags": [
+      "weapon",
+      "energy-blade",
+      "emissive",
+      "melee"
+    ],
+    "total": 682,
+    "version": 1
+  },
+  "energy_blade_red": {
+    "category": "weapons",
+    "cubes": 0,
+    "description": "An original red luminous blade on the fine held-item grid.",
+    "dims_units": [
+      0.0864,
+      1.3951,
+      0.0864
+    ],
+    "display_name": "Red Energy Blade",
+    "file": "weapons/energy_blade_red.voxel",
+    "fine_grid": 81,
+    "fine_voxels": 682,
+    "grip_point_units": [
+      0.0432,
+      0.1296,
+      0.0432
+    ],
+    "item_ids": [
+      "energy_blade_red"
+    ],
+    "materials": [
+      "Steel",
+      "Wood",
+      "glow_red"
+    ],
+    "method": "gen_items",
+    "microcubes": 0,
+    "resolution_class": "fine-81",
+    "subcategory": "energy-blade",
+    "subcubes": 0,
+    "tags": [
+      "weapon",
+      "energy-blade",
+      "emissive",
+      "melee"
+    ],
+    "total": 682,
+    "version": 1
+  },
+  "energy_pistol": {
+    "category": "weapons",
+    "cubes": 0,
+    "description": "An original compact energy sidearm on the fine held-item grid.",
+    "dims_units": [
+      0.1358,
+      0.4444,
+      0.0741
+    ],
+    "display_name": "Energy Pistol",
+    "file": "weapons/energy_pistol.voxel",
+    "fine_grid": 81,
+    "fine_voxels": 975,
+    "grip_point_units": [
+      0.0679,
+      0.0926,
+      0.0432
+    ],
+    "item_ids": [
+      "energy_pistol"
+    ],
+    "materials": [
+      "Steel",
+      "glow_red"
+    ],
+    "method": "gen_items",
+    "microcubes": 0,
+    "resolution_class": "fine-81",
+    "subcategory": "energy-pistol",
+    "subcubes": 0,
+    "tags": [
+      "weapon",
+      "energy-pistol",
+      "ranged",
+      "science-fiction"
+    ],
+    "total": 975,
+    "version": 1
   },
   "fern": {
     "category": "nature",
@@ -3209,6 +3368,7 @@
       "Metal",
       "WoodWalnut"
     ],
+    "metrics_sidecar": true,
     "microcubes": 76,
     "resolution_class": "microcube",
     "subcubes": 0,

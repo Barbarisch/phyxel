@@ -156,9 +156,10 @@ void VoxelLightOccupancyGpu::flushIfDirty() {
     if (!m_dirty) return;
     const auto t0 = std::chrono::steady_clock::now();
 
-    std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> list;
+    // phase 4 budget: blob pointers, not copies (every resident blob was copied twice per repack)
+    std::vector<ChunkBlobRef> list;
     list.reserve(m_chunks.size());
-    for (const auto& [origin, blob] : m_chunks) list.emplace_back(origin, blob);
+    for (const auto& [origin, blob] : m_chunks) list.emplace_back(origin, &blob);
 
     // Drop whole chunks that will not fit rather than truncating a blob. The policy is a pure
     // function (selectChunksThatFit) so it is unit-tested without a device, and so this is one

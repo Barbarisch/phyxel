@@ -1,4 +1,5 @@
 #include "core/WaterSkinSource.h"
+#include "core/ContinuousGround.h"
 
 #include "core/WorldGenerator.h"
 #include "core/WorldForgePlan.h"
@@ -21,7 +22,7 @@ void generatedWaterRuns(WorldGenerator& gen, const glm::ivec2& colChunk, std::ve
             if (!ws->has[i]) continue;
             const int wx = colChunk.x * 32 + x, wz = colChunk.y * 32 + z;
             if (wf && wf->bridgeAt(static_cast<float>(wx), static_cast<float>(wz)).pier) continue;   // generateChunk's rule
-            const float lo = static_cast<float>(ws->spans[i].bottomY), hi = ws->spans[i].topY;
+            const float lo = ws->spans[i].waterFloor(), hi = ws->spans[i].topY;   // §60: the water's floor
             if (hi <= lo) continue;
             Core::Water::ColumnRuns c; c.x = wx; c.z = wz;
             Core::Water::ColumnRun r; r.bottomY = lo; r.topY = hi; r.mass = static_cast<double>(hi - lo);
@@ -43,7 +44,28 @@ void sampledWaterRuns(WorldGenerator& gen, const glm::ivec2& colChunk, std::vect
             const float px = static_cast<float>(sx) + 0.5f, pz = static_cast<float>(sz) + 0.5f;
             const WorldGenerator::ColumnSample cs = gen.sampleSurface(sx, sz);
             if (cs.riverOrder >= 3) continue;   // a carved channel holds its river span (not drawn here), never a lake's level
-            const float bed = static_cast<float>(cs.surfaceY + 1);
+            float bed = static_cast<float>(cs.surfaceY + 1);
+            // §60: the ground generation reads - the 1/8 m terrain's lowest sub-column where it dips under the whole cube (the same
+            // function the terrain is built from; the 3 x 3 neighbours' lowest height first, the exact 8 x 8 only where it can dip)
+            if (!WorldGenerator::s_waterOnCubeGroundForTest) {
+                // the 3 x 3 columns' ground, sampled once (a sub-column's bilinear reads only these; per point it was 70 ms a chunk column)
+                float g9[3][3];
+                float lowest = 1e30f;
+                for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+                    const auto c = gen.sampleSurface(sx + dx, sz + dz);
+                    g9[dz + 1][dx + 1] = c.graded ? c.gradedHeight : c.bedHeight;
+                    lowest = std::min(lowest, g9[dz + 1][dx + 1]);
+                }
+                auto groundAt = [&g9, sx, sz](int ix, int iz) { return g9[std::clamp(iz - sz, -1, 1) + 1][std::clamp(ix - sx, -1, 1) + 1]; };
+                if (continuousSolidTop(lowest) < bed) {
+                    float low = 1e30f;
+                    for (int vz = 0; vz < kContinuousVoxelsPerM; ++vz)
+                        for (int vx = 0; vx < kContinuousVoxelsPerM; ++vx)
+                            low = std::min(low, continuousSolidTop(continuousGroundAt(static_cast<float>(sx) + (vx + 0.5f) / kContinuousVoxelsPerM,
+                                                                                     static_cast<float>(sz) + (vz + 0.5f) / kContinuousVoxelsPerM, groundAt)));
+                    bed = std::min(bed, low);
+                }
+            }
             // generation's flood (floodBodiesOverGrid) spreads each wet bake cell's level up to kSampledReach columns through ground
             // below it, the nearest body winning, and stops where the depression-filled height is under the level (downhill of a
             // spill). Here: the level of the NEAREST wet bake cell within that reach whose level is above this ground - no path

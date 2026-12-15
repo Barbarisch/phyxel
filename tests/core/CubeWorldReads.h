@@ -45,7 +45,13 @@ public:
                 return it == m_stores.end() ? nullptr : &it->second;
             },
             cs);
+        m_reads->setCollides(m_collides);
         cm.setVoxFoundReads(m_reads.get());
+    }
+    /// docs/TreeSystemPlan.md §3.10: the reads' collides table (material id -> 1 collides; empty = all collide).
+    void setCollides(std::vector<uint8_t> table) {
+        m_collides = std::move(table);
+        if (m_cm) install(*m_cm);
     }
 
 private:
@@ -57,6 +63,7 @@ private:
     static int fd(int a) { return a >= 0 ? a / 32 : -((-a + 31) / 32); }
     std::map<glm::ivec3, Core::VoxFound::BlockStore, Less> m_stores;
     std::unique_ptr<Core::VoxFound::WorldReads> m_reads;
+    std::vector<uint8_t> m_collides;
     ChunkManager* m_cm = nullptr;
 };
 

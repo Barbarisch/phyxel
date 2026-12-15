@@ -1,0 +1,57 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.*:FloraRecords.TwoGenerator*
+[==========] Running 5 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 4 tests from FloraApi
+[ RUN      ] FloraApi.PreviewEchoesThePlant
+[32m[15:43:35.848] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:43:36.084] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[15:43:36.084] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:43:36.096] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:43:46.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[15:43:46.116] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.88195 s[0m
+[32m[15:43:46.116] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[15:43:46.116] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:43:46.116] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PreviewEchoesThePlant (10310 ms)
+[ RUN      ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect
+[32m[15:43:46.159] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:43:46.160] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:43:46.177] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect (6399 ms)
+[ RUN      ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect
+[32m[15:43:52.558] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:43:52.558] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:43:52.568] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[       OK ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect (6695 ms)
+[ RUN      ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+[32m[15:43:59.254] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:43:59.254] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:43:59.264] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[15:43:59.266] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 12 plants felled; tree matter left above 0.5 m over the lot: 199 voxels
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(191): error: Expected equality of these values:
+  standing
+    Which is: 199
+  0u
+    Which is: 0
+
+[  FAILED  ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow (12747 ms)
+[----------] 4 tests from FloraApi (36152 ms total)
+
+[----------] 1 test from FloraRecords
+[ RUN      ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically
+[32m[15:44:12.001] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:44:12.002] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:44:12.011] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically (15873 ms)
+[----------] 1 test from FloraRecords (15873 ms total)
+
+[----------] Global test environment tear-down
+[==========] 5 tests from 2 test suites ran. (52026 ms total)
+[  PASSED  ] 4 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+
+ 1 FAILED TEST

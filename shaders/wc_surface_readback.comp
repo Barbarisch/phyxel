@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Count-aware readback for wc_surface's sparse packed lists. The one-run surface list is
+// normally dense and remains a bounded vkCmdCopyBuffer. Births and multi-run columns are
+// usually empty, so copying their whole awake-column capacity moved megabytes of zeros per
+// call. This pass reads the counters produced by wc_surface and writes every actual sparse
+// record directly to the host-visible staging buffer in the same asynchronous submission.
+#include "water_core.glsl"
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Surf       { uint surf[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Births     { uint births[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Lists      { uint lists[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer Staging   { uint staging[]; };
+
+// Push reuse (all offsets are uint words):
+//   nx   = bounded dispatch entries
+//   ny   = births destination
+//   nz   = multi-run destination
+//   mode = multi-run source within surf
+void main() {
+    const uint id = gl_GlobalInvocationID.x;
+    if (id >= uint(pc.nx)) return;
+    if (id < lists[1]) {
+        const uint src = id * 8u;
+        const uint dst = uint(pc.ny) + src;
+        for (uint k = 0u; k < 8u; ++k) staging[dst + k] = births[src + k];
+    }
+    if (id < lists[2]) {
+        const uint src = uint(pc.mode) + id * 16u;
+        const uint dst = uint(pc.nz) + id * 16u;
+        for (uint k = 0u; k < 16u; ++k) staging[dst + k] = surf[src + k];
+    }
+}

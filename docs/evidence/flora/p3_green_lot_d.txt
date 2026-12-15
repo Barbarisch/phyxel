@@ -1,0 +1,41 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.ClearLot*:FloraRecords.TwoGenerator*
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraApi
+[ RUN      ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+[32m[15:46:53.493] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:46:53.731] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[15:46:53.731] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:46:53.731] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:47:03.857] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[15:47:03.858] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.98778 s[0m
+[32m[15:47:03.858] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[15:47:03.858] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[15:47:03.858] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[15:47:03.862] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 199 voxels
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraApiTest.cpp(191): error: Expected equality of these values:
+  standing
+    Which is: 199
+  0u
+    Which is: 0
+
+[  FAILED  ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow (27829 ms)
+[----------] 1 test from FloraApi (27829 ms total)
+
+[----------] 1 test from FloraRecords
+[ RUN      ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically
+[32m[15:47:21.323] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[15:47:21.323] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[15:47:21.333] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraRecords.TwoGeneratorCopiesOnTwoThreadsStampIdentically (16870 ms)
+[----------] 1 test from FloraRecords (16870 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 2 test suites ran. (44700 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+
+ 1 FAILED TEST

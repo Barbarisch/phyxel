@@ -1,4 +1,0 @@
-{
-  "noon":  [["POST", "/api/daynight/set", {"timeOfDay": 12.0, "paused": true}]],
-  "night": [["POST", "/api/daynight/set", {"timeOfDay": 22.0, "paused": true}]]
-}

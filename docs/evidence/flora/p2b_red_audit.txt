@@ -1,0 +1,113 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPassable.*
+[==========] Running 12 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 12 tests from FloraPassable
+[ RUN      ] FloraPassable.MaterialsDeclareTheirFloraCategory
+[32m[12:29:04.857] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.MaterialsDeclareTheirFloraCategory (2 ms)
+[ RUN      ] FloraPassable.CollidesTableFollowsTheCategory
+[32m[12:29:04.861] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.CollidesTableFollowsTheCategory (1 ms)
+[ RUN      ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[32m[12:29:04.862] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter (1 ms)
+[ RUN      ] FloraPassable.WorldReadsCollideOnlyWhereSolid
+[32m[12:29:04.864] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.WorldReadsCollideOnlyWhereSolid (1 ms)
+[ RUN      ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[32m[12:29:04.866] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(166): error: Value of: through.found
+  Actual: false
+Expected: true
+no path through the leaf hedge
+
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk (19 ms)
+[ RUN      ] FloraPassable.BodiesFallThroughWorldLeaves
+[       OK ] FloraPassable.BodiesFallThroughWorldLeaves (11 ms)
+[ RUN      ] FloraPassable.NoMaterialNamePrefixTests
+[       OK ] FloraPassable.NoMaterialNamePrefixTests (941 ms)
+[ RUN      ] FloraPassable.LiveNpcNavReadsPathThroughLeaves
+[32m[12:29:05.838] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(268): error: Value of: r.found
+  Actual: false
+Expected: true
+the live NPC graph found no path through the leaf hedge
+
+[  FAILED  ] FloraPassable.LiveNpcNavReadsPathThroughLeaves (19 ms)
+[ RUN      ] FloraPassable.WalkProbesReadWhatCollides
+[32m[12:29:05.858] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(284): error: Value of: w.cm.walkOccupiedMicro({10 * 9 + 4, 17 * 9 + 4, 3 * 9 + 4})
+  Actual: true
+Expected: false
+a leaf blocked the walk probe
+
+[  FAILED  ] FloraPassable.WalkProbesReadWhatCollides (1 ms)
+[ RUN      ] FloraPassable.TreeMatterIsTreesAndShrubsOnly
+[32m[12:29:05.860] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(296): error: Value of: isTreeMatter(n)
+  Actual: true
+Expected: false
+Fern
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(296): error: Value of: isTreeMatter(n)
+  Actual: true
+Expected: false
+FlowerPurple
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(296): error: Value of: isTreeMatter(n)
+  Actual: true
+Expected: false
+MushroomCap
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(296): error: Value of: isTreeMatter(n)
+  Actual: true
+Expected: false
+Reed
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(296): error: Value of: isTreeMatter(n)
+  Actual: true
+Expected: false
+Cactus
+
+[  FAILED  ] FloraPassable.TreeMatterIsTreesAndShrubsOnly (1 ms)
+[ RUN      ] FloraPassable.RuntimeAliasTakesItsTargetsLayers
+[32m[12:29:05.862] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[12:29:05.862] [INFO] [MaterialRegistry] Added material 'TestTwigRuntimeAlias' (ID 131)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(314): error: Expected equality of these values:
+  a->atlasIndices
+    Which is: { 786, 787, 788, 789, 790, 791 }
+  t->atlasIndices
+    Which is: { 32852, 32853, 32854, 32855, 32856, 32857 }
+
+[32m[12:29:05.862] [INFO] [MaterialRegistry] Removed material 'TestTwigRuntimeAlias'[0m
+[  FAILED  ] FloraPassable.RuntimeAliasTakesItsTargetsLayers (1 ms)
+[ RUN      ] FloraPassable.EnchantedTwigKeepsItsGlow
+[32m[12:29:05.863] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(326): error: Expected equality of these values:
+  tw->emissiveStrength
+    Which is: 0
+  bk->emissiveStrength
+    Which is: 1.5
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(327): error: Expected equality of these values:
+  tw->emissiveThreshold
+    Which is: 0.55
+  bk->emissiveThreshold
+    Which is: 0.6
+
+[  FAILED  ] FloraPassable.EnchantedTwigKeepsItsGlow (1 ms)
+[----------] 12 tests from FloraPassable (1008 ms total)
+
+[----------] Global test environment tear-down
+[==========] 12 tests from 1 test suite ran. (1008 ms total)
+[  PASSED  ] 6 tests.
+[  FAILED  ] 6 tests, listed below:
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[  FAILED  ] FloraPassable.LiveNpcNavReadsPathThroughLeaves
+[  FAILED  ] FloraPassable.WalkProbesReadWhatCollides
+[  FAILED  ] FloraPassable.TreeMatterIsTreesAndShrubsOnly
+[  FAILED  ] FloraPassable.RuntimeAliasTakesItsTargetsLayers
+[  FAILED  ] FloraPassable.EnchantedTwigKeepsItsGlow
+
+ 6 FAILED TESTS

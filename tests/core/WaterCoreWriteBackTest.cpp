@@ -4,6 +4,8 @@
 #include "core/water/WaterSurfaceMesh.h"
 
 #include <cmath>
+#include <cstdio>
+#include <tuple>
 #include <functional>
 #include <vector>
 
@@ -304,3 +306,116 @@ TEST(WaterCoreWriteBackTest, ReWakeFromRunsChangesNothing) {
 
 }  // namespace
 }  // namespace Phyxel::Core::Water
+
+namespace Phyxel::Core::Water {
+// WaterCore.md 58.18 - a run's TOP is the water's LEVEL: the water fills the column's AIR from the run's bottom up to its top. The
+// voxel foundation's ground is continuous, so a column's lowest voxel can be part sand (Coast's beach: 56-248 of its 512 voxels);
+// generation writes the span from that voxel's bottom to the body's level. Rig: ONE voxel column at 1/9 m (9 x 9 x 27 cells, 3 m),
+// its bottom voxel part sand and UNEVEN (the slab's case: sand varies across the column) - sub-columns x < 5 solid to 5/9 m, the
+// rest to 2/9 m - a run from 0 to 2.0 m (the level). The air under the level: (45 x 1.444 + 36 x 1.778) / 81 = 1.593 m.
+namespace {
+struct SandyColumn {
+    WaterGrid g{GridSpec{glm::ivec3(0), glm::ivec3(9, 27, 9), 1.0f / 9.0f}};
+    SandyColumn() { for (int z = 0; z < 9; ++z) for (int x = 0; x < 9; ++x) for (int y = 0; y < (x < 5 ? 5 : 2); ++y) g.occ(x, y, z) = Occ::Solid; }
+    std::vector<ColumnRuns> run(float bottom, float top) const {
+        ColumnRuns c; c.x = 0; c.z = 0; ColumnRun r; r.bottomY = bottom; r.topY = top; r.mass = static_cast<double>(top - bottom);
+        c.runs.push_back(r); return {c};
+    }
+};
+}  // namespace
+
+// (a) the pour: the water stands AT the run's top. RED (s_seedPastTopForTest, the rule before: the run's height of water, wherever it
+// rises) predicted 2.407 m - the sand's 0.407 m share above the level (the beach slab, 58.17).
+TEST(WaterCoreWriteBack, ARunsWaterStandsAtItsTopOverAPartSandBed) {
+    auto surface = [](bool before) {
+        SandyColumn s;
+        s_seedPastTopForTest = before;
+        const double placed = seedGridFromRuns(s.g, s.run(0.0f, 2.0f));
+        s_seedPastTopForTest = false;
+        return std::make_pair(s.g.surfaceWorldY(4, 4), placed);
+    };
+    const auto red = surface(true), green = surface(false);
+    std::printf("  a run 0..2.0 m over uneven sand: RED (the run's height poured) surface %.4f m, %.4f m^3; the top as the level %.4f m, %.4f m^3\n",
+                red.first, red.second, green.first, green.second);
+    EXPECT_GT(red.first, 2.3f) << "RED: the old pour must stand above the level - else the test measures nothing";
+    EXPECT_NEAR(green.first, 2.0f, 1e-4f);
+    EXPECT_NEAR(green.second, (45.0 * (2.0 - 5.0 / 9.0) + 36.0 * (2.0 - 2.0 / 9.0)) / 81.0, 1e-4) << "the water is the AIR under the level";
+}
+
+// (b) the round trip: woken water written back gives the run it was woken from - its top the LEVEL, not bottom + water. RED
+// (s_writeBackTopIsMassForTest, the rule before: top = the lowest wet layer + the water = 0.222 + 1.593 = 1.815 m) predicted: re-poured
+// (to its top) the column stands ~0.19 m low and loses water every cycle. Ten wake / sleep cycles: the level and the water exact.
+TEST(WaterCoreWriteBack, AWrittenBackRunKeepsItsLevelOverAPartSandBed) {
+    auto cycles = [](bool before) {
+        SandyColumn s;
+        seedGridFromRuns(s.g, s.run(0.0f, 2.0f));
+        const double m0 = s.g.totalMass();
+        float worstLevel = 0.0f; double worstMass = 0.0, last = m0;
+        s_writeBackTopIsMassForTest = before;
+        for (int k = 0; k < 10; ++k) {
+            std::vector<ColumnRuns> runs;
+            columnRunsFromGrid(s.g, nullptr, runs);
+            SandyColumn t;
+            seedGridFromRuns(t.g, runs);
+            s.g = t.g;
+            worstLevel = std::max(worstLevel, std::abs(s.g.surfaceWorldY(4, 4) - 2.0f));
+            worstMass = std::max(worstMass, std::abs(s.g.totalMass() - m0));
+            last = s.g.totalMass();
+        }
+        s_writeBackTopIsMassForTest = false;
+        return std::make_tuple(worstLevel, worstMass, last, m0);
+    };
+    const auto red = cycles(true), green = cycles(false);
+    std::printf("  10 write-back / wake cycles over uneven sand: RED (top = bottom + water) worst level off %.4f m, water %.4f -> %.4f m^3; "
+                "the top as the level: worst level off %.6f m, water off %.2e m^3\n",
+                std::get<0>(red), std::get<3>(red), std::get<2>(red), std::get<0>(green), std::get<1>(green));
+    EXPECT_GT(std::get<0>(red), 0.1f) << "RED: the old write-back must lose the level - else the test measures nothing";
+    EXPECT_LT(std::get<0>(green), 1e-4f);
+    EXPECT_LT(std::get<1>(green), 1e-6);
+}
+
+// (c) nothing changes over a WHOLE-voxel bed (every rig and cube world before the voxel foundation): the top is bottom + water there,
+// the write-back's runs byte-identical to the rule before
+TEST(WaterCoreWriteBack, AWholeVoxelBedWritesTheSameRunsAsBefore) {
+    WaterGrid g{GridSpec{glm::ivec3(0), glm::ivec3(18, 27, 9), 1.0f / 9.0f}};
+    for (int z = 0; z < 9; ++z) for (int x = 0; x < 18; ++x) for (int y = 0; y < 9; ++y) g.occ(x, y, z) = Occ::Solid;   // a whole voxel of ground
+    for (int z = 0; z < 9; ++z) for (int x = 0; x < 18; ++x) for (int y = 9; y < 9 + 7 + (x % 5); ++y) g.f(x, y, z) = (y == 9 + 6 + (x % 5)) ? 0.37f : 1.0f;
+    std::vector<ColumnRuns> a, b;
+    columnRunsFromGrid(g, nullptr, a);
+    s_writeBackTopIsMassForTest = true;
+    columnRunsFromGrid(g, nullptr, b);
+    s_writeBackTopIsMassForTest = false;
+    ASSERT_EQ(a.size(), b.size());
+    int differ = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        ASSERT_EQ(a[i].runs.size(), b[i].runs.size());
+        for (size_t k = 0; k < a[i].runs.size(); ++k)
+            if (a[i].runs[k].topY != b[i].runs[k].topY || a[i].runs[k].bottomY != b[i].runs[k].bottomY || a[i].runs[k].mass != b[i].runs[k].mass) ++differ;
+    }
+    EXPECT_EQ(differ, 0);
+}
+}  // namespace Phyxel::Core::Water
+
+
+namespace Phyxel::Core::Water {
+// (e) 58.18: over whole voxels / open air the pour is the rule before, cell for cell - also for a run whose bottom is OFF the 1/9 m
+// lattice (written-back runs; a record tile's restored bottoms). The first build of the pockets rule filled that bottom cell in full:
+// the top fell a cell short (live, RiverCarve's deep lake 89.889 m against its 90.0).
+TEST(WaterCoreWriteBack, AnOffLatticeBottomPoursAsBefore) {
+    auto pour = [](bool before) {
+        WaterGrid g{GridSpec{glm::ivec3(0), glm::ivec3(9, 27, 9), 1.0f / 9.0f}};
+        ColumnRuns c; c.x = 0; c.z = 0; ColumnRun r; r.bottomY = 0.4321f; r.topY = 2.0f; r.mass = 2.0 - 0.4321; c.runs.push_back(r);
+        s_seedPastTopForTest = before;
+        seedGridFromRuns(g, {c});
+        s_seedPastTopForTest = false;
+        return g;
+    };
+    const WaterGrid a = pour(true), b = pour(false);
+    int differ = 0;
+    for (size_t i = 0; i < a.fData().size(); ++i) if (a.fData()[i] != b.fData()[i]) ++differ;
+    std::printf("  an off-lattice bottom (0.4321 m) over open air: %d of %zu cells differ from the rule before; surface %.4f m\n", differ, a.fData().size(),
+                const_cast<WaterGrid&>(b).surfaceWorldY(4, 4));
+    EXPECT_EQ(differ, 0);
+}
+}  // namespace Phyxel::Core::Water
+

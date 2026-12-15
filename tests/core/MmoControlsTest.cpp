@@ -170,6 +170,81 @@ TEST(MmoControlsTest, TheRigPullsInFrontOfAWallAndGoesFirstPersonAtFullZoomIn) {
     EXPECT_GE(rig.distanceMax, 20.0f) << "WoW zooms out to ~28 yd; the rig allows a long boom";
 }
 
+TEST(MmoControlsTest, AuthoredShoulderOffsetFramesTheOwnerOffCentreAndKeepsTheFullBoom) {
+    Graphics::MmoRig rig;
+    rig.distance = 4.0f;
+    rig.eyeHeight = 1.4f;
+    rig.shoulderOffset = 0.5f;
+    Graphics::Camera cam;
+    const glm::vec3 target{2.0f, 3.0f, 7.0f};
+    rig.update(cam, target, 90.0f, -12.0f, kDt);
+
+    const glm::vec3 center = target + glm::vec3(0.0f, rig.eyeHeight, 0.0f);
+    const glm::vec3 displacement = cam.getPosition() - center;
+    EXPECT_NEAR(glm::dot(displacement, cam.getRight()), 0.5f, 1e-3f);
+    EXPECT_NEAR(glm::dot(displacement, -cam.getFront()), 4.0f, 1e-3f);
+    EXPECT_NEAR(rig.resolvedShoulderOffset(), 0.5f, 1e-3f);
+}
+
+TEST(MmoControlsTest, AdaptiveShoulderUsesTheClearSideAndCentresInANarrowSlot) {
+    Graphics::MmoRig rig;
+    rig.distance = 4.0f;
+    rig.eyeHeight = 1.0f;
+    rig.shoulderOffset = 1.0f;
+    rig.shoulderTransitionSpeed = 1000.0f;
+    Graphics::Camera cam;
+
+    // At yaw 90 the positive camera-right shoulder moves toward -X. Block that
+    // half-space: the collision-aware rig should use the mirrored shoulder.
+    rig.solidAt = [](const glm::ivec3& c) { return c.x < 0; };
+    rig.update(cam, glm::vec3(0.5f, 0.0f, 7.5f), 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(rig.resolvedShoulderOffset(), -1.0f, 1e-3f);
+
+    // A one-voxel-wide slot blocks both exaggerated shoulder rays almost at
+    // once while leaving the centreline open. The safety fallback recentres.
+    Graphics::MmoRig narrow;
+    narrow.distance = 4.0f;
+    narrow.eyeHeight = 1.0f;
+    narrow.shoulderOffset = 2.0f;
+    narrow.solidAt = [](const glm::ivec3& c) { return c.x < 0 || c.x >= 1; };
+    narrow.update(cam, glm::vec3(0.5f, 0.0f, 7.5f), 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(narrow.resolvedShoulderOffset(), 0.0f, 1e-3f);
+    EXPECT_NEAR(cam.getPosition().x, 0.5f, 1e-3f);
+}
+
+TEST(MmoControlsTest, CollisionRecoveryEasesOutButStillCompressesImmediately) {
+    Graphics::MmoRig rig;
+    rig.distance = 4.0f;
+    rig.eyeHeight = 1.0f;
+    rig.collisionRecoverySpeed = 2.0f;
+    Graphics::Camera cam;
+    const glm::vec3 target(0.5f, 0.0f, 7.5f);
+
+    // Looking +Z places the trailing boom toward -Z. Start behind a wall so the
+    // first resolved pose is collision-compressed rather than startup-smoothed.
+    bool wallPresent = true;
+    rig.solidAt = [&wallPresent](const glm::ivec3& c) {
+        return wallPresent && c.z <= 5;
+    };
+    rig.update(cam, target, 90.0f, 0.0f, 0.1f);
+    const float compressed = rig.resolvedBoomLength();
+    EXPECT_LT(compressed, rig.distance);
+
+    wallPresent = false;
+    rig.update(cam, target, 90.0f, 0.0f, 0.1f);
+    EXPECT_NEAR(rig.resolvedBoomLength(), compressed + 0.2f, 1e-3f);
+    EXPECT_LT(rig.resolvedBoomLength(), rig.distance);
+
+    // A large frame interval can finish the recovery at the authored boom.
+    rig.update(cam, target, 90.0f, 0.0f, 2.0f);
+    EXPECT_NEAR(rig.resolvedBoomLength(), rig.distance, 1e-3f);
+
+    // Reintroducing the wall must never ease inward through solid geometry.
+    wallPresent = true;
+    rig.update(cam, target, 90.0f, 0.0f, 0.1f);
+    EXPECT_NEAR(rig.resolvedBoomLength(), compressed, 1e-3f);
+}
+
 TEST(MmoControlsTest, ThirdPersonDefaultsToTheMmoRigAndScheme) {
     auto rig = Graphics::makeCameraRig("third_person");
     ASSERT_NE(rig, nullptr);
@@ -184,6 +259,44 @@ TEST(MmoControlsTest, ThirdPersonDefaultsToTheMmoRigAndScheme) {
     EXPECT_EQ(Core::GameShell::defaultSchemeForRig("third_person", "fps"), "wow");
     EXPECT_EQ(Core::GameShell::defaultSchemeForRig("first_person", "fps"), "fps");
     EXPECT_EQ(Core::GameShell::defaultSchemeForRig("overhead", "fps"), "fps");
+}
+
+TEST(MmoControlsTest, GameJsonCameraKnobsConfigureTheResolvedRig) {
+    Graphics::MmoRig rig;
+    Core::GameShell::applyCameraRigDefinition(rig, nlohmann::json{
+        {"distance", 4.0f}, {"distanceMin", 1.0f}, {"distanceMax", 6.0f},
+        {"fov", 55.0f}, {"eyeHeight", 1.65f}, {"orthoScale", 12.0f},
+        {"pitchClampMin", -60.0f}, {"pitchClampMax", 30.0f},
+        {"zoomStep", 0.5f}, {"shoulderOffset", 0.45f},
+        {"adaptiveShoulder", false}, {"shoulderTransitionSpeed", 7.0f},
+        {"collisionRecoverySpeed", 9.0f},
+    });
+    EXPECT_FLOAT_EQ(rig.distance, 4.0f);
+    EXPECT_FLOAT_EQ(rig.distanceMin, 1.0f);
+    EXPECT_FLOAT_EQ(rig.distanceMax, 6.0f);
+    EXPECT_FLOAT_EQ(rig.fov, 55.0f);
+    EXPECT_FLOAT_EQ(rig.eyeHeight, 1.65f);
+    EXPECT_FLOAT_EQ(rig.orthoScale, 12.0f);
+    EXPECT_FLOAT_EQ(rig.pitchClampMin, -60.0f);
+    EXPECT_FLOAT_EQ(rig.pitchClampMax, 30.0f);
+    EXPECT_FLOAT_EQ(rig.zoomStep, 0.5f);
+    EXPECT_FLOAT_EQ(rig.shoulderOffset, 0.45f);
+    EXPECT_FALSE(rig.adaptiveShoulder);
+    EXPECT_FLOAT_EQ(rig.shoulderTransitionSpeed, 7.0f);
+    EXPECT_FLOAT_EQ(rig.collisionRecoverySpeed, 9.0f);
+}
+
+TEST(MmoControlsTest, TheControllerAppliesAnAuthoredRigFovToTheLiveCamera) {
+    Core::GameplayCameraController ctl;
+    auto rig = std::make_unique<Graphics::MmoRig>();
+    rig->fov = 62.0f;
+    ctl.setRig(std::move(rig));
+    ctl.setScheme(std::make_unique<Input::MmoScheme>());
+    Input::InputManager input;
+    Graphics::Camera cam;
+
+    ctl.update(kDt, input, nullptr, cam, false, false);
+    EXPECT_FLOAT_EQ(cam.getFovYDegrees(), 62.0f);
 }
 
 TEST(MmoControlsTest, EaseYawTakesTheShortArcAndSnapsWithinAStep) {
@@ -226,6 +339,33 @@ TEST(MmoControlsTest, TheCameraEasesBackBehindTheBodyWhenItTurnsOrMoves) {
     input.injectMouseButton(GLFW_MOUSE_BUTTON_RIGHT, 10.0f);
     ctl.update(kDt, input, &ch, cam, false, true);
     EXPECT_NEAR(glm::degrees(ch.getYaw()), 90.0f, 1e-2f) << "body faces +x (atan2 convention: yaw 90 deg)";
+}
+
+TEST(MmoControlsTest, TheCameraFollowsExternallyDrivenPathMovement) {
+    auto physics = std::make_unique<Physics::PhysicsWorld>();
+    Scene::AnimatedVoxelCharacter ch(physics.get(), glm::vec3(0.0f));
+    Core::GameplayCameraController ctl;
+    Input::InputManager input;
+    Graphics::Camera cam;
+    ASSERT_TRUE(ctl.setRigByName("third_person"));
+    ASSERT_TRUE(ctl.setSchemeByName("wow"));
+
+    // The path walker owns locomotion, so the gameplay controller does not
+    // drive the body. A moving body facing +Z still pulls a stale orbit back
+    // toward the behind-body yaw of +90 degrees.
+    ch.setFacingYaw(0.0f);
+    ch.setMoveVelocity(glm::vec3(0.0f, 0.0f, 2.0f));
+    input.setYawPitch(-45.0f, -12.0f);
+    ctl.setFollowExternalMotion(true);
+    ctl.update(0.1f, input, &ch, cam, /*advance=*/true, /*drive=*/false);
+    EXPECT_NEAR(input.getYaw(), -30.0f, 0.01f);
+
+    // A deliberate mouse orbit still wins over automatic follow.
+    input.setYawPitch(-45.0f, -12.0f);
+    input.injectMouseButton(GLFW_MOUSE_BUTTON_LEFT, 10.0f);
+    ch.setMoveVelocity(glm::vec3(0.0f, 0.0f, 2.0f));
+    ctl.update(0.1f, input, &ch, cam, /*advance=*/true, /*drive=*/false);
+    EXPECT_FLOAT_EQ(input.getYaw(), -45.0f);
 }
 
 // An injected tap must be observable for the whole frame it arrives in, whatever the

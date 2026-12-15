@@ -6,7 +6,7 @@ The gate is `dist < radius`. But the attenuation curve is
 which is 2.3% of peak at HALF the radius and 0.38% at 80% of it. So "in range" and
 "contributes something a human can see" are very different questions.
 
-Probe 19 counts, per fragment and BEFORE any march, how many in-range lights clear
+Probe 20 counts, per fragment and BEFORE any march, how many in-range lights clear
 1/255, 1/1024 and 1/4096 of a unit contribution (R, G, B).
 
 WHY IT DECIDES THE PLAN:
@@ -135,7 +135,7 @@ try:
             'dist_to_viewer': {'min': round(min(dists), 2), 'median': round(statistics.median(dists), 2),
                                'max': round(max(dists), 2)} if dists else None,
             'in_range': probe_counts(name, 18),
-            'contributing': probe_counts(name, 19),
+            'contributing': probe_counts(name, 20),
         }
         res[name] = entry
         ir = entry['in_range'] or {}

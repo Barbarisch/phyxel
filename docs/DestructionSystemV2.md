@@ -1,7 +1,8 @@
 # Destruction System v2 — Breakable Objects (design)
 
-> Status (corrected 2026-10-07): **partly built.** Shipped: Phase 0 (material break model), P2.1–P2.3,
-> U0, U1, U2 (analyzer), U4 v1, U6 v1, anti-tunneling, anisotropic blast, Phase 5 damage visualization;
+> Status (corrected 2026-12-03): **partly built.** Shipped: Phase 0 (material break model), P2.1–P2.3,
+> U0, U1, U2 (analyzer), U4 v1, U6 v1, anti-tunneling, anisotropic blast, Phase 5 damage visualization,
+> the equipped-axe contact/kerf path, and volume-conserving harvest of sleeping coherent bodies;
 > each carries a SHIPPED note in its section. Read a section's own status before assuming. Supersedes and continues the
 > original v1 design (the P1–P5 roadmap; P1–P3 shipped), which now lives in this file as
 > **Appendix A**. This
@@ -20,10 +21,10 @@ Make things in the world break in a **realistic, tactile** way — and mean four
 
 | Feel quality | What it means | Today |
 |---|---|---|
-| **Coherent fracture / topple** | A cut tree falls as a *trunk*; a severed wall drops as a *slab* — pieces stay rigid, tumble, and settle. Not a particle spray, not a vanish. | **Missing** (roadmap P5). Severed pieces scatter as independent particles. |
-| **Progressive damage** | Cracks appear, hits accumulate, materials chip / splinter / powder differently. You feel each blow land. | **Partial.** Accumulation model exists (cube-only); *visible* cracks (P4) do not. |
-| **Tool-driven impact** | What you hold matters (axe vs pick vs fist); a real swing with wind-up + impact, not an instant delete. | **Missing.** Break is a keypress with (mostly) zero impulse; no tool affinity, no swing. |
-| **Gatherable aftermath** | Broken things leave *persistent, pickup-able* resources (logs, rubble, shards) that feed crafting/survival. | **Missing.** Debris times out (25–30 s) and vanishes. |
+| **Coherent fracture / topple** | A cut tree falls as a *trunk*; a severed wall drops as a *slab* — pieces stay rigid, tumble, and settle. Not a particle spray, not a vanish. | **Shipped for the tree and opt-in world-fragment paths.** Furniture and legacy world fragments use `CoherentFragmentManager`; the switched VoxFound path extracts severed crowns into its body simulation. Broader/default routing remains partial. |
+| **Progressive damage** | Cracks appear, hits accumulate, materials chip / splinter / powder differently. You feel each blow land. | **Partial.** Accumulation and Phase 5 visualization ship for full cubes; the geometric tree kerf provides visible multi-hit progress. General sub-voxel crack state remains open. |
+| **Tool-driven impact** | What you hold matters (axe vs pick vs fist); a real swing with wind-up + impact, not an instant delete. | **Shipped for the axe/tree loop.** `iron_axe` selects the authored `chop_axe` family; its live axe-head transform must contact wood before the VoxFound kerf is carved. Other tools/material affinities remain partial. |
+| **Gatherable aftermath** | Broken things leave *persistent, pickup-able* resources (logs, rubble, shards) that feed crafting/survival. | **Shipped at runtime for settled rubble and coherent bodies.** Gather converts material volume to whole inventory units with fractional carry and removes the harvested body; awake/toppling bodies are excluded. Cross-restart object persistence remains separate work. |
 
 Scope — **all four** thing-types must be breakable, but their representations differ, so each needs a
 different amount of object-awareness work (§6):
@@ -58,6 +59,15 @@ What is **shipped and working** (cited, verified from source):
   `findConnectedComponents` (BFS, `:549`) → `mergeVoxelsGreedy` → `VoxelDynamicsWorld::createBody`
   (compound `VoxelRigidBody`). **Fragments ≥ `MIN_FRAGMENT_VOXELS=4` become real rigid bodies that
   fall coherently.** Smaller ones become GPU particles. Capped `MAX_DYNAMIC_FURNITURE=16`.
+- **Tree topple path** — `CoherentFragmentService` and `CoherentFragmentManager` own the legacy
+  connected fragment/body/render lifecycle, while the current VoxFound chop path extracts the severed
+  crown into `BodySimRef`. Both retain the tree as a coherent body through fall and settle.
+- **Physical axe contact** — the equippable `iron_axe` resolves to the authored `chop_axe` animation
+  family. At the hit frame, the live held axe head must overlap wood before a geometric kerf is carved;
+  severing then releases the crown instead of deleting it instantly.
+- **Gatherable settled matter** — the gather verb consumes fine rubble, sleeping legacy coherent
+  fragments, and sleeping switched-world bodies. Yield is based on fine-voxel volume, fractional
+  material volume carries between calls, and awake bodies cannot be gathered mid-topple.
 - **Coherent-fragment primitive** — `VoxelRigidBody` (`engine/include/physics/VoxelRigidBody.h`): a
   compound of `LocalBox`es with computed COM/mass/inertia, stepped by the CPU `VoxelDynamicsWorld`.
   "A single broken voxel has one LocalBox. A piece of furniture has several" (`:12`).
@@ -67,10 +77,11 @@ What is **shipped and working** (cited, verified from source):
   (`ChunkRenderManager.cpp:25`), ~5–8× recovery. *Live* debris uses the dynamic pipeline (particle/
   kinematic), not the static greedy-mesher.
 
-**The single most important fact for this design:** the *coherent falling piece* mechanism the user
-wants **already exists** in `DynamicFurnitureManager::shatter`. It is fenced inside furniture. The core
-of v2 is **generalizing it** and routing `collapseUnsupported`'s severed components into it instead of
-`dropDetachedCell`.
+**The single most important current fact:** coherent falling pieces are no longer fenced inside
+furniture. The legacy world-fragment owner and the switched VoxFound body simulation both carry
+severed tree geometry through fall, settle, and harvest. The remaining generalization work is making
+that routing universal/default for other world fragments and completing the broader persistence and
+tool-affinity design.
 
 The `Cube::Bond` 6-direction graph and the `ForceSystem` mouse path that was its only consumer were
 **deleted 2026-10-04** (DebrisInteractionPlan D3) — neither was wired into any live break decision. Appendix A (the v1 design) chose flood-fill connectivity over bonds;
@@ -78,28 +89,23 @@ v2 keeps that choice (§9).
 
 ---
 
-## 3. The gap — what "realistic tactile" needs that's missing
+## 3. Remaining gaps after the shipped tree loop
 
-1. **Coherent fragments for the WORLD, not just furniture.** `collapseUnsupported` identifies the
-   severed set correctly; it just needs to hand that set to the furniture-style `createBody` path.
-2. **Object-awareness for trees.** A tree is anonymous log/leaf voxels (`ObjectTemplateManager.cpp:430`
-   stamps flora straight into chunks; no registry entry). To "fell a tree" we must identify the
-   connected tree voxels at runtime (flood-fill). **Caveat (audited, §14-H1):** the existing collapse
-   flood is *terrain-tuned* — a component that exceeds `MAX_FLOOD=3000` is treated as the supported main
-   mass, so a large tree/canopy severed at the trunk would be **misclassified as ground and refuse to
-   fall**. Tree felling therefore needs its own object-aware identification (flood by material/tag with
-   its own budget), not a straight reuse of `collapseUnsupported`.
-3. **Directional topple, not just fall.** A rigid body severed at its base and released under gravity
-   already gets angular velocity from its offset COM, but a tree should *hinge* about its cut, not
-   free-drop. Needs a small torque/pivot bias.
-4. **Data-driven material break behavior.** Only 5 materials (Stone/Glass/Wood/Metal/Dirt) have tuned
-   `toughness/s1/s2/absorption`, hardcoded as C++ `if`-chains (`DamageSystem.cpp:37-47`). The other
-   ~96 fall back to `bondStrength*120`. These belong in `materials.json`.
-5. **Gatherable settle.** Debris must be able to *become* a persistent resource item on settling,
-   instead of always timing out.
-6. **Tool + swing layer.** An equippable tool that drives the damage energy, plus a swing animation and
-   an impact event (ties the open axe/swing feedback, `docs/feedback/inbox.md:15`).
-7. **Visible progressive damage.** Cracks/darkening on damaged-but-unbroken voxels (P4).
+The original gap list in this section is now historical: tree identification, directional hinge
+topple, the axe swing/contact path, data-driven break profiles, full-cube damage visualization, and
+runtime gathering have shipped. The remaining work is narrower:
+
+1. **Universal/default coherent routing.** Trees, furniture, opted-in legacy world fragments, and
+   switched VoxFound bodies have coherent paths. Other severed world geometry still needs one default,
+   budget-aware route rather than a mix of opt-in coherent handling and particle fallback.
+2. **Durable aftermath identity.** Runtime gatherability is complete, but a sleeping fragment is not
+   yet a persisted/addressable placed object that survives a save/restart as the same harvest target.
+3. **Tool breadth.** The axe/tree loop is physical and authored. Pick, hammer, fist, and general
+   tool/material affinity coverage still need the same end-to-end treatment.
+4. **Sub-voxel progressive visualization.** Full cubes display accumulated damage and trees show a
+   geometric kerf, but arbitrary sub/micro-voxel objects do not yet share a general crack-state channel.
+5. **Population and fallback policy.** The measured coherent-body budgets and retirement tiers still
+   need to govern large persistent populations without silently degrading the hero object.
 
 ---
 

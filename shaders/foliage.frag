@@ -77,6 +77,8 @@ struct PointLightGPU {
     vec4 positionAndRadius;
     vec4 colorAndIntensity;
     vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    vec4 lobeCenterOffset[4];
+    vec4 lobeHalfExtent[4];
 };
 struct SpotLightGPU {
     vec4 positionAndRadius;
@@ -96,6 +98,9 @@ layout(std430, set = 0, binding = 3) readonly buffer LightBuffer {
 layout(set = 0, binding = 9) uniform sampler2D shadowMapNear;   // near cascade
 
 layout(location = 0) out vec4 outColor;
+// TreeSystemPlan phase 4 (dense-forest sprig cost): the switched world's sprig DEPTH PRE-PASS pipeline sets this --
+// every cut-out discard above the lighting runs, then the fragment ends (depth only; lighting compiled out)
+layout(constant_id = 0) const bool kDepthOnly = false;
 
 // 4x4 ordered Bayer dither (same pattern as far_tree_mesh.frag): stable per-pixel
 // threshold, no temporal shimmer.
@@ -126,6 +131,7 @@ void main() {
     vec4 texel = (cls == 1u) ? texture(textureArrayHi, vec3(uv, float(layer)))
                              : texture(textureArray,   vec3(uv, float(layer)));
     if (texel.a < 0.5) discard;
+    if (kDepthOnly) { outColor = vec4(0.0); return; }
     vec3 col = texel.rgb;
 
     // ---- Canopy volume lighting -------------------------------------------------------
@@ -164,7 +170,12 @@ void main() {
         const vec3 up = vec3(0.0, 1.0, 0.0);
         vec3 worldP = vWorldPos + ubo.cameraWorld;
         for (uint i = 0u; i < lights.numPointLights && i < 32u; ++i) {
-            vec3  lp     = lights.pointLights[i].positionAndRadius.xyz;
+            vec3  lp     = phxSparseAreaLightSample(
+                lights.pointLights[i].positionAndRadius.xyz,
+                lights.pointLights[i].extentAndPad.yzw,
+                lights.pointLights[i].lobeCenterOffset,
+                lights.pointLights[i].lobeHalfExtent,
+                vWorldPos);
             float radius = lights.pointLights[i].positionAndRadius.w;
             float dist   = length(lp - vWorldPos);
             if (dist >= radius) continue;

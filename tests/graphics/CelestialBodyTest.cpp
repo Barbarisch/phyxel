@@ -185,6 +185,22 @@ TEST(CelestialBody, MissingOrEmptyConfigFallsBackToTheDefaultSky) {
     EXPECT_EQ(SkyBodies::fromJson("not an object").bodies.size(), 2u);
 }
 
+TEST(CelestialBody, SpaceModeIsFullSphereAndVisualOnlyByDefault) {
+    const SkyBodies space = SkyBodies::fromJson({{"mode", "space"}});
+    EXPECT_TRUE(space.fullSphereSpace);
+    EXPECT_FALSE(space.lightsWorld)
+        << "a star backdrop must not silently relight an authored interior";
+
+    const SkyBodies lit = SkyBodies::fromJson({{"mode", "space"}, {"lightsWorld", true}});
+    EXPECT_TRUE(lit.fullSphereSpace);
+    EXPECT_TRUE(lit.lightsWorld);
+    EXPECT_EQ(SkyBodies::fromJson(space.toJson()).toJson().at("mode"), "space");
+
+    const SkyBodies graded = SkyBodies::fromJson({{"exposure", 10.0f}, {"tonemapCurve", 0}});
+    EXPECT_FLOAT_EQ(graded.exposure, 10.0f);
+    EXPECT_EQ(graded.tonemapCurve, 0);
+}
+
 // Round-tripping must preserve every field, or a game.json written back out would quietly drift.
 TEST(CelestialBody, ConfigRoundTripsThroughJson) {
     SkyBodies original = SkyBodies::defaultSky();
@@ -197,9 +213,13 @@ TEST(CelestialBody, ConfigRoundTripsThroughJson) {
     extra.planeTilt = glm::radians(25.0f);
     extra.tint = glm::vec3(1.0f, 0.8f, 0.7f);
     original.bodies.push_back(extra);
+    original.fullSphereSpace = true;
+    original.lightsWorld = false;
 
     const SkyBodies back = SkyBodies::fromJson(original.toJson());
     ASSERT_EQ(back.bodies.size(), original.bodies.size());
+    EXPECT_EQ(back.fullSphereSpace, original.fullSphereSpace);
+    EXPECT_EQ(back.lightsWorld, original.lightsWorld);
     for (size_t i = 0; i < back.bodies.size(); ++i) {
         const auto& a = original.bodies[i];
         const auto& b = back.bodies[i];

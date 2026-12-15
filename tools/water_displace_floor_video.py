@@ -25,7 +25,7 @@ def srt_time(t):
 def pit(api):
     api.debug("clear_dynamics")
     for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
-    box = {**g.PIT_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False}
+    box = {**g.PIT_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False}
     cr = api.debug("water_av_create", box)
     if "error" in cr and cr.get("recorded_m3"):
         cr = api.debug("water_av_create", {**box, "seed": "spans"}); api.debug("water_av_destroy", {"id": cr["volume"]["id"], "discard": True})

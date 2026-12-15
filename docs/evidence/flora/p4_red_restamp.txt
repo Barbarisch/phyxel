@@ -1,0 +1,36 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.Restamp*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant
+[32m[10:24:39.923] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:24:40.162] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:24:40.163] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:24:40.184] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:24:47.672] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:24:47.672] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.34656 s[0m
+[32m[10:24:47.672] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:24:47.672] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:24:47.672] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[restamp] 127 plants stamped at G=40; diff: 1 groups (0 plants), 158867 voxels; orphan 158867, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(210): error: Expected: (plants) > (1u), actual: 0 vs 1
+the tick changes several plants
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(212): error: Expected equality of these values:
+  orphan
+    Which is: 158867
+  0u
+    Which is: 0
+G changes plants only: every changed voxel belongs to a plant
+
+[  FAILED  ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant (23493 ms)
+[----------] 1 test from FloraRuntime (23493 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (23494 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant
+
+ 1 FAILED TEST

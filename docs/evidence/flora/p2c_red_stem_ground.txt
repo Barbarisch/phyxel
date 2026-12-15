@@ -1,0 +1,27 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraWater.DepthIsOverTheBuiltGround*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraWater
+[ RUN      ] FloraWater.DepthIsOverTheBuiltGroundAtTheStem
+[32m[09:58:04.583] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:58:04.817] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:58:04.817] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:58:04.817] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[stem ground] 221 wet columns, 23 where the built stem ground differs from the column-centre rule
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraWaterTest.cpp(327): error: Expected equality of these values:
+  bad
+    Which is: 23
+  0
+(957,1142) depth 1.355410 vs over the built ground 1.230410; (963,1144) depth 1.088970 vs over the built ground 1.213970; (956,1145) depth 0.603868 vs over the built ground 0.728868; (960,1145) depth 1.323059 vs over the built ground 1.198059; 
+
+[  FAILED  ] FloraWater.DepthIsOverTheBuiltGroundAtTheStem (1786 ms)
+[----------] 1 test from FloraWater (1786 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1787 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraWater.DepthIsOverTheBuiltGroundAtTheStem
+
+ 1 FAILED TEST

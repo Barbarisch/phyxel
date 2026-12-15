@@ -34,6 +34,10 @@ public:
         double recordMs = 0.0, collectMs = 0.0;        ///< CPU wall: recording + uploads (all layers), collect (wait + readback)
         double waitMs = 0.0;                           ///< the part of collect spent waiting on the fence
         double gpuMs = 0.0;                            ///< device time of the last submission (timestamps; 0 = unsupported)
+        uint64_t stageSampleId = 0;                    ///< submission serial of the latest sampled stage split
+        double stageWholeMs = 0.0;
+        double stageSetupMs = 0.0, stageAdvectMs = 0.0, stagePropagationMs = 0.0;
+        double stageComponentsMs = 0.0, stageSlopeLimitMs = 0.0, stageReadbackMs = 0.0;
         long uploadBytes = 0, readBytes = 0;
     };
     RippleGpu() = default;
@@ -99,15 +103,26 @@ private:
         bool active = false;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         std::vector<std::pair<uint64_t, bool>> layers;   ///< (layer uid, stepped - not only advected)
+        uint64_t stageSampleId = 0;
+        uint32_t stageQueryCount = 0;
+        std::vector<uint8_t> stageLabels;                ///< interval i is query[i] -> query[i+1]
     };
     void consume(int k, const std::vector<RippleLayer*>& live);
     Sub m_subs[kRing];
     int m_cur = 0;                               ///< the slot this frame records into
     VkCommandPool m_pool = VK_NULL_HANDLE;
     VkQueryPool m_queries = VK_NULL_HANDLE;      ///< 2 per slot
+    VkQueryPool m_stageQueries = VK_NULL_HANDLE; ///< sampled observation-only stage timestamps
+    static constexpr uint32_t kStageSamplePeriod = 30;
+    static constexpr uint32_t kMaxStageQueries = 128;
     float m_tsPeriodNs = 0.0f;
     VkCommandBuffer m_cmd = VK_NULL_HANDLE;      ///< this frame's recording (null until the first record)
     bool m_limiterFault = false;
+    uint64_t m_submissionSerial = 0;
+    bool m_stageProfileActive = false;
+    uint32_t m_stageQueryCount = 0;
+    std::vector<uint8_t> m_stageLabels;
+    void stageMark(uint8_t label);
     std::string m_spv, m_spvLimit;
     std::unordered_map<uint64_t, State> m_states;
     // 58.3 item 1: a dropped state's two pipelines kept for the next state (rebound to its buffers) - a new layer's state was 2.7-2.8

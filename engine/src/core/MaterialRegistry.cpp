@@ -134,6 +134,9 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
         def.resolution = matJson.value("resolution", 512);
         def.emissiveStrength = matJson.value("emissiveStrength", 0.0f);
         def.emissiveThreshold = matJson.value("emissiveThreshold", 0.55f);
+        def.flora = matJson.value("flora", std::string());
+        def.textureOf = matJson.value("textureOf", std::string());
+        def.floraGlow = matJson.value("floraGlow", false);
 
         if (def.name.empty()) {
             LOG_WARN("MaterialRegistry", "Skipping material with empty name");
@@ -189,6 +192,9 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
             matJson["emissiveThreshold"] = mat.emissiveThreshold;
         }
         if (mat.resolution != 512) matJson["resolution"] = mat.resolution;
+        if (!mat.flora.empty()) matJson["flora"] = mat.flora;
+        if (!mat.textureOf.empty()) matJson["textureOf"] = mat.textureOf;
+        if (mat.floraGlow) matJson["floraGlow"] = true;
         // Always serialize physics: LOAD reads a "physics" block for ANY material (loadFromJson only
         // checks matJson.contains("physics"), not the category), so SAVE must be symmetric — the old
         // `if (hasPhysics())` [category=="material"] gate silently dropped the physics of non-"material"
@@ -225,6 +231,7 @@ void MaterialRegistry::assignAtlasIndices() {
     uint16_t next[2] = {0, 0};  // [0] = next 512 layer, [1] = next 1024 layer
     for (int i = 0; i < static_cast<int>(materials_.size()); i++) {
         materials_[i].materialID = i;
+        if (!materials_[i].textureOf.empty()) continue;   // an alias: takes its target's layers below
         const int cls = materials_[i].resClass();
         const uint16_t classBit = (cls == 1) ? RES_CLASS_BIT : 0;
         const uint16_t base = next[cls];
@@ -235,6 +242,21 @@ void MaterialRegistry::assignAtlasIndices() {
     }
     textureCount512_  = next[0];
     textureCount1024_ = next[1];
+    // docs/TreeSystemPlan.md 2b: `textureOf` aliases reuse the target's layers (a twig is drawn with its bark)
+    for (auto& m : materials_) {
+        if (m.textureOf.empty()) continue;
+        const MaterialDef* target = nullptr;
+        for (const auto& c : materials_)
+            if (c.name == m.textureOf && c.textureOf.empty()) target = &c;
+        if (!target) {
+            LOG_ERROR("MaterialRegistry", "material '" + m.name + "': textureOf '" + m.textureOf +
+                                          "' is not a material with its own textures");
+            for (int face = 0; face < 6; face++) m.atlasIndices[face] = INVALID_TEXTURE_INDEX;
+            continue;
+        }
+        m.atlasIndices = target->atlasIndices;
+        m.resolution = target->resolution;
+    }
 }
 
 void MaterialRegistry::rebuildLookupCache() {
@@ -319,8 +341,25 @@ int MaterialRegistry::addMaterial(const MaterialDef& def) {
 
     MaterialDef newDef = def;
     newDef.materialID = static_cast<int>(materials_.size());
-    for (int face = 0; face < 6; face++) {
-        newDef.atlasIndices[face] = static_cast<uint16_t>(newDef.materialID * 6 + face);
+    if (newDef.textureOf.empty()) {   // its own six layers, next in its class (counted: getTextureCount stays exact)
+        const int cls = newDef.resClass();
+        int& next = cls == 1 ? textureCount1024_ : textureCount512_;
+        for (int face = 0; face < 6; face++)
+            newDef.atlasIndices[face] = static_cast<uint16_t>((cls == 1 ? RES_CLASS_BIT : 0) | (next + face));
+        next += 6;
+    }
+    if (!newDef.textureOf.empty()) {   // docs/TreeSystemPlan.md 2b: an alias draws its target's layers
+        const MaterialDef* target = nullptr;
+        for (const auto& c : materials_)
+            if (c.name == newDef.textureOf && c.textureOf.empty()) target = &c;
+        if (target) {
+            newDef.atlasIndices = target->atlasIndices;
+            newDef.resolution = target->resolution;
+        } else {
+            LOG_ERROR("MaterialRegistry", "material '" + newDef.name + "': textureOf '" + newDef.textureOf +
+                                          "' is not a material with its own textures");
+            for (int face = 0; face < 6; face++) newDef.atlasIndices[face] = INVALID_TEXTURE_INDEX;
+        }
     }
 
     materials_.push_back(std::move(newDef));

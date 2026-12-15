@@ -19,7 +19,7 @@ import argparse, json, math, pathlib, statistics, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
-H, TOP, X0, Z0, L, W = 1.0 / 9.0, 16, 4, 2, 60, 28
+H, TOP, X0, Z0, L, W = 1.0 / 8.0, 16, 4, 2, 60, 28
 CAM = {"x": X0 + L / 2, "y": TOP + 5.0, "z": Z0 - 3.0}
 DROPS = [(CAM["x"] + 6 * math.cos(a), Z0 + 4 + 3 * (1 + math.sin(a))) for a in [k * 0.9 for k in range(12)]]
 

@@ -1,0 +1,34 @@
+{
+  "schema": "phyxel.character-parts.v1",
+  "templates": [
+    {
+      "id": "humanoid_face_features",
+      "collision": "visual_only",
+      "lod": "automatic",
+      "attachments": [
+        {
+          "bone": "Head",
+          "shape": "cluster",
+          "label": "face_features",
+          "parts": [
+            {"label": "left_eye", "size": [0.034, 0.018, 0.012], "offset": [-0.052, 0.060, 0.124], "color": [0.08, 0.06, 0.05, 1.0], "roughness": 0.7},
+            {"label": "right_eye", "size": [0.034, 0.018, 0.012], "offset": [0.052, 0.060, 0.124], "color": [0.08, 0.06, 0.05, 1.0], "roughness": 0.7},
+            {"label": "left_brow", "size": [0.043, 0.011, 0.011], "offset": [-0.052, 0.090, 0.122], "color": [0.12, 0.08, 0.05, 1.0], "roughness": 0.9},
+            {"label": "right_brow", "size": [0.043, 0.011, 0.011], "offset": [0.052, 0.090, 0.122], "color": [0.12, 0.08, 0.05, 1.0], "roughness": 0.9},
+            {"label": "nose", "size": [0.024, 0.052, 0.020], "offset": [0.0, 0.004, 0.132], "color": [0.55, 0.35, 0.27, 1.0], "roughness": 0.72},
+            {"label": "mouth", "size": [0.052, 0.012, 0.012], "offset": [0.0, -0.050, 0.126], "color": [0.30, 0.12, 0.11, 1.0], "roughness": 0.76}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "humanoid_soft_boots",
+      "collision": "visual_only",
+      "lod": "automatic",
+      "attachments": [
+        {"bone": "LeftFoot", "shape": "faceted", "label": "left_boot", "size": [0.16, 0.12, 0.25], "offset": [0.0, 0.0, 0.06], "tipScale": [0.82, 1.0, 1.08], "color": [0.05, 0.06, 0.08, 1.0], "roughness": 0.72, "metallic": 0.03},
+        {"bone": "RightFoot", "shape": "faceted", "label": "right_boot", "size": [0.16, 0.12, 0.25], "offset": [0.0, 0.0, 0.06], "tipScale": [0.82, 1.0, 1.08], "color": [0.05, 0.06, 0.08, 1.0], "roughness": 0.72, "metallic": 0.03}
+      ]
+    }
+  ]
+}

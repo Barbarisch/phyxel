@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "core/voxfound/LodBuilderGpu.h"
 #include "core/voxfound/Mesher.h"
 #include "core/voxfound/StorageLab.h"
@@ -127,6 +128,7 @@ TEST_F(VoxFoundLodBuilderGpu, EngineForestAreaEqualsTheReference) {
     ASSERT_TRUE(fs::exists(root / "resources" / "templates_g8")) << "repo root not found from " << fs::current_path();
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     gen.loadBiomes((root / "resources" / "biomes.json").string());
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     // the engine's area for chunk (255, 0, 3): the chunk plus a 1 m margin (forEachRegionChunk)
     const glm::ivec3 c(255, 0, 3);
     VoxelArea a = buildTerrainArea(gen, c * 32 - 1, glm::ivec3(34));

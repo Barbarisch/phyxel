@@ -30,6 +30,8 @@ set_target_properties(phyxel_stress_tests PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 
+phyxel_copy_python_runtime(phyxel_stress_tests)
+
 # Register with CTest
 add_test(NAME phyxel_stress_tests COMMAND phyxel_stress_tests)
 set_tests_properties(phyxel_stress_tests PROPERTIES

@@ -26,7 +26,7 @@ def check(name, cond, got):
 
 
 def recorded(api):
-    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "seed": "none"})
+    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "seed": "none"})
     if "error" not in r:   # it made a volume: the record held nothing - undo it
         api.debug("water_av_destroy", {"id": r["volume"]["id"], "discard": True})
         return 0.0
@@ -42,7 +42,7 @@ def state(api):
 
 
 def wake(api):
-    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "seed": "spans"})
+    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "seed": "spans"})
     if "error" in r: raise SystemExit(f"wake: {r}")
     time.sleep(0.5)
     return api.debug("water_av_list").get("total_mass")

@@ -1,0 +1,18 @@
+surface at (8180, 120): 24
+S1 +25 y: plants None, voxels None, re-stamp frames None, max re-stamp frame None ms; recorder: {'frames': 1172, 'max_ms': 549.9420166015625, 'p99_ms': 213.3665008544922, 'p50_ms': 206.2987060546875}; first row keys ['camera', 'frame', 'frame_ms', 'gpu', 'gpu_resolved', 'gpu_serial', 'path_progress', 'phases', 'streaming']
+S2 40 enchanted oaks: max uploaded lights 0 / budget 32; ids before 0, after 0, kept 0%
+S3 build {"success": false, "error": "no ground under the footprint", "refused_at": null, "voxels_changed": null}: plant voxels in the footprint before 0, after 0, +100 y 0
+S4 cold: {'frames': 1427, 'max_ms': 606.2421875, 'p99_ms': 376.5398864746094, 'p50_ms': 8.01729965209961}; path progress 1.00; resident chunks min 0 max 0
+S4 warm: {'frames': 1248, 'max_ms': 958.1447143554688, 'p99_ms': 640.8502197265625, 'p50_ms': 3.4927000999450684}; path progress 0.98; resident chunks min 0 max 0
+RESULTS: {
+ "S1 re-stamp landed": false,
+ "S1 every frame <= 4 ms (expected FAIL)": false,
+ "S2 lights within budget at every sample": true,
+ "S2 light ids kept across +30 y (>= 80 %)": false,
+ "S3 no plant voxel in the footprint after the build": false,
+ "S3 none regrowing +100 y": true,
+ "S4 cold flight completes, streaming never empty": false,
+ "S4 warm flight completes, streaming never empty": false
+}
+
+[exited with code 0]

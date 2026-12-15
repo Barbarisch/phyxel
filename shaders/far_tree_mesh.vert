@@ -36,7 +36,8 @@ layout(push_constant) uniform PushConstants {
     vec2 tileOriginRel;   // (tile min corner - camera).xz
     vec2 tileOriginAbs;   // exact world-space min corner
     vec2 fadeIn;          // fade-in band (world units, camera distance)
-    float baseHeight;     // species card height (mesh is UNSCALED; kept for layout stability)
+    float baseHeight;     // >= 0: template mesh, UNSCALED (card height, unused); < 0: normalized forge-v2 bucket
+                          // mesh, scaled per instance (docs/TreeSystemPlan.md 2d.2)
     float minFade;        // residency handoff floor: 1 = real chunks under this tile are NOT
                           // resident yet, stay fully solid regardless of distance
     vec2 levelBand;       // [lo, hi) camera-distance window THIS DRAW'S chain level owns.
@@ -78,6 +79,11 @@ void main() {
     // same size. Correspondence at the handoff beats artificial variety — the near field is
     // the ground truth this tier degrades from.
     vec3 rp3 = inPos;
+    // docs/TreeSystemPlan.md §3.6 (2d.2): a forge-v2 tree's far mesh is its species' bucket mesh, normalized to unit height
+    // and unit crown radius; it is scaled by THIS plant's own height (y) and canopyR (x, z) -- its size at its life
+    // state, the same numbers its card carries. Not jitter: the instance's size IS the stamped plant's (FarFloraSize).
+    // baseHeight >= 0: a template mesh (pool-v1), drawn unscaled exactly as before.
+    if (pc.baseHeight < 0.0) rp3 = inPos * vec3(inInstCanopyR, inInstPosH.w, inInstCanopyR);
 
     // Trunk base in the camera-relative frame.
     vec3 base = vec3(pc.tileOriginRel.x + inInstPosH.x,

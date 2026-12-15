@@ -1,0 +1,7 @@
+ground cube y = 16
+1. placed (landed True): A {'plant': 164124, 'player': 0, 'player_stone': 0}, B {'plant': 147776, 'player': 0, 'player_stone': 0}; re-stamp max frame 2.7245 ms
+stone: {"assemble_bytes": 52616, "assemble_ms": 0.0789, "blocks_filled": 1, "brush": "box", "brush_size": 0, "chunks_changed": 1, "chunks_edited": 1, "chunks_rebuilt":
+2. sever (0 nodes, node 1): {"decay_stage": 0, "life_state": "alive", "record": {"age0": 60.0, "cutHeight": 0.0, "deathCause": "", "felled": false, ; notch: {"decay_stage": 0, "life_state": "stunted", "record": {"age0": 60.0, "cutHeight": 0.0, "deathCause": "", "felled": false; after +40 y: A {'plant': 33485, 'player': 512, 'player_stone': 512}, B {'plant': 55725, 'player': 0, 'player_stone': 0}, stone 512/512; landed True True True
+3. undo: {"assemble_ms": 0.0165, "chunks_rebuilt": 2, "error": "", "operation": "box:Stone", "rebuild_ms": 0.4759, "redo_depth": 1, "success": true, "undo_depth": 0, "vo; A {'plant': 33665, 'player': 0, 'player_stone': 0}, B {'plant': 55725, 'player': 0, 'player_stone': 0}, stone 0/512
+4. re-stamp max frames (ms): {'place': 2.7245, 'sever': 2.6612, 'notch': 2.6894, '+40 y': 2.7159}
+RESULT: PASS {"1 the crown crosses the seam": true, "2 stone whole, the only player voxels, plant changed on both sides": true, "3 undo: no player voxel, the plant standing on both sides": true, "4 every small re-stamp frame <= 4 ms": true}

@@ -81,10 +81,14 @@ TEST_F(MaterialRegistryTest, HasCorrectMaterialCount) {
 
 TEST_F(MaterialRegistryTest, HasCorrectTextureCount) {
     ASSERT_TRUE(loaded_);
-    // Every material carries 6 face-texture slots.
+    // Every material with its OWN textures carries 6 face-texture slots; a `textureOf` alias (twig materials,
+    // docs/TreeSystemPlan.md 2b) reuses its target's slots and adds none.
     const auto names = jsonNames();
     ASSERT_FALSE(names.empty());
-    EXPECT_EQ(registry_->getTextureCount(), static_cast<int>(names.size()) * 6);
+    int own = 0;
+    for (const auto& n : names) own += registry_->getMaterial(n)->textureOf.empty() ? 1 : 0;
+    EXPECT_GT(own, 0);
+    EXPECT_EQ(registry_->getTextureCount(), own * 6);
     // Total splits across the two resolution classes (512 + 1024).
     EXPECT_EQ(registry_->getTextureCount(0) + registry_->getTextureCount(1),
               registry_->getTextureCount());
@@ -135,10 +139,19 @@ TEST_F(MaterialRegistryTest, MaterialIDs_CaseSensitive) {
 
 TEST_F(MaterialRegistryTest, TextureIndices_AllUnique) {
     ASSERT_TRUE(loaded_);
+    // Materials with their own textures never share a slot; a `textureOf` alias uses exactly its target's.
     std::set<uint16_t> allIndices;
     for (int mat = 0; mat < registry_->getMaterialCount(); mat++) {
+        const auto* md = registry_->getMaterial(mat);
+        ASSERT_NE(md, nullptr);
+        if (!md->textureOf.empty()) {
+            const auto* target = registry_->getMaterial(md->textureOf);
+            ASSERT_NE(target, nullptr) << md->name;
+            EXPECT_EQ(md->atlasIndices, target->atlasIndices) << md->name;
+            continue;
+        }
         for (int face = 0; face < 6; face++) {
-            allIndices.insert(registry_->getTextureIndex(mat, face));
+            EXPECT_TRUE(allIndices.insert(registry_->getTextureIndex(mat, face)).second) << md->name << " face " << face;
         }
     }
     EXPECT_EQ(static_cast<int>(allIndices.size()), registry_->getTextureCount());

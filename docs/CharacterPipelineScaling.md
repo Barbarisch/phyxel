@@ -33,7 +33,7 @@ RenderCoordinator::buildCharacterFrameData   ONCE per frame, before the shadow p
    shadow pass: one draw per bone group (not yet collapsed — see P2.2b)
 ```
 
-Key invariant that makes the caching work: **a part's offset/scale/color never change.**
+Key invariant that makes the caching work: **a part's offset/scale/color/surface never change.**
 Animation writes only `worldPos`/`worldRot`. So the instance payload is static per character
 and is cached against `RagdollCharacter::partsVersion()`.
 

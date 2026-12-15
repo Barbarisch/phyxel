@@ -58,6 +58,33 @@ TEST(WaterBuoyancy, SmallStonesSinkSlowerThanBigOnes) {
     }
 }
 
+// RiverCarve's sign-off drop: a 1/3 m Wood cube (buoyancy 1.429) is released with
+// its centre 1.5 m above a still 90 m lake. It must lose its entry speed near the
+// surface. In the rejected live trace it reached 86.2 m, struck the bed, and was
+// later launched sideways by pressure, creating detached disturbances far from the
+// drop. This isolated law uses the same size, material ratio, height and 60 Hz tick.
+TEST(WaterBuoyancy, DroppedWoodDoesNotDiveSeveralMetresBeforeFloating) {
+    VoxelDynamicsWorld w;
+    w.setThreadCount(1);
+    w.setFallThreshold(-1000.0f);
+    constexpr float level = 50.0f;
+    constexpr float side = 1.0f / 3.0f;
+    w.setWaterQuery(flatWater(level));
+    VoxelRigidBody* b = w.createVoxelBody(glm::vec3(0.0f, level + 1.5f, 0.0f), glm::vec3(0.5f * side),
+                                          700.0f * side * side * side);
+    b->buoyancy = 1.429f;
+    float minY = b->position.y;
+    for (int i = 0; i < 5 * 60; ++i) {
+        w.stepSimulation(1.0f / 60.0f, 1);
+        minY = std::min(minY, b->position.y);
+    }
+    std::printf("  1/3 m wood drop: minimum centre %.3f m (%.3f m below surface), final %.3f m at %.3f m/s\n",
+                minY, level - minY, b->position.y, b->linearVelocity.y);
+    EXPECT_GE(minY, level - 1.0f)
+        << "the wood block traversed deep lake water before buoyancy recovered it";
+    EXPECT_NEAR(b->position.y, level, 0.25f);
+}
+
 TEST(WaterBuoyancy, BuoyantBodyRisesBreaksSurfaceAndComesToRest) {
     VoxelDynamicsWorld w;
     w.setThreadCount(1);

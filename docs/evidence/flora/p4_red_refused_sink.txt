@@ -1,0 +1,55 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = VegetationGateTest.*
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from VegetationGateTest
+[ RUN      ] VegetationGateTest.KeepVegetationRefusesBuildOverATree
+[32m[09:08:41.118] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:08:41.118] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:08:41.119] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:08:41.120] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:08:41.120] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:08:41.129] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 64 -> cap 70 (micro)[0m
+[33m[09:08:41.130] [WARN] [StructureBuild] REFUSING build at (104,202): 13 tree cells in the footprint (keep_vegetation)[0m
+[       OK ] VegetationGateTest.KeepVegetationRefusesBuildOverATree (14 ms)
+[ RUN      ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords
+[32m[09:08:41.132] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:08:41.132] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:08:41.133] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:08:41.133] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:08:41.134] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:08:41.134] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:08:41.139] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+[32m[09:08:41.140] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:08:41.141] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:08:41.141] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:08:41.141] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:08:41.142] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:08:41.142] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:08:41.147] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+[32m[09:08:41.149] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:08:41.149] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:08:41.149] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:08:41.149] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:08:41.150] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:08:41.150] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:08:41.155] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\VegetationGateTest.cpp(134): error: Value of: calls.empty()
+  Actual: false
+Expected: true
+a refused build felled the lot's plants
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\VegetationGateTest.cpp(135): error: Value of: refused.contains("flora_plants_felled")
+  Actual: true
+Expected: false
+
+[  FAILED  ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords (25 ms)
+[----------] 2 tests from VegetationGateTest (40 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (40 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords
+
+ 1 FAILED TEST

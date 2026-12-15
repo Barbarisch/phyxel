@@ -82,3 +82,37 @@ TEST(NavObstacleTest, ObstacleBoxesBlockAndRerouteNavGraph) {
     auto r4 = npc.getNavGraph()->findPath(from, to, agent);
     EXPECT_TRUE(r4.found) << "oversized box should be skipped, not block the world";
 }
+
+TEST(NavObstacleTest, DynamicObstacleRefreshOpensAndClosesRouteIncrementally) {
+    FlatWorld w;
+    NPCManager npc;
+    npc.setChunkManager(&w.cm);
+
+    bool closed = true;
+    npc.setNavObstacleProvider([&closed]() {
+        if (!closed)
+            return std::vector<std::pair<glm::vec3, glm::vec3>>{};
+        return std::vector<std::pair<glm::vec3, glm::vec3>>{
+            {glm::vec3(15, 16, 0), glm::vec3(16, 19, 32)}};
+    });
+
+    const glm::vec3 from(5.5f, 17.0f, 15.5f), to(25.5f, 17.0f, 15.5f);
+    NavAgentProfile agent;
+    npc.buildNavGrid();
+    ASSERT_NE(npc.getNavGraph(), nullptr);
+    EXPECT_FALSE(npc.getNavGraph()->findPath(from, to, agent).found)
+        << "the initial closed fixture must seal the route";
+
+    closed = false;
+    EXPECT_EQ(npc.refreshNavObstacles(), 1u);
+    EXPECT_TRUE(npc.getNavGraph()->findPath(from, to, agent).found)
+        << "removing a runtime blocker must rebuild the touched columns";
+
+    closed = true;
+    EXPECT_EQ(npc.refreshNavObstacles(), 1u);
+    EXPECT_FALSE(npc.getNavGraph()->findPath(from, to, agent).found)
+        << "restoring the blocker must close the route without a full graph build";
+
+    EXPECT_EQ(npc.refreshNavObstacles(), 0u)
+        << "an unchanged provider must not churn the graph";
+}

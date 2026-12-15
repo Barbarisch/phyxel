@@ -102,6 +102,7 @@ void main() {
                     wetBodies[s].posSlot = vec4(b.pos, uintBitsToFloat(i));
                     wetBodies[s].halfExt = vec4(b.halfExt, 0.0);
                     wetBodies[s].vel     = vec4(b.vel, 0.0);
+                    wetBodies[s].waterDebug = vec4(WATER_DRY, 0.0, 0.0, mat.buoyancy);
                 }
                 break;
             }
@@ -155,7 +156,7 @@ void main() {
     if ((pc.flags & SOLVER_FLAG_WATER) != 0u) {
         vec2 flow;
         const float r = max(b.radius, 1e-3);
-        const float surf = waterSurface(b.pos, b.pos.y + r, flow);
+        float surf = waterSurface(b.pos, b.pos.y + r, flow);
         float f = clamp((surf - (b.pos.y - r)) / (2.0 * r), 0.0, 1.0);
         // WaterCore 31 (M4): inside an awake GPU volume the push is the PRESSURE over the body's faces (water_body_force.glsl), read
         // from this frame's window at the body's own pose: water over a body presses it down, air under it holds nothing up (31.1:
@@ -198,6 +199,7 @@ void main() {
             buoyAccY = -pc.gravity * f * mat.buoyancy;
             b.vel.y  += buoyAccY * pc.dt;
         }
+        if (wetSlot < MAX_WET_BODIES) wetBodies[wetSlot].waterDebug = vec4(surf, f, buoyAccY, mat.buoyancy);
         if (f > 0.0) {
             const vec3 vBeforeWater = b.vel;   // E2: the exchange is drag + current only (buoyancy is static pressure)
             // 24.9: the waterline's radiation damping only - on the velocity RELATIVE TO THE WATER (25.28: on the ground velocity

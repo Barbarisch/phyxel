@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 
+#include "core/MaterialRegistry.h"
 #include "core/ObjectTemplateManager.h"
 #include "core/TemplateLodChain.h"
 #include "core/PlacedObjectManager.h"   // full InteractionPointDef (VoxelTemplate holds a vector of it)
@@ -75,6 +76,10 @@ TEST(TemplateLodChainTest, LevelsShrinkMonotonicallyAndNeverVanish) {
 // Trunk preservation: every level keeps a Log-class stem from the base up to the canopy —
 // a decimated tree must never become a floating canopy with no stick.
 TEST(TemplateLodChainTest, TrunkSurvivesEveryLevel) {
+    // the trunk rescue reads plant categories from the material table (docs/TreeSystemPlan.md §3.10, phase 2b), which
+    // every engine host loads: this test relied on an EARLIER test having loaded it (red when run alone, 2d.2)
+    if (!Core::MaterialRegistry::instance().loadFromJson("resources/materials.json"))
+        GTEST_SKIP() << "resources/materials.json not found (run from repo root)";
     auto levels = TemplateLodChain::build(syntheticOak());
     ASSERT_FALSE(levels.empty());
     for (size_t i = 0; i < levels.size(); ++i) {

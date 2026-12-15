@@ -28,6 +28,9 @@ public:
 
     // Inventory (stored as JSON blob)
     nlohmann::json inventoryData = nlohmann::json::array();
+    // Stable authored loot-container state (contents + lock/open/one-shot flags).
+    nlohmann::json containerData = nlohmann::json::array();
+    std::string equippedMainHand;
     /// Coins (CurrencySystem::Coins as json) - gold is money, not an inventory item.
     nlohmann::json currencyData = nlohmann::json::object();
 
@@ -55,6 +58,8 @@ public:
             {"spawnPoint", {{"x", spawnPoint.x}, {"y", spawnPoint.y}, {"z", spawnPoint.z}}},
             {"deathCount", deathCount},
             {"inventory", inventoryData},
+            {"containers", containerData},
+            {"equippedMainHand", equippedMainHand},
             {"currency", currencyData},
             {"xp", xp},
             {"level", level},
@@ -79,9 +84,13 @@ public:
         deathCount = j.value("deathCount", 0);
         if (j.contains("inventory")) {
             inventoryData = j["inventory"];
+        }
+        if (j.contains("containers")) {
+            containerData = j["containers"];
+        }
+        equippedMainHand = j.value("equippedMainHand", std::string());
         if (j.contains("currency") && j["currency"].is_object())
             currencyData = j["currency"];
-        }
         xp    = j.value("xp", 0);
         level = j.value("level", 1);
         // Absent in every save written before G-150: loads as "never arranged", which is

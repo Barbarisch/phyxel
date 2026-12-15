@@ -119,7 +119,7 @@ std::string ProjectInfo::scaffoldProject(const std::string& name, const std::str
         fs::create_directories(projectPath / "resources" / "dialogues");
         fs::create_directories(projectPath / "resources" / "animated_characters");
 
-        // Write minimal engine.json
+        // Write the editor/runtime configuration.
         nlohmann::json engineJson = {
             {"window", {
                 {"title", name},
@@ -132,7 +132,35 @@ std::string ProjectInfo::scaffoldProject(const std::string& name, const std::str
         if (fout.is_open()) {
             fout << engineJson.dump(2);
             fout.close();
+        } else {
+            throw std::runtime_error("could not create engine.json");
         }
+
+        // A launcher-created project is an authored Empty world, not an
+        // implicit procedural sample.  Keeping the fixed chunk box in the
+        // definition makes the same coordinates resident on every boot;
+        // defaultBootWorldConfig supplies load_saved + overlay_world_db so
+        // edited PXF3 chunks in worlds/default.db win over the empty generator.
+        // Four by two by four chunks gives the editor a useful 128 x 64 x 128 m
+        // canvas around its default camera without requiring external
+        // scaffolding before the first edit.
+        nlohmann::json gameJson = {
+            {"name", name},
+            {"world", {
+                {"type", "Empty"},
+                {"seed", 1},
+                {"streaming", false},
+                {"flora", false},
+                {"from", {0, 0, 0}},
+                {"to", {3, 1, 3}}
+            }}
+        };
+        std::ofstream gameOut(projectPath / "game.json");
+        if (!gameOut.is_open()) {
+            throw std::runtime_error("could not create game.json");
+        }
+        gameOut << gameJson.dump(2) << '\n';
+        gameOut.close();
 
         LOG_INFO("ProjectInfo", "Scaffolded new project: {}", projectPath.string());
         return projectPath.string();

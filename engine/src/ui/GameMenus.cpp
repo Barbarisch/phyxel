@@ -1,5 +1,6 @@
 #include "ui/GameMenus.h"
 #include "core/Inventory.h"
+#include "core/LootContainerManager.h"
 #include "core/HealthComponent.h"
 #include "core/ObjectiveTracker.h"
 #include "core/GameSettings.h"
@@ -605,6 +606,70 @@ void renderInventoryScreen(Core::Inventory* inventory,
     }
     ImGui::End();
     ImGui::PopStyleVar();
+}
+
+void renderLootContainerScreen(Core::LootContainerManager* containers,
+                               Core::Inventory* playerInventory,
+                               std::function<void(const std::string&)> onEquip,
+                               std::function<void()> onClose) {
+    if (!containers || !playerInventory) return;
+    auto* state = containers->activeContainer();
+    if (!state) return;
+
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(720.0f, 520.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.96f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
+    if (ImGui::Begin((state->definition.displayName + "##LootContainer").c_str(),
+                     nullptr, flags)) {
+        ImGui::TextUnformatted("Container");
+        ImGui::SameLine(360.0f);
+        ImGui::TextUnformatted("Inventory");
+        ImGui::Separator();
+        ImGui::BeginChild("ContainerItems", ImVec2(330.0f, 380.0f), true);
+        for (int i = 0; i < state->inventory.size(); ++i) {
+            const auto stack = state->inventory.getSlot(i);
+            if (!stack) continue;
+            ImGui::PushID(i);
+            ImGui::Text("%s x%d", stack->itemId.c_str(), stack->count);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Take"))
+                containers->transferToPlayer(state->definition.id, i,
+                                             stack->count, *playerInventory);
+            ImGui::PopID();
+        }
+        if (state->empty()) ImGui::TextDisabled("Empty");
+        ImGui::EndChild();
+        ImGui::SameLine();
+        ImGui::BeginChild("PlayerItems", ImVec2(330.0f, 380.0f), true);
+        for (int i = 0; i < playerInventory->size(); ++i) {
+            const auto stack = playerInventory->getSlot(i);
+            if (!stack) continue;
+            ImGui::PushID(1000 + i);
+            ImGui::Text("%s x%d", stack->itemId.c_str(), stack->count);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Store"))
+                containers->transferFromPlayer(state->definition.id, i,
+                                               stack->count, *playerInventory);
+            ImGui::SameLine();
+            if (onEquip && ImGui::SmallButton("Equip")) onEquip(stack->itemId);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        if (ImGui::Button("Take All [Space]", ImVec2(170.0f, 32.0f)))
+            containers->transferAllToPlayer(state->definition.id, *playerInventory);
+        ImGui::SameLine();
+        ImGui::TextDisabled("Equip first weapon [R]");
+        ImGui::SameLine();
+        if (ImGui::Button("Close [Esc]", ImVec2(130.0f, 32.0f))) {
+            containers->closeActive();
+            if (onClose) onClose();
+        }
+    }
+    ImGui::End();
 }
 
 // ============================================================================

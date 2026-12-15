@@ -1,0 +1,124 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraModel.GenerationSkip*:FloraModel.SeedlingToSkeleton*:FloraModel.DeadSeedling*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraModel
+[ RUN      ] FloraModel.GenerationSkipEqualsLinearStepping
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(529): error: Expected: (q.generation) > (1000), actual: 0 vs 1000
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(530): error: Expected: (q.state) != (LifeState::Gone), actual: 1-byte object <03> vs 1-byte object <03>
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(531): error: Expected: (ms) < (5.0), actual: 537.76859999999999 vs 5
+
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping (541 ms)
+[ RUN      ] FloraModel.SeedlingToSkeletonIsContinuous
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.5000000010000001 vs 1.875
+oak seed 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 7
+  0u
+    Which is: 0
+oak seed 7: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.5000000010000001 vs 1.875
+oak seed 8
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 9
+  0u
+    Which is: 0
+oak seed 8: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.2500000010000001 vs 1.75
+maple seed 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 11
+  0u
+    Which is: 0
+maple seed 7: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.0000000010000001 vs 1.75
+maple seed 8
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 11
+  0u
+    Which is: 0
+maple seed 8: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 2.0000000010000001 vs 2.25
+spruce seed 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 3
+  0u
+    Which is: 0
+spruce seed 7: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 2.0000000010000001 vs 2.25
+spruce seed 8
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 9
+  0u
+    Which is: 0
+spruce seed 8: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.5000000010000001 vs 1.75
+scots_pine seed 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 8
+  0u
+    Which is: 0
+scots_pine seed 7: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(547): error: Expected: (forgeStats(after).heightM + 1e-9) >= (forgeStats(before).heightM), actual: 1.5000000010000001 vs 1.75
+scots_pine seed 8
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 3
+  0u
+    Which is: 0
+scots_pine seed 8: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 9
+  0u
+    Which is: 0
+hazel seed 7: seedling wood not inside the first skeleton stage
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(561): error: Expected equality of these values:
+  missing
+    Which is: 9
+  0u
+    Which is: 0
+hazel seed 8: seedling wood not inside the first skeleton stage
+
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous (24 ms)
+[ RUN      ] FloraModel.DeadSeedlingSnapsAndStumps
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(572): error: Expected: (h6) < (h0), actual: 1.25 vs 1.25
+
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps (0 ms)
+[----------] 3 tests from FloraModel (565 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (565 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 3 tests, listed below:
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps
+
+ 3 FAILED TESTS

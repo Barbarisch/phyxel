@@ -1,0 +1,701 @@
+{
+ "_comment": "Flora textures (tools/gen_flora_textures.py). DERIVED = luminance of a repo CC0 texture re-coloured; PROCEDURAL = drawn by the script. Both CC0.",
+ "files": {
+  "cactus_bottom.png": {
+   "kind": "procedural",
+   "seed": "cactus:bottom"
+  },
+  "cactus_pad_bottom.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:bottom"
+  },
+  "cactus_pad_side_e.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:side_e"
+  },
+  "cactus_pad_side_n.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:side_n"
+  },
+  "cactus_pad_side_s.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:side_s"
+  },
+  "cactus_pad_side_w.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:side_w"
+  },
+  "cactus_pad_top.png": {
+   "kind": "procedural",
+   "seed": "cactus_pad:top"
+  },
+  "cactus_side_e.png": {
+   "kind": "procedural",
+   "seed": "cactus:side_e"
+  },
+  "cactus_side_n.png": {
+   "kind": "procedural",
+   "seed": "cactus:side_n"
+  },
+  "cactus_side_s.png": {
+   "kind": "procedural",
+   "seed": "cactus:side_s"
+  },
+  "cactus_side_w.png": {
+   "kind": "procedural",
+   "seed": "cactus:side_w"
+  },
+  "cactus_top.png": {
+   "kind": "procedural",
+   "seed": "cactus:top"
+  },
+  "cattail_head_bottom.png": {
+   "from": "resources/textures/source/log_bottom.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "cattail_head_side_e.png": {
+   "from": "resources/textures/source/log_side_e.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "cattail_head_side_n.png": {
+   "from": "resources/textures/source/log_side_n.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "cattail_head_side_s.png": {
+   "from": "resources/textures/source/log_side_s.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "cattail_head_side_w.png": {
+   "from": "resources/textures/source/log_side_w.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "cattail_head_top.png": {
+   "from": "resources/textures/source/log_top.png",
+   "gain": 1.15,
+   "kind": "derived",
+   "rgb": [
+    98,
+    62,
+    36
+   ]
+  },
+  "fern_bottom.png": {
+   "from": "resources/textures/source/leaf_jungle_bottom.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "fern_side_e.png": {
+   "from": "resources/textures/source/leaf_jungle_side_e.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "fern_side_n.png": {
+   "from": "resources/textures/source/leaf_jungle_side_n.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "fern_side_s.png": {
+   "from": "resources/textures/source/leaf_jungle_side_s.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "fern_side_w.png": {
+   "from": "resources/textures/source/leaf_jungle_side_w.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "fern_top.png": {
+   "from": "resources/textures/source/leaf_jungle_top.png",
+   "gain": 1.05,
+   "kind": "derived",
+   "rgb": [
+    70,
+    128,
+    52
+   ]
+  },
+  "flower_purple_bottom.png": {
+   "from": "resources/textures/source/leaf_bottom.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_purple_side_e.png": {
+   "from": "resources/textures/source/leaf_side_e.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_purple_side_n.png": {
+   "from": "resources/textures/source/leaf_side_n.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_purple_side_s.png": {
+   "from": "resources/textures/source/leaf_side_s.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_purple_side_w.png": {
+   "from": "resources/textures/source/leaf_side_w.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_purple_top.png": {
+   "from": "resources/textures/source/leaf_top.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    70,
+    170
+   ]
+  },
+  "flower_white_bottom.png": {
+   "from": "resources/textures/source/leaf_bottom.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "flower_white_side_e.png": {
+   "from": "resources/textures/source/leaf_side_e.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "flower_white_side_n.png": {
+   "from": "resources/textures/source/leaf_side_n.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "flower_white_side_s.png": {
+   "from": "resources/textures/source/leaf_side_s.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "flower_white_side_w.png": {
+   "from": "resources/textures/source/leaf_side_w.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "flower_white_top.png": {
+   "from": "resources/textures/source/leaf_top.png",
+   "gain": 1.6,
+   "kind": "derived",
+   "rgb": [
+    236,
+    232,
+    220
+   ]
+  },
+  "fruit_bottom.png": {
+   "kind": "procedural",
+   "seed": "fruit:bottom"
+  },
+  "fruit_side_e.png": {
+   "kind": "procedural",
+   "seed": "fruit:side_e"
+  },
+  "fruit_side_n.png": {
+   "kind": "procedural",
+   "seed": "fruit:side_n"
+  },
+  "fruit_side_s.png": {
+   "kind": "procedural",
+   "seed": "fruit:side_s"
+  },
+  "fruit_side_w.png": {
+   "kind": "procedural",
+   "seed": "fruit:side_w"
+  },
+  "fruit_top.png": {
+   "kind": "procedural",
+   "seed": "fruit:top"
+  },
+  "kelp_bottom.png": {
+   "from": "resources/textures/source/leaf_bottom.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "kelp_side_e.png": {
+   "from": "resources/textures/source/leaf_side_e.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "kelp_side_n.png": {
+   "from": "resources/textures/source/leaf_side_n.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "kelp_side_s.png": {
+   "from": "resources/textures/source/leaf_side_s.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "kelp_side_w.png": {
+   "from": "resources/textures/source/leaf_side_w.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "kelp_top.png": {
+   "from": "resources/textures/source/leaf_top.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    104,
+    92,
+    40
+   ]
+  },
+  "lily_pad_bottom.png": {
+   "from": "resources/textures/source/leaf_jungle_bottom.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "lily_pad_side_e.png": {
+   "from": "resources/textures/source/leaf_jungle_side_e.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "lily_pad_side_n.png": {
+   "from": "resources/textures/source/leaf_jungle_side_n.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "lily_pad_side_s.png": {
+   "from": "resources/textures/source/leaf_jungle_side_s.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "lily_pad_side_w.png": {
+   "from": "resources/textures/source/leaf_jungle_side_w.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "lily_pad_top.png": {
+   "from": "resources/textures/source/leaf_jungle_top.png",
+   "gain": 1.0,
+   "kind": "derived",
+   "rgb": [
+    46,
+    102,
+    40
+   ]
+  },
+  "log_weathered_bottom.png": {
+   "from": "resources/textures/source/log_bottom.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "log_weathered_side_e.png": {
+   "from": "resources/textures/source/log_side_e.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "log_weathered_side_n.png": {
+   "from": "resources/textures/source/log_side_n.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "log_weathered_side_s.png": {
+   "from": "resources/textures/source/log_side_s.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "log_weathered_side_w.png": {
+   "from": "resources/textures/source/log_side_w.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "log_weathered_top.png": {
+   "from": "resources/textures/source/log_top.png",
+   "gain": 1.35,
+   "kind": "derived",
+   "rgb": [
+    150,
+    146,
+    138
+   ]
+  },
+  "mushroom_cap_bottom.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:bottom"
+  },
+  "mushroom_cap_side_e.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:side_e"
+  },
+  "mushroom_cap_side_n.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:side_n"
+  },
+  "mushroom_cap_side_s.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:side_s"
+  },
+  "mushroom_cap_side_w.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:side_w"
+  },
+  "mushroom_cap_top.png": {
+   "kind": "procedural",
+   "seed": "mushroom_cap:top"
+  },
+  "mushroom_stem_bottom.png": {
+   "from": "resources/textures/source/leaf_bottom.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "mushroom_stem_side_e.png": {
+   "from": "resources/textures/source/leaf_side_e.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "mushroom_stem_side_n.png": {
+   "from": "resources/textures/source/leaf_side_n.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "mushroom_stem_side_s.png": {
+   "from": "resources/textures/source/leaf_side_s.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "mushroom_stem_side_w.png": {
+   "from": "resources/textures/source/leaf_side_w.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "mushroom_stem_top.png": {
+   "from": "resources/textures/source/leaf_top.png",
+   "gain": 1.7,
+   "kind": "derived",
+   "rgb": [
+    232,
+    222,
+    200
+   ]
+  },
+  "pondweed_bottom.png": {
+   "from": "resources/textures/source/leaf_bottom.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "pondweed_side_e.png": {
+   "from": "resources/textures/source/leaf_side_e.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "pondweed_side_n.png": {
+   "from": "resources/textures/source/leaf_side_n.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "pondweed_side_s.png": {
+   "from": "resources/textures/source/leaf_side_s.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "pondweed_side_w.png": {
+   "from": "resources/textures/source/leaf_side_w.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "pondweed_top.png": {
+   "from": "resources/textures/source/leaf_top.png",
+   "gain": 0.95,
+   "kind": "derived",
+   "rgb": [
+    70,
+    98,
+    44
+   ]
+  },
+  "reed_bottom.png": {
+   "from": "resources/textures/source/leaf_spruce_bottom.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  },
+  "reed_side_e.png": {
+   "from": "resources/textures/source/leaf_spruce_side_e.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  },
+  "reed_side_n.png": {
+   "from": "resources/textures/source/leaf_spruce_side_n.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  },
+  "reed_side_s.png": {
+   "from": "resources/textures/source/leaf_spruce_side_s.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  },
+  "reed_side_w.png": {
+   "from": "resources/textures/source/leaf_spruce_side_w.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  },
+  "reed_top.png": {
+   "from": "resources/textures/source/leaf_spruce_top.png",
+   "gain": 1.25,
+   "kind": "derived",
+   "rgb": [
+    150,
+    150,
+    82
+   ]
+  }
+ }
+}

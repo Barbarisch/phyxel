@@ -10,7 +10,9 @@ void DoorInteractionHandler::execute(const InteractionContext& ctx) {
     if (m_callback) {
         m_callback(ctx.objectId, ctx.pointId);
     } else if (m_doorManager) {
-        m_doorManager->toggle(ctx.objectId);
+        const auto result = m_doorManager->interact(ctx.objectId, m_hasKey);
+        if (result == DoorInteractionResult::Locked)
+            LOG_INFO("DoorInteraction", "Door '{}' is locked and its key is absent", ctx.objectId);
     }
 }
 

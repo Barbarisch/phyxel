@@ -286,8 +286,14 @@ void WaterSurfaceRenderPipeline::pushLook(VkCommandBuffer commandBuffer, const C
 void WaterSurfaceRenderPipeline::pushSea(VkCommandBuffer cmd) {
     WaterSurfaceSeaPush sp{};
     sp.sea0 = glm::vec4(m_seaSwell.amplitude, m_seaSwell.wavelength, m_seaSwell.windRad, m_seaTime);
-    sp.sea1 = glm::vec4(m_seaDraw.reachM, m_seaDraw.fadeM, m_seaDraw.on ? 1.0f : 0.0f, 0.0f);
+    sp.sea1 = glm::vec4(m_seaDraw.reachM, m_seaDraw.fadeM, m_seaDraw.on ? 1.0f : 0.0f, -1.0f);   // w < 0: use the vertex's packed layer
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, sizeof(WaterSurfacePush), sizeof(WaterSurfaceSeaPush), &sp);
+}
+
+void WaterSurfaceRenderPipeline::pushTileRipple(VkCommandBuffer cmd, int rippleLayer) {
+    const float layerPlusOne = static_cast<float>(rippleLayer + 1);
+    constexpr uint32_t offset = sizeof(WaterSurfacePush) + offsetof(WaterSurfaceSeaPush, sea1) + 3 * sizeof(float);
+    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, offset, sizeof(layerPlusOne), &layerPlusOne);
 }
 
 void WaterSurfaceRenderPipeline::render(VkCommandBuffer commandBuffer, VkDescriptorSet uboSet, const Camera& camera,
@@ -543,6 +549,7 @@ void WaterSurfaceRenderPipeline::renderTiles(VkCommandBuffer cmd, VkDescriptorSe
         auto g = m_gpuTiles.find(key);
         if (g == m_gpuTiles.end() || g->second.indexCount == 0) continue;
         if (m_cull && !visible(t.lo - glm::vec3(0.0f, seaPad, 0.0f), t.hi + glm::vec3(0.0f, seaPad, 0.0f))) { ++m_tileStats.culled; continue; }   // 55.5: + the drawn swell
+        pushTileRipple(cmd, t.rippleLayer);
         pushLook(cmd, camera, projectionMatrix, screenExtent, &t.look);
         vkCmdDrawIndexed(cmd, g->second.indexCount, 1, static_cast<uint32_t>(g->second.iOff / sizeof(uint32_t)),
                          static_cast<int32_t>(g->second.vOff / sizeof(Core::Water::WaterSurfaceVertex)), 0);
@@ -550,6 +557,7 @@ void WaterSurfaceRenderPipeline::renderTiles(VkCommandBuffer cmd, VkDescriptorSe
     }
     m_lastVertices = m_tileStats.drawnVertices;
     if (!extra.vertices.empty() && !extra.indices.empty()) {   // the droplets: small, every frame, through the ring
+        pushTileRipple(cmd, -2);   // restore packed per-vertex ripple selection for the non-tiled extras
         const size_t nv = std::min(extra.vertices.size(), kMaxVertices), ni = std::min(extra.indices.size(), kMaxIndices);
         std::memcpy(m_vertexMapped[slot], extra.vertices.data(), nv * sizeof(Core::Water::WaterSurfaceVertex));
         std::memcpy(m_indexMapped[slot], extra.indices.data(), ni * sizeof(uint32_t));

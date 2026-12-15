@@ -1,0 +1,124 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraModel.NoForks*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraModel
+[ RUN      ] FloraModel.NoForksBelowThePruneHeight
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 2
+  0
+oak seed 7: live limbs on the axis below the prune height 10.693634842983045
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+oak seed 11: live limbs on the axis below the prune height 10.693634842983045
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+oak seed 12345: live limbs on the axis below the prune height 10.693634842983045
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 7
+  0
+acacia seed 7: live limbs on the axis below the prune height 7.7585793222290853
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 7
+  0
+acacia seed 11: live limbs on the axis below the prune height 7.7585793222290853
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 8
+  0
+acacia seed 12345: live limbs on the axis below the prune height 7.7585793222290853
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 6
+  0
+kapok seed 7: live limbs on the axis below the prune height 23.568474824695244
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+kapok seed 11: live limbs on the axis below the prune height 23.568474824695244
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 5
+  0
+kapok seed 12345: live limbs on the axis below the prune height 23.568474824695244
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+maple seed 7: live limbs on the axis below the prune height 9.8570138030800436
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+maple seed 11: live limbs on the axis below the prune height 9.8570138030800436
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 5
+  0
+maple seed 12345: live limbs on the axis below the prune height 9.8570138030800436
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+willow seed 7: live limbs on the axis below the prune height 4.8247538127088561
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+willow seed 11: live limbs on the axis below the prune height 4.8247538127088561
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+willow seed 12345: live limbs on the axis below the prune height 4.8247538127088561
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+redwood seed 7: live limbs on the axis below the prune height 20.941143937001776
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+redwood seed 11: live limbs on the axis below the prune height 20.941143937001776
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(478): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+redwood seed 12345: live limbs on the axis below the prune height 20.941143937001776
+
+[  FAILED  ] FloraModel.NoForksBelowThePruneHeight (61 ms)
+[----------] 1 test from FloraModel (61 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (61 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraModel.NoForksBelowThePruneHeight
+
+ 1 FAILED TEST

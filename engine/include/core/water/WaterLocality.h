@@ -13,15 +13,17 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "core/water/WaterLattice.h"
+
 namespace Phyxel {
 namespace Core {
 namespace Water {
 
 struct WaterLocality {
     static constexpr float kDrawMDefault = 48.0f;              ///< 27.10: recorded water is drawn within this (m); pinned
-    static constexpr int kRippleWindowCellsDefault = 384;      ///< 25.29: 42.7 m at 1/9 m; pinned
+    static constexpr int kRippleWindowCellsDefault = 43 * kWaterCellsPerMeter; ///< approximately the signed-off 42.7 m window
     static constexpr float kDrawMMax = 256.0f;                 ///< water_av_record_draw's range: the record cache's reach
-    static constexpr int kRippleWindowCellsMin = 9, kRippleWindowCellsMax = 512;   ///< one voxel; the renderer's atlas side
+    static constexpr int kRippleWindowCellsMin = kWaterCellsPerMeter, kRippleWindowCellsMax = 512; ///< one metre; renderer atlas side
 
     /// L3 (41): a GPU pond that sleeps within memoryM of the viewer (horizontal, to its box) keeps its device buffers for its next
     /// wake, up to memoryCapMb in all. Cost only: a wake on kept memory makes the same volume, cell for cell (WaterKeptMemory).
@@ -42,10 +44,10 @@ struct WaterLocality {
     /// the simulated window (the invariant WaterLocalityTest walks), so rippleM is clamped here
     static constexpr float kRippleMMax = 24.0f;
     static constexpr float kRippleDropM = 4.0f;                ///< a layer is dropped beyond rippleM + this (made within rippleM); cost only
-    static constexpr int kRippleMoveCells = 36;                ///< a window moves when its wanted origin is more than this off (4 m)
+    static constexpr int kRippleMoveCells = 4 * kWaterCellsPerMeter; ///< move after four metres of offset
     /// the window's margin past the reach: kRippleMoveCells of hysteresis, 1 for the viewer's floor, 2 of absorbing rim
     /// (RippleLayer) and the facets' neighbour read (water_surface.frag) - the derivation is in 43.2, the walk in the unit test
-    static constexpr int kRippleWindowMarginCells = 40;
+    static constexpr int kRippleWindowMarginCells = kRippleMoveCells + 4;
 
     float drawM = kDrawMDefault;
     int rippleWindowCells = kRippleWindowCellsDefault;
@@ -84,10 +86,10 @@ struct WaterLocality {
         return 1.0f - t * t * (3.0f - 2.0f * t);
     }
 
-    /// L2 (43.2): a ripple window's side (1/9 m lattice cells) with the reach on - every point within rippleM of the viewer is
+    /// L2 (43.2): a ripple window's side (1/8 m lattice cells) with the reach on - every point within rippleM of the viewer is
     /// inside it after any move. `margin` is the test's handle (the red: without the hysteresis term).
     static int rippleWindowSide(float rippleM, int margin = kRippleWindowMarginCells) {
-        const int reach = static_cast<int>(std::ceil(9.0f * std::clamp(rippleM, 0.0f, kRippleMMax)));
+        const int reach = static_cast<int>(std::ceil(static_cast<float>(kWaterCellsPerMeter) * std::clamp(rippleM, 0.0f, kRippleMMax)));
         return std::min(2 * (reach + margin), kRippleWindowCellsMax);
     }
     /// The window placement (one rule for the manager and the test): the origin a window of lnx x lnz cells over the box [minVoxel,
@@ -97,9 +99,10 @@ struct WaterLocality {
     /// sit kRippleMoveCells off the viewer's side, which uncovers the reach (found by the walk, 43.4).
     static glm::ivec2 rippleWindowOrigin(bool has, const glm::ivec2& cur, const glm::vec3& viewer, const glm::ivec3& minVoxel,
                                          const glm::ivec3& maxVoxel, int lnx, int lnz, bool reachRule) {
-        const glm::ivec2 lo(minVoxel.x * 9, minVoxel.z * 9);
-        const glm::ivec2 hi((maxVoxel.x + 1) * 9 - lnx, (maxVoxel.z + 1) * 9 - lnz);
-        const glm::ivec2 raw(static_cast<int>(std::floor(viewer.x * 9.0f)) - lnx / 2, static_cast<int>(std::floor(viewer.z * 9.0f)) - lnz / 2);
+        const glm::ivec2 lo(minVoxel.x * kWaterCellsPerMeter, minVoxel.z * kWaterCellsPerMeter);
+        const glm::ivec2 hi((maxVoxel.x + 1) * kWaterCellsPerMeter - lnx, (maxVoxel.z + 1) * kWaterCellsPerMeter - lnz);
+        const glm::ivec2 raw(static_cast<int>(std::floor(viewer.x * kWaterCellsPerMeter)) - lnx / 2,
+                             static_cast<int>(std::floor(viewer.z * kWaterCellsPerMeter)) - lnz / 2);
         const glm::ivec2 want = glm::clamp(raw, lo, glm::max(lo, hi));
         if (!has) return want;
         const glm::ivec2 off = reachRule ? raw - cur : want - cur;

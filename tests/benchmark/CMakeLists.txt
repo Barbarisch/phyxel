@@ -20,6 +20,8 @@ set_target_properties(phyxel_benchmarks PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 
+phyxel_copy_python_runtime(phyxel_benchmarks)
+
 # Register with CTest
 add_test(NAME phyxel_benchmarks COMMAND phyxel_benchmarks)
 set_tests_properties(phyxel_benchmarks PROPERTIES

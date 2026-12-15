@@ -7,7 +7,7 @@ sys.path.insert(0, r"G:/Github/phyxel/tools")
 from water_bench import Api
 from water_a3_cost import window
 
-H, TOP, X0, Z0, L = 1.0 / 9.0, 16, 4, 2, 60
+H, TOP, X0, Z0, L = 1.0 / 8.0, 16, 4, 2, 60
 api = Api("http://127.0.0.1:8114"); api.wait_status(120)
 print(api.debug("water_av_realtime", {"on": True}), api.debug("water_av_fixed_tick", {}), flush=True)
 

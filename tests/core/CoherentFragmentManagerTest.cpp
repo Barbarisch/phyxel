@@ -108,3 +108,36 @@ TEST(CoherentFragmentManagerTest, ReapsRemovedBody) {
     EXPECT_EQ(mgr.count(), 0u);
     EXPECT_EQ(kin.count(), 0u) << "render object leaked after body removal";
 }
+
+TEST(CoherentFragmentManagerTest, SettledFragmentGathersByVolumeAndIsRemoved) {
+    Phyxel::Physics::VoxelDynamicsWorld world;
+    KinematicVoxelManager kin;
+    CoherentFragmentManager mgr;
+    mgr.setDeps(&world, &kin);
+
+    uint32_t id = mgr.spawn("fell", block(), glm::mat4(1.0f), glm::vec3(0), glm::vec3(0), unitMass);
+    ASSERT_NE(id, 0u);
+    auto* body = world.getBodyById(id);
+    ASSERT_NE(body, nullptr);
+    body->isAsleep = true;
+
+    const auto gathered = mgr.gather(body->position, 2.5f, 1);
+    EXPECT_EQ(gathered.fragments, 1);
+    EXPECT_EQ(gathered.voxels, 8u);
+    EXPECT_EQ(gathered.items.at("Stone"), 8);
+    EXPECT_EQ(mgr.count(), 0u);
+    EXPECT_EQ(world.getBodyCount(), 0u);
+    EXPECT_EQ(kin.count(), 0u);
+}
+
+TEST(CoherentFragmentManagerTest, AwakeFragmentCannotBeGatheredMidTopple) {
+    Phyxel::Physics::VoxelDynamicsWorld world;
+    KinematicVoxelManager kin;
+    CoherentFragmentManager mgr;
+    mgr.setDeps(&world, &kin);
+    const uint32_t id = mgr.spawn("fell", block(), glm::mat4(1.0f), glm::vec3(0), glm::vec3(0), unitMass);
+    ASSERT_NE(id, 0u);
+
+    EXPECT_EQ(mgr.gather(world.getBodyById(id)->position, 2.5f).fragments, 0);
+    EXPECT_EQ(mgr.count(), 1u);
+}

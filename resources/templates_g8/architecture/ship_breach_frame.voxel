@@ -1,0 +1,38 @@
+# grid: 8
+# ==========================================================
+# ASSET METADATA
+# name:         ship_breach_frame
+# display_name: Damaged Ship Breach Frame
+# description:  Original battle-damaged passage frame with a clear three-metre route through its centre.
+# category:     architecture
+# subcategory:  damage
+# tags:         ship, spacecraft, breach, bulkhead, damage, industrial
+# materials:    Steel, Metal, Slate, vox_18, glow_red
+# facing:       +Z
+# bounds:       4.000W x 3.000H x 1.250D m
+# author:       phyxel
+# method:       hand-authored on the grid-8 lattice; no extracted source art
+# version:      1
+# ==========================================================
+
+# Split side frames leave a 3 m wide actor-height opening.
+B -16 0 -5 4 19 10 Steel
+B 12 0 -5 4 18 10 Steel
+B -15 3 -4 3 11 8 Slate
+B 12 5 -4 3 9 8 Metal
+
+# Jagged overhead members stay above 2.375 m clearance.
+B -16 19 -5 9 5 10 Steel
+B -7 21 -5 8 3 10 Metal
+B 1 20 -5 7 4 10 Slate
+B 8 18 -5 8 6 10 Steel
+B -4 19 -4 3 2 8 vox_18
+B 5 18 -4 3 2 8 vox_18
+
+# Step-clear fragments and emergency telltales hug the edges.
+B -12 0 2 5 2 3 Metal
+B 7 0 -4 4 2 3 Slate
+B -10 2 3 3 1 2 vox_18
+V -13 12 5 glow_red
+V 13 10 5 glow_red
+V 6 20 5 glow_red

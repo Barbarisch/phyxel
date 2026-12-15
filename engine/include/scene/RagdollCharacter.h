@@ -25,6 +25,8 @@ struct RagdollPart {
     glm::vec3 scale;
     glm::vec4 color;
     std::string name;
+    float roughness = 0.5f;
+    float metallic = 0.0f;
     glm::vec3 offset = glm::vec3(0.0f);
     bool active = true;
     // Direct-transform path used by AnimatedVoxelCharacter bones.
@@ -71,13 +73,14 @@ public:
     // hundred units away covers a few dozen pixels. Each level merges parts onto a
     // lattice 2^level coarser, WITHIN a bone group so the result still rigs correctly.
     //
-    // Only offset/scale/color are stored: the per-frame bone transforms come from the
+    // Only immutable instance attributes are stored: the per-frame bone transforms come from the
     // full-resolution part groups, which the animation path already updates. So a LOD
     // level is static per character and is built once, on demand.
     struct LodPart {
         glm::vec3 offset;
         glm::vec3 scale;
         glm::vec4 color;
+        glm::vec2 surface{0.5f, 0.0f}; // roughness, metallic
     };
     struct LodGroupRange {
         int      boneGroupId = -1;
@@ -99,7 +102,7 @@ public:
     static constexpr int kMaxLodLevel = 2;
 
     /// Bumped whenever the STRUCTURE of parts changes (added/removed, or a part's
-    /// active flag flipped). offset/scale/color are otherwise immutable — animation
+    /// active flag flipped). offset/scale/color/surface are otherwise immutable — animation
     /// only writes worldPos/worldRot — so renderers can cache a per-character instance
     /// blob and rebuild it only when this changes. See RenderCoordinator's blob cache.
     uint32_t partsVersion() const { return m_partsVersion; }
@@ -182,7 +185,11 @@ protected:
             const glm::vec3 cell = modal * factor;
             if (cell.x <= 0.0f || cell.y <= 0.0f || cell.z <= 0.0f) continue;
 
-            struct Accum { glm::vec4 color{0.0f}; int n = 0; };
+            struct Accum {
+                glm::vec4 color{0.0f};
+                glm::vec2 surface{0.0f};
+                int n = 0;
+            };
             std::unordered_map<uint64_t, Accum> cells;
             std::vector<uint64_t> order;   // keep emission deterministic
             for (int pi : grp.partIndices) {
@@ -197,6 +204,7 @@ protected:
                 auto it = cells.find(k);
                 if (it == cells.end()) { cells.emplace(k, Accum{}); order.push_back(k); it = cells.find(k); }
                 it->second.color += p.color;
+                it->second.surface += glm::vec2(p.roughness, p.metallic);
                 it->second.n++;
                 // stash the cell origin on first touch via a parallel map entry
                 if (it->second.n == 1) {
@@ -204,6 +212,7 @@ protected:
                     lp.offset = glm::vec3((cx + 0.5f) * cell.x, (cy + 0.5f) * cell.y, (cz + 0.5f) * cell.z);
                     lp.scale  = cell;
                     lp.color  = glm::vec4(0.0f);   // filled below
+                    lp.surface = glm::vec2(0.0f);  // filled below
                     out.parts.push_back(lp);
                 }
             }
@@ -216,6 +225,9 @@ protected:
                 const Accum& a = cells[order[i]];
                 out.parts[range.start + i].color = a.n > 0 ? a.color / static_cast<float>(a.n)
                                                            : glm::vec4(1.0f);
+                out.parts[range.start + i].surface = a.n > 0
+                    ? a.surface / static_cast<float>(a.n)
+                    : glm::vec2(0.5f, 0.0f);
             }
             if (range.count > 0) out.groups.push_back(range);
         }

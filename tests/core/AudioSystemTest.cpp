@@ -272,6 +272,69 @@ TEST_F(AudioSystemPcmTest, StopMusicWithFadeDecaysInsteadOfCutting) {
     EXPECT_FALSE(audio.isMusicPlaying());
 }
 
+TEST_F(AudioSystemPcmTest, PlaybackTelemetryNamesTheEventAndItsExactVoiceLifetime) {
+    audio.playSound(wav, AudioChannel::SFX, 1.0f, 1.0f, "combat.firearm");
+    const auto active = audio.activePlaybacks();
+    ASSERT_EQ(active.size(), 1u);
+    EXPECT_EQ(active[0].eventId, "combat.firearm");
+    EXPECT_EQ(active[0].kind, "one_shot");
+    const uint64_t voice = active[0].voiceId;
+
+    auto events = audio.playbackEvents();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().type, "started");
+    EXPECT_EQ(events.back().voiceId, voice);
+    EXPECT_EQ(events.back().eventId, "combat.firearm");
+    EXPECT_EQ(events.back().channel, AudioChannel::SFX);
+
+    renderAndMeasure(audio, 1.1);
+    audio.update(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f),
+                 glm::vec3(0.0f, 1.0f, 0.0f));
+    events = audio.playbackEvents(events.back().sequence);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].type, "ended");
+    EXPECT_EQ(events[0].voiceId, voice);
+    EXPECT_TRUE(audio.activePlaybacks().empty());
+}
+
+TEST_F(AudioSystemPcmTest, VoicePlaybackDucksMusicAndReleasesAfterDialogue) {
+    const std::string bed = soundPath("ambience/forest_bed.wav");
+    ASSERT_FALSE(bed.empty());
+    audio.setDialogueDucking(true, 0.20f, 0.50f, 10, 10);
+    audio.playMusic(bed, 1.0f, 0, "music.area");
+    ASSERT_GE(audio.playLoop(bed, AudioChannel::Ambience, 0.0f, 0, nullptr,
+                             "ambience.forest"), 0);
+    ASSERT_GT(renderAndMeasure(audio, 0.10).total(), 1e-4);
+
+    // A silent voice still owns the dialogue channel, isolating the policy's
+    // effect on music from the voice waveform itself.
+    audio.playSound(wav, AudioChannel::Voice, 0.0f, 1.0f, "dialogue.trask");
+    audio.update(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f),
+                 glm::vec3(0.0f, 1.0f, 0.0f));
+    ASSERT_TRUE(audio.dialogueDuckingActive());
+    const StereoRms ducked = renderAndMeasure(audio, 0.10);
+    ASSERT_GT(ducked.total(), 1e-5);
+    EXPECT_NEAR(audio.channelPolicyGain(AudioChannel::Music), 0.20f, 0.01f);
+    EXPECT_NEAR(audio.channelPolicyGain(AudioChannel::Ambience), 0.50f, 0.01f);
+
+    renderAndMeasure(audio, 1.1); // voice finishes; music loops
+    audio.update(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f),
+                 glm::vec3(0.0f, 1.0f, 0.0f));
+    EXPECT_FALSE(audio.dialogueDuckingActive());
+    const StereoRms released = renderAndMeasure(audio, 0.10);
+    ASSERT_GT(released.total(), 1e-4);
+    EXPECT_NEAR(audio.channelPolicyGain(AudioChannel::Music), 1.0f, 0.01f);
+    EXPECT_NEAR(audio.channelPolicyGain(AudioChannel::Ambience), 1.0f, 0.01f);
+
+    const auto events = audio.playbackEvents();
+    EXPECT_NE(std::find_if(events.begin(), events.end(), [](const auto& e) {
+        return e.type == "duck_on";
+    }), events.end());
+    EXPECT_NE(std::find_if(events.begin(), events.end(), [](const auto& e) {
+        return e.type == "duck_off";
+    }), events.end());
+}
+
 // ============================================================================
 // RED — dead asset reference. VoxelInteractionSystem.cpp:573 plays hit.wav on
 // furniture activation; the file does not exist, so every activation logs an
@@ -366,6 +429,10 @@ TEST(AudioCatalogTest, RegistryPlaysShippedEventsAudibly) {
 
     // Spatial event with a position: must produce signal, panned by position.
     registry.playEvent("chop.impact.trunk", glm::vec3(-5.0f, 0.0f, 0.0f));
+    const auto playback = audio.playbackEvents();
+    ASSERT_FALSE(playback.empty());
+    EXPECT_EQ(playback.back().eventId, "chop.impact.trunk")
+        << "catalog identity must survive through the real AudioSystem";
     StereoRms rms = renderAndMeasure(audio, 0.3);
     EXPECT_GT(rms.total(), 1e-4) << "catalog event produced no audio";
     EXPECT_GT(rms.left, rms.right) << "spatial catalog event ignored its position";

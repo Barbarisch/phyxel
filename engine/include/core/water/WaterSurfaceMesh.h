@@ -117,6 +117,69 @@ struct WaterSurfaceVertex {
     float     pad = 0.0f;    ///< the ripple layer + 1 (0..15) + 16 x the sea's quantised depth q (0..255; §55.5 W6.2b) - waterVertexPad
 };
 static_assert(sizeof(WaterSurfaceVertex) == 48, "water_surface.vert expects 48-byte vertices");
+
+/// Rendering-only dead band for the solver's surface velocity. Partial-wake columns retain harmless
+/// millimetres-per-second residuals while they settle; feeding those directly to the material turns
+/// their brick footprint into square changes in ripple phase and roughness. Height, transport, body
+/// coupling and readers keep the exact flow. Real visible currents are unchanged above the blend.
+constexpr float kSurfaceFlowQuietMps = 0.02f;
+constexpr float kSurfaceFlowFullMps = 0.08f;
+inline glm::vec2 visibleSurfaceFlow(const glm::vec2& flow) {
+    const float speed = glm::length(flow);
+    if (speed <= kSurfaceFlowQuietMps) return glm::vec2(0.0f);
+    if (speed >= kSurfaceFlowFullMps) return flow;
+    const float x = (speed - kSurfaceFlowQuietMps) / (kSurfaceFlowFullMps - kSurfaceFlowQuietMps);
+    const float w = x * x * (3.0f - 2.0f * x);
+    return flow * w;
+}
+/// A recorded standing-water column can receive an immediate pressure-projection velocity at a
+/// rough bed step while its free surface is still at the exact level seeded from the record. That
+/// solver response is needed for transport, but drawing it creates a detached material ripple.
+/// Admit it visually only once the same column has coherently left its own rest surface. Direct
+/// body contact remains visible immediately. These are per-column levels, never a lake-wide level.
+constexpr float kSurfaceFlowRestQuietM = 0.005f;
+constexpr float kSurfaceFlowRestFullM = 0.015f;
+inline glm::vec2 visibleSurfaceColumnFlow(const SurfaceColumn& c, int run, bool insetColumn = false) {
+    const glm::vec2 flow = visibleSurfaceFlow(glm::vec2(c.u, c.w));
+    const int runs = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+    if (run < 0 || run != runs - 1) return glm::vec2(0.0f);
+    const bool hasRestTop = c.pad1 != 0.0f || std::signbit(c.pad1);
+    if (insetColumn || !hasRestTop || c.bodyAtSurface > 0.0f) return flow;
+    const float departure = std::abs(c.top[run] - c.pad1);
+    if (departure <= kSurfaceFlowRestQuietM) return glm::vec2(0.0f);
+    if (departure >= kSurfaceFlowRestFullM) return flow;
+    const float x = (departure - kSurfaceFlowRestQuietM) / (kSurfaceFlowRestFullM - kSurfaceFlowRestQuietM);
+    const float w = x * x * (3.0f - 2.0f * x);
+    return flow * w;
+}
+/// A recorded-water activation knows the exact per-column free surface it seeded. Once that
+/// column is quiet again, a sub-centimetre departure is solver-scale rough-bed scatter rather
+/// than a second visible splash; the RippleLayer still draws the coherent source wave. pad1 is
+/// this per-column seed top for ordinary simulated fields (skin fields use it for their inset and
+/// opt out through `insetColumn`). No shared or universal water level is involved.
+inline float visibleSurfaceTop(const SurfaceColumn& c, int run, bool insetColumn = false) {
+    const int runs = std::min(static_cast<int>(c.runs + 0.5f), kSurfaceMaxRuns);
+    if (run < 0) return 0.0f;
+    const bool hasRestTop = c.pad1 != 0.0f || std::signbit(c.pad1);
+    if (insetColumn || run != runs - 1 || !hasRestTop) return c.top[run];
+    if (glm::dot(visibleSurfaceColumnFlow(c, run, insetColumn), visibleSurfaceColumnFlow(c, run, insetColumn)) > 0.0f) return c.top[run];
+    return std::abs(c.top[run] - c.pad1) < 0.01f ? c.pad1 : c.top[run];
+}
+/// Quiet millimetre-scale solver residue can leave a top quad tilted by only a few tenths of a
+/// degree. The height is physically negligible, but the water BRDF turns its per-quad normal into
+/// a bright moving dot. Suppress only that visible normal signal while rendered flow is in its dead
+/// band. Geometry, transport, coupling and coherent wave slopes remain unchanged.
+constexpr float kSurfaceNormalQuietSlope = 0.010f;
+constexpr float kSurfaceNormalFullSlope = 0.020f;
+inline glm::vec3 visibleSurfaceNormal(const glm::vec3& normal, float side, const glm::vec2& visibleFlow) {
+    if (side != 0.0f || glm::dot(visibleFlow, visibleFlow) > 0.0f) return normal;
+    const float slope = glm::length(glm::vec2(normal.x, normal.z));
+    if (slope <= kSurfaceNormalQuietSlope) return glm::vec3(0.0f, 1.0f, 0.0f);
+    if (slope >= kSurfaceNormalFullSlope) return normal;
+    const float x = (slope - kSurfaceNormalQuietSlope) / (kSurfaceNormalFullSlope - kSurfaceNormalQuietSlope);
+    const float w = x * x * (3.0f - 2.0f * x);
+    return glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), normal, w));
+}
 /// §55.5: the spare float packed - exact in a float (< 2^24). The vertex shader unpacks both; the ripple index is < 8 (rip.geo[8])
 inline float waterVertexPad(int rippleLayerPlusOne, uint32_t seaQ) { return static_cast<float>((rippleLayerPlusOne & 15) + 16 * static_cast<int>(seaQ & 255u)); }
 
@@ -138,7 +201,7 @@ void buildWaterSurfaceMesh(const WaterSurfaceField& field, WaterSurfaceMesh& out
 void buildWaterSurfaceMeshRect(const WaterSurfaceField& field, int x0, int z0, int x1, int z1, WaterSurfaceMesh& out);
 
 /// 26.30: the surface in TILES - world-aligned squares of kSurfaceTileCols x kSurfaceTileCols columns of a field's lattice (4 m at
-/// 1/9 m). A COST structure: a tile's quads are the whole mesh's quads for its columns, nothing else (WaterSurfaceTileTest). A tile
+/// 1/8 m). A COST structure: a tile's quads are the whole mesh's quads for its columns, nothing else (WaterSurfaceTileTest). A tile
 /// is rebuilt only when what it reads changed: its columns plus a one-column ring (corners and side faces read the neighbours),
 /// the field's lattice, look and ripple layer. A field whose source and version are unchanged is skipped without reading it.
 constexpr int kSurfaceTileCols = 36;

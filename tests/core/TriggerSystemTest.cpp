@@ -9,9 +9,11 @@ namespace {
 // Collects executed actions for assertions.
 struct ActionLog {
     std::vector<std::pair<std::string, std::string>> executed; // (type, triggerId)
+    std::vector<json> payloads;
     TriggerSystem::ActionExecutor executor() {
         return [this](const json& a, const std::string& tid) {
             executed.emplace_back(a.value("type", ""), tid);
+            payloads.push_back(a);
         };
     }
 };
@@ -54,6 +56,69 @@ TEST(TriggerSystemTest, ActionsAreQueuedUntilUpdate) {
     EXPECT_TRUE(log.executed.empty()) << "actions must not run inside onEvent";
     ts.update(0.016f);
     EXPECT_EQ(log.executed.size(), 1u);
+}
+
+TEST(TriggerSystemTest, PerActionDelayStagesActionsInAuthoredOrder) {
+    TriggerSystem ts;
+    ActionLog log;
+    ts.setActionExecutor(log.executor());
+    ASSERT_NE(ts.addTrigger({
+        {"id", "staged_exit"},
+        {"when", {{"event", "player_arrived"}}},
+        {"then", json::array({
+            {{"type", "play_npc_animation"}, {"name", "Trask"}, {"clip", "point"}},
+            {{"type", "play_sound"}, {"event", "combat.impact.metal"}, {"delay", 1.1f}},
+            {{"type", "remove_npc"}, {"name", "Trask"}, {"delay", 1.5f}}
+        })}
+    }), "");
+
+    ts.onEvent("player_arrived");
+    EXPECT_TRUE(log.executed.empty());
+    ts.update(0.0f);
+    ASSERT_EQ(log.executed.size(), 1u);
+    EXPECT_EQ(log.executed[0].first, "play_npc_animation");
+
+    ts.update(1.0f);
+    EXPECT_EQ(log.executed.size(), 1u);
+    ts.update(0.11f);
+    ASSERT_EQ(log.executed.size(), 2u);
+    EXPECT_EQ(log.executed[1].first, "play_sound");
+    ts.update(0.40f);
+    ASSERT_EQ(log.executed.size(), 3u);
+    EXPECT_EQ(log.executed[2].first, "remove_npc");
+    EXPECT_EQ(log.executed[2].second, "staged_exit");
+
+    for (const auto& payload : log.payloads)
+        EXPECT_FALSE(payload.contains("delay")) << "delay is trigger metadata, not a host action field";
+}
+
+TEST(TriggerSystemTest, ClearCancelsDelayedActions) {
+    TriggerSystem ts;
+    ActionLog log;
+    ts.setActionExecutor(log.executor());
+    ts.addTrigger({
+        {"id", "leave_later"},
+        {"when", {{"event", "leave"}}},
+        {"then", json::array({{{"type", "remove_npc"}, {"delay", 1.0f}}})}
+    });
+    ts.onEvent("leave");
+    ts.update(0.0f);
+    ts.clear();
+    ts.update(2.0f);
+    EXPECT_TRUE(log.executed.empty());
+}
+
+TEST(TriggerSystemTest, DelayedHostActionUsesTheSameScheduler) {
+    TriggerSystem ts;
+    ActionLog log;
+    ts.setActionExecutor(log.executor());
+    ts.executeHostAction({{"type", "play_sound"}, {"delay", 0.25f}}, "dialogue:farewell");
+    EXPECT_TRUE(log.executed.empty());
+    ts.update(0.2f);
+    EXPECT_TRUE(log.executed.empty());
+    ts.update(0.06f);
+    ASSERT_EQ(log.executed.size(), 1u);
+    EXPECT_EQ(log.executed[0].second, "dialogue:farewell");
 }
 
 TEST(TriggerSystemTest, RepeatsWhenOnceFalse) {

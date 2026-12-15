@@ -386,7 +386,7 @@ bool BodySimGpu::edit(const std::vector<std::pair<uint32_t, uint8_t>>& cells, co
     size_t w = 0;
     for (size_t k = 0; k < sorted.size(); ++k) {
         if (k + 1 < sorted.size() && sorted[k + 1].first == sorted[k].first) continue;   // the last of a repeat
-        const uint32_t v = sorted[k].second;
+        const uint32_t v = (sorted[k].second < m_passable.size() && m_passable[sorted[k].second]) ? 0u : sorted[k].second;
         std::memcpy(st + bP + bB + w * 4, &v, 4);
         if (!regions.empty() && regions.back().dstOffset + regions.back().size == VkDeviceSize(sorted[k].first) * 4)
             regions.back().size += 4;
@@ -488,7 +488,11 @@ bool BodySimGpu::load(const VoxelGrid& world, const std::vector<FractureMaterial
     m_prm = prm;
     m_editPending = false;
     m_editOff = (VkDeviceSize(m_nb) * sizeof(GBody) + 255) & ~VkDeviceSize(255);
-    std::vector<uint32_t> wv(world.mat.begin(), world.mat.end());
+    // §3.10: the world's passable materials are uploaded as air (the shader's worldSolid is then the CPU's GridView)
+    m_passable.assign(256, 0);
+    for (size_t m = 1; m < mats.size() && m < 256; ++m) m_passable[m] = mats[m].passable ? 1 : 0;
+    std::vector<uint32_t> wv(world.mat.size());
+    for (size_t i = 0; i < wv.size(); ++i) wv[i] = m_passable[world.mat[i]] ? 0u : uint32_t(world.mat[i]);
 
     const VkDeviceSize bP = prm.size() * 4, bB = gb.size() * sizeof(GBody), bV = std::max<size_t>(vox.size(), 1) * 4,
                        bC = std::max<size_t>(cor.size(), 4) * 4, bW = std::max<size_t>(wv.size(), 1) * 4;

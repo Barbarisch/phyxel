@@ -312,6 +312,83 @@ void WaterBrickTest::groundScenes(BrickOptions sparseOpts, const char* tag) {
     }
 }
 
+// Performance instrumentation must observe the submitted solver work, not modify it.
+// Timestamps are synchronization-free query commands; every data dependency still comes
+// from the solver's normal barriers.
+TEST_F(WaterBrickTest, PerStageTimestampsDoNotChangeSubmittedWorkload) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    WaterGrid g(GridSpec{glm::ivec3(0), glm::ivec3(16, 8, 16), kH});
+    for (int z = 0; z < g.nz(); ++z) for (int x = 0; x < g.nx(); ++x) {
+        g.occ(x, 0, z) = Occ::Solid;
+        g.f(x, 1, z) = 0.35f + 0.25f * static_cast<float>(x) / static_cast<float>(g.nx() - 1);
+    }
+    std::string err;
+    WaterCoreGpu::Volume* control = gpu.createVolume(g, &err);
+    ASSERT_NE(control, nullptr) << err;
+    WaterCoreGpu::Volume* measured = gpu.createVolume(g, &err);
+    ASSERT_NE(measured, nullptr) << err;
+
+    SolverParams prm;
+    WaterCoreGpu::s_callLogRows.clear();
+    WaterCoreGpu::s_callLogNextStage = 1;
+    WaterCoreGpu::s_callLog = false;
+    const GpuStepStats a = gpu.step(*control, prm, kDt, 1, 8);
+    WaterCoreGpu::s_callLog = true;
+    const GpuStepStats b = gpu.step(*measured, prm, kDt, 1, 8);
+    WaterCoreGpu::s_callLog = false;
+
+    EXPECT_EQ(b.dispatches, a.dispatches);
+    EXPECT_EQ(b.barriers, a.barriers) << "profiling inserted synchronization into the measured workload";
+    ASSERT_EQ(WaterCoreGpu::s_callLogRows.size(), 1u);
+    EXPECT_EQ(WaterCoreGpu::s_callLogRows[0].sampledStage, WaterCoreGpu::TsResidency);
+    EXPECT_LE(WaterCoreGpu::s_callLogRows[0].stamps, 6) << "the call log must sample one stage, not timestamp every boundary";
+    EXPECT_GT(WaterCoreGpu::s_callLogRows[0].bricks, 0) << "work counters must be attached after collection";
+    EXPECT_EQ(WaterCoreGpu::s_callLogRows[0].sweeps, 8);
+    EXPECT_EQ(WaterCoreGpu::s_callLogRows[0].dispatches, b.dispatches);
+    EXPECT_EQ(WaterCoreGpu::s_callLogRows[0].barriers, b.barriers);
+    gpu.destroyVolume(control);
+    gpu.destroyVolume(measured);
+    const double timestampMs = gpu.diagTimestampCost(40);
+    std::printf("  timestamp calibration: %.6f ms per bottom-of-pipe query gap (40 gaps)\n", timestampMs);
+    EXPECT_GE(timestampMs, 0.0);
+}
+
+// A catch-up call is the rare case whose cost cannot be reconstructed from one
+// rotating stage sampled on unrelated calls.  The live call log therefore keeps
+// the low-overhead rotating sample for ordinary calls, but records every stage
+// of a multi-tick call so an impact hitch has a complete device-time breakdown.
+TEST_F(WaterBrickTest, MultiTickCallLogCapturesEveryStage) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    WaterGrid g(GridSpec{glm::ivec3(0), glm::ivec3(16, 8, 16), kH});
+    for (int z = 0; z < g.nz(); ++z) for (int x = 0; x < g.nx(); ++x) {
+        g.occ(x, 0, z) = Occ::Solid;
+        g.f(x, 1, z) = 0.35f + 0.25f * static_cast<float>(x) / static_cast<float>(g.nx() - 1);
+    }
+    std::string err;
+    WaterCoreGpu::Volume* measured = gpu.createVolume(g, &err);
+    ASSERT_NE(measured, nullptr) << err;
+
+    SolverParams prm;
+    WaterCoreGpu::s_callLogRows.clear();
+    WaterCoreGpu::s_callLogNextStage = 1;
+    WaterCoreGpu::s_callLog = true;
+    const GpuStepStats step = gpu.step(*measured, prm, kDt, 2, 8);
+    WaterCoreGpu::s_callLog = false;
+
+    ASSERT_EQ(WaterCoreGpu::s_callLogRows.size(), 1u);
+    const auto& row = WaterCoreGpu::s_callLogRows[0];
+    EXPECT_EQ(row.ticks, 2);
+    EXPECT_EQ(row.sampledStage, WaterCoreGpu::TsStart)
+        << "multi-tick diagnostics must record a complete stage timeline";
+    EXPECT_GT(row.stamps, WaterCoreGpu::TsLabelCount)
+        << "a complete two-tick timeline must contain more than one stamp per stage";
+    EXPECT_GT(row.stageMs[WaterCoreGpu::TsTransport], 0.0);
+    EXPECT_GT(row.stageMs[WaterCoreGpu::TsSweeps], 0.0);
+    EXPECT_EQ(row.dispatches, step.dispatches);
+    EXPECT_EQ(row.barriers, step.barriers);
+    gpu.destroyVolume(measured);
+}
+
 // 26.18 GATE: halo bricks that are all ground, read from the GROUND sentinel and not stepped, == every 8^3 brick stored - bit for
 // bit, in the 26.17 scenes and in three where the ground matters (an overhang, a dig under flowing water, a pit filled in). The
 // world is destructible: which bricks are ground is re-read at every upload, and the dug brick is stored before the next step.
@@ -528,7 +605,7 @@ TEST_F(WaterBrickTest, DISABLED_ACreekStoredSparseFitsTheBudget) {
             ms.push_back(st.gpuMs); bricks = st.bricks; shortBy += st.haloShort;
             res += st.hostResidencyMs / 30.0; wait += st.submitWaitMs / 30.0; after += st.hostAfterMs / 30.0;
         }
-        {   // 26.11: where the GPU time goes (timestamps per stage; the stamps add a barrier each, so the total reads a little high)
+        {   // 26.11: where the GPU time goes (observation-only timestamps per stage)
             WaterCoreGpu::s_kernelTiming = true; WaterCoreGpu::s_tsCalls = 0;
             for (double& t : WaterCoreGpu::s_tsMs) t = 0.0;
             for (int k = 0; k < 30; ++k) gpu.step(*v, prm, kDt, 1, sweeps);

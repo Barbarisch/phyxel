@@ -42,7 +42,7 @@ def clear(api):
 
 def fill(api):
     clear(api)
-    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
+    r = api.debug("water_av_create", {**BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
     if "error" in r: raise SystemExit(f"create: {r}")
     api.debug("place_water_box", {"x1": 66, "y1": 16, "z1": 14, "x2": 77, "y2": 16, "z2": 15, "mass": DEPTH, "target": "core"})
     api.debug("water_av_realtime", {"on": True})

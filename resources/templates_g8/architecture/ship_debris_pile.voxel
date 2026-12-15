@@ -1,0 +1,18 @@
+# grid: 8
+# Original low, step-clear industrial debris pile; no extracted source art.
+# name: ship_debris_pile
+# display_name: Ship Debris Pile
+# category: architecture
+# tags: ship, debris, damage, industrial
+# facing: +Z
+# bounds: 1.500W x 0.375H x 1.000D m
+# author: phyxel
+
+B -6 0 -3 4 1 5 Slate
+B -2 0 -4 5 1 6 Metal
+B 3 0 -2 3 1 5 Steel
+B -4 1 -1 5 1 3 Metal
+B 1 1 0 4 1 2 Slate
+B -1 2 0 3 1 2 Steel
+B -5 1 2 2 1 2 vox_18
+V 4 1 -1 glow_red

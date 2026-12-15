@@ -34,6 +34,8 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
     WriteBackStats st;
     std::vector<std::pair<size_t, double>> films;   // A11: (column in `out`, m^3) of the film-only columns
     std::vector<double> area;                        // m^2 each column of `out` covers (1 when aligned)
+    // 58.18: per column of `out`, its layers' air fraction from the grid's origin y and each run's first layer - the top is the LEVEL
+    std::vector<std::vector<float>> airOf; std::vector<std::vector<int>> startOf; std::vector<float> hOf, y0Of;
     for (const WaterGrid* gp : grids) {
     if (!gp) continue;
     const WaterGrid& grid = *gp;
@@ -48,7 +50,7 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
     const int vx1 = static_cast<int>(std::floor(static_cast<float>(sp.origin.x + sp.dims.x - 1) / per));
     const int vz0 = static_cast<int>(std::floor(static_cast<float>(sp.origin.z) / per));
     const int vz1 = static_cast<int>(std::floor(static_cast<float>(sp.origin.z + sp.dims.z - 1) / per));
-    std::vector<float> layer(static_cast<size_t>(grid.ny()));
+    std::vector<float> layer(static_cast<size_t>(grid.ny())), air(static_cast<size_t>(grid.ny()));
     for (int vz = vz0; vz <= vz1; ++vz)
         for (int vx = vx0; vx <= vx1; ++vx) {
             ColumnRuns col; col.x = vx; col.z = vz;
@@ -58,9 +60,10 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
             if (nsub <= 0) continue;
             double colMass = 0.0;
             for (int gy = 0; gy < grid.ny(); ++gy) {
-                double sum = 0.0;
-                for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx) sum += grid.f(gx, gy, gz);
+                double sum = 0.0; int open = 0;
+                for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx) { sum += grid.f(gx, gy, gz); open += grid.occ(gx, gy, gz) != Occ::Solid ? 1 : 0; }
                 layer[static_cast<size_t>(gy)] = static_cast<float>(sum / nsub);
+                air[static_cast<size_t>(gy)] = static_cast<float>(open) / static_cast<float>(nsub);
                 colMass += sum * h3;
             }
             if (held && held(vx, vz)) {
@@ -78,10 +81,12 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
             }
             col.spreadMm = (sMax >= sMin) ? (sMax - sMin) * 1000.0f : 0.0f;
             // runs
+            std::vector<int> starts;
             int gy = 0;
             while (gy < grid.ny()) {
                 if (layer[static_cast<size_t>(gy)] < fMin) { ++gy; continue; }
                 const int start = gy;
+                starts.push_back(start);
                 double depth = 0.0;   // m, = Σ f̄·h
                 int top = gy;
                 while (gy < grid.ny() && layer[static_cast<size_t>(gy)] >= fMin) { depth += static_cast<double>(layer[static_cast<size_t>(gy)]) * h; top = gy; ++gy; }
@@ -110,6 +115,8 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
             st.surfaceVsMassMmMax = std::max(st.surfaceVsMassMmMax, col.surfaceVsMassMm);
             st.spreadMmMax = std::max(st.spreadMmMax, col.spreadMm);
             area.resize(out.size() + 1, 0.0); area[out.size()] = static_cast<double>(nsub) * h * h;
+            airOf.resize(out.size() + 1); startOf.resize(out.size() + 1); hOf.resize(out.size() + 1, h); y0Of.resize(out.size() + 1, 0.0f);
+            airOf[out.size()] = air; startOf[out.size()] = starts; y0Of[out.size()] = static_cast<float>(sp.origin.y) * h;
             out.push_back(std::move(col));
         }
     }   // grids
@@ -132,6 +139,32 @@ WriteBackStats columnRunsFromGrids(const std::vector<const WaterGrid*>& grids, c
         st.mass += m; st.filmJoined += m;
         st.filmJoinMaxM = std::max(st.filmJoinMaxM, std::sqrt(static_cast<float>(bestD2)));
     }
+    // 58.18: each run's TOP is the level its water stands at in the column's air (from its first layer up; a fully solid layer ends
+    // it; past the grid, open air). Over air layers it is bottom + the water - the top the rule before wrote, recomputed the same way.
+    if (!s_writeBackTopIsMassForTest)
+        for (size_t c = 0; c < out.size() && c < airOf.size(); ++c) {
+            const std::vector<float>& a = airOf[c];
+            bool partial = false;
+            for (size_t r = 0; r < out[c].runs.size() && r < startOf[c].size(); ++r)
+                for (size_t y = static_cast<size_t>(startOf[c][r]); y < a.size() && !partial; ++y) partial = a[y] < 1.0f;
+            if (!partial) continue;   // whole voxels only: the top is bottom + the water, exactly as written above
+            const float h = hOf[c];
+            for (size_t r = 0; r < out[c].runs.size() && r < startOf[c].size(); ++r) {
+                ColumnRun& run = out[c].runs[r];
+                double left = run.mass / area[c];   // m of water over the column
+                float top = run.bottomY;
+                size_t y = static_cast<size_t>(startOf[c][r]);
+                for (; y < a.size() && left > 0.0; ++y) {
+                    if (a[y] <= 0.0f) { left = 0.0; break; }   // a solid layer: the run cannot rise past it (its water is in it already)
+                    const double room = static_cast<double>(a[y]) * h;
+                    const float yb = y0Of[c] + static_cast<float>(y) * h;
+                    if (room >= left) { top = yb + static_cast<float>(left / a[y]); left = 0.0; break; }
+                    left -= room; top = yb + h;
+                }
+                if (left > 0.0) top += static_cast<float>(left);   // past the grid's top: open air
+                run.topY = top;
+            }
+        }
     return st;
 }
 
@@ -159,9 +192,23 @@ double seedGridFromRuns(WaterGrid& grid, const std::vector<ColumnRuns>& runs) {
         for (const auto& r : col.runs) {
             double left = static_cast<double>(r.topY - r.bottomY) / h * nsub;   // in cells-worth of fill (one full cell = 1)
             const int gyStart = std::max(0, static_cast<int>(std::floor(static_cast<double>(r.bottomY) / h + 1e-6)) - sp.origin.y);
+            // 58.18: a run that crosses SOLID cells (the voxel foundation's part-sand voxels) fills only up to its top - its water is the
+            // air under the level; a run over whole voxels pours exactly as before (its height IS its water - no cap, byte for byte)
+            bool crossesSolid = false;
+            if (!s_seedPastTopForTest) {
+                const int gyTop = std::min(grid.ny() - 1, static_cast<int>(std::ceil(static_cast<double>(r.topY) / h)) - sp.origin.y);
+                for (int gy = gyStart; gy <= gyTop && !crossesSolid; ++gy)
+                    for (int gz = gz0; gz <= gz1 && !crossesSolid; ++gz) for (int gx = gx0; gx <= gx1; ++gx) if (grid.occ(gx, gy, gz) == Occ::Solid) { crossesSolid = true; break; }
+            }
+            // a run that meets the ground's sand fills its air UP TO ITS TOP (its water is the air under the level, not its height)
+            if (crossesSolid) left = std::numeric_limits<double>::max();
             for (int gy = gyStart; gy < grid.ny() && left > 1e-9; ++gy) {
                 const double yb = static_cast<double>(sp.origin.y + gy) * h;
-                const double cap = std::min(1.0, (yb + h - std::max(static_cast<double>(r.bottomY), yb)) / h);   // the bottom cell: above the run only
+                // the bottom cell: above the run only; 58.18: the top cell: up to the run's top (its LEVEL) only - over part-sand cells the
+                // water is the air under the level, not the run's height (that stood the sand's share above the sea, the beach slab)
+                const double upTo = crossesSolid ? std::min(yb + h, static_cast<double>(r.topY)) : yb + h;
+                if (upTo <= yb) break;
+                const double cap = std::clamp((upTo - std::max(static_cast<double>(r.bottomY), yb)) / h, 0.0, 1.0);
                 double room = 0.0;
                 for (int gz = gz0; gz <= gz1; ++gz) for (int gx = gx0; gx <= gx1; ++gx)
                     if (grid.occ(gx, gy, gz) == Occ::Air) room += std::max(0.0, cap - static_cast<double>(grid.f(gx, gy, gz)));

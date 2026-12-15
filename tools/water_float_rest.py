@@ -44,7 +44,7 @@ def pond(api):
     api.debug("clear_dynamics")
     for v in api.debug("water_av_list").get("volumes", []):
         api.debug("water_av_destroy", {"id": v["id"], "discard": True})
-    box = {"x1": 99, "y1": 14, "z1": 11, "x2": 104, "y2": 19, "z2": 16, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto",
+    box = {"x1": 99, "y1": 14, "z1": 11, "x2": 104, "y2": 19, "z2": 16, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto",
            # kept as a volume (the shipped default sleeps a still pond into the record and removes the volume): "asleep" is the
            # volume's own sleep test, read without acting on it
            "auto_sleep": AUTO_SLEEP}

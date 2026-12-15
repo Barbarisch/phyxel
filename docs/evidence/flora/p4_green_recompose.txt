@@ -1,0 +1,22 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes
+[32m[09:53:18.163] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:53:18.403] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:53:18.403] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:53:18.405] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:53:28.183] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:53:28.184] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.63885 s[0m
+[32m[09:53:28.184] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:53:28.184] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:53:28.184] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 13799; the 40-year tick changed 158867 voxels; resident recomposed vs expected: 0 differ (edits lost 0); streamed-after-tick vs resident: 0 differ
+[       OK ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes (28897 ms)
+[----------] 1 test from FloraRuntime (28897 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (28897 ms total)
+[  PASSED  ] 1 test.

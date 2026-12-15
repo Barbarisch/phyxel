@@ -62,5 +62,32 @@ inline bool pointInsideCapsule(const glm::vec3& p, const BodyCapsule& c) {
     return segmentHitsCapsule(p, p, c);
 }
 
+/// Shortest distance from `p` to the capsule surface. Zero means on or inside.
+/// This supports a smooth camera-owner fade before binary clipping suppression.
+inline float pointCapsuleSurfaceDistance(const glm::vec3& p, const BodyCapsule& c) {
+    const float radius = std::max(0.0f, c.radius);
+    const float coreLen = std::max(0.0f, c.height - 2.0f * radius);
+    const glm::vec3 p0 = c.base + glm::vec3(0.0f, radius, 0.0f);
+    const glm::vec3 axis(0.0f, coreLen, 0.0f);
+    const float axisSq = glm::dot(axis, axis);
+    const float t = axisSq > 1e-9f
+        ? std::clamp(glm::dot(p - p0, axis) / axisSq, 0.0f, 1.0f)
+        : 0.0f;
+    return std::max(0.0f, glm::length(p - (p0 + axis * t)) - radius);
+}
+
+/// Smooth opacity for the camera's own character. The fade distances are clear
+/// distances outside the body, not boom lengths, so differently sized owners
+/// and angled cameras behave consistently.
+inline float cameraOwnerOpacity(const glm::vec3& camera, const BodyCapsule& owner,
+                                float fadeStart = 0.05f, float fadeEnd = 0.85f) {
+    const float clearance = pointCapsuleSurfaceDistance(camera, owner);
+    if (fadeEnd <= fadeStart)
+        return clearance > fadeStart ? 1.0f : 0.0f;
+    const float t = std::clamp((clearance - fadeStart) / (fadeEnd - fadeStart),
+                               0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t); // smoothstep
+}
+
 } // namespace Utils
 } // namespace Phyxel

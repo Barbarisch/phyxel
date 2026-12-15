@@ -14,6 +14,10 @@ PerformanceProfiler::PerformanceProfiler() {
     frameTimings.reserve(MAX_FRAME_SAMPLES);
 }
 
+void PerformanceProfiler::recordFrameMeasurement(const char* name, double ms) {
+    if (frameRecorder_ && name) frameRecorder_->addSample(name, ms);
+}
+
 void PerformanceProfiler::startFrame() {
     frameStartTime = std::chrono::high_resolution_clock::now();
     bandwidthTracker.startFrame();

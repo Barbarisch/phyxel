@@ -1085,6 +1085,15 @@ on its own roadmap for another reason.
   OffHandPin 0.022 u). Lesson for the ledger: an additive layer preserves the base's motion by
   design — right for a 1H carry offset, wrong when both hands must stay on an object; and a
   "derived" constant is still a number that has to be measured against the pose it serves.
+- **2026-12-03 — 1H CARRY PRESENTATION CORRECTION.** Endar Spire packaged
+  screenshot review showed that `carry_1h` inherited the first frame of
+  `sword1h_light1`: a 43-bone, 73-degree attack wind-up that held the hand and
+  sword unnaturally near the face even though grip telemetry was exact. It is
+  now reauthored from `melee_stab_1h` at 0.09 s as a subtle seven-bone additive
+  offset (20-degree maximum). Metadata/lint pass, `SemanticAnimationResolver`
+  and `SwordHammerPair` pass, the latter retains identical legs and 33-degree
+  sword/hammer arm separation, and the v25 packaged screenshots show the hand
+  relaxed at the side with the blade pointing down.
 - **A3 STATUS 2026-09-30: BUILT — every gated item delivered** (typed clip_meta schema · humanoid
   table in plan data · transition graph + stance-phase sync + root motion through blends · bone
   masks + additive layers · grip/load derived · lean + cadence modifiers · sword/hammer pair ·

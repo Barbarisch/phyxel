@@ -6,6 +6,7 @@
 #include "IntegrationTestFixture.h"
 #include "core/water/WaterCoreGpu.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/water/WaterLattice.h"
 #include "core/water/WaterSurfaceMesh.h"
 #include <cmath>
 #include <cstdio>
@@ -39,7 +40,7 @@ MapCheck runOnce(VkDevice d, VkPhysicalDevice pd, VkQueue q, uint32_t qf, int bo
     std::string err;
     if (!mgr.initGpu(d, pd, q, qf, "shaders", &err)) { ADD_FAILURE() << err; return out; }
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(boxHiX, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(boxHiX, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     if (!id) { ADD_FAILURE() << err; return out; }
     mgr.setAutoSleep(id, false);
     if (!tallCells) mgr.setTallBand(id, 0.0f);
@@ -95,7 +96,7 @@ TEST_F(WaterBodyPressureTest, DISABLED_DiagTallFloorPerTick) {
         std::string err;
         ASSERT_TRUE(r.mgr->initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         r.mgr->setDroplets(false);
-        r.id = r.mgr->create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        r.id = r.mgr->create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_TRUE(r.id) << err;
         r.mgr->setAutoSleep(r.id, false);
         r.mgr->placeBox(glm::ivec3(0, 0, 0), glm::ivec3(2, 1, 7), 1.0f, nullptr);
@@ -134,7 +135,7 @@ TEST_F(WaterBodyPressureTest, DISABLED_DiagTallFloorWalledPond) {
         std::string err;
         ASSERT_TRUE(r.mgr->initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         r.mgr->setDroplets(false);
-        r.id = r.mgr->create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, 3, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        r.id = r.mgr->create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, 3, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_TRUE(r.id) << err;
         r.mgr->setAutoSleep(r.id, false);
         if (tallOff) r.mgr->setTallBand(r.id, 0.0f);
@@ -219,17 +220,20 @@ TEST_F(WaterBodyPressureTest, TheLevelRoundABodyIsTheSurfaceItSitsIn) {
 }
 
 namespace {
-// 49: one run of the walled pond (x 0-4 m, 2 m deep, a wall at micro x 36-44 up to 3 m) in a box reaching voxel hiX, a stone at tick 30;
-// its surface over the pond (x < 36 cells) per tick, its mass per tick, and the tall layer's books
+// 49: one run of the walled pond (x 0-4 m, 2 m deep, a one-metre wall up to 3 m) in a box reaching voxel hiX, a stone at tick 30;
+// its surface over the pond (x < 4 m) per tick, its mass per tick, and the tall layer's books
 struct PondRun { std::vector<std::vector<float>> tops; std::vector<double> mass; bool everTall = false; long regrids = 0, expandHeld = 0; std::string lastReason; };
 PondRun walledPond(VkDevice d, VkPhysicalDevice pd, VkQueue q, uint32_t qf, int hiX, int ticks, bool damBreak = false) {
     PondRun out;
-    auto state = [damBreak](const glm::ivec3& m) -> int { return (m.y < 0 || (!damBreak && m.x >= 36 && m.x < 45 && m.y < 27)) ? 1 : 0; };
+    auto state = [damBreak](const glm::ivec3& voxel8) -> int {
+        return (voxel8.y < 0 || (!damBreak && voxel8.x >= 4 * kWaterCellsPerMeter &&
+                voxel8.x < 5 * kWaterCellsPerMeter && voxel8.y < 3 * kWaterCellsPerMeter)) ? 1 : 0;
+    };
     WaterCoreManager mgr(state);
     std::string err;
     if (!mgr.initGpu(d, pd, q, qf, "shaders", &err)) { ADD_FAILURE() << err; return out; }
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, damBreak ? 2 : 3, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(hiX, damBreak ? 2 : 3, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     if (!id) { ADD_FAILURE() << err; return out; }
     mgr.setAutoSleep(id, false);
     mgr.setTallBand(id, 0.5f);   // 58.14: the rig needs the stone's trough to reach the floor (the regrid path); the 1.1 m default's floor is below it
@@ -243,7 +247,7 @@ PondRun walledPond(VkDevice d, VkPhysicalDevice pd, VkQueue q, uint32_t qf, int 
         const WaterSurfaceField* f = nullptr;
         for (const WaterSurfaceField* s : mgr.surfaceFields()) if (s->source == id) f = s;
         std::vector<float> t;
-        if (f) for (int z = 0; z < f->nz; ++z) for (int x = 0; x < 36; ++x) { const SurfaceColumn& c = f->at(x, z); t.push_back(c.runs >= 1.0f ? c.top[0] : 0.0f); }
+        if (f) for (int z = 0; z < f->nz; ++z) for (int x = 0; x < 4 * kWaterCellsPerMeter; ++x) { const SurfaceColumn& c = f->at(x, z); t.push_back(c.runs >= 1.0f ? c.top[0] : 0.0f); }
         out.tops.push_back(std::move(t));
     }
     return out;

@@ -1,0 +1,24 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.ClearLotFellsEveryPlant*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraApi
+[ RUN      ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand
+[32m[16:41:02.731] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[16:41:02.968] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[16:41:02.970] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[16:41:02.970] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[16:41:10.494] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[16:41:10.495] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.37926 s[0m
+[32m[16:41:10.495] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[16:41:10.495] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[16:41:10.495] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[16:41:10.496] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot old stand] at (8146, 134) hazel layer 1 placed 0: life gone gen 0 age 65.0; after the clear: felled 1 noRegrow 1
+[clear_lot old stand] 5 plants felled by the call; 1 live plants rooted in the lot, 0 not felled: 
+[       OK ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand (13183 ms)
+[----------] 1 test from FloraApi (13183 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (13183 ms total)
+[  PASSED  ] 1 test.

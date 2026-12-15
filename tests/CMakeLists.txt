@@ -41,6 +41,8 @@ if(PLATFORM_WINDOWS AND MSVC)
     set_property(TARGET phyxel_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
 
+phyxel_copy_python_runtime(phyxel_tests)
+
 # Register tests with CTest
 include(GoogleTest)
 gtest_discover_tests(phyxel_tests)

@@ -32,6 +32,10 @@ struct AudioSystem::Impl {
         ma_sound sound; // Not a pointer, the struct itself
         std::string filePath;
         AudioChannel channel;
+        uint64_t voiceId = 0;
+        std::string eventId;
+        std::string kind;
+        bool endRecorded = false;
     };
 
     // Sounds currently playing
@@ -62,6 +66,52 @@ struct AudioSystem::Impl {
     // Long-lived loops (ambience beds etc.), keyed by handle id.
     std::unordered_map<int, std::shared_ptr<PooledSound>> activeLoops;
     int nextLoopId = 1;
+
+    uint64_t nextVoiceId = 1;
+    uint64_t nextPlaybackSequence = 1;
+    std::vector<AudioSystem::PlaybackEvent> playbackEvents;
+    static constexpr size_t kMaxPlaybackEvents = 256;
+
+    bool duckEnabled = true;
+    bool duckActive = false;
+    float duckMusicGain = 0.35f;
+    float duckAmbienceGain = 0.60f;
+    unsigned duckAttackMs = 120;
+    unsigned duckReleaseMs = 450;
+
+    void record(const char* type, const std::shared_ptr<PooledSound>& sound) {
+        if (!sound) return;
+        playbackEvents.push_back({nextPlaybackSequence++, sound->voiceId, type,
+                                  sound->eventId, sound->filePath, sound->channel,
+                                  sound->kind});
+        if (playbackEvents.size() > kMaxPlaybackEvents)
+            playbackEvents.erase(playbackEvents.begin(),
+                                 playbackEvents.begin() +
+                                     (playbackEvents.size() - kMaxPlaybackEvents));
+    }
+
+    void recordPolicy(const char* type) {
+        playbackEvents.push_back({nextPlaybackSequence++, 0, type,
+                                  "dialogue_ducking", "", AudioChannel::Voice,
+                                  "policy"});
+        if (playbackEvents.size() > kMaxPlaybackEvents) playbackEvents.erase(playbackEvents.begin());
+    }
+
+    void startMetadata(const std::shared_ptr<PooledSound>& sound,
+                       const std::string& event, const char* kind) {
+        sound->voiceId = nextVoiceId++;
+        sound->eventId = event.empty() ? sound->filePath : event;
+        sound->kind = kind;
+        sound->endRecorded = false;
+        record("started", sound);
+    }
+
+    void recordEnd(const std::shared_ptr<PooledSound>& sound) {
+        if (sound && !sound->endRecorded) {
+            record("ended", sound);
+            sound->endRecorded = true;
+        }
+    }
 };
 
 AudioSystem::AudioSystem() : impl(std::make_unique<Impl>()) {}
@@ -109,14 +159,17 @@ void AudioSystem::shutdown() {
         // Clean up ALL sounds — active ones included. Clearing activeSounds
         // without ma_sound_uninit leaked every still-playing decoder on exit.
         for (auto& sound : impl->activeSounds) {
+            impl->recordEnd(sound);
             ma_sound_uninit(&sound->sound);
         }
         impl->activeSounds.clear();
         for (auto& sound : impl->fadingOutMusic) {
+            impl->recordEnd(sound);
             ma_sound_uninit(&sound->sound);
         }
         impl->fadingOutMusic.clear();
         for (auto& pair : impl->activeLoops) {
+            impl->recordEnd(pair.second);
             ma_sound_uninit(&pair.second->sound);
         }
         impl->activeLoops.clear();
@@ -165,6 +218,7 @@ void AudioSystem::update(const glm::vec3& listenerPos, const glm::vec3& listener
     for (auto it = impl->activeSounds.begin(); it != impl->activeSounds.end(); ) {
         if (!ma_sound_is_playing(&(*it)->sound)) {
             // Sound finished, move to available
+            impl->recordEnd(*it);
             impl->availableSounds[(*it)->filePath].push_back(*it);
             it = impl->activeSounds.erase(it);
         } else {
@@ -175,15 +229,55 @@ void AudioSystem::update(const glm::vec3& listenerPos, const glm::vec3& listener
     // Reap crossfaded-out music tracks once their fade completes.
     for (auto it = impl->fadingOutMusic.begin(); it != impl->fadingOutMusic.end(); ) {
         if (!ma_sound_is_playing(&(*it)->sound)) {
+            impl->recordEnd(*it);
             ma_sound_uninit(&(*it)->sound);
             it = impl->fadingOutMusic.erase(it);
         } else {
             ++it;
         }
     }
+
+    bool voiceActive = false;
+    if (impl->duckEnabled) {
+        for (const auto& sound : impl->activeSounds) {
+            if (sound->channel == AudioChannel::Voice && ma_sound_is_playing(&sound->sound)) {
+                voiceActive = true;
+                break;
+            }
+        }
+        if (!voiceActive) {
+            for (const auto& [id, sound] : impl->activeLoops) {
+                (void)id;
+                if (sound->channel == AudioChannel::Voice && ma_sound_is_playing(&sound->sound)) {
+                    voiceActive = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (voiceActive != impl->duckActive) {
+        impl->duckActive = voiceActive;
+        const float musicTo = voiceActive ? impl->duckMusicGain : 1.0f;
+        const float ambienceTo = voiceActive ? impl->duckAmbienceGain : 1.0f;
+        const unsigned fadeMs = voiceActive ? impl->duckAttackMs : impl->duckReleaseMs;
+        auto applyPolicyFade = [fadeMs](ma_sound_group* group, float target) {
+            if (fadeMs == 0) {
+                // A zero-length miniaudio fade can retain its begin value. A
+                // one-frame constant fade is the explicit immediate setting.
+                ma_sound_group_set_fade_in_pcm_frames(group, target, target, 1);
+            } else {
+                ma_sound_group_set_fade_in_milliseconds(
+                    group, ma_sound_group_get_current_fade_volume(group), target, fadeMs);
+            }
+        };
+        applyPolicyFade(&impl->groupMusic, musicTo);
+        applyPolicyFade(&impl->groupAmbience, ambienceTo);
+        impl->recordPolicy(voiceActive ? "duck_on" : "duck_off");
+    }
 }
 
-void AudioSystem::playSound(const std::string& filePath, AudioChannel channel, float volume, float pitch) {
+void AudioSystem::playSound(const std::string& filePath, AudioChannel channel, float volume,
+                            float pitch, const std::string& eventId) {
     if (!impl->isInitialized) return;
 
     std::shared_ptr<Impl::PooledSound> soundPtr;
@@ -215,10 +309,14 @@ void AudioSystem::playSound(const std::string& filePath, AudioChannel channel, f
     ma_sound_set_volume(&soundPtr->sound, volume);
     ma_sound_set_pitch(&soundPtr->sound, pitch);
     ma_sound_start(&soundPtr->sound);
+    impl->startMetadata(soundPtr, eventId, "one_shot");
     impl->activeSounds.push_back(soundPtr);
 }
 
-void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& position, AudioChannel channel, float volume, const glm::vec3& velocity, float pitch, float minDistance) {
+void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& position,
+                              AudioChannel channel, float volume,
+                              const glm::vec3& velocity, float pitch, float minDistance,
+                              const std::string& eventId) {
     if (!impl->isInitialized) return;
 
     // Audibility cull. With the inverse attenuation model (gain =
@@ -281,11 +379,13 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
     ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_TRUE);
     
     ma_sound_start(&soundPtr->sound);
+    impl->startMetadata(soundPtr, eventId, "one_shot");
     impl->activeSounds.push_back(soundPtr);
 }
 
 int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, float volume,
-                          unsigned fadeInMs, const glm::vec3* position) {
+                          unsigned fadeInMs, const glm::vec3* position,
+                          const std::string& eventId) {
     if (!impl->isInitialized) return -1;
 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
@@ -312,6 +412,7 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
         ma_sound_set_fade_in_milliseconds(&soundPtr->sound, 0.0f, 1.0f, fadeInMs);
     }
     ma_sound_start(&soundPtr->sound);
+    impl->startMetadata(soundPtr, eventId, "loop");
 
     int id = impl->nextLoopId++;
     impl->activeLoops.emplace(id, std::move(soundPtr));
@@ -327,9 +428,11 @@ void AudioSystem::stopLoop(int id, unsigned fadeOutMs) {
         // Reuses the fading-music reaper in update(): the loop keeps playing
         // through its fade, then is uninited once ma reports it stopped.
         ma_sound_stop_with_fade_in_milliseconds(&it->second->sound, fadeOutMs);
+        impl->record("stopping", it->second);
         impl->fadingOutMusic.push_back(it->second);
     } else {
         ma_sound_stop(&it->second->sound);
+        impl->recordEnd(it->second);
         ma_sound_uninit(&it->second->sound);
     }
     impl->activeLoops.erase(it);
@@ -339,7 +442,8 @@ size_t AudioSystem::activeLoopCount() const {
     return impl->activeLoops.size();
 }
 
-void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned fadeMs) {
+void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned fadeMs,
+                            const std::string& eventId) {
     if (!impl->isInitialized) return;
 
     // Stop current music if playing (fades out under a crossfade)
@@ -364,6 +468,7 @@ void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned 
         ma_sound_set_fade_in_milliseconds(&soundPtr->sound, 0.0f, 1.0f, fadeMs);
     }
     ma_sound_start(&soundPtr->sound);
+    impl->startMetadata(soundPtr, eventId, "music");
 
     impl->currentMusic = soundPtr;
     impl->currentMusicPath = filePath;
@@ -378,9 +483,11 @@ void AudioSystem::stopMusic(unsigned fadeMs) {
             // update() reaps + uninits it. Hard-uniniting here is the old
             // pop-on-every-transition behavior.
             ma_sound_stop_with_fade_in_milliseconds(&impl->currentMusic->sound, fadeMs);
+            impl->record("stopping", impl->currentMusic);
             impl->fadingOutMusic.push_back(impl->currentMusic);
         } else {
             ma_sound_stop(&impl->currentMusic->sound);
+            impl->recordEnd(impl->currentMusic);
             ma_sound_uninit(&impl->currentMusic->sound);
         }
         impl->currentMusic.reset();
@@ -416,6 +523,78 @@ size_t AudioSystem::pooledSoundCount() const {
     size_t n = 0;
     for (const auto& pair : impl->availableSounds) n += pair.second.size();
     return n;
+}
+
+const char* AudioSystem::channelName(AudioChannel channel) {
+    switch (channel) {
+        case AudioChannel::Master: return "master";
+        case AudioChannel::SFX: return "sfx";
+        case AudioChannel::Music: return "music";
+        case AudioChannel::Voice: return "voice";
+        case AudioChannel::Ambience: return "ambience";
+    }
+    return "unknown";
+}
+
+std::vector<AudioSystem::PlaybackEvent> AudioSystem::playbackEvents(uint64_t since,
+                                                                    size_t limit) const {
+    std::vector<PlaybackEvent> out;
+    if (limit == 0) return out;
+    for (const auto& event : impl->playbackEvents) {
+        if (event.sequence <= since) continue;
+        out.push_back(event);
+        if (out.size() >= limit) break;
+    }
+    return out;
+}
+
+std::vector<AudioSystem::ActivePlayback> AudioSystem::activePlaybacks() const {
+    std::vector<ActivePlayback> out;
+    auto add = [&](const std::shared_ptr<Impl::PooledSound>& sound) {
+        if (!sound || !ma_sound_is_playing(&sound->sound)) return;
+        out.push_back({sound->voiceId, sound->eventId, sound->filePath,
+                       sound->channel, sound->kind});
+    };
+    for (const auto& sound : impl->activeSounds) add(sound);
+    add(impl->currentMusic);
+    for (const auto& sound : impl->fadingOutMusic) add(sound);
+    for (const auto& [id, sound] : impl->activeLoops) { (void)id; add(sound); }
+    return out;
+}
+
+uint64_t AudioSystem::latestPlaybackSequence() const {
+    return impl->nextPlaybackSequence > 0 ? impl->nextPlaybackSequence - 1 : 0;
+}
+
+void AudioSystem::setDialogueDucking(bool enabled, float musicGain, float ambienceGain,
+                                     unsigned attackMs, unsigned releaseMs) {
+    impl->duckEnabled = enabled;
+    impl->duckMusicGain = std::clamp(musicGain, 0.0f, 1.0f);
+    impl->duckAmbienceGain = std::clamp(ambienceGain, 0.0f, 1.0f);
+    impl->duckAttackMs = attackMs;
+    impl->duckReleaseMs = releaseMs;
+    if (!enabled && impl->duckActive) {
+        impl->duckActive = false;
+        if (releaseMs == 0) {
+            ma_sound_group_set_fade_in_pcm_frames(&impl->groupMusic, 1.0f, 1.0f, 1);
+            ma_sound_group_set_fade_in_pcm_frames(&impl->groupAmbience, 1.0f, 1.0f, 1);
+        } else {
+            ma_sound_group_set_fade_in_milliseconds(
+                &impl->groupMusic, ma_sound_group_get_current_fade_volume(&impl->groupMusic),
+                1.0f, releaseMs);
+            ma_sound_group_set_fade_in_milliseconds(
+                &impl->groupAmbience, ma_sound_group_get_current_fade_volume(&impl->groupAmbience),
+                1.0f, releaseMs);
+        }
+        impl->recordPolicy("duck_off");
+    }
+}
+
+bool AudioSystem::dialogueDuckingActive() const { return impl->duckActive; }
+
+float AudioSystem::channelPolicyGain(AudioChannel channel) const {
+    if (!impl->isInitialized) return 1.0f;
+    return ma_sound_group_get_current_fade_volume(impl->getGroup(channel));
 }
 
 void AudioSystem::preloadSound(const std::string& filePath) {

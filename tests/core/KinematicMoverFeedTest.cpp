@@ -111,3 +111,48 @@ TEST(KinematicMoverFeed, TheSameBoxesBlockCpuBodies) {
     kvm.syncCollidersToPhysics(kDt);
     EXPECT_EQ(physics.getVoxelWorld()->kinematicObstacleCount(&kvm), 0u) << "a removed door leaves no ghost";
 }
+
+TEST(KinematicMoverFeed, CharacterBlockingIsExplicitAndOwnerScoped) {
+    Phyxel::Physics::PhysicsWorld physics;
+    physics.initialize();
+    KinematicVoxelManager kvm(&physics);
+    const auto door = kvm.add("door", doorVoxels());
+    kvm.setPushesDebris(door, true);
+    kvm.syncCollidersToPhysics(kDt);
+    auto* world = physics.getVoxelWorld();
+    ASSERT_NE(world, nullptr);
+    EXPECT_FALSE(world->overlapsCharacterBlockingObstacle({0.5f, 1.0f, 0.0f}, {0.2f, 0.5f, 0.2f}));
+
+    kvm.setBlocksCharacters(door, true);
+    kvm.syncCollidersToPhysics(kDt);
+    EXPECT_TRUE(world->overlapsCharacterBlockingObstacle({0.5f, 1.0f, 0.0f}, {0.2f, 0.5f, 0.2f}));
+    EXPECT_FALSE(world->overlapsCharacterBlockingObstacle({3.0f, 1.0f, 0.0f}, {0.2f, 0.5f, 0.2f}));
+
+    kvm.remove(door);
+    kvm.syncCollidersToPhysics(kDt);
+    EXPECT_FALSE(world->overlapsCharacterBlockingObstacle({0.5f, 1.0f, 0.0f}, {0.2f, 0.5f, 0.2f}));
+}
+
+TEST(KinematicMoverFeed, WorldAabbTracksTheCurrentDoorPose) {
+    KinematicVoxelManager kvm;
+    const auto door = kvm.add("door", doorVoxels());
+    glm::vec3 lo, hi;
+    ASSERT_TRUE(kvm.worldAabb(door, lo, hi));
+    EXPECT_NEAR(lo.x, 0.0f, 1e-5f);
+    EXPECT_NEAR(hi.x, 1.0f, 1e-5f);
+    EXPECT_NEAR(hi.y - lo.y, 2.0f, 1e-5f);
+
+    const glm::mat4 pose = glm::rotate(
+        glm::translate(glm::mat4(1.0f), glm::vec3(10, 3, 20)),
+        glm::radians(90.0f), glm::vec3(0, 1, 0));
+    kvm.setTransform(door, pose);
+    ASSERT_TRUE(kvm.worldAabb(door, lo, hi));
+    EXPECT_NEAR(lo.x, 10.0f - 1.0f / 18.0f, 1e-4f);
+    EXPECT_NEAR(hi.x, 10.0f + 1.0f / 18.0f, 1e-4f);
+    EXPECT_NEAR(lo.z, 19.0f, 1e-4f);
+    EXPECT_NEAR(hi.z, 20.0f, 1e-4f);
+    EXPECT_NEAR(lo.y, 3.0f, 1e-4f);
+    EXPECT_NEAR(hi.y, 5.0f, 1e-4f);
+
+    EXPECT_FALSE(kvm.worldAabb("missing", lo, hi));
+}

@@ -103,7 +103,7 @@ def tracks_xyz(path):
 
 
 def recorded_m3(api):
-    r = api.debug("water_av_create", {**POND_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "seed": "none"})
+    r = api.debug("water_av_create", {**POND_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "seed": "none"})
     if "error" not in r:   # it made a volume: the record held nothing - undo it, never leave a rig volume behind
         api.debug("water_av_destroy", {"id": r["volume"]["id"], "discard": True})
         return 0.0

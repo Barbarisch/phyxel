@@ -8,6 +8,7 @@
 #include <filesystem>
 
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "core/voxfound/StorageLab.h"
 
 using namespace Phyxel;
@@ -53,6 +54,11 @@ TEST(VoxFoundTerrainGenRate, WorkerThreadsEqualOneThread) {
     const std::string root = repoRoot();
     const std::string flora = root.empty() ? std::string() : root + "/resources/templates_g8/nature";
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
+    if (!root.empty()) {   // TreeSystemPlan phase 6 (audit #5): forge-v2 plants only through a recipe -- without it
+                           // this "flora on" run compared bare terrain
+        gen.loadBiomes(root + "/resources/biomes.json");
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+    }
     struct Got { glm::ivec3 chunk; std::vector<uint8_t> mat; std::vector<std::string> pal; };
     auto run = [&](int threads, double& ms) {
         std::vector<Got> got;

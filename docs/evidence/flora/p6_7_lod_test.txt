@@ -1,0 +1,53 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = VoxFoundMesher.LodLevels*:VoxFoundMesher.MeasuredLod*
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from VoxFoundMesher
+[ RUN      ] VoxFoundMesher.LodLevelsAreChunkIndependentAndScaleExactly
+[32m[13:13:35.964] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:13:36.199] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:13:36.199] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:13:36.199] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:13:43.947] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:13:43.948] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.61054 s[0m
+[32m[13:13:43.948] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:13:43.948] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:13:43.948] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] VoxFoundMesher.LodLevelsAreChunkIndependentAndScaleExactly (19498 ms)
+[ RUN      ] VoxFoundMesher.LodLevelsAboveTheMarginComeFromTheRegionExactly
+[32m[13:13:55.462] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:13:55.463] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:13:55.470] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] VoxFoundMesher.LodLevelsAboveTheMarginComeFromTheRegionExactly (6557 ms)
+[ RUN      ] VoxFoundMesher.MeasuredLodLevelsOnAGeneratedForest
+[32m[13:14:02.019] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:14:02.020] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:14:02.028] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[lod] forest (8160,96) level 0 (0.125 m): 86119 faces (1.000x L0), solid volume 1.0000x L0
+[lod]   up-facing m^2: Dirt 10 Fern 4 GrassForest 676 GrassSavanna 80 Log 27 LogJungle 418 LogPalm 3 TwigJungle 3
+[lod] forest (8160,96) level 1 (0.250 m): 22136 faces (0.257x L0), solid volume 1.0211x L0
+[lod]   up-facing m^2: Dirt 10 Fern 3 GrassForest 565 GrassSavanna 79 Log 26 LogJungle 410 LogPalm 3 TwigJungle 2
+[lod] forest (8160,96) level 2 (0.500 m): 5411 faces (0.063x L0), solid volume 1.0104x L0
+[lod]   up-facing m^2: Dirt 10 GrassForest 566 GrassSavanna 80 Log 23 LogJungle 391 LogPalm 2
+[lod] forest (8160,96) level 3 (1.000 m): 1372 faces (0.016x L0), solid volume 1.0054x L0
+[lod]   up-facing m^2: Dirt 10 Fern 1 GrassForest 562 GrassSavanna 80 Log 22 LogJungle 360 LogPalm 3
+[lod] forest (8160,96) level 4 (2.000 m): 316 faces (0.004x L0), solid volume 1.0054x L0
+[lod]   up-facing m^2: Dirt 4 GrassForest 604 GrassSavanna 72 Log 4 LogJungle 276
+[lod]   top vs 1 m: mean 3.536 cells, max 17.500
+[lod] forest (8160,96) level 5 (4.000 m): 63 faces (0.001x L0), solid volume 1.0544x L0
+[lod]   up-facing m^2: GrassForest 656 GrassSavanna 64 Log 16 LogJungle 176
+[lod]   top vs 1 m: mean 2.300 cells, max 7.750
+[lod] forest (8160,96) level 6 (8.000 m): 13 faces (0.000x L0), solid volume 0.8595x L0
+[lod]   up-facing m^2: GrassForest 832 LogJungle 64
+[lod]   top vs 1 m: mean 1.698 cells, max 3.189
+[lod] forest (8160,96) level 7 (16.000 m): 1 faces (0.000x L0), solid volume 1.1194x L0
+[lod]   up-facing m^2: GrassForest 1024
+[lod]   top vs 1 m: mean 0.491 cells, max 0.671
+[       OK ] VoxFoundMesher.MeasuredLodLevelsOnAGeneratedForest (23717 ms)
+[ RUN      ] VoxFoundMesher.LodLevelsNeverLeaveAHoleWhereTheyMeet
+[       OK ] VoxFoundMesher.LodLevelsNeverLeaveAHoleWhereTheyMeet (8 ms)
+[----------] 4 tests from VoxFoundMesher (49781 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (49781 ms total)
+[  PASSED  ] 4 tests.

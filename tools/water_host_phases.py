@@ -5,7 +5,7 @@ sys.path.insert(0, r"G:\Github\phyxel\tools")
 from water_bench import Api, camera_set
 OUT = pathlib.Path(sys.argv[1])
 tick = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
-H, TOP, X0, Z0, L, W = 1 / 9, 16, 4, 2, 60, 60
+H, TOP, X0, Z0, L, W = 1 / 8, 16, 4, 2, 60, 60
 api = Api("http://127.0.0.1:8114"); api.wait_status(300)
 tick0 = api.debug("water_av_fixed_tick", {}).get("seconds", 1.0 / 60.0)   # 50 W1f: restored as found (the default is 1/60 now)
 api.debug("water_av_realtime", {"on": True}); api.debug("water_av_record_draw", {"radius": 120.0}); api.debug("water_av_fixed_tick", {"seconds": tick})

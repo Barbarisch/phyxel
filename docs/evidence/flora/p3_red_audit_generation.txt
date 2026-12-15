@@ -1,0 +1,30 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraDamage.DamageBelongs*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraDamage
+[ RUN      ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn
+[32m[09:06:30.535] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[09:06:30.536] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:06:30.773] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:06:30.773] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:06:30.773] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:06:41.711] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:06:41.712] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 10.7974 s[0m
+[32m[09:06:41.713] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:06:41.713] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:06:41.713] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage gen] bracken felled in generation 0; at G 76.5 generation 2+ alive: 0 plant voxels at its stem
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(310): error: Expected: (plant) > (0u), actual: 0 vs 0
+the regrown generation must not inherit the felled cut
+
+[  FAILED  ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn (24748 ms)
+[----------] 1 test from FloraDamage (24748 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (24748 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraDamage.DamageBelongsToTheGenerationItWasRecordedOn
+
+ 1 FAILED TEST

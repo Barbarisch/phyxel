@@ -35,6 +35,11 @@ struct NPCContext {
 
     /// Lookup position of another entity by ID (may be null if registry unavailable).
     std::function<glm::vec3(const std::string&)> getEntityPosition;
+
+    /// Follow-mode recovery hook. Invoked only after the NavGraph honestly
+    /// reports no route; a host may open a nearby unlocked door separating the
+    /// NPC from its target, then the behavior retries after the graph refresh.
+    std::function<bool(const glm::vec3& from, const glm::vec3& to)> requestDoorTraversal;
 };
 
 /// Abstract interface for NPC behavior strategies.

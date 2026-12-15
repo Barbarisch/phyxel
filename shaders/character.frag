@@ -20,6 +20,7 @@ layout(location = 0) in vec4 fragColor;    // .a = per-character opacity
 layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec3 fragWorldPos;
 layout(location = 3) in vec4 fragBakedLight; // x = skylight (0..1), yzw = block RGB (0..1)
+layout(location = 4) in vec2 fragSurface; // x = roughness, y = metallic
 
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
@@ -76,6 +77,8 @@ struct PointLightGPU {
     vec4 positionAndRadius;     // xyz = position, w = radius
     vec4 colorAndIntensity;     // xyz = color, w = intensity
     vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    vec4 lobeCenterOffset[4];
+    vec4 lobeHalfExtent[4];
 };
 
 // Spot light (64 bytes, std430)
@@ -118,11 +121,20 @@ void main() {
     vec3 viewDir = normalize(ubo.cameraPosition - fragWorldPos);
     float diff = max(dot(normal, lightDir), 0.0);
 
+    // Appearance-authored surface response. A value of (0.5, 0.0) reproduces
+    // the historical exponent/strength, while rough cloth loses the plastic
+    // hotspot and polished armor can retain a tighter, stronger reflection.
+    float roughness = clamp(fragSurface.x, 0.0, 1.0);
+    float metallic = clamp(fragSurface.y, 0.0, 1.0);
+    float specPower = exp2(mix(7.0, 3.0, roughness));
+    float specStrength = mix(0.55, 0.05, roughness) * mix(1.0, 1.8, metallic);
+    float diffuseScale = mix(1.0, 0.65, metallic);
+
     // Blinn-Phong specular (sun)
     float sunSpec = 0.0;
     if (diff > 0.0) {
         vec3 halfVec = normalize(lightDir + viewDir);
-        sunSpec = pow(max(dot(normal, halfVec), 0.0), 32.0) * 0.3;
+        sunSpec = pow(max(dot(normal, halfVec), 0.0), specPower) * specStrength;
     }
 
     // Baked light field (Phase 4): characters react to the same skylight + block light
@@ -158,7 +170,8 @@ void main() {
                                          ubo.shadowCascadeNear.y));
     }
 
-    vec3 finalLight = ambient + (diff + sunSpec) * ubo.sunColor * phxSunGate(skyAcc, shadowCoord) * shadowFactor;   // G-135
+    vec3 finalLight = ambient + (diff * diffuseScale + sunSpec) * ubo.sunColor
+                    * phxSunGate(skyAcc, shadowCoord) * shadowFactor;   // G-135
     // Moonlight, matching voxel.frag: unshadowed (the cascades are fitted to the sun), and
     // gated by sky access. Without it a character is black on a moonlit night while the ground
     // around them is lit.
@@ -175,7 +188,12 @@ void main() {
 
     // Point lights
     for (uint i = 0u; i < lights.numPointLights && i < 32u; i++) {
-        vec3 lightPos = lights.pointLights[i].positionAndRadius.xyz;
+        vec3 lightPos = phxSparseAreaLightSample(
+            lights.pointLights[i].positionAndRadius.xyz,
+            lights.pointLights[i].extentAndPad.yzw,
+            lights.pointLights[i].lobeCenterOffset,
+            lights.pointLights[i].lobeHalfExtent,
+            fragWorldPos);
         float radius = lights.pointLights[i].positionAndRadius.w;
         vec3 lightColor = lights.pointLights[i].colorAndIntensity.xyz;
         float intensity = lights.pointLights[i].colorAndIntensity.w;
@@ -195,8 +213,9 @@ void main() {
                                    lights.pointLights[i].extentAndPad.x, ubo.occupancyBox) > 0.0) {
                 float atten = calcAttenuation(dist, radius);
                 vec3 h = normalize(ldir + viewDir);
-                float pSpec = pow(max(dot(normal, h), 0.0), 32.0) * 0.3;
-                vec3 contrib = lightColor * intensity * (ndotl + pSpec) * atten;
+                float pSpec = pow(max(dot(normal, h), 0.0), specPower) * specStrength;
+                vec3 contrib = lightColor * intensity
+                             * (ndotl * diffuseScale + pSpec) * atten;
                 finalLight += contrib;
                 dbgForward += contrib;
             }
@@ -228,8 +247,9 @@ void main() {
                                    lights.spotLights[i].outerConeAndPadding.y, ubo.occupancyBox) > 0.0) {
                 float atten = calcAttenuation(dist, radius);
                 vec3 h = normalize(ldir + viewDir);
-                float sSpec = pow(max(dot(normal, h), 0.0), 32.0) * 0.3;
-                vec3 contrib = lightColor * intensity * (ndotl + sSpec) * atten * spotFactor;
+                float sSpec = pow(max(dot(normal, h), 0.0), specPower) * specStrength;
+                vec3 contrib = lightColor * intensity
+                             * (ndotl * diffuseScale + sSpec) * atten * spotFactor;
                 finalLight += contrib;
                 dbgForward += contrib;
             }
@@ -254,8 +274,9 @@ void main() {
     //   green= readable, and its cell reads empty (normal for a character standing in air)
     if (ubo.debugShadowMode == 8) {
         if ((ubo.occupancyBox.w & 1) == 0) { outColor = vec4(0.0, 0.0, 1.0, 1.0); return; }
-        vec3 probe = fragWorldPos + ubo.cameraWorld - normal * (0.5 / 9.0);
-        bool solid = phxOccupancySolid(ivec3(floor(probe * 9.0)), ubo.occupancyBox);
+        float density = float(phxOccMicroPerAxis(ubo.occupancyBox));
+        vec3 probe = fragWorldPos + ubo.cameraWorld - normal * (0.5 / density);
+        bool solid = phxOccupancySolid(ivec3(floor(probe * density)), ubo.occupancyBox);
         outColor = solid ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
         return;
     }

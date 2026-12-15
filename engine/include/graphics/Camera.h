@@ -32,7 +32,9 @@ public:
     /// the old constant. (Before this, 45 was hardcoded inline in getProjectionMatrix and
     /// RenderCoordinator::updateLodView just defaulted to the same number by coincidence.)
     static constexpr float kFovYDegrees = 45.0f;
-    float getFovYDegrees() const { return kFovYDegrees; }
+    /// Live vertical FOV. `kFovYDegrees` remains the default/reference value,
+    /// while authored rigs and the settings menu update `zoom` through setZoom().
+    float getFovYDegrees() const { return zoom; }
 
     // Constructor with vectors
     Camera(glm::vec3 position = glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f), float yaw = -90.0f, float pitch = 0.0f);
@@ -114,7 +116,7 @@ public:
             return proj;
         }
         // Y-flip is already baked into infiniteReverseZPerspective.
-        return DepthConvention::infiniteReverseZPerspective(glm::radians(kFovYDegrees), aspect, nearP);
+        return DepthConvention::infiniteReverseZPerspective(glm::radians(zoom), aspect, nearP);
     }
 
     // Setters

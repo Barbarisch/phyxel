@@ -44,7 +44,7 @@ def main():
             time.sleep(0.25)
         return v, None
 
-    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
+    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
     api.debug("water_av_record_tiles", {"id": vid, "on": True, "after_s": 2.0})
     api.debug("place_water_box", {"target": "core", **{**box, "y2": 16}, "mass": 1.0})
     c = api.debug("water_av_census", {"id": vid}); placed = c["mass_m3"] + c["record_m3"]
@@ -52,7 +52,7 @@ def main():
     stage("placed, recorded", placed_m3=placed, recorded_tiles=v.get("recorded_tiles"), after_s=t)
     api.debug("water_av_destroy", {"id": vid, "discard": True})
     stage("volume destroyed (the record keeps the water)")
-    r1 = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})
+    r1 = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})
     refused = "error" in r1
     stage("create seed:none over the record", refused=refused, response={k: r1.get(k) for k in ("error", "recorded_m3", "success")})
     if not refused:   # the defect: book the water twice, as 27.14's harness did
@@ -63,7 +63,7 @@ def main():
         v, t = wait_recorded(vid1)
         stage("UNSEEDED create, placed again, recorded", census_cells_plus_record_m3=c["mass_m3"] + c["record_m3"], recorded_tiles=v.get("recorded_tiles"))
         api.debug("water_av_destroy", {"id": vid1, "discard": True})
-    r2 = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False, "seed": "spans", "partial_wake": True})
+    r2 = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False, "seed": "spans", "partial_wake": True})
     vid2 = r2["volume"]["id"]
     stage("create seed:spans", seeded_m3=r2.get("seeded_mass"))
     api.debug("water_av_record_tiles", {"id": vid2, "on": True, "after_s": 2.0})

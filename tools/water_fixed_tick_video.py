@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api, camera_set, world_job
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_h1"
-H, TOP, X0, Z0, L, W = 1.0 / 9.0, 16, 4, 2, 60, 60
+H, TOP, X0, Z0, L, W = 1.0 / 8.0, 16, 4, 2, 60, 60
 TILES = (L // 8 + (L % 8 > 0)) * (W // 8 + (W % 8 > 0))
 
 

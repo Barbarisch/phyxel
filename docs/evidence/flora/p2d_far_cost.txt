@@ -1,0 +1,14 @@
+-rwxr-xr-x 1 reaper 197121 28174848 2026-12-03 12:15:32.449502000 -0500 build/tests/Release/phyxel_tests.exe
+[large window] 200x200: 952 wet columns, 0 differ from the tiled path
+[       OK ] FloraWater.LargeWindowsEqualTheTiledAnswer (6209 ms)
+[far cost] step 2 (tile 128 m): pool-v1 198.0 ms/tile (129 trees), forge-v2 3213.0 ms/tile (54 trees), 16.2x
+[far cost] step 4 (tile 256 m): pool-v1 435.4 ms/tile (315 trees), forge-v2 9727.7 ms/tile (138 trees), 22.3x
+[far cost] step 8 (tile 512 m): pool-v1 317.8 ms/tile (655 trees), forge-v2 22885.7 ms/tile (326 trees), 72.0x
+[       OK ] FarFloraSize.FarTilePlanningCostForgeVsPool (157784 ms)
+[split] 128 m window, water real: 2986 ms, 120 plants
+[split] 128 m window, water STUBBED: 125 ms, 120 plants
+[split] 512 m window, water real: 23978 ms, 1700 plants
+[split] 512 m window, water STUBBED: 1963 ms, 1700 plants
+[       OK ] FarFloraSize.DISABLED_TempPlanCostSplit (35429 ms)
+
+[exited with code 0]

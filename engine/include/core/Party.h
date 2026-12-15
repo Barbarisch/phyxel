@@ -15,6 +15,7 @@ struct PartyMember {
     std::string name;
     int         characterLevel = 1;   ///< Total character level (sum of multiclass levels)
     bool        isAlive        = true;
+    bool        controllable   = true;  ///< May be selected for direct player commands
 
     nlohmann::json toJson() const;
     static PartyMember fromJson(const nlohmann::json& j);
@@ -67,6 +68,7 @@ public:
     // -----------------------------------------------------------------------
 
     void setAlive(const std::string& entityId, bool alive);
+    void setControllable(const std::string& entityId, bool controllable);
     int  aliveCount() const;
     bool isWiped()    const { return aliveCount() == 0 && !m_members.empty(); }
 

@@ -119,8 +119,10 @@ Standing gate. These must be answered **in the plan**, not discovered during imp
 
 **Design keys.** Voxel-based engine — new features must match the voxel aesthetic. Aiming well above
 Minecraft on detail (smaller voxels), lighting, and physics. Voxels are static or dynamic; static
-ones come in cubes, subcubes (1/3), microcubes (1/9), and are stored/rendered via **chunks**, which
-exist for optimization. Dynamic voxels are physics bodies and must behave physically.
+world geometry uses the canonical **1/8 m voxel foundation** and is stored/rendered via **chunks**,
+which exist for optimization. Dynamic voxels are physics bodies and must behave physically. Names
+such as `Subcube`/`Microcube` that remain in old class, shader or asset-schema identifiers are legacy
+compatibility names, not current world-resolution tiers and not a basis for new algorithms.
 
 **Before you continue?**
 - Does this fit a **procedural generation pipeline**? If so put it there, and check it does not
@@ -263,7 +265,7 @@ Use the `/visual-test` skill — it handles the full lifecycle (build check → 
 
 ## Materials
 
-Data-driven from `resources/materials.json` (102 materials — the table below is the core subset;
+Data-driven from `resources/materials.json` (133 materials — the table below is the core subset;
 roofing/finish/state materials live in the JSON). Names are **case-sensitive**; an unknown name
 renders as a magenta missing-texture checkerboard. Confirm live with the `list_materials` MCP
 tool. (Cork and Rubber no longer exist.) CC0 photo sources + asset IDs:
@@ -313,6 +315,21 @@ where it breaks pattern continuity at voxel edges.
 | glow_blue    | 1.0  | 0.5      | 0.5         | Emissive blue |
 | glow_green   | 1.0  | 0.5      | 0.5         | Emissive green |
 | Mirror       | 2.5  | 0.4      | 0.1         | Reflective (mirror pass) |
+| Fern, FlowerPurple, FlowerWhite, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered | default | default | default | **Flora materials** (TreeSystemPlan 2a, 2026-12-01): herbs/fungi/succulents/aquatics/fruit + weathered dead wood. Textures by `tools/gen_flora_textures.py` (repo-CC0 recolours + procedural; provenance `resources/textures/source/FLORA_TEXTURES.json`) |
+| enchanted_bark | default | default | default | Glowing bark of `enchanted_oak` (`floraGlow: true`; copy of `enchanted_log`, 1024px) |
+| LeafGlowGreen, LeafGlowBlue | as Leaf | as Leaf | as Leaf | **Glowing foliage** of the glow-bush looks (TreeSystemPlan 2d.3): `flora: leaf` (passable), `floraGlow: true`, `"textureOf": "glow_green"/"glow_blue"` (no atlas layers of their own). Replaces the general `glow_*` emissives on plants (those stay for structures). |
+| Twig, TwigBirch, TwigSpruce, TwigPine, TwigJungle, TwigRedwood, TwigWeathered, TwigEnchanted | as its log | as its log | as its log | **Passable thin limbs** (TreeSystemPlan 2b): `"textureOf": "<log>"` reuses the log's texture layers (no atlas layers of their own) |
+
+**Flora glow (`"floraGlow": true`, TreeSystemPlan §3.12, phase 2d.3):** a plant's glowing material (`enchanted_bark`,
+`TwigEnchanted`, `LeafGlowGreen`, `LeafGlowBlue`). Its light is registered PER PLANT (at most the species'
+`glow.maxLights`, stable ids, `LightSource::Flora`), so the per-block emitter scan skips it -- chopped glowing debris
+emits nothing. `enchanted_log` (building material) keeps one light per block.
+
+**Plant category (`"flora"`, TreeSystemPlan §3.10, phase 2b):** `wood | twig | leaf | herb | fungus | aquatic | succulent`.
+`MaterialDef::passable()` (leaf, twig, herb, fungus, aquatic) = does not collide for physics occupancy, bodies and
+navigation (one table, `Core::VoxFound::collidesTable`); it still exists for raycasts, picking, rendering and light.
+Never test plant materials by name prefix (`rfind("Log")`): use `floraOf` / `isFlora` / `isFloraWood` / `isPassable`
+(`core/voxfound/Collides.h`) -- `FloraPassable.NoMaterialNamePrefixTests` greps engine/ and editor/.
 
 Textures are authored per-face per-material (source PNGs in `resources/textures/source/`) and packed
 into a **mixed-resolution `sampler2DArray`** (512px terrain / 1024px detail objects, BC7-compressed) —
@@ -331,7 +348,10 @@ Three separate vertex shaders handle voxels in different states. All share `voxe
 | `dynamic_voxel.vert` | GPU particle debris (compute-expanded) | `DynamicSubcubeInstanceData` (64B) — world pos, scale, rotation, localPosition for grid | GPU decodes localPosition per face |
 | `kinematic_voxel.vert` | Moving rigid groups (doors, furniture, fragments) | `KinematicFaceData` (40B) — local pos, scale, pre-computed uvOffset | CPU pre-computes uvOffset in `buildFaces()` |
 
-**Texture mapping for subcubes/microcubes:** Each voxel face shows only its portion of the parent cube's texture. A subcube (1/3 scale) at grid position (1,2,0) gets UV offset (1/3, 2/3) on applicable axes. Per-face axis mapping and flips ensure seamless tiling. The three shaders achieve the same visual result via different encoding strategies (packed bits, grid positions, or pre-computed offsets).
+**Texture mapping for scaled voxel faces:** Each face shows its portion of the parent material tile.
+Per-face axis mapping and flips keep adjacent faces seamless. The three shaders reach the same result
+through packed positions, local positions, or precomputed offsets. Some instance-structure names still
+contain `Subcube`; that is a legacy identifier, not a supported world-grid tier.
 
 **Compiling shaders:** `.\build_shaders.bat` — compiles all `.vert`/`.frag`/`.comp` to SPIR-V in `shaders/*.spv`. The CMake build copies compiled shaders to `build/shaders/`.
 
@@ -376,7 +396,9 @@ Demo script: `scripts/world_gen.py` (`generate_pyramid`, `generate_platform`, `g
 Height-based worlds layer an **art-directable, hydrology-aware terrain system** on top of the base
 noise. Full design: [`docs/TerrainGenerationV2.md`](docs/TerrainGenerationV2.md); the water runtime that
 fills it: [`docs/Water.md`](docs/Water.md) (the OLD CA water — architecture, status, traps); the NEW water
-core that replaces it is [`docs/WaterCore.md`](docs/WaterCore.md) (design of record + build ledger; status in its §0a). Two tiers:
+core that replaces it is [`docs/WaterCore.md`](docs/WaterCore.md) (design of record + build ledger; status in its §0a).
+**Picking up the water work? Start at [`docs/WaterHandoff.md`](docs/WaterHandoff.md)** (branch `feat/water-rethink`; what works,
+what is broken, how to test - 2026-12-04). Two tiers:
 
 - **Layer-0 CoarseWorldModel** (`engine/{include,src}/core/CoarseWorldModel.*`) — a bounded, pure,
   deterministic coarse model of continentalness + base elevation. **Continentalness** (a third climate
@@ -417,16 +439,19 @@ Height-based terrain (Perlin/Flat/Mountains/Caves) is **biome-aware** and gets *
 - **Biome categories** are data-driven in `resources/biomes.json` (climate ranges, materials,
   per-biome flora). Selected per column by temperature+moisture+continentalness climate fields;
   `params.climateFrequency` sets biome size (lower = bigger). Design: `docs/TerrainGenerationBiomes.md`.
-- **Flora decoration** scatters biome-appropriate vegetation (trees/bushes) on the surface.
-  Placement is order-independent (deterministic local-maxima Poisson), so it's seam-free and
-  works per-chunk. `flora.spacing` = min distance (slot grid), `flora.density` = fraction of slots
-  filled. Two modes: **`pool`** stamps the sub-voxel `gen_tree.py` `.voxel` templates (default);
-  **`procedural`** generates unique trees in-engine via `ProceduralTree` (a C++ port of
-  `gen_tree.py`) — currently streaming-only.
-- **Trees** are branch-driven (organic, not spheres). Author/regenerate the template library with
-  `python tools/gen_tree.py --batch tools/tree_library.json` (use `--preview` for fast ASCII shape
-  iteration); restart the engine to reload templates. Height/fullness "extremeness" = weighting
-  template variants (e.g. `tree_oak_lush` vs `tree_oak_sparse`).
+- **Flora** (forge-v2, the ONLY flora generator since TreeSystemPlan phase 6): every plant is
+  `plant = f(species, seed, age)` from the engine's one generator (`core/voxfound/FloraModel` + `FloraForge`, 29
+  species in `resources/tree_growth.json`; forms tree / palm / shrub / herb / fungus / succulent / aquatic). Biomes
+  plan the plants (order-independent local-maxima placement — seam-free per chunk; biome items map to species via
+  `resources/flora_species_map.json`), at the world's **stand age** (young → old-growth). Records (placed, felled,
+  notched, severed, pinned...) + the edit layer keep what happened to each plant. Growth is `frozen` by default; advance
+  it only at controlled moments (`scripted` mode). **Agents: use [`docs/FloraAPI.md`](docs/FloraAPI.md)** (the
+  `/api/flora/*` routes, `flora_*` MCP tools, `phyxel.flora.*` Python). Plant matter is passable (wood is solid).
+  Old pool-v1 / no-flora-block recipes are upgraded to forge-v2 on load. Design: `docs/TreeSystemPlan.md`.
+- **Plant tools:** `python tools/tree_forge.py` is a thin wrapper around the engine's `phyxel_floraforge` CLI
+  (`--preset/--height/--seed`, `--species/--age`, `--batch tools/forge_library.json --outdir ...`). The
+  `resources/templates_g8/nature/*.voxel` bakes are an optional asset cache — the world never stamps them.
+  (`gen_tree.py`, `tree_library.json`, `ProceduralTree` and the pool-v1 templates planner were deleted in phase 6.)
 - **World recipe**: each world's generation tuning (seed, biome size, extremeness, flora) is
   persisted in `world.db` (`world_meta` table) on first load — the DB becomes the source of truth,
   so editing global `biomes.json` no longer changes existing worlds. Full design + remaining work:
@@ -457,9 +482,10 @@ the aesthetic contract, and the add-an-asset recipes. Engine scan is recursive; 
 resolve by stem or relative path (`items/torch`). Spawnable via **T** (static) /
 **Shift+T** (dynamic physics) or MCP `spawn_template`.
 
-> **HARD RULE — detail assets use sub-voxel resolution, NEVER full cubes.** Chunk voxels
-> come in three sizes: cube (1 unit), subcube (1/3), microcube (1/9); full cubes are for
-> coarse mass only. **Items (weapons/tools/small props) now have a FINER tier — the
+> **HARD RULE — detail assets use fine resolution, never coarse one-metre blocks.** Static
+> world geometry uses the canonical 1/8 m foundation. Legacy template records may still carry
+> old `subcube`/`microcube` field names during migration; do not design new world algorithms around
+> those names. **Items (weapons/tools/small props) have a separate finer tier — the
 > fine-voxel item class (SHIPPED 2026-08-06, [`docs/FineVoxelItems.md`](docs/FineVoxelItems.md)):**
 > `# grid: 81` + `V x y z Mat [tint=]` lines (1 cell ≈ 1.23 cm, kinematic-only, loader
 > greedy-merges to arbitrary-scale boxes — detail is nearly free). **Author new items with

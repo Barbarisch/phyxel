@@ -109,7 +109,7 @@ def drop(api, size, mat, refuse, seconds, tag):
 def stress(api, seconds, n_per, spots):
     api.debug("clear_dynamics")
     for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
-    box = {**PIT_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False}
+    box = {**PIT_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False}
     cr = api.debug("water_av_create", box)
     if "error" in cr and cr.get("recorded_m3"):   # the pit's last water is in the record: take it in, discard, start fresh
         cr = api.debug("water_av_create", {**box, "seed": "spans"}); api.debug("water_av_destroy", {"id": cr["volume"]["id"], "discard": True})

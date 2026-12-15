@@ -18,6 +18,7 @@
 #include <tuple>
 #include <memory>
 #include <string>
+#include <thread>
 
 using namespace Phyxel::Core::Water;
 using Phyxel::Testing::VulkanTestFixture;
@@ -1066,9 +1067,12 @@ TEST_F(WaterCoreGpuParityTest, GpuFillsMatchCpuElementwise) {
 TEST_F(WaterCoreGpuParityTest, GpuSurfaceFieldMatchesCpu) {
     if (!isVulkanAvailable()) GTEST_SKIP();
     Tank g(12, 9, 6, 1.0f / 3.0f);
-    g.extra = [](const glm::ivec3& c) { return (c.x == 5 && c.y < 6) ? Occ::Solid : Occ::Air; };   // a wall mid-tank
+    g.extra = [](const glm::ivec3& c) {
+        return ((c.x == 5 && c.y < 6) || (c.x < 5 && c.y == 5)) ? Occ::Solid : Occ::Air;
+    };   // a wall mid-tank and a shelf supporting a second run over the west pool
     g.grid.fillBox({0, 0, 0}, {4, 3, 5}, 1.0f);   // a pool west of the wall
     g.grid.fillBox({0, 4, 0}, {4, 4, 5}, 0.3f);
+    g.grid.fillBox({0, 6, 0}, {4, 7, 5}, 1.0f);   // supported upper layer: exercises counted multi-run readback
     g.grid.fillBox({7, 6, 0}, {11, 7, 5}, 1.0f);  // water held up east of the wall (it will fall)
     auto* vol = make(g); ASSERT_NE(vol, nullptr);
     SolverParams prm;
@@ -1077,6 +1081,7 @@ TEST_F(WaterCoreGpuParityTest, GpuSurfaceFieldMatchesCpu) {
     WaterSurfaceField cpu; extractSurfaceField(g.grid, cpu);
     WaterSurfaceField dev; dev.origin = g.grid.spec().origin; dev.nx = g.grid.nx(); dev.nz = g.grid.nz(); dev.h = g.grid.h();
     dev.cols.resize(cpu.cols.size());
+    WaterCoreGpu::s_surfaceDenseCopiesForTest = WaterCoreGpu::s_surfacePackedRecordsDecodedForTest = 0;
     ASSERT_TRUE(gpu.readSurface(*vol, reinterpret_cast<float*>(dev.cols.data())));
     int runsTotal = 0, multi = 0; float maxDiff = 0.0f;
     for (size_t i = 0; i < cpu.cols.size(); ++i) {
@@ -1092,7 +1097,40 @@ TEST_F(WaterCoreGpuParityTest, GpuSurfaceFieldMatchesCpu) {
     std::printf("  surface field: %d runs over %zu columns (%d multi-run), max |CPU - GPU| %.2e\n", runsTotal, cpu.cols.size(), multi, maxDiff);
     EXPECT_LT(maxDiff, 1e-5f);
     EXPECT_GT(runsTotal, 0);
+    EXPECT_GT(multi, 0) << "control: the fixture must traverse the counted multi-run readback";
+    EXPECT_EQ(WaterCoreGpu::s_surfacePackedRecordsDecodedForTest, 0)
+        << "readSurface decoded the packed surface even though collect had already built the dense field";
+    EXPECT_EQ(WaterCoreGpu::s_surfaceDenseCopiesForTest, 1);
     gpu.destroyVolume(vol);
+}
+
+// L12: a full surface pass has a known upper bound (`colsSurf`).  If its packed-list
+// prediction is stale, completing the list with a second submitAndWait blocks the render
+// queue at first contact.  Force that exact state with more than the prediction's 64-column
+// allowance.  RED before L12: one synchronous completion submission.
+TEST_F(WaterCoreGpuParityTest, GpuFullSurfacePassDoesNotNeedASecondListSubmission) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    Tank t(16, 4, 8);
+    t.grid.fillBox({0, 0, 0}, {15, 1, 7}, 1.0f);
+    auto* vol = make(t); ASSERT_NE(vol, nullptr);
+    vol->listsSized = true;
+    vol->lastCount = {0, 0, 0};
+    vol->surfaceFullNext = true;
+    SolverParams prm;
+    gpu.step(*vol, prm, kDt, 1, 4);
+    EXPECT_EQ(vol->listCompletionSubmits, 0)
+        << "a bounded full surface list was completed by a second synchronous GPU submission";
+    gpu.destroyVolume(vol);
+}
+
+TEST(WaterCoreGpuPolicyTest, SparseSurfaceListsUseCountedReadbackInsteadOfBoundedDma) {
+    // RiverFallOn measured 36,352 available entries in every list, but median actual counts
+    // [32,188, 0, 0].  Copying the known bound for births and multi-run columns moved 3.49 MB
+    // of empty list storage every call.  The one-run list remains a bounded DMA (it is dense),
+    // while the sparse lists are written to host staging by the count-aware GPU pass.
+    EXPECT_EQ(WaterCoreGpu::plannedListDmaEntries(0, 128), 128u);
+    EXPECT_EQ(WaterCoreGpu::plannedListDmaEntries(1, 128), 0u);
+    EXPECT_EQ(WaterCoreGpu::plannedListDmaEntries(2, 128), 0u);
 }
 
 // Phase E1 (docs/WaterCore.md 19): the impulse path through the MANAGER on both backends. The red
@@ -1433,6 +1471,7 @@ TEST_F(WaterCoreGpuParityTest, GpuBoxedSolidsEqualTheWhole) {
     WaterSolver aux(a.grid, a.query());
     SolverParams prm;
     long solidDiff = 0, fillDiff = 0, ticks = 0;
+    size_t boxedHostCellsMax = 0;
     std::vector<float> sa, sb;
     for (int k = 0; k < 150; ++k) {
         std::vector<MovingSolid> bodies;
@@ -1445,6 +1484,7 @@ TEST_F(WaterCoreGpuParityTest, GpuBoxedSolidsEqualTheWhole) {
         const WaterSolver::CellBox& box = aux.solidActiveBox();
         gpu.setSolids(*va, a.grid.sData(), aux.solidWake(), aux.solidFresh(), kDt);
         gpu.setSolidsBox(*vb, a.grid.sData(), aux.solidWake(), aux.solidFresh(), kDt, box.lo, box.hi, box.lo, box.hi);   // 44.5: the whole box as changed (correct, not minimal)
+        boxedHostCellsMax = std::max(boxedHostCellsMax, vb->hostSolid.size() / 4);
         gpu.step(*va, prm, kDt, 1, 27); gpu.step(*vb, prm, kDt, 1, 27);
         for (const char* what : {"solid_s", "solid_q", "solid_wake", "solid_ledger"}) {
             gpu.readCells(*va, what, sa); gpu.readCells(*vb, what, sb);
@@ -1457,6 +1497,8 @@ TEST_F(WaterCoreGpuParityTest, GpuBoxedSolidsEqualTheWhole) {
     std::printf("  %ld ticks: solid values differing %ld, fills differing %ld\n", ticks, solidDiff, fillDiff);
     EXPECT_EQ(solidDiff, 0);
     EXPECT_EQ(fillDiff, 0);
+    EXPECT_GT(boxedHostCellsMax, 0u);
+    EXPECT_LT(boxedHostCellsMax, vb->dCells) << "the boxed path must not allocate and clear a dense-volume cache on first contact";
     gpu.destroyVolume(va); gpu.destroyVolume(vb);
 }
 
@@ -1591,11 +1633,21 @@ TEST_F(WaterCoreGpuParityTest, GpuAsyncEqualsSync) {
     SolverParams p; p.pondFriction = 0.0f;
     std::vector<GpuStepStats> ss, sa;
     for (int k = 0; k < 150; ++k) { ss.push_back(gpu.step(*vs, p, kDt, 1, 27)); sa.push_back(gpu.step(*va, p, kDt, 1, 27)); }
-    int lagged = 0, substeps = 0;
+    int lagged = 0, substeps = 0, timed = 0;
     for (int k = 1; k < 150; ++k) {   // async call k returns what sync call k-1 returned
         substeps = std::max(substeps, ss[k].substepsLast);
         if (sa[k].totalMass == ss[k - 1].totalMass && sa[k].kineticEnergy == ss[k - 1].kineticEnergy && sa[k].substepsLast == ss[k - 1].substepsLast
             && sa[k].bricks == ss[k - 1].bricks) ++lagged;
+        if (sa[k].callId == 0) continue;
+        ++timed;
+        EXPECT_GE(sa[k].inFlightBeforeWaitMs, 0.0);
+        EXPECT_GE(sa[k].queueBeforeDeviceMs, 0.0);
+        EXPECT_NEAR(sa[k].submitToCollectMs,
+                    sa[k].inFlightBeforeWaitMs + sa[k].fenceWaitMs, 1e-6)
+            << "the async timeline no longer reconciles submit, collection entry, and fence signal";
+        EXPECT_NEAR(sa[k].queueBeforeDeviceMs,
+                    std::max(0.0, sa[k].submitToCollectMs - sa[k].deviceMs), 1e-6)
+            << "the reported queue delay must be the non-water portion of submit-to-signal time";
     }
     WaterGrid gs = ts.grid, ga = ta.grid;
     gpu.download(*vs, gs); gpu.download(*va, ga);   // download finishes the call in flight
@@ -1612,8 +1664,76 @@ TEST_F(WaterCoreGpuParityTest, GpuAsyncEqualsSync) {
     EXPECT_TRUE(same(gs.wData(), ga.wData()));
     EXPECT_EQ(ins, ina); EXPECT_EQ(outs, outa);
     EXPECT_EQ(lagged, 149);
+    EXPECT_EQ(timed, 149);
     EXPECT_GT(-outs, 0.0);   // the outfalls ran
     gpu.destroyVolume(vs); gpu.destroyVolume(va);
+}
+
+// 62.14: an async call can be complete on the compute queue but still sit behind unrelated
+// graphics work.  Realtime must not turn that queue delay into a main-thread fence wait.
+// Hold this fixture's queue deliberately, then require the manager to retain the missed fixed
+// tick and submit it once the queue is available again.
+TEST_F(WaterCoreGpuParityTest, RealtimeDefersABusyAsyncCallWithoutDroppingItsTick) {
+    if (!isVulkanAvailable()) GTEST_SKIP();
+    auto state = [](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; };
+    WaterCoreManager mgr(state);
+    std::string err;
+    ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
+    const int id = mgr.create(glm::ivec3(0), glm::ivec3(3, 1, 3), 1.0f / 9.0f, "eulerian", &err, "gpu", 27);
+    ASSERT_NE(id, 0) << err;
+    ASSERT_GT(mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(3, 0, 3), 1.0f, nullptr), 0);
+    AvRecord rec;
+    ASSERT_TRUE(mgr.step(id, 1, kDt, &rec));   // finish the initial upload synchronously
+    mgr.setRealtime(true);
+
+    VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+    type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    type.initialValue = 0;
+    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    sci.pNext = &type;
+    VkSemaphore gate = VK_NULL_HANDLE;
+    ASSERT_EQ(vkCreateSemaphore(device, &sci, nullptr, &gate), VK_SUCCESS);
+    const uint64_t waitValue = 1;
+    VkTimelineSemaphoreSubmitInfo tsi{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+    tsi.waitSemaphoreValueCount = 1;
+    tsi.pWaitSemaphoreValues = &waitValue;
+    const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo hold{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    hold.pNext = &tsi;
+    hold.waitSemaphoreCount = 1;
+    hold.pWaitSemaphores = &gate;
+    hold.pWaitDstStageMask = &stage;
+    ASSERT_EQ(vkQueueSubmit(queue, 1, &hold, VK_NULL_HANDLE), VK_SUCCESS);
+
+    const bool oldDefer = WaterCoreManager::s_deferBusyAsync;
+    WaterCoreManager::s_deferBusyAsync = true;
+    mgr.update(kDt);   // call 1 is now in flight behind gate
+    std::thread release([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        VkSemaphoreSignalInfo sig{VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO};
+        sig.semaphore = gate;
+        sig.value = waitValue;
+        EXPECT_EQ(vkSignalSemaphore(device, &sig), VK_SUCCESS);
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    mgr.update(kDt);   // must retain this tick instead of waiting for call 1
+    const double updateMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const auto deferred = mgr.asyncDeferralStats();
+    release.join();
+    EXPECT_LT(updateMs, 100.0) << "realtime waited on the deliberately blocked async call";
+    EXPECT_EQ(deferred.busyFrames, 1);
+    EXPECT_EQ(deferred.deferredTicks, 1);
+    EXPECT_EQ(deferred.backlogTicks, 1);
+
+    ASSERT_EQ(vkQueueWaitIdle(queue), VK_SUCCESS);
+    mgr.update(kDt);   // collect call 1, submit the deferred tick + this frame's tick
+    ASSERT_EQ(vkQueueWaitIdle(queue), VK_SUCCESS);
+    mgr.update(kDt);   // collect the two-tick call
+    EXPECT_EQ(mgr.gpuFrameTiming().ticks, 2);
+    EXPECT_EQ(mgr.asyncDeferralStats().backlogTicks, 0);
+    WaterCoreManager::s_deferBusyAsync = oldDefer;
+    ASSERT_EQ(vkQueueWaitIdle(queue), VK_SUCCESS);
+    vkDestroySemaphore(device, gate, nullptr);
 }
 
 // 26.16: the books through the ENGINE while its GPU volume runs ASYNC (realtime). Found live on the creek bench: adding the

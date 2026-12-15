@@ -19,6 +19,10 @@
 //   mode 5: SCRAP RETURN (51.11): each column's scrap water (record slot 5) falls from its lowest scrap cell (slot 6 - 1)
 //            down through the air onto what holds it, filling upward from the first open cell. A separate dispatch: a
 //            neighbour's mode-4 scrap test reads this column. Column-local; consumes slots 5 and 6.
+//   mode 6: LEVEL EXCHANGE (66): apply a host-booked fill delta to one real water column. Runs with frozen handling off, so a
+//            frozen brick column passes level without being woken or stepped.
+//   mode 7: LEVEL CAPACITY (66): after the call, report the contiguous room above each real column's highest wet cell. The next
+//            host pass caps paired exchange by this exact value, so no debit is booked when a sparse/solid receiver cannot fill.
 #define WC_BRICKS_BINDING 8
 #include "water_core.glsl"
 layout(local_size_x = 64) in;
@@ -31,6 +35,9 @@ layout(std430, set = 0, binding = 5)          buffer Dropped { float dropped[]; 
 layout(std430, set = 0, binding = 6) readonly buffer Solid { vec4 solid[]; };        // 20: (s, q, wake, ledger) per cell
 layout(std430, set = 0, binding = 7)          buffer Births  { float births[]; };   // 21: 8 floats per column
 layout(std430, set = 0, binding = 9)          buffer FLo     { float fLo[]; };      // 26.10: what a cell's float could not hold (wc_fill_advect)
+layout(std430, set = 0, binding = 10) buffer LevelDelta { float levelDelta[]; }; // 66: host delta in; exact upward capacity out
+layout(std430, set = 0, binding = 11)          buffer FPrev      { float fPrev[]; };      // 66: exchanged frozen cells stay at rest
+layout(std430, set = 0, binding = 12) readonly buffer SeedFloor { float seedFloor[]; };   // 66 L6: exact record run bottom
 // 26.10: f[i] += d with what the float store cannot hold kept in fLo[i] - every move below is exact
 void addExact(uint i, float d) { const float a = f[i]; precise float s = a + d; f[i] = s; fLo[i] += twoSumErr(a, d, s); }
 
@@ -78,6 +85,7 @@ void main() {
     } else if (pc.mode == 1) {
         const float vfall = sqrt(2.0 * pc.gravity * pc.h);
         const float cap = vfall * pc.dt / pc.h;
+        const uint denseCol = uint(x + pc.nx * z);
         for (int y = 0; y + 1 < pc.ny; ++y) {
             const float fb = f[cellIdx(x, y, z)];
             const float Vb = cellVolume(x, y, z);   // 27.22: a tall cell's f is a volume, full at H
@@ -86,6 +94,21 @@ void main() {
             if (Vb * (1.0 - sb) - fb < pc.vcBand) continue;   // 50.6c: the compaction band (pc.vcBand in this mode) - a deficit under it is not a void
             const float fa = f[cellIdx(x, y + 1, z)];
             if (fa <= 0.0) continue;
+            // 66 L8: compaction moves fill directly and therefore bypasses the v-face barrier. A stored run's floor remains
+            // physically closed until a later terrain edit clears seedFloor for this dense column. Activation, pressure noise or
+            // an unrelated impact elsewhere may never turn an older cavity below the saved run into a delayed dig.
+            const float by = seedFloor[denseCol] / pc.h;
+            const int floorFace = int(floor(by + 1e-5)) - pc.iparam;
+            if (seedFloor[denseCol] != 0.0 && y + 1 <= floorFace) continue;
+            // A fresh record seed is already a valid still-water representation. Do not let compaction be its first change: only
+            // clean a void after transport has measurably changed this pair during the current tick. A real impact moves far more
+            // than this 0.05-cell gate; activation and pressure roundoff do not.
+            if (seedFloor[denseCol] != 0.0 && max(abs(fb - fPrev[cellIdx(x, y, z)]), abs(fa - fPrev[cellIdx(x, y + 1, z)])) < 0.05) continue;
+            // A recorded bed can cross this solver cell even though its centre sample is air. The partial fill above the
+            // exact run bottom is supported water, not a buried void. Compacting into the unsampled terrain moves the visible
+            // surface by half a cell whenever this column wakes. iparam is the solver's world-cell origin y in this mode.
+            const bool seededFloor = abs(by - round(by)) > 1e-4 && int(floor(by + 1e-5)) - pc.iparam == y;
+            if (seededFloor) continue;
             if (pc.param0 == 0.0 && fa + solid[cellIdx(x, y + 1, z)].x < pc.thr) continue;   // 24.11: under a thin film only while settling (param0 = 1)
             const float vFace = v[vIdx(x, y + 1, z)];
             const float already = abs(vFace) * pc.dt / pc.h;
@@ -99,6 +122,42 @@ void main() {
             addExact(cellIdx(x, y, z), moved);
             addExact(cellIdx(x, y + 1, z), -moved);
         }
+    } else if (pc.mode == 6) {
+        float left = levelDelta[x + pc.nx * z];
+        if (left > 0.0) {
+            // Continue the highest connected surface run. Filling from the bed (the old rule) put lake-level maintenance into
+            // dry caves and lower disconnected runs on irregular generated terrain.
+            int top = -1;
+            for (int y = pc.ny - 1; y >= 0; --y) if (!absentCell(x, y, z) && f[cellIdx(x, y, z)] > 1e-6) { top = y; break; }
+            for (int y = max(0, top); y < pc.ny && left > 0.0; ++y) {
+                if (absentCell(x, y, z)) break;   // slot 0 is shared dry air and is never writable
+                const uint i = cellIdx(x, y, z);
+                if (occ[i] != 0u) break;
+                const float room = max(0.0, cellVolume(x, y, z) - solid[i].x - f[i]);
+                const float put = min(room, left);
+                if (put > 0.0) { addExact(i, put); fPrev[i] = f[i]; left -= put; }
+            }
+        } else if (left < 0.0) {
+            left = -left;
+            for (int y = pc.ny - 1; y >= 0 && left > 0.0; --y) {
+                if (absentCell(x, y, z)) continue;
+                const uint i = cellIdx(x, y, z);
+                if (occ[i] != 0u) continue;
+                const float take = min(f[i], left);
+                if (take > 0.0) { addExact(i, -take); fPrev[i] = f[i]; left -= take; }
+            }
+        }
+    } else if (pc.mode == 7) {
+        float room = 0.0;
+        int top = -1;
+        for (int y = pc.ny - 1; y >= 0; --y) if (!absentCell(x, y, z) && f[cellIdx(x, y, z)] > 1e-6) { top = y; break; }
+        for (int y = max(0, top); top >= 0 && y < pc.ny; ++y) {
+            if (absentCell(x, y, z)) break;
+            const uint i = cellIdx(x, y, z);
+            if (occ[i] != 0u) break;
+            room += max(0.0, cellVolume(x, y, z) - solid[i].x - f[i]);
+        }
+        levelDelta[x + pc.nx * z] = room;
     } else if (pc.mode == 3) {
         for (int y = 0; y < pc.ny; ++y) {
             const uint i = cellIdx(x, y, z);

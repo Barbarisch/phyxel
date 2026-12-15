@@ -1,0 +1,15 @@
+# Original voxel industrial bulkhead for spacecraft/interior projects.
+# This is authored for Phyxel and contains no extracted game assets.
+# Three metres wide, three metres tall; hinge is the local X=0 edge.
+# interaction_point: latch door_handle 2.45 1.35 0.0 0.0 * 2.2 "Open / Close"
+# Format: C RelX RelY RelZ Material
+
+C 0 0 0 Steel
+C 1 0 0 Metal
+C 2 0 0 Steel
+C 0 1 0 Steel
+C 1 1 0 Gold
+C 2 1 0 Steel
+C 0 2 0 Steel
+C 1 2 0 Metal
+C 2 2 0 Steel

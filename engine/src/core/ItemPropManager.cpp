@@ -192,6 +192,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.scale        = glm::vec3(1.0f);
         v.parentFrac   = glm::vec3(0.0f);
         v.materialName = cube.material;
+        v.tint         = cube.tint;
         voxels.push_back(v);
     }
     for (const auto& sub : tmpl.subcubes) {
@@ -203,6 +204,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.scale        = glm::vec3(subScale);
         v.parentFrac   = glm::vec3(sub.subcubePos) * subScale;
         v.materialName = sub.material;
+        v.tint         = sub.tint;
         voxels.push_back(v);
     }
     for (const auto& micro : tmpl.microcubes) {
@@ -217,6 +219,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.parentFrac   = glm::vec3(micro.subcubePos) * subScale
                        + glm::vec3(micro.microcubePos) * microScale;
         v.materialName = micro.material;
+        v.tint         = micro.tint;
         voxels.push_back(v);
     }
     return voxels;
@@ -533,12 +536,12 @@ ItemPropManager::PropGeometry ItemPropManager::buildPropGeometry(
         const int vx = (int)std::floor(pos.x * 8.0f), vz = (int)std::floor(pos.z * 8.0f);
         int vy = (int)std::floor(pos.y * 8.0f);
         for (int i = 0; i < 32 * 8; ++i, --vy)
-            if (vfReads->voxel(glm::ivec3(vx, vy, vz))) { pos.y = float(vy + 1) / 8.0f; break; }
+            if (vfReads->collidesVoxel(glm::ivec3(vx, vy, vz))) { pos.y = float(vy + 1) / 8.0f; break; }   // §3.10
     } else if (snapToGround && m_chunks) {
         int x = (int)std::floor(pos.x), z = (int)std::floor(pos.z);
         int y = (int)std::floor(pos.y);
         for (int i = 0; i < 32; ++i, --y) {
-            if (m_chunks->hasVoxelAt(glm::ivec3(x, y, z))) { pos.y = float(y + 1); break; }
+            if (m_chunks->collidesAt(glm::ivec3(x, y, z))) { pos.y = float(y + 1); break; }   // §3.10
         }
     }
 

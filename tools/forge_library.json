@@ -3,156 +3,134 @@
   "name": "forge_oak_m",
   "preset": "oak",
   "height": 13,
-  "seed": 11,
-  "tier": "forest"
+  "seed": 11
  },
  {
   "name": "forge_oak_l",
   "preset": "oak",
   "height": 17,
-  "seed": 12,
-  "tier": "forest"
+  "seed": 12
  },
  {
   "name": "forge_oak_sparse",
   "preset": "oak",
   "height": 11,
   "seed": 14,
-  "tier": "forest",
   "leaf_density": 0.7
  },
  {
   "name": "forge_oak_hero",
   "preset": "oak",
   "height": 16,
-  "seed": 13,
-  "tier": "hero"
+  "seed": 13
  },
  {
   "name": "forge_autumn_m",
   "preset": "autumn",
   "height": 13,
-  "seed": 15,
-  "tier": "forest"
+  "seed": 15
  },
  {
   "name": "forge_birch_m",
   "preset": "birch",
   "height": 12,
-  "seed": 31,
-  "tier": "forest"
+  "seed": 31
  },
  {
   "name": "forge_birch_l",
   "preset": "birch",
   "height": 15,
-  "seed": 32,
-  "tier": "forest"
+  "seed": 32
  },
  {
   "name": "forge_jungle_l",
   "preset": "jungle",
   "height": 20,
-  "seed": 71,
-  "tier": "forest"
+  "seed": 71
  },
  {
   "name": "forge_pine_m",
   "preset": "pine",
   "height": 14,
-  "seed": 21,
-  "tier": "forest"
+  "seed": 21
  },
  {
   "name": "forge_pine_l",
   "preset": "pine",
   "height": 19,
-  "seed": 22,
-  "tier": "forest"
+  "seed": 22
  },
  {
   "name": "forge_spruce_s",
   "preset": "spruce",
   "height": 10,
-  "seed": 80,
-  "tier": "forest"
+  "seed": 80
  },
  {
   "name": "forge_spruce_m",
   "preset": "spruce",
   "height": 13,
-  "seed": 81,
-  "tier": "forest"
+  "seed": 81
  },
  {
   "name": "forge_spruce_l",
   "preset": "spruce",
   "height": 17,
-  "seed": 82,
-  "tier": "forest"
+  "seed": 82
  },
  {
   "name": "forge_fir_m",
   "preset": "fir",
   "height": 14,
-  "seed": 91,
-  "tier": "forest"
+  "seed": 91
  },
  {
   "name": "forge_fir_l",
   "preset": "fir",
   "height": 18,
-  "seed": 92,
-  "tier": "forest"
+  "seed": 92
  },
  {
   "name": "forge_acacia_m",
   "preset": "acacia",
   "height": 12,
-  "seed": 101,
-  "tier": "forest"
+  "seed": 101
  },
  {
   "name": "forge_acacia_l",
   "preset": "acacia",
   "height": 14,
-  "seed": 102,
-  "tier": "forest"
+  "seed": 102
  },
  {
   "name": "forge_willow_m",
   "preset": "willow",
   "height": 14,
-  "seed": 111,
-  "tier": "forest"
+  "seed": 111
  },
  {
   "name": "forge_palm_m",
   "preset": "palm",
   "height": 12,
-  "seed": 121,
-  "tier": "forest"
+  "seed": 121
  },
  {
   "name": "forge_dead_s",
   "preset": "dead",
   "height": 9,
-  "seed": 131,
-  "tier": "forest"
+  "seed": 131
  },
  {
   "name": "forge_bush_s",
   "preset": "bush",
   "height": 3,
-  "seed": 141,
-  "tier": "forest"
+  "seed": 141
  },
  {
   "name": "forge_bush_m",
   "preset": "bush",
   "height": 4,
-  "seed": 144,
-  "tier": "forest"
+  "seed": 144
  },
  {
   "_comment": "Retire gen_tree (docs/VoxelFoundationPlan.md §7a.3 step 5): forge replacements for gen_tree's bush_round / bush_leafy_s / bush_leafy_m, sized to them (those are 5-6 m wide, 3.3-4.3 m tall leaf mounds; gen_tree's 'height 2' was not metres). canopy_r is metres.",
@@ -160,7 +138,6 @@
   "preset": "bush",
   "height": 3.3,
   "seed": 30,
-  "tier": "forest",
   "canopy_r": 2.5
  },
  {
@@ -168,7 +145,6 @@
   "preset": "bush",
   "height": 3.3,
   "seed": 21,
-  "tier": "forest",
   "canopy_r": 2.7
  },
  {
@@ -176,7 +152,6 @@
   "preset": "bush",
   "height": 4.3,
   "seed": 22,
-  "tier": "forest",
   "canopy_r": 2.8
  },
  {
@@ -184,7 +159,6 @@
   "preset": "bush",
   "height": 3,
   "seed": 142,
-  "tier": "forest",
   "leaf_mat": "glow_green"
  },
  {
@@ -192,7 +166,6 @@
   "preset": "bush",
   "height": 3,
   "seed": 143,
-  "tier": "forest",
   "leaf_mat": "glow_blue"
  },
  {
@@ -200,7 +173,6 @@
   "preset": "redwood",
   "height": 40,
   "seed": 41,
-  "tier": "forest",
   "leaf_res": 9
  },
  {
@@ -208,7 +180,6 @@
   "preset": "redwood",
   "height": 58,
   "seed": 42,
-  "tier": "forest",
   "leaf_res": 9
  },
  {
@@ -216,7 +187,6 @@
   "preset": "elder_oak",
   "height": 30,
   "seed": 51,
-  "tier": "hero",
   "leaf_res": 9
  },
  {
@@ -224,7 +194,6 @@
   "preset": "elder_oak",
   "height": 44,
   "seed": 52,
-  "tier": "hero",
   "leaf_res": 9
  },
  {
@@ -232,50 +201,43 @@
   "preset": "enchanted_oak",
   "height": 24,
   "seed": 61,
-  "tier": "hero",
   "leaf_res": 9
  },
  {
   "name": "forge_autumn_l",
   "preset": "autumn",
   "height": 16,
-  "seed": 16,
-  "tier": "forest"
+  "seed": 16
  },
  {
   "name": "forge_jungle_m",
   "preset": "jungle",
   "height": 15,
-  "seed": 72,
-  "tier": "forest"
+  "seed": 72
  },
  {
   "name": "forge_willow_l",
   "preset": "willow",
   "height": 17,
-  "seed": 112,
-  "tier": "forest"
+  "seed": 112
  },
  {
   "name": "forge_palm_l",
   "preset": "palm",
   "height": 15,
-  "seed": 122,
-  "tier": "forest"
+  "seed": 122
  },
  {
   "name": "forge_dead_m",
   "preset": "dead",
   "height": 12,
-  "seed": 132,
-  "tier": "forest"
+  "seed": 132
  },
  {
   "name": "forge_enchanted_oak_s",
   "preset": "enchanted_oak",
   "height": 16,
   "seed": 62,
-  "tier": "hero",
   "leaf_res": 9
  }
 ]

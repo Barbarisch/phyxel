@@ -36,6 +36,24 @@ struct AudioSystemConfig {
 
 class AudioSystem {
 public:
+    struct PlaybackEvent {
+        uint64_t sequence = 0;
+        uint64_t voiceId = 0;
+        std::string type;       ///< started, stopping, ended, duck_on, duck_off
+        std::string eventId;    ///< catalog event when known; otherwise the file path
+        std::string filePath;
+        AudioChannel channel = AudioChannel::SFX;
+        std::string kind;       ///< one_shot, loop, music, policy
+    };
+
+    struct ActivePlayback {
+        uint64_t voiceId = 0;
+        std::string eventId;
+        std::string filePath;
+        AudioChannel channel = AudioChannel::SFX;
+        std::string kind;
+    };
+
     AudioSystem();
     ~AudioSystem();
 
@@ -52,7 +70,9 @@ public:
 
     // Play a sound file (fire and forget) - 2D. pitch is a playback-rate
     // multiplier (1.0 = as recorded); SoundRegistry jitters it per event.
-    void playSound(const std::string& filePath, AudioChannel channel = AudioChannel::SFX, float volume = 1.0f, float pitch = 1.0f);
+    void playSound(const std::string& filePath, AudioChannel channel = AudioChannel::SFX,
+                   float volume = 1.0f, float pitch = 1.0f,
+                   const std::string& eventId = {});
 
     // Play a 3D sound at a specific position. Sounds whose effective gain
     // lands below -60 dB at the current listener distance are culled (never
@@ -61,12 +81,16 @@ public:
     // beyond it): 1 = intimate default; raise it for sounds that must CARRY —
     // a battle cry at minDistance 5 is full-volume to 5 m and still half
     // volume at 10 m, where the default would leave it at a tenth.
-    void playSound3D(const std::string& filePath, const glm::vec3& position, AudioChannel channel = AudioChannel::SFX, float volume = 1.0f, const glm::vec3& velocity = glm::vec3(0.0f), float pitch = 1.0f, float minDistance = 1.0f);
+    void playSound3D(const std::string& filePath, const glm::vec3& position,
+                     AudioChannel channel = AudioChannel::SFX, float volume = 1.0f,
+                     const glm::vec3& velocity = glm::vec3(0.0f), float pitch = 1.0f,
+                     float minDistance = 1.0f, const std::string& eventId = {});
 
     // Background music (looping, one track at a time). fadeMs > 0 crossfades:
     // the outgoing track fades out while the new one fades in (equal duration).
     // fadeMs = 0 keeps the historical hard cut.
-    void playMusic(const std::string& filePath, float volume = 1.0f, unsigned fadeMs = 0);
+    void playMusic(const std::string& filePath, float volume = 1.0f, unsigned fadeMs = 0,
+                   const std::string& eventId = {});
     void stopMusic(unsigned fadeMs = 0);
     bool isMusicPlaying() const;
     std::string getMusicTrack() const;
@@ -84,7 +108,8 @@ public:
     /// otherwise. Streams from disk (beds are minutes long). Returns a handle
     /// id, or -1 on load failure.
     int  playLoop(const std::string& filePath, AudioChannel channel = AudioChannel::Ambience,
-                  float volume = 1.0f, unsigned fadeInMs = 0, const glm::vec3* position = nullptr);
+                  float volume = 1.0f, unsigned fadeInMs = 0,
+                  const glm::vec3* position = nullptr, const std::string& eventId = {});
 
     /// Fade out (fadeOutMs = 0 → hard stop) and release a loop. Unknown ids no-op.
     void stopLoop(int id, unsigned fadeOutMs = 0);
@@ -106,6 +131,23 @@ public:
 
     /// Finished sounds parked for reuse, across all file paths.
     size_t pooledSoundCount() const;
+
+    /// Bounded event-level observability. Sequence cursors let automation ask
+    /// exactly which catalog event/voice started or ended without guessing from
+    /// aggregate voice counts.
+    std::vector<PlaybackEvent> playbackEvents(uint64_t since = 0, size_t limit = 64) const;
+    std::vector<ActivePlayback> activePlaybacks() const;
+    uint64_t latestPlaybackSequence() const;
+    static const char* channelName(AudioChannel channel);
+
+    /// Dialogue/voice policy: active Voice playback ducks music and ambience,
+    /// with attack/release fades. Category/user volume remains the base gain.
+    void setDialogueDucking(bool enabled, float musicGain = 0.35f,
+                            float ambienceGain = 0.60f,
+                            unsigned attackMs = 120, unsigned releaseMs = 450);
+    bool dialogueDuckingActive() const;
+    /// Current policy fade multiplier on a category bus (1 = no duck).
+    float channelPolicyGain(AudioChannel channel) const;
 
 private:
     struct Impl;

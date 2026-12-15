@@ -19,6 +19,8 @@ TEST(CharacterAppearanceTest, DefaultAppearanceMatchesOriginalColors) {
     EXPECT_FLOAT_EQ(app.heightScale, 1.0f);
     EXPECT_FLOAT_EQ(app.bulkScale, 1.0f);
     EXPECT_FLOAT_EQ(app.headScale, 1.0f);
+    EXPECT_FLOAT_EQ(app.roughness, 0.5f);
+    EXPECT_FLOAT_EQ(app.metallic, 0.0f);
 }
 
 // ============================================================================
@@ -126,6 +128,20 @@ TEST(CharacterAppearanceTest, JsonRoundTrip) {
     original.heightScale = 1.1f;
     original.bulkScale = 0.9f;
     original.headScale = 1.2f;
+    original.roughness = 0.82f;
+    original.metallic = 0.06f;
+    original.attachments.push_back({
+        "Head",
+        glm::vec3(0.32f, 0.28f, 0.30f),
+        glm::vec3(0.0f, 0.12f, -0.1f),
+        glm::vec4(0.2f, 0.1f, 0.1f, 1.0f),
+        "helmet_shell",
+        glm::vec3(8.0f, -12.0f, 4.0f),
+        "tapered",
+        glm::vec3(0.55f, 1.0f, 0.7f)
+    });
+    original.attachments[0].roughness = 0.28f;
+    original.attachments[0].metallic = 0.74f;
 
     auto j = original.toJson();
     auto restored = CharacterAppearance::fromJson(j);
@@ -137,6 +153,174 @@ TEST(CharacterAppearanceTest, JsonRoundTrip) {
     EXPECT_FLOAT_EQ(restored.heightScale, original.heightScale);
     EXPECT_FLOAT_EQ(restored.bulkScale, original.bulkScale);
     EXPECT_FLOAT_EQ(restored.headScale, original.headScale);
+    EXPECT_FLOAT_EQ(restored.roughness, original.roughness);
+    EXPECT_FLOAT_EQ(restored.metallic, original.metallic);
+    ASSERT_EQ(restored.attachments.size(), 1u);
+    EXPECT_EQ(restored.attachments[0].bone, "Head");
+    EXPECT_EQ(restored.attachments[0].size, original.attachments[0].size);
+    EXPECT_EQ(restored.attachments[0].offset, original.attachments[0].offset);
+    EXPECT_EQ(restored.attachments[0].color, original.attachments[0].color);
+    EXPECT_EQ(restored.attachments[0].label, "helmet_shell");
+    EXPECT_EQ(restored.attachments[0].rotationDegrees,
+              original.attachments[0].rotationDegrees);
+    EXPECT_EQ(restored.attachments[0].shape, "tapered");
+    EXPECT_EQ(restored.attachments[0].tipScale,
+              original.attachments[0].tipScale);
+    EXPECT_FLOAT_EQ(restored.attachments[0].roughness,
+                    original.attachments[0].roughness);
+    EXPECT_FLOAT_EQ(restored.attachments[0].metallic,
+                    original.attachments[0].metallic);
+}
+
+TEST(CharacterAppearanceTest, AttachmentArrayReplacesBaseAndClampsUnsafeExtents) {
+    CharacterAppearance base;
+    base.attachments.push_back({"Head", glm::vec3(0.1f), glm::vec3(0.0f),
+                                glm::vec4(1.0f), "old"});
+    nlohmann::json j = {
+        {"attachments", nlohmann::json::array({
+            {
+                {"bone", "Spine2"},
+                {"size", {4.0f, 0.0f, 0.25f}},
+                {"offset", {8.0f, -8.0f, 0.0f}},
+                {"rotation", {270.0f, -361.0f, 45.0f}},
+                {"shape", "cone"},
+                {"tipScale", {0.0f, 4.0f, -1.0f}},
+                {"roughness", 4.0f},
+                {"metallic", -1.0f},
+                {"color", {0.1f, 0.2f, 0.3f, 1.0f}},
+                {"label", "chest_plate"}
+            },
+            {{"label", "missing_bone"}}
+        })}
+    };
+
+    auto app = CharacterAppearance::fromJson(j, base);
+    ASSERT_EQ(app.attachments.size(), 1u);
+    EXPECT_EQ(app.attachments[0].bone, "Spine2");
+    EXPECT_EQ(app.attachments[0].size, glm::vec3(2.0f, 0.01f, 0.25f));
+    EXPECT_EQ(app.attachments[0].offset, glm::vec3(4.0f, -4.0f, 0.0f));
+    EXPECT_EQ(app.attachments[0].rotationDegrees,
+              glm::vec3(180.0f, -180.0f, 45.0f));
+    EXPECT_EQ(app.attachments[0].shape, "box");
+    EXPECT_EQ(app.attachments[0].tipScale, glm::vec3(0.05f, 1.0f, 0.05f));
+    EXPECT_EQ(app.attachments[0].color, glm::vec4(0.1f, 0.2f, 0.3f, 1.0f));
+    EXPECT_FLOAT_EQ(app.attachments[0].roughness, 1.0f);
+    EXPECT_FLOAT_EQ(app.attachments[0].metallic, 0.0f);
+}
+
+TEST(CharacterAppearanceTest, RoundedAttachmentShapeParsesAndRoundTrips) {
+    nlohmann::json j = {
+        {"attachments", nlohmann::json::array({{
+            {"bone", "Head"},
+            {"size", {0.24f, 0.30f, 0.22f}},
+            {"shape", "RoUnDeD"},
+            {"label", "rounded_head"}
+        }})}
+    };
+
+    const auto app = CharacterAppearance::fromJson(j);
+    ASSERT_EQ(app.attachments.size(), 1u);
+    EXPECT_EQ(app.attachments[0].shape, "rounded");
+
+    const auto restored = CharacterAppearance::fromJson(app.toJson());
+    ASSERT_EQ(restored.attachments.size(), 1u);
+    EXPECT_EQ(restored.attachments[0].shape, "rounded");
+    EXPECT_EQ(restored.attachments[0].size, glm::vec3(0.24f, 0.30f, 0.22f));
+}
+
+TEST(CharacterAppearanceTest, CapsuleAttachmentShapeParsesAndRoundTrips) {
+    nlohmann::json j = {
+        {"attachments", nlohmann::json::array({{
+            {"bone", "LeftArm"},
+            {"size", {0.14f, 0.28f, 0.14f}},
+            {"shape", "CAPSULE"},
+            {"label", "sleeve"}
+        }})}
+    };
+
+    const auto app = CharacterAppearance::fromJson(j);
+    ASSERT_EQ(app.attachments.size(), 1u);
+    EXPECT_EQ(app.attachments[0].shape, "capsule");
+
+    const auto restored = CharacterAppearance::fromJson(app.toJson());
+    ASSERT_EQ(restored.attachments.size(), 1u);
+    EXPECT_EQ(restored.attachments[0].shape, "capsule");
+    EXPECT_EQ(restored.attachments[0].size, glm::vec3(0.14f, 0.28f, 0.14f));
+}
+
+TEST(CharacterAppearanceTest, FacetedAttachmentShapeParsesAndRoundTrips) {
+    nlohmann::json j = {
+        {"attachments", nlohmann::json::array({{
+            {"bone", "Spine2"},
+            {"size", {0.36f, 0.40f, 0.22f}},
+            {"shape", "FaCeTeD"},
+            {"tipScale", {1.12f, 1.0f, 0.88f}},
+            {"label", "tunic"}
+        }})}
+    };
+
+    const auto app = CharacterAppearance::fromJson(j);
+    ASSERT_EQ(app.attachments.size(), 1u);
+    EXPECT_EQ(app.attachments[0].shape, "faceted");
+
+    const auto restored = CharacterAppearance::fromJson(app.toJson());
+    ASSERT_EQ(restored.attachments.size(), 1u);
+    EXPECT_EQ(restored.attachments[0].shape, "faceted");
+    EXPECT_EQ(restored.attachments[0].tipScale,
+              glm::vec3(1.12f, 1.0f, 0.88f));
+}
+
+TEST(CharacterAppearanceTest, ClusterAttachmentRoundTripsColoredBoundedParts) {
+    nlohmann::json j = {
+        {"attachments", nlohmann::json::array({{
+            {"bone", "Head"},
+            {"shape", "cluster"},
+            {"offset", {0.0f, 0.1f, -0.1f}},
+            {"color", {0.2f, 0.3f, 0.4f, 1.0f}},
+            {"roughness", 0.76f},
+            {"metallic", 0.12f},
+            {"label", "face"},
+            {"parts", nlohmann::json::array({
+                {{"size", {0.04f, 0.02f, 0.01f}},
+                 {"offset", {-0.07f, 0.04f, -0.16f}},
+                 {"color", {0.05f, 0.06f, 0.07f, 1.0f}},
+                 {"roughness", 0.91f},
+                 {"metallic", 0.02f},
+                 {"label", "left_eye"}},
+                {{"size", {3.0f, 0.0f, 0.03f}},
+                 {"offset", {8.0f, -8.0f, 0.0f}},
+                 {"label", "nose"}}
+            })}
+        }})}
+    };
+
+    const auto app = CharacterAppearance::fromJson(j);
+    ASSERT_EQ(app.attachments.size(), 1u);
+    const auto& cluster = app.attachments.front();
+    EXPECT_EQ(cluster.shape, "cluster");
+    ASSERT_EQ(cluster.parts.size(), 2u);
+    EXPECT_EQ(cluster.parts[0].label, "left_eye");
+    EXPECT_EQ(cluster.parts[0].color, glm::vec4(0.05f, 0.06f, 0.07f, 1.0f));
+    EXPECT_FLOAT_EQ(cluster.parts[0].roughness, 0.91f);
+    EXPECT_FLOAT_EQ(cluster.parts[0].metallic, 0.02f);
+    EXPECT_EQ(cluster.parts[1].size, glm::vec3(2.0f, 0.01f, 0.03f));
+    EXPECT_EQ(cluster.parts[1].offset, glm::vec3(4.0f, -4.0f, 0.0f));
+    EXPECT_EQ(cluster.parts[1].color, cluster.color)
+        << "a cluster part without a color inherits the attachment color";
+    EXPECT_FLOAT_EQ(cluster.parts[1].roughness, cluster.roughness);
+    EXPECT_FLOAT_EQ(cluster.parts[1].metallic, cluster.metallic);
+
+    const auto restored = CharacterAppearance::fromJson(app.toJson());
+    ASSERT_EQ(restored.attachments.size(), 1u);
+    ASSERT_EQ(restored.attachments[0].parts.size(), 2u);
+    EXPECT_EQ(restored.attachments[0].parts[0].size, cluster.parts[0].size);
+    EXPECT_EQ(restored.attachments[0].parts[0].offset, cluster.parts[0].offset);
+    EXPECT_EQ(restored.attachments[0].parts[0].color, cluster.parts[0].color);
+    EXPECT_EQ(restored.attachments[0].parts[0].label, "left_eye");
+    EXPECT_FLOAT_EQ(restored.attachments[0].parts[0].roughness,
+                    cluster.parts[0].roughness);
+    EXPECT_FLOAT_EQ(restored.attachments[0].parts[0].metallic,
+                    cluster.parts[0].metallic);
 }
 
 TEST(CharacterAppearanceTest, FromJsonPartialFields) {

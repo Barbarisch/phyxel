@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include "utils/CpuTimingRecorder.h"
+#include "utils/PerformanceProfiler.h"
 #include "utils/RouteRecorder.h"
 
 using Phyxel::GpuTimingSample;
@@ -13,11 +15,13 @@ using Phyxel::RouteRecorder;
 
 namespace {
 
-GpuTimingSample s(const std::string& key, double ms) {
+GpuTimingSample s(const std::string& key, double ms, uint64_t startTick = 0, uint64_t endTick = 0) {
     GpuTimingSample x;
     x.key = key;
     x.name = key;
     x.ms = ms;
+    x.startTick = startTick;
+    x.endTick = endTick;
     return x;
 }
 
@@ -63,12 +67,14 @@ TEST(RouteRecorderTest, GpuTimingsAttachToTheFrameThatRenderedThemEvenAfterStop)
     RouteRecorder r;
     ASSERT_TRUE(r.start(10));
     for (uint64_t n = 1; n <= 5; ++n) r.addFrame(frame(n, nullptr));
-    r.onGpuFrame(1002, {s("Scene Pass", 7.0)});   // frame 2's GPU work resolves late
+    r.onGpuFrame(1002, {s("Scene Pass", 7.0, 1200, 1900)});   // frame 2's GPU work resolves late
     r.stop();
     r.onGpuFrame(1005, {s("Scene Pass", 9.0)});   // ...and frame 5's after the route ended
     r.onGpuFrame(4242, {s("Scene Pass", 1.0)});   // a serial nobody recorded: ignored
     EXPECT_TRUE(r.row(1).gpuResolved);
     EXPECT_FLOAT_EQ(r.row(1).gpuMs[0], 7.0f);
+    EXPECT_EQ(r.row(1).gpuStartTick[0], 1200u);
+    EXPECT_EQ(r.row(1).gpuEndTick[0], 1900u);
     EXPECT_TRUE(r.row(4).gpuResolved);
     EXPECT_FLOAT_EQ(r.row(4).gpuMs[0], 9.0f);
     EXPECT_FALSE(r.row(0).gpuResolved);            // never resolved: reported pending, not guessed
@@ -93,4 +99,21 @@ TEST(RouteRecorderTest, ScopesBeyondTheTableAreCountedNotSilentlyDropped) {
     r.addFrame(frame(1, &many));
     EXPECT_EQ(r.phaseKeys().size(), RouteRecorder::kMaxPhases);
     EXPECT_EQ(r.droppedKeys(), 3u);
+}
+
+TEST(RouteRecorderTest, ExternalMeasurementIsAttachedToTheFrameBeingRecorded) {
+    Phyxel::CpuTimingRecorder timing(8);
+    Phyxel::PerformanceProfiler profiler;
+    profiler.setFrameRecorder(&timing);
+
+    profiler.startFrame();
+    profiler.recordFrameMeasurement("Water CPU/Manager/Step Call", 12.5);
+    profiler.endFrame();
+
+    const auto& samples = timing.lastFrameSamples();
+    const auto it = std::find_if(samples.begin(), samples.end(), [](const GpuTimingSample& sample) {
+        return sample.key == "Water CPU/Manager/Step Call";
+    });
+    ASSERT_NE(it, samples.end());
+    EXPECT_DOUBLE_EQ(it->ms, 12.5);
 }

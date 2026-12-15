@@ -13,8 +13,10 @@
 #include <gtest/gtest.h>
 
 #include "core/KinematicVoxelManager.h"
+#include "core/MaterialRegistry.h"
 
 #include <glm/glm.hpp>
+#include <array>
 #include <vector>
 #include <cmath>
 
@@ -40,6 +42,16 @@ std::vector<KinematicVoxel> flatRug(int W, int D) {
 }
 
 uint32_t faceOf(const KinematicFaceData& f) { return f.faceId & 0x7u; }
+
+bool loadProjectMaterials() {
+    auto& registry = MaterialRegistry::instance();
+    for (const char* path : std::array<const char*, 4>{
+             "resources/materials.json", "../resources/materials.json",
+             "../../resources/materials.json", "../../../resources/materials.json"}) {
+        if (registry.loadFromJson(path)) return true;
+    }
+    return false;
+}
 
 }  // namespace
 
@@ -131,4 +143,36 @@ TEST(KinematicSurfaceProjection, NoSurfaceIsLegacyTiling) {
         EXPECT_NEAR(f.uvScale.y, 1.0f, kEps);
         EXPECT_NE(f.textureIndex, kSurfaceTex);
     }
+}
+
+TEST(KinematicSurfaceProjection, CarriesEmissiveFlagWithoutCorruptingTintOrFace) {
+    ASSERT_TRUE(loadProjectMaterials());
+
+    KinematicVoxel voxel;
+    voxel.localPos = glm::vec3(0.5f);
+    voxel.materialName = "glow_blue";
+    voxel.tint = 0x3366FFu;
+
+    KinematicVoxelManager kvm;
+    auto id = kvm.add("emissive", {voxel}, glm::mat4(1.0f), "", true);
+    const auto& faces = kvm.getObjects().at(id).faces;
+    ASSERT_EQ(faces.size(), 6u);
+    for (const auto& face : faces) {
+        EXPECT_LT(faceOf(face), 6u);
+        EXPECT_EQ((face.faceId >> 3) & KINEMATIC_FACE_TINT_MASK, voxel.tint);
+        EXPECT_NE(face.faceId & KINEMATIC_FACE_EMISSIVE_BIT, 0u);
+    }
+}
+
+TEST(KinematicSurfaceProjection, OrdinaryMaterialLeavesEmissiveFlagClear) {
+    ASSERT_TRUE(loadProjectMaterials());
+
+    KinematicVoxel voxel;
+    voxel.localPos = glm::vec3(0.5f);
+    voxel.materialName = "Stone";
+
+    KinematicVoxelManager kvm;
+    auto id = kvm.add("ordinary", {voxel}, glm::mat4(1.0f), "", true);
+    for (const auto& face : kvm.getObjects().at(id).faces)
+        EXPECT_EQ(face.faceId & KINEMATIC_FACE_EMISSIVE_BIT, 0u);
 }

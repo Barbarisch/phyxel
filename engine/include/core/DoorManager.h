@@ -3,6 +3,8 @@
 #include <string>
 #include <functional>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 #include <glm/glm.hpp>
 
 namespace Phyxel {
@@ -28,8 +30,17 @@ struct DoorState {
     float       swingSpeed   = 120.0f;  ///< Degrees per second
     bool        isOpen       = false;
     bool        locked       = false;
+    bool        npcAutoOpen  = false;     ///< Followers may request this door; opt-in per fixture
     std::string keyItemId;               ///< Required item ID to unlock, empty = no lock
     bool        settled      = true;     ///< True when currentAngle == targetAngle
+};
+
+enum class DoorInteractionResult {
+    NotFound,
+    Opening,
+    Closing,
+    Locked,
+    UnlockedAndOpening,
 };
 
 /// Drives door animations and manages the door lifecycle.
@@ -91,12 +102,40 @@ public:
     void close(const std::string& placedObjectId);
     void toggle(const std::string& placedObjectId);
 
+    /// Player-facing door use. A locked door opens only when its required key
+    /// is present according to `hasKey`; successful key use permanently
+    /// unlocks the door before opening it. Script/API open() remains a direct
+    /// control operation and still refuses locked doors.
+    using KeyCheck = std::function<bool(const std::string& itemId)>;
+    DoorInteractionResult interact(const std::string& placedObjectId,
+                                   const KeyCheck& hasKey = {});
+
+    /// Ask a nearby unlocked door to clear a route whose endpoints lie on
+    /// opposite sides of its closed leaf. Used by followers after an honest
+    /// NavGraph no-path result. Returns true only when an opening was started.
+    bool requestTraversal(const glm::vec3& from, const glm::vec3& to,
+                          float maxDistance = 4.0f);
+
+    /// Followers must not silently operate ordinary player-facing doors. Games
+    /// can opt specific fixtures (for example, automatic bulkheads) into NPC
+    /// traversal requests.
+    void setNpcAutoOpen(const std::string& placedObjectId, bool enabled);
+
     bool isOpen(const std::string& placedObjectId) const;
     bool isLocked(const std::string& placedObjectId) const;
+    /// Resolve either the runtime placed-object id or the authored game.json
+    /// door id stored as PlacedObject metadata. Returns empty when absent.
+    std::string resolveDoorId(const std::string& runtimeOrSourceId) const;
     void setLocked(const std::string& placedObjectId, bool locked,
                    const std::string& keyItemId = "");
 
     const std::unordered_map<std::string, DoorState>& getDoors() const { return m_doors; }
+
+    /// Current world-space navigation blockers. A door remains blocked while it
+    /// opens and is removed only after reaching the fully-open pose; conversely,
+    /// it becomes blocked only after a close has settled. This prevents planners
+    /// from routing an actor through a moving leaf.
+    std::vector<std::pair<glm::vec3, glm::vec3>> navObstacleBoxes() const;
 
     /// Write open/closed/locked/angle to each door's PlacedObject::metadata.
     void persistStates();

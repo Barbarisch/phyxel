@@ -4,6 +4,7 @@
 #include <string>
 #include <functional>
 #include <cstdint>
+#include <map>
 #include <glm/glm.hpp>
 #include "core/KinematicVoxelManager.h"   // KinematicVoxel, KinematicVoxelManager
 
@@ -55,6 +56,18 @@ public:
     void update(float dt);
 
     size_t count() const { return m_frags.size(); }
+
+    /// Harvest settled coherent fragments near `center`. Only asleep bodies are
+    /// eligible: an actively falling/toppling tree cannot be picked out of the
+    /// air. Voxel volume is conserved per material; fractions carry across calls
+    /// until they form a whole inventory unit, matching DebrisRuntime::gather.
+    struct GatherResult {
+        int fragments = 0;
+        size_t voxels = 0;
+        std::map<std::string, int> items;
+        std::map<std::string, float> carried;
+    };
+    GatherResult gather(const glm::vec3& center, float radius, int maxFragments = 16);
     void clear();
 
 private:
@@ -66,6 +79,7 @@ private:
         int         gen    = 0;      ///< fracture generation (bounds re-fracture recursion)
     };
     std::vector<Frag> m_frags;
+    std::map<std::string, float> m_gatherRemainder;
 
     // U6 impact fracture: on a hard landing, split a fragment at overloaded cross-sections.
     void tryImpactFracture(size_t index, Physics::VoxelRigidBody* b, float impulse);

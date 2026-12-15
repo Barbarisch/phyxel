@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include "IntegrationTestFixture.h"
 #include "core/water/WaterCoreManager.h"
+#include "core/water/WaterLattice.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <thread>
 #include <vector>
 
 using namespace Phyxel::Core::Water;
@@ -70,7 +72,7 @@ struct SleptPond {
         if (!mgr.initGpu(d, pd, q, qf, "shaders", &err)) { ADD_FAILURE() << err; return; }
         mgr.setDroplets(false);
         record.install(mgr);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(7, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(7, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         if (!id) { ADD_FAILURE() << err; return; }
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(7, 0, 7), 1.0f, nullptr);
         AvRecord rec;
@@ -148,7 +150,7 @@ TEST_F(WaterRecordedPondTest, AVolumeOnKeptPipelinesStepsTheSameAsOnBuiltOnes) {
     std::vector<int> reused;
     for (int run = 0; run < 3; ++run) {
         record.cols.clear();
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(5, 2, 3), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(5, 2, 3), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_NE(id, 0) << err;
         reused.push_back(mgr.gpuCreateSplitForTest().pipelinesReused);
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(1, 1, 3), 1.0f, nullptr);   // a dam: 2 m of water at one end
@@ -247,7 +249,7 @@ TEST_F(WaterRecordedPondTest, AWakeOnKeptMemoryStepsTheSameAsAFreshOne) {
         mgr.setDroplets(false);
         FakeRecord record; record.install(mgr);
         mgr.setViewPoint(glm::vec3(6.0f, 2.0f, 6.0f));
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(11, 2, 11), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(11, 2, 11), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_NE(id, 0) << err;
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(11, 0, 11), 1.0f, nullptr);
         mgr.addRadialImpulse(glm::vec3(3.0f, 1.0f, 3.0f), 1.5f, 2.0f, 0.5f);   // its first life moves, so a kept buffer holds stale water
@@ -290,6 +292,9 @@ TEST_F(WaterRecordedPondTest, AWakeOnKeptMemoryStepsTheSameAsAFreshOne) {
 TEST_F(WaterRecordedPondTest, KeptMemoryChurnsWithoutGrowingAndTheCapDropsTheFarthest) {
     if (!isVulkanAvailable()) GTEST_SKIP();
     RestoreLocality restore;
+    const bool patchSpareBefore = WaterCoreManager::s_patchSpare.on;
+    struct RestorePatchSpare { bool before; ~RestorePatchSpare() { WaterCoreManager::s_patchSpare.on = before; } } restorePatchSpare{patchSpareBefore};
+    WaterCoreManager::s_patchSpare.on = false;   // measure pond retention, not the independent speculative patch allocation
     WaterCoreManager::s_locality.memoryM = 256.0f; WaterCoreManager::s_locality.memoryCapMb = 4096.0f;
     WaterCoreManager mgr{[](const glm::ivec3& m) -> int { return m.y < 0 ? 1 : 0; }};
     std::string err;
@@ -298,7 +303,7 @@ TEST_F(WaterRecordedPondTest, KeptMemoryChurnsWithoutGrowingAndTheCapDropsTheFar
     FakeRecord record; record.install(mgr);
     mgr.setViewPoint(glm::vec3(4.0f, 2.0f, 4.0f));
     auto pond = [&](int x0) {
-        const int id = mgr.create(glm::ivec3(x0, 0, 0), glm::ivec3(x0 + 7, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(x0, 0, 0), glm::ivec3(x0 + 7, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         EXPECT_NE(id, 0) << err;
         mgr.placeBox(glm::ivec3(x0, 0, 0), glm::ivec3(x0 + 7, 0, 7), 1.0f, nullptr);
         AvRecord rec; for (int k = 0; k < 5; ++k) mgr.step(id, 1, 1.0f / 60.0f, &rec);
@@ -352,7 +357,7 @@ TEST_F(WaterRecordedPondTest, KeptMemoryChurnsWithoutGrowingAndTheCapDropsTheFar
 namespace {
 struct RestorePace { ~RestorePace() { WaterCoreManager::s_wakePace = WaterCoreManager::kWakePaceByDefault;
                                       WaterCoreManager::s_wakeBudgetMs = WaterCoreManager::kWakeBudgetMsDefault; WaterCoreManager::s_paceLateForTest = false; } };
-// a stone held 1.4 m over the 1 m pond (its lowest point): ~0.54 s to the water, due at half that (16 ticks)
+// a stone held 1.4 m over the 1 m pond (its lowest point): ~0.54 s to the water.
 MovingSolid stoneAbove() {
     MovingSolid s; s.centre = glm::vec3(4.0f, 2.7f, 4.0f); s.halfExtents = glm::vec3(1.0f / 6.0f); s.velocity = glm::vec3(0.0f); s.id = 7;
     return s;
@@ -360,11 +365,15 @@ MovingSolid stoneAbove() {
 // L4: drive the touch frame by frame (one physics tick a frame) until the paced wake is live; the id, and the frames it took
 int pacedWake(WaterCoreManager& mgr, const MovingSolid& s, int* frames, std::vector<std::function<void(int)>> during = {}) {
     uint64_t tick = 1000;
-    for (int f = 0; f < 40; ++f) {
+    for (int f = 0; f < 60; ++f) {
         mgr.setPhysicsClock(tick, 1.0 / 60.0);
-        mgr.wakeSleptTouching({s});
         for (auto& d : during) d(f);
+        mgr.wakeSleptTouching({s});
         if (!mgr.list().empty()) { if (frames) *frames = f + 1; return mgr.list()[0].id; }
+        // This loop advances a simulated 60 Hz clock much faster than wall time. Give
+        // the asynchronous upload fence a bounded chance to signal between frames,
+        // as it does naturally in the application frame loop.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
         ++tick;
     }
     return 0;
@@ -403,7 +412,8 @@ TEST_F(WaterRecordedPondTest, APacedWakeMakesTheSamePondAsAnImmediateOne) {
     EXPECT_EQ(ps.started, 1); EXPECT_EQ(ps.live, 1); EXPECT_EQ(ps.immediate, 0);
     EXPECT_GE(frames, 2) << "the wake was not spread over frames (the test would not show pacing)";
     EXPECT_EQ(ps.forcedByDeadline, 0) << "the deadline forced the wake: it was not paced to completion";
-    EXPECT_NEAR(ps.lastDueS, 0.25, 0.03) << "the deadline is not half the stone's ~0.54 s to the water";
+    EXPECT_NEAR(ps.lastDueS, 0.50, 0.04)
+        << "the deadline discarded half the available preparation window before contact";
     const long d = columnsDiffering(written[0], written[1]);
     EXPECT_EQ(d, 0) << "the paced wake wrote a different record (" << d << " columns; -1 = different columns)";
     bool moved = false;
@@ -483,7 +493,7 @@ TEST_F(WaterRecordedPondTest, AnUploadOnEightThreadsStepsTheSameAsOnOne) {
         ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         mgr.setDroplets(false);
         FakeRecord record; record.install(mgr);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(5, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(5, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_NE(id, 0) << err;
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(2, 1, 7), 1.0f, nullptr);   // a dam: 2 m of water over half the box
         AvRecord rec;
@@ -563,7 +573,7 @@ TEST_F(WaterRecordedPondTest, ABodysBoxUploadedWithTheStepMakesTheSameWaterAsAnU
         std::string err;
         ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
         mgr.setDroplets(false);
-        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(7, 2, 7), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+        const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(7, 2, 7), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
         ASSERT_NE(id, 0) << err;
         mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(7, 0, 7), 1.0f, nullptr);
         mgr.setAutoSleep(id, false);
@@ -629,7 +639,7 @@ TEST_F(WaterRecordedPondTest, ARippleLayerBeyondTheReachHoldsNoDeviceState) {
     ASSERT_TRUE(mgr.initGpu(device, physicalDevice, queue, queueFamilyIndex, "shaders", &err)) << err;
     ASSERT_TRUE(mgr.rippleGpuAvailable()) << mgr.rippleGpuError();
     mgr.setDroplets(false);
-    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(11, 2, 11), 1.0f / 9.0f, "eulerian", &err, "gpu", 0);
+    const int id = mgr.create(glm::ivec3(0, 0, 0), glm::ivec3(11, 2, 11), kWaterCellSizeM, "eulerian", &err, "gpu", 0);
     ASSERT_NE(id, 0) << err;
     mgr.placeBox(glm::ivec3(0, 0, 0), glm::ivec3(11, 0, 11), 1.0f, nullptr);
     mgr.setAutoSleep(id, false);

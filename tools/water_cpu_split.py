@@ -61,7 +61,7 @@ def main():
     for s in args.sizes.split(","):
         l, w = (int(v) for v in s.split("x"))
         box = {"x1": 2, "y1": 16, "z1": 0, "x2": 2 + l - 1, "y2": 16 + args.depth, "z2": w - 1}
-        vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
+        vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
         api.debug("place_water_box", {"target": "core", **{**box, "y2": 16 + args.depth - 1}, "mass": 1.0})
         t0 = time.time()
         while time.time() - t0 < 12 and not next(v for v in api.debug("water_av_list")["volumes"] if v["id"] == vid)["asleep"]: time.sleep(0.3)

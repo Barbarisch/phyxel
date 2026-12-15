@@ -25,9 +25,9 @@ using namespace Phyxel::Core::Water;
 
 namespace {
 
-constexpr int kPer = 9;   // micro cells per voxel
+constexpr int kPer = kWaterCellsPerMeter;   // canonical 1/8 m terrain/water cells per metre
 
-// the bed: solid below y 0; in x 10..12, z 10..12 the cube row y 0 is micro-stepped (solid below m.x % 9) - nine mixed cubes
+// the bed: solid below y 0; in x 10..12, z 10..12 the metre row y 0 is stepped at 1/8 m
 int bed(const glm::ivec3& m) {
     if (m.y < 0) return 1;
     const int vx = m.x >= 0 ? m.x / kPer : -((-m.x + kPer - 1) / kPer), vz = m.z >= 0 ? m.z / kPer : -((-m.z + kPer - 1) / kPer);

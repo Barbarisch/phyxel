@@ -1,0 +1,39 @@
+# grid: 8
+# ==========================================================
+# ASSET METADATA
+# name:         ship_bulkhead_frame
+# display_name: Ship Bulkhead Portal Frame
+# description:  Original industrial frame for a three-metre ship passage.
+# category:     architecture
+# subcategory:  doorway
+# tags:         ship, spacecraft, bulkhead, portal, frame, industrial
+# materials:    Steel, Metal, Slate, vox_18, vox_21
+# facing:       +Z
+# bounds:       4.000W x 3.000H x 0.500D m
+# author:       phyxel
+# method:       hand-authored on the grid-8 lattice; no extracted source art
+# version:      1
+# ==========================================================
+
+# The central 24-cell span is a full three-metre clear opening. Side pillars
+# and the header frame an existing portal without inventing a door or lock.
+B -16 0 -2 4 24 4 Steel
+B 12 0 -2 4 24 4 Steel
+B -12 20 -2 24 4 4 Steel
+
+# Stepped inner jambs and header break up the silhouette while preserving
+# 2.5 metres of head clearance and the complete three-metre route width.
+B -12 2 -1 2 18 2 Metal
+B 10 2 -1 2 18 2 Metal
+B -10 20 -1 20 2 2 Metal
+B -14 4 -3 2 15 6 Slate
+B 12 5 -3 2 14 6 Slate
+
+# Original hazard trim and small non-emissive red telltales make the portal
+# readable without consuming the already-saturated dynamic-light budget.
+B -16 0 -3 4 2 6 vox_18
+B 12 0 -3 4 2 6 vox_18
+V -13 15 2 vox_21
+V 13 15 2 vox_21
+V -7 21 2 vox_21
+V 7 21 2 vox_21

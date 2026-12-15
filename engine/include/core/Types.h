@@ -13,12 +13,6 @@
 
 namespace Phyxel {
 
-enum class TargetMode {
-    Cube,
-    Subcube,
-    Microcube
-};
-
 // Hash function for glm::ivec3 to use in unordered_map
 struct IVec3Hash {
     std::size_t operator()(const glm::ivec3& v) const {
@@ -160,6 +154,9 @@ struct CharacterInstanceData {
     /// model matrix. Carrying it per instance is what lets one draw cover a whole
     /// character instead of one draw per bone group (CharacterPipelineScaling P2.2).
     uint32_t  boneIndex = 0;
+    /// x = perceptual roughness, y = metallic response. Normalized appearance
+    /// data; character rendering intentionally does not depend on world materials.
+    glm::vec2 surface{0.5f, 0.0f};
 
     static VkVertexInputBindingDescription getBindingDescription() {
         VkVertexInputBindingDescription bindingDescription{};
@@ -170,7 +167,7 @@ struct CharacterInstanceData {
     }
 
     static std::vector<VkVertexInputAttributeDescription> getAttributeDescriptions() {
-        std::vector<VkVertexInputAttributeDescription> attributeDescriptions(4);
+        std::vector<VkVertexInputAttributeDescription> attributeDescriptions(5);
 
         // Offset
         attributeDescriptions[0].binding = 0;
@@ -195,6 +192,12 @@ struct CharacterInstanceData {
         attributeDescriptions[3].location = 3;
         attributeDescriptions[3].format = VK_FORMAT_R32_UINT;
         attributeDescriptions[3].offset = offsetof(CharacterInstanceData, boneIndex);
+
+        // Surface response
+        attributeDescriptions[4].binding = 0;
+        attributeDescriptions[4].location = 4;
+        attributeDescriptions[4].format = VK_FORMAT_R32G32_SFLOAT;
+        attributeDescriptions[4].offset = offsetof(CharacterInstanceData, surface);
 
         return attributeDescriptions;
     }

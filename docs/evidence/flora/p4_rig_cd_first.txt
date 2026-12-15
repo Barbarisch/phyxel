@@ -1,0 +1,54 @@
+ (written before the run):
+ Rig C (chunk x 0..31): oak 20 y (16.5, 16.5), hazel 5 y (6.5, 26.5), male fern 2 y (26.5, 26.5), CONTROL pinned
+   oak 40 y (6.5, 6.5).
+   C1 frozen, day 100 -> 110: no plant's voxels change, ages unchanged.
+   C2 clock 1 y/day, day 110 -> 120: oak / hazel / fern ages +10 (pinned +0); back to 115 then 120: no change;
+      121: +1 more.
+   C3 scripted, advance 25 y over a rectangle holding only the hazel: hazel age +25 and its voxels change; the
+      others' voxels are identical.
+   C4 switch to frozen at the same G: no re-stamp, voxels identical.
+   C5 save, quit, relaunch: every plant's voxels identical to before the save.
+ Rig D (chunk x 32..63): oak 1 60 y (40.5, 6.5) notched 0.3 (< kill 0.5), oak 2 60 y (56.5, 6.5) notched 0.8,
+   fly agaric (48.5, 16.5) placed young, CONTROL pinned oak 40 y (40.5, 26.5). Scripted advances +0.02 / +0.1 / +1 /
+   +10 / +60 / +200 y:
+   oak 1 alive + stunted, voxels identical at every step; oak 2 dead at once, decay stage never decreases, its
+   voxels never increase, and above the notch (> 1.5 m) it is gone by the last step; the fungus dies, goes, and
+   comes back as a later generation with a different seed; the pinned oak's voxels never change.
+ g4 (chunk x 32..63): an enchanted oak 50 y at (56.5, 26.5): its flora lights (<= 4) keep the SAME ids across
+   +30 y (a stage change).
+
+first air cube y = 17
+C0 frozen day 100: voxels {'oak': 25510, 'hazel': 6472, 'fern': 0, 'pinned': 107668} ages {'oak': 20.0, 'hazel': 5.0, 'fern': 2.0, 'pinned': 40.0}
+C1 day 110 frozen: voxels {'oak': 25510, 'hazel': 6472, 'fern': 0, 'pinned': 107668} ages {'oak': 20.0, 'hazel': 5.0, 'fern': 2.0, 'pinned': 40.0}
+C2 day 120 clock: age deltas {'oak': 10.0, 'hazel': 10.0, 'fern': 10.0, 'pinned': 0.0}, voxels {'oak': 63027, 'hazel': 14808, 'fern': 38, 'pinned': 107668}
+C2 back 115 / fwd 120: unchanged True; day 121: deltas {'oak': 1.0, 'hazel': 1.0, 'fern': 1.0, 'pinned': 0.0}
+C3 scripted +25 y over the hazel: age deltas {'oak': 0.0, 'hazel': 25.0, 'fern': 0.0, 'pinned': 0.0}; voxels {'oak': 63020, 'hazel': 14808, 'fern': 38, 'pinned': 107668} -> {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668}
+C4 switch to frozen: restamp_pending False, voxels {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668}
+g4 enchanted oak lights before {1: (56.29, 17.6, 26.59), 2: (56.51, 21.88, 26.94), 3: (59.27, 25.33, 25.93), 4: (55.35, 26.7, 26.54)} after +30 y {1: (56.38, 18.41, 26.53), 2: (55.85, 24.55, 26.93), 3: (54.51, 29.79, 25.84), 4: (58.9, 30.36, 26.44)} (stage now 13, age 91.0)
+D notch oak1 -> stunted / stunted; oak2 -> dead / dead
+D +0.0 y: {"step": 0.0, "oak1": ["stunted", 218792], "oak2": ["dead", 1, 196264, 173476], "agaric": ["alive", 250, "403416836923493414", 0], "pinnedD": 98663}
+D +0.02 y: {"step": 0.02, "oak1": ["stunted", 218792], "oak2": ["dead", 1, 196264, 173476], "agaric": ["dead", 250, "403416836923493414", 0], "pinnedD": 98663}
+D +0.1 y: {"step": 0.1, "oak1": ["stunted", 218792], "oak2": ["dead", 1, 196264, 173476], "agaric": ["alive", 253, "403416836923493414", 0], "pinnedD": 98663}
+D +1.0 y: {"step": 1.0, "oak1": ["stunted", 218792], "oak2": ["dead", 2, 72409, 49621], "agaric": ["dead", 275, "403416836923493414", 0], "pinnedD": 98663}
+D +10.0 y: {"step": 10.0, "oak1": ["stunted", 218792], "oak2": ["dead", 5, 68297, 45509], "agaric": ["dead", 503, "403416836923493414", 0], "pinnedD": 98663}
+D +60.0 y: {"step": 60.0, "oak1": ["stunted", 218792], "oak2": ["alive", 0, 83278, 67400], "agaric": ["alive", 1869, "403416836923493414", 0], "pinnedD": 98663}
+D +200.0 y: {"step": 200.0, "oak1": ["stunted", 226336], "oak2": ["alive", 0, 518500, 481634], "agaric": ["alive", 6422, "403416836923493414", 0], "pinnedD": 98663}
+save: {"bytes": 0, "chunks": [], "codec": "PXF3 v1", "encode_ms": 0.0, "region_chunks": 32, "saved_chunks": 0, "saved_from_stream_cache": 0, "write_ms": 0.0}
+C5 snapshot before quit: {'C': {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668}, 'D': {'oak1': 226336, 'oak2': 518500, 'agaric': 0, 'pinnedD': 98663}, 'gy': 17}
+C5 after relaunch: C {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668} D {'oak1': 226336, 'oak2': 518500, 'agaric': 0, 'pinnedD': 98663} (saved C {'oak': 63020, 'hazel': 20280, 'fern': 38, 'pinned': 107668} D {'oak1': 226336, 'oak2': 518500, 'agaric': 0, 'pinnedD': 98663})
+RESULTS: {
+ "C1 frozen 10 days: nothing changes": true,
+ "C2 clock +10 days: +10 y (pinned 0)": true,
+ "C2 wind back 5 + forward 5: nothing": true,
+ "C2 one more day: +1 y": true,
+ "C3 regional advance: only the hazel": true,
+ "C4 mode switch at the same G: nothing": true,
+ "g4 light ids stable across a stage change": true,
+ "D oak1 alive+stunted, identical": false,
+ "D oak2 dead at once, decay never back, voxels never up": false,
+ "D oak2 top gone above the notch by the end": false,
+ "D fungus dies, goes, regrows as a later generation (new seed)": false,
+ "D pinned control unchanged": true,
+ "C5 save + reload: identical": true
+}
+RESULT: FAIL

@@ -20,6 +20,11 @@ public:
     // gets "Frame Interval", the wall time between consecutive endFrame() calls. nullptr = off.
     void setFrameRecorder(CpuTimingRecorder* recorder) { frameRecorder_ = recorder; }
     uint64_t frameRecorderSerial() const { return frameRecorderSerial_; }
+    // Attach an already-measured value to the frame currently being recorded. This is for
+    // subsystem timers that need a stable, named split but cannot be expressed as nested scopes
+    // (for example, a GPU call collected this frame whose device work was submitted earlier).
+    // The value uses the same frame serial/history as the ordinary main-loop scopes.
+    void recordFrameMeasurement(const char* name, double ms);
 
     PerformanceProfiler();
     ~PerformanceProfiler() = default;

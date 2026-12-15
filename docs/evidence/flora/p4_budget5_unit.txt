@@ -1,0 +1,294 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = *Occupancy*:FloraRuntime.*:VoxFound*Grass*
+[==========] Running 92 tests from 11 test suites.
+[----------] Global test environment set-up.
+[----------] 3 tests from DebrisContactOccupancy
+[ RUN      ] DebrisContactOccupancy.PoolCellStatesEqualTheGridsAcrossSeamsAndNegatives
+[       OK ] DebrisContactOccupancy.PoolCellStatesEqualTheGridsAcrossSeamsAndNegatives (548 ms)
+[ RUN      ] DebrisContactOccupancy.ContactThroughThePoolEqualsContactThroughTheGrids
+[       OK ] DebrisContactOccupancy.ContactThroughThePoolEqualsContactThroughTheGrids (620 ms)
+[ RUN      ] DebrisContactOccupancy.ControlAPoolFromAnotherWorldDisagrees
+[       OK ] DebrisContactOccupancy.ControlAPoolFromAnotherWorldDisagrees (130 ms)
+[----------] 3 tests from DebrisContactOccupancy (1301 ms total)
+
+[----------] 1 test from DebrisContact
+[ RUN      ] DebrisContact.NextToUnknownOccupancyIsUnknownNeverOpenAir
+[       OK ] DebrisContact.NextToUnknownOccupancyIsUnknownNeverOpenAir (0 ms)
+[----------] 1 test from DebrisContact (0 ms total)
+
+[----------] 1 test from FloraPassable
+[ RUN      ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[32m[09:41:03.474] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter (2 ms)
+[----------] 1 test from FloraPassable (2 ms total)
+
+[----------] 10 tests from FloraRuntime
+[ RUN      ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes
+[32m[09:41:03.475] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:41:03.717] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:41:03.717] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:41:03.718] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:41:11.254] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:41:11.255] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.39045 s[0m
+[32m[09:41:11.255] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:41:11.255] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:41:11.255] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 13799; the 40-year tick changed 160123 voxels; resident recomposed vs expected: 0 differ (edits lost 0); streamed-after-tick vs resident: 0 differ
+[       OK ] FloraRuntime.RecomposeKeepsTheEditsAndStreamedChunksMatchResidentOnes (27527 ms)
+[ RUN      ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant
+[32m[09:41:31.004] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:41:31.005] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:41:31.011] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[restamp] 91 plants stamped at G=40; diff: 5 groups (5 plants), 45809 voxels; orphan 0, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+[       OK ] FloraRuntime.RestampDiffAttributesEveryChangedVoxelToItsPlant (3435 ms)
+[ RUN      ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[       OK ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice (5044 ms)
+[ RUN      ] FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween
+[32m[09:41:39.485] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:41:39.486] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:41:39.494] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[stress save/load] 100 cycles in 111.5 s, G 10 -> 152.6: plants changed in 25 cycles; load != resident in 0 cycles; player voxels lost 0 (of 1722); largest edit layer 3597 bytes
+[       OK ] FloraRuntime.StressSaveLoadAHundredTimesWithGrowthBetween (116227 ms)
+[ RUN      ] FloraRuntime.WholeChunkRebuildEqualsTheIncrementalPath
+[whole chunk] 5108 changed cells; incremental vs whole: voxels 0, chunks with face sets differing 0, sprig sets 0, connectivity 0, base voxels 0; changes listed 3663 + 1445; control (no neighbour edits in the margin) differs: yes
+[       OK ] FloraRuntime.WholeChunkRebuildEqualsTheIncrementalPath (19801 ms)
+[ RUN      ] FloraRuntime.ChunkRevisionsSeeEditsNextDoorAndNeverRepeat
+[revision] chunk 1 before 2, after an edit next door 5; a re-inserted chunk 6 (seen before: 0)
+[       OK ] FloraRuntime.ChunkRevisionsSeeEditsNextDoorAndNeverRepeat (4377 ms)
+[ RUN      ] FloraRuntime.ReStampWorkerCostBreakdownPerForestChunk
+[32m[09:43:59.903] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[09:43:59.903] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:43:59.904] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:43:59.911] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[worker cost] +0.1 y tick: planFlora over the area + 28 m margin 173 ms (127 plants); stamped 122
+[worker cost] the SAME state stamped again: 202 ms, 0 plant generations (cache: 2606 entries, 475 MB)
+[checkpoint] A stamps done
+[checkpoint] B cur built
+[checkpoint] C diff
+[checkpoint] D compress
+[checkpoint] E expand+border
+[checkpoint] F faces
+[checkpoint] G sprigs
+[checkpoint] H whole
+[worker cost] +0.1 y tick: flora stamp 764 ms (vs 3238 ms for the 25-year jump)
+[worker cost] forest chunk (124 plants at G 25, 152336 changed voxels): terrain area 177 ms; flora stamp 3185 ms (G 0) / 3238 ms (G 25); diff 33 ms; compress 28 ms; pass 2: expand+border 271 ms, faces 3020 ms (38802), sprigs 24 ms (12139), whole rebuild total 3592 ms
+[       OK ] FloraRuntime.ReStampWorkerCostBreakdownPerForestChunk (15565 ms)
+[ RUN      ] FloraRuntime.PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel
+[32m[09:44:15.504] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:44:15.505] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:44:15.512] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[drawn age] 3734 samples: ahead 0, backwards 0, a voxel behind 0; forest +0.1 y: 1 of 45 live plants redrawn
+[       OK ] FloraRuntime.PlantsAreRedrawnOnlyWhenTheirEnvelopeCrossesAVoxel (2540 ms)
+[ RUN      ] FloraRuntime.RigBSeamEditSeverNotchAdvanceUndo
+[32m[09:44:18.010] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[09:44:18.011] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:44:18.011] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:44:18.018] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[rig B] the oak's chunk A changed 487129 voxels (G + 40, sever, notch); swapped vs fresh-with-edit: voxels 0, chunks with face sets differing 0, sprigs 0, connectivity 0; after undo vs pure new state: voxels 0, faces 0, sprigs 0, connectivity 0
+[       OK ] FloraRuntime.RigBSeamEditSeverNotchAdvanceUndo (36508 ms)
+[ RUN      ] FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference
+[32m[09:44:54.522] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[09:44:54.522] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:44:54.523] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:44:54.530] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[occupancy] forest chunk (1959 mixed cubes): reference 7.04 ms, shipped 1.40 ms (5.0x)
+[       OK ] FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference (3230 ms)
+[----------] 10 tests from FloraRuntime (234260 ms total)
+
+[----------] 1 test from LightOccupancyFromStore
+[ RUN      ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling
+[LightOccupancyFromStore] cubes: 142 solid, 297 mixed, 0 wrong; micro: 373248 checked (209997 solid), 0 differ from WorldReads::occupiedMicro
+[       OK ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling (34 ms)
+[----------] 1 test from LightOccupancyFromStore (34 ms total)
+
+[----------] 2 tests from VoxFoundOccupancyFromStore
+[ RUN      ] VoxFoundOccupancyFromStore.EverySolidVoxelCoveredExactlyOnce
+[       OK ] VoxFoundOccupancyFromStore.EverySolidVoxelCoveredExactlyOnce (184 ms)
+[ RUN      ] VoxFoundOccupancyFromStore.UniformBlockIsOneMetreBox
+[       OK ] VoxFoundOccupancyFromStore.UniformBlockIsOneMetreBox (0 ms)
+[----------] 2 tests from VoxFoundOccupancyFromStore (184 ms total)
+
+[----------] 27 tests from WaterOccupancyTest
+[ RUN      ] WaterOccupancyTest.SpanRestsExactlyOnTheTerrainSurface
+[       OK ] WaterOccupancyTest.SpanRestsExactlyOnTheTerrainSurface (0 ms)
+[ RUN      ] WaterOccupancyTest.TerrainAboveTheLevelGetsNoWater
+[       OK ] WaterOccupancyTest.TerrainAboveTheLevelGetsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.WaterCanNeverStartBelowTheGround
+[       OK ] WaterOccupancyTest.WaterCanNeverStartBelowTheGround (0 ms)
+[ RUN      ] WaterOccupancyTest.ExtremeSurfaceYCannotOverflowIntoAFloatingSpan
+[       OK ] WaterOccupancyTest.ExtremeSurfaceYCannotOverflowIntoAFloatingSpan (0 ms)
+[ RUN      ] WaterOccupancyTest.AFilmThinnerThanTheHoldIsNotABody
+[       OK ] WaterOccupancyTest.AFilmThinnerThanTheHoldIsNotABody (0 ms)
+[ RUN      ] WaterOccupancyTest.NonFiniteLevelIsRejectedNotPropagated
+[       OK ] WaterOccupancyTest.NonFiniteLevelIsRejectedNotPropagated (0 ms)
+[ RUN      ] WaterOccupancyTest.DeeperTerrainGivesDeeperWaterAtTheSameLevel
+[       OK ] WaterOccupancyTest.DeeperTerrainGivesDeeperWaterAtTheSameLevel (0 ms)
+[ RUN      ] WaterOccupancyTest.SubmergedGroundBesideTheBodyJoinsIt
+[       OK ] WaterOccupancyTest.SubmergedGroundBesideTheBodyJoinsIt (0 ms)
+[ RUN      ] WaterOccupancyTest.GroundAboveTheWaterlineIsShoreNotWater
+[       OK ] WaterOccupancyTest.GroundAboveTheWaterlineIsShoreNotWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ARidgeBlocksFloodingTheValleyBehindIt
+[       OK ] WaterOccupancyTest.ARidgeBlocksFloodingTheValleyBehindIt (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityIsBoundedAndReportsHonestlyBeyondIt
+[       OK ] WaterOccupancyTest.ConnectivityIsBoundedAndReportsHonestlyBeyondIt (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityIsIndependentOfWhoAsks
+[       OK ] WaterOccupancyTest.ConnectivityIsIndependentOfWhoAsks (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityHandlesMissingCallbacksAndZeroBudget
+[       OK ] WaterOccupancyTest.ConnectivityHandlesMissingCallbacksAndZeroBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.FlatGroundHoldsNoWater
+[       OK ] WaterOccupancyTest.FlatGroundHoldsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ASlopeHoldsNoWater
+[       OK ] WaterOccupancyTest.ASlopeHoldsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ABasinFillsExactlyToItsRim
+[       OK ] WaterOccupancyTest.ABasinFillsExactlyToItsRim (0 ms)
+[ RUN      ] WaterOccupancyTest.ALowNotchInTheRimSetsTheLevelNotTheHighestWall
+[       OK ] WaterOccupancyTest.ALowNotchInTheRimSetsTheLevelNotTheHighestWall (0 ms)
+[ RUN      ] WaterOccupancyTest.DeeperBasinHoldsMoreWaterAtTheSameRim
+[       OK ] WaterOccupancyTest.DeeperBasinHoldsMoreWaterAtTheSameRim (0 ms)
+[ RUN      ] WaterOccupancyTest.BasinFillIsIndependentOfWhichColumnAsks
+[       OK ] WaterOccupancyTest.BasinFillIsIndependentOfWhichColumnAsks (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodIsIndependentOfTheWindowItWasComputedIn
+[       OK ] WaterOccupancyTest.BatchFloodIsIndependentOfTheWindowItWasComputedIn (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodRespectsItsStepBudget
+[       OK ] WaterOccupancyTest.BatchFloodRespectsItsStepBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodStopsAtARidgeLikeTheSingleColumnPathDoes
+[       OK ] WaterOccupancyTest.BatchFloodStopsAtARidgeLikeTheSingleColumnPathDoes (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodGivesEachBodyItsOwnSurface
+[       OK ] WaterOccupancyTest.BatchFloodGivesEachBodyItsOwnSurface (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodLeavesADryWorldDry
+[       OK ] WaterOccupancyTest.BatchFloodLeavesADryWorldDry (0 ms)
+[ RUN      ] WaterOccupancyTest.DownhillOfTheOutletStaysDryHoweverLargeTheBudget
+[       OK ] WaterOccupancyTest.DownhillOfTheOutletStaysDryHoweverLargeTheBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.RiverColumnsAreNeverPaintedByALake
+[       OK ] WaterOccupancyTest.RiverColumnsAreNeverPaintedByALake (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodHandlesDegenerateGrids
+[       OK ] WaterOccupancyTest.BatchFloodHandlesDegenerateGrids (0 ms)
+[----------] 27 tests from WaterOccupancyTest (1 ms total)
+
+[----------] 1 test from WaterRecordTileOccupancyTest
+[ RUN      ] WaterRecordTileOccupancyTest.ARecordTileAsksTheWorldACubeAtATime
+[57.7] per cell: 137 tiles built, 4665600 cell + 0 cube calls (34055 a tile) | shipped: 137 tiles, 6561 cell + 6400 cube calls (95 a tile, 0.003x)
+[57.7] 129600 columns compared (129600 wet), 0 differ
+[       OK ] WaterRecordTileOccupancyTest.ARecordTileAsksTheWorldACubeAtATime (192 ms)
+[----------] 1 test from WaterRecordTileOccupancyTest (192 ms total)
+
+[----------] 5 tests from OccupancyTraversal
+[ RUN      ] OccupancyTraversal.TwoLevelSegmentTestEqualsTheMicroMarchOnRandomSegments
+[       OK ] OccupancyTraversal.TwoLevelSegmentTestEqualsTheMicroMarchOnRandomSegments (33 ms)
+[ RUN      ] OccupancyTraversal.AOneMicroWallBlocksTheTwoLevelTestExactlyAsACubeDoes
+[       OK ] OccupancyTraversal.AOneMicroWallBlocksTheTwoLevelTestExactlyAsACubeDoes (0 ms)
+[ RUN      ] OccupancyTraversal.TwoLevelTraceReportsTheMicroMarchHitOnRandomRays
+  tie/diff: ray (24.3899,3.2359,17.2971) dir (1.49153,-0.318796,-0.251343): micro 1 cell (229,26,153) axis 1 | two-level 1 cell (229,26,154) axis 1
+  rays 200000: hits 77643 (in mixed cubes 4006), misses 122357; differ: hit/miss 0, axis 0, cell 1 (max 1 micro); probe trace differs 1
+[       OK ] OccupancyTraversal.TwoLevelTraceReportsTheMicroMarchHitOnRandomRays (594 ms)
+[ RUN      ] OccupancyTraversal.ProbeShapedRaysProbeTraceMatchesPlainCubeWalkDoesNot
+  probe-shaped rays 41850: hits 13169; probe trace differs 1 (hit/miss 0), plain cube walk differs 48
+[       OK ] OccupancyTraversal.ProbeShapedRaysProbeTraceMatchesPlainCubeWalkDoesNot (128 ms)
+[ RUN      ] OccupancyTraversal.LightVisibilityTwoLevelEqualsTheMicroMarch
+  light visibility: visible 16237, blocked 3763, lights in solid 753, differ 0
+[       OK ] OccupancyTraversal.LightVisibilityTwoLevelEqualsTheMicroMarch (44 ms)
+[----------] 5 tests from OccupancyTraversal (801 ms total)
+
+[----------] 6 tests from VoxFoundGrassCull
+[ RUN      ] VoxFoundGrassCull.ChunkInFrontIsDrawn
+[       OK ] VoxFoundGrassCull.ChunkInFrontIsDrawn (0 ms)
+[ RUN      ] VoxFoundGrassCull.ChunkBehindTheCameraIsNotDrawn
+[       OK ] VoxFoundGrassCull.ChunkBehindTheCameraIsNotDrawn (0 ms)
+[ RUN      ] VoxFoundGrassCull.ChunkTheCameraStandsInIsDrawn
+[       OK ] VoxFoundGrassCull.ChunkTheCameraStandsInIsDrawn (0 ms)
+[ RUN      ] VoxFoundGrassCull.ChunkStraddlingTheViewEdgeIsDrawn
+[       OK ] VoxFoundGrassCull.ChunkStraddlingTheViewEdgeIsDrawn (0 ms)
+[ RUN      ] VoxFoundGrassCull.BeyondTheRadiusIsNotDrawnEvenInView
+[       OK ] VoxFoundGrassCull.BeyondTheRadiusIsNotDrawnEvenInView (0 ms)
+[ RUN      ] VoxFoundGrassCull.ControlWithoutAFrustumDistanceOnly
+[       OK ] VoxFoundGrassCull.ControlWithoutAFrustumDistanceOnly (0 ms)
+[----------] 6 tests from VoxFoundGrassCull (0 ms total)
+
+[----------] 35 tests from VoxelLightOccupancy
+[ RUN      ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere
+[       OK ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail
+[       OK ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells
+[       OK ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell
+[       OK ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell (0 ms)
+[ RUN      ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded
+[       OK ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded (0 ms)
+[ RUN      ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot
+[       OK ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve
+[       OK ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates
+[       OK ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage
+[       OK ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage (0 ms)
+[ RUN      ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins
+[       OK ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins (0 ms)
+[ RUN      ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin
+[       OK ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam
+[       OK ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam (211 ms)
+[ RUN      ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall
+[       OK ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall (6 ms)
+[ RUN      ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne
+[       OK ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne (0 ms)
+[ RUN      ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers
+[       OK ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers (0 ms)
+[ RUN      ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot
+[       OK ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes
+[       OK ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes (1 ms)
+[ RUN      ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself
+[       OK ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself (0 ms)
+[ RUN      ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry
+[       OK ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry (0 ms)
+[ RUN      ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps
+[       OK ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt
+[       OK ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt (0 ms)
+[ RUN      ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody
+[       OK ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow
+
+  sky visibility: open 1  doorway-adjacent 0.077375  far corner 0  sealed 0
+
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps
+[       OK ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReportStorageCost
+
+  storage per chunk:
+    8192 solid cubes (terrain)      : 8192 B, 0 mixed cubes
+    256 two-micro wall cells        : 32768 B, 256 mixed cubes
+    (a dense micro bitfield would be 2985984 B)
+
+[       OK ] VoxelLightOccupancy.ReportStorageCost (2 ms)
+[ RUN      ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision
+[       OK ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision
+[       OK ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool
+[       OK ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool (0 ms)
+[ RUN      ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot
+[33m[09:44:59.191] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot (0 ms)
+[ RUN      ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere
+[       OK ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency
+[       OK ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes
+[       OK ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor
+[       OK ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor (0 ms)
+[ RUN      ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged
+[33m[09:44:59.192] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged (0 ms)
+[----------] 35 tests from VoxelLightOccupancy (225 ms total)
+
+[----------] Global test environment tear-down
+[==========] 92 tests from 11 test suites ran. (237005 ms total)
+[  PASSED  ] 92 tests.

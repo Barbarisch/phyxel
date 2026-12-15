@@ -1,0 +1,19 @@
+# grid: 8
+# Original compact crew jump seat; no extracted source art.
+# name: ship_jumpseat
+# display_name: Ship Crew Jump Seat
+# category: architecture
+# tags: ship, seat, crew, interior
+# facing: +Z
+# bounds: 0.750W x 1.125H x 0.750D m
+# author: phyxel
+
+B -3 0 -3 1 7 1 Steel
+B 2 0 -3 1 7 1 Steel
+B -3 0 2 1 7 1 Steel
+B 2 0 2 1 7 1 Steel
+B -3 6 -3 6 2 6 Metal
+B -3 7 -3 6 1 6 Slate
+B -3 8 -3 1 1 2 Steel
+B 2 8 -3 1 1 2 Steel
+B -3 8 1 6 1 2 Steel

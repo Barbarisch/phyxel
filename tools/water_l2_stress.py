@@ -23,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_m4"
-H, TOP = 1.0 / 9.0, 16
+H, TOP = 1.0 / 8.0, 16
 PONDS = [(6 + 7 * k, 10, 6 + 7 * k + 3, 13) for k in range(8)]
 VZ = 11.5
 # --big: eight 12 x 12 m ponds in two rows of four (11,664 lattice cells each: over kRippleGpuMinCells, so their layers step on the

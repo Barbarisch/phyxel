@@ -22,6 +22,44 @@ MCP_JSON = {
     }
 }
 
+# Codex reads project MCP servers from .codex/config.toml (trusted projects only - Codex asks
+# to trust a folder the first time it opens there). Same path-free command as .mcp.json.
+CODEX_MCP_TOML = """\
+[mcp_servers.phyxel]
+command = "phyxel-mcp"
+"""
+
+# Agent-neutral instructions (Codex and other AGENTS.md readers). Guidance + feedback travel
+# over MCP (engine_guide / engine_feedback) so they don't depend on Claude's plugin system.
+AGENTS_MD_TEMPLATE = """\
+# {name} — Phyxel game project
+
+This folder is a **game** made with the Phyxel voxel engine. The engine itself lives in the
+Phyxel repo and is developed by a separate engine session: do not edit engine source from
+here. When the engine blocks or surprises you, report it (below) instead of working around it.
+
+## Driving the engine (MCP server `phyxel`)
+- `.codex/config.toml` / `.mcp.json` wire the `phyxel` MCP server to THIS project's engine on
+  port **{port}** (`.phyxel/config.json`). Several games can run at once; each has its own.
+- Start of session: `engine_identity` (must show `match: true`), then `engine_running`; if the
+  engine is down, `launch_engine` (it opens this project) or run `phyxel up` in a shell.
+- Procedures: `engine_guide` lists the game-dev guides; read `phyxel-playtest` first, then the
+  one for your task (world, characters, assets, mechanics, package, gamedev-next).
+- Verify by running: act, then `screenshot` / query tools. Editing files is not verification.
+- Engine-repo builds, global materials and engine-internals debugging are not offered to game
+  sessions; ask the engine session for what you need.
+
+## Reporting to engine development
+- `engine_feedback` with type `bug` | `gotcha` | `feature-request` and one paragraph: what you
+  needed, what happened, the command and its raw result. Log as you go.
+- `engine_feedback_status` shows whether earlier reports were triaged or resolved.
+
+## Layout
+- `game.json` — world, player, camera, NPCs, story (loaded when the engine opens the project).
+- `worlds/` — SQLite world DB(s).
+- `.phyxel/config.json` — this project's engine API port (committed, portable).
+"""
+
 CLAUDE_MD_TEMPLATE = """\
 # {name} — Phyxel game project
 
@@ -32,6 +70,9 @@ live in the Phyxel repo — do not edit engine source from here; this is the *ga
 - The **`phyxel` MCP server** is wired (`.mcp.json`) and targets THIS project's own engine
   instance on port **{port}** (from `.phyxel/config.json`), so multiple projects can run at once.
 - The engine auto-starts for this project on session start (or run `phyxel up`).
+- The MCP server only drives THIS project's engine: if another project's engine holds the
+  port, tools refuse with `engine_project_mismatch` (check with `engine_identity`; fix with
+  `phyxel doctor --fix`, then restart the session).
 - Drive everything through the MCP tools: `build_project`, `launch_engine`/`stop_engine`/
   `engine_running`, `screenshot`, `get_engine_logs`, and the game-building tools
   (`load_game_definition`, `create_game_npc`, `add_scene`, `spawn_template`, `fill_region`, …).
@@ -44,7 +85,9 @@ live in the Phyxel repo — do not edit engine source from here; this is the *ga
 
 ## Workflow
 Use the `phyxel-*` skills (world, characters, assets, mechanics, playtest, package) for standard
-procedures. Log gotchas / engine feature-requests with `/feedback` so they reach engine dev.
+procedures (any agent can also read them with the `engine_guide` MCP tool). Log gotchas /
+engine feature-requests with `/feedback` or the `engine_feedback` MCP tool so they reach engine
+dev; `engine_feedback_status` shows what happened to them.
 
 ## UI (data-driven, no ImGui)
 The game UI runs on the engine's custom-Vulkan `UISystem`. A **default HUD ships out of the box**
@@ -93,7 +136,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def link(project_dir: Path, port: Optional[int] = None,
-         genres: Optional[list] = None) -> dict:
+         genres: Optional[list] = None, new_port: bool = False) -> dict:
     """Write the Claude-facing files into an existing project dir. Idempotent: reuses an
     already-assigned port; never clobbers an existing CLAUDE.md / production.json / GAMEPLAN.md.
 
@@ -103,24 +146,39 @@ def link(project_dir: Path, port: Optional[int] = None,
     if not project_dir.is_dir():
         raise NotADirectoryError(f"{project_dir} is not a directory")
 
-    # Port: explicit arg > already-committed port > freshly allocated.
-    existing = paths.project_config(project_dir).get("apiPort")
-    if port is not None:
-        chosen = port
-        paths.record_port(chosen)
-    elif existing is not None:
-        chosen = int(existing)
-        paths.record_port(chosen)
-    else:
-        chosen = paths.allocate_port()
+    # Port: explicit arg > already-committed port (unless another live project owns it, i.e.
+    # this folder is a copy) > freshly allocated. See paths.claim_project_port.
+    claim = paths.claim_project_port(project_dir, force_new=new_port, requested=port)
+    chosen = claim["port"]
 
     actions = []
-    _write_json(project_dir / ".phyxel" / "config.json", {"apiPort": chosen})
-    actions.append(".phyxel/config.json")
+    actions.append(".phyxel/config.json" + (
+        f" (port {claim['previous']} -> {chosen}: {claim['reason']})" if claim["changed"]
+        and claim["previous"] is not None else ""))
     # The engine pidfile (written by `phyxel up`) is runtime state — don't commit it.
     (project_dir / ".phyxel" / ".gitignore").write_text("engine.pid\n", encoding="utf-8")
     _write_json(project_dir / ".mcp.json", MCP_JSON)
     actions.append(".mcp.json")
+
+    agents_md = project_dir / "AGENTS.md"
+    if agents_md.exists():
+        actions.append("AGENTS.md (kept existing)")
+    else:
+        agents_md.write_text(
+            AGENTS_MD_TEMPLATE.format(name=project_dir.name, port=chosen), encoding="utf-8")
+        actions.append("AGENTS.md")
+
+    codex_toml = project_dir / ".codex" / "config.toml"
+    if not codex_toml.exists():
+        codex_toml.parent.mkdir(parents=True, exist_ok=True)
+        codex_toml.write_text(CODEX_MCP_TOML, encoding="utf-8")
+        actions.append(".codex/config.toml")
+    elif "[mcp_servers.phyxel]" not in codex_toml.read_text(encoding="utf-8"):
+        with codex_toml.open("a", encoding="utf-8") as f:
+            f.write("\n" + CODEX_MCP_TOML)
+        actions.append(".codex/config.toml (added phyxel server)")
+    else:
+        actions.append(".codex/config.toml (kept existing)")
 
     claude_md = project_dir / "CLAUDE.md"
     if claude_md.exists():
@@ -138,7 +196,7 @@ def link(project_dir: Path, port: Optional[int] = None,
         actions.append(f"production tracker skipped ({prod['skipped']})")
 
     return {"project": str(project_dir), "port": chosen, "wrote": actions,
-            "genres": genres or []}
+            "genres": genres or [], "port_claim": claim}
 
 
 def new(name: str, output_dir: Path, port: Optional[int] = None,

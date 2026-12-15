@@ -1,0 +1,43 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraSize.*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FarFloraSize
+[ RUN      ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState
+[32m[10:23:37.642] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:23:37.878] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:23:37.878] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:23:37.879] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:23:45.522] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:23:45.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.50351 s[0m
+[32m[10:23:45.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:23:45.523] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:23:45.523] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far size] eligible 239, matched 239, extra far instances 13, dead-not-bare 0
+[far size] height rel. error median 0.691 p90 0.779 max 3.000 | crown median 0.718 p90 0.781 max 1.990
+[far size] missing by species: 
+[far size] matched by species: acacia 36; apple 21; birch 10; coconut_palm 17; fir 5; kapok 59; oak 80; scots_pine 6; spruce 5; 
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraSizeTest.cpp(141): error: Expected equality of these values:
+  extra
+    Which is: 13
+  0
+far instances with no far-visible plant (gone / too small / not a tree form)
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraSizeTest.cpp(146): error: Expected: (pct(hErr, 0.5)) <= (0.10), actual: 0.6908212560386473 vs 0.1
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraSizeTest.cpp(147): error: Expected: (pct(hErr, 0.9)) <= (0.20), actual: 0.77900552486187846 vs 0.2
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraSizeTest.cpp(148): error: Expected: (pct(cErr, 0.5)) <= (0.25), actual: 0.71795142757358332 vs 0.25
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraSizeTest.cpp(149): error: Expected: (pct(cErr, 0.9)) <= (0.45), actual: 0.78086183790581676 vs 0.45
+
+[  FAILED  ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState (83547 ms)
+[----------] 1 test from FarFloraSize (83547 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (83547 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FarFloraSize.FarInstancesCarryEachPlantsOwnSizeAndLifeState
+
+ 1 FAILED TEST
