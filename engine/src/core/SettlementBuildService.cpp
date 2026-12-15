@@ -1358,6 +1358,54 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     }
                     return flora > 0 && surf > 0;
                 };
+                // Rehearsal merge (the first village, lots 4 / 9: main's forge-v2 flora now stands on the site, measured
+                // village_terracefix.txt): THE 1/8 m RESTORE. A plant is stamped from its STEM column's ground
+                // (floraStemGroundVoxelY); on a slope its bole and root flare then REPLACE the ground voxels of the uphill
+                // columns, so the flora-blind ground there reads up to a cube low - a notch the ways were graded into
+                // (877 where the map, planned on the generator's ground, states 880). The cube rule below (whole cube, one
+                // material) was measured on the old store and never passes here (the ground part-fills its top cell). Per
+                // 1/8 m voxel column of a sampled metre column: every tree-matter voxel AT OR UNDER the generator's own top
+                // ground voxel (VoxFound::terrainTopVoxel - buildTerrainArea's rule, the map's ground) and at most two
+                // metres under it is put back as ground: the material of the first ground voxel under it in the same voxel
+                // column, else the generator's surface material. What stands above the ground is not touched.
+                std::map<std::pair<int, int>, float> metreGround;
+                const std::function<float(int, int)> groundOfMetre = [&metreGround, gen](int mx, int mz) {
+                    const auto k = std::make_pair(mx, mz);
+                    auto it = metreGround.find(k);
+                    if (it == metreGround.end()) it = metreGround.emplace(k, VoxFound::terrainGroundAtMetre(*gen, mx, mz)).first;
+                    return it->second;
+                };
+                constexpr int kV = VoxFound::kVoxelsPerM;
+                constexpr int kRestoreDepth = 2 * kV;   // two metres under the ground top (a bole's uphill side, a flare)
+                std::vector<std::pair<glm::ivec3, std::string>> groundBack;
+                int voxelCols = 0;
+                for (int x = -M; x < W + M; ++x)
+                    for (int z = -M; z < D + M; ++z) {
+                        const int wx = ox + x, wz = oz + z;
+                        const int top = terrainTopAt(wx, wz);
+                        if (!chunkManager->hasVoxelAt(glm::ivec3(wx, top + 1, wz))) continue;   // bare ground
+                        if (!chunkManager->hasVoxFoundMaterialAt() || !chunkManager->voxFoundWrite()) continue;
+                        const std::string surfaceMat = gen->sampleSurface(wx, wz).surfaceMat;
+                        for (int vx = wx * kV; vx < wx * kV + kV; ++vx)
+                            for (int vz = wz * kV; vz < wz * kV + kV; ++vz) {
+                                const int t = VoxFound::terrainTopVoxel(groundOfMetre, vx, vz);
+                                bool any = false;
+                                for (int vy = t; vy >= t - kRestoreDepth; --vy) {
+                                    if (!Core::VoxFound::isTreeMatter(chunkManager->voxFoundMaterialAt(glm::ivec3(vx, vy, vz)))) continue;
+                                    std::string mat = surfaceMat;
+                                    for (int by = vy - 1; by >= t - kRestoreDepth - kV; --by) {
+                                        const std::string m = chunkManager->voxFoundMaterialAt(glm::ivec3(vx, by, vz));
+                                        if (!m.empty() && !Core::VoxFound::isTreeMatter(m)) { mat = m; break; }
+                                    }
+                                    groundBack.push_back({glm::ivec3(vx, vy, vz), mat});
+                                    any = true;
+                                }
+                                if (any) ++voxelCols;
+                            }
+                    }
+                const size_t groundVoxels = groundBack.empty() ? 0 : chunkManager->voxFoundWrite()(groundBack, "settlement: ground under flora");
+                LOG_INFO_FMT("Settlement", "ground under flora (1/8 m): " << groundBack.size() << " tree voxels under the generator's ground put back as ground over "
+                             << voxelCols << " voxel columns (" << groundVoxels << " voxels changed)");
                 for (int x = -M; x < W + M; ++x)
                     for (int z = -M; z < D + M; ++z) {
                         const int wx = ox + x, wz = oz + z;
