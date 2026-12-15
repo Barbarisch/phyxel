@@ -487,7 +487,7 @@ void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubs
             if (subsystems.chunkManager) {
                 const int mx = m.position.x * 9 + 4, mz = m.position.z * 9 + 4;
                 for (int my = (m.position.y + 2) * 9; my >= (m.position.y - 2) * 9; --my)
-                    if (subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }
+                    if (subsystems.chunkManager->collidesMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }   // §3.10
             }
             if (topMicro != INT_MIN)
                 id = subsystems.placedObjectManager->placeTemplateMicro(
@@ -766,6 +766,14 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // and persist it so future loads of this world are stable. Must run before generation +
     // streaming config so climateFrequency / biome tuning take effect.
     WorldRecipe recipe = generator.makeRecipe();
+    {
+        // docs/TreeSystemPlan.md §3.8 / phase 6: forge-v2 is the only flora generator (makeRecipe pins it); a game
+        // definition's "floraGenerator" no longer chooses anything
+        const std::string want = worldDef.value("floraGenerator", std::string());
+        if (!want.empty() && want != "forge-v2")
+            LOG_WARN("GameDefinitionLoader", "World: floraGenerator '" + want + "' ignored -- forge-v2 is the only flora "
+                                             "generator (TreeSystemPlan phase 6)");
+    }
     // Test-world flora override (game.json world.floraOverride): rewrite EVERY biome's flora
     // tuning before the recipe is persisted, so lab worlds (e.g. TreeLodLab's lone-oak plain)
     // are reproducible from their game definition alone — no hand-edited world.db. Keys:
@@ -781,7 +789,6 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             if (fo.contains("template")) {
                 b.flora.clear();
                 b.flora.push_back({fo["template"].get<std::string>(), 1});
-                b.floraMode = "pool";
             }
             if (!fo.value("keepLayers", false)) b.extraLayers.clear();
         }
@@ -817,6 +824,20 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
                          "Regenerate the world to change its sea level.");
             generator.applyRecipe(recipe);
             LOG_INFO("GameDefinitionLoader", "World: applied generation recipe from world.db");
+            // TreeSystemPlan phase 6 (audit #2): a LEGACY recipe (no forge-v2 snapshot) was upgraded at apply -- persist
+            // the upgrade's flora fields (the species table + map snapshot) so later loads never re-read today's
+            // resource files; nothing else in the stored recipe changes
+            if (recipe.floraLegacyUpgrade && generator.floraForgeV2()) {
+                const WorldRecipe up = generator.makeRecipe();
+                recipe.floraGenerator = up.floraGenerator;
+                recipe.floraRegrowth = up.floraRegrowth;
+                recipe.floraSpeciesJson = up.floraSpeciesJson;
+                recipe.floraSpeciesMapJson = up.floraSpeciesMapJson;
+                recipe.floraGeneratorVersion = up.floraGeneratorVersion;
+                recipe.floraLegacyUpgrade = false;
+                if (storage->setMeta("recipe", recipe.toJson()))
+                    LOG_INFO("GameDefinitionLoader", "World: a pre-forge recipe upgraded to forge-v2 and persisted");
+            }
         } else {
             recipe.type = typeStr;
             if (storage->setMeta("recipe", recipe.toJson()))

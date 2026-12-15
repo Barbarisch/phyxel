@@ -1,0 +1,12 @@
+-rwxr-xr-x 1 reaper 197121 16195072 2026-12-04 12:47:36.575198600 -0500 build/editor/Release/phyxel.exe
+2026-12-04 13:02:48 -0500
+ground cube y = 16
+stone cube on the trunk: {"assemble_bytes": 32360, "assemble_ms": 0.037, "blocks_filled": 1, "brush": "box", "brush_size": 0, "chunks_changed": 1
+1. after +50 y: stone 512/512, edits_kept 4; re-stamp {"apply_ms": 1785.8350000000005, "budget_ms": 4.0, "chunks": 32, "edits_kept": 4, "error": "", "frames": 316, "gen_ms": 3306.559, "held_frames": 306, "key": 4294967297, "max_frame_ms": 26.2168, "plants": 96, "slice_cells
+stand_age: {"overrides": 1, "plants_changed": 2, "recorded_changed": 0, "restamp": "phase 4", "restamp_last": {"apply_ms": 1785.8350000000005, "budget_ms": 4.0, "chunks": 32, "edits_kept": 4, "error": "", "frame
+2. stand_age: patch plant voxels 4031 -> 4031; re-stamp key 4294967297 -> 4294967297, voxels_changed 996242; control stone 512/512
+spawn: {"id": "rigchar", "position": {"x": 8.5, "y": 17.0, "z": 8.5}, "success": true, "type": "animated", "uuid": "54545e5e-6f87-4091-b7a7-9e3c1dcd8f5d"}
+3. landed while the character stood there: True; after it moved: landed True, deferrals -1, defer_wait_frames -1, oak voxels at the spot 1024
+RESULT: FAIL {"1": true, "2": false, "3": false}
+
+[exited with code 0]

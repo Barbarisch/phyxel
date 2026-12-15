@@ -1,0 +1,298 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPlan.*:FloraModel.*:FloraForge.*
+[==========] Running 51 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 7 tests from FloraForge
+[ RUN      ] FloraForge.EveryLibraryEntryGeneratesConnected
+[       OK ] FloraForge.EveryLibraryEntryGeneratesConnected (509 ms)
+[ RUN      ] FloraForge.DeterministicPerSeedAndDifferentAcrossSeeds
+[       OK ] FloraForge.DeterministicPerSeedAndDifferentAcrossSeeds (24 ms)
+[ RUN      ] FloraForge.VoxelTextCoversEveryCellOnce
+[       OK ] FloraForge.VoxelTextCoversEveryCellOnce (2 ms)
+[ RUN      ] FloraForge.StatisticalParityWithThePythonForge
+[       OK ] FloraForge.StatisticalParityWithThePythonForge (2948 ms)
+[ RUN      ] FloraForge.ParityDetectsPortingFaults
+[       OK ] FloraForge.ParityDetectsPortingFaults (465 ms)
+[ RUN      ] FloraForge.CacheIsSingleFlightAndCapped
+[       OK ] FloraForge.CacheIsSingleFlightAndCapped (127 ms)
+[ RUN      ] FloraForge.CacheFailedGenerationRetriesOnce
+[       OK ] FloraForge.CacheFailedGenerationRetriesOnce (124 ms)
+[----------] 7 tests from FloraForge (4202 ms total)
+
+[----------] 23 tests from FloraModel
+[ RUN      ] FloraModel.SpeciesTableLoads
+[       OK ] FloraModel.SpeciesTableLoads (3 ms)
+[ RUN      ] FloraModel.EveryFormGeneratesConnectedAtEveryAge
+[       OK ] FloraModel.EveryFormGeneratesConnectedAtEveryAge (10626 ms)
+[ RUN      ] FloraModel.WoodNeverShrinksAndTrunkPersists
+[       OK ] FloraModel.WoodNeverShrinksAndTrunkPersists (0 ms)
+[ RUN      ] FloraModel.SizeFollowsTheGrowthCurves
+[       OK ] FloraModel.SizeFollowsTheGrowthCurves (669 ms)
+[ RUN      ] FloraModel.SaplingHasLowBranchesMatureHasClearTrunk
+[       OK ] FloraModel.SaplingHasLowBranchesMatureHasClearTrunk (0 ms)
+[ RUN      ] FloraModel.DecayIsSubtractive
+[       OK ] FloraModel.DecayIsSubtractive (2586 ms)
+[ RUN      ] FloraModel.LifeStateIsAPureFunctionOfTime
+[       OK ] FloraModel.LifeStateIsAPureFunctionOfTime (2 ms)
+[ RUN      ] FloraModel.GenerationsDirectEqualsStepping
+[       OK ] FloraModel.GenerationsDirectEqualsStepping (8 ms)
+[ RUN      ] FloraModel.Deterministic
+[       OK ] FloraModel.Deterministic (69 ms)
+[ DISABLED ] FloraModel.DISABLED_DiagSkeletonPerStage
+[ RUN      ] FloraModel.SmallFormsReachTheirSize
+[       OK ] FloraModel.SmallFormsReachTheirSize (6 ms)
+[ RUN      ] FloraModel.WoodIsNestedAtTheVoxelLevel
+[       OK ] FloraModel.WoodIsNestedAtTheVoxelLevel (699 ms)
+[ RUN      ] FloraModel.DecayIsSubtractiveAtEveryAge
+[       OK ] FloraModel.DecayIsSubtractiveAtEveryAge (51357 ms)
+[ RUN      ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight
+[       OK ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight (1 ms)
+[ RUN      ] FloraModel.EveryPlantAVoxelTallGenerates
+[       OK ] FloraModel.EveryPlantAVoxelTallGenerates (1477 ms)
+[ RUN      ] FloraModel.GenerationsAtLargeTime
+[       OK ] FloraModel.GenerationsAtLargeTime (0 ms)
+[ RUN      ] FloraModel.GenerationRecurrenceOracle
+[       OK ] FloraModel.GenerationRecurrenceOracle (771 ms)
+[ RUN      ] FloraModel.UnbornBeforeItsBirth
+[       OK ] FloraModel.UnbornBeforeItsBirth (0 ms)
+[ RUN      ] FloraModel.AquaticDepthBand
+[       OK ] FloraModel.AquaticDepthBand (1 ms)
+[ RUN      ] FloraModel.NoForksBelowThePruneHeight
+[       OK ] FloraModel.NoForksBelowThePruneHeight (36 ms)
+[ RUN      ] FloraModel.GenerationSkipEqualsLinearStepping
+[       OK ] FloraModel.GenerationSkipEqualsLinearStepping (0 ms)
+[ RUN      ] FloraModel.SeedlingToSkeletonIsContinuous
+[       OK ] FloraModel.SeedlingToSkeletonIsContinuous (7 ms)
+[ RUN      ] FloraModel.DeadSeedlingSnapsAndStumps
+[       OK ] FloraModel.DeadSeedlingSnapsAndStumps (0 ms)
+[ RUN      ] FloraModel.NoLiveNodeHasADeadParent
+[       OK ] FloraModel.NoLiveNodeHasADeadParent (326 ms)
+[----------] 23 tests from FloraModel (68654 ms total)
+
+[----------] 21 tests from FloraPlan
+[ RUN      ] FloraPlan.PoolV1StampingIsByteIdentical
+[32m[10:11:04.293] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:04.533] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:11:04.533] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:11:04.576] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/tests/core/data/flora_pool_v1_biomes.json[0m
+[32m[10:11:12.590] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:11:12.591] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.86534 s[0m
+[32m[10:11:12.591] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:11:12.591] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:11:12.591] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[pool-v1 digest] 11514005031098679513
+[       OK ] FloraPlan.PoolV1StampingIsByteIdentical (9321 ms)
+[ RUN      ] FloraPlan.NewWorldsStampEveryPlannedPlant
+[32m[10:11:13.615] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:13.616] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:13.626] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.NewWorldsStampEveryPlannedPlant (5776 ms)
+[ RUN      ] FloraPlan.ForgeV2RegionChunksEqualTheRegionGeneratedWhole
+[32m[10:11:19.392] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:19.392] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:19.403] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[forge-v2 region] planned 439 stamped 426 gone 11 missing 0; by species: acacia 4 apple 2 barrel_cactus 25 birch 1 bracken 94 enchanted_oak 3 fly_agaric 74 foxglove 74 glow_bush 12 hazel 22 kapok 1 male_fern 54 maple 1 oak 5 prickly_pear 35 redwood 1 saguaro 8 scots_pine 2 spruce 8
+[       OK ] FloraPlan.ForgeV2RegionChunksEqualTheRegionGeneratedWhole (7041 ms)
+[ RUN      ] FloraPlan.ForgeV2GateInvariant
+[32m[10:11:26.434] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:26.434] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:26.445] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[gate] 252 plants checked
+[       OK ] FloraPlan.ForgeV2GateInvariant (11174 ms)
+[ RUN      ] FloraPlan.PoolV1RecipeWithoutItemsKeepsThePre2aBands
+[32m[10:11:37.609] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:37.610] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:37.620] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[pool-v1 item-less digest] 11514005031098679513
+[       OK ] FloraPlan.PoolV1RecipeWithoutItemsKeepsThePre2aBands (2379 ms)
+[ RUN      ] FloraPlan.RecipeForAWorldWithSavedChunksStaysPoolV1
+[32m[10:11:39.992] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:39.993] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:39.996] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_legacy_world.db[0m
+[32m[10:11:40.009] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:11:40.012] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[       OK ] FloraPlan.RecipeForAWorldWithSavedChunksStaysPoolV1 (24 ms)
+[ RUN      ] FloraPlan.ForgeV2PlanningCostIsBounded
+[32m[10:11:40.013] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:40.014] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:40.014] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/tests/core/data/flora_pool_v1_biomes.json[0m
+[32m[10:11:40.015] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:40.026] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:11:40.055] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[plan cost] terrain build 125.6 ms; forge-v2 plan 162.5 ms (59 plants, 1.29x terrain); pool-v1 plan 26.1 ms (33 plants)
+[       OK ] FloraPlan.ForgeV2PlanningCostIsBounded (1030 ms)
+[ RUN      ] FloraPlan.MarginCoversEveryPlantsReach
+[32m[10:11:41.045] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:11:41.045] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:11:41.060] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[margin] worst reach 26.41 m (redwood age 2200.000000 seed 3), margin 28 m
+[       OK ] FloraPlan.MarginCoversEveryPlantsReach (46811 ms)
+[ RUN      ] FloraPlan.PlantCacheKeysTheSpeciesTable
+[32m[10:12:27.857] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:12:27.858] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:12:27.858] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:12:27.858] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:12:27.865] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:12:27.872] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:12:27.880] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.PlantCacheKeysTheSpeciesTable (9452 ms)
+[ RUN      ] FloraPlan.RecipePinsTheGeneratorVersion
+[32m[10:12:37.310] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:12:37.311] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:12:37.320] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[33m[10:12:37.325] [WARN] [WorldGenerator] flora: this world was made by flora generator v2, this build is v1 -- newly generated chunks may not match the saved ones at their borders[0m
+[32m[10:12:37.325] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.RecipePinsTheGeneratorVersion (15 ms)
+[ RUN      ] FloraPlan.ForgeV2GroundWoodNeverOnAGatedColumn
+[32m[10:12:37.326] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:12:37.326] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:12:37.333] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground wood] 4 windows, 926 gated columns, 182 plants, 2764 wood columns
+[       OK ] FloraPlan.ForgeV2GroundWoodNeverOnAGatedColumn (39974 ms)
+[ RUN      ] FloraPlan.BrokenSpeciesTableMeansNoFlora
+[32m[10:13:17.302] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:17.302] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[10:13:17.308] [ERROR] [WorldGenerator] flora: forge-v2 recipe but the species table does not load (parse error: [json.exception.parse_error.101] parse error at line 1, column 4: syntax error while parsing object key - invalid literal; last read: '{ th'; expected string literal) -- flora OFF for this world[0m
+[32m[10:13:17.308] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.BrokenSpeciesTableMeansNoFlora (7 ms)
+[ RUN      ] FloraPlan.MarginOverTheCapRefusesFlora
+[32m[10:13:17.309] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:17.309] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[10:13:17.318] [ERROR] [WorldGenerator] flora: species table margin 40 m is over the 32 m cap (§3.7: a plant would reach past the chunk margin and show chunk seams) -- flora OFF for this world[0m
+[32m[10:13:17.318] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.MarginOverTheCapRefusesFlora (9 ms)
+[ RUN      ] FloraPlan.GroundRadiusBoundsEveryPlantsLowestMetreWood
+[32m[10:13:17.319] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:17.319] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:13:17.326] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground radius] 1464 plants checked, 0 over the bound
+[       OK ] FloraPlan.GroundRadiusBoundsEveryPlantsLowestMetreWood (16799 ms)
+[ RUN      ] FloraPlan.LoaderPinsTheFloraGeneratorOfANewRecipe
+[32m[10:13:34.118] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[10:13:34.119] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.125] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.125] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.125] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[10:13:34.125] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.127] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[10:13:34.127] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[10:13:34.127] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.127] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.127] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[10:13:34.127] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.127] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[10:13:34.127] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[10:13:34.127] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[10:13:34.130] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.130] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[10:13:34.131] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.136] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.136] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.136] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[10:13:34.136] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.141] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[10:13:34.142] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.143] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.143] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[10:13:34.144] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.144] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[10:13:34.144] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[10:13:34.144] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[10:13:34.147] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.150] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.155] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.157] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.157] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[10:13:34.158] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.159] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.159] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.159] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[10:13:34.159] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.160] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[10:13:34.161] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[10:13:34.161] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.162] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.162] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[10:13:34.162] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.162] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[10:13:34.162] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[10:13:34.162] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[10:13:34.164] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.165] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.169] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.171] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.171] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[10:13:34.172] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.173] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.173] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.173] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[10:13:34.174] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.175] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[10:13:34.176] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[10:13:34.176] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.176] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.176] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[10:13:34.176] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.176] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[10:13:34.176] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[10:13:34.177] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[10:13:34.178] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[10:13:34.178] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[10:13:34.179] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.184] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[10:13:34.184] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[10:13:34.184] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[10:13:34.184] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.186] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[10:13:34.186] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[10:13:34.186] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.186] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.186] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[10:13:34.186] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:34.186] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[10:13:34.186] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[10:13:34.186] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[10:13:34.189] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[       OK ] FloraPlan.LoaderPinsTheFloraGeneratorOfANewRecipe (70 ms)
+[ RUN      ] FloraPlan.PoolV1RecipeJsonHasNoForgeKeys
+[32m[10:13:34.189] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.190] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:13:34.195] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.PoolV1RecipeJsonHasNoForgeKeys (6 ms)
+[ RUN      ] FloraPlan.MalformedFloraInputIsRefusedNotMisread
+[32m[10:13:34.196] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.196] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[       OK ] FloraPlan.MalformedFloraInputIsRefusedNotMisread (7 ms)
+[ RUN      ] FloraPlan.MemoizedPlannerEqualsTheReference
+[32m[10:13:34.204] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:34.204] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:13:34.212] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.MemoizedPlannerEqualsTheReference (4131 ms)
+[ RUN      ] FloraPlan.MalformedOrUnsnapshottedForgeRecipeMeansNoFlora
+[32m[10:13:38.336] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:38.336] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[10:13:38.343] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[10:13:38.343] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:13:38.344] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:38.344] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[10:13:38.349] [ERROR] [WorldGenerator] flora: forge-v2 recipe without its species / map snapshot -- flora OFF[0m
+[32m[10:13:38.349] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.MalformedOrUnsnapshottedForgeRecipeMeansNoFlora (14 ms)
+[ RUN      ] FloraPlan.StandAgePairIsValidatedOrIgnored
+[       OK ] FloraPlan.StandAgePairIsValidatedOrIgnored (0 ms)
+[ RUN      ] FloraPlan.InvalidFloraBlockSurvivesARoundTripAndIsOff
+[32m[10:13:38.350] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:38.350] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:13:38.365] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:13:38.365] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[10:13:38.367] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[10:13:38.367] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraPlan.InvalidFloraBlockSurvivesARoundTripAndIsOff (18 ms)
+[----------] 21 tests from FloraPlan (154069 ms total)
+
+[----------] Global test environment tear-down
+[==========] 51 tests from 3 test suites ran. (226927 ms total)
+[  PASSED  ] 51 tests.
+
+  YOU HAVE 1 DISABLED TEST
+

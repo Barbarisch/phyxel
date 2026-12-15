@@ -206,6 +206,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(PHYXEL_BUILD_EXAMPLES)
         add_subdirectory(examples/minimal_game)
     endif()
+    # docs/TreeSystemPlan.md §4: the flora generator's CLI (.voxel + JSON stats from the engine's generator)
+    add_executable(phyxel_floraforge tools/floraforge/floraforge_main.cpp)
+    target_link_libraries(phyxel_floraforge PRIVATE phyxel_core)
 endif()
 
 # ==========================================================================

@@ -42,6 +42,7 @@
 #include "TerminalPanel.h"
 #include "PropertiesPanel.h"
 #include "CameraPanel.h"
+#include "FloraPanel.h"   // docs/TreeSystemPlan.md phase 5
 #include "TextureEditorPanel.h"
 #endif
 #include "WorldOutlinerPanel.h"
@@ -1030,6 +1031,8 @@ private:
 
     std::unique_ptr<Editor::CameraPanel> m_cameraPanel;        // Dockable camera management
     bool m_showCameraPanel = false;
+    std::unique_ptr<Editor::FloraPanel> m_floraPanel;          // TreeSystemPlan phase 5: plants, stand age, growth
+    bool m_showFloraPanel = false;
 
     // Bestiary Hall: every creature rig staged at once, labelled in-world, and
     // driveable clip-by-clip. Selection ghosts every OTHER creature (see

@@ -1,0 +1,29 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraEditLayer.*
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from FloraEditLayer
+[ RUN      ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair
+[       OK ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair (396 ms)
+[ RUN      ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning
+[       OK ] FloraEditLayer.LegacyBlobsComposeToTheirOldMeaning (11 ms)
+[ RUN      ] FloraEditLayer.EditLayerRoundTripsAndIsSmall
+[edit layer] layer 601 B, full snapshot 3620 B
+[       OK ] FloraEditLayer.EditLayerRoundTripsAndIsSmall (10 ms)
+[ RUN      ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree
+[32m[14:17:06.847] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:17:07.081] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:17:07.081] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:17:07.082] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:17:14.848] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:17:14.849] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.62848 s[0m
+[32m[14:17:14.849] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:17:14.849] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:17:14.849] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[edit layer (b)] kapok at (8191,63) straddles 255|256; voxels the 40-year advance changed in A: 169272; edit layer vs whole-at-G1: 0 differ; full snapshot (control): 165176 differ; blobs 319 / 158126 B
+[       OK ] FloraEditLayer.GrowthAdvanceOverAnEditedChunkOfAStraddlingTree (32077 ms)
+[----------] 4 tests from FloraEditLayer (32495 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (32495 ms total)
+[  PASSED  ] 4 tests.

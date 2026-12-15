@@ -225,12 +225,24 @@ glm::ivec3 PackedOccupancyPool::chunkOriginForSlot(int slot, const glm::ivec3& b
 PackedOccupancyPool packOccupancyPool(
     const std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>>& chunks,
     const glm::ivec3& boxMinChunk) {
+    std::vector<ChunkBlobRef> refs;
+    refs.reserve(chunks.size());
+    for (const auto& [origin, blob] : chunks) refs.emplace_back(origin, &blob);
+    return packOccupancyPool(refs, boxMinChunk);
+}
+
+PackedOccupancyPool packOccupancyPool(const std::vector<ChunkBlobRef>& chunks, const glm::ivec3& boxMinChunk) {
     PackedOccupancyPool out;
     out.boxMinChunk = boxMinChunk;
     out.directory.assign(PackedOccupancyPool::kDirEntries, PackedOccupancyPool::kNoChunk);
     bool densitySet = false;
+    size_t words = 0;   // phase 4 budget: one allocation for the whole pool
+    for (const auto& [origin, bp] : chunks)
+        if (PackedOccupancyPool::directoryIndex(origin, boxMinChunk) >= 0) words += blobWords(*bp);
+    out.pool.reserve(words);
 
-    for (const auto& [origin, blob] : chunks) {
+    for (const auto& [origin, bp] : chunks) {
+        const ChunkLightOccupancy& blob = *bp;
         const int slot = PackedOccupancyPool::directoryIndex(origin, boxMinChunk);
         if (slot >= 0 && !densitySet) {
             out.microPerAxis = blob.microPerAxis;
@@ -540,12 +552,22 @@ size_t blobWords(const ChunkLightOccupancy& blob) {
 std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> selectChunksThatFit(
     const std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>>& chunks,
     size_t capacityWords, size_t& droppedOut) {
+    std::vector<ChunkBlobRef> refs;
+    refs.reserve(chunks.size());
+    for (const auto& [origin, blob] : chunks) refs.emplace_back(origin, &blob);
     std::vector<std::pair<glm::ivec3, ChunkLightOccupancy>> kept;
+    for (const auto& [origin, bp] : selectChunksThatFit(refs, capacityWords, droppedOut)) kept.emplace_back(origin, *bp);
+    return kept;
+}
+
+std::vector<ChunkBlobRef> selectChunksThatFit(const std::vector<ChunkBlobRef>& chunks, size_t capacityWords,
+                                              size_t& droppedOut) {
+    std::vector<ChunkBlobRef> kept;
     kept.reserve(chunks.size());
     size_t used = 0;
     droppedOut = 0;
     for (const auto& entry : chunks) {
-        const size_t w = blobWords(entry.second);
+        const size_t w = blobWords(*entry.second);
         // Strictly whole chunks: if it does not fit, skip it and keep trying the rest — a later
         // chunk may be small enough. Never admit a partial blob.
         if (used + w > capacityWords) { ++droppedOut; continue; }

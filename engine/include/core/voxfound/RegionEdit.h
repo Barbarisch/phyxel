@@ -15,6 +15,8 @@
 #include <glm/glm.hpp>
 
 #include <memory>
+#include <tuple>
+#include <map>
 #include "core/voxfound/FaceBuilderGpu.h"
 #include "core/voxfound/FacePool.h"
 #include "core/voxfound/Mesher.h"
@@ -38,6 +40,14 @@ public:
         bool connStale = false;     // F3.5b: a legacy flood changed `blocking` behind `conn`
         FaceConnect connect{};
         bool edited = false;   // F3.3: an edit or a load changed its voxels (it differs from the generator: saved)
+        /// docs/TreeSystemPlan.md §3.1 (phase 3.3): the GENERATED base this chunk's edits are diffed against (the
+        /// edit layer) -- a copy of the store taken just before its first change (an edit, or a saved blob's load over
+        /// the freshly generated chunk). Null until the chunk is first changed.
+        std::shared_ptr<const BlockStore> base;
+        /// audit 6 B1/S3: a value from the region-wide counter, renewed whenever its voxels OR its border planes change
+        /// (an edit next door), and whenever the chunk object is (re)made (a stream shift) -- never repeats, so a
+        /// re-stamp snapshot taken before any such change is detected as stale at the swap.
+        uint64_t revision = 0;
     };
     struct Stats {
         size_t chunksEdited = 0, chunksRebuilt = 0, voxelsChanged = 0;
@@ -54,6 +64,7 @@ public:
     };
 
     void clear() {
+        ++m_layoutEpoch;
         m_chunks.clear();
         m_pool.reset();
         m_in.clear();
@@ -87,7 +98,9 @@ public:
     /// outside [lo, hi] and makes that the box (the pool and the resident keys start over); sprigParamsFor = the
     /// sprig parameters of a chunk at originVoxel; indexOf = the chunk's index or -1.
     Chunk makeChunk(const RegionChunk& rc, const std::vector<PackedFace>& builderOut) const;
-    void insertChunk(Chunk&& c) { m_chunks.push_back(std::move(c)); }
+    void insertChunk(Chunk&& c) { c.revision = ++m_revCounter; m_chunks.push_back(std::move(c)); }
+    /// audit 6 S2: bumped by every re-box / clear (the region's layout changed under a running re-stamp)
+    uint64_t layoutEpoch() const { return m_layoutEpoch; }
     void rebox(glm::ivec3 chunkLo, glm::ivec3 chunkHi);
     SprigParams sprigParamsFor(glm::ivec3 originVoxel) const;
     int indexOf(glm::ivec3 chunk) const { return index(chunk); }
@@ -127,8 +140,53 @@ public:
     /// incremental rebuild (block by block where they differ; the neighbours' border planes follow) and marks it
     /// edited.
     Stats loadChunk(size_t i, const BlockStore& saved);
+    /// docs/TreeSystemPlan.md phase 4: the GENERATOR write path -- generated voxels (world 1/8 m, region palette) that
+    /// changed because G / the records moved. A voxel the player changed (its chunk has a base and store != base there)
+    /// is kept; every other one is written, through the same exact incremental rebuild as an edit, but it is NOT a
+    /// player edit: `edited` is unchanged and an edited chunk's base takes the new generated value (so the edit layer
+    /// stays exactly the player's voxels at every moment, even between two plants of one re-stamp). kept = cells skipped.
+    /// A player voxel that EQUALS the new generated value dissolves (audit 4 #6): the base takes it, so it stops being an
+    /// edit. written (optional): every voxel whose GENERATED value moved, as (p, old generated value, new) -- written to
+    /// the store, or (a kept player voxel) only under it in the base; the undo history follows both.
+    /// The writable copies of edited chunks' bases persist across calls until endGenerated() (audit 4 #7: one copy per
+    /// chunk per re-stamp, not per slice).
+    struct GenWrite { glm::ivec3 p; uint8_t from, to; };
+    Stats applyGenerated(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells, size_t* kept = nullptr,
+                         FaceBuilderGpu* gpu = nullptr, std::vector<GenWrite>* written = nullptr);
+    void endGenerated();
+
+    /// docs/TreeSystemPlan.md 4.7 (CHUNK-SWAP re-stamp): a chunk rebuilt WHOLE, off the main thread. `area`: the chunk's
+    /// NEW generated voxels (region material ids) with a margin of `margin` voxels on every side -- the margin already
+    /// carrying the neighbours' player voxels. store / base: the chunk as resident (base null = never edited). The
+    /// player's voxels (store != base) are kept; everything else follows `area`. Faces by the CPU reference mesher the
+    /// GPU builder must equal exactly (meshRuns + packFace, foliageSprigs when `sprig`). Pure: thread-safe.
+    /// newBase: the new generated chunk (set for an edited chunk, else null). changes: every voxel whose GENERATED
+    /// value moved (store -> new, or the base under a kept player voxel), for the undo history and the deferral test.
+    struct WholeChunkSettings { CardSet cards, seeThrough; int clusterBlocks = 4; bool octant = true; bool sprigs = true;
+                                SprigParams sprig; };
+    static Chunk rebuildChunkWhole(const VoxelGrid& area, int margin, const BlockStore& store, const BlockStore* base,
+                                   glm::ivec3 chunk, glm::ivec3 originVoxel, const WholeChunkSettings& s,
+                                   std::shared_ptr<const BlockStore>* newBase, std::vector<GenWrite>* changes);
+    /// 4.7: the changes ALONE (no meshing): what rebuildChunkWhole would list, cheaply -- the re-stamp's first pass finds
+    /// which chunks change before meshing only those (+ neighbours). keptPlayer: player voxels the generated value moved
+    /// under (the generator wanted something else there).
+    static void diffChunkWhole(const VoxelGrid& area, int margin, const BlockStore& store, const BlockStore* base,
+                               glm::ivec3 originVoxel, std::vector<GenWrite>& changes, size_t* keptPlayer = nullptr);
+    WholeChunkSettings wholeChunkSettings(glm::ivec3 originVoxel) const {
+        WholeChunkSettings w;
+        w.cards = m_cards; w.seeThrough = m_seeThrough; w.clusterBlocks = m_clusterBlocks; w.octant = m_octant;
+        w.sprig = sprigParamsFor(originVoxel);
+        return w;
+    }
+    /// 4.7: replaces chunk i by a whole rebuilt one (same coordinate). `edited` is kept; the base becomes newBase when
+    /// the chunk is edited. ++revision. The caller refreshes (occupancy, LOD, resident builder copy, assemble).
+    /// phase 4 budget: `old` (optional) receives the replaced chunk, so the caller can free it off the main thread
+    bool swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase, Chunk* old = nullptr);
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
+    /// TreeSystemPlan phase 4 (rig read-back): the GENERATED value under world voxel p -- the edit layer's base where the
+    /// chunk has one, else the store (never edited). voxelAt(p) != baseAt(p) = a player / structure voxel.
+    uint8_t baseAt(glm::ivec3 p) const;
     /// F7.6d: the chunks whose voxels lie within `margin` voxels of the box [lo, hi] (none for an empty box)
     std::vector<size_t> chunksNear(glm::ivec3 lo, glm::ivec3 hi, int margin) const;
     /// F7.6d: the region's world voxel box
@@ -165,6 +223,10 @@ private:
                     const std::function<uint8_t(glm::ivec3)>* materialAt = nullptr);   // F5.5c: per voxel
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
+    bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)
+    uint64_t m_revCounter = 0;       // audit 6: never reset (chunk revisions never repeat)
+    uint64_t m_layoutEpoch = 0;
+    std::map<std::tuple<int, int, int>, std::shared_ptr<BlockStore>> m_genBaseW;   // phase 4: writable bases (by chunk)
     int m_clusterBlocks = 4;
     bool m_octant = true;
     uint32_t m_threshold24 = 0;

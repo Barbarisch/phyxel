@@ -1,6 +1,9 @@
 #pragma once
 
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/StorageLab.h"
+#include <map>
+#include <utility>
 #include "core/Types.h"
 #include "core/LodService.h"
 #include "core/WorldConstants.h"
@@ -111,6 +114,13 @@ public:
     /// D4 follow-up (U3.2): the switched world's emissive lights (VoxFoundWorld::voxFoundEmissiveTick); reconciled
     /// into LightManager by updateVfx on change.
     void setVoxFoundEmissiveLights(std::vector<Core::VoxFound::EmissiveLight> l) { m_voxFoundEmissive = std::move(l); }
+    /// docs/TreeSystemPlan.md §3.12 (2d.3): the flora glow lights -- their OWN registration path (not the emissive set,
+    /// which is removed and re-added on change). Keyed (plantId, index): a known key UPDATES its light in place
+    /// (updatePointLight: the id is stable), a new key adds one (LightSource::Flora), a missing key is removed.
+    void setFloraLights(std::vector<Core::VoxFound::FloraStampStats::PlantLight> lights);
+    size_t floraLightCount() const { return m_floraLightIds.size(); }
+    /// the (plantId, index) -> LightManager id map (stability checks, phase 4 g4)
+    const std::map<std::pair<uint64_t, int>, int>& floraLightIds() const { return m_floraLightIds; }
     /// S12: a structure proxy's voxels by chunk, from wherever they live (VoxFoundWorld: resident store, the stream
     /// cache / saved switched blob, the DB's stored chunk). false = stored nowhere yet (the structure waits).
     using StructureChunkSource =
@@ -378,6 +388,9 @@ public:
         std::function<std::vector<glm::ivec3>()> chunks;
         std::function<const Core::VoxFound::BlockStore*(glm::ivec3)> storeOf;
         std::function<uint32_t(glm::ivec3)> revisionOf;
+        /// TreeSystemPlan phase 4 budget (optional): an occupancy computed elsewhere (the re-stamp worker) for chunk c
+        /// AT revision rev -- moved into `out`, true; false = reduce the store here as before.
+        std::function<bool(glm::ivec3, uint32_t, Graphics::ChunkLightOccupancy&)> takeReady;
     };
     void setVoxFoundOccupancy(const VoxFoundOccupancySource* src, bool stub = false) {
         m_voxFoundOcc = src;
@@ -442,8 +455,10 @@ public:
     /// and their shadow casters) so the 1/8 m preview of the same scene is measured alone, in the same session.
     /// docs/VoxelFoundationPlan.md F7.29: the switched world's grass -- per region chunk (world origin) its grass
     /// instances (tex bits 20-22 = the 1/8 m ground's sink below the cube top), drawn by today's grass pipeline in
-    /// the scene + near-shadow passes while today's world is hidden. Replacing waits for the device (switch-on only).
+    /// the scene + near-shadow passes while today's world is hidden. Replacing retires the old buffer (freed after the frames in flight, TreeSystemPlan phase 4).
     void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks);
+    /// TreeSystemPlan phase 4 budget: the same from per-chunk POINTERS (no copy of every chunk's blades)
+    void setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>& chunks);
     size_t voxFoundGrassInstances() const { return m_vfGrassTotal; }
     void setHideWorld(bool h) { m_hideWorld = h; }
     bool hideWorld() const { return m_hideWorld; }
@@ -1019,6 +1034,7 @@ private:
     bool m_giEnabled = true;    // THE ambient source since G-141 (2026-09-17); POST /api/debug/gi is the kill switch
 
     std::vector<int> m_emissiveLightIds;
+    std::map<std::pair<uint64_t, int>, int> m_floraLightIds;   // §3.12 (2d.3)
     std::vector<uint64_t> m_emissiveLightIdentities;
     size_t           m_emissiveLightHash = 0;
     double           m_emissiveCircuitTime = 0.0;
@@ -1629,6 +1645,7 @@ public:
     // Runtime foliage knobs (see /api/debug/foliage). Negative/absent values leave a field unchanged.
     void setFoliageEnabled(bool on);
     void setFoliageParams(float cardSize, float windStrength, int cardsPerVoxel, float radius);
+    FoliageRenderPipeline* getFoliagePipeline() { return foliagePipeline.get(); }   // TreeSystemPlan phase 4 (A/B knobs)
     bool isFoliageEnabled() const;
     // Shared wind knobs (see /api/debug/wind). Settings are drift targets; State is the
     // per-frame derived field the shaders consume (read-only, useful for round-trip checks).
@@ -1744,7 +1761,14 @@ private:
     /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
     std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;
     void renderVoxFoundPreview();
-    void releaseVoxFoundBuffer();
+    void releaseVoxFoundBuffer(bool deferred = false);   // deferred: retireBuffer instead of a device wait
+    /// TreeSystemPlan phase 4 budget (2026-12-08): a buffer replaced at RUNTIME (grown) is freed once every frame that
+    /// may read it has finished -- MAX_FRAMES_IN_FLIGHT + 1 fence waits later -- instead of after vkDeviceWaitIdle, which
+    /// stalled the CPU a whole GPU frame (~40 ms in a dense forest) on every grass / sprig / face growth. Unmaps it.
+    struct RetiredBuffer { VkBuffer buffer = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; int fencesLeft = 0; };
+    std::vector<RetiredBuffer> m_retiredBuffers;
+    void retireBuffer(VkBuffer& buffer, VkDeviceMemory& memory, void** mapped = nullptr);
+    void reapRetiredBuffers(bool all);   // after a fence wait (all: at teardown, after a device wait)
     VkBuffer       m_voxFoundTexBuffer = VK_NULL_HANDLE;           // F2.5 face texture table, fixed size, made once
     VkDeviceMemory m_voxFoundTexMemory = VK_NULL_HANDLE;           // (never reallocated: its descriptor is written
     void*          m_voxFoundTexMapped = nullptr;                  //  once, so a recycled handle can't alias)
@@ -1780,7 +1804,7 @@ private:
                                   const glm::vec3& cullCenter, float reach);
     void releaseVoxFoundShadowCull();
     void renderVoxFoundSprigs();
-    void releaseVoxFoundSprigBuffer();
+    void releaseVoxFoundSprigBuffer(bool deferred = false);
     float m_seaLevel = Core::kSeaLevelY; // shared default (WorldConstants.h)
 
     // Per-cell water surface rendering (the CPU sim's actual field).

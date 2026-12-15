@@ -1293,8 +1293,10 @@ TEST(VoxelLightOccupancy, ChangeLogAnswersOnlyWhatItCanVouchFor) {
 }
 
 TEST(VoxelLightOccupancy, APoolThatDropsChunksSaysEverythingChanged) {
-    // No initialize(): the pool has no capacity, so the pack drops the chunk - the change list must not vouch for that pack.
+    // A pool with no capacity: the pack drops the chunk - the change list must not vouch for that pack. (Was "no
+    // initialize()"; main's 52ce38c3 gave an uninitialized pool the default capacity, so the test sets it to 0.)
     Phyxel::Graphics::VoxelLightOccupancyGpu occ;
+    occ.setPoolBytesForTest(0);
     occ.setViewCentre(glm::vec3(16.0f));
     VoxelOccupancyGrid g; addSolidCube(g, {1, 1, 1});
     const uint64_t r0 = occ.packRevision();

@@ -116,6 +116,8 @@ public:
         return static_cast<VkDeviceSize>(PackedOccupancyPool::kDirEntries) * sizeof(uint32_t);
     }
     VkDeviceSize poolBytes()       const { return m_poolBytes; }
+    /// TEST ONLY: the pack capacity without a device (the default is kDefaultPoolBytes since main's 52ce38c3).
+    void setPoolBytesForTest(VkDeviceSize bytes) { m_poolBytes = bytes; }
 
     Stats stats() const { return m_stats; }
 

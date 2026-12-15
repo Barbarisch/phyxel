@@ -32,7 +32,7 @@ bool TacticalSpace::hasLineOfSight(ChunkManager& cm, const glm::vec3& from,
 float TacticalSpace::groundHeight(ChunkManager& cm, float x, float z,
                                   float fromY, float maxDrop) {
     for (float y = fromY; y > fromY - maxDrop; y -= 1.0f) {
-        if (cm.hasVoxelAt(voxelOf(glm::vec3(x, y, z))))
+        if (cm.collidesAt(voxelOf(glm::vec3(x, y, z))))   // §3.10: ground is what collides (not leaves)
             return std::floor(y) + 1.0f;   // stand on top of that voxel
     }
     return fromY;
@@ -41,11 +41,11 @@ float TacticalSpace::groundHeight(ChunkManager& cm, float x, float z,
 bool TacticalSpace::isStandable(ChunkManager& cm, const glm::vec3& pos,
                                 float bodyHeight) {
     // Ground under the feet...
-    if (!cm.hasVoxelAt(voxelOf(pos - glm::vec3(0.0f, 0.5f, 0.0f)))) return false;
+    if (!cm.collidesAt(voxelOf(pos - glm::vec3(0.0f, 0.5f, 0.0f)))) return false;   // §3.10
     // ...and room for the body.
     const int h = std::max(1, static_cast<int>(bodyHeight));
     for (int i = 0; i < h; ++i)
-        if (cm.hasVoxelAt(voxelOf(pos + glm::vec3(0.0f, 0.5f + i, 0.0f)))) return false;
+        if (cm.collidesAt(voxelOf(pos + glm::vec3(0.0f, 0.5f + i, 0.0f)))) return false;   // §3.10
     return true;
 }
 

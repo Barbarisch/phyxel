@@ -19,7 +19,9 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -31,6 +33,8 @@
 namespace Phyxel { class WorldGenerator; }
 
 namespace Phyxel::Core::VoxFound {
+struct ForgedPlant;
+
 
 constexpr int kVoxelsPerM = 8;
 constexpr int kBlock = 8;  // voxels per block side
@@ -52,6 +56,37 @@ void setTerrainLegacy(bool on);
 void setRoadGradeStub(bool on);
 /// F7.23 (tests): true = WorldForge bridges (deck / parapet / piers) not stamped into the 1/8 m terrain -- the red.
 void setBridgeStub(bool on);
+/// docs/TreeSystemPlan.md 2c: the absolute 1/8 m voxel y of the first AIR above the terrain at a plant's stem voxel
+/// column (worldX*8 + 4, worldZ*8 + 4) -- the ONE ground the stamp anchors a stem on and the planned-water adapter
+/// measures water depth over (the terrain's bilinear groundOf rule, as buildTerrainArea builds it).
+int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ);
+/// docs/TreeSystemPlan.md §3.1 (phase 3.3): the PLAYER-EDIT LAYER. A saved chunk of a forge-v2 world stores its voxels
+/// diffed against the generated base it was composed from: a voxel equal to the base is written as the palette sentinel
+/// kGenSentinel ("take the generated value"), so plants keep growing under a saved edit. A legacy blob has no sentinel
+/// and composes to exactly its old full-snapshot meaning. ONE composition point: every chunk-blob encode / decode in the
+/// engine goes through encodeEditLayer / composeChunk (a grep test pins it).
+constexpr const char* kGenSentinel = "@gen";
+/// `current` and `base` share `palette` (world material ids). base null = a full snapshot (today's blob).
+std::vector<uint8_t> encodeEditLayer(const BlockStore& current, const BlockStore* base,
+                                     const std::vector<std::string>& palette, std::string* err = nullptr);
+/// Decodes a blob into `out` / `names` (the blob's local palette). Sentinel voxels take the base's value (`base` with
+/// ids into `basePalette`; base names are appended to `names` as needed); the sentinel's own name becomes "air" (never
+/// a material). A blob with sentinels and no base fails with `err`.
+bool composeChunk(const uint8_t* data, size_t size, const BlockStore* base, const std::vector<std::string>& basePalette,
+                  BlockStore& out, std::vector<std::string>& names, std::string* err = nullptr);
+/// docs/TreeSystemPlan.md §3.4 / phase 4: one plant's share of a re-stamp -- the voxels whose generated value changed
+/// between two areas of the same place (old G / records vs new), attributed to the plant that owns the voxel: the
+/// NEW owner when a plant owns the new voxel, else the OLD owner (the plant shrank or went, leaving air or the terrain
+/// it had covered). plant 0 = no plant owns either voxel.
+/// cells: (world 1/8 m voxel, material index into the NEW area's palette).
+struct RestampGroup { uint64_t plant = 0; std::vector<std::pair<glm::ivec3, uint8_t>> cells; };
+/// docs/TreeSystemPlan.md §3.1 / phase 4: the GENERATOR write path's rule. `current` composed over a new generated base:
+/// every voxel the player changed (current != oldBase -- the edit layer) is kept, every other voxel takes `newBase`.
+/// oldBase null = the chunk was never edited: the result is newBase. All three share one palette.
+BlockStore recomposeOverBase(const BlockStore& current, const BlockStore* oldBase, const BlockStore& newBase);
+/// The generated base of engine chunk `chunk` (terrain + flora over the chunk and a 1 m margin, as forEachRegionChunk
+/// builds it): a 256^3 store with ids into `names` (the area's palette). `floraDir` null = bare terrain.
+BlockStore generateChunkBase(WorldGenerator& gen, glm::ivec3 chunk, const std::string* floraDir, std::vector<std::string>& names);
 
 /// A template on the foundation grid (`# grid: N` + B/V lines, written by tools/voxgrid.py, e.g.
 /// tree_forge.py --grid 8). Cells are rebased to 0; bounds in cells.
@@ -104,15 +139,44 @@ std::vector<uint8_t> encodePxb2FromRows(const V1ChunkRows& rows, Pxb2Counts* cou
 /// stamped from `<templateDir>/<templateName>.voxel` (grid 8), footprint centred on the column centre, trunk
 /// base on the area's ground at that column, clipped to the area. Like today's stamp, tree cells overwrite.
 struct FloraStampStats {
-    size_t placements = 0, stamped = 0, procedural = 0, missing = 0, cellsWritten = 0;
+    size_t placements = 0, stamped = 0, missing = 0, cellsWritten = 0;
+    size_t gone = 0;   // forge-v2: planned cells whose plant is gone / not yet born at G (nothing to draw)
+    size_t empty = 0;  // forge-v2: a LIVE / dead plant whose generation came back empty (a generator failure)
     std::map<std::string, int> stampedByName;
     std::vector<std::string> missingNames;
+    /// docs/TreeSystemPlan.md §3.12 (phase 2d.3): the glow lights of the plants this area OWNS (stem base voxel inside
+    /// the caller's light-owner box): each plant's lights are produced by exactly one owner, so a plant split across
+    /// chunks registers once. plantId = floraHash(cellSeed, generation); index = the light's rank in the plant.
+    struct PlantLight { uint64_t plantId = 0; int index = 0; glm::vec3 worldPos{0.0f}, color{1.0f}; float intensity = 0, radius = 0;
+                        glm::ivec3 ownerChunk{0}; };   // ownerChunk: the engine chunk holding the stem base voxel
+    std::vector<PlantLight> lights;
+    /// docs/TreeSystemPlan.md phase 4: every forge-v2 plant stamped, in STAMP ORDER (later overwrites earlier) -- the
+    /// re-stamp attributes each changed voxel to the plant that owns it. key = the plant's cellSeed; base = the area
+    /// voxel of the plant's box cell (0, 0, 0).
+    struct Placed { uint64_t key = 0; std::shared_ptr<const ForgedPlant> plant; glm::ivec3 base{0};
+                    // 4.9 per-plant deferral: what the re-stamp needs to hold this plant at its old state
+                    int cellX = 0, cellZ = 0, layer = 0, worldX = 0, worldZ = 0; bool placed = false;
+                    std::string species, leafMat; float age0 = 0; };
+    std::vector<Placed> placed;
 };
 /// `plantWindow` (optional; x = min X, y = min Z, z = max X, w = max Z, world columns, inclusive): only plants whose
 /// column lies inside are stamped -- planFlora(rect, inset) on a bounded world is exactly the plants inside the inset
 /// rect, so this reproduces today's bounded decoration (GameDefinitionLoader: decorateFlora, inset 8) chunk by chunk.
-FloraStampStats stampFlora(VoxelArea& area, WorldGenerator& gen, const std::string& templateDir, int marginM = 24,
-                           const glm::ivec4* plantWindow = nullptr);
+/// marginM < 0 (the default) = gen.floraMarginMeters() (§3.7: from the species table; 24 m with no table).
+/// forge-v2 worlds (gen.floraForgeV2()) generate each plant with the age-aware model (core/voxfound/FloraModel) at its
+/// life state at G = 0, anchored on the stem base (docs/TreeSystemPlan.md §2.3). (Phase 6: forge-v2 only -- no template stamping.)
+/// `lightOwner` (optional; world 1/8 m voxels, [lo, hi] inclusive): collect the glow lights (FloraStampStats::lights) of
+/// the forge-v2 plants whose stem base voxel lies inside -- give each chunk its own box so every plant has one owner.
+/// keepPlants (4.13): FloraStampStats::placed holds each plant's model (owner attribution); false = placed keeps the
+/// identity only (plant null) -- a stamp no longer holds every plant of the area alive (hundreds of MB in a forest).
+FloraStampStats stampFlora(VoxelArea& area, WorldGenerator& gen, const std::string& templateDir, int marginM = -1,
+                           const glm::ivec4* plantWindow = nullptr, const std::pair<glm::ivec3, glm::ivec3>* lightOwner = nullptr,
+                           bool keepPlants = true);
+/// The re-stamp diff of the box [lo, lo + size) (area voxels; both areas share the origin `areaOriginVoxel`) between
+/// `oldArea` (stamped with `oldPlaced`) and `newArea` (`newPlaced`); materials compared by NAME. Groups sorted by plant.
+std::vector<RestampGroup> restampDiff(const VoxelArea& oldArea, const std::vector<FloraStampStats::Placed>& oldPlaced,
+                                      const VoxelArea& newArea, const std::vector<FloraStampStats::Placed>& newPlaced,
+                                      glm::ivec3 lo, glm::ivec3 size);
 
 /// F2.8: a region of whole 32 m engine chunks at 1/8 m, generated ONE CHUNK AT A TIME (each chunk is
 /// buildTerrainArea + stampFlora over the chunk plus a 1 m margin), so a region costs one chunk of memory at a

@@ -612,6 +612,8 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-14 - **merge (feat/tree-unification <- main): the flora fast occupancy read on main's native 8^3 cells.** No lighting math changes. `lightOccupancyOf` keeps main's layout (one bit per 1/8 m voxel, `microPerAxis` 8) and reads a mixed block's 512 materials directly through a fixed table instead of one store lookup per voxel (TreeSystemPlan phase 4 re-stamp budget); `FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference` compares it bit for bit with main's per-voxel loop (equal; 1.23 vs 10.45 ms on a forest chunk). `packOccupancyPool` keeps main's density check and the flora branch's single reserve. `foliage.frag` (the sprig depth pre-pass) regenerated on the merged sources.
+
 - 2026-12-13 - **merge: native 8 cells/m occupancy on the direct-address pool layout.** The Endar Spire branch's
   density-carrying readers (occBox.w bits 8..11, `packed.microPerAxis`) were merged onto main's one-read uint16 cube-address
   table. Addressing is main's. Every micro decode (cube split, in-cube bit, world<->micro scale) uses the pool density. The
@@ -636,6 +638,8 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   LightingLab camera, both the repeated control and one-command-to-eight-group comparisons changed 0 of 587,384 pixels (maximum
   channel delta 0). The ambient rig reproduced A1/A2/A4; A3 failed identically because its saved micro-roof room is already
   open/bright in the baseline. The water owner's same-camera river-clip review remains required before final sign-off.
+
+- 2026-12-07 — **switched-world leaf sprigs: depth pre-pass (`docs/TreeSystemPlan.md` phase 4, dense-forest render cost).** No lighting math changes. `foliage.frag` gains a specialization constant `kDepthOnly` (constant_id 0, default false): true ends the fragment right after the cut-out discards (clip plane, radius fade, mask), so its pipeline writes depth only. The switched world's sprigs (`RenderCoordinator::renderVoxFoundSprigs`) draw every visible range with that pre-pass pipeline, then again with the lit pipeline at depth `>=` (reverse-Z `sceneDepthCompareOpEqual`) and no depth write -- the lighting runs once per pixel instead of once per stacked card. `voxfound_foliage.vert` declares `invariant gl_Position` (the two pipelines must rasterize the same depth). Other `foliage.frag` users (today's cards, kinematic, mirror pass) keep the default (one lit pass). Measured (Release, FloraStressLab old forest, S1 pose, `tools/flora_4_sprig_cost.py`, `docs/evidence/flora/p4_sprig_cost_diag2.txt`): sprig pass 191.0 / 189.4 ms (drift control) -> 28.3 ms, frame p50 203 -> 44 ms; image off vs on 0.946 mean abs / 3.2 % px > 8, the off/off control 0.941 / 3.2 % (wind frozen) -- the same image. Knob: `/api/debug/foliage {"prepass":bool}` (default true).
 
 - 2026-12-05: **local lights now contribute bounded indirect room fill.** `gi_probe.comp` selects
   the strongest in-range uploaded point/area source per refreshed air probe, evaluates one

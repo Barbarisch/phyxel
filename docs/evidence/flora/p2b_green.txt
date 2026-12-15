@@ -1,0 +1,909 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPassable.*:MaterialRegistry*:Nav*:NPC*:PathService*:ClickToMove*:Tactical*:ItemProp*:WorldReads*:*Occupancy*
+[==========] Running 220 tests from 24 test suites.
+[----------] Global test environment set-up.
+[----------] 14 tests from TacticalSpaceTest
+[ RUN      ] TacticalSpaceTest.ClearGroundHasLineOfSight
+[       OK ] TacticalSpaceTest.ClearGroundHasLineOfSight (0 ms)
+[ RUN      ] TacticalSpaceTest.AWallBreaksLineOfSight
+[       OK ] TacticalSpaceTest.AWallBreaksLineOfSight (0 ms)
+[ RUN      ] TacticalSpaceTest.ALowWallDoesNotBlockAStandingEyeLine
+[       OK ] TacticalSpaceTest.ALowWallDoesNotBlockAStandingEyeLine (0 ms)
+[ RUN      ] TacticalSpaceTest.LineOfSightIsSymmetric
+[       OK ] TacticalSpaceTest.LineOfSightIsSymmetric (0 ms)
+[ RUN      ] TacticalSpaceTest.StandableRequiresGroundAndHeadroom
+[       OK ] TacticalSpaceTest.StandableRequiresGroundAndHeadroom (0 ms)
+[ RUN      ] TacticalSpaceTest.OpenGroundOffersNoCover
+[       OK ] TacticalSpaceTest.OpenGroundOffersNoCover (0 ms)
+[ RUN      ] TacticalSpaceTest.FindsCoverBehindAWallAndItActuallyCovers
+[       OK ] TacticalSpaceTest.FindsCoverBehindAWallAndItActuallyCovers (0 ms)
+[ RUN      ] TacticalSpaceTest.CoverIsSoughtOnTheFarSideOfTheObstacle
+[       OK ] TacticalSpaceTest.CoverIsSoughtOnTheFarSideOfTheObstacle (0 ms)
+[ RUN      ] TacticalSpaceTest.CoverStaysWithinTheSearchRadius
+[       OK ] TacticalSpaceTest.CoverStaysWithinTheSearchRadius (0 ms)
+[ RUN      ] TacticalSpaceTest.OpenGroundIsWalkable
+[       OK ] TacticalSpaceTest.OpenGroundIsWalkable (0 ms)
+[ RUN      ] TacticalSpaceTest.AWallStopsAWalkerWhileTheDefenderOnItStaysVisible
+[       OK ] TacticalSpaceTest.AWallStopsAWalkerWhileTheDefenderOnItStaysVisible (0 ms)
+[ RUN      ] TacticalSpaceTest.ASingleStepUpIsWalkable
+[       OK ] TacticalSpaceTest.ASingleStepUpIsWalkable (0 ms)
+[ RUN      ] TacticalSpaceTest.AGapInTheWallIsWalkable
+[       OK ] TacticalSpaceTest.AGapInTheWallIsWalkable (0 ms)
+[ RUN      ] TacticalSpaceTest.GroundHeightLandsOnTopOfTheSurface
+[       OK ] TacticalSpaceTest.GroundHeightLandsOnTopOfTheSurface (0 ms)
+[----------] 14 tests from TacticalSpaceTest (0 ms total)
+
+[----------] 8 tests from ClickToMoveTest
+[ RUN      ] ClickToMoveTest.WalksAStraightLineWhenTheSceneHasNoGraph
+[       OK ] ClickToMoveTest.WalksAStraightLineWhenTheSceneHasNoGraph (0 ms)
+[ RUN      ] ClickToMoveTest.RoutesAroundTheWallThroughTheGap
+[       OK ] ClickToMoveTest.RoutesAroundTheWallThroughTheGap (0 ms)
+[ RUN      ] ClickToMoveTest.NoPathIsReportedAndTheBodyNeverMoves
+[       OK ] ClickToMoveTest.NoPathIsReportedAndTheBodyNeverMoves (0 ms)
+[ RUN      ] ClickToMoveTest.StandoffStopsShortAndFiresOnArriveOnce
+[       OK ] ClickToMoveTest.StandoffStopsShortAndFiresOnArriveOnce (0 ms)
+[ RUN      ] ClickToMoveTest.CancelStopsTheBodyAndDoesNotFireOnArrive
+[       OK ] ClickToMoveTest.CancelStopsTheBodyAndDoesNotFireOnArrive (0 ms)
+[ RUN      ] ClickToMoveTest.AWalkThatMakesNoProgressEndsAsStalled
+[       OK ] ClickToMoveTest.AWalkThatMakesNoProgressEndsAsStalled (0 ms)
+[ RUN      ] ClickToMoveTest.GroundPickHitsTheCubeUnderTheCursorAndStandsOnItsTop
+[       OK ] ClickToMoveTest.GroundPickHitsTheCubeUnderTheCursorAndStandsOnItsTop (0 ms)
+[ RUN      ] ClickToMoveTest.AGoalPastThePlayBoundsIsPulledToTheNearestPointInside
+[       OK ] ClickToMoveTest.AGoalPastThePlayBoundsIsPulledToTheNearestPointInside (0 ms)
+[----------] 8 tests from ClickToMoveTest (0 ms total)
+
+[----------] 3 tests from DebrisContactOccupancy
+[ RUN      ] DebrisContactOccupancy.PoolCellStatesEqualTheGridsAcrossSeamsAndNegatives
+[       OK ] DebrisContactOccupancy.PoolCellStatesEqualTheGridsAcrossSeamsAndNegatives (475 ms)
+[ RUN      ] DebrisContactOccupancy.ContactThroughThePoolEqualsContactThroughTheGrids
+[       OK ] DebrisContactOccupancy.ContactThroughThePoolEqualsContactThroughTheGrids (557 ms)
+[ RUN      ] DebrisContactOccupancy.ControlAPoolFromAnotherWorldDisagrees
+[       OK ] DebrisContactOccupancy.ControlAPoolFromAnotherWorldDisagrees (122 ms)
+[----------] 3 tests from DebrisContactOccupancy (1155 ms total)
+
+[----------] 1 test from DebrisContact
+[ RUN      ] DebrisContact.NextToUnknownOccupancyIsUnknownNeverOpenAir
+[       OK ] DebrisContact.NextToUnknownOccupancyIsUnknownNeverOpenAir (0 ms)
+[----------] 1 test from DebrisContact (0 ms total)
+
+[----------] 15 tests from FloraPassable
+[ RUN      ] FloraPassable.MaterialsDeclareTheirFloraCategory
+[32m[13:20:43.865] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.MaterialsDeclareTheirFloraCategory (3 ms)
+[ RUN      ] FloraPassable.CollidesTableFollowsTheCategory
+[32m[13:20:43.868] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.CollidesTableFollowsTheCategory (1 ms)
+[ RUN      ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[32m[13:20:43.869] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter (1 ms)
+[ RUN      ] FloraPassable.WorldReadsCollideOnlyWhereSolid
+[32m[13:20:43.871] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.WorldReadsCollideOnlyWhereSolid (1 ms)
+[ RUN      ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[32m[13:20:43.873] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk (42 ms)
+[ RUN      ] FloraPassable.BodiesFallThroughWorldLeaves
+[       OK ] FloraPassable.BodiesFallThroughWorldLeaves (12 ms)
+[ RUN      ] FloraPassable.NoMaterialNamePrefixTests
+[       OK ] FloraPassable.NoMaterialNamePrefixTests (1337 ms)
+[ RUN      ] FloraPassable.LiveNpcNavReadsPathThroughLeaves
+[32m[13:20:45.267] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.LiveNpcNavReadsPathThroughLeaves (27 ms)
+[ RUN      ] FloraPassable.WalkProbesReadWhatCollides
+[32m[13:20:45.295] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.WalkProbesReadWhatCollides (2 ms)
+[ RUN      ] FloraPassable.TreeMatterIsTreesAndShrubsOnly
+[32m[13:20:45.297] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.TreeMatterIsTreesAndShrubsOnly (2 ms)
+[ RUN      ] FloraPassable.RuntimeAliasTakesItsTargetsLayers
+[32m[13:20:45.300] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:20:45.300] [INFO] [MaterialRegistry] Added material 'TestTwigRuntimeAlias' (ID 131)[0m
+[32m[13:20:45.300] [INFO] [MaterialRegistry] Removed material 'TestTwigRuntimeAlias'[0m
+[       OK ] FloraPassable.RuntimeAliasTakesItsTargetsLayers (2 ms)
+[ RUN      ] FloraPassable.EnchantedTwigKeepsItsGlow
+[32m[13:20:45.302] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.EnchantedTwigKeepsItsGlow (2 ms)
+[ RUN      ] FloraPassable.TacticalGroundIsUnderTheLeaves
+[32m[13:20:45.304] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.TacticalGroundIsUnderTheLeaves (2 ms)
+[ RUN      ] FloraPassable.PrefixGrepCatchesTheForms
+[       OK ] FloraPassable.PrefixGrepCatchesTheForms (0 ms)
+[ RUN      ] FloraPassable.CollidingNavBuildCostIsBounded
+[32m[13:20:45.306] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[nav build] exists reads 101.46 ms, colliding reads 99.38 ms (0.98x)
+[       OK ] FloraPassable.CollidingNavBuildCostIsBounded (644 ms)
+[----------] 15 tests from FloraPassable (2085 ms total)
+
+[----------] 15 tests from ItemPropPhysics
+[ RUN      ] ItemPropPhysics.SpawnCreatesDynamicCompoundBody
+[32m[13:20:45.951] [INFO] [ObjectTemplateManager] Loaded template: physrod_a with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.952] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_a_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.952] [INFO] [PlacedObjectManager] Registered item prop 'physrod_a' as 'item_physrod_a_1' at (5,10,5)[0m
+[32m[13:20:45.952] [INFO] [ItemPropManager] Spawned item prop 'physrod_a' as 'item_physrod_a_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.SpawnCreatesDynamicCompoundBody (2 ms)
+[ RUN      ] ItemPropPhysics.SpawnAppliesInitialVelocity
+[32m[13:20:45.954] [INFO] [ObjectTemplateManager] Loaded template: physrod_b with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.954] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_b_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.954] [INFO] [PlacedObjectManager] Registered item prop 'physrod_b' as 'item_physrod_b_1' at (5,10,5)[0m
+[32m[13:20:45.954] [INFO] [ItemPropManager] Spawned item prop 'physrod_b' as 'item_physrod_b_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.SpawnAppliesInitialVelocity (2 ms)
+[ RUN      ] ItemPropPhysics.UpdateSyncsRenderAndPlacedPose
+[32m[13:20:45.955] [INFO] [ObjectTemplateManager] Loaded template: physrod_c with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.956] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_c_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.956] [INFO] [PlacedObjectManager] Registered item prop 'physrod_c' as 'item_physrod_c_1' at (5,10,5)[0m
+[32m[13:20:45.956] [INFO] [ItemPropManager] Spawned item prop 'physrod_c' as 'item_physrod_c_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.UpdateSyncsRenderAndPlacedPose (1 ms)
+[ RUN      ] ItemPropPhysics.SleepRetiresBodyKeepsProp
+[32m[13:20:45.969] [INFO] [ObjectTemplateManager] Loaded template: physrod_d with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.969] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_d_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.969] [INFO] [PlacedObjectManager] Registered item prop 'physrod_d' as 'item_physrod_d_1' at (5,10,5)[0m
+[32m[13:20:45.969] [INFO] [ItemPropManager] Spawned item prop 'physrod_d' as 'item_physrod_d_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.SleepRetiresBodyKeepsProp (13 ms)
+[ RUN      ] ItemPropPhysics.VanishedBodyRetiresGracefully
+[32m[13:20:45.970] [INFO] [ObjectTemplateManager] Loaded template: physrod_e with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.971] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_e_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.971] [INFO] [PlacedObjectManager] Registered item prop 'physrod_e' as 'item_physrod_e_1' at (5,10,5)[0m
+[32m[13:20:45.971] [INFO] [ItemPropManager] Spawned item prop 'physrod_e' as 'item_physrod_e_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.VanishedBodyRetiresGracefully (1 ms)
+[ RUN      ] ItemPropPhysics.TipAssistTopplesUprightSleeperInsteadOfFreezing
+[32m[13:20:45.973] [INFO] [ObjectTemplateManager] Loaded template: physrod_i with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.973] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_i_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.973] [INFO] [PlacedObjectManager] Registered item prop 'physrod_i' as 'item_physrod_i_1' at (5,10,5)[0m
+[32m[13:20:45.973] [INFO] [ItemPropManager] Spawned item prop 'physrod_i' as 'item_physrod_i_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.TipAssistTopplesUprightSleeperInsteadOfFreezing (2 ms)
+[ RUN      ] ItemPropPhysics.PickupWhileDynamicRemovesBody
+[32m[13:20:45.975] [INFO] [ObjectTemplateManager] Loaded template: physrod_h with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.975] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_h_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.975] [INFO] [PlacedObjectManager] Registered item prop 'physrod_h' as 'item_physrod_h_1' at (5,10,5)[0m
+[32m[13:20:45.975] [INFO] [ItemPropManager] Spawned item prop 'physrod_h' as 'item_physrod_h_1' at (5, 10, 5) [dynamic][0m
+[32m[13:20:45.975] [INFO] [KinematicVoxelManager] Removed 'itemprop_physrod_h_1'[0m
+[32m[13:20:45.975] [INFO] [PlacedObjectManager] Removed item prop 'item_physrod_h_1'[0m
+[       OK ] ItemPropPhysics.PickupWhileDynamicRemovesBody (2 ms)
+[ RUN      ] ItemPropPhysics.PathQualifiedResolutionDefeatsStemShadowing
+[32m[13:20:45.977] [INFO] [ObjectTemplateManager] Loaded template: _shadow_probe with 1 cubes, 0 subcubes, 0 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:20:45.990] [INFO] [ObjectTemplateManager] Loaded template: items/_shadow_probe with 0 cubes, 0 subcubes, 0 microcubes, 2 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[       OK ] ItemPropPhysics.PathQualifiedResolutionDefeatsStemShadowing (15 ms)
+[ RUN      ] ItemPropPhysics.DefaultSpawnIsStaticNoBody
+[32m[13:20:45.992] [INFO] [ObjectTemplateManager] Loaded template: staticrod_a with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.992] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_a_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.992] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_a' as 'item_staticrod_a_1' at (5,10,5)[0m
+[32m[13:20:45.992] [INFO] [ItemPropManager] Spawned item prop 'staticrod_a' as 'item_staticrod_a_1' at (5, 10, 5)[0m
+[       OK ] ItemPropPhysics.DefaultSpawnIsStaticNoBody (1 ms)
+[ RUN      ] ItemPropPhysics.ExplicitDynamicSpawnCreatesBody
+[32m[13:20:45.995] [INFO] [ObjectTemplateManager] Loaded template: staticrod_b with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.995] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_b_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.995] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_b' as 'item_staticrod_b_1' at (5,10,5)[0m
+[32m[13:20:45.995] [INFO] [ItemPropManager] Spawned item prop 'staticrod_b' as 'item_staticrod_b_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.ExplicitDynamicSpawnCreatesBody (2 ms)
+[ RUN      ] ItemPropPhysics.WalkThroughDoesNotRevive
+[32m[13:20:45.997] [INFO] [ObjectTemplateManager] Loaded template: staticrod_c with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.997] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_c_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.997] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_c' as 'item_staticrod_c_1' at (5,10,5)[0m
+[32m[13:20:45.997] [INFO] [ItemPropManager] Spawned item prop 'staticrod_c' as 'item_staticrod_c_1' at (5, 10, 5)[0m
+[       OK ] ItemPropPhysics.WalkThroughDoesNotRevive (2 ms)
+[ RUN      ] ItemPropPhysics.HitRevivesSettledProp
+[32m[13:20:45.999] [INFO] [ObjectTemplateManager] Loaded template: staticrod_d with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:45.999] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_d_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:45.999] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_d' as 'item_staticrod_d_1' at (5,10,5)[0m
+[32m[13:20:45.999] [INFO] [ItemPropManager] Spawned item prop 'staticrod_d' as 'item_staticrod_d_1' at (5, 10, 5)[0m
+[       OK ] ItemPropPhysics.HitRevivesSettledProp (1 ms)
+[ RUN      ] ItemPropPhysics.ConcurrentDynamicCapEvictsOldest
+[32m[13:20:46.002] [INFO] [ObjectTemplateManager] Loaded template: staticrod_e with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_1' at (5,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_1' at (5, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_2': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_2' at (7,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_2' at (7, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_3': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_3' at (9,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_3' at (9, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_4': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_4' at (11,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_4' at (11, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_5': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_5' at (13,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_5' at (13, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_6': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_6' at (15,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_6' at (15, 10, 5) [dynamic][0m
+[32m[13:20:46.002] [INFO] [KinematicVoxelManager] Added 'itemprop_staticrod_e_7': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.002] [INFO] [PlacedObjectManager] Registered item prop 'staticrod_e' as 'item_staticrod_e_7' at (17,10,5)[0m
+[32m[13:20:46.002] [INFO] [ItemPropManager] Spawned item prop 'staticrod_e' as 'item_staticrod_e_7' at (17, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.ConcurrentDynamicCapEvictsOldest (3 ms)
+[ RUN      ] ItemPropPhysics.ShippedItemColliderWithinBudget
+[32m[13:20:46.004] [INFO] [ObjectTemplateManager] Loaded template: weapons/sword_long with 0 cubes, 0 subcubes, 0 microcubes, 931 fine voxels (grid 81, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:46.005] [INFO] [KinematicVoxelManager] Added 'itemprop_budget_sword_1': 37 voxels, 144 faces, 0 foliage sprigs[0m
+[32m[13:20:46.005] [INFO] [PlacedObjectManager] Registered item prop 'budget_sword' as 'item_budget_sword_1' at (5,10,5)[0m
+[32m[13:20:46.005] [INFO] [ItemPropManager] Spawned item prop 'budget_sword' as 'item_budget_sword_1' at (5, 10, 5) [dynamic][0m
+[       OK ] ItemPropPhysics.ShippedItemColliderWithinBudget (2 ms)
+[ RUN      ] ItemPropPhysics.NoDynamicsWorldFallsBackToStatic
+[32m[13:20:46.007] [INFO] [ObjectTemplateManager] Loaded template: physrod_g with 0 cubes, 0 subcubes, 0 microcubes, 96 fine voxels (grid 27, kinematic-only), 0 interaction points, 1 parts[0m
+[32m[13:20:46.007] [INFO] [KinematicVoxelManager] Added 'itemprop_physrod_g_1': 2 voxels, 11 faces, 0 foliage sprigs[0m
+[32m[13:20:46.008] [INFO] [PlacedObjectManager] Registered item prop 'physrod_g' as 'item_physrod_g_1' at (5,10,5)[0m
+[32m[13:20:46.008] [INFO] [ItemPropManager] Spawned item prop 'physrod_g' as 'item_physrod_g_1' at (5, 10, 5)[0m
+[       OK ] ItemPropPhysics.NoDynamicsWorldFallsBackToStatic (3 ms)
+[----------] 15 tests from ItemPropPhysics (58 ms total)
+
+[----------] 1 test from LightOccupancyFromStore
+[ RUN      ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling
+[LightOccupancyFromStore] cubes: 142 solid, 297 mixed, 0 wrong; micro: 373248 checked (209997 solid), 0 differ from WorldReads::occupiedMicro
+[       OK ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling (43 ms)
+[----------] 1 test from LightOccupancyFromStore (43 ms total)
+
+[----------] 24 tests from MaterialRegistryTest
+[ RUN      ] MaterialRegistryTest.LoadsSuccessfully
+[32m[13:20:46.054] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.LoadsSuccessfully (4 ms)
+[ RUN      ] MaterialRegistryTest.HasCorrectMaterialCount
+[32m[13:20:46.058] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HasCorrectMaterialCount (3 ms)
+[ RUN      ] MaterialRegistryTest.HasCorrectTextureCount
+[32m[13:20:46.062] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HasCorrectTextureCount (4 ms)
+[ RUN      ] MaterialRegistryTest.MaterialIDs_MatchJSON
+[32m[13:20:46.067] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.MaterialIDs_MatchJSON (4 ms)
+[ RUN      ] MaterialRegistryTest.UnknownMaterial_FallsBackToDefault
+[32m[13:20:46.071] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.UnknownMaterial_FallsBackToDefault (4 ms)
+[ RUN      ] MaterialRegistryTest.MaterialIDs_CaseSensitive
+[32m[13:20:46.075] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.MaterialIDs_CaseSensitive (4 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndices_AllUnique
+[32m[13:20:46.080] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.TextureIndices_AllUnique (4 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndices_InRange
+[32m[13:20:46.084] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.TextureIndices_InRange (4 ms)
+[ RUN      ] MaterialRegistryTest.TextureIndex_InvalidFace_ReturnsPlaceholder
+[32m[13:20:46.088] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.TextureIndex_InvalidFace_ReturnsPlaceholder (4 ms)
+[ RUN      ] MaterialRegistryTest.Physics_WoodProperties
+[32m[13:20:46.093] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_WoodProperties (4 ms)
+[ RUN      ] MaterialRegistryTest.Physics_StoneProperties
+[32m[13:20:46.097] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_StoneProperties (4 ms)
+[ RUN      ] MaterialRegistryTest.Physics_SystemMaterialsHaveNoPhysics
+[32m[13:20:46.101] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Physics_SystemMaterialsHaveNoPhysics (4 ms)
+[ RUN      ] MaterialRegistryTest.HoverTextureIndex_ValidFaces
+[32m[13:20:46.106] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HoverTextureIndex_ValidFaces (4 ms)
+[ RUN      ] MaterialRegistryTest.HoverTextureIndex_InvalidFace
+[32m[13:20:46.110] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HoverTextureIndex_InvalidFace (4 ms)
+[ RUN      ] MaterialRegistryTest.GrassdirtTextureIndex_ValidFaces
+[32m[13:20:46.114] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.GrassdirtTextureIndex_ValidFaces (4 ms)
+[ RUN      ] MaterialRegistryTest.HasMaterial_KnownMaterials
+[32m[13:20:46.118] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.HasMaterial_KnownMaterials (4 ms)
+[ RUN      ] MaterialRegistryTest.GetAllMaterialNames_HasAll
+[32m[13:20:46.123] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.GetAllMaterialNames_HasAll (4 ms)
+[ RUN      ] MaterialRegistryTest.AddMaterial_AssignsNewID
+[32m[13:20:46.127] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[32m[13:20:46.129] [INFO] [MaterialRegistry] Added material 'TestMat' (ID 131)[0m
+[       OK ] MaterialRegistryTest.AddMaterial_AssignsNewID (4 ms)
+[ RUN      ] MaterialRegistryTest.AddMaterial_DuplicateNameFails
+[32m[13:20:46.132] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[33m[13:20:46.133] [WARN] [MaterialRegistry] Cannot add material: empty name or already exists: Stone[0m
+[       OK ] MaterialRegistryTest.AddMaterial_DuplicateNameFails (4 ms)
+[ RUN      ] MaterialRegistryTest.RemoveMaterial_Works
+[32m[13:20:46.136] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[32m[13:20:46.137] [INFO] [MaterialRegistry] Added material 'Removable' (ID 131)[0m
+[32m[13:20:46.138] [INFO] [MaterialRegistry] Removed material 'Removable'[0m
+[       OK ] MaterialRegistryTest.RemoveMaterial_Works (4 ms)
+[ RUN      ] MaterialRegistryTest.RemoveMaterial_SystemFails
+[32m[13:20:46.140] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.RemoveMaterial_SystemFails (4 ms)
+[ RUN      ] MaterialRegistryTest.Emissive_GlowIsEmissive
+[32m[13:20:46.144] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Emissive_GlowIsEmissive (3 ms)
+[ RUN      ] MaterialRegistryTest.Emissive_StoneIsNotEmissive
+[32m[13:20:46.148] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[       OK ] MaterialRegistryTest.Emissive_StoneIsNotEmissive (3 ms)
+[ RUN      ] MaterialRegistryTest.SaveAndReload_Roundtrip
+[32m[13:20:46.152] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from resources/materials.json[0m
+[32m[13:20:46.173] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from test_materials_roundtrip.json[0m
+[       OK ] MaterialRegistryTest.SaveAndReload_Roundtrip (24 ms)
+[----------] 24 tests from MaterialRegistryTest (122 ms total)
+
+[----------] 15 tests from NavGraphMicroTest
+[ RUN      ] NavGraphMicroTest.FramedDoorIsPassableAtMicroResolution
+[       OK ] NavGraphMicroTest.FramedDoorIsPassableAtMicroResolution (277 ms)
+[ RUN      ] NavGraphMicroTest.StandingHeightsAreExactMicro
+[       OK ] NavGraphMicroTest.StandingHeightsAreExactMicro (146 ms)
+[ RUN      ] NavGraphMicroTest.SealedWallBlocks
+[       OK ] NavGraphMicroTest.SealedWallBlocks (146 ms)
+[ RUN      ] NavGraphMicroTest.DoorTooLowBlocks
+[       OK ] NavGraphMicroTest.DoorTooLowBlocks (148 ms)
+[ RUN      ] NavGraphMicroTest.DoorTooNarrowBlocks
+[       OK ] NavGraphMicroTest.DoorTooNarrowBlocks (153 ms)
+[ RUN      ] NavGraphMicroTest.WindowIsNotADoor
+[       OK ] NavGraphMicroTest.WindowIsNotADoor (154 ms)
+[ RUN      ] NavGraphMicroTest.StepAtTheOuterWallFaceWithASlabFlushToIt
+[       OK ] NavGraphMicroTest.StepAtTheOuterWallFaceWithASlabFlushToIt (322 ms)
+[ RUN      ] NavGraphMicroTest.ThinWallAtCellEdgeBlocksTheCrossing
+[       OK ] NavGraphMicroTest.ThinWallAtCellEdgeBlocksTheCrossing (171 ms)
+[ RUN      ] NavGraphMicroTest.SmoothingNeverShortcutsThroughAWall
+[       OK ] NavGraphMicroTest.SmoothingNeverShortcutsThroughAWall (170 ms)
+[ RUN      ] NavGraphMicroTest.ArrivalRadiusIsTightAtTheDoorAndLooseOnOpenGround
+[       OK ] NavGraphMicroTest.ArrivalRadiusIsTightAtTheDoorAndLooseOnOpenGround (167 ms)
+[ RUN      ] NavGraphMicroTest.RebuildColumnReSweepsNeighbourEdges
+[       OK ] NavGraphMicroTest.RebuildColumnReSweepsNeighbourEdges (166 ms)
+[ RUN      ] NavGraphMicroTest.RuntimeCompositePathsThroughAFramedDoorOfRealVoxels
+[32m[13:20:48.234] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1025 surfaces in 29 ms on 5 threads[0m
+[32m[13:20:48.234] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:48.234] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:48.234] [INFO] [PathService] Worker thread stopped[0m
+[32m[13:20:48.269] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 28 ms on 5 threads[0m
+[32m[13:20:48.269] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:48.269] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:48.270] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] NavGraphMicroTest.RuntimeCompositePathsThroughAFramedDoorOfRealVoxels (71 ms)
+[ RUN      ] NavGraphMicroTest.RuntimeOracleAgreesWithTraversalProbeOnARealizedHouse
+[       OK ] NavGraphMicroTest.RuntimeOracleAgreesWithTraversalProbeOnARealizedHouse (2067 ms)
+[ RUN      ] NavGraphMicroTest.AnNpcBesideATallTrunkStaysOnTheGround
+[32m[13:20:50.340] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[13:20:50.340] [INFO] [Character] Parsed archetype 'humanoid_normal' from resources/animated_characters/humanoid.anim[0m
+[32m[13:20:52.502] [INFO] [Character] === Loaded Animations (159) ===[0m
+[32m[13:20:52.502] [INFO] [Character]   [0] base_pose (Duration: 0s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [1] crouch_to_stand (Duration: 2.54167s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [2] crouched_walking (Duration: 1s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [3] fast_run (Duration: 0.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [4] female_start_walking (Duration: 1.83333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [5] female_stop_walking (Duration: 1.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [6] floating (Duration: 3.58333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [7] idle (Duration: 16.625s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [8] jump (Duration: 2.58333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [9] jumping_down (Duration: 3.45833s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [10] jump_down (Duration: 3.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [11] landing (Duration: 2.08333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [12] left_strafe_walk (Duration: 0.916667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [13] left_strafe (Duration: 0.666667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [14] left_turn (Duration: 1.16667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [15] right_strafe_walk (Duration: 0.916667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [16] right_strafe (Duration: 0.666667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [17] right_turn (Duration: 1.16667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [18] run_to_stop (Duration: 0.875s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [19] run (Duration: 0.666667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [20] standing_to_crouched (Duration: 0.625s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [21] standing (Duration: 3.83333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [22] unarmed_walk (Duration: 1.33333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [23] walking_backward (Duration: 1.20833s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [24] walk (Duration: 0.958333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [25] crouch_idle (Duration: 3s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [26] point (Duration: 1.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [27] climbing_to_top (Duration: 4s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [28] body_block (Duration: 3.41667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [29] boxing (Duration: 1.70833s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [30] climbing_down (Duration: 3.41667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [31] climbing_top (Duration: 4s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [32] stair_down (Duration: 0.916667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [33] elbow_punch (Duration: 1.70833s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [34] headbutt (Duration: 2.08333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [35] idle_looking (Duration: 7.83333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [36] attack (Duration: 1.25s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [37] sit_to_stand (Duration: 2.25s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [38] sitting_idle (Duration: 6.375s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [39] stand_to_sit (Duration: 2.20833s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [40] melee_attack_down (Duration: 2.25s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [41] melee_attack_horizontal (Duration: 2.375s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [42] start_walking (Duration: 1.83333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [43] talk (Duration: 5.16667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [44] taunt (Duration: 2.83333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [45] stair_up (Duration: 1.16667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [46] wave (Duration: 0.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [47] cast_quick (Duration: 0.8s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [48] cast_standard (Duration: 1.6s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [49] cast_windup (Duration: 0.8s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [50] cast_loop (Duration: 1.2s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [51] cast_release (Duration: 0.7s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [52] cast_call_down (Duration: 2s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [53] cast_touch (Duration: 1.2s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [54] cast_ward (Duration: 0.5s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [55] melee_stab_1h (Duration: 0.9s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [56] melee_chop_2h (Duration: 1.3s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [57] melee_sweep_2h (Duration: 1.4s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [58] melee_thrust_spear (Duration: 1s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [59] melee_parry (Duration: 0.45s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [60] sword1h_light1 (Duration: 0.94s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [61] sword1h_light2 (Duration: 1.07s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [62] sword1h_light3 (Duration: 0.9s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [63] sword1h_heavy (Duration: 1.26s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [64] roll_forward (Duration: 2.36667s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [65] dive_forward (Duration: 1.2s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [66] hit_head (Duration: 1.43333s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [67] hit_stomach (Duration: 1.2s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [68] hit_rib (Duration: 1s)[0m
+[32m[13:20:52.502] [INFO] [Character]   [69] dodge_right (Duration: 1.43333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [70] death_front (Duration: 4.33333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [71] death_back (Duration: 4.6s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [72] ko_lay (Duration: 2.13333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [73] get_up (Duration: 11.4s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [74] kick (Duration: 1.5s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [75] chop_1h (Duration: 1.1s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [76] ogre_walk (Duration: 1.41667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [77] ogre_swipe (Duration: 2.66667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [78] ogre_idle (Duration: 4s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [79] ogre_jump_attack (Duration: 3.66667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [80] hop_onto_seat (Duration: 3.875s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [81] scamper_walk (Duration: 1.08333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [82] stomp (Duration: 1.79167s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [83] sword1h_light4 (Duration: 1.26s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [84] sword1h_mocap_combo (Duration: 4.53333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [85] slash2h_idle (Duration: 2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [86] slash2h_light1 (Duration: 1.26667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [87] slash2h_light2 (Duration: 3.53333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [88] slash2h_light3 (Duration: 1.83333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [89] slash2h_light4 (Duration: 1.8s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [90] slash2h_light5 (Duration: 1.43333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [91] slash2h_heavy (Duration: 1.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [92] slash2h_block1 (Duration: 0.5s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [93] slash2h_block2 (Duration: 0.966667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [94] slash2h_block3 (Duration: 0.5s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [95] blunt2h_heavy (Duration: 5.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [96] dagger1h_light1 (Duration: 2.13333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [97] dagger1h_light2 (Duration: 2.36667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [98] dagger1h_light3 (Duration: 2.63333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [99] bow_idle (Duration: 5.1s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [100] bow_draw (Duration: 1.03333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [101] bow_aim_overdraw (Duration: 3.76667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [102] bow_release_recoil (Duration: 0.7s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [103] bow_aim_walk_forward (Duration: 1.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [104] bow_aim_walk_back (Duration: 1.46667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [105] bow_aim_walk_left (Duration: 1.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [106] bow_aim_walk_right (Duration: 1.3s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [107] mining_wall_strike (Duration: 2.26667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [108] digging_ground (Duration: 4.83333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [109] woodchop_horizontal (Duration: 2.4s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [110] blunt1h_mocap_combo (Duration: 3.63333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [111] blunt2h_mocap_combo (Duration: 5.43333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [112] blunt1h_light1 (Duration: 1.1s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [113] blunt1h_light2 (Duration: 0.87s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [114] blunt1h_light3 (Duration: 0.74s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [115] blunt1h_light4 (Duration: 1.13s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [116] blunt2h_light1 (Duration: 1.5s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [117] blunt2h_light2 (Duration: 1.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [118] blunt2h_light3 (Duration: 1.07s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [119] blunt2h_light4 (Duration: 0.93s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [120] cast_1h_spell1 (Duration: 2.26667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [121] cast_1h_attack1 (Duration: 2.3s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [122] cast_1h_attack2 (Duration: 2.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [123] cast_1h_attack3 (Duration: 2.3s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [124] cast_2h_spell1 (Duration: 2.16667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [125] cast_2h_area1 (Duration: 2.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [126] cast_2h_area2 (Duration: 3.26667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [127] cast_2h_attack1 (Duration: 2.7s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [128] cast_2h_attack2 (Duration: 2.63333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [129] cast_2h_attack3 (Duration: 4.3s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [130] cast_2h_attack4 (Duration: 3.33333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [131] cast_2h_attack5 (Duration: 3.53333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [132] axe1h_uppercut (Duration: 3.16667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [133] axe1h_spin_high (Duration: 3.16667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [134] axe1h_spin_low (Duration: 2.5s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [135] axe2h_mocap_combo1 (Duration: 4.66667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [136] axe1h_mocap_combo2 (Duration: 4.2s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [137] axe1h_mocap_combo3 (Duration: 2.73333s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [138] unimate_walk_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [139] unimate_run_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [140] unimate_jump_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [141] unimate_swordslash_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [142] unimate_jump_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [143] unimate_jump_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [144] unimate_run_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [145] unimate_run_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [146] unimate_sit_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [147] unimate_sit_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [148] unimate_sit_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [149] unimate_swordslash_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [150] unimate_swordslash_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [151] unimate_walk_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [152] unimate_walk_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [153] unimate_wave_r0 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [154] unimate_wave_r1 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [155] unimate_wave_r2 (Duration: 1.96667s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [156] carry_2h_heavy (Duration: 0.1s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [157] carry_1h (Duration: 0.1s)[0m
+[32m[13:20:52.503] [INFO] [Character]   [158] carry_bow (Duration: 0.1s)[0m
+[32m[13:20:52.503] [INFO] [Character] =====================================[0m
+[32m[13:20:52.505] [INFO] [BodyPlan] loaded 40 body plans[0m
+[32m[13:20:52.506] [INFO] [Character] resizeController: height=1.9 halfWidth=0.25 maxStep=0.444444 footOffset=0.0249996 minY=-0.0250004 maxY=1.825[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:Head] source=skeleton fallback he=(0.12,0.12,0.12)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:Spine2] source=skeleton fallback he=(0.1,0.0654832,0.1)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:Spine1] source=skeleton fallback he=(0.1,0.0466105,0.1)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:Hips] source=skeleton fallback he=(0.1,0.1,0.1)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:LeftArm] source=skeleton fallback he=(0.07,0.139208,0.07)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:RightArm] source=skeleton fallback he=(0.07,0.139208,0.07)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:LeftForeArm] source=skeleton fallback he=(0.07,0.141644,0.07)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:RightForeArm] source=skeleton fallback he=(0.07,0.141644,0.07)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:LeftUpLeg] source=skeleton fallback he=(0.08,0.221857,0.08)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:RightUpLeg] source=skeleton fallback he=(0.08,0.221857,0.08)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:LeftLeg] source=skeleton fallback he=(0.08,0.222639,0.08)[0m
+[32m[13:20:52.506] [INFO] [Character]   Segment [mixamorig:RightLeg] source=skeleton fallback he=(0.08,0.222639,0.08)[0m
+[32m[13:20:52.506] [INFO] [Character] Built 12/8 segment collision boxes[0m
+[32m[13:20:52.506] [INFO] [NPCManager] Spawned NPC 'Gerrit' at (20.5, 16, 9.5)[0m
+[32m[13:20:52.524] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1032 surfaces in 15 ms on 5 threads[0m
+[32m[13:20:52.524] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:52.524] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:52.524] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] NavGraphMicroTest.AnNpcBesideATallTrunkStaysOnTheGround (2188 ms)
+[ RUN      ] NavGraphMicroTest.BuildIsIdenticalForAnyThreadCount
+[       OK ] NavGraphMicroTest.BuildIsIdenticalForAnyThreadCount (867 ms)
+[----------] 15 tests from NavGraphMicroTest (7221 ms total)
+
+[----------] 10 tests from NavGraphTest
+[ RUN      ] NavGraphTest.OpenGroundHasOneSurface
+[       OK ] NavGraphTest.OpenGroundHasOneSurface (0 ms)
+[ RUN      ] NavGraphTest.ColumnUnderPlatformHasTwoSurfaces
+[       OK ] NavGraphTest.ColumnUnderPlatformHasTwoSurfaces (0 ms)
+[ RUN      ] NavGraphTest.SurfaceCountAccountsForBothLevels
+[       OK ] NavGraphTest.SurfaceCountAccountsForBothLevels (0 ms)
+[ RUN      ] NavGraphTest.GroundNeighborsConnectOnSameLevel
+[       OK ] NavGraphTest.GroundNeighborsConnectOnSameLevel (0 ms)
+[ RUN      ] NavGraphTest.TallStepIsNotTraversable
+[       OK ] NavGraphTest.TallStepIsNotTraversable (0 ms)
+[ RUN      ] NavGraphTest.SurfaceAtResolvesCorrectLevel
+[       OK ] NavGraphTest.SurfaceAtResolvesCorrectLevel (0 ms)
+[ RUN      ] NavGraphTest.RebuildColumnIsIncremental
+[       OK ] NavGraphTest.RebuildColumnIsIncremental (0 ms)
+[ RUN      ] NavGraphTest.PathToSelfIsSingleWaypoint
+[       OK ] NavGraphTest.PathToSelfIsSingleWaypoint (0 ms)
+[ RUN      ] NavGraphTest.PathAcrossFlatGround
+[       OK ] NavGraphTest.PathAcrossFlatGround (0 ms)
+[ RUN      ] NavGraphTest.SmoothCollapsesFlatPath
+[       OK ] NavGraphTest.SmoothCollapsesFlatPath (0 ms)
+[----------] 10 tests from NavGraphTest (0 ms total)
+
+[----------] 2 tests from NavGraphAStar
+[ RUN      ] NavGraphAStar.RoutesAroundWallThroughGap
+[       OK ] NavGraphAStar.RoutesAroundWallThroughGap (0 ms)
+[ RUN      ] NavGraphAStar.NoPathWhenFullyWalled
+[       OK ] NavGraphAStar.NoPathWhenFullyWalled (0 ms)
+[----------] 2 tests from NavGraphAStar (0 ms total)
+
+[----------] 2 tests from NavGraphSmoothing
+[ RUN      ] NavGraphSmoothing.ClearWalkRespectsWalls
+[       OK ] NavGraphSmoothing.ClearWalkRespectsWalls (0 ms)
+[ RUN      ] NavGraphSmoothing.DetourNotShortcutThroughWall
+[       OK ] NavGraphSmoothing.DetourNotShortcutThroughWall (0 ms)
+[----------] 2 tests from NavGraphSmoothing (0 ms total)
+
+[----------] 17 tests from NavGridTest
+[ RUN      ] NavGridTest.ConstructWithQueryFunc
+[       OK ] NavGridTest.ConstructWithQueryFunc (0 ms)
+[ RUN      ] NavGridTest.BuildEmptyRegion
+[       OK ] NavGridTest.BuildEmptyRegion (0 ms)
+[ RUN      ] NavGridTest.FlatFloorWalkable
+[       OK ] NavGridTest.FlatFloorWalkable (0 ms)
+[ RUN      ] NavGridTest.SurfaceWithLowCeiling
+[       OK ] NavGridTest.SurfaceWithLowCeiling (0 ms)
+[ RUN      ] NavGridTest.SurfaceWithExactHeadroom
+[       OK ] NavGridTest.SurfaceWithExactHeadroom (0 ms)
+[ RUN      ] NavGridTest.CellOutsideRegionReturnsNull
+[       OK ] NavGridTest.CellOutsideRegionReturnsNull (0 ms)
+[ RUN      ] NavGridTest.FlatFloorNeighbors
+[       OK ] NavGridTest.FlatFloorNeighbors (0 ms)
+[ RUN      ] NavGridTest.StepUpOneBlockBlocked
+[       OK ] NavGridTest.StepUpOneBlockBlocked (0 ms)
+[ RUN      ] NavGridTest.StepUpTwoBlocksBlocked
+[       OK ] NavGridTest.StepUpTwoBlocksBlocked (0 ms)
+[ RUN      ] NavGridTest.StepDownTwoBlocksAllowed
+[       OK ] NavGridTest.StepDownTwoBlocksAllowed (0 ms)
+[ RUN      ] NavGridTest.StepDownThreeBlocksBlocked
+[       OK ] NavGridTest.StepDownThreeBlocksBlocked (0 ms)
+[ RUN      ] NavGridTest.DiagonalBlockedByOrthogonal
+[       OK ] NavGridTest.DiagonalBlockedByOrthogonal (0 ms)
+[ RUN      ] NavGridTest.FindNearestWalkableCenter
+[       OK ] NavGridTest.FindNearestWalkableCenter (0 ms)
+[ RUN      ] NavGridTest.FindNearestWalkableNearby
+[       OK ] NavGridTest.FindNearestWalkableNearby (0 ms)
+[ RUN      ] NavGridTest.FindNearestWalkableNone
+[       OK ] NavGridTest.FindNearestWalkableNone (0 ms)
+[ RUN      ] NavGridTest.RebuildCellAfterVoxelChange
+[       OK ] NavGridTest.RebuildCellAfterVoxelChange (0 ms)
+[ RUN      ] NavGridTest.WallBlocksWalkability
+[       OK ] NavGridTest.WallBlocksWalkability (0 ms)
+[----------] 17 tests from NavGridTest (0 ms total)
+
+[----------] 1 test from NavObstacleTest
+[ RUN      ] NavObstacleTest.ObstacleBoxesBlockAndRerouteNavGraph
+[32m[13:20:53.414] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 15 ms on 5 threads[0m
+[32m[13:20:53.414] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.414] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:53.416] [INFO] [PathService] Worker thread stopped[0m
+[32m[13:20:53.416] [INFO] [NPCManager] nav obstacles: 1 boxes over 72 cubes, micro-precise (0 degenerate/oversized boxes skipped)[0m
+[32m[13:20:53.433] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 15 ms on 5 threads[0m
+[32m[13:20:53.433] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.433] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:53.435] [INFO] [PathService] Worker thread stopped[0m
+[32m[13:20:53.435] [INFO] [NPCManager] nav obstacles: 1 boxes over 96 cubes, micro-precise (0 degenerate/oversized boxes skipped)[0m
+[32m[13:20:53.452] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 15 ms on 5 threads[0m
+[32m[13:20:53.452] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.452] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:53.455] [INFO] [PathService] Worker thread stopped[0m
+[32m[13:20:53.455] [INFO] [NPCManager] nav obstacles: 0 boxes over 0 cubes, micro-precise (1 degenerate/oversized boxes skipped)[0m
+[32m[13:20:53.470] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 14 ms on 5 threads[0m
+[32m[13:20:53.470] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.470] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:53.470] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] NavObstacleTest.ObstacleBoxesBlockAndRerouteNavGraph (75 ms)
+[----------] 1 test from NavObstacleTest (75 ms total)
+
+[----------] 2 tests from VoxFoundOccupancyFromStore
+[ RUN      ] VoxFoundOccupancyFromStore.EverySolidVoxelCoveredExactlyOnce
+[       OK ] VoxFoundOccupancyFromStore.EverySolidVoxelCoveredExactlyOnce (162 ms)
+[ RUN      ] VoxFoundOccupancyFromStore.UniformBlockIsOneMetreBox
+[       OK ] VoxFoundOccupancyFromStore.UniformBlockIsOneMetreBox (0 ms)
+[----------] 2 tests from VoxFoundOccupancyFromStore (162 ms total)
+
+[----------] 10 tests from PathServiceTest
+[ RUN      ] PathServiceTest.AsyncPathMatchesSyncPath
+[32m[13:20:53.635] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.651] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.AsyncPathMatchesSyncPath (17 ms)
+[ RUN      ] PathServiceTest.TryGetResultFalseUntilReady
+[32m[13:20:53.652] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.652] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.TryGetResultFalseUntilReady (0 ms)
+[ RUN      ] PathServiceTest.ResultDeliveredOnce
+[32m[13:20:53.652] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.667] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.ResultDeliveredOnce (14 ms)
+[ RUN      ] PathServiceTest.UnreachableGoalResolvesNotFound
+[32m[13:20:53.667] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.682] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.UnreachableGoalResolvesNotFound (15 ms)
+[ RUN      ] PathServiceTest.CancelDiscardsResult
+[32m[13:20:53.682] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.993] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.CancelDiscardsResult (311 ms)
+[ RUN      ] PathServiceTest.RequestAfterStopIsInvalid
+[32m[13:20:53.994] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:53.994] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.RequestAfterStopIsInvalid (0 ms)
+[ RUN      ] PathServiceTest.CacheHitOnRepeatedQuery
+[32m[13:20:53.995] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:54.009] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.CacheHitOnRepeatedQuery (14 ms)
+[ RUN      ] PathServiceTest.InvalidateAllClearsCache
+[32m[13:20:54.010] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:54.025] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.InvalidateAllClearsCache (15 ms)
+[ RUN      ] PathServiceTest.InvalidateNearEvictsCrossingPathOnly
+[32m[13:20:54.025] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:54.040] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.InvalidateNearEvictsCrossingPathOnly (15 ms)
+[ RUN      ] PathServiceTest.ConcurrentQueriesDuringRebuild
+[32m[13:20:54.041] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:54.056] [INFO] [PathService] Worker thread stopped[0m
+[       OK ] PathServiceTest.ConcurrentQueriesDuringRebuild (15 ms)
+[----------] 10 tests from PathServiceTest (421 ms total)
+
+[----------] 27 tests from WaterOccupancyTest
+[ RUN      ] WaterOccupancyTest.SpanRestsExactlyOnTheTerrainSurface
+[       OK ] WaterOccupancyTest.SpanRestsExactlyOnTheTerrainSurface (0 ms)
+[ RUN      ] WaterOccupancyTest.TerrainAboveTheLevelGetsNoWater
+[       OK ] WaterOccupancyTest.TerrainAboveTheLevelGetsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.WaterCanNeverStartBelowTheGround
+[       OK ] WaterOccupancyTest.WaterCanNeverStartBelowTheGround (0 ms)
+[ RUN      ] WaterOccupancyTest.ExtremeSurfaceYCannotOverflowIntoAFloatingSpan
+[       OK ] WaterOccupancyTest.ExtremeSurfaceYCannotOverflowIntoAFloatingSpan (0 ms)
+[ RUN      ] WaterOccupancyTest.AFilmThinnerThanTheHoldIsNotABody
+[       OK ] WaterOccupancyTest.AFilmThinnerThanTheHoldIsNotABody (0 ms)
+[ RUN      ] WaterOccupancyTest.NonFiniteLevelIsRejectedNotPropagated
+[       OK ] WaterOccupancyTest.NonFiniteLevelIsRejectedNotPropagated (0 ms)
+[ RUN      ] WaterOccupancyTest.DeeperTerrainGivesDeeperWaterAtTheSameLevel
+[       OK ] WaterOccupancyTest.DeeperTerrainGivesDeeperWaterAtTheSameLevel (0 ms)
+[ RUN      ] WaterOccupancyTest.SubmergedGroundBesideTheBodyJoinsIt
+[       OK ] WaterOccupancyTest.SubmergedGroundBesideTheBodyJoinsIt (0 ms)
+[ RUN      ] WaterOccupancyTest.GroundAboveTheWaterlineIsShoreNotWater
+[       OK ] WaterOccupancyTest.GroundAboveTheWaterlineIsShoreNotWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ARidgeBlocksFloodingTheValleyBehindIt
+[       OK ] WaterOccupancyTest.ARidgeBlocksFloodingTheValleyBehindIt (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityIsBoundedAndReportsHonestlyBeyondIt
+[       OK ] WaterOccupancyTest.ConnectivityIsBoundedAndReportsHonestlyBeyondIt (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityIsIndependentOfWhoAsks
+[       OK ] WaterOccupancyTest.ConnectivityIsIndependentOfWhoAsks (0 ms)
+[ RUN      ] WaterOccupancyTest.ConnectivityHandlesMissingCallbacksAndZeroBudget
+[       OK ] WaterOccupancyTest.ConnectivityHandlesMissingCallbacksAndZeroBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.FlatGroundHoldsNoWater
+[       OK ] WaterOccupancyTest.FlatGroundHoldsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ASlopeHoldsNoWater
+[       OK ] WaterOccupancyTest.ASlopeHoldsNoWater (0 ms)
+[ RUN      ] WaterOccupancyTest.ABasinFillsExactlyToItsRim
+[       OK ] WaterOccupancyTest.ABasinFillsExactlyToItsRim (0 ms)
+[ RUN      ] WaterOccupancyTest.ALowNotchInTheRimSetsTheLevelNotTheHighestWall
+[       OK ] WaterOccupancyTest.ALowNotchInTheRimSetsTheLevelNotTheHighestWall (0 ms)
+[ RUN      ] WaterOccupancyTest.DeeperBasinHoldsMoreWaterAtTheSameRim
+[       OK ] WaterOccupancyTest.DeeperBasinHoldsMoreWaterAtTheSameRim (0 ms)
+[ RUN      ] WaterOccupancyTest.BasinFillIsIndependentOfWhichColumnAsks
+[       OK ] WaterOccupancyTest.BasinFillIsIndependentOfWhichColumnAsks (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodIsIndependentOfTheWindowItWasComputedIn
+[       OK ] WaterOccupancyTest.BatchFloodIsIndependentOfTheWindowItWasComputedIn (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodRespectsItsStepBudget
+[       OK ] WaterOccupancyTest.BatchFloodRespectsItsStepBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodStopsAtARidgeLikeTheSingleColumnPathDoes
+[       OK ] WaterOccupancyTest.BatchFloodStopsAtARidgeLikeTheSingleColumnPathDoes (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodGivesEachBodyItsOwnSurface
+[       OK ] WaterOccupancyTest.BatchFloodGivesEachBodyItsOwnSurface (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodLeavesADryWorldDry
+[       OK ] WaterOccupancyTest.BatchFloodLeavesADryWorldDry (0 ms)
+[ RUN      ] WaterOccupancyTest.DownhillOfTheOutletStaysDryHoweverLargeTheBudget
+[       OK ] WaterOccupancyTest.DownhillOfTheOutletStaysDryHoweverLargeTheBudget (0 ms)
+[ RUN      ] WaterOccupancyTest.RiverColumnsAreNeverPaintedByALake
+[       OK ] WaterOccupancyTest.RiverColumnsAreNeverPaintedByALake (0 ms)
+[ RUN      ] WaterOccupancyTest.BatchFloodHandlesDegenerateGrids
+[       OK ] WaterOccupancyTest.BatchFloodHandlesDegenerateGrids (0 ms)
+[----------] 27 tests from WaterOccupancyTest (1 ms total)
+
+[----------] 1 test from WaterRecordTileOccupancyTest
+[ RUN      ] WaterRecordTileOccupancyTest.ARecordTileAsksTheWorldACubeAtATime
+[57.7] per cell: 137 tiles built, 4665600 cell + 0 cube calls (34055 a tile) | shipped: 137 tiles, 6561 cell + 6400 cube calls (95 a tile, 0.003x)
+[57.7] 129600 columns compared (129600 wet), 0 differ
+[       OK ] WaterRecordTileOccupancyTest.ARecordTileAsksTheWorldACubeAtATime (196 ms)
+[----------] 1 test from WaterRecordTileOccupancyTest (196 ms total)
+
+[----------] 5 tests from WorldReads
+[ RUN      ] WorldReads.TypeAndFloorEqualTheRuleOnEveryCube
+[WorldReads] 98304 cubes (empty 97395, cube 216, subdivided 693; 108 platforms): 0 differ from the rule
+[       OK ] WorldReads.TypeAndFloorEqualTheRuleOnEveryCube (3618 ms)
+[ RUN      ] WorldReads.SubVoxelFloorCases
+[       OK ] WorldReads.SubVoxelFloorCases (0 ms)
+[ RUN      ] WorldReads.OccupiedMicroSamplesTheVoxelUnderTheCentre
+[WorldReads] occupiedMicro: 46656 micro cells (25764 solid), 0 differ
+[       OK ] WorldReads.OccupiedMicroSamplesTheVoxelUnderTheCentre (5 ms)
+[ RUN      ] WorldReads.NavigationPathsThroughAFramedDoorOfNewStoreVoxels
+[32m[13:20:57.973] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1025 surfaces in 18 ms on 5 threads[0m
+[32m[13:20:57.973] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:57.973] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[WorldReads] door: a path of 16 nodes through (10, 15)
+[32m[13:20:57.973] [INFO] [PathService] Worker thread stopped[0m
+[32m[13:20:58.093] [INFO] [NPCManager] Built NavGraph (micro mode): 1024 columns, 1024 surfaces in 20 ms on 5 threads[0m
+[32m[13:20:58.093] [INFO] [PathService] Worker thread started[0m
+[32m[13:20:58.093] [INFO] [NPCManager] Built NavGrid: XZ [0,0] to [31,31], 1024 cells (1024 walkable)[0m
+[32m[13:20:58.093] [INFO] [PathService] Worker thread stopped[0m
+[33m[13:20:58.111] [WARN] [NPCManager] Cannot build NavGrid: no chunks loaded[0m
+[       OK ] WorldReads.NavigationPathsThroughAFramedDoorOfNewStoreVoxels (232 ms)
+[ RUN      ] WorldReads.Cost
+[WorldReads] typeAt 49.5 ns per call (1048576 calls), of which the test's store lookup alone 11.0 ns; subVoxelFloor on detailed blocks 2047 ns (100000 calls)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\WorldReadsTest.cpp(326): error: Expected: (floorNs) <= (2000.0), actual: 2046.894 vs 2000
+
+[  FAILED  ] WorldReads.Cost (629 ms)
+[----------] 5 tests from WorldReads (4486 ms total)
+
+[----------] 5 tests from OccupancyTraversal
+[ RUN      ] OccupancyTraversal.TwoLevelSegmentTestEqualsTheMicroMarchOnRandomSegments
+[       OK ] OccupancyTraversal.TwoLevelSegmentTestEqualsTheMicroMarchOnRandomSegments (34 ms)
+[ RUN      ] OccupancyTraversal.AOneMicroWallBlocksTheTwoLevelTestExactlyAsACubeDoes
+[       OK ] OccupancyTraversal.AOneMicroWallBlocksTheTwoLevelTestExactlyAsACubeDoes (0 ms)
+[ RUN      ] OccupancyTraversal.TwoLevelTraceReportsTheMicroMarchHitOnRandomRays
+  tie/diff: ray (24.3899,3.2359,17.2971) dir (1.49153,-0.318796,-0.251343): micro 1 cell (229,26,153) axis 1 | two-level 1 cell (229,26,154) axis 1
+  rays 200000: hits 77643 (in mixed cubes 4006), misses 122357; differ: hit/miss 0, axis 0, cell 1 (max 1 micro); probe trace differs 1
+[       OK ] OccupancyTraversal.TwoLevelTraceReportsTheMicroMarchHitOnRandomRays (600 ms)
+[ RUN      ] OccupancyTraversal.ProbeShapedRaysProbeTraceMatchesPlainCubeWalkDoesNot
+  probe-shaped rays 41850: hits 13169; probe trace differs 1 (hit/miss 0), plain cube walk differs 48
+[       OK ] OccupancyTraversal.ProbeShapedRaysProbeTraceMatchesPlainCubeWalkDoesNot (126 ms)
+[ RUN      ] OccupancyTraversal.LightVisibilityTwoLevelEqualsTheMicroMarch
+  light visibility: visible 16237, blocked 3763, lights in solid 753, differ 0
+[       OK ] OccupancyTraversal.LightVisibilityTwoLevelEqualsTheMicroMarch (44 ms)
+[----------] 5 tests from OccupancyTraversal (807 ms total)
+
+[----------] 35 tests from VoxelLightOccupancy
+[ RUN      ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere
+[       OK ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail
+[       OK ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells
+[       OK ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell
+[       OK ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell (0 ms)
+[ RUN      ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded
+[       OK ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded (0 ms)
+[ RUN      ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot
+[       OK ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve
+[       OK ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates
+[       OK ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage
+[       OK ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage (0 ms)
+[ RUN      ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins
+[       OK ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins (0 ms)
+[ RUN      ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin
+[       OK ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam
+[       OK ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam (211 ms)
+[ RUN      ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall
+[       OK ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall (6 ms)
+[ RUN      ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne
+[       OK ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne (0 ms)
+[ RUN      ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers
+[       OK ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers (0 ms)
+[ RUN      ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot
+[       OK ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes
+[       OK ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes (0 ms)
+[ RUN      ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself
+[       OK ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself (0 ms)
+[ RUN      ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry
+[       OK ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry (0 ms)
+[ RUN      ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps
+[       OK ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt
+[       OK ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt (0 ms)
+[ RUN      ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody
+[       OK ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow
+
+  sky visibility: open 1  doorway-adjacent 0.077375  far corner 0  sealed 0
+
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps
+[       OK ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReportStorageCost
+
+  storage per chunk:
+    8192 solid cubes (terrain)      : 8192 B, 0 mixed cubes
+    256 two-micro wall cells        : 32768 B, 256 mixed cubes
+    (a dense micro bitfield would be 2985984 B)
+
+[       OK ] VoxelLightOccupancy.ReportStorageCost (1 ms)
+[ RUN      ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision
+[       OK ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision
+[       OK ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool
+[       OK ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool (0 ms)
+[ RUN      ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot
+[33m[13:20:59.773] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot (0 ms)
+[ RUN      ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere
+[       OK ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency
+[       OK ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes
+[       OK ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor
+[       OK ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor (0 ms)
+[ RUN      ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged
+[33m[13:20:59.773] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged (0 ms)
+[----------] 35 tests from VoxelLightOccupancy (225 ms total)
+
+[----------] 4 tests from NPCManagerTest
+[ RUN      ] NPCManagerTest.InitiallyEmpty
+[       OK ] NPCManagerTest.InitiallyEmpty (0 ms)
+[ RUN      ] NPCManagerTest.GetNPCReturnsNullIfNotFound
+[       OK ] NPCManagerTest.GetNPCReturnsNullIfNotFound (0 ms)
+[ RUN      ] NPCManagerTest.RemoveNPCReturnsFalseIfNotFound
+[       OK ] NPCManagerTest.RemoveNPCReturnsFalseIfNotFound (0 ms)
+[ RUN      ] NPCManagerTest.SpawnFailsWithoutPhysicsWorld
+[31m[13:20:59.773] [ERROR] [NPCManager] Cannot spawn NPC 'test_npc': PhysicsWorld not set[0m
+[       OK ] NPCManagerTest.SpawnFailsWithoutPhysicsWorld (0 ms)
+[----------] 4 tests from NPCManagerTest (0 ms total)
+
+[----------] 1 test from NPCBehaviorTest
+[ RUN      ] NPCBehaviorTest.InterfaceCallbacks
+[       OK ] NPCBehaviorTest.InterfaceCallbacks (0 ms)
+[----------] 1 test from NPCBehaviorTest (0 ms total)
+
+[----------] 2 tests from NPCContextTest
+[ RUN      ] NPCContextTest.DefaultsAreNull
+[       OK ] NPCContextTest.DefaultsAreNull (0 ms)
+[ RUN      ] NPCContextTest.GetEntityPositionCallback
+[       OK ] NPCContextTest.GetEntityPositionCallback (0 ms)
+[----------] 2 tests from NPCContextTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 220 tests from 24 test suites ran. (17067 ms total)
+[  PASSED  ] 219 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] WorldReads.Cost
+
+ 1 FAILED TEST

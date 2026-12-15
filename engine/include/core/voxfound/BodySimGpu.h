@@ -253,6 +253,7 @@ private:
     Buffer m_stage;                                   // host-visible: uploads and read-backs
     Buffer m_counters;                                // host-visible: per-tick counters
     uint32_t m_nb = 0, m_maxCons = 0, m_parity = 0, m_iterations = 8, m_tick = 0;
+    std::vector<uint8_t> m_passable;                // §3.10: material id -> uploaded as air (load(), edit())
     BodySimGpuStats m_stats;
 };
 

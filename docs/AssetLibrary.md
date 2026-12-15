@@ -61,7 +61,7 @@ dead `items.json` templateFile references. Run it before committing assets.
      handtools are DEFECTS (`lint_voxel_detail.py` enforces).
    - *Furniture/fixtures*: microcubes (regen_furniture.py DSL), dims conforming
      to `object_dimensions.json`.
-   - *Nature*: branch-driven generators (tree_forge/gen_tree) — cubes for
+   - *Nature*: branch-driven generators (the engine's forge-v2 via tree_forge.py) — cubes for
      interior mass, sub/micro shell detail, unconditional (never behind flags).
    - *Buildings*: come from the STRUCTURE GENERATOR, not templates (the
      architecture/ house templates are legacy references).
@@ -89,7 +89,7 @@ dead `items.json` templateFile references. Run it before committing assets.
 |---|---|
 | Weapon/tool/tableware/prop | Add a builder to `tools/gen_items.py` (deterministic DSL; writes template + grips manifest + catalog), add the items.json entry (gripOffset = −manifest grip point), regenerate, verify in-engine (spawn + in-hand screenshot) |
 | Furniture/fixture | `tools/regen_furniture.py` builder + `object_dimensions.json` canon + conformance test |
-| Tree/plant species | `tools/tree_forge.py` / `tools/gen_tree.py --batch tools/tree_library.json` |
+| Tree/plant species | generated in-engine (forge-v2, `docs/FloraAPI.md`); optional `.voxel` bakes: `python tools/tree_forge.py --batch tools/forge_library.json --outdir ...` (a wrapper around `phyxel_floraforge`) |
 | CC0 MagicaVoxel pack | `tools/vox_import.py pack.vox -o resources/templates/<category>/name.voxel --scale fine` (auto-detects RIFF; per-voxel tints) |
 | LLM one-off | `tools/blocksmith_generate.py` → lands in `generated/`; curate (rename/move/polish) before pipelines may use it |
 

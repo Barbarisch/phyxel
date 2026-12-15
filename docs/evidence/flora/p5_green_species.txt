@@ -1,0 +1,64 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraApi.*
+[==========] Running 8 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 8 tests from FloraApi
+[ RUN      ] FloraApi.PreviewEchoesThePlant
+[32m[10:26:14.560] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:26:14.796] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:26:14.796] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:26:14.797] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:26:22.035] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:26:22.036] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.0926 s[0m
+[32m[10:26:22.036] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:26:22.036] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:26:22.036] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PreviewEchoesThePlant (7502 ms)
+[ RUN      ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect
+[32m[10:26:22.063] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:26:22.064] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:26:22.075] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.StateDamageAndPlantEditEchoAndTakeEffect (6528 ms)
+[ RUN      ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect
+[32m[10:26:28.591] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:26:28.592] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:26:28.600] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[       OK ] FloraApi.GrowthPlaceAndStandAgeEchoAndTakeEffect (5837 ms)
+[ RUN      ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+[32m[10:26:34.429] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:26:34.429] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:26:34.437] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:26:34.439] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 0 voxels
+[       OK ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow (14756 ms)
+[ RUN      ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten
+[32m[10:26:49.186] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:26:49.186] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:26:49.194] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.PinActsFromNowSetAgeNeverRevivesAndPlacedPlantsAreNotOverwritten (78679 ms)
+[ RUN      ] FloraApi.AStructureLotsFelledTreeNeverRegrows
+[32m[10:28:07.868] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:28:07.869] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:28:07.876] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:28:07.878] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[lot regrowth] +400 y: lot plant gone gen 0 (noRegrow 1), tree matter over the 3 x 3 m lot 0; CONTROL (an ordinary fell): dead gen 2, tree matter over its stem 12605
+[       OK ] FloraApi.AStructureLotsFelledTreeNeverRegrows (14112 ms)
+[ RUN      ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand
+[32m[10:28:21.982] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:28:21.982] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:28:21.989] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:28:21.991] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot old stand] at (8146, 134) hazel layer 1 placed 0: life gone gen 0 age 65.0; after the clear: felled 1 noRegrow 1
+[clear_lot old stand] 5 plants felled by the call; 1 live plants rooted in the lot, 0 not felled: 
+[       OK ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand (3803 ms)
+[ RUN      ] FloraApi.SpeciesListsEveryTableEntryWithFormAndLifespan
+[32m[10:28:25.785] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:28:25.785] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:28:25.793] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[       OK ] FloraApi.SpeciesListsEveryTableEntryWithFormAndLifespan (8 ms)
+[----------] 8 tests from FloraApi (131228 ms total)
+
+[----------] Global test environment tear-down
+[==========] 8 tests from 1 test suite ran. (131228 ms total)
+[  PASSED  ] 8 tests.

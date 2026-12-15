@@ -1,0 +1,234 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(76): error: Expected: (p.cells) > (100u), actual: 0 vs 100
+"forge_oak_m"
+
+[  FAILED  ] FloraForge.EveryLibraryEntryGeneratesConnected (0 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(92): error: Expected: (a.cells) > (0u), actual: 0 vs 0
+
+[  FAILED  ] FloraForge.DeterministicPerSeedAndDifferentAcrossSeeds (0 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(107): error: Expected: (p.cells) > (0u), actual: 0 vs 0
+
+[  FAILED  ] FloraForge.VoxelTextCoversEveryCellOnce (0 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_acacia_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_acacia_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_autumn_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_autumn_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_birch_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_birch_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_glow_blue: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_glow_green: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_leafy_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_leafy_s: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_round: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_bush_s: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_dead_m: height reach cells nodes 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_dead_s: height reach cells nodes 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_elder_oak_xl: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_elder_oak_xxl: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_enchanted_oak: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_enchanted_oak_s: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_fir_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_fir_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_jungle_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_jungle_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_oak_hero: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_oak_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_oak_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_oak_sparse: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_palm_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_palm_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_pine_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_pine_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_redwood_xl: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_redwood_xxl: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_spruce_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_spruce_m: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_spruce_s: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_willow_l: height reach cells nodes leaf fraction 
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(202): error: Value of: miss.empty()
+  Actual: false
+Expected: true
+forge_willow_m: height reach cells nodes leaf fraction 
+
+[  FAILED  ] FloraForge.StatisticalParityWithThePythonForge (1 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(228): error: Value of: parityMisses(cppMeans(r, int(e["runs"].size())), pyMeans(e["runs"]), false).empty()
+  Actual: false
+Expected: true
+forge_birch_m
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(228): error: Value of: parityMisses(cppMeans(r, int(e["runs"].size())), pyMeans(e["runs"]), false).empty()
+  Actual: false
+Expected: true
+forge_oak_m
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(228): error: Value of: parityMisses(cppMeans(r, int(e["runs"].size())), pyMeans(e["runs"]), false).empty()
+  Actual: false
+Expected: true
+forge_oak_m
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(228): error: Value of: parityMisses(cppMeans(r, int(e["runs"].size())), pyMeans(e["runs"]), false).empty()
+  Actual: false
+Expected: true
+forge_oak_hero
+
+[  FAILED  ] FloraForge.ParityDetectsPortingFaults (0 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(259): error: Expected: (g->cells) > (0u), actual: 0 vs 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(259): error: Expected: (g->cells) > (0u), actual: 0 vs 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(259): error: Expected: (g->cells) > (0u), actual: 0 vs 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraForgeTest.cpp(259): error: Expected: (g->cells) > (0u), actual: 0 vs 0
+
+[  FAILED  ] FloraForge.CacheIsSingleFlightAndCapped (118 ms)
+[==========] 7 tests from 1 test suite ran. (246 ms total)
+[  PASSED  ] 1 test.

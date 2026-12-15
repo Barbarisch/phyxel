@@ -122,7 +122,7 @@ engine/      phyxel_core — engine library (include/ + src/, by domain: core gr
 editor/      phyxel_editor — development application (Application, scripting, AI, MCP)
 examples/    minimal_game — reference GameCallbacks standalone
 tests/       unit + integration/ + benchmark/ + stress/ + e2e/
-tools/       create_project.py, package_game.py, gen_tree.py, phyxel-cli, phyxel-gamedev skills, asset pipeline
+tools/       create_project.py, package_game.py, tree_forge.py (flora CLI wrapper), phyxel-cli, phyxel-gamedev skills, asset pipeline
 scripts/     mcp/ (MCP server), world gen
 resources/   templates, textures, animated_characters, rpg, ui, sounds, biomes.json, materials.json
 shaders/     GLSL + compiled SPIR-V

@@ -13,6 +13,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include <unistd.h>
 #endif
 #include "Application.h"
+#include "core/voxfound/Collides.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
@@ -27,6 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/FarTerrainManager.h"
 #include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
+#include "graphics/FoliageRenderPipeline.h"  // TreeSystemPlan phase 4: the sprig pre-pass A/B knob
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
 #include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/ChunkUpdateHitchPlan.md)
@@ -2440,6 +2442,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_cameraPanel->setInputManager(inputManager);
     m_cameraPanel->setGameplayController(&cameraCtl_, &gameplayRigOverride_);
 
+    // docs/TreeSystemPlan.md phase 5: the flora panel -- every action through the flora API (VoxFoundWorld)
+    m_floraPanel = std::make_unique<Editor::FloraPanel>();
+    m_floraPanel->setApi([this](const std::string& action, const nlohmann::json& params) -> nlohmann::json {
+        if (!vfw) return {{"error", "no switched world"}};
+        return vfw->handleFloraApi(action, params);
+    });
+    m_floraPanel->setCrosshair([this]() -> std::optional<glm::vec3> {
+        if (!voxelInteractionSystem || !voxelInteractionSystem->hasHoveredCube()) return std::nullopt;
+        const auto& loc = voxelInteractionSystem->getCurrentHoveredLocation();
+        return glm::vec3(loc.worldPos) + glm::vec3(0.5f, 1.0f, 0.5f);   // the hovered cube's top centre (m)
+    });
+
     // Create the texture editor panel
     m_textureEditor = std::make_unique<Editor::TextureEditorPanel>();
     m_textureEditor->setVulkanDevice(vulkanDevice);
@@ -3222,6 +3236,7 @@ void Application::run() {
             if (m_cameraPanel && m_showCameraPanel) {
                 m_cameraPanel->render(&m_showCameraPanel);
             }
+            if (m_floraPanel && m_showFloraPanel) m_floraPanel->render(&m_showFloraPanel);   // TreeSystemPlan phase 5
 
             if (m_bestiaryPanel && m_showBestiaryPanel) {
                 m_bestiaryPanel->tick(deltaTime);
@@ -4040,6 +4055,23 @@ void Application::vfwBind() {
     vfw->profiler = performanceProfiler;
     if (!vfw->applyWaterSpanEdit) vfw->applyWaterSpanEdit = [this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); };
     if (!vfw->processAPICommands) vfw->processAPICommands = [this] { processAPICommands(); };
+    // TreeSystemPlan §3.4 solid-only deferral: every animated character's body = the union of its bone AABBs
+    if (!vfw->characterBoxes)
+        vfw->characterBoxes = [this] {
+            std::vector<std::pair<glm::vec3, glm::vec3>> out;
+            if (!entityRegistry) return out;
+            entityRegistry->forEach([&](const std::string&, Scene::Entity* e) {
+                auto* ch = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+                if (!ch) return;
+                glm::vec3 mn(1e30f), mx(-1e30f);
+                for (const auto& b : ch->getBoneAABBs()) {
+                    mn = glm::min(mn, b.center - b.halfExtents);
+                    mx = glm::max(mx, b.center + b.halfExtents);
+                }
+                if (mn.x <= mx.x) out.push_back({mn, mx});
+            });
+            return out;
+        };
 }
 
 void Application::update(float deltaTime) {
@@ -8378,7 +8410,7 @@ static bool handleNavGridQueryCommand(
             const int sx = cmd.params.value("x", 0), sy = cmd.params.value("y", 0), sz = cmd.params.value("z", 0);
             const int radiusCells = cmd.params.value("radius", 6);
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
-                return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));   // §3.10
             };
             Core::AgentBox box;
             Core::TraversalProbe probe(occ, box);
@@ -8579,7 +8611,8 @@ static bool handlePlacedObjectCommand(
             auto logCount = [vfw](int x, int y, int z) -> int {
                 if (!vfw) return 0;
                 const auto c = vfw->cubeContent(glm::ivec3(x, y, z));
-                const auto it = c.byMaterial.find("Log");
+                static const std::string kFencePostMaterial = "Log";   // the structure fence's post material (not flora)
+                const auto it = c.byMaterial.find(kFencePostMaterial);
                 return it == c.byMaterial.end() ? 0 : static_cast<int>((it->second * 729 + 256) / 512);
             };
             std::vector<Core::FencePost> fencePosts;
@@ -8813,7 +8846,7 @@ static bool handlePlacedObjectCommand(
                     isGhost = (wallCells > 0 && wallHits == 0);
                 } else {
                     // Legacy record (no plan): NON-FLORA evidence in the box (a tree overlapping it is not a building).
-                    auto isFlora = [](const std::string& mat) { return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0; };
+                    auto isFlora = [](const std::string& mat) { return Core::VoxFound::isTreeMatter(mat); };   // §3.10
                     int evidence = 0;
                     for (int x = o.boundingMin.x; x <= o.boundingMax.x && evidence < 8; ++x)
                         for (int y = o.boundingMin.y; y <= o.boundingMax.y && evidence < 8; ++y)
@@ -9455,6 +9488,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             if (cmd.params.contains("enabled")) {
                 renderCoordinator->setFoliageEnabled(cmd.params.value("enabled", true));
             }
+            // TreeSystemPlan phase 4: {"prepass":bool} -- the switched world's sprig depth pre-pass (A/B)
+            if (cmd.params.contains("prepass") && renderCoordinator->getFoliagePipeline())
+                renderCoordinator->getFoliagePipeline()->params().voxFoundPrepass = cmd.params.value("prepass", false);
             renderCoordinator->setFoliageParams(
                 cmd.params.value("cardSize",       -1.0f),
                 cmd.params.value("windStrength",   -1.0f),
@@ -10081,10 +10117,8 @@ void Application::updateHeldItem() {
 bool Application::tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, float yaw) {
     if (!heldDef || !chunkManager || !animatedCharacter) return false;
 
-    auto isTrunk = [](const std::string& m) { return m.rfind("Log", 0) == 0; };
-    auto isFlora = [](const std::string& m) {
-        return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
-    };
+    auto isTrunk = [](const std::string& m) { return Core::VoxFound::isFloraWood(m); };   // §3.10: by category
+    auto isFlora = [](const std::string& m) { return Core::VoxFound::isTreeMatter(m); };   // §3.10: tree matter
 
     // The bite point is the AXE HEAD's actual world position at the hit frame â€”
     // the held axe is a live kinematic object riding the hand bone, so the blade
@@ -15894,6 +15928,7 @@ void Application::registerWorldForgeCommands() {
         const bool visible = cmd.params.value("visible", true);
         if (panel == "world_map") m_showWorldMapPanel = visible;
         else if (panel == "camera") m_showCameraPanel = visible;
+        else if (panel == "flora") m_showFloraPanel = visible;   // TreeSystemPlan phase 5
         else if (panel == "properties") m_showProperties = visible;
         else {
             r = {{"error", "unknown panel '" + panel + "' (world_map, camera, properties)"}};
@@ -17133,6 +17168,14 @@ void Application::registerEffectsCommands() {
     // Tree-LOD harness support: the deterministic flora plan near a coordinate â€” the SAME
     // planFlora both near stamping and the far tiers consume, so a harness can aim its
     // camera ladder at a real tree instead of guessing from screenshots.
+    // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API -- one handler per action, all through
+    // VoxFoundWorld::handleFloraApi (the Python flora module calls the same function)
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
+        const std::string action = a;
+        reg.on("flora_" + action, [this, action](const Core::APICommand& cmd, nlohmann::json& r) {
+            r = vfw ? vfw->handleFloraApi(action, cmd.params) : nlohmann::json{{"error", "no VoxFound world"}};
+        });
+    }
     reg.on("flora_plan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         auto* gen = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (!gen) { r = {{"error", "no streaming generator (world.streaming required)"}}; return; }
@@ -17144,7 +17187,8 @@ void Application::registerEffectsCommands() {
         for (const auto& p : plan) {
             trees.push_back({{"template", p.templateName}, {"x", p.worldX},
                              {"y", p.surfaceY}, {"z", p.worldZ},
-                             {"procedural", p.procedural}});
+                             // forge-v2 (docs/TreeSystemPlan.md 2c): the species + the planned water depth it grows in
+                             {"species", p.species}, {"water_depth", p.waterDepth}});
         }
         r = {{"success", true}, {"count", plan.size()}, {"trees", trees}};
     });
@@ -20820,6 +20864,7 @@ void Application::renderMainMenuBar() {
             ImGui::MenuItem("Properties", nullptr, &m_showProperties);
             ImGui::MenuItem("World Outliner", nullptr, &m_showWorldOutliner);
             ImGui::MenuItem("Camera", nullptr, &m_showCameraPanel);
+            ImGui::MenuItem("Flora", nullptr, &m_showFloraPanel);   // TreeSystemPlan phase 5
             ImGui::MenuItem("World Map", nullptr, &m_showWorldMapPanel);
             ImGui::MenuItem("Room Patch Transactions", nullptr, &m_showRoomPatchPanel);
 #ifdef _WIN32

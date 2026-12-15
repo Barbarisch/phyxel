@@ -1,0 +1,37 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRecords.AHeld*:FloraRuntime.ChunkRevisions*:FloraRuntime.ApplyGenerated*
+[==========] Running 3 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRecords
+[ RUN      ] FloraRecords.AHeldPlantKeepsWhatItShowsAcrossTwoReStamps
+[held] job 1 shows T 0.0, job 2 shows T 10.0 (both must be the original 0); placed oak present: 0 / 0
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRecordsTest.cpp(278): error: Expected equality of these values:
+  T2
+    Which is: 10
+  0.0
+    Which is: 0
+the second hold keeps what the plant SHOWS, not the newest applied state
+
+[  FAILED  ] FloraRecords.AHeldPlantKeepsWhatItShowsAcrossTwoReStamps (0 ms)
+[----------] 1 test from FloraRecords (0 ms total)
+
+[----------] 2 tests from FloraRuntime
+[ RUN      ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[       OK ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice (4360 ms)
+[ RUN      ] FloraRuntime.ChunkRevisionsSeeEditsNextDoorAndNeverRepeat
+[revision] chunk 1 before 2, after an edit next door 2; a re-inserted chunk 4 (seen before: 0)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(625): error: Expected: (y0) != (y1), actual: 2 vs 2
+an edit next door renews the neighbour's revision (its border plane changed)
+
+[  FAILED  ] FloraRuntime.ChunkRevisionsSeeEditsNextDoorAndNeverRepeat (4029 ms)
+[----------] 2 tests from FloraRuntime (8389 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 2 test suites ran. (8390 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FloraRecords.AHeldPlantKeepsWhatItShowsAcrossTwoReStamps
+[  FAILED  ] FloraRuntime.ChunkRevisionsSeeEditsNextDoorAndNeverRepeat
+
+ 2 FAILED TESTS

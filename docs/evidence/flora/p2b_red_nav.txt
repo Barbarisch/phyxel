@@ -1,0 +1,22 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPassable.Navigation*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraPassable
+[ RUN      ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[32m[11:19:22.251] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(166): error: Value of: through.found
+  Actual: false
+Expected: true
+no path through the leaf hedge
+
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk (26 ms)
+[----------] 1 test from FloraPassable (26 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (26 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+
+ 1 FAILED TEST

@@ -1,0 +1,980 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+[32m[14:04:51.448] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:04:51.687] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:04:51.687] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:04:51.688] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:04:59.352] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:04:59.353] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.51721 s[0m
+[32m[14:04:59.353] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:04:59.353] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:04:59.353] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:04:59.380] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:04:59.381] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:04:59.392] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:05:05.976] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:05:05.976] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:05:05.984] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[32m[14:05:11.579] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:05:11.579] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:05:11.588] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:05:11.589] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 0 voxels
+[32m[14:05:26.452] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:05:26.453] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:05:26.459] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:06:47.267] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:06:47.268] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:06:47.275] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:06:47.276] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[lot regrowth] +400 y: lot plant gone gen 0 (noRegrow 1), tree matter over the 3 x 3 m lot 0; CONTROL (an ordinary fell): dead gen 2, tree matter over its stem 12605
+[damage] oak age 300: 1564309 cells; notch removed 1696 (outside band 0, wrong side 0)
+[32m[14:07:03.234] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:07:03.234] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:07:03.242] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage (c)] voxels changed by the severed + notched records: 104563; chunk vs whole: 0 differ
+[32m[14:07:18.405] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:07:18.405] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:07:18.406] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:07:18.413] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage gen] bracken felled in generation 0; at G 76.5 generation 2+ alive: 72 plant voxels at its stem
+[notch decay] cells at/above the 1 m notch: stage 5 190530, stage 6 0, stage 7 0; below at 6: 26703
+[edit layer] layer 601 B, full snapshot 3620 B
+[32m[14:07:29.228] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:07:29.228] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:07:29.235] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[edit layer (b)] kapok at (8191,63) straddles 255|256; the edit removed 6528 of its voxels in A; the 40-year advance changed 164361 voxels in A; A (edit layer) vs whole: 0 differ; B vs whole: 0 differ; full snapshot (control): 164361 differ; blobs 465 / 158496 B
+[32m[14:08:04.507] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g1] worst lights per enchanted oak 4 (per-block scan 0); plant lights over 9 oaks 36
+[32m[14:08:05.487] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:08:05.491] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:08:05.491] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:08:05.498] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[g2] whole region: 78 lights from 36 glowing plants (stamped 275); chunk by chunk: 78 lights
+[g2] control (owned by chunk area incl. margin): 90 lights (12 duplicates)
+[32m[14:08:14.735] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g3] enchanted_oak total intensity by decay stage: 0:6.000 1:4.800 2:3.600 3:2.400 4:1.200 5:0.000 6:0.000 7:0.000 8:0.000 
+[g3] glow_bush total intensity by decay stage: 0:2.000 1:0.000 2:0.000 3:0.000 4:0.000 5:0.000 6:0.000 7:0.000 8:0.000 
+[32m[14:08:15.283] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:08:15.283] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:08:15.290] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[growth] voxels differing between G = 0 and G = 120: 17203779
+[32m[14:08:26.710] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:08:26.711] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_flora_layers_test\_biomes.json[0m
+[32m[14:08:26.724] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:08:26.725] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_flora_layers_test\_biomes.json[0m
+[32m[14:08:26.725] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 1 biome tunings)[0m
+[twig] oak: 3488 twig cells, 258936 log cells
+[twig] birch: 1238 twig cells, 79960 log cells
+[twig] scots_pine: 1618 twig cells, 118173 log cells
+[32m[14:09:33.877] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:33.879] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:33.881] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:33.882] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:33.884] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.053] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.069] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.071] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.072] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.073] [INFO] [MaterialRegistry] Added material 'TestTwigRuntimeAlias' (ID 133)[0m
+[32m[14:09:35.073] [INFO] [MaterialRegistry] Removed material 'TestTwigRuntimeAlias'[0m
+[32m[14:09:35.074] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.076] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:09:35.077] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[nav build] exists reads 66.80 ms, colliding reads 67.90 ms (1.02x)
+[32m[14:09:35.506] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:09:35.506] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/tests/core/data/flora_pool_v1_biomes.json[0m
+[32m[14:09:35.516] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[pool-v1 digest] 11514005031098679513
+[32m[14:09:36.252] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:09:36.253] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:09:36.260] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:09:50.926] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:09:50.926] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:09:50.934] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[forge-v2 region] planned 439 stamped 425 gone 12 missing 0; by species: acacia 4 apple 2 barrel_cactus 24 birch 1 bracken 94 enchanted_oak 3 fly_agaric 74 foxglove 74 glow_bush 12 hazel 22 kapok 1 male_fern 54 maple 1 oak 5 prickly_pear 35 redwood 1 saguaro 8 scots_pine 2 spruce 8
+[32m[14:09:59.814] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:09:59.815] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:09:59.822] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[gate] 252 plants checked
+[32m[14:10:13.595] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:13.596] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:13.604] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[pool-v1 item-less digest] 11514005031098679513
+[32m[14:10:14.459] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:14.459] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:14.460] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_legacy_world.db[0m
+[32m[14:10:14.466] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:10:14.468] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:10:14.468] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:14.469] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:14.469] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/tests/core/data/flora_pool_v1_biomes.json[0m
+[32m[14:10:14.469] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:14.474] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:10:14.481] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[plan cost] terrain build 64.4 ms; forge-v2 plan 77.7 ms (59 plants, 1.21x terrain); pool-v1 plan 7.0 ms (33 plants)
+[32m[14:10:17.838] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:17.839] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:17.846] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[margin] worst reach 26.41 m (redwood age 2200.000000 seed 3), margin 28 m
+[32m[14:10:44.553] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:44.553] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:44.554] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:44.554] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:44.561] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:10:44.570] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:10:44.577] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:10:57.613] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:57.614] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:57.622] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[33m[14:10:57.626] [WARN] [WorldGenerator] flora: this world was made by flora generator v3, this build is v2 -- newly generated chunks may not match the saved ones at their borders[0m
+[32m[14:10:57.626] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:10:57.627] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:10:57.627] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:10:57.634] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground wood] 4 windows, 926 gated columns, 190 plants, 2421 wood columns
+[32m[14:11:29.774] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:29.774] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[14:11:29.779] [ERROR] [WorldGenerator] flora: forge-v2 recipe but the species table does not load (parse error: [json.exception.parse_error.101] parse error at line 1, column 4: syntax error while parsing object key - invalid literal; last read: '{ th'; expected string literal) -- flora OFF for this world[0m
+[32m[14:11:29.779] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:29.781] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:29.782] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[14:11:29.791] [ERROR] [WorldGenerator] flora: species table margin 40 m is over the 32 m cap (§3.7: a plant would reach past the chunk margin and show chunk seams) -- flora OFF for this world[0m
+[32m[14:11:29.791] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:29.791] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:29.792] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:29.800] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground radius] 1464 plants checked, 0 over the bound
+[32m[14:11:44.748] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[14:11:44.749] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.754] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.754] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.754] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[14:11:44.755] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.759] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[14:11:44.761] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.761] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.761] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[14:11:44.763] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.763] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[14:11:44.763] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[14:11:44.763] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[14:11:44.767] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.770] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[14:11:44.770] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.775] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.775] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.775] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[14:11:44.775] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.779] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[14:11:44.781] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.782] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.782] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[14:11:44.783] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.783] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[14:11:44.783] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[14:11:44.784] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[14:11:44.787] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.789] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.794] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.797] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.797] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[14:11:44.798] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.799] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.799] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.799] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[14:11:44.800] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.801] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[14:11:44.802] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[14:11:44.802] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.802] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.802] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[14:11:44.802] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.802] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[14:11:44.803] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[14:11:44.803] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[14:11:44.804] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.805] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.809] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.811] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.811] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[14:11:44.812] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.812] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.812] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.812] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[14:11:44.813] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.814] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[14:11:44.816] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[14:11:44.816] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.816] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.816] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[14:11:44.816] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.816] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[14:11:44.816] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[14:11:44.816] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[14:11:44.818] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.818] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[14:11:44.819] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.823] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:11:44.823] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[14:11:44.823] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[14:11:44.824] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.825] [INFO] [GameDefinitionLoader] World: new recipe with pool-v1 flora (existing chunks or no world.db)[0m
+[32m[14:11:44.825] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[14:11:44.825] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.826] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.826] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[14:11:44.826] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.826] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[14:11:44.826] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[14:11:44.826] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[14:11:44.828] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:11:44.829] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.829] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:44.834] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:44.835] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.835] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:44.842] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:44.843] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:44.849] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:54.965] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:54.966] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[14:11:54.973] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[14:11:54.973] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:54.973] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:54.974] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[14:11:54.978] [ERROR] [WorldGenerator] flora: forge-v2 recipe without its species / map snapshot -- flora OFF[0m
+[32m[14:11:54.978] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:54.979] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:54.979] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:54.994] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:54.994] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[14:11:54.997] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[14:11:54.997] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:11:54.998] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:54.998] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:55.006] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] kapok at (8182,116): implicit age 106.9, dead record -> dead decay 6
+[32m[14:11:57.021] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:11:57.021] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:11:57.028] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] voxels changed by a dead record + a placed oak: 3101152
+[32m[14:12:14.971] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: :memory:[0m
+[32m[14:12:14.971] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[14:12:14.972] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[14:12:14.972] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:12:14.973] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:12:14.980] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[held] job 1 shows T 0.0, job 2 shows T 0.0 (both must be the original 0); placed oak present: 0 / 0
+[32m[14:12:27.704] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:12:27.705] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:12:27.712] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 13799; the 40-year tick changed 160123 voxels; resident recomposed vs expected: 0 differ (edits lost 0); streamed-after-tick vs resident: 0 differ
+[32m[14:12:38.726] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:12:38.726] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:12:38.734] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[restamp] 91 plants stamped at G=40; diff: 5 groups (5 plants), 45809 voxels; orphan 0, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[whole chunk] 5108 changed cells; incremental vs whole: voxels 0, chunks with face sets differing 0, sprig sets 0, connectivity 0, base voxels 0; changes listed 3663 + 1445; control (no neighbour edits in the margin) differs: yes
+[revision] chunk 1 before 2, after an edit next door 5; a re-inserted chunk 6 (seen before: 0)
+[32m[14:13:20.483] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:13:20.483] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:20.484] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:13:20.491] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[worker cost] +0.1 y tick: planFlora over the area + 28 m margin 181 ms (127 plants); stamped 122
+[worker cost] the SAME state stamped again: 213 ms, 0 plant generations (cache: 1194 entries, 163 MB)
+[checkpoint] A stamps done
+[checkpoint] B cur built
+[checkpoint] C diff
+[checkpoint] D compress
+[checkpoint] E expand+border
+[checkpoint] F faces
+[checkpoint] G sprigs
+[checkpoint] H whole
+[worker cost] +0.1 y tick: flora stamp 773 ms (vs 611 ms for the 25-year jump)
+[worker cost] forest chunk (124 plants at G 25, 152336 changed voxels): terrain area 169 ms; flora stamp 3190 ms (G 0) / 611 ms (G 25); diff 33 ms; compress 28 ms; pass 2: expand+border 275 ms, faces 3174 ms (38802), sprigs 24 ms (12139), whole rebuild total 4394 ms
+[32m[14:13:34.444] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:34.445] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:13:34.452] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[drawn age] 3734 samples: ahead 0, backwards 0, a voxel behind 0; forest +0.1 y: 1 of 45 live plants redrawn
+[32m[14:13:37.022] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:37.022] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:13:37.029] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[rig E] aquatic: cattail 2 common_reed 8 pondweed 16 water_lily 6 | land:
+[rig E wide] land plants 89 (riparian 0), violations 0
+[32m[14:13:37.239] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:37.239] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:13:37.247] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:13:37.268] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:37.269] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[adapter] window 48x48 at (936,1128): 305 wet columns, 305 flowing, 37 where the span overstates the real depth by > 0.25 m
+[32m[14:13:57.028] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:13:57.029] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:13:57.037] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[aquatic region] stamped 136 (aquatic 31) missing 0 empty 0
+[32m[14:14:04.402] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:14:04.402] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[stem ground] 221 wet columns, 23 where the built stem ground differs from the column-centre rule
+[32m[14:14:06.045] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:14:06.045] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[large window] 200x200: 952 wet columns, 0 differ from the tiled path
+[32m[14:14:12.341] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f79a] seed 7 at (8126,6,63): reference 331.6 ms, fast 137.2 ms
+[32m[14:14:12.817] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f79a] seed 7 at (512,7,-256): reference 324.3 ms, fast 133.0 ms
+[32m[14:14:13.280] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:14:13.515] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1050 bodies[0m
+[32m[14:14:13.516] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[f79a] seed 12345 at (-1024,-5,768): reference 340.8 ms, fast 137.3 ms
+[32m[14:14:14.001] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f79a] 4 chunks (flora on): 1 thread 2438 ms, 4 threads 1428 ms
+[bodies] free box: m 325.000 kg, I 8.46354 / 28.77604 / 33.85417 kg m^2, v 0.09231 m/s, |w| 8.55e-02
+[bodies] rigs x sweep: 557 bodies (51237 voxels), 494 crumbs
+[bodies] 300 random hits: 1491 bodies (239168 voxels), 1037 crumbs
+[bodies] 20 hits in a row: 988 of 1152 voxels removed, 31 bodies, 66 crumbs
+[bodies] large wall E/T   150: 59 bodies, 87 crumbs, extraction 0.26 ms (best of 5)
+[bodies] large wall E/T  1000: 468 bodies, 651 crumbs, extraction 1.30 ms (best of 5)
+[bodies] large wall E/T  2500: 947 bodies, 1407 crumbs, extraction 2.46 ms (best of 5)
+[body draw] D1: 1150 bodies, 27766 faces, all exact
+[body draw] D2: 21 bodies, 638 faces built once; body 0 moved 0.97 m over 300 ticks
+[body draw] D3: 1552 corners; worst 0 m (whole-metre camera), 1.06e-07 m (any camera)
+[body draw] D4: 21 bodies turned up to 161.7 deg; worst corner 3.45e-07 m, normal 1.3e-07, |n|-1 8.77e-08
+[body draw] D5 large wall E/T 1000: 468 bodies, 27217 faces (326604 B), faces per body median 43 max 196; build 8.69 ms, poses 0.0119 ms (best of 5)
+[body draw] D5 large wall E/T 2500: 947 bodies, 54493 faces (653916 B), faces per body median 43 max 196; build 17.32 ms, poses 0.0221 ms (best of 5)
+[body draw] C1: 200000 tests, 60316 with a box point inside, 61210 kept, 0 violations; looking away keeps 0 of 2000
+[body rest] R1a: 900 ticks checked, 27 bodies baked (6 rigid), 748 voxels, 717 refused, 14 woken, 0 overwritten; left 1 (awake 0, recent 0, refused 1); 1531 ms
+[body rest] R4: 27 bakes, 22 % rigid; shift mean 0.0375 m (0.30 vx), max 0.1624 m (1.30 vx); woken bodies moved at most 0.0409 m
+[body rest] R4 refused x717:  has its cell outside the world grid
+[body rest] R4 resample bakes: 0 within the 10-deg snap (rigid cells were taken); snap angles: 21 19 14 31 37 22 19 19 36 38 32 19 37 15 55 36 48 53 40 44 32 
+[body rest] R5: world hash 48690e7c79926feb both runs, 27 bakes in the same order
+[body rest] R1b: 916 bodies, 200 ticks all conserved; baked 533 (530 rigid, 0 refused) during, 350 (297 rigid, 0 refused) in the final pass; 33 bodies left; sim 135.0 ms/tick, rest pass 0.064 ms/tick (worst 10.96)
+[body rest] R3 90 deg: rigid, shift mean 0.28 vx max 0.28 vx, snap 0.0 deg
+[body rest] R3 30 deg: resample, shift mean 0.36 vx max 0.58 vx, snap 30.0 deg
+[body rest] R7 extraction poses: 916 bodies, 916 baked (916 rigid, 0 refused), 84182 voxels, 14.12 ms
+[body rest] R7 random rotations: 916 bodies, 914 baked (2 rigid, 2 refused), 83734 voxels, 126.92 ms
+[body rest] R7 idle pass: 0.0020 ms (best of 20)
+[body rest] F55c parts (cell set 0): choose 0.07 grid 0.11 plan 23.00 apply 0.61 wake 0.86 remove 0.51 ms
+[body rest] F55c parts (cell set 1): choose 0.05 grid 0.07 plan 11.96 apply 0.59 wake 0.91 remove 0.41 ms
+[body rest] F55c H1/H2 extraction poses: 916 plans, 0 differ, worlds equal; 916 baked; F5.4 test 25.15 ms, cell set 14.00 ms
+[body rest] F55c parts (cell set 0): choose 0.04 grid 0.08 plan 438.33 apply 0.67 wake 1.13 remove 0.42 ms
+[body rest] F55c parts (cell set 1): choose 0.04 grid 0.08 plan 123.57 apply 0.66 wake 1.14 remove 0.45 ms
+[body rest] F55c H1/H2 random rotations: 916 plans, 0 differ, worlds equal; 914 baked; F5.4 test 440.67 ms, cell set 125.94 ms
+[body rest] F55c H1 blast: 676 plans compared over 900 ticks, 0 differ; 27 baked
+[body rest] F55c H3 tick 0: 0.010 ms (choose 0.009 grid 0.000 plan 0.000 apply 0.000 wake 0.000 remove 0.000; 0 baked)
+[body rest] F55c H3 tick 11: 0.023 ms (choose 0.022 grid 0.000 plan 0.000 apply 0.000 wake 0.000 remove 0.000; 0 baked)
+[body rest] F55c H3 tick 59: 0.765 ms (choose 0.047 grid 0.079 plan 0.063 apply 0.004 wake 0.005 remove 0.564; 4 baked)
+[body rest] F55c H3 tick 62: 0.934 ms (choose 0.039 grid 0.075 plan 0.057 apply 0.004 wake 0.004 remove 0.752; 4 baked)
+[body rest] F55c H3 tick 64: 0.964 ms (choose 0.036 grid 0.132 plan 0.084 apply 0.005 wake 0.005 remove 0.699; 4 baked)
+[body rest] F55c H3 tick 65: 1.237 ms (choose 0.043 grid 0.079 plan 0.058 apply 0.003 wake 0.004 remove 1.045; 4 baked)
+[body rest] F55c H3 tick 68: 1.342 ms (choose 0.044 grid 0.085 plan 0.081 apply 0.005 wake 0.006 remove 1.118; 4 baked)
+[body rest] F55c H3 tick 69: 1.557 ms (choose 0.033 grid 0.076 plan 0.066 apply 0.003 wake 0.005 remove 1.370; 4 baked)
+[body rest] F55c H3 tick 71: 1.735 ms (choose 0.033 grid 0.079 plan 0.084 apply 0.004 wake 0.005 remove 1.526; 4 baked)
+[body rest] F55c H3 tick 73: 1.743 ms (choose 0.030 grid 0.078 plan 0.126 apply 0.006 wake 0.006 remove 1.494; 4 baked)
+[body rest] F55c H3 tick 74: 2.265 ms (choose 0.031 grid 0.078 plan 0.081 apply 0.005 wake 0.006 remove 2.060; 4 baked)
+[body rest] F55c H3 tick 78: 2.415 ms (choose 0.025 grid 0.083 plan 0.081 apply 0.005 wake 0.006 remove 2.211; 4 baked)
+[body rest] F55c H3 tick 79: 2.677 ms (choose 0.024 grid 0.076 plan 0.095 apply 0.006 wake 0.007 remove 2.466; 4 baked)
+[body rest] F55c H3 tick 81: 3.215 ms (choose 0.025 grid 0.085 plan 0.061 apply 0.003 wake 0.005 remove 3.030; 4 baked)
+[body rest] F55c H3 tick 86: 3.619 ms (choose 0.018 grid 0.078 plan 0.142 apply 0.006 wake 0.009 remove 3.362; 4 baked)
+[body rest] F55c H3 tick 88: 4.063 ms (choose 0.016 grid 0.083 plan 0.110 apply 0.006 wake 0.008 remove 3.837; 4 baked)
+[body rest] F55c H3 tick 90: 4.480 ms (choose 0.017 grid 0.102 plan 0.138 apply 0.006 wake 0.009 remove 4.202; 4 baked)
+[body rest] F55c H3: cap 4, 120 ticks conserved; 140 baked in 35 passes, 0 passes over the cap, 0 overwritten; worst pass 4.480 ms
+[body rest] F55c H3: worst pass without the reference's remove 0.278 ms
+[body rest] F55c H4 extraction poses: 2 chunks, 229 passes (cap 4), 916 baked, 19 checks + end, 0 mismatches; per body median 0.075 ms (max 0.494); per pass median 0.409 ms, max 0.955; 100255 ms in all
+[body rest] F55c H4 random rotations: 2 chunks, 229 passes (cap 4), 914 baked, 19 checks + end, 0 mismatches; per body median 0.159 ms (max 0.633); per pass median 0.765 ms, max 2.990; 102646 ms in all
+[body sim] R1 free fall: worst |y - closed form| 7.516e-14 m
+[body sim] R2 flat drop: rest y 0.24981 m (penetration 0.19 mm), drift 3-8 s 0.000 mm, late speed 0.0000, asleep by 3 s 1
+[body sim] R3 tilted slab (as first written): vertical body axis 1 (0.01 deg off), centre y 0.2499 m (face half-height 0.2500), asleep 1
+[body sim] R3b slab, thin axis 30 deg from vertical: vertical body axis 2 (0.05 deg off), centre y 0.1248 m (face half-height 0.1250), asleep 1
+[body sim] R4 slide: 0.2383 m (Coulomb 0.2548), rise 0.01 mm, final tilt 0.00 deg, speed 0.0000
+[body sim] R5 stack of 5: worst move 2.10 mm, 5 / 5 asleep
+[body sim] R6 head-on, 8 iterations: |P| / (m v) worst 4.67e-02, worst overlap 0.37 mm, after: |v| 0.0522 / 0.0493
+[body sim] R6 head-on, 32 iterations: |P| / (m v) worst 7.20e-03, worst overlap 0.75 mm, after: |v| 0.0000 / 0.0000
+[body sim] R7 lintel E/T 30: 4 bodies, 4 asleep at 10 s (last awake tick 202), max penetration 3.75 mm, deep points 0, capped 4893, max contacts 34, hard-contact fires 273, 0.14 ms / tick mean (worst 0.86)
+[body sim] R8b stone wall E/T 80, 8000 N s: 21 bodies, 21 asleep at 15 s (last awake tick 309), max penetration 7.45 mm, deep points 0, capped 36605, max contacts 366, hard-contact fires 692, 1.21 ms / tick mean (worst 9.05)
+[body sim] R8 stone wall E/T 30: 7 bodies, 7 asleep at 10 s (last awake tick 43), max penetration 2.10 mm, deep points 0, capped 12272, max contacts 130, hard-contact fires 0, 0.17 ms / tick mean (worst 3.20)
+[body sim] R8 stone wall E/T 80: 21 bodies, 21 asleep at 10 s (last awake tick 30), max penetration 0.70 mm, deep points 0, capped 35911, max contacts 464, hard-contact fires 0, 0.49 ms / tick mean (worst 9.35)
+[body sim] T1 1x1x4 at 5 m/s: lowest corner -0.0002 m, speed 0.0000 m/s, pos (1.812520, 0.062310, 1.999993)
+[body sim] T1 1x1x4 at 15 m/s: lowest corner -0.0000 m, speed 0.0000 m/s, pos (1.999320, 0.062408, 2.018143)
+[body sim] T1 1x1x4 at 30 m/s: lowest corner -0.0001 m, speed 0.0000 m/s, pos (3.061693, 0.062394, 2.248678)
+[body sim] T1 1x1x4 at 60 m/s: lowest corner -0.0002 m, speed 0.0000 m/s, pos (3.576118, 0.062300, 2.798387)
+[body sim] T1 2x2x2 at 5 m/s: lowest corner -0.0001 m, speed 0.0000 m/s, pos (1.874947, 0.124884, 1.874932)
+[body sim] T1 2x2x2 at 15 m/s: lowest corner -0.0001 m, speed 0.0000 m/s, pos (1.869916, 0.124856, 1.872675)
+[body sim] T1 2x2x2 at 30 m/s: lowest corner -0.0001 m, speed 0.0000 m/s, pos (1.861624, 0.124873, 1.878531)
+[body sim] T1 2x2x2 at 60 m/s: lowest corner -0.0002 m, speed 0.0000 m/s, pos (1.404858, 0.124835, 1.933738)
+[body sim] T2 2x2x2 at 30 m/s onto a 1-voxel slab: lowest corner 1.1249 m, speed 0.0000 m/s
+[32m[14:19:21.099] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:19:21.342] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1091 bodies[0m
+[32m[14:19:21.342] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[14:19:28.688] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 9 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:19:28.689] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.20774 s[0m
+[32m[14:19:28.689] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 939 bodies[0m
+[32m[14:19:28.689] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[14:19:29.261] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 1 bridges, 78 segments in 572 ms (hash 9847928053243432196)[0m
+[32m[14:19:29.261] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[F7.23] columns 70 | decks 25 (non-Wood voxels 0; RED Wood voxels 0) | rails 11 (bad 0) | piers 0 (gapped voxel columns 0)
+[32m[14:19:29.275] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:19:29.806] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 1 bridges, 78 segments in 526 ms (hash 9847928053243432196)[0m
+[32m[14:19:29.806] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[F7.23 B4] area 16 x 23 x 16 m across the bridge: 12800 Wood voxels, 0 differing
+[32m[14:19:29.906] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:19:30.240] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2886 bodies[0m
+[32m[14:19:30.240] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[14:19:39.356] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 109 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:19:39.357] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.88654 s[0m
+[32m[14:19:39.357] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2799 bodies[0m
+[32m[14:19:39.357] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[14:19:39.470] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 14 roads, 0 bridges, 1852 segments in 111 ms (hash 672364533952174636)[0m
+[32m[14:19:39.470] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[F7.23 B3] pier columns 0: gapped voxel columns 0 (RED 0); the continuous ground lies up to 0.000 m below the cube pier's first metre
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\VoxFoundBridge8Test.cpp(215): error: Expected: (piers) > (0), actual: 0 vs 0
+the fixture has no pier columns
+
+[  FAILED  ] VoxFoundBridge8.PiersReachTheGroundOnALongSpan (9564 ms)
+[csm] 241 templates: 189 converted, 52 fine-grid skipped; ratio band 0.878 (tree_fir_m.voxel LogSpruce) - 1.118 (burgomaster_v2.voxel Cobblestone)
+[fracture lab] stone wall centre E/T   1.5: 7 cuts, 0 loose pieces, 0 loose voxels
+[fracture lab] stone wall centre E/T   2.0: 18 cuts, 0 loose pieces, 0 loose voxels
+[fracture lab] stone wall centre E/T   3.0: 41 cuts, 0 loose pieces, 0 loose voxels
+[fracture lab] stone wall centre E/T   5.0: 78 cuts, 0 loose pieces, 0 loose voxels
+[fracture lab] stone wall centre E/T   8.0: 118 cuts, 1 loose pieces, 11 loose voxels
+[fracture lab] stone wall centre E/T  12.0: 185 cuts, 3 loose pieces, 16 loose voxels
+[fracture lab] stone wall centre E/T  20.0: 341 cuts, 7 loose pieces, 33 loose voxels
+[fracture lab] stone wall centre E/T  30.0: 515 cuts, 11 loose pieces, 280 loose voxels
+[fracture lab] stone wall centre E/T  50.0: 712 cuts, 31 loose pieces, 672 loose voxels
+[fracture lab] stone wall centre E/T  80.0: 822 cuts, 43 loose pieces, 744 loose voxels
+[fracture lab] brick wall: 398 cuts, 398 between bricks
+[fracture lab] beam: cuts x 2, y 9, z 5
+[fracture lab] glass: 34 loose shards, 8 of 8 sectors
+[fracture lab] control: damage at the hit voxel 107
+[anchoring] building UNANCHORED before any hit: piece 2, 64 voxels, (49,13,10)-(64,14,11) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 3, 64 voxels, (49,15,12)-(64,16,13) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 4, 64 voxels, (49,17,14)-(64,18,15) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 5, 64 voxels, (49,19,16)-(64,20,17) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 6, 64 voxels, (49,21,18)-(64,22,19) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 7, 64 voxels, (49,23,20)-(64,24,21) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 8, 64 voxels, (49,25,22)-(64,26,23) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 9, 64 voxels, (49,27,24)-(64,28,25) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 10, 64 voxels, (49,29,26)-(64,30,27) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 11, 64 voxels, (49,31,28)-(64,32,29) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 12, 64 voxels, (49,33,30)-(64,34,31) Wood:64 
+[anchoring] building UNANCHORED before any hit: piece 13, 464 voxels, (49,38,8)-(64,45,29) Wood:464 
+[anchoring] building 73 x 81 x 56 voxels, 102536 solid; summary 561 components, 10.14 ms
+[anchoring] the same building on today's 1/9 m grid: 134555 solid, 13 unanchored pieces (2000 voxels)
+[anchoring] stone_wall     loose before any hit (excluded unless the cut touches them): 0 voxels
+[anchoring] stone_wall     solid   1152 blocks    6 | hits 100, cutting 78, freeing 43 | nodes median 233 worst 1000 (voxel 1000, comp 4) = 20.2 % / 86.8 % of the solid voxels | ms median 0.036 worst 0.155
+[anchoring] column_lintel  loose before any hit (excluded unless the cut touches them): 0 voxels
+[anchoring] column_lintel  solid    112 blocks    4 | hits 100, cutting 66, freeing 64 | nodes median 79 worst 112 (voxel 112, comp 2) = 70.5 % / 100.0 % of the solid voxels | ms median 0.009 worst 0.016
+[anchoring] building       loose before any hit (excluded unless the cut touches them): 1168 voxels
+[anchoring] building       solid 102536 blocks  519 | hits 200, cutting 148, freeing 96 | nodes median 1055 worst 8558 (voxel 8457, comp 326) = 1.0 % / 8.3 % of the solid voxels | ms median 1.514 worst 4.152
+[fracture lab] stone_centre_e2  voxels   1152 cuts    18 (between parts     0; x    7 y    7 z    4) bodies   0 (    0 vox) crumbs   0 (   0 vox) anchored  1152 vox  0.09 ms
+[fracture lab] stone_centre_e5  voxels   1152 cuts    78 (between parts     0; x   25 y   29 z   24) bodies   0 (    0 vox) crumbs   0 (   0 vox) anchored  1152 vox  0.12 ms
+[fracture lab] stone_centre_e12 voxels   1152 cuts   185 (between parts     0; x   61 y   71 z   53) bodies   2 (   15 vox) crumbs   1 (   1 vox) anchored  1136 vox  0.20 ms
+[fracture lab] stone_centre_e30 voxels   1152 cuts   515 (between parts     0; x  179 y  196 z  140) bodies   7 (  275 vox) crumbs   4 (   5 vox) anchored   872 vox  0.36 ms
+[fracture lab] stone_centre_e80 voxels   1152 cuts   822 (between parts     0; x  298 y  310 z  214) bodies  21 (  712 vox) crumbs  22 (  32 vox) anchored   408 vox  0.46 ms
+[fracture lab] stone_edge_e5    voxels   1152 cuts    40 (between parts     0; x   16 y   18 z    6) bodies   0 (    0 vox) crumbs   0 (   0 vox) anchored  1152 vox  0.11 ms
+[fracture lab] brick_e8         voxels   1024 cuts   398 (between parts   398; x  142 y  256 z    0) bodies  24 (  384 vox) crumbs   0 (   0 vox) anchored   640 vox  0.09 ms
+[fracture lab] brick_e30        voxels   1024 cuts   710 (between parts   688; x  249 y  455 z    6) bodies  59 (  880 vox) crumbs  10 (  16 vox) anchored   128 vox  0.09 ms
+[fracture lab] beam_e8          voxels    128 cuts    16 (between parts     0; x    2 y    9 z    5) bodies   0 (    0 vox) crumbs   0 (   0 vox) anchored   128 vox  0.02 ms
+[fracture lab] glass_e20        voxels    576 cuts   185 (between parts     0; x   92 y   93 z    0) bodies  14 (   88 vox) crumbs  20 (  32 vox) anchored   456 vox  0.05 ms
+[fracture lab] column_e30       voxels    112 cuts    40 (between parts     4; x    9 y   23 z    8) bodies   4 (   93 vox) crumbs   7 (   8 vox) anchored    11 vox  0.03 ms
+[fracture lab] chair_e8         voxels   4320 cuts   108 (between parts   108; x    0 y  108 z    0) bodies   6 ( 4320 vox) crumbs   0 (   0 vox) anchored     0 vox  0.43 ms
+  [house perM 9] overlap: rug 48 cells at (3,3,66) rot 180
+  [house perM 9] gap: counter at (83,3,3) rot 90 back (1,-1)
+  [house perM 9] gap: fireplace at (83,3,18) rot 90 back (1,0)
+  [house perM 9] gap: stool at (84,3,41) rot 90 back (1,1)
+  [house perM 9] gap: wall_lantern at (85,17,3) rot 90 back (1,-1)
+  [house perM 9] gap: bed at (46,3,54) rot 270 back (-1,0)
+  [house perM 9] overlap: chest 75 cells at (46,3,68) rot 270
+  [house perM 9] gap: stool at (46,3,46) rot 270 back (-1,-1)
+  [house perM 9] gap: wardrobe at (82,3,46) rot 90 back (1,-1)
+  [house perM 9] gap: rug at (54,3,66) rot 180 back (0,1)
+  [house perM 9] overlap: rug 48 cells at (54,3,66) rot 180
+  [house perM 9] gap: wall_lantern at (46,17,46) rot 270 back (-1,-1)
+[F7.21a house perM 9] pieces 20 (no g8 template 0) | overlap pieces 3 cells 171 | backed 16 gaps 9
+[F7.21a house perM 8] pieces 20 (no g8 template 0) | overlap pieces 0 cells 0 | backed 16 gaps 0
+  [stair perM 9] gap: fireplace at (56,3,3) rot 90 back (1,-1)
+  [stair perM 9] gap: table at (53,3,18) rot 90 back (1,0)
+  [stair perM 9] overlap: table 216 cells at (53,3,18) rot 90
+  [stair perM 9] gap: table at (53,3,36) rot 90 back (1,0)
+  [stair perM 9] overlap: table 216 cells at (53,3,36) rot 90
+  [stair perM 9] gap: table at (53,3,54) rot 90 back (1,0)
+  [stair perM 9] overlap: table 216 cells at (53,3,54) rot 90
+  [stair perM 9] gap: bench at (27,3,74) rot 180 back (0,1)
+  [stair perM 9] gap: chair at (45,3,74) rot 180 back (0,1)
+  [stair perM 9] overlap: rug 48 cells at (48,30,3) rot 90
+[F7.21a stair perM 9] pieces 18 (no g8 template 1) | overlap pieces 4 cells 696 | backed 15 gaps 6
+[F7.21a stair perM 8] pieces 18 (no g8 template 1) | overlap pieces 0 cells 0 | backed 15 gaps 0
+[F7.21a legacy] chandelier at cube (5,2) -- stair rect x 2..3, z 3..6
+[32m[14:20:11.501] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:13.152] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[mesher] perlin s7 (0,0): runs 1713 vs greedy 1893 quads
+[sprigs] slab kept 0.0730, threshold 0.0703
+[32m[14:20:16.040] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:16.041] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[mesher] perlin s7 (0,0)                      culled   70327  greedy   1893  per-block   3697  | today proxy (1 m cubes)    53  -> greedy/today 35.7x, per-block/greedy 1.95x
+[32m[14:20:18.729] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:18.729] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[mesher] perlin s12345 (-1024,768)            culled   66562  greedy    742  per-block   1853  | today proxy (1 m cubes)    16  -> greedy/today 46.4x, per-block/greedy 2.50x
+[32m[14:20:20.862] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:21.105] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2758 bodies[0m
+[32m[14:20:21.105] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=7834 maxOrder=6 drainageComplete=1[0m
+[32m[14:20:21.106] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[mesher] mountains s7 (2048,1024)             culled  114554  greedy  43102  per-block  49577  | today proxy (1 m cubes)  1037  -> greedy/today 41.6x, per-block/greedy 1.15x
+[32m[14:20:27.165] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:27.165] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[mesher] perlin s7 (0,0) + flora              culled  163297  greedy  16958  per-block  24177  | today proxy (1 m cubes)   811  -> greedy/today 20.9x, per-block/greedy 1.43x
+[32m[14:20:42.355] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:42.355] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[mesher] perlin s7 forest (8160,96) + flora   culled  591315  greedy 100946  per-block 128170  | today proxy (1 m cubes)  4209  -> greedy/today 24.0x, per-block/greedy 1.27x
+[mesher] shell 9x7 m, 2 stories, grid 9: 134555 cells, culled 77484, greedy 404
+[mesher] shell 9x7 m, 2 stories, grid 8: 102536 cells, culled 61608, greedy 401
+[mesher] shell greedy 1/8 m vs 1/9 m: 0.99x
+[mesher] chunks invisible (beyond air): whole 11068 unit faces; chunks without neighbours 17752; sprigs 98
+[mesher] chunks invisible (beyond skip): whole 6555 unit faces; chunks without neighbours 6277; sprigs 98
+[mesher] clear voxels: 2709 glass, whole 30990 unit faces, solid-only borders 30025
+[mesher] clear voxels: 2709 glass, whole 26477 unit faces, solid-only borders 25512
+[32m[14:20:57.971] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[clusters] 1834 faces, clusterBlocks 1 -> 513 clusters
+[clusters] 1834 faces, clusterBlocks 2 -> 266 clusters
+[clusters] 1834 faces, clusterBlocks 4 -> 77 clusters
+[clusters] 1834 faces, clusterBlocks 8 -> 16 clusters
+[clusters] 1834 faces, clusterBlocks 32 -> 1 clusters
+[light planes] 699 inside, 19301 outside, 0 wrong
+[32m[14:20:58.525] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:58.526] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:20:59.783] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:20:59.783] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[shadow dir] 3600 rays, 3546 hit, 0 differ
+[caster seam] main 1907, seam all 7041, seam depth 1 3131
+[exit faces] 3600 rays, 3566 hit, 0 differ (light test alone: 402)
+[32m[14:21:03.000] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:21:03.000] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[lod] forest (8160,96) level 0 (0.125 m): 42412 faces (1.000x L0), solid volume 1.0000x L0
+[lod]   up-facing m^2: Dirt 10 GrassForest 804 GrassSavanna 90 Log 18 LogJungle 182 LogPalm 15
+[lod] forest (8160,96) level 1 (0.250 m): 11164 faces (0.263x L0), solid volume 1.0194x L0
+[lod]   up-facing m^2: Dirt 10 GrassForest 774 GrassSavanna 90 Log 17 LogJungle 176 LogPalm 13
+[lod] forest (8160,96) level 2 (0.500 m): 2697 faces (0.064x L0), solid volume 1.0062x L0
+[lod]   up-facing m^2: Dirt 10 GrassForest 784 GrassSavanna 90 Log 16 LogJungle 157 LogPalm 10
+[lod] forest (8160,96) level 3 (1.000 m): 702 faces (0.017x L0), solid volume 0.9884x L0
+[lod]   up-facing m^2: Dirt 10 GrassForest 792 GrassSavanna 91 Log 12 LogJungle 133 LogPalm 8
+[lod] forest (8160,96) level 4 (2.000 m): 157 faces (0.004x L0), solid volume 0.9293x L0
+[lod]   up-facing m^2: Dirt 8 GrassForest 824 GrassSavanna 72 Log 8 LogJungle 104 LogPalm 4
+[lod]   top vs 1 m: mean 0.493 cells, max 4.750
+[lod] forest (8160,96) level 5 (4.000 m): 41 faces (0.001x L0), solid volume 0.9201x L0
+[lod]   up-facing m^2: GrassForest 864 GrassSavanna 48 Log 16 LogJungle 64
+[lod]   top vs 1 m: mean 0.526 cells, max 1.938
+[lod] forest (8160,96) level 6 (8.000 m): 5 faces (0.000x L0), solid volume 0.6265x L0
+[lod]   up-facing m^2: GrassForest 832 Log 64
+[lod]   top vs 1 m: mean 0.560 cells, max 1.250
+[lod] forest (8160,96) level 7 (16.000 m): 1 faces (0.000x L0), solid volume 1.2529x L0
+[lod]   up-facing m^2: GrassForest 1024
+[lod]   top vs 1 m: mean 0.283 cells, max 0.355
+[incremental] 300 edits: 48222 rows meshed of the 1044900 a full rebuild per edit meshes (4.61 %)
+[facepool] 400 steps: 397 partial, 3 full (4 layouts, 43 moves); dirty faces 23.68 % of the live
+[32m[14:21:23.839] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f31 rows] 60 x 1 m edits on 256x192x256 terrain: 337916 cells evaluated vs 7782528 whole rows (4.34 %), 1133 faces added
+[f31 connect] 400 edits: 58 changed a blocking bit, 342 did not (flood skipped)
+[f32a store] RegionEdit 5.08 MB for 2 chunks (dense voxels alone 32.00 MB)
+[f31 assemble] sprig spans re-placed 1 times
+[f31 assemble] 39 partial steps: 579.0 KB written per step (the whole image is 1587.0 KB)
+[32m[14:21:32.768] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f32a readers] 80 edits on 256x192x256: 4351 faces added; store 1.05 MB vs dense 12.00 MB (1574 detailed blocks)
+[f32b pick] 400 rays: 224 hits (91 from inside a solid voxel), 11.6 steps per hit
+[f33 reload] chunk 0: 254644 B blob, 6231 voxels written by the load
+[f35a border] 300 border brushes: 464 chunks re-planned, 285 changed, 44 edits left the neighbour alone
+[f35a plan] 58578 faces; boxes <= 8: mean 273 examined, worst 3132
+[f35b connect] brush-like: 971 updates, 3 floods, 740 local tests; 132127 B
+[32m[14:23:28.292] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:28.305] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 10 ms (hash 390629209938214499)[0m
+[32m[14:23:28.305] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+  outside: vertex (-178.48,726.53) col (-178.438,726.062) top 24.250 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.438,726.188) top 24.250 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.438,726.312) top 24.250 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.438,726.438) top 24.250 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.312,726.062) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.312,726.188) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.312,726.312) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.312,726.438) top 24.250 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.188,726.188) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.188,726.312) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.188,726.438) top 24.375 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.062,726.312) top 24.500 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-178.48,726.53) col (-178.062,726.438) top 24.500 want 25.132 | [-179,725 g1 gh 24.75 bed 23.80 river 0 grade 24.20 dist 0.09] [-179,726 g1 gh 24.68 bed 23.65 river 0 grade 24.13 dist 0.01] [-178,725 g1 gh 24.72 bed 24.67 river 0 grade 24.18 dist 1.08] [-178,726 g1 gh 24.66 bed 24.37 river 0 grade 24.13 dist 0.98]
+  outside: vertex (-196.60,605.62) col (-196.938,605.812) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.938,605.938) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.812,605.812) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.812,605.938) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.812,606.062) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.688,605.688) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.688,605.812) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.688,605.938) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.688,606.062) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.562,605.688) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.562,605.812) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.562,605.938) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.562,606.062) top 30.500 want 31.000 | [-198,605 g1 gh 30.50 bed 30.09 river 0 grade 30.00 dist 0.84] [-198,606 g1 gh 30.50 bed 30.03 river 0 grade 29.96 dist 1.09] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12]
+  outside: vertex (-196.60,605.62) col (-196.438,605.562) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.438,605.688) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.438,605.812) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.438,605.938) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.438,606.062) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.312,605.562) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.312,605.688) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.312,605.812) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.312,605.938) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.188,605.438) top 30.500 want 31.000 | [-197,604 g1 gh 30.50 bed 30.12 river 0 grade 30.00 dist 0.39] [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-196,604 g1 gh 30.50 bed 30.10 river 0 grade 30.00 dist 1.36] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09]
+  outside: vertex (-196.60,605.62) col (-196.188,605.562) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.188,605.688) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-196.60,605.62) col (-196.188,605.812) top 30.500 want 31.000 | [-197,605 g1 gh 30.50 bed 30.07 river 0 grade 30.00 dist 0.12] [-197,606 g1 gh 30.48 bed 30.01 river 0 grade 29.94 dist 0.12] [-196,605 g1 gh 30.50 bed 30.04 river 0 grade 29.99 dist 1.09] [-196,606 g1 gh 30.47 bed 29.98 river 0 grade 29.93 dist 0.85]
+  outside: vertex (-224.51,548.65) col (-224.938,548.438) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.938,548.562) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.938,548.688) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.938,548.812) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.812,548.312) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.812,548.438) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.812,548.562) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.812,548.688) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.812,548.812) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.812,548.938) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.688,548.188) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.688,548.312) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.688,548.438) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.688,548.562) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.688,548.688) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.688,548.812) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.688,548.938) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.688,549.062) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.562,548.188) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.562,548.312) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.562,548.438) top 33.500 want 33.000 | [-226,547 g1 gh 32.64 bed 33.08 river 0 grade 32.09 dist 0.10] [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10]
+  outside: vertex (-224.51,548.65) col (-224.562,548.562) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.562,548.688) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.562,548.812) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.562,548.938) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.562,549.062) top 33.500 want 33.000 | [-226,548 g1 gh 32.59 bed 33.05 river 0 grade 32.04 dist 0.70] [-226,549 g1 gh 32.54 bed 33.01 river 0 grade 32.00 dist 1.30] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49]
+  outside: vertex (-224.51,548.65) col (-224.438,548.188) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.438,548.312) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.438,548.438) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.438,548.562) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.438,548.688) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.438,548.812) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.438,548.938) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.438,549.062) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.312,548.312) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.312,548.438) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.312,548.562) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.312,548.688) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.312,548.812) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.312,548.938) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.312,549.062) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.188,548.312) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.188,548.438) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.188,548.562) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.188,548.688) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.188,548.812) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.188,548.938) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.062,548.438) top 33.500 want 33.000 | [-225,547 g1 gh 32.60 bed 33.04 river 0 grade 32.06 dist 0.70] [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-224,547 g1 gh 32.56 bed 33.00 river 0 grade 32.02 dist 1.50] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91]
+  outside: vertex (-224.51,548.65) col (-224.062,548.562) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.062,548.688) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-224.51,548.65) col (-224.062,548.812) top 33.500 want 33.000 | [-225,548 g1 gh 32.55 bed 33.01 river 0 grade 32.01 dist 0.10] [-225,549 g1 gh 32.50 bed 32.98 river 0 grade 32.00 dist 0.49] [-224,548 g1 gh 32.51 bed 32.97 river 0 grade 32.00 dist 0.91] [-224,549 g1 gh 32.50 bed 32.94 river 0 grade 32.00 dist 0.33]
+  outside: vertex (-402.80,319.07) col (-403.188,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-403.188,318.938) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-403.188,319.062) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-403.062,318.688) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-403.062,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-403.062,318.938) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.938,318.688) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.938,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.938,318.938) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.812,318.688) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.812,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.812,318.938) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.688,318.688) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.688,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.562,318.688) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-402.80,319.07) col (-402.562,318.812) top 58.500 want 58.000 | [-404,318 g1 gh 57.59 bed 58.01 river 0 grade 57.05 dist 0.32] [-404,319 g1 gh 57.57 bed 57.91 river 0 grade 57.03 dist 0.63] [-403,318 g1 gh 57.53 bed 57.97 river 0 grade 57.00 dist 0.58] [-403,319 g1 gh 57.51 bed 57.87 river 0 grade 57.00 dist 0.41]
+  outside: vertex (-622.15,64.62) col (-622.562,64.438) top 83.625 want 83.000 | [-624,63 g1 gh 83.10 bed 83.48 river 0 grade 82.44 dist 1.06] [-624,64 g1 gh 83.09 bed 83.35 river 0 grade 82.42 dist 0.06] [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10]
+  outside: vertex (-622.15,64.62) col (-622.562,64.562) top 83.625 want 83.000 | [-624,64 g1 gh 83.09 bed 83.35 river 0 grade 82.42 dist 0.06] [-624,65 g1 gh 83.08 bed 83.26 river 0 grade 82.41 dist 0.94] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90]
+  outside: vertex (-622.15,64.62) col (-622.562,64.688) top 83.625 want 83.000 | [-624,64 g1 gh 83.09 bed 83.35 river 0 grade 82.42 dist 0.06] [-624,65 g1 gh 83.08 bed 83.26 river 0 grade 82.41 dist 0.94] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90]
+  outside: vertex (-622.15,64.62) col (-622.562,64.812) top 83.625 want 83.000 | [-624,64 g1 gh 83.09 bed 83.35 river 0 grade 82.42 dist 0.06] [-624,65 g1 gh 83.08 bed 83.26 river 0 grade 82.41 dist 0.94] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90]
+  outside: vertex (-622.15,64.62) col (-622.438,64.312) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.438,64.438) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.438,64.562) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.438,64.688) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.438,64.812) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.438,64.938) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.312,64.188) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.312,64.312) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.312,64.438) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.312,64.562) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.312,64.688) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.312,64.812) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.312,64.938) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.312,65.062) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.188,64.188) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.188,64.312) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.188,64.438) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.188,64.562) top 83.625 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.188,64.688) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.188,64.812) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.188,64.938) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.188,65.062) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.062,64.188) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.062,64.312) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.062,64.438) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-622.062,64.562) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.062,64.688) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.062,64.812) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.062,64.938) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-622.062,65.062) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.938,64.188) top 83.625 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.938,64.312) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.938,64.438) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.938,64.562) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.938,64.688) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.938,64.812) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.938,64.938) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.938,65.062) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.812,64.312) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.812,64.438) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.812,64.562) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.812,64.688) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.812,64.812) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.812,64.938) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.688,64.438) top 83.500 want 83.000 | [-623,63 g1 gh 82.79 bed 83.24 river 0 grade 82.12 dist 1.10] [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-622,63 g1 gh 82.50 bed 83.07 river 0 grade 82.02 dist 1.26] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32]
+  outside: vertex (-622.15,64.62) col (-621.688,64.562) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-622.15,64.62) col (-621.688,64.688) top 83.500 want 83.000 | [-623,64 g1 gh 82.77 bed 83.12 river 0 grade 82.11 dist 0.10] [-623,65 g1 gh 82.76 bed 83.05 river 0 grade 82.10 dist 0.90] [-622,64 g1 gh 82.50 bed 82.95 river 0 grade 82.04 dist 0.32] [-622,65 g1 gh 82.52 bed 82.88 river 0 grade 82.06 dist 0.63]
+  outside: vertex (-683.36,52.64) col (-683.812,52.438) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.812,52.562) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.812,52.688) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.812,52.812) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.688,52.312) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.688,52.438) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.688,52.562) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.688,52.688) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.688,52.812) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.688,52.938) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.562,52.188) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.562,52.312) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.562,52.438) top 94.500 want 94.000 | [-685,51 g1 gh 93.79 bed 94.12 river 0 grade 93.20 dist 0.00] [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00]
+  outside: vertex (-683.36,52.64) col (-683.562,52.562) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.562,52.688) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.562,52.812) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.562,52.938) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.562,53.062) top 94.500 want 94.000 | [-685,52 g1 gh 93.70 bed 94.05 river 0 grade 93.11 dist 0.71] [-685,53 g1 gh 93.61 bed 93.99 river 0 grade 93.02 dist 1.41] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83]
+  outside: vertex (-683.36,52.64) col (-683.438,52.188) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.438,52.312) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.438,52.438) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.438,52.562) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.438,52.688) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.438,52.812) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.438,52.938) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.438,53.062) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.312,52.188) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.312,52.312) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.312,52.438) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.312,52.562) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.312,52.688) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.312,52.812) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.312,52.938) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.312,53.062) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.188,52.188) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.188,52.312) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.188,52.438) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.188,52.562) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.188,52.688) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.188,52.812) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.188,52.938) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.188,53.062) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.062,52.312) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.062,52.438) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-683.062,52.562) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.062,52.688) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.062,52.812) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-683.062,52.938) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-682.938,52.438) top 94.500 want 94.000 | [-684,51 g1 gh 93.70 bed 94.08 river 0 grade 93.11 dist 0.71] [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-683,51 g1 gh 93.61 bed 94.05 river 0 grade 92.98 dist 1.40] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51]
+  outside: vertex (-683.36,52.64) col (-682.938,52.562) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-682.938,52.688) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+  outside: vertex (-683.36,52.64) col (-682.938,52.812) top 94.500 want 94.000 | [-684,52 g1 gh 93.61 bed 94.02 river 0 grade 93.02 dist 0.00] [-684,53 g1 gh 93.52 bed 93.95 river 0 grade 92.98 dist 0.83] [-683,52 g1 gh 93.52 bed 93.98 river 0 grade 92.95 dist 0.51] [-683,53 g1 gh 93.47 bed 93.92 river 0 grade 92.93 dist 0.39]
+[F7.20 G1] tol 0.375 m | red: 25 vertices 1230 columns, 209 outside, worst 0.882 m | green: 25 vertices 1230 columns, 0 outside, worst 0.250 m
+[F7.20 G1] columns next to an ungraded (ford) metre, excluded: 37
+[32m[14:23:28.376] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:28.390] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 10 ms (hash 390629209938214499)[0m
+[32m[14:23:28.390] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:23:28.506] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:28.520] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 10 ms (hash 390629209938214499)[0m
+[32m[14:23:28.520] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:23:28.581] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] worst |1/8 m ground top - today's cube top| at column centres: 0.500 m
+[32m[14:23:28.663] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (0,0): top voxel not the surface material in 0 of 65536 columns
+[32m[14:23:29.076] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (512,-256): top voxel not the surface material in 0 of 65536 columns
+[32m[14:23:29.492] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s12345 (-1024,768): top voxel not the surface material in 0 of 65536 columns
+[32m[14:23:29.897] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (0,0): top voxel not the surface material in 0 of 65536 columns
+[32m[14:23:30.358] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (2048,1024): top voxel not the surface material in 0 of 65536 columns
+[32m[14:23:30.865] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (0,0)             20 m tall:  20480 blocks,  1087 detailed (1.06 per block column),   9385 air,  10008 solid; est 0.79 MB vs dense 10.49 MB (13.3x); materials 3
+[32m[14:23:30.953] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (512,-256)        18 m tall:  18432 blocks,   979 detailed (0.96 per block column),   8143 air,   9310 solid; est 0.71 MB vs dense 9.44 MB (13.3x); materials 3
+[32m[14:23:31.035] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s12345 (-1024,768)   17 m tall:  17408 blocks,   768 detailed (0.75 per block column),   7740 air,   8900 solid; est 0.58 MB vs dense 8.91 MB (15.3x); materials 3
+[32m[14:23:31.112] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (0,0)          28 m tall:  28672 blocks,  1491 detailed (1.46 per block column),  11952 air,  15229 solid; est 1.09 MB vs dense 14.68 MB (13.5x); materials 3
+[32m[14:23:31.244] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (2048,1024)    36 m tall:  36864 blocks,  2354 detailed (2.30 per block column),  20350 air,  14160 solid; est 1.65 MB vs dense 18.87 MB (11.4x); materials 4
+[32m[14:23:31.381] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.469] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.549] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.627] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.758] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.902] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.902] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:23:31.979] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:31.979] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] perlin s7 (0,0)                trees/plants planned 17 (stamped 9, procedural 0, missing 8: bush_flower tree_apple fern shrub_flat )
+              detailed per column bare 1.06 -> with flora 2.08; est 0.91 MB -> 1.51 MB per chunk footprint (35 m tall area)
+              stamped trees 8
+[32m[14:23:32.207] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:32.207] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] perlin s7 (512,-256)           trees/plants planned 19 (stamped 12, procedural 0, missing 7: tree_apple shrub_flat )
+              detailed per column bare 0.96 -> with flora 2.32; est 0.83 MB -> 1.64 MB per chunk footprint (33 m tall area)
+              stamped trees 10
+[32m[14:23:32.443] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:32.444] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] perlin s12345 (-1024,768)      trees/plants planned 3 (stamped 2, procedural 0, missing 1: fern )
+              detailed per column bare 0.75 -> with flora 0.75; est 0.70 MB -> 0.70 MB per chunk footprint (32 m tall area)
+              stamped trees 2
+[32m[14:23:32.605] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:32.605] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] mountains s7 (0,0)             trees/plants planned 17 (stamped 9, procedural 0, missing 8: bush_flower tree_apple fern shrub_flat )
+              detailed per column bare 1.46 -> with flora 2.44; est 1.21 MB -> 1.79 MB per chunk footprint (43 m tall area)
+              stamped trees 8
+[32m[14:23:32.873] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:32.873] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] mountains s7 (2048,1024)       trees/plants planned 0 (stamped 0, procedural 0, missing 0: )
+              detailed per column bare 2.30 -> with flora 2.30; est 1.65 MB -> 1.65 MB per chunk footprint (36 m tall area)
+              stamped trees 0
+[32m[14:23:33.044] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:33.045] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] perlin s7 forest (3200,96)     trees/plants planned 127 (stamped 105, procedural 0, missing 22: fern )
+              detailed per column bare 1.05 -> with flora 7.21; est 0.95 MB -> 4.59 MB per chunk footprint (41 m tall area)
+              stamped trees 65
+[32m[14:23:34.095] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:34.095] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[storage lab] perlin s7 forest (8160,96)     trees/plants planned 100 (stamped 84, procedural 0, missing 16: fern )
+              detailed per column bare 1.03 -> with flora 6.94; est 0.94 MB -> 4.43 MB per chunk footprint (41 m tall area)
+              stamped trees 59
+[32m[14:23:35.097] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:35.515] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:35.852] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:36.191] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:37.339] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:37.339] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[region] ground 22.2..25.6 m -> chunks y 0..1 (8 chunks)
+[region] 8 chunks, 55784346 solid voxels, whole-region flora stamped 142; voxel mismatches 0, border mismatches 0 of 1572864
+[32m[14:23:44.313] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f33 codec] terrain area 256x256x256: 5955 B (store 0.36 MB, dense 16.00 MB)
+[f33 malformed] 1657 B blob: every truncation refused; 6 of 2000 random corruptions decode to a valid store, the rest refused
+[f34 resample] 119 cells (1500 subcubes, 26759 microcubes): solid volume 92.26 -> 89.72 m^3 (-2.75 %)
+[f34 keep] 300 cells: 743 materials kept, 0 lost
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\VoxFoundV1MigrationTest.cpp(114): Skipped
+PHYXEL_V1_DBS not set (real v1 DBs, run by hand)
+
+[32m[14:23:46.163] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:23:56.693] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[14:23:56.694] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:56.694] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:23:56.702] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:24:00.256] [INFO] [ObjectTemplateManager] Loaded template: tree_apple with 0 cubes, 22 subcubes, 0 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:00.293] [INFO] [ObjectTemplateManager] Loaded template: forge_oak_m with 10 cubes, 5289 subcubes, 14261 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:02.236] [INFO] [ObjectTemplateManager] Loaded template: forge_birch_m with 8 cubes, 3491 subcubes, 9307 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:02.349] [INFO] [ObjectTemplateManager] Loaded template: forge_palm_m with 0 cubes, 128 subcubes, 1125 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:02.465] [INFO] [ObjectTemplateManager] Loaded template: forge_acacia_m with 9 cubes, 4028 subcubes, 5562 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:02.766] [INFO] [ObjectTemplateManager] Loaded template: forge_jungle_m with 31 cubes, 7400 subcubes, 10866 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:16.971] [INFO] [ObjectTemplateManager] Loaded template: forge_fir_m with 4 cubes, 1236 subcubes, 3206 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[14:24:17.616] [INFO] [ObjectTemplateManager] Loaded template: forge_pine_m with 5 cubes, 2571 subcubes, 4883 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[far mesh] 20 trees: apple age 40 decay 0 bucket 2: new 0.51 old 0.26; oak age 322 decay 0 bucket 2: new 0.77 old 0.16; oak age 272 decay 0 bucket 2: new 0.79 old 0.14; oak age 291 decay 0 bucket 2: new 0.82 old 0.13; apple age 29 decay 0 bucket 2: new 0.71 old 0.30; birch age 49 decay 0 bucket 2: new 0.68 old 0.51; coconut_palm age 49 decay 0 bucket 3: new 0.53 old 0.16; apple age 27 decay 0 bucket 2: new 0.54 old 0.34; acacia age 265 decay 0 bucket 3: new 0.47 old 0.47; acacia age 237 decay 0 bucket 2: new 0.61 old 0.63; kapok age 97 decay 0 bucket 3: new 0.66 old 0.10; kapok age 88 decay 0 bucket 3: new 0.61 old 0.14; acacia age 208 decay 0 bucket 2: new 0.60 old 0.70; coconut_palm age 34 decay 0 bucket 2: new 0.47 old 0.18; coconut_palm age 35 decay 0 bucket 2: new 0.44 old 0.21; kapok age 89 decay 0 bucket 3: new 0.78 old 0.10; fir age 165 decay 0 bucket 2: new 0.74 old 0.13; scots_pine age 204 decay 0 bucket 2: new 0.75 old 0.22; scots_pine age 231 decay 0 bucket 2: new 0.79 old 0.22; fir age 199 decay 0 bucket 2: new 0.75 old 0.13; 
+[far mesh] silhouette IoU median: NEW 0.680, OLD (template, unscaled) 0.206, POOL-v1 baseline 0.829 (8 templates)
+[32m[14:24:25.124] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:25.125] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:25.132] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:24:25.133] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:25.133] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:25.140] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:24:28.357] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:28.357] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:28.365] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 15 (0 identical to G=0); from scratch at G=60: 15; equal: yes; placed oak present: yes; epoch 1
+[32m[14:24:31.643] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:31.644] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:31.651] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:24:31.651] [INFO] [FarTerrain] Configured far-terrain mesher (threaded=1)[0m
+[far state] after unconfigure: state set 0, epoch 2
+[32m[14:24:31.652] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:31.652] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:31.659] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far notch] dead notched oak: 30 G samples at decay >= 6, 0 with a far instance above the notch; 30 snag samples before stage 6
+[32m[14:24:33.773] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:33.773] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:33.781] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:24:40.020] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:40.021] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:40.028] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far stand age] before 17 trees; with a 300-year override: fresh plan 12 (== from scratch 12: yes); kept (stale) plan 17 (== from scratch: no)
+[32m[14:24:43.200] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:43.201] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:24:43.208] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far size] eligible 234, matched 234, extra far instances 0, dead-not-bare 0, within 0.5 m of the 2 m cut 10
+[far size] height rel. error median 0.064 p90 0.136 max 0.205 | crown median 0.084 p90 0.147 max 1.256
+[far size] missing by species: 
+[far size] matched by species: acacia 36; apple 16; birch 10; coconut_palm 17; fir 5; kapok 59; oak 80; scots_pine 6; spruce 5; 
+[far size] dead (decay >= 2) far plants checked: 2
+[32m[14:25:56.829] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:25:56.830] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:25:56.836] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:25:57.416] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:25:57.417] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:25:57.423] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 2 (tile 128 m): pool-v1 144.7 ms/tile (129 trees), forge-v2 3121.3 ms/tile (54 trees), 21.6x
+[32m[14:26:09.970] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:26:09.970] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:26:09.975] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:26:11.810] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:26:11.811] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:26:11.818] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 4 (tile 256 m): pool-v1 460.5 ms/tile (315 trees), forge-v2 9834.6 ms/tile (138 trees), 21.4x
+[32m[14:26:51.192] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:26:51.192] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:26:51.198] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[14:26:52.522] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:26:52.522] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:26:52.529] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far cost] step 8 (tile 512 m): pool-v1 324.5 ms/tile (655 trees), forge-v2 23425.7 ms/tile (326 trees), 72.2x
+[32m[14:28:27.726] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:27.727] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:27.948] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:27.948] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:28.709] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:28.709] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:28.998] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.143] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.334] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.481] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.668] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.812] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:29.997] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:30.144] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:28:30.156] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 9 ms (hash 390629209938214499)[0m
+[32m[14:28:30.156] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[==========] 313 tests from 40 test suites ran. (1456195 ms total)
+[  PASSED  ] 311 tests.
+[  SKIPPED ] 1 test.
+  YOU HAVE 4 DISABLED TESTS
+
+[worker cost] +0.1 y tick: planFlora over the area + 28 m margin 173 ms (127 plants); stamped 122
+[worker cost] the SAME state stamped again: 210 ms, 0 plant generations (cache: 242 entries, 119 MB)
+[worker cost] +0.1 y tick: flora stamp 774 ms (vs 5124 ms for the 25-year jump)
+[worker cost] forest chunk (124 plants at G 25, 152336 changed voxels): terrain area 259 ms; flora stamp 10606 ms (G 0) / 5124 ms (G 25); diff 33 ms; compress 29 ms; pass 2: expand+border 288 ms, faces 3828 ms (38802), sprigs 23 ms (12139), whole rebuild total 4012 ms

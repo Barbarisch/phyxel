@@ -1,0 +1,41 @@
+{
+ "_comment": "docs/TreeSystemPlan.md §3.8 / §1.3: forge-v2 resolves every biomes.json flora item to a species of resources/tree_growth.json. Snapshotted into each forge-v2 world's recipe. 'dead' items become a DEAD plant (§2.7) of the biome's dead species, years-dead hashed in deadYearsFraction x the species' decay duration. standAgeDefault: [min, max] stand age as FRACTIONS of the species' maxLifespan when a biome layer gives none (ART-DIRECTION). aquatic: the water-plant layer (spacing / density ART-DIRECTION; each cell picks among the items whose depth band and flow fit its planned water, by weight). biomeAdditions: species added to a biome layer's weighted pick in forge-v2 worlds ONLY (kept out of biomes.json, whose bands pool-v1 worlds still read). spacingRadius: a cell's competition radius = clamp(crownFactor x crown radius at its age, minFactor x layer spacing, maxFactor x layer spacing) (ART-DIRECTION, §3.5).",
+ "templates": {
+  "forge_oak_m": "oak", "forge_oak_l": "oak", "forge_oak_sparse": "oak", "forge_oak_hero": "oak",
+  "forge_autumn_m": "maple", "forge_autumn_l": "maple",
+  "forge_birch_m": "birch", "forge_birch_l": "birch",
+  "forge_jungle_m": "kapok", "forge_jungle_l": "kapok",
+  "forge_pine_m": "scots_pine", "forge_pine_l": "scots_pine",
+  "forge_spruce_s": "spruce", "forge_spruce_m": "spruce", "forge_spruce_l": "spruce",
+  "forge_fir_m": "fir", "forge_fir_l": "fir",
+  "forge_acacia_m": "acacia", "forge_acacia_l": "acacia",
+  "forge_willow_m": "willow", "forge_willow_l": "willow",
+  "forge_palm_m": "coconut_palm", "forge_palm_l": "coconut_palm",
+  "forge_redwood_xl": "redwood", "forge_redwood_xxl": "redwood",
+  "forge_elder_oak_xl": "elder_oak", "forge_elder_oak_xxl": "elder_oak",
+  "forge_enchanted_oak": "enchanted_oak", "forge_enchanted_oak_s": "enchanted_oak",
+  "forge_bush_s": "hazel", "forge_bush_m": "hazel", "forge_bush_round": "hazel",
+  "forge_bush_leafy_s": "hazel", "forge_bush_leafy_m": "hazel",
+  "forge_bush_glow_green": {"species": "glow_bush", "leafMat": "LeafGlowGreen"},
+  "forge_bush_glow_blue": {"species": "glow_bush", "leafMat": "LeafGlowBlue"},
+  "fern": "male_fern", "bush_flower": "foxglove", "shrub_flat": "hazel", "shrub_round": "hazel",
+  "tree_apple": "apple"
+ },
+ "dead": {
+  "templates": ["forge_dead_s", "forge_dead_m"],
+  "speciesByBiome": {"Desert": "acacia", "Savanna": "acacia", "Tundra": "spruce", "Snow": "spruce"},
+  "defaultSpecies": "oak",
+  "deadYearsFraction": [0.0, 0.6]
+ },
+ "biomeAdditions": [
+  {"biome": "Desert", "layer": 0, "items": [["saguaro", 3], ["prickly_pear", 3], ["barrel_cactus", 3]]},
+  {"biome": "Forest", "layer": 1, "items": [["bracken", 3], ["foxglove", 1], ["fly_agaric", 1]]},
+  {"biome": "Plains", "layer": 1, "items": [["foxglove", 1]]},
+  {"biome": "Jungle", "layer": 1, "items": [["bracken", 2]]}
+ ],
+ "aquatic": {"spacing": 2, "density": 0.7,
+  "items": [["common_reed", 4], ["cattail", 3], ["water_lily", 3], ["pondweed", 3], ["giant_kelp", 1]]},
+ "standAgeDefault": {"layer0": [0.05, 0.6], "understory": [0.2, 1.0]},
+ "spacingRadius": {"crownFactor": 0.9, "minFactor": 0.6, "maxFactor": 2.5},
+ "standAgeField": {"cellMeters": 160}
+}

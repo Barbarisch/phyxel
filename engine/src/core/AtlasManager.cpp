@@ -168,6 +168,7 @@ void AtlasManager::decodeClassPixels(int resClass) {
 
     for (const auto& mat : registry.getAllMaterials()) {
         if (mat.resClass() != resClass) continue;
+        if (!mat.textureOf.empty()) continue;   // an alias draws its target's layers (loaded with the target)
         int matID = registry.getMaterialID(mat.name);
         if (matID < 0) continue;
 
@@ -540,6 +541,7 @@ void AtlasManager::updateUVSSBO(Vulkan::VulkanDevice* device) {
         props[i + 1] = glm::vec4(Core::crackStyleFor(2.5f), 0.0f, 0.0f, 0.0f);  // fallback style
     }
     for (const auto& mat : registry.getAllMaterials()) {
+        if (!mat.textureOf.empty()) continue;   // an alias: its target's layers keep its target's properties
         int matID = registry.getMaterialID(mat.name);
         if (matID < 0) continue;
         const MaterialDef* md = registry.getMaterial(matID);

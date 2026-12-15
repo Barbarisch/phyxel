@@ -1,0 +1,101 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = VegetationGateTest.*:FloraApi.*Lot*:ForgeStageOrder*:StructureGrounding*
+[==========] Running 9 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraApi
+[ RUN      ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow
+[32m[09:13:29.188] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:13:29.422] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:13:29.423] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:13:29.424] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:13:36.440] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:13:36.441] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.8751 s[0m
+[32m[09:13:36.441] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:13:36.441] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:13:36.441] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:13:36.443] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 0 voxels
+[       OK ] FloraApi.ClearLotFellsTheLotsPlantsWithNoRegrow (24101 ms)
+[ RUN      ] FloraApi.AStructureLotsFelledTreeNeverRegrows
+[32m[09:13:53.290] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:13:53.290] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:13:53.297] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:13:53.299] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[lot regrowth] +400 y: lot plant gone gen 0 (noRegrow 1), tree matter over the 3 x 3 m lot 0; CONTROL (an ordinary fell): dead gen 2, tree matter over its stem 12605
+[       OK ] FloraApi.AStructureLotsFelledTreeNeverRegrows (14349 ms)
+[ RUN      ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand
+[32m[09:14:07.640] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:14:07.640] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:14:07.647] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[09:14:07.649] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot old stand] at (8146, 134) hazel layer 1 placed 0: life gone gen 0 age 65.0; after the clear: felled 1 noRegrow 1
+[clear_lot old stand] 5 plants felled by the call; 1 live plants rooted in the lot, 0 not felled: 
+[       OK ] FloraApi.ClearLotFellsEveryPlantRootedInTheLotOfAnOldStand (4030 ms)
+[----------] 3 tests from FloraApi (42482 ms total)
+
+[----------] 3 tests from ForgeStageOrder
+[ RUN      ] ForgeStageOrder.CanonicalStageSequence
+[       OK ] ForgeStageOrder.CanonicalStageSequence (0 ms)
+[ RUN      ] ForgeStageOrder.DepslessBuildRefusesAtIntakeWithGateTrail
+[       OK ] ForgeStageOrder.DepslessBuildRefusesAtIntakeWithGateTrail (0 ms)
+[ RUN      ] ForgeStageOrder.WrapperDelegates
+[       OK ] ForgeStageOrder.WrapperDelegates (0 ms)
+[----------] 3 tests from ForgeStageOrder (0 ms total)
+
+[----------] 1 test from StructureGroundingTest
+[ RUN      ] StructureGroundingTest.RefusesAirBuildsByDefault
+[32m[09:14:11.671] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.671] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.671] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.672] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.672] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.682] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 64 -> cap 70 (micro)[0m
+[33m[09:14:11.683] [WARN] [StructureBuild] REFUSING ungrounded build at (500,500): 48/48 footprint columns have no terrain (allow_ungrounded overrides)[0m
+[32m[09:14:11.685] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.685] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.685] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.686] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.686] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.694] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 64 -> cap 70 (micro)[0m
+[33m[09:14:11.695] [WARN] [StructureBuild] REFUSING ungrounded build at (106,200): 12/48 footprint columns have no terrain (allow_ungrounded overrides)[0m
+[       OK ] StructureGroundingTest.RefusesAirBuildsByDefault (26 ms)
+[----------] 1 test from StructureGroundingTest (26 ms total)
+
+[----------] 2 tests from VegetationGateTest
+[ RUN      ] VegetationGateTest.KeepVegetationRefusesBuildOverATree
+[32m[09:14:11.697] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.697] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.697] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.698] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.698] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.706] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 64 -> cap 70 (micro)[0m
+[33m[09:14:11.707] [WARN] [StructureBuild] REFUSING build at (104,202): 13 tree cells in the footprint (keep_vegetation)[0m
+[       OK ] VegetationGateTest.KeepVegetationRefusesBuildOverATree (11 ms)
+[ RUN      ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords
+[32m[09:14:11.708] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:14:11.709] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.709] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.709] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.711] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.711] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.716] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+[32m[09:14:11.718] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:14:11.718] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.718] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.719] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.719] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.719] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.725] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+[32m[09:14:11.726] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[09:14:11.727] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[09:14:11.727] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[09:14:11.727] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[09:14:11.728] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[09:14:11.728] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[09:14:11.732] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+[       OK ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords (25 ms)
+[----------] 2 tests from VegetationGateTest (36 ms total)
+
+[----------] Global test environment tear-down
+[==========] 9 tests from 4 test suites ran. (42545 ms total)
+[  PASSED  ] 9 tests.

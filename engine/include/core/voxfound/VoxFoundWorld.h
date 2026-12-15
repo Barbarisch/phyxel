@@ -7,6 +7,7 @@
 // Moved verbatim from the editor's Application (members and methods keep their names); the host subsystems are
 // same-named pointers the host binds. Hosted by the editor (Application) and, next, by GameShell.
 #include <functional>
+#include <future>
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/EmissiveLights.h"
 #include <array>
@@ -15,6 +16,7 @@
 #include "vulkan/VulkanDevice.h"
 #include "vulkan/RenderPipeline.h"
 #include "graphics/RenderCoordinator.h"
+#include "graphics/VoxelLightOccupancy.h"
 #include "graphics/RaycastVisualizer.h"
 #include "graphics/Camera.h"
 #include "graphics/CameraManager.h"
@@ -29,6 +31,9 @@
 #include "ui/WindowManager.h"
 #include "input/InputManager.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/FloraGrowth.h"
+#include "core/voxfound/FloraRecords.h"
+#include "core/WorldRecipe.h"
 #include "core/FaunaSpawner.h"
 #include "core/ResidentSpawner.h"
 #include "core/ObjectTemplateManager.h"
@@ -148,6 +153,9 @@ public:
     Core::ItemPropManager* itemPropManager = nullptr;
     std::function<void(int, int, int, bool)> applyWaterSpanEdit;   // the host's water-span edit hook (may be empty)
     std::function<void()> processAPICommands;                     // the host's API pump (long jobs keep it alive)
+    /// docs/TreeSystemPlan.md §3.4 (phase 4, solid-only deferral): the host's characters as world-metre boxes (min, max)
+    /// -- the union of each animated character's bone AABBs. Empty function = no characters known.
+    std::function<std::vector<std::pair<glm::vec3, glm::vec3>>()> characterBoxes;
     void tick(float dt);                                          // D3-core: per frame (every host)
     bool preInit(const std::string& gameJsonPath);                 // D3-core: before EngineRuntime::initialize
     // D3-core part 3: the special editors (asset / anim / interaction) on the switched world
@@ -169,6 +177,15 @@ public:
     Core::VoxFound::Preview voxFoundPreview;                           // F2.2 what the renderer draws (setVoxFoundPreview)
     Core::VoxFound::RegionEdit voxFoundEdit;                           // F2.16 editable region store ({"editable":true})
     std::vector<std::string> voxFoundPalette;                          // F2.16 the region palette (edits may append)
+    // docs/TreeSystemPlan.md §3.10: the palette's collides table (physics occupancy, the colliding reads), rebuilt
+    // when the palette grows or is replaced
+    // published lock-free (plain atomic pointers); every published table is kept alive here (at most one per palette
+    // size: bounded), so a reader's pointer never dangles
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> voxFoundTablesKeep;
+    std::atomic<const std::vector<uint8_t>*> voxFoundCollides{nullptr};
+    std::atomic<const std::vector<uint8_t>*> voxFoundTreeMatter{nullptr};
+    void voxFoundFloraTablesRefresh();
+    const std::vector<uint8_t>* voxFoundCollidesNow() const { return voxFoundCollides.load(std::memory_order_acquire); }
     std::vector<uint16_t> voxFoundLeafTex;                             // F2.16 sprig texture per palette material
     // F7.3: the world switch -- the region drawn AND ChunkManager's reads routed to its stores (WorldReads)
     std::unique_ptr<Core::VoxFound::WorldReads> voxFoundWorldReads;
@@ -182,6 +199,10 @@ public:
     // revisions (bumped by every handleVoxFoundEdit for the chunks it rebuilt)
     Graphics::RenderCoordinator::VoxFoundOccupancySource voxFoundOccSource;
     std::map<std::tuple<int, int, int>, uint32_t> voxFoundOccRevision;
+    /// TreeSystemPlan phase 4 budget: a re-stamp's swapped chunks' light occupancy, computed by its worker, filed under
+    /// the occupancy revision the swap gave them -- the renderer takes it instead of reducing the store on the main
+    /// thread (a forest chunk ~15 ms; a 32-chunk swap cost a 385 ms frame). A stale entry (edited since) is dropped.
+    std::map<std::tuple<int, int, int>, std::pair<uint32_t, Graphics::ChunkLightOccupancy>> voxFoundOccReady;
     bool voxFoundOccStub = false;
     bool voxFoundDamageStub = false;                                    // F7.5 (tests): the destruction override ignored
     // merge miss 5: lab E/T = (energy / toughness)^p. 2.25 = fitted to main at the default blast (energy 400 r 2 on soil:
@@ -303,6 +324,7 @@ public:
         glm::ivec3 lo{0}, hi{0};
         std::vector<glm::ivec3> entering;
         std::vector<Core::VoxFound::VoxelArea> areas;
+        std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;   // §3.12: per entering chunk
         std::vector<Core::VoxFound::RegionEdit::Chunk> ready;
         std::thread worker;
         std::atomic<bool> done{false};
@@ -352,6 +374,133 @@ public:
     /// D4 follow-up (U3.2 on the switched world): the region's emissive lights, recomputed when the drawn revision
     /// changes (throttled to 4 Hz) and handed to the renderer. Reports the last scan's cost.
     void voxFoundEmissiveTick();
+    /// docs/TreeSystemPlan.md §3.12 (2d.3): flora glow lights by owner chunk (the chunk holding the plant's stem base);
+    /// pruned to the resident chunks and handed to RenderCoordinator::setFloraLights (its own path, stable ids).
+    std::map<std::array<int, 3>, std::vector<Core::VoxFound::FloraStampStats::PlantLight>> voxFoundFloraLights;
+    uint64_t voxFoundFloraLightsRev = 0, voxFoundFloraLightsSent = ~0ull;
+    void voxFoundFloraLightsSet(const std::vector<Core::VoxFound::FloraStampStats::PlantLight>& lights, bool clearFirst);
+    /// docs/TreeSystemPlan.md §3.4 (phase 3): the world's growth counter G (world_meta "flora_growth"), its mode from the
+    /// recipe's flora.growth; observed once per frame (the DayNightCycle day number); applied to the region generator
+    /// (every stream job copies it). Resident chunks are NOT re-stamped when G moves -- that is phase 4's runtime path.
+    Core::VoxFound::FloraGrowthClock voxFoundGrowth;
+    bool voxFoundGrowthLoaded = false;
+    void voxFoundGrowthLoad(const WorldRecipe* recipe);
+    /// §3.1 (3.3): the base an edited chunk's edit layer is diffed against (forge-v2 worlds), null = a full snapshot.
+    const Core::VoxFound::BlockStore* voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const;
+    /// §3.3 (phase 3.2): the plant records (world.db flora_plants), loaded with G; generators get an immutable snapshot
+    /// (voxFoundFloraRecordsSnapshot), republished whenever a record changes (phase 3.5's API).
+    Core::VoxFound::FloraRecordIndex voxFoundFloraRecords;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundFloraRecordsSnapshot;
+    /// §4 (phase 3.5): the flora API (preview, state, damage, plant, growth, place_plant, stand_age) on this world --
+    /// the editor's /api/flora/* routes and the Python flora module both call it. Main thread.
+    nlohmann::json handleFloraApi(const std::string& action, const nlohmann::json& params);
+    /// §3.2 (phase 3.4b): a chop swing / release recorded on the plant (notch fraction, or felled at the band height)
+    nlohmann::json voxFoundFloraChopRecord(const glm::vec3& contact, float bandY, const glm::vec3& toward, double fraction,
+                                           bool felled);
+    WorldRecipe voxFoundFloraRecipe;   // the world's recipe as loaded with G (stand-age overrides, growth params)
+    bool voxFoundFloraRecipeLoaded = false;
+    /// audit 3 #1: the world the flora state above belongs to (a new world / scene resets it) and #8: what the flora
+    /// API changed since the last save (written with the voxels by handleVoxFoundSave -- never on its own)
+    const void* voxFoundFloraWorld = nullptr;
+    std::set<Core::VoxFound::FloraRecordKey> voxFoundFloraDirty;
+    bool voxFoundFloraRecipeDirty = false;
+    void voxFoundFloraReset();
+    void voxFoundFloraSave(WorldStorage* ws);
+    void voxFoundGrowthTick();
+    /// docs/TreeSystemPlan.md §3.4 / phase 4: the RE-STAMP. When G's tick or the records' revision moves past what the
+    /// resident chunks were built at, worker threads generate every resident chunk at the OLD and the NEW state (copies
+    /// of the region generator) and attribute each changed voxel to its plant (restampDiff). The main thread then applies
+    /// WHOLE PLANTS per frame within a time budget (atomic per plant: all of a plant's voxels, in every chunk it touches,
+    /// change in one frame) through RegionEdit::applyGenerated (player edits kept), with the refreshes an edit
+    /// triggers; the flora lights are replaced when the last plant lands (stable ids, g4).
+    /// 4.7 CHUNK-SWAP: per resident chunk, the snapshot the worker rebuilds it from, and the rebuilt result.
+    struct VoxFoundRegenJob {
+        uint64_t key = 0;
+        double g = 0;                                                     // the state it applies
+        std::vector<WorldRecipe::FloraStandAgeOverride> stand;
+        std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
+        std::vector<glm::ivec3> chunks;
+        struct Snap { Core::VoxFound::BlockStore store; std::shared_ptr<const Core::VoxFound::BlockStore> base;
+                      uint64_t revision = 0; Core::VoxFound::RegionEdit::WholeChunkSettings settings; };
+        std::vector<Snap> snaps;                                          // main thread, at the start
+        std::map<std::string, uint8_t> nameToId;                          // the region palette at the start
+        std::vector<Core::VoxFound::RegionEdit::Chunk> built;             // the worker's whole chunks
+        std::vector<Graphics::ChunkLightOccupancy> occ;   // phase 4 budget: each built chunk's light occupancy (worker)
+        std::vector<std::shared_ptr<const Core::VoxFound::BlockStore>> newBases;
+        std::vector<std::vector<Core::VoxFound::RegionEdit::GenWrite>> changes;
+        std::vector<size_t> keptPlayer;              // per chunk: player voxels the generated value moved under
+        // 4.9 per-plant deferral: character boxes (world 1/8 m voxels) + the collides table, both taken at the start;
+        // the APPLIED (old) state the held plants keep; the plants held this time
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;
+        std::vector<uint8_t> collides;
+        double oldG = 0;
+        std::shared_ptr<const Core::VoxFound::FloraRecordIndex> oldRecords;
+        size_t heldPlants = 0;
+        std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> heldIn, heldOut;   // audit 6 B2
+        uint64_t layoutEpoch = 0;                    // audit 6 S2: a re-box during the job restarts it
+        bool retryOnly = false;
+        std::vector<Core::VoxFound::BlockStore> areas;   // 4.9 latency: pass 1's areas, compressed, for pass 2
+        std::vector<uint8_t> meshed;                 // per chunk: rebuilt whole in pass 2 (the swap set)
+        double pass1Ms = 0;
+        std::vector<std::vector<Core::VoxFound::FloraStampStats::PlantLight>> lights;
+        size_t deferrals = 0, deferWaitFrames = 0;   // §3.4: frames the swap waited on a character
+        bool waiting = false;                        // blocked by a character (a newer state supersedes the job)
+        double snapMs = 0, swapMs = 0;
+        // phase 4 budget: where the two main-thread frames go (snapshot: generator copy / stores; swap: chunk swaps +
+        // undo history / occupancy / assemble)
+        double snapGenMs = 0, snapStoreMs = 0, swapChunksMs = 0, swapOccMs = 0, swapAssembleMs = 0;
+        double swapMoveMs = 0, swapHistoryMs = 0, swapForgetMs = 0, swapMarkMs = 0;   // the parts of swapChunksMs
+        // phase 4 budget: the snapshot is copied over several frames (snapNext = the next chunk to copy); gen = the
+        // generator copy the worker will use; snapFrames = frames the snapshot took
+        size_t snapNext = 0;
+        int snapFrames = 0;
+        std::shared_ptr<WorldGenerator> gen;
+        std::thread worker;
+        std::atomic<bool> done{false};
+        std::string error;
+        double genMs = 0;
+        ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
+    };
+    std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
+    /// phase 4 budget (2026-12-08): a re-stamp whose snapshot is still being copied (~2.5 ms of chunk copies a frame;
+    /// a 32-chunk forest snapshot was one 18 ms frame). Each chunk's revision is taken when it is copied, so the swap's
+    /// stale check covers a chunk edited after its copy exactly as before.
+    std::unique_ptr<VoxFoundRegenJob> voxFoundRegenSnapping;
+    /// phase 4 budget: the chunks a swap replaced, freed on a background task (destroying 32 forest chunks' stores and
+    /// face / sprig lists cost ~10 ms of the swap frame). Waited for before the next swap and at teardown.
+    std::future<void> voxFoundChunkFree;
+    // 4.9: plants held at their old state by the last re-stamp (a character in the way) -- retried after a backoff
+    bool voxFoundRegenHeld = false;
+    std::map<Core::VoxFound::FloraRecordKey, Core::VoxFound::FloraHeld> voxFoundHeld;   // what held plants SHOW
+    size_t voxFoundRegenRestarts = 0;   // audit 6: jobs discarded because the world moved under them
+    std::chrono::steady_clock::time_point voxFoundRegenNotBefore{};   // audit 7 #1: backoff after a discarded job
+    std::chrono::steady_clock::time_point voxFoundRegenRetryAt{};
+    uint64_t voxFoundFloraAppliedKey = 0;   // the (tick, records revision) the resident chunks are built at
+    // ... and that state itself: the API and the growth tick write the NEW state into voxFoundRegionGen at once (so
+    // streamed chunks come in new); the re-stamp regenerates the OLD state from these to attribute what changed
+    double voxFoundAppliedG = 0;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> voxFoundAppliedRecords;
+    nlohmann::json voxFoundRegenLast;       // the last re-stamp's report (load_state / flora debug)
+    // 4.7: the slice-era knobs (per-frame budget, slice cells) are gone -- the main thread swaps whole chunks in one frame
+    // phase 4: stand-age overrides (recipe) re-stamp too -- their revision, and the overrides the chunks show
+    uint64_t voxFoundFloraStandRev = 0;
+    std::vector<WorldRecipe::FloraStandAgeOverride> voxFoundAppliedStand;
+    uint64_t voxFoundFloraKey() const {   // audit 5: mixed, so two changes never cancel (was XOR of shifted terms)
+        auto mix = [](uint64_t h, uint64_t v) {
+            h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+            h ^= h >> 31; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 29;
+            return h;
+        };
+        return mix(mix(mix(0x51ull, voxFoundGrowth.tick()), voxFoundFloraRecords.revision()), voxFoundFloraStandRev) | 1ull;
+    }
+    void voxFoundRegenTick();
+    /// audit 4 #2/#3: a re-stamp being APPLIED (worker done, plants landing) -- the region must not be re-boxed under it
+    /// audit 5 B1: only while a plant is half-written (between its slices) -- a job WAITING on deferred plants (a
+    /// character standing in their way) never pauses streaming
+    bool voxFoundRegenApplying() const { return false; }   // 4.7: the swap is one frame -- nothing is ever half-written
+    /// Cancels a running re-stamp (joins its worker). Plants half-written stay as they are; the applied state is unchanged,
+    /// so the next re-stamp diffs from it again and converges (writes of the new value over itself are no-ops).
+    void voxFoundRegenCancel();
     /// S12: a chunk's voxels + palette names for the structure proxies: resident, else the stream cache / saved switched
     /// blob (V3), else the DB's stored chunk (PXB2). false = stored nowhere.
     bool voxFoundChunkForProxy(const glm::ivec3& chunk, Core::VoxFound::BlockStore& out, std::vector<std::string>& names);

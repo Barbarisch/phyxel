@@ -1,4 +1,6 @@
 #include "core/WorldGenerator.h"
+#include "core/voxfound/FloraRecords.h"
+#include "core/voxfound/FloraPlan.h"
 #include <chrono>
 #include <atomic>
 #include <thread>
@@ -820,10 +822,11 @@ WorldGenerator::waterSpansForChunkColumn(const glm::ivec2& colChunk) {
 
     auto fresh = std::make_shared<ChunkColumnSpans>();
     std::vector<WaterSpan> blockSpans;
-    std::vector<uint8_t> blockHas;
-    waterSpansForBlock(colChunk.x * 32, colChunk.y * 32, 32, 32, blockSpans, blockHas);
+    std::vector<uint8_t> blockHas, blockFlowing;
+    waterSpansForBlock(colChunk.x * 32, colChunk.y * 32, 32, 32, blockSpans, blockHas, &blockFlowing);
     fresh->spans.resize(32 * 32);
     fresh->has.assign(32 * 32, 0);
+    fresh->flowing.assign(32 * 32, 0);
     // waterSpansForBlock is row-major (index = z*32 + x); re-index to the ColumnSample order
     // (x*32 + z) so every per-column consumer walks the same layout.
     for (int z = 0; z < 32; ++z)
@@ -833,6 +836,7 @@ WorldGenerator::waterSpansForChunkColumn(const glm::ivec2& colChunk) {
             if (src < blockHas.size() && blockHas[src]) {
                 fresh->spans[dst] = blockSpans[src];
                 fresh->has[dst] = 1;
+                fresh->flowing[dst] = blockFlowing[src];
             }
         }
 
@@ -958,10 +962,12 @@ bool WorldGenerator::waterSpanAt(int worldX, int worldZ, WaterSpan& out) {
 static constexpr int kWaterBlockMargin = kWaterExtentSteps;
 
 void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
-                                        std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan) {
-    if (w <= 0 || d <= 0) { spans.clear(); hasSpan.clear(); return; }
+                                        std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan,
+                                        std::vector<uint8_t>* flowing) {
+    if (w <= 0 || d <= 0) { spans.clear(); hasSpan.clear(); if (flowing) flowing->clear(); return; }
     spans.assign(static_cast<size_t>(w) * d, WaterSpan{});
     hasSpan.assign(static_cast<size_t>(w) * d, 0);
+    if (flowing) flowing->assign(static_cast<size_t>(w) * d, 0);
     if (generationType == GenerationType::Flat || !m_hydro) return;   // same exemptions as waterSpanAt
 
     // Sample the padded area ONCE. This is the entire cost of the function and the reason it is
@@ -1058,6 +1064,7 @@ void WorldGenerator::waterSpansForBlock(int minX, int minZ, int w, int d,
             // per-column representation allows and the flat 128 m grid could not. Orders 1-2
             // (creek shelves at 2/3) need a float bottom in WaterSpan and stay a logged gap.
             if (river[src]) {
+                if (flowing) (*flowing)[dst] = 1;   // §3.9: the same river[] decision, exposed (spans unchanged)
                 WaterSpan rs; rs.bottomY = surf[src] + 1; rs.topY = static_cast<float>(rs.bottomY) + rdepth[src];
                 if (m_levelRivers && rstage[src] > -1e29f) rs.topY = rstage[src];   // 51.14: the level stage
                 if (rs.depth() >= kMinSpanDepthFwd) { spans[dst] = rs; hasSpan[dst] = 1; }
@@ -1687,97 +1694,46 @@ std::string WorldGenerator::materialForColumn(int worldY, const ColumnSample& co
     return b.deepMaterial;
 }
 
-bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement& out) {
-    if (m_biomes.empty()) return false;
-    auto hashu = [](int a, int b, uint32_t salt) -> uint32_t {
-        uint32_t h = static_cast<uint32_t>(a) * 374761393u + static_cast<uint32_t>(b) * 668265263u
-                   + salt * 2246822519u;
-        h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return h;
-    };
-    auto h01 = [&](int a, int b, uint32_t s) { return (hashu(a, b, s) & 0xFFFFFFu) / static_cast<float>(0x1000000); };
-
-    // Per-layer salt so each layer jitters + prioritizes INDEPENDENTLY — a giant and an understory
-    // plant can each win their own layer at neighboring cells (sparse giants over dense floor).
-    const uint32_t lsalt = static_cast<uint32_t>(layerIdx) * 0x9E3779B1u;
-
-    // Jittered site within the cell (so plants aren't on a visible lattice).
-    const int jx = cx * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xA1u + lsalt)) % kFloraGrid);
-    const int jz = cz * kFloraGrid + static_cast<int>(hashu(cx, cz, seed ^ (0xB2u + lsalt)) % kFloraGrid);
-
-    ColumnSample col = sampleColumn(jx, jz);
-    const Biome& biome = m_biomes[col.biomeIndex];
-
+bool WorldGenerator::floraSiteGated(int jx, int jz, const ColumnSample& col) {
     // Physical surface gate (P1): flora follows the surfaced material, not just the biome, so trees
     // don't grow on the seabed, bare-rock cliffs, or snow above the treeline. The lapse-rate override
     // stamps "Snow" (pure alpine snowpack) on ANY column above the treeline -- including the Snow
     // biome's own high ground -- and that blocks flora. The Snow biome's lower ground is "SnowGrass"
     // (snow-dusted soil), which is NOT gated, so boreal conifers still grow there. sampleColumn
     // already applied the override to col.surfaceMat. (docs/TerrainGenerationV2.md §P1)
-    if (col.surfaceY < static_cast<int>(terrainParams.seaLevelY)) return false; // seabed / underwater (per-world sea level)
-    if (col.surfaceMat == "Stone") return false;                                // cliff (slope override; no biome surfaces Stone)
-    if (col.surfaceMat == "Snow") return false;                                 // alpine permanent-snow cap (above treeline)
+    if (col.surfaceY < static_cast<int>(terrainParams.seaLevelY)) return true; // seabed / underwater (per-world sea level)
+    if (col.surfaceMat == "Stone") return true;                                // cliff (slope override; no biome surfaces Stone)
+    if (col.surfaceMat == "Snow") return true;                                 // alpine permanent-snow cap (above treeline)
     // P2: no trees in a carved river channel, nor on land that sits below a lake/sea surface (the
     // water runtime will flood it). Keeps flora off the water line. (docs/TerrainGenerationV2.md §P2)
-    if (col.riverOrder > 0) return false;                                       // carved riverbed
+    if (col.riverOrder > 0) return true;                                       // carved riverbed
     // WorldForge road gate (M1): no trunks on the road or its 2-column shoulder — the road
     // corridor stays clear by CONSTRUCTION (canopy overhang past the shoulder is fine).
-    if (col.roadClass > 0) return false;
+    if (col.roadClass > 0) return true;
     if (m_worldForge) {
         const WorldForgePlan::RoadHit rh =
             m_worldForge->roadAt(static_cast<float>(jx), static_cast<float>(jz));
-        if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls) + 2.0f) return false;
+        if (rh.cls > 0 && rh.dist <= WorldForgePlan::roadHalfWidth(rh.cls) + 2.0f) return true;
     }
     if (m_hydro) {
         const float wl = m_hydro->waterLevelAt(static_cast<float>(jx), static_cast<float>(jz));
-        if (wl > HydrologyMap::NO_WATER * 0.5f && static_cast<float>(col.surfaceY) < wl) return false;  // under lake/sea
+        if (wl > HydrologyMap::NO_WATER * 0.5f && static_cast<float>(col.surfaceY) < wl) return true;  // under lake/sea
     }
+    return false;
+}
 
-    // Resolve this layer's config: layer 0 = the biome's flat flora fields, 1+ = extraFloraLayers.
-    float density; int spacingRaw; std::string mode; float fullness;
-    const std::vector<std::pair<std::string, int>>* items;
-    if (layerIdx == 0) {
-        density = biome.floraDensity; spacingRaw = biome.floraSpacing;
-        mode = biome.floraMode; fullness = biome.floraFullness; items = &biome.flora;
-    } else {
-        const int i = layerIdx - 1;
-        if (i >= static_cast<int>(biome.extraFloraLayers.size())) return false;
-        const FloraLayer& L = biome.extraFloraLayers[i];
-        density = L.density; spacingRaw = L.spacing; mode = L.mode; fullness = L.fullness; items = &L.items;
-    }
-    if (items->empty() || density <= 0.0f) return false;
-
-    // Local-maximum (Poisson-disk approximation) test: this cell wins only if its priority hash
-    // beats every cell within this LAYER's spacing radius. Pure function of cell coords + seed +
-    // layer → order-independent, so a streamed chunk and a whole-region pass place identical plants.
-    const int spacing = std::max(2, spacingRaw);
-    const int R = (spacing + kFloraGrid - 1) / kFloraGrid;
-    const uint32_t psalt = (seed ^ 0x9E3779B9u) + lsalt;
-    const uint32_t p = hashu(cx, cz, psalt);
-    for (int nz = cz - R; nz <= cz + R; ++nz)
-        for (int nx = cx - R; nx <= cx + R; ++nx) {
-            if (nx == cx && nz == cz) continue;
-            const uint32_t q = hashu(nx, nz, psalt);
-            if (q > p || (q == p && (nz < cz || (nz == cz && nx < cx)))) return false;  // neighbor wins
-        }
-
-    // Density thinning of the spacing-separated winners.
-    if (h01(jx, jz, seed ^ (0xC3u + lsalt)) >= density) return false;
-
-    // Weighted template pick.
-    int total = 0;
-    for (const auto& f : *items) total += f.second;
-    int pick = static_cast<int>(h01(jx, jz, seed ^ (0xD4u + lsalt)) * total);
-    const std::string* chosen = &items->front().first;
-    for (const auto& f : *items) { pick -= f.second; if (pick < 0) { chosen = &f.first; break; } }
-
-    out = FloraPlacement{*chosen, jx, col.surfaceY, jz};
-    out.procedural = (mode == "procedural");
-    out.fullness = fullness;
-    return true;
+bool WorldGenerator::floraCellLayer(int cx, int cz, int layerIdx, FloraPlacement& out) {
+    if (m_biomes.empty() || m_floraOff) return false;   // floraOff: a forge-v2 recipe that cannot load (§3.7, §3.8)
+    // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator with no flora recipe applied
+    // plants nothing (the pool-v1 template planner is deleted)
+    if (!m_floraForgeV2) return false;
+    return floraCellLayerForge(cx, cz, layerIdx, out);   // docs/TreeSystemPlan.md §3.5
 }
 
 std::vector<WorldGenerator::FloraPlacement>
-WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset) {
+WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, int edgeInset, uint64_t layerMask) {
+    // forge-v2 cell candidates and the window's planned water, for this call only
+    FloraPlanMemoScope floraMemo(colMinX + edgeInset, colMinZ + edgeInset, colMaxX - edgeInset, colMaxZ - edgeInset);
     std::vector<FloraPlacement> out;
     if (m_biomes.empty() || !isHeightBased()) return out;
 
@@ -1790,20 +1746,47 @@ WorldGenerator::planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ, in
     for (const auto& b : m_biomes)
         maxLayers = std::max(maxLayers, 1 + static_cast<int>(b.extraFloraLayers.size()));
 
+    const bool aquaticLayer = m_floraForgeV2 && m_floraMap && m_floraMap->aquatic.spacing > 0;
     auto floordiv = [](int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); };
     for (int cz = floordiv(z0, kFloraGrid); cz <= floordiv(z1, kFloraGrid); ++cz) {
         for (int cx = floordiv(x0, kFloraGrid); cx <= floordiv(x1, kFloraGrid); ++cx) {
-            for (int layer = 0; layer < maxLayers; ++layer) {
+            for (int layer = 0; layer < maxLayers + (aquaticLayer ? 1 : 0); ++layer) {
                 FloraPlacement p;
-                if (floraCellLayer(cx, cz, layer, p) && p.worldX >= x0 && p.worldX <= x1 &&
+                const int L = layer < maxLayers ? layer : kAquaticLayer;   // §3.9: forge-v2's water plants, last
+                if (!((layerMask >> (layer < maxLayers ? std::min(layer, 62) : kLayerMaskAquaticBit)) & 1ull)) continue;
+                if (floraCellLayer(cx, cz, L, p) && p.worldX >= x0 && p.worldX <= x1 &&
                     p.worldZ >= z0 && p.worldZ <= z1)
                     out.push_back(std::move(p));
             }
         }
     }
+    // §3.3 (phase 3.2): PLACED plants (records keyed by position) join the plan of the window that holds their stem
+    appendPlacedFlora(x0, z0, x1, z1, layerMask, out);
     LOG_DEBUG_FMT("WorldGenerator", "planFlora: " << out.size() << " plants over ["
                   << x0 << ".." << x1 << "]x[" << z0 << ".." << z1 << "]");
     return out;
+}
+
+void WorldGenerator::appendPlacedFlora(int x0, int z0, int x1, int z1, uint64_t layerMask, std::vector<FloraPlacement>& out) {
+    if (m_floraForgeV2 && m_floraRecords)
+        for (const auto* r : m_floraRecords->query(x0, z0, x1, z1)) {
+            if (!r->placed || !((layerMask >> std::min(std::max(r->layer, 0), 62)) & 1ull)) continue;
+            FloraPlacement p;
+            p.templateName = r->species;
+            p.worldX = r->worldX;
+            p.worldZ = r->worldZ;
+            p.surfaceY = sampleColumn(r->worldX, r->worldZ).surfaceY;
+            p.forge = true;
+            p.species = r->species;
+            p.leafMat = r->leafMat;
+            p.cellSeed = r->seed;
+            p.age0 = float(r->age0);
+            p.cellX = r->worldX;
+            p.cellZ = r->worldZ;
+            p.layer = r->layer;
+            p.placed = true;
+            out.push_back(std::move(p));
+        }
 }
 
 bool WorldGenerator::faunaCell(int cx, int cz, FaunaPlacement& out) {
@@ -1911,14 +1894,14 @@ WorldRecipe WorldGenerator::makeRecipe() const {
         WorldRecipe::BiomeTune bt;
         bt.name = b.name;
         bt.heightScale = b.heightScale;
-        bt.floraMode = b.floraMode;
-        bt.floraFullness = b.floraFullness;
         bt.floraDensity = b.floraDensity;
         bt.floraSpacing = b.floraSpacing;
+        bt.floraAgeMin = b.floraAgeMin; bt.floraAgeMax = b.floraAgeMax;
         for (const auto& f : b.flora) bt.flora.push_back({f.first, f.second});
         for (const auto& L : b.extraFloraLayers) {
             WorldRecipe::FloraLayerTune lt;
-            lt.density = L.density; lt.spacing = L.spacing; lt.mode = L.mode; lt.fullness = L.fullness;
+            lt.density = L.density; lt.spacing = L.spacing;
+            lt.ageMin = L.ageMin; lt.ageMax = L.ageMax;
             for (const auto& f : L.items) lt.items.push_back({f.first, f.second});
             bt.extraLayers.push_back(std::move(lt));
         }
@@ -1934,6 +1917,7 @@ WorldRecipe WorldGenerator::makeRecipe() const {
     r.bakeMinStride = m_bakeMinStride;
     r.levelRivers = true;   // 51.14: new worlds' rivers hold level water
     r.fallingRiverStage = true;   // 58.5: new worlds' rivers fall downstream
+    makeFloraRecipe(r);           // docs/TreeSystemPlan.md §3.8: new worlds pin forge-v2 + snapshot the species table
     return r;
 }
 
@@ -2000,10 +1984,9 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
         for (auto& b : m_biomes) {
             if (b.name != bt.name) continue;
             b.heightScale = bt.heightScale;
-            b.floraMode = bt.floraMode;
-            b.floraFullness = bt.floraFullness;
             b.floraDensity = bt.floraDensity;
             b.floraSpacing = bt.floraSpacing;
+            if (bt.floraAgeMin >= 0.0f) { b.floraAgeMin = bt.floraAgeMin; b.floraAgeMax = bt.floraAgeMax; }
             if (!bt.flora.empty()) {
                 b.flora.clear();
                 for (const auto& f : bt.flora) b.flora.emplace_back(f.templateName, f.weight);
@@ -2017,7 +2000,8 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
                 b.extraFloraLayers.clear();
                 for (const auto& lt : bt.extraLayers) {
                     FloraLayer L;
-                    L.density = lt.density; L.spacing = lt.spacing; L.mode = lt.mode; L.fullness = lt.fullness;
+                    L.density = lt.density; L.spacing = lt.spacing;
+                    L.ageMin = lt.ageMin; L.ageMax = lt.ageMax;
                     for (const auto& f : lt.items) L.items.emplace_back(f.templateName, f.weight);
                     if (!L.items.empty()) b.extraFloraLayers.push_back(std::move(L));
                 }
@@ -2025,6 +2009,7 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
             break;
         }
     }
+    applyFloraRecipe(recipe);   // docs/TreeSystemPlan.md §3.8: the flora generator pin + species snapshot
     // A recipe may reshape the continentalness → base-elevation spline (coastline/plateau profile).
     // Empty → keep the current (default) spline so existing worlds are unaffected.
     if (!recipe.heightSpline.empty()) {
@@ -2041,6 +2026,10 @@ void WorldGenerator::applyRecipe(const WorldRecipe& recipe) {
 }
 
 bool WorldGenerator::loadBiomes(const std::string& path) {
+    {   // forge-v2 reads tree_growth.json + flora_species_map.json from beside biomes.json (tests run from build/tests)
+        const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+        if (std::filesystem::exists(dir / "tree_growth.json")) m_floraResourceDir = dir.string();
+    }
     std::ifstream file(path);
     if (!file.is_open()) return false;
     json root;
@@ -2079,8 +2068,6 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
             const auto& f = b["flora"];
             biome.floraDensity = f.value("density", 0.0f);
             biome.floraSpacing = f.value("spacing", 6);
-            biome.floraMode = f.value("mode", std::string("pool"));
-            biome.floraFullness = f.value("fullness", 0.85f);
             if (f.contains("items") && f["items"].is_array()) {
                 for (const auto& it : f["items"]) {
                     std::string tmpl = it.value("template", "");
@@ -2088,6 +2075,7 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
                     if (!tmpl.empty() && weight > 0) biome.flora.emplace_back(std::move(tmpl), weight);
                 }
             }
+            WorldRecipe::standAgePair(f, biome.floraAgeMin, biome.floraAgeMax);   // forge-v2 (§3.5); malformed: ignored
         }
         // Optional additional flora bands, each with its own spacing/density (sparse giants over a
         // dense understory). Backward-compatible: absent = single-layer biome.
@@ -2096,14 +2084,13 @@ bool WorldGenerator::loadBiomes(const std::string& path) {
                 FloraLayer L;
                 L.density = lj.value("density", 0.0f);
                 L.spacing = lj.value("spacing", 6);
-                L.mode = lj.value("mode", std::string("pool"));
-                L.fullness = lj.value("fullness", 0.85f);
                 if (lj.contains("items") && lj["items"].is_array())
                     for (const auto& it : lj["items"]) {
                         std::string tmpl = it.value("template", "");
                         int weight = it.value("weight", 1);
                         if (!tmpl.empty() && weight > 0) L.items.emplace_back(std::move(tmpl), weight);
                     }
+                WorldRecipe::standAgePair(lj, L.ageMin, L.ageMax);
                 if (!L.items.empty()) biome.extraFloraLayers.push_back(std::move(L));
             }
         }

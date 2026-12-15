@@ -113,7 +113,7 @@ def run_one(spec_path, out, *, voxel_size=0.05, target_height=None, samples=24,
 
 def run_manifest(manifest_path, only=None, **kw) -> int:
     """Batch mode: compile every entry of a bestiary manifest (a JSON array
-    in the tools/tree_library.json house style; entries without an 'id' are
+    in which entries without an 'id' are
     _comment markers). Any BLOCKed species fails the whole run (exit 1)."""
     import json
     manifest_path = Path(manifest_path)

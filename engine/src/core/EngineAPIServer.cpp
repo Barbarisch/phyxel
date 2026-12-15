@@ -5088,6 +5088,17 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_shadow", params, 30000).dump(), "application/json");
     });
 
+    // POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age,species} -- docs/TreeSystemPlan.md §4 (phase 3.5):
+    // the flora API (fields and returns: the §4 table). Each queues "flora_<action>" to the main thread.
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
+        const std::string action = a;
+        srv.Post(("/api/flora/" + action).c_str(), [this, action](const httplib::Request& req, httplib::Response& res) {
+            json params = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+            if (params.is_discarded()) params = json::object();
+            res.set_content(queueAndWait("flora_" + action, params, 60000).dump(), "application/json");
+        });
+    }
+
     // POST /api/debug/flora_plan — the deterministic flora plan near {x,z,radius}: the SAME
     // planFlora both near stamping and the far tree tiers consume. Tree-LOD harness support
     // (tools/tree_lod_harness.py) — lets a probe aim at a REAL generator tree.

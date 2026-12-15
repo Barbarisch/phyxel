@@ -6,6 +6,11 @@
 #include <thread>
 #include <unordered_map>
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/FloraRequest.h"
+#include "core/voxfound/FloraForge.h"
+#include "core/voxfound/FloraModel.h"
+#include "core/voxfound/FloraSpecies.h"
+#include "core/voxfound/FloraRecords.h"
 
 #include <array>
 #include <chrono>
@@ -34,6 +39,19 @@ std::atomic<bool> g_roadGradeStub{false};   // F7.20 (tests): the graded height 
 /// F7.20: the 1/8 m terrain's continuous ground -- the graded height on a graded road column, else bedHeight.
 inline float groundOf(const WorldGenerator::ColumnSample& c) {
     return (c.graded && !g_roadGradeStub.load()) ? c.gradedHeight : c.bedHeight;
+}
+/// The terrain's first-air voxel (absolute) at a voxel column whose centre is world (wx, wz) -- buildTerrainArea's
+/// bilinear ground and "centre below h + 0.5" rule.
+int groundTopAbsAt(WorldGenerator& gen, float wx, float wz) {
+    const int ix = int(std::floor(wx - 0.5f)), iz = int(std::floor(wz - 0.5f));
+    const float tx = (wx - 0.5f) - float(ix), tz = (wz - 0.5f) - float(iz);
+    const float h00 = groundOf(gen.sampleSurface(ix, iz)), h10 = groundOf(gen.sampleSurface(ix + 1, iz));
+    const float h01 = groundOf(gen.sampleSurface(ix, iz + 1)), h11 = groundOf(gen.sampleSurface(ix + 1, iz + 1));
+    const float h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    int vyAbs = int(std::floor((h + 0.5f) * kVoxelsPerM - 0.5f)) - 1;   // first voxel whose centre is at or above h + 0.5
+    while ((float(vyAbs) + 0.5f) / kVoxelsPerM < h + 0.5f) ++vyAbs;
+    while ((float(vyAbs - 1) + 0.5f) / kVoxelsPerM >= h + 0.5f) --vyAbs;
+    return vyAbs;
 }
 std::atomic<bool> g_bridgeStub{false};   // F7.23 (tests): bridges not stamped (the red)
 /// F7.23: a WorldForge bridge in one 1/8 m voxel column, as generateChunk emits it in cubes -- the plank deck fills metre
@@ -380,8 +398,9 @@ GridTemplate loadCsmTemplate(const std::string& path, CsmTemplateStats* stats) {
 }
 
 FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string& dir, int marginM,
-                           const glm::ivec4* window) {
+                           const glm::ivec4* window, const std::pair<glm::ivec3, glm::ivec3>* lightOwner, bool keepPlants) {
     FloraStampStats st;
+    if (marginM < 0) marginM = gen.floraMarginMeters();
     const glm::ivec3 oM = a.originVoxel / kVoxelsPerM;
     const glm::ivec3 szM = a.grid.dim / kVoxelsPerM;
     auto plan = gen.planFlora(oM.x - marginM, oM.z - marginM, oM.x + szM.x - 1 + marginM,
@@ -393,7 +412,6 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
         if (a.worldZ != b.worldZ) return a.worldZ < b.worldZ;
         return a.templateName < b.templateName;
     });
-    std::map<std::string, GridTemplate> cache;
     std::map<std::string, uint8_t> ids;
     for (size_t i = 1; i < a.palette.size(); ++i) ids[a.palette[i]] = uint8_t(i);
     auto idOf = [&](const std::string& n) -> uint8_t {
@@ -410,51 +428,107 @@ FloraStampStats stampFlora(VoxelArea& a, WorldGenerator& gen, const std::string&
     // rooted outside the area (or under another canopy) sat at a height that depended on the area.
     auto groundTop = [&](int vx, int vz) {
         const float wx = float(oM.x) + (vx + 0.5f) / kVoxelsPerM, wz = float(oM.z) + (vz + 0.5f) / kVoxelsPerM;
-        const int ix = int(std::floor(wx - 0.5f)), iz = int(std::floor(wz - 0.5f));
-        const float tx = (wx - 0.5f) - float(ix), tz = (wz - 0.5f) - float(iz);
-        const float h00 = groundOf(gen.sampleSurface(ix, iz)), h10 = groundOf(gen.sampleSurface(ix + 1, iz));
-        const float h01 = groundOf(gen.sampleSurface(ix, iz + 1)), h11 = groundOf(gen.sampleSurface(ix + 1, iz + 1));
-        const float h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-        // first voxel (absolute) whose centre is at or above h + 0.5
-        int vyAbs = int(std::floor((h + 0.5f) * kVoxelsPerM - 0.5f)) - 1;
-        while ((float(vyAbs) + 0.5f) / kVoxelsPerM < h + 0.5f) ++vyAbs;
-        while ((float(vyAbs - 1) + 0.5f) / kVoxelsPerM >= h + 0.5f) --vyAbs;
-        return vyAbs - a.originVoxel.y;
+        return groundTopAbsAt(gen, wx, wz) - a.originVoxel.y;
     };
     for (const auto& p : plan) {
         if (window && (p.worldX < window->x || p.worldZ < window->y || p.worldX > window->z || p.worldZ > window->w))
             continue;
         ++st.placements;
-        if (p.procedural) {  // in-engine ProceduralTree (a port of the deprecated gen_tree.py): not on the grid yet
-            ++st.procedural;
-            continue;
-        }
-        auto it = cache.find(p.templateName);
-        if (it == cache.end()) it = cache.emplace(p.templateName, loadGridTemplate(dir + "/" + p.templateName + ".voxel")).first;
-        const GridTemplate& t = it->second;
-        if (!t.error.empty()) {
-            ++st.missing;
-            if (std::find(st.missingNames.begin(), st.missingNames.end(), p.templateName) == st.missingNames.end())
-                st.missingNames.push_back(p.templateName);
-            continue;
-        }
-        ++st.stamped;
-        ++st.stampedByName[p.templateName];
-        // column centre in area voxels; the trunk base sits on the ground there
-        const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
-        const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
-        const glm::ivec3 base(cx - t.bounds.x / 2, groundTop(cx, cz), cz - t.bounds.z / 2);
-        for (const auto& b : t.boxes) {
-            const uint8_t m = idOf(b.material);
-            for (int x = 0; x < b.size.x; ++x)
-                for (int y = 0; y < b.size.y; ++y)
-                    for (int z = 0; z < b.size.z; ++z) {
-                        const glm::ivec3 q = base + b.pos + glm::ivec3(x, y, z);
-                        if (!a.grid.in(q)) continue;
-                        a.grid.mat[a.grid.idx(q)] = m;
+        if (p.forge) {
+            // docs/TreeSystemPlan.md phase 2a: the age-aware model, at the plant's life state at G = 0 (the growth
+            // counter arrives in phase 3; T = G + tOffset). Generated through the process-wide single-flight cache, so
+            // the several chunks a plant overlaps share one generation.
+            const FloraSpeciesTable* table = gen.floraSpecies();
+            const FloraSpecies* sp = table ? table->find(p.species) : nullptr;
+            if (!sp) {
+                ++st.missing;
+                if (std::find(st.missingNames.begin(), st.missingNames.end(), p.species) == st.missingNames.end())
+                    st.missingNames.push_back(p.species);
+                continue;
+            }
+            // §3.3 / §3.4: the life at T = G + tOffset with the plant's record applied (ONE source: floraLifeOf)
+            PlantLife life;
+            if (!gen.floraLifeOf(p, life)) { ++st.missing; continue; }
+            if (life.state == LifeState::Gone || life.state == LifeState::Unborn) { ++st.gone; continue; }
+            // 4.13 (decision 2026-12-07): a living plant is DRAWN at the age its envelope last crossed a voxel -- a
+            // growth tick that moves nothing by a voxel draws the same plant (the model cache hits)
+            if (life.state == LifeState::Alive) life.age = floraDrawnAge(*sp, life.age);
+            // §3.2 (phase 3.4): the plant's recorded damage (sever / leaf clusters / notch / fell) -- part of the key
+            const FloraRecord* rec = gen.floraRecordOf(p);
+            std::string dmg;
+            if (rec && rec->generation == life.generation &&
+                (rec->felled || rec->notch.has || !rec->severed.empty() || !rec->removedLeafClusters.empty())) {
+                char d[160];
+                std::snprintf(d, sizeof d, "|f%d:%.4f|n%d:%.4f:%.4f:%.4f|", rec->felled ? 1 : 0, rec->cutHeight,
+                              rec->notch.has ? 1 : 0, rec->notch.height, rec->notch.dir, rec->notch.fraction);
+                dmg = d;
+                for (int v : rec->severed) dmg += "s" + std::to_string(v);
+                for (int v : rec->removedLeafClusters) dmg += "l" + std::to_string(v);
+            }
+            char key[256];
+            std::snprintf(key, sizeof key, "%s|%016llx|%llu|%.6f|%d|%s|%.4f", p.species.c_str(),
+                          (unsigned long long)sp->tableHash, (unsigned long long)life.seed, life.age, life.decayStage,
+                          p.leafMat.c_str(), p.waterDepth);
+            const auto plant = FloraCache::global().get(std::string(key) + dmg, [&] {
+                PlantRequest r;
+                floraRequestFor(gen, p, life, r);   // the one request builder (record damage gated by generation)
+                return floraPlant(r);
+            });
+            if (!plant->cells) {
+                // under two voxels tall draws nothing by design (phase 1b); anything else empty is a generator failure
+                if (heightAt(*sp, life.age) >= 2.0 / kVoxelsPerM) ++st.empty;
+                else ++st.gone;
+                continue;
+            }
+            ++st.stamped;
+            ++st.stampedByName[p.species];
+            // stem-anchored (§2.3): plant cell (0, 0, 0) is the stem base, on the ground at the column centre
+            const int cx = (p.worldX - oM.x) * kVoxelsPerM + kVoxelsPerM / 2;
+            const int cz = (p.worldZ - oM.z) * kVoxelsPerM + kVoxelsPerM / 2;
+            // the ONE stem ground (floraStemGroundVoxelY), shared with the planned-water adapter's depth
+            const int stemY = floraStemGroundVoxelY(gen, p.worldX, p.worldZ);
+            const glm::ivec3 base = glm::ivec3(cx, stemY - a.originVoxel.y, cz) + plant->origin;
+            // §3.12 (2d.3): a glowing plant's lights, produced only by the area that owns its stem base voxel
+            if (lightOwner && sp->glow.maxLights > 0) {
+                const glm::ivec3 stem(p.worldX * kVoxelsPerM + kVoxelsPerM / 2, stemY, p.worldZ * kVoxelsPerM + kVoxelsPerM / 2);
+                if (glm::all(glm::greaterThanEqual(stem, lightOwner->first)) && glm::all(glm::lessThanEqual(stem, lightOwner->second))) {
+                    const auto gl = plantGlowLights(*sp, *plant, life.seed, life.age, life.decayStage);
+                    const glm::vec3 origin(float(p.worldX) + 0.5f, float(stemY) / kVoxelsPerM, float(p.worldZ) + 0.5f);
+                    const int N = kChunkM * kVoxelsPerM;
+                    auto fdiv = [N](int a) { return a >= 0 ? a / N : -((-a + N - 1) / N); };
+                    const glm::ivec3 owner(fdiv(stem.x), fdiv(stem.y), fdiv(stem.z));
+                    for (size_t k = 0; k < gl.size(); ++k)
+                        st.lights.push_back({floraHash(p.cellSeed, uint64_t(life.generation)), int(k), origin + gl[k].pos,
+                                             gl[k].color, gl[k].intensity, gl[k].radius, owner});
+                }
+            }
+            {   // phase 4: the owner of its voxels (stamp order) + what a re-stamp needs to hold it at its old state
+                FloraStampStats::Placed pl;
+                pl.key = p.cellSeed; pl.plant = keepPlants ? plant : nullptr; pl.base = base;
+                pl.cellX = p.cellX; pl.cellZ = p.cellZ; pl.layer = p.layer; pl.worldX = p.worldX; pl.worldZ = p.worldZ;
+                pl.placed = p.placed; pl.species = p.species; pl.leafMat = p.leafMat; pl.age0 = p.age0;
+                st.placed.push_back(std::move(pl));
+            }
+            std::vector<uint8_t> ids(plant->palette.size(), 0);
+            for (size_t i = 1; i < plant->palette.size(); ++i) ids[i] = idOf(plant->palette[i]);
+            // only the part of the plant inside this area (a 20 M-cell redwood beside a chunk is mostly outside)
+            const glm::ivec3 lo = glm::max(glm::ivec3(0), -base), hi = glm::min(plant->dim, a.grid.dim - base);
+            for (int x = lo.x; x < hi.x; ++x)
+                for (int y = lo.y; y < hi.y; ++y)
+                    for (int z = lo.z; z < hi.z; ++z) {
+                        const uint8_t m = plant->mat[plant->idx({x, y, z})];
+                        if (!m) continue;
+                        const glm::ivec3 q = base + glm::ivec3(x, y, z);
+                        a.grid.mat[a.grid.idx(q)] = ids[m];
                         ++st.cellsWritten;
                     }
+            continue;
         }
+        // TreeSystemPlan phase 6: every planned plant is forge-v2 (the pool-v1 template stamp is deleted; the .voxel
+        // templates are an optional asset cache, never stamped as flora)
+        ++st.missing;
+        if (std::find(st.missingNames.begin(), st.missingNames.end(), p.templateName) == st.missingNames.end())
+            st.missingNames.push_back(p.templateName);
     }
     return st;
 }
@@ -492,7 +566,12 @@ RegionBuild forEachRegionChunk(
         Slot s;
         try {
             s.area = buildTerrainArea(g, order[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-            if (floraDir) s.flora = stampFlora(s.area, g, *floraDir, 24, plantWindow);
+            if (floraDir) {
+                // §3.12 (2d.3): the chunk proper owns the glow lights of the plants whose stem base it holds
+                const int N = kChunkM * kVoxelsPerM;
+                const std::pair<glm::ivec3, glm::ivec3> owner{order[k] * N, order[k] * N + (N - 1)};
+                s.flora = stampFlora(s.area, g, *floraDir, -1, plantWindow, &owner);
+            }
             const glm::ivec3 off(kVoxelsPerM);
             s.grid = subGrid(s.area.grid, off, inner);
             s.border = neighboursOf(s.area.grid, off, inner, Outside::Air);  // the margin covers every border voxel
@@ -549,10 +628,10 @@ RegionBuild forEachRegionChunk(
                     const FloraStampStats& f = s.flora;
                     rb.flora.placements += f.placements;
                     rb.flora.stamped += f.stamped;
-                    rb.flora.procedural += f.procedural;
                     rb.flora.missing += f.missing;
                     rb.flora.cellsWritten += f.cellsWritten;
                     for (const auto& [n, k] : f.stampedByName) rb.flora.stampedByName[n] += k;
+                    rb.flora.lights.insert(rb.flora.lights.end(), f.lights.begin(), f.lights.end());   // one owner each
                     for (const auto& n : f.missingNames)
                         if (std::find(rb.flora.missingNames.begin(), rb.flora.missingNames.end(), n) ==
                             rb.flora.missingNames.end())
@@ -770,8 +849,11 @@ BlockStore BlockStore::fromGrid(const VoxelGrid& g) {
 void BlockStore::toGrid(VoxelGrid& g) const {
     g.dim = m_dim;
     g.mat.assign(size_t(m_dim.x) * size_t(m_dim.y) * size_t(m_dim.z), 0);
-    g.part.clear();
-    g.fixed.clear();
+    // 4.12 (found by ReStampWorkerCostBreakdownPerForestChunk, an access violation): a COMPLETE grid, as
+    // VoxelGrid::resize makes one -- subGrid / neighboursOf read part / fixed per voxel, so empty arrays crashed the
+    // re-stamp's pass 2 (it expands pass 1's compressed areas). A BlockStore keeps materials only: part / fixed are 0.
+    g.part.assign(g.mat.size(), 0);
+    g.fixed.assign(g.mat.size(), 0);
     for (int bx = 0; bx < m_nb.x; ++bx)
         for (int by = 0; by < m_nb.y; ++by)
             for (int bz = 0; bz < m_nb.z; ++bz) {
@@ -1499,6 +1581,208 @@ size_t compareToReference(const BlockStore& s, const VoxelGrid& ref, std::string
     }
     if (why) *why = msg;
     return bad;
+}
+
+int floraStemGroundVoxelY(WorldGenerator& gen, int worldX, int worldZ) {
+    // the stem voxel column (worldX*8 + 4, worldZ*8 + 4): its centre is world (worldX + 4.5/8, worldZ + 4.5/8)
+    const float off = (float(kVoxelsPerM / 2) + 0.5f) / kVoxelsPerM;
+    return groundTopAbsAt(gen, float(worldX) + off, float(worldZ) + off);
+}
+
+std::vector<uint8_t> encodeEditLayer(const BlockStore& current, const BlockStore* base,
+                                     const std::vector<std::string>& palette, std::string* err) {
+    if (!base) return current.encodeV3(palette, err);   // a full snapshot (pool-v1 worlds, no base known)
+    if (base->dim() != current.dim()) {
+        if (err) *err = "edit layer: base and chunk dims differ";
+        return {};
+    }
+    if (palette.size() >= 256) {
+        if (err) *err = "edit layer: no palette slot left for the @gen sentinel";
+        return {};
+    }
+    const uint8_t gen = uint8_t(palette.size());
+    std::vector<std::string> pal = palette;
+    pal.push_back(kGenSentinel);
+    BlockStore layer = current;
+    const glm::ivec3 nb = current.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uc = 0, ub = 0;
+                if (current.uniformBlock(b, uc) && base->uniformBlock(b, ub)) {
+                    if (uc == ub) layer.fillBlock(b, gen);   // the whole block is the generator's
+                    continue;
+                }
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    if (current.at(p) == base->at(p)) layer.set(p, gen);
+                }
+            }
+    layer.collapse();
+    return layer.encodeV3(pal, err);
+}
+
+bool composeChunk(const uint8_t* data, size_t size, const BlockStore* base, const std::vector<std::string>& basePalette,
+                  BlockStore& out, std::vector<std::string>& names, std::string* err) {
+    if (!BlockStore::decodeV3(data, size, out, names, err)) return false;
+    int g = -1;
+    for (size_t k = 0; k < names.size(); ++k)
+        if (names[k] == kGenSentinel) g = int(k);
+    if (g < 0) return true;   // a legacy (full-snapshot) blob: exactly its old meaning
+    if (!base || base->dim() != out.dim()) {
+        if (err) *err = "edit layer blob without its generated base";
+        return false;
+    }
+    std::vector<int> mapBase(basePalette.size(), -1);   // base id -> names index (appended as needed)
+    auto nameOf = [&](uint8_t b) -> int {
+        if (b == 0) return 0;   // air is index 0 in every palette (the codec writes its name as "")
+        if (b >= mapBase.size()) return -1;
+        if (mapBase[b] >= 0) return mapBase[b];
+        const std::string& n = basePalette[b];
+        for (size_t k = 0; k < names.size(); ++k)
+            if (int(k) != g && names[k] == n) return mapBase[b] = int(k);
+        if (names.size() >= 256) return -1;
+        names.push_back(n);
+        return mapBase[b] = int(names.size() - 1);
+    };
+    const glm::ivec3 nb = out.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uo = 0, ub = 0;
+                if (out.uniformBlock(b, uo)) {
+                    if (uo != uint8_t(g)) continue;
+                    if (base->uniformBlock(b, ub)) {
+                        const int m = nameOf(ub);
+                        if (m < 0) { if (err) *err = "edit layer: palette overflow"; return false; }
+                        out.fillBlock(b, uint8_t(m));
+                        continue;
+                    }
+                }
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    if (out.at(p) != uint8_t(g)) continue;
+                    const int m = nameOf(base->at(p));
+                    if (m < 0) { if (err) *err = "edit layer: palette overflow"; return false; }
+                    out.set(p, uint8_t(m));
+                }
+            }
+    out.collapse();
+    names[size_t(g)] = "air";   // the sentinel never reaches a material lookup
+    return true;
+}
+
+BlockStore generateChunkBase(WorldGenerator& gen, glm::ivec3 chunk, const std::string* floraDir,
+                             std::vector<std::string>& names) {
+    VoxelArea a = buildTerrainArea(gen, chunk * kChunkM - 1, glm::ivec3(kChunkM + 2));
+    if (floraDir) stampFlora(a, gen, *floraDir);
+    names = a.palette;
+    return BlockStore::fromGrid(subGrid(a.grid, glm::ivec3(kVoxelsPerM), glm::ivec3(kChunkM * kVoxelsPerM)));
+}
+
+bool floraRequestFor(const WorldGenerator& gen, const WorldGenerator::FloraPlacement& p, const PlantLife& life,
+                     PlantRequest& r) {
+    const FloraSpeciesTable* table = gen.floraSpecies();
+    const FloraSpecies* sp = table ? table->find(p.species) : nullptr;
+    if (!sp) return false;
+    r = PlantRequest{};
+    r.species = sp;
+    r.seed = life.seed;
+    r.age = life.age;
+    r.decayStage = life.decayStage;
+    r.leafMatOverride = p.leafMat;
+    r.waterDepthM = p.waterDepth;   // §3.9: aquatic plants at the planned water's depth
+    const FloraRecord* rec = gen.floraRecordOf(p);
+    if (rec && rec->generation == life.generation) {   // §3.2: the recorded damage, on the generation it was made on
+        r.severed = rec->severed;
+        r.removedLeafClusters = rec->removedLeafClusters;
+        if (rec->felled) r.cutHeightM = rec->cutHeight;
+        if (rec->notch.has) r.notch = {true, rec->notch.height, rec->notch.dir, rec->notch.fraction};
+    }
+    return true;
+}
+
+BlockStore recomposeOverBase(const BlockStore& current, const BlockStore* oldBase, const BlockStore& newBase) {
+    if (!oldBase || oldBase->dim() != current.dim() || newBase.dim() != current.dim()) return newBase;   // never edited
+    BlockStore out = newBase;
+    const glm::ivec3 nb = current.dim() / 8;
+    for (int bx = 0; bx < nb.x; ++bx)
+        for (int by = 0; by < nb.y; ++by)
+            for (int bz = 0; bz < nb.z; ++bz) {
+                const glm::ivec3 b(bx, by, bz);
+                uint8_t uc = 0, uo = 0;
+                if (current.uniformBlock(b, uc) && oldBase->uniformBlock(b, uo) && uc == uo) continue;   // untouched block
+                for (int k = 0; k < 512; ++k) {
+                    const glm::ivec3 p = b * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7);
+                    const uint8_t c = current.at(p);
+                    if (c != oldBase->at(p)) out.set(p, c);   // the player's voxel (the edit layer) wins
+                }
+            }
+    out.collapse();
+    return out;
+}
+
+std::vector<RestampGroup> restampDiff(const VoxelArea& oldA, const std::vector<FloraStampStats::Placed>& oldP,
+                                      const VoxelArea& newA, const std::vector<FloraStampStats::Placed>& newP,
+                                      glm::ivec3 lo, glm::ivec3 size) {
+    std::vector<RestampGroup> out;
+    if (oldA.grid.dim != newA.grid.dim || oldA.originVoxel != newA.originVoxel) return out;
+    // the old palette's ids in the new palette's terms (by name; a name the new area lacks never compares equal)
+    std::vector<int> o2n(oldA.palette.size(), -1);
+    o2n[0] = 0;
+    for (size_t k = 1; k < oldA.palette.size(); ++k)
+        for (size_t m = 1; m < newA.palette.size(); ++m)
+            if (oldA.palette[k] == newA.palette[m]) { o2n[k] = int(m); break; }
+    // the owner of area voxel q among `ps`: the LAST plant in stamp order with a solid cell there (stamping overwrites)
+    struct Box { glm::ivec3 lo, hi; };
+    auto boxes = [](const std::vector<FloraStampStats::Placed>& ps) {
+        std::vector<Box> b;
+        b.reserve(ps.size());
+        for (const auto& p : ps) b.push_back({p.base, p.base + p.plant->dim - 1});
+        return b;
+    };
+    const std::vector<Box> ob = boxes(oldP), nb = boxes(newP);
+    auto owner = [](const std::vector<FloraStampStats::Placed>& ps, const std::vector<Box>& bs, const std::vector<int>& cand,
+                    glm::ivec3 q) -> uint64_t {
+        for (auto it = cand.rbegin(); it != cand.rend(); ++it) {
+            const auto& b = bs[size_t(*it)];
+            if (glm::any(glm::lessThan(q, b.lo)) || glm::any(glm::greaterThan(q, b.hi))) continue;
+            const ForgedPlant& pl = *ps[size_t(*it)].plant;
+            if (pl.mat[pl.idx(q - b.lo)]) return ps[size_t(*it)].key;
+        }
+        return 0;
+    };
+    std::map<uint64_t, std::vector<std::pair<glm::ivec3, uint8_t>>> groups;
+    const glm::ivec3 hi = glm::min(lo + size, oldA.grid.dim);
+    // per 8^3 block: the candidate plants whose boxes touch it (stamp order kept)
+    for (int bx = lo.x; bx < hi.x; bx += 8)
+        for (int by = lo.y; by < hi.y; by += 8)
+            for (int bz = lo.z; bz < hi.z; bz += 8) {
+                const glm::ivec3 bl(bx, by, bz), bh = glm::min(bl + 7, hi - 1);
+                std::vector<int> oc, nc;
+                for (size_t k = 0; k < ob.size(); ++k)
+                    if (glm::all(glm::lessThanEqual(ob[k].lo, bh)) && glm::all(glm::greaterThanEqual(ob[k].hi, bl))) oc.push_back(int(k));
+                for (size_t k = 0; k < nb.size(); ++k)
+                    if (glm::all(glm::lessThanEqual(nb[k].lo, bh)) && glm::all(glm::greaterThanEqual(nb[k].hi, bl))) nc.push_back(int(k));
+                for (int x = bl.x; x <= bh.x; ++x)
+                    for (int y = bl.y; y <= bh.y; ++y)
+                        for (int z = bl.z; z <= bh.z; ++z) {
+                            const glm::ivec3 q(x, y, z);
+                            const size_t ix = oldA.grid.idx(q);
+                            const uint8_t om = oldA.grid.mat[ix], nm = newA.grid.mat[ix];
+                            if (o2n[om] == int(nm)) continue;
+                            // the new owner; when no plant owns the new voxel (air, or the terrain a plant no longer
+                            // covers -- roots / a stem base sunk in the ground) the plant that owned the old one
+                            uint64_t who = nm ? owner(newP, nb, nc, q) : 0;
+                            if (!who) who = owner(oldP, ob, oc, q);
+                            groups[who].push_back({oldA.originVoxel + q, nm});
+                        }
+            }
+    out.reserve(groups.size());
+    for (auto& [k, cells] : groups) out.push_back({k, std::move(cells)});
+    return out;
 }
 
 }  // namespace Phyxel::Core::VoxFound

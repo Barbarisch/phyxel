@@ -98,6 +98,9 @@ layout(std430, set = 0, binding = 3) readonly buffer LightBuffer {
 layout(set = 0, binding = 9) uniform sampler2D shadowMapNear;   // near cascade
 
 layout(location = 0) out vec4 outColor;
+// TreeSystemPlan phase 4 (dense-forest sprig cost): the switched world's sprig DEPTH PRE-PASS pipeline sets this --
+// every cut-out discard above the lighting runs, then the fragment ends (depth only; lighting compiled out)
+layout(constant_id = 0) const bool kDepthOnly = false;
 
 // 4x4 ordered Bayer dither (same pattern as far_tree_mesh.frag): stable per-pixel
 // threshold, no temporal shimmer.
@@ -128,6 +131,7 @@ void main() {
     vec4 texel = (cls == 1u) ? texture(textureArrayHi, vec3(uv, float(layer)))
                              : texture(textureArray,   vec3(uv, float(layer)));
     if (texel.a < 0.5) discard;
+    if (kDepthOnly) { outColor = vec4(0.0); return; }
     vec3 col = texel.rgb;
 
     // ---- Canopy volume lighting -------------------------------------------------------

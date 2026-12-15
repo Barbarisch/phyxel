@@ -25,6 +25,8 @@
 
 #include "core/ChunkBlobCodec.h"
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
+#include "core/voxfound/FloraSpecies.h"
 #include "core/voxfound/StorageLab.h"
 #include "core/voxfound/RegionEdit.h"
 
@@ -230,13 +232,19 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
     {
         WorldGenerator g(WorldGenerator::GenerationType::Perlin, 7u);
         ASSERT_TRUE(g.loadBiomes(root + "/resources/biomes.json"));
+        g.applyRecipe(WorldRecipe::fromJson(g.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
         int found = 0;
         for (int k = 0; k < 64 && found < 3; ++k) {
             const int x = k * 160, z = 96;
             const auto plan = g.planFlora(x, z, x + 31, z + 31, 0);
             int trees = 0;
-            for (const auto& p : plan) trees += (p.templateName.rfind("forge_", 0) == 0 && p.templateName.find("bush") == std::string::npos);
-            if (trees >= 10) {
+            // phase 6: forge-v2 plants (no pool templates); a footprint is "forested" at >= 5 TREES by species form --
+            // forge-v2's age-dependent spacing holds fewer per 32 m than pool-v1 did (selection input, not a claim)
+            for (const auto& p : plan) {
+                const auto* sp = g.floraSpecies() ? g.floraSpecies()->find(p.species) : nullptr;
+                trees += sp && sp->form == Phyxel::Core::VoxFound::GrowthForm::Tree;
+            }
+            if (trees >= 5) {
 
 
                 spots.push_back({"perlin s7 forest (" + std::to_string(x) + "," + std::to_string(z) + ")",
@@ -249,6 +257,7 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
     for (const Spot& s : spots) {
         WorldGenerator gen(s.type, s.seed);
         ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
         // headroom: the tallest template the plan stamps here, + 2 m
         int tallM = 0;
         for (const auto& p : gen.planFlora(s.x - 24, s.z - 24, s.x + 55, s.z + 55, 0)) {
@@ -270,12 +279,11 @@ TEST(VoxFoundStorageLab, MeasuredFloraCostOnShippedBiomes) {
         const double cols = double(with.blockColumns);
         std::string miss;
         for (const auto& m : f.missingNames) miss += m + " ";
-        std::printf("[storage lab] %-30s trees/plants planned %zu (stamped %zu, procedural %zu, missing %zu: %s)\n"
+        std::printf("[storage lab] %-30s trees/plants planned %zu (stamped %zu, missing %zu: %s)\n"
                     "              detailed per column bare %.2f -> with flora %.2f; est %.2f MB -> %.2f MB per chunk "
                     "footprint (%d m tall area)\n",
-                    s.name.c_str(), f.placements, f.stamped, f.procedural, f.missing, miss.c_str(), bare.detailed / cols,
+                    s.name.c_str(), f.placements, f.stamped, f.missing, miss.c_str(), bare.detailed / cols,
                     with.detailed / cols, bare.estimatedBytes() / 1e6, with.estimatedBytes() / 1e6, y1 - y0);
-        EXPECT_EQ(f.procedural, 0u) << s.name << ": procedural flora is not on the grid";
         // The prediction is about TREES. First run gated on all stamped plants (f.stamped), so a footprint of
         // 10 mostly-bush plants was held to the forest bound; corrected to count trees (forge_*, not bushes).
         int trees = 0;
@@ -403,6 +411,7 @@ TEST(VoxFoundStorageLab, RegionChunksEqualTheRegionGeneratedWhole) {
     const std::string dir = root + "/resources/templates_g8/nature";
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 is the only flora generator -- a generator plants only with its recipe applied
     const int cx0 = 255, cx1 = 256, cz0 = 3, cz1 = 4;
     float gLo = std::numeric_limits<float>::max(), gHi = -gLo;
     for (int x = cx0 * kChunkM; x < (cx1 + 1) * kChunkM; ++x)

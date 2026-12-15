@@ -741,6 +741,38 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
     }
 }
 
+void RenderCoordinator::setFloraLights(std::vector<Core::VoxFound::FloraStampStats::PlantLight> lights) {
+    std::map<std::pair<uint64_t, int>, int> next;
+    for (const auto& l : lights) {
+        const std::pair<uint64_t, int> k{l.plantId, l.index};
+        if (next.count(k)) continue;   // one owner per plant: a duplicate key would be a registration bug -- keep one
+        PointLight pl;
+        pl.position = l.worldPos;
+        pl.color = l.color;
+        pl.intensity = l.intensity;
+        pl.radius = l.radius;
+        auto it = m_floraLightIds.find(k);
+        if (it != m_floraLightIds.end() && !lightManager.getPointLight(it->second)) {   // removed from outside (API /
+            m_floraLightIds.erase(it);                                                  // editor): add it again
+            it = m_floraLightIds.end();
+        }
+        if (it != m_floraLightIds.end()) {
+            pl.id = it->second;
+            const PointLight* cur = lightManager.getPointLight(it->second);
+            if (!cur || cur->position != pl.position || cur->color != pl.color || cur->intensity != pl.intensity ||
+                cur->radius != pl.radius)
+                lightManager.updatePointLight(it->second, pl);   // same id: a stage change moves / dims, never re-adds
+            next[k] = it->second;
+            m_floraLightIds.erase(it);
+        } else {
+            const int id = lightManager.addPointLight(LightSource::Flora, pl);
+            if (id >= 0) next[k] = id;
+        }
+    }
+    for (const auto& [k, id] : m_floraLightIds) lightManager.removeLight(id);
+    m_floraLightIds = std::move(next);
+}
+
 std::vector<RenderCoordinator::StructureLodInfo> RenderCoordinator::structureLodReport() const {
     std::vector<StructureLodInfo> out;
     out.reserve(structureLod.size());
@@ -798,6 +830,10 @@ RenderCoordinator::~RenderCoordinator() {
     // device is still alive.
     destroyScreenshotReadbackResources(true);
     if (m_lightOccupancy) m_lightOccupancy->cleanup();
+    if (vulkanDevice && !m_retiredBuffers.empty()) {   // phase 4 budget: the retired buffers too
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        reapRetiredBuffers(true);
+    }
     releaseVoxFoundBuffer();
     releaseVoxFoundPoolStage();   // F2.17
     releaseVoxFoundTexBuffer();
@@ -897,7 +933,10 @@ void RenderCoordinator::updateLightOccupancy() {
         }
         const RepackPlan plan = chooseRepackOrder(changed, budget);
         for (const size_t i : plan.order) {
-            if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
+            Graphics::ChunkLightOccupancy ready;   // phase 4 budget: a re-stamp worker's, when it has one
+            if (m_voxFoundOcc->takeReady && m_voxFoundOcc->takeReady(vfChanged[i].first, vfChanged[i].second, ready))
+                m_lightOccupancy->setChunk(changed[i].origin, std::move(ready));
+            else if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
                 m_lightOccupancy->setChunk(changed[i].origin, Core::VoxFound::lightOccupancyOf(*st));
             m_lightOccRevisions[changed[i].origin] = vfChanged[i].second;
         }
@@ -1295,17 +1334,19 @@ size_t RenderCoordinator::renderStaticGeometry(StaticDrawPass pass) {
 }
 
 void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks) {
+    std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>> refs;
+    refs.reserve(chunks.size());
+    for (const auto& [o, v] : chunks) refs.emplace_back(o, &v);
+    setVoxFoundGrass(refs);
+}
+
+void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>& chunks) {
     if (!vulkanDevice) return;
-    if (m_vfGrassBuffer != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(vulkanDevice->getDevice());
-        vkDestroyBuffer(vulkanDevice->getDevice(), m_vfGrassBuffer, nullptr);
-        vkFreeMemory(vulkanDevice->getDevice(), m_vfGrassMemory, nullptr);
-        m_vfGrassBuffer = VK_NULL_HANDLE;
-        m_vfGrassMemory = VK_NULL_HANDLE;
-    }
+    // phase 4 budget: the old buffer is retired (freed after the frames in flight), not freed after a device wait
+    if (m_vfGrassBuffer != VK_NULL_HANDLE) retireBuffer(m_vfGrassBuffer, m_vfGrassMemory);
     m_vfGrass.clear();
     m_vfGrassTotal = 0;
-    for (const auto& [o, v] : chunks) m_vfGrassTotal += v.size();
+    for (const auto& [o, v] : chunks) m_vfGrassTotal += v->size();
     if (m_vfGrassTotal == 0) return;
     const VkDeviceSize bytes = VkDeviceSize(m_vfGrassTotal) * sizeof(GrassInstanceData);
     vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -1316,7 +1357,8 @@ void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3,
     vkMapMemory(vulkanDevice->getDevice(), m_vfGrassMemory, 0, bytes, 0, &mapped);
     auto* dst = static_cast<GrassInstanceData*>(mapped);
     uint32_t at = 0;
-    for (const auto& [o, v] : chunks) {
+    for (const auto& [o, vp] : chunks) {
+        const auto& v = *vp;
         if (v.empty()) continue;
         std::memcpy(dst + at, v.data(), v.size() * sizeof(GrassInstanceData));
         m_vfGrass.push_back({o, at, uint32_t(v.size())});
@@ -1643,23 +1685,25 @@ void RenderCoordinator::renderFarTerrain() {
                 const glm::vec2 band(li <= 1 ? 0.0f : s_treeMeshLevelDist[li - 2],
                                      li >= 5 ? 3.0e8f : s_treeMeshLevelDist[li - 1]);
                 for (const auto& range : t.treeRanges) {
-                    const auto* gl = treeLodMeshes->level(int(range.speciesId), li);
+                    const auto* gl = treeLodMeshes->level(int(range.speciesId), int(range.bucket), li);
+                    // 2d.2: a forge-v2 bucket mesh is normalized -- baseHeight -1 tells the shaders to scale it by each
+                    // instance's own height / canopyR; template meshes keep the card height (unused, drawn unscaled)
+                    const float meshBase = range.bucket ? -1.0f : speciesRows[range.speciesId % speciesN].height;
                     if (gl) {
                         meshDraws.push_back({gl->vertexBuffer, gl->indexBuffer, gl->indexCount,
                                              t.treeBuffer, range.first, range.count,
-                                             t.draw.origin,
-                                             speciesRows[range.speciesId % speciesN].height,
+                                             t.draw.origin, meshBase,
                                              minFade, band});
                         ++lastFrameStats.farTreeMeshDrawsByLevel[li];
                         // Far-cascade caster: same instances at the COARSEST level, once per
                         // range (guarded so split tiles don't duplicate their casters).
                         if (li == liNear) {
                             if (const auto* gl5 =
-                                    treeLodMeshes->level(int(range.speciesId), 5)) {
+                                    treeLodMeshes->level(int(range.speciesId), int(range.bucket), 5)) {
                                 m_cachedTreeMeshDraws.push_back(
                                     {gl5->vertexBuffer, gl5->indexBuffer, gl5->indexCount,
                                      t.treeBuffer, range.first, range.count, t.draw.origin,
-                                     speciesRows[range.speciesId % speciesN].height, 0.0f});
+                                     meshBase, 0.0f});
                             }
                         }
                     } else if (li == liNear) {
@@ -1676,7 +1720,7 @@ void RenderCoordinator::renderFarTerrain() {
             // Annuli count instances once per tile (draw splitting must not double-count
             // the deadzone metric).
             for (const auto& range : t.treeRanges)
-                if (treeLodMeshes->level(int(range.speciesId), liNear))
+                if (treeLodMeshes->level(int(range.speciesId), int(range.bucket), liNear))
                     spreadAnnuli(lastFrameStats.farTreeMeshAnnuli, range.count,
                                  tileDMin, tileDMax);
         } else {
@@ -2181,12 +2225,38 @@ void RenderCoordinator::renderMatSimDebug() {
     vkCmdDraw(cmd, 6, n, 0, 0);
 }
 
-void RenderCoordinator::releaseVoxFoundBuffer() {
+void RenderCoordinator::retireBuffer(VkBuffer& buffer, VkDeviceMemory& memory, void** mapped) {
+    if (!vulkanDevice || (buffer == VK_NULL_HANDLE && memory == VK_NULL_HANDLE)) return;
+    if (mapped && *mapped) {
+        vkUnmapMemory(vulkanDevice->getDevice(), memory);
+        *mapped = nullptr;
+    }
+    m_retiredBuffers.push_back({buffer, memory, Vulkan::VulkanDevice::maxFramesInFlight() + 1});
+    buffer = VK_NULL_HANDLE;
+    memory = VK_NULL_HANDLE;
+}
+
+void RenderCoordinator::reapRetiredBuffers(bool all) {
+    if (!vulkanDevice) return;
+    for (auto it = m_retiredBuffers.begin(); it != m_retiredBuffers.end();) {
+        if (!all && --it->fencesLeft > 0) { ++it; continue; }
+        if (it->buffer != VK_NULL_HANDLE) vkDestroyBuffer(vulkanDevice->getDevice(), it->buffer, nullptr);
+        if (it->memory != VK_NULL_HANDLE) vkFreeMemory(vulkanDevice->getDevice(), it->memory, nullptr);
+        it = m_retiredBuffers.erase(it);
+    }
+}
+
+void RenderCoordinator::releaseVoxFoundBuffer(bool deferred) {
     if (m_voxFoundBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
-    vkDeviceWaitIdle(vulkanDevice->getDevice());
-    if (m_voxFoundMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundMemory);
-    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundBuffer, nullptr);
-    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundMemory, nullptr);
+    if (deferred) {
+        void* mp = m_voxFoundMapped;
+        retireBuffer(m_voxFoundBuffer, m_voxFoundMemory, &mp);
+    } else {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        if (m_voxFoundMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundMemory);
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundMemory, nullptr);
+    }
     m_voxFoundBuffer = VK_NULL_HANDLE;
     m_voxFoundMemory = VK_NULL_HANDLE;
     m_voxFoundMapped = nullptr;
@@ -2194,7 +2264,7 @@ void RenderCoordinator::releaseVoxFoundBuffer() {
     m_voxFoundRevision = UINT64_MAX;
     m_voxFoundFacesDevice = false;   // F2.17
     m_voxFoundPoolStats.deviceLocal = false;
-    releaseVoxFoundSprigBuffer();
+    releaseVoxFoundSprigBuffer(deferred);
 }
 
 // ---- F2.17 (§4.6 item 10): the face pool ----------------------------------------------------------------------------
@@ -2265,7 +2335,7 @@ void RenderCoordinator::recordVoxFoundPoolUpdate(VkCommandBuffer cmd) {
     } else {
         // the whole list into a device-local buffer (made again, after a device wait, only when it grows)
         if (!m_voxFoundFacesDevice || pv.faces.size() > m_voxFoundCapacity) {
-            releaseVoxFoundBuffer();
+            releaseVoxFoundBuffer(/*deferred*/ true);   // phase 4 budget: no device wait on a runtime growth
             size_t cap = 1u << 16;
             while (cap < pv.faces.size()) cap *= 2;
             vulkanDevice->createBuffer(VkDeviceSize(cap) * sizeof(PackedFace),
@@ -2354,12 +2424,16 @@ void RenderCoordinator::releaseVoxFoundTexBuffer() {
     if (renderPipeline) renderPipeline->forgetVoxFoundSets();   // F2.16
 }
 
-void RenderCoordinator::releaseVoxFoundSprigBuffer() {
+void RenderCoordinator::releaseVoxFoundSprigBuffer(bool deferred) {
     if (m_voxFoundSprigBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
-    vkDeviceWaitIdle(vulkanDevice->getDevice());
-    if (m_voxFoundSprigMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory);
-    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundSprigBuffer, nullptr);
-    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, nullptr);
+    if (deferred) {
+        retireBuffer(m_voxFoundSprigBuffer, m_voxFoundSprigMemory, &m_voxFoundSprigMapped);
+    } else {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        if (m_voxFoundSprigMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory);
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundSprigBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, nullptr);
+    }
     m_voxFoundSprigBuffer = VK_NULL_HANDLE;
     m_voxFoundSprigMemory = VK_NULL_HANDLE;
     m_voxFoundSprigMapped = nullptr;
@@ -2824,7 +2898,7 @@ void RenderCoordinator::renderVoxFoundSprigs() {
     if (!m_voxFoundPreview || !m_voxFoundPreview->shown || m_voxFoundPreview->sprigs.empty() || !foliagePipeline || !vulkanDevice) return;
     const auto& sprigs = m_voxFoundPreview->sprigs;
     if (sprigs.size() > m_voxFoundSprigCapacity) {
-        releaseVoxFoundSprigBuffer();
+        releaseVoxFoundSprigBuffer(/*deferred*/ true);   // phase 4 budget: no device wait on a runtime growth
         size_t cap = 1u << 14;
         while (cap < sprigs.size()) cap *= 2;
         const VkDeviceSize bytes = VkDeviceSize(cap) * sizeof(Core::VoxFound::PreviewSprig);
@@ -2856,7 +2930,11 @@ void RenderCoordinator::renderVoxFoundSprigs() {
     const float lodC = handoff ? Core::VoxFound::lodScaleFromCode(voxFoundLodCode()) : 0.0f;
     const glm::dvec3 cam(camera->getPosition());
     m_voxFoundSprigChunksHandedOff = 0;
-    for (const auto& r : voxFoundVisibleRanges()) {   // F2.9: per-chunk distance + frustum
+    // TreeSystemPlan phase 4 (dense-forest sprig cost): with the pre-pass on, every range is drawn depth-only first,
+    // then lit over it -- the lighting runs for the front card of each pixel only
+    const std::vector<Core::VoxFound::PreviewChunk> visible = voxFoundVisibleRanges();   // F2.9: distance + frustum
+    std::vector<const Core::VoxFound::PreviewChunk*> draw;
+    for (const auto& r : visible) {
         if (r.sprigCount == 0) continue;
         if (handoff) {
             const glm::vec3 lo(r.originMetres - cam);
@@ -2866,12 +2944,17 @@ void RenderCoordinator::renderVoxFoundSprigs() {
                 continue;
             }
         }
-        foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
-                                        vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
-                                        r.sprigCount, r.originMetres,
-                                        VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC, handoff);
+        draw.push_back(&r);
         m_voxFoundSprigsDrawn += r.sprigCount;
     }
+    const bool prepass = foliagePipeline->voxFoundPrepassReady();   // audit: falls back to one lit pass
+    for (int pass : prepass ? std::vector<int>{1, 2} : std::vector<int>{0})
+        for (const auto* r : draw)
+            foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
+                                            vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
+                                            r->sprigCount, r->originMetres,
+                                            VkDeviceSize(r->firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC,
+                                            handoff, pass);
 }
 
 // docs/VoxelFoundationPlan.md F2.2: the 1/8 m face preview — faces built by the GPU face builder, drawn by
@@ -3932,6 +4015,12 @@ void RenderCoordinator::drawFrame() {
 
     // Skip rendering when window is minimized (0x0 extent is invalid in Vulkan)
     if (windowManager->getWidth() == 0 || windowManager->getHeight() == 0) {
+        // audit 2026-12-08: no fence wait runs while minimized, so buffers retired by update ticks would pile up --
+        // free them here (a device wait costs nothing visible while the window is minimized)
+        if (!m_retiredBuffers.empty() && vulkanDevice) {
+            vkDeviceWaitIdle(vulkanDevice->getDevice());
+            reapRetiredBuffers(true);
+        }
         return;
     }
 
@@ -4016,6 +4105,7 @@ void RenderCoordinator::drawFrame() {
     // signalled this fence), so it is safe to rewrite it with the latest pack. The OTHER slot may
     // still be in flight and is left alone until its own fence.
     if (m_lightOccupancy) m_lightOccupancy->uploadToSlot(static_cast<uint32_t>(currentFrame));
+    reapRetiredBuffers(false);   // phase 4 budget: buffers replaced at runtime, once no frame in flight reads them
 
     // Acquire next image (don't reset fence yet — if acquire fails, the still-signaled
     // fence lets the next frame's waitForFence pass instead of deadlocking)

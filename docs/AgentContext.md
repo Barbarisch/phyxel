@@ -168,6 +168,32 @@ Absolute paths below (e.g. `C:\Users\<you>\...`) are machine-specific — adjust
 
 ## Current workstreams & roadmap (update me at session end)
 
+- **▶ FLORA — one age-aware plant generator (branch `feat/tree-unification`, clone `phyxel-trees`).** Spec of record
+  and resume point: the Progress section at the top of [`docs/TreeSystemPlan.md`](TreeSystemPlan.md). Phases 0, 1a,
+  1b done (owner-approved); 2a (recipe pin `flora.generator` = `pool-v1` | `forge-v2`, procedural stem-anchored
+  stamping, symmetric age spacing, stand age, dead trees as a state, cacti, 15 flora materials) green 2026-12-01.
+  **Phase 6 (2026-12-08): forge-v2 is the ONLY flora generator** -- pool-v1 (the templates planner + stamp + far
+  template impostors), `ProceduralTree`, `gen_tree.py`, `tree_library.json` and the forge's forest/hero `tier` are
+  deleted; old recipes (no `flora` key, or `pool-v1`) are upgraded to forge-v2 on load (today's species files pinned);
+  `"floraGenerator"` in a game definition is ignored. `tools/tree_forge.py` = a wrapper around `phyxel_floraforge`.
+  **Agents building flora: [`docs/FloraAPI.md`](FloraAPI.md)** (owner 2026-12-08: the API matters more than the GUI;
+  the editor's View > Flora panel is accepted as is). Growth: `frozen` by default; whole-forest jumps only at
+  controlled moments (owner 2026-12-08).
+  Phase 2b (passable plant matter): materials carry `"flora"`; leaves / twigs / herbs / fungi / aquatics do not collide
+  (physics occupancy, CPU+GPU bodies, NavGraph + NavGrid) but still exist (raycast, pick, render, light). Never test
+  plant materials by name prefix -- `core/voxfound/Collides.h`. `PHYXEL_FLORA_PASSABLE_STUB=1` = the old rule (A/B).
+  Phase 2c (water plants, 2026-12-03): forge-v2 reads water ONLY through `core/voxfound/PlannedWater.h`
+  (`plannedWaterForBlock`, composed from the generator's memoized chunk water tiles; depth over the stem ground
+  `floraStemGroundVoxelY`, shared with the stamp); an `aquatic` layer in `flora_species_map.json`; no sea-level gate.
+  Live Rig E (`tools/flora_2c_rig_e.py`) is recorded FAIL with open flora-scoped items -- see the plan's Progress.
+  Locate live water with the ENGINE (`water_find_river`, `water_table_level`), never a bare `WorldGenerator` (no recipe:
+  a different world). Phase 3 (2026-12-03): growth counter G (`world_meta flora_growth`), plant records
+  (world.db `flora_plants`, `WorldGenerator::floraLifeOf` = the one life source), the `@gen` edit layer
+  (`encodeEditLayer` / `composeChunk` = the only codec entry points), damage through records (`applyFloraDamage`),
+  and the flora API `POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age}` (MCP `flora_*`, Python
+  `phyxel.flora.*`). Re-stamping resident chunks on a record / G change is phase 4. ⚠️ Run its engine on
+  `--port 8471` in that clone; never on 8090.
+
 - **▶ MATSIM — Noita-style material simulation (branch `feat/matsim-lab`, pushed; worktree `../phyxel-matsim` on the
   laptop).**
   - **The owner's north star (2026-11-03):** bring Noita's "every pixel is a simulated material" feel and physics into this

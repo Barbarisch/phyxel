@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/WorldRecipe.h"
 #include "graphics/FarTerrainTypes.h"
 #include "graphics/FarTerrainRenderPipeline.h"
 
@@ -14,6 +15,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+namespace Phyxel::Core::VoxFound { class FloraRecordIndex; }
 
 namespace Phyxel { class WorldGenerator; }
 
@@ -160,6 +163,17 @@ public:
     /// buffers rebuild against the new zones (rare event: world load / structure build).
     void setTreeExclusions(std::vector<glm::vec4> rects);
 
+    /// docs/TreeSystemPlan.md phase 4 (far-bucket invalidation): the world's flora state moved (G, the records). Every
+    /// resident tile with a kept flora plan re-plans its TREES ALONE on the worker (no terrain, no water) and swaps its
+    /// tree buffer when the result lands; tiles built from now on plan at the new state. A tile whose build started
+    /// before the change lands with an older epoch and is re-planned once resident.
+    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records,
+                       const std::vector<WorldRecipe::FloraStandAgeOverride>& standAge = {});
+    uint64_t floraEpoch() const { return m_floraEpoch; }
+    bool floraStateSet() const { return m_floraStateSet; }   // audit 5 B2 (test read-back)
+    size_t floraTreeReplans() const { return m_floraReplans; }   // trees-only re-plans landed (rig read-back)
+    size_t floraPlanBytes() const;                               // audit 5 #9: memory of the kept plans
+
     const std::vector<TileDraw>& tileDraws() const { return m_draws; }
     size_t residentTiles() const { return m_tiles.size(); }
     size_t pendingTiles() const { return m_pending.size(); }
@@ -178,6 +192,11 @@ private:
         float          treeMaxHeight = 0.0f;
         std::vector<TreeSpeciesRange> treeRanges;      ///< per-species runs into treeBuffer
         uint32_t       indexCount   = 0;
+        std::shared_ptr<const FarFloraPlan> floraPlan;   ///< phase 4: kept for trees-only re-plans
+        float          treeYBias = 0.0f;
+        int            step = 0;
+        uint64_t       floraEpoch = 0;
+        bool           planStale = false;   // audit 7 #2: its kept plan predates a stand-age change (fresh re-plan due)
         glm::vec2      origin{0.0f};
         glm::vec3      aabbMin{0.0f};
         glm::vec3      aabbMax{0.0f};
@@ -186,7 +205,19 @@ private:
         FarTileKey key;
         int   step;
         float dist;      // camera distance at request time (nearest-first ordering)
+        bool  treesOnly = false;                       // phase 4: re-plan a resident tile's trees
+        float yBias = 0.0f;
+        std::shared_ptr<const FarFloraPlan> plan;
     };
+    void requestTreeReplan(const FarTileKey& key, const GpuTile& tile, bool freshPlan = false);
+    bool swapTrees(const FarTileKey& key, const FarTileMesh& mesh);
+    // phase 4: the flora state handed to the mesher (and to a mesher configured later)
+    uint64_t m_floraEpoch = 0;
+    bool m_floraStateSet = false;
+    double m_floraG = 0;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_floraRecords;
+    std::vector<WorldRecipe::FloraStandAgeOverride> m_floraStand;
+    size_t m_floraReplans = 0;
 
     std::vector<RingSpec> computeRings() const;
     void refreshWantedSet(const glm::vec3& cameraPos);

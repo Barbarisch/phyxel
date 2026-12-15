@@ -448,7 +448,7 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         onCameraRigResolved(*rig);
         if (auto* mmo = dynamic_cast<Graphics::MmoRig*>(rig)) {
             if (auto* cm = engine.getChunkManager())
-                mmo->solidAt = [cm](const glm::ivec3& c) { return cm->hasVoxelAt(c); };
+                mmo->solidAt = [cm](const glm::ivec3& c) { return cm->collidesAt(c); };   // §3.10: leaves are not walls
         }
         configuredRig_ = rig;
     }

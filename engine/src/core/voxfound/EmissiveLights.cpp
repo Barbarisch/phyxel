@@ -1,5 +1,7 @@
 #include "core/voxfound/EmissiveLights.h"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -14,6 +16,11 @@ std::vector<EmitterMaterial> emitterMaterials(const std::vector<std::string>& pa
     for (size_t i = 1; i < palette.size(); ++i) {
         const auto* md = palette[i].empty() ? nullptr : reg.getMaterial(palette[i]);
         if (!md || (!md->emissive && md->emissiveStrength <= 0.0f)) continue;
+        // docs/TreeSystemPlan.md §3.12: a plant's glow is registered per PLANT (<= glow.maxLights), not per block --
+        // the scan skips floraGlow materials (chopped enchanted_bark debris therefore emits nothing, by decision)
+        // negative control (as PHYXEL_FLORA_PASSABLE_STUB): PHYXEL_FLORA_GLOW_STUB=1 restores the per-block rule (the red)
+        static const bool kGlowStub = std::getenv("PHYXEL_FLORA_GLOW_STUB") != nullptr;
+        if (md->floraGlow && !kGlowStub) continue;
         const float scale15 = md->emissive ? 15.0f : glm::clamp(md->emissiveStrength * 4.0f, 2.0f, 10.0f);
         em[i].t = scale15 / 15.0f;
         em[i].hue = glm::max(md->physics.colorTint, glm::vec3(0.0f));

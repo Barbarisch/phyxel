@@ -1,0 +1,226 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(343): error: Expected equality of these values:
+  added
+    Which is: 13
+  0u
+    Which is: 0
+apple age 0.23999999999999999 decay stage 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(343): error: Expected equality of these values:
+  added
+    Which is: 13
+  0u
+    Which is: 0
+apple age 2.3999999999999999 decay stage 7
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(343): error: Expected equality of these values:
+  added
+    Which is: 2
+  0u
+    Which is: 0
+coconut_palm age 0.20000000000000001 decay stage 6
+
+[  FAILED  ] FloraModel.DecayIsSubtractiveAtEveryAge (50565 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1.5 vs 0.25
+oak age 0: 1.5 m of voxels for H 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1.5 vs 0.29663707618581703
+oak age 0.10000000000000001: 1.5 m of voxels for H 0.046637076185817028
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1.5 vs 0.71133455128426526
+oak age 1: 1.5 m of voxels for H 0.4613345512842652
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1.5 vs 1.1550851047299004
+oak age 1.9771769046164767: 1.5 m of voxels for H 0.90508510472990045
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 2 vs 0.25
+spruce age 0: 2 m of voxels for H 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 2 vs 0.25068740598128414
+spruce age 0.10000000000000001: 2 m of voxels for H 0.00068740598128412881
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 2 vs 0.29705295257145686
+spruce age 1: 2 m of voxels for H 0.047052952571456877
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 2 vs 0.92519105269590329
+spruce age 4.4206075662669457: 2 m of voxels for H 0.67519105269590329
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1 vs 0.25
+hazel age 0: 1 m of voxels for H 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1 vs 0.68667987036966016
+hazel age 0.10000000000000001: 1 m of voxels for H 0.43667987036966011
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 1 vs 0.45143609399977735
+hazel age 0.025983629898985006: 1 m of voxels for H 0.20143609399977735
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 4.5 vs 0.25
+redwood age 0: 4.5 m of voxels for H 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 4.5 vs 0.39494986312927299
+redwood age 0.10000000000000001: 4.5 m of voxels for H 0.14494986312927299
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 4.5 vs 1.4803529376844089
+redwood age 1: 4.5 m of voxels for H 1.2303529376844089
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(358): error: Expected: (hv) <= (H + 0.25), actual: 4.5 vs 2.6597638440736389
+redwood age 2.0701438059600314: 4.5 m of voxels for H 2.4097638440736389
+
+[  FAILED  ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight (3 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(383): error: Expected: (q.generation) > (1000), actual: 0 vs 1000
+100000
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(385): error: Expected: (ms) < (5.0), actual: 7.796 vs 5
+T 100000 took 7.7960000000000003 ms
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(383): error: Expected: (q.generation) > (1000), actual: 0 vs 1000
+1000000
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(385): error: Expected: (ms) < (5.0), actual: 7.5909 vs 5
+T 1000000 took 7.5909000000000004 ms
+
+[  FAILED  ] FloraModel.GenerationsAtLargeTime (15 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(422): error: Expected equality of these values:
+  lifeStateName(q.state)
+    Which is: "alive"
+  "unborn"
+
+[  FAILED  ] FloraModel.UnbornBeforeItsBirth (0 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(428): error: Expected equality of these values:
+  plant(sp("giant_kelp"), 1.0, 0, 7, 0.0).cells
+    Which is: 29
+  0u
+    Which is: 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(429): error: Expected equality of these values:
+  plant(sp("pondweed"), 1.0, 0, 7, 0.0).cells
+    Which is: 29
+  0u
+    Which is: 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(430): error: Expected equality of these values:
+  plant(sp("water_lily"), 10.0, 0, 7, 15.0).cells
+    Which is: 1427
+  0u
+    Which is: 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(431): error: Expected equality of these values:
+  plant(sp("cattail"), 1.0, 0, 7, 8.8).cells
+    Which is: 363
+  0u
+    Which is: 0
+
+[  FAILED  ] FloraModel.AquaticDepthBand (3 ms)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+oak seed 7: forks below 0.9 x prune height 10.158978843764594
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+oak seed 11: forks below 0.9 x prune height 10.158978843764594
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 2
+  0
+oak seed 12345: forks below 0.9 x prune height 10.158978843764594
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 8
+  0
+acacia seed 7: forks below 0.9 x prune height 7.3723476044087892
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 9
+  0
+acacia seed 11: forks below 0.9 x prune height 7.3723476044087892
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 6
+  0
+acacia seed 12345: forks below 0.9 x prune height 7.3723476044087892
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 8
+  0
+kapok seed 7: forks below 0.9 x prune height 22.537358810414403
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 7
+  0
+kapok seed 11: forks below 0.9 x prune height 22.537358810414403
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 7
+  0
+kapok seed 12345: forks below 0.9 x prune height 22.537358810414403
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+maple seed 7: forks below 0.9 x prune height 9.3642056008695569
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+maple seed 11: forks below 0.9 x prune height 9.3642056008695569
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+maple seed 12345: forks below 0.9 x prune height 9.3642056008695569
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+willow seed 7: forks below 0.9 x prune height 4.8247537725321923
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 5
+  0
+willow seed 11: forks below 0.9 x prune height 4.8247537725321923
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 3
+  0
+willow seed 12345: forks below 0.9 x prune height 4.8247537725321923
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 2
+  0
+redwood seed 7: forks below 0.9 x prune height 19.894086747223081
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+redwood seed 11: forks below 0.9 x prune height 19.894086747223081
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(454): error: Expected equality of these values:
+  forks
+    Which is: 4
+  0
+redwood seed 12345: forks below 0.9 x prune height 19.894086747223081
+
+[  FAILED  ] FloraModel.NoForksBelowThePruneHeight (42 ms)
+[==========] 19 tests from 1 test suite ran. (124771 ms total)
+[  PASSED  ] 13 tests.
+  YOU HAVE 1 DISABLED TEST
+

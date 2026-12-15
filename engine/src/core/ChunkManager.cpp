@@ -80,6 +80,16 @@ VoxelLocation::Type ChunkManager::getVoxelTypeAt(const glm::ivec3& worldPos) con
     return VoxelLocation::EMPTY;
 }
 
+VoxelLocation::Type ChunkManager::collidesTypeAt(const glm::ivec3& worldPos) const {
+    if (m_voxFoundReads) return m_voxFoundReads->collidesTypeAt(worldPos);   // docs/TreeSystemPlan.md §3.10
+    return VoxelLocation::EMPTY;
+}
+
+bool ChunkManager::collidesMicro(const glm::ivec3& micro) const {
+    if (m_voxFoundReads) return m_voxFoundReads->collidesMicro(micro);   // docs/TreeSystemPlan.md §3.10
+    return false;
+}
+
 bool ChunkManager::occupiedMicro(const glm::ivec3& micro) const {
     if (m_voxFoundReads) return m_voxFoundReads->occupiedMicro(micro);   // F7.1
     return false;

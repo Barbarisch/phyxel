@@ -10,7 +10,7 @@ appearance region palette); explicit box colors are reserved for features
 that must not recolor (tusks, bone, gore).
 
 Manifest: tools/anim_pipeline/humanoid_variants.json — a JSON array
-(tree_library.json house style; entries without "id" are _comment markers):
+(entries without "id" are _comment markers):
 
   {"id": "goblin", "out": "resources/animated_characters/goblin.anim",
    "boxScales":  {"<bone-substring>": [sx, sy, sz], ...},

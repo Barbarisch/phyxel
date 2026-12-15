@@ -1,0 +1,72 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraRefresh.*:FloraRuntime.ApplyGenerated*
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 287; final wrong 0; dug voxel dissolved: NO; chunk 1 edited 0 base 0; after undo: 286 voxels not today's plant, 0 still edits
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(347): error: Value of: dissolved
+  Actual: false
+Expected: true
+a player voxel equal to the new generated value stops being an edit
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraRuntimeTest.cpp(350): error: Expected equality of these values:
+  afterUndoBad
+    Which is: 286
+  0u
+    Which is: 0
+undo after a re-stamp restores today's plant
+
+[  FAILED  ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice (4341 ms)
+[----------] 1 test from FloraRuntime (4341 ms total)
+
+[----------] 1 test from FarFloraRefresh
+[ RUN      ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState
+[32m[12:02:21.653] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:02:21.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[12:02:21.888] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[12:02:21.888] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:02:28.676] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[12:02:28.676] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.6482 s[0m
+[32m[12:02:28.676] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[12:02:28.676] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[12:02:28.676] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:02:28.677] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:02:28.677] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:02:28.683] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[12:02:31.725] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[12:02:31.725] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[12:02:31.730] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 17 (17 identical to G=0); from scratch at G=60: 15; equal: NO; placed oak present: NO; epoch 0
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(91): error: Expected equality of these values:
+  replanned.floraEpoch
+    Which is: 0
+  1u
+    Which is: 1
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(92): error: Expected: (a) != (b), actual: { (2.5, 37.5, 21.5, 14.7497339, 8.6985817, 1048866856, 3), (6.5, 22.5, 21.5, 14.6435423, 8.63595581, 1048866856, 3), (7.5, 58.5, 21.5, 35.3758659, 15.4702196, 914773000, 2), (29.5, 101.5, 21.5, 35.5654716, 15.5531368, 914773000, 3), (44.5, 18.5, 19.5, 3.31492376, 1.49171579, 1049911880, 2), (46.5, 109.5, 21.5, 4.35734463, 1.96080518, 1049911880, 3), (59.5, 77.5, 21.5, 3.52036834, 1.58416569, 1049911880, 2), (76.5, 63.5, 21.5, 3.74470448, 1.68511701, 1049911880, 3), (78.5, 89.5, 21.5, 35.6333, 15.582799, 914773000, 3), (79.5, 113.5, 21.5, 35.6153336, 15.5749416, 914773000, 3), (93.5, 97.5, 21.5, 35.5548439, 15.5484886, 914773000, 3), (94.5, 3.5, 19.5, 3.01677275, 1.35754776, 1049911880, 2), (105.5, 127.5, 21.5, 4.37571812, 1.96907318, 1049911880, 3), (108.5, 97.5, 21.5, 35.521946, 15.5341024, 914773000, 3), (117.5, 78.5, 21.5, 35.4311867, 15.4944115, 914773000, 3), (123.5, 118.5, 21.5, 3.7186029, 1.67337132, 1049911880, 3), (124.5, 103.5, 21.5, 35.3598061, 15.4631968, 914773000, 2) } vs { (2.5, 37.5, 21.5, 14.7497339, 8.6985817, 1048866856, 3), (6.5, 22.5, 21.5, 14.6435423, 8.63595581, 1048866856, 3), (7.5, 58.5, 21.5, 35.3758659, 15.4702196, 914773000, 2), (29.5, 101.5, 21.5, 35.5654716, 15.5531368, 914773000, 3), (44.5, 18.5, 19.5, 3.31492376, 1.49171579, 1049911880, 2), (46.5, 109.5, 21.5, 4.35734463, 1.96080518, 1049911880, 3), (59.5, 77.5, 21.5, 3.52036834, 1.58416569, 1049911880, 2), (76.5, 63.5, 21.5, 3.74470448, 1.68511701, 1049911880, 3), (78.5, 89.5, 21.5, 35.6333, 15.582799, 914773000, 3), (79.5, 113.5, 21.5, 35.6153336, 15.5749416, 914773000, 3), (93.5, 97.5, 21.5, 35.5548439, 15.5484886, 914773000, 3), (94.5, 3.5, 19.5, 3.01677275, 1.35754776, 1049911880, 2), (105.5, 127.5, 21.5, 4.37571812, 1.96907318, 1049911880, 3), (108.5, 97.5, 21.5, 35.521946, 15.5341024, 914773000, 3), (117.5, 78.5, 21.5, 35.4311867, 15.4944115, 914773000, 3), (123.5, 118.5, 21.5, 3.7186029, 1.67337132, 1049911880, 3), (124.5, 103.5, 21.5, 35.3598061, 15.4631968, 914773000, 2) }
+60 years change the far trees
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(93): error: Expected equality of these values:
+  b
+    Which is: { (2.5, 37.5, 21.5, 14.7497339, 8.6985817, 1048866856, 3), (6.5, 22.5, 21.5, 14.6435423, 8.63595581, 1048866856, 3), (7.5, 58.5, 21.5, 35.3758659, 15.4702196, 914773000, 2), (29.5, 101.5, 21.5, 35.5654716, 15.5531368, 914773000, 3), (44.5, 18.5, 19.5, 3.31492376, 1.49171579, 1049911880, 2), (46.5, 109.5, 21.5, 4.35734463, 1.96080518, 1049911880, 3), (59.5, 77.5, 21.5, 3.52036834, 1.58416569, 1049911880, 2), (76.5, 63.5, 21.5, 3.74470448, 1.68511701, 1049911880, 3), (78.5, 89.5, 21.5, 35.6333, 15.582799, 914773000, 3), (79.5, 113.5, 21.5, 35.6153336, 15.5749416, 914773000, 3), (93.5, 97.5, 21.5, 35.5548439, 15.5484886, 914773000, 3), (94.5, 3.5, 19.5, 3.01677275, 1.35754776, 1049911880, 2), (105.5, 127.5, 21.5, 4.37571812, 1.96907318, 1049911880, 3), (108.5, 97.5, 21.5, 35.521946, 15.5341024, 914773000, 3), (117.5, 78.5, 21.5, 35.4311867, 15.4944115, 914773000, 3), (123.5, 118.5, 21.5, 3.7186029, 1.67337132, 1049911880, 3), (124.5, 103.5, 21.5, 35.3598061, 15.4631968, 914773000, 2) }
+  c
+    Which is: { (2.5, 37.5, 21.5, 14.8844728, 8.77804375, 1048866856, 3), (6.5, 22.5, 21.5, 14.835454, 8.74913502, 1048866856, 3), (7.5, 58.5, 21.5, 35.5474129, 15.5452385, 914773000, 3), (29.5, 101.5, 21.5, 35.6349373, 15.5835152, 914773000, 3), (37.5, 51.5, 21.5, 32.1906204, 14.077281, 914773000, 2), (44.5, 18.5, 19.5, 5.83835506, 2.62725973, 1049911880, 4), (59.5, 77.5, 21.5, 5.79962635, 2.60983181, 1049911883, 5), (78.5, 89.5, 21.5, 35.6662483, 15.5972071, 914773000, 3), (79.5, 113.5, 21.5, 35.6579552, 15.5935802, 914773000, 3), (93.5, 97.5, 21.5, 35.6300316, 15.5813694, 914773000, 3), (94.5, 3.5, 19.5, 5.70090437, 2.56540704, 1049911880, 4), (105.5, 127.5, 21.5, 3.99973345, 2.76904631, 1049911883, 6), (108.5, 97.5, 21.5, 35.6148453, 15.574728, 914773000, 3), (117.5, 78.5, 21.5, 35.5729485, 15.556406, 914773000, 3), (124.5, 103.5, 21.5, 35.54, 15.541997, 914773000, 3) }
+a re-plan equals a tile built from scratch at the new state
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(94): error: Value of: sawPlaced
+  Actual: false
+Expected: true
+a placed plant joins the re-plan
+
+[  FAILED  ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState (12775 ms)
+[----------] 1 test from FarFloraRefresh (12775 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 2 test suites ran. (17117 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FloraRuntime.ApplyGeneratedKeepsTheEditLayerExactSliceBySlice
+[  FAILED  ] FarFloraRefresh.ResidentTilesReplanTheirTreesAtTheNewFloraState
+
+ 2 FAILED TESTS
