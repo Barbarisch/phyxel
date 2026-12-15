@@ -910,3 +910,25 @@ this section is MY reading of its files (ed4/), written 2026-12-15. UNAUDITED.
     resident with the solid under it (all Cobblestone in the part read) - not summarised by anyone.
   OPEN: a valid character walk; the civ world red; the older spur-riser assertion; stoops after the fix read
     properly; the resident list summarised; the side-gap planner fix; taverns; ~50 other live-site tests.
+
+================================================================================================================
+2026-12-15 - STOPPING POINT (the owner asked for one). Pass 4 wound down; WIP commit b4d5fc34 UNBUILT, UNRUN.
+================================================================================================================
+  b4d5fc34: the ways' grade box back to the map's default; kPlanRiserMicro named at the door band and the
+    spur-riser count; two controller-walk tests written (expectations are predictions only). Never compiled.
+  Read-only editor session on the 22a8bfbf binary and run 10's database (ed/out_r11/driveK.txt). Stoop risers
+    walking in, voxels, before (run 9) -> after (run 10): apothecary 1,4 -> 1,2,2; lot 20 4,3,3 -> 2,2,1,1,2;
+    general store 1,4 -> 1,2,2; croft 3 -> 1,2.
+  NEW: the run-10 town STILL has risers over 2 voxels on door centre lines though its gate said 65/0 (the flood
+    walks round them): hall_house -1111,651 7 voxels (0.875 m) five cells out; apothecary -1106,643 5 voxels;
+    hall_house -1052,647 3 voxels onto grass. The gate does not test the door's own line.
+  Residents, town after restart: 20 listed - 8 on Grass, 6 Cobblestone, 6 Wood; none with a solid within 2 cubes
+    overhead; all had walked 2-30 m from their seats; inside/outside not computed. Village not re-read.
+  Suspected single cause of the civ regression, the spur-riser count and the large risers (UNTESTED): the realizer
+    graded ways at 2 micro per cell while the map's planner uses 4 ("seat DISAGREES" lines 0 -> 12 lab / 10 civ).
+  OPEN: character walk (no red, no green); civ control world red (32/4, 75/2); spur-riser assertion red (20, 1);
+    risers of 7, 5, 3 voxels on door lines; hall_house_-1052_649 headroom 0; NavGraph still 4 micro; interior
+    stairs 3 voxels; tightened seat test 1 of 20 red; two tavern lots refused; planner side gap not attempted.
+  PROPOSED TO THE OWNER, awaiting their word: stage 1 = land hamlet + village on main from the pre-riser-change
+    state (4dd28e14) after merging main's 111 newer commits, removing REHEARSAL-DIAG, docs sync, one full test run;
+    stage 2 = towns on one new local branch cut from this tip; stage 3 = larger tiers, packaged game, far view.
