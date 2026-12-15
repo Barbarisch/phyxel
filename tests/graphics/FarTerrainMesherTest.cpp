@@ -858,6 +858,14 @@ TEST(FarTerrainMesherTest, ThePreFilteredFloraPlanIsTheSamePlan) {
         for (const auto& p : pre) got.push_back(p.templateName + "@" + std::to_string(p.worldX) + "," + std::to_string(p.surfaceY) + "," + std::to_string(p.worldZ));
         std::printf("[ O65 ] %s: the plan of a 512 x 512 box - %zu plants; kept by the predicate afterwards %zu; asked with the predicate %zu; the same list in the same order: %d\n",
                     w.name, all.size(), want.size(), got.size(), (want == got) ? 1 : 0);
+        if (std::string(w.name) == "version 1") {
+            // Merge with main (TreeSystemPlan phase 6, 2026-12-08): pool-v1 is deleted and a generator with no flora recipe
+            // applied plants NOTHING (WorldGenerator::floraCellLayer: !m_floraForgeV2). This arm can no longer compare a
+            // plan; it states that, and the comparison runs on "version 2" (forge-v2 via the recipe) and on the gated world.
+            EXPECT_EQ(all.size(), 0u) << "a bare (no-recipe) generator planted flora - pool-v1 is back? re-enable this arm";
+            EXPECT_EQ(pre.size(), 0u);
+            continue;
+        }
         EXPECT_GT(all.size(), want.size()) << "the predicate drops nothing - the test reads nothing";
         EXPECT_GT(want.size(), 0u);
         EXPECT_TRUE(want == got) << "the pre-filtered plan is not the plan filtered afterwards";
