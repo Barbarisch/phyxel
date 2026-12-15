@@ -1925,9 +1925,14 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         // #39 slice 2 — full-width graded streets + a spur per front door, tier material, CUT columns
         // honored); cluster/legacy terrain settlements keep the door-to-door MST ribbon (3c).
         nlohmann::json pathsJson = nlohmann::json::object();
-        // pass 4: the PLANS' riser (spurs, paths) is the one every body climbs as it stands on the 1/8 m world
-        // (AgentProfile.h, kPlanRiserMicro) - not the old 4 micro, which stands as 0.5 m in some alignments
-        const Core::AgentBox abox = [] { Core::AgentBox b; b.maxStepUpMicro = Core::kPlanRiserMicro; return b; }();
+        // pass 4b (the civ control world went red on pass 4's change here): this box GRADES the ways, the plazas, the
+        // paths and the spurs - maxStepUpMicro is their rise per CELL, a ramp of one-micro steps, and the map's planner
+        // grades the same ways with the same default box (SettlementMapInput::agent). Pass 4 set it to kPlanRiserMicro
+        // here alone: the stamp's ways then stood up to 12 micro under the levels the map had seated the pads on
+        // ("seat DISAGREES ... the map states way level 903, the paving stamp reads 891"), and doors opened onto a
+        // wall of their own pad. The box is the map's again. A RISER (a doorstep, a sill, the band at a door, the count
+        // of risers beside a spur) is kPlanRiserMicro, named where it is used.
+        const Core::AgentBox abox;
         // micro <-> cube helpers + the microcube stamper, shared by street paving, the MST ribbon,
         // and the fences. Walkable surface micro = top FACE of the highest solid cube = (cube+1)*9.
         // NOTE: all helpers below capture BY VALUE — they are copied into work units that
@@ -2382,7 +2387,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // spur or the way already holds are left as they are (first writer). A door whose spur was refused gets none.
             {
                 constexpr int kHalfCell = 4;   // the micro columns of a cube cell on one side of its centre column (index 4 of 0..8): 9 / 2
-                const int step = std::max(1, abox.maxStepUpMicro);
+                const int step = Core::kPlanRiserMicro;   // pass 4b: a riser, not the ways' grade
                 std::map<std::pair<int, int>, int> planned, wayS;   // column -> surface
                 for (const auto& c : pave.columns) planned[{c.x, c.z}] = c.surface;
                 for (const auto& st : streetStamp) wayS[{st.x, st.z}] = st.w;
@@ -2472,7 +2477,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         else if (const auto iw = wayAt.find(nk); iw != wayAt.end()) other = iw->second;
                         else continue;
                         const int dy = std::abs(other - sf);
-                        if (dy > abox.maxStepUpMicro) {
+                        if (dy > Core::kPlanRiserMicro) {   // pass 4b: counted against the riser every body climbs
                             ++risers; worst = std::max(worst, dy);
                             if (risers <= 8) {   // chain 533: which columns - an approach cell's (the map's level) or not, against a spur or the way
                                 const bool mine = approachLevel->count({fl9(k.first), fl9(k.second)}) > 0, theirs = approachLevel->count({fl9(nk.first), fl9(nk.second)}) > 0;

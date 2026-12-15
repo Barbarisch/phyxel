@@ -68,6 +68,11 @@
 #include "core/WorldGenerator.h"
 #include "core/WorldRecipe.h"
 #include "SettlementMapInvariants.h"
+#include "physics/PhysicsWorld.h"            // pass 4b: the real controller on a stoop
+#include "physics/VoxelDynamicsWorld.h"
+#include "physics/VoxelOccupancyGrid.h"
+#include "scene/AnimatedVoxelCharacter.h"
+#include "core/voxfound/OccupancyFromStore.h"
 
 using namespace Phyxel;
 using namespace Phyxel::Core;
@@ -6785,4 +6790,220 @@ TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheLabWorldBeforeAnyBuild) {
         replies.push_back(std::move(a));
     }
     if (outPath) { std::ofstream out(outPath); out << replies.dump(); std::printf("[ labworld ] %zu replies written to %s\n", replies.size(), outPath); }
+}
+
+// ============================================================================
+// PASS 4b - THE REAL CONTROLLER ON A STOOP (the character walk the editor could not be driven to give: three
+// attempts by patrol and by held keys never moved a body through any door, the controls included).
+// HEADLESS, the engine's own controller: Scene::AnimatedVoxelCharacter (humanoid.anim) over a VoxelDynamicsWorld
+// whose static terrain is answered by an occupancy grid's external query - the editor's wiring
+// (VoxFoundWorld::voxFoundPhysSwitch: Core::VoxFound::storeBoxes over each chunk's store). The body is moved as an
+// NPC's mover moves it (setMoveVelocity, 1.5 m/s, 60 Hz), the way CharacterDoorFunnelTest walks its doors.
+// HOW THIS DIFFERS FROM THE EDITOR: no kinematic bodies (door leaves, furniture) stand in the physics world; the
+// chunk manager handed to the character is a plain one (no streaming: the residency gate is off, as in
+// CharacterDoorFunnelTest); the "smallest body" is the humanoid with setMaxStepHeight(kControllerStepUpFloorM) - its
+// step alone, not a smaller capsule.
+// ============================================================================
+namespace {
+struct ControllerWalk {
+    std::unique_ptr<Phyxel::Physics::PhysicsWorld> physics;
+    ChunkManager plainCm;
+    std::vector<std::unique_ptr<Phyxel::Physics::VoxelOccupancyGrid>> grids;
+    ControllerWalk() {
+        physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+        physics->initialize();
+        plainCm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    }
+    void addGrid(glm::ivec3 chunk, Phyxel::Physics::VoxelOccupancyGrid::ExternalQuery q) {
+        auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+        g->setChunkOrigin(chunk * 32);
+        g->setExternalQuery(std::move(q));
+        physics->getVoxelWorld()->registerGrid(g.get());
+        grids.push_back(std::move(g));
+    }
+    // every chunk of a test world's store, as the editor registers them
+    void addStore(const Phyxel::Core::VoxFound::WorldStore& store) {
+        for (const glm::ivec3& c : store.chunks()) {
+            const Phyxel::Core::VoxFound::BlockStore* bs = store.chunkStore(c);
+            if (!bs) continue;
+            addGrid(c, [bs, c](const glm::vec3& mn, const glm::vec3& mx, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+                Phyxel::Core::VoxFound::storeBoxes(*bs, c * 256, mn, mx, [&](glm::vec3 lo, glm::vec3 hi) { out.push_back({(lo + hi) * 0.5f, (hi - lo) * 0.5f}); });
+            });
+        }
+    }
+    std::unique_ptr<Phyxel::Scene::AnimatedVoxelCharacter> body(const glm::vec3& pos, float step) {
+        auto ch = std::make_unique<Phyxel::Scene::AnimatedVoxelCharacter>(physics.get(), pos);
+        EXPECT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+        ch->setChunkManager(&plainCm);
+        if (step > 0.0f) ch->setMaxStepHeight(step);
+        return ch;
+    }
+    float groundUnder(float x, float yFrom, float z, float down) { return physics->getVoxelWorld()->findGroundY({x, yFrom, z}, 0.05f, down); }
+    // walks toward each waypoint in turn (xz) at 1.5 m/s; returns the index of the first waypoint NOT reached
+    int walk(Phyxel::Scene::AnimatedVoxelCharacter& ch, const std::vector<glm::vec2>& way, float secondsEach) {
+        ch.setMoveVelocity(glm::vec3(0.0f));
+        for (int i = 0; i < 30; ++i) ch.update(1.0f / 60.0f);   // settle on the ground
+        for (size_t w = 0; w < way.size(); ++w) {
+            bool reached = false;
+            for (int f = 0; f < static_cast<int>(secondsEach * 60.0f); ++f) {
+                const glm::vec3 p = ch.getPosition();
+                const glm::vec2 d = way[w] - glm::vec2(p.x, p.z);
+                if (glm::length(d) < 0.08f) { reached = true; break; }
+                const glm::vec2 v = glm::normalize(d) * 1.5f;
+                ch.setMoveVelocity(glm::vec3(v.x, 0.0f, v.y));
+                ch.update(1.0f / 60.0f);
+            }
+            if (!reached) return static_cast<int>(w);
+        }
+        ch.setMoveVelocity(glm::vec3(0.0f));
+        for (int i = 0; i < 20; ++i) ch.update(1.0f / 60.0f);
+        return static_cast<int>(way.size());
+    }
+    // the top of what stands in front of the body (one body half width + 7 cm ahead), over its feet, in metres
+    float riserAhead(const Phyxel::Scene::AnimatedVoxelCharacter& ch, glm::vec2 dir) {
+        const glm::vec3 p = ch.getPosition();
+        const float reach = ch.getControllerHalfWidth() + 0.07f;
+        const float top = groundUnder(p.x + dir.x * reach, p.y + 1.2f, p.z + dir.y * reach, 2.5f);
+        return top < -1.0e8f ? -99.0f : top - p.y;
+    }
+};
+
+// a stoop along +z in chunk (0,0,0): the ground's top voxel row is 127 (feet 16.0 m) up to z voxel 64, then each
+// (riser voxels, tread voxels) in turn; the last level runs on to the chunk's end. x is the whole chunk.
+struct SyntheticStoop {
+    std::vector<int> top = std::vector<int>(256, 127);
+    float lastRiserZ = 8.0f; int rise = 0;
+    explicit SyntheticStoop(const std::vector<std::pair<int, int>>& steps) {
+        int z = 64, level = 127;
+        for (const auto& [r, tread] : steps) {
+            level += r; rise += r;
+            for (int k = z; k < 256; ++k) top[static_cast<size_t>(k)] = level;
+            lastRiserZ = z / 8.0f;
+            z += tread;
+        }
+    }
+    void into(ControllerWalk& w) const {
+        const std::vector<int> t = top;
+        w.addGrid(glm::ivec3(0), [t](const glm::vec3& mn, const glm::vec3& mx, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+            const int z0 = std::clamp(static_cast<int>(std::floor(mn.z * 8.0f)), 0, 255), z1 = std::clamp(static_cast<int>(std::floor(mx.z * 8.0f)), 0, 255);
+            if (mx.z < 0.0f || mn.z > 32.0f || mx.x < 0.0f || mn.x > 32.0f) return;
+            for (int a = z0; a <= z1;) {
+                int b = a;
+                while (b + 1 <= z1 && t[static_cast<size_t>(b + 1)] == t[static_cast<size_t>(a)]) ++b;
+                const glm::vec3 lo(0.0f, 0.0f, a / 8.0f), hi(32.0f, (t[static_cast<size_t>(a)] + 1) / 8.0f, (b + 1) / 8.0f);
+                if (hi.y > mn.y) out.push_back({(lo + hi) * 0.5f, (hi - lo) * 0.5f});
+                a = b + 1;
+            }
+        });
+    }
+};
+struct StoopRun { bool climbed; float endZ, endY, ahead; };
+StoopRun runStoop(const std::vector<std::pair<int, int>>& steps, float step) {
+    ControllerWalk w;
+    const SyntheticStoop s(steps);
+    s.into(w);
+    auto ch = w.body(glm::vec3(16.5f, 16.0f, 5.0f), step);
+    w.walk(*ch, {glm::vec2(16.5f, s.lastRiserZ + 1.5f)}, 12.0f);
+    const glm::vec3 p = ch->getPosition();
+    StoopRun r;
+    r.endZ = p.z; r.endY = p.y; r.ahead = w.riserAhead(*ch, glm::vec2(0.0f, 1.0f));
+    r.climbed = p.z > s.lastRiserZ + 0.5f && std::fabs(p.y - (16.0f + s.rise * 0.125f)) < 0.07f;
+    return r;
+}
+}  // namespace
+
+// THE RED OF PASS 4, on the controller itself: a 4-voxel (0.5 m) riser stops the body the engine spawns by default,
+// and a 3-voxel (0.375 m) riser stops the smallest step the clamp allows; kWalkableRiserVoxels is climbed by both.
+// The four "run 9" stoops are the editor's reads of the town built BEFORE pass 4's generator change (scratch
+// ed/out_r9/stoops_red2.json, top voxel per column from the wall outward), reproduced voxel for voxel:
+//   apothecary      155 | 151 x 8 | 150 ...            walking in: +1, tread 8, +4
+//   hall house 20   167 | 164 x 8 | 161 x 8 | 157 ...  walking in: +4, tread 8, +3, tread 8, +3
+//   general store   154 | 150 x 24 | 149 ...           walking in: +1, tread 24, +4
+//   croft (control) 154 x 4 | 151 ...                  walking in: +3
+TEST(SettlementMapLiveSiteTest, TheControllerClimbsTheWalkableRiserAndNoMoreThanItsStep) {
+    float asLoaded = 0.0f;
+    { ControllerWalk w; auto ch = w.body(glm::vec3(16.5f, 16.0f, 5.0f), -1.0f); asLoaded = ch->getMaxStepHeight(); }
+    std::printf("[ walk ] the humanoid's step as loaded %.4f m; the clamp's floor %.4f m; kWalkableRiserVoxels %d = %.3f m%s", asLoaded, Core::kControllerStepUpFloorM, Core::kWalkableRiserVoxels,
+                Core::kWalkableRiserVoxels * Core::kWorldVoxelM, chr10().c_str());
+    EXPECT_NEAR(asLoaded, Core::kControllerStepUpM, 0.001f);
+    struct Case { const char* name; std::vector<std::pair<int, int>> steps; bool expectLoaded, expectFloor; };
+    const std::vector<Case> cases = {
+        {"uniform 1 voxel x 3", {{1, 8}, {1, 8}, {1, 8}}, true, true},
+        {"uniform 2 voxels x 3", {{2, 8}, {2, 8}, {2, 8}}, true, true},
+        {"uniform 3 voxels x 3", {{3, 8}, {3, 8}, {3, 8}}, true, false},
+        {"uniform 4 voxels x 3", {{4, 8}, {4, 8}, {4, 8}}, false, false},
+        {"run 9 apothecary (+1, +4)", {{1, 8}, {4, 8}}, false, false},
+        {"run 9 hall house lot 20 (+4, +3, +3)", {{4, 8}, {3, 8}, {3, 8}}, false, false},
+        {"run 9 general store (+1, +4)", {{1, 24}, {4, 8}}, false, false},
+        {"run 9 croft control (+3)", {{3, 8}}, true, false},
+    };
+    for (const Case& c : cases)
+        for (const bool floorBody : {false, true}) {
+            const StoopRun r = runStoop(c.steps, floorBody ? Core::kControllerStepUpFloorM : -1.0f);
+            const bool expect = floorBody ? c.expectFloor : c.expectLoaded;
+            std::printf("[ walk ] %-38s body step %.3f m: %s - stopped at z %.2f m, feet %.3f m (%+.3f m over the street); what stands ahead of it is %+.3f m over its feet%s", c.name,
+                        floorBody ? Core::kControllerStepUpFloorM : asLoaded, r.climbed ? "CLIMBED" : "DID NOT CLIMB", r.endZ, r.endY, r.endY - 16.0f, r.ahead, chr10().c_str());
+            EXPECT_EQ(r.climbed, expect) << c.name << (floorBody ? " (the clamp-floor body)" : " (the body as loaded)");
+        }
+}
+
+// THE GREEN OF PASS 4, on the built voxels: the lab town built by the rig on this code, every front door walked by
+// the real controller from the gate's own street -> door start: along the street to the door's line (leg 1), then
+// straight in to one cell past the wall cell (leg 2). ENTERED = the body's centre is at least half a cell past the
+// door cell's centre on the inside. Both bodies. A door not entered is printed with where the body stopped and
+// what stands ahead of it.
+TEST(SettlementMapLiveSiteTest, TheLabTownsFrontDoorsAreEnteredByTheRealController) {
+    LiveSiteRig rig;
+    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
+    rig.recipeFn = [] { return labHamletRecipe(); };
+    ASSERT_TRUE(rig.setUp(2, 24)) << rig.why;
+    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
+    const auto out = realize(rig, /*legacyLayout=*/false);
+    ASSERT_FALSE(out.contains("plan_error")) << out.dump();
+    std::printf("[ walk ] the lab town: gate %s, %d walkable, %d blocked%s", out.value("gate", std::string("?")).c_str(), out.value("walkable", -1), out.value("blocked", -1), chr10().c_str());
+    ControllerWalk w;
+    w.addStore(rig.w.store);
+    nlohmann::json routes = nlohmann::json::array();
+    if (out.contains("paths") && out["paths"].contains("walkability")) routes = out["paths"]["walkability"].value("routes", nlohmann::json::array());
+    const auto doorsJ = out.value("built_doors", nlohmann::json::array());
+    int doors = 0, entered[2] = {0, 0}, noStart = 0;
+    for (const auto& d : doorsJ) {
+        if (!d.contains("door")) continue;
+        ++doors;
+        const glm::vec2 n(d["normal"][0].get<int>(), d["normal"][1].get<int>());
+        const glm::ivec2 cell(d["door"][0].get<int>(), d["door"][1].get<int>());
+        const glm::vec2 centre(cell.x + 0.5f, cell.y + 0.5f);
+        const std::string typ = d.value("typology", std::string("?"));
+        // the gate's own street -> door start for this door: the route whose goal lies in this door's cell or the cell outside it
+        glm::vec3 from(0.0f); bool haveFrom = false; std::string label;
+        for (const auto& r : routes) {
+            if (!r.contains("from") || !r.contains("to")) continue;
+            const std::string lb = r.value("label", std::string());
+            if (lb.find("street -> door") == std::string::npos) continue;
+            const glm::vec2 to((r["to"][0].get<int>() + 0.5f) / 9.0f, (r["to"][2].get<int>() + 0.5f) / 9.0f);
+            if (glm::length(to - centre) > 1.6f) continue;
+            from = glm::vec3((r["from"][0].get<int>() + 0.5f) / 9.0f, r["from"][1].get<int>() / 9.0f, (r["from"][2].get<int>() + 0.5f) / 9.0f);
+            haveFrom = true; label = lb; break;
+        }
+        if (!haveFrom) { ++noStart; from = glm::vec3(centre.x + n.x * 3.5f, 0.0f, centre.y + n.y * 3.5f); from.y = d.value("threshold", 0) / 9.0f; label = typ + " (no gate route found: 3.5 cells out on the door's line)"; }
+        const float floorY = w.groundUnder(centre.x, d.value("threshold", 0) / 9.0f + 0.7f, centre.y, 2.0f);
+        const float startY = w.groundUnder(from.x, from.y + 1.0f, from.z, 4.0f);
+        const float outAlong = glm::dot(glm::vec2(from.x, from.z) - centre, n);
+        const glm::vec2 onLine = centre + n * std::max(outAlong, 1.5f), inside = centre - n * 1.0f;
+        for (int b = 0; b < 2; ++b) {
+            auto ch = w.body(glm::vec3(from.x, startY + 0.01f, from.z), b ? Core::kControllerStepUpFloorM : -1.0f);
+            const int leg = w.walk(*ch, {onLine, inside}, 14.0f);
+            const glm::vec3 p = ch->getPosition();
+            const float depth = glm::dot(centre - glm::vec2(p.x, p.z), n);
+            const bool in = depth >= 0.5f;
+            if (in) ++entered[b];
+            std::printf("[ walk ] %-52s door cell (%d,%d) n (%d,%d): door floor %.3f m, start (%.2f, %.3f, %.2f) %.2f m out; body step %.3f: %s - end (%.2f, %.3f, %.2f), %.2f m %s the door cell's centre, leg %d of 2; ahead of it %+.3f m%s",
+                        label.c_str(), cell.x, cell.y, static_cast<int>(n.x), static_cast<int>(n.y), floorY, from.x, startY, from.z, outAlong, b ? Core::kControllerStepUpFloorM : ch->getMaxStepHeight(),
+                        in ? "ENTERED" : "DID NOT ENTER", p.x, p.y, p.z, std::fabs(depth), depth >= 0.0f ? "inside" : "outside", std::min(leg + 1, 2), w.riserAhead(*ch, leg == 0 ? glm::normalize(onLine - glm::vec2(p.x, p.z) + glm::vec2(1e-4f)) : -n), chr10().c_str());
+        }
+    }
+    std::printf("[ walk ] the lab town: %d front doors; entered by the body as loaded %d, by the clamp-floor body %d; %d door(s) without a gate route start%s", doors, entered[0], entered[1], noStart, chr10().c_str());
+    EXPECT_GT(doors, 0);
+    EXPECT_EQ(entered[0], doors) << "the body the engine spawns by default does not enter every front door of the lab town";
+    EXPECT_EQ(entered[1], doors) << "the body with the smallest step the clamp allows does not enter every front door of the lab town";
 }
