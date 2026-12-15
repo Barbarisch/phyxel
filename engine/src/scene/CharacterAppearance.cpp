@@ -2,8 +2,10 @@
 #include "graphics/Animation.h"
 #include "utils/Logger.h"
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <unordered_map>
+#include <utility>
 
 namespace Phyxel {
 namespace Scene {
@@ -618,6 +620,32 @@ static nlohmann::json writeColor(const glm::vec4& c) {
     return {{"r", c.r}, {"g", c.g}, {"b", c.b}, {"a", c.a}};
 }
 
+static glm::vec3 readVec3(const nlohmann::json& j, const std::string& key,
+                          const glm::vec3& def) {
+    if (!j.contains(key)) return def;
+    const auto& value = j[key];
+    if (value.is_array()) {
+        glm::vec3 out = def;
+        for (size_t i = 0; i < value.size() && i < 3; ++i)
+            if (value[i].is_number()) out[static_cast<int>(i)] = value[i].get<float>();
+        return out;
+    }
+    if (!value.is_object()) {
+        LOG_WARN("CharacterAppearance",
+                 "vector '{}' must be an object or array - ignoring", key);
+        return def;
+    }
+    return glm::vec3(
+        value.value("x", def.x),
+        value.value("y", def.y),
+        value.value("z", def.z)
+    );
+}
+
+static nlohmann::json writeVec3(const glm::vec3& value) {
+    return {{"x", value.x}, {"y", value.y}, {"z", value.z}};
+}
+
 static const std::unordered_map<std::string, MorphologyType> sMorphNames = {
     {"humanoid", MorphologyType::Humanoid},
     {"quadruped", MorphologyType::Quadruped},
@@ -657,6 +685,8 @@ CharacterAppearance CharacterAppearance::fromJson(const nlohmann::json& j, const
     app.armColor     = readColor(j, "armColor",     app.armColor);
     app.legColor     = readColor(j, "legColor",     app.legColor);
     app.defaultColor = readColor(j, "defaultColor", app.defaultColor);
+    app.roughness = glm::clamp(j.value("roughness", app.roughness), 0.0f, 1.0f);
+    app.metallic = glm::clamp(j.value("metallic", app.metallic), 0.0f, 1.0f);
 
     // Proportion scales
     app.heightScale  = j.value("heightScale", app.heightScale);
@@ -682,11 +712,113 @@ CharacterAppearance CharacterAppearance::fromJson(const nlohmann::json& j, const
     app.bellyScale     = j.value("bellyScale",     app.bellyScale);
     app.postureLeanDeg = j.value("postureLeanDeg", app.postureLeanDeg);
 
+    // Lightweight bone-parented appearance details. An explicit array replaces
+    // the base list, which makes partial appearance overrides predictable and
+    // allows `attachments: []` to remove inherited equipment. Keep this bounded:
+    // appearance data is authored content, not an unbounded part emitter.
+    if (j.contains("attachments")) {
+        if (!j["attachments"].is_array()) {
+            LOG_WARN("CharacterAppearance",
+                     "'attachments' must be an array - keeping inherited details");
+        } else {
+            constexpr size_t kMaxAppearanceAttachments = 32;
+            constexpr size_t kMaxClusterPartsPerAttachment = 48;
+            constexpr size_t kMaxClusterPartsPerAppearance = 192;
+            size_t clusterPartCount = 0;
+            app.attachments.clear();
+            for (const auto& item : j["attachments"]) {
+                if (app.attachments.size() >= kMaxAppearanceAttachments) {
+                    LOG_WARN("CharacterAppearance",
+                             "appearance attachment limit ({}) reached - ignoring the rest",
+                             kMaxAppearanceAttachments);
+                    break;
+                }
+                if (!item.is_object()) continue;
+                AppearanceAttachment detail;
+                detail.bone = item.value("bone", std::string{});
+                if (detail.bone.empty()) {
+                    LOG_WARN("CharacterAppearance",
+                             "appearance attachment has no bone - ignoring");
+                    continue;
+                }
+                detail.size = readVec3(item, "size", detail.size);
+                detail.offset = readVec3(item, "offset", detail.offset);
+                detail.rotationDegrees = readVec3(
+                    item, "rotation", detail.rotationDegrees);
+                detail.shape = item.value("shape", detail.shape);
+                std::transform(detail.shape.begin(), detail.shape.end(),
+                               detail.shape.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (detail.shape != "box" && detail.shape != "tapered" &&
+                    detail.shape != "rounded" && detail.shape != "capsule" &&
+                    detail.shape != "faceted" && detail.shape != "cluster") {
+                    detail.shape = "box";
+                }
+                detail.tipScale = readVec3(item, "tipScale", detail.tipScale);
+                detail.color = readColor(item, "color", app.defaultColor);
+                detail.roughness = glm::clamp(
+                    item.value("roughness", app.roughness), 0.0f, 1.0f);
+                detail.metallic = glm::clamp(
+                    item.value("metallic", app.metallic), 0.0f, 1.0f);
+                detail.label = item.value("label", std::string{});
+                if (detail.label.empty()) detail.label = "appearance_detail";
+                detail.size = glm::clamp(detail.size, glm::vec3(0.01f), glm::vec3(2.0f));
+                detail.offset = glm::clamp(detail.offset, glm::vec3(-4.0f), glm::vec3(4.0f));
+                detail.rotationDegrees = glm::clamp(
+                    detail.rotationDegrees, glm::vec3(-180.0f), glm::vec3(180.0f));
+                detail.tipScale = glm::clamp(
+                    detail.tipScale, glm::vec3(0.05f), glm::vec3(2.0f));
+                detail.tipScale.y = 1.0f;
+                if (detail.shape == "cluster") {
+                    if (!item.contains("parts") || !item["parts"].is_array()) {
+                        LOG_WARN("CharacterAppearance",
+                                 "cluster attachment '{}' has no parts - ignoring",
+                                 detail.label);
+                        continue;
+                    }
+                    for (const auto& partItem : item["parts"]) {
+                        if (detail.parts.size() >= kMaxClusterPartsPerAttachment ||
+                            clusterPartCount >= kMaxClusterPartsPerAppearance) {
+                            LOG_WARN("CharacterAppearance",
+                                     "appearance cluster part limit reached - ignoring the rest");
+                            break;
+                        }
+                        if (!partItem.is_object()) continue;
+                        AppearanceAttachmentPart part;
+                        part.size = glm::clamp(
+                            readVec3(partItem, "size", part.size),
+                            glm::vec3(0.01f), glm::vec3(2.0f));
+                        part.offset = glm::clamp(
+                            readVec3(partItem, "offset", part.offset),
+                            glm::vec3(-4.0f), glm::vec3(4.0f));
+                        part.color = readColor(partItem, "color", detail.color);
+                        part.roughness = glm::clamp(
+                            partItem.value("roughness", detail.roughness),
+                            0.0f, 1.0f);
+                        part.metallic = glm::clamp(
+                            partItem.value("metallic", detail.metallic),
+                            0.0f, 1.0f);
+                        part.label = partItem.value("label", detail.label);
+                        detail.parts.push_back(std::move(part));
+                        ++clusterPartCount;
+                    }
+                    if (detail.parts.empty()) {
+                        LOG_WARN("CharacterAppearance",
+                                 "cluster attachment '{}' has no valid parts - ignoring",
+                                 detail.label);
+                        continue;
+                    }
+                }
+                app.attachments.push_back(std::move(detail));
+            }
+        }
+    }
+
     return app;
 }
 
 nlohmann::json CharacterAppearance::toJson() const {
-    return {
+    nlohmann::json j = {
         {"morphology",   morphologyToString(morphology)},
         {"presetId",     presetId},
         {"skinColor",    writeColor(skinColor)},
@@ -694,6 +826,8 @@ nlohmann::json CharacterAppearance::toJson() const {
         {"armColor",     writeColor(armColor)},
         {"legColor",     writeColor(legColor)},
         {"defaultColor", writeColor(defaultColor)},
+        {"roughness", roughness},
+        {"metallic", metallic},
         {"heightScale",  heightScale},
         {"bulkScale",    bulkScale},
         {"headScale",    headScale},
@@ -707,6 +841,36 @@ nlohmann::json CharacterAppearance::toJson() const {
         {"bellyScale",       bellyScale},
         {"postureLeanDeg",   postureLeanDeg}
     };
+    j["attachments"] = nlohmann::json::array();
+    for (const auto& detail : attachments) {
+        nlohmann::json attachment = {
+            {"bone", detail.bone},
+            {"size", writeVec3(detail.size)},
+            {"offset", writeVec3(detail.offset)},
+            {"rotation", writeVec3(detail.rotationDegrees)},
+            {"shape", detail.shape},
+            {"tipScale", writeVec3(detail.tipScale)},
+            {"color", writeColor(detail.color)},
+            {"roughness", detail.roughness},
+            {"metallic", detail.metallic},
+            {"label", detail.label}
+        };
+        if (detail.shape == "cluster") {
+            attachment["parts"] = nlohmann::json::array();
+            for (const auto& part : detail.parts) {
+                attachment["parts"].push_back({
+                    {"size", writeVec3(part.size)},
+                    {"offset", writeVec3(part.offset)},
+                    {"color", writeColor(part.color)},
+                    {"roughness", part.roughness},
+                    {"metallic", part.metallic},
+                    {"label", part.label}
+                });
+            }
+        }
+        j["attachments"].push_back(std::move(attachment));
+    }
+    return j;
 }
 
 } // namespace Scene

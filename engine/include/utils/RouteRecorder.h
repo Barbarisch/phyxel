@@ -39,7 +39,10 @@ public:
     // Frame-pacing scopes (main loop, I11) PLUS the render path's CPU scopes (drawFrame > Dirty Chunk
     // Flush, Fence Wait, Record, ..., I7): a hitch inside rendering (a re-mesh) must be attributable
     // to its cause, not just to "render".
-    static constexpr size_t kMaxPhases = 64;
+    // Main-loop + render scopes currently use most of the original 64 slots. Water's measured
+    // subphases are attached to those same rows, so keep enough fixed slots that instrumentation
+    // cannot silently evict an unrelated phase. At the maximum route length this is 32 MiB.
+    static constexpr size_t kMaxPhases = 128;
     static constexpr size_t kMaxGpuScopes = 48;    // GPU scopes per frame
 
     struct Row {
@@ -48,6 +51,8 @@ public:
         float frameMs = 0.0f;        // wall-clock frame time
         std::array<float, kMaxPhases> phaseMs{};       // NaN = phase not run this frame
         std::array<float, kMaxGpuScopes> gpuMs{};      // NaN = scope not recorded / unresolved
+        std::array<uint64_t, kMaxGpuScopes> gpuStartTick{};
+        std::array<uint64_t, kMaxGpuScopes> gpuEndTick{};
         bool gpuResolved = false;
         glm::vec3 cameraPos{0.0f};
         float cameraYaw = 0.0f, cameraPitch = 0.0f;
@@ -126,7 +131,11 @@ public:
         Row& r = rows_[it->second];
         for (const auto& s : samples) {
             const int k = intern(gpuKeys_, kMaxGpuScopes, s.key);
-            if (k >= 0) r.gpuMs[k] = static_cast<float>(s.ms);
+            if (k >= 0) {
+                r.gpuMs[k] = static_cast<float>(s.ms);
+                r.gpuStartTick[k] = s.startTick;
+                r.gpuEndTick[k] = s.endTick;
+            }
         }
         r.gpuResolved = true;
         bySerial_.erase(it);

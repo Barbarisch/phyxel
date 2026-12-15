@@ -191,3 +191,91 @@ TEST(RiverReachTest, TheBedShearForcingIsTheVolumesFormula) {
     EXPECT_EQ(bedShearRippleImpulse(0.0f, depth, n, cf, dt), 0.0f);
     EXPECT_EQ(kRiverBedManning, 0.035f);
 }
+
+TEST(RiverReachTest, SquaredBedShearFormIsTheSamePhysicalFormula) {
+    for (const float speed : {0.01f, 0.2f, 0.6f, 2.0f, 8.0f}) {
+        for (const float depth : {0.01f, 0.2f, 2.0f, 12.0f}) {
+            const float reference = bedShearRippleImpulse(speed, depth, kRiverBedManning, 200.0f, 1.0f / 60.0f);
+            const float squared = bedShearRippleImpulseSquared(speed * speed, depth, kRiverBedManning,
+                                                               200.0f, 1.0f / 60.0f);
+            EXPECT_NEAR(squared, reference, std::max(1e-6f, reference * 2e-6f));
+        }
+    }
+}
+
+// River performance: the force pass may visit only wet cells, but it must produce the exact
+// same row-major impulse field and counts as the dense square scan it replaces.
+TEST(RiverReachTest, SparseRiverRippleForcingIsTheDenseForcing) {
+    constexpr int nx = 7, nz = 5;
+    const glm::ivec2 origin(-11, 17);
+    const glm::vec2 view(-0.8f, 2.3f);
+    const float pitch = 1.0f / 9.0f, radius = 0.7f, cf = 200.0f, dt = 1.0f / 60.0f;
+    const uint32_t frame = 19;
+    const size_t n = static_cast<size_t>(nx) * nz;
+    std::vector<uint8_t> mask(n, 0);
+    std::vector<glm::vec2> vel(n, glm::vec2(0.0f));
+    std::vector<float> depth(n, 1.0f), nBed(n, kRiverBedManning);
+    for (size_t i = 0; i < n; ++i) {
+        mask[i] = (i % 3 != 0) ? 1 : 0;
+        if (i % 5 != 0) vel[i] = glm::vec2(0.2f + 0.01f * static_cast<float>(i), -0.1f);
+        depth[i] = 0.4f + 0.02f * static_cast<float>(i);
+        nBed[i] += 0.0001f * static_cast<float>(i);
+    }
+
+    std::vector<uint32_t> active;
+    const RiverRippleActiveStats sparseStats = riverRippleActiveCells(mask, vel, active);
+    std::vector<float> sparse;
+    const int sparseForced = riverRippleForceActive(active, origin, nx, nz, pitch, view, radius,
+                                                     vel, depth, nBed, kRiverBedManning,
+                                                     cf, dt, frame, sparse);
+
+    int wet = 0, river = 0, forced = 0;
+    std::vector<float> dense;
+    const float r2 = radius * radius;
+    for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x) {
+        const size_t i = static_cast<size_t>(x) + static_cast<size_t>(nx) * z;
+        if (!mask[i]) continue;
+        ++wet;
+        if (vel[i].x != 0.0f || vel[i].y != 0.0f) ++river;
+        const float wx = (origin.x + x + 0.5f) * pitch, wz = (origin.y + z + 0.5f) * pitch;
+        const float dx = wx - view.x, dz = wz - view.y;
+        if (dx * dx + dz * dz > r2) continue;
+        const float speed2 = vel[i].x * vel[i].x + vel[i].y * vel[i].y;
+        if (speed2 < 1e-6f) continue;
+        const float a = bedShearRippleImpulseSquared(speed2, depth[i], nBed[i], cf, dt);
+        uint32_t h = static_cast<uint32_t>(origin.x + x) * 73856093u ^
+                     static_cast<uint32_t>(origin.y + z) * 19349663u ^ frame * 83492791u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        const float xi = (h & 0xFFFFu) / 32767.5f - 1.0f;
+        if (dense.empty()) dense.assign(n, 0.0f);
+        dense[i] = a * xi;
+        ++forced;
+    }
+
+    EXPECT_EQ(sparseStats.wetCells, wet);
+    EXPECT_EQ(sparseStats.riverCells, river);
+    EXPECT_EQ(active.size(), static_cast<size_t>(wet));
+    EXPECT_EQ(sparseForced, forced);
+    EXPECT_EQ(sparse, dense);
+
+    std::vector<std::pair<uint32_t, float>> sparseCells;
+    const int sparseCellForced = riverRippleForceActiveSparse(active, origin, nx, nz, pitch, view, radius,
+        vel, depth, nBed, kRiverBedManning, cf, dt, frame, sparseCells);
+    std::vector<float> reconstructed(n, 0.0f);
+    for (const auto& [i, v] : sparseCells) reconstructed[i] = v;
+    EXPECT_EQ(sparseCellForced, forced);
+    EXPECT_EQ(reconstructed, dense);
+}
+
+TEST(RiverReachTest, RippleAndReachLatticesMapWithoutPerCellFloatDivision) {
+    const float ripplePitch = 1.0f / 9.0f;
+    for (const float fieldPitch : {ripplePitch, 3.0f * ripplePitch}) {
+        for (int lattice = -20000; lattice <= 20000; lattice += 37) {
+            const int fieldOrigin = -1737;
+            const int mapped = riverRippleFieldColumn(lattice, ripplePitch, fieldPitch, fieldOrigin);
+            const int per = static_cast<int>(std::lround(fieldPitch / ripplePitch));
+            const int expected = riverFloorDiv(lattice, per) - fieldOrigin;
+            EXPECT_EQ(mapped, expected) << "lattice " << lattice << ", cells per field column " << per;
+        }
+    }
+}

@@ -1250,3 +1250,107 @@ TEST(WaterGeneratedContainment, DISABLED_DiagTheRecordStandsAboveTheSeaOnAPartly
     std::printf("  chunk column (4, 21): %d wet columns, %d drawn > 1 cm above their level, worst %.3f m at (%d, %d)\n", wet, above, worst, at.x, at.y);
     EXPECT_GT(wet, 0);
 }
+
+// WaterCore.md §60 item 1: ContinuousGround.h's ground equals the 1/8 m terrain grid (buildTerrainArea) at EVERY sub-column of a chunk -
+// the water reads the ground the terrain is built from. Coast's own recipe, chunk column (4, 21). Printed: how many differ, the first.
+#include "core/ContinuousGround.h"
+TEST(WaterGeneratedContainment, TheWatersGroundIsTheTerrainsGround) {
+    WorldGenerator g(WorldGenerator::GenerationType::Perlin, 20260804u);
+    {
+        std::ifstream f("tests/core/golden/coast_recipe.json");
+        ASSERT_TRUE(f) << "fixture tests/core/golden/coast_recipe.json (run from the repo root)";
+        std::stringstream ss; ss << f.rdbuf();
+        g.applyRecipe(WorldRecipe::fromJson(ss.str()));
+    }
+    const glm::ivec3 o(128, 0, 672), sz(32, 32, 32);
+    const Core::VoxFound::VoxelArea area = Core::VoxFound::buildTerrainArea(g, o, sz);
+    auto ground = [&](int ix, int iz) { const auto c = g.sampleSurface(ix, iz); return c.graded ? c.gradedHeight : c.bedHeight; };
+    int differ = 0, n = 0; float worst = 0.0f;
+    for (int vz = 0; vz < 32 * 8; ++vz) for (int vx = 0; vx < 32 * 8; ++vx) {
+        float gridTop = static_cast<float>(o.y);
+        for (int vy = area.grid.dim.y - 1; vy >= 0; --vy) if (area.grid.at({vx, vy, vz})) { gridTop = static_cast<float>(o.y) + (vy + 1.0f) / 8.0f; break; }
+        const float x = static_cast<float>(o.x) + (vx + 0.5f) / 8.0f, z = static_cast<float>(o.z) + (vz + 0.5f) / 8.0f;
+        const float h = continuousGroundAt(x, z, ground), top = continuousSolidTop(h);
+        ++n;
+        if (std::abs(top - gridTop) > 1e-4f) {
+            if (differ < 5) {
+                const auto c = g.sampleSurface(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)));
+                std::printf("  differs at (%.3f, %.3f): the function %.4f, the grid %.4f | h %.4f, the column's bedHeight %.4f surfaceY %d graded %d\n",
+                            x, z, top, gridTop, h, c.bedHeight, c.surfaceY, c.graded ? 1 : 0);
+            }
+            ++differ; worst = std::max(worst, std::abs(top - gridTop));
+        }
+    }
+    std::printf("  %d of %d sub-columns differ from the 1/8 m grid (worst %.4f m)\n", differ, n, worst);
+    EXPECT_EQ(differ, 0);
+}
+
+// WaterCore.md §60 - no WATER WALLS at a shore on the 1/8 m terrain. A wall: a column with no water beside a wet one, whose 1/8 m sand
+// (buildTerrainArea's grid - the reference) still dips under that water by more than 1 cm - the wet column draws its side face down
+// to it (the owner: "water walls above coast voxels"). Coast's own recipe, chunk column (4, 21) - the beach of the clips. Also: no span
+// leaves sand pockets under its floor (its floor at its column's lowest sand or under it), and none puts water on a column whose every
+// sub-column is above it. RED (s_waterOnCubeGroundForTest: wet / dry from the whole cube): predicted many walls; green 0.
+TEST(WaterGeneratedContainment, NoWaterWallsAtAShoreOnTheEighthMetreGround) {
+    auto load = [](WorldGenerator& g) {
+        std::ifstream f("tests/core/golden/coast_recipe.json");
+        if (!f) return false;
+        std::stringstream ss; ss << f.rdbuf();
+        g.applyRecipe(WorldRecipe::fromJson(ss.str()));
+        return g.hydrology() != nullptr;
+    };
+    const glm::ivec2 cc(4, 21);
+    const glm::ivec3 o(cc.x * 32, 0, cc.y * 32), sz(32, 32, 32);
+    WorldGenerator gt(WorldGenerator::GenerationType::Perlin, 20260804u);
+    ASSERT_TRUE(load(gt)) << "fixture tests/core/golden/coast_recipe.json (run from the repo root)";
+    const Core::VoxFound::VoxelArea area = Core::VoxFound::buildTerrainArea(gt, o, sz);
+    std::vector<float> lowest(32 * 32, 1e30f);   // each column's lowest 1/8 m sand (the reference grid)
+    for (int vz = 0; vz < 256; ++vz) for (int vx = 0; vx < 256; ++vx) {
+        float t = static_cast<float>(o.y);
+        for (int vy = area.grid.dim.y - 1; vy >= 0; --vy) if (area.grid.at({vx, vy, vz})) { t = static_cast<float>(o.y) + (vy + 1.0f) / 8.0f; break; }
+        float& m = lowest[static_cast<size_t>(vx / 8) + 32u * static_cast<size_t>(vz / 8)];
+        m = std::min(m, t);
+    }
+    struct R { int wet = 0, walls = 0, pockets = 0, onDry = 0; float worstWall = 0.0f; glm::ivec2 at{0}; double ms = 0.0; };
+    auto run = [&](bool before) {
+        WorldGenerator::s_waterOnCubeGroundForTest = before;
+        WorldGenerator g(WorldGenerator::GenerationType::Perlin, 20260804u);
+        R r;
+        if (!load(g)) { WorldGenerator::s_waterOnCubeGroundForTest = false; return r; }
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto ws = g.waterColumnSpans(cc);
+        r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        auto wetAt = [&](int x, int z) { return ws->has[static_cast<size_t>(x) * 32 + z] != 0; };
+        auto top = [&](int x, int z) { return ws->spans[static_cast<size_t>(x) * 32 + z].topY; };
+        for (int z = 0; z < 32; ++z) for (int x = 0; x < 32; ++x) {
+            const float low = lowest[static_cast<size_t>(x) + 32u * z];
+            if (wetAt(x, z)) {
+                ++r.wet;
+                const auto& s = ws->spans[static_cast<size_t>(x) * 32 + z];
+                if (s.waterFloor() > low + 1e-4f) ++r.pockets;
+                if (low >= s.topY) ++r.onDry;
+                continue;
+            }
+            const int nb[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& d : nb) {
+                const int nx = x + d[0], nz = z + d[1];
+                if (nx < 0 || nz < 0 || nx >= 32 || nz >= 32 || !wetAt(nx, nz)) continue;
+                const float under = top(nx, nz) - low;
+                if (under > 0.01f) { ++r.walls; if (under > r.worstWall) { r.worstWall = under; r.at = {o.x + x, o.z + z}; } break; }
+            }
+        }
+        WorldGenerator::s_waterOnCubeGroundForTest = false;
+        return r;
+    };
+    const R red = run(true), green = run(false);
+    std::printf("  chunk column (4, 21). RED (wet / dry from the whole cube): %d wet, %d wall columns (worst: sand %.3f m under the water, at (%d, %d)); "
+                "%d with pockets under the floor\n", red.wet, red.walls, red.worstWall, red.at.x, red.at.y, red.pockets);
+    std::printf("  the 1/8 m ground: %d wet, %d wall columns (worst %.3f m at (%d, %d)); %d with pockets under the floor; %d with water on dry sand\n",
+                green.wet, green.walls, green.worstWall, green.at.x, green.at.y, green.pockets, green.onDry);
+    std::printf("  the chunk column's water spans generated (a fresh generator, its bake already made): the cube rule %.1f ms, the 1/8 m ground %.1f ms\n",
+                red.ms, green.ms);
+    ASSERT_GT(red.wet, 0);
+    EXPECT_GT(red.walls, 0) << "RED: the whole-cube rule must leave walls - else the test measures nothing";
+    EXPECT_EQ(green.walls, 0);
+    EXPECT_EQ(green.pockets, 0);
+    EXPECT_EQ(green.onDry, 0);
+}

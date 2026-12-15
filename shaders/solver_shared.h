@@ -269,7 +269,7 @@ PHX_CONST uint PRIMAL_STORE_VELOCITY       = 0xFFFFFFFEu;  // PrimalPC.targetCol
 // a current), w = the body's bounding radius. The water receives -mass * dv (Newton's third law).
 #define PHX_WATER_EXCHANGE vec4 posMass; vec4 dvRadius;
 #define PHX_PRESSURE_WINDOW ivec4 origin; ivec4 dims; vec4 meta;   /* origin: world cells xyz (floor(x / h)), w = the body's solver slot; dims: xyz cells, w = data offset (floats); meta: x = h, y = the frame tag (uint bits) */
-#define PHX_WET_BODY vec4 posSlot; vec4 halfExt; vec4 vel;   /* posSlot.w = the body's slot (uint bits); halfExt local (rotation ignored, v1); 31: halfExt.w = the water's vertical push (m/s^2, the pressure path; 0 otherwise), vel.w = its window's level cap */
+#define PHX_WET_BODY vec4 posSlot; vec4 halfExt; vec4 vel; vec4 waterDebug;   /* posSlot.w = body slot (uint bits); halfExt local; halfExt.w = pressure acceleration; vel.w = pressure cap; waterDebug = surface, submerged fraction, buoyancy acceleration, material buoyancy */
 
 // One debris event (Phase 6). info: x = body slot, y = DEBRIS_EVENT_*, z = materialIndex (incl.
 // the texture-slice bits), w = floatBitsToUint(impact |dv| in m/s, 0 otherwise).
@@ -319,7 +319,7 @@ static_assert(sizeof(KinematicPC)   == 16, "PHX_PC_KINEMATIC");
 static_assert(sizeof(KinematicBoxGpu) == 64, "PHX_KINEMATIC_BOX");
 static_assert(sizeof(ImpulseGpu)    == 48, "PHX_IMPULSE");
 static_assert(sizeof(WaterExchangeGpu) == 32, "PHX_WATER_EXCHANGE");
-static_assert(sizeof(WetBodyGpu) == 48, "PHX_WET_BODY");
+static_assert(sizeof(WetBodyGpu) == 64, "PHX_WET_BODY");
 static_assert(sizeof(DebrisEventGpu) == 32, "PHX_DEBRIS_EVENT");
 static_assert(EVENT_HEADER_UINTS * 4u == 16u, "event records start 16-byte aligned (std430 uvec4)");
 

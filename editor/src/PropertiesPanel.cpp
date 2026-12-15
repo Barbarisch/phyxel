@@ -794,18 +794,24 @@ void PropertiesPanel::renderVoxelSection() {
     const auto& loc = m_voxelInteraction->getCurrentHoveredLocation();
 
     if (ImGui::CollapsingHeader("Voxel", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const char* level = "Cube";
-        if (loc.isMicrocube) level = "Microcube";
-        else if (loc.isSubcube) level = "Subcube";
-        ImGui::Text("Type: %s", level);
+        const bool eighthWorld = m_voxelInteraction->worldEditor() != nullptr;
 
-        ImGui::Text("World: %d, %d, %d", loc.worldPos.x, loc.worldPos.y, loc.worldPos.z);
-        ImGui::Text("Local: %d, %d, %d", loc.localPos.x, loc.localPos.y, loc.localPos.z);
+        if (eighthWorld) {
+            const auto& hit = m_voxelInteraction->worldEditHover();
+            ImGui::Text("Voxel: %d, %d, %d", hit.voxel.x, hit.voxel.y, hit.voxel.z);
+            ImGui::Text("Voxel size: 1/8 m");
+            ImGui::Text("World metres: %.3f, %.3f, %.3f",
+                        hit.voxel.x / 8.0f, hit.voxel.y / 8.0f, hit.voxel.z / 8.0f);
+            ImGui::Text("Material: %s", hit.material.empty() ? "Air" : hit.material.c_str());
+        } else {
+            ImGui::Text("World: %d, %d, %d", loc.worldPos.x, loc.worldPos.y, loc.worldPos.z);
+            ImGui::Text("Local: %d, %d, %d", loc.localPos.x, loc.localPos.y, loc.localPos.z);
+        }
 
-        if (loc.isSubcube) {
+        if (!eighthWorld && loc.isSubcube) {
             ImGui::Text("Sub: %d, %d, %d", loc.subcubePos.x, loc.subcubePos.y, loc.subcubePos.z);
         }
-        if (loc.isMicrocube) {
+        if (!eighthWorld && loc.isMicrocube) {
             ImGui::Text("Sub: %d, %d, %d", loc.subcubePos.x, loc.subcubePos.y, loc.subcubePos.z);
             ImGui::Text("Micro: %d, %d, %d", loc.microcubePos.x, loc.microcubePos.y, loc.microcubePos.z);
         }

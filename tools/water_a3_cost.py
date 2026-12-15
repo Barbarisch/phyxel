@@ -117,12 +117,12 @@ def make_pit(api):
     api.debug("clear_dynamics")
     for v in api.debug("water_av_list").get("volumes", []):
         api.debug("water_av_destroy", {"id": v["id"], "discard": True})
-    cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": True})
+    cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": True})
     if "error" in cr and cr.get("recorded_m3"):   # the pit's last water is in the record: take it into a volume, discard it, start fresh
-        cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "seed": "spans", "auto_sleep": False})
+        cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "seed": "spans", "auto_sleep": False})
         if "error" in cr: raise SystemExit(f"pit (seeded, to purge): {cr}")
         api.debug("water_av_destroy", {"id": cr["volume"]["id"], "discard": True})
-        cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": True})
+        cr = api.debug("water_av_create", {**PIT_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": True})
     if "error" in cr: raise SystemExit(f"pit: {cr}")
     api.debug("place_water_box", {**PIT_WATER, "mass": 1.0, "target": "core"})
     api.debug("water_av_realtime", {"on": True})

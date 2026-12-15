@@ -1,6 +1,12 @@
 # Lighting Pipeline
 
-**Last updated: 2026-09-17.** THE current-state reference for how this engine lights a frame.
+**Last updated: 2026-12-13.** THE current-state reference for how this engine lights a frame.
+Current switched-world clarification: VoxFound occupancy is native 8 cells/m (legacy occupancy
+remains 9 cells/m), emissive material faces carry an explicit self-lit flag on every orientation,
+and `voxel.frag` gives the strongest finite-area emitter at each fragment a nearest/far two-endpoint
+visibility filter capped at one extra occupancy march. The GI probe update also injects a bounded,
+visibility-tested share of the strongest local point/area source as diffuse room bounce; direct
+local lighting remains owned by the forward fragment pass.
 Every change to a lighting or shadow shader, to the cascade fit, to the occupancy traces, or to
 the probe field **updates this document in the same commit** (see §0.4 — the check in
 `tools/lighting_doc_check.py` fails the build otherwise). Plans and their history live in
@@ -24,7 +30,7 @@ those are narratives with superseded sections. **This file states only what is t
 | A | What colour is the sun / sky fill / haze / moon right now? | Atmosphere model (§1), `Atmosphere.cpp` ↔ `atmosphere.glsl`, into `ubo.sunColor / ambientColor / haze* / moonColor` | per frame | any hand-tuned ramp |
 | B | **Is the straight line to the sun blocked?** (direct sun) | The **shadow map**: `phxShadowPCSS` / `phxShadowFast` in `lighting.glsl`, near ∪ mid cascades (`min`), far cascade for far LOD meshes | near 0.02 u, mid 0.11 u, far ~0.9 u texels; 40 / 420 / 1600 u | any sky/enclosure scalar. Inside shadow coverage `phxSunGate` returns 1 — see rule R1; beyond it the probe field's enclosure gate (`phxSkyAccessOf`) stands in |
 | C | Where does the sun fall once nothing blocks it? | `pbrBRDF` (ground, Cook-Torrance) or Lambert/Blinn-Phong (vegetation, characters, glass) × `ubo.sunColor` | per fragment | — |
-| D | **How much indirect light (sky + bounces) arrives here, per direction?** | The **probe field**: `gi_probe.comp` traces 18 directions per probe through the **micro-resolution occupancy** (1/9 u cells, reach 16 u; since GI-2 `phxDdaTraceProbe`: the micro march for the first unit, then cube cells with micro only inside mixed cubes; same hit and normal as the micro march) and stores an **ambient cube** (six cosine lobes ±X ±Y ±Z); `phxGiIrradiance` in `gi_field.glsl` samples it trilinearly (buried and back-facing probes weighted out) for the receiver's normal | 55,296 probes, 48×24×48 at 2 u around the viewer, 1/8 refreshed per frame; outside the grid = open sky | **no receiver traces its own sky** (rule R9). `phxSkyVisibility` is deleted from GLSL; the probe pass bounces off the field itself |
+| D | **How much indirect light (sky + bounces) arrives here, per direction?** | The **probe field**: `gi_probe.comp` traces 18 directions per probe through the **micro-resolution occupancy** at its active density (legacy 9/u, VoxFound 8/u; reach 16 u; since GI-2 `phxDdaTraceProbe`: the micro march for the first unit, then cube cells with micro only inside mixed cubes; same hit and normal as the micro march), adds a bounded visibility-tested local-light fill, and stores an **ambient cube** (six cosine lobes ±X ±Y ±Z); `phxGiIrradiance` in `gi_field.glsl` samples it trilinearly (buried and back-facing probes weighted out) for the receiver's normal | 55,296 probes, 48×24×48 at 2 u around the viewer, 1/8 refreshed per frame; outside the grid = open sky | **no receiver traces its own sky** (rule R9). `phxSkyVisibility` is deleted from GLSL; the probe pass bounces off the field itself. Direct point/spot light stays in the forward pass; the probe injection is later-bounce fill only |
 | E | What is the ambient fill? | `phxAmbient(worldPos, N, occBox, grid, ubo.ambientColor)` in `gi_field.glsl`: the probe field's answer (D) + the floor `kAmbientFloorAtmos`, faded into the analytic open-sky hemisphere `phxAmbientAtmos(N, 1.0, …)` over the grid's outer 4 probes and wherever the field is off | per fragment (ground, glass, foliage, characters), per blade vertex (grass) | a second ambient formula anywhere; `phxAmbientAtmos` with a sky scalar ≠ 1.0 (rule R9) |
 | F | Does a point/spot light reach here? | `phxLightVisibility` (`occupancy.glsl`): one walk from the surface to the emitter, emitter run-length excluded; since L3a (2026-09-25) the TWO-LEVEL walk (`phxSegmentBlocked`: cube cells, micro only inside mixed cubes), equal to the micro march (`LightVisibilityTwoLevelEqualsTheMicroMarch`) | per fragment, 32 point + 16 spot, forward loop | — |
 | G | Moonlight | same directional path as C, **unshadowed**, scaled by the probe field's enclosure gate `phxSkyAccessOf` (no moon shadow map) | — | — |
@@ -61,6 +67,15 @@ Shared code: `lighting.glsl` (analytic hemisphere, shadow filters, `phxSunGate`,
 re-inline any of it into a single shader** — five hand-synced copies is how grass went its whole life
 with no shadow lookup, and `voxel.frag`'s private copy of the probe sampler is how the field stayed
 a ground-only experiment for two weeks.
+
+`phxGiIrradiance`'s general receiver rejects buried and back-facing probe neighbours, then uses a
+short receiver-to-probe occupancy segment to reject a neighbour across a wall. Diagnostic scene mode
+16 calls `phxAmbientNoVisibility`, which retains the same field, validity and interpolation but skips
+only those segments; diagnostic mode 20 skips them only for geometric top faces. Production mode 0
+always calls `phxAmbient` and keeps them. `phxSegmentBlocked` resolves the occupancy directory/pool
+base once when both endpoints are in the same 32 u chunk, then reuses that exact address while walking
+the cubes; a cross-chunk segment uses the general lookup. This is an address cache, not an occlusion
+approximation: the mixed-cube micro DDA and all hit/miss answers are unchanged.
 
 ### 0.3 Rules — each one was a shipped defect
 
@@ -103,14 +118,16 @@ a ground-only experiment for two weeks.
   omission cost most of a day on G-141). A frame that does not contain the defect proves nothing.
 - **R8. Occlusion is a property of matter, not of the voxel size that stores it.** Every light
   query — shadow casters, the point-light trace, the probe traces — is answered against the
-  **micro-resolution** occupancy (1/9 u); a 1-micro roof seals a room exactly as a cube roof does
+  **micro-resolution** occupancy at the source density (legacy chunks: 9/u; VoxFound: native 8/u);
+  a one-source-cell roof seals a room exactly as a cube roof does
   (`ambient_model_check.py` A3). No lighting path may introduce a per-cube approximation (the last
   survivor, CPU debris reading the per-cell bake, was deleted 2026-10-04).
   **The occupancy's SOURCE (2026-11-22, `docs/VoxelFoundationPlan.md` F7.3b):** today's chunks (chunkMap, the
   default); with the voxel-foundation world switch on (`voxfound_preview {"world_switch":true}`), the switched region's
-  1/8 m BlockStores (`VoxFound::lightOccupancyOf`: a 1 m cube solid / empty from its 8^3 block, mixed cubes' 729 micro
-  bits = the 1/8 m voxel under each micro centre -- the same sampling as the engine's routed reads), fed through
-  `RenderCoordinator::setVoxFoundOccupancy` with a per-chunk edit revision. Same pool, same layout, same readers.
+  1/8 m BlockStores (`VoxFound::lightOccupancyOf`: a 1 m cube solid / empty from its 8^3 block, mixed cubes carry
+  the exact 512 source bits with no 8-to-9 resampling), fed through `RenderCoordinator::setVoxFoundOccupancy` with
+  a per-chunk edit revision. The fixed packed stride supports both densities; `occupancyBox` tells every reader which
+  density is active.
 - **R9. No receiver traces its own sky.** `phxSkyVisibility` (five rays fanned around the surface
   NORMAL, so they hug the horizon on any wall) is deleted from GLSL. Used as a receiver term it made an exterior wall facing a neighbour 13 u away read
   0.39 sky, squared into a 5.6× darker ambient — black — while the same wall with nothing within
@@ -262,15 +279,21 @@ deleted block light; `static_voxel.vert` emits `vSkyLight = 1.0` as a placeholde
 - **The probe field** (`gi_probe.comp` → SSBO binding 13, `GiProbeField.cpp`, `gi_field.glsl`).
   48×24×48 probes at 2 u spacing snapped to a lattice around the viewer, 1/8 of them refreshed per
   frame. Each probe traces 18 fixed directions (6 axes + 12 edge midpoints) through the sub-voxel
-  occupancy (DDA in 1/9 u cells, reach 16 u): an escaping ray contributes the sky radiance
+  occupancy (DDA at the active 8/u or 9/u source density, reach 16 u): an escaping ray contributes the sky radiance
   `ubo.ambientColor`; a hit contributes the light **leaving the hit surface**,
   `0.30 × (indirect + sun × N·L × sunVisible / π)`, where `indirect` is **this field's own value at
   the hit point** (last refresh, sampled with `phxGiIrradiance`) and `sunVisible` is one DDA from
   the hit point toward the sun. Light therefore hops probe to probe: a doorway's light reaches the
   far wall after a few refreshes (2 u per hop, 8 frames per hop) and interreflection converges
-  geometrically (gain 0.30 per bounce). The 18-direction set is **rotated by a per-probe,
+  geometrically (gain 0.30 per bounce). Separately, each refreshed probe selects the strongest
+  uploaded point/area source in range, tests the probe-to-emitter segment with
+  `phxLightVisibility`, and adds `0.20 × 0.30 × light × attenuation` to all six lobes. This is a
+  low-frequency later-bounce approximation for local-lit rooms, not a second direct-light path:
+  the forward fragment loop still owns direct point/spot light, and the visibility test keeps the
+  fill on the emitter's side of sealed walls. It costs one additional occupancy trace at most per
+  refreshed probe, independent of authored fixture count. The 18-direction set is **rotated by a per-probe,
   per-refresh random rotation** and the new estimate is **blended into the stored value**
-  (`kBlend` 0.30 — the DDGI recipe), so the field integrates hundreds of directions over a second
+  (`kBlend` 0.05 — the DDGI recipe), so the field integrates hundreds of directions over time
   and a 1-wide doorway on an odd coordinate is found even though probes sit on the even lattice.
   Each direction's radiance is deposited into the six **ambient-cube lobes** it faces (weight =
   cosine to the axis), so a probe stores irradiance per hemisphere, not one scalar. A probe buried
@@ -325,7 +348,9 @@ kinematic voxels still upload it but no shader reads the value.
 The occupancy the probe pass reads is the same sub-voxel occupancy the mesher builds (subcube and
 microcube leaf-accurate, `m_subOcc` / `m_microOcc`), uploaded as two SSBOs (bindings 11/12) and
 kept current with edits; `POST /api/debug/light_occupancy` reports per-micro counts. Bindings
-11–13 are visible to the vertex, fragment and compute stages.
+11–13 are visible to the vertex, fragment and compute stages. Binding 3 (the light SSBO) is visible
+to fragment and compute stages; omitting compute visibility makes the probe local-light count read
+as zero even though the forward pass still lights normally.
 
 ---
 
@@ -375,6 +400,10 @@ lamp inside its own fixture still lights out. A lantern sealed in a stone room n
 character outside it or shines through glass. Attenuation is `(1 - d/r)²` on vegetation and a
 `1/(1+ld+qd²)` with hard cutoff on the ground — still not photometric. Emissive chunk voxels are
 registered as real lights (U3.2, "emissive voxel lights registered" at scene load).
+
+The same uploaded point/area table feeds the probe update's bounded local-bounce fill described in
+§2. That contribution is visibility-tested once per refreshed probe and diffuse; it does not
+replace, bypass, or weaken the per-fragment direct-light visibility test.
 
 Open: no shadow maps for point lights (occlusion is the binary trace), intensities authored before
 the Lambert `1/π` was restored (2026-08-10) read π× dim, lights are not world-persisted.
@@ -583,7 +612,56 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-14 - **merge (feat/tree-unification <- main): the flora fast occupancy read on main's native 8^3 cells.** No lighting math changes. `lightOccupancyOf` keeps main's layout (one bit per 1/8 m voxel, `microPerAxis` 8) and reads a mixed block's 512 materials directly through a fixed table instead of one store lookup per voxel (TreeSystemPlan phase 4 re-stamp budget); `FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference` compares it bit for bit with main's per-voxel loop (equal; 1.23 vs 10.45 ms on a forest chunk). `packOccupancyPool` keeps main's density check and the flora branch's single reserve. `foliage.frag` (the sprig depth pre-pass) regenerated on the merged sources.
+
+- 2026-12-13 - **merge: native 8 cells/m occupancy on the direct-address pool layout.** The Endar Spire branch's
+  density-carrying readers (occBox.w bits 8..11, `packed.microPerAxis`) were merged onto main's one-read uint16 cube-address
+  table. Addressing is main's. Every micro decode (cube split, in-cube bit, world<->micro scale) uses the pool density. The
+  per-chunk directory and cube classification are density-independent (cube units). The GI probe push block carries both
+  main's batched `dispatch` word and the branch's camera-relative `cameraWorld` (8 x 16 B = the 128 B budget), so the local-light
+  bounce runs inside the batched dispatch. The receiver start offset is the branch's 0.01 native cell, combined with main's
+  same-chunk directory cache.
+
+- 2026-12-12 - **diagnostic mode 16 isolates the general GI receiver's visibility marches.** `phxGiIrradiance` now takes an
+  explicit `traceVisibility` parameter; every production `phxAmbient` call passes true and the probe writer retains its existing
+  no-receiver-trace path. `phxAmbientNoVisibility` passes false and is reachable only from `voxel.frag` debug-shadow mode 16,
+  returning at the same point as mode 14. Thus mode 16 versus 14 keeps the probe field, validity, hemisphere/trilinear weights,
+  textures and shadows identical and removes only the up-to-eight short surface-to-probe occupancy marches. This is measurement
+  instrumentation, not a lighting change or shipped fast path; the RiverFallOn route is pending a free GPU.
+
+- 2026-12-12 - **probe refresh scheduling is live and recorded; total lighting work is unchanged.**
+  `/api/debug/gi_probe` exposes `phases` and `batch_groups`; route evidence records both the planned and the last actually recorded
+  probes/groups/commands. Phase-count controls proved that phase 16 cannot materially shorten the dispatch, so refresh remains 1/8.
+  The same 6,912 probes / 108 groups / 18 rays are now recorded in commands of at most eight groups (14 commands) so the independent
+  water queue can run between scheduling boundaries. Two restored-world pairs reduced frame p99 from 29.394/36.531 to
+  25.536/28.291 ms without changing the ~4.1 ms probe work. Zero keeps the old one-command A/B. At frozen effect time and a fixed
+  LightingLab camera, both the repeated control and one-command-to-eight-group comparisons changed 0 of 587,384 pixels (maximum
+  channel delta 0). The ambient rig reproduced A1/A2/A4; A3 failed identically because its saved micro-roof room is already
+  open/bright in the baseline. The water owner's same-camera river-clip review remains required before final sign-off.
+
 - 2026-12-07 — **switched-world leaf sprigs: depth pre-pass (`docs/TreeSystemPlan.md` phase 4, dense-forest render cost).** No lighting math changes. `foliage.frag` gains a specialization constant `kDepthOnly` (constant_id 0, default false): true ends the fragment right after the cut-out discards (clip plane, radius fade, mask), so its pipeline writes depth only. The switched world's sprigs (`RenderCoordinator::renderVoxFoundSprigs`) draw every visible range with that pre-pass pipeline, then again with the lit pipeline at depth `>=` (reverse-Z `sceneDepthCompareOpEqual`) and no depth write -- the lighting runs once per pixel instead of once per stacked card. `voxfound_foliage.vert` declares `invariant gl_Position` (the two pipelines must rasterize the same depth). Other `foliage.frag` users (today's cards, kinematic, mirror pass) keep the default (one lit pass). Measured (Release, FloraStressLab old forest, S1 pose, `tools/flora_4_sprig_cost.py`, `docs/evidence/flora/p4_sprig_cost_diag2.txt`): sprig pass 191.0 / 189.4 ms (drift control) -> 28.3 ms, frame p50 203 -> 44 ms; image off vs on 0.946 mean abs / 3.2 % px > 8, the off/off control 0.941 / 3.2 % (wind frozen) -- the same image. Knob: `/api/debug/foliage {"prepass":bool}` (default true).
+
+- 2026-12-05: **local lights now contribute bounded indirect room fill.** `gi_probe.comp` selects
+  the strongest in-range uploaded point/area source per refreshed air probe, evaluates one
+  `phxLightVisibility` segment, and injects a 0.20 share of its 0.30-albedo bounce into the six
+  ambient-cube lobes. The light SSBO descriptor (binding 3) is now compute-visible as well as
+  fragment-visible; without that stage flag the new compute declaration read no usable lights.
+  Direct point/spot lighting and its wall occlusion remain in the forward pass. At the fixed
+  Endar Spire review pose `(29,32,65)`, debug mode 16's ceiling-region mean rose 12.616 -> 29.877
+  and the fraction below two 8-bit luma steps fell 76.20% -> 7.92%; the ceiling remains darker
+  than the directly lit floor. A blocked probe-to-emitter control across the adjacent wall stays
+  blocked. Debug GPU timing over 120 distinct frames: GI probes mean 5.153 ms, p90 6.003 ms.
+
+- 2026-12-05: **native VoxFound light occupancy, emissive faces, and bounded area penumbrae.** The switched
+  1/8-m world now packs one occupancy bit per source voxel instead of centre-resampling 8^3 geometry into the
+  legacy 9^3 lattice; the active density is encoded in the occupancy control word and used by every CPU/GPU reader.
+  Local-light rays start half a native cell outside the geometric face. Finite area emitters use nearest and
+  mirrored-far visibility samples only when they are the strongest area source at that fragment, capping the filter
+  at one extra march; sealed-corner and exterior-leak contracts remain binary-safe. VoxFound face flags carry
+  material emission independently of uploaded-light selection, so every exposed `glow` face remains luminous even
+  in debug mode 15. Runtime audit: 64/64 mixed cells agreed at density 8, zero dropped chunks; exact review pose
+  `(29,32,65)` held 58 FPS in Debug mode 16. Focused result: 50/50 tests; all 120 shaders compile.
+
 - 2026-11-28 — **leaf cards + grass in mirrors (`docs/VoxelFoundationPlan.md` D4 follow-up S11).** No lighting math changes. `grass.frag` and `foliage.frag` declare the trailing UBO fields (windDebugA/B, reflectClipPlane) and discard behind the reflection pass’s mirror plane (a no-op elsewhere); the reflection pass redraws the switched world’s cards and blades with the reflection descriptor set. Also S9: glass shards (loose bodies) through the OIT pass, body / LOD casters skip clear materials.
 - 2026-11-28 — **glass casts no shadow (`docs/VoxelFoundationPlan.md` D4 follow-up S5).** No receiving shader touched. `voxfound_face_shadow.vert` collapses a clear (transparent) material’s faces; the clear bits ride the shadow push constants (range 84 -> 128 B, `clear0/clear1` at offset 96). The LOD-caster path and loose bodies still cast glass.
 - 2026-11-28 — **glass + mirrors on the switched world (`docs/VoxelFoundationPlan.md` D4 follow-ups S2 / S3).** No lighting math changes. `voxel.frag` gains one discard: fragments behind the reflection pass’s mirror plane (UBO trailing field `reflectClipPlane`, camera-relative; (0,0,0,1) = no clip, every other pass). The REFLECTION UBO now starts from the frame’s main UBO (it set only view / proj / sun / ambient, so exposure, atmosphere, cascades and GI were zero) and the reflection descriptor set copies set-0 bindings 1-13 from the main set each frame (only 0-4 were ever written): reflections were black. Voxfound face words carry the old static flag packing (bit 1 transparent + alpha byte bits 2-9, bit 10 mirror); `transparent_voxel.frag` draws the voxfound faces in the OIT pass; the new `mirror_voxel_vf.frag` is `mirror_voxel.frag` with the reflection sampler at set 2. Known: glass still casts a full shadow (the voxfound shadow pass has no face table); the reflection draws no sky, grass, leaf cards or characters’ lighting match.
@@ -659,7 +737,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   keep wall, with the one-cell-off control correctly blocked at all of them. The fix is the
   quantity the G-158 merge made available: each light now knows the half-extent of its own
   emitting body (the bounding-sphere radius of the voxels it was merged from), and the outward
-  walk is bounded by it — `runCells = clamp(ceil(extent * 9), 1, 32)` in both `occupancy.glsl`
+  walk is bounded by it — `runCells = clamp(ceil(extent * activeDensity), 1, 32)` in both `occupancy.glsl`
   and its CPU mirror. A one-microcube flame reports 0.096 u and may exclude ONE micro cell, so a
   wall one cell behind it is still tested; a full glow cube reports 0.866 u and excludes exactly
   itself. The walk still ends early at air, so a free-standing emitter is unchanged. Carrying the
@@ -758,8 +836,16 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-09-23 — `occupancy.glsl` mixed-cube binary search GUARDED (count clamped to 32768, overflow-free midpoint): the directory/pool are one host-mapped copy repacked before the frame fence, and a torn read handed the loop a garbage count → infinite loop → VK_ERROR_DEVICE_LOST (Ravenmere G-177 surround, and G-127 before it). `RenderCoordinator::updateLightOccupancy` now drains the GPU before a pending repack; the proper fix (per-frame-in-flight directory/pool) is open on the G-177 row. No lighting-model change.
 - 2026-08-15 — single tone map moved to `post_process.frag` (grade pass).
 - 2026-08-06 — near shadow cascade (40 u) shipped; receivers min-compose.
+- 2026-12-12 — **Receiver visibility cost isolated and exact same-chunk address cache retained.** RiverFallOn mode 14/16 proves the
+  up-to-eight receiver-to-probe marches cost 4.857 ms of VoxFound Preview and 5.843 ms of GPU Frame; GI refresh is unchanged. The
+  retained `phxSegmentBlocked` fast path resolves one occupancy directory/pool base when both endpoints lie in the same convex 32 u
+  chunk and decodes all crossed cubes from it; cross-chunk traversal and every blocked/unblocked answer are unchanged. River mode 14:
+  VoxFound 5.040 -> 3.884 ms, GPU Frame 16.559 -> 15.302 ms. `OccupancyTraversal.*` remains green on random rays, one-micro walls
+  and light pairs. A top-face no-visibility path is diagnostic mode 20 only because it changes pixels and the door-room measurement;
+  a mixed-mask specialization hung the fine-voxel lab and was removed. Applying the cache to the longer probe-ray cube walk regressed
+  GI 3.898 -> 4.155 ms and was also removed. WaterCore §62.14 owns the full A/B record.
 
-<!-- lighting-model-fingerprint: 08142fb0e36e5d07 -->
+<!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 
 ## Related
 

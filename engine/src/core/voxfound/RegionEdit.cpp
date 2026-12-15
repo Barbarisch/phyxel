@@ -64,6 +64,22 @@ void RegionEdit::addChunk(const RegionChunk& rc, const std::vector<PackedFace>& 
     m_chunks.back().revision = ++m_revCounter;
 }
 
+void RegionEdit::addEmptyChunk(glm::ivec3 chunk) {
+    Chunk c;
+    c.chunk = chunk;
+    c.originVoxel = chunk * (kChunkM * kVoxelsPerM);
+    c.store = BlockStore(glm::ivec3(kN));
+    // Empty authored worlds bypass the generated RegionChunk path, but their
+    // borders still participate in cross-chunk edits.  Leaving these planes
+    // unallocated made the first structure cell touching a chunk edge index an
+    // empty Neighbours::bits vector (Debug assertion / Release UB).
+    c.border.resize(glm::ivec3(kN), false);
+    c.blocking = blockBlocking(c.store, m_seeThrough);
+    c.conn.rebuild(c.store.dim() / kBlock, c.blocking);
+    c.connect = c.conn.connect();
+    m_chunks.push_back(std::move(c));
+}
+
 void RegionEdit::rebox(glm::ivec3 chunkLo, glm::ivec3 chunkHi) {   // F7.9c
     ++m_layoutEpoch;   // audit 6 S2
     m_chunks.erase(std::remove_if(m_chunks.begin(), m_chunks.end(),

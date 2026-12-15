@@ -10,6 +10,7 @@ namespace Graphics {
 static constexpr uint32_t MAX_POINT_LIGHTS = 32;
 /// Maximum number of spot lights supported simultaneously
 static constexpr uint32_t MAX_SPOT_LIGHTS = 16;
+static constexpr uint32_t MAX_POINT_LIGHT_LOBES = 4;
 
 /// Who registered a light. Required when a light is added (LightManager::addPointLight /
 /// addSpotLight take it as their FIRST parameter, with no default), so an untagged creation site
@@ -51,6 +52,14 @@ struct PointLight {
     /// NO MORE, so a sconce mounted flush on a wall can no longer exclude the wall as well.
     /// The default is half a cube's diagonal: the largest single emissive voxel there is.
     float extent = 0.866f;
+    /// Optional axis-aligned emitting surface around position. A zero vector is
+    /// the historical point light. Grouped voxel strips use the closest point on
+    /// this box, preserving continuous illumination with one selected light and
+    /// one visibility trace instead of one light per parent cube.
+    glm::vec3 areaHalfExtent = glm::vec3(0.0f);
+    uint32_t lobeCount = 0;
+    glm::vec3 lobeCenterOffset[MAX_POINT_LIGHT_LOBES]{};
+    glm::vec3 lobeHalfExtent[MAX_POINT_LIGHT_LOBES]{};
     bool enabled = true;
 };
 
@@ -75,7 +84,9 @@ struct SpotLight {
 struct alignas(16) PointLightGPU {
     glm::vec4 positionAndRadius;     // xyz = position, w = radius
     glm::vec4 colorAndIntensity;     // xyz = color, w = intensity
-    glm::vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    glm::vec4 extentAndPad;          // x = local emitter extent; yzw = grouped area half-extent
+    glm::vec4 lobeCenterOffset[MAX_POINT_LIGHT_LOBES];
+    glm::vec4 lobeHalfExtent[MAX_POINT_LIGHT_LOBES]; // [0].w = active lobe count
 };
 
 /// GPU-packed spot light for SSBO upload (std430 layout compatible)

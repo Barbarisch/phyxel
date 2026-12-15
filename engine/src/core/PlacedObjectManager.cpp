@@ -298,6 +298,54 @@ PlacedObjectManager::NearestPointResult PlacedObjectManager::findNearestFreePoin
     return result;
 }
 
+std::vector<PlacedObjectManager::NearestPointResult> PlacedObjectManager::findFreePointsEx(
+    const glm::vec3& worldPos, const glm::vec3& playerFront,
+    float defaultRadius, const std::string& type) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::vector<NearestPointResult> results;
+    const glm::vec3 flatFront(playerFront.x, 0.0f, playerFront.z);
+    const bool hasFront = glm::dot(flatFront, flatFront) > 0.001f;
+    const glm::vec3 frontNorm = hasFront ? glm::normalize(flatFront) : glm::vec3(0.0f);
+
+    for (const auto& [id, obj] : m_objects) {
+        for (const auto& pt : obj.interactionPoints) {
+            if (pt.type != type || !pt.isFree()) continue;
+            const float radius = pt.interactionRadius > 0.0f
+                ? pt.interactionRadius : defaultRadius;
+            const glm::vec3 diff = pt.worldPos - worldPos;
+            const float distance2 = glm::dot(diff, diff);
+            if (distance2 >= radius * radius) continue;
+            if (hasFront && pt.viewAngleHalf > 0.0f && distance2 > 0.01f) {
+                const glm::vec3 flatDiff(diff.x, 0.0f, diff.z);
+                if (glm::dot(flatDiff, flatDiff) > 0.001f &&
+                    glm::dot(frontNorm, glm::normalize(flatDiff)) <
+                        cosf(glm::radians(pt.viewAngleHalf)))
+                    continue;
+            }
+
+            NearestPointResult result;
+            result.objectId = id;
+            result.pointId = pt.pointId;
+            result.worldPos = pt.worldPos;
+            result.promptText = pt.promptText;
+            result.interactionRadius = pt.interactionRadius;
+            result.viewAngleHalf = pt.viewAngleHalf;
+            result.found = true;
+            results.push_back(std::move(result));
+        }
+    }
+
+    std::sort(results.begin(), results.end(), [&](const auto& a, const auto& b) {
+        const float ad = glm::dot(a.worldPos - worldPos, a.worldPos - worldPos);
+        const float bd = glm::dot(b.worldPos - worldPos, b.worldPos - worldPos);
+        if (ad != bd) return ad < bd;
+        if (a.objectId != b.objectId) return a.objectId < b.objectId;
+        return a.pointId < b.pointId;
+    });
+    return results;
+}
+
 bool PlacedObjectManager::claimInteractionPoint(const std::string& objectId,
                                                  const std::string& pointId,
                                                  const std::string& occupantId) {
@@ -777,6 +825,14 @@ std::string PlacedObjectManager::registerFixture(const std::string& templateName
     return id;
 }
 
+std::string PlacedObjectManager::registerKinematicTemplate(const std::string& templateName,
+                                                            const glm::vec3& anchorWorld,
+                                                            int rotation) {
+    const glm::ivec3 worldMicro = glm::ivec3(glm::round(anchorWorld * 9.0f));
+    auto [bboxMin, bboxMax] = computeMicroPlacedBounds(templateName, worldMicro, rotation);
+    return registerFixture(templateName, anchorWorld, rotation, bboxMin, bboxMax);
+}
+
 std::string PlacedObjectManager::registerStructure(const std::string& typeName,
                                                     const glm::ivec3& position, int rotation,
                                                     const glm::ivec3& bboxMin, const glm::ivec3& bboxMax,
@@ -1102,6 +1158,9 @@ bool PlacedObjectManager::clearVoxelsOnly(const std::string& idOrUuid) {
     std::lock_guard<std::mutex> lock(m_mutex);
     auto it = m_objects.find(resolveIdLocked(idOrUuid));
     if (it == m_objects.end()) return false;
+    // Fixtures/items never own static chunk voxels. Clearing their bounding box
+    // would carve unrelated authored walls/floors behind a kinematic object.
+    if (it->second.category == "fixture" || it->second.category == "item") return true;
     clearRegion(it->second.boundingMin, it->second.boundingMax);
     return true;
 }

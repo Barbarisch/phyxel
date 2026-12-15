@@ -45,9 +45,16 @@ const uint  PHX_OCC_NO_CHUNK        = 0xFFFFFFFFu;
 const int   PHX_OCC_DIR_X           = 32;
 const int   PHX_OCC_DIR_Y           = 16;
 const int   PHX_OCC_DIR_Z           = 32;
-const int   PHX_OCC_CUBE_WORDS      = 1024;   // 32^3 bits
+const int   PHX_OCC_ADDRESS_WORDS   = 16384;  // one uint16 direct address per cube, two per word
 const int   PHX_OCC_MICRO_WORDS     = 23;     // 729 bits
-const int   PHX_OCC_MICRO_PER_CHUNK = 288;    // 32 cubes * 9 micro
+
+// bits 8..11 of occBox.w carry the cells/metre for this packed pool. Older producers wrote zero,
+// which remains the legacy 9/m grid. VoxFound writes 8 so its 1/8-m rendered voxels and occluders
+// share exact boundaries.
+int phxOccMicroPerAxis(ivec4 occBox) {
+    int density = (occBox.w >> 8) & 15;
+    return density == 8 ? 8 : 9;
+}
 
 // Floor-divide. GLSL's / truncates toward zero exactly like C++'s, so this must exist for the same
 // reason floorDiv does in VoxelLightOccupancy.cpp: world coordinates go negative, and truncation
@@ -58,7 +65,7 @@ int phxFloorDiv(int a, int b) {
     return (r != 0 && ((r < 0) != (b < 0))) ? q - 1 : q;
 }
 
-/// Is this world MICRO position (world unit * 9) inside solid matter?
+/// Is this world MICRO position (world unit * the density encoded in occBox) inside solid matter?
 /// THE line-for-line mirror of Phyxel::Graphics::packedPoolSolidAt — that C++ function exists
 /// precisely so this addressing is unit-tested before it ever runs on a GPU, where a mistake
 /// produces a picture nobody can debug. If you change one, change BOTH.
@@ -66,10 +73,12 @@ int phxFloorDiv(int a, int b) {
 /// occlusion", never to invented geometry.
 bool phxOccupancySolid(ivec3 worldMicro, ivec4 occBox) {
     if ((occBox.w & 1) == 0) return false;
+    int density = phxOccMicroPerAxis(occBox);
+    int microPerChunk = 32 * density;
 
-    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.y, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.z, PHX_OCC_MICRO_PER_CHUNK));
+    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, microPerChunk),
+                             phxFloorDiv(worldMicro.y, microPerChunk),
+                             phxFloorDiv(worldMicro.z, microPerChunk));
     ivec3 c = chunkCoord - occBox.xyz;
     if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
         c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
@@ -79,39 +88,29 @@ bool phxOccupancySolid(ivec3 worldMicro, ivec4 occBox) {
     if (base == PHX_OCC_NO_CHUNK) return false;
 
     // Chunk-local micro coords. Positive modulo, same reason as phxFloorDiv.
-    ivec3 local = worldMicro - chunkCoord * PHX_OCC_MICRO_PER_CHUNK;
+    ivec3 local = worldMicro - chunkCoord * microPerChunk;
 
-    ivec3 cube = local / 9;
+    ivec3 cube = local / density;
     int ci = cube.z + cube.y * 32 + cube.x * 1024;
 
-    uint solidBase = base + 1u;
-    if (((occPool[solidBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return true;
+    uint addressBase = base + 1u;
+    uint pair = occPool[addressBase + uint(ci >> 1)];
+    uint address = (ci & 1) != 0 ? (pair >> 16u) : (pair & 0xffffu);
+    if (address == 0xffffu) return true;
+    if (address == 0u) return false;
 
-    uint mixedBase = solidBase + uint(PHX_OCC_CUBE_WORDS);
-    if (((occPool[mixedBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) == 0u) return false;
+    // Mixed addresses are one-based mask slots. A corrupt count or address costs one empty answer,
+    // never an OOB read.
+    uint n = occPool[base];
+    if (n > 32768u) return false;
+    uint microBlocksBase = addressBase + uint(PHX_OCC_ADDRESS_WORDS);
+    if (microBlocksBase + n * uint(PHX_OCC_MICRO_WORDS) > uint(occPool.length())) return false;
+    uint rank = address - 1u;
+    if (rank >= n) return false;
 
-    // Binary search the ascending mixed-cube index list.
-    // HARDENED (2026-09-25, docs/PerfProgram2026-09.md section 16.9). A chunk has at most 32^3 cubes,
-    // so n is clamped to that, and the midpoint is lo + (hi - lo) / 2, which cannot overflow. The old
-    // (lo + hi) >> 1 wrapped for a garbage n near 2^32 (a torn read of a fully solid 0xFFFFFFFF row),
-    // mid fell below lo, the search never converged, and the GPU hung (VK_ERROR_DEVICE_LOST). Both are
-    // exact on valid data (n <= 32768 always); they make a bad word cost one wrong answer, not the device.
-    // (First landed 2026-09-23 as the Ravenmere G-177 / G-127 device-lost guard.)
-    uint n = min(occPool[base], 32768u);
-    uint idxBase = mixedBase + uint(PHX_OCC_CUBE_WORDS);
-    // The index list and micro blocks must lie inside the pool buffer; a count that says otherwise is
-    // corrupt data, answered "not solid" instead of read past the end (CPU mirror: packedPoolSolidAt).
-    if (idxBase + n * uint(1 + PHX_OCC_MICRO_WORDS) > uint(occPool.length())) return false;
-    uint lo = 0u, hi = n;
-    while (lo < hi) {
-        uint mid = lo + ((hi - lo) >> 1u);
-        if (occPool[idxBase + mid] < uint(ci)) lo = mid + 1u; else hi = mid;
-    }
-    if (lo >= n || occPool[idxBase + lo] != uint(ci)) return false;
-
-    ivec3 inCube = local - cube * 9;
-    int bit = inCube.x + inCube.y * 9 + inCube.z * 81;
-    uint microBase = idxBase + n + lo * uint(PHX_OCC_MICRO_WORDS);
+    ivec3 inCube = local - cube * density;
+    int bit = inCube.x + inCube.y * density + inCube.z * density * density;
+    uint microBase = microBlocksBase + rank * uint(PHX_OCC_MICRO_WORDS);
     return ((occPool[microBase + uint(bit >> 5)] >> uint(bit & 31)) & 1u) != 0u;
 }
 
@@ -125,9 +124,10 @@ const int PHX_OCC_SOLID   = 1;
 const int PHX_OCC_UNKNOWN = 2;
 int phxOccupancyState(ivec3 worldMicro, ivec4 occBox) {
     if ((occBox.w & 1) == 0) return PHX_OCC_UNKNOWN;   // occupancy not readable this frame
-    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.y, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.z, PHX_OCC_MICRO_PER_CHUNK));
+    int microPerChunk = 32 * phxOccMicroPerAxis(occBox);
+    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, microPerChunk),
+                             phxFloorDiv(worldMicro.y, microPerChunk),
+                             phxFloorDiv(worldMicro.z, microPerChunk));
     ivec3 c = chunkCoord - occBox.xyz;
     if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
         c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
@@ -137,29 +137,42 @@ int phxOccupancyState(ivec3 worldMicro, ivec4 occBox) {
     return phxOccupancySolid(worldMicro, occBox) ? PHX_OCC_SOLID : PHX_OCC_EMPTY;
 }
 
+/// Cube-level decode once the containing chunk and its pool base are already known. Short GI
+/// receiver rays stay inside one 32 u chunk almost all the time; resolving the directory address
+/// once per segment avoids repeating three signed floor-divides and the same uncached directory
+/// load at every cube crossed. PHX_OCC_NO_CHUNK means the entire cached chunk is empty.
+int phxCubeOccupancyAtBase(ivec3 worldCube, ivec3 chunkCoord, uint base) {
+    if (base == PHX_OCC_NO_CHUNK) return 0;
+    ivec3 cube = worldCube - chunkCoord * 32;
+    int ci = cube.z + cube.y * 32 + cube.x * 1024;
+    uint pair = occPool[base + 1u + uint(ci >> 1)];
+    uint address = (ci & 1) != 0 ? (pair >> 16u) : (pair & 0xffffu);
+    if (address == 0xffffu) return 2;
+    return address == 0u ? 0 : 1;
+}
+
+/// Resolve one cube's chunk and directory entry. Receiver GI traces all start at the same point;
+/// exposing this lets that loop pay the signed divisions and directory read once for up to eight
+/// neighbours without changing the general cross-chunk traversal.
+uint phxChunkBaseForCube(ivec3 worldCube, ivec4 occBox, out ivec3 chunkCoord) {
+    chunkCoord = ivec3(phxFloorDiv(worldCube.x, 32),
+                       phxFloorDiv(worldCube.y, 32),
+                       phxFloorDiv(worldCube.z, 32));
+    if ((occBox.w & 1) == 0) return PHX_OCC_NO_CHUNK;
+    ivec3 c = chunkCoord - occBox.xyz;
+    if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
+        c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
+        c.z < 0 || c.z >= PHX_OCC_DIR_Z) return PHX_OCC_NO_CHUNK;
+    return occDir[c.x + c.y * PHX_OCC_DIR_X + c.z * PHX_OCC_DIR_X * PHX_OCC_DIR_Y];
+}
+
 /// Cube-level state of one CUBE cell: 0 = empty, 1 = MIXED (carries sub-voxel detail), 2 = solid.
 /// The first half of phxOccupancySolid, addressed through the same micro path so there is ONE
 /// addressing implementation to be wrong. CPU mirror: packedPoolCubeOccupancy.
 int phxCubeOccupancy(ivec3 worldCube, ivec4 occBox) {
-    if ((occBox.w & 1) == 0) return 0;
-    ivec3 worldMicro = worldCube * 9;
-    ivec3 chunkCoord = ivec3(phxFloorDiv(worldMicro.x, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.y, PHX_OCC_MICRO_PER_CHUNK),
-                             phxFloorDiv(worldMicro.z, PHX_OCC_MICRO_PER_CHUNK));
-    ivec3 c = chunkCoord - occBox.xyz;
-    if (c.x < 0 || c.x >= PHX_OCC_DIR_X ||
-        c.y < 0 || c.y >= PHX_OCC_DIR_Y ||
-        c.z < 0 || c.z >= PHX_OCC_DIR_Z) return 0;
-    uint base = occDir[c.x + c.y * PHX_OCC_DIR_X + c.z * PHX_OCC_DIR_X * PHX_OCC_DIR_Y];
-    if (base == PHX_OCC_NO_CHUNK) return 0;
-    ivec3 local = worldMicro - chunkCoord * PHX_OCC_MICRO_PER_CHUNK;
-    ivec3 cube = local / 9;
-    int ci = cube.z + cube.y * 32 + cube.x * 1024;
-    uint solidBase = base + 1u;
-    if (((occPool[solidBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return 2;
-    uint mixedBase = solidBase + uint(PHX_OCC_CUBE_WORDS);
-    if (((occPool[mixedBase + uint(ci >> 5)] >> uint(ci & 31)) & 1u) != 0u) return 1;
-    return 0;
+    ivec3 chunkCoord;
+    uint base = phxChunkBaseForCube(worldCube, occBox, chunkCoord);
+    return phxCubeOccupancyAtBase(worldCube, chunkCoord, base);
 }
 
 // --------------------------------------------------------------------------------------------
@@ -167,8 +180,8 @@ int phxCubeOccupancy(ivec3 worldCube, ivec4 occBox) {
 // crosses, in order, and cannot skip one. CPU mirror: ddaHitsSolid() in VoxelLightOccupancy.cpp.
 //
 // This replaced a fixed-step march, which was structurally wrong rather than mistuned (D0): a
-// fixed step is only safe when it is smaller than the thinnest feature; the thinnest feature is
-// 1/9 u, so covering a 24 u ray safely costs ~432 samples. The two-rate compromise that made that
+// fixed step is only safe when it is smaller than the thinnest feature; at 8-9 cells/u, covering
+// a 24 u ray safely costs hundreds of samples. The two-rate compromise that made that
 // affordable coarsened beyond 3 u and stepped straight over 1-micro roofs — a sealed room read
 // 0.536 sky instead of 0, at the ONE wall thickness a hand-built rig had not used.
 // --------------------------------------------------------------------------------------------
@@ -179,7 +192,8 @@ int phxCubeOccupancy(ivec3 worldCube, ivec4 occBox) {
 /// (G-157). Skipping it let a flush sconce light through a one-micro wall.
 bool phxDdaHitsSolidEx(vec3 fromWorld, vec3 toWorld, int maxCells, ivec4 occBox,
                        bool testEndCell) {
-    vec3 a = fromWorld * 9.0, b = toWorld * 9.0;
+    float density = float(phxOccMicroPerAxis(occBox));
+    vec3 a = fromWorld * density, b = toWorld * density;
     vec3 d = b - a;
     float len = length(d);
     if (len < 1e-6) return false;
@@ -236,14 +250,24 @@ bool phxDdaHitsSolid(vec3 fromWorld, vec3 toWorld, int maxCells, ivec4 occBox) {
 /// what made the probe field's per-fragment leak guard affordable (G-141: 69.6 ms -> see §7).
 /// The micro slice starts 1e-4 u inside its cube so float rounding at a cube boundary cannot
 /// start it in a neighbour the segment never enters; see the note on end-cell semantics below.
-bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
+bool phxSegmentBlockedAtStartBase(vec3 fromWorld, vec3 toWorld, ivec4 occBox,
+                                  ivec3 firstChunk, uint firstBase) {
     vec3 d = toWorld - fromWorld;
     float len = length(d);
     if (len < 1e-6) return false;
     vec3 dir = d / len;
+    float density = float(phxOccMicroPerAxis(occBox));
 
     ivec3 cell = ivec3(floor(fromWorld));
     ivec3 last = ivec3(floor(toWorld));
+
+    // A chunk is convex: when both endpoints occupy the same chunk, every cube visited by the
+    // segment is in that chunk. Resolve its directory entry once, then decode only the two cube
+    // bitsets in the loop. Cross-chunk segments retain the general address path below.
+    ivec3 lastChunk = ivec3(phxFloorDiv(last.x, 32),
+                             phxFloorDiv(last.y, 32),
+                             phxFloorDiv(last.z, 32));
+    bool oneChunk = all(equal(firstChunk, lastChunk));
 
     ivec3 stp;
     vec3 tMax, tDelta;
@@ -280,13 +304,14 @@ bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
     //                                          is skipped outright (the march would test it as a start).
     float tEnter = 0.0;
     int maxCubes = int(3.0 * len) + 4;
-    ivec3 endMicro = ivec3(floor(toWorld * 9.0));
+    ivec3 endMicro = ivec3(floor(toWorld * density));
     for (int n = 0; n < maxCubes; ++n) {
-        int st = phxCubeOccupancy(cell, occBox);
+        int st = oneChunk ? phxCubeOccupancyAtBase(cell, firstChunk, firstBase)
+                          : phxCubeOccupancy(cell, occBox);
         float tExit = min(min(tMax.x, tMax.y), min(tMax.z, len));
         float a = (n == 0) ? 0.0 : tEnter + 1e-4;
         vec3 aPos = fromWorld + dir * a;
-        bool firstIsEnd = (n > 0) && (cell == last) && all(equal(ivec3(floor(aPos * 9.0)), endMicro));
+        bool firstIsEnd = (n > 0) && (cell == last) && all(equal(ivec3(floor(aPos * density)), endMicro));
         if (st == 2) {
             if (cell != last || n == 0) return true;
             return !firstIsEnd;
@@ -308,6 +333,12 @@ bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
     return false;
 }
 
+bool phxSegmentBlocked(vec3 fromWorld, vec3 toWorld, ivec4 occBox) {
+    ivec3 firstChunk;
+    uint firstBase = phxChunkBaseForCube(ivec3(floor(fromWorld)), occBox, firstChunk);
+    return phxSegmentBlockedAtStartBase(fromWorld, toWorld, occBox, firstChunk, firstBase);
+}
+
 /// As phxDdaHitsSolid, but reports the hit. M5 needs it: a bounce has to know what it hit and
 /// which way that surface faces, and re-deriving either from a boolean is impossible.
 ///
@@ -323,7 +354,8 @@ bool phxDdaTraceFrom(vec3 fromWorld, vec3 toWorld, int maxCells, ivec4 occBox, i
     hitWorld = toWorld;
     hitNormal = vec3(0.0, 1.0, 0.0);
 
-    vec3 a = fromWorld * 9.0, b = toWorld * 9.0;
+    float density = float(phxOccMicroPerAxis(occBox));
+    vec3 a = fromWorld * density, b = toWorld * density;
     vec3 d = b - a;
     float len = length(d);
     if (len < 1e-6) return false;
@@ -347,7 +379,7 @@ bool phxDdaTraceFrom(vec3 fromWorld, vec3 toWorld, int maxCells, ivec4 occBox, i
     // `axis`: which axis produced the most recent step; seeds the face normal
     for (int n = 0; n < maxCells; ++n) {
         if (phxOccupancySolid(cell, occBox)) {
-            hitWorld = (vec3(cell) + 0.5) / 9.0;
+            hitWorld = (vec3(cell) + 0.5) / density;
             vec3 nrm = vec3(0.0);
             nrm[axis] = (stp[axis] > 0) ? -1.0 : 1.0;   // face points back along the step
             hitNormal = nrm;
@@ -394,6 +426,8 @@ bool phxDdaTraceTwoLevelFrom(vec3 fromWorld, vec3 toWorld, ivec4 occBox, int see
     float len = length(d);
     if (len < 1e-6) return false;
     vec3 dir = d / len;
+    int densityI = phxOccMicroPerAxis(occBox);
+    float density = float(densityI);
 
     ivec3 cell = ivec3(floor(fromWorld));
     ivec3 last = ivec3(floor(toWorld));
@@ -412,13 +446,13 @@ bool phxDdaTraceTwoLevelFrom(vec3 fromWorld, vec3 toWorld, ivec4 occBox, int see
     float tEnter = 0.0;
     int cubeAxis = seedAxis;
     int maxCubes = int(3.0 * len) + 4;
-    ivec3 endMicro = ivec3(floor(toWorld * 9.0));
+    ivec3 endMicro = ivec3(floor(toWorld * density));
     for (int n = 0; n < maxCubes; ++n) {
         int st = phxCubeOccupancy(cell, occBox);
         float tExit = min(min(tMax.x, tMax.y), min(tMax.z, len));
         float a = (n == 0) ? 0.0 : tEnter + 1e-4;
         vec3 aPos = fromWorld + dir * a;
-        ivec3 aMicro = ivec3(floor(aPos * 9.0));
+        ivec3 aMicro = ivec3(floor(aPos * density));
         bool firstIsEnd = (n > 0) && (cell == last) && all(equal(aMicro, endMicro));
         if (st == 2) {
             if (cell != last || n == 0 || !firstIsEnd) {
@@ -427,10 +461,11 @@ bool phxDdaTraceTwoLevelFrom(vec3 fromWorld, vec3 toWorld, ivec4 occBox, int see
                 // the entry axis it is the cube's boundary micro cell, on the others the crossing.
                 ivec3 e = aMicro;
                 if (n > 0) {
-                    e = ivec3(floor((fromWorld + dir * tEnter) * 9.0));
-                    e[cubeAxis] = (stp[cubeAxis] > 0) ? cell[cubeAxis] * 9 : cell[cubeAxis] * 9 + 8;
+                    e = ivec3(floor((fromWorld + dir * tEnter) * density));
+                    e[cubeAxis] = (stp[cubeAxis] > 0) ? cell[cubeAxis] * densityI
+                                                      : cell[cubeAxis] * densityI + densityI - 1;
                 }
-                hitWorld = (vec3(e) + 0.5) / 9.0;
+                hitWorld = (vec3(e) + 0.5) / density;
                 vec3 nrm = vec3(0.0);
                 nrm[cubeAxis] = (stp[cubeAxis] > 0) ? -1.0 : 1.0;   // as phxDdaTraceFrom
                 hitNormal = nrm;
@@ -490,7 +525,8 @@ bool phxDdaTraceProbe(vec3 fromWorld, vec3 toWorld, ivec4 occBox, out vec3 hitWo
 /// Bounded to `maxCells` because an emitter is small; a light genuinely buried deep in rock stops
 /// at the bound and lights nothing, which is the right answer for a buried light.
 float phxEmitterRunLength(vec3 lightWorld, vec3 dirOut, int maxCells, ivec4 occBox) {
-    vec3 a = lightWorld * 9.0;                 // micro space
+    float density = float(phxOccMicroPerAxis(occBox));
+    vec3 a = lightWorld * density;                 // micro space
     ivec3 cell = ivec3(floor(a));
 
     ivec3 stp;
@@ -507,7 +543,7 @@ float phxEmitterRunLength(vec3 lightWorld, vec3 dirOut, int maxCells, ivec4 occB
 
     float t = 0.0;   // micro units travelled so far
     for (int n = 0; n < maxCells; ++n) {
-        if (!phxOccupancySolid(cell, occBox)) return t / 9.0;   // reached air: the run ends here
+        if (!phxOccupancySolid(cell, occBox)) return t / density;   // reached air: the run ends here
         if (tMax.x < tMax.y) {
             if (tMax.x < tMax.z) { t = tMax.x; cell.x += stp.x; tMax.x += tDelta.x; }
             else                 { t = tMax.z; cell.z += stp.z; tMax.z += tDelta.z; }
@@ -516,7 +552,7 @@ float phxEmitterRunLength(vec3 lightWorld, vec3 dirOut, int maxCells, ivec4 occB
             else                 { t = tMax.z; cell.z += stp.z; tMax.z += tDelta.z; }
         }
     }
-    return t / 9.0;
+    return t / density;
 }
 
 /// Visibility between a surface point and a light, both in ABSOLUTE world units.
@@ -532,8 +568,11 @@ float phxEmitterRunLength(vec3 lightWorld, vec3 dirOut, int maxCells, ivec4 occB
 float phxLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 lightWorld,
                          float emitterExtent, ivec4 occBox) {
     if ((occBox.w & 2) == 0) return 1.0;   // light tracing off / no occupancy
+    float density = float(phxOccMicroPerAxis(occBox));
 
-    vec3 start = surfaceWorld + geomNormal * (2.0 / 9.0);
+    // Centre of the adjacent air cell: robust to interpolated surface error without skipping a
+    // one-cell-thick corner occluder (the old two-cell jump did).
+    vec3 start = surfaceWorld + geomNormal * (0.5 / density);
     vec3 delta = lightWorld - start;
     float dist = length(delta);
     if (dist < 1e-4) return 1.0;
@@ -574,9 +613,9 @@ float phxLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 lightWorld,
     // cover the emitter and stop. It still ENDS EARLY at air, so a free-standing emitter
     // excludes exactly itself; the bound only decides how far it may keep going through
     // solid, and the answer is "no further than the emitter actually is".
-    int runCells = clamp(int(ceil(max(emitterExtent, 0.0) * 9.0)), 1, 32);
+    int runCells = clamp(int(ceil(max(emitterExtent, 0.0) * density)), 1, 32);
     float runEnd = phxEmitterRunLength(lightWorld, -dir, runCells, occBox);
-    vec3 target = start + dir * max(dist - runEnd - (0.1 / 9.0), 0.0);
+    vec3 target = start + dir * max(dist - runEnd - (0.1 / density), 0.0);
     // L3a (docs/PerfProgram2026-09.md section 16.11): the TWO-LEVEL walk (cube cells, micro only
     // inside mixed cubes), which answers exactly what the micro march answers
     // (OccupancyTraversalTest; LightVisibilityTwoLevelEqualsTheMicroMarch pins THIS use of it). The
@@ -591,7 +630,27 @@ float phxLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 lightWorld,
     // through a one-micro wall. Same answer as phxDdaHitsSolidEx(..., true): blocked on the way, or
     // solid at the end. CPU mirror: packedPoolLightVisibleTwoLevel.
     if (phxSegmentBlocked(start, target, occBox)) return 0.0;
-    return phxOccupancySolid(ivec3(floor(target * 9.0)), occBox) ? 0.0 : 1.0;
+    return phxOccupancySolid(ivec3(floor(target * density)), occBox) ? 0.0 : 1.0;
+}
+
+/// Two deterministic visibility samples across the selected physical area emitter (or sparse
+/// lobe). A single nearest-point ray makes a one-cell occluder switch an entire extended fixture
+/// from fully visible to fully hidden. The nearest and mirrored-far samples instead form a
+/// bounded penumbra while retaining phxLightVisibility's exact wall and endpoint safety for every
+/// ray. Point emitters have no usable area and keep the original one-trace path.
+float phxAreaLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 primaryLightWorld,
+                             vec3 areaCenterWorld, vec3 areaHalfExtent, float emitterExtent,
+                             ivec4 occBox) {
+    float primary = phxLightVisibility(surfaceWorld, geomNormal, primaryLightWorld,
+                                       emitterExtent, occBox);
+    vec3 usableHalf = max(areaHalfExtent - vec3(0.5 / 8.0), vec3(0.0));
+    if (max(usableHalf.x, max(usableHalf.y, usableHalf.z)) <= 1.0e-5) return primary;
+
+    vec3 mirrored = areaCenterWorld - (primaryLightWorld - areaCenterWorld);
+    mirrored = clamp(mirrored, areaCenterWorld - usableHalf, areaCenterWorld + usableHalf);
+    float farSide = phxLightVisibility(surfaceWorld, geomNormal, mirrored,
+                                       emitterExtent, occBox);
+    return (primary + farSide) * 0.5;
 }
 
 // phxSkyVisibility / PHX_SKY_DIRS (the M3 per-fragment 5-ray sky trace) were DELETED 2026-09-19

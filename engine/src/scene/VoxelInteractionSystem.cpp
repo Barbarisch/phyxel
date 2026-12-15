@@ -44,6 +44,13 @@ void VoxelInteractionSystem::updateMouseHover(const glm::vec3& cameraPos, const 
                                              bool isMouseCaptured) {
     // Skip hover detection if right mouse button is pressed (camera mode)
     if (isMouseCaptured) {
+        if (m_worldEditor) {
+            m_editHover = WorldEditHit{};
+            m_raycaster.clearDebugTarget();
+            m_currentHoveredLocation = CubeLocation{};
+            m_hasHoveredCube = false;
+            m_lastHoveredCube = -1;
+        }
         return;
     }
     
@@ -89,17 +96,59 @@ InteractionContext VoxelInteractionSystem::createContext() const {
 
 void VoxelInteractionSystem::updateHoverFromRay(const glm::vec3& origin, const glm::vec3& dir) {
     if (!m_worldEditor) return;
-    m_editHover = m_worldEditor->pick(origin, dir, 64.0f);
+    // The deleted 1 m picker reached 400 m. F7.4 accidentally shortened the replacement to
+    // 64 m, so an editor camera pulled back over a town simply stopped hovering anything.
+    constexpr float kEditorHoverReachMetres = 400.0f;
+    m_editHover = m_worldEditor->pick(origin, dir, kEditorHoverReachMetres);
     m_hasHoveredCube = m_editHover.hit;
+    m_currentHoveredLocation = CubeLocation{};
+    m_lastHoveredCube = -1;
+    if (!m_editHover.hit) {
+        m_raycaster.clearDebugTarget();
+        return;
+    }
+
+    // Keep the compatibility location coherent for the Properties panel, status bar and older
+    // editor tools. worldPos remains a metre-cube coordinate; localPos is the 0..7 voxel within it.
+    auto fd = [](int a) { return a >= 0 ? a / 8 : -((-a + 7) / 8); };
+    const glm::ivec3 cube(fd(m_editHover.voxel.x), fd(m_editHover.voxel.y), fd(m_editHover.voxel.z));
+    m_currentHoveredLocation = CubeLocation(m_editHover.voxel - cube * 8, cube);
+    m_currentHoveredLocation.hitNormal = glm::vec3(m_editHover.normal);
+    m_currentHoveredLocation.hitPoint = m_editHover.hitPoint;
+    if (m_editHover.normal.x < 0) m_currentHoveredLocation.hitFace = 0;
+    else if (m_editHover.normal.x > 0) m_currentHoveredLocation.hitFace = 1;
+    else if (m_editHover.normal.y < 0) m_currentHoveredLocation.hitFace = 2;
+    else if (m_editHover.normal.y > 0) m_currentHoveredLocation.hitFace = 3;
+    else if (m_editHover.normal.z < 0) m_currentHoveredLocation.hitFace = 4;
+    else if (m_editHover.normal.z > 0) m_currentHoveredLocation.hitFace = 5;
+
+    if (cube.y <= m_minBreakableY) {
+        m_editHover = WorldEditHit{};
+        m_currentHoveredLocation = CubeLocation{};
+        m_hasHoveredCube = false;
+        m_raycaster.clearDebugTarget();
+        return;
+    }
+
+    glm::vec3 boxMin, boxMax;
+    if (getHoveredVoxelBounds(boxMin, boxMax))
+        m_raycaster.setDebugTarget((boxMin + boxMax) * 0.5f);
 }
 
-// F7.4: one brush at the hover (break: the hit voxel's cell; place: the cell in front of the hit face)
-bool VoxelInteractionSystem::editorAction(int size, bool place) {
+bool VoxelInteractionSystem::getHoveredVoxelBounds(glm::vec3& worldMin, glm::vec3& worldMax) const {
+    if (!m_editHover.hit) return false;
+    constexpr float kMetresPerVoxel = 1.0f / 8.0f;
+    worldMin = glm::vec3(m_editHover.voxel) * kMetresPerVoxel;
+    worldMax = glm::vec3(m_editHover.voxel + glm::ivec3(1)) * kMetresPerVoxel;
+    return true;
+}
+
+bool VoxelInteractionSystem::editorAction(bool place) {
     if (!m_worldEditor) return false;
     m_lastEditVoxels = 0;
     if (!m_editHover.hit) return true;
     const glm::ivec3 v = place ? m_editHover.voxel + m_editHover.normal : m_editHover.voxel;
-    m_lastEditVoxels = m_worldEditor->brush(v, size, place ? m_manipulator.currentMaterial() : std::string());
+    m_lastEditVoxels = m_worldEditor->brush(v, 1, place ? m_manipulator.currentMaterial() : std::string());
     if (m_lastEditVoxels) {
         auto fd = [](int a) { return a >= 0 ? a / 8 : -((-a + 7) / 8); };
         if (m_onVoxelChanged) m_onVoxelChanged(glm::ivec3(fd(v.x), fd(v.y), fd(v.z)));   // the edit's cube
@@ -110,17 +159,8 @@ bool VoxelInteractionSystem::editorAction(int size, bool place) {
     return true;
 }
 
-void VoxelInteractionSystem::breakHoveredCube(const glm::vec3& cameraPos) {
-    (void)cameraPos;
-    editorAction(8, false);   // F7.4; no Chunk fallback (today's Chunk store went with D4)
-}
-
-void VoxelInteractionSystem::breakHoveredSubcube() {
-    editorAction(2, false);   // F7.4; no Chunk fallback (the 1/9 m store was deleted in D3c-5)
-}
-
-void VoxelInteractionSystem::breakHoveredMicrocube() {
-    editorAction(1, false);   // F7.4; no Chunk fallback (the 1/9 m store was deleted in D3c-5)
+void VoxelInteractionSystem::breakHoveredVoxel() {
+    editorAction(false);
 }
 
 void VoxelInteractionSystem::playPlaceSound(bool hadHover, const glm::ivec3& placedPos) {
@@ -135,15 +175,7 @@ void VoxelInteractionSystem::playPlaceSound(bool hadHover, const glm::ivec3& pla
 }
 
 void VoxelInteractionSystem::placeVoxelAtHover() {
-    editorAction(8, true);   // F7.4; no Chunk fallback (today's Chunk store went with D4)
-}
-
-void VoxelInteractionSystem::placeSubcubeAtHover() {
-    editorAction(2, true);   // F7.4; no Chunk fallback (the 1/9 m store was deleted in D3c-5)
-}
-
-void VoxelInteractionSystem::placeMicrocubeAtHover() {
-    editorAction(1, true);   // F7.4; no Chunk fallback (the 1/9 m store was deleted in D3c-5)
+    editorAction(true);
 }
 
 void VoxelInteractionSystem::clearHoveredCubeInChunksOptimized() {
@@ -247,23 +279,6 @@ std::string VoxelInteractionSystem::getActiveFurnitureAtHover() const {
         }
     }
     return "";
-}
-
-void VoxelInteractionSystem::cycleTargetMode(int direction) {
-    int current = static_cast<int>(m_targetMode);
-    current = (current + direction % 3 + 3) % 3;
-    m_targetMode = static_cast<TargetMode>(current);
-
-    const char* names[] = {"Cube", "Subcube", "Microcube"};
-    LOG_INFO("VoxelInteractionSystem", "Switched to {} placement mode", names[current]);
-}
-
-void VoxelInteractionSystem::placeActiveVoxelAtHover() {
-    switch (m_targetMode) {
-        case TargetMode::Cube:      placeVoxelAtHover();     break;
-        case TargetMode::Subcube:   placeSubcubeAtHover();   break;
-        case TargetMode::Microcube: placeMicrocubeAtHover(); break;
-    }
 }
 
 } // namespace Phyxel

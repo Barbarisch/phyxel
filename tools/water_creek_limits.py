@@ -27,7 +27,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api, camera_set, world_job
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_h1"
-H, N, GRID, LINE0 = 1.0 / 9.0, 0.035, 9, 15.67
+H, N, GRID, LINE0 = 1.0 / 8.0, 0.035, 8, 15.67
 CREEKS = {
     "main":  {"x0": 10, "x1": 109, "z0": 31, "z1": 32, "slope": 1 / 200},
     "steep": {"x0": 10, "x1": 69,  "z0": 40, "z1": 41, "slope": 1 / 20},

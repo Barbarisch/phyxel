@@ -44,6 +44,9 @@ CATALOG = os.path.join(ROOT, "resources", "templates", "template_catalog.json")
 CATALOG_META = {
     "sword_long":   ("Longsword", "A hand-and-a-half longsword with a leather-wrapped grip.", "sword", ["weapon", "sword", "blade", "melee"]),
     "sword_short":  ("Short Sword", "A broad one-handed short sword.", "sword", ["weapon", "sword", "blade", "melee"]),
+    "energy_blade_blue": ("Blue Energy Blade", "An original blue luminous blade on the fine held-item grid.", "energy-blade", ["weapon", "energy-blade", "emissive", "melee"]),
+    "energy_blade_red":  ("Red Energy Blade", "An original red luminous blade on the fine held-item grid.", "energy-blade", ["weapon", "energy-blade", "emissive", "melee"]),
+    "energy_pistol": ("Energy Pistol", "An original compact energy sidearm on the fine held-item grid.", "energy-pistol", ["weapon", "energy-pistol", "ranged", "science-fiction"]),
     "dagger":       ("Dagger", "A slim thrusting dagger.", "dagger", ["weapon", "dagger", "blade", "melee"]),
     "axe_hand":     ("Hand Axe", "A one-handed bearded axe.", "axe", ["weapon", "axe", "tool", "melee"]),
     "axe_battle":   ("Battle Axe", "A two-handed twin-bladed battle axe.", "axe", ["weapon", "axe", "melee", "two-handed"]),
@@ -107,6 +110,7 @@ GLASS = "Glass"
 GLOW = "glow"
 GLOW_BLUE = "glow_blue"
 GLOW_GREEN = "glow_green"
+GLOW_RED = "glow_red"
 
 T_LEATHER = "#5a3a22"       # wrapped grip
 T_LEATHER_DARK = "#462c18"  # wrap band shadow
@@ -287,7 +291,7 @@ class Model:
 
         os.makedirs(out_dir, exist_ok=True)
         path = os.path.join(out_dir, self.name + ".voxel")
-        with open(path, "w", newline="\n") as f:
+        with open(path, "w", newline="\n", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
         entry = {
@@ -416,6 +420,83 @@ def gen_sword_short():
     m.mark_grip(0, 7, 0)
     crossguard(m, 13, span=6, droop=1)
     taper_blade(m, 15, 46, w0=3)                   # ~57 cm blade, broader profile
+    return m, OUT_WEAPONS
+
+
+def _energy_blade(name, glow_material, core_tint, edge_tint):
+    """Compact hilt plus a narrow luminous blade on the 1/81 held-item grid.
+
+    The blade uses a five-cell cross-section (about 3.7 cm across the cardinal
+    faces) rather than legacy 1/9 m microcubes.  Its point light is authored in
+    items.json through ItemEffectSystem so it follows this model in the hand.
+    """
+    m = Model(name, "item")
+
+    # 26-cell (~32 cm) original hilt: steel pommel and emitter around a dark,
+    # wrapped grip.  The broadest collars are only 7 cells / 8.6 cm wide.
+    pommel(m, 0, r=2, tint=T_STEEL_DARK, cap=T_STEEL)
+    wrapped_grip(m, 3, 17, half=1, base="#30343a", band="#171a1f", step=3)
+    m.mark_grip(0, 10, 0)
+    m.disc(0, 0, 18, 3, METAL, T_STEEL_DARK)
+    m.disc(0, 0, 19, 3, METAL, T_STEEL)
+    m.column(0, 0, 20, 23, 2, METAL, T_STEEL_DARK)
+    m.disc(0, 0, 24, 3, METAL, T_STEEL_EDGE)
+    m.disc(0, 0, 25, 2, METAL, T_STEEL)
+
+    # 87-cell (~1.07 m) energy column. A bright core and four saturated edge
+    # cells give the renderer a slim silhouette without making it a flat line.
+    for y in range(26, 113):
+        m.v(0, y, 0, glow_material, core_tint)
+        if y < 111:
+            for x, z in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                m.v(x, y, z, glow_material, edge_tint)
+    return m, OUT_WEAPONS
+
+
+def gen_energy_blade_blue():
+    return _energy_blade("energy_blade_blue", GLOW_BLUE, "#e8f4ff", "#2f73ff")
+
+
+def gen_energy_blade_red():
+    return _energy_blade("energy_blade_red", GLOW_RED, "#fff0ed", "#ff2418")
+
+
+def gen_energy_pistol():
+    """Compact original sidearm; +Y is the bore axis before held rotation.
+
+    Like the swords and energy blades this is authored at 1/81 m. The grip is
+    roughly 4 cm thick, the receiver roughly 9 cm wide, and the complete model
+    is about 43 cm long. items.json rotates +Y into the character's +Z facing;
+    its ranged.muzzleAnchor is the centre of the luminous emitter cap.
+    """
+    m = Model("energy_pistol", "item")
+
+    # Angled compact grip, dark with three shallow wrap bands.
+    for y in range(0, 14):
+        x_shift = -((13 - y) // 6)
+        tint = "#191d23" if y % 4 else "#303743"
+        m.fill(x_shift - 1, x_shift + 1, y, y, -1, 1, METAL, tint)
+    m.mark_grip(0, 7, 0)
+
+    # Trigger guard and lower frame.
+    m.fill(-4, 4, 13, 15, -1, 1, METAL, T_STEEL_DARK)
+    m.fill(-4, -3, 10, 13, -1, 1, METAL, T_STEEL_DARK)
+    m.fill(3, 4, 10, 13, -1, 1, METAL, T_STEEL_DARK)
+    m.fill(-3, 3, 10, 10, -1, 1, METAL, T_STEEL_DARK)
+
+    # Receiver and narrow barrel jacket. Side rails keep the silhouette crisp
+    # without inflating it to world-voxel thickness.
+    m.fill(-4, 4, 16, 24, -2, 2, METAL, "#707985")
+    m.fill(-3, 3, 25, 31, -2, 2, METAL, T_STEEL_DARK)
+    m.fill(-2, 2, 32, 34, -1, 1, METAL, T_STEEL)
+    m.fill(-5, -4, 19, 22, -1, 1, METAL, "#252a31")
+    m.fill(4, 5, 19, 22, -1, 1, METAL, "#252a31")
+
+    # Tiny charge indicator and luminous muzzle. The held weapon itself does
+    # not cast a permanent light; the travelling bolt does.
+    m.fill(-1, 1, 20, 20, -3, -3, GLOW_RED, "#ff3a20")
+    m.disc(0, 0, 35, 2, GLOW_RED, "#ff4a2b")
+    m.v(0, 35, 0, GLOW_RED, "#fff0e8")
     return m, OUT_WEAPONS
 
 
@@ -1206,7 +1287,8 @@ def gen_potion():
 
 
 ALL = [
-    gen_sword_long, gen_sword_short, gen_dagger,
+    gen_sword_long, gen_sword_short, gen_energy_blade_blue, gen_energy_blade_red,
+    gen_energy_pistol, gen_dagger,
     gen_axe_hand, gen_axe_battle,
     gen_spear, gen_mace, gen_maul, gen_warhammer,
     gen_staff_fire, gen_staff_frost, gen_staff_nature, gen_staff_arcane,

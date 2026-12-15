@@ -23,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api, camera_set
 from water_sweep_clip import EV, write_srt, record, caption, fps
 
-H = 1.0 / 9.0
+H = 1.0 / 8.0
 # the window titles gdigrab records (RiverFallOn is RiverCarve's game.json - port 8115, its window titled WaterBench_RiverCarve)
 BENCH = {"patch": ("WaterBench_RiverCarve", 8113), "reach": ("WaterBench_RiverCarve", 8115), "band": ("WaterBench_Coast", 8109)}
 

@@ -4,6 +4,7 @@
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/MaterialFaceFlags.h"
 #include "core/voxfound/BootConfig.h"
 #include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
@@ -160,7 +161,6 @@
 
 namespace Phyxel {
 std::unique_ptr<IWorldEditor> makeRegionWorldEditor(VoxFoundWorld& app);   // F7.4 (defined with RegionWorldEditor)
-uint32_t voxFoundMaterialFlags(const std::string& name);   // D4 follow-up (glass), below
 
 
 // docs/VoxelFoundationPlan.md F2.2 -- POST /api/debug/voxfound_preview (registered in registerMatSimCommands).
@@ -472,8 +472,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         // {"reads_check":{"n":N}}: N sampled region cubes -- ChunkManager::getVoxelTypeAt vs the region's rule.
         // {"nav_check":{"from":[x,z],"to":[x,z]}}: NPCManager::buildNavGrid + a path between the two ground points.
         // F7.4: {"edit_stub":bool} (tests: the next switch-on leaves the editor unset -- the red);
-        // {"edit_action":{"action":"break"|"place","mode":"cube"|"subcube"|"micro"}}: a hover update on the camera's
-        // forward ray, then the SAME VoxelInteractionSystem call the B / C keys make for that mode.
+        // {"edit_action":{"action":"break"|"place"}}: pick the camera's forward ray, then
+        // run the same single-voxel action as the B / C keys.
         if (cmd.params.contains("struct_stub")) {   // F7.11 (tests): build_structure not routed (the red)
             voxFoundStructStub = cmd.params["struct_stub"].get<bool>();
             response = {{"struct_stub", voxFoundStructStub}};
@@ -543,11 +543,21 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         }
         if (cmd.params.value("emissive_status", false)) {   // D4 follow-up (U3.2 on the switched world)
             nlohmann::json ls = nlohmann::json::array();
-            if (renderCoordinator)
-                for (const auto& e : renderCoordinator->voxFoundEmissiveLights())
-                    if (ls.size() < 16)
-                        ls.push_back({{"pos", {e.worldPos.x, e.worldPos.y, e.worldPos.z}}, {"intensity", e.intensity},
-                                      {"radius", e.radius}, {"extent", e.extent}});
+            if (renderCoordinator) {
+                const auto appendLight = [&ls](const auto& e) {
+                    ls.push_back({{"pos", {e.worldPos.x, e.worldPos.y, e.worldPos.z}}, {"intensity", e.intensity},
+                                  {"base_intensity", e.baseIntensity > 0.0f ? e.baseIntensity : e.intensity},
+                                  {"modulated_intensity", e.intensity}, {"circuit_id", e.circuitId},
+                                  {"lobe_count", e.lobeCount}, {"radius", e.radius}, {"extent", e.extent}});
+                };
+                const auto& lights = renderCoordinator->voxFoundEmissiveLights();
+                // Authored circuits are the diagnostic subject and must remain visible in a
+                // light-heavy world even when the compact response is capped at 16 entries.
+                for (const auto& e : lights)
+                    if (!e.circuitId.empty() && ls.size() < 16) appendLight(e);
+                for (const auto& e : lights)
+                    if (e.circuitId.empty() && ls.size() < 16) appendLight(e);
+            }
             response = {{"emissive_lights", voxFoundEmissiveCount}, {"scan_ms", voxFoundEmissiveScanMs},
                         {"chunks_scanned", voxFoundEmissiveChunksScanned},
                         {"flaming_burning", renderCoordinator ? renderCoordinator->flamingBurning() : 0},
@@ -877,23 +887,19 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 return;
             }
             const auto& ea = cmd.params["edit_action"];
-            const std::string action = ea.value("action", std::string("break")), mode = ea.value("mode", std::string("cube"));
+            const std::string action = ea.value("action", std::string("break"));
             const glm::vec3 camPos = camera->getPosition(), camFront = camera->getFront();
             const auto t0 = std::chrono::steady_clock::now();
             voxelInteractionSystem->updateHoverFromRay(camPos, camFront);
             const WorldEditHit hov = voxelInteractionSystem->worldEditHover();
             voxFoundLastEdit = nlohmann::json::object();
             if (action == "break") {
-                if (mode == "cube") voxelInteractionSystem->breakHoveredCube(camPos);
-                else if (mode == "subcube") voxelInteractionSystem->breakHoveredSubcube();
-                else voxelInteractionSystem->breakHoveredMicrocube();
+                voxelInteractionSystem->breakHoveredVoxel();
             } else {
-                if (mode == "cube") voxelInteractionSystem->placeVoxelAtHover();
-                else if (mode == "subcube") voxelInteractionSystem->placeSubcubeAtHover();
-                else voxelInteractionSystem->placeMicrocubeAtHover();
+                voxelInteractionSystem->placeVoxelAtHover();
             }
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            response = {{"action", action}, {"mode", mode}, {"editor_set", voxelInteractionSystem->worldEditor() != nullptr},
+            response = {{"action", action}, {"voxel_size_metres", 0.125}, {"editor_set", voxelInteractionSystem->worldEditor() != nullptr},
                         {"hover_hit", hov.hit}, {"hover_voxel", {hov.voxel.x, hov.voxel.y, hov.voxel.z}},
                         {"hover_normal", {hov.normal.x, hov.normal.y, hov.normal.z}}, {"hover_material", hov.material},
                         {"voxels_changed", voxelInteractionSystem->lastEditVoxels()}, {"action_ms", ms},
@@ -1076,7 +1082,11 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     },
                     voxFoundDamageStub);
                 voxFoundWorldReads = std::make_unique<WorldReads>(
-                    [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); }, voxFoundEdit.chunkCoords());
+                    [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); },
+                    voxFoundEdit.chunkCoords(),
+                    [this](uint8_t id) {
+                        return id < voxFoundPalette.size() ? voxFoundPalette[id] : std::string();
+                    });
                 voxFoundWorldReads->setCollidesSource([this] { return voxFoundCollidesNow(); });   // §3.10
                 if (chunkManager && !voxFoundWorldSwitchStub) chunkManager->setVoxFoundReads(voxFoundWorldReads.get());
                 // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
@@ -1191,6 +1201,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                         {"ranges_culled", renderCoordinator->voxFoundRangesCulled()},
                         {"chunk_cull", renderCoordinator->voxFoundChunkCull()},
                         {"ranges_occluded", renderCoordinator->voxFoundRangesOccluded()},
+                        {"portal_rooms_visible", renderCoordinator->voxFoundPortalRoomsVisible()},
+                        {"portal_clusters_culled", renderCoordinator->voxFoundPortalClustersCulled()},
                         {"occlusion", renderCoordinator->voxFoundOcclusion()},
                         {"mdi", renderCoordinator->voxFoundMdi()},
                         {"clusters", renderCoordinator->voxFoundCullStats()[0]},
@@ -1252,9 +1264,10 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         WorldGenerator::GenerationType type = WorldGenerator::GenerationType::Perlin;
         if (typeName == "Mountains") type = WorldGenerator::GenerationType::Mountains;
         else if (typeName == "Flat") type = WorldGenerator::GenerationType::Flat;
+        else if (typeName == "Empty") type = WorldGenerator::GenerationType::Empty;
         else if (typeName != "Perlin" && cmd.params.value("source", std::string("generator")) == "generator") {
             // F7.27: a converted source (today / world_db) uses no generator -- its type does not matter
-            response = {{"error", "type must be Perlin, Mountains or Flat"}};
+            response = {{"error", "type must be Perlin, Mountains, Flat or Empty"}};
             return;
         }
         const uint32_t seed = cmd.params.value("seed", 7u);
@@ -1455,6 +1468,12 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
 // (voxfound_chunk_blobs); chunks the generator still produces are not saved (Ã‚Â§3.5a point 7).
 void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
     using namespace Core::VoxFound;
+    for (const auto& [id, tx] : voxFoundPatches)
+        if (tx.state == "open") {
+            response = {{"error", "An open room patch is preview-only; commit or roll it back before saving"},
+                        {"patch_id", id}};
+            return;
+        }
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
     if (!ws || !ws->getDb()) {
         response = {{"error", "no world storage (world.db) open"}};
@@ -1485,6 +1504,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
             response = {{"error", "world.db write failed"}, {"chunk", {c.chunk.x, c.chunk.y, c.chunk.z}}};
             return;
         }
+        voxFoundEdit.markChunkSaved(i);
         const auto t2 = std::chrono::steady_clock::now();
         encodeMs += ms(t0, t1);
         writeMs += ms(t1, t2);
@@ -1567,6 +1587,7 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
         saved.remapMaterials(map);
         const auto t1 = std::chrono::steady_clock::now();
         const RegionEdit::Stats st = voxFoundEdit.loadChunk(i, saved);
+        voxFoundEdit.markChunkSaved(i);
         voxFoundOccBump(std::vector<size_t>{i});   // F7.6a: the switched light occupancy repacks a loaded chunk
         voxFoundLodMark(st);                       // F7.6d
         const auto t2 = std::chrono::steady_clock::now();
@@ -1611,6 +1632,8 @@ WorldEditHit VoxFoundWorld::voxFoundPick(const glm::vec3& origin, const glm::vec
     out.hit = h.hit;
     out.voxel = h.voxel;
     out.normal = h.normal;
+    if (h.hit)
+        out.hitPoint = origin + glm::normalize(dir) * float(h.distance / double(kVoxelsPerM));
     out.material = h.material < voxFoundPalette.size() ? voxFoundPalette[h.material] : std::string();
     return out;
 }
@@ -1819,6 +1842,25 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
     if (cells.empty()) return {{"voxels_changed", 0}, {"undo", "no_change"}};
     glm::ivec3 lo(std::numeric_limits<int>::max()), hi(std::numeric_limits<int>::min());
     for (const auto& [p, m] : cells) lo = glm::min(lo, p), hi = glm::max(hi, p);
+    const int chunkVoxels = Core::VoxFound::kChunkM * Core::VoxFound::kVoxelsPerM;
+    auto chunkOf = [chunkVoxels](glm::ivec3 p) {
+        return glm::ivec3(Core::VoxFound::floorDiv(p.x, chunkVoxels),
+                          Core::VoxFound::floorDiv(p.y, chunkVoxels),
+                          Core::VoxFound::floorDiv(p.z, chunkVoxels));
+    };
+    for (const auto& [id, tx] : voxFoundPatches) {
+        if (tx.state != "open") continue;
+        const bool touchesPatchChunks =
+            glm::all(glm::lessThanEqual(chunkOf(lo), chunkOf(tx.hi))) &&
+            glm::all(glm::greaterThanEqual(chunkOf(hi), chunkOf(tx.lo)));
+        const bool contained = glm::all(glm::greaterThanEqual(lo, tx.lo)) &&
+                               glm::all(glm::lessThanEqual(hi, tx.hi));
+        if (touchesPatchChunks && !contained)
+            return {{"error", "Edit refused: it shares chunks with an open patch but exceeds its exact bounds"},
+                    {"patch_id", id}, {"patch_lo", {tx.lo.x, tx.lo.y, tx.lo.z}},
+                    {"patch_hi", {tx.hi.x, tx.hi.y, tx.hi.z}},
+                    {"edit_lo", {lo.x, lo.y, lo.z}}, {"edit_hi", {hi.x, hi.y, hi.z}}};
+    }
     const auto read = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
     const auto t0 = std::chrono::steady_clock::now();
     const bool pending = voxFoundHistory.begin(label, lo, hi, read);
@@ -1933,7 +1975,10 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
     nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells);
-    r["success"] = r.value("error", std::string()).empty();
+    const size_t clipped = r.value("clipped_outside_region", size_t(0));
+    r["success"] = r.value("error", std::string()).empty() && clipped == 0;
+    if (clipped && r.value("error", std::string()).empty())
+        r["error"] = "template extends outside the editable region (" + std::to_string(clipped) + " cells clipped)";
     if (r["success"].get<bool>() && chunkManager && !csm.flamingVoxels.empty()) {   // D4 follow-up: the fire VFX's embers
         std::vector<glm::vec3> pts;
         for (const auto& f : csm.flamingVoxels)
@@ -2124,6 +2169,93 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
         // world, as main opens it -- not "no boot"
         nlohmann::json g = ::Phyxel::Core::VoxFound::readBootGameDefinition(gameJsonPath);
         if (g.is_null()) return;
+        voxFoundPortalVisibility = {};
+        const nlohmann::json* visibility = nullptr;
+        for (const char* key : {"interiorVisibility", "visibility"}) {
+            if (g.contains(key) && g[key].is_object()) { visibility = &g[key]; break; }
+            if (g.contains("world") && g["world"].is_object() &&
+                g["world"].contains(key) && g["world"][key].is_object()) {
+                visibility = &g["world"][key];
+                break;
+            }
+        }
+        auto vec3 = [](const nlohmann::json& j, glm::vec3& out) {
+            if (!j.is_array() || j.size() != 3 || !j[0].is_number() ||
+                !j[1].is_number() || !j[2].is_number()) return false;
+            out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
+            return true;
+        };
+        if (visibility) {
+            std::set<std::string> roomIds;
+            for (const auto& rj : visibility->value("rooms", nlohmann::json::array())) {
+                Core::VoxFound::VisibilityRoom room;
+                glm::vec3 a, b;
+                room.id = rj.value("id", std::string());
+                if (room.id.empty() || !rj.contains("min") || !rj.contains("max") ||
+                    !vec3(rj["min"], a) || !vec3(rj["max"], b) || !roomIds.insert(room.id).second)
+                    continue;
+                room.lo = glm::min(a, b);
+                room.hi = glm::max(a, b);
+                voxFoundPortalVisibility.rooms.push_back(std::move(room));
+            }
+            for (const auto& pj : visibility->value("portals", nlohmann::json::array())) {
+                Core::VoxFound::VisibilityPortal portal;
+                glm::vec3 a, b;
+                if (pj.contains("rooms") && pj["rooms"].is_array() && pj["rooms"].size() == 2 &&
+                    pj["rooms"][0].is_string() && pj["rooms"][1].is_string()) {
+                    portal.a = pj["rooms"][0].get<std::string>();
+                    portal.b = pj["rooms"][1].get<std::string>();
+                } else {
+                    portal.a = pj.value("a", std::string());
+                    portal.b = pj.value("b", std::string());
+                }
+                if (!roomIds.count(portal.a) || !roomIds.count(portal.b) || portal.a == portal.b ||
+                    !pj.contains("min") || !pj.contains("max") ||
+                    !vec3(pj["min"], a) || !vec3(pj["max"], b))
+                    continue;
+                portal.lo = glm::min(a, b);
+                portal.hi = glm::max(a, b);
+                portal.open = pj.value("open", true);
+                voxFoundPortalVisibility.portals.push_back(std::move(portal));
+            }
+        }
+        if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
+        voxFoundLightCircuits.clear();
+        const nlohmann::json* circuitDefs = nullptr;
+        if (g.contains("lightCircuits") && g["lightCircuits"].is_array()) circuitDefs = &g["lightCircuits"];
+        else if (g.contains("world") && g["world"].is_object() &&
+                 g["world"].contains("lightCircuits") && g["world"]["lightCircuits"].is_array())
+            circuitDefs = &g["world"]["lightCircuits"];
+        if (circuitDefs)
+            for (const auto& cj : *circuitDefs) {
+                Core::VoxFound::EmissiveCircuit circuit;
+                circuit.id = cj.value("id", std::string());
+                circuit.intensity = glm::clamp(cj.value("intensity", 1.0f), 0.0f, 100.0f);
+                if (cj.contains("flicker") && cj["flicker"].is_object()) {
+                    const auto& fj = cj["flicker"];
+                    circuit.flicker.enabled = fj.value("enabled", true);
+                    circuit.flicker.seed = fj.value("seed", 0u);
+                    circuit.flicker.amplitude = glm::clamp(fj.value("amplitude", 0.0f), 0.0f, 1.0f);
+                    circuit.flicker.frequencyMin = glm::clamp(fj.value("frequencyMin", 1.0f), 0.01f, 100.0f);
+                    circuit.flicker.frequencyMax = glm::clamp(fj.value("frequencyMax", circuit.flicker.frequencyMin),
+                                                              0.01f, 100.0f);
+                    circuit.flicker.duty = glm::clamp(fj.value("duty", 1.0f), 0.0f, 1.0f);
+                    circuit.flicker.burstSeconds = std::max(0.0f, fj.value("burstSeconds", 0.0f));
+                    circuit.flicker.restSeconds = std::max(0.0f, fj.value("restSeconds", 0.0f));
+                    circuit.flicker.attackSeconds = std::max(0.0f, fj.value("attackSeconds", 0.02f));
+                    circuit.flicker.recoverySeconds = std::max(0.0f, fj.value("recoverySeconds", 0.08f));
+                    circuit.flicker.storyEnable = fj.value("storyEnable", std::string());
+                }
+                for (const auto& lj : cj.value("lobes", nlohmann::json::array())) {
+                    if (circuit.lobes.size() >= 4 || !lj.contains("min") || !lj.contains("max") ||
+                        !lj["min"].is_array() || !lj["max"].is_array() ||
+                        lj["min"].size() != 3 || lj["max"].size() != 3) continue;
+                    const glm::vec3 a(lj["min"][0].get<float>(), lj["min"][1].get<float>(), lj["min"][2].get<float>());
+                    const glm::vec3 b(lj["max"][0].get<float>(), lj["max"][1].get<float>(), lj["max"][2].get<float>());
+                    circuit.lobes.push_back({glm::min(a, b), glm::max(a, b)});
+                }
+                if (!circuit.id.empty() && !circuit.lobes.empty()) voxFoundLightCircuits.push_back(std::move(circuit));
+            }
         // docs/VoxelFoundationPlan.md step 7 D3b: THE OPT-OUT WAS REMOVED -- the switched world is the only world.
         // enabled:false (world.voxfound or top-level voxfound) and today_world are ignored, with a warning.
         auto warnRemoved = [&](const std::string& what) {
@@ -2179,6 +2311,7 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
 // the camera (the world's type / seed / flora; flora_window open, which streaming needs), switch on, stream.
 void VoxFoundWorld::voxFoundBoot() {
     const auto t0 = std::chrono::steady_clock::now();
+    if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
     // Merge miss 7 (docs/VoxFoundMerge.md): a boot starts a NEW world, so the last world's streaming goes first, as
     // sceneSave does for a scene. A project opened after a streaming one (WaterBench_Dry -> WaterBench_Small) kept the
     // stream switch on and its in-flight shift: the shift then built one chunk of the OLD world's box per frame
@@ -2200,6 +2333,31 @@ void VoxFoundWorld::voxFoundBoot() {
     const int cx = int(std::floor(cam.x / 32.0f)), cz = int(std::floor(cam.z / 32.0f));
     const int y0 = v.value("y_from", 0);
     glm::ivec3 lo(cx - size[0] / 2, y0, cz - size[2] / 2), hi = lo + glm::ivec3(size[0], size[1], size[2]) - 1;
+    // Fixed game definitions can name their complete authored chunk box. Keep
+    // it exact instead of recentering an arbitrary window on the camera.
+    auto readCoord = [](const nlohmann::json& p, glm::ivec3& out) {
+        if (p.is_array() && p.size() == 3 && p[0].is_number_integer() &&
+            p[1].is_number_integer() && p[2].is_number_integer()) {
+            out = {p[0].get<int>(), p[1].get<int>(), p[2].get<int>()};
+            return true;
+        }
+        if (p.is_object() && p.contains("x") && p.contains("y") && p.contains("z") &&
+            p["x"].is_number_integer() && p["y"].is_number_integer() && p["z"].is_number_integer()) {
+            out = {p["x"].get<int>(), p["y"].get<int>(), p["z"].get<int>()};
+            return true;
+        }
+        return false;
+    };
+    if (v.contains("region") && v["region"].is_object()) {
+        glm::ivec3 authoredLo, authoredHi;
+        const auto& region = v["region"];
+        if (region.contains("from") && region.contains("to") &&
+            readCoord(region["from"], authoredLo) && readCoord(region["to"], authoredHi) &&
+            glm::all(glm::lessThanEqual(authoredLo, authoredHi))) {
+            lo = authoredLo;
+            hi = authoredHi;
+        }
+    }
     bool fromDb = v.value("source", std::string()) == "world_db";
     std::string dbFallback;
     if (fromDb) {   // D1: the box of the DB's STORED chunks (no Chunk object read)
@@ -2239,6 +2397,10 @@ void VoxFoundWorld::voxFoundBoot() {
     if (!r.contains("error")) {
         c.params = {{"world_switch", true}, {"load_saved", v.value("load_saved", true)}};
         handleVoxFoundPreview(c, on);
+        if (!on.contains("error")) {
+            voxFoundSnapshotsLoad();
+            voxFoundPatchesLoad();
+        }
         if (v.value("stream", true)) {
             c.params = {{"stream", true}};
             handleVoxFoundPreview(c, st);
@@ -2275,6 +2437,26 @@ void VoxFoundWorld::voxFoundBoot() {
     if (voxFoundWorldReads) {   // D3c-1: the world is up -- the loader content deferred until now
         Core::GameDefinitionLoader::setSwitchedReady(true);
         voxFoundBootReport["deferred_content"] = Core::GameDefinitionLoader::applyDeferred();
+        // GameDefinitionLoader initially asks NPCManager for navigation before
+        // the deferred switched world exists, so that attempt correctly sees
+        // no chunks. Rebuild after both the region and its authored templates
+        // are present; ChunkManager's routed WorldReads makes the existing
+        // grid-8 NavGraph path consume this world at eight cells per metre.
+        if (npcManager && npcManager->getNPCCount() > 0) {
+            npcManager->buildNavGrid();
+            voxFoundBootReport["navigation"] = {
+                {"grid_cells", npcManager->getNavGrid()
+                                   ? npcManager->getNavGrid()->cellCount() : 0},
+                {"graph_columns", npcManager->getNavGraph()
+                                      ? npcManager->getNavGraph()->columnCount() : 0},
+                {"path_service", npcManager->getPathService() != nullptr},
+            };
+        } else {
+            voxFoundBootReport["navigation"] = {
+                {"deferred", true},
+                {"reason", "no NPCs require navigation"}
+            };
+        }
     }
 }
 
@@ -2518,6 +2700,7 @@ nlohmann::json VoxFoundWorld::voxFoundOverlayStored(const std::vector<glm::ivec3
         }
         s.remapMaterials(map);
         const RegionEdit::Stats st = voxFoundEdit.loadChunk(size_t(i), s);
+        voxFoundEdit.markChunkSaved(size_t(i));
         voxFoundOccBump(std::vector<size_t>{size_t(i)});
         voxFoundLodMark(st);
         ++overlaid;
@@ -2883,6 +3066,355 @@ void VoxFoundWorld::voxFoundPhysSwitch(bool on) {
     }
 }
 
+namespace {
+constexpr const char* kVoxFoundSnapshotsMeta = "voxfound_snapshots_v1";
+
+int64_t unixTimeMsNow() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+nlohmann::json ivec3Json(const glm::ivec3& v) {
+    return nlohmann::json::array({v.x, v.y, v.z});
+}
+} // namespace
+
+bool VoxFoundWorld::voxFoundSnapshotsPersistLocked(std::string* error) {
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb()) {
+        if (error) *error = "no world storage (world.db) open";
+        return false;
+    }
+
+    nlohmann::json root = {{"version", 1}, {"palette", voxFoundPalette},
+                           {"snapshots", nlohmann::json::array()}};
+    for (const auto& [name, box] : voxFoundSnapshots) {
+        nlohmann::json runs = nlohmann::json::array();
+        for (size_t begin = 0; begin < box.mats.size();) {
+            size_t end = begin + 1;
+            while (end < box.mats.size() && box.mats[end] == box.mats[begin] &&
+                   end - begin < uint32_t(-1)) ++end;
+            runs.push_back({end - begin, box.mats[begin]});
+            begin = end;
+        }
+        const size_t solid = std::count_if(box.mats.begin(), box.mats.end(),
+                                           [](uint8_t m) { return m != 0; });
+        root["snapshots"].push_back({{"name", name}, {"lo", ivec3Json(box.lo)},
+                                      {"size", ivec3Json(box.size)},
+                                      {"created_at_ms", box.createdAtMs},
+                                      {"voxel_count", solid}, {"runs", std::move(runs)}});
+    }
+    if (!ws->setMeta(kVoxFoundSnapshotsMeta, root.dump())) {
+        if (error) *error = "world.db snapshot metadata write failed";
+        return false;
+    }
+    for (auto& [name, box] : voxFoundSnapshots) box.persistent = true;
+    return true;
+}
+
+void VoxFoundWorld::voxFoundSnapshotsLoad() {
+    std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+    voxFoundSnapshots.clear();
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb() || !ws->hasMeta(kVoxFoundSnapshotsMeta)) return;
+    try {
+        const nlohmann::json root = nlohmann::json::parse(ws->getMeta(kVoxFoundSnapshotsMeta));
+        if (root.value("version", 0) != 1 || !root.contains("snapshots") ||
+            !root["snapshots"].is_array()) throw std::runtime_error("unsupported snapshot registry");
+        const std::vector<std::string> savedPalette =
+            root.value("palette", std::vector<std::string>{"air"});
+        std::vector<uint8_t> remap(savedPalette.size(), 0);
+        for (size_t i = 1; i < savedPalette.size(); ++i) {
+            const int mapped = voxFoundMaterial(savedPalette[i], nullptr);
+            if (mapped >= 0 && mapped <= 255) remap[i] = uint8_t(mapped);
+        }
+        constexpr size_t kMaxVoxels = size_t(64) * 1024 * 1024;
+        for (const auto& entry : root["snapshots"]) {
+            const std::string name = entry.value("name", std::string());
+            if (name.empty() || !entry.contains("lo") || !entry.contains("size") ||
+                !entry["lo"].is_array() || entry["lo"].size() != 3 ||
+                !entry["size"].is_array() || entry["size"].size() != 3) continue;
+            VoxFoundBox box;
+            box.lo = {entry["lo"][0].get<int>(), entry["lo"][1].get<int>(), entry["lo"][2].get<int>()};
+            box.size = {entry["size"][0].get<int>(), entry["size"][1].get<int>(), entry["size"][2].get<int>()};
+            if (glm::any(glm::lessThanEqual(box.size, glm::ivec3(0)))) continue;
+            const int64_t volume64 = int64_t(box.size.x) * box.size.y * box.size.z;
+            if (volume64 <= 0 || uint64_t(volume64) > kMaxVoxels) continue;
+            box.mats.reserve(size_t(volume64));
+            for (const auto& run : entry.value("runs", nlohmann::json::array())) {
+                if (!run.is_array() || run.size() != 2) throw std::runtime_error("invalid snapshot run");
+                const size_t count = run[0].get<size_t>();
+                const size_t oldMat = run[1].get<size_t>();
+                if (count > size_t(volume64) - box.mats.size()) throw std::runtime_error("snapshot run overflow");
+                const uint8_t mat = oldMat < remap.size() ? remap[oldMat] : 0;
+                box.mats.insert(box.mats.end(), count, mat);
+            }
+            if (box.mats.size() != size_t(volume64)) throw std::runtime_error("snapshot volume mismatch");
+            box.createdAtMs = entry.value("created_at_ms", int64_t(0));
+            box.persistent = true;
+            voxFoundSnapshots.emplace(name, std::move(box));
+        }
+    } catch (const std::exception& ex) {
+        voxFoundSnapshots.clear();
+        LOG_WARN("VoxFound", std::string("snapshot registry not read: ") + ex.what());
+    }
+}
+
+bool VoxFoundWorld::voxFoundPatchesPersist(std::string* error) {
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb()) {
+        if (error) *error = "no world storage (world.db) open";
+        return false;
+    }
+    nlohmann::json entries = nlohmann::json::array();
+    for (const auto& [id, tx] : voxFoundPatches)
+        entries.push_back({{"id", id}, {"room", tx.room}, {"snapshot", tx.snapshot},
+                           {"lo", ivec3Json(tx.lo)}, {"hi", ivec3Json(tx.hi)}, {"state", tx.state},
+                           {"created_at_ms", tx.createdAtMs}, {"committed_at_ms", tx.committedAtMs}});
+    if (!ws->setMeta("voxfound_patch_transactions_v1",
+                     nlohmann::json({{"version", 1}, {"transactions", entries}}).dump())) {
+        if (error) *error = "world.db patch transaction metadata write failed";
+        return false;
+    }
+    return true;
+}
+
+void VoxFoundWorld::voxFoundPatchesLoad() {
+    voxFoundPatches.clear();
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb() || !ws->hasMeta("voxfound_patch_transactions_v1")) return;
+    try {
+        const auto root = nlohmann::json::parse(ws->getMeta("voxfound_patch_transactions_v1"));
+        if (root.value("version", 0) != 1) throw std::runtime_error("unsupported patch transaction registry");
+        for (const auto& e : root.value("transactions", nlohmann::json::array())) {
+            VoxFoundPatchTransaction tx;
+            tx.id = e.value("id", std::string());
+            tx.room = e.value("room", std::string());
+            tx.snapshot = e.value("snapshot", std::string());
+            if (tx.id.empty() || tx.snapshot.empty() || !e.contains("lo") || !e.contains("hi") ||
+                e["lo"].size() != 3 || e["hi"].size() != 3) continue;
+            tx.lo = {e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>()};
+            tx.hi = {e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>()};
+            tx.state = e.value("state", std::string("open"));
+            tx.createdAtMs = e.value("created_at_ms", int64_t(0));
+            tx.committedAtMs = e.value("committed_at_ms", int64_t(0));
+            if (voxFoundSnapshots.count(tx.snapshot)) voxFoundPatches.emplace(tx.id, std::move(tx));
+        }
+    } catch (const std::exception& ex) {
+        voxFoundPatches.clear();
+        LOG_WARN("VoxFound", std::string("patch transaction registry not read: ") + ex.what());
+    }
+}
+
+bool VoxFoundWorld::voxFoundApiPatch(const std::string& action, const nlohmann::json& p,
+                                     nlohmann::json& response) {
+    using namespace Core::VoxFound;
+    if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    auto metadata = [&](const VoxFoundPatchTransaction& tx) {
+        size_t changed = 0, volume = 0;
+        {
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            const auto it = voxFoundSnapshots.find(tx.snapshot);
+            if (it != voxFoundSnapshots.end()) {
+                const VoxFoundBox& before = it->second;
+                volume = before.mats.size();
+                size_t i = 0;
+                for (int x = 0; x < before.size.x; ++x)
+                    for (int y = 0; y < before.size.y; ++y)
+                        for (int z = 0; z < before.size.z; ++z, ++i)
+                            changed += voxFoundEdit.voxelAt(before.lo + glm::ivec3(x, y, z)) != before.mats[i];
+            }
+        }
+        return nlohmann::json{{"id", tx.id}, {"room", tx.room}, {"snapshot", tx.snapshot},
+                              {"min", {{"x", tx.lo.x}, {"y", tx.lo.y}, {"z", tx.lo.z}}},
+                              {"max", {{"x", tx.hi.x}, {"y", tx.hi.y}, {"z", tx.hi.z}}},
+                              {"volume", volume}, {"changed_cell_count", changed}, {"state", tx.state},
+                              {"dirty", tx.state == "open" && changed != 0},
+                              {"created_at_ms", tx.createdAtMs}, {"committed_at_ms", tx.committedAtMs},
+                              {"persistent", true}, {"world", "voxfound"}};
+    };
+    if (action == "patch_begin") {
+        for (const auto& [id, tx] : voxFoundPatches)
+            if (tx.state == "open") {
+                response = {{"error", "A patch transaction is already open"}, {"active", metadata(tx)}};
+                return true;
+            }
+        const bool voxelUnits = p.value("units", std::string("voxel")) == "voxel";
+        const int scale = voxelUnits ? 1 : kVoxelsPerM;
+        glm::ivec3 a(p.value("x1", 0), p.value("y1", 0), p.value("z1", 0));
+        glm::ivec3 b(p.value("x2", 0), p.value("y2", 0), p.value("z2", 0));
+        glm::ivec3 lo = glm::min(a, b) * scale;
+        glm::ivec3 hi = glm::max(a, b) * scale + glm::ivec3(scale - 1);
+        if (glm::any(glm::lessThan(lo, voxFoundEdit.voxelLo())) ||
+            glm::any(glm::greaterThan(hi, voxFoundEdit.voxelHi()))) {
+            response = {{"error", "Patch bounds are outside the editable region"}, {"world", "voxfound"}};
+            return true;
+        }
+        // A patch commit writes whole storage chunks. Refuse to begin over a
+        // chunk that already has unrelated unsaved edits, otherwise committing
+        // this small room patch could silently persist adjacent work.
+        for (size_t ci : voxFoundEdit.chunksNear(lo, hi, 0)) {
+            const auto& chunk = voxFoundEdit.chunk(ci);
+            if (!chunk.edited) continue;
+            response = { {"error", "Patch bounds overlap a chunk with pre-existing unsaved edits; save or undo them first"},
+                         {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}},
+                         {"world", "voxfound"} };
+            return true;
+        }
+        const int64_t now = unixTimeMsNow();
+        std::string id = p.value("id", std::string());
+        if (id.empty()) id = "patch_" + std::to_string(now);
+        if (voxFoundPatches.count(id)) {
+            response = {{"error", "Patch transaction ID already exists"}, {"id", id}};
+            return true;
+        }
+        const std::string snapshot = "__patch_" + id + "_before";
+        nlohmann::json createParams = {{"name", snapshot}, {"units", "voxel"},
+                                       {"x1", lo.x}, {"y1", lo.y}, {"z1", lo.z},
+                                       {"x2", hi.x}, {"y2", hi.y}, {"z2", hi.z},
+                                       {"persistent", true}};
+        nlohmann::json created;
+        voxFoundApiRegion("create_snapshot", createParams, created);
+        if (created.contains("error")) { response = created; return true; }
+        VoxFoundPatchTransaction tx;
+        tx.id = id;
+        tx.room = p.value("room", p.value("room_id", std::string()));
+        tx.snapshot = snapshot;
+        tx.lo = lo;
+        tx.hi = hi;
+        tx.createdAtMs = now;
+        voxFoundPatches.emplace(id, tx);
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) {
+            voxFoundPatches.erase(id);
+            nlohmann::json ignored;
+            voxFoundApiRegion("delete_snapshot", {{"name", snapshot}}, ignored);
+            response = {{"error", error}, {"id", id}};
+            return true;
+        }
+        response = metadata(tx);
+        response["success"] = true;
+        response["preview_saved"] = false;
+        return true;
+    }
+
+    const std::string id = p.value("id", std::string());
+    if (action == "patch_list") {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& [key, tx] : voxFoundPatches) arr.push_back(metadata(tx));
+        response = {{"transactions", std::move(arr)}, {"count", voxFoundPatches.size()},
+                    {"world", "voxfound"}};
+        return true;
+    }
+    auto it = voxFoundPatches.find(id);
+    if (it == voxFoundPatches.end()) {
+        response = {{"error", "Patch transaction not found"}, {"id", id}, {"world", "voxfound"}};
+        return true;
+    }
+    VoxFoundPatchTransaction& tx = it->second;
+    if (action == "patch_status") { response = metadata(tx); return true; }
+    if (action == "patch_rollback" && (tx.state == "open" || tx.state == "committed")) {
+        const bool undoingCommitted = tx.state == "committed";
+        nlohmann::json restored;
+        voxFoundApiRegion("restore_snapshot", {{"name", tx.snapshot}}, restored);
+        if (restored.contains("error")) { response = restored; return true; }
+        size_t saved = 0, bytes = 0;
+        if (undoingCommitted) {
+            auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+            if (!ws || !ws->getDb()) {
+                response = {{"error", "no world storage (world.db) open; committed rollback remains unsaved"}};
+                return true;
+            }
+            for (size_t ci : voxFoundEdit.chunksNear(tx.lo, tx.hi, 0)) {
+                const auto& chunk = voxFoundEdit.chunk(ci);
+                if (!chunk.edited) continue;
+                std::string saveError;
+                const auto blob = encodeEditLayer(chunk.store, voxFoundEditLayerBase(chunk), voxFoundPalette,
+                                                 &saveError);   // §3.1: the edit layer, as every save
+                if (blob.empty() || !ws->saveVoxFoundBlob(chunk.chunk, blob)) {
+                    response = {{"error", saveError.empty() ? "world.db rollback write failed" : saveError},
+                                {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}}};
+                    return true;
+                }
+                voxFoundEdit.markChunkSaved(ci);
+                ++saved;
+                bytes += blob.size();
+            }
+        }
+        tx.state = "rolled_back";
+        tx.committedAtMs = unixTimeMsNow();
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) { response = {{"error", error}}; return true; }
+        response = metadata(tx);
+        response["success"] = true;
+        response["restore"] = std::move(restored);
+        response["saved_chunks"] = saved;
+        response["saved_bytes"] = bytes;
+        response["durable"] = undoingCommitted;
+        return true;
+    }
+    if (tx.state != "open") {
+        response = {{"error", "Patch transaction is not open"}, {"transaction", metadata(tx)}};
+        return true;
+    }
+    if (action == "patch_apply") {
+        if (!p.contains("voxels") || !p["voxels"].is_array()) {
+            response = {{"error", "patch_apply requires a voxels array"}, {"id", id}};
+            return true;
+        }
+        std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+        cells.reserve(p["voxels"].size());
+        for (const auto& v : p["voxels"]) {
+            glm::ivec3 q(v.value("x", 0), v.value("y", 0), v.value("z", 0));
+            if (glm::any(glm::lessThan(q, tx.lo)) || glm::any(glm::greaterThan(q, tx.hi))) {
+                response = {{"error", "Patch edit falls outside transaction bounds"},
+                            {"voxel", {q.x, q.y, q.z}}, {"transaction", metadata(tx)}};
+                return true;
+            }
+            std::string err;
+            const int m = voxFoundMaterial(v.value("material", std::string("air")), &err);
+            if (m < 0) { response = {{"error", err}, {"voxel", {q.x, q.y, q.z}}}; return true; }
+            cells.push_back({q, uint8_t(m)});
+        }
+        response = voxFoundPaintCells("patch_preview:" + id, cells);
+        response["transaction"] = metadata(tx);
+        response["success"] = response.value("error", std::string()).empty();
+        response["preview_saved"] = false;
+        return true;
+    }
+    if (action == "patch_commit") {
+        auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+        if (!ws || !ws->getDb()) { response = {{"error", "no world storage (world.db) open"}}; return true; }
+        size_t saved = 0, bytes = 0;
+        for (size_t ci : voxFoundEdit.chunksNear(tx.lo, tx.hi, 0)) {
+            const auto& chunk = voxFoundEdit.chunk(ci);
+            if (!chunk.edited) continue;
+            std::string error;
+            const auto blob = encodeEditLayer(chunk.store, voxFoundEditLayerBase(chunk), voxFoundPalette,
+                                             &error);   // §3.1: the edit layer, as every save
+            if (blob.empty() || !ws->saveVoxFoundBlob(chunk.chunk, blob)) {
+                response = {{"error", error.empty() ? "world.db patch write failed" : error},
+                            {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}}};
+                return true;
+            }
+            voxFoundEdit.markChunkSaved(ci);
+            ++saved;
+            bytes += blob.size();
+        }
+        tx.state = "committed";
+        tx.committedAtMs = unixTimeMsNow();
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) { response = {{"error", error}}; return true; }
+        response = metadata(tx);
+        response["success"] = true;
+        response["saved_chunks"] = saved;
+        response["saved_bytes"] = bytes;
+        response["rollback_snapshot_retained"] = true;
+        return true;
+    }
+    return false;
+}
+
 // F7.6c (docs/VoxelFoundationPlan.md section 7 step 6, section 12): the voxel API on the switched world. The JSON keeps
 // its shape: x/y/z are metres (today's cube coordinates) -> a cube is the size-8 brush, a subcube (sx, sy, sz thirds)
 // the size-2 brush at x*8 + floor((s + 0.5) * 8 / 3) (F7.4's mapping); "units":"voxel" = 1/8 m voxels (+ "size").
@@ -2895,6 +3427,52 @@ void VoxFoundWorld::voxFoundPhysSwitch(bool on) {
 // cube (512 voxels) or, in voxel units, one voxel.
 bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann::json& p, nlohmann::json& response) {
     if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    if (action == "list_snapshots") {
+        std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& [name, box] : voxFoundSnapshots) {
+            const glm::ivec3 hi = box.lo + box.size - glm::ivec3(1);
+            const size_t solid = std::count_if(box.mats.begin(), box.mats.end(),
+                                               [](uint8_t m) { return m != 0; });
+            arr.push_back({{"name", name}, {"world", "voxfound"},
+                           {"min", {{"x", box.lo.x}, {"y", box.lo.y}, {"z", box.lo.z}}},
+                           {"max", {{"x", hi.x}, {"y", hi.y}, {"z", hi.z}}},
+                           {"size", {{"x", box.size.x}, {"y", box.size.y}, {"z", box.size.z}}},
+                           {"volume", box.mats.size()}, {"voxel_count", solid},
+                           {"created_at_ms", box.createdAtMs}, {"persistent", box.persistent}});
+        }
+        response = {{"snapshots", std::move(arr)}, {"count", voxFoundSnapshots.size()},
+                    {"world", "voxfound"}, {"authoritative", true}};
+        return true;
+    }
+    if (action == "delete_snapshot") {
+        const std::string name = p.value("name", std::string());
+        if (name.empty()) { response = {{"error", "Missing 'name'"}, {"world", "voxfound"}}; return true; }
+        for (const auto& [patchId, tx] : voxFoundPatches)
+            if (tx.snapshot == name && (tx.state == "open" || tx.state == "committed")) {
+                response = {{"success", false}, {"name", name},
+                            {"error", "Snapshot is the protected rollback point for patch transaction " + patchId},
+                            {"patch_id", patchId}, {"world", "voxfound"}};
+                return true;
+            }
+        std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+        const auto it = voxFoundSnapshots.find(name);
+        if (it == voxFoundSnapshots.end()) {
+            response = {{"success", false}, {"name", name}, {"error", "Snapshot not found"},
+                        {"world", "voxfound"}};
+            return true;
+        }
+        VoxFoundBox removed = std::move(it->second);
+        voxFoundSnapshots.erase(it);
+        std::string error;
+        if (removed.persistent && !voxFoundSnapshotsPersistLocked(&error)) {
+            voxFoundSnapshots.emplace(name, std::move(removed));
+            response = {{"success", false}, {"name", name}, {"error", error}, {"world", "voxfound"}};
+            return true;
+        }
+        response = {{"success", true}, {"name", name}, {"world", "voxfound"}, {"persistent", true}};
+        return true;
+    }
     const bool vu = p.value("units", std::string("cube")) == "voxel";
     const int k = vu ? 1 : 8;
     auto boxOf = [&](const char* a1, const char* a2) {
@@ -2954,6 +3532,7 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         const auto [lo, size] = boxOf("1", "2");
         if (tooBig(size)) { response = {{"error", "Region too large"}, {"world", "voxfound"}}; return true; }
         VoxFoundBox bx = capture(lo, size);
+        int64_t createdAtMs = 0;
         size_t solid = 0;
         for (uint8_t m : bx.mats) solid += m != 0;
         if (action == "copy_region") {
@@ -2962,10 +3541,39 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         } else {
             const std::string name = p.value("name", std::string());
             if (name.empty()) { response = {{"error", "Missing 'name'"}, {"world", "voxfound"}}; return true; }
+            createdAtMs = unixTimeMsNow();
+            bx.createdAtMs = createdAtMs;
+            const bool requirePersistent = p.value("persistent", true);
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            if (voxFoundSnapshots.count(name) && !p.value("replace", false)) {
+                response = {{"error", "Snapshot name already exists"}, {"name", name}, {"world", "voxfound"}};
+                return true;
+            }
+            auto previous = voxFoundSnapshots.find(name);
+            const bool hadPrevious = previous != voxFoundSnapshots.end();
+            VoxFoundBox old;
+            if (hadPrevious) old = std::move(previous->second);
             voxFoundSnapshots[name] = std::move(bx);
+            std::string persistError;
+            if (requirePersistent && !voxFoundSnapshotsPersistLocked(&persistError)) {
+                voxFoundSnapshots.erase(name);
+                if (hadPrevious) voxFoundSnapshots.emplace(name, std::move(old));
+                response = {{"error", persistError}, {"name", name}, {"world", "voxfound"},
+                            {"persistent", false}};
+                return true;
+            }
+            if (!requirePersistent) voxFoundSnapshots[name].persistent = false;
         }
         response = {{"success", true}, {"world", "voxfound"}, {"voxel_count", solid},
+                    {"volume", size_t(size.x) * size.y * size.z},
+                    {"min", {{"x", lo.x}, {"y", lo.y}, {"z", lo.z}}},
+                    {"max", {{"x", lo.x + size.x - 1}, {"y", lo.y + size.y - 1}, {"z", lo.z + size.z - 1}}},
                     {"size_voxels", {size.x, size.y, size.z}}, {"units", vu ? "voxel" : "cube"}};
+        if (action == "create_snapshot") {
+            response["name"] = p.value("name", std::string());
+            response["created_at_ms"] = createdAtMs;
+            response["persistent"] = p.value("persistent", true);
+        }
         return true;
     } else if (action == "paste_region") {
         if (!voxFoundClipSet) { response = {{"error", "Clipboard is empty  --  use copy_region first"}, {"world", "voxfound"}}; return true; }
@@ -2990,9 +3598,13 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         extra = {{"moved_voxels", std::count_if(src.mats.begin(), src.mats.end(), [](uint8_t v) { return v != 0; })}};
     } else if (action == "restore_snapshot") {
         const std::string name = p.value("name", std::string());
-        auto it = voxFoundSnapshots.find(name);
-        if (it == voxFoundSnapshots.end()) { response = {{"error", "Snapshot not found"}, {"name", name}, {"world", "voxfound"}}; return true; }
-        const VoxFoundBox& bx = it->second;
+        VoxFoundBox bx;
+        {
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            auto it = voxFoundSnapshots.find(name);
+            if (it == voxFoundSnapshots.end()) { response = {{"error", "Snapshot not found"}, {"name", name}, {"world", "voxfound"}}; return true; }
+            bx = it->second;
+        }
         size_t i = 0;
         for (int x = 0; x < bx.size.x; ++x)
             for (int y = 0; y < bx.size.y; ++y)
@@ -3013,6 +3625,15 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
 
 bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::json& p, nlohmann::json& response) {
     if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    // Static game-definition templates use this same bridge as the public
+    // switched-world edit actions. Do not let an unknown action fall through
+    // to the fill-region decoder: with no x1..z2 fields that becomes a
+    // successful one-cell edit at the origin and falsely reports the template
+    // as placed while rendering/collision remain empty.
+    if (action == "spawn_template") {
+        response = voxFoundSpawnTemplate(p);
+        return true;
+    }
     const bool vu = p.value("units", std::string("cube")) == "voxel";
     const glm::ivec3 at(p.value("x", 0), p.value("y", 0), p.value("z", 0));
     const std::string material = p.value("material", std::string("Default"));
@@ -3026,7 +3647,7 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         const glm::vec3 s(p.value("sx", 0), p.value("sy", 0), p.value("sz", 0));
         const glm::ivec3 v = at * 8 + glm::ivec3(glm::floor((s + 0.5f) * 8.0f / 3.0f));
         ej = {{"brush", {{"at", {v.x, v.y, v.z}}, {"size", 2}}}, {"material", material}};
-    } else {   // fill_region / clear_region
+    } else if (action == "fill_region" || action == "clear_region") {
         const glm::ivec3 a(p.value("x1", 0), p.value("y1", 0), p.value("z1", 0));
         const glm::ivec3 b(p.value("x2", 0), p.value("y2", 0), p.value("z2", 0));
         glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b);
@@ -3037,6 +3658,8 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
             if (p.value("hollow", false)) ej["hollow"] = vu ? 1 : 8;
             if (!p.value("replace", false)) ej["only_air"] = true;
         }
+    } else {
+        return false;
     }
     nlohmann::json r;
     try {
@@ -3830,6 +4453,8 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
                 ++voxFoundEmissiveChunksScanned;
             }
             for (const auto& [k, v] : voxFoundEmissiveByChunk) lights.insert(lights.end(), v.begin(), v.end());
+            lights = Core::VoxFound::groupConnectedEmissiveLights(lights);
+            lights = Core::VoxFound::applyEmissiveCircuits(lights, voxFoundLightCircuits);
             for (const auto& [k, mf] : voxFoundMirrorByChunk)
                 for (int d = 0; d < 6; ++d) mirror.count[d] += mf.count[d], mirror.sum[d] += mf.sum[d];
         }
@@ -4047,8 +4672,9 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
 }
 
 // D4 follow-up (glass on the switched world): a face word's flags half (bits 16-31 = voxel.frag's flags) carries the
-// TRANSPARENT bit (flags bit 1) for a transparent material -- today's chunk criterion (alpha < 0.99, not a billboarded
-// card). voxel.frag discards those fragments in the opaque passes; the OIT pass (transparent_voxel.frag) draws them.
+// EMISSIVE bit (flags bit 0), TRANSPARENT bit (bit 1), alpha byte, and mirror bit. The emissive-light scan is a
+// separate CPU path; omitting bit 0 here made glow voxels cast light while voxel.frag shaded their own exposed faces
+// as ordinary unlit material.
 uint32_t voxFoundMaterialFlags(const std::string& name) {
     const auto* md = name.empty() ? nullptr : Core::MaterialRegistry::instance().getMaterial(name);
     if (!md) return 0u;
@@ -4056,7 +4682,9 @@ uint32_t voxFoundMaterialFlags(const std::string& name) {
     // (transparent_voxel.frag reads it), bit 10 mirror (S3: voxel.frag / the OIT pass discard it; the mirror pass draws it)
     const bool tr = !md->billboarded && md->alpha < 0.99f;
     const uint32_t qa = tr ? uint32_t(std::clamp(md->alpha, 0.0f, 1.0f) * 255.0f) : 0u;
-    return ((tr ? (2u | (qa << 2)) : 0u) | (md->isMirror ? (1u << 10) : 0u)) << 16;
+    return ((md->emissive ? 1u : 0u) |
+            (tr ? (2u | (qa << 2)) : 0u) |
+            (md->isMirror ? (1u << 10) : 0u)) << 16;
 }
 
 VoxFoundWorld::CubeContent VoxFoundWorld::cubeContent(const glm::ivec3& cube) const {
@@ -4250,6 +4878,25 @@ void VoxFoundWorld::handleVoxFoundEdit(const nlohmann::json& ej, nlohmann::json&
                 return !onlyAir || voxFoundEdit.voxelAt(p) == 0;
             };
             brush = "masked_box";
+        }
+    }
+    const int chunkVoxels = kChunkM * kVoxelsPerM;
+    auto chunkOf = [chunkVoxels](glm::ivec3 p) {
+        return glm::ivec3(floorDiv(p.x, chunkVoxels), floorDiv(p.y, chunkVoxels),
+                          floorDiv(p.z, chunkVoxels));
+    };
+    for (const auto& [id, tx] : voxFoundPatches) {
+        if (tx.state != "open") continue;
+        const bool touchesPatchChunks =
+            glm::all(glm::lessThanEqual(chunkOf(lo), chunkOf(tx.hi))) &&
+            glm::all(glm::greaterThanEqual(chunkOf(hi), chunkOf(tx.lo)));
+        const bool contained = glm::all(glm::greaterThanEqual(lo, tx.lo)) &&
+                               glm::all(glm::lessThanEqual(hi, tx.hi));
+        if (touchesPatchChunks && !contained) {
+            response = {{"error", "Edit refused: it shares chunks with an open patch but exceeds its exact bounds"},
+                        {"patch_id", id}, {"patch_lo", ivec3Json(tx.lo)}, {"patch_hi", ivec3Json(tx.hi)},
+                        {"edit_lo", ivec3Json(lo)}, {"edit_hi", ivec3Json(hi)}};
+            return;
         }
     }
     // the material: air, a palette entry, or a new palette entry (its textures and card / see-through sets added)
@@ -4771,7 +5418,38 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     const bool fromToday = cmd.params.value("source", std::string("generator")) == "today";
     StoredRegionStats stored;
     RegionBuild rb;
-    if (fromToday) {
+    if (!fromToday && !fromWorldDb && gen.isEmpty() && !flora) {
+        // Empty authored canvases are already represented canonically by the
+        // sparse BlockStore. Avoid allocating, scanning, and GPU-meshing a
+        // dense 256^3 air grid for every chunk. Saved PXF3 chunks are overlaid
+        // after this build through the normal loadChunk path.
+        rb.palette = {"air"};
+        rb.chunks = static_cast<size_t>(count);
+        palette = rb.palette;
+        for (int x = lo.x; x <= hi.x; ++x)
+            for (int y = lo.y; y <= hi.y; ++y)
+                for (int z = lo.z; z <= hi.z; ++z) {
+                    const glm::ivec3 chunk{x, y, z};
+                    const uint32_t chunkIndex = static_cast<uint32_t>(chunks.size());
+                    for (int v = 0; v < nVariants; ++v) {
+                        std::vector<PackedFace> solidFaces, leafFaces;
+                        addLevel(sets[size_t(v)], 0, chunkIndex, chunk,
+                                 solidFaces, leafFaces);
+                    }
+                    if (editable) voxFoundEdit.addEmptyChunk(chunk);
+
+                    PreviewChunk pc;
+                    pc.originMetres = glm::dvec3(chunk * kChunkM);
+                    pc.firstFace = levels[0].firstFace.back();
+                    pc.faceCount = 0;
+                    pc.firstSprig = 0;
+                    pc.sprigCount = 0;
+                    pc.chunk = chunk;
+                    if (editable)
+                        pc.connect = voxFoundEdit.chunk(voxFoundEdit.chunkCount() - 1).connect;
+                    chunks.push_back(pc);
+                }
+    } else if (fromToday) {
         if (!chunkManager) {
             response = {{"error", "source today: no chunk manager"}};
             return;
@@ -5084,26 +5762,22 @@ nlohmann::json VoxFoundWorld::saveGrid8Template(const std::string& outPath, glm:
 
 // D3-scenes: the single-scene default rule (F7.27 / D1b), as a function of one world object (null = DB-only)
 nlohmann::json VoxFoundWorld::defaultBootConfig(const nlohmann::json& worldOrNull) const {
-    nlohmann::json w = worldOrNull.is_object() ? worldOrNull : nlohmann::json::object();
-    for (auto it = w.begin(); it != w.end();) it = it->is_null() ? w.erase(it) : std::next(it);   // null fields: absent
-    if (w.contains("type") && w["type"].is_string()) {   // D1b: "flat" -> "Flat" (the generator's names)
-        std::string t = w["type"].get<std::string>();
-        for (size_t k = 0; k < t.size(); ++k) t[k] = char(k == 0 ? std::toupper(uint8_t(t[k])) : std::tolower(uint8_t(t[k])));
-        w["type"] = t;
-    }
-    if (w.value("streaming", false) || w.contains("type"))   // D1b: typed = generated around the camera
-        w["voxfound"] = {{"enabled", true}, {"size", {4, 2, 4}}, {"y_from", 0}, {"load_saved", true},
-                         {"stream", true}, {"default", true}, {"overlay_world_db", true}};
-    else
-        w["voxfound"] = {{"enabled", true}, {"source", "world_db"}, {"load_saved", true}, {"stream", false},
-                         {"default", true}};   // D1: the DB's stored chunks -- no Chunk object read
-    return w;
+    return Core::VoxFound::defaultBootWorldConfig(worldOrNull);
 }
 
 void VoxFoundWorld::sceneSave() {
     Core::GameDefinitionLoader::setSwitchedReady(false);   // D3c-1: the next scene's content waits for its region
     if (!voxFoundWorldReads || voxFoundEdit.empty()) return;
     nlohmann::json saved = nlohmann::json::object(), off = nlohmann::json::object();
+    // A scene transition must never turn a preview into an implicit commit.
+    // Restore the durable before-image first, then save the accepted baseline.
+    for (const auto& [id, tx] : voxFoundPatches)
+        if (tx.state == "open") {
+            nlohmann::json rolled;
+            voxFoundApiPatch("patch_rollback", {{"id", id}}, rolled);
+            voxFoundSceneLog.push_back({{"patch_auto_rollback", rolled}});
+            break;
+        }
     handleVoxFoundSave(saved);
     Core::APICommand c;
     c.params = {{"world_switch", false}};

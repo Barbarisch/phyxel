@@ -1,4 +1,0 @@
-1
-00:00:00,000 --> 00:00:08,000
-AFTER: the waterline ramp ON (2 m) - the raised slab at the left is 58.17 (a), NOT fixed
-seen across the seam: 152 of 166 crossings | brightness 4.8 (control None), ripple detail 0.43 (control None), line 1.5 (control None)

@@ -59,6 +59,12 @@ public:
     /// Priority weight for conflict resolution. Higher = checked first. Default 0.
     virtual int getPriority() const { return 0; }
 
+    /// Runtime prompt for this exact target. Stateful interactions (locked/empty/open
+    /// containers, powered switches, etc.) can override without mutating authored points.
+    virtual std::string getPrompt(const InteractionContext&) const {
+        return getDefaultPrompt();
+    }
+
     /// Execute the interaction. Called when the player presses E and this handler wins priority.
     virtual void execute(const InteractionContext& ctx) = 0;
 };

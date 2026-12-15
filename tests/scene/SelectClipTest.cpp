@@ -48,3 +48,25 @@ TEST(SelectClip, BehaviourDrivenNpcStillWalksAndIdlesThroughTheUnifiedSelector) 
     for (int i = 0; i < 10; ++i) { ch.setMoveVelocity(glm::vec3(0.0f)); ch.update(kDt); }
     EXPECT_EQ(ch.getCurrentClipName(), "idle");
 }
+
+TEST(SelectClip, StateTransitionUsesDestinationClipSpeedOnItsFirstFrame) {
+    AnimatedVoxelCharacter ch(nullptr, glm::vec3(0.0f));
+    ASSERT_TRUE(ch.loadModel(kHumanoid));
+    ch.playAnimation("idle");
+
+    // Reproduce the packaged-game transition that previously read idle.speed,
+    // fell back to 8 m/s for one frame, and only selected `run` afterwards.
+    ch.forceState(AnimatedCharacterState::Run);
+    ch.setControlInput(-1.0f, 0.0f, 0.0f);
+    const glm::vec3 before = ch.getPosition();
+    ch.update(kDt);
+    const glm::vec3 after = ch.getPosition();
+
+    constexpr float kRunClipSpeed = 3.76558305f;
+    const float horizontalDistance = glm::length(glm::vec2(after.x - before.x,
+                                                            after.z - before.z));
+    EXPECT_EQ(ch.getAnimationState(), AnimatedCharacterState::Run);
+    EXPECT_EQ(ch.getCurrentClipName(), "run");
+    EXPECT_NEAR(horizontalDistance, kRunClipSpeed * kDt, 1e-4f)
+        << "the transition frame used the old clip or a state fallback speed";
+}

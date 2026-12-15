@@ -73,6 +73,8 @@ public:
     bool empty() const { return m_chunks.empty(); }
     size_t chunkCount() const { return m_chunks.size(); }
     const Chunk& chunk(size_t i) const { return m_chunks[i]; }
+    /// Marks a chunk's current store as matching durable world storage.
+    void markChunkSaved(size_t i) { if (i < m_chunks.size()) m_chunks[i].edited = false; }
     /// F3.2a: chunk i's voxels as a dense grid (dim + material), for the paths that need one (verify, replace_all).
     VoxelGrid dense(size_t i) const {
         VoxelGrid g;
@@ -89,6 +91,9 @@ public:
     /// Adds a chunk as the region build made it (call in the build's chunk order): its grid, border and the GPU
     /// builder's output (faces + sprigs, any order).
     void addChunk(const RegionChunk& rc, const std::vector<PackedFace>& builderOut);
+    /// Adds a uniform-air chunk without allocating/scanning a 256^3 dense grid.
+    /// Empty authored worlds use this before saved PXF3 chunks are overlaid.
+    void addEmptyChunk(glm::ivec3 chunk);
     /// F7.9c: addChunk's chunk without adding it (prepared off the swap frame), then inserted; rebox drops the chunks
     /// outside [lo, hi] and makes that the box (the pool and the resident keys start over); sprigParamsFor = the
     /// sprig parameters of a chunk at originVoxel; indexOf = the chunk's index or -1.

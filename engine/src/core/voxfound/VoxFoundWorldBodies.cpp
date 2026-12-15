@@ -101,6 +101,101 @@ void VoxFoundWorld::voxFoundBodiesPublish() {
         }
 }
 
+VoxFoundWorld::VoxFoundGatherResult VoxFoundWorld::voxFoundGatherBodies(
+    const glm::vec3& center, float radius, int maxBodies) {
+    using namespace Core::VoxFound;
+    VoxFoundGatherResult out;
+    auto& lab = voxFoundBodiesLab;
+    if (!lab.worldMode || !lab.sim || maxBodies <= 0) return out;
+
+    // The CPU mirror may be one async call behind. Complete that call before
+    // deciding whether a body is asleep or editing the GPU's indexed body list.
+    if (lab.useGpu && lab.gpu && lab.gpu->stepPending()) {
+        const int ticks = lab.gpu->pendingTicks();
+        std::string err;
+        const int polled = lab.gpu->stepPoll(&lab.sim->bodies(), true, &err);
+        if (polled < 0) { out.error = err; return out; }
+        if (polled == 1) lab.tick += ticks;
+    }
+
+    struct Candidate { double distance = 0.0; size_t index = 0; };
+    std::vector<Candidate> candidates;
+    const double reach = std::clamp<double>(radius, 0.0, 16.0);
+    const auto& bodies = lab.sim->bodies();
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        if (!bodies[i].asleep) continue;
+        const glm::dvec3 worldCenter = lab.areaOriginM + bodies[i].pos;
+        const double d = glm::distance(worldCenter, glm::dvec3(center));
+        if (d <= reach) candidates.push_back({d, i});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.distance != b.distance ? a.distance < b.distance : a.index < b.index;
+    });
+
+    std::vector<size_t> removed;
+    const float fineVolume = static_cast<float>(lab.world.voxelM * lab.world.voxelM * lab.world.voxelM);
+    for (const Candidate& c : candidates) {
+        if (out.bodies >= maxBodies) break;
+        const SimBody& body = lab.sim->bodies()[c.index];
+        for (const uint8_t mat : body.src.grid.mat) {
+            if (!mat || mat >= lab.mats.size() || lab.mats[mat].name.empty()) continue;
+            voxFoundGatherRemainder[lab.mats[mat].name] += fineVolume;
+            ++out.voxels;
+        }
+        removed.push_back(c.index);
+        ++out.bodies;
+    }
+    if (removed.empty()) return out;
+
+    // Compact the body's face ranges in the same way as the rest/bake path,
+    // except gathered voxels intentionally do not return to the world grid.
+    const size_t oldCount = lab.sim->bodies().size();
+    std::vector<uint8_t> gone(oldCount, 0);
+    for (size_t i : removed) gone[i] = 1;
+    std::vector<BodyFace> faces;
+    std::vector<uint32_t> first, count;
+    faces.reserve(lab.draw.faces.size());
+    for (size_t i = 0; i < oldCount; ++i) {
+        if (gone[i]) continue;
+        const uint32_t newIndex = static_cast<uint32_t>(first.size());
+        first.push_back(static_cast<uint32_t>(faces.size()));
+        const uint32_t faceCount = i < lab.draw.count.size() ? lab.draw.count[i] : 0;
+        count.push_back(faceCount);
+        if (i >= lab.draw.first.size()) continue;
+        for (uint32_t k = lab.draw.first[i]; k < lab.draw.first[i] + faceCount && k < lab.draw.faces.size(); ++k) {
+            BodyFace f = lab.draw.faces[k];
+            f.body = newIndex;
+            faces.push_back(f);
+        }
+    }
+    lab.draw.faces.swap(faces);
+    lab.draw.first.swap(first);
+    lab.draw.count.swap(count);
+    ++lab.draw.facesRevision;
+    std::sort(removed.begin(), removed.end());
+    lab.sim->remove(removed);
+    voxFoundBodiesPublish();
+
+    if (lab.useGpu && lab.gpu) {
+        std::string err;
+        if (lab.sim->bodies().empty()) lab.gpuLoaded = false;
+        else if (lab.gpuLoaded && lab.gpuEdit) {
+            if (!lab.gpu->edit({}, removed, lab.sim->bodies(), &err)) out.error = err;
+            else ++lab.gpuEdits;
+        } else if (!voxFoundBodiesGpuLoad(&err)) out.error = err;
+    }
+    lab.ledger0 = voxFoundBodiesLedger();
+    for (auto& [material, owed] : voxFoundGatherRemainder) {
+        const int whole = static_cast<int>(std::floor(owed + 1.0e-4f));
+        if (whole > 0) {
+            out.items[material] += whole;
+            owed = std::max(owed - static_cast<float>(whole), 0.0f);
+        }
+        if (owed > 1.0e-4f) out.carried[material] = owed;
+    }
+    return out;
+}
+
 // F5.5b: (re)load the GPU solver with the lab's world and bodies (made lazily on the async compute queue)
 bool VoxFoundWorld::voxFoundBodiesGpuLoad(std::string* err) {
     using namespace Core::VoxFound;

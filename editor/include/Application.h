@@ -3,6 +3,7 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include "core/Types.h"
 #include "vulkan/VulkanDevice.h"
@@ -180,7 +181,6 @@ public:
     void toggleDebugRendering();
     void cycleDebugVisualizationMode();
     void toggleRaycastVisualization();
-    void cycleRaycastTargetMode(int direction = 1);
     bool isViewportHovered() const { return m_viewportHovered; }
     bool isViewportFocused() const { return m_viewportFocused; }
     void adjustAmbientLight(float delta);
@@ -282,6 +282,19 @@ private:
     // Project directory (set via --project flag for dev workflow)
     std::string projectDir_;
 
+    enum class BootPhase : uint8_t {
+        Initializing,
+        ApiAvailable,
+        LauncherReady,
+        ProjectLoading,
+        WorldLoading,
+        Ready,
+        Failed
+    };
+    std::atomic<BootPhase> m_bootPhase{BootPhase::Initializing};
+    std::atomic<float> m_bootProgress{0.0f};
+    void setBootPhase(BootPhase phase, float progress);
+
     // Convenience aliases â€” non-owning pointers into EngineRuntime's subsystems.
     // These are set in initialize() after runtime->initialize() succeeds.
     // Using raw pointers keeps existing code unchanged (same -> syntax).
@@ -335,6 +348,29 @@ private:
     std::vector<glm::vec2> m_watchPoints;
     std::vector<std::vector<float>> m_watchRows;   // per frame: t, then (level, top) per point (NaN = dry)
     double m_watchT0 = 0.0;
+    // Frame-exact host-side partial-wake state at measured disturbance coordinates. Kept separate
+    // from water_av_watch so its established surface-row contract remains unchanged.
+    std::vector<glm::vec2> m_wakeWatchPoints;
+    std::vector<std::vector<double>> m_wakeWatchRows;
+    double m_wakeWatchT0 = 0.0;
+    // Diagnostic-9 measurement: every rendered frame, source-separated connected components with
+    // world coordinates. This is deliberately independent of the behavioural water tests: no
+    // source-distance or shape heuristic is allowed to hide a visible component.
+    struct WaterDisturbanceFrame {
+        uint64_t frame = 0;
+        float t = 0.0f;
+        Core::Water::WaterCoreManager::DisturbanceSnapshot snapshot;
+    };
+    bool m_waterDisturbanceScanOn = false;
+    glm::vec2 m_waterDisturbanceCentre{0.0f};
+    float m_waterDisturbanceRadiusM = 16.0f;
+    float m_waterDisturbancePhysicalThreshold = 0.0001f;
+    float m_waterDisturbanceRippleThreshold = 0.0001f;
+    float m_waterDisturbanceFlowThreshold = 0.0001f;
+    size_t m_waterDisturbanceMaxFrames = 1800;
+    double m_waterDisturbanceT0 = 0.0;
+    std::vector<glm::vec3> m_waterDisturbanceSources;
+    std::vector<WaterDisturbanceFrame> m_waterDisturbanceFrames;
     bool m_jetScanOn = false;                        // water_jet_scan (21.7 S1): detached runs every frame
     std::vector<std::array<float, 8>> m_jetRows;     // t, bottom x y z, volume m^3, sum f, cells, isolated
     long m_jetFrames = 0;
@@ -443,8 +479,10 @@ private:
     // exchange = the momentum handed back to the water
     struct WaterCpuMs { double total = 0, update = 0, follow = 0, feed = 0, motion = 0, bodies = 0, solids = 0, pressure = 0, exchange = 0;
                         double feedSurf = 0, feedSkin = 0, feedRipples = 0, shore = 0;
+                        double followRiver = 0, followShore = 0, feedEdge = 0;   // §0a row 8: the river's frame, by part
                         long skinSummaries = 0, skinCells = 0, skinFieldsWalked = 0; double skinScan = 0, skinRead = 0, skinBuild = 0, skinFields = 0; } m_waterCpu;   // 58 item 1: feed by part; the shore bands; the skin's work   // 58 item 1: feed by part; the shore bands
     WaterCpuMs m_waterCpuAtMax;   ///< 39.3 item 6: the parts of the frame whose water block was longest, since water_av_host_phases reset
+    uint64_t m_lastRippleGpuStageSample = 0;
     Core::Water::WaterCoreManager::UpdateCpu m_waterUpdateAtMax;   ///< 58 item 1: that frame's update() split
     uint32_t m_refusedNoWindow = 0;   // 33 (A2g): displacing bodies NOT rasterized this frame because they hold no pressure window
     long m_waterWakes = 0;                 // E2 (19.6): wake requests sent to sleeping debris over moving water
@@ -671,7 +709,7 @@ private:
     void renderClickActions();
 
     // Item Equipper panel â€” GUI equip/give/spawn for registered items
-    bool showItemEquipper = true;
+    bool showItemEquipper = false;
     // `POST /api/debug/editor_panels {"tool_panels": false}`: hides EVERY floating ImGui tool
     // panel over the viewport (customizer, tuner, spawner, click actions, spell caster, item
     // equipper) for reference captures. The individual show* flags are untouched, so restoring
@@ -682,7 +720,7 @@ private:
     void renderItemEquipper();
 
     // Spell Caster panel + state
-    bool  showSpellCaster    = true;
+    bool  showSpellCaster    = false;
     bool  m_spellModeEnabled = false;
     int   m_spellTypeIndex   = 0;
     // Why GPU debris is off (empty = running). Echoed by /api/debug/gpu_physics.
@@ -756,6 +794,11 @@ private:
     bool dispatchDebugAPICommand(const Phyxel::Core::APICommand& cmd, nlohmann::json& response);
     bool dispatchItemAPICommand(const Phyxel::Core::APICommand& cmd, nlohmann::json& response);
     void autoLoadGameDefinition();   // Auto-load game.json if present
+    // The no-project launcher must become usable before the global template
+    // library is parsed. Project/asset modes call this before loading content.
+    void ensureTemplateLibraryLoaded(bool loadIfMissing = true);
+    bool m_templateLibraryLoaded = false;
+    bool m_templateInteractionsRegistered = false;
     void setupGameHud(const nlohmann::json& gameDef);  // Load game.json "hud" into the UISystem + register data bindings (docs/HudSystem.md)
     void applyFarTerrainConfig(const nlohmann::json& gameDef);  // world.renderDistance + world.farTerrain (docs/CameraRelativeRendering.md, FarRepresentationProviders.md)
     Core::GameSubsystems buildGameSubsystems(); // Build subsystems struct for GameDefinitionLoader
@@ -1021,6 +1064,7 @@ private:
     uint64_t m_frameTraceCounter = 0;
 
     bool m_showWorldMapPanel = false;
+    bool m_showRoomPatchPanel = false;
     bool m_worldMapTried = false;        // gates auto-render to once; failures need Refresh
     void* m_worldMapTex = nullptr;
     int m_worldMapZoom = 0;              // 0 = region, 1 = 4x on camera, 2 = 16x on camera
@@ -1032,6 +1076,7 @@ private:
                              std::vector<unsigned char>& img, std::string* err);
     void refreshWorldMapTexture();
     void renderWorldMapPanel();
+    void renderRoomPatchPanel();
 
     std::unique_ptr<Editor::TextureEditorPanel> m_textureEditor; // Dockable texture pixel editor
     bool m_showTextureEditor = false;

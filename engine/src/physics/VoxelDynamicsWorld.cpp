@@ -1026,6 +1026,25 @@ bool VoxelDynamicsWorld::overlapsAnyBody(const glm::vec3& center, const glm::vec
     return false;
 }
 
+bool VoxelDynamicsWorld::overlapsCharacterBlockingObstacle(
+    const glm::vec3& center, const glm::vec3& halfExtents) const {
+    const glm::vec3 qMin = center - halfExtents;
+    const glm::vec3 qMax = center + halfExtents;
+    for (const auto& [owner, obstacles] : m_obstaclesByOwner) {
+        (void)owner;
+        for (const auto& obstacle : obstacles) {
+            if (!obstacle.blocksCharacters) continue;
+            const glm::vec3 oMin = obstacle.center - obstacle.halfExtents;
+            const glm::vec3 oMax = obstacle.center + obstacle.halfExtents;
+            if (qMax.x > oMin.x && qMin.x < oMax.x &&
+                qMax.y > oMin.y && qMin.y < oMax.y &&
+                qMax.z > oMin.z && qMin.z < oMax.z)
+                return true;
+        }
+    }
+    return false;
+}
+
 void VoxelDynamicsWorld::setKinematicObstacles(const void* owner, std::vector<KinematicObstacle> obstacles) {
     if (obstacles.empty()) m_obstaclesByOwner.erase(owner);
     else                   m_obstaclesByOwner[owner] = std::move(obstacles);

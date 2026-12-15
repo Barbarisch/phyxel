@@ -3,9 +3,10 @@
 //
 // One ACTIVE VOLUME's grid plus the tick that moves water through it. No engine dependencies
 // beyond glm: solids arrive through a SolidQuery by world position, sources by world position, so
-// the unit tests drive it with synthetic lambdas and the engine binds the micro occupancy pool.
+// the unit tests drive it with synthetic lambdas and the engine binds the canonical 1/8 m voxel occupancy.
 //
-// Units: 1 cell = h world units (h in {1, 1/3, 1/9, 1/27, 1/81}); mass in m^3 (f * h^3); time in s.
+// Units: 1 cell = h metres. Production uses the voxel foundation's 1/8 m lattice;
+// legacy powers-of-three remain readable while saved water is migrated. Mass is m^3 (f * h^3); time is s.
 // Invariants this interface promises (each is a WaterCoreTest):
 //   P1  sum(f) changes only by sources - sinks (transport is conservative by construction)
 //   P2  still water stays still; a resting column is hydrostatic
@@ -304,9 +305,16 @@ private:
 // Columns the caller marks HELD (Unknown occupancy anywhere in the column, or a non-resident
 // chunk) are not written: they come back with `held = true`, no runs, and their mass counted
 // separately — never a silent drop.
+// 58.18: a run's TOP is the water's LEVEL - the water fills the column's AIR from the bottom up to the top. Over a whole-voxel bed
+// the top is bottom + the water (as before, byte for byte); over the voxel foundation's part-sand voxels the water is the air under
+// the level, so a reader may cut a run by height ([b, c] and [c, top] are each "air up to the level").
+/// TEST ONLY (58.18, the red): the pour places the run's HEIGHT of water, wherever it rises (the rule before)
+inline bool s_seedPastTopForTest = false;
+/// TEST ONLY (58.18, the red): the write-back's top = bottom + the water (the rule before)
+inline bool s_writeBackTopIsMassForTest = false;
 struct ColumnRun {
     float  bottomY = 0.0f;   ///< world Y (voxel units) of the run's base
-    float  topY = 0.0f;      ///< world Y of the surface = bottomY + mass depth
+    float  topY = 0.0f;      ///< world Y of the water's LEVEL (58.18): its air from bottomY up holds `mass` (bottomY + depth over whole voxels)
     double mass = 0.0;       ///< m^3 in this run (depth × 1 m²)
 };
 struct ColumnRuns {
@@ -433,6 +441,24 @@ public:
     /// 44.5: the cells the last updateSolidFields changed other than by the wake's aging (the bodies' cells now and before, grown by
     /// kSolidWakeCells) - a GPU volume copies only these and ages the wake on the device
     const CellBox& solidChangedBox() const { return m_solidChanged; }
+    struct PreparedSolidFields {
+        std::vector<float> wake, next;
+        std::vector<uint8_t> fresh;
+    };
+    static PreparedSolidFields prepareSolidFields(size_t n) {
+        PreparedSolidFields p;
+        p.wake.assign(n, 0.0f); p.next.assign(n, 0.0f); p.fresh.assign(n, 0);
+        return p;
+    }
+    void adoptSolidFields(PreparedSolidFields&& p) {
+        const size_t n = m_grid.cellCount();
+        if (p.wake.size() != n || p.next.size() != n || p.fresh.size() != n) return;
+        m_solidWake = std::move(p.wake); m_sNew = std::move(p.next); m_solidFresh = std::move(p.fresh);
+    }
+    bool solidFieldsPrepared() const {
+        const size_t n = m_grid.cellCount();
+        return m_solidWake.size() == n && m_solidFresh.size() == n && m_sNew.size() == n;
+    }
     /// 26.12 test hook: updateSolidFields over the whole grid every call (the reference the box must equal bit for bit).
     static inline bool s_solidFieldsWhole = false;
 

@@ -5,6 +5,7 @@
 #include "utils/FileUtils.h"
 #include "utils/Logger.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -18,9 +19,12 @@ struct GiPush {
     glm::ivec4 dims;
     glm::vec4  ambientColor;
     glm::ivec4 occBox;
-    glm::vec4  sunDirection;   // M5.2: lights the surface a bounce ray lands on
+    glm::vec4  sunDirection;   // xyz: bounce lighting; w: refresh phase count
     glm::vec4  sunColor;
+    glm::ivec4 dispatch;       // x: invocation offset; y: logical slice size
+    glm::vec4  cameraWorld;    // light SSBO positions are camera-relative
 };
+static_assert(sizeof(GiPush) <= 128, "GI push constants must fit the engine's portable budget");
 }  // namespace
 
 glm::vec4 GiProbeField::gridFor(const glm::vec3& viewerWorld) {
@@ -110,7 +114,8 @@ bool GiProbeField::initialize(Vulkan::VulkanDevice* device) {
 void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
                                 const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                                 const glm::ivec4& occBox,
-                                const glm::vec3& sunDirection, const glm::vec3& sunColor) {
+                                const glm::vec3& sunDirection, const glm::vec3& sunColor,
+                                const glm::vec3& cameraWorld) {
     if (m_pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE) return;
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
@@ -118,23 +123,41 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
 
     GiPush push{};
     push.originAndSpacing = glm::vec4(gridOrigin, kSpacing);
-    // M5.3: w carries this frame's refresh PHASE. Each probe is updated once every kPhases
+    // M5.3: w carries this frame's refresh PHASE. Each probe is updated once every `phases`
     // frames and the dispatch shrinks to match, which is what makes 18 directions affordable.
+    const uint32_t phases = std::clamp(s_phases, 1u, 32u);
+    m_phase %= phases;
     push.dims = glm::ivec4(kDimX, kDimY, kDimZ, static_cast<int>(m_phase));
     // .w = refresh counter: seeds the per-probe ray-set rotation (see gi_probe.comp).
     push.ambientColor = glm::vec4(ambientColor, static_cast<float>(m_refresh % 4096u));
     if (!s_holdRayRotation) ++m_refresh;
     push.occBox = occBox;
-    push.sunDirection = glm::vec4(sunDirection, 0.0f);
+    // .w is the live A/B's phase count; xyz remains the physical sun direction.
+    push.sunDirection = glm::vec4(sunDirection, static_cast<float>(phases));
     // .w = the probe-pass option bits (optionBits(): GI-1 skip buried, GI-2 two-level trace).
     push.sunColor = glm::vec4(sunColor, static_cast<float>(optionBits()));
-    vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    push.cameraWorld = glm::vec4(cameraWorld, 0.0f);
+    // Only 1/phases of the grid this frame; the shader receives the same count in sunDirection.w.
+    const uint32_t slice = dispatchProbeCount(phases);
+    const uint32_t groups = dispatchGroupCount(phases);
+    const uint32_t batchLimit = s_batchGroups == 0u ? groups : std::min(s_batchGroups, groups);
+    uint32_t commands = 0;
+    for (uint32_t groupBase = 0; groupBase < groups; groupBase += batchLimit) {
+        const uint32_t batch = std::min(batchLimit, groups - groupBase);
+        push.dispatch = glm::ivec4(static_cast<int>(groupBase * 64u), static_cast<int>(slice), 0, 0);
+        vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdDispatch(cmd, batch, 1, 1);
+        ++commands;
+    }
+    s_lastDispatchPhases = phases;
+    s_lastDispatchProbes = slice;
+    s_lastDispatchGroups = groups;
+    s_lastDispatchCommands = commands;
+    s_lastBatchGroups = s_batchGroups;
+    m_phase = (m_phase + 1) % phases;
+}
 
-    // Only 1/kPhases of the grid this frame. Must match kPhases in gi_probe.comp.
-    const uint32_t slice = (kProbeCount + kPhases - 1) / kPhases;
-    vkCmdDispatch(cmd, (slice + 63) / 64, 1, 1);
-    m_phase = (m_phase + 1) % kPhases;
-
+void GiProbeField::recordReadBarrier(VkCommandBuffer cmd) {
     // READ-AFTER-WRITE, and it is spelled out because this plan has already been bitten once:
     // the bloom blur ping-ponged ten passes with no dependency at all, and the result was bloom
     // that was not a deterministic function of its input (D20/U5). The fragment shaders sample

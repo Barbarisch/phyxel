@@ -1,0 +1,47 @@
+# grid: 8
+# ==========================================================
+# ASSET METADATA
+# name:         ship_escape_pod_shell
+# display_name: Ship Escape Pod Shell
+# description:  Original compact launch cradle, pressure shell, seat, and illuminated restraint system.
+# category:     architecture
+# subcategory:  escape
+# tags:         ship, spacecraft, escape, pod, launch, industrial
+# materials:    Steel, Metal, Slate, vox_18, vox_21, vox_34, vox_44, glow, glow_blue, glow_red
+# facing:       +Z
+# bounds:       3.500W x 2.875H x 3.250D m
+# author:       phyxel
+# method:       hand-authored on the grid-8 lattice; no extracted source art
+# version:      1
+# ==========================================================
+
+# Open-front launch cradle. The central approach remains clear from +Z.
+B -14 0 -24 3 19 26 Steel
+B 11 0 -24 3 19 26 Steel
+B -11 0 -24 22 18 3 Steel
+B -13 2 -21 2 14 20 Metal
+B 11 3 -21 2 13 20 Metal
+
+# Stepped pressure roof and longitudinal clamps.
+B -14 19 -24 28 2 26 Steel
+B -11 21 -23 22 2 23 Metal
+B -8 18 -22 3 3 20 vox_18
+B 5 18 -22 3 3 20 vox_18
+
+# Rear acceleration seat and restraint silhouette.
+B -8 1 -22 16 2 7 Steel
+B -7 3 -22 14 4 5 Metal
+B -5 7 -22 10 9 4 Slate
+B -4 10 -18 2 6 2 vox_44
+B 2 10 -18 2 6 2 vox_44
+B -3 7 -18 6 2 2 vox_21
+
+# Launch rails, status strips, and small emergency lamps.
+B -10 0 -20 4 1 20 vox_18
+B 6 0 -20 4 1 20 vox_18
+B -13 8 -2 1 7 1 vox_34
+B 12 8 -2 1 7 1 vox_34
+B -10 17 -22 20 1 1 glow_blue
+V -12 15 1 glow_red
+V 12 15 1 glow_red
+V 0 14 -17 glow

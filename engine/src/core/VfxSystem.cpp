@@ -376,6 +376,7 @@ std::string VfxSystem::spawnProjectile(const glm::vec3& origin, const VfxProject
     pr.trailSize      = params.trailSize;
     pr.trailColor     = params.color * params.intensity;
     pr.arrivalEffect  = params.arrivalEffect;
+    pr.anchorTarget   = params.anchorTarget;
     pr.active         = true;
 
     // Transient point light (follows the projectile).
@@ -395,6 +396,11 @@ void VfxSystem::updateProjectiles(float dt) {
     size_t active = 0;
     for (auto& pr : m_projectiles) {
         if (!pr.active) continue;
+
+        if (pr.anchorTarget) {
+            glm::vec3 liveTarget;
+            if (pr.anchorTarget(liveTarget)) pr.target = liveTarget;
+        }
 
         // Homing: steer the velocity toward the target, preserving speed.
         if (pr.homing && pr.useTarget) {

@@ -126,6 +126,14 @@ struct SkyBodies {
     /// How bright a MOONLESS night is, as a multiple of the default fill (JSON "nightFill", >= 0):
     /// 0 = as dark as the physics has it (black on a new moon), 1 = the default, 2 = twice it.
     float nightFill = 1.0f;
+    /// Full-sphere space backdrop: stars/bodies in every direction with no planet horizon.
+    bool fullSphereSpace = false;
+    /// Whether a space backdrop's celestial bodies also illuminate world geometry. Defaults off
+    /// for space so a visual backdrop cannot silently alter authored interior lighting.
+    bool lightsWorld = true;
+    /// Scene-authored grading. Debug tonemap changes may override this live but do not mutate it.
+    float exposure = 8.0f;
+    int tonemapCurve = 1;
 
     /// Unit vector pointing FROM the viewer TOWARD each body, index-matched to `bodies`.
     /// (The same convention Atmosphere:: uses — NOT the direction light travels.)

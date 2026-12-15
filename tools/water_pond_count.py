@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_h1"
-H, TOP, SIDE, PITCH = 1.0 / 9.0, 16, 5, 6
+H, TOP, SIDE, PITCH = 1.0 / 8.0, 16, 5, 6
 
 
 def destroy_all(api):

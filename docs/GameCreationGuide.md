@@ -64,7 +64,8 @@ Choose a world type and chunk range:
 
 | World Type | Good For |
 |------------|----------|
-| Flat | Indoor scenes, custom builds, arenas |
+| Empty | Authored interiors and arenas built entirely from structures/templates |
+| Flat | Outdoor builds that need a generated level ground plane |
 | Perlin | Natural outdoor terrain, fields |
 | Mountains | Epic landscapes, mountain villages |
 | Caves | Dungeons, underground adventures |
@@ -83,6 +84,10 @@ far terrain out to the horizon. The player can see that terrain but never reach 
 chunk is never in view from inside. `"streaming": false` opts a scene out (an interior with no
 outside view); `loadRadius` / `unloadRadius` (in chunks) tune the residency. Streamed chunks are
 regenerated deterministically and never saved; the region's saved chunks always win.
+
+`Empty` never generates terrain or streams. It still creates the authored chunk region so
+templates, fills, NPCs, collision, and navigation can be added normally without a hidden ground
+plane beneath an interior.
 
 ### Step 3: Add Structures
 
@@ -126,9 +131,106 @@ Browse the catalog with `search_templates` / `list_templates` (e.g. the tavern s
 Each NPC needs:
 - **Unique name** (no duplicates)
 - **Position** above terrain surface (Y = terrain height + 2)
-- **Behavior**: `idle` (stays put), `patrol` (walks waypoints), `wander` (random movement)
+- **Behavior**: `idle` (stays put), `patrol` (walks waypoints), `wander` (random movement), `follow` (party companion)
 - **Dialogue** (optional): branching conversation tree
 - **Story character** (optional): personality traits, goals, faction
+
+A `follow` NPC can own a player-relative formation slot. Positive
+`lateralOffset` is target-right and positive `trailingOffset` is behind the
+target; the slot rotates with the target. `distance` is the hold radius around
+that slot. If the rotated slot falls outside the NavGraph in a narrow passage,
+the follower safely falls back to the target centreline instead of losing its
+route.
+
+```json
+{
+  "name": "Companion",
+  "behavior": "follow",
+  "follow": {
+    "target": "player",
+    "distance": 0.75,
+    "repathDistance": 1.0,
+    "teleportDistance": 40.0,
+    "lateralOffset": 1.25,
+    "trailingOffset": 2.5
+  }
+}
+```
+
+Player and NPC `appearance` blocks can set morphology colors and proportions,
+and can add lightweight visual equipment with `attachments`. Each attachment is
+a colored primitive in the named bone's local space; friendly aliases such as `Head`
+and `Spine2` resolve against namespaced humanoid bones. These details follow all
+animations but do not enlarge character collision. Missing bones are skipped,
+and at most 32 details are accepted per appearance. An optional `rotation`
+vector applies bone-local Euler rotation in degrees; each component is clamped
+to the inclusive range -180 through 180. The optional `shape` is `box` by
+default. `"tapered"` emits four deliberately stepped slices along local Y and
+scales their X/Z cross-section toward +Y using `tipScale`; its Y component is
+normalized to 1. Tapered details remain one logical attachment and bone group,
+and still do not affect collision. `"cluster"` accepts a bounded `parts` array
+of colored boxes, each with its own `size`, `offset`, optional `color`, and
+optional `label`. Part transforms are relative to the parent attachment after
+its bone-local `offset` and `rotation`. A cluster is still one logical
+attachment and animated bone group, supports up to 48 parts (192 across one
+appearance), and remains visual-only.
+
+For geometry shared by several characters, use `partRefs` instead of copying
+attachment arrays. IDs come from `resources/character_parts.json`; registry
+entries are accepted only when they declare `collision: "visual_only"` and
+`lod: "automatic"`. A reference may provide a `material` override for the whole
+part set and label-keyed `materials` overrides. Supported instance values are
+`color`, multiplicative `tint`, `roughness`, and `metallic`. Referenced parts
+enter the same distance LOD groups as inline details and cannot change the
+controller or per-segment collision model.
+
+```json
+"appearance": {
+  "torsoColor": [0.18, 0.22, 0.28, 1],
+  "attachments": [
+    {"bone":"Head", "size":[0.30,0.28,0.29],
+     "offset":[0,0.12,-0.10], "color":[0.08,0.09,0.11,1],
+     "label":"helmet"},
+    {"bone":"Spine2", "size":[0.34,0.30,0.08],
+     "offset":[0,0.06,-0.19], "color":[0.28,0.06,0.07,1],
+     "rotation":[0,0,18], "shape":"tapered",
+     "tipScale":[1.15,1,0.85], "label":"chest_plate"},
+    {"bone":"Head", "shape":"cluster", "label":"face",
+     "parts":[
+       {"size":[0.05,0.025,0.018], "offset":[-0.07,0.075,-0.165],
+        "color":[0.05,0.06,0.07,1], "label":"left_eye"},
+       {"size":[0.05,0.025,0.018], "offset":[0.07,0.075,-0.165],
+        "color":[0.05,0.06,0.07,1], "label":"right_eye"}
+     ]}
+  ],
+  "partRefs": [
+    {"id":"humanoid_soft_boots",
+     "material":{"color":[0.04,0.05,0.07,1],"roughness":0.7,"metallic":0.05}}
+  ]
+}
+```
+
+Third-person interiors may add `camera.compositionVolumes`. Each volume has an
+`id`, world-space `min`/`max`, optional `priority` and `blendDistance`, and may
+bias `distance`, `pitch`, and `safeHeading`. `headingInfluence` is explicitly
+bounded to 0..1 and defaults to zero. The policy starts from the live manual
+orbit every frame, blends only while the player is inside the selected volume,
+and then passes the result through the ordinary MMO boom collision solver; it
+does not persistently overwrite wheel distance or mouse yaw/pitch.
+
+```json
+"camera": {
+  "mode": "third_person",
+  "compositionVolumes": [{
+    "id": "narrow_corridor",
+    "min": {"x": 4, "y": 12, "z": 8},
+    "max": {"x": 28, "y": 18, "z": 14},
+    "distance": 4.0, "pitch": -14,
+    "safeHeading": 90, "headingInfluence": 0.15,
+    "blendDistance": 1.5, "priority": 10
+  }]
+}
+```
 
 **Dialogue → gameplay state.** Conversation outcomes are machine-readable, so patterns like
 "convince 3 NPCs, then the win unlocks" are fully declarative:
@@ -273,6 +375,13 @@ After your world, NPCs, and story are in place, layer on gameplay systems:
 
 **Sky** (`sky`, world-level beside `dayNight`) - every knob works on its own; a game never restates
 the whole sky to change one thing:
+- `{"mode": "space"}` - renders stars and celestial bodies over the full sphere with no planet
+  horizon or black lower hemisphere. It is visual-only by default, so it adds no ambient, haze, or
+  directional light to spacecraft/interior art. Set `"lightsWorld": true` only when those authored
+  bodies should illuminate geometry. The default mode is `"atmosphere"`.
+- `{"exposure": 10, "tonemapCurve": 1}` - persistent scene grading (exposure 0.05..64;
+  curve 0 = raw linear, 1 = AgX). `/api/debug/tonemap` remains a temporary live override and
+  reports both the authored baseline and whether an override is active.
 - `{"latitudeDeg": 40}` - how high the sun climbs: the noon sun stands 90 - latitude degrees up,
   in the south (default 40 -> 50 deg; 0 = straight overhead).
 - `{"lunarCycleDays": 28}` - days from one full moon to the next (>= 2; default 28). With short
@@ -284,6 +393,39 @@ the whole sky to change one thing:
   and changes nothing else; any other name starts from a bare star. Fields: see the `sky` row in
   the config table below.
 - The moon starts full on day 0; a moon's `phaseOffset` moves it (0 = new, 0.5 = full).
+
+**Authored light circuits** (`lightCircuits`, top level or under `world`) group separated emissive
+fixtures without adding visible connector voxels. Each circuit has an `id`, persistent
+`intensity`, and one to four world-metre `lobes` (`min`/`max` arrays). Shading uses the nearest
+point on the sparse union of those lobes, never their enclosing box. An optional `flicker` block
+accepts `enabled`, `seed`, `amplitude`, `frequencyMin`, `frequencyMax`, `duty`, `burstSeconds`,
+`restSeconds`, `attackSeconds`, and `recoverySeconds`. `storyEnable` may name a boolean/numeric
+world story variable declared under `story.world.variables`; while it is false or absent the
+circuit returns exactly to steady output.
+The seeded envelope updates the existing
+light ID, so fixtures modulate together without re-registration or selection churn.
+
+**Interior visibility** (`interiorVisibility`, top level or under `world`) lets a fixed VoxFound
+interior reject geometry room-by-room even when many rooms share one 32 m engine chunk. Rooms and
+portal bounds are world-metre arrays. The camera's room is always visible; open portals are walked
+through their clipped screen apertures so a straight corridor can show several rooms while sealed
+or off-axis branches remain culled. An exterior camera deliberately shows every room.
+
+```json
+"interiorVisibility": {
+  "rooms": [
+    {"id":"bridge", "min":[20,30,60], "max":[34,36,76]},
+    {"id":"corridor", "min":[34,30,66], "max":[52,36,70]}
+  ],
+  "portals": [
+    {"rooms":["bridge","corridor"], "min":[33.8,31,66.5], "max":[34.2,35,69.5], "open":true}
+  ]
+}
+```
+
+The main GPU cluster pass applies this after ordinary distance/chunk occlusion and before its
+per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_rooms_visible` and
+`portal_clusters_culled` for acceptance and performance captures.
 
 **Camera Mode & Control Scheme** (see `docs/CameraControlSystem.md` for the full design):
 - The `camera` block accepts `"mode"`: `"first_person"` | `"third_person"` |
@@ -303,18 +445,40 @@ the whole sky to change one thing:
   an NPC walks to it and talks, a left click selects it.
 - A top-level `"controls": {"clickToMove": true}` makes a left click on the ground
   walk there along the NPCs' NavGraph (BG3-style). Off by default, as in WoW.
+  With the `wow` scheme, the third-person view follows the body's path direction;
+  holding a mouse button still suspends that automatic follow for manual orbiting.
+  Wall collision shortens the camera boom, and the local player fades smoothly
+  if that pushes the camera close to the body instead of abruptly filling or
+  clipping through the view. Third-person games can author `shoulderOffset`
+  (positive = camera-right) to move the player away from screen centre.
+  `adaptiveShoulder` defaults true: the collision-aware rig mirrors that offset
+  when the other shoulder has materially more clearance and recentres only in a
+  severely compressed slot. `shoulderTransitionSpeed` controls the lateral slide.
+  `collisionRecoverySpeed` can ease the boom back out after geometry clears while
+  preserving immediate inward collision response; zero restores immediately.
   ```json
   "camera": { "position": {"x":2,"y":24,"z":-6}, "yaw": 90, "pitch": -25,
               "mode": "first_person", "controlScheme": "fps" }
   ```
-- Works per scene in multi-scene games (each scene's `definition.camera`) — the
-  engine-side `GameShell` re-resolves the rig/scheme on every scene transition,
-  so e.g. level1 can be first-person and level2 isometric. Defaults when
-  unauthored: first-person + fps; a `third_person` mode with no `controlScheme`
-  gets `wow`.
+- Works both for a single-scene root `camera` block and per scene in multi-scene
+  games (each scene's `definition.camera`). The engine-side `GameShell`
+  re-resolves the rig/scheme on every scene transition, so e.g. level1 can be
+  first-person and level2 isometric. Defaults when unauthored: first-person +
+  fps; a `third_person` mode with no `controlScheme` gets `wow`.
+- Optional rig tuning is data-driven: `distance`, `distanceMin`, `distanceMax`,
+  `zoomStep`, `fov`, `eyeHeight`, `orthoScale`, `pitchClampMin`, and
+  `pitchClampMax`; the MMO third-person rig also accepts `shoulderOffset`,
+  `adaptiveShoulder`, `shoulderTransitionSpeed`, and `collisionRecoverySpeed`.
+  These values are reapplied
+  when a temporary combat/cinematic rig hands control back to the authored
+  exploration rig. `fov` is the live vertical perspective angle used by
+  rendering, shadows, LOD, and picking.
 - `set_camera` (MCP/HTTP) accepts the same `mode` values plus `control_scheme`
   for live switching during a dev session; the editor's Camera panel has Rig and
-  Scheme combos for the same thing.
+  Scheme combos for the same thing. The standalone test endpoint's detached
+  pose also accepts `projection` (`perspective` or `orthographic`), `fov`, and
+  `ortho_scale`; releasing it reapplies the authored gameplay rig, including
+  its FOV.
 
 **Timer Countdown HUD:**
 - Add `"hud": true` (and optional `"hudLabel"`) to a timer trigger to show a large
@@ -370,11 +534,21 @@ standalone, and verifies rendering, menu flow, movement, and clean shutdown:
 python tools/produce_game.py MyGame `
   --project-dir "$env:USERPROFILE\Documents\PhyxelProjects\MyGame" `
   --definition samples/game_definitions/my_game.json `
-  --output "$env:USERPROFILE\Documents\PhyxelBuilds\MyGame"
+  --output "$env:USERPROFILE\Documents\PhyxelBuilds\MyGame" `
+  --prebake-world
 ```
 
 For an existing project, omit `--definition`. The detailed commands below are
 useful for diagnosing an individual stage, but are not required for normal use.
+With `--prebake-world`, the producer launches an isolated copy of the packaged
+standalone in automation mode, waits for world generation, saves its populated
+chunks, copies only the validated `worlds/default.db` into the output, and then
+smoke-tests that final database-backed package. The player-facing launch does
+not use the automation API. Automation shutdown deliberately does not write a
+player profile or `settings.json`; the pre-baked database therefore contains
+world data, not the harness camera, inventory, or temporary player state. During
+a normal player launch, profile saves retain the most recent gameplay-rig camera
+pose rather than a detached cinematic or spectator pose.
 
 ```powershell
 # ── Step 1: Scaffold the project ──────────────────────────
@@ -431,7 +605,7 @@ MyGame/
 ├── resources/
 │   └── textures/           # Texture atlas (cube_atlas.png/.json)
 ├── worlds/
-│   └── default.db          # Pre-baked terrain (instant startup)
+│   └── default.db          # Pre-baked terrain (avoids regeneration work)
 └── build/
     └── Debug/
         └── MyGame.exe      # Built executable + all runtime assets
@@ -439,7 +613,8 @@ MyGame/
 
 **Package options:**
 - `--project-dir` — use a scaffolded game project (own exe, no Python/MCP)
-- `--prebake-world` — save engine world to SQLite first
+- `--prebake-world` — generate and save the packaged standalone world in an
+  isolated run before the final smoke test
 - `--world-db` — supply an existing pre-baked database
 - `--all-resources` — include everything (not just what the game references)
 - `--config Release` — use Release build for final distribution
@@ -725,6 +900,20 @@ executes only the subset noted.
 | `globalStory.world.variables` | standalone | Initial story variables, applied ONCE after the manifest loads. Without them a `{"equals": false}` condition on an unset variable hides the choice (conditions fail closed). |
 | `reveal_objective` / `hide_objective` / `add_objective` | standalone executor (trigger `then` + dialogue `actions`) | Author later quest steps `"hidden": true` and surface them from the previous step: `{"when":{"event":"objective_complete","id":"main_1"},"then":[{"type":"reveal_objective","id":"main_2"}]}`. Note: a trigger's `then` must be non-empty. |
 | `show_game_over` | standalone executor | The fail twin of `show_victory` — `ScreenState::GameOver`, `resources/ui/game_over_screen.json` (Main Menu / Quit). |
+| `play_sound` `{event, volume?, position?}` | standalone executor | Plays a named `resources/sounds/sounds.json` event through the shared sound registry. Supply `{x,y,z}` for spatial playback or omit `position` for 2D feedback; raw file paths are intentionally not part of the authoring contract. |
+| Any trigger `then` action: `"delay": seconds` | trigger system (both hosts) | Defers that individual action from the instant its trigger fires while preserving authored order among actions that become ready together. The executor receives the action without the scheduling metadata. Clearing the trigger system cancels queued actions, so scene teardown cannot leak a delayed consequence into the next scene. |
+| `play_npc_animation` `{name|id, clip, suspend_behavior?}` | standalone executor | Plays a case-insensitively resolved clip on an authored NPC. With `suspend_behavior: true`, the shell suspends AI and clears both retained behavior velocity and control input before `Preview` takes ownership, preventing Follow/Patrol locomotion from replacing the scripted clip on its first frame. |
+| `set_npc_dead` `{name|id, backward?}` | standalone executor | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. |
+| `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | standalone executor | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
+| `set_world_overlays_visible` `{visible}` | standalone executor | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
+| `set_player_position` `{position, yaw?}` | standalone executor | Stages the animated player at numeric `{x,y,z}` world coordinates for authored scene beats. It cancels click-to-move, clears retained movement input, and uses the character's synchronized position path so its controller and visual spring move together. Optional `yaw` is an absolute heading in degrees (+Z is zero), useful for deterministic seated or anchored poses. |
+| `seat_player` `{position, floor_y?, yaw?}` | standalone executor | Seats the player through the character seat solver at the world-space seat-surface `position`, with an absolute heading in degrees. `floor_y` is the approach floor beneath the seat and defaults to the seat height. The action cancels movement and enters `SittingIdle` directly; unlike previewing `sitting_idle`, it anchors the pelvis and suppresses gravity/root-motion drift. |
+| `set_npc_position` `{name|id, position, yaw?, suspend_behavior?}` | standalone executor | Stages an existing NPC at numeric `{x,y,z}` world coordinates through `NPCEntity::setPosition`, keeping its entity and animated controller synchronized. Optional yaw is in degrees. Retained movement input is cleared; set `suspend_behavior: true` when a subsequent authored animation should own the actor until the scene beat ends. |
+| `equip_npc_item` `{name|id, item|item_id, instance_uuid?}` / `unequip_npc_item` `{name|id}` | standalone executor | Equips or clears a registry-defined main-hand item on an existing NPC. The item must be holdable and reference a voxel template; the shared `NpcHeldItems` path then attaches it to the authored grip bone, follows animation, applies grip composition, and owns any item effects/lights. |
+| `play_player_animation` `{clip}` | standalone executor | Holds a case-insensitively resolved player clip in `Preview` for a scripted pose. It cancels click-to-move and clears retained velocity/input first; later player locomotion may take ownership normally. |
+| `spawn_npc` `{name|id, position, anim_file?, appearance?, yaw?}` | standalone executor | Creates an idle runtime NPC through `NPCManager` for story entrances and short-lived staging. Names must be unique and position must contain numeric `x/y/z`; `anim_file` defaults to `humanoid.anim`. Appearance uses the normal declarative character schema, and subsequent delayed `play_npc_animation` / `remove_npc` actions can stage and clean up the character. |
+| `remove_npc` `{name|id}` | standalone executor | Removes an authored NPC through `NPCManager`, including its entity-registry entry and associated runtime state. Prefer a delayed removal after a readable exit gesture instead of making a story character disappear in the same trigger tick. |
+| `show_narrative` `{title, text, button?, after?}` | standalone executor | Shows the blocking data-driven narrative card from a trigger or dialogue action. `text` may be a string or paragraph array; acknowledgement uses the button, Enter, or Space. `after` is `resume` (default), `victory`, `credits`, or `main_menu`. |
 | `lose.auto_game_over` (top level, default `true`) | standalone | Player death ends the encounter and shows game-over. Set `false` to script your own `player_died` trigger. A dead player never takes a turn. |
 | `combat_victory` `{reason}` | standalone event | Now also fires when the last hostile ESCAPES (`reason: "enemies_escaped"`): an enemy with `combat_ai.flee_below_hp` that has fled two turns and is ≥45 ft from its foe leaves the encounter instead of kiting forever. |
 | `companion_died` | standalone event | A dead party member stays dead (no free respawn at the next scene) until a `long_rest` action, which also heals the player. |

@@ -192,6 +192,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.scale        = glm::vec3(1.0f);
         v.parentFrac   = glm::vec3(0.0f);
         v.materialName = cube.material;
+        v.tint         = cube.tint;
         voxels.push_back(v);
     }
     for (const auto& sub : tmpl.subcubes) {
@@ -203,6 +204,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.scale        = glm::vec3(subScale);
         v.parentFrac   = glm::vec3(sub.subcubePos) * subScale;
         v.materialName = sub.material;
+        v.tint         = sub.tint;
         voxels.push_back(v);
     }
     for (const auto& micro : tmpl.microcubes) {
@@ -217,6 +219,7 @@ std::vector<KinematicVoxel> ItemPropManager::voxelsFromTemplate(const VoxelTempl
         v.parentFrac   = glm::vec3(micro.subcubePos) * subScale
                        + glm::vec3(micro.microcubePos) * microScale;
         v.materialName = micro.material;
+        v.tint         = micro.tint;
         voxels.push_back(v);
     }
     return voxels;

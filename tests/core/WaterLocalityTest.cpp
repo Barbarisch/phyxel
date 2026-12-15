@@ -14,7 +14,7 @@ using namespace Phyxel::Core::Water;
 TEST(WaterLocality, TheDefaultsAreTheTwoDistancesItTookOver) {
     // 27.10's record draw radius and 25.29's ripple window: L1 changes nothing when it lands
     EXPECT_FLOAT_EQ(WaterLocality::kDrawMDefault, 48.0f);
-    EXPECT_EQ(WaterLocality::kRippleWindowCellsDefault, 384);
+    EXPECT_EQ(WaterLocality::kRippleWindowCellsDefault, 43 * kWaterCellsPerMeter);
     EXPECT_EQ(WaterCoreManager::kColumnRippleWindow, WaterLocality::kRippleWindowCellsDefault);
     const WaterLocality fresh;
     EXPECT_FLOAT_EQ(fresh.drawM, WaterLocality::kDrawMDefault);
@@ -95,10 +95,16 @@ TEST(WaterLocality, TheRippleReachDefaultsArePinned) {
     EXPECT_FLOAT_EQ(WaterLocality::kRippleMDefault, 21.0f);
     EXPECT_FLOAT_EQ(WaterLocality::kRippleFadeMDefault, 8.0f);
     EXPECT_FLOAT_EQ(WaterLocality::kRippleMMax, 24.0f);
-    EXPECT_EQ(WaterLocality::rippleWindowSide(WaterLocality::kRippleMMax), WaterLocality::kRippleWindowCellsMax) << "24 m = the 512 atlas";
-    EXPECT_EQ(WaterLocality::rippleWindowSide(WaterLocality::kRippleMDefault), 2 * (189 + 40));
-    EXPECT_EQ(WaterLocality::rippleWindowSide(100.0f), WaterLocality::kRippleWindowCellsMax) << "clamped";
-    EXPECT_EQ(WaterLocality::rippleWindowSide(0.0f), 80);
+    const auto expectedSide = [](float metres) {
+        const int reach = static_cast<int>(std::ceil(kWaterCellsPerMeter * metres));
+        return 2 * (reach + WaterLocality::kRippleWindowMarginCells);
+    };
+    EXPECT_EQ(WaterLocality::rippleWindowSide(WaterLocality::kRippleMMax), expectedSide(WaterLocality::kRippleMMax));
+    EXPECT_LT(WaterLocality::rippleWindowSide(WaterLocality::kRippleMMax), WaterLocality::kRippleWindowCellsMax)
+        << "the aligned grid covers 24 m without filling the atlas";
+    EXPECT_EQ(WaterLocality::rippleWindowSide(WaterLocality::kRippleMDefault), expectedSide(WaterLocality::kRippleMDefault));
+    EXPECT_EQ(WaterLocality::rippleWindowSide(100.0f), expectedSide(WaterLocality::kRippleMMax)) << "clamped in metres";
+    EXPECT_EQ(WaterLocality::rippleWindowSide(0.0f), 2 * WaterLocality::kRippleWindowMarginCells);
     const WaterLocality fresh;
     EXPECT_EQ(fresh.rippleReach, WaterLocality::kRippleReachByDefault);
     EXPECT_FLOAT_EQ(fresh.rippleM, WaterLocality::kRippleMDefault);
@@ -113,7 +119,8 @@ namespace {
 // the disc - stricter than the disc) lies inside the window and outside its 2-cell absorbing rim, except where the window's edge
 // is the box's own edge (as a pond that fits its window always was). Returns false on a violation.
 bool axisCovered(double v, double r, int boxLo, int boxHi /*last cell*/, int cur, int n) {
-    const int need0 = std::max(boxLo, static_cast<int>(std::floor(9.0 * (v - r)))), need1 = std::min(boxHi, static_cast<int>(std::floor(9.0 * (v + r))));
+    const int need0 = std::max(boxLo, static_cast<int>(std::floor(kWaterCellsPerMeter * (v - r))));
+    const int need1 = std::min(boxHi, static_cast<int>(std::floor(kWaterCellsPerMeter * (v + r))));
     if (need0 > need1) return true;   // the box is beyond the reach on this axis
     const bool loOk = cur == boxLo ? need0 >= cur : need0 >= cur + 2;
     const bool hiOk = cur + n - 1 == boxHi ? need1 <= cur + n - 1 : need1 <= cur + n - 3;
@@ -124,7 +131,8 @@ struct WalkResult { long steps = 0, violations = 0, moves = 0; };
 WalkResult walk(uint32_t seed, const glm::ivec3& minV, const glm::ivec3& maxV, float r, int margin, bool reachRule, int steps) {
     std::mt19937 rng(seed);
     std::uniform_real_distribution<float> step(0.1f, 6.0f), angle(0.0f, 6.2831853f), u(0.0f, 1.0f);
-    const int boxX = (maxV.x - minV.x + 1) * 9, boxZ = (maxV.z - minV.z + 1) * 9;
+    const int boxX = (maxV.x - minV.x + 1) * kWaterCellsPerMeter;
+    const int boxZ = (maxV.z - minV.z + 1) * kWaterCellsPerMeter;
     const int side = WaterLocality::rippleWindowSide(r, margin);
     const int lnx = std::min(side, boxX), lnz = std::min(side, boxZ);
     // start somewhere within 30 m of the box
@@ -140,7 +148,8 @@ WalkResult walk(uint32_t seed, const glm::ivec3& minV, const glm::ivec3& maxV, f
         if (has && next != cur) ++w.moves;
         cur = next; has = true;
         ++w.steps;
-        const bool ok = axisCovered(v.x, r, minV.x * 9, (maxV.x + 1) * 9 - 1, cur.x, lnx) && axisCovered(v.z, r, minV.z * 9, (maxV.z + 1) * 9 - 1, cur.y, lnz);
+        const bool ok = axisCovered(v.x, r, minV.x * kWaterCellsPerMeter, (maxV.x + 1) * kWaterCellsPerMeter - 1, cur.x, lnx) &&
+                        axisCovered(v.z, r, minV.z * kWaterCellsPerMeter, (maxV.z + 1) * kWaterCellsPerMeter - 1, cur.y, lnz);
         if (!ok) ++w.violations;
     }
     return w;
@@ -200,7 +209,8 @@ TEST(WaterLocality, TheRippleWeightIsTheSameForOnePondAndTwo) {
     struct Vol { glm::ivec3 lo, hi; bool has = false; glm::ivec2 cur{0}; int lnx = 0, lnz = 0; };
     auto setup = [&](Vol& v) {
         const int side = WaterLocality::rippleWindowSide(r);
-        v.lnx = std::min(side, (v.hi.x - v.lo.x + 1) * 9); v.lnz = std::min(side, (v.hi.z - v.lo.z + 1) * 9);
+        v.lnx = std::min(side, (v.hi.x - v.lo.x + 1) * kWaterCellsPerMeter);
+        v.lnz = std::min(side, (v.hi.z - v.lo.z + 1) * kWaterCellsPerMeter);
     };
     std::vector<Vol> one = {{{-30, 0, -10}, {29, 2, 9}}};
     std::vector<Vol> two = {{{-30, 0, -10}, {-1, 2, 9}}, {{0, 0, -10}, {29, 2, 9}}};
@@ -216,10 +226,11 @@ TEST(WaterLocality, TheRippleWeightIsTheSameForOnePondAndTwo) {
     };
     auto weight = [&](const std::vector<Vol>& vs, const glm::vec3& view, int cx, int cz) {
         for (const Vol& v : vs) {
-            if (cx < v.lo.x * 9 || cx >= (v.hi.x + 1) * 9 || cz < v.lo.z * 9 || cz >= (v.hi.z + 1) * 9) continue;
+            if (cx < v.lo.x * kWaterCellsPerMeter || cx >= (v.hi.x + 1) * kWaterCellsPerMeter ||
+                cz < v.lo.z * kWaterCellsPerMeter || cz >= (v.hi.z + 1) * kWaterCellsPerMeter) continue;
             if (!v.has) return 0.0f;
             const bool in = cx >= v.cur.x && cx < v.cur.x + v.lnx && cz >= v.cur.y && cz < v.cur.y + v.lnz;
-            const float d = WaterLocality::horizontalDistance(view, glm::vec2((cx + 0.5f) / 9.0f, (cz + 0.5f) / 9.0f));
+            const float d = WaterLocality::horizontalDistance(view, glm::vec2((cx + 0.5f) * kWaterCellSizeM, (cz + 0.5f) * kWaterCellSizeM));
             return in ? WaterLocality::detail(d, r - fade, r) : 0.0f;
         }
         return -1.0f;
@@ -232,7 +243,7 @@ TEST(WaterLocality, TheRippleWeightIsTheSameForOnePondAndTwo) {
         const float a = angle(rng), d = step(rng);
         view.x = std::clamp(view.x + d * std::cos(a), -70.0f, 70.0f); view.z = std::clamp(view.z + d * std::sin(a), -40.0f, 40.0f);
         place(one, view); place(two, view);
-        for (int cz = -90; cz < 90; cz += 3) for (int cx = -270; cx < 270; cx += 3) {   // every third column
+        for (int cz = -80; cz < 80; cz += 3) for (int cx = -240; cx < 240; cx += 3) {   // every third column
             const float w1 = weight(one, view, cx, cz), w2 = weight(two, view, cx, cz);
             ++cols; if (w1 > 0.0f) ++weighted;
             if (std::abs(w1 - w2) > 1e-6f) ++unequal;

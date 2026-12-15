@@ -20,17 +20,18 @@
 // damage and on load, and already three-level. This flattens it; it does not re-derive it, so the
 // CPU and GPU cannot drift apart.
 //
-// LAYOUT, chosen so the common case costs one bit test:
-//   solid[]  — 1 bit per cube cell: the cube is FULLY solid. The overwhelming majority of terrain.
-//   mixed[]  — 1 bit per cube cell: the cube carries sub-voxel detail. This is the case the old
-//              per-cell light field could not represent, and the reason the interior wall-base
-//              band existed: a cell that is 1/3 floor and 2/3 standing room is neither solid nor
-//              empty, and rounding it either way is wrong.
-//   mixedCubeIdx[] + microWords[] — for mixed cubes only, a 729-bit micro mask (23 words). Sorted
-//              by cube index so a shader can binary-search it; dense per-cube indirection would
-//              cost 64 KB per chunk, which is unaffordable across hundreds of resident chunks.
+// GPU LAYOUT, chosen so every cube classification costs one indexed read:
+//   cubeAddress[] — one uint16 per cube, packed two per uint32. 0 is empty, 0xffff is fully solid,
+//                   and every other value is the one-based slot of a mixed cube's micro mask.
+//   microWords[]  — one 729-bit mask (23 words) for each mixed cube. The fixed 23-word stride
+//                   holds legacy 9^3 masks; VoxFound uses 8^3 native masks in the same slot.
 //
-// A dense micro bitfield for a whole chunk would be 32^3 x 729 bits = 3 MB. Carrying detail only
+// The direct table costs 64 KB/chunk. That is deliberately larger than the old solid/mixed/rank
+// bitfields, but removes two or three scattered reads plus popcount from every cube crossed by a
+// lighting ray. The live river holds 32 chunks, so the whole exact representation remains under
+// 5 MB of the 64 MB pool.
+//
+// A dense legacy micro bitfield for a whole chunk would be 32^3 x 729 bits = 3 MB. Carrying detail only
 // for mixed cubes is what makes sub-voxel-accurate occupancy affordable at all.
 // ============================================================================
 
@@ -49,12 +50,17 @@ struct ChunkLightOccupancy {
     static constexpr int kChunk            = 32;
     static constexpr int kCubeCells        = kChunk * kChunk * kChunk;   // 32768
     static constexpr int kCubeWords        = kCubeCells / 32;            // 1024 (4 KB)
-    static constexpr int kMicroPerAxis     = 9;
+    static constexpr int kLegacyMicroPerAxis = 9;
+    static constexpr int kVoxFoundMicroPerAxis = 8;
+    // Storage is sized for the larger legacy grid. Native 8/m VoxFound masks use the first 16
+    // words; retaining one fixed stride keeps the packed GPU blob layout stable.
+    static constexpr int kMicroPerAxis     = kLegacyMicroPerAxis;
     static constexpr int kMicroBitsPerCube = 729;
     static constexpr int kMicroWordsPerCube = (kMicroBitsPerCube + 31) / 32;   // 23 (92 B)
 
     std::array<uint32_t, kCubeWords> solid{};   ///< cube is fully solid
     std::array<uint32_t, kCubeWords> mixed{};   ///< cube carries sub-voxel detail
+    int microPerAxis = kLegacyMicroPerAxis;     ///< 9 for legacy occupancy, 8 for VoxFound
 
     /// Cube indices with detail, ASCENDING — the shader binary-searches this.
     std::vector<uint32_t> mixedCubeIdx;
@@ -65,9 +71,9 @@ struct ChunkLightOccupancy {
     static int cubeIndex(const glm::ivec3& localCube) {
         return localCube.z + localCube.y * 32 + localCube.x * 1024;
     }
-    /// Micro index inside a cube, 0..728: mx + my*9 + mz*81, where m = sub*3 + micro.
-    static int microIndex(const glm::ivec3& microInCube) {
-        return microInCube.x + microInCube.y * 9 + microInCube.z * 81;
+    /// Micro index inside a cube. `density` is uniform for an entire packed pool.
+    static int microIndex(const glm::ivec3& microInCube, int density = kLegacyMicroPerAxis) {
+        return microInCube.x + microInCube.y * density + microInCube.z * density * density;
     }
 
     bool cubeIsSolid(int cubeIdx) const {
@@ -163,6 +169,7 @@ struct PackedOccupancyPool {
     /// Min corner of the covered box, in CHUNK coordinates (world origin / 32). Moves with the
     /// viewer. A default-constructed pool covers the box around the world origin.
     glm::ivec3 boxMinChunk{-kDirChunksX / 2, -kDirChunksY / 2, -kDirChunksZ / 2};
+    int microPerAxis = ChunkLightOccupancy::kLegacyMicroPerAxis;
 
     std::vector<uint32_t> directory;   ///< kDirEntries word offsets into `pool`, or kNoChunk
     std::vector<uint32_t> pool;        ///< blobs, back to back
@@ -175,7 +182,8 @@ struct PackedOccupancyPool {
     /// Directory slot for a chunk's WORLD origin, or -1 if outside the covered box.
     static int directoryIndex(const glm::ivec3& chunkWorldOrigin, const glm::ivec3& boxMinChunk);
     /// Directory slot containing a world MICRO position, or -1 if outside the box.
-    static int directoryIndexForMicro(const glm::ivec3& worldMicro, const glm::ivec3& boxMinChunk);
+    static int directoryIndexForMicro(const glm::ivec3& worldMicro, const glm::ivec3& boxMinChunk,
+                                      int microPerAxis = ChunkLightOccupancy::kLegacyMicroPerAxis);
 
     /// World origin of the chunk occupying `slot`. Inverse of directoryIndex.
     static glm::ivec3 chunkOriginForSlot(int slot, const glm::ivec3& boxMinChunk);
@@ -246,8 +254,8 @@ struct LightVisibility {
 };
 
 /// THE M2 visibility term, and the CPU mirror of `phxLightVisibility` in voxel.frag — step for
-/// step, including the 2-micro start offset along the GEOMETRIC normal, the 1-micro stop short of
-/// the light, and the step cap. It exists for the same reason `packedPoolSolidAt` does: a march
+/// step, including the half-cell start offset along the GEOMETRIC normal, measured emitter
+/// endpoint exclusion, and the step cap. It exists for the same reason `packedPoolSolidAt` does: a march
 /// that is wrong inside a shader produces an image nobody can attribute, whereas a march that is
 /// wrong here fails a test and can be queried point-by-point over HTTP.
 /// All positions are ABSOLUTE world units.
@@ -273,6 +281,16 @@ bool packedPoolLightVisibleTwoLevel(const PackedOccupancyPool& packed, const glm
                                     const glm::vec3& geomNormal, const glm::vec3& lightWorld,
                                     float emitterExtent = 0.866f);
 
+/// CPU mirror of `phxAreaLightVisibility`: nearest and mirrored-far samples across a
+/// bounded area emitter. A zero usable half-extent preserves binary point-light visibility.
+float packedPoolAreaLightVisibility(const PackedOccupancyPool& packed,
+                                    const glm::vec3& surfaceWorld,
+                                    const glm::vec3& geomNormal,
+                                    const glm::vec3& primaryLightWorld,
+                                    const glm::vec3& areaCenterWorld,
+                                    const glm::vec3& areaHalfExtent,
+                                    float emitterExtent = 0.866f);
+
 /// M3 — SKY VISIBILITY. What fraction of the sky hemisphere above a surface is unoccluded,
 /// cosine-weighted. This replaces the deleted per-cell skylight flood: instead of a number stored
 /// per cube cell and decayed 1-per-cell from the nearest opening, "how much sky can this surface
@@ -293,7 +311,8 @@ float packedPoolSkyVisibility(const PackedOccupancyPool& packed,
                               int rays = 9);
 
 /// THE query, exactly as the shader will perform it, on the packed words.
-/// `worldMicro` is a world position in MICRO units (world unit * 9).
+/// `worldMicro` is a world position in the pool's MICRO units
+/// (`world unit * packed.microPerAxis`).
 /// This is the CPU mirror of the GLSL; the two must stay identical, and the test suite is what
 /// keeps them honest before any GLSL exists.
 bool packedPoolSolidAt(const PackedOccupancyPool& packed, const glm::ivec3& worldMicro);
@@ -332,8 +351,8 @@ enum class CubeOccupancy : uint8_t {
 /// `buildSubMicroOccupancy`-after-`rebuildCubeFaces` inversion (D5) that makes the mesher's own
 /// sub-voxel data unavailable at bake time.
 ///
-/// `worldCube` is a world position in CUBE units. Two bit tests and a directory lookup — no micro
-/// mask decode — so scanning all 32768 cells of a chunk stays cheap.
+/// `worldCube` is a world position in CUBE units. One packed direct-address read after the directory
+/// lookup classifies it; no micro-mask decode is needed when scanning all 32768 cells of a chunk.
 CubeOccupancy packedPoolCubeOccupancy(const PackedOccupancyPool& packed, const glm::ivec3& worldCube);
 
 /// The MICRO march over a segment (absolute world units): true if any micro cell on it is solid,

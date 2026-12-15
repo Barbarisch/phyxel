@@ -47,6 +47,7 @@ public:
         Mountains,      // Mountain terrain
         Caves,          // Cave systems
         City,           // Urban structures
+        Empty,          // No generated terrain (authored interiors / arenas)
         Custom          // Custom function provided
     };
     
@@ -190,6 +191,7 @@ public:
     bool loadBiomes(const std::string& path);
     const std::vector<Biome>& getBiomes() const { return m_biomes; }
     uint32_t getSeed() const { return seed; }
+    bool isEmpty() const { return generationType == GenerationType::Empty; }
 
     // Per-world recipe (docs/WorldModel.md): snapshot the current generation tuning
     // into a recipe, or apply a stored one. applyRecipe overrides climateFrequency + per-biome
@@ -202,6 +204,9 @@ public:
     // Pure function of world (x,z) + seed/params, so it's seam-free and reusable by the
     // flora decoration pass (which lives outside WorldGenerator).
     ColumnSample sampleSurface(int worldX, int worldZ) { return sampleColumn(worldX, worldZ); }
+    /// WaterCore.md §60 TEST ONLY: water decides wet / dry from the whole-cube ground (the rule before - the red: a column whose
+    /// 1/8 m sand is under the water called dry, its wet neighbour's side face drawn down to it: the water walls).
+    static inline bool s_waterOnCubeGroundForTest = false;
     /// The layer material at world metre worldY of a sampled column (same rule chunk generation uses).
     /// Public for VoxelFoundationPlan's storage lab, which samples the terrain at 1/8 m.
     std::string columnMaterialAt(int worldY, const ColumnSample& col) const { return materialForColumn(worldY, col); }

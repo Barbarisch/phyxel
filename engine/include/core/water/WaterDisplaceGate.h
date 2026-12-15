@@ -8,7 +8,7 @@
 //    (the editor's hysteresis, kDisplaceOnSpeed / kDisplaceOffSpeed);
 //  - at its start the stroke is decided once - shove, or ripple only - and kept to its end: a body never starts or stops shoving
 //    mid-stroke (no water jumping out of or back into where it is);
-//  - it may shove only if it is at least minHalfM in its largest half-extent (a 1/9 m block is one or two cells - its shove is
+//  - it may shove only if it is at least minHalfM in its largest half-extent (a 1/8 m voxel is one or two cells - its shove is
 //    invisible and its ripples already draw it) and the budget has room;
 //  - strokes starting in the same frame are admitted by score - the water they move per second, volume x speed relative to the
 //    water - largest first, ties by id (never by the list's order); the bodies already shoving count against the budget first.
@@ -25,7 +25,7 @@ namespace Core {
 namespace Water {
 
 struct WaterDisplaceGate {
-    static constexpr float kMinHalfMDefault = 1.0f / 6.0f;   ///< a 1/3 m subcube and larger shove; pinned
+    static constexpr float kMinHalfMDefault = 1.0f / 6.0f;   ///< dynamic voxels 1/3 m across and larger shove; pinned
     static constexpr int kBudgetDefault = 32;                 ///< bodies shoving at once; pinned
     static constexpr int kBudgetMax = 1024;                   ///< a shoving body must hold a push window (A2g) - the window cap
     static constexpr float kMinHalfMMax = 1.0f;

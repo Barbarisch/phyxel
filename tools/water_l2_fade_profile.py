@@ -26,7 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api, camera_set, pose_ok, world_job
 
 EV = pathlib.Path(__file__).resolve().parent.parent / "docs" / "evidence" / "water_core_m4"
-H, TOP = 1.0 / 9.0, 16
+H, TOP = 1.0 / 8.0, 16
 RIGS = {"pond": {"box": (4, 2, 31, 29), "p": (18.0, 16.0)}, "lake": {"box": (4, 2, 63, 29), "p": (55.0, 16.0)}}
 SLOPE = 0.3
 

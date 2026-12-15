@@ -525,6 +525,44 @@
       "resolution": 1024
     },
     {
+      "name": "MetalCeiling",
+      "category": "material",
+      "description": "Metal visual alias for authored overhead geometry; games may exclude it from navigation support without changing collision",
+      "physics": {
+        "mass": 4.0,
+        "friction": 0.7,
+        "restitution": 0.1,
+        "linearDamping": 0.05,
+        "angularDamping": 0.1,
+        "breakForceMultiplier": 1.5,
+        "bondStrength": 0.95,
+        "angularVelocityScale": 0.6,
+        "colorTint": [
+          0.7,
+          0.7,
+          0.8
+        ],
+        "metallic": 0.8,
+        "roughness": 0.4,
+        "buoyancy": 0.127
+      },
+      "break": {
+        "toughness": 200.0,
+        "brittleS1": 4.5,
+        "brittleS2": 11.0,
+        "absorption": 1.2
+      },
+      "textures": {
+        "side_n": "metal_side_n.png",
+        "side_s": "metal_side_s.png",
+        "side_e": "metal_side_e.png",
+        "side_w": "metal_side_w.png",
+        "top": "metal_top.png",
+        "bottom": "metal_bottom.png"
+      },
+      "resolution": 1024
+    },
+    {
       "name": "Steel",
       "category": "material",
       "description": "Polished bright steel — blades and weapon heads (fine-voxel item class; Metal's albedo is too dark for a sword to read as steel)",
@@ -739,6 +777,37 @@
           0.3,
           1.0,
           0.4
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "textures": {
+        "side_n": "glow_side_n.png",
+        "side_s": "glow_side_s.png",
+        "side_e": "glow_side_e.png",
+        "side_w": "glow_side_w.png",
+        "top": "glow_top.png",
+        "bottom": "glow_bottom.png"
+      }
+    },
+    {
+      "name": "glow_red",
+      "category": "material",
+      "description": "Emissive red warning light",
+      "emissive": true,
+      "physics": {
+        "mass": 1.0,
+        "friction": 0.5,
+        "restitution": 0.5,
+        "linearDamping": 0.1,
+        "angularDamping": 0.1,
+        "breakForceMultiplier": 1.0,
+        "bondStrength": 0.5,
+        "angularVelocityScale": 1.0,
+        "colorTint": [
+          1.0,
+          0.16,
+          0.08
         ],
         "metallic": 0.0,
         "roughness": 0.5

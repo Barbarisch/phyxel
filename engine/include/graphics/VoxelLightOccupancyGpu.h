@@ -42,6 +42,8 @@ namespace Graphics {
 
 class VoxelLightOccupancyGpu {
 public:
+    static constexpr VkDeviceSize kDefaultPoolBytes = 64ull * 1024 * 1024;
+
     struct Stats {
         size_t residentChunks = 0;
         size_t mixedCubes = 0;      ///< cells carrying sub-voxel detail
@@ -60,11 +62,12 @@ public:
     /// reflects the last FLUSH instead, so the two differ for one frame after a move — read this
     /// one when deciding whether a chunk is addressable now.
     glm::ivec3 boxMinChunk() const { return m_boxMinChunk; }
+    int microPerAxis() const { return m_packed.microPerAxis; }
 
-    /// `poolBytes` caps total blob storage. Default 64 MB: solid terrain costs 8 KB per chunk, so
-    /// this holds thousands of ordinary chunks and a large amount of sub-voxel structure.
+    /// `poolBytes` caps total blob storage. Default 64 MB: the exact direct-address table costs
+    /// 64 KB per chunk plus mixed masks (the measured river route used about 9.1 MB for 64 chunks).
     bool initialize(VkDevice device, VkPhysicalDevice physicalDevice,
-                    VkDeviceSize poolBytes = 64ull * 1024 * 1024);
+                    VkDeviceSize poolBytes = kDefaultPoolBytes);
     void cleanup();
 
     /// Register or replace one chunk's occupancy. Returns false if the chunk lies outside the
@@ -113,6 +116,8 @@ public:
         return static_cast<VkDeviceSize>(PackedOccupancyPool::kDirEntries) * sizeof(uint32_t);
     }
     VkDeviceSize poolBytes()       const { return m_poolBytes; }
+    /// TEST ONLY: the pack capacity without a device (the default is kDefaultPoolBytes since main's 52ce38c3).
+    void setPoolBytesForTest(VkDeviceSize bytes) { m_poolBytes = bytes; }
 
     Stats stats() const { return m_stats; }
 
@@ -145,10 +150,26 @@ public:
         return packedPoolOccupancyState(m_packed, worldMicro);
     }
 
+    /// Tri-state for one canonical 1/8 m world voxel. The packed lighting pool
+    /// remains in its legacy 1/9 address space, so this adapter addresses the
+    /// legacy cell containing the exact centre of the requested voxel. Packing
+    /// used the inverse centre rule, making the round trip one-to-one for all
+    /// 1/8 m terrain cells. Water uses this API and never sees micro coordinates.
+    OccupancyState stateAtVoxel8(const glm::ivec3& worldVoxel8) const {
+        auto microAtCentre = [](int v) {
+            const int64_t n = 18ll * static_cast<int64_t>(v) + 9ll;
+            int64_t q = n / 16ll;
+            if (n < 0 && n % 16ll) --q;
+            return static_cast<int>(q);
+        };
+        return stateAtMicro({microAtCentre(worldVoxel8.x), microAtCentre(worldVoxel8.y), microAtCentre(worldVoxel8.z)});
+    }
+
     /// The M2 visibility march against the last flushed pool — the CPU mirror of the shader's.
     LightVisibility visibility(const glm::vec3& surfaceWorld, const glm::vec3& geomNormal,
-                               const glm::vec3& lightWorld) const {
-        return packedPoolLightVisibility(m_packed, surfaceWorld, geomNormal, lightWorld);
+                               const glm::vec3& lightWorld, float emitterExtent = 0.866f) const {
+        return packedPoolLightVisibility(m_packed, surfaceWorld, geomNormal, lightWorld,
+                                         emitterExtent);
     }
 
 private:
@@ -159,7 +180,9 @@ private:
     VkBuffer       m_poolBuffer[kSlots] = {};
     VkDeviceMemory m_poolMemory[kSlots] = {};
     void*          m_poolMapped[kSlots] = {};
-    VkDeviceSize   m_poolBytes  = 0;
+    // CPU packing is deliberately usable before Vulkan initialization (tests and debug queries
+    // rely on it), so the CPU-side capacity must have the same default as the eventual buffers.
+    VkDeviceSize   m_poolBytes  = kDefaultPoolBytes;
     uint64_t       m_packRevision = 0;              // bumped by every flushIfDirty that packed
     uint64_t       m_slotRevision[kSlots] = {};     // the pack revision each slot's buffers hold
 

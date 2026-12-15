@@ -88,8 +88,8 @@ float rippleAt(int L, int x, int z) {
     if (x < 0 || z < 0 || x >= m.y || z >= m.z) return 0.0;
     return rip.rh[m.x + x + m.y * z];
 }
-// The ripple slope (dr/dx, dr/dz) and height at world xz. FACETS (the owner's microcube look, default): the slope of
-// the 1/9 m square the point lies in - constant over the square. Smooth (A/B): the bilinear surface's gradient.
+// The ripple slope (dr/dx, dr/dz) and height at world xz. FACETS (default): the slope of
+// the canonical 1/8 m cell the point lies in - constant over the square. Smooth (A/B): the bilinear surface's gradient.
 vec3 rippleSample(int L, vec2 xz) {
     const vec4 g = rip.geo[L]; const ivec4 m = rip.meta[L];
     if (m.y <= 0) return vec3(0.0);
@@ -171,14 +171,19 @@ void main() {
     inp.foam         = clamp(fragFoam, 0.0, 1.0);
     // The mesh normal is the water's real shape. A lateral face is a vertical wall of water; its
     // normal points out of the water.
-    vec3 n = normalize(fragNormal);
+    const vec3 meshNormal = normalize(fragNormal);
+    vec3 n = meshNormal;
     if (dot(n, pc.camPosTime.xyz - fragWorldPos) < 0.0) n = -n;   // face the viewer (an underwater camera sees the underside)
     const int dbg = int(pc.screen.z + 0.5);   // water_render_core {debug: 0..5}
     // 22: the ripple layer tilts the top surface (not side faces, not droplet cubes)
     const int rl = int(fragRipple + 0.5) - 1;
     vec3 rs = vec3(0.0);
+    // Kept separately from rs so debug 7 can report the physical simulated ripple before
+    // the material turns its normal into reflection/refraction.
+    vec3 disturbance = vec3(0.0);
     if (rl >= 0 && rl < 8 && fragSide < 0.5) {
-        rs = rippleSample(rl, fragWorldPos.xz) * rippleWeight(fragWorldPos.xz);   // L2: tilt and height faded alike
+        disturbance = rippleSample(rl, fragWorldPos.xz);
+        rs = disturbance * rippleWeight(fragWorldPos.xz);   // L2: tilt and height faded alike
         if (rip.far[rl].w > 0.5) {   // 58.8: where the simulated rings fade (distance) or end (the window), the far ripple takes over
             const float w = rippleWeight(fragWorldPos.xz) * rippleWindowWeight(rl, fragWorldPos.xz);
             const vec2 fw = fwidth(fragWorldPos.xz);
@@ -188,10 +193,40 @@ void main() {
         rs *= rip.geo[rl].w;   // the layer's drawn gain: 1 for every layer except the river's under its look switch (water_ripples {river: {gain}})
         if (n.y > 0.0) n = normalize(n + vec3(-rs.x, 0.0, -rs.y));
     }
-    if (dbg == 7) { outColor = vec4(vec3(clamp(0.5 + rs.z * 25.0, 0.0, 1.0)), 1.0); return; }   // 22 tap: ripple height, +-2 cm = black / white (after L2's fade)
-    // L2 (43.3 item 6): the faded slope's magnitude, 0..1 = slope 0..0.5 (the pattern's uniform tilt reads as one grey per distance;
-    // 8 is water_common.glsl's reflected-ray tap)
-    if (dbg == 9) { outColor = vec4(vec3(clamp(length(rs.xy) * 2.0, 0.0, 1.0)), 1.0); return; }
+    if (dbg == 7) {
+        // A magnitude instrument, not patch membership. The previous categorical view painted
+        // an entire awake patch when any non-zero flow existed and therefore hid the wave fronts
+        // being investigated. Red/blue are the signed, actually drawn ripple displacement;
+        // green is its drawn slope plus physical mesh slope/flow. Exponential gain keeps zero
+        // exactly zero while making sub-millimetre changes visible without saturating centimetres.
+        vec3 rasterNormal = normalize(cross(dFdx(fragWorldPos), dFdy(fragWorldPos)));
+        const float rasterTilt = length(rasterNormal.xz) / max(abs(rasterNormal.y), 1.0e-4);
+        const float meshTilt = length(meshNormal.xz) / max(abs(meshNormal.y), 1.0e-4);
+        const float crest = 1.0 - exp(-max(rs.z, 0.0) * 400.0);
+        const float trough = 1.0 - exp(-max(-rs.z, 0.0) * 400.0);
+        const float slope = 1.0 - exp(-max(length(rs.xy), max(rasterTilt, meshTilt)) * 80.0);
+        const float flow = 1.0 - exp(-speed * 40.0);
+        const vec3 signal = vec3(max(crest, flow * 0.65), max(slope, flow), trough);
+        const float invExposure = 1.0 / max(ubo.exposure, 1.0e-4);
+        const vec3 displayLinear = vec3(0.035) + signal * 0.965;
+        outColor = vec4(displayLinear * invExposure, 1.0);
+        return;
+    }
+    // Diagnostic 9: source-separated disturbance magnitude. This is the companion to debug 7's
+    // signed result: red is physical raster/mesh slope, green is the RippleLayer's drawn slope,
+    // blue is solver surface flow. A remote event can therefore be assigned to geometry, ripple,
+    // or velocity without inferring its source from the lit material.
+    if (dbg == 9) {
+        vec3 rasterNormal = normalize(cross(dFdx(fragWorldPos), dFdy(fragWorldPos)));
+        const float rasterTilt = length(rasterNormal.xz) / max(abs(rasterNormal.y), 1.0e-4);
+        const float meshTilt = length(meshNormal.xz) / max(abs(meshNormal.y), 1.0e-4);
+        const float physical = 1.0 - exp(-max(rasterTilt, meshTilt) * 80.0);
+        const float ripple = 1.0 - exp(-length(rs.xy) * 80.0);
+        const float flow = 1.0 - exp(-speed * 40.0);
+        const vec3 signal = vec3(physical, ripple, flow);
+        outColor = vec4((vec3(0.035) + signal * 0.965) / max(ubo.exposure, 1.0e-4), 1.0);
+        return;
+    }
     if (dbg == 1) { outColor = vec4(n * 0.5 + 0.5, 1.0); return; }   // the mesh normal as colour: shape only
     if (dbg == 6) { outColor = vec4(inp.foam, inp.flowStrength, 0.0, 1.0); return; }   // G2 tap: foam (red) and flow strength (green) as fed by the solver
     inp.baseNormal   = n;

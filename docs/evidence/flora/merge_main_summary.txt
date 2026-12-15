@@ -1,0 +1,28 @@
+Merge feat/tree-unification <- origin/main (45bf0b57), 2026-12-14. Release build. Raw logs are local only (docs/evidence/README.md policy).
+
+== Unit suite part 1 (tests 1..1645 in list order; run stopped at a JobSystem shutdown deadlock, 0 CPU, 50 min) ==
+[  FAILED  ] FloraEditLayer.NoCodecCallOutsideTheCompositionPair (14868 ms)
+  -> fixed: patch commit/rollback saves through the edit layer; JobSystem::shutdown sets the flag under the queue lock (JobSystemTest x30 pass)
+
+== Unit suite part 2, first try: stalled 3.5 h at 1 core in VoxFoundStorageLab.MeasuredFloraCostOnShippedBiomes; not reproduced (alone 290 s; with its suite prefix 290 s; full part-2 rerun clean) ==
+
+== Unit suite part 2, rerun with a 900 s no-output watchdog (suites from JobSystemTest on) ==
+[  FAILED  ] CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader (1816 ms)
+[  FAILED  ] RoadFieldSeamTest.GradedRoadsAreStepWalkableOnMountains (8100 ms)
+[  FAILED  ] TerrainBiomeTest.FloraDoesNotLandOnCliffsSnowOrSeabed (144418 ms)
+[  FAILED  ] VoxFoundBridge8.PiersReachTheGroundOnALongSpan (9296 ms)
+[  FAILED  ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged (0 ms)
+[  PASSED  ] 3081 tests.
+[flora on Stone] species pondweed, layer 64 at (122, 284): surfaceY 211
+  -> owner-waived: CharacterStanding barrow floor, RoadFieldSeam graded roads, Bridge8 piers
+  -> fixed (test): TerrainBiomeTest counts aquatics on a rocky lakebed apart (planner §3.11 allows them)
+  -> fixed (test): APoolThatDropsChunks... sets a 0-byte pool (main 52ce38c3 made the default 64 MiB)
+
+== After the fixes ==
+VoxelLightOccupancy.*, TerrainBiomeTest.FloraDoesNotLand..., FloraRuntime.LightOccupancy..., LightOccupancyFromStore*, FloraEditLayer.*: 47 passed
+[occupancy] forest chunk (1959 mixed cubes): reference 10.45 ms, shipped 1.23 ms (8.5x)
+[flora] placements=1109 onSeabed=0 onCliff=0 onSnow=0 onTaiga=720 onRockyLakebed=1 (aquatic)
+
+== Live seam rig (tools/flora_4_rig_seam.py merge_main, port 8471): merge_main_rig_seam.txt ==
+4. worst WHOLE frame per small re-stamp (ms): {'place': 40.760398864746094, 'sever': 18.230100631713867, 'notch': 28.59980010986328, '+40 y': 40.76679992675781}; idle baseline p99 21.171600341796875 ms
+RESULT: FAIL {"1 the crown crosses the seam": true, "5 sever recorded + changed the plant; notch stunted; +40 y changed both chunks": true, "2 stone whole, the only player voxels, plant changed on both sides": true, "3 undo: no player voxel, the plant standing on both sides": true, "4 every small re-stamp's worst frame <= idle p99 + 4 ms": false}

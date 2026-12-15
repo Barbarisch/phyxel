@@ -4,6 +4,7 @@
 
 #include "core/GameCallbacks.h"
 #include "core/GameplayCameraController.h"
+#include "core/InteriorCameraPolicy.h"
 #include "core/GameApiService.h"
 
 #include <memory>
@@ -19,19 +20,26 @@ namespace Core {
 class EngineRuntime;
 class NPCManager;
 class NpcHeldItems;
+class CharacterHeldItem;
 class ItemEffectSystem;
+class RangedWeaponSystem;
 class TriggerSystem;
 class EntityRegistry;
 class CombatDirector;
 class CombatAISystem;
 class CombatSystem;
 class PlayerTurnController;
+class RealTimePlayerCombat;
+class PartyCommandController;
+class CinematicTimeline;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Party;
 class ObjectiveTracker;
 class InteractionManager;
+class DoorManager;
 class Inventory;
+class LootContainerManager;
 
 // Engine-side base for standalone game hosts. Scaffolded games subclass THIS
 // instead of GameCallbacks, so shell behavior lives in the engine and fixes
@@ -51,6 +59,11 @@ public:
         if (rigName == "first_person" || rigName == "FirstPerson" || rigName == "first") return "fps";
         return fallback;
     }
+    /// Apply optional game.json camera tuning to a freshly created rig. Public
+    /// for contract tests and custom shells that create a rig outside the
+    /// standard scene/root-definition path.
+    static void applyCameraRigDefinition(Graphics::CameraRig& rig,
+                                         const nlohmann::json& definition);
     GameplayCameraController& gameplayCamera() { return cameraController_; }
 
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world (1/8 m) in a standalone game, the same
@@ -65,8 +78,21 @@ public:
     void voxFoundAttachScenes(struct SceneCallbacks& cb, EngineRuntime& engine, Graphics::RenderCoordinator* renderer);
     GameShell();             // out of line: unique_ptr<VoxFoundWorld> is incomplete here
     ~GameShell() override;
+    void onBeforeEngineShutdown() final;
 
 protected:
+    // Supply the root game.json camera block for a single-scene game. Scene
+    // manifests expose their active definition through SceneManager, but a
+    // standalone definition has no active Scene record; without this fallback
+    // its authored rig/control scheme silently degraded to first-person/fps.
+    // Calling this invalidates the cached resolution so the next gameplay frame
+    // applies the new definition.
+    void setRootCameraDefinition(const nlohmann::json& cameraDefinition) {
+        rootCameraDefinition_ = cameraDefinition.is_object()
+            ? cameraDefinition : nlohmann::json::object();
+        cameraResolved_ = false;
+    }
+
     // Per-frame gameplay camera + character control — call from onUpdate while
     // the game is in its playing state. Resolves the camera rig + control
     // scheme from the active scene's "camera" block ("mode" /
@@ -78,16 +104,29 @@ protected:
     // combat — the TurnActor owns movement, the camera observes tactically).
     void updateGameplayCamera(EngineRuntime& engine, float dt,
                               Scene::AnimatedVoxelCharacter* character,
-                              bool driveCharacter = true);
+                              bool driveCharacter = true,
+                              bool advanceCharacter = true);
 
     /// Park the camera at a fixed pose, bypassing the rig entirely (spectator /
     /// harness framing). Pass detach=false to hand control back to the rig.
     void setDetachedCamera(bool detach, const glm::vec3& pos = {},
-                           float yaw = 0.0f, float pitch = 0.0f) {
+                           float yaw = 0.0f, float pitch = 0.0f,
+                           bool perspective = true, float fov = -1.0f,
+                           float orthoHalfHeight = -1.0f) {
         cameraDetached_  = detach;
         detachedCamPos_  = pos;
         detachedCamYaw_  = yaw;
         detachedCamPitch_ = pitch;
+        detachedCamPerspective_ = perspective;
+        detachedCamFov_ = fov;
+        detachedCamOrthoHalfHeight_ = orthoHalfHeight;
+        // Releasing a detached pose must reapply all authored rig properties,
+        // including FOV. The rig pointer and authored fov may both be unchanged,
+        // so invalidate the controller's projection cache explicitly.
+        if (!detach) {
+            configuredRig_ = nullptr;
+            cameraController_.invalidateAppliedFov();
+        }
     }
     bool cameraDetached() const { return cameraDetached_; }
 
@@ -155,6 +194,7 @@ protected:
     virtual TriggerSystem*               apiTriggerSystem()     { return nullptr; }
     /// Latest WorldHealth report (null when none) - see WorldHealth.h.
     virtual nlohmann::json               apiWorldHealth()       { return nlohmann::json(); }
+    virtual nlohmann::json               apiCameraValidation()  { return nlohmann::json(); }
     virtual UI::GameScreen*              apiScreen()            { return nullptr; }
     virtual EntityRegistry*              apiEntityRegistry()    { return nullptr; }
     virtual Scene::AnimatedVoxelCharacter* apiPlayer()          { return nullptr; }
@@ -163,6 +203,9 @@ protected:
     virtual CombatAISystem*       apiCombatAI()       { return nullptr; }
     virtual CombatSystem*         apiCombatSystem()   { return nullptr; }  // damage funnel
     virtual PlayerTurnController* apiPlayerTurn()     { return nullptr; }
+    virtual RealTimePlayerCombat* apiRealTimePlayerCombat() { return nullptr; }
+    virtual PartyCommandController* apiPartyCommands() { return nullptr; }
+    virtual CinematicTimeline*      apiCinematicTimeline() { return nullptr; }
     virtual ClickToMove*          apiClickToMove()    { return nullptr; }  // walk_to (G-75)
     /// The host's left click at viewport pixels (pointer_click). Default: not available.
     virtual nlohmann::json        apiPointerClick(float, float, const std::string&) { return nlohmann::json{{"error", "no pointer click handler"}}; }
@@ -170,10 +213,15 @@ protected:
     virtual Party*                apiParty()          { return nullptr; }  // companions (G-161)
     virtual ObjectiveTracker*     apiObjectiveTracker() { return nullptr; } // journal (G-168)
     virtual Inventory*            apiInventory()      { return nullptr; }  // loot/persistence
+    virtual LootContainerManager* apiLootContainers() { return nullptr; }
+    virtual void                  apiSaveProfile() {}
     virtual UI::DialogueSystem*   apiDialogueSystem() { return nullptr; }  // dialogue_state (G-47)
     virtual InteractionManager*   apiInteractionManager() { return nullptr; }  // start_dialogue (G-182)
+    virtual DoorManager*          apiDoorManager() { return nullptr; }
     virtual NpcHeldItems*         apiNpcHeldItems()   { return nullptr; }  // torches (T-73)
+    virtual CharacterHeldItem*    apiPlayerHeldItem() { return nullptr; }
     virtual ItemEffectSystem*     apiItemEffects()    { return nullptr; }  // torches: flame lights
+    virtual RangedWeaponSystem*   apiRangedWeapons()  { return nullptr; }  // automation-only shot telemetry
     /// Doors/held items for the debris API's coherent-collapse path (optional).
     virtual Core::KinematicVoxelManager* apiKinematicVoxelManager() { return nullptr; }
 
@@ -192,6 +240,9 @@ private:
     bool journalOpen_ = false;        // G-168 quest journal window
     bool journalKeyDown_ = false;     // for rising-edge detection
     GameplayCameraController cameraController_;
+    InteriorCameraPolicy interiorCameraPolicy_;
+    nlohmann::json rootCameraDefinition_ = nlohmann::json::object();
+    nlohmann::json resolvedCameraDefinition_ = nlohmann::json::object();
     std::string cameraResolvedScene_;
     bool cameraResolved_ = false;
     // Detached spectator camera (see setDetachedCamera).
@@ -199,6 +250,9 @@ private:
     glm::vec3 detachedCamPos_{0.0f};
     float     detachedCamYaw_   = 0.0f;
     float     detachedCamPitch_ = 0.0f;
+    bool      detachedCamPerspective_ = true;
+    float     detachedCamFov_ = -1.0f;
+    float     detachedCamOrthoHalfHeight_ = -1.0f;
     GameApiService gameApi_;
     DebrisRuntime  debris_;
     const Graphics::CameraRig*  configuredRig_ = nullptr;     // last rig given its world hooks

@@ -69,11 +69,19 @@ TEST(TerrainBiomeTest, FloraDoesNotLandOnCliffsSnowOrSeabed) {
     auto placements = g.planFlora(-300, -300, 300, 300, 8);
     ASSERT_GT(placements.size(), 100u) << "no flora produced to check";
 
-    long onSeabed = 0, onCliff = 0, onSnow = 0, onTaiga = 0;
+    long onSeabed = 0, onCliff = 0, onSnow = 0, onTaiga = 0, onRockyLakebed = 0;
     for (const auto& p : placements) {
         auto cs = g.sampleSurface(p.worldX, p.worldZ);
         if (cs.surfaceY < 16) ++onSeabed;
-        if (cs.surfaceMat == "Stone") ++onCliff;
+        // an aquatic plant on a rocky (Stone) lakebed is allowed by the planner's site gate (FloraPlan.cpp §3.11: the
+        // cliff gate is for land plants); merge with main 2026-12-14 (its §60 water) put one pondweed in an alpine lake
+        // at (122, 284) on Stone -- a lakebed, not a cliff
+        if (cs.surfaceMat == "Stone" && p.layer == WorldGenerator::kAquaticLayer) ++onRockyLakebed;
+        else if (cs.surfaceMat == "Stone") {
+            std::printf("[flora on Stone] species %s, layer %d at (%d, %d): surfaceY %d\n",
+                        p.species.c_str(), p.layer, p.worldX, p.worldZ, cs.surfaceY);
+            ++onCliff;
+        }
         if (cs.surfaceMat == "Snow") {                    // bare alpine cap — must be empty
             if (onSnow < 12)
                 std::printf("[flora on Snow] %s (species %s, layer %d) at (%d, %d): sampleSurface %s\n",
@@ -82,8 +90,8 @@ TEST(TerrainBiomeTest, FloraDoesNotLandOnCliffsSnowOrSeabed) {
         }
         if (cs.surfaceMat == "SnowGrass") ++onTaiga;     // snowy taiga — trees ALLOWED here
     }
-    std::printf("[flora] placements=%zu onSeabed=%ld onCliff=%ld onSnow=%ld onTaiga=%ld\n",
-                placements.size(), onSeabed, onCliff, onSnow, onTaiga);
+    std::printf("[flora] placements=%zu onSeabed=%ld onCliff=%ld onSnow=%ld onTaiga=%ld onRockyLakebed=%ld (aquatic)\n",
+                placements.size(), onSeabed, onCliff, onSnow, onTaiga, onRockyLakebed);
     EXPECT_EQ(onSeabed, 0) << "plants on the seabed";
     EXPECT_EQ(onCliff, 0) << "plants on bare-rock cliffs";
     EXPECT_EQ(onSnow, 0) << "plants on the bare permanent-snow cap (above treeline)";

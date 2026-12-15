@@ -42,7 +42,7 @@ def main():
     for v in api.debug("water_av_list").get("volumes", []): api.debug("water_av_destroy", {"id": v["id"], "discard": True})
     l, w = (int(v) for v in args.size.split("x"))
     box = {"x1": 2, "y1": 16, "z1": 0, "x2": 2 + l - 1, "y2": 17, "z2": w - 1}
-    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 9, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
+    vid = api.debug("water_av_create", {**box, "cellSize": 1 / 8, "backend": "gpu", "auto_sleep": False})["volume"]["id"]
     api.debug("place_water_box", {"target": "core", **{**box, "y2": 16}, "mass": 1.0})
     api.post("/api/camera", POSE)
     time.sleep(3.0)

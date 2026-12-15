@@ -12,7 +12,7 @@ import argparse, json, pathlib, statistics, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from water_bench import Api
 
-H, TOP, X0, Z0, L, W = 1.0 / 9.0, 16, 4, 2, 60, 60
+H, TOP, X0, Z0, L, W = 1.0 / 8.0, 16, 4, 2, 60, 60
 
 
 def destroy_all(api):

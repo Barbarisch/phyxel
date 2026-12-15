@@ -108,10 +108,7 @@ PYBIND11_EMBEDDED_MODULE(phyxel, m) {
     // Expose VoxelInteractionSystem
     py::class_<VoxelInteractionSystem>(m, "VoxelInteractionSystem")
         .def("place_voxel_at_hover", &VoxelInteractionSystem::placeVoxelAtHover)
-        .def("place_subcube_at_hover", &VoxelInteractionSystem::placeSubcubeAtHover)
-        .def("place_microcube_at_hover", &VoxelInteractionSystem::placeMicrocubeAtHover)
-        .def("break_hovered_subcube", &VoxelInteractionSystem::breakHoveredSubcube)
-        .def("break_hovered_microcube", &VoxelInteractionSystem::breakHoveredMicrocube)
+        .def("break_hovered_voxel", &VoxelInteractionSystem::breakHoveredVoxel)
         .def("has_hovered_cube", &VoxelInteractionSystem::hasHoveredCube);
 
     // Expose ChunkManager

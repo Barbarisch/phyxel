@@ -126,9 +126,9 @@ public:
     static inline bool s_farRippleOn = true;
     static inline float s_farRippleGain = 1.0f;
     /// 58.5 item 1 / §58 item 4 (a LOOK switch for the owner's call: the river's white sparkle on / toned down / off): the river ripple
-    /// layer's DRAWN slope and height scaled by this (1 = as simulated, the default; 0..1). Draw only - the layer's simulation, the
+    /// layer's DRAWN slope and height scaled by this (0.35 = measured default; 0..1). Draw only - the layer's simulation, the
     /// bodies it moves and the other layers are untouched. `s_riverLayer` = the frame's river layer (identity only, never read here).
-    static inline float s_riverRippleDrawGain = 1.0f;
+    static inline float s_riverRippleDrawGain = 0.35f;
     static inline const Core::Water::RippleLayer* s_riverLayer = nullptr;
     static constexpr size_t kRippleFloats = 4u * 512u * 512u;        ///< heights per frame slot (4 layers of 512 x 512, the manager's budget)
     bool scatterLegacy() const { return m_scatterLegacy; }
@@ -165,6 +165,7 @@ private:
     bool     m_horizonGuard = true;
     Core::Water::SeaSwellParams m_seaSwell; float m_seaTime = 0.0f; Core::Water::SeaDrawParams m_seaDraw;   // 55.5
     void pushSea(VkCommandBuffer cmd);
+    void pushTileRipple(VkCommandBuffer cmd, int rippleLayer);
     float    m_defaultClarity = 5.0f;   // 25.26 M (owner: "a slight murkiness... not much"; 5 m picked from the A/B sheets, 3 m read too strong on the creek)
     // 22: ripple heights, one host-coherent buffer of kFrames slots, bound as a dynamic storage buffer (set 1 binding 2)
     VkBuffer m_rippleBuffer = VK_NULL_HANDLE; VkDeviceMemory m_rippleMemory = VK_NULL_HANDLE; void* m_rippleMapped = nullptr;

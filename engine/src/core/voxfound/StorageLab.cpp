@@ -86,6 +86,7 @@ VoxelArea buildTerrainAreaReference(WorldGenerator& gen, glm::ivec3 o, glm::ivec
     a.originVoxel = o * kVoxelsPerM;
     a.grid.resize(sz * kVoxelsPerM);
     a.palette = {"air"};
+    if (gen.isEmpty()) return a;
     std::map<std::string, uint8_t> ids;
     auto idOf = [&](const std::string& name) -> uint8_t {
         auto it = ids.find(name);
@@ -152,6 +153,7 @@ VoxelArea buildTerrainArea(WorldGenerator& gen, glm::ivec3 o, glm::ivec3 sz) {
     a.originVoxel = o * kVoxelsPerM;
     a.grid.resize(sz * kVoxelsPerM);
     a.palette = {"air"};
+    if (gen.isEmpty()) return a;
     std::map<std::string, uint8_t> ids;
     auto idOf = [&](const std::string& name) -> uint8_t {
         auto it = ids.find(name);

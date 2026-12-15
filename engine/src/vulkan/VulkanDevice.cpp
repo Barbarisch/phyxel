@@ -67,6 +67,11 @@ void VulkanDevice::cleanup() {
         return;
     }
     m_cleanedUp = true;
+
+    // Every resource below may still be referenced by the most recently
+    // submitted frame. Destroying descriptor pools, sync objects, command
+    // pools, or swapchain resources before that work completes is invalid.
+    vkDeviceWaitIdle(device);
     
     // Cleanup rendering resources
     if (descriptorPool != VK_NULL_HANDLE) {
@@ -148,6 +153,10 @@ void VulkanDevice::cleanup() {
         if (inFlightFences.size() > i && inFlightFences[i] != VK_NULL_HANDLE) {
             vkDestroyFence(device, inFlightFences[i], nullptr);
         }
+    }
+    if (graphicsTimelineSemaphore_ != VK_NULL_HANDLE) {
+        vkDestroySemaphore(device, graphicsTimelineSemaphore_, nullptr);
+        graphicsTimelineSemaphore_ = VK_NULL_HANDLE;
     }
 
     // Cleanup compute resources
@@ -486,6 +495,10 @@ bool VulkanDevice::createLogicalDevice() {
             }
     }
 
+    uint32_t availableExtensionCount = 0;
+    vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableExtensionCount, nullptr);
+    std::vector<VkExtensionProperties> availableDeviceExtensions(availableExtensionCount);
+    vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableExtensionCount, availableDeviceExtensions.data());
     std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
     std::set<uint32_t> uniqueQueueFamilies = {
         indices.graphicsFamily.value(),
@@ -574,6 +587,7 @@ bool VulkanDevice::createLogicalDevice() {
         // docs/VoxelFoundationPlan.md F2.15f: like shaderDrawParameters, drawIndirectCount is a 1.2 FEATURE that must be
         // reported and enabled (VkPhysicalDeviceVulkan12Features), not implied by the version
         drawIndirectCountAvailable_ = false;
+        timelineSemaphoreAvailable_ = false;
         if (effective >= VK_API_VERSION_1_2) {
             VkPhysicalDeviceVulkan12Features v12{};
             v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -584,6 +598,7 @@ bool VulkanDevice::createLogicalDevice() {
                     vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceFeatures2"))) {
                 fn(physicalDevice, &f2);
                 drawIndirectCountAvailable_ = v12.drawIndirectCount == VK_TRUE;
+                timelineSemaphoreAvailable_ = v12.timelineSemaphore == VK_TRUE;
             }
         }
         LOG_INFO("Vulkan", std::string("C2 capability set: multiDrawIndirect=") +
@@ -591,6 +606,7 @@ bool VulkanDevice::createLogicalDevice() {
                  " drawIndirectFirstInstance=" + (drawIndirectFirstInstanceSupported_ ? "yes" : "NO") +
                  " gl_DrawID(1.1)=" + (shaderDrawParametersAvailable_ ? "yes" : "NO") +
                  " drawIndirectCount(1.2)=" + (drawIndirectCountAvailable_ ? "yes" : "NO") +
+                 " timelineSemaphore(1.2)=" + (timelineSemaphoreAvailable_ ? "yes" : "NO") +
                  " deviceApi=" + std::to_string(VK_VERSION_MAJOR(deviceApiVersion_)) + "." +
                  std::to_string(VK_VERSION_MINOR(deviceApiVersion_)));
     }
@@ -605,12 +621,13 @@ bool VulkanDevice::createLogicalDevice() {
     // VkPhysicalDeviceShaderDrawParametersFeatures; only VkPhysicalDeviceVulkan11Features would conflict with it)
     VkPhysicalDeviceVulkan12Features enable12{};
     enable12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-    enable12.drawIndirectCount = VK_TRUE;
+    enable12.drawIndirectCount = drawIndirectCountAvailable_ ? VK_TRUE : VK_FALSE;
+    enable12.timelineSemaphore = timelineSemaphoreAvailable_ ? VK_TRUE : VK_FALSE;
 
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     if (shaderDrawParametersAvailable_) createInfo.pNext = &enableSdp;
-    if (drawIndirectCountAvailable_) {
+    if (drawIndirectCountAvailable_ || timelineSemaphoreAvailable_) {
         enable12.pNext = const_cast<void*>(createInfo.pNext);
         createInfo.pNext = &enable12;
     }
@@ -620,20 +637,20 @@ bool VulkanDevice::createLogicalDevice() {
 
     createInfo.pEnabledFeatures = &deviceFeatures;
 
-    // GPU crash diagnostics: enable VK_NV_device_diagnostic_checkpoints when available (see
-    // cmdCheckpoint). Optional -- the device is created without it on hardware that lacks it.
+    // Optional diagnostics. Calibrated timestamps let asynchronous producers measure the
+    // submission-to-device-start interval directly instead of inferring it from fence wall time.
+    // Crash checkpoints remain optional as before.
     std::vector<const char*> enabledExtensions(deviceExtensions.begin(), deviceExtensions.end());
     {
-        uint32_t extCount = 0;
-        vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extCount, nullptr);
-        std::vector<VkExtensionProperties> available(extCount);
-        vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extCount, available.data());
-        for (const auto& e : available)
-            if (std::string(e.extensionName) == VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) {
+        for (const auto& e : availableDeviceExtensions) {
+            const std::string name(e.extensionName);
+            if (name == VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) {
                 enabledExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
                 checkpointsEnabled_ = true;
-                break;
             }
+            if (name == VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+                enabledExtensions.push_back(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+        }
     }
     createInfo.enabledExtensionCount = static_cast<uint32_t>(enabledExtensions.size());
     createInfo.ppEnabledExtensionNames = enabledExtensions.data();
@@ -650,7 +667,6 @@ bool VulkanDevice::createLogicalDevice() {
         LOG_ERROR_FMT("Vulkan", "Failed to create logical device! Error: " << result);
         return false;
     }
-
     vkGetDeviceQueue(device, indices.graphicsFamily.value(), 0, &graphicsQueue);
     if (drawIndirectCountAvailable_) {   // F2.15f
         pfnCmdDrawIndexedIndirectCount_ = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(
@@ -967,6 +983,37 @@ void VulkanDevice::createStorageBuffer(VkDeviceSize size, VkBuffer& buffer, VkDe
     );
 }
 
+void VulkanDevice::createGraphicsComputeStorageBuffer(VkDeviceSize size, VkBuffer& buffer,
+                                                        VkDeviceMemory& memory,
+                                                        VkBufferUsageFlags extraUsage) {
+    VkBufferCreateInfo bufferInfo{};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = size;
+    bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | extraUsage;
+    const uint32_t families[2] = {graphicsQueueFamily, asyncComputeQueueFamily};
+    if (hasDedicatedAsyncCompute()) {
+        bufferInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        bufferInfo.queueFamilyIndexCount = 2;
+        bufferInfo.pQueueFamilyIndices = families;
+    } else {
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
+    if (vkCreateBuffer(device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create graphics/compute shared buffer!");
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(device, buffer, &req);
+    VkMemoryAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc.allocationSize = req.size;
+    alloc.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(device, &alloc, nullptr, &memory) != VK_SUCCESS) {
+        vkDestroyBuffer(device, buffer, nullptr);
+        buffer = VK_NULL_HANDLE;
+        throw std::runtime_error("Failed to allocate graphics/compute shared buffer memory!");
+    }
+    VK_LOG_IF_FAILED(vkBindBufferMemory(device, buffer, memory, 0));
+}
+
 void VulkanDevice::createPersistentStagingBuffer(VkDeviceSize size, VkBuffer& buffer,
                                                    VkDeviceMemory& memory, void** mappedPtr) {
     createBuffer(
@@ -1003,6 +1050,20 @@ bool VulkanDevice::createSyncObjects() {
         }
     }
 
+    if (timelineSemaphoreAvailable_ && graphicsTimelineSemaphore_ == VK_NULL_HANDLE) {
+        VkSemaphoreTypeCreateInfo timelineInfo{};
+        timelineInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        timelineInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        timelineInfo.initialValue = graphicsSubmitSerial_;
+        VkSemaphoreCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        info.pNext = &timelineInfo;
+        if (vkCreateSemaphore(device, &info, nullptr, &graphicsTimelineSemaphore_) != VK_SUCCESS) {
+            LOG_ERROR("Vulkan", "Failed to create graphics timeline semaphore");
+            return false;
+        }
+    }
+
     LOG_INFO("Vulkan", "Sync objects created successfully");
     return true;
 }
@@ -1010,6 +1071,7 @@ bool VulkanDevice::createSyncObjects() {
 // Command buffer operations
 void VulkanDevice::deviceWaitIdle() {
     vkDeviceWaitIdle(device);
+    completedGraphicsSerial_ = graphicsSubmitSerial_;
 }
 
 void VulkanDevice::recreateSyncObjects() {
@@ -1023,10 +1085,13 @@ void VulkanDevice::recreateSyncObjects() {
             vkDestroyFence(device, inFlightFences[i], nullptr);
     }
     createSyncObjects();
+    completedGraphicsSerial_ = graphicsSubmitSerial_;
+    graphicsFenceSerial_.fill(0);
 }
 
 void VulkanDevice::waitForFence(uint32_t frameIndex) {
-    vkWaitForFences(device, 1, &inFlightFences[frameIndex], VK_TRUE, UINT64_MAX);
+    if (vkWaitForFences(device, 1, &inFlightFences[frameIndex], VK_TRUE, UINT64_MAX) == VK_SUCCESS)
+        completedGraphicsSerial_ = std::max(completedGraphicsSerial_, graphicsFenceSerial_[frameIndex]);
 }
 
 void VulkanDevice::resetFence(uint32_t frameIndex) {
@@ -1085,18 +1150,54 @@ bool VulkanDevice::submitCommandBuffer(uint32_t frameIndex) {
     VkSubmitInfo submitInfo{};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 
-    VkSemaphore waitSemaphores[] = {imageAvailableSemaphores[frameIndex]};
-    VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-    submitInfo.waitSemaphoreCount = 1;
+    VkSemaphore waitSemaphores[2] = {imageAvailableSemaphores[frameIndex], waterTimelineWaitSemaphore_};
+    VkPipelineStageFlags waitStages[2] = {
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
+    };
+    const bool waitForWater = waterTimelineWaitSemaphore_ != VK_NULL_HANDLE && waterTimelineWaitValue_ > 0;
+    if (waitForWater) {
+        auto& probe = waterTimelineWaitStats_;
+        ++probe.submissions;
+        probe.lastWaitValue = waterTimelineWaitValue_;
+        uint64_t counter = 0;
+        const VkResult counterResult = vkGetSemaphoreCounterValue(device, waterTimelineWaitSemaphore_, &counter);
+        if (counterResult == VK_SUCCESS) {
+            probe.lastCounterValue = counter;
+            if (counter < waterTimelineWaitValue_) {
+                ++probe.pendingAtSubmit;
+                probe.maxValuesBehind = std::max(probe.maxValuesBehind, waterTimelineWaitValue_ - counter);
+            } else {
+                ++probe.readyAtSubmit;
+            }
+        } else {
+            ++probe.counterErrors;
+        }
+    }
+    submitInfo.waitSemaphoreCount = waitForWater ? 2u : 1u;
     submitInfo.pWaitSemaphores = waitSemaphores;
     submitInfo.pWaitDstStageMask = waitStages;
 
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffers[frameIndex];
 
-    VkSemaphore signalSemaphores[] = {renderFinishedSemaphores[frameIndex]};
-    submitInfo.signalSemaphoreCount = 1;
+    const uint64_t nextSerial = graphicsSubmitSerial_ + 1;
+    VkSemaphore signalSemaphores[2] = {renderFinishedSemaphores[frameIndex], graphicsTimelineSemaphore_};
+    const bool signalTimeline = graphicsTimelineSemaphore_ != VK_NULL_HANDLE;
+    submitInfo.signalSemaphoreCount = signalTimeline ? 2u : 1u;
     submitInfo.pSignalSemaphores = signalSemaphores;
+
+    const uint64_t waitValues[2] = {0, waitForWater ? waterTimelineWaitValue_ : 0};
+    const uint64_t signalValues[2] = {0, signalTimeline ? nextSerial : 0};
+    VkTimelineSemaphoreSubmitInfo timelineInfo{};
+    if (waitForWater || signalTimeline) {
+        timelineInfo.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO;
+        timelineInfo.waitSemaphoreValueCount = submitInfo.waitSemaphoreCount;
+        timelineInfo.pWaitSemaphoreValues = waitValues;
+        timelineInfo.signalSemaphoreValueCount = submitInfo.signalSemaphoreCount;
+        timelineInfo.pSignalSemaphoreValues = signalValues;
+        submitInfo.pNext = &timelineInfo;
+    }
 
     VkResult result = vkQueueSubmit(graphicsQueue, 1, &submitInfo, inFlightFences[frameIndex]);
     if (result != VK_SUCCESS) {
@@ -1104,6 +1205,8 @@ bool VulkanDevice::submitCommandBuffer(uint32_t frameIndex) {
         if (result == VK_ERROR_DEVICE_LOST) logCheckpointsAfterDeviceLost();
         return false;
     }
+    graphicsSubmitSerial_ = nextSerial;
+    graphicsFenceSerial_[frameIndex] = nextSerial;
 
     return true;
 }
@@ -1563,7 +1666,9 @@ bool VulkanDevice::createDescriptorSetLayout() {
     lightBufferBinding.descriptorCount = 1;
     lightBufferBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     lightBufferBinding.pImmutableSamplers = nullptr;
-    lightBufferBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Forward shading reads local lights in fragment stages; the GI probe update also consumes
+    // this buffer to inject their visibility-tested bounce into the irradiance field.
+    lightBufferBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     // Atlas UV SSBO binding (binding 4)
     VkDescriptorSetLayoutBinding atlasUVBinding{};

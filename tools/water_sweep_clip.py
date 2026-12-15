@@ -40,7 +40,35 @@ def write_srt(path, cues, end):
 
 def record(ff, window, seconds, raw):
     return subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "30", "-t", str(seconds), "-i",
-                             f"title={window}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(raw)])
+                             f"title={window}", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(raw)],
+                            creationflags=getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0))
+
+
+def capture_quality(frames, duration, expected_seconds, minimum_fps=27.0):
+    """Evidence clips must contain real frames, not a nominal 30 fps stream with most frames dropped."""
+    frames = int(frames); duration = float(duration)
+    actual_fps = round(frames / duration, 2) if duration > 0.0 else 0.0
+    reasons = []
+    if duration < float(expected_seconds) * 0.95:
+        reasons.append(f"only {duration:.2f} of {expected_seconds:.2f} seconds")
+    if actual_fps < minimum_fps:
+        reasons.append(f"only {actual_fps:.2f} real frames/sec (need {minimum_fps:.2f})")
+    return {"ok": not reasons, "frames": frames, "duration": duration, "actual_fps": actual_fps,
+            "reason": "; ".join(reasons)}
+
+
+def require_capture_quality(ff, clip, expected_seconds):
+    """Probe encoded timestamps and reject a visually stuttery evidence take before it is captioned."""
+    probe = pathlib.Path(ff).with_name("ffprobe.exe")
+    if not probe.exists(): probe = shutil.which("ffprobe") or "ffprobe"
+    result = subprocess.run([str(probe), "-v", "error", "-count_frames", "-select_streams", "v:0",
+                             "-show_entries", "stream=nb_read_frames:format=duration", "-of", "json", str(clip)],
+                            capture_output=True, text=True, check=True)
+    data = json.loads(result.stdout); stream = data["streams"][0]
+    verdict = capture_quality(stream.get("nb_read_frames", 0), data.get("format", {}).get("duration", 0.0), expected_seconds)
+    if not verdict["ok"]:
+        raise RuntimeError(f"Rejected dropped-frame evidence capture {clip}: {verdict['reason']}")
+    return verdict
 
 
 def caption(ff, raw, srt, out, crop):
@@ -73,7 +101,7 @@ def wade_take(api, ff, a, mode):
     api.debug("water_coupling", {"characters": mode == "on"})
     api.post("/api/npc/remove", {"name": NPC})
     clear_volumes(api)
-    r = api.debug("water_av_create", {**CH_BOX, "cellSize": 1.0 / 9.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
+    r = api.debug("water_av_create", {**CH_BOX, "cellSize": 1.0 / 8.0, "transport": "eulerian", "backend": "auto", "auto_sleep": False})
     if "error" in r: raise SystemExit(f"create: {r}")
     api.debug("place_water_box", {"x1": 66, "y1": 16, "z1": 14, "x2": 77, "y2": 16, "z2": 15, "mass": DEPTH, "target": "core"})
     api.debug("water_av_realtime", {"on": True})

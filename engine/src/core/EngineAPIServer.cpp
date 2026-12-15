@@ -868,8 +868,10 @@ void EngineAPIServer::setupRoutes() {
     // GET /api/screenshot — Capture current frame as PNG file
     // Returns: { "path": "screenshots/screenshot_XXX.png", "width": N, "height": N }
     // ====================================================================
-    srv.Get("/api/screenshot", [this](const httplib::Request&, httplib::Response& res) {
-        json result = queueAndWait("capture_screenshot", json::object(), 10000);
+    srv.Get("/api/screenshot", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        if (req.has_param("format")) params["format"] = req.get_param_value("format");
+        json result = queueAndWait("capture_screenshot", params, 10000);
         if (result.contains("error")) {
             res.status = 500;
         }
@@ -1238,7 +1240,8 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_residents", params).dump(), "application/json");
     });
 
-    // POST /api/debug/gi_probe {skip_buried: bool, two_level_trace: bool} - probe-pass options A/B
+    // POST /api/debug/gi_probe {skip_buried: bool, two_level_trace: bool, phases: 1..32,
+    //                           batch_groups: 0..256} - probe-pass options/scheduling A/B
     // (GI-1, GI-2; docs/PerfProgram2026-09.md section 15). Each optional (omitted = unchanged); a
     // non-boolean refuses the request. Both default ON. Echoes both and gi_enabled.
     srv.Post("/api/debug/gi_probe", [this](const httplib::Request& req, httplib::Response& res) {
@@ -1788,7 +1791,7 @@ void EngineAPIServer::setupRoutes() {
         if (req.has_param("z")) params["z"] = std::stoi(req.get_param_value("z"));
         if (req.has_param("mixed_audit"))
             params["mixed_audit"] = std::stoi(req.get_param_value("mixed_audit"));
-        for (const char* k : {"lx", "ly", "lz", "nx", "ny", "nz"})
+        for (const char* k : {"lx", "ly", "lz", "nx", "ny", "nz", "extent"})
             if (req.has_param(k)) params[k] = std::stof(req.get_param_value(k));
         // x/y/z as FLOATS when a visibility probe is requested (a surface point is not a cell).
         if (req.has_param("lx")) {
@@ -2239,6 +2242,7 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_av_partial_wake", waterEndpoint("water_av_partial_wake"));   // 26.31
     srv.Post("/api/debug/water_av_kernel_timing", waterEndpoint("water_av_kernel_timing"));   // 26.31 measurement
     srv.Post("/api/debug/water_av_call_log", waterEndpoint("water_av_call_log"));   // D9 (WaterCore 53): the per-call log
+    srv.Post("/api/debug/water_gpu_sync", waterEndpoint("water_gpu_sync"));         // direct graphics-submit wait probe
     srv.Post("/api/debug/water_av_debris_tiles", waterEndpoint("water_av_debris_tiles"));     // 27.21 the debris water tiles kept
     srv.Post("/api/debug/water_av_tall", waterEndpoint("water_av_tall"));                     // 27.22 tall cells: the band
     srv.Post("/api/debug/water_av_line_sweeps", waterEndpoint("water_av_line_sweeps"));       // 28 the zebra line sweeps
@@ -2256,6 +2260,9 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_shore",          waterEndpoint("water_shore"));          // Phase G: the shoreline band
     srv.Post("/api/debug/water_coupling",       waterEndpoint("water_coupling"));       // Phase E: coupling status + A/B
     srv.Post("/api/debug/water_av_watch",       waterEndpoint("water_av_watch"));       // 20: per-frame surface recorder
+    srv.Post("/api/debug/water_wake_watch",     waterEndpoint("water_wake_watch"));     // measurement: frame-exact partial-wake state at points
+    srv.Post("/api/debug/water_patch_trace",    waterEndpoint("water_patch_trace"));    // measurement: generated-patch preparation/contact timeline
+    srv.Post("/api/debug/water_stage_watch",    waterEndpoint("water_stage_watch"));    // measurement: selected columns after each solver fill stage
     srv.Post("/api/debug/water_av_column",      waterEndpoint("water_av_column"));      // 26.13: the drawn surface at voxel columns (no read-back)
     srv.Post("/api/debug/water_av_river",       waterEndpoint("water_av_river"));       // 54 W5.1: the recorded river's current knobs
     srv.Post("/api/debug/water_av_river_reach", waterEndpoint("water_av_river_reach"));   // 54.2 W5.2: a simulated river reach
@@ -2271,6 +2278,7 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/water_av_record_tiles", waterEndpoint("water_av_record_tiles")); // §27 W1b: frozen tiles sleep into / wake from the record      // §27 W1: where a volume's water is (air / ground / unknown)
     srv.Post("/api/debug/water_surface_dump",   waterEndpoint("water_surface_dump"));
     srv.Post("/api/debug/water_edge_probe",     waterEndpoint("water_edge_probe"));     // 58.11: the water as drawn (volume / record + sea + edge lift) at points   // the surface field per sub-column over a rect (measurement)
+    srv.Post("/api/debug/water_disturbance_scan", waterEndpoint("water_disturbance_scan")); // frame-exact debug-9 components in world coordinates
     srv.Post("/api/debug/water_jet_scan",      waterEndpoint("water_jet_scan"));       // 21.7 S1: per-frame detached-run recorder
     srv.Post("/api/debug/water_droplets",       waterEndpoint("water_droplets"));       // 21: droplet crown state + ledger
     srv.Post("/api/debug/water_ripples",        waterEndpoint("water_ripples"));        // 22: ripple layer state
@@ -2699,6 +2707,29 @@ void EngineAPIServer::setupRoutes() {
             res.status = 503;
             res.set_content(err.dump(), "application/json");
         }
+    });
+
+    // Durable, bounds-scoped VoxFound room patch transactions. Preview edits
+    // remain in memory until commit; rollback points survive editor restarts.
+    auto patchPost = [this, &srv](const char* route, const char* action, int timeoutMs) {
+        srv.Post(route, [this, action, timeoutMs](const httplib::Request& req, httplib::Response& res) {
+            try {
+                json params = req.body.empty() ? json::object() : json::parse(req.body);
+                res.set_content(queueAndWait(action, params, timeoutMs).dump(), "application/json");
+            } catch (const json::exception& e) {
+                res.status = 400;
+                res.set_content(json({{"error", "Invalid JSON"}, {"detail", e.what()}}).dump(),
+                                "application/json");
+            }
+        });
+    };
+    patchPost("/api/world/patch/begin", "patch_begin", 60000);
+    patchPost("/api/world/patch/apply", "patch_apply", 60000);
+    patchPost("/api/world/patch/status", "patch_status", 30000);
+    patchPost("/api/world/patch/commit", "patch_commit", 60000);
+    patchPost("/api/world/patch/rollback", "patch_rollback", 60000);
+    srv.Get("/api/world/patches", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("patch_list", json::object(), 30000).dump(), "application/json");
     });
 
     // ====================================================================
@@ -4170,7 +4201,11 @@ void EngineAPIServer::setupRoutes() {
             try { params = json::parse(req.body); }
             catch (...) {}
         }
-        json result = queueAndWait("projects_open", params);
+        // A launcher-cold open may populate the global template library before
+        // loading the definition. Keep the HTTP/MCP path attached to that real
+        // operation instead of returning the default five-second timeout while
+        // the main thread continues switching projects behind the caller.
+        json result = queueAndWait("projects_open", params, 120000);
         res.set_content(result.dump(), "application/json");
     });
 
@@ -5577,12 +5612,15 @@ void EngineAPIServer::setupRoutes() {
 json EngineAPIServer::queueAndWait(const std::string& action, const json& params, int timeoutMs) {
     auto promise = std::make_shared<std::promise<json>>();
     auto future = promise->get_future();
+    auto requestState = std::make_shared<APIRequestState>();
 
     APICommand cmd;
     cmd.action = action;
     cmd.params = params;
     cmd.requestId = m_nextRequestId.fetch_add(1);
-    cmd.onComplete = [promise](json response) {
+    cmd.requestState = requestState;
+    cmd.onComplete = [promise, requestState](json response) {
+        requestState->markCompleted();
         promise->set_value(std::move(response));
     };
 
@@ -5591,9 +5629,16 @@ json EngineAPIServer::queueAndWait(const std::string& action, const json& params
     // Wait for the game loop to process the command
     auto status = future.wait_for(std::chrono::milliseconds(timeoutMs));
     if (status == std::future_status::timeout) {
-        return json{{"error", "Request timed out waiting for game loop"},
-                    {"action", action},
-                    {"timeout_ms", timeoutMs}};
+        // Expiry and game-loop dispatch race through one atomic transition.
+        // If expiry wins, the command is guaranteed not to execute later. If
+        // dispatch already won, wait for its real result instead of reporting a
+        // timeout for an operation that is already mutating engine state.
+        if (requestState->expireIfPending()) {
+            return json{{"error", "Request expired waiting for game loop"},
+                        {"expired", true},
+                        {"action", action},
+                        {"timeout_ms", timeoutMs}};
+        }
     }
 
     return future.get();

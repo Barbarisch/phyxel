@@ -1,12 +1,19 @@
 // WaterCore.md 58.8 (item 6) - the far ripple's rules (FarRipple.h; water_surface.frag's farRippleSlope is its line-for-line copy).
 #include <gtest/gtest.h>
 #include "core/water/FarRipple.h"
+#include "graphics/WaterSurfaceRenderPipeline.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
 using namespace Phyxel::Core::Water;
+
+// §61 stop 3: full-strength grid-scale river slopes produced regular near-white rectangles. The measured A/B in §58.12 found
+// gain 0.35 retained moving detail with zero near-white water pixels; this pins that accepted defect correction as the default.
+TEST(WaterRiverRippleLook, DefaultTonesTheGridScaleSpecularFacets) {
+    EXPECT_FLOAT_EQ(Phyxel::Graphics::WaterSurfaceRenderPipeline::s_riverRippleDrawGain, 0.35f);
+}
 
 namespace {
 constexpr float kPitch = 1.0f / 9.0f;

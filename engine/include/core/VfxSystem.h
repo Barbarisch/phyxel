@@ -108,6 +108,7 @@ struct VfxProjectileParams {
     float lightRadius = 8.0f;
     float lightIntensity = 2.5f;
     std::string arrivalEffect = "fireball"; // burst preset spawned on arrival ("" = none)
+    VfxPositionProvider anchorTarget; // optional live target; keeps visual and gameplay aim aligned
 };
 
 // Parameters for a sustained beam (Phase 2): a flickering line of glowing
@@ -255,6 +256,7 @@ private:
         glm::vec3 trailColor{1.0f};  // intensity-scaled
         int   lightId = -1;
         std::string arrivalEffect;
+        VfxPositionProvider anchorTarget;
         bool  active = false;
     };
 

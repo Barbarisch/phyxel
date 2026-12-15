@@ -10,9 +10,11 @@
 
 #include "core/water/WaterCore.h"
 #include "core/water/WaterSurfaceMesh.h"   // 29 S1: SurfaceColumn / WaterSurfaceField (the host writes into the device field)
+#include "core/water/WaterOutputSlots.h"
 #include "vulkan/ComputePipeline.h"
 #include <vulkan/vulkan.h>
 #include <chrono>
+#include <climits>
 #include <array>
 #include <map>
 #include <memory>
@@ -40,13 +42,14 @@ struct WcPush {
     float vcBand = 0.02f;       ///< 26.21: SolverParams::volumeCorrectionBand (wc_classify mode 0)
     int32_t tallY = -1;         ///< 27.22: the tall layer's grid y (the cell under the band's floor); -1 = no tall cells
     int32_t tallOff = 0;        ///< 27.22: Bricks[] offset of the per-column tall heights (dense column x + nx z)
+    int32_t worldOy = 0;        ///< world-cell y of local row zero (seeded record floors are stored in world metres)
     void setSurfaceGhost(bool on) { flags = (flags & ~1) | (on ? 1 : 0); }
     void setFrozenOn(int v) { flags = (flags & ~6) | ((v & 3) << 1); }
     void setCarryMeasure(bool on) { flags = (flags & ~8) | (on ? 8 : 0); }
     void setOwnTopAtRecord(bool on) { flags = (flags & ~16) | (on ? 16 : 0); }   // 58.11: the mesher's corners keep the field's own top at a recorded neighbour
     int frozenOn() const { return (flags >> 1) & 3; }
 };
-static_assert(sizeof(WcPush) == 124, "WcPush must match the GLSL push block");
+static_assert(sizeof(WcPush) == 128, "WcPush must match the GLSL push block");
 
 /// A pump or sink on the device (shaders/wc_sources.comp GpuSource, 32 bytes).
 struct GpuSource {
@@ -86,6 +89,7 @@ struct GpuBoundary {
 static_assert(sizeof(GpuBoundary) == 64, "GpuBoundary must match the GLSL struct (wc_boundary.comp)");
 
 struct GpuStepStats {
+    uint64_t callId = 0;              ///< submitted call these measurements belong to (per volume; 0 = none collected)
     int    ticks = 0;
     int    substepsLast = 0;         ///< the substep count used for every tick of the call (CFL from the last known max speed, see step())
     int    sweeps = 0;
@@ -103,6 +107,18 @@ struct GpuStepStats {
     double hostAfterMs = 0.0;        ///< 26.6: after the fence (the halo check)
     double submitWaitMs = 0.0;       ///< 26.6: of gpuMs, the submission and the fence wait (the GPU's own time + overhead)
     double deviceMs = 0.0;           ///< 26.15: the GPU's own time for the call's main submission (timestamps; 0 = unsupported)
+    uint64_t deviceStartTick = 0, deviceEndTick = 0; ///< raw device clock, for cross-queue overlap attribution
+    // Low-perturbation attribution: host clocks plus the whole-call timestamp pair that is already
+    // recorded on every call. Per-stage timestamps also add no synchronization.
+    double hostRecordMs = 0.0;        ///< CPU from beginning command construction through vkQueueSubmit
+    double fenceWaitMs = 0.0;         ///< CPU blocked while collecting this asynchronous call
+    double hostCollectMs = 0.0;       ///< all CPU time inside finishCall, including fenceWaitMs
+    double submitToCollectMs = 0.0;   ///< wall age when collected; may include queue delay, so not GPU device time
+    double inFlightBeforeWaitMs = 0.0;///< wall time from submit until the host entered its fence wait
+    double queueBeforeDeviceMs = 0.0; ///< submit-to-signal minus timestamped device work: GPU work/queueing ahead of this call
+    double queueBeforeDeviceCalibratedMs = 0.0; ///< calibrated device clock: submit start to the command's TOP_OF_PIPE timestamp
+    double calibrationMaxDeviationMs = 0.0; ///< Vulkan's uncertainty bound for the calibrated timestamp (0 = unavailable)
+    bool queueCalibrationAvailable = false;
     // 26.6 P2a: brick storage
     int    bricks = 0;               ///< bricks stored after this call (a dense volume: all of its brick box)
     int    brickHeight = 8;          ///< 26.17: cells per brick along y (a brick is 8 x brickHeight x 8)
@@ -180,6 +196,10 @@ static_assert(sizeof(PressureWindowReq) == 64, "wc_body_pressure.comp Req");
 
 class WaterCoreGpu {
 public:
+    /// Packed host readback for the overwhelmingly common single-run surface column:
+    /// top, bottom, u, w, body-at-surface and dense-column index. The recorded rest top
+    /// already has an authoritative host mirror and is restored by readSurface().
+    static constexpr VkDeviceSize kOneRunSurfaceRecordBytes = 6 * sizeof(float);
     struct Buffer {
         VkBuffer       buf = VK_NULL_HANDLE;
         VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -187,7 +207,7 @@ public:
         void*          mapped = nullptr;   // staging only
         VkDeviceSize   made = 0;           ///< L3 (41): the VkBuffer's own size (>= bytes when a kept buffer was adopted)
         VkDeviceSize   held = 0;           ///< L3 (41): the device memory it holds (the driver's size for `made`)
-        VkDeviceSize   zeroed = 0;         ///< 58 item 1: a KEPT host buffer's bytes [0, zeroed) already cleared by pumpKeptClear
+        VkDeviceSize   zeroed = 0;         ///< 58 item 1: a KEPT buffer's bytes [0, zeroed) cleared, or scheduled on the pending clear fence
     };
     struct Volume {
         GridSpec spec;
@@ -218,7 +238,16 @@ public:
         bool tablesDirty = true;         ///< the map / slot / column tables changed since they were last uploaded
         int storedCount = 0;             ///< bricks stored (kept by applyResidency)
         std::vector<uint32_t> hostOcc;   ///< dense occupancy from the last upload (new bricks are filled from it)
-        std::vector<float> hostSolid;    ///< dense (s, q, wake, ledger) from the last setSolids
+        std::vector<float> hostSolid;    ///< boxed (s, q, wake, ledger) from the last setSolids; x-fastest in hostSolidLo..hostSolidHi
+        glm::ivec3 hostSolidLo{0}, hostSolidHi{-1};
+        bool hostSolidIndex(const glm::ivec3& c, size_t& i) const {
+            if (hostSolidHi.x < hostSolidLo.x || hostSolidHi.y < hostSolidLo.y || hostSolidHi.z < hostSolidLo.z ||
+                c.x < hostSolidLo.x || c.y < hostSolidLo.y || c.z < hostSolidLo.z ||
+                c.x > hostSolidHi.x || c.y > hostSolidHi.y || c.z > hostSolidHi.z) return false;
+            const glm::ivec3 d = hostSolidHi - hostSolidLo + glm::ivec3(1), q = c - hostSolidLo;
+            i = static_cast<size_t>(q.x) + static_cast<size_t>(d.x) * (q.y + static_cast<size_t>(d.y) * q.z);
+            return i * 4 + 3 < hostSolid.size();
+        }
         std::vector<int> sourceCells;    ///< dense indices of the pumps (their bricks stay stored)
         Buffer bnd;                      ///< 54.2: HOST-VISIBLE GpuBoundary array (allocated by setBoundaries; empty = none)
         int boundaryCount = 0;           ///< 54.2: prescribed-surface columns run each tick
@@ -231,9 +260,17 @@ public:
         int lastTravelForTest = 0;   ///< 26.23 diagnostic: the travel the residency allowed this call (cells)   ///< 26.23 diagnostic: packed bricks holding LIQUID at the call's start
         double unstoredM3 = 0.0;          ///< water the last upload could not store (counted, never silent)
         Buffer f, fOrig, fPrev, u, v, w, uOld, vOld, wOld, occ, src, liq, diag, rhs, p, res;
+        Buffer seedFloor;              ///< 66 L6: exact physical bottom of the seeded surface run per dense column (0 = none/aligned)
+        bool anySeedFloor = false;      ///< 66 L8: at least one seeded column still has its activation-only floor barrier
+        int seedFloorColumns = 0;       ///< 66 L8: exact count, for dispatch gating and measurable activation diagnostics
         Buffer pg;                       ///< 50.6d: per cell, this substep's still-water guess (scratch); the sweeps solve p - pg
         Buffer fLo;                      ///< 26.10: per cell, the part of the transport's fill change the float store could not hold
         Buffer valA, valB, knownA, knownB, first, keep, dropped, part, part2, out;
+        Buffer levelDelta;                ///< 66: host-written fill change per real (production 1/8 m) water column (applied without waking it)
+        bool levelExchangePending = false;
+        bool levelCapacityValid = false;  ///< levelDelta holds the previous fenced call's exact device-side upward room
+        double levelExchangeElapsed = 0.0;
+        long levelExchangeFaces = 0; double levelExchangeFill = 0.0; float levelExchangeMax = 0.0f;   ///< 66: cumulative diagnostics
         VkDeviceSize stagingEnd = 0;     ///< the staging buffer's size (the end of the bricks region)
         Buffer sources;                  ///< GpuSource array (device-local; kMaxSources)
         Buffer momentum;                 ///< 26.26: HOST-VISIBLE, 2 vec4 per record (pos rel. to the origin, radius | momentum, max speed)
@@ -246,6 +283,7 @@ public:
         std::array<uint32_t, 3> lastCount{}, copied{};   ///< 26.11: per list (one-run, births, multi-run): last call's length (the next copy is
                                                          ///< predicted from it) and how many entries the staging holds
         bool listsSized = false;         ///< 26.11: false until a first call measured the lists (the first copy takes every column)
+        long listCompletionSubmits = 0;  ///< Calls that needed a second, synchronous list copy after their main fence.
         Buffer solid;                    ///< 20 (moving solids): vec4 per cell = (s, q m^3/s, wake seconds, ledger 0/1); all zero = no body (every rule as before)
         VkDeviceSize offSolid = 0;       ///< staging region of the solid buffer (cells x 16 B)
         bool  solidRatesPending = false; ///< setSolids uploaded new fields: the next step computes q and the ledger marks first (wc_classify mode 1)
@@ -262,6 +300,11 @@ public:
         glm::ivec3 solidWakeLo{0}, solidWakeHi{-1};   ///< the bodies' whole box (s, wake, fresh): the partial wake's columns
         int   solidLowY = 1 << 30;       ///< 27.22e: the lowest grid y a body (or its wake) holds (1 << 30 = none) - the tall floor stays under it
         Buffer stageCap;                 ///< 26.10 test hook: f after each stage of the last tick (host-visible, s_stageCapture)
+        Buffer stagePointCap;            ///< targeted live diagnostic: selected x/z columns after each fill stage
+        std::vector<glm::ivec2> stagePointCells;
+        bool stagePointRecording = false;
+        int stagePointSlots = 0, stagePointBase = 0;
+        static constexpr int kStagePointChannels = 7;   ///< f, then the -/+ u, v and w faces surrounding each captured cell
         Buffer unitCap;                  ///< 26.31 measurement: the unit map (per 8 x 2 x 8 unit: KE, max |df|, mass) of the last call (s_unitCapture)
         bool unitPending = false;        ///<   the call in flight copies it
         std::vector<glm::vec4> hostUnits; ///<   the collected call's map (bn.x x nuy x bn.z, x fastest), empty = none
@@ -282,6 +325,12 @@ public:
         float unitsDt = 1.0f / 60.0f;    ///< 27.26: the collected call's tick (s)
         double quietRef = 0.0;           ///< 27.26: the volume's quiet time in 1/60 s ticks (quietTicks = its integer part)
         std::vector<char> colFrozen, colWake;   ///< frozen now; a wake asked for since the last call
+        // Measurement-only host state from the most recent partial-wake update. These arrays do
+        // not affect residency or solver inputs; they let a frame-exact diagnostic distinguish a
+        // direct wake from the grown awake margin at a visible disturbance coordinate.
+        std::vector<char> colWokeLast, colMovingLast, colAwakeLast, colTransitionLast;
+        uint64_t partialWakeSerial = 0;
+        bool wakeAllLast = false;
         /// 50.6f SETTLING: a stored, awake column whose energy passes the freeze test's KE bound (only its level still moves) - its
         /// faces are damped at restDamping (FaceOps mode 11). Bricks[tallOff + dColumns + bx + bn.x bz] holds the flags on the device.
         std::vector<char> colEnergyQuiet, colSettle;
@@ -338,10 +387,15 @@ public:
         size_t growWant = 0;            ///< slots a call could not store - the next call grows to hold them (held one call, counted)
         long poolGrows = 0;
         bool uploadPrepared = false;   ///< L4 (42): uploadPrepare wrote the staging; uploadSubmit has not sent it yet
+        std::array<VkCommandBuffer, 2> uploadCmds{VK_NULL_HANDLE, VK_NULL_HANDLE};   ///< 58.3: a paced upload's submitted buffers, reclaimed when uploadFence signals
+        uint32_t uploadCmdCount = 0;
+        VkFence uploadFence = VK_NULL_HANDLE;   ///< the paced upload is queued, but the volume is not live until this signals
         int tallColumns = 0;           ///< columns with H > 1 while active
         VkQueryPool callTs = VK_NULL_HANDLE;   ///< 26.15: two timestamps round every step call - the device's own time, live
         int tsCount = 0;                 ///< stamps written this call
         std::array<int, 512> tsLabel{};   ///< the stage each stamp closes (D9: 512 - a call log row stamps every tick and substep)
+        std::array<uint8_t, 512> tsBegin{}; ///< sampled call log: 1 = this query begins tsLabel, 0 = it ends it
+        int tsSelected = 0;              ///< 0 = full legacy timing; >0 = only this stage is sampled
         Buffer births;                   ///< 21 (droplets): per column 8 floats (wc_column_ops mode 4 records, mode 5 returns a scrap; 51.11)
         VkDeviceSize offBirths = 0;
         bool dropletsOn = false;         ///< run the birth pass after every tick
@@ -360,23 +414,42 @@ public:
         bool surfaceValid = false;       ///< Phase F: staging holds a surface field from the last step
         // 26.16: one call in flight (ASYNC) - what the host reads of a call is copied out of staging when it is collected
         bool async = false, inFlight = false;
+        bool preparationHold = false;       ///< patch tiles may seed/draw, but no water tick runs before held input is released
         VkFence callFence = VK_NULL_HANDLE;
         VkCommandBuffer callCmd = VK_NULL_HANDLE;
         struct Pending {
-            int n = 1, ticks = 0; bool capture = false;
+            int n = 1, ticks = 0; bool capture = false, stagePoints = false, surfaceOnly = false;
             SolverParams params;
             std::chrono::steady_clock::time_point t0, tResidency, tSubmit;
             GpuStepStats st;
             std::vector<int> surfCols;   ///< 26.33: the column entries this call's surface covered (empty = every column)
+            std::vector<float> stageMomentum; ///< targeted diagnostic: the eight-float records applied before this call
             uint64_t callId = 0;         ///< 27.15: this call's number (callsSubmitted when it was submitted)
+            uint64_t readyValue = 0;      ///< async-compute timeline value signalled by this call
+            uint64_t graphicsWaitValue = 0, graphicsCounterAtSubmit = 0;
+             uint64_t calibratedDeviceTick = 0, calibrationMaxDeviationNs = 0;
+             double calibrationToSubmitMs = 0.0;
+             bool calibrated = false;
+             std::array<uint32_t, 3> surfaceCopied{}; ///< entries requested from one-run, births and multi-run lists
             float dt = 1.0f / 60.0f;     ///< 27.26: the call's tick
             bool speedLane = false;      ///< 27.23 W1e: read the max speed from out[0].w
+            // D9 performance diagnosis: the exact surface workload recorded into this
+            // call.  These are observation-only host counters; no solver input reads them.
+            int fullColumns = 0, stepColumns = 0, denseColumns = 0, surfaceColumns = 0;
+            int surfaceKernelDispatches = 0, surfaceMeshDispatches = 0, surfaceMeshPrimaryThreads = 0;
+            int hostSurfaceWrites = 0;
+            bool surfacePartial = false, surfaceFullRequested = false;
+            bool meshFull = false, meshFullRequested = false, outputMeshFull = false;
+            bool levelExchangeApplied = false;
         } pend;
         uint64_t callsSubmitted = 0;                     ///< 27.15: calls submitted so far
         long surfaceOnlyCalls = 0;                       ///< 58.3: calls an asleep volume submitted only to carry host surface writes
         uint64_t surfCallId = 0;                         ///< 27.15: the call whose surface hostSurf holds (0 = none yet)
+        uint64_t surfaceReadyValue = 0;                  ///< timeline value of the current versioned draw output
         GpuStepStats lastStats; bool haveLast = false;   ///< the last collected call's stats (ASYNC returns them)
         std::vector<char> hostSurf;                      ///< the collected call's packed surface lists (one-run, multi-run records)
+        std::vector<Core::Water::SurfaceColumn> hostSurfaceDense; ///< 66: last collected whole surface, partial calls patched in place
+        bool hostSurfaceDenseValid = false;              ///< true after its first every-column surface collection
         std::vector<char> hostBirths;                    ///< the collected call's packed birth list
         std::array<uint32_t, 3> hostCount{};             ///< their lengths (one-run, births, multi-run)
         std::vector<int> hostSurfCols;                   ///< 26.33: the column entries the collected surface covers (empty = every column)
@@ -386,7 +459,13 @@ public:
         // 29 S1 THE SURFACE ON THE DEVICE (docs/WaterCore.md 29): the dense surface field (a SurfaceColumn per dense column, written by
         // wc_surface for every column it covers), the host's solid tops it reads, the mesh wc_surface_mesh makes from it (corners
         // 16 floats + a meta word per column, the extras list, the indirect draw's args), the host's writes (surfUp: [records | solid tops])
-        Buffer surfDense, solidTopD, meshCorners, meshMeta, meshList, meshArgs, meshArgsHost, surfUp;
+        static constexpr int kSurfaceOutputSlots = 3;
+        Buffer surfDense, solidTopD, surfaceRestTop, meshArgsHost, surfUp;
+        std::array<Buffer, kSurfaceOutputSlots> surfDraw, meshCorners, meshMeta, meshList, meshArgs;
+        WaterOutputSlots surfaceSlots{kSurfaceOutputSlots};
+        int surfaceWriteSlot = -1;
+        std::vector<float> hostSurfaceRestTop;   ///< per dense column; 0 means no recorded activation reference
+        int prepMeshX0 = INT_MAX, prepMeshZ0 = INT_MAX, prepMeshX1 = -1, prepMeshZ1 = -1;
         uint32_t meshListCap = 0;
         uint64_t serial = 0;             ///< unique per volume (WaterCoreGpu lifetime) - the renderer's descriptor sets are keyed by it
         std::vector<std::pair<uint32_t, Core::Water::SurfaceColumn>> surfPending;   ///< host writes for the next call (later ones win)
@@ -407,7 +486,7 @@ public:
         struct Motion { bool fresh = false; int riseCols = 0, flowCols = 0; float maxRise = 0.0f, maxFlow = 0.0f; int x0 = 0, x1 = -1, z0 = 0, z1 = -1; float y0 = 0.0f, y1 = 0.0f; } motion;
     };
     enum Kernel : int { FillAdvect = 0, VelAdvectU, VelAdvectV, VelAdvectW, FaceOpsU, FaceOpsV, FaceOpsW,
-                        ColumnOps, Classify, Rbgs, ExtrapU, ExtrapV, ExtrapW, Reduce, Sources, Surface, Bricks, Momentum, Tall, RbgsLine, SurfaceMesh, BodyPressure, Mg, Boundary, KernelCount };   // 54.2: + Boundary (prescribed-surface columns)   // 50.7: + Mg (MGPCG)   // 31: + BodyPressure   // 28: + RbgsLine (zebra line sweeps)   // 27.22: + Tall (collapse / expand)   // 29 S1: + SurfaceMesh
+                        ColumnOps, Classify, Rbgs, ExtrapU, ExtrapV, ExtrapW, Reduce, Sources, Surface, SurfaceReadback, Bricks, Momentum, Tall, RbgsLine, SurfaceMesh, BodyPressure, Mg, Boundary, KernelCount };   // 54.2: + Boundary (prescribed-surface columns)   // 50.7: + Mg (MGPCG)   // 31: + BodyPressure   // 28: + RbgsLine (zebra line sweeps)   // 27.22: + Tall (collapse / expand)   // 29 S1: + SurfaceMesh
     static constexpr size_t kMaxMapEntries = 4u << 20;   ///< 26.6: brick-map cap (16 MB) - a larger box is refused (world scale is P5)
     static constexpr int kMaxSources = 64;
     static constexpr int kMaxMomentum = 256;   ///< 26.26: momentum records a call can take (more are counted as dropped)
@@ -420,6 +499,9 @@ public:
 
     bool init(VkDevice device, VkPhysicalDevice physical, VkQueue queue, uint32_t queueFamily,
               const std::string& shaderDir, std::string* err);
+    bool initAsync(VkDevice device, VkPhysicalDevice physical, VkQueue queue, uint32_t queueFamily,
+                   uint32_t graphicsQueueFamily, VkSemaphore graphicsTimeline,
+                   const std::string& shaderDir, std::string* err);
     void shutdown();
     bool ready() const { return m_device != VK_NULL_HANDLE && m_pool != VK_NULL_HANDLE; }
     /// 26.9: the projection starts from the still-water pressure of the water as it is now (classify mode 2), not 0.
@@ -497,6 +579,13 @@ public:
     /// between the moving water and the frozen ones) - it stays as a margin of safety (cheap: a few thousand flags)
     static inline bool s_residencyCheckForTest = false, s_residencyCopyAllForTest = false;
     static inline long s_residencyMismatchForTest = 0, s_residencyCallsCheckedForTest = 0, s_residencyRestrictedCallsForTest = 0;
+    static inline long s_residencyFirstMismatchCallForTest = -1;
+    static inline int s_residencyFirstMismatchMapForTest = -1, s_residencyFirstMismatchNeedForTest = -1, s_residencyFirstMismatchFullForTest = -1;
+    static inline int s_residencyFirstMismatchActiveForTest = -1, s_residencyFirstMismatchFrozenForTest = -1;
+    static inline int s_residencyFirstMismatchBxForTest = -1, s_residencyFirstMismatchByForTest = -1, s_residencyFirstMismatchBzForTest = -1;
+    static inline int s_residencyFirstMismatchSourceBxForTest = -1, s_residencyFirstMismatchSourceByForTest = -1, s_residencyFirstMismatchSourceBzForTest = -1;
+    static inline int s_residencyFirstMismatchSourceActiveForTest = -1, s_residencyFirstMismatchSourceFrozenForTest = -1;
+    static inline int s_residencyFirstMismatchSourceRecord0ForTest = 0, s_residencyFirstMismatchSourceRecord1ForTest = 0;
     /// 26.10 test hook: copy f after every stage of each single-tick, single-substep call and sum it on the host in double -
     /// exact per-stage mass changes (the device's own sums are float). s_stageDm[k] accumulates stage k's change in cell
     /// fractions: 0 between calls, 1 sources, 2 transport gather, 3 transport carry, 4 ledger, 5 compaction, 6 rest of the
@@ -507,17 +596,59 @@ public:
     /// 50.6e: the same stages' GROSS change - the largest |df| of a cell (max over the captured calls) and the sum of |df|
     static inline double s_stageAbsMax[kStages] = {}, s_stageAbsSum[kStages] = {};
     static inline long s_stageCalls = 0;
+    /// Targeted live counterpart to s_stageCapture. It copies only the selected columns after
+    /// each fill stage, avoiding the full-volume nine-copy probe that changes the lake timing.
+    struct StagePointRow {
+        double t = 0.0;
+        uint64_t call = 0;
+        glm::ivec3 origin{0}, dims{0};
+        float h = 0.0f;
+        int ticks = 0, substeps = 0, slots = 0, momentumRecords = 0;
+        int disturbanceCentres = 0, sourceCount = 0;
+        float bedManning = 0.0f, pondFriction = 0.0f;
+        std::vector<float> top, sumF;   ///< slot-major, then point; each tick has between, 6 per substep, residue, births
+        std::vector<float> surfaceFaces; ///< slot-major, point, then u-, u+, v-, v+, w-, w+ at that slot's top wet cell
+        std::vector<float> maxFaceSpeed; ///< slot-major, point, then max |u|, |v|, |w| over the captured column
+        std::vector<float> maxFaceValue; ///< signed face value that supplied maxFaceSpeed
+        std::vector<int> maxFaceY;       ///< local y of that signed face value
+        std::vector<float> momentum;     ///< eight floats per record: local xyz, radius, momentum xyz, max-speed/type
+    };
+    static inline bool s_stagePointCapture = false;
+    static inline double s_stagePointT0 = 0.0;
+    static inline std::vector<glm::vec2> s_stagePointWorld;
+    static inline std::vector<StagePointRow> s_stagePointRows;
     /// 26.11 test hook: GPU time per stage of single-tick, single-substep calls (timestamps; ms accumulated in s_tsMs[label]).
     enum TsLabel : int { TsStart = 0, TsResidency, TsSources, TsTransport, TsVelAdvect, TsCompaction, TsForces, TsClassify, TsSweeps,
-                         TsVelUpdate, TsExtrapolate, TsSettle, TsSweepBirths, TsBrickRecord, TsReduce, TsSurfaceKernel, TsSurfaceCopy, TsReduceSurface, TsLabelCount };
+                         TsVelUpdate, TsExtrapolate, TsSettle, TsSweepBirths, TsBrickRecord, TsReduce, TsSurfaceKernel, TsSurfaceCopy,
+                         TsSurfaceDrawCopy, TsSurfaceMesh, TsSurfaceHostCopy, TsReduceSurface, TsLabelCount };
     static inline bool s_kernelTiming = false;
     /// D9 (WaterCore §53): when on, every call's collection appends a row - the host's fence wait, submit-to-signal, the device's own
     /// time, ticks / substeps / bricks / dispatches, and the device ms per stage (the stamps are armed on EVERY call while on; each
-    /// stamp adds a barrier, so the log perturbs what it measures - compare a run with it off). tMs = steady clock at the collection.
-    struct CallLogRow { double tMs = 0.0, waitMs = 0.0, submitToSignalMs = 0.0, inFlightMs = 0.0, deviceMs = 0.0;
-                        int ticks = 0, substeps = 0, bricks = 0, dispatches = 0, stamps = 0; std::array<double, 18> stageMs{}; };
+    /// timestamp is observation-only and adds no synchronization. tMs = steady clock at the collection.
+    struct CallLogRow { uint64_t callId = 0; double tMs = 0.0, waitMs = 0.0, submitToSignalMs = 0.0, inFlightMs = 0.0, deviceMs = 0.0;
+                        uint64_t deviceStartTick = 0, deviceEndTick = 0;
+                        double queueBeforeDeviceCalibratedMs = 0.0, calibrationMaxDeviationMs = 0.0;
+                        bool queueCalibrationAvailable = false;
+                        uint64_t graphicsWaitValue = 0, graphicsCounterAtSubmit = 0;
+                        uint64_t waterReadyValue = 0, waterCounterAtCollect = 0;
+                        bool fenceReadyAtCollect = false;
+                        std::array<uint32_t, 3> surfaceCopied{}, surfaceLists{};
+                        uint64_t surfaceCopiedBytes = 0, surfaceListBytes = 0;
+                        int ticks = 0, substeps = 0, sweeps = 0, bricks = 0, stepSlots = 0;
+                        int awakeColumns = 0, frozenColumns = 0, movingColumns = 0, settlingColumns = 0;
+                        uint64_t volumeSerial = 0; glm::ivec3 volumeOrigin{0}, volumeDims{0};
+                        int fullColumns = 0, stepColumns = 0, denseColumns = 0, surfaceColumns = 0;
+                        int surfaceKernelDispatches = 0, surfaceMeshDispatches = 0, surfaceMeshPrimaryThreads = 0;
+                        int hostSurfaceWrites = 0;
+                        bool surfacePartial = false, surfaceFullRequested = false;
+                        bool meshFull = false, meshFullRequested = false, outputMeshFull = false;
+                        bool levelExchangeApplied = false;
+                        int dispatches = 0, barriers = 0, stamps = 0, sampledStage = 0;
+                        uint64_t sampledStageStartTick = 0, sampledStageEndTick = 0;
+                        std::array<double, TsLabelCount> stageMs{}; };
     static inline bool s_callLog = false;
     static inline std::vector<CallLogRow> s_callLogRows;
+    static inline int s_callLogNextStage = 1;
     /// 26.31 measurement: copy each call's unit map (the rest reductions' per-unit partials: x = sum f |v|^2 / 2, y = max |f - fPrev|
     /// over the call's last tick, z = sum f; per 8 x 2 x 8 cells, world-aligned) to the host - what a partial wake would read.
     static inline bool s_unitCapture = false;
@@ -572,11 +703,27 @@ public:
     static inline int   s_levelWakeCalls = 180;   ///< 58.16: 3 s - a passing wave's level lasts well under that
     static inline int   s_levelWakeCooldown = 1 << 30;   ///< 58.16: once per column per disturbance (an explicit wake re-arms it)
     static inline int   s_levelWakeHold = 60;   ///< 58.15: calls the disc stays lifted after the last level step was seen
+    /// 66: pass a resting level difference through frozen brick columns without waking them. TEST may turn it off for the red
+    /// control; shipped on. The transfer is conservative and does not alter the disturbance disc or brick residency.
+    static inline bool  s_levelExchange = true;
+    static inline float s_levelExchangeHalfS = 0.35f;  ///< local half-time; the frozen network spreads the step into a wider slope
+    static inline float s_levelExchangeStopMm = 1.5f;  ///< below this neighbouring difference the slope is continuous enough to rest
+    static inline float s_levelExchangeMaxMm = 50.0f;  ///< larger profiles are waves/terrain mismatches for the solver, not a frozen seam
+    static inline float s_levelExchangeIntervalS = 0.05f;   ///< batch conservative writes and frozen-surface refreshes at 20 Hz
     /// 27.14 measurement: ticks a column must stay quiet before it freezes (0 = the volume's restTicks, 30 = 0.5 s). A pond-wide
     /// slosh (46 m, 1 m deep: ~30 s period) is still at its turn for longer than 0.5 s. water_av_partial_wake {rest_ticks}.
     static inline int s_columnRestTicks = 0;
     /// 26.33 measurement: surface reads that kept the frozen columns (WaterPartialWakeTest asserts they happened).
     static inline long s_partialSurfaceReads = 0;
+    /// Performance contract: once collect built the authoritative dense host surface, readSurface must copy it rather than decode
+    /// the same packed records a second time. Test counters are charged once per call, not in the hot per-record loop.
+    static inline long s_surfaceDenseCopiesForTest = 0, s_surfacePackedRecordsDecodedForTest = 0;
+    /// Entries transferred by fixed-size DMA for a packed surface list. The dense one-run
+    /// list keeps the known bound; sparse births and multi-run records use wc_surface_readback's
+    /// count-aware writes into host staging. Public for the transfer-policy regression.
+    static uint32_t plannedListDmaEntries(int list, uint32_t bound) {
+        return list == 0 ? bound : 0u;
+    }
     /// TEST ONLY (the red control): a partial read resets every column it did not cover, as the whole read does - frozen ones too.
     static inline bool s_partialSurfaceResetAllForTest = false;
     /// 58.3 TEST ONLY (the red control): an asleep volume submits no call for queued host surface writes (the pre-58.3 behaviour)
@@ -605,8 +752,10 @@ public:
     void clearTall(Volume& vol);
     /// §27 W1b: the brick columns [bLo, bHi] are RECORDED from the next call (their bricks freed, read as ground - a wall).
     void setColumnsRecorded(Volume& vol, const glm::ivec2& bLo, const glm::ivec2& bHi);
-    /// 51.3d: many rectangles at once - one residency pass and one submission (a patch adopts its 25 tiles: 25 of each cost 17.6 ms)
-    void setColumnsRecorded(Volume& vol, const std::vector<std::pair<glm::ivec2, glm::ivec2>>& rects);
+    /// 51.3d: many rectangles at once - one residency pass and one submission (a patch adopts its 25 tiles: 25 of each cost 17.6 ms).
+    /// `defer` appends the table copy to the command stream consumed by the next water call; patch preparation uses it so adoption
+    /// never waits behind the renderer merely to install a table that no GPU work can read before that call.
+    void setColumnsRecorded(Volume& vol, const std::vector<std::pair<glm::ivec2, glm::ivec2>>& rects, bool defer = false);
     /// §27 W1b measurement: the ground sentinel's largest |f|, |u|, |v|, |w| (must stay 0 - every ground and recorded brick reads it).
     glm::vec4 sentinelMaxAbs(Volume& vol);
     /// §27 W1b: wake recorded columns [bLo, bHi] with the cells in `cells` (spec in world cells, the volume's h): their bricks (and a
@@ -630,6 +779,14 @@ public:
     struct SeedNeedStats { long used = 0, walked = 0; };
     static inline SeedNeedStats s_seedNeedStats;
     void seedColumns(Volume& vol, WaterGrid cells, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer = false, const SeedNeed* pre = nullptr);
+    /// L12: two adjacent record tiles share the fixed map walk, residency update and command setup while retaining their separate exact seeds.
+    void seedColumnPair(Volume& vol, WaterGrid first, WaterGrid second, const glm::ivec2& bLo, const glm::ivec2& bHi, bool defer = false,
+                        const SeedNeed* firstNeed = nullptr, const SeedNeed* secondNeed = nullptr);
+    /// L13: prepare several exact record-tile rectangles with one residency walk and one command setup.  `rects` names only
+    /// the columns owned by the supplied grids; unlike a bounding union, disconnected adjacent pairs cannot open a tile between them.
+    void seedColumnBatch(Volume& vol, std::vector<WaterGrid> cells,
+                         const std::vector<std::pair<glm::ivec2, glm::ivec2>>& rects, bool defer,
+                         const std::vector<const SeedNeed*>& pre);
     /// 58.3: send a pending (deferred) command buffer now and wait for it - destroy / keep / cleanup, or a caller about to read the device
     void flushPending();
     /// §27 W1b: the recorded brick columns a wake reached since the last take (index bx + bn.x * bz).
@@ -690,6 +847,8 @@ public:
     /// 28 TEST ONLY: the GPU time (ms) of `n` dispatches of the brick-record kernel over `groups` workgroups each, with a barrier after
     /// each (`barriers`) or none - what a launch and a barrier cost by themselves
     double diagLaunchCost(Volume& vol, int n, int groups, bool barriers);
+    /// Measurement calibration: median device time between consecutive bottom-of-pipe timestamp writes.
+    double diagTimestampCost(int gaps, int repetitions = 9);
     bool ensureMg(Volume& vol);                                           ///< 50.7: the coarse levels allocated and bound (before recording)
     void recordMgBuild(VkCommandBuffer cmd, Volume& vol, WcPush push);   ///< 50.7: every level's coefficients (after classify)
     void recordMgPrecond(VkCommandBuffer cmd, Volume& vol, WcPush push); ///< 50.7: z = M r, one symmetric V-cycle
@@ -771,7 +930,8 @@ public:
     /// residency, clear, scatter, tables), then the copies and fills (one submit, waited). upload() is exactly the two in a row;
     /// nothing may touch the volume's staging between them.
     void uploadPrepare(Volume& vol, const WaterGrid& g, bool knownEmpty = false);   ///< 58.3 knownEmpty: no water, no velocity in g (not scanned)
-    void uploadSubmit(Volume& vol);
+    void uploadSubmit(Volume& vol, bool asynchronous = false);
+    bool uploadSubmitReady(Volume& vol);   ///< false while an asynchronous upload is still queued; reclaims its command buffers on completion
     /// docs/WaterCore.md 20 (M1): the fields of the bodies in this volume for the next `frameSeconds` - s and
     /// the wake from WaterSolver::updateSolidFields, `fresh` its fresh-body marks. The rates (q and the
     /// walled-in / body-filled ledger marks) are computed on the device at the next step, from the GPU's own
@@ -795,6 +955,8 @@ public:
     /// values; the next call's residency stores a dug ground brick (dry) or lets a filled one become ground. Wakes the volume.
     /// A volume never uploaded (no host copy yet) is left for its first upload.
     void updateOccupancy(Volume& vol, const WaterGrid& g, const std::vector<int>& cells);
+    /// 66 L8: release record-derived floors only where the physical bed changed after seeding.
+    void releaseSeedFloors(Volume& vol, const std::vector<int>& columns);
     /// Replace the volume's pumps/sinks (fenced); the projection's per-cell rate buffer is reset.
     bool setSources(Volume& vol, const std::vector<GpuSource>& sources, std::string* err);
     /// 26.26: give the water `momentum` (m^3 x m/s - density 1) inside a sphere at `pos` (world metres) - WaterSolver::addMomentum's
@@ -813,7 +975,7 @@ public:
     /// 55.4 (W6.2a A4): the swell's clock for the volume's NEXT call - its tick k runs at t + k dt (the boundary kernel's param0); the
     /// clock then runs on by the call's ticks. No wait (unlike setBoundaries): the manager passes the renderer's waveTime each call.
     void setSwellTime(Volume& vol, double t) { vol.swellTime = t; }
-    static constexpr int kMaxBoundaries = 8192;   ///< 54.2: a 56 m reach's ring at 1/9 m is 2,016 columns; x4 headroom
+    static constexpr int kMaxBoundaries = 8192;   ///< 54.2: a 56 m reach's ring at 1/8 m is 1,792 columns; >4x headroom
     void readSources(Volume& vol, std::vector<GpuSource>& out) const;         ///< placedTotal/pending as the last collected call left them (26.16: no submission)
     /// Phase F: the surface field as the last step() left it in the staging ring (no submission: a memcpy).
     /// `out` must hold columns * 16 floats (SurfaceColumn). Returns false when no step has run since the upload.
@@ -821,13 +983,38 @@ public:
     /// covers only its awake columns; they are written over `out` and the rest kept - refused (false: the caller extracts the whole
     /// field) without `keep` or if a collected call's surface was never read (its columns would be lost).
     bool readSurface(const Volume& vol, float* out, bool keep = false) const;
+    /// Rendering-only per-column activation levels. These are exact record levels, independent of
+    /// the rough-bed surface reconstructed by the solver. A zero entry opts the column out.
+    void setSurfaceRestTops(Volume& vol, const std::vector<float>& tops);
+    void setSurfaceRestTopRect(Volume& vol, const Core::Water::WaterSurfaceField& field,
+                               int x0, int z0, int x1, int z1);
     bool surfaceReady(const Volume& vol) const { return vol.surfaceValid; }
     /// 29 S4: the readable surface covers only the awake columns (a partial read keeps every other column - a recorded tile's marks too)
-    bool surfacePartial(const Volume& vol) const { return !vol.hostSurfCols.empty(); }
+    /// Whether readSurface() preserved columns outside the last GPU collection.  Once the
+    /// authoritative dense host surface exists, readSurface() replaces every output column
+    /// even when that surface was patched by a partial collection; callers must therefore
+    /// restore their recorded-column ownership marks after the read.
+    bool surfacePartial(const Volume& vol) const { return !vol.hostSurfaceDenseValid && !vol.hostSurfCols.empty(); }
     /// 31 (M4, docs/WaterCore.md 31.2): where the windows go - the debris solver's buffers (GpuParticlePhysics::pressureWindowTargets).
     /// Unset (null) = no window is ever written (every wet body keeps the table law).
-    void setPressureWindowTargets(VkBuffer wins, VkDeviceSize winsBytes, VkBuffer data, VkDeviceSize dataBytes, VkBuffer of, VkDeviceSize ofBytes);
-    bool pressureWindowTargetsSet() const { return m_pwWins.buf != VK_NULL_HANDLE; }
+    void setPressureWindowTargets(uint32_t frameSlot, VkBuffer wins, VkDeviceSize winsBytes,
+                                  VkBuffer data, VkDeviceSize dataBytes, VkBuffer of, VkDeviceSize ofBytes);
+    void setPressureWindowTargets(VkBuffer wins, VkDeviceSize winsBytes, VkBuffer data, VkDeviceSize dataBytes,
+                                  VkBuffer of, VkDeviceSize ofBytes) {
+        setPressureWindowTargets(0, wins, winsBytes, data, dataBytes, of, ofBytes);
+    }
+    bool pressureWindowTargetsSet(uint32_t frameSlot) const {
+        return m_pwWins[frameSlot % WaterFrameSync::kFrameSlots].buf != VK_NULL_HANDLE;
+    }
+    bool pressureWindowTargetsSet() const { return pressureWindowTargetsSet(m_frameSync.pressureWriteSlot()); }
+    void beginGraphicsFrame(uint64_t completedGraphicsSerial, uint64_t nextGraphicsSerial) {
+        m_frameSync.beginFrame(completedGraphicsSerial, nextGraphicsSerial);
+    }
+    uint32_t pressureWriteSlot() const { return m_frameSync.pressureWriteSlot(); }
+    uint32_t pressureReadSlot() const { return m_frameSync.pressureReadSlot(); }
+    uint32_t pressureReadTag() const { return m_frameSync.pressureReadTag(); }
+    VkSemaphore waterTimelineSemaphore() const { return m_waterTimeline; }
+    uint64_t graphicsWaitValue() const;
     /// The windows this volume's NEXT call writes (after its last substep): replaces the last frame's. Indices and data offsets are
     /// global across the volumes (the host assigns them inside the budgets of solver_shared.h).
     void setPressureWindows(Volume& vol, std::vector<PressureWindowReq> w) { vol.windows = std::move(w); }
@@ -862,6 +1049,8 @@ public:
     struct SurfaceView { VkBuffer surf = VK_NULL_HANDLE, corners = VK_NULL_HANDLE, meta = VK_NULL_HANDLE, list = VK_NULL_HANDLE, args = VK_NULL_HANDLE;
                          VkDeviceSize surfBytes = 0, cornersBytes = 0, metaBytes = 0, listBytes = 0; glm::ivec3 origin{0}; int nx = 0, nz = 0; float h = 0.0f; uint64_t serial = 0; bool ok = false; };
     SurfaceView surfaceView(const Volume& vol) const;
+    void setCompletedGraphicsSerial(uint64_t serial) { m_completedGraphicsSerial = serial; }
+    void markSurfaceGraphicsUse(uint64_t serial);
     /// 29 S1 TEST ONLY: every quad of the device mesh expanded through wspQuad (what the vertex shader draws) - 4 vertices of 12 floats
     /// each (WaterSurfaceVertex) per quad; settles the volume first. False if the device surface is off for it.
     bool expandSurfaceForTest(Volume& vol, std::vector<float>& vertices);
@@ -893,6 +1082,12 @@ public:
     /// the GPU in the frame. The water is bit-identical to SYNC (the default); what the host reads lags one call
     /// (WaterCoreGpuParityTest.GpuAsyncEqualsSync). Turning it off finishes the call in flight.
     void setAsync(Volume& vol, bool on) { if (!on) settle(vol); vol.async = on; }
+    /// Realtime scheduling probe: false only while an async call's fence has not signalled.
+    /// This never waits and never mutates the volume; the manager uses it to retain a fixed
+    /// tick for a later call instead of blocking the main thread on queue contention.
+    bool readyForStep(const Volume& vol) const {
+        return !vol.inFlight || vkGetFenceStatus(m_device, vol.callFence) == VK_SUCCESS;
+    }
     /// 26.16: finish the call in flight, if any (wait on its fence, collect its results) - every host entry that touches the
     /// staging buffer or the device state does this first.
     void settle(Volume& vol) { if (vol.inFlight) finishCall(vol); }
@@ -907,7 +1102,9 @@ private:
     void dispatch(VkCommandBuffer cmd, Vulkan::ComputePipeline& pipe, const WcPush& push, size_t threads, uint32_t local = 64) const;
     void copy(VkCommandBuffer cmd, const Buffer& from, const Buffer& to, VkDeviceSize bytes, VkDeviceSize srcOff = 0, VkDeviceSize dstOff = 0) const;
     void recordSubstep(VkCommandBuffer cmd, Volume& vol, WcPush push, const SolverParams& params, int sweeps, bool quietBefore);
+    void captureStagePoints(VkCommandBuffer cmd, Volume& vol, int stage);
     void recordExtrapolate(VkCommandBuffer cmd, Volume& vol, WcPush push);
+    void beginStamp(VkCommandBuffer cmd, Volume& vol, int label) const; ///< sampled call log: observation at a stage's start
     void stamp(VkCommandBuffer cmd, Volume& vol, int label) const;   ///< 26.11 test hook (no-op unless the volume's pool is armed)
     void recordReductions(VkCommandBuffer cmd, Volume& vol, WcPush push);
     VkCommandBuffer beginCommands() const;
@@ -919,6 +1116,7 @@ private:
     void fillPushBricks(const Volume& vol, WcPush& push) const;
     /// 27.23 W1d.1: the descriptor bindings of every kernel (createPipelines; again after a pool grows)
     void bindPipelines(Volume& vol);
+    void bindSurfaceOutput(Volume& vol);
     /// 27.23 W1d.1: grow the slot pool to hold at least `slots` stored bricks (doubling): new device buffers, every stored slot copied
     /// across (slot numbers unchanged), the tables rewritten, the kernels rebound. Between calls only (settles first). False = no change.
     bool growPool(Volume& vol, size_t slots);
@@ -947,6 +1145,7 @@ private:
     void flushSolidUpload(Volume& vol);
     void applySolidWake(Volume& vol);   ///< the bodies' wake, after a settle's collect (as setSolidsBox did after its own settle)
     void recordSlotUploads(VkCommandBuffer cmd, Volume& vol, const std::vector<int>& slots, bool zero) const;
+    void recordOccupancyUploads(VkCommandBuffer cmd, Volume& vol, std::vector<int> slots) const;
     /// Move the highest stored bricks into the lowest free slots when the addressed range has grown past the stored count
     /// (the dispatches walk every slot up to the highest used). Records the device copies; returns the bricks moved.
     int compactSlots(VkCommandBuffer cmd, Volume& vol);
@@ -955,6 +1154,13 @@ private:
     VkPhysicalDevice m_physical = VK_NULL_HANDLE;
     VkQueue          m_queue = VK_NULL_HANDLE;
     uint32_t         m_queueFamily = 0;
+    uint32_t         m_graphicsQueueFamily = 0;
+    VkSemaphore      m_graphicsTimeline = VK_NULL_HANDLE;   ///< borrowed from VulkanDevice
+    VkSemaphore      m_waterTimeline = VK_NULL_HANDLE;      ///< owned; async water completion
+    PFN_vkGetCalibratedTimestampsEXT m_getCalibratedTimestamps = nullptr; ///< optional direct queue-start measurement
+    uint64_t         m_nextWaterValue = 0;
+    WaterFrameSync   m_frameSync;
+    uint64_t         m_completedGraphicsSerial = 0;
     VkCommandPool    m_pool = VK_NULL_HANDLE;
     VkFence          m_fence = VK_NULL_HANDLE;
     std::string      m_shaderDir;
@@ -968,7 +1174,12 @@ private:
     std::chrono::steady_clock::time_point m_upT[7];   // L4 (42): uploadPrepare's part times, for uploadSubmit's split
     struct KeptSet { std::vector<Buffer> bufs; size_t slots = 0; };
     std::map<int, KeptSet> m_kept;         // L3 (41): by handle
-    struct PendingKept { KeptSet set; std::vector<std::pair<VkDeviceSize, bool>> todo; };
+    struct PendingKept {
+        KeptSet set;
+        std::vector<std::pair<VkDeviceSize, bool>> todo;
+        VkCommandBuffer clearCmd = VK_NULL_HANDLE;   ///< one device-clear batch submitted without a main-thread wait
+        VkFence clearFence = VK_NULL_HANDLE;
+    };
     std::map<int, PendingKept> m_keptPending;   // 58.3: kept sets being built ahead (beginKeptAlloc)
     struct BufSpec { Buffer* buf; VkDeviceSize bytes; bool host; };
     bool layoutVolume(Volume* vol, const GridSpec& spec, const BrickOptions& opts, std::string* err) const;
@@ -985,7 +1196,7 @@ private:
     static constexpr size_t kPipeSpareSets = 2;
     std::array<std::vector<std::unique_ptr<Vulkan::ComputePipeline>>, 32> m_pipeSpare;
     long m_pipesReused = 0, m_pipesBuilt = 0;
-    Buffer m_pwWins, m_pwData, m_pwOf;   // 31: not owned (the debris solver's); buf + bytes only
+    std::array<Buffer, WaterFrameSync::kFrameSlots> m_pwWins, m_pwData, m_pwOf;   // 31: not owned (the debris solver's); buf + bytes only
     Buffer m_pwTest[3];                   // 31 TEST: owned host-visible targets (makePressureTargetsForTest)
 };
 

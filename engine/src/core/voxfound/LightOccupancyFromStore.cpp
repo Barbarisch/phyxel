@@ -7,24 +7,23 @@ using Graphics::ChunkLightOccupancy;
 
 Graphics::ChunkLightOccupancy lightOccupancyOf(const BlockStore& s) {
     ChunkLightOccupancy out;
+    out.microPerAxis = ChunkLightOccupancy::kVoxFoundMicroPerAxis;
     auto setBit = [](std::array<uint32_t, ChunkLightOccupancy::kCubeWords>& w, int i) {
         w[size_t(i) >> 5] |= 1u << (i & 31);
     };
-    // the voxel (0..7) under micro cell m's centre (0..8) inside one block: floor((m + 0.5) / 9 * 8)
-    int under[9];
-    for (int m = 0; m < 9; ++m) under[m] = (16 * m + 8) / 18;
-    // TreeSystemPlan phase 4 (re-stamp budget, 2026-12-08): a forest chunk took ~15 ms here (729 store lookups per mixed
-    // block; the swap of a 32-chunk re-stamp cost one 385 ms frame). A mixed block is read from its 512 materials
-    // directly through a fixed table of the 729 sample indices (same samples, same order -- LightOccupancyFastEqualsRef)
+    // TreeSystemPlan phase 4 (re-stamp budget, 2026-12-08): a forest chunk took ~15 ms here (one store lookup per
+    // voxel of every mixed block; the swap of a 32-chunk re-stamp cost one 385 ms frame). A mixed block is read from its
+    // 512 materials directly through a fixed table (the native 8^3 cells, same bits, same order as the per-voxel
+    // reference -- FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference)
+    static constexpr int kPer = ChunkLightOccupancy::kVoxFoundMicroPerAxis;
     static const auto kSample = [] {
-        std::array<std::pair<uint16_t, uint16_t>, 729> t{};   // (material index in the block, micro bit)
-        int u[9];
-        for (int m = 0; m < 9; ++m) u[m] = (16 * m + 8) / 18;
+        std::array<std::pair<uint16_t, uint16_t>, kPer * kPer * kPer> t{};   // (material index in the block, micro bit)
         size_t k = 0;
-        for (int mx = 0; mx < 9; ++mx)
-            for (int my = 0; my < 9; ++my)
-                for (int mz = 0; mz < 9; ++mz)
-                    t[k++] = {uint16_t(u[mz] + 8 * (u[my] + 8 * u[mx])), uint16_t(ChunkLightOccupancy::microIndex({mx, my, mz}))};
+        for (int mx = 0; mx < kPer; ++mx)
+            for (int my = 0; my < kPer; ++my)
+                for (int mz = 0; mz < kPer; ++mz)   // detailedMaterials index: z + 8 (y + 8 x), as BlockStore::at()
+                    t[k++] = {uint16_t(mz + 8 * (my + 8 * mx)),
+                              uint16_t(ChunkLightOccupancy::microIndex({mx, my, mz}, kPer))};
         return t;
     }();
     std::array<uint32_t, ChunkLightOccupancy::kMicroWordsPerCube> micro{};
@@ -49,11 +48,11 @@ Graphics::ChunkLightOccupancy lightOccupancyOf(const BlockStore& s) {
                         }
                 } else {   // a uniform entry holding 1..511 solid voxels cannot happen; kept exact anyway
                     const glm::ivec3 o = b * 8;
-                    for (int mx = 0; mx < 9; ++mx)
-                        for (int my = 0; my < 9; ++my)
-                            for (int mz = 0; mz < 9; ++mz)
-                                if (s.at(o + glm::ivec3(under[mx], under[my], under[mz]))) {
-                                    const int bit = ChunkLightOccupancy::microIndex({mx, my, mz});
+                    for (int mx = 0; mx < 8; ++mx)
+                        for (int my = 0; my < 8; ++my)
+                            for (int mz = 0; mz < 8; ++mz)
+                                if (s.at(o + glm::ivec3(mx, my, mz))) {
+                                    const int bit = ChunkLightOccupancy::microIndex({mx, my, mz}, out.microPerAxis);
                                     micro[size_t(bit) >> 5] |= 1u << (bit & 31);
                                     any = true;
                                 }

@@ -44,7 +44,8 @@ const int DEBRIS_CUBE_EMPTY = 0, DEBRIS_CUBE_MIXED = 1, DEBRIS_CUBE_SOLID = 2, D
 
 // Cube state from the pool: occupancy.glsl's cube bits, plus UNKNOWN where it has no data.
 int debrisCubeState(ivec3 cube) {
-    if (phxOccupancyState(cube * 9, pc.occBox) == PHX_OCC_UNKNOWN) return DEBRIS_CUBE_UNKNOWN;
+    if (phxOccupancyState(cube * phxOccMicroPerAxis(pc.occBox), pc.occBox) == PHX_OCC_UNKNOWN)
+        return DEBRIS_CUBE_UNKNOWN;
     return phxCubeOccupancy(cube, pc.occBox);   // 0 empty, 1 mixed, 2 solid
 }
 bool debrisMicroSolid(ivec3 worldMicro) { return phxOccupancySolid(worldMicro, pc.occBox); }
@@ -148,9 +149,10 @@ bool voxelPointContact(vec3 x, float margin, out vec3 n, out float pen, out int 
         if (s == DEBRIS_CUBE_MIXED) anyMixed = true;
     }
     if (anyMixed) {
-        vec3 xm = x * 9.0;
-        if (debrisEscape(xm, margin * 9.0, true, DEBRIS_MICRO_ESCAPE_STEPS, n, pen, dirIdx)) {
-            pen /= 9.0;
+        float density = float(phxOccMicroPerAxis(pc.occBox));
+        vec3 xm = x * density;
+        if (debrisEscape(xm, margin * density, true, DEBRIS_MICRO_ESCAPE_STEPS, n, pen, dirIdx)) {
+            pen /= density;
             return true;
         }
         if (!debrisMicroSolid(ivec3(floor(xm)))) return false;   // open air, nothing within margin

@@ -90,7 +90,9 @@ layout(set = 0, binding = 7) uniform sampler2DArray textureNormalHi;  // class 1
 struct PointLightGPU {
     vec4 positionAndRadius;     // xyz = position, w = radius
     vec4 colorAndIntensity;     // xyz = color, w = intensity
-    vec4 extentAndPad;          // x = emitter half-extent (G-157), yzw = padding
+    vec4 extentAndPad;          // x = local emitter extent; yzw = grouped area half-extent
+    vec4 lobeCenterOffset[4];
+    vec4 lobeHalfExtent[4];     // [0].w = sparse lobe count
 };
 
 // Spot light (64 bytes, std430)
@@ -223,6 +225,11 @@ float calcAttenuation(float d, float radius) {
     float falloff = clamp(1.0 - (d / radius), 0.0, 1.0);
     return atten * falloff;
 }
+
+// Point/spot intensities predate the physically-normalized Lambert diffuse
+// term above. Preserve their authored brightness after the 1/pi correction;
+// without this, every local fixture is exactly pi times dimmer than intended.
+const float kLocalLightPhotometry = 3.14159265;
 
 void main() {
     // MEASUREMENT PROBE (G-18, debugShadowMode 11). Return a flat colour BEFORE any shading
@@ -440,11 +447,21 @@ void main() {
     // Rule R2: one ambient formula, one owner. Sky access is not a separate scalar any more: the
     // only consumers that still want a 0..1 "how enclosed" gate (unshadowed moonlight, direct sun
     // where the cascades have no coverage) derive it from the ambient itself.
-    vec3  ambientLight = phxAmbient(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
+    // BISECT PROBE 16: identical general receiver without its up-to-eight short
+    // surface-to-probe occupancy marches. BISECT PROBE 20 removes them only for geometric
+    // top faces; the shading normal and all ambient-cube lobes remain unchanged. Both are
+    // diagnostic only; mode 0 retains the leak guard.
+    bool noAmbientVisibility = ubo.debugShadowMode == 16 ||
+        (ubo.debugShadowMode == 20 && Ng.y > 0.999);
+    vec3  ambientLight = noAmbientVisibility
+        ? phxAmbientNoVisibility(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor)
+        : phxAmbient(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, ubo.ambientColor);
     float skyAcc       = phxSkyAccessOf(ambientLight, N, ubo.ambientColor);
     // BISECT PROBE 14 (G-18): + ambient. mode14 - mode13 = the ambient probe lookup, which
     // should agree with the independent GI on/off A/B in rv_perf3.json.
-    if (ubo.debugShadowMode == 14) { outColor = vec4(ambientLight * textureColor.rgb, 1.0); return; }
+    if (ubo.debugShadowMode == 14 || ubo.debugShadowMode == 16 || ubo.debugShadowMode == 20) {
+        outColor = vec4(ambientLight * textureColor.rgb, 1.0); return;
+    }
     // Each lighting term is ALSO captured on its own so the debug views below can show one
     // system at a time. Three systems light this engine and they disagree about geometry (sun =
     // rasterized shadow maps, per fragment; baked sky/block = one value per CUBE cell; forward
@@ -494,45 +511,102 @@ void main() {
     // which decides whether the answer is "too many lights" or "too costly per light".
     const bool kSkipMarch  = (ubo.debugShadowMode == 17);
     const bool kCountOnly  = (ubo.debugShadowMode == 18);
-    // Probe 19: how many in-range lights actually CONTRIBUTE anything, at three visibility
+    // Probe 20: how many in-range lights actually CONTRIBUTE anything, at three visibility
     // thresholds. The gate today is dist < radius, but the attenuation curve reaches 2.3% of
     // peak at half the radius and 0.38% at 80% - so "in range" and "visible" are very
     // different questions, and the answer decides whether a contribution cutoff is enough.
-    const bool kContribOnly = (ubo.debugShadowMode == 19);
+    const bool kContribOnly = (ubo.debugShadowMode == 20);
     float dbgMarchCount = 0.0;
     vec3  dbgContribCount = vec3(0.0);   // counts above 1/255, 1/1024, 1/4096
     vec3 dbgForward = vec3(0.0);
+
+    // A finite emitter needs more than one endpoint to avoid a binary polygon edge, but applying
+    // that second march to every area light makes cost scale with the authored fixture count. Pick
+    // the strongest facing area source for this fragment; this caps soft visibility at one extra
+    // march while placing it on the shadow whose transition is most visible.
+    uint softAreaLight = 32u;
+    float softAreaScore = 0.0;
+    if (!kSkipMarch && !kCountOnly && !kContribOnly) {
+        for (uint i = 0u; i < lights.numPointLights && i < 32u; ++i) {
+            vec3 halfExtent = lights.pointLights[i].extentAndPad.yzw;
+            bool hasArea = max(halfExtent.x, max(halfExtent.y, halfExtent.z)) > (0.5 / 8.0) ||
+                           lights.pointLights[i].lobeHalfExtent[0].w > 0.5;
+            if (!hasArea) continue;
+            vec3 toCenter = lights.pointLights[i].positionAndRadius.xyz - inWorldPos;
+            float centerDist = length(toCenter);
+            float radius = lights.pointLights[i].positionAndRadius.w;
+            if (centerDist >= radius || dot(N, toCenter) <= 0.0) continue;
+            float score = lights.pointLights[i].colorAndIntensity.w *
+                          calcAttenuation(centerDist, radius) *
+                          max(lights.pointLights[i].colorAndIntensity.r,
+                              max(lights.pointLights[i].colorAndIntensity.g,
+                                  lights.pointLights[i].colorAndIntensity.b));
+            if (score > softAreaScore) {
+                softAreaScore = score;
+                softAreaLight = i;
+            }
+        }
+    }
     for (uint i = 0u; i < lights.numPointLights && i < 32u; i++) {
-        vec3 lightPos = lights.pointLights[i].positionAndRadius.xyz;
+        vec3 lightCenter = lights.pointLights[i].positionAndRadius.xyz;
+        // Grouped ceiling strips remain a visible extended source while using
+        // one budget slot. Shade from the nearest point of their axis-aligned
+        // emitter box; ordinary point lights upload a zero half-extent.
+        vec3 areaHalf = lights.pointLights[i].extentAndPad.yzw;
+        vec3 lightPos, visibilityCenter, visibilityHalfExtent;
+        phxSparseAreaLightDomain(lightCenter, areaHalf,
+            lights.pointLights[i].lobeCenterOffset,
+            lights.pointLights[i].lobeHalfExtent, inWorldPos,
+            lightPos, visibilityCenter, visibilityHalfExtent);
         float radius = lights.pointLights[i].positionAndRadius.w;
         vec3 lightColor = lights.pointLights[i].colorAndIntensity.xyz;
         float intensity = lights.pointLights[i].colorAndIntensity.w;
         vec3 toLight = lightPos - inWorldPos;
         float dist = length(toLight);
         if (dist < radius) {
-            vec3 ldir = toLight / dist;
+            vec3 ldir = toLight / max(dist, 1.0e-4);
             // Skip the trace when the surface faces away: pbrBRDF already returns black there, so
             // tracing would cost a march to change nothing. This is also why the reported
             // "wall lit from inside" bug was never the BRDF's fault — it is geometry the light
             // reaches around, which only a visibility term can cut.
             if (dot(N, ldir) > 0.0) {
-                dbgMarchCount += 1.0;
+                float atten = calcAttenuation(dist, radius);
+                float contribution = intensity * atten * max(lightColor.r, max(lightColor.g, lightColor.b));
                 {   // contribution BEFORE any march - exactly what a cheap gate could test
-                    float a = calcAttenuation(dist, radius);
-                    float c = intensity * a * max(lightColor.r, max(lightColor.g, lightColor.b));
+                    float c = contribution;
                     if (c > 1.0 / 255.0)  dbgContribCount.r += 1.0;
                     if (c > 1.0 / 1024.0) dbgContribCount.g += 1.0;
                     if (c > 1.0 / 4096.0) dbgContribCount.b += 1.0;
                 }
-                float vis = (kSkipMarch || kCountOnly || kContribOnly) ? 1.0
-                          : phxLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
-                                               lightPos + ubo.cameraWorld,
-                                               lights.pointLights[i].extentAndPad.x, ubo.occupancyBox);
-                if (vis > 0.0) {
-                    float atten = calcAttenuation(dist, radius);
-                    dbgForward += pbrBRDF(N, V, ldir, albedo, rough, metallic,
-                                          lightColor * intensity * atten);
+                // Evaluate the exact unoccluded result once. A per-light
+                // one-display-step cutoff is not safe: many individually tiny
+                // lights can add into a visible result. Divide that step by the
+                // whole uploaded set, so even the worst-case sum of every
+                // omitted source stays below one 8-bit step. Visibility is
+                // binary, so tracing can only keep or remove this value.
+                vec3 unoccluded = pbrBRDF(N, V, ldir, albedo, rough, metallic,
+                                          lightColor * intensity * atten * kLocalLightPhotometry);
+                float lightCount = max(float(lights.numPointLights + lights.numSpotLights), 1.0);
+                if (max(unoccluded.r, max(unoccluded.g, unoccluded.b)) <=
+                    1.0 / (255.0 * lightCount)) continue;
+                dbgMarchCount += 1.0;
+                float vis = 1.0;
+                if (!kSkipMarch && !kCountOnly && !kContribOnly) {
+                    if (i == softAreaLight) {
+                        vis = phxAreaLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
+                                                     lightPos + ubo.cameraWorld,
+                                                     visibilityCenter + ubo.cameraWorld,
+                                                     visibilityHalfExtent,
+                                                     lights.pointLights[i].extentAndPad.x,
+                                                     ubo.occupancyBox);
+                    } else {
+                        vis = phxLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
+                                                 lightPos + ubo.cameraWorld,
+                                                 lights.pointLights[i].extentAndPad.x,
+                                                 ubo.occupancyBox);
+                    }
                 }
+                if (vis > 0.0) dbgForward += unoccluded;
             }
         }
     }
@@ -555,16 +629,20 @@ void main() {
             // Trace only inside the cone and on facing surfaces — outside either, the contribution
             // is already zero and a march would be pure cost.
             if (spotFactor > 0.0 && dot(N, ldir) > 0.0) {
+                float atten = calcAttenuation(dist, radius);
+                float contribution = intensity * atten * spotFactor *
+                                     max(lightColor.r, max(lightColor.g, lightColor.b));
+                vec3 unoccluded = pbrBRDF(N, V, ldir, albedo, rough, metallic,
+                                          lightColor * intensity * atten * spotFactor * kLocalLightPhotometry);
+                float lightCount = max(float(lights.numPointLights + lights.numSpotLights), 1.0);
+                if (max(unoccluded.r, max(unoccluded.g, unoccluded.b)) <=
+                    1.0 / (255.0 * lightCount)) continue;
                 dbgMarchCount += 1.0;
                 float vis = (kSkipMarch || kCountOnly) ? 1.0
                           : phxLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
                                                lightPos + ubo.cameraWorld,
                                                lights.spotLights[i].outerConeAndPadding.y, ubo.occupancyBox);
-                if (vis > 0.0) {
-                    float atten = calcAttenuation(dist, radius);
-                    dbgForward += pbrBRDF(N, V, ldir, albedo, rough, metallic,
-                                          lightColor * intensity * atten * spotFactor);
-                }
+                if (vis > 0.0) dbgForward += unoccluded;
             }
         }
     }
@@ -572,7 +650,7 @@ void main() {
     // PROBE 18: marches performed by THIS fragment, linear in R (count/32), so a readback
     // with the tone curve off recovers the number. G = 1 marks "some light was in range".
     if (kCountOnly) { outColor = vec4(dbgMarchCount / 32.0, dbgMarchCount > 0.0 ? 1.0 : 0.0, 0.0, 1.0); return; }
-    // PROBE 19: R/G/B = how many in-range lights clear 1/255, 1/1024, 1/4096 of a unit
+    // PROBE 20: R/G/B = how many in-range lights clear 1/255, 1/1024, 1/4096 of a unit
     // contribution. Alpha marks a fragment that had ANY light in range, so empty pixels are
     // excluded from the average. Read with the tone curve off.
     if (kContribOnly) { outColor = vec4(dbgContribCount / 32.0, dbgMarchCount > 0.0 ? 1.0 : 0.0); return; }
@@ -667,7 +745,8 @@ void main() {
         // grid, B = the field is flagged readable (bit 3). A surface that is G+B without R is on
         // the floor-only fallback (a pocket the 2 u lattice cannot reach).
         vec3 irrT; float edgeT; bool inGridT;
-        float got = phxGiIrradiance(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid, irrT, edgeT, inGridT) ? 1.0 : 0.0;
+        float got = phxGiIrradiance(inWorldPos + ubo.cameraWorld, N, ubo.occupancyBox, ubo.giProbeGrid,
+                                    true, irrT, edgeT, inGridT) ? 1.0 : 0.0;
         outColor = vec4(got, inGridT ? 1.0 : 0.0, ((ubo.occupancyBox.w & 8) != 0) ? 1.0 : 0.0, 1.0); return;
     }
     if (ubo.debugShadowMode == 5) { outColor = vec4(dbgForward, 1.0); return; }
@@ -686,50 +765,56 @@ void main() {
     // NOTE: the probe steps HALF A MICRO CELL along -N into the surface, so a 2-micro wall or a
     // 3-micro floor reads red on its own faces. Partial cells are not visible as green here; they
     // are proven instead by /api/debug/light_occupancy's per-micro counts, which report exactly
-    // how many of a cell's 729 micro cells are filled.
+    // how many of a cell's native micro cells are filled.
     if (ubo.debugShadowMode == 8) {
         if ((ubo.occupancyBox.w & 1) == 0) { outColor = vec4(0.0, 0.0, 1.0, 1.0); return; }
         // inWorldPos is CAMERA-RELATIVE (every GPU position is world - camera); cameraWorld puts
         // it back into absolute world space, which is what the occupancy is indexed by.
-        vec3 probe = inWorldPos + ubo.cameraWorld - N * (0.5 / 9.0);   // half a micro cell inward
-        ivec3 wm = ivec3(floor(probe * 9.0));
+        int density = phxOccMicroPerAxis(ubo.occupancyBox);
+        vec3 probe = inWorldPos + ubo.cameraWorld - N * (0.5 / float(density));
+        ivec3 wm = ivec3(floor(probe * float(density)));
         bool solid = phxOccupancySolid(wm, ubo.occupancyBox);
         // Distinguish "outside the box" from "inside but empty": re-ask at the same cell with the
         // guard already checked, and use the directory reach as the box test.
-        ivec3 cc = ivec3(phxFloorDiv(wm.x, PHX_OCC_MICRO_PER_CHUNK),
-                         phxFloorDiv(wm.y, PHX_OCC_MICRO_PER_CHUNK),
-                         phxFloorDiv(wm.z, PHX_OCC_MICRO_PER_CHUNK)) - ubo.occupancyBox.xyz;
+        int microPerChunk = 32 * density;
+        ivec3 cc = ivec3(phxFloorDiv(wm.x, microPerChunk),
+                         phxFloorDiv(wm.y, microPerChunk),
+                         phxFloorDiv(wm.z, microPerChunk)) - ubo.occupancyBox.xyz;
         bool inBox = cc.x >= 0 && cc.x < PHX_OCC_DIR_X && cc.y >= 0 && cc.y < PHX_OCC_DIR_Y &&
                      cc.z >= 0 && cc.z < PHX_OCC_DIR_Z;
         if (!inBox)  { outColor = vec4(0.0, 0.0, 1.0, 1.0); return; }
         outColor = solid ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
         return;
     }
-    // Mode 9 — CELL FILL CLASS. Asks the GPU occupancy about all 729 micro cells of the cube this
-    // fragment belongs to and classifies the cell, so that "the shader can read a PARTIALLY filled
+    // Mode 9 — CELL FILL CLASS. Asks the GPU occupancy about all native micro cells of the cube this
+    // fragment belongs to and classifies the native cells, so that "the shader can read a PARTIALLY filled
     // cell" is answerable from the GPU side rather than only from the CPU mirror.
-    //   red   = fully solid cell (729/729)
+    //   red   = fully solid cell (density^3 / density^3)
     //   GREEN = PARTIAL (1..728) — the case the old one-value-per-cell lighting could not
     //           represent, and the direct cause of the interior wall-base black band
     //   black = empty cell        blue = uncovered / not resident
     // Deliberately colour CLASSES, not a gradient: this output passes through AgX, so an intensity
     // ramp would not survive to be measured, whereas class colours are still separable by
-    // dominant channel. 729 lookups per fragment is heavy and runs ONLY in this mode.
+    // dominant channel. Up to 729 lookups per fragment is heavy and runs ONLY in this mode.
     if (ubo.debugShadowMode == 9) {
         if ((ubo.occupancyBox.w & 1) == 0) { outColor = vec4(0.0, 0.0, 1.0, 1.0); return; }
-        vec3 probe = inWorldPos + ubo.cameraWorld - N * (0.5 / 9.0);
+        int density = phxOccMicroPerAxis(ubo.occupancyBox);
+        vec3 probe = inWorldPos + ubo.cameraWorld - N * (0.5 / float(density));
         ivec3 cubeW = ivec3(floor(probe));
         ivec3 cc = ivec3(phxFloorDiv(cubeW.x, 32), phxFloorDiv(cubeW.y, 32),
                          phxFloorDiv(cubeW.z, 32)) - ubo.occupancyBox.xyz;
         if (cc.x < 0 || cc.x >= PHX_OCC_DIR_X || cc.y < 0 || cc.y >= PHX_OCC_DIR_Y ||
             cc.z < 0 || cc.z >= PHX_OCC_DIR_Z) { outColor = vec4(0.0, 0.0, 1.0, 1.0); return; }
         int filled = 0;
+        int total = density * density * density;
         for (int i = 0; i < 729; ++i) {
-            ivec3 inC = ivec3(i % 9, (i / 9) % 9, i / 81);
-            if (phxOccupancySolid(cubeW * 9 + inC, ubo.occupancyBox)) ++filled;
+            if (i >= total) break;
+            ivec3 inC = ivec3(i % density, (i / density) % density,
+                              i / (density * density));
+            if (phxOccupancySolid(cubeW * density + inC, ubo.occupancyBox)) ++filled;
         }
         if (filled == 0)        outColor = vec4(0.0, 0.0, 0.0, 1.0);
-        else if (filled == 729) outColor = vec4(1.0, 0.0, 0.0, 1.0);
+        else if (filled == total) outColor = vec4(1.0, 0.0, 0.0, 1.0);
         else                    outColor = vec4(0.0, 1.0, 0.0, 1.0);
         return;
     }

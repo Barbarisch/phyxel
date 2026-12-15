@@ -1,4 +1,0 @@
-1
-00:00:00,000 --> 00:00:10,000
-AFTER: the far ripple ON, its strength from the river's own water (58.16)
-seen across the seam: 4 of 6 crossings | brightness 11.83 (control 6.17), ripple detail 8.36 (control 4.85), line 2.53 (control 7.92)

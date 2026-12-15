@@ -16,7 +16,9 @@ namespace Core {
 class EngineRuntime;
 class NPCManager;
 class NpcHeldItems;
+class CharacterHeldItem;
 class ItemEffectSystem;
+class RangedWeaponSystem;
 class TriggerSystem;
 class EntityRegistry;
 class InteractionManager;
@@ -27,9 +29,15 @@ class CombatDirector;
 class CombatAISystem;
 class CombatSystem;
 class PlayerTurnController;
+class RealTimePlayerCombat;
+class PartyCommandController;
+class CinematicTimeline;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Inventory;
+class LootContainerManager;
+class ObjectiveTracker;
+class DoorManager;
 
 // ============================================================================
 // GameApiService — opt-in HTTP API host for STANDALONE (packaged) games.
@@ -69,7 +77,9 @@ public:
     Graphics::RenderCoordinator* renderCoordinator = nullptr; // render stats + UISystem menus
     NPCManager*                  npcManager = nullptr;        // NavGrid reachability
     NpcHeldItems*                npcHeldItems = nullptr;      // torches: what each NPC visibly holds
+    CharacterHeldItem*           playerHeldItem = nullptr;   // visible player weapon/tool
     ItemEffectSystem*            itemEffects = nullptr;       // torches: the held flame's light id
+    RangedWeaponSystem*          rangedWeapons = nullptr;     // authoritative shot telemetry
     TriggerSystem*               triggers = nullptr;          // list/fire triggers
     UI::GameScreen*              screen = nullptr;            // REAL screen state
     UI::DialogueSystem*          dialogueSystem = nullptr;    // dialogue_state: node + visible choices (harness observability, Ravenmere G-47)
@@ -82,8 +92,14 @@ public:
     std::function<nlohmann::json()> worldHealthProvider;
     /// docs/VoxelFoundationPlan.md D3-core: the switched world's state (GameShell), or null.
     std::function<nlohmann::json()> voxFoundStatusProvider;
+    /// Persist the hosted switched world's edited region to world.db. This is
+    /// test-mode production plumbing used by standalone pre-baking; ordinary
+    /// player launches never start this HTTP service.
+    std::function<nlohmann::json()> voxFoundSaveProvider;
     /// HUD layout lint over the screens visible right now (UISystem::lintLayout), or null.
     std::function<nlohmann::json()> uiLintProvider;
+    /// Latest authored cinematic-camera validation/solve report from the host.
+    std::function<nlohmann::json()> cameraValidationProvider;
     // Turn-based combat (all-or-nothing trio; null = combat endpoints report
     // "not available"). Commands run on the game-loop thread via pump(), so
     // handlers may call these directly — no intent mutex (unlike the editor's
@@ -93,8 +109,12 @@ public:
     CombatSystem*         combatSystem = nullptr;   // damage funnel (death events)
     /// Park/release the camera (GameShell::setDetachedCamera) for the
     /// set_camera command — spectator framing for harnesses and screenshots.
-    std::function<void(bool, const glm::vec3&, float, float)> cameraControl;
+    std::function<void(bool, const glm::vec3&, float, float,
+                       bool, float, float)> cameraControl;
     PlayerTurnController* playerTurn = nullptr;
+    RealTimePlayerCombat* realTimePlayerCombat = nullptr;
+    PartyCommandController* partyCommands = nullptr;
+    CinematicTimeline* cinematicTimeline = nullptr;
     /// Click-to-move walker (walk_to / walk_status) - the harness's steering
     /// replacement: the SAME NavGraph walk a mouse click makes (G-75).
     ClickToMove*          clickToMove = nullptr;
@@ -103,6 +123,10 @@ public:
     std::function<nlohmann::json(float, float, const std::string&)> pointerClickProvider;   // x, y, "left"|"right"
     CharacterSheet*       playerSheet = nullptr;   // progression: /api/rpg/sheet command
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
+    LootContainerManager* lootContainers = nullptr; // authored persistent containers
+    std::function<void()> saveProfileProvider;      // explicit persistence proof hook
+    ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
+    DoorManager*          doorManager = nullptr;      // authored door observability/control
     std::string projectName;  // reported by project_info (identifies the running game)
     /// GPU debris (DebrisInteractionPlan Phase 5b): apply_damage, physics_impulse, occupancy_diff,
     /// settle_probe, gpu_physics, spawn_gpu_lattice, ... - the SAME handlers the editor uses

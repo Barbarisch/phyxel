@@ -1,12 +1,37 @@
 """Contract tests for the one-command production orchestrator."""
 
 import json
+import struct
 import sys
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import produce_game  # noqa: E402
+
+
+def _write_test_atlas_cache(path, source_hash, base_size, layers=2):
+    offsets = []
+    data_size = 0
+    dimension = base_size
+    for _ in range(base_size.bit_length()):
+        offsets.append(data_size)
+        blocks = (dimension + 3) // 4
+        data_size += layers * blocks * blocks * 16
+        dimension = max(1, dimension // 2)
+    header = struct.pack(
+        "<4sIQiiiiQ",
+        b"PBX7",
+        produce_game.ATLAS_CACHE_VERSION,
+        source_hash,
+        base_size,
+        layers,
+        len(offsets),
+        0,
+        data_size,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(header + struct.pack(f"<{len(offsets)}Q", *offsets) + bytes(data_size))
 
 
 def test_missing_project_requires_definition(tmp_path):
@@ -79,3 +104,233 @@ def test_new_project_scaffold_receives_definition(tmp_path, monkeypatch):
     )
     assert observed == {"name": "NewGame", "definition": {"name": "NewGame"}}
     assert result["stages"]["scaffold"]["created"]
+
+
+def test_existing_project_rejects_a_stale_supplied_definition(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text("fixture", encoding="utf-8")
+    (project / "game.json").write_text(
+        json.dumps({"name": "Game", "version": "old"}), encoding="utf-8"
+    )
+    requested = tmp_path / "requested.json"
+    requested.write_text(
+        json.dumps({"name": "Game", "version": "new"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        produce_game,
+        "find_cmake",
+        lambda: (_ for _ in ()).throw(AssertionError("configure must not run")),
+    )
+
+    result = produce_game.produce(
+        "Game",
+        project,
+        tmp_path / "dist",
+        definition_path=requested,
+        run_smoke=False,
+    )
+
+    scaffold = result["stages"]["scaffold"]
+    assert not result["success"]
+    assert not scaffold["success"]
+    assert scaffold["definition_verified"] is False
+    assert "generated assets" in scaffold["error"]
+
+
+def test_existing_project_accepts_a_matching_supplied_definition(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text("fixture", encoding="utf-8")
+    definition = {"name": "Game", "version": "current"}
+    (project / "game.json").write_text(
+        json.dumps(definition, indent=2), encoding="utf-8"
+    )
+    requested = tmp_path / "requested.json"
+    requested.write_text(json.dumps(definition), encoding="utf-8")
+    monkeypatch.setattr(produce_game, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(
+        produce_game,
+        "_run",
+        lambda command, cwd: {
+            "success": False,
+            "returncode": 1,
+            "command": command,
+            "output_tail": "expected stop",
+        },
+    )
+
+    result = produce_game.produce(
+        "Game",
+        project,
+        tmp_path / "dist",
+        definition_path=requested,
+        run_smoke=False,
+    )
+
+    assert result["stages"]["scaffold"] == {
+        "success": True,
+        "created": False,
+        "definition_verified": True,
+    }
+    assert "configure" in result["stages"]
+
+
+def test_smoke_runs_on_isolated_copy_and_keeps_release_pristine(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    output = tmp_path / "dist" / "CleanGame"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text("fixture", encoding="utf-8")
+    (project / "game.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(produce_game, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(
+        produce_game, "_run",
+        lambda command, cwd: {"success": True, "returncode": 0,
+                              "command": command, "output_tail": ""},
+    )
+
+    def fake_package(**kwargs):
+        target = kwargs["output_dir"]
+        target.mkdir(parents=True)
+        (target / "CleanGame.exe").write_bytes(b"binary")
+        return {"success": True, "errors": [], "warnings": [], "files_copied": 1}
+
+    observed = {}
+
+    def fake_smoke(executable, port, timeout):
+        observed["executable"] = executable
+        (executable.parent / "settings.json").write_text("test mutation")
+        return {"success": True, "errors": []}
+
+    monkeypatch.setattr(produce_game.package_game, "package_game", fake_package)
+    monkeypatch.setattr(produce_game.smoke_test_standalone, "smoke_test", fake_smoke)
+
+    result = produce_game.produce("CleanGame", project, output)
+
+    assert result["success"]
+    assert result["stages"]["smoke"]["isolated_package_copy"] is True
+    assert observed["executable"].parent != output
+    assert not (output / "settings.json").exists()
+    assert (output / "CleanGame.exe").read_bytes() == b"binary"
+
+
+def test_prebake_promotes_database_and_validated_gpu_cache_only(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    output = tmp_path / "dist" / "BakedGame"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text("fixture", encoding="utf-8")
+    (project / "game.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(produce_game, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(
+        produce_game, "_run",
+        lambda command, cwd: {"success": True, "returncode": 0,
+                              "command": command, "output_tail": ""},
+    )
+
+    def fake_package(**kwargs):
+        target = kwargs["output_dir"]
+        target.mkdir(parents=True)
+        (target / "BakedGame.exe").write_bytes(b"binary")
+        (target / "worlds").mkdir()
+        return {
+            "success": True,
+            "errors": [],
+            "warnings": ["No pre-baked world database. Game will regenerate."],
+            "files_copied": 1,
+        }
+
+    observed = {}
+
+    def fake_prebake(executable, port, timeout):
+        observed["parent"] = executable.parent
+        worlds = executable.parent / "worlds"
+        worlds.mkdir(exist_ok=True)
+        database = worlds / "default.db"
+        database.write_bytes(b"baked")
+        (executable.parent / "settings.json").write_text("runtime mutation")
+        return {
+            "success": True,
+            "errors": [],
+            "database": str(database),
+            "database_bytes": 5,
+        }
+
+    monkeypatch.setattr(produce_game.package_game, "package_game", fake_package)
+    monkeypatch.setattr(produce_game, "prebake_standalone", fake_prebake)
+    monkeypatch.setattr(
+        produce_game,
+        "promote_gpu_ready_atlas_cache",
+        lambda runtime, target: {
+            "success": True,
+            "manifest": str(target / "cache" / "textures" / "atlas_cache_manifest.json"),
+            "files": 4,
+            "bytes": 123,
+            "entries": [],
+        },
+    )
+
+    result = produce_game.produce(
+        "BakedGame", project, output, run_smoke=False, prebake_world=True
+    )
+
+    assert result["success"]
+    assert observed["parent"] != output
+    assert (output / "worlds" / "default.db").read_bytes() == b"baked"
+    assert not (output / "settings.json").exists()
+    assert result["stages"]["atlas_cache"]["success"]
+    assert result["stages"]["package"]["files_copied"] == 7
+    assert result["stages"]["package"]["warnings"] == []
+
+
+def test_gpu_cache_promotion_validates_sources_layout_and_writes_manifest(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    output = tmp_path / "output"
+    source = runtime / "resources" / "textures" / "source"
+    source.mkdir(parents=True)
+    (source / "panel.png").write_bytes(b"authoritative pixels")
+    (runtime / "resources" / "materials.json").write_text(
+        '{"materials": []}', encoding="utf-8"
+    )
+    monkeypatch.setattr(produce_game, "ATLAS_CACHE_CLASSES", (4, 8))
+    for base_size in produce_game.ATLAS_CACHE_CLASSES:
+        source_hash = produce_game._atlas_source_hash(runtime, base_size)
+        for map_name in produce_game.ATLAS_CACHE_MAPS:
+            _write_test_atlas_cache(
+                runtime / "cache" / "textures" / f"voxel_bc7_{map_name}_{base_size}.bin",
+                source_hash,
+                base_size,
+            )
+
+    result = produce_game.promote_gpu_ready_atlas_cache(runtime, output)
+
+    assert result["success"] and result["files"] == 4
+    manifest = json.loads(
+        (output / "cache" / "textures" / "atlas_cache_manifest.json").read_text()
+    )
+    assert manifest["cache_version"] == produce_game.ATLAS_CACHE_VERSION
+    assert manifest["device_compatibility"]["required_feature"] == "BC7 texture compression"
+    assert {entry["base_size"] for entry in manifest["entries"]} == {4, 8}
+
+
+def test_gpu_cache_promotion_rejects_stale_authoritative_source_hash(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    source = runtime / "resources" / "textures" / "source"
+    source.mkdir(parents=True)
+    (source / "panel.png").write_bytes(b"current")
+    (runtime / "resources" / "materials.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(produce_game, "ATLAS_CACHE_CLASSES", (4,))
+    for map_name in produce_game.ATLAS_CACHE_MAPS:
+        _write_test_atlas_cache(
+            runtime / "cache" / "textures" / f"voxel_bc7_{map_name}_4.bin",
+            123,
+            4,
+        )
+
+    try:
+        produce_game.promote_gpu_ready_atlas_cache(runtime, tmp_path / "output")
+    except ValueError as exc:
+        assert "stale authoritative-source hash" in str(exc)
+    else:
+        raise AssertionError("stale cache was promoted")

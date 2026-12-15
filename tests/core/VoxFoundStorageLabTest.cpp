@@ -28,6 +28,7 @@
 #include "core/WorldRecipe.h"
 #include "core/voxfound/FloraSpecies.h"
 #include "core/voxfound/StorageLab.h"
+#include "core/voxfound/RegionEdit.h"
 
 using namespace Phyxel;
 using namespace Phyxel::Core::VoxFound;
@@ -47,6 +48,55 @@ VoxelArea surfaceArea(WorldGenerator& gen, int x0, int z0) {
     const int y0 = int(std::floor(lo)) - 8;
     const int y1 = int(std::ceil(hi)) + 8;
     return buildTerrainArea(gen, {x0, y0, z0}, {32, y1 - y0, 32});
+}
+
+TEST(VoxFoundStorageLab, EmptyWorldProducesOnlyAirAtAnyElevation) {
+    WorldGenerator gen(WorldGenerator::GenerationType::Empty, 7u);
+    for (const glm::ivec3 origin : {glm::ivec3{-32, -2000000, 64}, glm::ivec3{0, 0, 0},
+                                    glm::ivec3{96, 1000000, -32}}) {
+        const VoxelArea area = buildTerrainArea(gen, origin, {2, 2, 2});
+        EXPECT_EQ(area.palette, std::vector<std::string>{"air"});
+        EXPECT_TRUE(std::all_of(area.grid.mat.begin(), area.grid.mat.end(),
+                                [](uint8_t material) { return material == 0; }));
+    }
+    EXPECT_LT(gen.sampleSurface(0, 0).bedHeight, -999999.0f);
+}
+
+TEST(VoxFoundStorageLab, EmptyAuthoredRegionStartsSparseWithoutDenseGeneration) {
+    RegionEdit region;
+    const glm::ivec3 lo{0, 0, 0};
+    const glm::ivec3 hi{3, 1, 3};
+    region.begin(lo, hi, 4, true, 0);
+
+    for (int x = lo.x; x <= hi.x; ++x)
+        for (int y = lo.y; y <= hi.y; ++y)
+            for (int z = lo.z; z <= hi.z; ++z)
+                region.addEmptyChunk({x, y, z});
+
+    ASSERT_EQ(region.chunkCount(), 32u);
+    EXPECT_LT(region.bytes(), 64u * 1024u * 1024u);
+    for (size_t i = 0; i < region.chunkCount(); ++i) {
+        const auto& chunk = region.chunk(i);
+        EXPECT_EQ(chunk.store.dim(), glm::ivec3(256));
+        EXPECT_EQ(chunk.store.detailedBlocks(), 0u);
+        EXPECT_EQ(chunk.store.get({0, 0, 0}), 0);
+        EXPECT_EQ(chunk.store.get({255, 255, 255}), 0);
+        EXPECT_EQ(chunk.connect,
+                  connectivityFromBlocking(chunk.store.dim() / kBlock, chunk.blocking));
+    }
+}
+
+TEST(VoxFoundStorageLab, EmptyAuthoredRegionAcceptsEditsAcrossChunkBorders) {
+    RegionEdit region;
+    region.begin({0, 0, 0}, {1, 0, 0}, 4, true, 0);
+    region.addEmptyChunk({0, 0, 0});
+    region.addEmptyChunk({1, 0, 0});
+
+    const RegionEdit::Stats stats = region.applyBox({255, 1, 1}, {256, 1, 1}, 1);
+
+    EXPECT_EQ(stats.voxelsChanged, 2u);
+    EXPECT_TRUE(region.chunk(0).border.solid(0, 1, 1, 1));
+    EXPECT_TRUE(region.chunk(1).border.solid(0, -1, 1, 1));
 }
 
 struct Named {

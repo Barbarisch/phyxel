@@ -27,7 +27,37 @@ struct EmissiveLight {
     float intensity = 0.0f;
     float radius = 0.0f;
     float extent = 0.0f;
+    glm::vec3 areaHalfExtent{0.0f};
+    glm::vec3 boundsMin{0.0f}, boundsMax{0.0f};
+    float power = 0.0f, volume = 0.0f;
+    std::string circuitId;
+    uint64_t stableIdentity = 0;
+    uint32_t lobeCount = 0;
+    glm::vec3 lobeCenterOffset[4]{};
+    glm::vec3 lobeHalfExtent[4]{};
+    float baseIntensity = 0.0f;
+    struct Flicker {
+        bool enabled = false;
+        uint32_t seed = 0;
+        float amplitude = 0.0f, frequencyMin = 1.0f, frequencyMax = 1.0f;
+        float duty = 1.0f, burstSeconds = 0.0f, restSeconds = 0.0f;
+        float attackSeconds = 0.02f, recoverySeconds = 0.08f;
+        std::string storyEnable;
+    } flicker;
 };
+
+struct EmissiveCircuit {
+    struct Lobe { glm::vec3 boundsMin{0.0f}, boundsMax{0.0f}; };
+    std::string id;
+    std::vector<Lobe> lobes;
+    float intensity = 1.0f;
+    EmissiveLight::Flicker flicker;
+};
+
+/// Pure deterministic modulation. Same definition, seed, and absolute time produce the same value;
+/// disabling returns exactly 1 so steady output is restored without light re-registration.
+float circuitFlickerFactor(const EmissiveLight::Flicker& flicker, double timeSeconds,
+                           bool storyEnabled = true);
 
 /// Per palette index: t (0 = not an emitter) and hue.
 struct EmitterMaterial {
@@ -44,6 +74,15 @@ bool anyEmitter(const std::vector<EmitterMaterial>& em);
 /// appended to `out` in cube order (x, y, z) -- a pure function of the voxels.
 void emissiveLightsOfChunk(const BlockStore& store, glm::ivec3 chunk, const std::vector<EmitterMaterial>& em,
                            std::vector<EmissiveLight>& out);
+
+/// Merge face-connected, same-colour parent-cube emitters into one axis-aligned
+/// area light. This is deliberately a separate whole-region pass so strips that
+/// cross an engine chunk boundary do not split or consume another budget slot.
+std::vector<EmissiveLight> groupConnectedEmissiveLights(const std::vector<EmissiveLight>& lights);
+/// Assign declared, separated fixture lobes to one stable circuit source. The output keeps the
+/// sparse lobe union; it never replaces it with the circuit's enclosing AABB.
+std::vector<EmissiveLight> applyEmissiveCircuits(const std::vector<EmissiveLight>& lights,
+                                                  const std::vector<EmissiveCircuit>& circuits);
 
 // ---- D4 follow-up S3: the mirror plane (MaterialDef::isMirror; the renderer has ONE plane per frame) ----
 /// Exposed mirror faces per direction (index 2 * axis + (dir > 0): -x, +x, -y, +y, -z, +z) and the sum of their

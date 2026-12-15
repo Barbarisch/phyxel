@@ -45,6 +45,11 @@ uint8_t WorldReads::voxel(glm::ivec3 v) const {
     return s ? s->at(v - c * kChunkVoxels) : 0;
 }
 
+std::string WorldReads::materialAt(glm::ivec3 v) const {
+    const uint8_t id = voxel(v);
+    return m_materialOf ? m_materialOf(id) : std::string();
+}
+
 bool WorldReads::occupiedMicro(glm::ivec3 micro) const {
     // the voxel under the micro cell's centre: floor((m + 0.5) / 9 * 8) = floor((16 m + 8) / 18), exactly in integers
     auto v = [](int m) { return wrDiv(16 * m + 8, 18); };

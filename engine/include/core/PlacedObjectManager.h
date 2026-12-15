@@ -267,6 +267,13 @@ public:
     std::string registerFixture(const std::string& templateName, const glm::vec3& anchorWorld, int rotation,
                                 const glm::ivec3& bboxMin, const glm::ivec3& bboxMax);
 
+    /// Register an addressable template whose voxels are owned by a kinematic
+    /// runtime system (doors, lifts) rather than stamped into static chunks.
+    /// Bounds and interaction points are derived from the template at the exact
+    /// world anchor; no world voxels are created or removed.
+    std::string registerKinematicTemplate(const std::string& templateName,
+                                          const glm::vec3& anchorWorld, int rotation);
+
     /// Register a world item prop (category "item"): a holdable item lying in the
     /// world. Item props are NEVER baked into chunks — they render as kinematic
     /// voxel groups owned by ItemPropManager — so remove() does not clear voxels
@@ -361,6 +368,12 @@ public:
     /// Points with interactionRadius > 0 use their own radius; otherwise defaultRadius is used.
     /// If playerFront is non-zero, points with viewAngleHalf > 0 require the player to face them.
     NearestPointResult findNearestFreePointEx(
+        const glm::vec3& worldPos, const glm::vec3& playerFront,
+        float defaultRadius, const std::string& type = "seat") const;
+
+    /// Return every free point of a type that passes radius and authored view
+    /// filtering. Used for stable cross-type scoring and explicit cycling.
+    std::vector<NearestPointResult> findFreePointsEx(
         const glm::vec3& worldPos, const glm::vec3& playerFront,
         float defaultRadius, const std::string& type = "seat") const;
 

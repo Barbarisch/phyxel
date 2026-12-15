@@ -109,8 +109,9 @@ void GpuProfiler::startFrame(uint32_t frameIndex, VkCommandBuffer cmd) {
         const uint64_t mask = timestampValidBits >= 64 ? ~uint64_t(0)
                                                         : ((uint64_t(1) << timestampValidBits) - 1);
         auto available = [&](uint32_t i) { return i < frame.queryCount && data[size_t(i) * 2 + 1] != 0; };
+        auto tick = [&](uint32_t i) { return data[size_t(i) * 2] & mask; };
         auto msBetween = [&](uint32_t a, uint32_t b) {
-            const uint64_t ticks = (data[size_t(b) * 2] - data[size_t(a) * 2]) & mask;
+            const uint64_t ticks = (tick(b) - tick(a)) & mask;
             return double(ticks) * double(timestampPeriod) / 1000000.0;
         };
 
@@ -138,13 +139,15 @@ void GpuProfiler::startFrame(uint32_t frameIndex, VkCommandBuffer cmd) {
             samples.reserve(ordered.size() + 1);
             if (haveFrame) {
                 const double frameMs = msBetween(frame.frameStartIndex, frame.frameEndIndex);
-                samples.push_back({kFrameScopeName, kFrameScopeName, 0, frameMs});
+                samples.push_back({kFrameScopeName, kFrameScopeName, 0, frameMs,
+                                   tick(frame.frameStartIndex), tick(frame.frameEndIndex)});
                 lastGpuFrameMs.store(frameMs, std::memory_order_relaxed);
             }
             for (size_t i = 0; i < ordered.size(); ++i) {
                 const double ms = msBetween(ordered[i].startIndex, ordered[i].endIndex);
                 // gpu_scopes keeps its existing shape: name, ms, depth, in the order scopes ENDED.
-                samples.push_back({keys[i], ordered[i].name, ordered[i].depth, ms});
+                samples.push_back({keys[i], ordered[i].name, ordered[i].depth, ms,
+                                   tick(ordered[i].startIndex), tick(ordered[i].endIndex)});
             }
             for (const auto& scope : frame.completedScopes)
                 lastFrameResults.push_back({scope.name, msBetween(scope.startIndex, scope.endIndex), scope.depth});

@@ -10,9 +10,12 @@ void APICommandQueue::push(APICommand cmd) {
 
 size_t APICommandQueue::drainCommands(std::vector<APICommand>& out) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    size_t count = m_queue.size();
+    size_t count = 0;
     while (!m_queue.empty()) {
-        out.push_back(std::move(m_queue.front()));
+        if (!m_queue.front().isExpired()) {
+            out.push_back(std::move(m_queue.front()));
+            ++count;
+        }
         m_queue.pop();
     }
     return count;

@@ -51,8 +51,8 @@ public:
         bool hasHit;
         int hitFace;  // -1 if no hit, 0-5 for faces
         
-        // Target placement visualization
-        glm::vec3 targetSubcubeCenter;
+        // Hovered voxel visualization
+        glm::vec3 targetVoxelCenter;
         bool hasTarget = false;
     };
 
@@ -98,10 +98,6 @@ public:
     void setShowHitPoint(bool show) { m_showHitPoint = show; }
     void setShowHitNormal(bool show) { m_showHitNormal = show; }
 
-    void cycleTargetMode();
-    TargetMode getTargetMode() const { return m_targetMode; }
-    void setTargetMode(TargetMode mode) { m_targetMode = mode; }
-
     bool isEnabled() const { return m_enabled; }
     void setEnabled(bool enabled) { m_enabled = enabled; }
     /// Anything queued (or still uploaded) for this frame: gameplay lines - target rings,
@@ -133,8 +129,6 @@ private:
     bool m_showTraversalBoxes = false;  // Disabled by default
     bool m_showHitPoint = true;
     bool m_showHitNormal = true;
-    TargetMode m_targetMode = TargetMode::Cube;
-
     // Constants
     static constexpr float RAY_LENGTH = 100.0f;
     static constexpr float NORMAL_ARROW_LENGTH = 2.0f;
