@@ -1,0 +1,16 @@
+WALK red P1 butcher @-1102,680 (riser at the threshold 4 voxels by the log): door wall cube (-1099,680), floor 19.333 m; start (-1098.50, 19.38, 675.00) grounded True
+   t  2.1  (-1098.50, 19.375, 677.10) Walk
+   t  9.4  (-1098.50, 19.375, 677.10) Idle
+   RESULT red P1: furthest z 677.10 (the wall cube spans z 680..681), highest feet y 19.375 against the floor 19.333 -> STOPPED 2.90 m before the wall cube
+WALK red P2 bakery @-1101,650 (4 voxels by the log): door wall cube (-1098,650), floor 19.333 m; start (-1097.50, 20.25, 645.00) grounded True
+   t  2.1  (-1097.50, 19.375, 646.01) Walk
+   t  9.5  (-1097.50, 19.375, 646.01) Idle
+   RESULT red P2: furthest z 646.01 (the wall cube spans z 650..651), highest feet y 19.375 against the floor 19.333 -> STOPPED 3.99 m before the wall cube
+WALK red P3 hall_house @-1056,659, the control (risers of 1 voxel): door wall cube (-1052,659), floor 19.667 m; start (-1051.50, 19.38, 654.00) grounded True
+   t  2.1  (-1051.50, 19.375, 656.48) Walk
+   t  9.6  (-1051.50, 19.375, 656.48) Idle
+   RESULT red P3: furthest z 656.48 (the wall cube spans z 659..660), highest feet y 19.375 against the floor 19.667 -> STOPPED 2.52 m before the wall cube
+WALK red P4 butcher @-1072,680, the control (1 voxel): door wall cube (-1069,680), floor 19.333 m; start (-1068.50, 19.38, 675.00) grounded True
+   t  2.1  (-1068.50, 19.375, 675.11) Walk
+   t  9.5  (-1068.50, 19.375, 675.11) Idle
+   RESULT red P4: furthest z 675.11 (the wall cube spans z 680..681), highest feet y 19.375 against the floor 19.333 -> STOPPED 4.89 m before the wall cube

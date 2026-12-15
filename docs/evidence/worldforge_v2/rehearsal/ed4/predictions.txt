@@ -1,0 +1,35 @@
+pass 4, written before the editor walk (the saved database of run 8, the binary of 4dd28e14)
+Walkers: an NPC spawned through /api/npc/spawn (behavior patrol, one waypoint inside the door), position sampled twice a second for 30 s.
+ A apothecary @-1085,666 (a 4-voxel = 0.5 m riser at the threshold)        : does NOT enter 60 % (stops in front of the door) / enters 40 % (the mover is not bound by m_maxStepHeight, or the +0.05 margin and the foot offset carry it)
+ B hall_house @-1039,644 (lot 20: risers 3, 3, 4 voxels; the 4 at the bottom): does NOT reach the door 60 % / reaches 40 %
+ C croft @-1082,643 (the control: one riser of 3 voxels = 0.375 m)          : enters 80 % (a body with maxStep under 0.375 - 0.05 would not)
+ D tavern @-1064,673 (the control: risers of 1 voxel)                        : enters 90 %
+
+RESULT of the first walk (driveW_red.txt): INVALID - no walker moved, the controls included (patrol given one waypoint and a 60 s wait). Not a red. Re-run (driveX): two waypoints, 20 s wait, camera at the town.
+ Measured in that session all the same: the controller's maxStep over 89 bodies: min 0.353, median 0.432, max 0.553 m; 83 under 0.5 m, 16 under 0.375 m.
+Predictions for the second walk (written before reading it): A (apothecary) and E (general store) stop before the door 65 %; B (lot 20) 65 %; C (croft, 3 voxels) enters 60 % (it depends on that walker's own maxStep);
+ stoop voxel reads: the apothecary's riser at the threshold 4 voxels 70 % / 3 voxels 30 %; lot 20's risers 3,3,4 as computed from the log 60 %.
+Predictions for build 1 of pass 4 (8def5462), TheLabSitesAreWalkableByEveryBodyTheEngineSpawns:
+ village: limit 0 -> 32/0; limit 3 -> 3-8 blocked; limit 2 -> 8-20 blocked.  town: limit 0 -> 65/0; limit 3 -> 8-20 blocked; limit 2 -> 20-45 blocked. The test RED 97 %.
+ the tightened seat test: 1-5 of 20 locations fail it (headroom under an eave, or more than a micro over the threshold) 60 %.
+
+RESULT of the NPC walks (driveX_red2.txt) and the first player walk (driveY_red.txt): INVALID AGAIN - a spawned patrol NPC never moves; the player's W moves it along +z whatever the camera's yaw (calibration: dz 1.7 m/s at four yaws), so the +x doors were never walked at.
+Third attempt, written before it (the player, standard body maxStep 0.444444 by its resizeController line, walked +z at four doors on a -z wall):
+ P1 butcher @-1102,680 and P2 bakery @-1101,650 (threshold risers of 4 voxels = 0.5 m by the log): STOP at the door 75 % / enter 25 %.
+ P3 hall_house @-1056,659 and P4 butcher @-1072,680 (risers of 1 voxel): ENTER 85 %.
+
+RESULT of the third walk (playerwalk2_red.txt): INVALID a third time - all four stop 2.5-4.9 m before the wall, the 1-voxel controls included (the held W does not carry the player to the door). NO character-walk red was obtained in this pass.
+RESULT build 1 (8def5462): village 32/0 at limit 0; 27/5 at 3 voxels; 25/7 at 2 voxels. town 65/0; 55/10; 52/13. (predicted 3-8 / 8-20 and 8-20 / 20-45: the 2-voxel counts are LOWER than predicted.)
+ tightened seat test: 1 of 20 fails (hall_house_-1052_649: headroom 0 micro of 17).
+Prediction for build 2 (the generators plan risers of kPlanRiserMicro = 2; the gate's default limit 2 voxels), written before it:
+ lab village gate at 2 voxels: passes 35 % / 1-4 blocked 50 % / the planner or a seat changes so that something else fails 15 %.
+ lab town: passes 25 % / 1-6 blocked 60 % / refused for another reason 15 %. Lot 20's stoop (11 micro over 4 cells at 2 a cell = 8) may not reach its way: blocked 50 %.
+ civ control-world tests (34/0, 75/0): at least one goes red 60 % (their pads and stoops move).
+
+RESULT build 2 (2b37842e): the SAME routes blocked at every limit - village 31/1 (the tavern), town 60/5 - so the risers the generator makes now clear 2 voxels, but 6 doors open straight onto paving 5-6 micro under their threshold
+ (pads are seated on whole cubes; one 2-micro sill on the way's edge no longer reaches). Both sites would be REFUSED on that commit. Civ control tests not read yet.
+Prediction for build 3 (up to 3 sills on the way's cells), written before it: lab village 32/0 at 2 voxels 60 %; lab town 65/0 45 % (the apothecary's drop of 8 needs 3 sills and lands a step short 30 %); civ control tests green 40 %.
+
+RESULT build 3 (22a8bfbf): lab village 32/0 and lab town 65/0 at 0, 3 and 2 voxels. The test is still RED on an older assertion in the shared path: "a door spur leaves a riser over the step-up beside it" - village 20 (worst 5 micro), town 1 (worst 9), now counted against 2 micro.
+ civ control world: village gate blocked 32/4, town 75/2; 4 pads and 5 way levels differ from the map in each. (predicted green 40 %: wrong.)
+Prediction for the editor on 22a8bfbf: village BUILT 80 %, town BUILT 70 %; every stoop riser read through the voxel API at most 2 voxels 75 %.

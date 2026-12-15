@@ -1,0 +1,234 @@
+free MB 12072
+total 4
+drwxr-xr-x 1 reaper 197121 0 Dec 10 14:48 .
+drwxr-xr-x 1 reaper 197121 0 Dec  1 12:57 ..
+-rwxr-xr-x 1 reaper 197121 17032192 Dec 10 14:34 build/editor/Release/phyxel.exe
+api up after ~6s
+engine pid 20800 working set MB 2559 private MB 3771
+free MB 9524
+region at boot: [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+lazy at boot: {"debug_refuse_next":false,"enabled":false,"success":true}
+site 1 village at -1240,216 80x48 surfaceY 22 (from -1530,-1040)
+focus at -1540,-1040 14:49:34: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 14:56:29: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 16709
+focus at -1240,216 14:57:30: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 17965
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 14:57:49: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15011
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+PRE-BUILD sum village: {'sum': '50c14c9e851616e5', 'voxels': 157294272, 'chunks_present': 40, 'chunks_missing': 40}
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+outcome for site 1 after ~30s poll
+hold box of site 1: {"min":[-1304,-3,168],"max":[-1176,90,264]}
+=== READS village 14:58:46
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":10,"error":"","id":1,"status":"built"}],"sample_stride":4,"started":[1],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': 'c52471331bce871a', 'voxels': 158614075, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 215 {'fixture': 115, 'template': 16, 'item': 74, 'structure': 10} distinct ids 215
+lights: point_light_count 72 listed 72 distinct positions 72 held more than once 0
+registry: count 10 next 11 lights 38 props 74 fixtures 115 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 20800 working set MB 2745 private MB 4321
+free MB 9980
+job 1000000 worldforge: 1 sites complete elapsed s 47.337 units 35 / 35 over33ms 22 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 10, "id": 1, "lot_failures": 0, "residents": 0, "status": "built", "tier": "village"}], "success": true}
+   slowest units (ms): [('site 1: grading + paving ways', 7442), ('site 1: nav rebuild', 4911), ('site 1: walkability gate', 3331), ('site 1: building 10/10', 1819), ('site 1: building 4/10', 1654), ('site 1: building 6/10', 1359)]  sum ms 29401
+chunksums: whole c52471331bce871a 158614075 present 40 ; per-chunk rows 40
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261210_150218_911.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1470895 Dec 10 15:02 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_r10_village_above.png
+disable: {"debug_refuse_next":false,"enabled":false,"success":true}
+site 2 town at -1096,664 140x60 surfaceY 18 (from -1240,248)
+focus at -1396,248 15:02:35: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":28,"x":-1396,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15011
+focus at -1396,664 15:04:45: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":25,"x":-1396,"z":664}; region [-45, 0, 16] [-36, 1, 21] pending False shifts 28 last_shift_ms 17718
+focus at -1096,664 15:05:32: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":664}; region [-41, 0, 16] [-32, 1, 21] pending False shifts 29 last_shift_ms 22158
+need chunks x -38..-32 z 19..22; region [-41, 0, 16]..[-32, 1, 21] -> not covered
+focus at -1096,696 15:05:51: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":696}; region [-41, 0, 18] [-32, 1, 23] pending False shifts 30 last_shift_ms 14897
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+PRE-BUILD sum town: {'sum': '8fb594ad2308542e', 'voxels': 202873147, 'chunks_present': 56, 'chunks_missing': 56}
+engine pid 20800 working set MB 2618 private MB 4208
+free MB 9876
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+outcome for site 2 after ~45s poll
+hold box of site 2: {"min":[-1190,-8,610],"max":[-1002,85,718]}
+=== READS town 15:07:22
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":22,"error":"","id":2,"status":"built"}],"sample_stride":4,"started":[2],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '4b2131418b141bf5', 'voxels': 204983180, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 767 {'fixture': 371, 'item': 308, 'template': 58, 'structure': 30} distinct ids 767
+lights: point_light_count 179 listed 179 distinct positions 179 held more than once 0
+registry: count 30 next 31 lights 102 props 308 fixtures 371 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 20800 working set MB 3024 private MB 4619
+free MB 9460
+job 1000000 worldforge: 1 sites complete elapsed s 566.885 units 35 / 35 over33ms 22 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 10, "id": 1, "lot_failures": 0, "residents": 0, "status": "built", "tier": "village"}], "success": true}
+   slowest units (ms): [('site 1: grading + paving ways', 7442), ('site 1: nav rebuild', 4911), ('site 1: walkability gate', 3331), ('site 1: building 10/10', 1819), ('site 1: building 4/10', 1654), ('site 1: building 6/10', 1359)]  sum ms 29401
+job 1000001 worldforge: 1 sites complete elapsed s 80.919 units 60 / 60 over33ms 37 result {"plan_hash": "9055894318058997290", "sites": [{"buildings": 22, "id": 2, "lot_failures": 2, "residents": 0, "status": "built", "tier": "town"}], "success": true}
+   slowest units (ms): [('site 2: walkability gate', 9919), ('site 2: grading + paving ways', 9181), ('site 2: nav rebuild', 9086), ('site 2: door spurs', 2616), ('site 2: building 20/22', 2030), ('site 2: street sweep', 1824)]  sum ms 54605
+  structure house_25 pos {'x': -1063, 'y': 19, 'z': 663} bbox {'x': -1064, 'y': 19, 'z': 662} {'x': -1057, 'y': 23, 'z': 671} typology butcher rooms 2
+  structure house_30 pos {'x': -1056, 'y': 19, 'z': 659} bbox {'x': -1056, 'y': 19, 'z': 658} {'x': -1041, 'y': 28, 'z': 667} typology hall_house rooms 3
+  structure house_1 pos {'x': -1215, 'y': 24, 'z': 207} bbox {'x': -1216, 'y': 24, 'z': 206} {'x': -1209, 'y': 28, 'z': 223} typology longhouse rooms 3
+  structure house_26 pos {'x': -1066, 'y': 19, 'z': 647} bbox {'x': -1067, 'y': 19, 'z': 646} {'x': -1060, 'y': 23, 'z': 655} typology bakery rooms 2
+  structure house_27 pos {'x': -1058, 'y': 19, 'z': 651} bbox {'x': -1060, 'y': 19, 'z': 650} {'x': -1051, 'y': 26, 'z': 657} typology blacksmith rooms 2
+  structure house_2 pos {'x': -1226, 'y': 24, 'z': 193} bbox {'x': -1227, 'y': 24, 'z': 192} {'x': -1220, 'y': 30, 'z': 201} typology croft rooms 1
+  structure house_20 pos {'x': -1118, 'y': 19, 'z': 647} bbox {'x': -1119, 'y': 19, 'z': 646} {'x': -1110, 'y': 23, 'z': 663} typology hall_house rooms 3
+  structure house_3 pos {'x': -1238, 'y': 24, 'z': 206} bbox {'x': -1238, 'y': 24, 'z': 205} {'x': -1223, 'y': 31, 'z': 212} typology longhouse rooms 3
+  structure house_21 pos {'x': -1119, 'y': 19, 'z': 664} bbox {'x': -1120, 'y': 19, 'z': 663} {'x': -1111, 'y': 23, 'z': 680} typology hall_house rooms 3
+  structure house_22 pos {'x': -1072, 'y': 19, 'z': 670} bbox {'x': -1073, 'y': 19, 'z': 669} {'x': -1064, 'y': 25, 'z': 676} typology croft rooms 1
+  structure house_4 pos {'x': -1237, 'y': 24, 'z': 219} bbox {'x': -1238, 'y': 24, 'z': 218} {'x': -1221, 'y': 31, 'z': 227} typology hall_house rooms 3
+  structure house_23 pos {'x': -1072, 'y': 19, 'z': 680} bbox {'x': -1073, 'y': 19, 'z': 679} {'x': -1066, 'y': 25, 'z': 688} typology butcher rooms 2
+  structure house_8 pos {'x': -1239, 'y': 24, 'z': 194} bbox {'x': -1240, 'y': 24, 'z': 193} {'x': -1233, 'y': 28, 'z': 202} typology croft rooms 1
+  structure house_9 pos {'x': -1217, 'y': 24, 'z': 230} bbox {'x': -1217, 'y': 24, 'z': 229} {'x': -1210, 'y': 31, 'z': 236} typology croft rooms 1
+  structure house_5 pos {'x': -1257, 'y': 24, 'z': 212} bbox {'x': -1258, 'y': 24, 'z': 212} {'x': -1251, 'y': 31, 'z': 227} typology longhouse rooms 3
+  structure house_6 pos {'x': -1268, 'y': 25, 'z': 198} bbox {'x': -1269, 'y': 25, 'z': 197} {'x': -1252, 'y': 29, 'z': 206} typology hall_house rooms 3
+  structure house_7 pos {'x': -1276, 'y': 25, 'z': 226} bbox {'x': -1277, 'y': 25, 'z': 225} {'x': -1268, 'y': 29, 'z': 232} typology croft rooms 1
+  structure house_17 pos {'x': -1098, 'y': 19, 'z': 640} bbox {'x': -1099, 'y': 19, 'z': 640} {'x': -1092, 'y': 26, 'z': 649} typology general_store rooms 2
+  structure house_16 pos {'x': -1081, 'y': 19, 'z': 655} bbox {'x': -1082, 'y': 19, 'z': 654} {'x': -1073, 'y': 23, 'z': 661} typology bakery rooms 2
+  structure house_28 pos {'x': -1056, 'y': 20, 'z': 640} bbox {'x': -1057, 'y': 20, 'z': 639} {'x': -1040, 'y': 27, 'z': 648} typology hall_house rooms 3
+  structure house_10 pos {'x': -1237, 'y': 24, 'z': 232} bbox {'x': -1238, 'y': 24, 'z': 231} {'x': -1219, 'y': 34, 'z': 239} typology tavern rooms 7
+  structure house_18 pos {'x': -1101, 'y': 19, 'z': 650} bbox {'x': -1102, 'y': 19, 'z': 649} {'x': -1095, 'y': 25, 'z': 658} typology bakery rooms 2
+  structure house_19 pos {'x': -1113, 'y': 18, 'z': 640} bbox {'x': -1113, 'y': 18, 'z': 639} {'x': -1104, 'y': 25, 'z': 646} typology apothecary rooms 2
+  structure house_12 pos {'x': -1100, 'y': 19, 'z': 670} bbox {'x': -1101, 'y': 19, 'z': 669} {'x': -1094, 'y': 25, 'z': 678} typology bakery rooms 2
+  structure house_15 pos {'x': -1082, 'y': 19, 'z': 643} bbox {'x': -1083, 'y': 19, 'z': 643} {'x': -1076, 'y': 26, 'z': 650} typology croft rooms 1
+  structure house_14 pos {'x': -1102, 'y': 19, 'z': 680} bbox {'x': -1103, 'y': 19, 'z': 679} {'x': -1096, 'y': 25, 'z': 688} typology butcher rooms 2
+  structure house_13 pos {'x': -1086, 'y': 19, 'z': 676} bbox {'x': -1088, 'y': 19, 'z': 675} {'x': -1079, 'y': 26, 'z': 682} typology butcher rooms 2
+  structure house_11 pos {'x': -1085, 'y': 19, 'z': 666} bbox {'x': -1086, 'y': 19, 'z': 665} {'x': -1077, 'y': 23, 'z': 672} typology apothecary rooms 2
+  structure house_29 pos {'x': -1039, 'y': 21, 'z': 644} bbox {'x': -1040, 'y': 20, 'z': 643} {'x': -1031, 'y': 28, 'z': 660} typology hall_house rooms 3
+  structure house_24 pos {'x': -1064, 'y': 19, 'z': 673} bbox {'x': -1067, 'y': 19, 'z': 672} {'x': -1049, 'y': 30, 'z': 680} typology tavern rooms 7
+chunksums: whole 4b2131418b141bf5 204983180 present 56 ; per-chunk rows 56
+--- log lines
+[33m[15:06:33.652] [WARN] [Settlement] seat DISAGREES: hall_house: the map states way level 168 -> pad y 18, the paving stamp reads 161 -> pad y 17 (the pad given is the map's)[0m
+[32m[15:06:33.702] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:35.042] [INFO] [Settlement] lot 11 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 20[0m
+[32m[15:06:35.175] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:36.491] [INFO] [Settlement] lot 12 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 21[0m
+[32m[15:06:36.605] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 5 pieces, 352 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:37.269] [INFO] [Settlement] lot 13 (croft) furnished on 1/8 m: 5 pieces (352 voxels, 0 cells refused over the shell), 5 fixture records, 5 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 22[0m
+[32m[15:06:37.399] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 9 pieces, 862 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:38.059] [INFO] [Settlement] lot 14 (butcher) furnished on 1/8 m: 9 pieces (862 voxels, 0 cells refused over the shell), 9 fixture records, 3 item props, 2 lights, 1 unplaced, 0 without a 1/8 m template, structure_id 23[0m
+[32m[15:06:38.376] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 37 pieces, 4812 voxels, 0 cells refused (over the shell), 2 without a 1/8 m template[0m
+[32m[15:06:39.843] [INFO] [Settlement] lot 15 (tavern) furnished on 1/8 m: 37 pieces (4812 voxels, 0 cells refused over the shell), 37 fixture records, 12 item props, 10 lights, 3 unplaced, 2 without a 1/8 m template, structure_id 24[0m
+[33m[15:06:39.969] [WARN] [Settlement] seat DISAGREES: butcher: the map states way level 175 -> pad y 18, the paving stamp reads 174 -> pad y 18 (the pad given is the map's)[0m
+[32m[15:06:39.982] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 1009 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:40.479] [INFO] [Settlement] lot 16 (butcher) furnished on 1/8 m: 10 pieces (1009 voxels, 0 cells refused over the shell), 10 fixture records, 3 item props, 2 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 25[0m
+[32m[15:06:40.593] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 6 pieces, 955 voxels, 108 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:41.095] [INFO] [Settlement] lot 17 (bakery) furnished on 1/8 m: 6 pieces (955 voxels, 108 cells refused over the shell), 6 fixture records, 25 item props, 3 lights, 3 unplaced, 0 without a 1/8 m template, structure_id 26[0m
+[32m[15:06:41.214] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 10 pieces, 854 voxels, 29 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:41.815] [INFO] [Settlement] lot 18 (blacksmith) furnished on 1/8 m: 10 pieces (854 voxels, 29 cells refused over the shell), 10 fixture records, 1 item props, 3 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 27[0m
+[32m[15:06:41.974] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 20 pieces, 2133 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:43.941] [INFO] [Settlement] lot 19 (hall_house) furnished on 1/8 m: 20 pieces (2133 voxels, 0 cells refused over the shell), 20 fixture records, 6 item props, 4 lights, 1 unplaced, 0 without a 1/8 m template, structure_id 28[0m
+[32m[15:06:44.123] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:45.719] [INFO] [Settlement] lot 20 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 5 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 29[0m
+[32m[15:06:45.893] [INFO] [StructureForge] F7.21b furnish on 1/8 m: 21 pieces, 2325 voxels, 0 cells refused (over the shell), 0 without a 1/8 m template[0m
+[32m[15:06:47.317] [INFO] [Settlement] lot 21 (hall_house) furnished on 1/8 m: 21 pieces (2325 voxels, 0 cells refused over the shell), 21 fixture records, 6 item props, 4 lights, 0 unplaced, 0 without a 1/8 m template, structure_id 30[0m
+[32m[15:06:50.079] [INFO] [Settlement] REHEARSAL-DIAG door spurs read back: of 681 planned columns 0 do not stand at their planned surface (0 over it, worst 0 micro; 0 under it or empty):[0m
+[32m[15:07:03.868] [INFO] [Settlement] walkability gate: the market - 1 crossings walked, 0 blocked; stall fronts reached 3 of 3 (recorded only)[0m
+[32m[15:07:04.360] [INFO] [Settlement] walkability gate: the residents' graph - 22 lots asked both ways to the hub, 0 cannot be left, 0 cannot be reached (refusing)[0m
+[32m[15:07:04.377] [INFO] [Settlement] walkability gate: 65 walkable, 0 blocked over 65 routes (20 front doors of 20 built, 0 skipped)[0m
+[32m[15:07:13.672] [INFO] [WorldForge] [WORLDFORGE] site 2 (town) BUILT: 22 buildings, 0 residents spawned by the build (it asks for none - the ResidentSpawner spawns them from the buildings' locations), 2 lot failures[0m
+[32m[15:07:13.807] [INFO] [WorldForge] [WORLDFORGE] lazy: site 2 built[0m
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261210_151209_543.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1465697 Dec 10 15:12 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_r10_town_above.png
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261210_151225_118.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1325769 Dec 10 15:12 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_r10_town_street.png
+camera: {"control_scheme":"tank","path_stopped":false,"rig":"","success":true}
+shot: {"format":"png","height":900,"path":"screenshots/screenshot_20261210_151240_727.png","size_pixels":1440000,"success":true,"width":1600}
+-rw-r--r-- 1 reaper 197121 1707198 Dec 10 15:12 /c/Users/bpete/AppData/Local/Temp/claude/74b20db4d358e746/f3c1eb44-5225-42be-9ba1-295ea5d465cb/scratchpad/rehearsal_ed_r10_town_lot20.png
+STOOP apothecary: door wall (-1085,669) outward (-1,0): top voxel per column from the wall outward: 175 153 153 153 153 153 153 153 153 151 151 151 151 151 151 151 151 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 - - - - - - -
+   risers going outward (voxels, + = down): [22, 2, 1] = metres [2.75, 0.25, 0.125]; tread depths (voxel columns): [1, 8, 8, 32]; largest riser 2.750 m
+STOOP hall_house_lot20: door wall (-1039,648) outward (-1,0): top voxel per column from the wall outward: 191 165 165 191 191 191 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 186 - - - - - - -
+   risers going outward (voxels, + = down): [26, -26, 5] = metres [3.25, -3.25, 0.625]; tread depths (voxel columns): [1, 2, 3, 43]; largest riser 3.250 m
+STOOP general_store: door wall (-1095,647) outward (0,1): top voxel per column from the wall outward: 175 152 152 152 152 152 152 152 152 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 150 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 149 - - - - - - -
+   risers going outward (voxels, + = down): [23, 2, 1] = metres [2.875, 0.25, 0.125]; tread depths (voxel columns): [1, 8, 16, 24]; largest riser 2.875 m
+STOOP croft_control: door wall (-1082,647) outward (-1,0): top voxel per column from the wall outward: 175 152 152 152 152 152 152 152 152 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 151 - - - - - - -
+   risers going outward (voxels, + = down): [23, 1] = metres [2.875, 0.125]; tread depths (voxel columns): [1, 8, 40]; largest riser 2.875 m
+RESIDENT res_apothecary_-1087_669       feet (-1086.50, 19.00, 669.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_apothecary_-1104_643       feet (-1102.50, 17.25, 643.50); solid under the feet: Cobblestone at top 17.250 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_bakery_-1063_656           feet (-1062.50, 19.38, 656.50); solid under the feet: Cobblestone at top 19.375 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_bakery_-1083_658           feet (-1082.50, 19.00, 658.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_bakery_-1097_679           feet (-1096.50, 18.88, 679.50); solid under the feet: Cobblestone at top 18.875 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_bakery_-1098_648           feet (-1097.50, 18.88, 648.50); solid under the feet: Cobblestone at top 18.750 m (feet 0.12 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_blacksmith_-1060_654       feet (-1061.50, 19.38, 655.50); solid under the feet: Cobblestone at top 19.375 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_butcher_-1060_672          feet (-1059.50, 19.50, 672.50); solid under the feet: Cobblestone at top 19.375 m (feet 0.12 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_butcher_-1069_678          feet (-1068.50, 19.25, 678.50); solid under the feet: Cobblestone at top 19.250 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_butcher_-1088_679          feet (-1088.50, 19.00, 679.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_butcher_-1099_678          feet (-1098.50, 18.88, 678.50); solid under the feet: Cobblestone at top 18.875 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_croft_-1068_677            feet (-1067.50, 19.25, 677.50); solid under the feet: Cobblestone at top 19.250 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_croft_-1084_647            feet (-1083.50, 19.00, 647.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_general_store_-1095_649    feet (-1094.50, 18.88, 650.50); solid under the feet: Cobblestone at top 18.875 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_hall_house_-1041_648       feet (-1043.50, 20.00, 648.50); solid under the feet: Cobblestone at top 20.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_hall_house_-1052_649       feet (-1051.50, 19.88, 649.50); solid under the feet: Cobblestone at top 19.875 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_hall_house_-1052_657       feet (-1050.83, 20.00, 653.83); solid under the feet: Wood at top 19.375 m (feet 0.62 m over it); first solid over the feet: 3.00 m of headroom
+RESIDENT res_hall_house_-1109_651       feet (-1108.50, 19.00, 651.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_hall_house_-1110_668       feet (-1109.50, 19.00, 668.50); solid under the feet: Cobblestone at top 19.000 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+RESIDENT res_tavern_-1066_676           feet (-1068.63, 19.38, 675.09); solid under the feet: Wood at top 19.375 m (feet 0.00 m over it); first solid over the feet: none within 2 cubes
+residents listed 20
+save: {"mode":"dirty","success":true,"voxfound":{"bytes":3180517,"chunks":[{"blob_hash":"4103358001494579184","bytes":132424,"chunk":[-36,0,20],"encode_ms":1.9016,"store_bytes":1432728},{"blob_hash":"242397
+=== READS town_saved 15:13:38
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[{"buildings":22,"error":"","id":2,"status":"built"}],"sample_stride":4,"started":[2],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '4b2131418b141bf5', 'voxels': 204983180, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 767 {'fixture': 371, 'item': 308, 'template': 58, 'structure': 30} distinct ids 767
+lights: point_light_count 179 listed 179 distinct positions 179 held more than once 0
+registry: count 30 next 31 lights 102 props 308 fixtures 371 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 20800 working set MB 3383 private MB 5015
+free MB 9315
+killed 20800
+remaining mine: []
+total 13028
+drwxr-xr-x 1 reaper 197121       0 Dec 10 14:49 .
+drwxr-xr-x 1 reaper 197121       0 Dec  1 12:57 ..
+-rw-r--r-- 1 reaper 197121 3817472 Dec 10 15:13 default.db
+-rw-r--r-- 1 reaper 197121   32768 Dec 10 14:48 default.db-shm
+-rw-r--r-- 1 reaper 197121 8232464 Dec 10 15:13 default.db-wal
+-rw-r--r-- 1 reaper 197121 1250524 Dec 10 15:12 default.db.watergen
+-rwxr-xr-x 1 reaper 197121 17032192 Dec 10 14:34 build/editor/Release/phyxel.exe
+api up after ~6s
+=== READS restart_boot 15:14:54
+lazy: {"debug_refuse_next":false,"enabled":false,"success":true}
+placed: n= 767 {'item': 308, 'template': 58, 'fixture': 371, 'structure': 30} distinct ids 767
+lights: point_light_count 116 listed 116 distinct positions 116 held more than once 0
+registry: count 30 next 31 lights 102 props 308 fixtures 371 load_calls 1 load_skipped 0
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 12152 working set MB 2138 private MB 3697
+free MB 10372
+enable: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+site 1 village at -1240,216 80x48 surfaceY 22 (from -1530,-1040)
+focus at -1540,-1040 15:15:00: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":51,"x":-1540,"z":-1040}; region [-53, 0, -36] [-44, 1, -31] pending False shifts 0 last_shift_ms 0
+focus at -1540,216 15:21:43: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":38,"x":-1540,"z":216}; region [-53, 0, 2] [-44, 1, 7] pending False shifts 19 last_shift_ms 15960
+focus at -1240,216 15:22:44: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":216}; region [-45, 0, 2] [-36, 1, 7] pending False shifts 21 last_shift_ms 19172
+need chunks x -41..-37 z 5..8; region [-45, 0, 2]..[-36, 1, 7] -> not covered
+focus at -1240,248 15:23:03: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":23,"x":-1240,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15032
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+need chunks x -41..-37 z 5..8; region [-45, 0, 4]..[-36, 1, 9] -> COVERED
+=== READS village_restart 15:23:50
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+sum: {'min': [-1304, -3, 168], 'max': [-1176, 90, 264], 'sum': 'c52471331bce871a', 'voxels': 158614075, 'chunks_present': 40, 'chunks_missing': 40, 'voxel_m': 0.125}
+placed: n= 767 {'item': 308, 'template': 58, 'fixture': 371, 'structure': 30} distinct ids 767
+lights: point_light_count 143 listed 143 distinct positions 143 held more than once 0
+registry: count 30 next 31 lights 102 props 308 fixtures 371 load_calls 23 load_skipped 22
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 12152 working set MB 2611 private MB 4179
+free MB 9874
+site 2 town at -1096,664 140x60 surfaceY 18 (from -1240,248)
+focus at -1396,248 15:24:18: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":28,"x":-1396,"z":248}; region [-45, 0, 4] [-36, 1, 9] pending False shifts 22 last_shift_ms 15032
+focus at -1396,664 15:26:13: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":25,"x":-1396,"z":664}; region [-45, 0, 16] [-36, 1, 21] pending False shifts 28 last_shift_ms 14466
+focus at -1096,664 15:26:58: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":664}; region [-41, 0, 16] [-32, 1, 21] pending False shifts 29 last_shift_ms 19704
+need chunks x -38..-32 z 19..22; region [-41, 0, 16]..[-32, 1, 21] -> not covered
+focus at -1096,696 15:27:17: {"focused":true,"holder":"worldforge_focus","success":true,"surface_y":18,"x":-1096,"z":696}; region [-41, 0, 18] [-32, 1, 23] pending False shifts 30 last_shift_ms 15424
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+need chunks x -38..-32 z 19..22; region [-41, 0, 18]..[-32, 1, 23] -> COVERED
+=== READS town_restart 15:28:04
+lazy: {"above_u":64,"active_site":-1,"below_u":24,"debug_refuse_next":false,"enabled":true,"holds":0,"look_every_updates":30,"margin_u":24,"outcomes":[],"sample_stride":4,"started":[],"success":true}
+sum: {'min': [-1190, -8, 610], 'max': [-1002, 85, 718], 'sum': '4b2131418b141bf5', 'voxels': 204983180, 'chunks_present': 56, 'chunks_missing': 56, 'voxel_m': 0.125}
+placed: n= 767 {'item': 308, 'template': 58, 'fixture': 371, 'structure': 30} distinct ids 767
+lights: point_light_count 187 listed 187 distinct positions 187 held more than once 0
+registry: count 30 next 31 lights 102 props 308 fixtures 371 load_calls 31 load_skipped 30
+status: {"api_version":"1.0","build_config":"Release","engine":"phyxel","port":8612,"status":"ok"}
+engine pid 12152 working set MB 2826 private MB 4428
+free MB 9680
+--- log lines after restart
+[32m[15:14:02.615] [INFO] [Application] Structure lights restored from world.db: 0 (refused at capacity 0, malformed 0)[0m
+killed 12152
+remaining mine: []
+DRIVE I DONE 15:28:23

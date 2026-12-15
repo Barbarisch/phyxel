@@ -880,3 +880,33 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     out); the residents' graph asks all 22 map lots incl. the 2 empty ones; lot 11 at 163 vs the map's 160;
     chunks_missing is correct (box spans 4 chunk rows, region holds 2).
   NOT DONE: spacing fix, tavern fix, city run, the other ~50 live-site tests.
+
+================================================================================================================
+2026-12-10 - BREADTH, PASS 4 (commits 8def5462, 2b37842e, 22a8bfbf, local). THE AGENT WAS CUT OFF BEFORE REPORTING;
+this section is MY reading of its files (ed4/), written 2026-12-15. UNAUDITED.
+================================================================================================================
+  NO CHARACTER-WALK RED WAS OBTAINED. Three attempts, all INVALID by the agent's own note: a spawned patrol NPC
+    never moved; the player's W moved along +z whatever the camera yaw; in the third (playerwalk2_red.txt) all four
+    walkers stopped 2.5-4.9 m before the wall, the 1-voxel CONTROLS included. So whether a body climbs a 4-voxel
+    riser is still not measured by a walk.
+  MEASURED INSTEAD: built stoops read through the voxel API (stoops_red_y.json, tops in voxels along the approach):
+    apothecary 155 -> 151 (4 voxels = 0.5 m at the threshold); lot 20: 167 -> 164 -> 161 -> 157 (3, 3, 4);
+    general store 154 -> 150 (4); croft 154 -> 151 (3). The controller's maxStep over 89 spawned bodies: min 0.353,
+    median 0.432, max 0.553 m; 83 under 0.5 m, 16 under 0.375 m.
+  THE GATE UNDER A VOXEL LIMIT (headless, before any generator change, 8def5462): village 32/0 at the old limit,
+    27/5 at 3 voxels, 25/7 at 2 voxels; town 65/0, 55/10, 52/13. Tightened seat test: 1 of 20 fails
+    (hall_house_-1052_649, headroom 0 of 17 micro).
+  GENERATOR: riser planned at kPlanRiserMicro = 2, gate default limit kWalkableRiserVoxels = 2 (2b37842e): village
+    31/1, town 60/5 - 6 doors open onto paving 5-6 micro under their threshold. Up to three sills on the way's
+    cells (22a8bfbf): headless lab village 32/0 and lab town 65/0 at limits 0, 3 and 2 voxels. THE TEST IS STILL
+    RED on an older assertion ("a door spur leaves a riser over the step-up beside it": village 20, worst 5 micro;
+    town 1, worst 9). THE CIV CONTROL WORLD WENT RED: village gate 32/4 blocked, town 75/2; 4 pads and 5 way levels
+    differ from the map in each (the agent predicted green 40 % - wrong).
+  EDITOR on the binary of 22a8bfbf (exe 17,032,192 bytes, Dec 10 14:34, built after the commit at 14:28), fresh
+    database: village "32 walkable, 0 blocked over 32 routes", sum c52471331bce871a / 158,614,075 (40 chunks);
+    town "65 walkable, 0 blocked over 65 routes", BUILT, sum 4b2131418b141bf5 / 204,983,180 (56 chunks); restart
+    sums equal, no BUILT line in the restart log. stoops_green.json was captured but its first entries (175 -> 153,
+    191 -> 165) look like a wall top was read, not a riser - NOT interpreted; residents_town.json lists each
+    resident with the solid under it (all Cobblestone in the part read) - not summarised by anyone.
+  OPEN: a valid character walk; the civ world red; the older spur-riser assertion; stoops after the fix read
+    properly; the resident list summarised; the side-gap planner fix; taverns; ~50 other live-site tests.
