@@ -1557,7 +1557,16 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                 continue;
                             }
                             for (int y = target + 1; y <= cur; ++y) tcut.push_back(glm::ivec3(x, y, z));
-                            for (int y = cur + 1; y < target; ++y) addT(x, y, z, terraceFill.c_str());   // M0: biome subsurface
+                            // Rehearsal merge (the first village, lots 4 / 9 / 10 - main's forge-v2 flora now stands on the
+                            // site): `cur` is the RAW top, so a tree on a column whose GROUND is already the target made the
+                            // column "differ" and the resurface below replaced the ground's part-filled top cell (the 1/8 m
+                            // world's ground stands part-way up it) with a whole cube - the ground under every tree rose up to
+                            // 8 micro and the ways paved over it stood off the map's levels. Where the flora-blind ground IS
+                            // the target only the tree above it is cut (the line above), as on the same column with no tree.
+                            const int ground = terrainTopAt(x, z);
+                            if (ground == target) continue;
+                            // and the fill starts on the GROUND, not on a tree's top (cur == ground without flora: unchanged)
+                            for (int y = std::min(cur, ground) + 1; y < target; ++y) addT(x, y, z, terraceFill.c_str());   // M0: biome subsurface
                             tcut.push_back(glm::ivec3(x, target, z));   // resurface graded top
                             addT(x, target, z, terraceTop.c_str());    // M0: biome surface
                         }
