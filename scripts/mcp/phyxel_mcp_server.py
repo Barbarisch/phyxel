@@ -3953,7 +3953,7 @@ def _all_tools() -> list[Tool]:
         ),
 
         # ================================================================
-        # Water (docs/WaterRethink.md WP0 — the debug routes, exposed; none were before 2026-10-08)
+        # Water (docs/archive/WaterRethink.md WP0 — the debug routes, exposed; none were before 2026-10-08)
         # ================================================================
         Tool(
             name="water_stats",

@@ -1,4 +1,4 @@
-// docs/VoxFoundMerge.md step 4, miss 5: an engine blast reaches the fracture lab as E/T = energy / toughness of the hit
+// docs/archive/VoxFoundMerge.md step 4, miss 5: an engine blast reaches the fracture lab as E/T = energy / toughness of the hit
 // material. Red on the merge rehearsal: F7.5 passed the absolute energy as E/T, so WaterCore E1's blast (energy 62 by
 // Stone, toughness 110 -- main: nothing breaks, 120 grazed) cut 983 Stone voxels on the switched world.
 #include <gtest/gtest.h>

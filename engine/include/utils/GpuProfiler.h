@@ -17,7 +17,7 @@ struct GpuScopeResult {
     uint32_t depth;
 };
 
-// D0 overdraw counter (docs/RenderDensityPlan.md). Pipeline statistics for one wrapped pass
+// D0 overdraw counter (docs/archive/RenderDensityPlan.md). Pipeline statistics for one wrapped pass
 // (the Static Geometry pass). fragInvocations is the fill/overdraw cost; inputPrimitives ÷ face
 // count exposes the 36-index geometry amplification (should be ~12 tris/face today).
 struct GpuPipelineStats {
@@ -57,7 +57,7 @@ public:
     void endPipelineStats(VkCommandBuffer cmd, uint32_t slot);
     const GpuPipelineStats& getPipelineStats(uint32_t slot) const { return lastPipelineStats[slot < NUM_STATS_SLOTS ? slot : 0]; }
     // The pipeline-statistics queries add GPU-sync overhead, so they are OFF by default and must be
-    // switched on only for a counting session (never during a perf A/B). See docs/RenderDensityPlan.md.
+    // switched on only for a counting session (never during a perf A/B). See docs/archive/RenderDensityPlan.md.
     /// Toggling this takes effect at the NEXT frame boundary, never mid-frame. A flip
     /// between beginPipelineStats and endPipelineStats leaves an unterminated Vulkan
     /// query in the command buffer and the device is lost on submit - measured 2026-09-22

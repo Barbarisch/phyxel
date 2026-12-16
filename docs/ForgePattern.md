@@ -57,7 +57,7 @@ detailers), consider it for the other.
 | `leaf_forge` | `tools/leaf_forge.py` | SHIPPED — texture-space forge (cutout masks) |
 | `furniture_forge` | `tools/regen_furniture.py` | rename target (already grounded + micro-detailed) |
 | `structure_forge` | `BuildingProgram → StructureRealizer → place` chain | shipped under legacy names |
-| `finish_forge` | NEW — openings/trim detail layer (docs/structure-generation/FinishDetailPlan.md) | P1 in progress |
+| `finish_forge` | NEW — openings/trim detail layer (docs/archive/structure-generation/FinishDetailPlan.md) | P1 in progress |
 | `settlement_forge` | settlement/parcel layer of StructureGenerationV2 | future naming |
 
 **Naming rule:** new components take forge names at birth (`FinishForge`). Existing classes

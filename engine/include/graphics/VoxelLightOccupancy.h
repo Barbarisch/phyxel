@@ -3,7 +3,7 @@
 // ============================================================================
 // VoxelLightOccupancy — the chunk's geometry, flattened into a form a shader can walk.
 //
-// M1 of the lighting rebuild (docs/UnifiedLightingPlan.md). Every part of the replacement asks the
+// M1 of the lighting rebuild (docs/archive/UnifiedLightingPlan.md). Every part of the replacement asks the
 // same question — "is there solid matter between this surface and that light" — and answering it
 // needs voxel occupancy the GPU can traverse. This is that representation.
 //
@@ -311,7 +311,7 @@ enum class CubeOccupancy : uint8_t {
     Solid = 2,   ///< the whole cube is filled
 };
 
-/// Cube-resolution occupancy for the M3 bake's CELL GATHER (docs/UnifiedLightingPlan.md D21).
+/// Cube-resolution occupancy for the M3 bake's CELL GATHER (docs/archive/UnifiedLightingPlan.md D21).
 ///
 /// The gather used `m_solidVis`, which is cube-level ONLY — it records "a visible CUBE occupies this
 /// cell" and knows nothing about sub-voxel content. Generated buildings are built from subcubes and

@@ -34,7 +34,7 @@ TEST(LightManagerTest, AddPointLight_FromStruct) {
     EXPECT_FLOAT_EQ(retrieved->radius, 25.0f);
 }
 
-// ⚠️ BEHAVIOUR DELIBERATELY CHANGED (U3.1, docs/UnifiedLightingPlan.md). This test previously
+// ⚠️ BEHAVIOUR DELIBERATELY CHANGED (U3.1, docs/archive/UnifiedLightingPlan.md). This test previously
 // asserted that addPointLight REFUSES past MAX_POINT_LIGHTS and returns -1. That was the bug, not
 // the contract: storage was capped with no distance culling, no priority and no eviction, so the
 // first 32 lights ever REGISTERED won permanently wherever they were in the world — a torch in the

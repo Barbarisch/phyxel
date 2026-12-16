@@ -11,7 +11,7 @@ class Camera;
 
 // The underwater fog overlay and the sea state (wind, swell, the wave clock).
 //
-// This was the old flat sea SHEET's pipeline (docs/Water.md Phase 0: a camera-following clipmap quad at a sea level, with
+// This was the old flat sea SHEET's pipeline (docs/archive/Water.md Phase 0: a camera-following clipmap quad at a sea level, with
 // a per-column water-layer grid). The sheet was DELETED in WaterCore §55.2 (W6.1b): the new water draws every sea, lake
 // and river (the record tiles near, the far skin to the far terrain's reach - §55.1), and the sheet drew nothing the new
 // water did not already cover (§55.0, §55.2) while its per-column grid stalled the device on every rebuild. What stays:

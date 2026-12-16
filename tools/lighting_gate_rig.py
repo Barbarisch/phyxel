@@ -1,6 +1,6 @@
 """lighting_gate_rig.py — build and measure the lighting gates in a CONTROLLED world.
 
-docs/UnifiedLightingPlan.md D2. M2 and M3 were originally gated in the CharacterTestbed project,
+docs/archive/UnifiedLightingPlan.md D2. M2 and M3 were originally gated in the CharacterTestbed project,
 which is populated and uncontrolled. That directly produced:
 
   * a DEAD CONTROL — debug mode 5 read the same luminance with the light REMOVED, because the

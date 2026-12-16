@@ -17,7 +17,7 @@ Ground-up replacement for the pile of bespoke gen_tree.py archetypes. ONE algori
      no hand-tuned per-type switches.
 
 Archetypes (pine, oak, giant, ...) are PARAMETER PRESETS of this one function; `detail` (attractor
-count) is the performance dial. See docs/ProceduralTreeExpansionPlan.md.
+count) is the performance dial. See docs/archive/ProceduralTreeExpansionPlan.md.
 """
 
 import math

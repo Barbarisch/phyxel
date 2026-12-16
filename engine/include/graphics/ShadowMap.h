@@ -78,7 +78,7 @@ public:
     /// only in the GPU-driven series.
     VkDescriptorSet getChunkDataSet(uint32_t frame) const { return chunkDataSet[frame % kFrames]; }
     /// Max per-draw entries the SSBO holds. Sized well past the ~131 shadow draws measured in
-    /// docs/RenderDensityPlan.md, with room for brick-granular submission later.
+    /// docs/archive/RenderDensityPlan.md, with room for brick-granular submission later.
     static constexpr uint32_t kMaxChunkDataEntries = 16384;
     /// Upload `count` chunk origins (xyz used, w padding for std430 vec4 stride).
     void uploadChunkOrigins(uint32_t frame, const glm::vec4* origins, uint32_t count);

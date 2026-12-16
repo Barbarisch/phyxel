@@ -41,7 +41,7 @@ namespace Core {
  *   - Ray-AABB intersection calculations
  *   - Screen-to-world ray conversion
  * (Phase 2's VoxelForceApplicator + ForceSystem were deleted 2026-10-04 —
- *  never called; docs/DebrisInteractionPlan.md D3.)
+ *  never called; docs/archive/DebrisInteractionPlan.md D3.)
  * ✓ Phase 3 Complete: Manipulation extracted to VoxelManipulationSystem (~480 lines)
  *   - Voxel subdivision (cubes → subcubes, subcubes → microcubes)
  *   - Voxel breaking with physics (static → dynamic conversion)

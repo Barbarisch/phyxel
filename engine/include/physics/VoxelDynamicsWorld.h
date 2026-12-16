@@ -17,11 +17,8 @@ namespace Physics {
 
 // Purpose-built dynamics world for voxel rigid bodies.
 // Handles dynamic broken voxels and compound kinetic objects (furniture, etc.).
-// Static terrain is represented via registered VoxelOccupancyGrids rather than
-// btCompoundShape, eliminating the per-removal AABB rebuild bottleneck.
-//
-// Bullet remains responsible for the character controller and ragdolls —
-// this world does NOT replace those.
+// Static terrain is represented via registered VoxelOccupancyGrids, which
+// characters also ground against (see AnimatedVoxelCharacter).
 class VoxelDynamicsWorld {
 public:
     VoxelDynamicsWorld();
@@ -208,7 +205,7 @@ private:
     void updateSleepState(float dt);
     void cleanupDead();
 
-    // ---- Rest overhaul (docs/PhysicsRestOverhaul.md) ----
+    // ---- Rest overhaul (docs/archive/PhysicsRestOverhaul.md) ----
 
     // Approach speed (m/s) at which an awake body impacting a sleeper wakes it (and,
     // transitively, what the sleeper was touching). Slower touches rest ON the sleeper.

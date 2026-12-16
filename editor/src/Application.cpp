@@ -28,7 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
 #include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
-#include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/ChunkUpdateHitchPlan.md)
+#include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/archive/ChunkUpdateHitchPlan.md)
 #include "core/MaterialRegistry.h"
 #include "core/PerfApi.h"
 #include "core/TraversalProbe.h"
@@ -77,7 +77,6 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "utils/Frustum.h"
 #include "utils/Logger.h"
 #include "utils/CoordinateUtils.h"
-#include "examples/MultiChunkDemo.h"
 #include "ai/AISystem.h"
 #include "ai/AIEnhancer.h"
 #include "ai/AIConversationService.h"
@@ -2850,7 +2849,7 @@ void Application::applyProjectSelection(const std::string& projectPath) {
     auto gameJsonPath = projPath / "game.json";
     if (fs::exists(gameJsonPath)) engineConfig.gameDefinitionFile = gameJsonPath.string();
     // F7.16 / D2: the boot mode + the today-world switch (launcher-opened too). Called with no game.json as well, as
-    // the --project path does: a DB-only project boots switched from its DB (docs/VoxFoundMerge.md step 4, miss 2)
+    // the --project path does: a DB-only project boots switched from its DB (docs/archive/VoxFoundMerge.md step 4, miss 2)
     vfw->preInit(gameJsonPath.string());
 
     // Update runtime config
@@ -3411,7 +3410,7 @@ void Application::saveWaterMeta() {
     ws->setMeta("water_slept", waterCore->serializeSlept());
 }
 
-// Per-world water config (see docs/Water.md). Sea level is ALWAYS set (not only when the key exists) so a world switch can't
+// Per-world water config (see docs/archive/Water.md). Sea level is ALWAYS set (not only when the key exists) so a world switch can't
 // leak the previous world's level, and the render plane + water sim are fed the SAME value with the SAME default (kSeaLevelY).
 void Application::applyWorldWater(const nlohmann::json& def, const char* from) {
     const nlohmann::json water = def.contains("water") && def["water"].is_object() ? def["water"] : nlohmann::json::object();
@@ -3531,7 +3530,7 @@ void Application::debrisPendingTick() {
     std::vector<double> waitSince;
     for (size_t i = 0; i < m_debrisPending.size(); ++i) {
         const auto& b = m_debrisPending[i];
-        // Merge port (docs/VoxFoundMerge.md 3b item 10): main asked its Chunk store (getChunkAtCoord); the switched world's
+        // Merge port (docs/archive/VoxFoundMerge.md 3b item 10): main asked its Chunk store (getChunkAtCoord); the switched world's
         // resident chunk set is its reads (VoxFoundWorld::cubeResident asks the same).
         const auto* reads = chunkManager->voxFoundReads();
         const bool ground = reads && reads->hasChunk(chunkOf(b.position)) &&
@@ -12904,7 +12903,7 @@ void Application::registerWaterCommands() {
     auto& reg = m_commandRegistry;
     static constexpr float kTableDry = -1e29f;   // below it a bake level reads dry (HydrologyMap's NO_WATER is -1e30)
 
-    // ── water_ground_sync (docs/Water.md — grounded water for UN-BAKED worlds) ────
+    // ── water_ground_sync (docs/archive/Water.md — grounded water for UN-BAKED worlds) ────
     // Writes open-water spans into the loaded chunks from the LIVE terrain (the new water draws them from the record; the old
     // sheet's grid this used to bind was deleted, WaterCore §55.2 W6.1b). Per column: find the topmost solid voxel, then let
     // Phyxel::buildOpenWaterSpan decide wetness against the world's sea level — the SAME function
@@ -12946,7 +12945,7 @@ void Application::registerWaterCommands() {
 
         const float sea = renderCoordinator->getSeaLevel();
         // Spans grouped per chunk — this command is the EDITOR-WORLD writer of chunk-resident
-        // water (docs/Water.md §2 layer 1): un-baked worlds have no generation-time span pass, so
+        // water (docs/archive/Water.md §2 layer 1): un-baked worlds have no generation-time span pass, so
         // the scan persists its result into the chunks (and from there into the world DB via the
         // normal blob save). The scan never feeds the renderer: the water core draws what the chunks hold.
         std::unordered_map<glm::ivec3, std::vector<WaterSpanLocal>, ChunkCoordHash> chunkSpans;
@@ -13015,7 +13014,7 @@ void Application::registerWaterCommands() {
              {"mode", "spans written to the chunks (drawn by the water core's record tiles)"}};
     });
 
-    // â”€â”€ water_spans_stored â€” read back the CHUNK-RESIDENT spans (docs/Water.md Â§2 layer 1) â”€â”€â”€
+    // â”€â”€ water_spans_stored â€” read back the CHUNK-RESIDENT spans (docs/archive/Water.md Â§2 layer 1) â”€â”€â”€
     // Deliberately reads only what chunks HOLD, never the generator or the scan that wrote them â€”
     // this is the independent check that water survived into world data (and, after save/reload,
     // through the blob codec). Optional {x1,z1,x2,z2} world-rect filter.
@@ -13099,7 +13098,7 @@ void Application::registerWaterCommands() {
         r = {{"success", true}, {"amplitude", now.x}, {"wavelength", now.y}, {"wind", now.z},
              {"speed", renderCoordinator->windSpeed()}};
     });
-    // Water Appearance v4 W1 (docs/Water.md): force a turbidity/roughness profile onto
+    // Water Appearance v4 W1 (docs/archive/Water.md): force a turbidity/roughness profile onto
     // every wet column, bypassing per-body derivation.
     //
     // THIS IS THE POSITIVE CONTROL, not a look knob. W1's derivation is neutral by design, so the
@@ -13109,7 +13108,7 @@ void Application::registerWaterCommands() {
     //
     // Needs a hydrology bake â€” a flat-sea world has no water bodies and therefore no profiles.
     // `hydrology_bound` reports whether this world can show anything at all.
-    // â”€â”€ water_span_scan (docs/Water.md Â§5.2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â”€â”€ water_span_scan (docs/archive/Water.md Â§5.2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Quantifies the gap between what the COARSE BAKE floods and what the TERRAIN actually holds,
     // over a world rect. Both answers come from the same bake; only the span query also consults
     // the real per-column surface height.
@@ -13519,7 +13518,7 @@ void Application::registerWaterCommands() {
         }
     });
 
-    // â”€â”€ Near-field probes (docs/Water.md small-scale Phase 0.4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â”€â”€ Near-field probes (docs/archive/Water.md small-scale Phase 0.4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Everything a shallow-water / creek / entity-coupling change needs to assert at L2 without
     // screenshots: per-cell sim state, waterfall lips, a rect confinement scan, and the bake's
     // sea-level configuration.
@@ -16627,7 +16626,7 @@ void Application::registerEffectsCommands() {
         r = {{"error", "chunk not loaded"}, {"chunk", {cc.x, cc.y, cc.z}}};
     });
 
-    // Fine (sub/microcube) greedy-merge toggle â€” live A/B for docs/BinaryGreedyMeshingPlan.md.
+    // Fine (sub/microcube) greedy-merge toggle â€” live A/B for docs/archive/BinaryGreedyMeshingPlan.md.
     // Re-meshes all chunks so the change takes effect immediately (same as smooth_lighting).
     // P-DP static depth prepass A/B (docs/PerfProgram2026-09.md).
     // City benchmark tooling (docs/PerfProgram2026-09.md section 16).
@@ -16704,7 +16703,7 @@ void Application::registerEffectsCommands() {
         r = {{"success", false}, {"error", "fine greedy merge: went with D4 (it was read only by today's Chunk mesher)"}};
     });
 
-    // B1 deferred buffer-free toggle â€” live A/B for docs/ChunkUpdateHitchPlan.md. OFF = the old
+    // B1 deferred buffer-free toggle â€” live A/B for docs/archive/ChunkUpdateHitchPlan.md. OFF = the old
     // inline free (the in-flight use-after-free + realloc stall). Affects future reallocs only.
     reg.on("set_defer_buffer_free", [](const Core::APICommand&, nlohmann::json& r) {
         r = {{"success", false}, {"error", "deferred chunk buffer free (ChunkRenderBuffer): went with D4 (it governed only today's Chunk buffers)"}};
@@ -16717,7 +16716,7 @@ void Application::registerEffectsCommands() {
         r = {{"success", false}, {"error", "region arenas (ChunkRenderBuffer / ChunkArenaSystem): went with D4 (it governed only today's Chunk buffers)"}};
     });
 
-    // D1 6-index quad-draw toggle â€” live A/B for docs/RenderDensityPlan.md. ON = draw each chunk
+    // D1 6-index quad-draw toggle â€” live A/B for docs/archive/RenderDensityPlan.md. ON = draw each chunk
     // face as one 6-index quad instead of the 36-index cube (6x fewer primitives, esp. shadow pass).
     reg.on("set_quad_draw", [](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("enabled"))
@@ -16726,7 +16725,7 @@ void Application::registerEffectsCommands() {
     });
 
     // D0/D1 pipeline-statistics gate â€” ON to read overdraw/primitive counts (adds GPU-sync overhead;
-    // keep OFF during perf A/B). docs/RenderDensityPlan.md.
+    // keep OFF during perf A/B). docs/archive/RenderDensityPlan.md.
     reg.on("set_pipeline_stats", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         r = Core::PerfApi::setPipelineStats(renderCoordinator ? renderCoordinator->getGpuProfiler() : nullptr,
                                             cmd.params);
@@ -16756,7 +16755,7 @@ void Application::registerEffectsCommands() {
                                      cmd.params);
     });
 
-    // D1c shadow light-frustum cull toggle â€” live A/B for docs/RenderDensityPlan.md. ON culls the
+    // D1c shadow light-frustum cull toggle â€” live A/B for docs/archive/RenderDensityPlan.md. ON culls the
     // shadow pass to the fitted ortho shadow volume (138â†’fewer chunks). Default ON (loss-free).
     reg.on("set_shadow_cull", [](const Core::APICommand& cmd, nlohmann::json& r) {
         if (cmd.params.contains("enabled"))
@@ -20888,7 +20887,7 @@ void Application::resetEditorScene() {
     }
 
     // ---- Clear kinematic/door/furniture physics objects ----
-    // Must happen before GPU wait so Bullet bodies are removed while the
+    // Must happen before GPU wait so physics bodies are removed while the
     // physics world still exists and is fully intact.
     if (dynamicFurnitureManager) dynamicFurnitureManager->clear();
     if (doorManager)             doorManager->clear();
@@ -23841,7 +23840,7 @@ void Application::renderDockableViewport() {
             }
 
             // The game HUD now draws in the post-process pass, AFTER the grade and after ImGui,
-            // so it is neither bloomed nor tonemapped (docs/UnifiedLightingPlan.md D18). It is no
+            // so it is neither bloomed nor tonemapped (docs/archive/UnifiedLightingPlan.md D18). It is no
             // longer inside the offscreen image the ImGui::Image above displays, so it has to be
             // placed over that image explicitly â€” otherwise it would cover the whole editor window.
             // Set every frame: the docked viewport moves and resizes.

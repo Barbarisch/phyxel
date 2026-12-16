@@ -4557,7 +4557,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 return true;
             }}
             // Assignable and saved, but nothing can fire it yet - said out loud rather
-            // than failing silently (docs/game-production/RavenmereGapLedger.md G-151).
+            // than failing silently (docs/archive/game-production/RavenmereGapLedger.md G-151).
             LOG_INFO("ActionBar", "Action bar slot {{}} holds item '{{}}' - items cannot be used yet",
                      slot, sl.id);
             return false;

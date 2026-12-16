@@ -1,11 +1,11 @@
 # 14 · place_chimney
 
-> Tier: Closure & roof. Part-1 status: **M**. Index: [`StructureGenerationPlacers.md`](../StructureGenerationPlacers.md).
+> Tier: Closure & roof. Part-1 status: **M**. Index: [`StructureGenerationPlacers.md`](../../archive/structure-generation/StructureGenerationPlacers.md).
 >
 > **WHERE IT LIVES (2026-08-10):** this is no longer a pass over a finished building.
 > Hearths are sited by the **floorplan** (as program fixtures) and the body + stack are
 > painted into the shell's `MicroCanvas` by **`HearthForge`** during realize — see
-> [`../ChimneyForgePlan.md`](../ChimneyForgePlan.md). The flue is canvas AIR carved after
+> [`../ChimneyForgePlan.md`](../../archive/structure-generation/ChimneyForgePlan.md). The flue is canvas AIR carved after
 > the masonry, so floors and the roof deck yield to it and the pass displaces NOTHING.
 > `StructureGenerator::planChimneyStack` (the old stamped stack) is deleted.
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-> **Current state (2026-10-07, [DebrisInteractionPlan.md](DebrisInteractionPlan.md) complete).**
+> **Current state (2026-10-07, [DebrisInteractionPlan.md](archive/DebrisInteractionPlan.md) complete).**
 > Every broken piece is **GPU debris**. There is no CPU debris path and no FPS-based routing: the
 > CPU single-box path (`DynamicObjectManager`, `addGlobalDynamicCube`) was deleted in Plan 1d.
 > Debris collides with everything that moves (characters, CPU bodies, doors, held items):
@@ -51,7 +51,7 @@ bodies. It does not handle break debris, which has been GPU-only since Plan 1d.
 - **Bodies**: `VoxelRigidBody` — compound OBB rigid body with sleeping, damping, restitution, friction
 - **Terrain**: `VoxelOccupancyGrid` registered per-chunk; queried via AABB each substep
 - **Contact solver**: soft-step sequential impulse (Box3D-style, warm-started, island sleep; see
-  [PhysicsRestOverhaul.md](PhysicsRestOverhaul.md) Phase 1)
+  [PhysicsRestOverhaul.md](archive/PhysicsRestOverhaul.md) Phase 1)
 - **Threading**: Integrate, contact generation (terrain phase), and contact prepare run in parallel via `std::async` on `hardware_concurrency` threads; PGS solve is sequential
 - **Debris coupling**:
   - CPU bodies push GPU debris one-way (Plan 3c, `DebrisMoverFeed`).
@@ -161,7 +161,7 @@ answers `enabled:false`, `disabled_reason`, `refused_spawns`; `/api/damage/apply
 
 The legacy XPBD pipeline (`particle_integrate/collide/sort_scan.comp`, height-map collision,
 gravity −18) and the orphaned `solver_jacobi/apply/graph_color.comp` shaders were **deleted
-2026-10-04** (`docs/DebrisInteractionPlan.md` D4). AVBD is the only pipeline.
+2026-10-04** (`docs/archive/DebrisInteractionPlan.md` D4). AVBD is the only pipeline.
 
 ### Per-tick pipeline (live)
 
@@ -428,6 +428,6 @@ All numbers above are Debug builds. Release mode eliminates bounds checks, enabl
 ## See Also
 
 - [VoxelRenderPipelines.md](VoxelRenderPipelines.md) — Rendering architecture for all three voxel pipelines (static, kinematic, GPU particle)
-- [VoxelSystem.md](VoxelSystem.md) — Conceptual model: voxel sizes, static/kinematic/dynamic states
+- [VoxelFoundationPlan.md](VoxelFoundationPlan.md) — the 1/8 m voxel foundation (current static-geometry model)
 - [SubsystemArchitecture.md](SubsystemArchitecture.md) — Engine subsystem overview
 - [CoordinateSystem.md](CoordinateSystem.md) — World coordinate conventions

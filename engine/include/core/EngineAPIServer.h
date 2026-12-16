@@ -279,7 +279,7 @@ public:
     using EngineTimingHandler = std::function<json()>;
     void setEngineTimingHandler(EngineTimingHandler handler) { m_engineTimingHandler = std::move(handler); }
 
-    /// Handler that returns dynamic object stats (bullet count/cap, gpu count/cap).
+    /// Handler that returns dynamic object stats (CPU body count/cap, gpu count/cap).
     using DynamicStatsHandler = std::function<json()>;
     void setDynamicStatsHandler(DynamicStatsHandler handler) { m_dynamicStatsHandler = std::move(handler); }
 

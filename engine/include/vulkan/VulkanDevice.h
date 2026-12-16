@@ -197,14 +197,14 @@ struct UniformBufferObject {
     alignas(16) glm::vec4 skyBodyLitDir[4]{};
     alignas(16) glm::vec4 skyBodyLight[4]{};
     alignas(4)  int skyBodyCount = 0;
-    // ---- Sub-voxel light occupancy (docs/UnifiedLightingPlan.md M1b/M2) ----------------------
+    // ---- Sub-voxel light occupancy (docs/archive/UnifiedLightingPlan.md M1b/M2) ----------------------
     // Appended per the trailing-field rule: every existing truncated GLSL block stays valid.
     // occupancyBox : xyz = min corner of the covered box in CHUNK coords (it follows the viewer),
     //                w   = 1 when bindings 11/12 hold real occupancy, 0 when they hold the inert
     //                      fallback. The shader MUST check w before reading either buffer.
     alignas(16) glm::ivec4 occupancyBox{0, 0, 0, 0};
 
-    // ---- M5.1 GI probe field (docs/UnifiedLightingPlan.md) -----------------------------------
+    // ---- M5.1 GI probe field (docs/archive/UnifiedLightingPlan.md) -----------------------------------
     // Appended at the END, per the same trailing-field rule: every shader that declares a prefix
     // ending at occupancyBox stays byte-for-byte valid and needs no edit.
     // xyz = world position of probe (0,0,0), snapped to the probe lattice so the field does not
@@ -444,7 +444,7 @@ public:
         shadowMapFarImageView = imageView;
         shadowMapFarSampler = sampler;
     }
-    /// Sub-voxel light occupancy buffers (bindings 11/12) — docs/UnifiedLightingPlan.md — for
+    /// Sub-voxel light occupancy buffers (bindings 11/12) — docs/archive/UnifiedLightingPlan.md — for
     /// frame-in-flight `slot`. ONE COPY PER FRAME IN FLIGHT: frame slot i's descriptor set binds slot
     /// i's buffers, which the CPU rewrites only after slot i's fence (VoxelLightOccupancyGpu::
     /// uploadToSlot). A single shared copy was rewritten while the other in-flight frame still read
@@ -530,7 +530,7 @@ public:
         void drawIndexed(uint32_t frameIndex, uint32_t indexCount, uint32_t instanceCount,
                          uint32_t firstInstance = 0);
 
-        // D1 (docs/RenderDensityPlan.md): each chunk face-instance is drawn with the cube's 36
+        // D1 (docs/archive/RenderDensityPlan.md): each chunk face-instance is drawn with the cube's 36
         // indices, but the shader collapses them onto the instance's single face quad → ~12
         // triangles/face (6× the 2 a quad needs). s_quadDraw ON draws only the first 6 indices
         // (the +Z front quad {4,6,5,6,7,5}), which the shader repositions per faceID → one quad/face.
@@ -774,10 +774,9 @@ private:
     int  m_debugShadowMode = 0;   ///< shadow-only debug view (see setDebugShadowMode)
     glm::ivec4 m_occupancyBox{0, 0, 0, 0};   ///< xyz = box min chunk, w = 0 none / 1 read / 2 trace
     bool m_lightTracing = true;              ///< M2 point/spot visibility (default ON)
-    /// M3 traced sky access. DEFAULT OFF — measured at 24.6 ms/frame on a generated medieval town
-    /// (Release, GpuProfiler): Static Geometry 0.142 -> 24.604 ms, 275 -> 35 fps. Correct, and far
-    /// too expensive to ship per-fragment. See docs/UnifiedLightingPlan.md D1 / M3-REDESIGN.
-    /// Enable for measurement with POST /api/debug/light_occupancy?sky=1.
+    /// M3 traced sky access (occupancyBox.w bit 4). NOTE 2026-12-14: no shader reads bit 4 any more --
+    /// the per-fragment sky trace was deleted (LightingPipeline.md rule R9), so this flag is inert.
+    /// History of the measurement that once set it:
     // DEFAULT ON since 2026-09-01. This is M3 as the directive specified it: sky visibility TRACED
     // against real geometry, with no stored per-cell field.
     //

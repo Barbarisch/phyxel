@@ -157,7 +157,7 @@ public:
     /// Column margin decorateChunk inflates its planFlora window by, so a plant rooted in a
     /// neighbor chunk still stamps its overhang into this one. Driven by the widest loaded
     /// template's half-footprint (clamped to [12, kFloraMarginCap]) — a fixed 12 silently clipped
-    /// any canopy wider than 12 cubes at chunk seams. See docs/ProceduralTreeExpansionPlan.md B.
+    /// any canopy wider than 12 cubes at chunk seams. See docs/archive/ProceduralTreeExpansionPlan.md B.
     int floraMarginColumns() const { return m_floraMarginColumns; }
     // Canopy width ceiling (columns). A wider template's canopy would clip at chunk seams. Raised
     // to 40 for broad enchanted-forest world-trees (was 24). Cost: decorateChunk's planFlora window

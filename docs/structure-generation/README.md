@@ -17,7 +17,7 @@ has a validator/gate; nothing physical is invented by the LLM.
 
 ## Reading order
 
-0. **[ChimneyForgePlan.md](ChimneyForgePlan.md)** — ⏭ **NEXT UP (planned 2026-08-09, not built).**
+0. **[ChimneyForgePlan.md](../archive/structure-generation/ChimneyForgePlan.md)** — ⏭ **NEXT UP (planned 2026-08-09, not built).**
    The chimney is the only structural element still built AFTER the shell: it is stamped into a
    finished building and fights it (~600 displaced cells per tavern). Moves hearths to program
    fixtures sited at floorplan time and paints hearth+stack into the MicroCanvas during realize.
@@ -27,12 +27,12 @@ has a validator/gate; nothing physical is invented by the LLM.
    parcels, ground-up buildings, the level stack). Start here for *what & why*.
 2. **[StructureBrief.md](StructureBrief.md)** — the mandatory grounded intake (the ~43-field brief);
    engine-resident schema. The gate before anything builds.
-3. **[StructureGenerationPlacers.md](StructureGenerationPlacers.md)** — the placers (the HOW) + the
+3. **[StructureGenerationPlacers.md](../archive/structure-generation/StructureGenerationPlacers.md)** — the placers (the HOW) + the
    quality checklist. Part index; the depth lives in the subdirs below.
-4. **[FinishDetailPlan.md](FinishDetailPlan.md)** — PLAN (2026-07-05): the finish/trim layer
+4. **[FinishDetailPlan.md](../archive/structure-generation/FinishDetailPlan.md)** — PLAN (2026-07-05): the finish/trim layer
    (framed openings, quoins, courses, timber framing) that fixes the "everything reads as full
    cubes" problem, translating the tree_forge per-voxel-resolution lessons. Placers 8 + 15.
-5. **[StructurePipelineGaps.md](StructurePipelineGaps.md)** — engine/capability gaps (what's missing,
+5. **[StructureRealizerGaps.md](StructureRealizerGaps.md)** — engine/capability gaps (what's missing,
    logged honestly instead of faked).
 6. **[GroundingGaps.md](GroundingGaps.md)** — dimensions still needing a real-world source.
 7. **[BuildKnownIssues.md](BuildKnownIssues.md)** — honest tracker of issues found during runtime

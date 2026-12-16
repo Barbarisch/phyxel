@@ -14,7 +14,7 @@
 ## 1. Binary greedy meshing — direct hit on the #1 open issue
 
 > **➡ EXECUTED 2026-07-02:** grounded implementation plan written —
-> [`BinaryGreedyMeshingPlan.md`](BinaryGreedyMeshingPlan.md). Key discovery: 32 provably-unused
+> [`BinaryGreedyMeshingPlan.md`](archive/BinaryGreedyMeshingPlan.md). Key discovery: 32 provably-unused
 > bits in the existing lighting words hold merged-quad extents with **zero struct widening**,
 > sidestepping the failure surface of the reverted Phase 2 attempt.
 >
@@ -199,7 +199,7 @@ so this item is now unblocked by that dependency (still not started itself).**
 > but it does **not** remove the G1-to-humanoid retargeting, runtime cost, maturity, or model-license
 > risks. Decision: build a bounded, optional locomotion prototype behind a permanent clip fallback;
 > do not adopt as a required engine dependency. Canonical implementation plan and gates:
-> [`MotionBricksIntegrationPlan.md`](MotionBricksIntegrationPlan.md).
+> [`MotionBricksIntegrationPlan.md`](archive/MotionBricksIntegrationPlan.md).
 
 ### Original 2026-08-10 evaluation (historical evidence)
 
@@ -242,8 +242,8 @@ generated locomotion/interaction variety for NPCs. Three blockers:
    bent knees, restricted ankles, no spine or finger detail — that read badly on stylized characters.
 3. **Design-key tension** ([`FeatureDesignKeys.md`](FeatureDesignKeys.md)): production mocap realism
    fights the voxel aesthetic that the FSM + procedural approach
-   ([`CharacterAnimationV2.md`](CharacterAnimationV2.md),
-   [`LessonsLearned_ProceduralAnimation.md`](LessonsLearned_ProceduralAnimation.md)) deliberately targets.
+   ([`CharacterAnimationV2.md`](archive/CharacterAnimationV2.md),
+   [`LessonsLearned_ProceduralAnimation.md`](archive/LessonsLearned_ProceduralAnimation.md)) deliberately targets.
 
 **What IS worth taking — free, no dependency:** the **smart-primitive interface contract** as an API
 shape for the NPC animation layer. `(velocity, heading, style)` for locomotion is exactly what

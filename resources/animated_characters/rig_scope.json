@@ -91,16 +91,8 @@
   ],
   "unreferenced_top_level": [],
   "retired": [
-    "bear_fix",
-    "bear_proc",
-    "bear_smart",
     "character",
     "character_box",
-    "character_complete",
-    "horse_fix",
-    "horse_smart",
-    "monster_birb",
-    "monster_monkroose",
-    "quad_horse_g"
+    "character_complete"
   ]
 }

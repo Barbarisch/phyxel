@@ -11,7 +11,7 @@ class TrimForgeTest : public ::testing::TestWithParam<int> {};
 
 // ============================================================================
 // finish_forge P2 place_trim, increment A — CORNER QUOINS
-// (docs/structure-generation/FinishDetailPlan.md §P2, docs/structure-generation/TrimGrounding.md)
+// (docs/archive/structure-generation/FinishDetailPlan.md §P2, docs/structure-generation/TrimGrounding.md)
 //
 // Styles with flags.quoins (stone_manor, stone_keep) get alternating dressed-
 // stone corner blocks proud of both facade planes — "long and short work".

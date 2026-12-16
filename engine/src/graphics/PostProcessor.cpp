@@ -384,7 +384,7 @@ bool PostProcessor::createSceneRenderPass() {
     
     // Dependencies
     //
-    // D20a (docs/UnifiedLightingPlan.md) — DEPTH MUST APPEAR HERE TOO. This pass has two
+    // D20a (docs/archive/UnifiedLightingPlan.md) — DEPTH MUST APPEAR HERE TOO. This pass has two
     // attachments: colour (0) and DEPTH (1). Both dependencies used to name only
     // COLOR_ATTACHMENT_OUTPUT / COLOR_ATTACHMENT_WRITE, so the depth attachment's LOAD_OP_CLEAR --
     // which writes at EARLY_FRAGMENT_TESTS with DEPTH_STENCIL_ATTACHMENT_WRITE -- was not
@@ -1230,7 +1230,7 @@ bool PostProcessor::createBlurRenderPass() {
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorAttachmentRef;
 
-    // U5 / docs/UnifiedLightingPlan.md — READ-AFTER-WRITE ACROSS THE PING-PONG.
+    // U5 / docs/archive/UnifiedLightingPlan.md — READ-AFTER-WRITE ACROSS THE PING-PONG.
     //
     // renderBlur() runs 10 passes that alternate between the two blur images: pass i WRITES
     // blurImages[out] as a colour attachment, and pass i+1 SAMPLES that same image. There is no
@@ -1996,7 +1996,7 @@ bool PostProcessor::createWaterRenderPass() {
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
             VK_ACCESS_TRANSFER_READ_BIT,
-        // D20b (docs/UnifiedLightingPlan.md): colorAtt.loadOp is LOAD_OP_LOAD, and a loadOp of LOAD
+        // D20b (docs/archive/UnifiedLightingPlan.md): colorAtt.loadOp is LOAD_OP_LOAD, and a loadOp of LOAD
         // is a READ of the attachment -- so COLOR_ATTACHMENT_READ has to be permitted here, not just
         // WRITE. Without it, synchronization validation reported SYNC-HAZARD-READ-AFTER-WRITE 10x
         // per run ("must allow VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT at COLOR_ATTACHMENT_OUTPUT").

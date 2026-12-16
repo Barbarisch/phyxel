@@ -538,7 +538,7 @@ private:
     // Warmstart hash table sizing (solver_shared.h asserts pow2 and >= 2 * MAX_CONSTRAINTS).
     static constexpr uint32_t HASH_CAP        = DebrisShared::HASH_CAP;
     static constexpr uint32_t HASH_BASE       = DebrisShared::HASH_BASE;
-    // Sleep wake-bits (docs/PhysicsRestOverhaul.md Phase 2): one bit per body appended
+    // Sleep wake-bits (docs/archive/PhysicsRestOverhaul.md Phase 2): one bit per body appended
     // after the hash table. Set by narrowphase/integrate, consumed by sync_in next tick.
     static constexpr uint32_t WAKE_WORDS      = DebrisShared::WAKE_WORDS;
     static constexpr uint32_t SOLVER_STATE_UINTS = HASH_BASE + HASH_CAP + WAKE_WORDS;

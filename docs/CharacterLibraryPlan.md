@@ -1,10 +1,9 @@
 # Character Library Plan — D&D Races to Full Bestiary
 
 > Status: **Phase A in progress** (2026-07-21). Owner doc for the character-library
-> workstream. Companion docs: [`CharacterAnimationV2.md`](CharacterAnimationV2.md)
+> workstream. Companion docs: [`CharacterAnimationV2.md`](archive/CharacterAnimationV2.md)
 > (rig/body-plan abstraction design that Phase D implements),
-> [`AnimatedCharacter.md`](AnimatedCharacter.md) (runtime character),
-> [`CharacterAnimationGuide.md`](CharacterAnimationGuide.md) (clip import).
+> [`AnimatedCharacter.md`](AnimatedCharacter.md) (runtime character).
 
 ## Goal
 

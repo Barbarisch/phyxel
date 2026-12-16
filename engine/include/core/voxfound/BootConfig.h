@@ -1,5 +1,5 @@
 #pragma once
-// docs/VoxFoundMerge.md step 4: how the switched world's boot reads a game.json "world" block. Kept here so the
+// docs/archive/VoxFoundMerge.md step 4: how the switched world's boot reads a game.json "world" block. Kept here so the
 // reads are pinned by tests (VoxFoundBootConfigTest) -- a project's world block is user data, and the boot must
 // read it the way main's GameDefinitionLoader does, never throw on a shape main accepts.
 #include <nlohmann/json.hpp>

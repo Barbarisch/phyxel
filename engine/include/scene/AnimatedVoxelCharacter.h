@@ -1334,7 +1334,6 @@ namespace Scene {
         void createController(const glm::vec3& position);
         void resizeController();
         float computeSkeletonHeight() const;
-        void rebuildCompoundShape();       // no-op: compound was for Bullet terrain, replaced by occupancy grid
         void updateCompoundTransforms();   // no-op
         void resolveKinematicMovement(float dt);
         void resolveKinematicMovementImpl(float dt);

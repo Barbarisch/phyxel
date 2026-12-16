@@ -1,4 +1,4 @@
-// docs/VoxFoundMerge.md step 4: the switched boot reads a project's game.json world block the way main does.
+// docs/archive/VoxFoundMerge.md step 4: the switched boot reads a project's game.json world block the way main does.
 #include <gtest/gtest.h>
 #include "core/voxfound/BootConfig.h"
 
@@ -20,7 +20,7 @@ TEST(VoxFoundBootConfig, FloraObjectMeansOnAndNeverThrows) {
     EXPECT_TRUE(on);
 }
 
-// docs/VoxFoundMerge.md step 4, miss 2: a project folder with engine.json + worlds/ and NO game.json (AxeChopTest,
+// docs/archive/VoxFoundMerge.md step 4, miss 2: a project folder with engine.json + worlds/ and NO game.json (AxeChopTest,
 // DamageLab, GrassLookLab) is opened by main from its DB; the switched boot must read it as the DB-only world (an
 // empty definition), not skip the boot. A folder with neither is no project: no boot.
 #include "core/voxfound/BootConfig.h"

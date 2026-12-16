@@ -31,7 +31,7 @@ namespace Phyxel {
 class ChunkBlobCodec {
 public:
     static constexpr uint32_t kMagic = 0x32425850u; // "PXB2" little-endian
-    /// v2 (docs/Water.md §2 layer 1): appends the WATER SPAN section after the microcubes. Readers accept v1 (no
+    /// v2 (docs/archive/Water.md §2 layer 1): appends the WATER SPAN section after the microcubes. Readers accept v1 (no
     /// water section).
     static constexpr uint8_t kCodecVersion = 2;
     static constexpr uint8_t kMinDecodeVersion = 1;

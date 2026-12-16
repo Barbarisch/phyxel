@@ -1966,10 +1966,6 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
     }
 
-    void AnimatedVoxelCharacter::rebuildCompoundShape() {
-        // No-op: compound shape replaced by kinematic VoxelOccupancyGrid queries
-    }
-
     void AnimatedVoxelCharacter::updateCompoundTransforms() {
         // No-op: compound shape replaced by kinematic VoxelOccupancyGrid queries
     }

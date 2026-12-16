@@ -141,7 +141,7 @@ A second, tight shadow map over the near field. At a 40 u fit and 4096², the te
 - ⚠️ The lab plane sits near the hash-domain wrap and is only 20 u — fine for shadow work (unlike
   wind, which needed a field bigger than one gust front).
 - Watch for a visible **ring at the cascade split** and for **peter-panning** at the boundary.
-- Perf: shadow pass was already 24–26 ms of a 34.8 ms frame (`docs/RenderDensityPlan.md` §2d).
+- Perf: shadow pass was already 24–26 ms of a 34.8 ms frame (`docs/archive/RenderDensityPlan.md` §2d).
   Adding draws to it needs measuring, not assuming.
 
 ## Risks

@@ -7,7 +7,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// Claims Ledger increment 1 (docs/structure-generation/ClaimsLedger.md):
+// Claims Ledger increment 1 (docs/archive/structure-generation/ClaimsLedger.md):
 // stairs become FIRST-CLASS AssemblyPlan data. Before this, stair geometry was
 // planned three independent times from the same ProgStair.rect (realizer,
 // BuildingProgramValidator, and a hand-rolled rect re-scan feeding furniture

@@ -38,7 +38,7 @@ them with ITEM PROPS); silent-furniture-drop fix; all 16 furniture conformant; b
 fine-voxel item props (tableware on every table/bar/shelf at surface-exact heights from the ACTUAL
 placed fixture pose, area-scaled furnishing density, `as:"item"` rug realization, cursor-ray item
 clicks) and builds NEVER generate through trees (vegetation gate; `keep_vegetation` refuses instead)
-— see the top workstream in [`docs/AgentContext.md`](docs/AgentContext.md) for the full ledger +
+— see the "ITEMS EVERYWHERE" entry in [`docs/archive/AgentContext-workstreams-2026.md`](docs/archive/AgentContext-workstreams-2026.md) for the full ledger +
 session TODOs. ⚠️ Direct `schema:"v2"` `/api/structure/build` calls need explicit `"typology"` and
 `"footprint":[w,d]` as an ARRAY, or you silently get a hall_house.
 
@@ -47,7 +47,7 @@ issue).** Fine greedy merging (default ON since 2026-07-07) is now proven at the
 point, not just the synthetic flat-grid proxy: a **Perlin-hills 4-settlement / 25-building scene
 (engine-generated, seed 7)** measures merge ON **269,618 faces / 135–145 FPS** vs merge OFF
 **1,764,780 faces / 27.5 FPS** on Release — 6.5× faces, ~5× FPS, n=15 per point, 135/135 samples
-pose-verified, raw responses in `docs/evidence/lod_m4_density_wall.jsonl`. The single furnished
+pose-verified (the raw `.jsonl` responses were never tracked; the numbers live in ContinuousLodPlan §7b). The single furnished
 tavern: 13,767 faces / ~460–497 FPS merged (137,836 / 246 un-merged). **The historical 3.4M-face /
 24–26 ms-shadow operating point is unreachable on today's code** (Phase-1 hidden-face culling is
 unconditional) — and the un-merged shadow pass REPRODUCED the old wall at constant draws
@@ -97,7 +97,7 @@ the standing rules for touching any tier). Update it with every tier change.
 Open visual defects: T-junction cracks at greedy-merge borders, character/grass sub-pixel speckle
 (`docs/RenderOptimization.md:489,513`).
 
-**Full state + next steps:** [`docs/AgentContext.md`](docs/AgentContext.md) (top workstream) →
+**Full state + next steps:** [`docs/AgentContext.md`](docs/AgentContext.md) (workstream table) →
 [`docs/structure-generation/README.md`](docs/structure-generation/README.md) (canonical entry) →
 `ValidationLedger.md` + generated `DimensionReference.md`. **Discipline (enforced):** ground every
 dimension (grounding-auditor); red-before-green + solution-auditor on every "works/fixed" claim
@@ -379,8 +379,8 @@ Demo script: `scripts/world_gen.py` (`generate_pyramid`, `generate_platform`, `g
 
 Height-based worlds layer an **art-directable, hydrology-aware terrain system** on top of the base
 noise. Full design: [`docs/TerrainGenerationV2.md`](docs/TerrainGenerationV2.md); the water runtime that
-fills it: [`docs/Water.md`](docs/Water.md) (the OLD CA water — architecture, status, traps); the NEW water
-core that replaces it is [`docs/WaterCore.md`](docs/WaterCore.md) (design of record + build ledger; status in its §0a).
+fills it is the water core, [`docs/WaterCore.md`](docs/WaterCore.md) (design of record; status in its §0a; the old CA
+water it replaced is documented in `docs/archive/Water.md`).
 **Picking up the water work? Start at [`docs/WaterHandoff.md`](docs/WaterHandoff.md)** (branch `feat/water-rethink`; what works,
 what is broken, how to test - 2026-12-04). Two tiers:
 
@@ -618,8 +618,7 @@ so win/lose validation can reach genuine L4. Design: `docs/game-production/READM
 ```
 engine/          # phyxel_core static library
   include/       # Public headers (core/, graphics/, physics/, scene/, ui/, input/, utils/)
-  src/           # Implementation
-  deprecated/    # Archived experimental code — not compiled
+  src/           # Implementation (CMake GLOB_RECURSE: every .cpp on disk is compiled)
 editor/          # phyxel_editor lib + phyxel executable (dev tool / world editor)
 examples/minimal_game/  # Reference: GameCallbacks + EngineRuntime pattern
 tests/           # Unit + integration + benchmark + stress + e2e
@@ -641,7 +640,8 @@ docs/            # Documentation
 
 **Voxel Physics (NO Bullet — removed):** GpuParticlePhysics (Vulkan compute AVBD, ~10000 cap; the LIVE primary path for large-scale debris/destruction, warm-started; ⚠️ **any change to `solver_*.comp`, `voxel_contact.glsl` or `GpuParticlePhysics` must pass `tools/debris_settle_bench.py` on the DebrisLab project** — the six-month "bubbling debris" bug was contact-generation defects hidden by screenshot-only verification, see `docs/DebrisSettlingPlan.md` §R), VoxelDynamicsWorld (custom CPU sequential-impulse rigid-body world; furniture, static-terrain occupancy grids + character grounding), VoxelManipulationSystem (break routing — see `docs/DynamicVoxelPhysics.md`). **Every broken piece is GPU debris** through `DamageSystem::spawnBreakDebris` (B key, Python breaks, blasts, chops; the CPU single-box debris path `DynamicObjectManager` was deleted in DebrisInteractionPlan 1d); GPU debris collides against the shared micro occupancy pool (`POST /api/debug/occupancy_diff` checks store = grid = pool). Static voxel collision = per-chunk occupancy grids registered in VoxelDynamicsWorld; see `docs/AgentContext.md` for the "every DB-load path must call buildAllChunkPhysics()" rule.
 
-**D&D RPG:** DiceSystem, CharacterAttributes (6 ability scores + modifiers), ProficiencySystem, CharacterSheet/CharacterProgression (class/race/XP/level, data-driven JSON in `resources/rpg/`), ActionEconomy/InitiativeTracker, AttackResolver/ConditionSystem (15 conditions), SpellDefinition/SpellcasterComponent/SpellResolver, RpgItem/CurrencySystem/AttunementSystem/EncumbranceSystem, ReputationSystem/DialogueSkillCheck/SocialInteractionResolver, RestSystem, WorldClock (360-day calendar, lunar cycle), Party, LootTable, EncounterBuilder, CampaignJournal
+**D&D RPG:** DiceSystem, CharacterAttributes (6 ability scores + modifiers), ProficiencySystem, CharacterSheet/CharacterProgression (class/race/XP/level, data-driven JSON in `resources/rpg/`), ActionEconomy/InitiativeTracker, AttackResolver/ConditionSystem (15 conditions), SpellDefinition/SpellcasterComponent/SpellResolver, RpgItem/CurrencySystem/AttunementSystem/EncumbranceSystem, ReputationSystem/DialogueSkillCheck/SocialInteractionResolver, RestSystem, WorldClock (360-day calendar, lunar cycle), Party, LootTable, EncounterBuilder, CampaignJournal.
+⚠️ **Library-only (unit-tested, NOT wired into gameplay/API as of 2026-12-14):** SpellResolver, RestSystem, EncounterBuilder, LootTable, CurrencySystem, AttunementSystem, EncumbranceSystem, SocialInteractionResolver. Don't describe these as features a game gets for free.
 
 ## Common Patterns
 

@@ -8,7 +8,7 @@
 > Discipline: every phase has a **measured red baseline → measured green gate** (no vibes), a
 > stress axis, and a validation depth per CLAUDE.md. Related docs:
 > [`RenderOptimization.md`](RenderOptimization.md) (greedy-mesh campaign, shipped),
-> [`ChunkUpdateHitchPlan.md`](ChunkUpdateHitchPlan.md), `AgentContext.md` (far-terrain LOD +
+> [`ChunkUpdateHitchPlan.md`](archive/ChunkUpdateHitchPlan.md), `AgentContext.md` (far-terrain LOD +
 > async streaming arc, occlusion BFS, Phase-C downsample post-mortem).
 >
 > **Scope note (2026-08-04):** this doc owns *performance and scale* (storage, boot, culling,

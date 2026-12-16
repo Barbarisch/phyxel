@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 
-// Water as occupancy (docs/Water.md §5). The governing rule under test:
+// Water as occupancy (docs/archive/Water.md §5). The governing rule under test:
 //   "water bodies should be defined by the terrain holding them, not the other way around"
 // so every assertion here is about the span being a CONSEQUENCE of the column's real terrain.
 //
@@ -405,7 +405,7 @@ TEST(WaterOccupancyTest, BatchFloodLeavesADryWorldDry) {
     for (float v : g.level) EXPECT_FLOAT_EQ(v, kNoBody);
 }
 
-// ── GENERATION WRITES SPANS INTO CHUNKS (docs/Water.md §2 layer 1, task: spans-in-chunks) ────
+// ── GENERATION WRITES SPANS INTO CHUNKS (docs/archive/Water.md §2 layer 1, task: spans-in-chunks) ────
 //
 // Water is part of what generation PRODUCES. These drive the REAL WorldGenerator over its real
 // bake and assert the generated CHUNK holds the water — not that some query could re-derive it.
@@ -418,7 +418,7 @@ namespace {
 // ~3 600 probes, each a full padded-block flood (544² columns since kWaterExtentSteps went to
 // 256) with no locality between consecutive probes, so the column cache never helped. The two
 // tests built on it took 410.9 s + 427.9 s in Debug and doubled the whole unit run
-// (docs/Water.md §6 #0). The bake already knows which 128 m cells are wet; ask it first, then
+// (docs/archive/Water.md §6 #0). The bake already knows which 128 m cells are wet; ask it first, then
 // probe the fine query only inside wet cells. Same answer (a column the bake marks wet AND the
 // fine flood confirms), a handful of probes instead of thousands.
 bool findWetColumn(WorldGenerator& g, int& outX, int& outZ, WaterSpan& outSpan) {

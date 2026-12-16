@@ -5,7 +5,7 @@
 
 #include <glm/glm.hpp>
 
-// L2 red-before-green suite for docs/PhysicsRestOverhaul.md — the "voxels come to a FULL
+// L2 red-before-green suite for docs/archive/PhysicsRestOverhaul.md — the "voxels come to a FULL
 // stop" contract. "Fully at rest" means: every body asleep with exactly-zero velocity within
 // a time budget, no tunneling through sleeping bodies, no visible pre-sleep wobble, and a
 // slept pile stays bit-identical forever. Written RED against the cold-started Baumgarte PGS

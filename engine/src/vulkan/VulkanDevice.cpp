@@ -528,7 +528,7 @@ bool VulkanDevice::createLogicalDevice() {
     } else {
         LOG_WARN("Vulkan", "Device lacks textureCompressionBC; voxel textures will stay uncompressed RGBA");
     }
-    // D0 (docs/RenderDensityPlan.md): pipeline-statistics queries for the overdraw counter.
+    // D0 (docs/archive/RenderDensityPlan.md): pipeline-statistics queries for the overdraw counter.
     if (supportedFeatures.pipelineStatisticsQuery) {
         deviceFeatures.pipelineStatisticsQuery = VK_TRUE;
         pipelineStatsSupported_ = true;
@@ -1722,7 +1722,7 @@ bool VulkanDevice::createDescriptorSetLayout() {
     shadowFarBinding.pImmutableSamplers = nullptr;
     shadowFarBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    // Sub-voxel light occupancy (bindings 11 + 12) — docs/UnifiedLightingPlan.md M1b/M2. The
+    // Sub-voxel light occupancy (bindings 11 + 12) — docs/archive/UnifiedLightingPlan.md M1b/M2. The
     // directory resolves a world position to a chunk blob in one indexed read; the pool holds the
     // blobs. Appended at the END, for the same reason bindings 9/10 were: this set-0 layout is
     // shared by every scene shader and renumbering would break all of them at once.
@@ -1741,7 +1741,7 @@ bool VulkanDevice::createDescriptorSetLayout() {
     occPoolBinding.pImmutableSamplers = nullptr;
     occPoolBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;   // grass.vert reads it per blade vertex
 
-    // GI probe field (binding 13) -- docs/UnifiedLightingPlan.md M5.1. Written by the probe-update
+    // GI probe field (binding 13) -- docs/archive/UnifiedLightingPlan.md M5.1. Written by the probe-update
     // compute pass, read by the scene fragment shaders. Appended at the END for the same reason
     // 9/10 and 11/12 were: this set-0 layout is shared by every scene shader and renumbering breaks
     // all of them at once.

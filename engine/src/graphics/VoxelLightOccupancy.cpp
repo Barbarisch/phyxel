@@ -259,7 +259,7 @@ PackedOccupancyPool packOccupancyPool(
 // passes through, in order, and cannot skip one.
 //
 // This replaced a fixed-step march, which was measured to be structurally wrong rather than merely
-// mistuned (docs/UnifiedLightingPlan.md D0): a fixed step is only safe when it is smaller than the
+// mistuned (docs/archive/UnifiedLightingPlan.md D0): a fixed step is only safe when it is smaller than the
 // thinnest feature, the thinnest feature is 1/9 u, and sampling that finely over a 24 u sky ray
 // costs ~432 samples per ray. The compromise that made it affordable — coarsening beyond 3 u — is
 // exactly what made a 1-micro roof invisible, so a sealed room read 0.536 sky instead of 0.

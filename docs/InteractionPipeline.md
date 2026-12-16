@@ -292,4 +292,3 @@ and the in-flight sweep state if any.
 - `/sit-validate` — visual-only spot check, no tuning
 - `/generate` — produce a `.voxel` template before validating it
 - `/visual-test` — generic visual regression skill
-- [docs/CharacterAnimationGuide.md](CharacterAnimationGuide.md)

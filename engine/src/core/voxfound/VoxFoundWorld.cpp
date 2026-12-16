@@ -970,7 +970,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 renderCoordinator->setVoxFoundOccupancy(&voxFoundOccSource, voxFoundOccStub);
                 DamageSystem::setDestructionOverride(   // F7.5: blasts / spells / chops break the switched world
                     [this](const glm::vec3& c, float radius, float energy, const glm::vec3& dir, DamageResult& res) {
-                        // docs/VoxFoundMerge.md step 4, miss 5: an engine blast carries ABSOLUTE energy (main: a voxel
+                        // docs/archive/VoxFoundMerge.md step 4, miss 5: an engine blast carries ABSOLUTE energy (main: a voxel
                         // breaks above its toughness); the lab works in E/T. F7.5 passed the energy as E/T (a blast of
                         // 62 by Stone at 110 cut 983 voxels where main cut none). Nothing solid in reach: nothing breaks.
                         const Core::VoxFound::BlastRatio ratio = Core::VoxFound::blastEnergyRatio(
@@ -2027,7 +2027,7 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
 // F7.16: game.json world.voxfound = the switched world as a boot mode (read at project load, startup or runtime)
 void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
     try {
-        // docs/VoxFoundMerge.md step 4: a project with no game.json (engine.json + worlds/ only) is the DB-only fixed
+        // docs/archive/VoxFoundMerge.md step 4: a project with no game.json (engine.json + worlds/ only) is the DB-only fixed
         // world, as main opens it -- not "no boot"
         nlohmann::json g = ::Phyxel::Core::VoxFound::readBootGameDefinition(gameJsonPath);
         if (g.is_null()) return;
@@ -2086,7 +2086,7 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
 // the camera (the world's type / seed / flora; flora_window open, which streaming needs), switch on, stream.
 void VoxFoundWorld::voxFoundBoot() {
     const auto t0 = std::chrono::steady_clock::now();
-    // Merge miss 7 (docs/VoxFoundMerge.md): a boot starts a NEW world, so the last world's streaming goes first, as
+    // Merge miss 7 (docs/archive/VoxFoundMerge.md): a boot starts a NEW world, so the last world's streaming goes first, as
     // sceneSave does for a scene. A project opened after a streaming one (WaterBench_Dry -> WaterBench_Small) kept the
     // stream switch on and its in-flight shift: the shift then built one chunk of the OLD world's box per frame
     // (~260 ms each, 7 s at 3-4 fps) and swapped it over the new region. A boot whose config streams turns it back on.
@@ -2215,7 +2215,7 @@ void VoxFoundWorld::voxFoundSpansFill() {
             }
         }
     }
-    // docs/VoxFoundMerge.md step 4, miss 3: as main's load -- a chunk the DB STORES (a PXB2 blob in chunk_blobs)
+    // docs/archive/VoxFoundMerge.md step 4, miss 3: as main's load -- a chunk the DB STORES (a PXB2 blob in chunk_blobs)
     // carries that blob's spans (an empty list included); an unstored chunk gets the generator's. Edited entries are
     // never refilled (fillVoxFoundSpans keeps them).
     auto* ws = chunkManager->m_streamingManager.getWorldStorage();
@@ -3302,7 +3302,7 @@ bool VoxFoundWorld::voxFoundWorldBreak(const glm::vec3& centre, float radius, fl
     const glm::ivec3 hw(glm::floor(centre * float(Core::VoxFound::kVoxelsPerM)));
     const int side = std::clamp(int(std::ceil(std::max(8.0f, 4.0f * radius) * Core::VoxFound::kVoxelsPerM)), 16, 256);
     // `energy` is the LAB's E/T here (felling's release passes 0.02); an engine blast is mapped by the DamageSystem
-    // override (docs/VoxFoundMerge.md step 4, miss 5)
+    // override (docs/archive/VoxFoundMerge.md step 4, miss 5)
     nlohmann::json body = {{"rig", "world"}, {"hit_world", {hw.x, hw.y, hw.z}}, {"window", {side, side, side}},
                            {"energy", energy}, {"run", true}, {"ledger_every", true}};
     if (glm::length(dir) > 0.0f) body["dir"] = {dir.x, dir.y, dir.z};
@@ -4084,11 +4084,6 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
 }
 
 // ============================================================================
-// Water-sim (CPU WaterManager) debug commands Ã¢â‚¬â€ first domain migrated off the processAPICommands
-// if-chain onto the CommandRegistry. Handlers run on the game-loop thread; the dispatcher owns
-// onComplete. Registered once during init.
-// MatSim lab routes (docs/MaterialSimPlan.md Ã‚Â§6a): POST /api/matsim/<action> -> "matsim_<action>".
-// The lab is created at init; a handler that runs before it exists, or throws on a mistyped field,
 // docs/VoxelFoundationPlan.md step 7 D3-core: the per-frame work, moved from Application::update so every host (the
 // editor, GameShell) runs the same boot / stream / LOD / grass / bodies sequence.
 void VoxFoundWorld::tick(float dt) {

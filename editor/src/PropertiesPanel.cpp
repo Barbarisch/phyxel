@@ -711,7 +711,7 @@ void PropertiesPanel::renderPlacedObjectInspector(const std::string& id) {
                 glm::vec3 pos = glm::vec3(it->second.currentTransform[3]);
                 ImGui::Text("Position: %.1f, %.1f, %.1f", pos.x, pos.y, pos.z);
 
-                // Editable weight slider (live updates Bullet rigid body)
+                // Editable weight slider (live updates the VoxelDynamicsWorld body)
                 float mass = it->second.totalMass;
                 if (ImGui::SliderFloat("Weight (kg)", &mass, 0.1f, 100.0f, "%.1f")) {
                     m_furnitureManager->setObjectMass(id, mass);

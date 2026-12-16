@@ -2,7 +2,7 @@
 
 > **This is the canonical design for structure generation.** It supersedes the v1
 > `StructureGenerationPipeline.md` (retired 2026-10-07; in git history). The live
-> capability-gap logs — [`StructurePipelineGaps.md`](StructurePipelineGaps.md) and
+> capability-gap logs — [`StructureRealizerGaps.md`](StructureRealizerGaps.md) and
 > [`MaterialTextureNeeds.md`](../MaterialTextureNeeds.md) — stay current and apply to v2.
 
 ## Why a rewrite

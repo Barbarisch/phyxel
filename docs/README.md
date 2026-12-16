@@ -42,13 +42,10 @@ materials, coordinate system, MCP overview). When in doubt, it wins over any doc
 ## Engine architecture
 
 - **[SubsystemArchitecture.md](SubsystemArchitecture.md)** — callback-based subsystem pattern
-- **[EntitySystem.md](EntitySystem.md)** — entity types, characters, AI (note: Bullet ragdoll path deprecated)
 - **[SceneSystem.md](SceneSystem.md)** — multi-scene games (per-scene world DB, transitions)
-- **[EngineArchitectureAudit.md](EngineArchitectureAudit.md)** / **[EngineRobustnessAudit.md](EngineRobustnessAudit.md)** — decomplexification + defect audits (decision records)
 
 ## Rendering & world
 
-- **[VoxelSystem.md](VoxelSystem.md)** — voxel sizes (cube/subcube/microcube) + static/kinematic/dynamic lifecycle
 - **[VoxelRenderPipelines.md](VoxelRenderPipelines.md)** — three Vulkan voxel pipelines (static / kinematic / GPU particle)
 - **[LightingPipeline.md](LightingPipeline.md)** — THE lighting reference: the atmosphere model (sun,
   moon, sky, haze), the baked per-voxel light field, the three shadow cascades, exposure + AgX, and
@@ -75,28 +72,18 @@ materials, coordinate system, MCP overview). When in doubt, it wins over any doc
 
 - **[DynamicVoxelPhysics.md](DynamicVoxelPhysics.md)** — GpuParticlePhysics (GPU AVBD debris: live pipeline, contact model, sleep, test gate) + VoxelDynamicsWorld (CPU); break routing
 - **[DebrisSettlingPlan.md](DebrisSettlingPlan.md)** — GPU debris settling: §R = what was wrong, what fixed it, the measurement (DebrisLab + `tools/debris_settle_bench.py`), before/after evidence, and why it took six months. READ before touching `solver_*.comp`
-- **[DebrisInteractionPlan.md](DebrisInteractionPlan.md)** — **COMPLETE 2026-10-07 (phases 0–6 on main; open items in its status header).** PLAN rev 4 (2026-10-04): full code inventory of every debris system / collision writer / mover / shader; simplification FIRST (delete legacy XPBD, CPU DebrisSystem, ForceSystem, dead paths), then build-script & constant hygiene, debris adopts the lighting occupancy (one occupancy for physics/lighting/debris), all break debris on GPU with texture parity, all movers as real contacts, impulses in both worlds, debris in shipped games
-- **[PhysicsRestOverhaul.md](PhysicsRestOverhaul.md)** — CPU `VoxelDynamicsWorld` Box3D-style rest (current); its GPU Phase-2 claims are corrected by DebrisSettlingPlan.md
 - **[DestructionSystemV2.md](DestructionSystemV2.md)** — THE destruction doc (active workstream: coherent fracture/topple, tool-driven impact, gatherable aftermath). Absorbed the v1 design as its **Appendix A** on 2026-09-22 (`DestructionSystem.md` deleted; git-hash ledger in that appendix)
 - **[VoxelDamageVisualization.md](VoxelDamageVisualization.md)** — current-state reference for damage cracks on damaged-but-unbroken voxels (7 world-seeded stages, per-material style, debug view 19). ⚠️ **Full cubes only — generated buildings have sub-voxel walls and cannot crack until V2** (see its §5 / §9)
 - **[WaterCore.md](WaterCore.md)** — 2026-10-08 THE design of record for water: small-scale function/feel as the core (14 measured scenarios), 3-D Eulerian voxel liquid in sub-voxel active volumes, large bodies on top; gated phases A–G; decisions pending in §12
-- **[WaterRethink.md](WaterRethink.md)** — 2026-10-07 full stock-take + root causes + the design-keys gates + the WP0 ledger (benches, tooling, baselines); its work-package ordering is superseded by WaterCore.md
-- **[Water.md](Water.md)** — THE water current-state doc (layers, constants, traps, history; supersedes WaterSystem v1/v2/v3, PhysicalFeelPlan, AppearanceV4, WaterAsWorldData)
-- **[SubcubeCollisionPlan.md](SubcubeCollisionPlan.md)** — subcube-resolution character collision (user directive 2026-07-16: collision shape must match what you see)
-- **[PhysicsCharacter.md](PhysicsCharacter.md)** — ⚠️ deprecated (Bullet character fully removed, git-history-only; see EntitySystem.md)
 
 ## Characters & animation
 
 - **[AnimatedCharacter.md](AnimatedCharacter.md)** — `AnimatedVoxelCharacter` (.anim FSM, the primary character)
-- **[CharacterAnimationGuide.md](CharacterAnimationGuide.md)** — animation states, naming, offsets
 - **[InteractionPipeline.md](InteractionPipeline.md)** — character ↔ object interaction (sitting, etc.) tuning pipeline
-- **[LessonsLearned_ProceduralAnimation.md](LessonsLearned_ProceduralAnimation.md)** — why the current animation approach won (history)
-- **[HumanoidAnimationMigration.md](HumanoidAnimationMigration.md)** — live review ledger for replacing combat/gathering clips in `humanoid.anim`
 - **[NavigationArchitecture.md](NavigationArchitecture.md)** — NPC navigation (Layer-1 NavGraph + async PathService on main; HPA* deferred)
 
 ## Story, RPG & combat
 
-- **[StoryEngineDesign.md](StoryEngineDesign.md)** — story arcs, character agents, narrative system design
 - **[DnDRPGSystem.md](DnDRPGSystem.md)** — D&D ruleset (dice, attributes, classes, spells, items)
 - **[TurnBasedCombat.md](TurnBasedCombat.md)** — BG3-style turn-based combat (HUD via UISystem)
 - **[RealTimeCombatAI.md](RealTimeCombatAI.md)** — real-time combat stack (`CombatBehavior` melee, `RangedCasterBehavior` casters): cover, chain of command, per-combatant intelligence
@@ -114,6 +101,10 @@ materials, coordinate system, MCP overview). When in doubt, it wins over any doc
 - **[LoggingSystem.md](LoggingSystem.md)** — logging system internals + migration guide
 
 ---
+
+## Archive
+
+Finished plans, ledgers and superseded designs live in **[archive/](archive/README.md)** (old CA water, UnifiedLightingPlan, RenderDensityPlan, DebrisInteractionPlan, the Ravenmere ledgers, finished structure-generation plans, ...). They are kept because code cites their section numbers; none describes the engine as it is today.
 
 ## Architecture diagram
 

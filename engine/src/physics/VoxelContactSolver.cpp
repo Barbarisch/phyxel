@@ -340,7 +340,7 @@ void VoxelContactSolver::clipFaceVsOBB(const WorldBox& wbA, const WorldBox& wbB,
     }
 }
 
-// ---- Soft-step PGS solver (docs/PhysicsRestOverhaul.md) ----
+// ---- Soft-step PGS solver (docs/archive/PhysicsRestOverhaul.md) ----
 
 VoxelContactSolver::Softness VoxelContactSolver::makeSoft(float hertz, float zeta, float h) {
     // Box3D b3MakeSoft: critically-damped soft constraint coefficients.

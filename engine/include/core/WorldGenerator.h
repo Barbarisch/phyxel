@@ -236,7 +236,7 @@ public:
     /// (creek, flag off), else the full surface voxel. The water reads it to tell generated ground from edited (25.22).
     float drawnTop(const ColumnSample& c) const;
 
-    // ── THE AUTHORITATIVE WATER QUERY (docs/Water.md §5.2) ─────────────────────────
+    // ── THE AUTHORITATIVE WATER QUERY (docs/archive/Water.md §5.2) ─────────────────────────
     // What water does the TERRAIN hold at this column? Returns false when the column is dry.
     //
     // This is the answer the whole water system should be built on, and it is cheap: the generator
@@ -526,7 +526,7 @@ private:
     // applyRecipe, which clears it.
     std::shared_ptr<const std::vector<ColumnSample>> columnsForChunk(const glm::ivec2& colChunk);
 
-    // Per-chunk-column water spans (docs/Water.md §2 layer 1), memoized like columnsForChunk and
+    // Per-chunk-column water spans (docs/archive/Water.md §2 layer 1), memoized like columnsForChunk and
     // for the same reason: every vertical chunk of a column stack clips the SAME 32x32 span set,
     // so the flood + margin sampling runs once per (x,z) chunk column, not once per chunk.
     // 1024 dense entries, index = x*32 + z (matches ColumnSample order); has[i] == 0 -> dry.

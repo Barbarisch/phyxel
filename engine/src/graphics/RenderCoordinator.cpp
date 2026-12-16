@@ -273,7 +273,7 @@ RenderCoordinator::RenderCoordinator(
         vulkanDevice->getSwapChainExtent()
     );
 
-    // Initialize Water surface pipeline (see docs/Water.md, docs/Water.md).
+    // Initialize Water surface pipeline (see docs/archive/Water.md, docs/archive/Water.md).
     // Built against the WATER render pass — water draws after the scene pass so it can sample
     // scene colour + depth (Phase 1).
     waterPipeline = std::make_unique<WaterRenderPipeline>();
@@ -1008,7 +1008,7 @@ bool RenderCoordinator::initUISystem() {
     // bright-pass threshold (1.0/exposure = 0.125) and bloomed harder than the sunlit world, and
     // an authored 0.5 tonemapped as AgX(4.0), i.e. near-white.
     //
-    // UI belongs in display space, after the grade. See docs/UnifiedLightingPlan.md D18 for the
+    // UI belongs in display space, after the grade. See docs/archive/UnifiedLightingPlan.md D18 for the
     // measurements, and note this RESTORES the original contract still documented on
     // UISystem::render ("call inside the post-process render pass").
     //
@@ -3380,7 +3380,7 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
 
     // Iterate chunks and draw
     // D1 diagnosis: count chunks/instances actually drawn (vs the frustum-culled main pass's
-    // visibleChunkCount) + pipeline stats for the shadow chunk draws. See docs/RenderDensityPlan.md.
+    // visibleChunkCount) + pipeline stats for the shadow chunk draws. See docs/archive/RenderDensityPlan.md.
     int shadowChunks = 0;
     long long shadowInstances = 0;
     // D1c: light-frustum cull. lightSpaceMatrix is the fitted ortho shadow volume; a chunk whose AABB
@@ -4771,7 +4771,7 @@ void RenderCoordinator::drawFrame() {
     // Water is NO LONGER drawn here — it moved to its own pass after the scene pass
     // (renderWaterPass(), called from drawFrame) so it can sample the scene color + depth it is
     // blending over: refraction, depth-based absorption, soft shorelines. See
-    // docs/Water.md Phase 1.
+    // docs/archive/Water.md Phase 1.
 
     // Mirror surface pass (inside scene render pass, after all opaque/entity geometry)
     if (hasMirrorVoxels && renderPipeline->getMirrorPipeline() != VK_NULL_HANDLE) {
@@ -4779,7 +4779,7 @@ void RenderCoordinator::drawFrame() {
     }
 
     // Game HUD / custom UI moved to the post-scene OVERLAY pass below, so water (which now
-    // also draws after the scene pass) cannot paint over it. See docs/Water.md Phase 1.
+    // also draws after the scene pass) cannot paint over it. See docs/archive/Water.md Phase 1.
 
     // End Scene Render Pass
     } // End Scene Pass Scope
@@ -4915,7 +4915,7 @@ void RenderCoordinator::drawFrame() {
 
         // (Game HUD / custom UI MOVED OUT of the scene pass 2026-08-30 — it is drawn in the
         //  post-process pass, after the grade, so it is neither bloomed nor tonemapped.
-        //  See docs/UnifiedLightingPlan.md D18 and the draw site after ImGui below.)
+        //  See docs/archive/UnifiedLightingPlan.md D18 and the draw site after ImGui below.)
 
         postProcessor->endWaterRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
     }
@@ -4961,7 +4961,7 @@ void RenderCoordinator::drawFrame() {
     // Game HUD / custom UI (non-ImGui) — AFTER the grade, so it is neither bloomed nor
     // tonemapped, and AFTER ImGui, which is not optional: in the editor the viewport is an
     // ImGui *image* of the offscreen texture, so a HUD drawn before ImGui would be painted
-    // over by that image and disappear. See docs/UnifiedLightingPlan.md D18.
+    // over by that image and disappear. See docs/archive/UnifiedLightingPlan.md D18.
     //
     // Placement: the host sets a viewport rect (editor -> its docked viewport rect; standalone
     // -> leaves it unset, meaning fill the window).

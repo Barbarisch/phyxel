@@ -4,7 +4,7 @@
 // HearthForge — the VENTED BUILT-IN: a hearth body and the chimney stack that
 // carries its smoke out through every floor and the roof (placer #14,
 // docs/structure-generation/placers/14_place_chimney.md; the plan for this
-// change is docs/structure-generation/ChimneyForgePlan.md).
+// change is docs/archive/structure-generation/ChimneyForgePlan.md).
 //
 // WHY IT IS A FORGE, NOT FURNITURE. A hearth is structurally closer to a wall
 // than to a stool: it is masonry, it is built with the shell, and it punches a

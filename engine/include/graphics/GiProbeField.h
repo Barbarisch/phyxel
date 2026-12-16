@@ -9,7 +9,7 @@ namespace Vulkan { class VulkanDevice; }
 namespace Graphics {
 
 /**
- * M5.1 — the indirect-light probe field (docs/UnifiedLightingPlan.md).
+ * M5.1 — the indirect-light probe field (docs/archive/UnifiedLightingPlan.md).
  *
  * A coarse grid of probes around the viewer. Each stores the irradiance arriving at its position
  * from the sky and from every registered emitter, computed by tracing the SAME sub-voxel occupancy

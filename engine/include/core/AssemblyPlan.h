@@ -116,7 +116,7 @@ struct RoofPanel {
 
 /// A realized stair flight connecting two ADJACENT stories — recorded by the
 /// realizer's stair pass at the moment it builds the treads (Claims Ledger
-/// increment 1; docs/structure-generation/ClaimsLedger.md). The well rect is
+/// increment 1; docs/archive/structure-generation/ClaimsLedger.md). The well rect is
 /// footprint-local cubes; the well-hole cut through the upper floor slab is in
 /// structure-local MICRO coords (the hole is genuinely sub-cube).
 struct StairRecord {

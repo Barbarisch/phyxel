@@ -8,7 +8,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// Claims Ledger increment 4 (docs/structure-generation/ClaimsLedger.md): the
+// Claims Ledger increment 4 (docs/archive/structure-generation/ClaimsLedger.md): the
 // KI-5a corner-margin rule moves out of addTypologyWindows into CornerPolicy —
 // one definition, queried by the program-time window placer and pinned against
 // the realize-time CornerZone claims. Refactor locks: (1) the policy band is

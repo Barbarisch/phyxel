@@ -45,7 +45,7 @@ struct ActionSlot {
  * stored assignment and the derived list is only the DEFAULT fill.
  *
  * SLOT_COUNT is 12 because the bar is driven by keys 1-9, 0, -, = — the WoW convention
- * the third-person controls already follow (docs/game-production/RavenmereGapLedger.md
+ * the third-person controls already follow (docs/archive/game-production/RavenmereGapLedger.md
  * G-150). Slot 0 is key "1"; the off-by-one lives here and nowhere else.
  *
  * Out-of-range slots are REFUSED, never clamped: clamping would write to slot 11 when a

@@ -12,7 +12,7 @@
 > single best source here) · [`FarRepresentationProviders.md`](FarRepresentationProviders.md)
 > (compositing vs provision) · [`RegionArenaPlan.md`](RegionArenaPlan.md) (shipped
 > prerequisite) · [`RenderOptimization.md`](RenderOptimization.md) (the greedy-merge campaign
-> + two open visual defects) · [`RenderDensityPlan.md`](RenderDensityPlan.md) ·
+> + two open visual defects) · [`RenderDensityPlan.md`](archive/RenderDensityPlan.md) ·
 > [`RayTracingPlan.md`](RayTracingPlan.md) (the endgame this plan deliberately does not enter).
 >
 > **Decisions already taken by the user (2026-07-29), binding on this plan:**
@@ -66,7 +66,7 @@ run"** (`RenderOptimization.md:352,376-380`). So:
 ### 0.3 Where the cost actually is today
 
 > **⏩ 2026-08-06: this section is now HISTORICAL — see the C5b supersession box (§5) and
-> `docs/RenderDensityPlan.md`'s banner.** The shadow wall is resolved (3 cascades, ~5 ms);
+> `docs/archive/RenderDensityPlan.md`'s banner.** The shadow wall is resolved (3 cascades, ~5 ms);
 > the per-draw-overhead attribution was disproven at every operating point; the ten-plus
 > hardcoded distance systems are now inventoried and ruled in `docs/LodTierLedger.md`.
 
@@ -524,7 +524,7 @@ only static voxels consume the DAG.**
 |---|---|---|---|---|
 | **Static voxels** | The brick DAG + the cut | metric, DAG, arenas, indirect | **Hard (long pole)** | The real system. §5 C3–C4 |
 | **Shadows** | Same cut, coarser `targetPx` + cascades; later cached VSM pages | metric, DAG, indirect | **Medium** | Largest measured-cost lever (§0.3). A mostly-static voxel world is the ideal case for **cached static shadow pages** — most of the map never changes between frames. Note the 36-index constraint (`RenderCoordinator.cpp:1240`) survives; it is a *winding* requirement, orthogonal to LOD |
-| **Water** | Two tiers already half-designed: CA sim region near, **baked water table as a static surface** far (superseded plan, now `docs/Water.md` §6 "render from spans"). Render tier = coarse surface quads on the same ladder | metric only | **Medium** | ⚠️ **Phase B/LOD is the user's other session — hands off** ([[water-system-v2]]). This plan supplies the metric and stops there |
+| **Water** | Two tiers already half-designed: CA sim region near, **baked water table as a static surface** far (superseded plan, now `docs/archive/Water.md` §6 "render from spans"). Render tier = coarse surface quads on the same ladder | metric only | **Medium** | ⚠️ **Phase B/LOD is the user's other session — hands off** ([[water-system-v2]]). This plan supplies the metric and stops there |
 | **Dynamic voxels / debris** | Not simplification — **aggregation**. Distant debris merges into fewer, larger particles, then a dust impostor. Simulation LOD (sleep, coarse solver) matters more than render LOD | metric, indirect | **Medium** | GPU particle path, ~10k cap. Nanite offers nothing here |
 | **Characters / NPCs** | Bone-count LOD, then instanced impostors | metric only | **Low** | Ties into existing NPC sim-LOD |
 | **Grass / foliage / far terrain** | Already exist with four independent hardcoded radii — just re-home them onto the shared metric | metric only | **Low (cleanup)** | Ships in C1; immediate visible win (consistent fade) at near-zero risk |

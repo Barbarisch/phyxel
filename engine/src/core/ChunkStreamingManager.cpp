@@ -43,7 +43,7 @@ void ChunkStreamingManager::disconnectWorldStorage() {
 }
 
 // WaterCore 51.4f (main): the far skin's reads of the stored (edited) chunks - serialized with the streaming loads and saves.
-// Ported onto the switched world in the merge (docs/VoxFoundMerge.md): main decoded the blob into a temporary Chunk, which D4
+// Ported onto the switched world in the merge (docs/archive/VoxFoundMerge.md): main decoded the blob into a temporary Chunk, which D4
 // deleted; the spans are read straight from the stored PXB2 blob (convertPxb2's water section).
 std::vector<glm::ivec3> ChunkStreamingManager::storedChunksInRegion(const glm::ivec3& minChunk, const glm::ivec3& maxChunk) {
     if (!worldStorage) return {};

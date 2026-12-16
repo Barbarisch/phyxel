@@ -1310,7 +1310,7 @@ StructureForge::SignMount StructureForge::planSignMount(
 // spawned on top of it). Pieces are parented to the structure so they group and
 // are removed with it. Includes surface item props, place_lights (#18) and
 // place_signage (#47). place_chimney (#14) is NOT here any more — see
-// docs/structure-generation/ChimneyForgePlan.md.
+// docs/archive/structure-generation/ChimneyForgePlan.md.
 // ---------------------------------------------------------------------------
 StructureForge::StageReport StructureForge::stageFurnish(Context& ctx) {
     StageReport rep;
@@ -1366,7 +1366,7 @@ StructureForge::StageReport StructureForge::stageFurnish(Context& ctx) {
         // are built by the SHELL (HearthForge, painted into the MicroCanvas at realize
         // time), so this stage only reports what the shell built — it never writes
         // masonry into a finished building, which is what used to displace ~600 cells
-        // per tavern. See docs/structure-generation/ChimneyForgePlan.md.
+        // per tavern. See docs/archive/structure-generation/ChimneyForgePlan.md.
         const int chimneysBuilt = static_cast<int>(ctx.shell.plan.hearths.size());
         int builtinsSkipped = 0;   // vented pieces the placer sited but the shell has
         int fuelLaid = 0, hearthsLit = 0;   // billet props / hearths burning

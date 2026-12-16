@@ -4,7 +4,7 @@
 Every change to a lighting or shadow shader, to the cascade fit, to the occupancy traces, or to
 the probe field **updates this document in the same commit** (see §0.4 — the check in
 `tools/lighting_doc_check.py` fails the build otherwise). Plans and their history live in
-[`UnifiedLightingPlan.md`](UnifiedLightingPlan.md) and [`NearShadowCascade.md`](NearShadowCascade.md);
+[`UnifiedLightingPlan.md`](archive/UnifiedLightingPlan.md) and [`NearShadowCascade.md`](NearShadowCascade.md);
 those are narratives with superseded sections. **This file states only what is true now.**
 
 > **Why this rewrite (2026-09-17).** The previous version (2026-08-11) still described the deleted
@@ -578,7 +578,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 | **Bloom produces spots** | ⛔ BROKEN, ships off. Spots/blotches instead of a glow; suspected fireflies from bright single pixels (sky star/airglow noise, grass speckle), widened by the half-res blur. See §6. |
 | **No AA** | The grade pass now exists, so FXAA/TAA is unblocked but not built. |
 | **Point lights** | See §4 — occluded by a binary trace but no shadow maps, intensities π× dim since the Lambert fix, not persisted. |
-| ~~CPU debris reads the per-cell bake~~ | RESOLVED 2026-10-04 — the CPU `DebrisSystem` and its `DebrisRenderPipeline` were deleted (`docs/DebrisInteractionPlan.md` D2); all debris is GPU debris, lit by `voxel.frag`. |
+| ~~CPU debris reads the per-cell bake~~ | RESOLVED 2026-10-04 — the CPU `DebrisSystem` and its `DebrisRenderPipeline` were deleted (`docs/archive/DebrisInteractionPlan.md` D2); all debris is GPU debris, lit by `voxel.frag`. |
 | **Geometry beyond the probe grid gets a WRONG answer, not a coarse one** | The field covers ±48 u (x/z) and ±24 u (y) around the viewer; outside it `phxAmbient` returns the open-sky hemisphere, which is wrong in BOTH directions. Measured 2026-09-20 with a stationary camera by toggling the field, which takes the identical fallback path (`tools/coverage_gap.py`, `docs/evidence/coverage_gap.json`): a sealed room 2.11× too bright, a room sealed by a 1-micro roof 2.09×, a wall lit only through a 1-wide door 5.75×, an exterior wall 0.23× (4.3× too DARK, because the fallback carries no sun bounce off the lit ground); an open-roof room's sunlit floor moves 0.94×, i.e. only fully-open surfaces are unaffected. How much of a real frame this touches (`tools/town_coverage.py`): Ravenmere town, player spawn looking down the street 97% of geometry inside the grid, an elevated vantage from the town's west end 80%. Direct sweep (`tools/ceiling_sweep.py`, `docs/evidence/ceiling_sweep.json`): a fixed enclosed ceiling with the camera flying up beneath it reads the fallback EXACTLY while uncovered (field on vs off identical to 4 dp at 24, 26 and 30 u) and departs once covered (×1.02 at 22 u → ×1.87 at 6 u). Coverage ends at viewer + 22 u vertically, as the grid arithmetic predicts. The boundary is **not** a hard seam: `PHX_GI_EDGE_FADE_PROBES` cross-fades over the outer 8 u, so the error ramps rather than jumping. Fix = a far cascade (sparse probes, many directions, per `EngineAdvancesResearch.md` §4) so the near field's edge lands inside a coarse field instead of on an assumption, converting the boundary from a brightness error into a resolution difference. |
 | **Probe bounce albedo is a constant** | `gi_probe.comp` bounces with `kBounceAlbedo = 0.30` for every surface (the occupancy stores solidity, not material), so a white wall and a dark floor bounce alike. A material id in the occupancy pool is the fix. |
 | **Probe angular resolution** | 18 fixed directions per probe: a 1-wide opening is seen only by the probes right at it; the rest of the room fills in by the probe-to-probe bounce, which is what `ambient_model_check.py` A4 measures. |
@@ -646,14 +646,14 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-10-10 - **simulated water's in-scatter is lit by the shared model** (`water_common.glsl` `waterLightAt`, WaterCore.md 21.3): `phxAmbient` (up) + the sun x the near ∪ mid fast shadow x `phxSunGate`, Lambert 1/pi, times the water's irradiance reflectance R (0.02 clear / 0.08 turbid in G, Mobley; the shipped per-channel shape kept). Replaces an unlit constant radiance that, after the x8 exposure, made the Small pond glow ~3x brighter than its floor (floor 21 % of the picture; now the floor's detail survives 0.775 vs 0.349, `tools/water_clarity_probe.py`, `docs/evidence/water_core_e/s0_clarity.json`). `water_surface.frag` only; the sea (`water.frag`), `water_cell.frag` and `water_underwater.frag` unchanged (`scatterLit = 0`). Every water includer's std140 UBO prefix now reaches `giProbeGrid`. New receiver row in §0.2.
 - 2026-10-09 - **water reflects the atmosphere** (`water_common.glsl` `waterSkyReflection`: `phxSkyRadiance` + `phxSunDisc` along the reflected ray, replacing a hardcoded daylight gradient that read white after exposure; WaterCore Phase F2, docs/WaterCore.md 17.3). New receiver `water_surface.frag` (the simulated water's own surface mesh) shares the water model; `shoreFoam` input gates the sheet's waterline/surf foam off for simulated water. Ambient/sun/shadow model unchanged.
 - 2026-10-05 — **`occupancy.glsl` gains `phxOccupancyState` (empty / solid / UNKNOWN) and overridable
-  binding slots** (`docs/DebrisInteractionPlan.md` 1c, step 1). GPU debris is about to read this
+  binding slots** (`docs/archive/DebrisInteractionPlan.md` 1c, step 1). GPU debris is about to read this
   occupancy, and for debris "not solid" outside the box or in a non-resident chunk means falling
   through the world, so it needs the third state; the lighting answer (`phxOccupancySolid` → no
   occlusion) is untouched. `PHX_OCC_SET` / `PHX_OCC_BINDING_DIR` / `PHX_OCC_BINDING_POOL` default to
   0 / 11 / 12 so a pipeline with its own layout can bind the same two buffers. **No receiver
   changed: every lighting `.spv` rebuilt byte-identical.** CPU mirror `packedPoolOccupancyState`,
   pinned by `VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere`.
-- 2026-10-04 — **CPU debris receiver deleted** (`docs/DebrisInteractionPlan.md` D2): `debris.vert/frag`,
+- 2026-10-04 — **CPU debris receiver deleted** (`docs/archive/DebrisInteractionPlan.md` D2): `debris.vert/frag`,
   `DebrisRenderPipeline` and its CPU light sampler (`ambient + sun × 0.5 × sky²` from the per-cell
   bake) are gone with the CPU `DebrisSystem`. Its only producer was the no-GPU derez fallback,
   which now removes the character without debris. All debris is GPU debris through `voxel.frag`;

@@ -316,3 +316,6 @@ crashes/
 
 # Machine-local tool config (API keys, credit logs) - never committed
 tools/*.local.json
+
+# TextureEditorPanel runtime preview scratch
+resources/textures/preview_temp*.png

@@ -711,7 +711,7 @@ animation, so the packaged build matches what runs from `build/Debug/`.
 
 ## RPG Authoring Keys (shipped games, 2026-09-08 — from the Ravenmere build)
 
-These landed while building the Ravenmere party RPG (`docs/game-production/RavenmereGapLedger.md`
+These landed while building the Ravenmere party RPG (`docs/archive/game-production/RavenmereGapLedger.md`
 has the reasons). All are read by the generated standalone (`create_project.py`); the editor host
 executes only the subset noted.
 

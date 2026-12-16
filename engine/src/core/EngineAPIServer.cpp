@@ -1259,7 +1259,7 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_emitter_merge", params, 30000).dump(), "application/json");
     });
 
-    // POST /api/debug/fine_merge — toggle sub/microcube greedy-merge (docs/BinaryGreedyMeshingPlan.md),
+    // POST /api/debug/fine_merge — toggle sub/microcube greedy-merge (docs/archive/BinaryGreedyMeshingPlan.md),
     // then re-mesh all chunks for a live A/B. Body: { "enabled": bool }
     srv.Post("/api/debug/fine_merge", [this](const httplib::Request& req, httplib::Response& res) {
         try {
@@ -2162,7 +2162,7 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // GET /api/debug/engine_timing — Full engine frame timing stats
     // Returns: FPS, cpu/gpu frame time, physics time, draw calls,
-    //          culling stats, active Bullet/GPU counts
+    //          culling stats, active CPU/GPU body counts
     // ====================================================================
     srv.Get("/api/debug/engine_timing", [this](const httplib::Request& req, httplib::Response& res) {
         if (!m_engineTimingHandler) {
@@ -2290,7 +2290,7 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/debris_position_log",  waterEndpoint("debris_position_log"));  // 25.26 K: debris drift (CSV)
     srv.Post("/api/debug/water_validate",       waterEndpoint("water_validate"));
     srv.Post("/api/debug/water_find_river",     waterEndpoint("water_find_river"));
-    // Near-field probes (docs/Water.md small-scale Phase 0.4).
+    // Near-field probes (docs/archive/Water.md small-scale Phase 0.4).
     srv.Post("/api/debug/water_bake_info",      waterEndpoint("water_bake_info"));
     srv.Post("/api/debug/water_bodies",         waterEndpoint("water_bodies"));  // tangible-water A
 

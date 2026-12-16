@@ -345,7 +345,7 @@ namespace InstanceDataUtils {
     // (the quad ORIGIN at fine resolution), leaving no room for extents there. But every current
     // producer writes the light word's bits 16-31 as zero and every consumer masks them off
     // (static_voxel.vert reads only bits 0-15 for the 4 per-corner sky nibbles) — see
-    // docs/BinaryGreedyMeshingPlan.md §4.1. So the merged rectangle extents live here:
+    // docs/archive/BinaryGreedyMeshingPlan.md §4.1. So the merged rectangle extents live here:
     //   bits 0-15  : per-corner sky nibbles (unchanged — passed in as skyLightWord)
     //   bits 16-23 : sizeU-1  (extent along the face's bit0 axis, 1..256 cells)
     //   bits 24-31 : sizeV-1  (extent along the face's bit1 axis, 1..256 cells)

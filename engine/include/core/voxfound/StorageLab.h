@@ -258,7 +258,7 @@ struct Pxb2ConvertStats {
 bool convertPxb2(const uint8_t* data, size_t size, BlockStore& out, std::vector<std::string>& names,
                  Pxb2ConvertStats* stats = nullptr, std::string* err = nullptr,
                  std::vector<glm::vec4>* waterSpans = nullptr);   // merge: (localX, localZ, bottom, top) of the v2 section
-/// Merge (docs/VoxFoundMerge.md step 4, miss 3): the v2 water section of a PXB2 blob only -- the voxel sections are
+/// Merge (docs/archive/VoxFoundMerge.md step 4, miss 3): the v2 water section of a PXB2 blob only -- the voxel sections are
 /// skipped, not converted. True for a valid PXB2 blob (a v1 blob or an empty section: an empty list); false otherwise.
 bool pxb2WaterSpans(const uint8_t* data, size_t size, Phyxel::WaterSpanList& out, std::string* err = nullptr);
 /// The spans a switched-region chunk starts with, as main's load gives them: a chunk the DB STORES (a PXB2 blob)

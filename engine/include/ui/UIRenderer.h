@@ -127,7 +127,7 @@ public:
     /// wherever this rect says, scaling to fit. So this is purely placement — widget layout is
     /// unaffected.
     ///
-    /// Needed since the HUD moved to the post-process pass (docs/UnifiedLightingPlan.md D18): the
+    /// Needed since the HUD moved to the post-process pass (docs/archive/UnifiedLightingPlan.md D18): the
     /// editor draws it over its DOCKED viewport image rather than the whole window. A zero/negative
     /// size means "fill the target", which is what a standalone game wants.
     void setViewportRect(float x, float y, float w, float h) {

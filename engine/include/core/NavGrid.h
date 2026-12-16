@@ -19,9 +19,6 @@ struct NavCell {
     int surfaceY = -1;         ///< Y of the topmost solid voxel (-1 = no surface)
     bool walkable = false;     ///< True if NPC can stand here (surface + headroom)
     bool nearWall = false;     ///< True if adjacent to a non-walkable cell (wall/obstacle)
-    // TODO: Phase 4 — debris registration
-    // bool temporaryBlocked = false;  ///< Set by DynamicObjectManager when debris settles here
-    // float blockedUntil = 0.0f;      ///< Game time when the block expires
 };
 
 /// Type of a navigation link connecting two non-adjacent walkable cells.

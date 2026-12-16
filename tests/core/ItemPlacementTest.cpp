@@ -1,4 +1,4 @@
-// Structure-gen item placement — L2 (docs/structure-generation/ItemPlacementPlan.md).
+// Structure-gen item placement — L2 (docs/archive/structure-generation/ItemPlacementPlan.md).
 //
 // Contract: generated interiors place tableware/lighting as ITEM PROPS
 // (pickable, static-first) on MEASURED fixture surfaces:

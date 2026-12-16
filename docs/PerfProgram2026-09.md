@@ -1101,7 +1101,7 @@ before relying on it.
   run every differing pixel of test AND control lies in the same ~60×100 px box, the moving character
   (`p1/gi_diff_where.py`); zero pixels differ outside it.
 - Lighting Lab `ambient_model_check.py`, run in the existing **LightingLab** project (flat, vegetation-free,
-  built for lighting gates, `docs/UnifiedLightingPlan.md` D2) since StructGenTest does not exist on this
+  built for lighting gates, `docs/archive/UnifiedLightingPlan.md` D2) since StructGenTest does not exist on this
   machine (an earlier draft of this section wrongly called LightingLab a new scratch project; its
   original `game.json` is intact). `--build` verified the rig from the world: GREEN in every run, options
   on and off. A1-A3 identical to 3 decimals.
