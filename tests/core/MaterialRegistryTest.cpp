@@ -390,11 +390,14 @@ TEST_F(MaterialRegistryTest, MergeFromJson_AddsNewAndReplacesSameName) {
     EXPECT_EQ(registry_->getMaterialID("Wood"), woodID);                 // untouched
     EXPECT_FLOAT_EQ(registry_->getMaterial("Stone")->physics.mass, 9.0f);
     EXPECT_FLOAT_EQ(registry_->getMaterial("ProjWallA")->physics.mass, 3.5f);
-    // texture slots follow: every material keeps 6 unique layers
-    std::set<uint16_t> idx;
+    // texture slots follow: each appended material gets 6 layers of its own (engine materials
+    // may share layers -- aliases own none; the top bit of an index is the resolution class).
+    std::set<uint16_t> engineIdx, projIdx;
     for (int m = 0; m < registry_->getMaterialCount(); ++m)
-        for (int f = 0; f < 6; ++f) idx.insert(registry_->getTextureIndex(m, f));
-    EXPECT_EQ(static_cast<int>(idx.size()), registry_->getMaterialCount() * 6);
+        for (int f = 0; f < 6; ++f)
+            (m >= engineCount ? projIdx : engineIdx).insert(registry_->getTextureIndex(m, f));
+    EXPECT_EQ(static_cast<int>(projIdx.size()), 2 * 6);
+    for (uint16_t t : projIdx) EXPECT_EQ(engineIdx.count(t), 0u) << "project layer " << t << " reused";
 }
 
 TEST_F(MaterialRegistryTest, MergeFromJson_BadFileLeavesRegistryAlone) {
