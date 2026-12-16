@@ -1626,22 +1626,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }}
             }});
 
-            // If no player was spawned, create a default one — but ONLY for
-            // single-scene games. In a multi-scene game whose startScene is a menu,
-            // no player exists yet BY DESIGN: each world scene spawns its own
-            // definition player later. A fallback here would squat the "player"
-            // entity ID ("Entity ID already taken") and leave a stray duplicate
-            // character standing in the world.
-            bool multiScene = engine.getSceneManager() && engine.getSceneManager()->hasManifest();
-            if (!playerCharacter_ && !multiScene) {{
-                auto* entity = spawnEntity("animated", glm::vec3(16.0f, 25.0f, 16.0f), "");
-                if (entity) {{
-                    playerCharacter_ = dynamic_cast<Phyxel::Scene::AnimatedVoxelCharacter*>(entity);
-                    if (entityRegistry_ && playerCharacter_) {{
-                        entityRegistry_->registerEntity(playerCharacter_, "player", "animated");
-                    }}
-                }}
-            }}
+            // No "player" in the definition = no player character. (A default one used to be
+            // dropped at (16, 25, 16) whatever the world held -- into an empty world it just fell,
+            // playing the fall clip. Owner 2026-12-16: no character goes into a world unasked.)
 
             // Default to a third-person camera following the player — but only when
             // the game definition didn't author a camera "mode" itself (a maze
