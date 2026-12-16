@@ -3029,14 +3029,18 @@ def _all_tools() -> list[Tool]:
         Tool(
             name="create_project",
             description=(
-                "Create a new empty game project. Scaffolds a minimal project directory "
-                "with engine.json and resource folders in the PhyxelProjects directory. "
-                "The project can then be opened with open_project or via the launcher UI."
+                "Create a new empty game project in the PhyxelProjects directory and link it "
+                "for Claude sessions: engine.json + resource folders, plus a per-project API "
+                "port, .phyxel/config.json, .mcp.json, CLAUDE.md and the production tracker "
+                "(same as `phyxel link`). The result's `linked.port` is the port a session "
+                "opened in the project folder will use. Open it with open_project."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "Project name (used as directory name and window title)"}
+                    "name": {"type": "string", "description": "Project name (used as directory name and window title)"},
+                    "genres": {"type": "array", "items": {"type": "string"},
+                               "description": "Optional genre templates for the production tracker (core-only if omitted)"}
                 },
                 "required": ["name"]
             }
@@ -6029,7 +6033,20 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/projects/list")
 
     elif name == "create_project":
-        return await api_post("/api/projects/create", {"name": args["name"]})
+        result = await api_post("/api/projects/create", {"name": args["name"]})
+        if "error" in result or not result.get("path"):
+            return result
+        # The engine only writes engine.json + folders. Link the project too (per-project
+        # API port, .phyxel/config.json, .mcp.json, CLAUDE.md, production tracker) so a
+        # new Claude session opened in the project folder can drive it straight away.
+        try:
+            sys.path.insert(0, str(PROJECT_ROOT / "tools" / "phyxel-cli"))
+            from phyxel_cli import scaffold as _scaffold
+            link = _scaffold.link(Path(result["path"]), genres=args.get("genres") or [])
+            result["linked"] = {"port": link["port"], "wrote": link["wrote"]}
+        except Exception as e:  # report, never hide: the bare folder still exists
+            result["link_error"] = f"{type(e).__name__}: {e} (run `phyxel link` in the project)"
+        return result
 
     elif name == "open_project":
         return await api_post("/api/projects/open", {"path": args["path"]})
