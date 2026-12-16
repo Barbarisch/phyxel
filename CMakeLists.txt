@@ -195,6 +195,38 @@ set(BC7ENC_DIR ${PHYXEL_ROOT_DIR}/external/bc7enc)
 set(BC7ENC_SOURCES ${BC7ENC_DIR}/bc7enc.c)
 
 # ==========================================================================
+# Python runtime beside executables (Windows)
+# ==========================================================================
+# Every exe linking phyxel_core imports python3XX.dll. A process whose PATH lacks the Python
+# install (the MCP server, CI, a clean shell) died at load with 0xc0000135 and no log. Copy the
+# runtime DLL next to the exe - the standalone/package layout - so launching never depends on PATH.
+# A relocated DLL no longer finds its standard library (Python looks beside the DLL: "failed to get
+# the Python codec of the filesystem encoding"), so a python3XX._pth beside it lists the install's
+# Lib/DLLs/site-packages explicitly.
+function(phyxel_copy_python_runtime target)
+    if(NOT PLATFORM_WINDOWS OR NOT PYTHON_LIBRARIES)
+        return()
+    endif()
+    list(GET PYTHON_LIBRARIES 0 _imp)
+    get_filename_component(_libdir "${_imp}" DIRECTORY)
+    get_filename_component(_rtdir "${_libdir}" DIRECTORY)
+    set(_dll "${_rtdir}/python${PYTHON_VERSION_MAJOR}${PYTHON_VERSION_MINOR}.dll")
+    if(NOT EXISTS "${_dll}")
+        message(WARNING "Python runtime DLL not found at ${_dll}; ${target} needs it on PATH")
+        return()
+    endif()
+    set(_pth "${CMAKE_BINARY_DIR}/python_runtime/python${PYTHON_VERSION_MAJOR}${PYTHON_VERSION_MINOR}._pth")
+    file(WRITE "${_pth}"
+        "${_rtdir}/python${PYTHON_VERSION_MAJOR}${PYTHON_VERSION_MINOR}.zip\n"
+        "${_rtdir}/DLLs\n${_rtdir}/Lib\n${_rtdir}/Lib/site-packages\nimport site\n")
+    foreach(_dest "$<TARGET_FILE_DIR:${target}>" ${ARGN})
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_dll}" "${_pth}" "${_dest}"
+            COMMENT "Copying Python runtime beside ${target}")
+    endforeach()
+endfunction()
+
+# ==========================================================================
 # Build Targets
 # ==========================================================================
 add_subdirectory(engine)    # phyxel_core  — engine static library

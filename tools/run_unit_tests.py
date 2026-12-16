@@ -12,6 +12,9 @@ Debug that is several hours. This runner:
     get one process each, so the wall time is bounded by the single longest test;
   * always runs from the repo root (tests load resources/ by relative path) and puts the
     Python 3.12 runtime (python312.dll) on PATH;
+  * gives every test process its own TEMP/TMP folder: 13 test files use fixed names under
+    temp_directory_path() (e.g. phyxel_ambience_test), which were safe serially but let
+    parallel processes delete each other's files (AmbienceDirectorPcmTest flaked and hung);
   * detects crashes and hangs per test (from gtest's own [ RUN ] lines), records them, and
     requeues the rest of the batch, so one crash never hides other results;
   * re-runs each failure alone; a test that fails in its batch but passes alone is reported
@@ -42,6 +45,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -148,6 +152,7 @@ class Item:
     config: str
     estimate: float
     label: str = ""
+    timeout: float = 1800.0
     results: dict[str, Result] = field(default_factory=dict)
 
 
@@ -191,14 +196,17 @@ class Runner:
     def run_item(self, item: Item) -> list[Item]:
         """Run one batch; returns follow-up batches (the rest of a batch after a crash/hang)."""
         log = self._log_path(item.label or "batch")
+        tmp = log.with_suffix(".tmp")  # private TEMP: fixed temp-file names cannot collide
+        tmp.mkdir(exist_ok=True)
+        env = dict(self.env, TEMP=str(tmp), TMP=str(tmp))
         cmd = [str(exe_for(item.config)), f"--gtest_filter={gtest_filter(item.names)}",
                "--gtest_color=no"]
         t0 = time.time()
         timed_out = False
         with open(log, "w", encoding="utf-8", errors="replace") as fh:
-            p = subprocess.Popen(cmd, cwd=ROOT, env=self.env, stdout=fh, stderr=subprocess.STDOUT)
+            p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT)
             try:
-                rc = p.wait(timeout=self.timeout)
+                rc = p.wait(timeout=item.timeout)
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
@@ -230,7 +238,8 @@ class Runner:
                     seen[n] = Result(n, "crashed", 0.0, str(log))
         rest = [n for n in item.names if n not in seen]
         if rest:
-            follow.append(Item(rest, item.config, item.estimate, item.label + "_rest"))
+            follow.append(Item(rest, item.config, item.estimate, item.label + "_rest", item.timeout))
+        shutil.rmtree(tmp, ignore_errors=True)
         keep_log = any(r.status not in ("passed", "skipped") for r in seen.values())
         with self.lock:
             self.results.update(seen)
@@ -267,7 +276,9 @@ def main() -> int:
     ap.add_argument("--filter", action="append", default=[],
                     help="only tests matching this glob (gtest-style; repeatable)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
-    ap.add_argument("--timeout", type=float, default=1800.0, help="seconds per process before it counts as hung")
+    ap.add_argument("--timeout", type=float, default=1800.0, help="seconds per slow-tier test before it counts as hung")
+    ap.add_argument("--fast-timeout", type=float, default=300.0,
+                    help="seconds per fast-tier batch before its running test counts as hung")
     ap.add_argument("--retry-max-seconds", type=float, default=300.0,
                     help="re-run a failure alone only if it took at most this long")
     ap.add_argument("--no-retry", action="store_true")
@@ -283,6 +294,8 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("*.log"):
         old.unlink()
+    for old in out_dir.glob("*.tmp"):
+        shutil.rmtree(old, ignore_errors=True)
 
     configs = set()
     if args.tier in ("fast", "all"):
@@ -312,11 +325,12 @@ def main() -> int:
     items: list[Item] = []
     if args.tier in ("fast", "all") and fast:
         for k, c in enumerate(chunk_names(fast, args.jobs)):
-            items.append(Item(c, args.config, sum(timings.get(n, 0.01) for n in c), f"fast{k:02d}"))
+            items.append(Item(c, args.config, sum(timings.get(n, 0.01) for n in c), f"fast{k:02d}",
+                              args.fast_timeout))
     if args.tier in ("slow", "all") and slow:
         for n in slow:
             safe = re.sub(r"[^A-Za-z0-9_.]", "_", n)[:80]
-            items.append(Item([n], args.slow_config, timings[n], f"slow_{safe}"))
+            items.append(Item([n], args.slow_config, timings[n], f"slow_{safe}", args.timeout))
     n_tests = sum(len(i.names) for i in items)
     print(f"phyxel unit tests: tier={args.tier}  {n_tests} tests "
           f"({len(fast) if args.tier != 'slow' else 0} fast in {args.config}, "
@@ -338,7 +352,7 @@ def main() -> int:
         print(f"re-running {len(retry)} failure(s) alone ...", flush=True)
         cfg_of = {n: (args.slow_config if n in slow_set else args.config) for n in names}
         solo = Runner(env, 1, args.timeout, out_dir)
-        solo.run([Item([r.name], cfg_of[r.name], r.seconds, "retry") for r in retry])
+        solo.run([Item([r.name], cfg_of[r.name], r.seconds, "retry", args.timeout) for r in retry])
         for r in retry:
             again = solo.results.get(r.name)
             if again and again.status == "passed":

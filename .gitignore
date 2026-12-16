@@ -319,3 +319,6 @@ tools/*.local.json
 
 # TextureEditorPanel runtime preview scratch
 resources/textures/preview_temp*.png
+
+# Dev-build Python path file copied beside exes (absolute paths; see phyxel_copy_python_runtime)
+python3*._pth
