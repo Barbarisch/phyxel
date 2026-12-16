@@ -239,6 +239,8 @@ public:
 
     /// Validate a game definition without loading it.
     static std::pair<bool, std::string> validate(const json& definition);
+    /// The top-level "lights" array (Graphics::SceneLights applies it). "" = valid, else the first problem.
+    static std::string validateLights(const json& lights);
 
     /// "flat" -> "Flat": world types are case-insensitive, as in the switched-world boot.
     static std::string normalizeWorldType(std::string type);

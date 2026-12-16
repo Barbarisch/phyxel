@@ -148,6 +148,7 @@ def create_project(
     extra_members = []
     extra_fwd_decls = []
 
+    extra_includes.append('#include "graphics/SceneLights.h"')
     extra_includes.append('#include "graphics/RenderCoordinator.h"')
     extra_includes.append('#include "scene/AnimatedVoxelCharacter.h"')
     extra_includes.append('#include "ui/GameScreen.h"')
@@ -3386,6 +3387,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (gameDef.contains("sky") && gameDef["sky"].is_object() && renderCoordinator_) {{
                     renderCoordinator_->setSkyBodies(Phyxel::Graphics::SkyBodies::fromJson(gameDef["sky"]));
                     LOG_INFO("{class_name}", "sky: {{}} bodies from game.json", renderCoordinator_->getSkyBodies().bodies.size());
+                }}
+                // Authored scene lights (game.json "lights"), same helper as the editor.
+                if (gameDef.contains("lights") && renderCoordinator_) {{
+                    std::string lightError;
+                    Phyxel::Graphics::SceneLights::apply(gameDef["lights"], renderCoordinator_->getLightManager(), &lightError);
+                    if (!lightError.empty()) LOG_WARN("{class_name}", "game.json lights: {{}}", lightError);
                 }}
 
                 // Multi-scene: delegate to SceneManager

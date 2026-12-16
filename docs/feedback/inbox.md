@@ -16,9 +16,6 @@ Projects need runtime playback of pre-rendered video sequences with audio, skip 
 > **Triage 2026-12-16 (kept open):** filed by EndarSpire2, a recreation of an existing game (KOTOR's opening); engine work is not done for that project. Judge this as a general engine feature for original games, on its own merits.
 
 ## 2026-12-16 — EndarSpire2 — feature-request
-Imported or procedurally authored scenes need persistent point and spot lights, but the project schema/API has no scene-light collection that reloads from `game.json`. Please add persistent scene-light authoring/loading with position, type, color, intensity, range, direction/cone, shadow flag, and stable IDs.
-
-## 2026-12-16 — EndarSpire2 — feature-request
 Projects need a documented bridge from common external skeletal-animation interchange data into `.anim`. Please provide an importer or conversion API that preserves skeleton hierarchy, skin weights, named clips, root motion, and material assignments. A format-neutral intermediate representation or support for an established interchange format would let project tooling supply legally obtained source data without requiring engine-specific converters for every source format.
 
 > **Triage 2026-12-16 (kept open):** filed by EndarSpire2, a recreation of an existing game (KOTOR's opening); engine work is not done for that project. Judge this as a general engine feature for original games, on its own merits.
@@ -35,3 +32,6 @@ Project-defined transparent materials on fine-grid authored structures render op
 Authored fine-grid structures need a way to preserve continuous source UV mapping across multiple one-metre parent cubes. Current template records accept only B x y z w h d material, and the voxel renderer restarts each material face texture at every parent cube; an imported multi-metre textured surface therefore displays many miniature copies of the complete texture instead of one correctly mapped image. Raw reproduction: voxelize a roughly 5.6 m by 3 m textured architectural panel into a grid-8 template using one material, cold-load it, and inspect the panel; the source image repeats about five times horizontally and three times vertically. The documented kinematic uvOffset/uvScale only slices subvoxels within one parent cube and does not provide authored source UVs for static template faces. Please add a generic structure/import path for per-face UV offset/scale or mesh-baked continuous UVs that survives static placement and can later move as a multi-leaf object, with template validation and runtime readback. Creating one cropped material per parent tile is not scalable and exhausts the material palette.
 
 > **Triage 2026-12-16 (kept open, owner decision pending): one image stretched over many 1 m cubes goes against the per-cube tile look; recommended archive unless the owner wants it.**
+
+## 2026-12-16 — EndarSpire2 — bug
+In third-person camera mode with the FPS control scheme, the physical A and D strafe controls are reversed: A moves the controlled character right and D moves it left. The setup command was `set_camera {"mode":"third_person","control_scheme":"fps"}` with raw result `{"control_scheme":"fps","path_stopped":false,"rig":"","success":true}`. Expected conventional FPS mapping is A=left and D=right in camera-relative space.

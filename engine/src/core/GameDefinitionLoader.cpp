@@ -235,6 +235,52 @@ bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSetting
 // Validation
 // ============================================================================
 
+namespace {
+bool lightVec3(const json& v) {
+    return v.is_object() && v.contains("x") && v.contains("y") && v.contains("z") && v["x"].is_number() &&
+           v["y"].is_number() && v["z"].is_number();
+}
+bool lightColor(const json& c) {
+    return (c.is_array() && c.size() == 3 && c[0].is_number() && c[1].is_number() && c[2].is_number()) ||
+           (c.is_object() && c.contains("r") && c.contains("g") && c.contains("b"));
+}
+}  // namespace
+
+std::string GameDefinitionLoader::validateLights(const json& lights) {
+    if (!lights.is_array()) return "'lights' must be an array";
+    std::set<std::string> ids;
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const auto& l = lights[i];
+        const std::string at = "Light at index " + std::to_string(i);
+        if (!l.is_object()) return at + " must be an object";
+        if (!l.contains("id") || !l["id"].is_string() || l["id"].get<std::string>().empty())
+            return at + " needs a non-empty string 'id'";
+        const std::string id = l["id"];
+        if (!ids.insert(id).second) return at + " has a duplicate id '" + id + "'";
+        const std::string type = l.value("type", std::string("point"));
+        if (type != "point" && type != "spot") return at + " ('" + id + "') type must be 'point' or 'spot'";
+        if (!l.contains("position") || !lightVec3(l["position"]))
+            return at + " ('" + id + "') needs a 'position' {x,y,z}";
+        if (l.contains("color") && !lightColor(l["color"]))
+            return at + " ('" + id + "') 'color' must be [r,g,b] or {r,g,b}";
+        for (const char* k : {"intensity", "radius"})
+            if (l.contains(k) && (!l[k].is_number() || l[k].get<float>() < 0.0f))
+                return at + " ('" + id + "') '" + k + "' must be a number >= 0";
+        if (l.contains("castShadows") && !l.value("castShadows", true))
+            return at + " ('" + id + "') castShadows:false is not supported (no per-light shadow opt-out yet)";
+        if (type == "spot") {
+            if (l.contains("direction")) {
+                if (!lightVec3(l["direction"]) || glm::length(glm::vec3(l["direction"]["x"].get<float>(), l["direction"]["y"].get<float>(), l["direction"]["z"].get<float>())) < 1e-6f)
+                    return at + " ('" + id + "') 'direction' must be a non-zero {x,y,z}";
+            }
+            const float inner = l.value("innerConeDeg", 25.0f), outer = l.value("outerConeDeg", 37.0f);
+            if (!(inner > 0.0f && inner <= outer && outer < 90.0f))
+                return at + " ('" + id + "') needs 0 < innerConeDeg <= outerConeDeg < 90";
+        }
+    }
+    return "";
+}
+
 std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definition) {
     if (!definition.is_object()) {
         return {false, "Game definition must be a JSON object"};
@@ -417,6 +463,12 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         }
     }
 
+
+    if (definition.contains("lights")) {
+        // Authored scene lights - applied by the host (Graphics::SceneLights; core does not depend on graphics).
+        if (std::string bad = validateLights(definition["lights"]); !bad.empty())
+            return {false, bad};
+    }
 
     if (definition.contains("doors")) {
         if (!definition["doors"].is_array()) return {false, "'doors' must be an array"};
@@ -1327,6 +1379,24 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         appendUnique(result.skippedSections, "doors");
         LOG_WARN("GameDefinitionLoader", warning);
         return;
+    }
+
+    // A reload REPLACES the definition's doors (found live 2026-12-16: every reload stacked another copy of each
+    // door in the same frame). Definition doors carry metadata "source_id"; doors made through the API do not
+    // and are left alone.
+    {
+        std::vector<std::string> previous;
+        for (const auto& [objectId, state] : sub.doorManager->getDoors()) {
+            (void)state;
+            const auto* po = sub.placedObjectManager->get(objectId);
+            if (po && po->metadata.contains("source_id")) previous.push_back(objectId);
+        }
+        for (const auto& objectId : previous) {
+            sub.doorManager->unregisterDoor(objectId);
+            sub.placedObjectManager->remove(objectId);
+        }
+        if (!previous.empty())
+            LOG_INFO("GameDefinitionLoader", "Replaced {} door(s) from an earlier load of the definition", previous.size());
     }
 
     auto v3 = [](const json& o) {

@@ -633,6 +633,26 @@ the deferred-placement result in the log ("Deferred world content applied ...: N
 against the counts you expect. Anything short of exact N with 0 failed is a broken level, even when the API
 answered success.
 
+## Scene lights (`"lights"`)
+
+Authored point and spot lights that load with the level and are **replaced, never doubled, on reload**
+(an absent or empty `lights` clears them). Ids are unique and show as `name` in `list_lights`.
+
+```json
+"lights": [
+  {"id": "bridge_lamp", "type": "point", "position": {"x": 6, "y": 2.5, "z": 13},
+   "color": [1.0, 0.85, 0.6], "intensity": 4, "radius": 8},
+  {"id": "hangar_spot", "type": "spot", "position": {"x": 6, "y": 5, "z": 11},
+   "direction": {"x": 0, "y": -1, "z": -0.3}, "innerConeDeg": 18, "outerConeDeg": 28,
+   "color": {"r": 0.3, "g": 0.5, "b": 1.0}, "intensity": 8, "radius": 12}
+]
+```
+
+Defaults: white, intensity 1, radius 10 (point) / 20 (spot), spot pointing straight down with 25°/37°
+half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missing position, a bad
+cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
+Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
+
 ## Doors (`"doors"`)
 
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and

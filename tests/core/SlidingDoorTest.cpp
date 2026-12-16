@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "core/DoorManager.h"
+#include "core/GameDefinitionLoader.h"
 #include "core/KinematicVoxelManager.h"
 #include "core/ObjectTemplateManager.h"
 #include "core/PlacedObjectManager.h"
@@ -195,4 +196,28 @@ TEST(SlidingDoorTest, BadSpecsAreRefusedWithAReason) {
                                                {{rig.leaf, glm::vec3(0), glm::vec3(1, 0, 0)}}, 0.0f, &err));
     EXPECT_FALSE(err.empty());
     EXPECT_EQ(rig.doors.getDoors().count(id2), 0u);
+}
+
+
+// Found live 2026-12-16: reloading a definition stacked another copy of each of its doors in the same frame
+// (4 "bay_door" fixtures after 3 reloads). A reload replaces the definition's doors; a door made through the API
+// (no source_id) is left alone.
+TEST(SlidingDoorTest, ReloadingTheDefinitionReplacesItsDoors) {
+    SlideRig rig;   // rig.id: an API-style door, no source_id
+    GameSubsystems sub;
+    sub.doorManager = &rig.doors;
+    sub.placedObjectManager = &rig.placed;
+    sub.templateManager = &rig.templates;
+    const nlohmann::json def = {{"doors", nlohmann::json::array({{
+        {"id", "bay_door"}, {"motion", "slide"}, {"origin", {{"x", 20}, {"y", 0}, {"z", 10}}},
+        {"leaves", nlohmann::json::array({{{"template", rig.leaf}, {"offset", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                                            {"open", {{"x", 1}, {"y", 0}, {"z", 0}}}}})}}})}};
+    GameDefinitionLoader::setSwitchedReady(true);
+    for (int load = 1; load <= 3; ++load) {
+        const auto r = GameDefinitionLoader::load(def, sub);
+        EXPECT_EQ(r.doorsPlaced, 1) << "load " << load;
+        EXPECT_EQ(rig.doors.getDoors().size(), 2u) << "load " << load << ": the API door + ONE definition door";
+    }
+    EXPECT_EQ(rig.doors.getDoors().count(rig.id), 1u);
+    GameDefinitionLoader::setSwitchedReady(false);
 }

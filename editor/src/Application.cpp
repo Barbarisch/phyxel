@@ -28,6 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/DebrisApiCommands.h"
 #include <cmath>
 #include <cstdlib>
+#include "graphics/SceneLights.h"       // game.json "lights"
 #include "graphics/FarTerrainManager.h"
 #include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
@@ -1775,6 +1776,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             for (const auto& pl : lm.getPointLights()) {
                 pointArr.push_back({
                     {"id", pl.id},
+                    {"name", pl.name},
                     {"position", {{"x", pl.position.x}, {"y", pl.position.y}, {"z", pl.position.z}}},
                     {"color", {{"r", pl.color.r}, {"g", pl.color.g}, {"b", pl.color.b}}},
                     {"intensity", pl.intensity},
@@ -1793,6 +1795,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             for (const auto& sl : lm.getSpotLights()) {
                 spotArr.push_back({
                     {"id", sl.id},
+                    {"name", sl.name},
                     {"position", {{"x", sl.position.x}, {"y", sl.position.y}, {"z", sl.position.z}}},
                     {"direction", {{"x", sl.direction.x}, {"y", sl.direction.y}, {"z", sl.direction.z}}},
                     {"color", {{"r", sl.color.r}, {"g", sl.color.g}, {"b", sl.color.b}}},
@@ -16539,6 +16542,13 @@ void Application::applyWaterSpanEdit(int x, int y, int z, bool solid) {
 // Door management commands, migrated from the static handleDoorCommand() helper onto the
 // CommandRegistry. Handlers read doorManager/placedObjectManager lazily at dispatch.
 int Application::loadContainers(const nlohmann::json& gameDef) {
+    // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
+    if (renderCoordinator) {
+        std::string lightError;
+        Graphics::SceneLights::apply(gameDef.value("lights", nlohmann::json::array()),
+                                     renderCoordinator->getLightManager(), &lightError);
+        if (!lightError.empty()) LOG_WARN("Application", "game.json lights: {}", lightError);
+    }
     if (!lootContainers || !placedObjectManager) return 0;
     // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
     for (const auto& id : lootContainers->containerIds())
