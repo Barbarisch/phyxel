@@ -418,10 +418,30 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             const auto& door = definition["doors"][i];
             if (!door.is_object())
                 return {false, "Door at index " + std::to_string(i) + " must be an object"};
-            if (!door.contains("template") || !door["template"].is_string())
-                return {false, "Door at index " + std::to_string(i) + " missing 'template'"};
+            const std::string at = "Door at index " + std::to_string(i);
             if (!door.contains("position") || !door["position"].is_object())
-                return {false, "Door at index " + std::to_string(i) + " missing 'position'"};
+                return {false, at + " missing 'position'"};
+            const std::string motion = door.value("motion", std::string("swing"));
+            if (motion == "slide") {
+                // Sliding / multi-leaf: "leaves": [{"template", "offset":{x,y,z}, "open":{x,y,z}}, ...] (metres, door frame)
+                if (!door.contains("leaves") || !door["leaves"].is_array() || door["leaves"].empty())
+                    return {false, at + ": a sliding door needs a non-empty 'leaves' array"};
+                for (size_t k = 0; k < door["leaves"].size(); ++k) {
+                    const auto& l = door["leaves"][k];
+                    const std::string lat = at + " leaf " + std::to_string(k);
+                    if (!l.is_object() || !l.contains("template") || !l["template"].is_string())
+                        return {false, lat + " missing 'template'"};
+                    if (!l.contains("open") || !l["open"].is_object())
+                        return {false, lat + " missing 'open' (its travel {x,y,z} in metres)"};
+                }
+                if (door.contains("speed") && (!door["speed"].is_number() || door["speed"].get<double>() <= 0.0))
+                    return {false, at + ": 'speed' must be a positive number (m/s)"};
+            } else if (motion == "swing") {
+                if (!door.contains("template") || !door["template"].is_string())
+                    return {false, at + " missing 'template'"};
+            } else {
+                return {false, at + ": 'motion' must be \"swing\" or \"slide\""};
+            }
         }
     }
 
@@ -1247,8 +1267,43 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         return;
     }
 
+    auto v3 = [](const json& o) {
+        return o.is_object() ? glm::vec3(o.value("x", 0.0f), o.value("y", 0.0f), o.value("z", 0.0f)) : glm::vec3(0.0f);
+    };
     for (size_t i = 0; i < doors.size(); ++i) {
         const auto& d = doors[i];
+        if (d.value("motion", std::string("swing")) == "slide") {
+            // Sliding / multi-leaf door: leaves are 1/8 m templates (project templates_g8 first) translating in the
+            // door's frame. The fixture is the door's addressable record (id, lock, persistence, interaction).
+            const glm::vec3 origin = v3(d.value("position", json::object()));
+            const int rotation = d.value("rotation", 0);
+            std::vector<DoorLeafSpec> specs;
+            for (const auto& l : d.value("leaves", json::array()))
+                specs.push_back({l.value("template", std::string()), v3(l.value("offset", json::object())),
+                                 v3(l.value("open", json::object()))});
+            const std::string name = d.value("id", std::string("sliding_door"));
+            const glm::ivec3 cell(glm::floor(origin));
+            const std::string objectId =
+                sub.placedObjectManager->registerFixture(name, origin, rotation, cell, cell + glm::ivec3(1));
+            std::string why;
+            if (objectId.empty() ||
+                !sub.doorManager->registerSlidingDoor(objectId, origin, rotation, specs, d.value("speed", 1.0f), &why)) {
+                if (!objectId.empty()) sub.placedObjectManager->remove(objectId);
+                const std::string warning = "Door '" + name + "' (slide) not placed: " + why;
+                result.warnings.push_back(warning);
+                appendUnique(result.skippedSections, "doors");
+                LOG_WARN("GameDefinitionLoader", warning);
+                continue;
+            }
+            sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
+            sub.doorManager->setLocked(objectId, d.value("locked", false), d.value("keyItemId", ""));
+            sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
+            if (d.value("open", false)) sub.doorManager->open(objectId);
+            ++result.doorsPlaced;
+            LOG_INFO("GameDefinitionLoader", "Door '{}': sliding, {} leaves, registered as '{}'", name, specs.size(),
+                     objectId);
+            continue;
+        }
         const std::string templateName = d.value("template", "");
         const auto* tmpl = sub.templateManager->getTemplate(templateName);
         if (!tmpl) {

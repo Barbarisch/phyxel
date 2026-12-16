@@ -620,6 +620,31 @@ MyGame/
 - `--config Release` — use Release build for final distribution
 - `--output /path` — custom output directory
 
+## Doors (`"doors"`)
+
+A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and
+`"open"` work for both kinds.
+
+- **Swing** (default): `{"template": "door_wood", "position": {x,y,z}, "rotation": 0, "openAngle": 90}` - one
+  leaf rotating about its hinge.
+- **Slide / multi-leaf** (`"motion": "slide"`): `"position"` is the door's origin; each leaf is a **1/8 m
+  template** (`resources/templates_g8/` of the project first, then the engine's; name or path) with an
+  `"offset"` (where it sits closed) and an `"open"` travel, both metres in the door's frame (turned by
+  `"rotation"`). `"speed"` is m/s along the longest travel, so every leaf arrives together. A paired door is two
+  leaves with opposite travel; a lift-gate is one leaf travelling up:
+
+```json
+{"id": "bay_door", "motion": "slide", "position": {"x": 6, "y": 1, "z": 8}, "rotation": 0, "speed": 1.0,
+ "leaves": [
+   {"template": "slide_leaf", "offset": {"x": -1, "y": 0, "z": 0}, "open": {"x": -1, "y": 0, "z": 0}},
+   {"template": "slide_leaf", "offset": {"x": 0,  "y": 0, "z": 0}, "open": {"x": 1,  "y": 0, "z": 0}}]}
+```
+
+A leaf blocks characters only while the door is settled closed (a moving leaf never pins anyone); navigation
+stays blocked until it is fully open. A leaf that does not resolve refuses the door with the reason in the load
+warnings. At runtime: `register_door` with `"motion": "slide"`, `open_door` / `close_door` / `toggle_door`, and
+`list_doors` (reports `progress` and each leaf's live offset).
+
 ## Example Game Definitions
 
 ### Simple Arena

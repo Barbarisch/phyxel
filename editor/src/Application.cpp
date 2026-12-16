@@ -16451,6 +16451,46 @@ void Application::registerDoorCommands() {
 
     reg.on("register_door", [this, noDoor](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
+        if (cmd.params.value("motion", std::string("swing")) == "slide") {
+            // Sliding / multi-leaf door (feedback 2026-12-16). Body: {"motion":"slide", "origin":{x,y,z} (m),
+            // "base_rotation":0|90|180|270, "speed": m/s, "id": optional name, "placed_object_id": optional existing
+            // record, "leaves":[{"template": 1/8 m name or path, "offset":{x,y,z}, "open":{x,y,z}}]} -- leaf vectors
+            // in metres in the door's frame. Echoes the registered door as list_doors reports it.
+            if (!placedObjectManager) { r = {{"error", "PlacedObjectManager not available"}}; return; }
+            auto v3 = [](const nlohmann::json& o) {
+                return o.is_object() ? glm::vec3(o.value("x", 0.0f), o.value("y", 0.0f), o.value("z", 0.0f))
+                                     : glm::vec3(0.0f);
+            };
+            if (!cmd.params.contains("origin") || !cmd.params.contains("leaves") || !cmd.params["leaves"].is_array()) {
+                r = {{"error", "slide needs 'origin' {x,y,z} and a 'leaves' array"}};
+                return;
+            }
+            std::vector<Core::DoorLeafSpec> specs;
+            for (const auto& l : cmd.params["leaves"])
+                specs.push_back({l.value("template", std::string()), v3(l.value("offset", nlohmann::json::object())),
+                                 v3(l.value("open", nlohmann::json::object()))});
+            const glm::vec3 origin = v3(cmd.params["origin"]);
+            const int rot = cmd.params.value("base_rotation", 0);
+            std::string poId = cmd.params.value("placed_object_id", std::string());
+            const bool created = poId.empty();
+            if (created) {
+                const glm::ivec3 cell(glm::floor(origin));
+                poId = placedObjectManager->registerFixture(cmd.params.value("id", std::string("sliding_door")),
+                                                            origin, rot, cell, cell + glm::ivec3(1));
+            }
+            std::string why;
+            if (poId.empty() ||
+                !doorManager->registerSlidingDoor(poId, origin, rot, specs, cmd.params.value("speed", 1.0f), &why)) {
+                if (created && !poId.empty()) placedObjectManager->remove(poId);
+                r = {{"success", false}, {"error", why.empty() ? "could not create the door record" : why}};
+                return;
+            }
+            if (cmd.params.contains("id")) placedObjectManager->setMetadata(poId, "source_id", cmd.params["id"]);
+            const auto& d = doorManager->getDoors().at(poId);
+            r = {{"success", true}, {"placed_object_id", poId}, {"motion", "slide"},
+                 {"leaves", d.leaves.size()}, {"slide_speed", d.slideSpeed}};
+            return;
+        }
         if (!cmd.params.contains("placed_object_id") || !cmd.params.contains("template_name")) {
             r = {{"error", "Missing 'placed_object_id' or 'template_name'"}};
             return;
@@ -16486,6 +16526,11 @@ void Application::registerDoorCommands() {
                  {"is_open", it->second.isOpen},
                  {"current_angle", it->second.currentAngle},
                  {"target_angle", it->second.targetAngle}};
+            if (it->second.motion == Core::DoorMotion::Slide) {
+                r["motion"] = "slide";
+                r["progress"] = it->second.progress;
+                r["target_progress"] = it->second.targetProgress;
+            }
         } else {
             r = {{"error", "Door not found: " + poId}};
         }
@@ -16512,8 +16557,9 @@ void Application::registerDoorCommands() {
         const auto& doors = doorManager->getDoors();
         nlohmann::json doorList = nlohmann::json::array();
         for (const auto& [id, state] : doors) {
-            doorList.push_back({
+            nlohmann::json e = {
                 {"placed_object_id", id},
+                {"motion", state.motion == Core::DoorMotion::Slide ? "slide" : "swing"},
                 {"is_open", state.isOpen},
                 {"locked", state.locked},
                 {"current_angle", state.currentAngle},
@@ -16522,7 +16568,23 @@ void Application::registerDoorCommands() {
                 {"swing_speed", state.swingSpeed},
                 {"settled", state.settled},
                 {"hinge", {{"x", state.worldHingePos.x}, {"y", state.worldHingePos.y}, {"z", state.worldHingePos.z}}}
-            });
+            };
+            if (state.motion == Core::DoorMotion::Slide) {
+                // live per-leaf offset (door frame, metres) = closed offset + progress * travel
+                nlohmann::json leaves = nlohmann::json::array();
+                for (const auto& l : state.leaves) {
+                    const glm::vec3 now = l.offset + state.progress * l.openTranslation;
+                    leaves.push_back({{"template", l.templateRef},
+                                      {"offset_closed", {l.offset.x, l.offset.y, l.offset.z}},
+                                      {"open_translation", {l.openTranslation.x, l.openTranslation.y, l.openTranslation.z}},
+                                      {"offset_now", {now.x, now.y, now.z}}});
+                }
+                e["progress"] = state.progress;
+                e["target_progress"] = state.targetProgress;
+                e["slide_speed"] = state.slideSpeed;
+                e["leaves"] = leaves;
+            }
+            doorList.push_back(std::move(e));
         }
         r = {{"doors", doorList}, {"count", doors.size()}};
     });

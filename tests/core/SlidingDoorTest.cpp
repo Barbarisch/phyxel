@@ -1,0 +1,198 @@
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+
+#include "core/DoorManager.h"
+#include "core/KinematicVoxelManager.h"
+#include "core/ObjectTemplateManager.h"
+#include "core/PlacedObjectManager.h"
+
+using namespace Phyxel;
+using namespace Phyxel::Core;
+
+// ============================================================================
+// Sliding / multi-leaf doors (feedback 2026-12-16): a door of one or more leaves, each translating in the door's
+// local frame -- a paired door is two leaves moving apart. Leaves are 1/8 m templates (the world's grid), split at
+// 1 m so each piece textures like the world. Contract pinned here:
+//   * both leaves reach closed + openTranslation together, in travel / speed seconds, and come back exactly;
+//   * a leaf blocks characters only while the door is settled CLOSED; navigation stays blocked until fully open;
+//   * locks gate opening exactly as for swing doors; persistence restores a half-open door where it was;
+//   * bad specs are refused with a reason (no leaves, unknown template, no travel, speed <= 0).
+// RED before the feature: registerSlidingDoor did not exist (this file did not compile).
+// ============================================================================
+
+namespace {
+
+// A 1 m wide x 2 m tall x 1/8 m thick leaf on the 1/8 m grid.
+std::string writeLeafTemplate() {
+    const auto dir = std::filesystem::temp_directory_path() / "phyxel_sliding_door_test";
+    std::filesystem::create_directories(dir);
+    const auto path = dir / "slide_leaf.voxel";
+    std::ofstream(path) << "# grid: 8\n# test leaf 1 x 2 x 0.125 m\nB 0 0 0 8 16 1 Metal\n";
+    return path.string();
+}
+
+struct SlideRig {
+    ObjectTemplateManager templates{nullptr};
+    PlacedObjectManager placed{nullptr, &templates, nullptr};
+    KinematicVoxelManager kinematic;
+    DoorManager doors;
+    std::string id;
+    std::string leaf = writeLeafTemplate();
+
+    // Two leaves meeting at x = 10 (door origin), each sliding 1 m outward along local X.
+    explicit SlideRig(int rotation = 0) {
+        doors.setKinematicVoxelManager(&kinematic);
+        doors.setPlacedObjectManager(&placed);
+        doors.setObjectTemplateManager(&templates);
+        id = placed.registerFixture("sliding_door_test", glm::vec3(9, 0, 10), rotation,
+                                    glm::ivec3(9, 0, 10), glm::ivec3(11, 2, 11));
+        EXPECT_FALSE(id.empty());
+        std::string err;
+        EXPECT_TRUE(doors.registerSlidingDoor(
+            id, glm::vec3(10, 0, 10), rotation,
+            {{leaf, glm::vec3(-1, 0, 0), glm::vec3(-1, 0, 0)},
+             {leaf, glm::vec3(0, 0, 0), glm::vec3(1, 0, 0)}},
+            2.0f, &err))
+            << err;
+    }
+    const DoorState& door() const { return doors.getDoors().at(id); }
+    glm::vec3 leafMin(size_t i) const {
+        glm::vec3 lo, hi;
+        EXPECT_TRUE(kinematic.worldAabb(door().leaves.at(i).kineticObjId, lo, hi));
+        return lo;
+    }
+    void run(float seconds) {
+        for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) doors.update(1.0f / 60.0f);
+    }
+};
+
+}  // namespace
+
+TEST(SlidingDoorTest, LeavesBuildFromTheEighthMetreTemplate) {
+    SlideRig rig;
+    ASSERT_EQ(rig.door().motion, DoorMotion::Slide);
+    ASSERT_EQ(rig.door().leaves.size(), 2u);
+    glm::vec3 lo, hi;
+    ASSERT_TRUE(rig.kinematic.worldAabb(rig.door().leaves[1].kineticObjId, lo, hi));
+    EXPECT_NEAR(hi.x - lo.x, 1.0f, 1e-3f);
+    EXPECT_NEAR(hi.y - lo.y, 2.0f, 1e-3f);
+    EXPECT_NEAR(hi.z - lo.z, 0.125f, 1e-3f);
+    EXPECT_NEAR(lo.x, 10.0f, 1e-3f) << "the right leaf's closed edge sits at the door origin";
+    EXPECT_NEAR(rig.leafMin(0).x, 9.0f, 1e-3f) << "the left leaf closes against it";
+}
+
+TEST(SlidingDoorTest, PairedLeavesSlideApartTogetherAndCloseExactly) {
+    SlideRig rig;
+    rig.doors.open(rig.id);
+    rig.run(0.25f);   // half the 1 m travel at 2 m/s
+    EXPECT_NEAR(rig.door().progress, 0.5f, 0.02f);
+    EXPECT_NEAR(rig.leafMin(0).x, 8.5f, 0.02f);
+    EXPECT_NEAR(rig.leafMin(1).x, 10.5f, 0.02f);
+    EXPECT_FALSE(rig.door().settled);
+
+    rig.run(0.3f);
+    EXPECT_TRUE(rig.door().settled);
+    EXPECT_TRUE(rig.doors.isOpen(rig.id));
+    EXPECT_NEAR(rig.leafMin(0).x, 8.0f, 1e-3f);
+    EXPECT_NEAR(rig.leafMin(1).x, 11.0f, 1e-3f);
+
+    rig.doors.close(rig.id);
+    rig.run(0.6f);
+    EXPECT_FALSE(rig.doors.isOpen(rig.id));
+    EXPECT_NEAR(rig.leafMin(0).x, 9.0f, 1e-3f);
+    EXPECT_NEAR(rig.leafMin(1).x, 10.0f, 1e-3f);
+}
+
+TEST(SlidingDoorTest, BaseRotationTurnsTheTravel) {
+    SlideRig rig(90);   // local +X becomes world -Z
+    rig.doors.open(rig.id);
+    rig.run(1.0f);
+    glm::vec3 lo, hi;
+    ASSERT_TRUE(rig.kinematic.worldAabb(rig.door().leaves[1].kineticObjId, lo, hi));
+    EXPECT_NEAR(hi.z, 10.0f - 1.0f, 1e-3f) << "the right leaf slid 1 m along world -Z";
+    EXPECT_NEAR(lo.x, 10.0f, 1e-3f) << "its thickness (local +Z) now runs along world +X";
+    EXPECT_NEAR(hi.x, 10.125f, 1e-3f);
+}
+
+TEST(SlidingDoorTest, CollisionAndNavigationFollowTheLeaves) {
+    SlideRig rig;
+    for (const auto& l : rig.door().leaves)
+        EXPECT_TRUE(rig.kinematic.getObjects().at(l.kineticObjId).blocksCharacters);
+    EXPECT_EQ(rig.doors.navObstacleBoxes().size(), 2u) << "both closed leaves block the doorway";
+
+    rig.doors.open(rig.id);
+    rig.run(0.1f);
+    for (const auto& l : rig.door().leaves)
+        EXPECT_FALSE(rig.kinematic.getObjects().at(l.kineticObjId).blocksCharacters)
+            << "a moving leaf must not pin a character";
+    EXPECT_EQ(rig.doors.navObstacleBoxes().size(), 2u) << "planning stays blocked while the leaves move";
+
+    rig.run(1.0f);
+    EXPECT_TRUE(rig.doors.navObstacleBoxes().empty()) << "fully open: the doorway is clear";
+
+    rig.doors.close(rig.id);
+    rig.run(1.0f);
+    for (const auto& l : rig.door().leaves)
+        EXPECT_TRUE(rig.kinematic.getObjects().at(l.kineticObjId).blocksCharacters);
+}
+
+TEST(SlidingDoorTest, LocksAndInteractionMatchSwingDoors) {
+    SlideRig rig;
+    rig.doors.setLocked(rig.id, true, "bridge_key");
+    rig.doors.open(rig.id);
+    EXPECT_TRUE(rig.door().settled) << "a locked door does not open from script";
+    EXPECT_EQ(rig.doors.interact(rig.id, [](const std::string&) { return false; }), DoorInteractionResult::Locked);
+    EXPECT_EQ(rig.doors.interact(rig.id, [](const std::string& k) { return k == "bridge_key"; }),
+              DoorInteractionResult::UnlockedAndOpening);
+    rig.run(1.0f);
+    EXPECT_TRUE(rig.doors.isOpen(rig.id));
+    EXPECT_EQ(rig.doors.interact(rig.id), DoorInteractionResult::Closing);
+    rig.doors.toggle(rig.id);
+    EXPECT_EQ(rig.door().targetProgress, 1.0f) << "toggle mid-close heads back open";
+}
+
+TEST(SlidingDoorTest, PersistenceRestoresAHalfOpenDoor) {
+    SlideRig rig;
+    rig.doors.open(rig.id);
+    rig.run(0.25f);
+    rig.doors.persistStates();
+    const float saved = rig.door().progress;
+
+    DoorManager reloaded;
+    reloaded.setKinematicVoxelManager(&rig.kinematic);
+    reloaded.setPlacedObjectManager(&rig.placed);
+    reloaded.setObjectTemplateManager(&rig.templates);
+    rig.doors.unregisterDoor(rig.id);
+    reloaded.restoreStates();
+    ASSERT_EQ(reloaded.getDoors().count(rig.id), 1u);
+    const DoorState& d = reloaded.getDoors().at(rig.id);
+    EXPECT_EQ(d.motion, DoorMotion::Slide);
+    ASSERT_EQ(d.leaves.size(), 2u);
+    EXPECT_NEAR(d.progress, saved, 1e-4f);
+    glm::vec3 lo, hi;
+    ASSERT_TRUE(rig.kinematic.worldAabb(d.leaves[1].kineticObjId, lo, hi));
+    EXPECT_NEAR(lo.x, 10.0f + saved, 1e-3f) << "the leaf is drawn where it was saved";
+}
+
+TEST(SlidingDoorTest, BadSpecsAreRefusedWithAReason) {
+    SlideRig rig;
+    std::string err;
+    const auto id2 = rig.placed.registerFixture("sliding_door_bad", glm::vec3(0), 0, glm::ivec3(0), glm::ivec3(1));
+    EXPECT_FALSE(rig.doors.registerSlidingDoor(id2, glm::vec3(0), 0, {}, 1.0f, &err));
+    EXPECT_FALSE(err.empty());
+    err.clear();
+    EXPECT_FALSE(rig.doors.registerSlidingDoor(id2, glm::vec3(0), 0,
+                                               {{"no_such_leaf_xyz", glm::vec3(0), glm::vec3(1, 0, 0)}}, 1.0f, &err));
+    EXPECT_NE(err.find("no_such_leaf_xyz"), std::string::npos);
+    err.clear();
+    EXPECT_FALSE(rig.doors.registerSlidingDoor(id2, glm::vec3(0), 0,
+                                               {{rig.leaf, glm::vec3(0), glm::vec3(0)}}, 1.0f, &err));
+    EXPECT_FALSE(err.empty()) << "a door whose leaves never move";
+    err.clear();
+    EXPECT_FALSE(rig.doors.registerSlidingDoor(id2, glm::vec3(0), 0,
+                                               {{rig.leaf, glm::vec3(0), glm::vec3(1, 0, 0)}}, 0.0f, &err));
+    EXPECT_FALSE(err.empty());
+    EXPECT_EQ(rig.doors.getDoors().count(id2), 0u);
+}

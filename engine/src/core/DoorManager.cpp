@@ -5,13 +5,239 @@
 #include "core/ItemPropManager.h"
 #include "core/NavGrid.h"
 #include "core/VoxelTemplate.h"
+#include "core/AssetManager.h"
+#include "core/voxfound/StorageLab.h"
 #include "utils/Logger.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 namespace Phyxel {
 namespace Core {
+
+// ============================================================================
+// Leaves (sliding / multi-leaf doors, feedback 2026-12-16)
+// ============================================================================
+
+namespace {
+
+// A file reference: an explicit path (has a separator or ends in .voxel), resolved against the open project then
+// as given; else a template STEM searched in the project's resources/templates_g8, then the engine's.
+std::string resolveGridTemplateFile(const std::string& ref) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const bool looksLikePath = ref.find('/') != std::string::npos || ref.find('\\') != std::string::npos ||
+                               (ref.size() > 6 && ref.compare(ref.size() - 6, 6, ".voxel") == 0);
+    if (looksLikePath) {
+        const std::string p = AssetManager::instance().resolveProjectRelative(ref);
+        if (fs::is_regular_file(p, ec)) return p;
+        return fs::is_regular_file(ref, ec) ? ref : std::string();
+    }
+    std::vector<fs::path> roots;
+    const std::string proj = AssetManager::instance().projectResourcesDir();
+    if (!proj.empty()) roots.push_back(fs::path(proj) / "templates_g8");
+    roots.push_back(fs::path("resources") / "templates_g8");
+    for (const auto& root : roots) {
+        if (fs::is_regular_file(root / (ref + ".voxel"), ec)) return (root / (ref + ".voxel")).string();
+        if (!fs::is_directory(root, ec)) continue;
+        for (const auto& e : fs::recursive_directory_iterator(root, ec))
+            if (e.is_regular_file() && e.path().extension() == ".voxel" && e.path().stem().string() == ref)
+                return e.path().string();
+    }
+    return {};
+}
+
+bool isGridTemplateFile(const std::string& path) {
+    std::ifstream in(path);
+    std::string line;
+    for (int i = 0; i < 8 && std::getline(in, line); ++i)
+        if (line.rfind("# grid:", 0) == 0) return true;
+    return false;
+}
+
+// Largest travel of any leaf: the door's progress rate is slideSpeed / this, so every leaf arrives together.
+float maxLeafTravel(const DoorState& door) {
+    float t = 0.0f;
+    for (const auto& l : door.leaves) t = std::max(t, glm::length(l.openTranslation));
+    return t;
+}
+
+}  // namespace
+
+std::vector<KinematicVoxel> DoorManager::leafVoxels(const std::string& templateRef, std::string* err) const {
+    std::vector<KinematicVoxel> out;
+    const std::string file = resolveGridTemplateFile(templateRef);
+    if (!file.empty() && isGridTemplateFile(file)) {
+        const VoxFound::GridTemplate t = VoxFound::loadGridTemplate(file);
+        if (!t.error.empty() || t.cellsPerM <= 0) {
+            if (err) *err = "leaf template '" + templateRef + "': " + (t.error.empty() ? "no grid" : t.error);
+            return out;
+        }
+        // Split every box at whole metres: kinematic faces map one material tile per metre through parentFrac,
+        // exactly as the static world does, so a leaf textures like the wall it slides out of.
+        const int N = t.cellsPerM;
+        auto cuts = [N](int a, int b) {
+            std::vector<int> c{a};
+            for (int k = (a / N + 1) * N; k < b; k += N) c.push_back(k);
+            c.push_back(b);
+            return c;
+        };
+        for (const auto& b : t.boxes) {
+            const auto xs = cuts(b.pos.x, b.pos.x + b.size.x);
+            const auto ys = cuts(b.pos.y, b.pos.y + b.size.y);
+            const auto zs = cuts(b.pos.z, b.pos.z + b.size.z);
+            for (size_t i = 0; i + 1 < xs.size(); ++i)
+                for (size_t j = 0; j + 1 < ys.size(); ++j)
+                    for (size_t k = 0; k + 1 < zs.size(); ++k) {
+                        const glm::ivec3 lo(xs[i], ys[j], zs[k]), hi(xs[i + 1], ys[j + 1], zs[k + 1]);
+                        KinematicVoxel v;
+                        v.localPos = glm::vec3(lo + hi) * 0.5f / float(N);
+                        v.scale = glm::vec3(hi - lo) / float(N);
+                        v.parentFrac = glm::vec3(((lo.x % N) + N) % N, ((lo.y % N) + N) % N, ((lo.z % N) + N) % N) /
+                                       float(N);
+                        v.materialName = b.material;
+                        out.push_back(std::move(v));
+                    }
+        }
+        if (out.empty() && err) *err = "leaf template '" + templateRef + "' has no voxels";
+        return out;
+    }
+    if (m_templateManager) {
+        if (const VoxelTemplate* tmpl = m_templateManager->getTemplate(templateRef)) {
+            out = ItemPropManager::voxelsFromTemplate(*tmpl);
+            if (out.empty() && err) *err = "leaf template '" + templateRef + "' has no voxels";
+            return out;
+        }
+    }
+    if (err) *err = "leaf template '" + templateRef + "' not found (project or engine templates_g8, or a legacy template)";
+    return out;
+}
+
+glm::mat4 DoorManager::leafTransform(const DoorState& door, size_t leafIndex) const {
+    if (door.motion != DoorMotion::Slide) return computeTransform(door);
+    const DoorLeaf& l = door.leaves.at(leafIndex);
+    glm::mat4 t = glm::translate(glm::mat4(1.0f), door.worldHingePos);
+    t = t * glm::rotate(glm::mat4(1.0f), glm::radians(float(door.baseRotation)), glm::vec3(0.0f, 1.0f, 0.0f));
+    return t * glm::translate(glm::mat4(1.0f), l.offset + door.progress * l.openTranslation);
+}
+
+std::vector<std::string> DoorManager::kineticIds(const DoorState& door) const {
+    if (door.motion != DoorMotion::Slide) return {door.kineticObjId};
+    std::vector<std::string> ids;
+    for (const auto& l : door.leaves) ids.push_back(l.kineticObjId);
+    return ids;
+}
+
+bool DoorManager::targetIsOpen(const DoorState& door) {
+    return door.motion == DoorMotion::Slide ? door.targetProgress >= 1.0f : door.targetAngle == door.openAngle;
+}
+
+bool DoorManager::doorAabb(const DoorState& door, glm::vec3& lo, glm::vec3& hi) const {
+    if (!m_kinematic) return false;
+    bool any = false;
+    for (const auto& id : kineticIds(door)) {
+        glm::vec3 a, b;
+        if (!m_kinematic->worldAabb(id, a, b)) continue;
+        lo = any ? glm::min(lo, a) : a;
+        hi = any ? glm::max(hi, b) : b;
+        any = true;
+    }
+    return any;
+}
+
+void DoorManager::setBlocks(const DoorState& door, bool blocks) {
+    if (!m_kinematic) return;
+    for (const auto& id : kineticIds(door)) m_kinematic->setBlocksCharacters(id, blocks);
+}
+
+void DoorManager::writeSlideMetadata(const DoorState& door) {
+    if (!m_placedObjects) return;
+    auto* obj = const_cast<PlacedObject*>(m_placedObjects->get(door.placedObjectId));
+    if (!obj) return;
+    nlohmann::json leaves = nlohmann::json::array();
+    for (const auto& l : door.leaves)
+        leaves.push_back({{"template", l.templateRef},
+                          {"offset", {l.offset.x, l.offset.y, l.offset.z}},
+                          {"open", {l.openTranslation.x, l.openTranslation.y, l.openTranslation.z}}});
+    obj->metadata["door_state"]    = door.isOpen ? "open" : "closed";
+    obj->metadata["door_motion"]   = "slide";
+    obj->metadata["leaves"]        = leaves;
+    obj->metadata["slide_speed"]   = door.slideSpeed;
+    obj->metadata["progress"]      = door.progress;
+    obj->metadata["base_rotation"] = door.baseRotation;
+    obj->metadata["hinge_x"]       = door.worldHingePos.x;
+    obj->metadata["hinge_y"]       = door.worldHingePos.y;
+    obj->metadata["hinge_z"]       = door.worldHingePos.z;
+    obj->metadata["locked"]        = door.locked;
+    obj->metadata["key_item_id"]   = door.keyItemId;
+    obj->metadata["npc_auto_open"] = door.npcAutoOpen;
+}
+
+bool DoorManager::registerSlidingDoor(const std::string& placedObjectId, const glm::vec3& origin, int baseRotation,
+                                      const std::vector<DoorLeafSpec>& specs, float slideSpeed, std::string* err) {
+    auto fail = [&](const std::string& why) {
+        if (err) *err = why;
+        LOG_WARN("DoorManager", "Sliding door '{}' refused: {}", placedObjectId, why);
+        return false;
+    };
+    if (!m_kinematic || !m_placedObjects) return fail("missing KinematicVoxelManager / PlacedObjectManager");
+    if (m_doors.count(placedObjectId)) return fail("already registered");
+    if (!m_placedObjects->get(placedObjectId)) return fail("no placed object '" + placedObjectId + "'");
+    if (specs.empty()) return fail("a sliding door needs at least one leaf");
+    if (!(slideSpeed > 0.0f) || !std::isfinite(slideSpeed)) return fail("speed must be a positive number (m/s)");
+
+    // Every leaf resolves before anything is created: all or nothing.
+    std::vector<std::vector<KinematicVoxel>> voxels;
+    float travel = 0.0f;
+    for (const auto& s : specs) {
+        std::string why;
+        auto v = leafVoxels(s.templateRef, &why);
+        if (v.empty()) return fail(why);
+        voxels.push_back(std::move(v));
+        travel = std::max(travel, glm::length(s.openTranslation));
+    }
+    if (travel < 1e-4f) return fail("no leaf moves (every openTranslation is zero)");
+
+    DoorState door;
+    door.placedObjectId = placedObjectId;
+    door.motion         = DoorMotion::Slide;
+    door.worldHingePos  = origin;
+    door.baseRotation   = baseRotation;
+    door.slideSpeed     = slideSpeed;
+    for (const auto& s : specs) door.leaves.push_back({std::string(), s.templateRef, s.offset, s.openTranslation});
+    for (size_t i = 0; i < door.leaves.size(); ++i) {
+        door.leaves[i].kineticObjId = m_kinematic->add("door_leaf", std::move(voxels[i]), leafTransform(door, i),
+                                                       placedObjectId);
+        m_kinematic->setPushesDebris(door.leaves[i].kineticObjId, true);
+        m_kinematic->setBlocksCharacters(door.leaves[i].kineticObjId, true);
+    }
+    door.kineticObjId = door.leaves.front().kineticObjId;
+
+    // The player uses it like a hinged door: a door_handle point at the closed leaves' centre (unless the
+    // fixture's template already authored one).
+    if (auto* obj = const_cast<PlacedObject*>(m_placedObjects->get(placedObjectId))) {
+        const bool hasHandle = std::any_of(obj->interactionPoints.begin(), obj->interactionPoints.end(),
+                                           [](const InteractionPoint& p) { return p.type == "door_handle"; });
+        glm::vec3 lo, hi;
+        if (!hasHandle && doorAabb(door, lo, hi)) {
+            InteractionPoint p;
+            p.pointId = "door_handle";
+            p.type = "door_handle";
+            p.worldPos = glm::vec3((lo.x + hi.x) * 0.5f, lo.y + std::min(1.0f, (hi.y - lo.y) * 0.5f),
+                                   (lo.z + hi.z) * 0.5f);
+            p.objectRotation = baseRotation;
+            obj->interactionPoints.push_back(std::move(p));
+        }
+    }
+    m_doors[placedObjectId] = std::move(door);
+    writeSlideMetadata(m_doors[placedObjectId]);
+    LOG_INFO("DoorManager", "Registered sliding door '{}' ({} leaves, {} m travel at {} m/s)", placedObjectId,
+             specs.size(), travel, slideSpeed);
+    return true;
+}
 
 // ============================================================================
 // Registration / unregistration
@@ -114,7 +340,7 @@ void DoorManager::unregisterDoor(const std::string& placedObjectId) {
     if (it == m_doors.end()) return;
 
     if (m_kinematic) {
-        m_kinematic->remove(it->second.kineticObjId);
+        for (const auto& id : kineticIds(it->second)) m_kinematic->remove(id);
     }
 
     m_doors.erase(it);
@@ -128,6 +354,24 @@ void DoorManager::unregisterDoor(const std::string& placedObjectId) {
 void DoorManager::update(float dt) {
     for (auto& [id, door] : m_doors) {
         if (door.settled) continue;
+
+        if (door.motion == DoorMotion::Slide) {
+            // progress per second = speed / the longest leaf travel: every leaf arrives together
+            const float rate = door.slideSpeed / std::max(maxLeafTravel(door), 1e-4f);
+            const float pdiff = door.targetProgress - door.progress;
+            const float pstep = rate * dt;
+            if (std::abs(pdiff) <= pstep) {
+                door.progress = door.targetProgress;
+                door.settled  = true;
+            } else {
+                door.progress += (pdiff > 0.0f ? 1.0f : -1.0f) * pstep;
+            }
+            if (m_kinematic)
+                for (size_t i = 0; i < door.leaves.size(); ++i)
+                    m_kinematic->setTransform(door.leaves[i].kineticObjId, leafTransform(door, i));
+            if (door.settled) onSettle(door);
+            continue;
+        }
 
         float diff = door.targetAngle - door.currentAngle;
         float step = door.swingSpeed * dt;
@@ -161,23 +405,25 @@ void DoorManager::open(const std::string& placedObjectId) {
         LOG_INFO_FMT("DoorManager", "Door '" << placedObjectId << "' is locked");
         return;
     }
-    if (door.targetAngle == door.openAngle && !door.settled) return; // Already opening
-    door.targetAngle = door.openAngle;
+    if (targetIsOpen(door) && !door.settled) return; // Already opening
+    if (door.motion == DoorMotion::Slide) door.targetProgress = 1.0f;
+    else door.targetAngle = door.openAngle;
     door.settled     = false;
     // A moving solid leaf can sweep a character into a wall and pin them.
     // Keep the closed pose authoritative for collision, but make the animated
     // transition non-blocking. Navigation remains blocked until onSettle().
-    if (m_kinematic) m_kinematic->setBlocksCharacters(door.kineticObjId, false);
+    setBlocks(door, false);
 }
 
 void DoorManager::close(const std::string& placedObjectId) {
     auto it = m_doors.find(placedObjectId);
     if (it == m_doors.end()) return;
     DoorState& door = it->second;
-    if (door.targetAngle == door.closedAngle && !door.settled) return; // Already closing
-    door.targetAngle = door.closedAngle;
+    if (!targetIsOpen(door) && !door.settled) return; // Already closing
+    if (door.motion == DoorMotion::Slide) door.targetProgress = 0.0f;
+    else door.targetAngle = door.closedAngle;
     door.settled     = false;
-    if (m_kinematic) m_kinematic->setBlocksCharacters(door.kineticObjId, false);
+    setBlocks(door, false);
 }
 
 void DoorManager::toggle(const std::string& placedObjectId) {
@@ -185,7 +431,7 @@ void DoorManager::toggle(const std::string& placedObjectId) {
     if (it == m_doors.end()) return;
     DoorState& door = it->second;
     // Toggle direction: if currently open or opening, close; otherwise open
-    bool goingOpen = (door.targetAngle == door.openAngle);
+    bool goingOpen = targetIsOpen(door);
     if (goingOpen) {
         close(placedObjectId);
     } else {
@@ -201,7 +447,7 @@ DoorInteractionResult DoorManager::interact(const std::string& placedObjectId,
 
     // Interacting with an open/opening leaf always closes it. Lock state only
     // gates the transition from closed toward open.
-    if (door.targetAngle == door.openAngle) {
+    if (targetIsOpen(door)) {
         close(placedObjectId);
         return DoorInteractionResult::Closing;
     }
@@ -231,7 +477,7 @@ bool DoorManager::requestTraversal(const glm::vec3& from, const glm::vec3& to,
     for (auto& [id, door] : m_doors) {
         if (!door.npcAutoOpen || door.isOpen || !door.settled || door.locked) continue;
         glm::vec3 lo, hi;
-        if (!m_kinematic->worldAabb(door.kineticObjId, lo, hi)) continue;
+        if (!doorAabb(door, lo, hi)) continue;
 
         // A closed door is a thin slab. Its thinnest horizontal axis is the
         // separating plane; endpoints must be meaningfully on opposite sides.
@@ -299,9 +545,11 @@ std::vector<std::pair<glm::vec3, glm::vec3>> DoorManager::navObstacleBoxes() con
         // opens only when the leaf is fully out of the doorway, and closes only
         // when the physical obstruction has reached its closed pose.
         if (door.isOpen) continue;
-        glm::vec3 lo, hi;
-        if (m_kinematic->worldAabb(door.kineticObjId, lo, hi))
-            boxes.emplace_back(lo, hi);
+        for (const auto& kid : kineticIds(door)) {   // one box per leaf: a paired door is two slabs
+            glm::vec3 lo, hi;
+            if (m_kinematic->worldAabb(kid, lo, hi))
+                boxes.emplace_back(lo, hi);
+        }
     }
     return boxes;
 }
@@ -328,6 +576,10 @@ void DoorManager::setLocked(const std::string& placedObjectId, bool locked,
 void DoorManager::persistStates() {
     if (!m_placedObjects) return;
     for (const auto& [id, door] : m_doors) {
+        if (door.motion == DoorMotion::Slide) {
+            writeSlideMetadata(door);
+            continue;
+        }
         auto* obj = const_cast<PlacedObject*>(m_placedObjects->get(id));
         if (!obj) continue;
         obj->metadata["door_state"]    = door.isOpen ? "open" : "closed";
@@ -345,6 +597,43 @@ void DoorManager::restoreStates() {
     for (const auto& obj : allObjs) {
         if (!obj.metadata.contains("door_state")) continue;
         if (m_doors.count(obj.id)) continue; // Already registered
+
+        if (obj.metadata.value("door_motion", std::string()) == "slide") {
+            std::vector<DoorLeafSpec> specs;
+            for (const auto& l : obj.metadata.value("leaves", nlohmann::json::array())) {
+                auto v3 = [&](const char* k) {
+                    const auto a = l.value(k, nlohmann::json::array());
+                    return a.size() == 3 ? glm::vec3(a[0].get<float>(), a[1].get<float>(), a[2].get<float>())
+                                         : glm::vec3(0.0f);
+                };
+                specs.push_back({l.value("template", std::string()), v3("offset"), v3("open")});
+            }
+            const glm::vec3 origin(obj.metadata.value("hinge_x", float(obj.position.x)),
+                                   obj.metadata.value("hinge_y", float(obj.position.y)),
+                                   obj.metadata.value("hinge_z", float(obj.position.z)));
+            const float progress = std::clamp(obj.metadata.value("progress", 0.0f), 0.0f, 1.0f);
+            const bool wasOpen = obj.metadata.value("door_state", "closed") == "open";
+            const bool locked = obj.metadata.value("locked", false);
+            const std::string key = obj.metadata.value("key_item_id", "");
+            const bool npcAuto = obj.metadata.value("npc_auto_open", false);
+            std::string why;
+            if (!registerSlidingDoor(obj.id, origin, obj.metadata.value("base_rotation", 0), specs,
+                                     obj.metadata.value("slide_speed", 1.0f), &why)) {
+                LOG_WARN("DoorManager", "Sliding door '{}' not restored: {}", obj.id, why);
+                continue;
+            }
+            DoorState& d = m_doors[obj.id];
+            d.progress = d.targetProgress = progress;   // a half-open door stays where it was saved
+            d.isOpen = wasOpen;
+            d.locked = locked;
+            d.keyItemId = key;
+            d.npcAutoOpen = npcAuto;
+            for (size_t i = 0; i < d.leaves.size(); ++i)
+                m_kinematic->setTransform(d.leaves[i].kineticObjId, leafTransform(d, i));
+            setBlocks(d, !wasOpen);   // settled: solid unless fully open (the swing doors' rule)
+            writeSlideMetadata(d);
+            continue;
+        }
 
         // Read door metadata written by a previous registerDoor call
         float openAngle   = obj.metadata.value("open_angle",    90.0f);
@@ -398,6 +687,28 @@ glm::mat4 DoorManager::computeTransform(const DoorState& door) const {
 }
 
 void DoorManager::onSettle(DoorState& door) {
+    if (door.motion == DoorMotion::Slide) {
+        door.isOpen = door.progress >= 1.0f;
+        setBlocks(door, door.progress <= 0.0f);
+        LOG_INFO("DoorManager", "Sliding door '{}' settled {}", door.placedObjectId, door.isOpen ? "OPEN" : "CLOSED");
+        // NavGrid over everything the leaves sweep: their current boxes plus the same boxes slid back closed
+        glm::vec3 lo, hi;
+        if (m_navGrid && doorAabb(door, lo, hi)) {
+            const glm::mat3 rot(glm::rotate(glm::mat4(1.0f), glm::radians(float(door.baseRotation)),
+                                            glm::vec3(0.0f, 1.0f, 0.0f)));
+            glm::vec3 a = lo, b = hi;
+            for (const auto& l : door.leaves) {
+                const glm::vec3 back = -door.progress * (rot * l.openTranslation);
+                a = glm::min(a, lo + back);
+                b = glm::max(b, hi + back);
+            }
+            m_navGrid->rebuildRegion(int(std::floor(a.x)), int(std::floor(a.z)), int(std::ceil(b.x)),
+                                     int(std::ceil(b.z)));
+        }
+        writeSlideMetadata(door);
+        if (m_settleCallback) m_settleCallback(door.placedObjectId, door.isOpen);
+        return;
+    }
     door.isOpen = (door.currentAngle == door.openAngle);
     if (m_kinematic)
         m_kinematic->setBlocksCharacters(door.kineticObjId, !door.isOpen);

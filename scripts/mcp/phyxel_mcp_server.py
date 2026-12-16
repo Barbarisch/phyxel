@@ -697,7 +697,7 @@ def _all_tools() -> list[Tool]:
         # ================================================================
         Tool(
             name="register_door",
-            description="Register a placed template object as an animated door. The template's static voxels are removed and replaced by a kinematic object that can swing open/closed around a Y-axis hinge. Place the template first with spawn_template, then register it as a door.",
+            description="Register an animated door. SWING (default): a placed template object (spawn_template first) becomes a kinematic leaf rotating about a Y-axis hinge. SLIDE (motion=\"slide\"): a sliding / multi-leaf door built from 1/8 m templates (project resources/templates_g8 first, by name or path) - give origin {x,y,z} and leaves [{template, offset{x,y,z}, open{x,y,z}}] in metres in the door frame; a paired door is two leaves with opposite open vectors. No placed_object_id needed (one is created and returned). Refused with a reason when a leaf does not resolve.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -709,9 +709,16 @@ def _all_tools() -> list[Tool]:
                     "hinge": {"type": "object", "description": "World position of hinge (defaults to placed object origin)", "properties": {
                         "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}
                     }},
-                    "thickness": {"type": "integer", "description": "Door thickness in microcubes (1-16, default 16 = full cube). 2 = thin door.", "default": 16}
+                    "thickness": {"type": "integer", "description": "Door thickness in microcubes (1-16, default 16 = full cube). 2 = thin door.", "default": 16},
+                    "motion": {"type": "string", "enum": ["swing", "slide"], "description": "swing (default) or slide (sliding / multi-leaf)"},
+                    "origin": {"type": "object", "description": "slide: world position (m) of the door origin", "properties": {
+                        "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}
+                    }},
+                    "leaves": {"type": "array", "description": "slide: [{template, offset{x,y,z}, open{x,y,z}}] metres, door frame", "items": {"type": "object"}},
+                    "speed": {"type": "number", "description": "slide: metres per second along the longest leaf travel", "default": 1.0},
+                    "id": {"type": "string", "description": "slide: optional name for the door record"}
                 },
-                "required": ["placed_object_id", "template_name"]
+                "required": []
             }
         ),
         Tool(
@@ -5249,6 +5256,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     # --- Doors ---
     elif name == "register_door":
+        if args.get("motion") == "slide":
+            body = {k: args[k] for k in ("motion", "origin", "leaves", "base_rotation", "speed", "id",
+                                         "placed_object_id") if k in args}
+            return await api_post("/api/door/register", body)
         body: dict[str, Any] = {
             "placed_object_id": args["placed_object_id"],
             "template_name": args["template_name"],
