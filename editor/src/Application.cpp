@@ -18,6 +18,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
 #include "core/PerfCapture.h"
+#include "core/HostActions.h"
+#include "ui/LootContainerHud.h"
+#include "core/interactions/LootContainerInteractionHandler.h"
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
 #include "core/water/WaterSpanEdit.h"        // Phase D2: edits never create water
 #include "core/water/WaterCoreGpu.h"         // 26.9: the still-water guess A/B switch
@@ -844,8 +847,22 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // These target the STANDALONE shell's built-in screens. In the editor,
             // author victory/credits as menu-type scenes and use transition_scene.
             LOG_WARN("TriggerSystem", "Action '{}' is standalone-only; in the editor use transition_scene to a menu scene (trigger '{}')", type, tid);
+        } else if (type == "start_dialogue" || type == "play_sound") {
+            // Shared with the standalone shell (Core::HostActions): one implementation, one failure report.
+            std::string err;
+            const bool ok = type == "start_dialogue"
+                ? Core::HostActions::startNpcDialogue(a, npcManager.get(), dialogueSystem.get(), &err)
+                : Core::HostActions::playSound(a, audioSystem,
+                                               runtime ? runtime->getSoundRegistry() : nullptr, &err);
+            if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
+            }
         } else {
             LOG_WARN("TriggerSystem", "Unknown trigger action type '{}' (trigger '{}')", type, tid);
+            if (gameEventLog)
+                gameEventLog->emit("trigger_action_failed",
+                                   {{"type", type}, {"trigger", tid}, {"error", "unknown action type"}});
         }
     });
     // Objective completions become gameplay events (any completion path) so
@@ -1571,6 +1588,56 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             return json{{"ok", true}};
         }
 
+        // ---- World containers (game.json "containers"; same shape as the standalone /api/rpg/loot_containers) ----
+        if (action == "loot_containers") {
+            if (!lootContainers) return json{{"error", "loot containers not available"}};
+            json containers = json::array();
+            for (const auto& id : lootContainers->containerIds()) {
+                const auto* st = lootContainers->get(id);
+                if (!st) continue;
+                const auto* obj = placedObjectManager ? placedObjectManager->get(st->objectId) : nullptr;
+                json e = {{"id", id}, {"object_id", st->objectId}, {"name", st->definition.displayName},
+                          {"locked", st->locked}, {"key_item", st->definition.keyItemId}, {"open", st->open},
+                          {"empty", st->empty()}, {"opened_once", st->openedOnce}, {"emptied_once", st->emptiedOnce},
+                          {"inventory", st->inventory.toJson()}};
+                if (obj && !obj->interactionPoints.empty()) {
+                    const auto& p = obj->interactionPoints.front().worldPos;
+                    e["position"] = {{"x", p.x}, {"y", p.y}, {"z", p.z}};
+                }
+                containers.push_back(std::move(e));
+            }
+            return json{{"success", true}, {"active", lootContainers->activeContainerId()},
+                        {"containers", std::move(containers)}};
+        }
+        if (action == "loot_containers/open" || action == "loot_containers/take_all" ||
+            action == "loot_containers/close") {
+            if (!lootContainers || !inventory) return json{{"error", "loot containers not available"}};
+            if (action == "loot_containers/close") {
+                lootContainers->closeActive();
+                return json{{"success", true}};
+            }
+            const std::string id = params.value("id", std::string());
+            const auto* st = lootContainers->get(id);
+            if (!st) return json{{"error", "no container '" + id + "'"}};
+            if (action == "loot_containers/open") {
+                // The same path the player's E-press takes (lock + key, first-open event, loot generation).
+                const auto res = lootContainers->interactByObject(st->objectId, *inventory);
+                const char* name = res == Core::LootContainerInteractionResult::Opened ? "opened"
+                                 : res == Core::LootContainerInteractionResult::Closed ? "closed"
+                                 : res == Core::LootContainerInteractionResult::Locked ? "locked" : "missing";
+                return json{{"success", res == Core::LootContainerInteractionResult::Opened ||
+                                         res == Core::LootContainerInteractionResult::Closed},
+                            {"result", name}, {"active", lootContainers->activeContainerId()}};
+            }
+            if (st->locked) return json{{"success", false}, {"error", "container '" + id + "' is locked"}};
+            if (!st->open) return json{{"success", false}, {"error", "container '" + id + "' is not open (open it first)"}};
+            const int moved = lootContainers->transferAllToPlayer(id, *inventory);
+            const bool empty = lootContainers->get(id)->empty();
+            json out = {{"success", empty || moved > 0}, {"moved", moved}, {"empty", empty}};
+            if (!empty) out["error"] = "the player's inventory is full";
+            return out;
+        }
+
         return json{{"error", "Unknown RPG action: " + action}};
     });
 
@@ -1781,6 +1848,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     Core::ItemRegistry::instance().loadFromFile("resources/items.json");
 
     inventory = std::make_unique<Core::Inventory>();
+    // World containers (game.json "containers"): open/empty events reach triggers and the event log, exactly as in
+    // the standalone shell; an event's "sound" plays through the sound catalog.
+    lootContainers = std::make_unique<Core::LootContainerManager>();
+    lootContainers->setEventSink([this](const std::string& event, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(event, data);
+        if (triggerSystem) triggerSystem->onEvent(event, data);
+        const std::string sound = data.value("sound", std::string());
+        if (!sound.empty())
+            if (auto* registry = runtime ? runtime->getSoundRegistry() : nullptr) registry->playEvent(sound);
+    });
     // Populate inventory with all registered materials (hotbar = first HOTBAR_SIZE, rest fill inventory)
     {
         const auto& allMats = Core::MaterialRegistry::instance().getAllMaterials();
@@ -2056,6 +2133,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                                                         interactionProfileManager.get()));
     interactionHandlerRegistry->registerHandler("door_handle",
         std::make_unique<Core::DoorInteractionHandler>(doorManager.get()));
+    {
+        auto lootHandler = std::make_unique<Core::LootContainerInteractionHandler>(lootContainers.get(), inventory.get());
+        lootHandler->setResultCallback([](const std::string& objectId, Core::LootContainerInteractionResult result) {
+            if (result == Core::LootContainerInteractionResult::Locked)
+                LOG_INFO("Application", "Loot container '{}' is locked", objectId);
+        });
+        interactionHandlerRegistry->registerHandler("loot_container", std::move(lootHandler));
+    }
     {
         auto pickupHandler = std::make_unique<Core::PickupInteractionHandler>();
         pickupHandler->setPickupCallback([this](const std::string& objectId) {
@@ -7259,6 +7344,9 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // Hotbar module (horizontal Repeater + icons via UIImage). One record per slot
     // (first 9); icon = the material's top-face source texture, selected slot bright.
     hud.setFloat("hotbar.any", [this] { return (inventory && inventory->size() > 0) ? 1.0f : 0.0f; });
+    // World-container screen (game.json "containers") on the UISystem, shared with the standalone shell.
+    UI::registerLootContainerHud(hud, lootContainers.get(), inventory.get());
+
     hud.setList("hotbar", [this]() {
         std::vector<UI::HudRecord> rows;
         if (!inventory) return rows;
@@ -7474,6 +7562,7 @@ void Application::autoLoadGameDefinition() {
         };
 
         auto result = Core::GameDefinitionLoader::load(gameDef, subsystems);
+        loadContainers(gameDef);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.
@@ -7655,6 +7744,7 @@ struct GameStateContext {
     Graphics::Camera* camera;
     Core::Inventory* inventory;
     ChunkManager* chunkManager;
+    Core::LootContainerManager* lootContainers = nullptr;
 };
 
 static nlohmann::json handleGameStateCommand(
@@ -7767,6 +7857,7 @@ static nlohmann::json handleGameStateCommand(
         if (ctx.inventory) {
             ctx.playerProfile.inventoryData = ctx.inventory->toJson();
         }
+        if (ctx.lootContainers) ctx.playerProfile.containerData = ctx.lootContainers->toJson();
         auto* worldStorage = ctx.chunkManager->m_streamingManager.getWorldStorage();
         if (worldStorage && worldStorage->getDb()) {
             bool ok = ctx.playerProfile.saveToDb(worldStorage->getDb());
@@ -7788,6 +7879,8 @@ static nlohmann::json handleGameStateCommand(
                 if (ctx.inventory && !ctx.playerProfile.inventoryData.empty()) {
                     ctx.inventory->fromJson(ctx.playerProfile.inventoryData);
                 }
+                if (ctx.lootContainers && !ctx.playerProfile.containerData.empty())
+                    ctx.lootContainers->fromJson(ctx.playerProfile.containerData);
                 return {{"loaded", true}, {"profile", ctx.playerProfile.toJson()}};
             }
             return {{"loaded", false}, {"reason", "No saved profile found"}};
@@ -16444,6 +16537,24 @@ void Application::applyWaterSpanEdit(int x, int y, int z, bool solid) {
 
 // Door management commands, migrated from the static handleDoorCommand() helper onto the
 // CommandRegistry. Handlers read doorManager/placedObjectManager lazily at dispatch.
+int Application::loadContainers(const nlohmann::json& gameDef) {
+    if (!lootContainers || !placedObjectManager) return 0;
+    // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
+    for (const auto& id : lootContainers->containerIds())
+        if (const auto* st = lootContainers->get(id); st && !st->objectId.empty())
+            placedObjectManager->remove(st->objectId);
+    lootContainers->clear();
+    if (!gameDef.contains("containers") || !gameDef["containers"].is_array()) return 0;
+    const int loaded = lootContainers->loadDefinitions(gameDef["containers"], *placedObjectManager);
+    const int authored = static_cast<int>(gameDef["containers"].size());
+    if (loaded == authored)
+        LOG_INFO("Application", "Loaded {} world container(s)", loaded);
+    else
+        LOG_WARN("Application", "Loaded {} of {} world container(s) - the rest have no id / position or a duplicate id",
+                 loaded, authored);
+    return loaded;
+}
+
 void Application::registerDoorCommands() {
     auto& reg = m_commandRegistry;
     auto noDoor = [](nlohmann::json& r) { r = {{"error", "DoorManager not available"}}; };
@@ -18365,7 +18476,7 @@ void Application::processAPICommands() {
                         [this](bool p) { setPaused(p); },
                         playerHealth, respawnSystem, musicPlaylist,
                         playerProfile, objectiveTracker,
-                        audioSystem, camera, inventory.get(), chunkManager
+                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get()
                     };
                     response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
                 }
@@ -18689,6 +18800,7 @@ void Application::processAPICommands() {
                             };
 
                             auto loadResult = Core::GameDefinitionLoader::load(defJson, subsystems);
+                            loadContainers(defJson);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.
@@ -20282,6 +20394,7 @@ void Application::processAPICommands() {
                 };
 
                 auto loadResult = Core::GameDefinitionLoader::load(cmd.params, subsystems);
+                loadContainers(cmd.params);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.

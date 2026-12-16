@@ -623,3 +623,87 @@ TEST(GameDefinitionTest, ParseDayNightReadsTheTopLevelOfAMultiSceneDocument) {
     DayNightSettings none;
     EXPECT_FALSE(GameDefinitionLoader::parseDayNight(json{{"scenes", json::array()}}, none));
 }
+
+// Feedback 2026-12-16 (EndarSpire2): loading a definition into a game that already has its player spawned a SECOND
+// player at the same spot (the old one kept "player", the new one became an orphan "animated_N"). A reload must
+// reuse the existing player: one spawn across two loads, one "player", at the definition's position.
+// RED before the fix: the spawner ran twice.
+#include "core/EntityRegistry.h"
+#include "scene/Entity.h"
+namespace {
+struct StubEntity : Phyxel::Scene::Entity {
+    void update(float) override {}
+    void render(Phyxel::Graphics::RenderCoordinator*) override {}
+};
+}  // namespace
+
+TEST(GameDefinitionTest, ReloadingADefinitionReusesTheExistingPlayer) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    Phyxel::Core::GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    nlohmann::json def = {{"name", "Reload"},
+                          {"player", {{"type", "stub"}, {"position", {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}}}}}};
+    auto first = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(first.playerSpawned);
+    def["player"]["position"] = {{"x", 5.0}, {"y", 6.0}, {"z", 7.0}};
+    auto second = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    EXPECT_TRUE(second.playerSpawned);
+    EXPECT_EQ(spawned.size(), 1u) << "the reload spawned another player";
+    auto* player = registry.getEntity("player");
+    ASSERT_NE(player, nullptr);
+    EXPECT_EQ(player, spawned.front().get());
+    EXPECT_EQ(player->getPosition(), glm::vec3(5.0f, 6.0f, 7.0f)) << "the reused player moves to the new position";
+}
+
+// Feedback 2026-12-16 (EndarSpire2): on a cold boot the switched world is not up when the definition loads, so its
+// structures are deferred -- but the player and NPCs were spawned at once and fell through the floors that were not
+// there yet (an NPC landed 1.35 m low; a player fell for minutes). applyDeferred puts every authored character back
+// at its authored position once the world content is in. RED before the fix: the player stayed where it fell.
+TEST(GameDefinitionTest, DeferredWorldRestagesTheCharactersAtTheirAuthoredPositions) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(false);
+    const json def = {{"player", {{"type", "stub"}, {"position", {{"x", 15.0}, {"y", 30.75}, {"z", 20.0}}}}}};
+    const auto result = GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(result.playerSpawned);
+    auto* player = registry.getEntity("player");
+    ASSERT_NE(player, nullptr);
+    player->setPosition(glm::vec3(15.0f, -3.2e6f, 20.0f));   // it fell while the world was coming up
+    GameDefinitionLoader::setSwitchedReady(true);
+    const json applied = GameDefinitionLoader::applyDeferred();
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+    EXPECT_EQ(applied.value("characters_restaged", 0), 1);
+    EXPECT_EQ(player->getPosition(), glm::vec3(15.0f, 30.75f, 20.0f));
+}
+
+// game.json "containers" (feedback 2026-12-16): each needs a stable unique id (it keys the saved contents) and a
+// position; a bad entry is a validation error with its index, not a silently missing chest.
+TEST(GameDefinitionTest, ContainersNeedAUniqueIdAndAPosition) {
+    const json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+    EXPECT_TRUE(GameDefinitionLoader::validate(
+        {{"containers", json::array({{{"id", "locker_1"}, {"position", pos},
+                                      {"contents", json::array({{{"item", "medpac"}, {"count", 2}}})}}})}}).first);
+    const auto noId = GameDefinitionLoader::validate({{"containers", json::array({{{"position", pos}}})}});
+    EXPECT_FALSE(noId.first);
+    EXPECT_NE(noId.second.find("index 0"), std::string::npos) << noId.second;
+    const auto dup = GameDefinitionLoader::validate({{"containers", json::array({{{"id", "a"}, {"position", pos}},
+                                                                                {{"id", "a"}, {"position", pos}}})}});
+    EXPECT_FALSE(dup.first);
+    EXPECT_NE(dup.second.find("duplicate id 'a'"), std::string::npos) << dup.second;
+    EXPECT_FALSE(GameDefinitionLoader::validate({{"containers", json::array({{{"id", "b"}}})}}).first);
+}

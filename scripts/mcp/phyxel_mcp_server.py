@@ -755,6 +755,18 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="loot_containers",
+            description="World containers from game.json \"containers\" (chests, lockers): list them (contents, locked, open, empty, position), or open / take_all / close one by its stable id. open takes the player's path (lock + key, first-open event, loot generation); open/empty events reach triggers as container_opened / container_emptied (or the container's own open_event / empty_event).",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "open", "take_all", "close"], "default": "list"},
+                    "id": {"type": "string", "description": "container id (open / take_all)"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
             name="list_doors",
             description="List all registered doors with their current state (open/closed, angle, locked, hinge position).",
             inputSchema={
@@ -5287,6 +5299,12 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "list_doors":
         return await api_get("/api/doors")
+
+    elif name == "loot_containers":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/loot_containers", {})
+        return await api_post(f"/api/rpg/loot_containers/{action}", {"id": args.get("id", "")})
 
     elif name == "set_door_lock":
         body = {

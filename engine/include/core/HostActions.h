@@ -1,0 +1,35 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+#include <string>
+
+namespace Phyxel {
+namespace UI { class DialogueSystem; }
+namespace Core {
+
+class NPCManager;
+class AudioSystem;
+class SoundRegistry;
+
+// ============================================================================
+// Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
+// standalone game shell so the two never drift (feedback 2026-12-16: both actions were "Unknown trigger action type"
+// in the editor). Each returns false and sets *error on failure; the host reports that (log + a
+// "trigger_action_failed" event) so a failed action is observable, not a silent success.
+// ============================================================================
+namespace HostActions {
+
+/// {"type":"start_dialogue","npc":"Guide"} -- start the named NPC's ALREADY-ATTACHED dialogue tree (the one its
+/// definition or set_npc_dialogue gave it). "npc_" prefixes are accepted. Fails when there is no such NPC, it has no
+/// tree, or a conversation is already running.
+bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::DialogueSystem* dialogue,
+                      std::string* error);
+
+/// {"type":"play_sound", ...} -- either a catalog event {"event":"ui.click"} (SoundRegistry) or a file
+/// {"file":"voices/line_001.wav","channel":"Voice"} (resolved like the play_sound API: the project's sounds first).
+/// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
+bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
+
+}  // namespace HostActions
+}  // namespace Core
+}  // namespace Phyxel

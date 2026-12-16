@@ -238,7 +238,8 @@ def test_generated_shell_wires_persistent_loot_containers_and_equip_input():
         assert "LootContainerInteractionHandler" in source
         assert 'registerHandler("loot_container"' in source
         assert "lootContainers_.loadDefinitions" in source
-        assert "renderLootContainerScreen" in source
+        assert "registerLootContainerHud(hud, &lootContainers_, &inventory_)" in source
+        assert "renderLootContainerScreen" not in source, "the container screen is UISystem, never ImGui"
         assert "transferAllToPlayer" in source
         assert "equipPlayerItem(stack->itemId)" in source
         assert "playerProfile_.containerData = lootContainers_.toJson()" in source
@@ -327,7 +328,7 @@ def test_realtime_multi_enemy_victory_uses_director_side_state():
         assert '#include "scene/CharacterAppearance.h"' in header
         assert '#include "core/SoundRegistry.h"' in header
         assert 'type == "play_sound"' in source
-        assert "sounds->playEvent(event, position" in source
+        assert "Phyxel::Core::HostActions::playSound(a" in source
         assert 'type == "show_narrative"' in source
         assert 'after == "victory"' in source
         assert 'screen_.showVictory();' in source

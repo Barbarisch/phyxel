@@ -542,6 +542,36 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"active", lootContainers->activeContainerId()},
              {"containers", std::move(containers)}};
     });
+    // Same actions as the editor's /api/rpg/loot_containers/{open,take_all,close} (harness parity).
+    reg.on("loot_containers/open", [this](const APICommand& cmd, json& r) {
+        if (!lootContainers || !inventory) { r = {{"error", "loot containers not available"}}; return; }
+        const std::string id = cmd.params.value("id", std::string());
+        const auto* st = lootContainers->get(id);
+        if (!st) { r = {{"error", "no container '" + id + "'"}}; return; }
+        const auto res = lootContainers->interactByObject(st->objectId, *inventory);
+        const char* name = res == LootContainerInteractionResult::Opened ? "opened"
+                         : res == LootContainerInteractionResult::Closed ? "closed"
+                         : res == LootContainerInteractionResult::Locked ? "locked" : "missing";
+        r = {{"success", res == LootContainerInteractionResult::Opened || res == LootContainerInteractionResult::Closed},
+             {"result", name}, {"active", lootContainers->activeContainerId()}};
+    });
+    reg.on("loot_containers/take_all", [this](const APICommand& cmd, json& r) {
+        if (!lootContainers || !inventory) { r = {{"error", "loot containers not available"}}; return; }
+        const std::string id = cmd.params.value("id", std::string());
+        const auto* st = lootContainers->get(id);
+        if (!st) { r = {{"error", "no container '" + id + "'"}}; return; }
+        if (st->locked) { r = {{"success", false}, {"error", "container '" + id + "' is locked"}}; return; }
+        if (!st->open) { r = {{"success", false}, {"error", "container '" + id + "' is not open (open it first)"}}; return; }
+        const int moved = lootContainers->transferAllToPlayer(id, *inventory);
+        const bool empty = lootContainers->get(id)->empty();
+        r = {{"success", empty || moved > 0}, {"moved", moved}, {"empty", empty}};
+        if (!empty) r["error"] = "the player's inventory is full";
+    });
+    reg.on("loot_containers/close", [this](const APICommand&, json& r) {
+        if (!lootContainers) { r = {{"error", "loot containers not available"}}; return; }
+        lootContainers->closeActive();
+        r = {{"success", true}};
+    });
     reg.on("save_profile", [this](const APICommand&, json& r) {
         if (!saveProfileProvider) { r = {{"error", "profile save not available"}}; return; }
         saveProfileProvider();

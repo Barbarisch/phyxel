@@ -1,5 +1,6 @@
 #include "core/GameDefinitionLoader.h"
 #include <cctype>
+#include <set>
 #include <chrono>
 #include "core/PlayBounds.h"
 #include "core/TransitionMarkers.h"
@@ -88,6 +89,11 @@ struct Deferred {
     json structures;
     json doors;
     json triggers;
+    // Characters authored while the switched world is not up yet fall through the floors the deferred structures
+    // are about to place (feedback 2026-12-16: an NPC landed 1.35 m low, a player fell for minutes). Each is put
+    // back at its authored position once the world content is in (restage).
+    struct Restage { bool player = false; std::string id; glm::vec3 pos{0.0f}; };
+    std::vector<Restage> restage;
     GameSubsystems sub;
 };
 Deferred s_deferred;
@@ -445,6 +451,26 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         }
     }
 
+    // "containers": world containers (LootContainerManager; editor + standalone). Each needs a stable id and a
+    // position; ids are unique (they key the saved contents).
+    if (definition.contains("containers")) {
+        if (!definition["containers"].is_array()) return {false, "'containers' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["containers"].size(); ++i) {
+            const auto& c = definition["containers"][i];
+            const std::string at = "Container at index " + std::to_string(i);
+            if (!c.is_object()) return {false, at + " must be an object"};
+            if (!c.contains("id") || !c["id"].is_string() || c["id"].get<std::string>().empty())
+                return {false, at + " missing 'id' (a stable id: it keys the saved contents)"};
+            if (!ids.insert(c["id"].get<std::string>()).second)
+                return {false, at + ": duplicate id '" + c["id"].get<std::string>() + "'"};
+            if (!c.contains("position") || !c["position"].is_object())
+                return {false, at + " missing 'position'"};
+            if (c.contains("contents") && !c["contents"].is_array())
+                return {false, at + ": 'contents' must be an array of {item, count}"};
+        }
+    }
+
     return {true, ""};
 }
 
@@ -561,6 +587,18 @@ json GameDefinitionLoader::applyDeferred() {
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
+    int restaged = 0;
+    for (const auto& rs : d.restage) {
+        Scene::Entity* e = nullptr;
+        if (rs.player) e = d.sub.entityRegistry ? d.sub.entityRegistry->getEntity(rs.id) : nullptr;
+        else if (d.sub.npcManager) e = d.sub.npcManager->getNPC(rs.id);
+        if (!e) continue;
+        e->setPosition(rs.pos);   // resets fall velocity and grounding
+        ++restaged;
+    }
+    if (restaged)
+        LOG_INFO("GameDefinitionLoader", "Restaged {} character(s) at their authored positions now the world is in",
+                 restaged);
     const std::string deferredSummary = "Deferred world content applied on the switched world: " +
         std::to_string(r.structuresPlaced) + " structures, " +
         std::to_string(r.structuresFailed) + " failed, " +
@@ -570,7 +608,7 @@ json GameDefinitionLoader::applyDeferred() {
     else
         LOG_WARN("GameDefinitionLoader", deferredSummary + " (PARTIAL; skipped=" +
                  json(r.skippedSections).dump() + ")");
-    return {{"deferred", true}, {"structures_placed", r.structuresPlaced},
+    return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"characters_restaged", restaged},
             {"structures_failed", r.structuresFailed},
             {"doors_placed", r.doorsPlaced}, {"error", r.error},
             {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
@@ -649,6 +687,14 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     if (definition.contains("player")) {
         loadPlayer(definition["player"], subsystems, result);
         if (!result.error.empty()) return result;
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady && result.playerSpawned) {
+            const auto& pd = definition["player"];
+            const json pos = pd.value("position", json::object());
+            s_deferred.has = true;
+            s_deferred.sub = subsystems;
+            s_deferred.restage.push_back({true, pd.value("id", std::string("player")),
+                                          glm::vec3(pos.value("x", 16.0f), pos.value("y", 20.0f), pos.value("z", 16.0f))});
+        }
     }
 
     if (definition.contains("camera")) {
@@ -702,6 +748,16 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     if (definition.contains("npcs")) {
         loadNPCs(definition["npcs"], subsystems, result);
         if (!result.error.empty()) return result;
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady && definition["npcs"].is_array()) {
+            for (const auto& nd : definition["npcs"]) {
+                if (!nd.is_object() || !nd.contains("name") || !nd["name"].is_string()) continue;
+                const json pos = nd.value("position", json::object());
+                s_deferred.has = true;
+                s_deferred.sub = subsystems;
+                s_deferred.restage.push_back({false, nd["name"].get<std::string>(),
+                                              glm::vec3(pos.value("x", 0.0f), pos.value("y", 20.0f), pos.value("z", 0.0f))});
+            }
+        }
     }
 
     if (definition.contains("story")) {
@@ -1364,7 +1420,17 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
     std::string playerName = playerDef.value("id", "player");
     auto visual = CharacterVisualResolver::resolve(playerDef, playerName);
 
-    Scene::Entity* entity = sub.entitySpawner(type, glm::vec3(x, y, z), visual.animFile);
+    // A definition loaded again into a running game (hot reload, load_game_definition) REUSES the player it already
+    // has: spawning another left two players at the same spot, the old one keeping the id and the new one an
+    // orphan "animated_N" (feedback 2026-12-16). The reused player moves to the definition's position and takes
+    // its faction and appearance, exactly as a fresh one would.
+    Scene::Entity* existing = sub.entityRegistry ? sub.entityRegistry->getEntity(playerName) : nullptr;
+    Scene::Entity* entity = existing ? existing : sub.entitySpawner(type, glm::vec3(x, y, z), visual.animFile);
+    if (existing) {
+        existing->setPosition(glm::vec3(x, y, z));
+        LOG_INFO("GameDefinitionLoader", "Player '{}' already exists: reused and moved to the definition's position",
+                 playerName);
+    }
     if (entity) {
         // FACTION for the player, same vocabulary as NPCs. Without this the
         // player is always UNALIGNED — which means hostile to everyone, so a
@@ -1399,7 +1465,7 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
 
         // Register with optional custom ID
         std::string id = playerDef.value("id", "player");
-        if (sub.entityRegistry) {
+        if (sub.entityRegistry && !existing) {
             sub.entityRegistry->registerEntity(entity, id, type);
         }
         result.playerSpawned = true;

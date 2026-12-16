@@ -57,6 +57,7 @@
 #include "core/JobSystem.h"
 #include "core/MainThreadJobs.h"
 #include "core/Inventory.h"
+#include "core/LootContainerManager.h"
 #include "core/HealthComponent.h"
 #include "core/RespawnSystem.h"
 #include "core/MusicPlaylist.h"
@@ -515,6 +516,8 @@ private:
     std::unique_ptr<Core::MainThreadJobs> mainThreadJobs;
     std::thread m_animWarmThread;  // background pre-parse of the default character .anim into the cache
     std::unique_ptr<Core::Inventory> inventory;
+    // Authored world containers (game.json "containers"), the same manager + UI the standalone shell uses.
+    std::unique_ptr<Core::LootContainerManager> lootContainers;
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
     Core::GameSubsystems m_sceneSubsystems; // persistent â€” SceneManager keeps a pointer to it
@@ -783,6 +786,9 @@ private:
     void registerSettlementCommands();   // build_settlement: compose a settlement (subdivide+populate+build each)
     void registerWorldForgeCommands();   // worldforge_*: world-scale plan preview/apply/status/map (docs/WorldForge.md)
     void registerDoorCommands();
+    /// (Re)load game.json "containers": drops the previous containers and their interaction fixtures first, so a
+    /// reload never doubles them. Returns how many were registered.
+    int loadContainers(const nlohmann::json& gameDef);
     void registerLightCommands();
     void registerSnapshotCommands();
     void registerProfilingCommands();

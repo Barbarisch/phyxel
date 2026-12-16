@@ -112,6 +112,11 @@ dimension (grounding-auditor); red-before-green + solution-auditor on every "wor
 > screenshot is never evidence on its own; cite the command run + its raw result. Presenting hand-work
 > as generator output is a fabrication, same as a fake test pass.
 
+> **HARD RULE — no ImGui for in-game UI:** every screen, panel, HUD element, menu or prompt a player sees (editor
+> game view or standalone) is built on the custom-Vulkan `UISystem` (data-driven `resources/ui/*.json` modules +
+> `HudDataContext` providers, [`docs/HudSystem.md`](docs/HudSystem.md)). ImGui is for editor tool panels and
+> strippable debug overlays ONLY. A legacy ImGui `UI::render*Screen` is to be ported, never called from new code.
+
 ## 🚦 BEFORE ADDING ANY FEATURE — read [`docs/FeatureDesignKeys.md`](docs/FeatureDesignKeys.md)
 
 Standing gate. These must be answered **in the plan**, not discovered during implementation.

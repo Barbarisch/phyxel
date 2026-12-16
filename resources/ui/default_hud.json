@@ -544,6 +544,76 @@
   ]
  },
  {
+  "id": "hud_loot_container",
+  "anchor": "Center",
+  "offset": [
+   0,
+   0
+  ],
+  "size": [
+   420,
+   300
+  ],
+  "showBackground": true,
+  "autoSize": true,
+  "visibleWhen": "loot.open",
+  "children": [
+   {
+    "type": "label",
+    "id": "loot_title",
+    "bind": "loot.name",
+    "text": "",
+    "isTitle": true,
+    "size": [
+     400,
+     30
+    ]
+   },
+   {
+    "type": "repeater",
+    "id": "loot_items",
+    "bind": "loot.items",
+    "itemSpacing": 4,
+    "size": [
+     400,
+     0
+    ],
+    "item": {
+     "type": "button",
+     "id": "loot_row",
+     "bind": "item.label",
+     "tooltipBind": "item.tooltip",
+     "actionBind": "loot.take",
+     "size": [
+      400,
+      34
+     ]
+    }
+   },
+   {
+    "type": "repeater",
+    "id": "loot_buttons",
+    "bind": "loot.buttons",
+    "horizontal": true,
+    "itemSpacing": 8,
+    "size": [
+     400,
+     40
+    ],
+    "item": {
+     "type": "button",
+     "id": "loot_btn",
+     "bind": "item.label",
+     "actionBind": "loot.button",
+     "size": [
+      150,
+      40
+     ]
+    }
+   }
+  ]
+ },
+ {
   "id": "hud_spellbook",
   "anchor": "TopCenter",
   "offset": [

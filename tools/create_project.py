@@ -154,6 +154,8 @@ def create_project(
     extra_includes.append('#include "ui/GameMenus.h"')
     extra_includes.append('#include "core/TriggerSystem.h"')
     extra_includes.append('#include "core/SoundRegistry.h"')
+    extra_includes.append('#include "core/HostActions.h"')
+    extra_includes.append('#include "ui/LootContainerHud.h"')
     extra_includes.append('#include "core/WorldHealth.h"')
     extra_includes.append('#include <filesystem>')
     extra_includes.append('#include <fstream>')
@@ -1069,6 +1071,21 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     for (const auto& sid : playerSpells_) add(K::Spell, sid);
                     add(K::Action, "end_turn");
                     return rows;
+                });
+                // World-container screen on the UISystem (shared with the editor). Close also leaves the
+                // Inventory screen state the container opened, and hands the cursor back to the game.
+                Phyxel::UI::registerLootContainerHud(hud, &lootContainers_, &inventory_);
+                hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
+                    auto it = r.texts.find("action");
+                    const std::string action = it == r.texts.end() ? std::string() : it->second;
+                    if (action == "take_all") {
+                        lootContainers_.transferAllToPlayer(lootContainers_.activeContainerId(), inventory_);
+                        savePlayerProfile();
+                    } else if (action == "close") {
+                        lootContainers_.closeActive();
+                        screen_.resume();
+                        if (engine_) updateCursorMode(*engine_);
+                    }
                 });
                 hud.setAction("actionbar.drop", [this](const Phyxel::UI::HudRecord& r) {
                     onActionBarDrop(r);
@@ -2180,27 +2197,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
-                }} else if (type == "play_sound") {{
-                    // Data-driven one-shot audio through the shared event
-                    // catalog: {{"type":"play_sound","event":"ui.click",
-                    // "volume":0.8,"position":{{"x":1,"y":2,"z":3}}}}.
-                    // Omitting position intentionally makes even a spatial
-                    // catalog event play as 2D feedback.
-                    const std::string event = a.value("event", a.value("id", ""));
-                    auto* sounds = engine_ ? engine_->getSoundRegistry() : nullptr;
-                    if (!sounds || event.empty()) {{
-                        LOG_WARN("{class_name}", "play_sound: missing registry/event (trigger '{{}}')", tid);
-                    }} else {{
-                        std::optional<glm::vec3> position;
-                        if (a.contains("position") && a["position"].is_object()) {{
-                            const auto& p = a["position"];
-                            if (p.contains("x") && p.contains("y") && p.contains("z"))
-                                position = glm::vec3(p["x"].get<float>(), p["y"].get<float>(),
-                                                     p["z"].get<float>());
-                        }}
-                        sounds->playEvent(event, position, a.value("volume", 1.0f));
-                        LOG_INFO("{class_name}", "Sound event '{{}}' played (trigger '{{}}')", event, tid);
-                    }}
+                }} else if (type == "play_sound" || type == "start_dialogue") {{
+                    // Shared with the editor (Core::HostActions), so the two hosts never drift:
+                    //   {{"type":"play_sound","event":"ui.click"}} or {{"type":"play_sound","file":"voices/l1.wav","channel":"Voice"}}
+                    //   (+ optional "volume", "position"{{x,y,z}});
+                    //   {{"type":"start_dialogue","npc":"Guide"}} starts the NPC's attached dialogue tree.
+                    std::string err;
+                    const bool ok = type == "play_sound"
+                        ? Phyxel::Core::HostActions::playSound(a, engine_ ? engine_->getAudioSystem() : nullptr,
+                                                               engine_ ? engine_->getSoundRegistry() : nullptr, &err)
+                        : Phyxel::Core::HostActions::startNpcDialogue(a, npcManager_.get(), dialogueSystem_.get(), &err);
+                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                 }} else if (type == "start_cinematic") {{
                     nlohmann::json definition = nlohmann::json::object();
                     if (a.contains("timeline") && a["timeline"].is_object())
@@ -5274,13 +5281,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
                 case Phyxel::UI::ScreenState::Inventory:
                     if (lootContainers_.activeContainer()) {{
-                        Phyxel::UI::renderLootContainerScreen(
-                            &lootContainers_, &inventory_,
-                            [this](const std::string& itemId) {{ equipPlayerItem(itemId); }},
-                            [this]() {{
-                                screen_.resume();
-                                if (engine_) updateCursorMode(*engine_);
-                            }});
+                        // The container screen is the UISystem "hud_loot_container" module (no ImGui),
+                        // drawn by renderCoordinator_->render(); registered by registerLootContainerHud.
                     }} else {{
                         Phyxel::UI::renderInventoryScreen(&inventory_, [this]() {{
                             screen_.resume();
