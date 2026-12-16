@@ -119,13 +119,15 @@ static constexpr float kControllerHeadClearance = 0.05f;
     }
 
     bool AnimatedVoxelCharacter::groundUnderFeet() const {
-        const auto* reads = m_chunkManager ? m_chunkManager->voxFoundReads() : nullptr;
-        if (!reads) return false;
-        constexpr float kVoxel = 1.0f / 8.0f;
-        const glm::ivec3 below(static_cast<int>(std::floor(worldPosition.x / kVoxel)),
-                               static_cast<int>(std::floor((worldPosition.y - 0.5f * kVoxel) / kVoxel)),
-                               static_cast<int>(std::floor(worldPosition.z / kVoxel)));
-        return reads->collidesVoxel(below);
+        // The ground the body will really stand on: the physics occupancy movement collides against, NOT the voxel
+        // store. The store has a structure's cells before its collision is published, and in a large interior that
+        // gap was long enough for an NPC to be released, fall through the not-yet-solid floor and land on the slab
+        // below (feedback 2026-12-16, reopened). Ground within 0.25 m under the feet (or 0.1 m into them) counts.
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (!voxelWorld) return false;
+        const glm::vec3 probe(worldPosition.x, worldPosition.y + 0.1f, worldPosition.z);
+        const float groundY = voxelWorld->groundHeight(probe, m_originalHalfWidth, 0.35f);
+        return groundY > worldPosition.y - 0.25f;
     }
 
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {

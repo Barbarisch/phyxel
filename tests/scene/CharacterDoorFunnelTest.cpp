@@ -12,6 +12,7 @@
 #include "physics/VoxelDynamicsWorld.h"
 #include "physics/VoxelOccupancyGrid.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "../core/CubeWorldReads.h"
 
 using Phyxel::ChunkManager;
 using Phyxel::Scene::AnimatedVoxelCharacter;
@@ -321,4 +322,37 @@ TEST(CharacterStageHold, HoldsInPlaceUntilGroundOrTimeout) {
     EXPECT_FALSE(ch->isHoldingForGround());
     EXPECT_FALSE(ch->isKinematicFrozen());
     EXPECT_LT(ch->getPosition().y, 39.9f);
+}
+
+
+// Feedback 2026-12-16 (reopened): the floor's VOXELS exist before its COLLISION is published (a large deferred
+// interior), and the hold released on the voxels - the NPC fell through and landed 1.35 m low. The hold must wait for
+// the collision the body will stand on.
+TEST(CharacterStageHold, WaitsForTheFloorsCollisionNotJustItsVoxels) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Phyxel::Testing::CubeWorldReads reads;   // the voxels: a floor of cubes at y = 15 (top 16)
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) reads.addCube(glm::ivec3(x, 15, z));
+    reads.install(cm);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.5f, 16.0f, 5.5f));
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(glm::vec3(5.5f, 16.0f, 5.5f));
+    ch->holdUntilGround(5.0f);
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);   // 1 s: voxels there, no collision yet
+    EXPECT_TRUE(ch->isHoldingForGround()) << "released on voxels that cannot be stood on";
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 1e-3f);
+
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();   // collision published
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) g->setCube(glm::ivec3(x, 15, z), true);
+    physics->getVoxelWorld()->registerGrid(g.get());
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "stands on the floor once it is solid";
+    physics->getVoxelWorld()->unregisterGrid(g.get());
 }

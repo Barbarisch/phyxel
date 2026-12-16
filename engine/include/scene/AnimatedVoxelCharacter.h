@@ -521,7 +521,7 @@ namespace Scene {
         void setKinematicFrozen(bool frozen) { m_kinFrozen = frozen; if (frozen) m_kinVelocity = glm::vec3(0.0f); }
         bool isKinematicFrozen() const { return m_kinFrozen; }
 
-        /// Hold in place (no gravity) until the 1/8 m voxel under the feet collides, or `timeoutSec` passes.
+        /// Hold in place (no gravity) until there is collidable ground under the feet, or `timeoutSec` passes.
         /// For a character staged into a world whose content is still arriving (deferred structures are written
         /// over several frames): without it the character fell ~0.5 s before the floor existed and landed on
         /// whatever was below (feedback 2026-12-16: an authored NPC 1.35 m under its floor). Gravity is not
@@ -532,7 +532,7 @@ namespace Scene {
             m_kinVelocity = glm::vec3(0.0f);
         }
         bool isHoldingForGround() const { return m_groundHoldLeft > 0.0f; }
-        /// True when the 1/8 m voxel directly under the feet collides in the switched world (false with no world).
+        /// True when the physics occupancy (what movement stands on) has ground within 0.25 m under the feet.
         bool groundUnderFeet() const;
         void setPlaybackSpeed(float s) { m_playbackSpeed = std::max(0.01f, s); }
         float getPlaybackSpeed() const { return m_playbackSpeed; }
